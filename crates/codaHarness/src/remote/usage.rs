@@ -10,7 +10,7 @@ use super::remoteExec::ExecOptions;
 use super::remoteShell::shellQuote;
 use super::tmux::shWrap;
 use super::{RemoteError, RemoteHub};
-use crate::quota::{
+use coda_local_kernel::quota::{
     AccountQuota, ClaudeAuthMeta, classifyAgyUsageError, nowMs, parseAgyUsageJson,
     parseClaudeAuthStatus, parseClaudeUsageScreen,
 };

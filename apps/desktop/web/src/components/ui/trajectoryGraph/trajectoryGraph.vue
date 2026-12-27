@@ -52,7 +52,7 @@
               <component :is="agentIcons[item.step.agent!.status]" v-else :size="13" />
             </span>
             <span class="agentName">{{ item.step.agent!.name }}</span>
-            <span v-if="item.step.agent!.elapsed" class="agentTime tabularNums">{{ item.step.agent!.elapsed }}</span>
+            <span v-if="agentUsage(item.step.agent!)" class="agentTime tabularNums">{{ agentUsage(item.step.agent!) }}</span>
             <span v-if="agentNote(item.step.agent!)" class="agentNote" :class="{ shimmer: item.step.agent!.status === 'running' }">{{ agentNote(item.step.agent!) }}</span>
           </button>
           <div v-if="openKeys.has(item.step.key)" class="agentDetail">
@@ -224,8 +224,18 @@ function agentNote(agent: TrajectoryAgent): string {
   return agent.result || agent.type || "";
 }
 
+const agentUsage = (agent: TrajectoryAgent) => [agent.tokens, agent.elapsed].filter(Boolean).join(" · ");
+
 function agentHint(agent: TrajectoryAgent): string {
-  return [agent.name, agent.type, agentWords[agent.status], agent.steps ? `${agent.steps} 步` : "", agent.elapsed, agent.activity].filter(Boolean).join(" · ");
+  return [
+    agent.name,
+    agent.type,
+    agentWords[agent.status],
+    agent.steps ? `${agent.steps} 步` : "",
+    agent.tokens ? `${agent.tokens} tokens` : "",
+    agent.elapsed,
+    agent.activity,
+  ].filter(Boolean).join(" · ");
 }
 
 watch(isRunning, running => {
@@ -537,7 +547,11 @@ watch(() => props.steps.map(step => `${step.key}:${step.status}`).join("|"), not
   min-width: 0;
   margin: var(--uiSpace6) 0;
 
-  &.single .agentCard { max-width: 420px; }
+  // 只有一个时占满整行，点开详情也不变窄。
+  &.single .agentCard {
+    grid-column: 1 / -1;
+    max-width: 420px;
+  }
 }
 
 .agentCard {

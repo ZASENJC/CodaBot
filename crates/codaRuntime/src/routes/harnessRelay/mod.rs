@@ -1,4 +1,5 @@
 //! 受信原生客户端单独使用的 Harness 接力。普通 ACP、VPS 与设备管理接口仍然只给电脑本机。
+//! 手机上的 Science 单聊也由电脑上的内核执行，与这里共用设备签名和批准记录（externalKernelDesign §7）。
 mod access;
 mod attach;
 mod bot;
@@ -7,7 +8,6 @@ mod kernels;
 mod message;
 mod terminal;
 mod tui;
-pub(super) use coda::checkDesktopInput;
 pub(super) use kernels::key as kernelKey;
 pub(super) use terminal::key as terminalKey;
 
@@ -19,11 +19,14 @@ use axum::{
     body::{Body, to_bytes},
     http::{Method, StatusCode, request::Parts},
 };
-use coda_core::credentials::harnessDevice::{Grants, Proof};
-use coda_harness::acp::AcpVendorId;
+use coda_core::{
+    credentials::harnessDevice::{Grants, Proof},
+    desktopAccount::DesktopAccountSnapshot,
+};
+use coda_local_kernel::acp::AcpVendorId;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,6 +81,41 @@ fn expired() -> Fail {
 fn denied() -> Fail {
     TurnError::forbidden("此设备尚未获准或授权已失效，请重新连接电脑").into()
 }
+fn disabled() -> Fail {
+    TurnError::forbidden("请先在电脑上启用接力和对应功能").into()
+}
+/// 旧版手机仍按已移除的 Coda 内核发来请求。
+fn outdated() -> Fail {
+    TurnError {
+        status: StatusCode::CONFLICT,
+        message: "电脑端已不支持 Coda 内核，请更新手机 App".to_owned(),
+        code: Some("CODA_KERNEL_REMOVED".to_owned()),
+    }
+    .into()
+}
+
+/// 设备批准由 Harness 接力与 Science 单聊共用，两者有一个可用就保留。
+fn paired(control: &Control) -> bool {
+    #[cfg(feature = "science")]
+    if control.scienceState() == crate::profile::ScienceState::Enabled {
+        return true;
+    }
+    super::workbench::relayHarnessAvailable(control)
+}
+
+/// 请求来自电脑登录的同一账号，且确实由这台设备为这次操作签名。
+fn verify(
+    proof: &Proof,
+    caller: &Caller,
+    snapshot: &DesktopAccountSnapshot,
+    host: &str,
+    action: &str,
+) -> Result<(), Fail> {
+    if caller.source != RequestSource::Relay(format!("{}:{}", snapshot.tenant.asStr(), snapshot.userId)) {
+        return Err(denied());
+    }
+    proof.verify(snapshot, host, action).map_err(|_| denied())
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -123,7 +161,7 @@ pub(super) fn projects(control: &Control) -> Result<Vec<Value>, Fail> {
         .flatten()
         .filter_map(|item| {
             let stored = item["directory"].as_str()?;
-            let path = coda_harness::validateCodingDirectory(stored).ok()?;
+            let path = coda_local_kernel::validateCodingDirectory(stored).ok()?;
             if path != Path::new(stored)
                 || path.starts_with(control.desktopHost.botsDir())
                 || path.starts_with(&control.data)
@@ -156,11 +194,11 @@ pub(super) async fn handle(
     let control = &routes.control;
     let link = control.mobileLink.as_ref().ok_or_else(denied)?;
     let manager = if bot { &control.botRelay } else { &control.harnessRelay };
-    let active = link.relayEnabled() && (bot || super::workbench::relayHarnessAvailable(control));
+    let active = link.relayEnabled() && (bot || paired(control));
     if !active {
         manager.reset();
         if !manage {
-            return Err(TurnError::forbidden("请先在电脑上启用接力和对应功能").into());
+            return Err(disabled());
         }
     }
     let authority = control.account.as_ref().ok_or_else(denied)?;
@@ -206,11 +244,6 @@ pub(super) async fn handle(
         }
         return manager.manage(&vault, &snapshot, decision).await;
     }
-    if caller.source
-        != RequestSource::Relay(format!("{}:{}", snapshot.tenant.asStr(), snapshot.userId))
-    {
-        return Err(denied());
-    }
     let proof: Proof = serde_json::from_slice(&bytes).map_err(|_| bad())?;
     let action = match op {
         Op::BotPair => "botPair",
@@ -227,9 +260,7 @@ pub(super) async fn handle(
         Op::Events => "events",
         _ => return Err(bad()),
     };
-    proof
-        .verify(&snapshot, host, action)
-        .map_err(|_| denied())?;
+    verify(&proof, caller, &snapshot, host, action)?;
     if matches!(op, Op::Pair | Op::BotPair) {
         let mut proof=proof;
         let mut explicit=true;
@@ -247,6 +278,10 @@ pub(super) async fn handle(
     let request: Command = serde_json::from_str(&proof.body).map_err(|_| bad())?;
     if (op == Op::Events) != (request.action == "events") {
         return Err(bad());
+    }
+    // 内核列表 Science 单聊也要用，其余操作都属于 Harness。
+    if request.action != "kernels" && !super::workbench::relayHarnessAvailable(control) {
+        return Err(disabled());
     }
     tokio::select! {
         biased;
@@ -322,6 +357,11 @@ impl SessionFeed {
 }
 
 async fn stillValid(control: &Control, client: &Client) -> bool {
+    super::workbench::relayHarnessAvailable(control) && trusted(control, client).await
+}
+
+/// 接力开关、登录账号和这台设备的批准都没有变。
+async fn trusted(control: &Control, client: &Client) -> bool {
     let Some(authority) = control.account.as_ref() else {
         return false;
     };
@@ -329,7 +369,7 @@ async fn stillValid(control: &Control, client: &Client) -> bool {
         .mobileLink
         .as_ref()
         .is_some_and(|link| link.relayEnabled())
-        || !super::workbench::relayHarnessAvailable(control)
+        || !paired(control)
     {
         control.harnessRelay.reset();
         return false;
@@ -340,6 +380,63 @@ async fn stillValid(control: &Control, client: &Client) -> bool {
     account
         .snapshot
         .is_some_and(|snapshot| control.harnessRelay.valid(&snapshot, client))
+}
+
+/// 已获准设备发来的 Science 单聊请求。
+#[cfg(feature = "science")]
+pub(super) struct ScienceClient(Client);
+
+#[cfg(feature = "science")]
+impl ScienceClient {
+    /// 核对设备签名，返回签名里的原始请求。没有签名的是仍按 Coda 内核调用的旧版手机。
+    pub(super) async fn verify(
+        control: &Control,
+        caller: &Caller,
+        action: &str,
+        input: serde_json::Map<String, Value>,
+    ) -> Result<(Self, serde_json::Map<String, Value>), Fail> {
+        if !matches!(caller.source, RequestSource::Relay(_)) || caller.agentOperation {
+            return Err(denied());
+        }
+        let proof: Proof = serde_json::from_value(Value::Object(input)).map_err(|_| outdated())?;
+        let link = control.mobileLink.as_ref().ok_or_else(denied)?;
+        if !link.relayEnabled() {
+            control.harnessRelay.reset();
+            return Err(disabled());
+        }
+        let authority = control.account.as_ref().ok_or_else(denied)?;
+        let snapshot = authority
+            .currentAccount()
+            .await
+            .map_err(|_| unavailable())?
+            .snapshot
+            .ok_or_else(|| TurnError::new(StatusCode::UNAUTHORIZED, "请在电脑上登录"))?;
+        verify(&proof, caller, &snapshot, link.localDeviceId(), action)?;
+        let client = control.harnessRelay.authorize(&snapshot, &proof)?;
+        let input = serde_json::from_str(&proof.body).map_err(|_| bad())?;
+        Ok((Self(client), input))
+    }
+
+    /// 回合进行中撤销设备、关闭接力或切换账号时停下它。`run` 在响应结束时取消，跟随任务随之退出。
+    pub(super) fn follow(self, control: &Arc<Control>, run: tokio_util::sync::CancellationToken) {
+        let control = Arc::downgrade(control);
+        tokio::spawn(async move {
+            let mut check = tokio::time::interval(std::time::Duration::from_secs(5));
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = run.cancelled() => return,
+                    _ = self.0.cancel.cancelled() => break,
+                    _ = check.tick() => {
+                        let Some(control) = control.upgrade() else { break };
+                        if !trusted(&control, &self.0).await { break; }
+                        control.harnessRelay.touch(&self.0);
+                    }
+                }
+            }
+            run.cancel();
+        });
+    }
 }
 
 /// 工程会话一览（HD-D3）：各内核并行读取，按最近活动排序。外部内核读不到时只是暂不列出，与桌面左栏一致。
@@ -424,7 +521,7 @@ async fn dispatch(
         return kernels::available(control).await;
     }
     if req.action == "hosts" && req.vendor == "tui" {
-        let dir = coda_harness::validateCodingDirectory(&req.directory).map_err(|_| bad())?;
+        let dir = coda_local_kernel::validateCodingDirectory(&req.directory).map_err(|_| bad())?;
         let dir = dir.to_str().ok_or_else(bad)?.to_owned();
         let known = projects(control)?
             .iter()
@@ -432,7 +529,7 @@ async fn dispatch(
         return Ok(Out::Data(json!({"hosts":tui::hosts(control, known.then_some(dir.as_str())).await})));
     }
     if req.vendor != "terminal" {
-        let dir = coda_harness::validateCodingDirectory(&req.directory).map_err(|_| bad())?;
+        let dir = coda_local_kernel::validateCodingDirectory(&req.directory).map_err(|_| bad())?;
         if !projects(control)?
             .iter()
             .any(|p| p["directory"].as_str().is_some_and(|d| Path::new(d) == dir))
@@ -447,8 +544,12 @@ async fn dispatch(
             return sessions(routes, caller, &req).await;
         }
     }
+    if req.vendor == "coda" && !coda::supports(&req.action) {
+        return Err(outdated());
+    }
     let authority = coda_contracts::clientRoutes::authority(&req.action).ok_or_else(bad)?;
-    let write = authority == coda_contracts::clientRoutes::Authority::Holder;
+    let glance = req.action == "kernel" && kernels::isGlance(&req.input);
+    let write = authority == coda_contracts::clientRoutes::Authority::Holder && !glance;
     // 远程 TUI 会话与它的原始终端共用控制资源。
     let resource = || {
         if req.vendor == "tui" {

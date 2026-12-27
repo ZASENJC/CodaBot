@@ -9,7 +9,7 @@
 
 ### 1.1 背景
 
-`subAgent` 是 Work 入口（含以 `Entry::Work` 运行的 Harness、Science 会话）的委派工具，由 `crates/codaRuntime/src/delegation/` 执行（下文路径未注明者均相对 `crates/codaRuntime/src/`）。设计依赖的既有事实：
+`subAgent` 是 Work 入口（`Entry::Work`）的委派工具，由 `crates/codaRuntime/src/delegation/` 执行（下文路径未注明者均相对 `crates/codaRuntime/src/`）。设计依赖的既有事实：
 
 - `subAgent` 只对 Work 入口可见，`report` 只对 Work 子会话可见；Coda 对话与对外 `/mcp` 都没有 `subAgent`（`tools.rs` 的 `hostVisible`）。
 - 全新子代理不继承主对话历史，父模型须把上下文写进 `task`（上限 24000 字符）；任务项没有 `modelId`、`thinkingLevel`，临时子代理固定用父模型。
@@ -100,7 +100,7 @@ sequenceDiagram
 
 ## 4. 一致性与边界
 
-- **旧工具输出**：分叉按最后一次压缩的保留范围和每条消息最后生效的 `context_edit` 判断可见性。仅当工具调用和对应结果均已保留时才复制 `codaPrune`，包括触发分叉后补写的标记。模型首轮请求沿用该边界，父子历史仍保存完整输出。顶层对话分支也按同一规则筛选标记。
+- **旧工具输出**：分叉按最后一次压缩的保留范围和每条消息最后生效的 `context_edit` 判断可见性。仅当工具调用和对应结果均已保留时才复制 `codaPrune`，包括触发分叉后补写的标记。模型首轮请求沿用该边界，父子历史仍保存完整输出。
 - **父分支变化**：快照在分叉时一次性复制，之后父会话切分支、删消息或压缩，都不影响已分叉的子会话；子会话删除沿用现有子会话删除联动。
 - **压缩**：快照从 `firstKeptEntryId` 开始，末次 `compaction` 行与其保留尾部都在内，更早的 `compaction` 行剔除，`firstKeptEntryId` 改指区间首个写入行，子会话打开即满足内核祖先校验；子回合 `autoCompact` 照常进行。
 - **引用完整**：区间之前的条目不进子会话，指向它们的 `context_edit` / `label` 剔除、`branch_summary.fromId` 改为 `"root"`（`F-D11`）；子会话加载不会出现 `unknown entry reference`。
@@ -110,7 +110,6 @@ sequenceDiagram
 - **记忆**：分叉子回合 `memory` 工具的可见性与 Work 子回合一致（`profile.ownerMemory()`）。子回合沿用父 `Resources`，压缩时会对含复制内容的摘要做记忆提取，造成同一内容重复提取；分叉子回合因此不装配 `OutputHost.extraction`。
 - **会话目标**：分叉子回合不得创建会话目标（[`sessionGoalDesign.md`](./sessionGoalDesign.md) 的 `G-D11` 已把子代理排除在启用范围外）。
 - **对外 MCP**：`subAgent` 只对 Work 入口可见，不经 Coda 对话与对外 `/mcp` 暴露；分叉依赖父对话上下文，同样不暴露（`AGENTS.md`「工具化与 MCP」例外②）。
-- **对话分支**：Work / Harness 会话的「对话分支」（`POST /api/agent/fork`，`locateConversationForkRange` + `createForkedWork`）与分叉子代理共用 `history/fork.rs` 的快照过滤与引用改写，但建出的是独立顶层会话、继承名称、模型与思考档位，不属于本设计的子代理语义。
 
 ---
 

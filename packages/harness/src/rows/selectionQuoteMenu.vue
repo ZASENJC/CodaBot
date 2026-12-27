@@ -52,7 +52,7 @@ import type { HarnessQuoteItem } from "../host";
 import { insertTextareaText } from "./composerExpand";
 import { createQuoteItem, extractRangeQuoteText, normalizeQuoteText, quoteSkipContainerSelector } from "./quoteReply";
 
-// 监听 Harness 中栏会话区域（含内置 codacli、本机 ACP 与远程 TUI）的文本选区，
+// 监听 Harness 中栏会话区域（本机内核与远程会话）的文本选区，
 // 直接在选中位置浮现内联引用回复气泡，供用户输入一一对应回复并添加到输入框引用列表。
 const props = defineProps<{
   root?: HTMLElement;

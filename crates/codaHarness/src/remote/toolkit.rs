@@ -25,7 +25,7 @@ const maxArgsBytes: usize = 16 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct ToolkitApproval {
     pub approvalId: String,
-    /// 来源，如「Antigravity 会话 · <目录名>」「外部 Agent · <授权名称>」。
+    /// 来源，如「本机内核 · <目录名>」「外部 Agent · <授权名称>」。
     pub source: String,
     pub title: String,
     pub question: String,

@@ -28,15 +28,9 @@ pub struct TurnInput {
     pub stop: bool,
     #[serde(skip)]
     pub goal: Option<crate::goal::GoalTurnInput>,
-    /// Work 回合来自 Harness 页面；是否开放本机终端仍由 `Profile::hasHarnessShell` 按来源判定。
-    #[serde(default)]
-    pub harness: bool,
     /// 发起页面能代为查询当前位置、附近地点与天气。是否开放仍由 `Profile::hasDevice` 按来源判定。
     #[serde(default)]
     pub deviceTools: bool,
-    /// 远程联调来信编号（harnessRemoteLinkDesign §9.2）：页面代办投递，宿主按编号取出原文作为本回合的输入，
-    /// 不信任页面传来的正文；回合从第一步起带污点。
-    pub linkMessageId: Option<String>,
 }
 
 fn validFile(name: &str) -> bool {
@@ -56,7 +50,7 @@ impl TurnInput {
         if ["localKernel", "kernelModel", "kernelEffort"]
             .iter()
             .any(|key| fields.contains_key(*key))
-            && (entry != Entry::Bot || !cfg!(feature = "harness"))
+            && (entry != Entry::Bot || !cfg!(feature = "localKernel"))
         {
             return Err(TurnError::forbidden("此入口不支持本地内核"));
         }
@@ -71,14 +65,7 @@ impl TurnInput {
                 "kernelEffort",
                 "deviceTools",
             ][..],
-            Entry::Work => &[
-                "directory",
-                "canvas",
-                "harness",
-                "linkMessageId",
-                "goal",
-                "stop",
-            ][..],
+            Entry::Work => &["directory", "canvas", "goal", "stop"][..],
         };
         fields.retain(|name, _| {
             matches!(
@@ -133,15 +120,6 @@ impl TurnInput {
                 .is_some_and(|s| s.is_empty() || s.encode_utf16().count() > 128)
             || input.attachments.as_ref().is_some_and(|v| v.len() > 20)
             || input.mentions.as_ref().is_some_and(|v| v.len() > 20)
-            || input.linkMessageId.as_deref().is_some_and(|id| {
-                !input.harness
-                    || input.sessionFile.is_none()
-                    || input.hasReferences()
-                    || input.resendFrom.is_some()
-                    || input.canvas.is_some()
-                    || !(1..=32).contains(&id.len())
-                    || !id.bytes().all(|b| b.is_ascii_alphanumeric())
-            })
         {
             return Err(invalid());
         }

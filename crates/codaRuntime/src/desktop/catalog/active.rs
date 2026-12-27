@@ -147,13 +147,7 @@ impl Live {
                     descriptor["executionMode"] = mode.clone();
                 }
             }
-            // 原生文件工具与后备执行器共用 files 登记。描述符中的 executionMode 不授予并发资格。
-            let trustedFiles = matches!(&reg.source, Source::Plugin(id) if id == "files")
-                && matches!(
-                    self.registered.catalog.plugins.get("files"),
-                    Some(PluginState::Ready { builtin: true, .. })
-                );
-            tools.insertBound(descriptor, exec, trustedFiles)?;
+            tools.insert(descriptor, exec)?;
         }
         Ok((
             Arc::new(tools),

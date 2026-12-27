@@ -1,8 +1,6 @@
 //! 只投影当前原生会话实际提供的模型和推理档位。切换时不探测 CLI，不传账号、配置值或权限预设。
-use super::{
-    native::{Session, external},
-    *,
-};
+use super::{native::Session, *};
+use crate::kernelTurn::external;
 
 fn modelOption(options: &[AcpConfigOption]) -> Option<&AcpConfigOption> {
     options.iter().find(|o| {
@@ -120,6 +118,7 @@ fn nativeMenu(session: &Session<'_>, kernel: &str, options: &[AcpConfigOption]) 
     event
 }
 
+#[cfg(any(feature = "bot", feature = "harness"))]
 pub(super) async fn preview(
     hub: &KernelHub,
     directory: String,
@@ -127,7 +126,7 @@ pub(super) async fn preview(
 ) -> Result<Value, TurnError> {
     let unavailable = || TurnError::bad("无法读取原生模型，请检查电脑上的 CLI 和登录状态");
     let detail = hub
-        .createSession(AcpCreateSessionRequest { directory })
+        .createSession(AcpCreateSessionRequest { directory, scope: Default::default() })
         .await
         .map_err(|_| unavailable())?;
     let mut options = detail.configOptions;
@@ -210,7 +209,7 @@ impl LocalTurn<'_> {
                     .collect();
                 let answer = self
                     .askNative(
-                        session,
+                        session.question,
                         "选择本轮模型",
                         "选好模型后才会发送本轮内容。",
                         &labels,

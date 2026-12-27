@@ -25,7 +25,7 @@
 
 ### 2.2 统一原生内置工具抽象与权限红线
 
-[插件宿主](../crates/codaRuntime/src/plugins/builtin.rs) 定义统一接口 `BuiltinToolPlugin`（`id`、`displayName`、`description`、`version`、`prompt`、`configRules`、`validateConfig`、工具描述符、执行器与可选管理动作）。[产品注册表](../crates/codaRuntime/src/builtinTools/mod.rs) 通过 `BuiltinToolRegistry` 提供查询，按当前会话上下文（`TrustedContext`：工作区、租约、`isOwner`、`restricted`、`mobile`、启用状态与配置快照）产出 `Registration` 与 `ApprovedExecutor`，同时供给 Coda 对话与例行任务、Work / Harness / Science 回合与临时会话、对外 `/mcp`。
+[插件宿主](../crates/codaRuntime/src/plugins/builtin.rs) 定义统一接口 `BuiltinToolPlugin`（`id`、`displayName`、`description`、`version`、`prompt`、`configRules`、`validateConfig`、工具描述符、执行器与可选管理动作）。[产品注册表](../crates/codaRuntime/src/builtinTools/mod.rs) 通过 `BuiltinToolRegistry` 提供查询，按当前会话上下文（`TrustedContext`：工作区、租约、`isOwner`、`restricted`、`mobile`、启用状态与配置快照）产出 `Registration` 与 `ApprovedExecutor`，同时供给 Coda 对话与例行任务、Work 回合与临时会话、对外 `/mcp`。Harness 与 Science 的本机内核会话只经 `coda-browser` 用到其中的浏览器（[外部内核设计](./externalKernelDesign.md)）。
 
 [启动对账](../crates/codaRuntime/src/plugins/builtinState.rs) 只接收编译期工具 ID 和首次安装禁用标志。安装、迁移和工具管理共用[制品摘要](../crates/codaRuntime/src/plugins/artifact.rs)。兼容旧版随包记录的短哈希仅用于核对历史副本。当前制品修订仍使用 SHA-256。
 
@@ -95,7 +95,6 @@ xtask = "run --package coda-task --"
 | `cargo xtask build-assets` | 根 `build:nodes` / `build:ext` / `build:teams` 与 `packages/teamScaffold` | 编排内置画布节点与扩展 Vite 构建，并用原生 `zip` + JSON 校验打包内置团队（`build/agents/*.agent.zip`） |
 | `cargo xtask build` / `package` | `shell/scripts/{build,desktopConfig,stage,packageTauri,packageWindows,packageLinux,windowsSigning}.ts` | 解析 `appVersion` 与产品构建档（`bot` / `work` / `harness` / `science`），组装布局 2 目录树，驱动 Tauri 产出 macOS `.app`/`.dmg`、Windows NSIS、Linux `.deb`/`.rpm`/Flatpak 及平台签名 |
 | `cargo xtask pack-module` | `shell/scripts/{packModule,packWorkbench,packHarness,packScience}.ts` | 构建并签名按需下载模块（`kind: "workbench" \| "harness" \| "science"`），直接调用 `coda_core::update` 的 tar SHA-256 与 Ed25519 签名格式 |
-| `cargo xtask pack-cli` | `shell/scripts/{packCli,cliRelease}.ts` | 用 `toml` crate 解析 `Cargo.toml` / `Cargo.lock` 中内嵌的 `codacli` 提交与版本，构建并打包多平台 CLI 归档及 `cli-<ver>.sig.json` |
 | `cargo xtask sign-update` | `shell/scripts/{signUpdate,updateSigning,releaseShared}.ts` | 调用 `coda_core::updateLayout::inspectArchiveAnyApp` 校验未压缩 tar 与必需文件，生成 Ed25519 `.sig.json` |
 | `cargo xtask smoke-launch` | `shell/scripts/smokeLaunch.ts` | 用 `zstd` + `tar` 解压发布归档，在隔离临时目录拉起真实安装包进程并校验回环健康状态与干净退出 |
 | `cargo xtask release` / `self-build` / `publish-release` / `release-notes` / `version` | `shell/scripts/{release,selfBuild,publishRelease,releaseNotes,version}.ts` | 用 `semver` crate 比对版本，编排本机与远端构建机自构建作业，校验远端基线布局版本，上传 R2、创建草稿 Release 并生成中英版本说明 |
@@ -125,5 +124,5 @@ xtask = "run --package coda-task --"
 | **R1**（已完成） | `build.rs` 去 Bun 与 `codaBundler` | `crates/codaBundler`；静态 `.json` 真相源；清零 `Command::new("bun")` | 纯 Rust 环境 `cargo check --workspace --locked` 直接通过 |
 | **R2**（已完成） | 内置工具 `.vue` 懒加载与画布契约抽离 | `@coda/contracts/canvas`；`builtinTools/registry.ts`；保留第三方 `/api/tools/renderers` 回退 | 内置工具不再请求 `/api/tools/client` |
 | **R3**（已完成） | 内置工具全量原生 Rust 化 | 原 15 个 TS 内置工具迁入 `builtinTools/` 并删除 `packages/tools/*` 与 `build/toolsV2`；`workspace` → `files` 改名与一次性迁移 | 审查、SSRF 与路径写守卫行为不变；老用户配置、标记与钥匙串凭据原位继承 |
-| **R4**（未开工） | `crates/codaTask`（`cargo xtask`）接管客户端脚本 | 新建 `crates/codaTask` 与 `.cargo/config.toml` `xtask` 别名；迁移桌面与移动端开发、构建、多产品打包、模块包与 CLI 打包、更新签名、冒烟启动、自构建与发布脚本，删除 `apps/desktop/{shell,mobile}/scripts/*.ts` | `cargo xtask dev`、`package`（含独立 App）、`pack-module`、`pack-cli`、`sign-update` 与 `smoke-launch` 实测通过；更新归档与签名经 `codaUpdate` 验签解包一致；Windows 在 Windows 构建机验证通过 |
+| **R4**（未开工） | `crates/codaTask`（`cargo xtask`）接管客户端脚本 | 新建 `crates/codaTask` 与 `.cargo/config.toml` `xtask` 别名；迁移桌面与移动端开发、构建、多产品打包、模块包打包、更新签名、冒烟启动、自构建与发布脚本，删除 `apps/desktop/{shell,mobile}/scripts/*.ts` | `cargo xtask dev`、`package`（含独立 App）、`pack-module`、`sign-update` 与 `smoke-launch` 实测通过；更新归档与签名经 `codaUpdate` 验签解包一致；Windows 在 Windows 构建机验证通过 |
 | **R5**（未开工） | 前端脚本、构建容器与发布全链路去 Bun 收口 | 清理 `desktopDev.ts`、`packages/file` 旧分支、`compat/ohos` 失效脚本及客户端 `@types/bun` / `bun` 脚本；切换前端工作区命令与 `linuxContainer.dockerfile`；同步刷新 `AGENTS.md`、`developerWhitepaper.md`、`development.md`、`CONTRIBUTING.md` 与各目录 `readme.md` | 在未安装 `bun` 的洁净环境中走通「依赖安装 → 前端构建 → Rust 编译 → Tauri 安装包打包签名 → `smoke-launch` 启动检查 → 真实回合调用内置原生工具」全流程；全仓客户端目录与工作流零 `bun` 调用残留 |

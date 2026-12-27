@@ -38,9 +38,7 @@
       @event="receiveAgentEvent"
       @sent="updateConversationName(item, $event)"
       @busy="setConversationBusy(item, $event)"
-      @forked="openForkedConversation"
-      @openSubAgent="selectConversation"
-      @settled="emit('turnSettled')" />
+      @openSubAgent="selectConversation" />
   </section>
 </template>
 
@@ -57,7 +55,6 @@ import type { AgentConversation, AgentHistory, LiveSubAgent } from "./types";
 import type { AgentEvent, AgentSubAgent } from "@coda/contracts/agent/types";
 import agentMenu from "./menu.vue";
 import conversation from "./conversation.vue";
-import type { QuoteReplyItem } from "./conversation/quoteReply";
 import { toolActivity } from "./harnessToolMeta";
 import { useAgentScope } from "./scope";
 
@@ -68,12 +65,11 @@ export type AgentSessionState = {
   parentFile?: string;
   subAgents: AgentSubAgent[];
   history: AgentHistory[];
-  runningFiles: string[];
   loading: boolean;
   historyLoading: boolean;
   initialized: boolean;
 };
-const emit = defineEmits<{ stateChange: [state: AgentSessionState]; turnSettled: [] }>();
+const emit = defineEmits<{ stateChange: [state: AgentSessionState] }>();
 const visible = defineModel<boolean>({ default: false });
 type OpenConversation = { key: number; name: string; file?: string; parentFile?: string; subAgents: LiveSubAgent[]; archived?: boolean; session: AgentConversation | null };
 // ACT: 会话实例保留到工作区关闭，让切换后的回复继续接收流式内容。
@@ -113,7 +109,6 @@ const loading = ref(false);
 const historyLoading = ref(false);
 const initialized = ref(false);
 let requestId = 0;
-let selectingRequest = false;
 let nextConversationKey = 0;
 const conversationRefs = new Map<number, InstanceType<typeof conversation>>();
 const conversationRefSeq = ref(0);
@@ -252,36 +247,9 @@ function setSessionFile(item: OpenConversation, file: string) {
   }
 }
 
-function openForkedConversation(session: AgentConversation) {
-  if (!history.value.some(entry => entry.file === session.file)) {
-    history.value.unshift({
-      file: session.file,
-      name: session.name,
-      modified: new Date().toISOString(),
-      messageCount: session.messages.length,
-      archived: session.archived,
-    });
-  }
-  showConversation(session);
-  initialized.value = true;
-}
-
 async function newConversation() {
   const directory = scope.directory();
   if (!directory) return toast.warning("请先打开项目");
-  // Harness：新对话先只在本页开一个空白草稿，发出第一条消息时才由后端建档并出现在左栏；还没发过的草稿再点新建时直接回到它。
-  // 本地切换草稿不发网络请求，不应因后台历史列表刷新或切换旧会话中的读取而被静默拦下。
-  if (scope.surface === "harness") {
-    if (loading.value && !historyLoading.value) {
-      if (!selectingRequest) return;
-      requestId++;
-      loading.value = false;
-      selectingRequest = false;
-    }
-    showConversation(null);
-    initialized.value = true;
-    return;
-  }
   if (loading.value || historyLoading.value) return;
   const currentRequest = ++requestId;
   loading.value = true;
@@ -332,7 +300,7 @@ async function loadHistory(openLatest = false) {
     for (const item of conversations.value) if (item.file) setSessionFile(item, item.file);
     if (openLatest) {
       if (scope.surface === "harness") {
-        // Harness 首次打开或重启后默认停在创建新对话页，不自动打开最近一条历史会话。
+        // Harness 的新对话由外部内核开，这里只在主人点开旧会话时才显示。
         showConversation(null);
       } else {
         const latest = data.data[0];
@@ -371,7 +339,6 @@ async function selectConversation(file: string) {
   }
   const currentRequest = ++requestId;
   loading.value = true;
-  selectingRequest = true;
   try {
     const session = await readConversation(directory, file);
     if (currentRequest !== requestId) return;
@@ -380,10 +347,7 @@ async function selectConversation(file: string) {
   } catch (error) {
     if (currentRequest === requestId) toast.error(error instanceof Error ? error.message : "读取对话失败");
   } finally {
-    if (currentRequest === requestId) {
-      loading.value = false;
-      selectingRequest = false;
-    }
+    if (currentRequest === requestId) loading.value = false;
   }
 }
 
@@ -532,7 +496,7 @@ async function removeConversation(file: string) {
     toast.error("对话文件名无效");
     return false;
   }
-  // Coda for Work 至少保留一个对话；Harness 删光后回到空白新对话。
+  // Coda for Work 至少保留一个对话，Harness 里的旧会话可以删光。
   if (scope.surface !== "harness" && history.value.length <= 1) return false;
   if (loading.value || historyLoading.value) {
     toast.warning("对话列表正在加载，请稍后再删除");
@@ -580,7 +544,6 @@ watch(() => scope.directory(), directory => {
     stopAll();
     dismissArchiveToast();
     requestId++;
-    selectingRequest = false;
     history.value = [];
     conversations.value = [];
     busyKeys.value = new Set();
@@ -602,10 +565,10 @@ watch([visible, sessionFile], ([shown, file]) => {
 watch(visible, active => {
   if (active && !initialized.value) void loadHistory(true);
 });
-// bot 任务卡请求查看 harness 会话：打开面板，等历史加载完成后切到该会话。
+// Coda 或 News 请求查看 Work 的会话：打开面板，等历史加载完成后切到该会话。
 // 委派的后续进展不会送到这里，已打开且本页未在发送的同一会话先移除，再重新读取最新内容。
 watch(() => [harnessSession.value, initialized.value, loading.value, historyLoading.value] as const, ([request]) => {
-  if (scope.kind !== "project" || !request || request.directory !== scope.directory()) return;
+  if (scope.kind !== "project" || scope.surface === "harness" || !request || request.directory !== scope.directory()) return;
   visible.value = true;
   if (!initialized.value || loading.value || historyLoading.value) return;
   harnessSession.value = undefined;
@@ -620,7 +583,6 @@ watch(
     parentFile: selectedConversation.value?.parentFile,
     subAgents: selectedConversation.value?.subAgents ? [...selectedConversation.value.subAgents] : [],
     history: [...history.value],
-    runningFiles: [...runningFiles.value],
     loading: loading.value,
     historyLoading: historyLoading.value,
     initialized: initialized.value,
@@ -632,49 +594,16 @@ onBeforeUnmount(() => {
   requestId++;
   dismissArchiveToast();
 });
-// 宿主扩展点：向当前打开的对话发送一条消息；加载中、没有对话、回复进行中或输入框里有主人未发送的草稿时返回 false。
-function send(text: string) {
-  const view = conversationRefs.get(conversationKey.value);
-  if (!view || loading.value || !initialized.value || view.isBusy() || view.sendBlocked || view.hasDraft() || !text.trim()) return false;
-  void view.sendPrompt(text);
-  return true;
-}
-async function fillPrompt(prompt: string, options?: { append?: boolean }): Promise<boolean> {
-  const view = conversationRefs.get(conversationKey.value);
-  if (!view || loading.value || historyLoading.value || !initialized.value) return false;
-  return Boolean(await view.fillPrompt?.(prompt, options));
-}
-async function addQuote(quote: QuoteReplyItem): Promise<boolean> {
-  const view = conversationRefs.get(conversationKey.value);
-  if (!view || loading.value || historyLoading.value || !initialized.value) return false;
-  return Boolean(await view.addQuote?.(quote));
-}
-// 宿主扩展点（Harness 远程联调）：把远端来信投到已打开的那个会话（可以不在前台，回复照常在后台接收）；
-// 会话没打开、加载中或正忙时返回 false，由 Harness 页面稍后再投。
-function sendLink(link: { sessionFile: string; messageId: string; text: string; source: string; kind: "ask" | "tell"; hostId?: string }) {
-  const item = conversations.value.find(conversation => conversation.file === link.sessionFile);
-  const view = item && conversationRefs.get(item.key);
-  if (!view || loading.value || !initialized.value) return false;
-  const { sessionFile: _file, ...message } = link;
-  return view.sendLink(message);
-}
 defineExpose({
   isBusy: () => [...conversationRefs.values()].some(view => view.isBusy()),
   stopAll,
-  send,
-  fillPrompt,
-  addQuote,
-  sendLink,
-  newConversation,
   selectConversation,
   renameConversation,
   removeConversation,
   archiveConversation,
   loadHistory,
   backToParent,
-  focusInput: () => conversationRefs.get(conversationKey.value)?.focusInput(),
 });
-
 </script>
 
 <style scoped lang="scss">
@@ -691,7 +620,7 @@ defineExpose({
   font-size: 13px;
   font-family: var(--uiFontSans);
 
-  // Harness 中栏下三套内核输入浮岛统一距底 28px（composerStyle / messageInput.harnessSurface），不再叠加 8px 底垫。
+  // Harness 中栏的内容自己留底边。
   &.harnessSurface {
     padding-bottom: 0;
   }

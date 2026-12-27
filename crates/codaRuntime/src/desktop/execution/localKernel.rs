@@ -5,16 +5,17 @@ mod audio;
 mod handoff;
 mod native;
 mod options;
+#[cfg(any(feature = "bot", feature = "harness"))]
 mod preview;
 mod questions;
 use super::super::recall::{Injector, Recall};
 use super::*;
 use crate::bot::kernelAccess;
-use crate::harnessAccess::hashToken;
+use crate::grantToken::hashToken;
 use crate::history::work::branchStats;
 use crate::modelBridge::ModelBridge;
-use coda_harness::{
-    acp::{AcpError, AcpHub, KernelHub, api::*},
+use coda_local_kernel::{
+    acp::{AcpHub, KernelHub, api::*},
     codex::{CodexHub, mapper},
 };
 use handoff::Handoff;
@@ -237,7 +238,7 @@ impl LocalTurn<'_> {
             .clone()
             .unwrap_or_else(|| grant.workspace.join(store));
         let directory =
-            coda_harness::validateCodingDirectory(folder.to_str().context("工作区路径无效")?)
+            coda_local_kernel::validateCodingDirectory(folder.to_str().context("工作区路径无效")?)
                 .map_err(|_| anyhow!("无法访问工作区"))?;
         if grant.boundWorkspace.is_none() {
             ensure!(
@@ -349,7 +350,6 @@ impl LocalTurn<'_> {
                 pinnedWorkPage: None,
                 initialGuard: Default::default(),
                 goal: None,
-                services: None,
                 extraHostTools: Vec::new(),
                 standing: None,
             },
@@ -382,7 +382,7 @@ impl LocalTurn<'_> {
             KernelHub::Acp(agy)
         } else {
             let bridge = if self.kernel == "codexCoda" {
-                Some(ModelBridge::new(exec.host.model().cloned()) as Arc<dyn coda_harness::codex::CodexModelHost>)
+                Some(ModelBridge::new(exec.host.model().cloned(), &exec.host.data) as Arc<dyn coda_local_kernel::codex::CodexModelHost>)
             } else {
                 None
             };

@@ -63,7 +63,6 @@ fn turnEntry(
         canvas: request.is_some_and(|r| r.input.canvas.is_some()),
         question: true,
         workbench: bot.is_some(),
-        harness: bot.is_none() && request.is_some_and(|r| r.input.harness),
         device: phone
             && bot.is_some_and(|r| {
                 r.input.deviceTools && r.input.localKernel.is_none() && r.background.is_none()
@@ -695,23 +694,7 @@ impl DesktopHost {
                 && profile.ownerMemory()
                 && let Ok((wsId, wsName)) = workspaceMemoryIdentity(cwd)
             {
-                let wsScope = format!("workspace:{wsId}");
-                let l0 = self.memory.digestAbstract(&wsScope).ok().flatten();
-                let sItems = self.memory.pinnedMemories(&wsScope).unwrap_or_default();
-                if l0.is_some() || !sItems.is_empty() {
-                    let mut lines = Vec::new();
-                    if let Some(abs) = l0 {
-                        lines.push(format!("Summary: {abs}"));
-                    }
-                    for item in sItems {
-                        lines.push(format!("- {item}"));
-                    }
-                    context.push(format!(
-                        "<workspace_memory workspace={}>\nLocked high-entropy rules and summary for this coding workspace (from .memory/MEMORY.md); the user's current request wins.\n{}\n</workspace_memory>",
-                        serde_json::json!(wsName),
-                        lines.join("\n")
-                    ));
-                }
+                context.extend(self.memory.workspaceBlock(&wsId, &wsName));
             }
         }
         Ok((system, context))

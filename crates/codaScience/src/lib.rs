@@ -89,10 +89,10 @@ pub use zotero::{
     zoteroStatus,
 };
 
-/// Coda for Science 前端模块包规格（与 `@coda/contracts/desktop` 的 `scienceHostVersion = 5` 同步）。
+/// Coda for Science 前端模块包规格（与 `@coda/contracts/desktop` 的 `scienceHostVersion` 同步）。
 pub const scienceSpec: coda_core::update::ModuleSpec<'static> = coda_core::update::ModuleSpec {
     kind: "science",
-    expectedHostVersion: 6,
+    expectedHostVersion: 7,
     jsName: "science.js",
     cssName: "science.css",
 };

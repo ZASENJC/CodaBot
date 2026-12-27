@@ -185,21 +185,7 @@
                   </div>
                 </div>
               </div>
-              <ul v-if="showProjectDraft(project.directory) || activeSessionsForProject(project.directory).length" class="sessionList">
-                <li v-if="showProjectDraft(project.directory)" class="sessionDraftSlot">
-                  <div class="sessionItem active">
-                    <div class="sessionMain">
-                      <span class="sessionTitle">{{ activeSessionName || "新对话" }}</span>
-                    </div>
-                    <div class="sessionTrailing">
-                      <span class="sessionMeta">
-                        <span class="sessionLive" role="img" aria-label="进行中">
-                          <component :is="spinnerIcon" :size="12" />
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                </li>
+              <ul v-if="activeSessionsForProject(project.directory).length" class="sessionList">
                 <li
                   v-for="sess in visibleSessionsForProject(project.directory)"
                   :key="sessionMenuKey(project.directory, sess.file)"
@@ -296,14 +282,7 @@
                               aria-label="已完成，尚未查看"
                               title="已完成，尚未查看" />
                             <span
-                              v-if="hasSessionServices(project.directory, sess.file)"
-                              class="sessionLive"
-                              role="img"
-                              aria-label="有后台进程在运行">
-                              <terminalLiveIcon />
-                            </span>
-                            <span
-                              v-else-if="isProjectSessionRunning(project.directory, sess.file)"
+                              v-if="isProjectSessionRunning(project.directory, sess.file)"
                               class="sessionLive"
                               role="img"
                               aria-label="进行中">
@@ -630,7 +609,7 @@
             仅结束终端
           </dropdownItem>
           <dropdownItem
-            v-if="!isAcpKernel(menuTarget.session.kernel) && menuTarget.session.kernel !== 'tui:claudeCode' && menuTarget.session.kernel !== 'tui:agy' && menuTarget.session.kernel !== 'tui:codex'"
+            v-if="canRenameSession(menuTarget.session.file)"
             command="rename"
             :icon="IconPencil">
             重命名
@@ -703,11 +682,9 @@ import codexLogo from "../acp/codexLogo.svg";
 import deepseekLogo from "../acp/deepseekLogo.svg";
 import { isAcpKernel } from "../acp/acpSession";
 import claudeCodeLogo from "../cc/claudeCodeLogo.svg";
-import terminalLiveIcon from "./terminalLiveIcon.vue";
 
 const {
   confirmDialog,
-  services,
   appShortcutHint,
   components: { dropdownMenu, dropdownItem, harnessMark, spinnerIcon },
 } = useHost();
@@ -736,12 +713,11 @@ const props = defineProps<{
   pickingDirectory?: boolean;
   history: readonly HarnessAgentHistory[];
   activeSessionFile?: string;
-  activeSessionName?: string;
   parentFile?: string;
   subAgents: readonly AgentSubAgent[];
-  runningFiles: readonly string[];
   sessionRunning: (directory: string, file: string) => boolean;
   sessionUnread: (directory: string, file: string) => boolean;
+  canRenameSession: (file: string) => boolean;
   loadingSessions?: boolean;
   initialized?: boolean;
   reserveLeft?: boolean;
@@ -872,8 +848,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  clearTimeout(serviceTimer);
-  serviceController?.abort();
   brandObserver?.disconnect();
   cleanupProjectDrag();
 });
@@ -969,7 +943,6 @@ function visibleSessionsForProject(directory: string): readonly HarnessAgentHist
     && (
       item.file === activeKey
       || isProjectSessionRunning(directory, item.file)
-      || hasSessionServices(directory, item.file)
       || isProjectSessionUnread(directory, item.file)
     ),
   );
@@ -1014,28 +987,14 @@ function onCollapseProjectMore(directory: string) {
   expandedMoreProjects.value = next;
 }
 
-const isDraftRunning = computed(() => props.runningFiles.includes("__draft__"));
-// 仅在草稿真实发出请求进入运行态时在左栏展示占位条目；单纯新建草稿或切换内核不提前占坑。
-const showDraftRow = computed(() =>
-  Boolean(props.currentDirectory)
-  && !props.activeSessionFile
-  && !props.parentFile
-  && isDraftRunning.value,
-);
-
-// 当前工程开着还没发过消息的新对话：左栏不为它加占位条目，由工程行本身显示为选中；发出第一条后才出现会话条目（见上）。
+// 当前工程开着还没发过消息的新对话：左栏不为它加占位条目，由工程行本身显示为选中；发出第一条后才出现会话条目。
 const isDraftOpen = computed(() =>
   Boolean(props.currentDirectory)
   && !props.activeSessionFile
   && !props.parentFile
-  && !isDraftRunning.value
   && !props.loadingSessions
   && !props.switchingDirectory,
 );
-
-function showProjectDraft(directory: string): boolean {
-  return directory === props.currentDirectory && showDraftRow.value;
-}
 
 function isProjectLoading(directory: string): boolean {
   if (props.loadingDirectories?.[directory]) return true;
@@ -1058,54 +1017,12 @@ function isProjectCollapsedUnread(directory: string): boolean {
   );
 }
 
-// 挂着运行中后台进程的会话：按工程轮询，回合进行中（服务多在回合里启动）3 秒一次，否则 10 秒；回合开始或结束时立即重取。
-const serviceSessions = ref<Readonly<Record<string, readonly string[]>>>({});
-const serviceDirectories = computed(() => {
-  if (props.isGuidePreview) return [];
-  return props.projects.map(project => project.directory);
-});
-let serviceTimer: ReturnType<typeof setTimeout> | undefined;
-let serviceController: AbortController | undefined;
-
-async function refreshServiceSessions() {
-  clearTimeout(serviceTimer);
-  serviceController?.abort();
-  const fetchSessions = services?.sessions?.bind(services);
-  const directories = serviceDirectories.value;
-  if (!fetchSessions || !directories.length) {
-    serviceSessions.value = {};
-    return;
-  }
-  const controller = new AbortController();
-  serviceController = controller;
-  const previous = serviceSessions.value;
-  const results = await Promise.all(directories.map(directory =>
-    fetchSessions(directory, controller.signal).then(
-      files => [directory, files] as const,
-      // 本机服务暂时不可用时保留该工程上次的结果，下一轮再取。
-      () => [directory, previous[directory] ?? []] as const,
-    )));
-  if (controller.signal.aborted) return;
-  serviceSessions.value = Object.fromEntries(results.filter(([, files]) => files.length));
-  serviceTimer = setTimeout(() => void refreshServiceSessions(), props.runningFiles.length ? 3000 : 10000);
-}
-
-function hasSessionServices(directory: string, file: string): boolean {
-  return Boolean(serviceSessions.value[directory]?.includes(file));
-}
-
-watch(
-  [() => serviceDirectories.value.join("\n"), () => props.runningFiles.join("\n")],
-  () => void refreshServiceSessions(),
-  { immediate: true },
-);
-
 function isProjectSessionActive(directory: string, file: string): boolean {
   return directory === props.currentDirectory && file === props.activeSessionFile && !props.parentFile;
 }
 
 function isCollapsedSessionKept(directory: string, file: string): boolean {
-  if (directory !== props.currentDirectory || showDraftRow.value) return false;
+  if (directory !== props.currentDirectory) return false;
   return file === props.activeSessionFile || file === props.parentFile;
 }
 
@@ -2012,11 +1929,6 @@ async function confirmRemoveSession(item: HarnessAgentHistory, directory: string
     margin: 0;
     padding: 0;
     list-style: none;
-
-    .sessionDraftSlot {
-      // 选中胶囊从文件夹图标右侧起始，配合 sessionMain 6px 左内边距与项目名精确对齐（6 + 16 + 8 = 30px）
-      padding: 0 0 var(--uiSpace2) calc(var(--uiSpace6) + 16px + var(--uiSpace2));
-    }
 
     &.archivedSessionList {
       padding-top: var(--uiSpace2);

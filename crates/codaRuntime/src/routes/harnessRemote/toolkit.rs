@@ -95,7 +95,7 @@ pub(super) async fn create(control: &Control, hub: &RemoteHub, request: GrantCre
             Some(picked.into_iter().collect())
         }
     };
-    let localRoot = coda_harness::validateCodingDirectory(&request.directory).map_err(|_| bad("工程目录须是存在的本机绝对路径"))?;
+    let localRoot = coda_local_kernel::validateCodingDirectory(&request.directory).map_err(|_| bad("工程目录须是存在的本机绝对路径"))?;
     let toolkit = control.toolkits.harness();
     let (grant, token) = toolkit
         .grants()

@@ -5,7 +5,7 @@
 //! - `dsh`：`dsh` 入口（登记、换令牌、事件流、上报、生成）与面向 `AcpHub` 的 `DshModelHost` 实现；
 //! - `codex`：`codex` 入口（OpenAI Responses `POST /codex/v1/responses` 流式 SSE 转换）与面向 `CodexHub` 的 `CodexModelHost` 实现；
 //! - `catalog`：模型目录（与 `/api/ai/models` 同源）；`inputs`：按工程目录得出授权输入；
-//! - `request` / `generate` / `failure`：dsh 请求到内核 `ModelRequest`、流式分片回写与错误映射。
+//! - `request` / `generate` / `failure`：dsh 请求到内核 `ModelRequest`、流式分片回写与错误映射；`retry`：两个入口共用的重试与提示。
 //!
 //! 不是 WebView 入口、不挂任何 `/api` 路由。
 #![allow(non_snake_case, non_upper_case_globals)]
@@ -17,6 +17,7 @@ mod failure;
 mod generate;
 mod inputs;
 mod request;
+mod retry;
 mod server;
 
 pub use dsh::ModelBridge;

@@ -29,7 +29,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
-pub(super) use crate::settings::harnessProjectKey;
+pub(super) use crate::settings::{harnessKernelKey, harnessProjectKey};
 
 static defaultWorkPrompt: LazyLock<String> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/workPrompt.json")))
@@ -250,7 +250,7 @@ fn checkKernelChange(
 }
 
 /// 按会话写入单聊内核，供电脑本机主人和已批准的 Bot 设备共用。返回写入后的完整选择表。
-#[cfg(feature = "harness")]
+#[cfg(all(feature = "localKernel", any(feature = "bot", feature = "harness")))]
 pub(crate) async fn saveBotKernel(control: &Control, file: &str, kernel: &str) -> Result<Value, Fail> {
     let host = control.desktopHost.clone();
     if !control.nativeBot || host.isMobile() {
@@ -297,38 +297,6 @@ pub(crate) async fn saveBotKernel(control: &Control, file: &str, kernel: &str) -
     .map_err(storeFail)
 }
 
-#[cfg(feature = "harness")]
-const permissionModes: [&str; 3] = ["auto", "ask", "full"];
-
-/// 所有 Coda 共用的权限模式，未知值按默认的「自动」。
-#[cfg(feature = "harness")]
-pub(crate) fn permissionMode(control: &Control) -> Result<String, Fail> {
-    let map = control.settings.read().map_err(|_| super::unavailable())?;
-    let mode = map.get("settings").and_then(|s| s["botPermissionMode"].as_str());
-    Ok(mode.filter(|m| permissionModes.contains(m)).unwrap_or("auto").to_owned())
-}
-
-/// 已批准的 Harness 设备切换权限模式（HD-D11），下一次工具调用生效。
-#[cfg(feature = "harness")]
-pub(crate) async fn savePermissionMode(control: &Control, mode: &str) -> Result<String, Fail> {
-    if !permissionModes.contains(&mode) {
-        return Err(TurnError::bad("权限模式无效").into());
-    }
-    let store = control.settings.clone();
-    let mode = mode.to_owned();
-    tokio::task::spawn_blocking(move || {
-        store.update(|map| {
-            let settings = map.entry("settings").or_insert_with(|| json!({}));
-            let fields = settings.as_object_mut().ok_or_else(|| StoreError::bad("设置格式无效"))?;
-            fields.insert("botPermissionMode".into(), json!(mode));
-            Ok(mode.clone())
-        })
-    })
-    .await
-    .map_err(|_| super::unavailable())?
-    .map_err(storeFail)
-}
-
 async fn saveSettings(
     control: &Control,
     caller: &Caller,
@@ -345,7 +313,7 @@ async fn saveSettings(
     }
     let source = caller.source.clone();
     let host = control.desktopHost.clone();
-    let canPickKernel = cfg!(feature = "harness") && control.nativeBot && !host.isMobile()
+    let canPickKernel = cfg!(feature = "localKernel") && control.nativeBot && !host.isMobile()
         && guard::strictLocalWith(caller, "仅限桌面本机切换内核").is_ok() && !caller.agentOperation;
     let localOwner = caller.allowLocalCustom();
     let store = control.settings.clone();
@@ -448,13 +416,15 @@ async fn saveSettings(
                 .unwrap_or(Value::Null);
 
             if !localOwner {
-                if let Some(stores) = next.get_mut("stores").and_then(Value::as_object_mut) {
-                    stores.remove(harnessProjectKey);
-                }
-                if let Some(value) = currentStored.get("stores").and_then(|s| s.get(harnessProjectKey)) {
-                    let stores = next.entry("stores").or_insert_with(|| json!({}));
-                    let fields = stores.as_object_mut().ok_or_else(|| StoreError::forbidden("工程列表只能在电脑上修改"))?;
-                    fields.insert(harnessProjectKey.to_owned(), value.clone());
+                for key in [harnessProjectKey, harnessKernelKey] {
+                    if let Some(stores) = next.get_mut("stores").and_then(Value::as_object_mut) {
+                        stores.remove(key);
+                    }
+                    if let Some(value) = currentStored.get("stores").and_then(|s| s.get(key)) {
+                        let stores = next.entry("stores").or_insert_with(|| json!({}));
+                        let fields = stores.as_object_mut().ok_or_else(|| StoreError::forbidden("工程列表与默认内核只能在电脑上修改"))?;
+                        fields.insert(key.to_owned(), value.clone());
+                    }
                 }
                 for key in ["harness", "botPermissionMode"] {
                     if let Some(value) = currentStored.get(key) {

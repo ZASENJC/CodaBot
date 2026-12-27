@@ -117,7 +117,7 @@ export function resolveToolLane(
       return "execute";
     case "memory":
     case "othermemory":
-      if (["save", "write", "update", "delete", "forget", "pin", "unpin", "archive", "consolidate"].includes(action)) return "edit";
+      if (["add", "save", "write", "update", "invalidate", "delete", "forget", "pin", "unpin", "archive", "consolidate"].includes(action)) return "edit";
       return "search";
     default:
       if (leaf.startsWith("vps")) {

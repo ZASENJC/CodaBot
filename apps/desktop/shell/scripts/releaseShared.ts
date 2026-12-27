@@ -20,7 +20,7 @@ export function buildEnvironment(): NodeJS.ProcessEnv {
     "CODA_UPDATE_S3_SECRET_ACCESS_KEY", "CODA_UPDATE_GITHUB_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
     "AWS_SESSION_TOKEN", "DEEPSEEK_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"]) env[name] = "";
   // 与 tauri build（tauri.conf.json 的 minimumSystemVersion）保持同一 MACOSX_DEPLOYMENT_TARGET，
-  // 避免 codaUpdate / pack / packCli 与 tauri build 之间反复失效 ring / zstd-sys 缓存。
+  // 避免 codaUpdate / pack 与 tauri build 之间反复失效 ring / zstd-sys 缓存。
   if (process.platform === "darwin" && !env.MACOSX_DEPLOYMENT_TARGET?.trim()) {
     env.MACOSX_DEPLOYMENT_TARGET = macDeploymentTarget;
   }
@@ -51,7 +51,7 @@ export function productReleaseDir(target: TargetName, version: string, product: 
     ? join(projectDir, "build/desktop/releases", target, version)
     : join(projectDir, "build/desktop/releases", product, target, version);
 }
-// 发布暂存目录：模块包、远端助手、CLI 签名与 SHA256SUMS 都放这里；selfBuild.ts 提前构建与 publishRelease.ts 共用。
+// 发布暂存目录：模块包、远端助手与 SHA256SUMS 都放这里；selfBuild.ts 提前构建与 publishRelease.ts 共用。
 export function publishStagingDir(version: string, product: DesktopAppProduct = resolveDesktopProduct()) {
   return join(projectDir, "build/desktop/publish", product === "bot" ? version : `${product}-${version}`);
 }

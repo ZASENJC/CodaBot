@@ -70,7 +70,7 @@
           </div>
         </div>
 
-        <!-- 任务清单更新（agy update_steps / TodoWrite） -->
+        <!-- 任务清单更新（update_steps / TodoWrite / update_plan 等） -->
         <ul v-if="planSteps.length" class="stepPlanList">
           <li v-for="(step, idx) in planSteps" :key="idx" class="stepPlanItem" :data-status="step.status">
             <icon-circle-check-filled v-if="step.status === 'done' || step.status === 'completed'" class="stepPlanIcon done" :size="14" aria-hidden="true" />
@@ -92,11 +92,11 @@
           :agentId="agentId"
           :meta="subagentMeta"
           :directory="directory"
-          :remoteFiles="Boolean(subagentSlot)"
+          :remoteFiles="subagentSlot?.remoteFiles"
           :truncated="subagentTask?.truncated"
           :loadFull="subagentSlot?.loadResult ? () => subagentSlot!.loadResult!(tool.toolCallId) : undefined" />
 
-        <!-- 提问（agy 的 ask_question）：问题与选项，回答在输出里 -->
+        <!-- 提问：问题与选项，回答在输出里 -->
         <ol v-if="questions.length" class="questionList">
           <li v-for="(item, index) in questions" :key="index" class="questionItem">
             <span class="questionText">{{ item.question }}<span v-if="item.multi" class="questionHint">可多选</span></span>
@@ -138,9 +138,9 @@
 
         <!-- 其余工具：参数与输出 -->
         <template v-if="!terminal && !subagentInfo">
-          <div v-if="!diffs.length && !questions.length && !planSteps.length && hasArgs(tool.args)" class="dataBlock">
+          <div v-if="!questions.length && !planSteps.length && hasArgs(shownArgs)" class="dataBlock">
             <span class="dataLabel" data-quote-skip="1">参数</span>
-            <pre class="dataPre" tabindex="0" aria-label="工具参数">{{ formatJson(tool.args) }}</pre>
+            <pre class="dataPre" tabindex="0" aria-label="工具参数">{{ formatJson(shownArgs) }}</pre>
           </div>
           <!-- 改动已经显示在上面，成功时的回执不再重复 -->
           <div v-if="tool.output && !planSteps.length && (!diffs.length || state === 'failed')" class="dataBlock">
@@ -207,7 +207,7 @@ const props = defineProps<{
   inTimeline?: boolean;
   /** 仅渲染展开详情体（嵌在步骤列表里时行头已由列表渲染）。 */
   bodyOnly?: boolean;
-  /** 步骤列表里已算好的这一步：停在半路的状态、`codex` 由后续调用带回的子代理结果，这次调用自身都没有。 */
+  /** 步骤列表里已算好的这一步：停在半路的状态这次调用自身没有。 */
   step?: AcpTrajectoryStep;
 }>();
 const emit = defineEmits<{
@@ -215,6 +215,7 @@ const emit = defineEmits<{
   openImage: [payload: { src: string; title: string }];
 }>();
 const { components: { imageGenCard } } = useHost();
+const subagentSlot = inject(subagentSlotKey, null);
 
 const state = computed(() => toolState(props.tool.status));
 const running = computed(() => (props.step?.status ?? state.value) === "running");
@@ -223,10 +224,16 @@ const imageGenRatio = computed(() => imageGenAspectRatio(props.tool));
 const imageGenLabel = computed(() => imageGenStatus(props.tool));
 const icon = computed(() => toolIcon(props.tool));
 const label = computed(() => toolLabel(props.tool));
-const target = computed(() => toolTargetInfo(props.tool, props.directory));
+const target = computed(() => toolTargetInfo(props.tool, props.directory, subagentSlot?.nameOf));
 const terminal = computed(() => isTerminalTool(props.tool) && !props.tool.diffs?.length);
 const command = computed(() => terminalCommand(props.tool) || (props.tool.title !== props.tool.name ? props.tool.title : ""));
 const diffs = computed(() => (props.tool.diffs ?? []).map(diffView));
+/** 有改动预览时参数里只剩改名的目标还没显示。 */
+const shownArgs = computed(() => {
+  if (!diffs.value.length) return props.tool.args;
+  const moves = (props.tool.args as { moves?: unknown } | null | undefined)?.moves;
+  return moves ? { moves } : undefined;
+});
 const totals = computed(() => diffTotals([props.tool]));
 const questions = computed(() => questionItems(props.tool));
 const planSteps = computed(() => planEntriesFromTool(props.tool));
@@ -265,7 +272,6 @@ const shownOutput = computed(() => outputText.value.slice(hiddenChars.value));
 function showTail({ el }: VNode) {
   if (hiddenChars.value) (el as HTMLElement).scrollTop = (el as HTMLElement).scrollHeight;
 }
-const subagentSlot = inject(subagentSlotKey, null);
 const agentId = computed(() => subagentSlot?.agentOf(props.tool.toolCallId));
 const subagentTask = computed(() => subagentSlot?.taskOf(props.tool.toolCallId));
 const subagentRunning = computed(() => {

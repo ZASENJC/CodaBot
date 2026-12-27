@@ -13,7 +13,7 @@ mod run;
 pub(crate) mod talk;
 
 pub use host::{LinkCommandReview, LinkFuture, LinkHost, LinkJudgement, LinkReviewRequest, LinkRunOutcome, LinkRunRequest};
-pub use talk::{LinkTurnOutcome, LinkTurnStart};
+pub use talk::{LinkTurnOutcome, LinkTurnStart, letterPrefix};
 
 use super::api::Event;
 use super::helper::HelperSession;
@@ -356,7 +356,7 @@ impl RemoteHub {
         *self.link.host.write() = Some(host);
     }
 
-    pub(crate) async fn hostAlias(&self, hostId: &str) -> String {
+    pub async fn hostAlias(&self, hostId: &str) -> String {
         self.hosts.get(hostId).await.map(|h| h.alias).unwrap_or_else(|_| hostId.to_owned())
     }
 

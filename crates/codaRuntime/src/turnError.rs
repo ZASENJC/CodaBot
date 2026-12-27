@@ -329,8 +329,7 @@ pub fn historyError(err: KernelError) -> TurnError {
     let (status, message) = match err.0 {
         "ENOENT" => (404, "会话不存在"),
         "UNKNOWN_LEAF" => (404, "所选会话分支不存在"),
-        "INVALID_DELETE_TARGET" | "INVALID_REWIND_TARGET" | "INVALID_FORK_TARGET"
-        | "INVALID_RESEND_TARGET" => (400, "消息不在当前对话中，请重新打开对话"),
+        "INVALID_DELETE_TARGET" | "INVALID_RESEND_TARGET" => (400, "消息不在当前对话中，请重新打开对话"),
         "EINVAL" | "INVALID_SESSION_DIRECTORY" | "INVALID_SESSION_FILE" | "ENOTDIR" => {
             (400, "会话文件无效")
         }

@@ -4,10 +4,12 @@
 //! 每个路由（含 GET 与事件流）都先过 `devicePolicy`，再过严格本机守卫 `guard::strictLocal`。
 mod helperFetch;
 mod link;
+mod linkTurn;
 mod secrets;
 mod toolkit;
 
 pub(super) use link::RuntimeLinkHost;
+pub(super) use linkTurn::ownerTurn;
 pub(super) use secrets::VaultSecrets;
 
 use super::{Caller, Control, Fail, Out, guard};
@@ -146,6 +148,7 @@ pub(super) enum Op {
     LinkResume,
     LinkStopRun,
     LinkDeleteMessage,
+    LinkDeliver,
 }
 
 /// 路径已被 `Route::lookup` 转成小写，主机、终端与事件流标识只含小写字母、数字、`-` 与 `_`。
@@ -299,6 +302,7 @@ impl Op {
             "linkresume" => Self::LinkResume,
             "linkstoprun" => Self::LinkStopRun,
             "linkdeletemessage" => Self::LinkDeleteMessage,
+            "linkdeliver" => Self::LinkDeliver,
             _ => return None,
         })
     }
@@ -710,6 +714,10 @@ pub(super) async fn handle(
         Op::LinkConfigSet => {
             let config: coda_harness::remote::linkApi::LinkConfig = required(op, parts, body).await?;
             data(&hub.linkSetConfig(config).await.map_err(remoteFail)?)
+        }
+        Op::LinkDeliver => {
+            let request: linkTurn::DeliverRequest = required(op, parts, body).await?;
+            linkTurn::deliver(control, &hub, &idAt(parts, 2)?, request).await
         }
         Op::ToolkitApprovals => data(&hub.toolkitApprovals().list()),
         Op::ToolkitApprove => {

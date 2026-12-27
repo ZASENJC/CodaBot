@@ -64,6 +64,19 @@ struct HarnessRelay {
         try await renewing { try await api.stream(.harnessRelayEvents, scope.envelope($0, .events), event: event) }
     }
 
+    /// Science 单聊同样按设备签名，与接力共用凭据（externalKernelDesign §7）。
+    func signed(_ endpoint: Endpoint, _ body: Record) async throws -> Record {
+        try await renewing { try await api.json(endpoint, Self.stamped(body, $0)) }
+    }
+    func signedStream(_ endpoint: Endpoint, _ body: Record, event: @escaping (Record) throws -> Void) async throws {
+        try await renewing { try await api.stream(endpoint, Self.stamped(body, $0), event: event) }
+    }
+    private static func stamped(_ body: Record, _ ticket: String) -> Record {
+        var fields = body
+        fields["ticket"] = ticket
+        return fields
+    }
+
     /// 凭据失效时电脑在执行前就拒绝，换新后重试一次不会重复操作。
     private func renewing<T>(_ run: (String) async throws -> T) async throws -> T {
         let used = pass.value
@@ -74,11 +87,12 @@ struct HarnessRelay {
     }
 }
 
-/// 工程会话的内核（HD-D4）：本机四个内核，以及在远程主机终端里运行的 TUI（HD2）。
+/// 工程会话的内核（HD-D4）：本机三个内核，以及在远程主机终端里运行的 TUI（HD2）。
+/// `coda` 只用来列出以前的会话，能查看和整理，不能再选（externalKernelDesign §4.1）。
 enum HarnessKernel: String, CaseIterable {
     case coda, agy, dsh, codex, claudeCode, tuiCodex, tuiAgy
 
-    static let local: [HarnessKernel] = [.coda, .agy, .dsh, .codex]
+    static let local: [HarnessKernel] = [.agy, .dsh, .codex]
     static let remote: [HarnessKernel] = [.claudeCode, .tuiCodex, .tuiAgy]
     var isRemote: Bool { Self.remote.contains(self) }
     /// 接力请求里的 `vendor`：远程 TUI 统一为 `tui`。
@@ -114,6 +128,55 @@ enum HarnessKernel: String, CaseIterable {
     }
 
     var shortName: String { self == .dsh ? "DeepSeek" : name }
+}
+
+/// 电脑上的内核状态与默认选择，Harness 新建窗口与 Science 单聊共用。
+struct KernelList {
+    enum Problem: String {
+        case missing = "未安装", signedOut = "需登录"
+    }
+    private let rows: [String: Record]
+    /// 电脑上 Harness 与 Science 的默认内核，没设过或电脑版本较旧时为空。
+    let harness: HarnessKernel?
+    let science: HarnessKernel?
+
+    @MainActor
+    static func load(_ relay: HarnessRelay) async throws -> KernelList {
+        KernelList(try await relay.call(.global, .kernels))
+    }
+
+    private init(_ reply: Record) {
+        rows = Dictionary(reply.rows("kernels").map { ($0.text("vendor"), $0) }, uniquingKeysWith: { a, _ in a })
+        harness = HarnessKernel(rawValue: reply.text("default"))
+        science = HarnessKernel(rawValue: reply.text("science"))
+    }
+
+    /// 本机内核不可用时说明原因；远程 TUI 始终可选（远端 CLI 是否装好在开始时才知道）。
+    func problem(_ kernel: HarnessKernel) -> Problem? {
+        if kernel.isRemote { return nil }
+        guard kernel != .coda, let info = rows[kernel.rawValue], info.flag("available") else { return .missing }
+        return info.text("auth") == "authRequired" ? .signedOut : nil
+    }
+
+    var usable: [HarnessKernel] { HarnessKernel.local.filter { problem($0) == nil } }
+
+    /// 依次看给出的选择；都不能用时，只有一个可用内核就用它，否则由用户点选。
+    func pick(_ wanted: [HarnessKernel?]) -> HarnessKernel? {
+        if let found = wanted.compactMap({ $0 }).first(where: { problem($0) == nil }) { return found }
+        return usable.count == 1 ? usable[0] : nil
+    }
+
+    func methods(_ kernel: HarnessKernel) -> [Record] { rows[kernel.rawValue]?.rows("authMethods") ?? [] }
+    func supports(_ kernel: HarnessKernel, _ feature: String) -> Bool { rows[kernel.rawValue]?.flag(feature) == true }
+
+    /// 电脑已移除 Coda 内核：以前的会话可以换内核继续。旧版电脑接不上旧对话，不提供。
+    var codaRemoved: Bool { rows[HarnessKernel.coda.rawValue]?.flag("available") == false }
+}
+
+/// 换内核继续时接着的那段以前的 Coda 会话。
+struct OldSession {
+    let file: String
+    let title: String
 }
 
 /// 把矢量品牌图缩到按钮里用的尺寸，保留模板着色。
@@ -216,7 +279,8 @@ func kernelSettingsMenu(_ kernel: HarnessKernel, options: [AcpOption], settings:
                            options: .singleSelection, children: mode.menu(choose: choose)))
     }
     for extra in options where !extra.isModel && !extra.isEffort && !extra.isMode {
-        rows.append(UIMenu(title: extra.name, subtitle: extra.currentName.nilIfEmpty, image: icon("slider.horizontal.3"),
+        rows.append(UIMenu(title: extra.name, subtitle: extra.currentName.nilIfEmpty,
+                           image: icon(extra.id == KernelDesk.planOption ? "list.bullet.clipboard" : "slider.horizontal.3"),
                            options: .singleSelection, children: extra.menu(choose: choose)))
     }
     if kernel == .agy, settings["sandbox"] != nil {
@@ -363,7 +427,7 @@ struct AcpOption {
     }
 }
 
-/// Coda 内核的思考强度，档位与桌面滑块同一份。
+/// 思考强度的档位与名称，与桌面滑块同一份。
 enum HarnessEffort {
     static let order = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
     private static let labels = ["off": "关闭", "minimal": "最小", "low": "低", "medium": "中", "high": "高",
@@ -830,8 +894,8 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         shown = SessionCache.list(relay, directory)?.revision ?? ""
         let item = { [self] (row: Record) -> Item? in
             guard let kernel = HarnessKernel(rawValue: row.text("kernel")) else { return nil }
-            let when = Activity.when(row.text("modified"))
-            let detail = kernel.isRemote ? ["远程", when].filter { !$0.isEmpty }.joined(separator: " · ") : when
+            let mark = kernel.isRemote ? "远程" : kernel == .coda ? "只能查看" : ""
+            let detail = [mark, Activity.when(row.text("modified"))].filter { !$0.isEmpty }.joined(separator: " · ")
             return Item(row.text("title", "新对话"), detail, symbol: kernel.logoName,
                         id: key(row)) { [weak self] in self?.open(row, kernel) }
         }
@@ -887,7 +951,7 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         let archived = row.flag("archived")
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIMenuElement] = []
-            if kernel == .coda || kernel == .codex || kernel.isRemote {
+            if kernel != .agy {
                 items.append(touchAction(title: "重命名", image: icon("pencil")) { _ in self?.rename(row, kernel) })
             }
             items.append(touchAction(.selection, title: archived ? "恢复" : "归档",
@@ -991,22 +1055,23 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
 }
 
 /// 新建窗口（HD-D4、HD-D5）：选位置、内核、模型、思考强度和权限，点「开始」进入对话。
-/// 本机外部内核的模型目录来自会话，选中时由电脑预建会话并由本机控制，取消或换内核即关闭。
+/// 内核先看这个工程上次用的，再跟随电脑的默认；都没有又有几个可用时由用户点选。
+/// 本机内核的模型目录来自会话，选中时由电脑预建会话并由本机控制，取消或换内核即关闭。
 /// 远程 TUI 在所选主机与目录开终端，模型和强度作为启动参数。
+/// `origin` 是换内核继续的旧会话，只能选本机内核，第一条消息由电脑附上那段对话。
 private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     private let relay: HarnessRelay
     private let directory: String
+    private let origin: OldSession?
     private let started: (UIViewController) -> Void
-    private var kernel: HarnessKernel
-    private var available: [String: Record] = [:]
+    private var kernel: HarnessKernel?
+    private var kernels: KernelList?
+    /// 正在读取电脑上的内核状态。
+    private var listing = true { didSet { refresh() } }
     private var control: SessionControl?
     private var snapshot: Record = [:]
     private var options: [AcpOption] = []
     private var settings: Record = [:]
-    private var models: [ClientModel] = []
-    private var codaModel = ""
-    private var codaEffort = ""
-    private var codaMode = ""
     private var hosts: [Record] = []
     private var hostId = ""
     private var tuiModel = ""
@@ -1023,6 +1088,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     private let place = UISegmentedControl(items: ["本机", "远程"])
     private let kernelRow = UIStackView()
     private var tiles: [KernelTile] = []
+    private let hint = UILabel()
     private let hostButton = UIButton(type: .system)
     private let cwdField = UITextField()
     private let modelButton = UIButton(type: .system)
@@ -1036,13 +1102,15 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     private let startButton = UIButton(configuration: .filled())
     private let spinner = UIActivityIndicatorView(style: .medium)
 
-    init(_ relay: HarnessRelay, directory: String, started: @escaping (UIViewController) -> Void) {
+    init(_ relay: HarnessRelay, directory: String, continuing origin: OldSession? = nil,
+         started: @escaping (UIViewController) -> Void) {
         self.relay = relay
         self.directory = directory
+        self.origin = origin
         self.started = started
-        kernel = HarnessMemory.kernel(relay.api, directory) ?? .coda
         super.init(nibName: nil, bundle: nil)
-        title = "新建会话"
+        title = origin == nil ? "新建会话" : "换内核继续"
+        kernel = remembered
     }
     required init?(coder: NSCoder) { nil }
 
@@ -1068,14 +1136,21 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -20)
         ])
-        place.selectedSegmentIndex = kernel.isRemote ? 1 : 0
+        place.selectedSegmentIndex = kernel?.isRemote == true ? 1 : 0
         place.addAction(UIAction { [weak self] _ in self?.switchPlace() }, for: .valueChanged)
+        place.isHidden = origin != nil
         stack.addArrangedSubview(place)
         kernelRow.axis = .horizontal
         kernelRow.distribution = .fillEqually
         kernelRow.spacing = 8
         stack.addArrangedSubview(kernelRow)
-        stack.setCustomSpacing(20, after: kernelRow)
+        hint.font = .preferredFont(forTextStyle: .footnote)
+        hint.adjustsFontForContentSizeCategory = true
+        hint.textColor = .secondaryLabel
+        hint.textAlignment = .center
+        hint.numberOfLines = 0
+        stack.addArrangedSubview(hint)
+        stack.setCustomSpacing(20, after: hint)
         hostRow = row("主机", hostButton)
         stack.addArrangedSubview(hostRow)
         cwdField.placeholder = "远端目录的绝对路径"
@@ -1114,7 +1189,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         navigationItem.rightBarButtonItem = progress
         buildTiles()
         loadKernels()
-        select(kernel, initial: true)
+        if let kernel { select(kernel, initial: true) } else { refresh() }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -1161,6 +1236,15 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
 
     private var remote: Bool { place.selectedSegmentIndex == 1 }
 
+    /// 这个工程上次用的内核。以前的 Coda 不再算数，旧会话只能交给本机内核。
+    private var remembered: HarnessKernel? {
+        guard let last = HarnessMemory.kernel(relay.api, directory), last != .coda, origin == nil || !last.isRemote else { return nil }
+        return last
+    }
+    private var preferred: HarnessKernel? {
+        kernels?.harness.flatMap { origin == nil || !$0.isRemote ? $0 : nil }
+    }
+
     private func buildTiles() {
         for tile in tiles { tile.removeFromSuperview() }
         tiles = (remote ? HarnessKernel.remote : HarnessKernel.local).map { item in
@@ -1175,34 +1259,43 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         TouchFeedback.play(.selection)
         buildTiles()
         let list = remote ? HarnessKernel.remote : HarnessKernel.local
-        let saved = HarnessMemory.kernel(relay.api, directory)
-        let next = saved.flatMap { list.contains($0) ? $0 : nil } ?? list[0]
-        select(problem(next) == nil ? next : list[0], initial: true)
+        let wanted = [remembered, preferred].compactMap { $0 }.filter { list.contains($0) }
+        if remote { select(wanted.first ?? list[0], initial: true) }
+        else if let next = kernels == nil ? wanted.first : kernels?.pick(wanted) { select(next, initial: true) }
+        else { unselect() }
     }
 
+    /// 读不到状态时各内核都当作可选，能不能用由开始时的结果说明。
     private func loadKernels() {
         Task { [weak self, relay] in
-            guard let list = try? await relay.call(.global, .kernels).rows("kernels"), let self else { return }
-            available = Dictionary(list.map { ($0.text("vendor"), $0) }, uniquingKeysWith: { a, _ in a })
-            if problem(kernel) != nil { select(.coda) } else { refresh() }
+            let list = try? await KernelList.load(relay)
+            guard let self, !launched, !closed else { return }
+            kernels = list
+            listing = false
+            if let kernel, problem(kernel) == nil { return }
+            if let next = list?.pick([remembered, preferred]) { select(next, initial: true) } else { unselect() }
         }
     }
 
-    /// 本机内核不可用时说明原因；Coda 和远程 TUI 始终可选（远端 CLI 是否装好在开始时才知道）。
-    private func problem(_ item: HarnessKernel) -> String? {
-        guard item != .coda, !item.isRemote, let info = available[item.rawValue] else { return nil }
-        if !info.flag("available") { return "未安装" }
-        return info.text("auth") == "authRequired" ? "需登录" : nil
-    }
+    private func problem(_ item: HarnessKernel) -> KernelList.Problem? { kernels?.problem(item) }
 
     private func tap(_ item: HarnessKernel) {
-        if problem(item) == "需登录" { login(item) } else { select(item) }
+        if problem(item) == .signedOut { login(item) } else { select(item) }
+    }
+
+    /// 本机没有可用内核时说明怎么办；换内核继续时说明会带上哪段对话。
+    private var guide: String? {
+        if !remote, let kernels, kernels.usable.isEmpty {
+            return HarnessKernel.local.contains { kernels.problem($0) == .signedOut }
+                ? "点按需要登录的内核完成登录" : "请先在电脑的「设置 → 本机内核」安装一个内核"
+        }
+        return origin.map { "第一条消息会附上「\($0.title)」的对话记录" }
     }
 
     /// 内核登录（HD-D11）：需要浏览器的步骤在电脑上打开；设备码流程把验证码和网址交给手机。
     private func login(_ item: HarnessKernel) {
         guard !launched else { return }
-        let methods = available[item.rawValue]?.rows("authMethods") ?? []
+        let methods = kernels?.methods(item) ?? []
         guard !methods.isEmpty else {
             showError(ServiceError("请在电脑上登录 \(item.name)"))
             return
@@ -1251,12 +1344,12 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         Task { [weak self] in
             for _ in 0..<60 {
                 guard let self, viewIfLoaded?.window != nil, !launched else { return }
-                if let list = try? await relay.call(.global, .kernels).rows("kernels") {
-                    available = Dictionary(list.map { ($0.text("vendor"), $0) }, uniquingKeysWith: { a, _ in a })
+                if let list = try? await KernelList.load(relay) {
+                    kernels = list
                     refresh()
                     if problem(item) == nil {
                         TouchFeedback.play(.success)
-                        if !kernel.isRemote { select(item) }
+                        if kernel?.isRemote != true { select(item) }
                         return
                     }
                 }
@@ -1274,20 +1367,14 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             place.selectedSegmentIndex = item.isRemote ? 1 : 0
             buildTiles()
         }
-        kernel = item
-        generation = UUID()
-        options = []
-        settings = [:]
-        snapshot = [:]
-        refresh()
+        reset(to: item)
         let token = generation
         loading += 1
         performTask { [weak self] in
             guard let self else { return }
             defer { loading -= 1 }
             do {
-                if item == .coda { try await prepareCoda(token) }
-                else if item.isRemote { try await prepareRemote(token) }
+                if item.isRemote { try await prepareRemote(item, token) }
                 else { try await prepareDraft(item, token) }
             } catch {
                 if token == generation {
@@ -1300,26 +1387,23 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         }
     }
 
-    private func prepareCoda(_ token: UUID) async throws {
-        let list = try await relay.api.models(includeCustom: true)
-        guard token == generation else { return }
-        models = list
-        let saved = HarnessMemory.choices(.coda, relay.api, directory)
-        if codaModel.isEmpty || !list.contains(where: { $0.modelId == codaModel }) {
-            codaModel = list.first { $0.modelId == saved["model"] }?.modelId ?? list.first?.modelId ?? ""
-        }
-        let levels = HarnessEffort.levels(list.first { $0.modelId == codaModel }?.reasoningLevels)
-        codaEffort = levels.contains(saved["effort"] ?? "") ? saved["effort"] ?? "" : ""
-        if codaMode.isEmpty {
-            let mode = try? await CodaPermission.load(relay, directory)
-            guard token == generation else { return }
-            codaMode = mode ?? ""
-        }
-        if list.isEmpty { throw ServiceError("电脑账号没有可用模型") }
+    private func reset(to item: HarnessKernel?) {
+        kernel = item
+        generation = UUID()
+        options = []
+        settings = [:]
+        snapshot = [:]
+        refresh()
+    }
+
+    /// 还没有选定的内核：等用户点选，或先去装好、登录一个。
+    private func unselect() {
+        discard()
+        reset(to: nil)
     }
 
     /// 远程位置：主机列表与本工程在各主机上的默认目录；上次用过的主机和目录优先。
-    private func prepareRemote(_ token: UUID) async throws {
+    private func prepareRemote(_ kernel: HarnessKernel, _ token: UUID) async throws {
         if hosts.isEmpty {
             let scope = RelayScope(vendor: "tui", directory: directory, sessionId: "")
             let list = try await relay.call(scope, .hosts).rows("hosts")
@@ -1412,57 +1496,35 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         guard isViewLoaded else { return }
         for tile in tiles {
             let issue = problem(tile.kernel)
-            tile.show(selected: tile.kernel == kernel, problem: issue,
-                      enabled: (issue == nil || issue == "需登录") && !launched && !closed)
+            tile.show(selected: tile.kernel == kernel, problem: issue?.rawValue,
+                      enabled: issue != .missing && !launched && !closed)
         }
         let busy = loading > 0
-        busy ? spinner.startAnimating() : spinner.stopAnimating()
+        if busy || (listing && kernel == nil) { spinner.startAnimating() } else { spinner.stopAnimating() }
         place.isEnabled = !launched
-        hostRow.isHidden = !kernel.isRemote
-        cwdRow.isHidden = !kernel.isRemote
+        hint.text = guide
+        hint.isHidden = hint.text == nil
+        let remoteKernel = kernel?.isRemote == true
+        hostRow.isHidden = !remoteKernel
+        cwdRow.isHidden = !remoteKernel
         defer {
             if let sheet = navigationController?.sheetPresentationController {
                 sheet.animateChanges { sheet.invalidateDetents() }
             }
         }
-        let ready: Bool
-        switch kernel {
-        case .coda: ready = !codaModel.isEmpty
-        case _ where kernel.isRemote: ready = !hostId.isEmpty && cwd.hasPrefix("/")
-        default: ready = control != nil
+        guard let kernel else {
+            modelRow.isHidden = true
+            effortRow.isHidden = true
+            permissionRow.isHidden = true
+            startButton.isEnabled = false
+            return
         }
+        let ready = remoteKernel ? !hostId.isEmpty && cwd.hasPrefix("/") : control != nil
         startButton.isEnabled = !busy && !launched && ready
-        if kernel == .coda { refreshCoda(busy) }
-        else if kernel.isRemote { refreshRemote(busy) }
-        else { refreshDraft(busy) }
+        if remoteKernel { refreshRemote(kernel, busy) } else { refreshDraft(kernel, busy) }
     }
 
-    private func refreshCoda(_ busy: Bool) {
-        let model = models.first { $0.modelId == codaModel }
-        modelRow.isHidden = false
-        setChoice(modelButton, model?.label ?? (busy ? "…" : "选择模型"), image: ModelIcon.image(for: codaModel))
-        modelButton.menu = UIMenu(children: ModelMenu.choices(models, selected: codaModel) { [weak self] id in
-            guard let self else { return }
-            codaModel = id
-            if !HarnessEffort.levels(models.first { $0.modelId == id }?.reasoningLevels).contains(codaEffort) { codaEffort = "" }
-            refresh()
-        })
-        modelButton.isEnabled = !models.isEmpty
-        let levels = HarnessEffort.levels(model?.reasoningLevels)
-        effortRow.isHidden = levels.isEmpty
-        setChoice(effortButton, HarnessEffort.label(codaEffort))
-        effortButton.menu = effortMenu(levels, current: codaEffort) { [weak self] level in self?.codaEffort = level }
-        effortButton.isEnabled = true
-        permissionRow.isHidden = codaMode.isEmpty
-        setChoice(permissionButton, CodaPermission.label(codaMode))
-        permissionButton.menu = UIMenu(title: "所有 Coda 会话共用", children: CodaPermission.choices(codaMode, relay, directory, from: self) { [weak self] mode in
-            self?.codaMode = mode
-            self?.refresh()
-        })
-        permissionButton.isEnabled = !busy
-    }
-
-    private func refreshRemote(_ busy: Bool) {
+    private func refreshRemote(_ kernel: HarnessKernel, _ busy: Bool) {
         let host = hosts.first { $0.text("hostId") == hostId }
         setChoice(hostButton, host?.text("alias") ?? (busy ? "…" : "选择主机"), image: icon("server.rack"))
         hostButton.menu = UIMenu(options: .singleSelection, children: hosts.map { item in
@@ -1512,7 +1574,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         })
     }
 
-    private func refreshDraft(_ busy: Bool) {
+    private func refreshDraft(_ kernel: HarnessKernel, _ busy: Bool) {
         let choose: (String, String) -> Void = { [weak self] id, value in self?.configure(["configId": id, "value": value]) }
         let model = options.first(where: \.isModel)
         modelRow.isHidden = false
@@ -1545,25 +1607,9 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     }
 
     private func start() {
-        guard !launched, loading == 0 else { return }
-        if kernel == .coda {
-            guard !codaModel.isEmpty else { return }
-            let model = codaModel, effort = codaEffort
-            loading += 1
-            performTask { [weak self] in
-                guard let self else { return }
-                defer { loading -= 1 }
-                let made = try await relay.call(RelayScope(vendor: "coda", directory: directory, sessionId: ""), .create)
-                guard let id = made.text("sessionId").nilIfEmpty else { throw ServiceError("电脑未创建会话") }
-                guard !launched, !closed, kernel == .coda else { return }
-                HarnessMemory.save(["model": model, "effort": effort], .coda, relay.api, directory)
-                let scope = RelayScope(vendor: "coda", directory: directory, sessionId: id)
-                launch(CodingPage(relay, scope, title: made.text("title", "新对话"), kernel: .coda, model: model, effort: effort))
-            }
-            return
-        }
+        guard !launched, loading == 0, let kernel else { return }
         if kernel.isRemote {
-            startRemote()
+            startRemote(kernel)
             return
         }
         guard let control else { return }
@@ -1575,11 +1621,11 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         }
         HarnessMemory.save(saved, kernel, relay.api, directory)
         launch(CodingPage(relay, control.scope, title: snapshot.text("title", "新对话"), kernel: kernel,
-                          control: control, snapshot: snapshot))
+                          control: control, snapshot: snapshot, continuing: origin))
     }
 
-    private func startRemote() {
-        let item = kernel, host = hostId, path = cwd, model = tuiModel, effort = tuiEffort
+    private func startRemote(_ item: HarnessKernel) {
+        let host = hostId, path = cwd, model = tuiModel, effort = tuiEffort
         guard !host.isEmpty, path.hasPrefix("/") else { return }
         cwdField.resignFirstResponder()
         loading += 1
@@ -1606,7 +1652,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     private func launch(_ page: UIViewController) {
         launched = true
         control = nil
-        HarnessMemory.setKernel(kernel, relay.api, directory)
+        if let kernel { HarnessMemory.setKernel(kernel, relay.api, directory) }
         refresh()
         let started = started
         dismiss(animated: true) { started(page) }
@@ -1614,6 +1660,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
 }
 
 /// 接力会话（HD-D6、HD-D7）：打开即跟看，发送、答复或改设置时自动接管，电脑可随时收回。
+/// 以前的 Coda 会话只能查看（externalKernelDesign §4.1），底部换成「换内核继续」。
 private final class CodingPage: ConversationPage {
     override var compactSteps: Bool { true }
     let control: SessionControl
@@ -1623,7 +1670,6 @@ private final class CodingPage: ConversationPage {
     private var writerBusy = false
     private var waiting = false
     private var configuring = false
-    private var effort = ""
     private var options: [AcpOption] = []
     private var settings: Record = [:]
     private var connection = 0
@@ -1637,9 +1683,14 @@ private final class CodingPage: ConversationPage {
     private var plan: [Record] = []
     private var usage: Record = [:]
     private var agents: [Record] = []
-    /// 正在改写的用户消息：发送时从这条起重来。`draft` 是改写前输入框里的草稿。
-    private var rewriting: (entry: String, files: [Record], draft: String)?
-    /// dsh 回合中发送的消息：与桌面队列相同，回合结束后按顺序发出；发送失败或手动停止时暂停。
+    /// 接着哪段旧会话聊：随第一条消息带上，发出后清空。
+    private var origin: OldSession?
+    /// 旧会话里子代理的记录，只看不能接着聊。
+    private let child: Bool
+    /// 内核操作、目标与任务。
+    private lazy var desk = KernelDesk(control, kernel, page: self)
+    private var deciding = false
+    /// 旧版电脑上的 dsh 回合中不能追加输入：消息先排队，回合结束后按顺序发出；发送失败或手动停止时暂停。
     private var queue: [Queued] = [] { didSet { Self.queues[control.scope.sessionId] = queue.isEmpty ? nil : queue } }
     /// 离开对话页后仍保留未发出的消息，重新打开时先暂停，由用户决定是否继续。
     private static var queues: [String: [Queued]] = [:]
@@ -1654,15 +1705,14 @@ private final class CodingPage: ConversationPage {
     }
 
     init(_ relay: HarnessRelay, _ scope: RelayScope, title: String, kernel: HarnessKernel,
-         model: String = "", effort: String = "", control: SessionControl? = nil, snapshot: Record? = nil) {
+         control: SessionControl? = nil, snapshot: Record? = nil, continuing origin: OldSession? = nil, child: Bool = false) {
         self.control = control ?? SessionControl(relay, scope)
         self.kernel = kernel
-        let saved = kernel == .coda && effort.isEmpty ? HarnessMemory.choices(.coda, relay.api, scope.directory)["effort"] ?? "" : effort
-        self.effort = saved
+        self.origin = origin
+        self.child = child
         pendingView = snapshot
         super.init(relay.api)
         self.title = title
-        modelId = model
         if kernel != .coda { avatar = kernel.logoName }
         if let kept = Self.queues[scope.sessionId] {
             queue = kept
@@ -1684,7 +1734,9 @@ private final class CodingPage: ConversationPage {
         input = HarnessInput(page: self, directory: control.scope.directory)
         input.changed = { [weak self] in self?.updateActions() }
         input.relay = control.relay
-        input.commands = { [weak self] in try await self?.commandList() ?? [] }
+        input.commands = { [weak self] in self?.commandList() ?? [] }
+        desk.rename = { [weak self] in self?.rename() }
+        desk.open = { [weak self] id in self?.openFork(id, "分叉会话") }
         input.panels = { [weak self] in
             [touchAction(title: "Git 变更", image: icon("arrow.triangle.branch")) { [weak self] _ in
                 guard let self else { return }
@@ -1707,13 +1759,9 @@ private final class CodingPage: ConversationPage {
         }
         showControl()
         if kernel == .coda {
-            Task { [weak self] in
-                guard let list = try? await self?.api.models(includeCustom: true), let self else { return }
-                catalog = list
-                fitEffort()
-                showModel(modelId)
-                refreshHeading()
-            }
+            surface.isHidden = true
+            heading.isUserInteractionEnabled = false
+            if !child { offerContinue() }
         }
         if let pendingView { apply(pendingView) }
         refreshHeading()
@@ -1792,36 +1840,43 @@ private final class CodingPage: ConversationPage {
         setStatus(reason)
     }
 
+    /// 旧会话换内核继续：选好内核后另开一个会话，这段记录原样留着。旧版电脑接不上，不显示。
+    private func offerContinue() {
+        Task { [weak self, relay = control.relay] in
+            guard let list = try? await KernelList.load(relay), list.codaRemoved, let self else { return }
+            var config = UIButton.Configuration.glass()
+            config.title = "换内核继续"
+            config.image = icon("arrow.uturn.forward")
+            config.imagePadding = 8
+            config.cornerStyle = .capsule
+            config.buttonSize = .large
+            let button = UIButton(configuration: config)
+            button.addAction(touchAction { [weak self] _ in self?.continueElsewhere() }, for: .touchUpInside)
+            showFooter(button)
+        }
+    }
+
+    private func continueElsewhere() {
+        let old = OldSession(file: control.scope.sessionId, title: title?.nilIfEmpty ?? "旧对话")
+        sheet(NewSessionPage(control.relay, directory: control.scope.directory, continuing: old) { [weak self] page in
+            self?.push(page)
+        }, medium: true)
+    }
+
     /// 只读和断线写在标题上方；控制中只在右上角留「交还」。
     private func showControl() {
         guard isViewLoaded else { return }
         let items: [UIBarButtonItem] = control.active ? [moreItem, handBack] : [moreItem]
         heading.limit = headingLimit(in: self, icons: 1, handBack: control.active)
         navigationItem.rightBarButtonItems = items
-        let text = limited ? (writerBusy ? "其他进程正在写入 · 只读" : "只读") : notice
+        let text = kernel == .coda ? notice.nilIfEmpty ?? "以前的 Coda 会话，只能查看"
+            : limited ? (writerBusy ? "其他进程正在写入 · 只读" : "只读") : notice
         if navigationItem.prompt != text.nilIfEmpty { navigationItem.prompt = text.nilIfEmpty }
-    }
-
-    private func levels(_ model: String) -> [String] {
-        HarnessEffort.levels(catalog.first { $0.modelId == model }?.reasoningLevels)
-    }
-
-    /// 目录还没取到时保留选择，取到后去掉当前模型不支持的档位。
-    private func fitEffort() {
-        guard !catalog.isEmpty, !effort.isEmpty, !levels(modelId).contains(effort) else { return }
-        effort = ""
     }
 
     private func refreshHeading() {
         guard isViewLoaded else { return }
-        var model = "", level = ""
-        if kernel == .coda {
-            model = modelId.isEmpty ? "" : modelName(modelId)
-            level = effort.isEmpty ? "" : HarnessEffort.label(effort)
-        } else {
-            model = options.first(where: \.isModel)?.currentName ?? ""
-            level = options.first(where: \.isEffort)?.currentName ?? ""
-        }
+        let model = options.first(where: \.isModel)?.currentName ?? "", level = options.first(where: \.isEffort)?.currentName ?? ""
         applyHeading(heading, title: title ?? "编程会话", subtitle: [kernel.name, model, level].filter { !$0.isEmpty }.joined(separator: " · "))
     }
 
@@ -1832,7 +1887,7 @@ private final class CodingPage: ConversationPage {
         connected = true
         // 重连后的首个快照：断线提示作废。
         if initial, notice == "连接中断" { notice = "" }
-        limited = view.flag("readOnly")
+        limited = kernel == .coda || view.flag("readOnly")
         writerBusy = view.flag("writerBusy")
         if limited { control.release() }
         canWrite = !limited
@@ -1840,64 +1895,76 @@ private final class CodingPage: ConversationPage {
         title = view.text("title", title ?? "编程会话")
         busy = view.flag("running")
         lines = Line.history(view.rows("messages"))
-        for card in view.rows("cards") where !lines.contains(where: { $0.id == card.text("callId") }) {
-            lines.append(.prompt(card))
+        // 被拦下的操作只有 Codex 能放行，要在电脑上做，手机只说明。
+        if kernel == .codex {
+            for index in lines.indices where lines[index].notice == "guard" && lines[index].note == "error" { lines[index].name = "可在电脑上放行" }
         }
-        if !busy, let reason = view.text("error").nilIfEmpty {
+        // 内核已经在消息里写明失败原因时不再重复。
+        let turn = lines.lastIndex { $0.role == "user" } ?? 0
+        if !busy, let reason = view.text("error").nilIfEmpty, !lines.dropFirst(turn).contains(where: { $0.role == "error" }) {
             lines.append(Line(reason, role: "error", id: "turnError:\(lines.last?.id ?? "")"))
         }
         usage = view.object("contextUsage")
         let cards = lines.compactMap(\.question)
-        if !view.rows("permissions").isEmpty || !view.rows("questions").isEmpty || cards.contains(where: { questionRestriction($0) == nil }) {
+        let asked = view.rows("questions"), retry = view.object("retry")
+        if !view.rows("permissions").isEmpty || asked.contains(where: { $0.text("planId").isEmpty })
+            || cards.contains(where: { questionRestriction($0) == nil }) {
             setStatus("等待处理请求…", .asking)
+        } else if !asked.isEmpty {
+            setStatus("计划写好了，等你决定…", .asking)
         } else if let restricted = cards.first {
             showPending(restricted)
+        } else if busy, retry.number("attempt") > 0 {
+            let count = [retry.number("attempt"), retry.number("max")].filter { $0 > 0 }.map(String.init).joined(separator: "/")
+            setStatus(["请求失败，正在重试 \(count)", String(retry.text("message").prefix(80))].filter { !$0.isEmpty }.joined(separator: " · "), .running)
         } else if busy && lines.last?.role == "assistant" {
             setStatus("正在回复…", .writing)
         } else { setStatus(busy ? "正在执行…" : "", .running) }
-        if kernel == .coda {
-            if modelId.isEmpty {
-                // 从列表打开：模型与强度以这个会话自己的选择为准。
-                modelId = view.text("modelId")
-                effort = view.text("thinkingLevel")
-                fitEffort()
-            }
-            showModel(modelId)
-        } else {
-            options = view.rows("configOptions").map(AcpOption.init)
-            if let next = view["settings"] as? Record { settings = next }
-            let model = options.first(where: \.isModel)
-            modelButton.isHidden = options.isEmpty && settings.isEmpty
-            showModel(AcpOption.modelId(model?.current ?? ""), title: model?.currentName.nilIfEmpty ?? "会话设置",
-                      symbol: model == nil ? "slider.horizontal.3" : nil)
+        options = view.rows("configOptions").map(AcpOption.init)
+        if let next = view["settings"] as? Record { settings = next }
+        let model = options.first(where: \.isModel)
+        modelButton.isHidden = options.isEmpty && settings.isEmpty
+        showModel(AcpOption.modelId(model?.current ?? ""), title: model?.currentName.nilIfEmpty ?? "会话设置",
+                  symbol: model == nil ? "slider.horizontal.3" : nil)
+        let known = view.rows("commands")
+        if desk.update(view) || !(known as NSArray).isEqual(to: commands) {
+            commands = known
+            input.forgetCommands()
         }
-        for p in view.rows("permissions") {
-            let args = p.object("args")
-            let description = args.keys.sorted().map { key in key + "  " + String(describing: args[key] ?? "") }.joined(separator: "\n")
-            var q = p
-            q["callId"] = p["requestId"]
-            q["permission"] = true
-            q["question"] = [p.flag("tainted") ? "这个会话读过远端内容，请核对后再允许。" : "", p.text("toolName"), description]
-                .filter { !$0.isEmpty }.joined(separator: "\n")
-            lines.append(.prompt(q))
-        }
-        for item in view.rows("questions") {
-            var q = item
-            q["callId"] = item["requestId"]
-            lines.append(.prompt(q))
-        }
-        commands = view.rows("commands")
+        if !limited, let plan = desk.planCard(lines, asked) { lines.insert(plan.card, at: plan.at) }
+        lines += view.rows("permissions").map { .prompt(KernelDesk.permission($0, in: control.scope.directory)) }
+        lines += asked.filter { $0.text("planId").isEmpty }.map { .prompt(KernelDesk.question($0)) }
         plan = view.rows("plan")
         agents = view.rows("subAgents")
-        input.attachable = !(kernel == .coda && busy)
         showDock()
         refreshHeading()
         render(initial)
         drain()
     }
 
-    /// 「⋯」（HD-D10）：重命名（Coda、Codex）、分叉（内核声明支持时），以及 Codex 的审查、压缩与会话目标。
+    /// 旧会话的「⋯」：改名和查看子代理，归档与删除在会话列表里。
+    private func oldActions() -> [UIMenuElement] {
+        var items: [UIMenuElement] = []
+        if !child { items.append(touchAction(title: "重命名", image: icon("pencil")) { [weak self] _ in self?.rename() }) }
+        if !agents.isEmpty {
+            let relay = control.relay, scope = control.scope
+            items.append(UIMenu(title: "子代理", image: icon("person.2"), children: agents.map { agent in
+                let action = touchAction(title: agent.text("name", "子代理")) { [weak self] _ in
+                    var target = scope
+                    target.sessionId = agent.text("file")
+                    self?.push(CodingPage(relay, target, title: agent.text("name", "子代理"), kernel: .coda, child: true))
+                }
+                action.subtitle = ["running": "进行中", "completed": "已完成", "error": "失败", "limited": "达到上限",
+                                   "cancelled": "已中断", "inputRequired": "等待回答"][agent.text("status")]
+                return action
+            }))
+        }
+        return items.isEmpty ? [UIAction(title: "没有可用操作", attributes: .disabled) { _ in }] : items
+    }
+
+    /// 「⋯」（HD-D10）：用量、重命名、分叉与额度，以及内核的审查、压缩、目标和任务。显示哪些由电脑按内核给出。
     private func moreActions() async throws -> [UIMenuElement] {
+        if kernel == .coda { return oldActions() }
         let none: [UIMenuElement] = [UIAction(title: limited ? "只读会话" : "没有可用操作", attributes: .disabled) { _ in }]
         guard canWrite else { return none }
         var items: [UIMenuElement] = []
@@ -1908,99 +1975,27 @@ private final class CodingPage: ConversationPage {
             items.append(UIAction(title: "上下文 \(min(100, used * 100 / size))%", subtitle: detail, image: icon("gauge.with.dots.needle.33percent"),
                                   attributes: .disabled) { _ in })
         }
-        if kernel == .coda || kernel == .codex {
+        if desk.can("rename") {
             items.append(touchAction(title: "重命名", image: icon("pencil")) { [weak self] _ in self?.rename() })
         }
-        if kernel == .coda {
-            if let mode = try? await CodaPermission.load(relay, scope.directory) {
-                items.append(UIMenu(title: "权限模式", subtitle: CodaPermission.label(mode), image: icon("checkmark.shield"), children: [
-                    UIMenu(title: "所有 Coda 会话共用", options: .displayInline,
-                           children: CodaPermission.choices(mode, relay, scope.directory, from: self) { _ in })
+        let kernels = try? await KernelList.load(relay)
+        if kernels?.supports(kernel, "fork") == true {
+            let whole = touchAction(title: "分叉会话", image: icon("arrow.triangle.branch")) { [weak self] _ in self?.fork() }
+            if desk.can("turns"), desk.can("branch") {
+                whole.title = "从最新处"
+                items.append(UIMenu(title: "分叉会话", image: icon("arrow.triangle.branch"), children: [
+                    whole, touchAction(title: "从某一轮…", image: icon("list.bullet")) { [weak self] _ in self?.desk.openTurns() }
                 ]))
-            }
-            if !agents.isEmpty {
-                items.append(UIMenu(title: "子代理", image: icon("person.2"), children: agents.map { child in
-                    let action = touchAction(title: child.text("name", "子代理")) { [weak self] _ in
-                        var target = scope
-                        target.sessionId = child.text("file")
-                        self?.push(CodingPage(relay, target, title: child.text("name", "子代理"), kernel: .coda))
-                    }
-                    action.subtitle = ["running": "进行中", "completed": "已完成", "error": "失败", "limited": "达到上限",
-                                       "cancelled": "已中断", "inputRequired": "等待回答"][child.text("status")]
-                    return action
-                }))
-            }
+            } else { items.append(whole) }
         }
-        if kernel != .coda {
-            let kernels = (try? await control.relay.call(.global, .kernels).rows("kernels")) ?? []
-            if kernels.first(where: { $0.text("vendor") == kernel.rawValue })?.flag("fork") == true {
-                items.append(touchAction(title: "分叉会话", image: icon("arrow.triangle.branch")) { [weak self] _ in self?.fork() })
-            }
-            if kernels.first(where: { $0.text("vendor") == kernel.rawValue })?.flag("quota") == true {
-                items.append(touchAction(title: "账号额度", image: icon("chart.bar")) { [weak self] _ in
-                    guard let self else { return }
-                    push(QuotaPage(relay, scope, name: kernel.name))
-                })
-            }
+        if kernels?.supports(kernel, "quota") == true {
+            items.append(touchAction(title: "账号额度", image: icon("chart.bar")) { [weak self] _ in
+                guard let self else { return }
+                push(QuotaPage(relay, scope, name: kernel.name))
+            })
         }
-        guard kernel == .codex, !busy else { return items.isEmpty ? none : items }
-        items.append(UIMenu(title: "代码审查", image: icon("checklist"), children: [
-            touchAction(title: "未提交的变更") { [weak self] _ in
-                self?.codex(["action": "review", "target": ["type": "uncommittedChanges"]])
-            },
-            touchAction(title: "与分支对比…") { [weak self] _ in
-                self?.ask("与分支对比", placeholder: "分支名，如 main") { ["action": "review", "target": ["type": "baseBranch", "branch": $0]] }
-            },
-            touchAction(title: "指定提交…") { [weak self] _ in
-                self?.ask("审查提交", placeholder: "提交 SHA") { ["action": "review", "target": ["type": "commit", "sha": $0]] }
-            },
-            touchAction(title: "自定义说明…") { [weak self] _ in
-                self?.ask("自定义审查", placeholder: "审查要求") { ["action": "review", "target": ["type": "custom", "instructions": $0]] }
-            }
-        ]))
-        items.append(touchAction(title: "压缩上下文", image: icon("arrow.down.right.and.arrow.up.left")) { [weak self] _ in
-            self?.codex(["action": "compact"])
-        })
-        items.append(UIMenu(title: "会话目标", image: icon("target"), children: [
-            touchAction(title: "查看目标") { [weak self] _ in self?.codex(["action": "goal"]) },
-            touchAction(title: "设定目标…") { [weak self] _ in
-                self?.ask("设定目标", placeholder: "目标说明") { ["action": "setGoal", "objective": $0] }
-            },
-            touchAction(title: "暂停") { [weak self] _ in self?.codex(["action": "changeGoal", "status": "paused"]) },
-            touchAction(title: "继续") { [weak self] _ in self?.codex(["action": "changeGoal", "status": "active"]) },
-            touchAction(title: "标为完成") { [weak self] _ in self?.codex(["action": "changeGoal", "status": "complete"]) },
-            touchAction(title: "清除目标", attributes: .destructive) { [weak self] _ in self?.codex(["action": "clearGoal"]) }
-        ]))
-        return items
-    }
-
-    private func ask(_ title: String, placeholder: String, body: @escaping (String) -> Record) {
-        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
-        alert.addTextField { $0.placeholder = placeholder }
-        alert.addAction(dialogAction(title: "取消", style: .cancel))
-        alert.addAction(dialogAction(title: "确定", style: .default) { [weak self, weak alert] _ in
-            guard let value = alert?.textFields?.first?.text?.trimmed, !value.isEmpty else { return }
-            self?.codex(body(value))
-        })
-        present(alert, animated: true)
-    }
-
-    /// Codex 原生操作按真人在桌面上的操作处理，需要接管控制。审查与压缩会开一轮，进度随事件流显示；目标操作弹出当前目标。
-    private func codex(_ body: Record) {
-        let context = conversationContext
-        let action = body.text("action")
-        performTask { [weak self] in
-            guard let self else { return }
-            let result = try await control.send(.codex, body)
-            guard context == conversationContext, action.lowercased().contains("goal") else { return }
-            let goal = result.object("goal")
-            let status = ["active": "进行中", "paused": "已暂停", "blocked": "受阻", "complete": "已完成",
-                          "usageLimited": "达到用量上限", "budgetLimited": "达到目标预算"][goal.text("status")] ?? goal.text("status")
-            let message = goal.isEmpty ? "当前没有会话目标" : [goal.text("objective"), status].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            let alert = UIAlertController(title: "会话目标", message: message, preferredStyle: .alert)
-            alert.addAction(dialogAction(title: "好", style: .cancel))
-            present(alert, animated: true)
-        }
+        items += desk.menu(busy: busy)
+        return items.isEmpty ? none : items
     }
 
     private func rename() {
@@ -2023,93 +2018,33 @@ private final class CodingPage: ConversationPage {
         present(alert, animated: true)
     }
 
-    /// Coda 会话的消息操作，规则与桌面相同：用户消息可改写、重发、回退，回复可分叉。回复进行中不提供。
-    override func messageActions(for line: Line) -> [UIMenuElement] {
-        guard kernel == .coda, canWrite, !busy, !waiting else { return [] }
-        if let reply = line.answers {
-            return [touchAction(title: "从这里分叉", image: icon("arrow.triangle.branch")) { [weak self] _ in self?.fork(["replyTo": reply]) }]
-        }
-        guard case .entry(let entry)? = line.removal, line.role == "user" || line.mine else { return [] }
-        let text = lines.first { $0.role == "user" && $0.removal == line.removal }?.text ?? ""
-        let files = lines.filter { $0.mine && $0.removal == line.removal }.compactMap(\.file).map { file in
-            file.filter { ["name", "path", "mimeType"].contains($0.key) }
-        }
-        return [
-            touchAction(title: "改写", image: icon("pencil")) { [weak self] _ in
-                guard let self else { return }
-                rewriting = (entry, files, rewriting?.draft ?? field.text ?? "")
-                field.text = text
-                textViewDidChange(field)
-                showDock()
-                field.becomeFirstResponder()
-            },
-            touchAction(title: "重新发送", image: icon("arrow.clockwise")) { [weak self] _ in
-                self?.confirm("重新发送？", "这条消息之后的对话记录会移除，已修改的文件不会撤销。", button: "重新发送") {
-                    self?.resend(entry, text, files)
-                }
-            },
-            touchAction(title: "回退到这条之前", image: icon("arrow.uturn.backward"), attributes: .destructive) { [weak self] _ in
-                self?.confirm("回退对话？", "回退将移除这条消息以及之后的全部对话记录，不会撤销工作区里已经修改的文件。", button: "回退", destructive: true) {
-                    self?.rewind(entry)
-                }
-            }
-        ]
-    }
-
-    private func resend(_ entry: String, _ text: String, _ files: [Record]) {
-        guard canWrite, !busy, !waiting else { return }
-        if modelId.isEmpty { pickModel(); return }
-        deliver(Queued(text: text, files: []), from: (entry, files))
-    }
-
-    private func rewind(_ entry: String) {
-        guard canWrite, !busy, !waiting else { return }
-        waiting = true
-        updateActions()
-        performTask { [weak self] in
-            guard let self else { return }
-            defer { waiting = false; updateActions() }
-            let view = try await control.send(.rewind, ["entryId": entry])
-            if rewriting != nil { cancelEdit() }
-            apply(view)
-        }
-    }
-
-    private func cancelEdit() {
-        guard let draft = rewriting?.draft else { return }
-        rewriting = nil
-        field.text = draft
-        textViewDidChange(field)
-        showDock()
-    }
-
     /// 分叉出的新会话在同一工程、同一内核里打开。
-    private func fork(_ from: Record = [:]) {
+    private func fork() {
         performTask { [weak self] in
             guard let self else { return }
-            let made = try await control.relay.call(control.scope, .fork, from)
+            let made = try await control.relay.call(control.scope, .fork)
             guard let id = made.text("sessionId").nilIfEmpty else { throw ServiceError("电脑未创建会话") }
-            var scope = control.scope
-            scope.sessionId = id
-            push(CodingPage(control.relay, scope, title: made.text("title", "分叉会话"), kernel: kernel))
+            openFork(id, made.text("title", "分叉会话"))
         }
     }
 
-    /// 命令与技能：Coda 列工作区与全局技能（`/skill:名称`），ACP 列内核通告的命令（Codex 技能用 `$名称`）。
-    private func commandList() async throws -> [HarnessInput.Command] {
-        if kernel == .coda {
-            let skills = try await control.relay.call(control.scope, .commands).rows("skills")
-            return skills.map { .init(insert: "/skill:\($0.text("name")) ", title: $0.text("name"), detail: $0.text("description")) }
-        }
+    private func openFork(_ id: String, _ title: String) {
+        var scope = control.scope
+        scope.sessionId = id
+        push(CodingPage(control.relay, scope, title: title, kernel: kernel))
+    }
+
+    /// 内核操作在前，后面是内核通告的命令与技能（Codex 技能用 `$名称`，其余用 `/名称`）。
+    private func commandList() -> [HarnessInput.Command] {
         let prefix = kernel == .codex ? "$" : "/"
-        return commands.map { item in
+        return desk.commands() + commands.map { item in
             let name = item.text("name").trimmingCharacters(in: CharacterSet(charactersIn: "/$"))
-            return .init(insert: prefix + name + " ", title: prefix + name, detail: item.text("description"))
+            return .init(insert: prefix + name + " ", title: prefix + name, detail: item.text("description", item.text("hint")))
         }
     }
 
     private func showDock() {
-        var rows = [HarnessInput.planRow(plan)].compactMap { $0 }
+        var rows = desk.dock() + [HarnessInput.planRow(plan)].compactMap { $0 }
         if !queue.isEmpty {
             var items = queue.map { item -> UIMenuElement in
                 let title = item.text.trimmed.nilIfEmpty ?? "\(item.files.count) 个附件"
@@ -2130,9 +2065,12 @@ private final class CodingPage: ConversationPage {
             rows.append(.init(symbol: queuePaused ? "pause.circle" : "clock",
                               title: "排队 \(queue.count) 条" + (queuePaused ? " · 已暂停" : " · 回合结束后发送"), menu: items))
         }
-        if rewriting != nil {
-            rows.insert(.init(symbol: "pencil", title: "改写消息，之后的对话会移除", menu: [
-                touchAction(.stop, title: "取消改写", image: icon("xmark")) { [weak self] _ in self?.cancelEdit() }
+        if let origin {
+            rows.insert(.init(symbol: "arrow.uturn.forward", title: "接续：\(origin.title)", menu: [
+                touchAction(.stop, title: "不带上旧对话", image: icon("xmark")) { [weak self] _ in
+                    self?.origin = nil
+                    self?.showDock()
+                }
             ]), at: 0)
         }
         input.showDock(rows)
@@ -2151,40 +2089,8 @@ private final class CodingPage: ConversationPage {
         input?.setEnabled(canWrite && !waiting)
     }
 
-    /// 模型按钮与标题菜单共用：Coda 每轮带模型与强度，外部内核改的是会话配置。
+    /// 模型按钮与标题菜单共用，改的是会话配置。
     override func modelActions() async throws -> [UIMenuElement] {
-        let context = conversationContext
-        guard kernel == .coda else { return acpActions() }
-        let models = try await api.models(includeCustom: true)
-        guard context == conversationContext, canWrite, !busy else { return [] }
-        guard !models.isEmpty else { throw ServiceError("电脑账号没有可用模型") }
-        catalog = models
-        var menu: [UIMenuElement] = []
-        let steps = levels(modelId)
-        if !steps.isEmpty {
-            let current = effort
-            menu.append(UIMenu(options: .displayInline, children: [
-                UIMenu(title: "思考强度", subtitle: HarnessEffort.label(current), image: icon("brain"), options: .singleSelection,
-                       children: ([""] + steps).map { level in
-                           touchAction(.selection, title: HarnessEffort.label(level), state: level == current ? .on : .off) { [weak self] _ in
-                               guard let self, context == conversationContext else { return }
-                               effort = level
-                               refreshHeading()
-                           }
-                       })
-            ]))
-        }
-        menu += ModelMenu.choices(models, selected: modelId) { [weak self] id in
-            guard let self, context == conversationContext, canWrite, !busy else { return }
-            modelId = id
-            fitEffort()
-            showModel(id)
-            refreshHeading()
-        }
-        return menu
-    }
-
-    private func acpActions() -> [UIMenuElement] {
         let choose: (String, String) -> Void = { [weak self] id, value in self?.configure(["configId": id, "value": value]) }
         var menu: [UIMenuElement] = []
         if let effort = options.first(where: \.isEffort) {
@@ -2216,11 +2122,17 @@ private final class CodingPage: ConversationPage {
 
     override func submit() {
         guard canWrite, !waiting, hasInput, !input.importing else { return }
-        if kernel == .coda && !busy && modelId.isEmpty { pickModel(); return }
         TouchFeedback.play(.press)
+        // 整条就是一个操作名时直接执行，不当成消息发给模型。
+        let word = (field.text ?? "").trimmed
+        if input.isEmpty, let run = desk.commands().first(where: { $0.title == word })?.run {
+            field.text = ""
+            textViewDidChange(field)
+            run()
+            return
+        }
         let item = Queued(text: field.text ?? "", files: input.files)
-        if kernel == .dsh && (busy || !queue.isEmpty) {
-            // dsh 不支持回合中追加输入：与桌面一样先排队。
+        if kernel == .dsh && !desk.steering && (busy || !queue.isEmpty) {
             queue.append(item)
             field.text = ""
             textViewDidChange(field)
@@ -2229,15 +2141,12 @@ private final class CodingPage: ConversationPage {
             drain()
             return
         }
-        // 改写期间会话又开始运行（如电脑上发了消息）时，等它结束再发。
-        if rewriting != nil, busy { showError(ServiceError("对话正在进行中，结束后再发送改写")); return }
-        deliver(item, draft: true, from: rewriting.map { ($0.entry, $0.files) })
+        deliver(item, draft: true)
     }
 
     /// 发送一条消息：附件先写进工程，再交给内核。`draft` 表示来自输入框，成功后清空对应的草稿；
     /// 来自排队的发送失败时放回队首并暂停。
-    /// `from` 是改写或重发的用户消息：从它起重来，原有附件一并带上。
-    private func deliver(_ item: Queued, draft: Bool = false, from: (entry: String, files: [Record])? = nil) {
+    private func deliver(_ item: Queued, draft: Bool = false) {
         waiting = true
         updateActions()
         showDock()
@@ -2245,17 +2154,13 @@ private final class CodingPage: ConversationPage {
             defer { waiting = false; updateActions() }
             do {
                 var body: Record = ["text": item.text]
-                let attachments = (from?.files ?? []) + (try await input.upload(item.files))
-                body["resendFrom"] = from?.entry
+                let attachments = try await input.upload(item.files)
                 if !attachments.isEmpty { body["attachments"] = attachments }
-                if kernel == .coda {
-                    body["modelId"] = modelId
-                    fitEffort()
-                    if !effort.isEmpty { body["thinkingLevel"] = effort }
-                }
+                body["continueFrom"] = origin?.file
                 try await control.send(.prompt, body)
+                origin = nil
             } catch {
-                if !draft, from == nil {
+                if !draft {
                     queue.insert(item, at: 0)
                     queuePaused = true
                     showDock()
@@ -2263,13 +2168,7 @@ private final class CodingPage: ConversationPage {
                 throw error
             }
             if draft {
-                if from != nil {
-                    // 改写已送达，还回改写前的草稿。
-                    let kept = rewriting?.draft ?? ""
-                    rewriting = nil
-                    if field.text == item.text { field.text = kept; textViewDidChange(field) }
-                    showDock()
-                } else if field.text == item.text { field.text = ""; textViewDidChange(field) }
+                if field.text == item.text { field.text = ""; textViewDidChange(field) }
                 input.clear(item.files)
             }
             apply(try await control.relay.call(control.scope, .snapshot))
@@ -2286,13 +2185,19 @@ private final class CodingPage: ConversationPage {
 
     /// 授权卡给出内核的全部选项（含始终允许），与电脑上一致（HD-D11）。
     override func askQuestion(_ q: Record, reply: @escaping (Record) -> Void) {
-        guard kernel != .coda else { super.askQuestion(q, reply: reply); return }
         if q.flag("permission") {
             let choices = q.rows("options").filter { !$0.text("optionId").isEmpty }
-            let alert = UIAlertController(title: q.text("title", "需要授权"), message: q.text("question"), preferredStyle: .alert)
+            let title = q.text("title", "需要授权"), text = q.text("question")
+            let agent = q.text("agent").nilIfEmpty.map { "来自子代理「\($0)」" } ?? ""
+            let alert = UIAlertController(title: title, message: [agent, text == title ? "" : text].filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                                          preferredStyle: .alert)
             if let diff = q.text("diff").nilIfEmpty {
                 alert.addAction(dialogAction(title: "查看改动", style: .default) { [weak self] _ in
-                    self?.push(TextPage("改动", text: diff, code: true, diff: true))
+                    self?.sheet(TextPage("改动", text: diff, code: true, diff: true))
+                })
+            } else if let whole = q.text("whole").nilIfEmpty {
+                alert.addAction(dialogAction(title: "查看全部参数", style: .default) { [weak self] _ in
+                    self?.sheet(TextPage(title, text: whole, code: true))
                 })
             }
             for choice in choices {
@@ -2310,7 +2215,8 @@ private final class CodingPage: ConversationPage {
         } else {
             let fields = ElicitField.parse(q.object("schema"))
             if !fields.isEmpty {
-                sheet(ElicitPage("\(kernel.name) 提问", message: q.text("message"), fields: fields, reply: reply), medium: true)
+                let asker = q.text("agent").nilIfEmpty.map { "子代理「\($0)」" } ?? kernel.name
+                sheet(ElicitPage("\(asker) 提问", message: q.text("message"), fields: fields, reply: reply), medium: true)
                 return
             }
             let alert = UIAlertController(title: q.text("message", "\(kernel.name) 提问"), message: "请在电脑上回答，或跳过", preferredStyle: .alert)
@@ -2324,24 +2230,41 @@ private final class CodingPage: ConversationPage {
         try await control.relay.call(control.scope, .detail, ["id": id])
     }
 
-    /// 对话里的文件链接与附件：由电脑读取工程内的文件后预览。
-    override func openFile(_ file: Record) {
-        let path = file.text("path")
-        guard !path.isEmpty else { return }
+    override func openFile(_ file: Record) { preview(file, control.relay, control.scope) }
+
+    override func messageActions(for line: Line) -> [UIMenuElement] { desk.unsentActions(line) + desk.agentActions(line) }
+
+    /// 「继续规划」先问一句想改什么，不填也可以。
+    override func decidePlan(_ card: Record, approve: Bool) {
+        guard presentedViewController == nil else { return }
+        guard canWrite else { showError(ServiceError("请先接管当前会话")); return }
+        TouchFeedback.play(.press)
+        if approve { settlePlan(card, approve: true); return }
+        let alert = UIAlertController(title: "继续规划", message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = "想改什么（可不填）" }
+        alert.addAction(dialogAction(title: "取消", style: .cancel))
+        alert.addAction(dialogAction(title: "继续规划", style: .default) { [weak self, weak alert] _ in
+            self?.settlePlan(card, approve: false, feedback: alert?.textFields?.first?.text?.trimmed ?? "")
+        })
+        present(alert, animated: true)
+    }
+
+    private func settlePlan(_ card: Record, approve: Bool, feedback: String = "") {
+        let id = card.text("callId")
         performTask { [weak self] in
-            guard let self else { return }
-            let data = try await control.relay.call(control.scope, .file, ["path": path]).text("data")
-            guard let bytes = Data(base64Encoded: data) else { throw ServiceError("无法读取这个文件") }
-            let page = try await Preview.make(bytes, name: file.text("name", (path as NSString).lastPathComponent))
-            guard viewIfLoaded?.window != nil, presentedViewController == nil else { return }
-            present(page, animated: true)
+            // 电脑可能已经处理过，卡片不在了就不再作答。
+            guard let self, !deciding, lines.contains(where: { $0.id == id && $0.question != nil }) else { return }
+            deciding = true
+            defer { deciding = false }
+            try await desk.decide(card, approve: approve, feedback: feedback)
+            lines.removeAll { $0.id == id && $0.question != nil }
+            render(true)
         }
     }
 
     override func answer(_ q: Record, _ input: Record) async throws {
         var response = input
-        let key = kernel == .coda ? "callId" : "requestId"
-        response[key] = q[key]
-        try await control.send(kernel == .coda || q.flag("permission") ? .answer : .elicit, response)
+        response["requestId"] = q["requestId"]
+        try await control.send(q.flag("permission") ? .answer : .elicit, response)
     }
 }

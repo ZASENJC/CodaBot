@@ -8,10 +8,11 @@
         ref="workspaceRef"
         :directory="displayProject.directory"
         :initialProject="displayProject"
+        @openSettings="openSettingsPanel"
         @exitWorkspace="handleExitToEntry" />
     </transition>
     <userMenu externalSettings @openSettings="openSettingsPanel" />
-    <settings v-model="settingsVisible" :panel="settingsPanel" @closed="settingsPanel = undefined" />
+    <settings v-model="settingsVisible" :panel="settingsPanel" @closed="onSettingsClosed" />
   </div>
 </template>
 
@@ -79,6 +80,11 @@ function openSettingsPanel(panel?: string) {
   settingsVisible.value = true;
 }
 
+function onSettingsClosed() {
+  settingsPanel.value = undefined;
+  workspaceRef.value?.recheckKernel();
+}
+
 function onEnterWorkspace(project: ScienceProjectSummary) {
   leaseLost = false;
   leaseReleased = false;
@@ -90,7 +96,7 @@ async function runLeaveChecks(): Promise<boolean> {
 
   if (workspaceRef.value?.isStreaming()) {
     const confirmed = await confirmDialog
-      .confirm("当前仍有单模型或圆桌研讨正在生成中，离开后将停止当前生成。是否继续离开工作区？", "研讨正在进行", {
+      .confirm("当前仍有单聊或圆桌研讨正在生成中，离开后将停止当前生成。是否继续离开工作区？", "研讨正在进行", {
         confirmButtonText: "停止并离开",
         cancelButtonText: "留在工作区",
         type: "warning",

@@ -24,7 +24,7 @@ mod modules;
 mod permissions;
 pub(crate) mod reads;
 mod resources;
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 pub(crate) mod recall;
 mod runs;
 mod single;
@@ -84,7 +84,7 @@ pub struct DesktopHost {
     plugins: Option<Arc<crate::plugins::PluginRuntime>>,
     pageControl: Option<Arc<crate::registry::control::PageControl>>,
     media: Option<Arc<crate::media::NativeMediaTasks>>,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) recall: Arc<recall::Grants>,
     botRegistry: Arc<crate::bot::registry::BotRegistryStore>,
     pub(crate) continuityIndex: Arc<crate::continuity::IndexCache>,
@@ -496,7 +496,7 @@ pub fn routesWithRegistry(
         plugins,
         pageControl,
         media,
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         recall: Arc::default(),
         botRegistry,
         continuityIndex: Arc::default(),

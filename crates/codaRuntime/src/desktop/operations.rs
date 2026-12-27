@@ -22,10 +22,12 @@ pub(crate) trait TeamEndpoint: Send + Sync {
     ) -> BoxFuture<'a, anyhow::Result<Value>>;
 }
 
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 pub(crate) trait ToolkitEndpoint: Send + Sync {
     fn port(&self) -> Option<u16>;
+    #[cfg(feature = "harness")]
     fn hub(&self) -> Arc<coda_harness::remote::RemoteHub>;
+    #[cfg(feature = "harness")]
     fn hubForGate(&self) -> Option<Arc<coda_harness::remote::RemoteHub>>;
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     fn browser(&self) -> Option<Arc<crate::executors::browser::NativeBrowserBridge>>;
@@ -34,7 +36,7 @@ pub(crate) trait ToolkitEndpoint: Send + Sync {
 pub(super) struct Bindings {
     app: OperationRouter,
     team: Binding<dyn TeamEndpoint>,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     toolkit: Binding<dyn ToolkitEndpoint>,
 }
 
@@ -43,14 +45,14 @@ impl DesktopHost {
         &self,
         app: Arc<dyn AppEndpoint>,
         team: Arc<dyn TeamEndpoint>,
-        #[cfg(feature = "harness")] toolkit: Arc<dyn ToolkitEndpoint>,
+        #[cfg(feature = "localKernel")] toolkit: Arc<dyn ToolkitEndpoint>,
     ) {
         let Some(dispatch) = self.dispatch() else { return };
         let shutdown = &dispatch.turns().shutdown;
         let _ = self.operations.set(Some(Bindings {
             app: Arc::new(Binding::new(&app, shutdown)),
             team: Binding::new(&team, shutdown),
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             toolkit: Binding::new(&toolkit, shutdown),
         }));
     }
@@ -68,7 +70,7 @@ impl DesktopHost {
         self.bindings()?.team.enter()
     }
 
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) fn activeToolkit(&self) -> Result<Active<dyn ToolkitEndpoint>, TurnError> {
         self.bindings()?.toolkit.enter()
     }

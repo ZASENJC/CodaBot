@@ -30,7 +30,7 @@ function saveTab(tab: HarnessInspectorTab) {
 
 interface PanelOptions {
   currentDirectory: Ref<string>;
-  activeKernel: Ref<HarnessKernelId>;
+  activeKernel: Ref<HarnessKernelId | null>;
   allAcpStores: readonly AcpSessionStore[];
   hasWorkspace: Ref<boolean>;
   isGuidePreview: Ref<boolean>;
@@ -69,7 +69,7 @@ export function useRemotePanel(options: PanelOptions) {
   const remoteFaceOpen = computed(() => rightSidebarOpen.value && !isGuidePreview.value && isRemoteTab(inspectorTab.value));
 
   provide(remoteSessionKey, remoteSession);
-  // ACP 会话（agy / dsh）注入了远程工具包时，需主人授权的操作经远程事件流弹卡（A-D11），所以它们在线期间常驻事件流。
+  // 本机内核会话注入了远程工具包时，需主人授权的操作经远程事件流弹卡（A-D11），所以内核在线期间常驻事件流。
   watch(
     () => !isGuidePreview.value
       && allAcpStores.some(store => Boolean(store.status.value?.connected && store.status.value.remoteToolkit)),
@@ -97,11 +97,10 @@ export function useRemotePanel(options: PanelOptions) {
     if (!isAcpKernel(kernel) || count <= 0) mirrorReviewPopoverOpen.value = false;
   });
 
-  function openMirrorReview() {
-    const target = pendingReviewMirrors.value[0];
-    if (!target) return;
+  function openMirrorReview(bindingId = pendingReviewMirrors.value[0]?.binding.bindingId) {
+    if (!bindingId) return;
     mirrorReviewPopoverOpen.value = false;
-    syncStore.openDetail(target.binding.bindingId, "review");
+    syncStore.openDetail(bindingId, "review");
     if (effectiveNarrow.value) {
       inspectorTab.value = "remote";
       expandRight();

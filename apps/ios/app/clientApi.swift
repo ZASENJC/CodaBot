@@ -67,6 +67,7 @@ enum RelayAction: String {
     case input
     case resize
     case codex
+    case kernel
 }
 
 struct Endpoint {
@@ -146,6 +147,8 @@ struct Endpoint {
     static func newsItemsReadState(_ id: String) -> Endpoint { Endpoint(method: "POST", path: "/api/news/items/\(id)/readState") }
     static let newsRefresh = Endpoint(method: "POST", path: "/api/news/refresh")
     static let scienceChatAnswer = Endpoint(method: "POST", path: "/api/science/chat/answer")
+    static let scienceChatKernel = Endpoint(method: "POST", path: "/api/science/chat/kernel")
+    static let scienceChatOption = Endpoint(method: "POST", path: "/api/science/chat/option")
     static let scienceChatStop = Endpoint(method: "POST", path: "/api/science/chat/stop")
     static let scienceChatStream = Endpoint(method: "POST", path: "/api/science/chat/stream")
     static let scienceKnowledgeRead = Endpoint(method: "GET", path: "/api/science/knowledge/read")

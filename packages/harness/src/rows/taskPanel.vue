@@ -34,7 +34,7 @@
         <button v-if="copyable" type="button" class="panelIconBtn floating" :aria-label="copied ? '已复制' : '复制输出'" :title="copied ? '已复制' : '复制输出'" @click="copy">
           <component :is="copied ? IconCheck : IconCopy" :size="14" aria-hidden="true" />
         </button>
-        <pre class="panelOutput" tabindex="0" aria-label="任务输出">{{ copyable || (running ? "正在执行…" : "(无输出)") }}</pre>
+        <pre ref="outputRef" class="panelOutput" tabindex="0" aria-label="任务输出">{{ copyable || (running ? "正在执行…" : "(无输出)") }}</pre>
       </div>
       <span v-if="metaText" class="panelMeta" :title="metaText">{{ metaText }}</span>
     </template>
@@ -49,7 +49,7 @@
 <script setup lang="ts">
 // 子代理或后台任务的详情，消息流里点开的子代理与任务弹窗共用：子代理分「结果 / 过程 / 指令」，运行中先看过程、完成后先看结果；
 // 后台任务是命令加终端输出。
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { IconCheck, IconCopy } from "@tabler/icons-vue";
 import { useHost } from "../host";
 import { subagentSlotKey } from "./subagentSlot";
@@ -97,6 +97,17 @@ const current = computed<PanelTab>(() => {
 const copyable = computed(() => {
   if (current.value === "result") return fullText.value || props.result || "";
   return current.value === "prompt" ? props.prompt ?? "" : "";
+});
+
+// 命令还在跑时停在输出末尾并跟着往下走，往上翻看时不打扰。
+const outputRef = ref<HTMLElement>();
+function toOutputEnd() {
+  if (outputRef.value) outputRef.value.scrollTop = outputRef.value.scrollHeight;
+}
+onMounted(() => { if (props.running) toOutputEnd(); });
+watch(copyable, () => {
+  const el = outputRef.value;
+  if (el && props.running && el.scrollHeight - el.scrollTop - el.clientHeight < 32) void nextTick(toOutputEnd);
 });
 
 // 换了任务或结果更新：之前取回的全文作废。

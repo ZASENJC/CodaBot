@@ -1,7 +1,7 @@
 //! 本机助手包的定位与验证。
 //!
 //! 发布构建只接受**已签名**的助手包：助手包目录（`<data>/harnessAgent/`，与会整理 `<data>/harness/` 子目录的模块包安装互不干扰）下的签名声明 `harnessAgent.sig.json`
-//! （复用 `coda_core::update` 的 Ed25519 发布签名体系，`kind` 为 `harnessAgent`，与 `cli`、模块包等隔离，
+//! （复用 `coda_core::update` 的 Ed25519 发布签名体系，`kind` 为 `harnessAgent`，与模块包等隔离，
 //! 签名载荷覆盖版本、协议号与每个架构的大小和 SHA-256）与各架构二进制 `harnessAgent-<架构>`。
 //! 上传前总会重新核对二进制与签名声明一致。
 //!

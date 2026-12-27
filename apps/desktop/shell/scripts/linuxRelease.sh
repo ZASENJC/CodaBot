@@ -19,4 +19,3 @@ command -v rustup > /dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh
 cd /app
 bun install --frozen-lockfile
 bun run release:desktop "$version" "$mode"
-bun apps/desktop/shell/scripts/packCli.ts build --target linuxX64 --appVersion "$version" --outDir "/app/build/desktop/releases/linuxX64/$version"

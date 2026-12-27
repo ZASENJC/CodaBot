@@ -136,9 +136,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ScienceChatMessage, ScienceToolCall } from "../../api";
+import { resolveScienceToolLane, scienceToolMeta } from "./scienceTrajectory";
 
 export type ScienceActivityKind = "pixelScan" | "bookFlip" | "globeSpin" | "streamText" | "dotRain";
-export type SingleStreamPhase = "thinking" | "tool" | "text";
+export type SingleStreamPhase = "starting" | "thinking" | "tool" | "text" | "stopping";
 
 type MentionSeatChip = {
   seatId: string;
@@ -260,6 +261,14 @@ function withHint(base: string, hint: string): string {
 
 function resolveToolActivity(tool: ScienceToolCall): { kind: ScienceActivityKind; label: string } {
   const awaiting = tool.status === "awaitingApproval";
+  if (tool.native) {
+    const { runningLabel, target } = scienceToolMeta(tool);
+    if (tool.name === "askUser") return { kind: "dotRain", label: `${runningLabel}…` };
+    if (awaiting) return { kind: "dotRain", label: withHint("等待你确认", tool.approval?.request.title ?? "") };
+    const lane = resolveScienceToolLane(tool);
+    const kind = lane === "search" ? "globeSpin" : lane === "explore" ? "bookFlip" : lane === "edit" ? "streamText" : "dotRain";
+    return { kind, label: withHint(runningLabel, target) };
+  }
   const action = readStringArg(tool.args, "action");
 
   switch (tool.name) {
@@ -532,7 +541,8 @@ const state = computed<ResolvedProgressState | null>(() => {
     };
   }
 
-  // 单模型研讨
+  // 单聊
+  if (props.singleStreamPhase === "starting") return { kind: "dotRain", label: "正在启动内核…", stepCount: 0 };
   let assistantMsg: ScienceChatMessage | undefined;
   for (let i = props.messages.length - 1; i >= 0; i--) {
     const item = props.messages[i];
@@ -544,6 +554,8 @@ const state = computed<ResolvedProgressState | null>(() => {
 
   const tools = assistantMsg?.tools ?? [];
   const stepCount = tools.length;
+
+  if (props.singleStreamPhase === "stopping") return { kind: "dotRain", label: "正在停止…", stepCount };
 
   // 优先响应正在等待授权或正在运行的工具
   for (let i = tools.length - 1; i >= 0; i--) {

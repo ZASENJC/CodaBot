@@ -35,7 +35,7 @@ export const harnessCommandShortcuts: Record<HarnessCommandId, AppShortcutId> = 
   openSettings: "settings",
 };
 
-// 同一份动作元数据用于全局搜索、内置会话和 ACP 会话。
+// 同一份动作元数据用于全局搜索和本机内核会话。
 export const slashActions = [
   { id: "newChat", name: "new", title: "新建对话", description: "在当前工程开始新对话", keywords: "new chat session", icon: IconMessagePlus },
   { id: "resumeChat", name: "resume", title: "查找历史会话", description: "打开会话搜索并继续对话", keywords: "resume history session", icon: IconMessageCircle },

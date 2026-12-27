@@ -1,7 +1,7 @@
 //! 每个宿主按供应商惰性装配外部内核。脉搏和停服只能查看已启动的实例。
 use super::super::toolkits::Toolkits;
 use crate::{model::ModelAuthority, modelBridge::ModelBridge};
-use coda_harness::{
+use coda_local_kernel::{
     acp::{AcpHub, AcpVendor, AcpVendorId, KernelHub, agy::AgyVendor, dsh::DshVendor},
     codex::CodexHub,
 };
@@ -37,7 +37,7 @@ impl Kernels {
             // dsh 和 codex 共用本机模型桥。agy 无需启动它。
             let bridge = || {
                 self.modelBridge
-                    .get_or_init(|| ModelBridge::new(model.cloned()))
+                    .get_or_init(|| ModelBridge::new(model.cloned(), data))
                     .clone()
             };
             let vendor: Arc<dyn AcpVendor> = match vendor {

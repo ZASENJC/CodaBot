@@ -1,4 +1,4 @@
-// 中栏底部输入浮岛（与 Coda Harness `messageInput.harnessSurface` 一致的展开 / 收起、光云、工具栏密度与发送按钮簇）：
+// 中栏底部输入浮岛（展开 / 收起、光云、工具栏密度与发送按钮簇）：
 // `agy`（acp）与 Claude Code（cc）两个内核共用，类名前缀由参数给出，模板结构见 `acpConversation.vue` / `ccConversation.vue`。
 
 // 浮岛本体，挂在 `.<前缀>Composer.harnessSurface` 里。
@@ -18,6 +18,9 @@
   transition:
     max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  // 向上弹出的命令与文件引用列表盖住上方的任务胶囊。
+  &:has([role="listbox"]) { z-index: 5; }
 
   > .inputGlowField {
     z-index: 1;
@@ -473,7 +476,7 @@
     user-select: none;
   }
 
-  // 完全访问：与 Coda 内置权限菜单的「完全访问」同色（warningIcon），开着时整行文字也带上。
+  // 完全访问用 warningIcon，开着时整行文字也带上。
   :global(.#{$p}OptionMenu .#{$p}OptionWarn .#{$p}OptionLeadIcon),
   :global(.#{$p}OptionMenu .#{$p}OptionWarn[aria-checked="true"] .#{$p}OptionText strong) {
     color: var(--uiWarningIcon);

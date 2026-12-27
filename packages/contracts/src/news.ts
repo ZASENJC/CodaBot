@@ -274,7 +274,7 @@ export type NewsOpmlExportResponse = {
 };
 
 export type NewsPulseTarget = {
-  route: "/coda" | "/harness" | "/workbench";
+  route: "/coda" | "/harness" | "/workbench" | "/science";
   directory?: string;
   sessionId?: string;
   runId?: string;

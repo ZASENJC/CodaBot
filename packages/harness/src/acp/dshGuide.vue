@@ -45,8 +45,8 @@
       <actionButton size="small" variant="secondary" :disabled="store.loadingStatus.value" @click="store.refreshStatus(true)">
         重新检测
       </actionButton>
-      <actionButton size="small" variant="secondary" @click="emit('switchToCoda')">
-        切回 Coda
+      <actionButton size="small" variant="secondary" @click="emit('chooseKernel')">
+        换个内核
       </actionButton>
     </div>
   </div>
@@ -62,7 +62,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  switchToCoda: [];
+  chooseKernel: [];
   openSettings: [panel: "kernels"];
 }>();
 

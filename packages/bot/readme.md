@@ -34,7 +34,7 @@
 
 ## 回合污点审查
 
-宿主在本回合读过远端终端或命令输出后经 `ReviewToolOptions.tainted` 告知审查，`reviewTaintedTurn()` 让污点安全名单以外的工具逐次返回 `requireConfirmation`（不提供「本轮都允许」）。完全访问模式下主人自己发起的回合不做这一步，照常直接放行；远程联调来信发起的回合由宿主额外传 `remoteOrigin`，完全访问也逐次确认。硬性禁止与删除确认排在污点审查之前，不受影响。
+宿主在本回合读过远端终端或命令输出后经 `ReviewToolOptions.tainted` 告知审查，`reviewTaintedTurn()` 让污点安全名单以外的工具逐次返回 `requireConfirmation`（不提供「本轮都允许」）。完全访问模式不做这一步，照常直接放行。硬性禁止与删除确认排在污点审查之前，不受影响。
 
 ## 常用命令
 

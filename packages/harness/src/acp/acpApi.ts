@@ -8,9 +8,9 @@ import type {
   AcpSettingsUpdateRequest,
   AcpStatusResponse,
   AcpVendor,
-  CodexAction,
-  CodexActionResult,
   HarnessAccountQuota,
+  KernelAction,
+  KernelActionResult,
 } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
 
@@ -62,8 +62,9 @@ export function createAcpApi(vendor: AcpVendor) {
     refreshAcpModels: (sessionId: string) =>
       req<{ ok: true }>("POST", sessionPath(sessionId, "models/refresh"), {}),
 
-    sendAcpPrompt: (sessionId: string, text: string, attachments: AcpPromptAttachment[], promptId: string) =>
-      req<AcpPromptResponse>("POST", sessionPath(sessionId, "prompt"), { text, attachments, promptId }),
+    // `continueFrom`：接着哪个旧 Coda 会话文件聊，后端据此附上整理过的旧对话。
+    sendAcpPrompt: (sessionId: string, text: string, attachments: AcpPromptAttachment[], promptId: string, continueFrom?: string) =>
+      req<AcpPromptResponse>("POST", sessionPath(sessionId, "prompt"), { text, attachments, promptId, continueFrom }),
 
     cancelAcpTurn: (sessionId: string) =>
       req<{ ok: true }>("POST", sessionPath(sessionId, "cancel"), {}),
@@ -74,8 +75,8 @@ export function createAcpApi(vendor: AcpVendor) {
     replyAcpElicit: (sessionId: string, requestId: string, action: "accept" | "decline" | "cancel", content?: unknown) =>
       req<{ ok: true }>("POST", sessionPath(sessionId, "elicit"), { requestId, action, content }),
 
-    codexAction: (sessionId: string, body: CodexAction, signal?: AbortSignal) =>
-      req<CodexActionResult>("POST", sessionPath(sessionId, "codex"), body, signal),
+    kernelAction: (sessionId: string, body: KernelAction, signal?: AbortSignal) =>
+      req<KernelActionResult>("POST", sessionPath(sessionId, "action"), body, signal),
 
     forkAcpSession: (sessionId: string) =>
       req<AcpSessionDetail>("POST", sessionPath(sessionId, "fork"), {}),

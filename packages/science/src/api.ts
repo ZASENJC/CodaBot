@@ -3,6 +3,7 @@ import type { ScienceSeat } from "@coda/contracts/clientPolicy";
 import axios from "axios";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { TrajectoryLane } from "@coda/contracts/agent/toolCalls";
+import type { AcpConfigOption, AcpRouterStatus, AcpVendor } from "@coda/contracts/harnessAcp";
 import { tryUseScienceHost } from "./host";
 import type { DiffLine, LiteratureSource } from "./presets";
 import type { ScienceQuote } from "./quote";
@@ -630,6 +631,8 @@ export type ScienceChatApprovalRequest = {
   question?: string;
   options?: string[];
   permission?: boolean;
+  /** 内核的提问没有给选项，要主人自己填写。 */
+  input?: boolean;
 };
 
 export type ScienceChatApprovalEvent = {
@@ -643,6 +646,10 @@ export type ScienceToolCall = {
   status: "running" | "awaitingApproval" | "success" | "error" | "interrupted";
   args?: unknown;
   result?: unknown;
+  /** 内核给自带工具起的标题。 */
+  title?: string;
+  /** 内核自带的工具（命令、改文件等），不是 Coda 的论文工具。 */
+  native?: boolean;
   /** 后端依据科研工具与 action 判定的真实轨迹轨道。 */
   lane?: TrajectoryLane;
   /** 后端记录的开始时间戳（Unix ms）。 */
@@ -653,6 +660,8 @@ export type ScienceToolCall = {
     toolCallId: string;
     request: ScienceChatApprovalRequest;
     submitting?: string;
+    /** 正在填写的回答。 */
+    draft?: string;
   };
 };
 
@@ -689,8 +698,11 @@ export type ScienceChatMessage = {
   tools?: ScienceToolCall[];
   /** 真实按时间序交错的思考 / 工具 / 正文部件（新消息实时记录并持久化；旧历史缺省时由前端兼容组装）。 */
   parts?: ScienceMessagePart[];
+  /** 回答这条的本机内核；旧版本由模型直接回答，只有 `modelId`。 */
+  kernel?: AcpVendor;
   modelId?: string;
   modelLabel?: string;
+  effortLabel?: string;
   thinkingLevel?: ThinkingLevel;
   pinnedRefs?: PinnedReference[];
   quotes?: ScienceQuote[];
@@ -711,15 +723,33 @@ export type ScienceSessionSummary = {
   archivedAt?: string;
 };
 
+/** 单聊在所选内核里的线程：可调的模型与思考强度，以及哪些模型现在能用。 */
+export type ScienceChatKernel = {
+  kernel: AcpVendor;
+  /** 内核还在执行上一轮留下的任务。 */
+  running: boolean;
+  /** 线程是新建的，还没发过消息。 */
+  fresh: boolean;
+  options: AcpConfigOption[];
+  router?: AcpRouterStatus | null;
+  /** Codex 自己的账号登录了没有；其他内核为空。 */
+  signedIn?: boolean | null;
+};
+
+type ScienceChatTarget = { directory: string; sessionId: string; kernel: AcpVendor; full?: boolean };
+
 export type ScienceChatStreamEvent =
   | { type: "session"; sessionId: string }
+  | { type: "model"; kernel: AcpVendor; modelLabel?: string | null; effortLabel?: string | null }
   | { type: "entry"; entryId: string; role?: string }
   | { type: "thinking"; blockId?: string; delta?: string; content?: string; startedAt?: number; durationMs?: number; done?: boolean }
   | { type: "text"; blockId?: string; delta?: string; content?: string; done?: boolean }
+  | { type: "retract"; blockId: string }
   | { type: "tool"; blockId?: string; tool: ScienceToolCall }
   | { type: "approval"; approval: ScienceChatApprovalEvent }
   | { type: "error"; message: string; code?: string }
-  | { type: "done"; cancelled?: boolean; entryId?: string };
+  /** `saved` 为假：内核没有收下这条提问，没有留下记录。 */
+  | { type: "done"; cancelled?: boolean; entryId?: string; saved?: boolean };
 
 export type RoundtableStreamEvent =
   | { type: "session"; sessionId: string }
@@ -820,6 +850,22 @@ export type SaveKnowledgeCardRequest = {
   paperSlugs?: string[];
 };
 
+/** 带错误码的失败。`saved` 为假表示内核没收下这条提问，会话里没有留下记录。 */
+export class ScienceRequestError extends Error {
+  constructor(message: string, readonly code = "", readonly saved = false) {
+    super(message);
+  }
+}
+
+export function scienceErrorCode(error: unknown): string {
+  if (error instanceof ScienceRequestError) return error.code;
+  if (axios.isAxiosError<{ data?: { code?: unknown } }>(error)) {
+    const code = error.response?.data?.data?.code;
+    return typeof code === "string" ? code : "";
+  }
+  return "";
+}
+
 export function scienceErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError<{ message?: string }>(error)) {
     return error.response?.data?.message || error.message || fallback;
@@ -891,7 +937,7 @@ export async function* readScienceStream<T extends { type: string; message?: str
         window.dispatchEvent(new CustomEvent("coda:lease-lost", { detail: { message } }));
       }
     }
-    throw new Error(message);
+    throw new ScienceRequestError(message, errorBody?.data?.code);
   }
 
   const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
@@ -916,7 +962,8 @@ export async function* readScienceStream<T extends { type: string; message?: str
     if (!trimmed || trimmed === "[DONE]") return null;
     const parsed = JSON.parse(trimmed) as T;
     if (parsed.type === "error") {
-      throw new Error(parsed.message || "流式处理失败");
+      const { code, saved } = parsed as { code?: string; saved?: boolean };
+      throw new ScienceRequestError(parsed.message || "流式处理失败", code, saved ?? true);
     }
     return parsed;
   };
@@ -1205,26 +1252,29 @@ export const scienceApi = {
     signal?: AbortSignal,
   ) => sciencePost<ResolveManuscriptSuggestionsResponse>("/api/science/manuscript/suggestions/resolve", payload, signal),
 
-  // 会话、单模型对话与异构圆桌
+  // 会话、单聊与异构圆桌
   listSessions: (directory: string, signal?: AbortSignal) =>
     scienceGet<ScienceSessionSummary[]>(clientApi.scienceSessions.path, { directory }, signal),
   createSession: (payload: { directory: string; title?: string; mode?: "single" | "roundtable" }, signal?: AbortSignal) =>
     sciencePost<ScienceSessionSummary>(clientApi.scienceSessionsCreate.path, payload, signal),
   getSessionHistory: (directory: string, sessionId: string, signal?: AbortSignal) =>
-    scienceGet<{ session: ScienceSessionSummary; messages: ScienceChatMessage[] }>(clientApi.scienceSessionsHistory.path, { directory, sessionId }, signal),
+    scienceGet<{ session: ScienceSessionSummary; messages: ScienceChatMessage[]; kernel?: string | null }>(clientApi.scienceSessionsHistory.path, { directory, sessionId }, signal),
   archiveSession: (payload: { directory: string; sessionId: string; archived: boolean }, signal?: AbortSignal) =>
     sciencePost<ScienceSessionSummary>("/api/science/sessions/archive", payload, signal),
   renameSession: (payload: { directory: string; sessionId: string; title: string }, signal?: AbortSignal) =>
     sciencePost<ScienceSessionSummary>("/api/science/sessions/rename", payload, signal),
   deleteSession: (payload: { directory: string; sessionId: string }, signal?: AbortSignal) =>
     sciencePost<{ deleted: boolean; sessionId: string }>("/api/science/sessions/delete", payload, signal),
+  // 选好内核后先打开线程；会话还没有文件时也可以，发出第一条消息才写盘。
+  openChatKernel: (payload: ScienceChatTarget, signal?: AbortSignal) =>
+    sciencePost<ScienceChatKernel>(clientApi.scienceChatKernel.path, payload, signal),
+  setChatOption: (payload: ScienceChatTarget & { optionId: string; value: string }, signal?: AbortSignal) =>
+    sciencePost<ScienceChatKernel>(clientApi.scienceChatOption.path, payload, signal),
   streamChat: (
-    payload: {
-      directory: string;
-      sessionId: string;
+    payload: ScienceChatTarget & {
       prompt: string;
-      modelId: string;
-      thinkingLevel: ThinkingLevel;
+      /** 论文工具识图用的 Coda 模型。 */
+      visionModelId?: string;
       pinnedRefs: PinnedReference[];
       quotes?: ScienceQuote[];
     },

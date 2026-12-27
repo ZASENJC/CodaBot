@@ -88,9 +88,11 @@ pub fn channel(method: &str, path: &str) -> Option<Channel> {
         ("GET", "/api/news/editions/latest") => Some(Channel::Relay),
         ("GET", "/api/news/feed") => Some(Channel::Relay),
         ("POST", "/api/news/refresh") => Some(Channel::Relay),
-        ("POST", "/api/science/chat/answer") => Some(Channel::Relay),
+        ("POST", "/api/science/chat/answer") => Some(Channel::Trusted),
+        ("POST", "/api/science/chat/kernel") => Some(Channel::Trusted),
+        ("POST", "/api/science/chat/option") => Some(Channel::Trusted),
         ("POST", "/api/science/chat/stop") => Some(Channel::Relay),
-        ("POST", "/api/science/chat/stream") => Some(Channel::Relay),
+        ("POST", "/api/science/chat/stream") => Some(Channel::Trusted),
         ("GET", "/api/science/knowledge/read") => Some(Channel::Relay),
         ("POST", "/api/science/knowledge/saveCard") => Some(Channel::Relay),
         ("GET", "/api/science/literature/paper") => Some(Channel::Relay),
@@ -191,6 +193,7 @@ pub fn authority(action: &str) -> Option<Authority> {
         "input" => Some(Authority::Holder),
         "resize" => Some(Authority::Holder),
         "codex" => Some(Authority::Holder),
+        "kernel" => Some(Authority::Holder),
         _ => None,
     }
 }

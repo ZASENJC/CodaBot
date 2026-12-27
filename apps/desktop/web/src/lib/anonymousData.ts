@@ -6,7 +6,7 @@ import { isWeb } from "./host";
 import { isCloudRelay, isDesktop, isMobile } from "./platform";
 
 type UsageEvent = "workspace.canvas" | "workspace.document";
-type AgentScope = "coda" | "work" | "harness";
+type AgentScope = "coda" | "work";
 type AgentOutcome = "success" | "failed" | "cancelled" | "blocked" | "paused";
 type CanvasSnapshot = { nodes: readonly { type?: string }[]; edgeCount: number };
 // 收集端 apps/telemetry/src/worker.ts 只接受登记过的事件与节点类型；新增时两边同时改。

@@ -29,7 +29,7 @@ pub(super) async fn dispatch(
         guardClient(control, client);
     }
     let mut input: Value = serde_json::from_str(body).map_err(|_| bad())?;
-    let peer = crate::harnessAccess::hashToken(&format!(
+    let peer = crate::grantToken::hashToken(&format!(
         "{}:{}",
         crate::continuity::accountKey(snapshot),
         client.key

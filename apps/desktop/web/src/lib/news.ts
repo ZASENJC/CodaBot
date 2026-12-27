@@ -6,6 +6,7 @@ import { locale } from "@coda/i18n/vue";
 import router from "@/router";
 import newsMark from "@/components/bot/newsMark.vue";
 import { openHarness } from "@/components/bot/openHarness";
+import { openScience } from "@/components/bot/openScience";
 import { botLastModel } from "@/components/bot/botState";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import actionButton from "@/components/ui/actionButton.vue";
@@ -37,6 +38,7 @@ import {
   pendingBotNewsDraft,
   pendingHarnessNewsDraft,
   pendingHarnessPulseTarget,
+  scienceAvailable,
   workbenchAvailable,
   type PendingHarnessPulseTarget,
 } from "@/lib/appMode";
@@ -105,6 +107,10 @@ async function jumpToAgentTarget(target: NewsPulseTarget, item?: NewsPulseItem) 
     toast.warning("Coda for Work 已关闭或不可用");
     return;
   }
+  if (target.route === "/science" && !scienceAvailable.value) {
+    toast.warning("Coda for Science 已关闭或不可用");
+    return;
+  }
   newsDrawerOpen.value = false;
   if (target.route === "/coda") {
     const botFile = target.botId || target.sessionId;
@@ -137,15 +143,16 @@ async function jumpToAgentTarget(target: NewsPulseTarget, item?: NewsPulseItem) 
     }
     return;
   }
+  if (target.route === "/science") {
+    if (target.directory) await openScience({ directory: target.directory });
+    else await enterMode("science");
+    return;
+  }
   if (target.route === "/harness") {
     const source: NonNullable<PendingHarnessPulseTarget["source"]> =
-      item?.source === "acp" || item?.source === "remote" || item?.source === "codacli"
+      item?.source === "acp" || item?.source === "remote"
         ? item.source
-        : (target.terminalId || target.hostId || (target.approvalId && !target.runId && !target.sessionId))
-          ? "remote"
-          : (target.requestId || (target.sessionId && !target.sessionId.endsWith(".jsonl")))
-            ? "acp"
-            : "codacli";
+        : target.vendor || target.requestId ? "acp" : "remote";
     const payload: PendingHarnessPulseTarget = {
       source,
       directory: target.directory,

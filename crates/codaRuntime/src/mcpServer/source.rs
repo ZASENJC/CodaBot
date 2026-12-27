@@ -41,7 +41,8 @@ pub trait ToolSource: Send + Sync {
     ) -> SourceFuture<'_, ReadResourceResult>;
 }
 
-/// 将任意工具结果映射为 MCP `CallToolResult`。
+/// 将任意工具结果映射为 MCP `CallToolResult`。正文与图片都在 `content` 里，不再填 `structuredContent`：
+/// Codex 等客户端见到它就只把它交给模型，正文和图片会丢。`details` 是宿主内部信息，不外传。
 pub(crate) fn toMcpCallToolResult(value: Value) -> CallToolResult {
     if let Some(obj) = value.as_object()
         && let Some(contentArr) = obj.get("content").and_then(Value::as_array)
@@ -64,18 +65,11 @@ pub(crate) fn toMcpCallToolResult(value: Value) -> CallToolResult {
                 }
             }
         }
-        let isError = obj.get("isError").and_then(Value::as_bool);
-        let structured = obj
-            .get("structuredContent")
-            .cloned()
-            .or_else(|| obj.get("details").map(|d| json!({ "details": d })));
-        let mut res = if isError == Some(true) {
+        return if obj.get("isError").and_then(Value::as_bool) == Some(true) {
             CallToolResult::error(blocks)
         } else {
             CallToolResult::success(blocks)
         };
-        res.structured_content = structured;
-        return res;
     }
     let text = match &value {
         Value::String(s) => s.clone(),

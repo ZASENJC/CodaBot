@@ -95,6 +95,8 @@ pub struct ScienceRunRegistry {
     ocrRuns: RwLock<HashMap<(PathBuf, String), OcrRunEntry>>,
     chatRuns: RwLock<HashMap<(PathBuf, String), ChatRunEntry>>,
     roundtableRuns: RwLock<HashMap<(PathBuf, String), RoundtableRunEntry>>,
+    /// 在各内核里先建好、还没发过消息的线程，发出第一条后改记在会话文件里。
+    draftThreads: Mutex<HashMap<(uuid::Uuid, &'static str), String>>,
 }
 
 fn canonicalKey(dir: &Path) -> PathBuf {
@@ -146,6 +148,20 @@ impl ScienceRunRegistry {
         {
             map.remove(&key);
         }
+    }
+
+    pub(crate) fn draftThread(&self, owner: uuid::Uuid, vendor: &'static str) -> Option<String> {
+        self.draftThreads.lock().get(&(owner, vendor)).cloned()
+    }
+
+    pub(crate) fn setDraftThread(&self, owner: uuid::Uuid, vendor: &'static str, thread: &str) {
+        self.draftThreads
+            .lock()
+            .insert((owner, vendor), thread.to_owned());
+    }
+
+    pub(crate) fn clearDraftThread(&self, owner: uuid::Uuid, vendor: &'static str) {
+        self.draftThreads.lock().remove(&(owner, vendor));
     }
 
     pub fn registerChat(

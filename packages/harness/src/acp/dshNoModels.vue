@@ -26,7 +26,7 @@
 import { computed } from "vue";
 import type { AcpRouterStatus } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
-import { noModelHints } from "./acpModelChoices";
+import { noModelHints } from "@coda/contracts/acpModels";
 
 const props = defineProps<{
   router?: AcpRouterStatus;

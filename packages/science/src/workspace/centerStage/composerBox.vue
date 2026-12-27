@@ -104,6 +104,7 @@
         rows="2"
         :placeholder="inputPlaceholder"
         aria-label="学术研讨消息输入框"
+        @focus="wakeKernel"
         @input="onTextInput"
         @keydown="onTextareaKeydown" />
 
@@ -118,7 +119,7 @@
               :aria-selected="mode === 'single'"
               :disabled="streaming"
               @click="mode = 'single'">
-              单模型
+              单聊
             </button>
             <button
               type="button"
@@ -131,23 +132,38 @@
             </button>
           </div>
 
-          <div
-            v-if="mode === 'single'"
-            class="singleModelSlot"
-            :class="{ isCompact: compactSingleModel }"
-            :style="compactSingleModel ? { '--scienceModelPillW': `${compactSingleModelPillWidth}px` } : undefined">
-            <modelPopover
-              :modelValue="singleModelId"
-              :reasoningEffort="singleThinkingLevel"
-              :compact="compactSingleModel"
-              hideEffortBadge
-              :active="singleModelActive"
+          <template v-if="mode === 'single'">
+            <kernelSwitcher
+              class="kernelSlot"
+              :families="chat.families"
+              :vendor="chat.vendor ?? ''"
+              :options="chat.options"
+              :router="chat.router"
+              :signedIn="chat.signedIn"
+              :modelLabel="lastModelLabel"
+              :ready="chat.state === 'ready'"
+              :loading="chat.busy"
               :disabled="streaming"
-              :fallback="singleModelFallback"
-              @update:modelValue="onSinglePopoverModelChange"
-              @update:reasoningEffort="onSinglePopoverReasoningChange"
-              @picked="onSingleModelPicked" />
-          </div>
+              :compact="compactKernel"
+              @open="chat.refresh()"
+              @pickKernel="chat.choose($event)"
+              @pickModel="chat.pickModel($event)"
+              @login="chat.showLogin()"
+              @openSettings="emit('openSettings', $event)" />
+            <button
+              v-if="chat.vendor"
+              type="button"
+              class="accessBtn"
+              :class="{ full: chat.full }"
+              :aria-pressed="chat.full"
+              :aria-label="chat.full ? '完全访问已开启' : '逐条确认，点击可开启完全访问'"
+              :title="chat.full ? '完全访问：命令和改文件不再询问，点击恢复逐条确认' : '命令和改文件逐条确认，点击可开启完全访问'"
+              :disabled="streaming"
+              @click="chat.toggleFull()">
+              <component :is="chat.full ? IconShieldOff : IconShieldCheck" :size="15" aria-hidden="true" />
+              <span v-if="chat.full && !compactKernel">完全访问</span>
+            </button>
+          </template>
 
           <button
             v-else
@@ -184,14 +200,11 @@
         </div>
 
         <div class="sendButtons">
-          <thinkingSlider
-            v-if="mode === 'single' && showSingleThinkingSlider"
-            :modelValue="singleThinkingLevel"
-            :levels="activeModelThinkingLevels"
-            :allowDefault="false"
-            :active="mode === 'single'"
-            :disabled="streaming"
-            @update:modelValue="onThinkingLevelChange" />
+          <kernelEffort
+            v-if="mode === 'single' && chat.effort"
+            :option="chat.effort"
+            :disabled="streaming || chat.state === 'opening'"
+            @commit="chat.setEffort($event)" />
 
           <actionButton
             v-if="streaming"
@@ -199,12 +212,14 @@
             size="small"
             compactTouch
             aria-label="停止生成"
+            :disabled="stopping"
             @click="emit('stop')">
             <icon-player-stop-filled :size="13" aria-hidden="true" />
             <span>停止</span>
           </actionButton>
 
           <actionButton
+            v-if="!streaming || canSteer"
             :variant="submitVariant"
             size="small"
             compactTouch
@@ -231,9 +246,10 @@ import {
   IconPin,
   IconPlayerStopFilled,
   IconQuote,
+  IconShieldCheck,
+  IconShieldOff,
   IconX,
 } from "@tabler/icons-vue";
-import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { RoundtableModeratorConfig, RoundtableOpeningMode, RoundtableSeatConfig } from "../../api";
 import {
   buildQuotedPrompt,
@@ -249,28 +265,33 @@ import {
   loadCustomRoundtablePresets,
   loadLastRoundtablePresetId,
   pickDistinctModelsForPreset,
-  resolveActiveThinkingLevel,
   resolveCustomRoundtablePreset,
-  resolveModelThinkingLevels,
   roundtableConfigSignature,
   roundtablePresets,
   roundtableSeatColorIndex,
   visibleBuiltInRoundtablePresets,
 } from "../../presets";
+import type { ChatKernel } from "./chatKernel";
 import seatConfigBar from "./seatConfigBar.vue";
 
 const {
   availableModels,
   defaultModelId,
   defaultThinkingLevel,
-  appMode,
-  pane,
   toast,
-  components: { actionButton, modelPopover, thinkingSlider, glowField },
+  components: { actionButton, glowField, kernelEffort, kernelSwitcher },
 } = useScienceHost();
 
 const props = defineProps<{
   streaming: boolean;
+  /** 已经点了停止，等电脑收尾。 */
+  stopping?: boolean;
+  /** 圆桌还在进行，可以中途插话。单聊要等这一轮结束。 */
+  canSteer?: boolean;
+  /** 单聊用的内核。 */
+  chat: ChatKernel;
+  /** 上一条单聊回复用的模型，内核还没启动时先显示它。 */
+  lastModelLabel?: string;
   statusActive?: boolean;
   pinnedCount: number;
   lastRoundtableSeats?: readonly { seatId: string; roleName: string; modelId: string }[];
@@ -278,7 +299,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  sendSingle: [payload: { prompt: string; quotes?: ScienceQuote[]; modelId: string; thinkingLevel: ThinkingLevel }];
+  /** `restore` 把原文放回输入框，内核没收下时调用。 */
+  sendSingle: [payload: { prompt: string; quotes?: ScienceQuote[]; restore: () => void }];
   sendRoundtable: [payload: {
     prompt: string;
     quotes?: ScienceQuote[];
@@ -291,12 +313,13 @@ const emit = defineEmits<{
     stopOnConsensus: boolean;
     workflowInstructions?: string;
   }];
-  steer: [payload: { content: string; quotes?: ScienceQuote[]; targetSeatId?: string; targetSeatName?: string }];
+  steer: [payload: { content: string; quotes?: ScienceQuote[]; targetSeatId?: string; targetSeatName?: string; restore: () => void }];
   followUp: [payload: { prompt: string; quotes?: ScienceQuote[]; targetSeatId: string; targetSeatName: string }];
   stop: [];
+  openSettings: [panel: string];
 }>();
 
-const mode = ref<"single" | "roundtable">("single");
+const mode = defineModel<"single" | "roundtable">("mode", { default: "single" });
 const draft = ref("");
 const attachedQuotes = ref<ScienceQuote[]>([]);
 const quoteCommentInputs = new Map<string, HTMLTextAreaElement>();
@@ -307,9 +330,6 @@ const composerBottomRef = ref<HTMLElement>();
 const composerBottomWidth = ref(0);
 let composerBottomObserver: ResizeObserver | undefined;
 const textareaRef = ref<HTMLTextAreaElement>();
-
-const singleModelId = ref("");
-const singleThinkingLevel = ref<ThinkingLevel>("medium");
 
 const customRoundtableLabel = "自定义圆桌";
 
@@ -436,44 +456,25 @@ const mentionMenuOpen = ref(false);
 const mentionQuery = ref("");
 const mentionHighlightIndex = ref(0);
 
-const selectedSingleModel = computed(() => availableModels.value.find(item => item.id === singleModelId.value));
 const modelLabeler = computed(() => createModelLabeler(availableModels.value));
-const activeModelThinkingLevels = computed(() => resolveModelThinkingLevels(selectedSingleModel.value));
-const showSingleThinkingSlider = computed(() => {
-  const levels = activeModelThinkingLevels.value;
-  return levels.length > 0 && !(levels.length === 1 && levels[0] === "off");
-});
-// 只控制模型浮层是否保持打开：分屏时 Science 在屏上即可（不论是否活动分区）。
-const singleModelActive = computed(() =>
-  mode.value === "single" && !mentionMenuOpen.value && (pane?.isVisible() ?? (!appMode || appMode.value === "science")),
-);
-const singleModelFallback = computed(() =>
-  defaultModelId.value
-    ? { modelId: defaultModelId.value, thinkingLevel: String(defaultThinkingLevel.value ?? "") }
-    : undefined,
-);
-// 窄宽自动把单模型选择器收成 28px 图标胶囊，保证底栏单行排布（与 Harness 一致）。
-const compactSingleModel = computed(() => {
+// 窄宽时内核胶囊只留标志，保证底栏单行排布（与 Harness 一致）。
+const compactKernel = computed(() => {
   if (composerBottomWidth.value <= 0) return false;
-  const threshold = 340
-    + (showSingleThinkingSlider.value ? 92 : 0)
-    + (props.pinnedCount > 0 ? 92 : 0)
-    + (props.streaming ? 68 : 0);
+  const threshold = 374
+    + (props.chat.effort ? 92 : 0)
+    + (props.chat.full ? 60 : 0)
+    + (props.pinnedCount > 0 ? 92 : 0);
   return composerBottomWidth.value < threshold;
 });
-const compactSingleModelPillWidth = computed(() =>
-  Math.max(140, Math.min(220, composerBottomWidth.value - 116)),
-);
+
+// 开始输入才启动内核，翻看旧研讨时不占用。
+function wakeKernel() {
+  if (mode.value === "single") void props.chat.open();
+}
 
 watch(
   [availableModels, defaultModelId, defaultThinkingLevel],
   ([models, defId, defThinking]) => {
-    if (!singleModelId.value || (models.length && !models.some(m => m.id === singleModelId.value))) {
-      const nextId = (defId && models.some(m => m.id === defId) ? defId : models[0]?.id) ?? "";
-      singleModelId.value = nextId;
-    }
-    singleThinkingLevel.value = resolveActiveThinkingLevel(selectedSingleModel.value, singleThinkingLevel.value, defThinking);
-
     if (models.length && roundtableSeats.value.every(s => !s.modelId || !models.some(m => m.id === s.modelId))) {
       const nextPreset = resolveDefaultRoundtablePreset(
         models,
@@ -496,41 +497,6 @@ watch(
   },
   { immediate: true },
 );
-
-function onSinglePopoverModelChange(value: unknown) {
-  const nextId = typeof value === "string" ? value : "";
-  if (!nextId) return;
-  singleModelId.value = nextId;
-  singleThinkingLevel.value = resolveActiveThinkingLevel(
-    availableModels.value.find(m => m.id === nextId),
-    singleThinkingLevel.value,
-    defaultThinkingLevel.value,
-  );
-}
-
-function onSinglePopoverReasoningChange(value: unknown) {
-  const effort = typeof value === "string" ? value : "";
-  singleThinkingLevel.value = resolveActiveThinkingLevel(
-    selectedSingleModel.value,
-    effort || undefined,
-    defaultThinkingLevel.value,
-  );
-}
-
-function onSingleModelPicked(pick: { modelId: string; thinkingLevel: string }) {
-  if (pick.modelId) singleModelId.value = pick.modelId;
-  singleThinkingLevel.value = resolveActiveThinkingLevel(
-    availableModels.value.find(m => m.id === singleModelId.value),
-    pick.thinkingLevel || undefined,
-    defaultThinkingLevel.value,
-  );
-}
-
-function onThinkingLevelChange(value: unknown) {
-  if (typeof value === "string" && value) {
-    singleThinkingLevel.value = value as ThinkingLevel;
-  }
-}
 
 onMounted(() => {
   const el = composerBottomRef.value;
@@ -572,15 +538,12 @@ const detectedTargetSeat = computed(() => {
 
 const inputPlaceholder = computed(() => {
   if (attachedQuotes.value.length) {
-    return props.streaming || mode.value === "roundtable" || props.canFollowUpLastRound
+    return props.canSteer || mode.value === "roundtable" || props.canFollowUpLastRound
       ? "可选：补充对以上引用的整体说明或 @席位名…（各条引用均可在上方继续编辑）"
       : "可选：补充对以上引用的整体说明…（各条引用均可在上方继续编辑）";
   }
-  if (props.streaming) {
-    return mode.value === "roundtable"
-      ? "输入追加条件（全局插话），或 @席位名 定向插话… (Enter 发送)"
-      : "输入追加说明… (Enter 发送)";
-  }
+  if (props.canSteer) return "输入追加条件（全局插话），或 @席位名 定向插话… (Enter 发送)";
+  if (props.streaming) return "可以先写好下一条，这轮结束后发送";
   if (mode.value === "roundtable") {
     return "输入研究问题发起 2–4 席位异构圆桌；收束后可输入 @席位名 定向追问… (Enter 发送，Shift+Enter 换行)";
   }
@@ -593,12 +556,17 @@ const roundtableReady = computed(() =>
   && (!enableSynthesis.value || Boolean(roundtableModerator.value.modelId)),
 );
 
+// 内核还没启动也能发，发送时会先把它打开。
+const singleReady = computed(() =>
+  Boolean(props.chat.vendor) && ["idle", "opening", "ready"].includes(props.chat.state),
+);
+
 const canSend = computed(() => {
   const hasContent = Boolean(draft.value.trim()) || hasQuoteComment.value;
   if (!hasContent) return false;
-  if (props.streaming) return true;
+  if (props.streaming) return Boolean(props.canSteer);
   if (detectedTargetSeat.value) return true;
-  if (mode.value === "single") return Boolean(singleModelId.value);
+  if (mode.value === "single") return singleReady.value;
   return roundtableReady.value;
 });
 
@@ -754,6 +722,18 @@ function removeQuote(idx: number) {
   attachedQuotes.value = attachedQuotes.value.filter((_, i) => i !== idx);
 }
 
+// 没发出去的内容放回输入框，排在期间新写的内容前面。
+function putBack(text: string, quotes: readonly ScienceQuote[] = []) {
+  draft.value = [text, draft.value].filter(part => part.trim()).join("\n\n");
+  attachedQuotes.value = [...quotes, ...attachedQuotes.value];
+}
+
+function keepDraft() {
+  const text = draft.value;
+  const quotes = attachedQuotes.value;
+  return () => putBack(text, quotes);
+}
+
 function submit() {
   if (!canSend.value) return;
   const prompt = draft.value.trim();
@@ -763,6 +743,7 @@ function submit() {
   }));
   // 清空草稿前先取续答目标：detectedTargetSeat 依赖草稿，清空后会变成 null。
   const followUpTarget = detectedTargetSeat.value;
+  const restore = keepDraft();
   draft.value = "";
   attachedQuotes.value = [];
   quoteCommentInputs.clear();
@@ -782,6 +763,7 @@ function submit() {
       quotes: boundQuotes,
       targetSeatId: target?.seatId,
       targetSeatName: target?.roleName,
+      restore,
     });
     return;
   }
@@ -811,12 +793,7 @@ function submit() {
   const boundQuotes = quotes.length ? quotes : undefined;
 
   if (mode.value === "single") {
-    emit("sendSingle", {
-      prompt: buildQuotedPrompt(overallPrompt, quotes),
-      quotes: boundQuotes,
-      modelId: singleModelId.value,
-      thinkingLevel: singleThinkingLevel.value,
-    });
+    emit("sendSingle", { prompt: buildQuotedPrompt(overallPrompt, quotes), quotes: boundQuotes, restore });
     return;
   }
 
@@ -870,38 +847,36 @@ function attachQuote(quote: ScienceQuote, prefill?: string, options?: { focus?: 
   return "added";
 }
 
-// 解释、翻译固定走单模型立即发送；生成中或尚未选模型时退回挂到输入框，返回是否已发送。
+// 解释、翻译固定走单聊立即发送；生成中或内核还不能用时退回挂到输入框，返回是否已发送。
 function sendQuickQuote(quote: ScienceQuote, instruction: string): boolean {
   const normalized: ScienceQuote = {
     ...quote,
     id: quote.id ?? `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     comment: instruction,
   };
-  if (props.streaming || !singleModelId.value) {
+  const restore = () => {
+    mode.value = "single";
     attachQuote(normalized, instruction);
+  };
+  if (props.streaming || !singleReady.value) {
+    restore();
     return false;
   }
-  emit("sendSingle", {
-    prompt: buildQuotedPrompt("", [normalized]),
-    quotes: [normalized],
-    modelId: singleModelId.value,
-    thinkingLevel: singleThinkingLevel.value,
-  });
+  emit("sendSingle", { prompt: buildQuotedPrompt("", [normalized]), quotes: [normalized], restore });
   return true;
 }
 
 function sendQuickSingle(prompt: string): boolean {
-  if (props.streaming || !singleModelId.value) {
+  const restore = () => {
     mode.value = "single";
-    draft.value = prompt;
+    putBack(prompt);
+  };
+  if (props.streaming || !singleReady.value) {
+    restore();
     void nextTick(() => textareaRef.value?.focus());
     return false;
   }
-  emit("sendSingle", {
-    prompt,
-    modelId: singleModelId.value,
-    thinkingLevel: singleThinkingLevel.value,
-  });
+  emit("sendSingle", { prompt, restore });
   return true;
 }
 
@@ -1314,48 +1289,41 @@ defineExpose({
           }
         }
 
-        .singleModelSlot {
-          flex: 1 1 0;
-          min-width: 0;
+        .kernelSlot {
+          flex: 0 1 auto;
+          min-width: 28px;
           max-width: 196px;
+        }
 
-          :deep(.modelPopover) {
-            width: 100%;
-            max-width: 196px;
-            margin-right: 0;
-          }
+        .accessBtn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: var(--uiSpace4);
+          flex: none;
+          min-width: 28px;
+          height: 28px;
+          padding: 0;
+          border: 0;
+          border-radius: var(--uiRadiusFull);
+          background: transparent;
+          color: var(--uiTextTertiary);
+          font-size: var(--uiFontCaption);
+          font-weight: 500;
+          white-space: nowrap;
+          cursor: pointer;
+          transition:
+            background-color var(--uiDurationFast) var(--uiEaseStandard),
+            color var(--uiDurationFast) var(--uiEaseStandard);
 
-          &.isCompact {
-            position: relative;
-            z-index: 14;
-            flex: 0 0 28px;
-            width: 28px;
-            height: 28px;
-            max-width: 28px;
+          &:hover:not(:disabled) { background: var(--uiFillSubtle); color: var(--uiTextPrimary); }
+          &:focus-visible { outline: none; background: var(--uiFocusPlate); color: var(--uiTextPrimary); }
+          &:disabled { opacity: 0.4; cursor: not-allowed; }
 
-            :deep(.modelPopover.compact) {
-              position: absolute;
-              bottom: 0;
-              left: 0;
-              width: var(--scienceModelPillW, 200px);
-              max-width: none;
-              height: 28px;
-              clip-path: inset(0 calc(100% - 28px) 0 0 round var(--uiRadiusFull));
+          &.full {
+            color: var(--uiDangerText);
 
-              &:hover,
-              &:focus-within,
-              &.expanded {
-                background: var(--uiBgElevated);
-                box-shadow: none;
-                clip-path: inset(0 0 0 0 round var(--uiRadiusFull));
-              }
-
-              .modelSelectInput .selectTrigger {
-                gap: 6px;
-                min-height: 28px;
-                padding: 0 8px 0 6px;
-              }
-            }
+            &:has(span) { padding: 0 var(--uiSpace8); }
           }
         }
 

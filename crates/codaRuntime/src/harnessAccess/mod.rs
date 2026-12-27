@@ -1,18 +1,19 @@
 //! 远程工具包的作用域授权（设计 harnessRemoteToolkitDesign §5、`T-D7`）：外部来源一律凭 `coda_hrt_` 授权令牌访问。
-//! - ACP 授权随 agy 会话签发、会话结束吊销，只在内存；
+//! - 本机内核会话的授权随会话签发、会话结束吊销，只在内存；
 //! - 对外 MCP 授权由主人在 Harness 里按客户端签发、可吊销，存 `<data>/harness/toolkitGrants.json`，只存令牌 SHA-256 摘要。
 //!
-//! 令牌明文只在签发时出现一次（ACP 授权直接经 agy 子进程环境变量交给 stdio 桥），不落盘、不进日志。
+//! 令牌明文只在签发时出现一次（内核会话的令牌直接经子进程环境变量交给 stdio 桥），不落盘、不进日志。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod secrets;
 pub(crate) use secrets::secretHits;
 
-use base64::Engine;
+use crate::{
+    grantToken::{hashToken, newToken, sameHash},
+    kernelToolkit::letter::LetterSlot,
+};
 use parking_lot::Mutex;
-use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -62,7 +63,7 @@ pub(crate) fn subsetOf(tool: &str) -> Option<Subset> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum GrantKind {
-    /// agy 会话随会话签发（内存）。
+    /// 随本机内核会话签发（内存）。
     Acp,
     /// 主人签发给外部 MCP 客户端（持久化）。
     Client,
@@ -83,6 +84,8 @@ pub(crate) struct Grant {
     tokenHash: String,
     /// 吊销时取消：在途调用中止、待批卡片撤下、该授权的 MCP 会话结束并交还接管。
     pub revoked: CancellationToken,
+    /// 会话正在处理远端来信时的护栏。
+    pub letter: LetterSlot,
     tainted: AtomicBool,
     lastUsed: AtomicU64,
     persistedUse: AtomicU64,
@@ -92,7 +95,7 @@ impl Grant {
     /// 授权卡上的来源标签。
     pub fn sourceLabel(&self) -> String {
         match self.kind {
-            GrantKind::Acp => format!("Antigravity 会话 · {}", self.name),
+            GrantKind::Acp => format!("本机内核 · {}", self.name),
             GrantKind::Client => format!("外部 Agent · {}", self.name),
         }
     }
@@ -178,25 +181,8 @@ fn nowMs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-pub(crate) fn hashToken(token: &str) -> String {
-    let digest = Sha256::digest(token.as_bytes());
-    digest.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn newToken() -> Option<Zeroizing<String>> {
-    let mut bytes = Zeroizing::new([0u8; 32]);
-    SystemRandom::new().fill(bytes.as_mut()).ok()?;
-    let body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes.as_ref());
-    Some(Zeroizing::new(format!("{tokenPrefix}{body}")))
-}
-
 fn newGrantId() -> String {
     uuid::Uuid::new_v4().simple().to_string()
-}
-
-/// 摘要比较不提前退出。
-fn sameHash(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 impl GrantBook {
@@ -216,6 +202,7 @@ impl GrantBook {
                 createdAt: item.createdAt,
                 tokenHash: item.tokenHash,
                 revoked: CancellationToken::new(),
+                letter: LetterSlot::default(),
                 tainted: AtomicBool::new(false),
                 lastUsed: AtomicU64::new(item.lastUsedAt),
                 persistedUse: AtomicU64::new(item.lastUsedAt),
@@ -262,7 +249,7 @@ impl GrantBook {
     }
 
     fn insert(&self, kind: GrantKind, name: String, subsets: Vec<Subset>, hosts: Option<Vec<String>>, localRoot: PathBuf) -> Option<(Arc<Grant>, Zeroizing<String>)> {
-        let token = newToken()?;
+        let token = newToken(tokenPrefix)?;
         let grant = Arc::new(Grant {
             grantId: newGrantId(),
             kind,
@@ -273,6 +260,7 @@ impl GrantBook {
             createdAt: nowMs(),
             tokenHash: hashToken(&token),
             revoked: CancellationToken::new(),
+            letter: LetterSlot::default(),
             tainted: AtomicBool::new(false),
             lastUsed: AtomicU64::new(0),
             persistedUse: AtomicU64::new(0),

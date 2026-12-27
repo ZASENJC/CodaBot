@@ -1,6 +1,4 @@
-#[cfg(feature = "harness")]
-mod link;
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 mod localKernel;
 mod goal;
 mod output;
@@ -182,8 +180,6 @@ struct OpenTurn {
     catalog: catalog::OpenedCatalog,
     stats: Value,
     sidecar: Option<sidecar::SidecarTurnPlan>,
-    #[cfg(feature = "harness")]
-    link: Option<link::LinkTurn>,
 }
 
 struct UnbindHistory(Option<crate::history::HistoryReader>);
@@ -456,7 +452,6 @@ impl Execution {
                         signals.questionsReleased.clone(),
                         signals.cancelled.clone(),
                     )
-                    .withHarnessEpoch(ctx.harnessEpoch),
                 )
             }),
             canvas: (profile.hasCanvas() && mcpCaller.is_none()).then(|| page(PageKind::Canvas)),
@@ -669,15 +664,6 @@ impl Execution {
         .await;
         let finished = turn.driver.finish().await;
         let approval = &turn.catalog.approval;
-        #[cfg(feature = "harness")]
-        if let Some(link) = turn.link {
-            link.finish(
-                finished.as_ref().ok(),
-                &approval.turnGuard(),
-                signals.cancelled.is_cancelled(),
-                result.as_ref().err().map(|e| e.to_string()),
-            );
-        }
         if finished.is_ok() || !manageRegistration {
             self.handles.lock().take();
         }
@@ -720,17 +706,6 @@ impl TurnExecution for Execution {
     }
     fn appendableChild(&self) -> bool {
         self.childFile.load(Ordering::Acquire)
-    }
-    #[cfg(feature = "harness")]
-    fn harnessOwner(&self) -> Option<Owner> {
-        if self.isBot.load(Ordering::Acquire) || self.childFile.load(Ordering::Acquire) {
-            return None;
-        }
-        self.pages.lock().as_ref().map(|p| Owner {
-            directory: self.workspace.clone(),
-            sessionId: p.target.sessionId.clone(),
-            runId: p.target.runId.clone(),
-        })
     }
     fn pendingQuestion(&self) -> bool {
         self.pages.lock().as_ref().is_some_and(|p| {
@@ -832,7 +807,7 @@ impl TurnExecution for Execution {
         {
             return Ok(());
         }
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         if let Some(kernel) = request.input.localKernel.as_deref() {
             return self.runLocalKernel(kernel, history, request, signals, output).await;
         }

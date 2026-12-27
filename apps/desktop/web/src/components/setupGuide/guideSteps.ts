@@ -120,7 +120,7 @@ export const guideSteps: GuideStep[] = [
     spotlight: ".harnessPage .projectSelect",
     eyebrow: "CODA HARNESS · 编程工坊",
     title: "高信噪比编程 Agent",
-    lead: "面向深度开发与 Vibe Coding，改动与校验一屏闭环。",
+    lead: "用本机的 Codex、Antigravity 或 DeepSeek Harness 编程，改动与校验一屏闭环。",
     points: [
       { icon: IconBolt, title: "收束式执行流", text: "连续读写自动折叠串联，耗时与改动行数清晰。" },
       { icon: IconGitCompare, title: "行级 Diff 审阅", text: "等宽对比清晰标出增删行，随时核查代码范围。" },
@@ -136,7 +136,7 @@ export const guideSteps: GuideStep[] = [
     spotlight: ".scienceWorkspace .stageTopBar",
     eyebrow: "CODA FOR SCIENCE · 科研工作区",
     title: "从文献到图表的学术台面",
-    lead: "三栏沉浸排版，涵盖文献精读、圆桌推演与科研出图。",
+    lead: "三栏沉浸排版，涵盖文献精读、圆桌推演与科研出图。单聊与 Harness 共用本机内核。",
     points: [
       { icon: IconBook2, title: "Zotero 与三审 OCR", text: "同步文献与信源收件箱，支持对照精读与三校。" },
       { icon: IconArrowsExchange, title: "多模型圆桌推演", text: "多席位盲答与互评投票，一键沉淀为知识卡。" },

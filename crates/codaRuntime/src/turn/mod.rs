@@ -164,10 +164,6 @@ pub trait TurnExecution: Send + Sync {
         false
     }
     fn pendingQuestion(&self) -> bool;
-    #[cfg(feature = "harness")]
-    fn harnessOwner(&self) -> Option<crate::interactions::Owner> {
-        None
-    }
     /// 由历史权威跟踪事件；收据须和首次 userMessage（含 id）或 accepted 一起记入实际线程。
     async fn record(&self, event: &Value, receipt: Option<Uuid>) -> Result<(), TurnError>;
 }
@@ -300,7 +296,6 @@ fn sessionName(name: &str) -> String {
 struct Running {
     source: RequestSource,
     botPeer: Option<String>,
-    harnessEpoch: Option<Uuid>,
     lease: Option<String>,
     ending: CancellationToken,
     admission: Arc<tokio::sync::Mutex<()>>,
@@ -336,7 +331,6 @@ struct Pending {
     key: Key,
     source: RequestSource,
     botPeer: Option<String>,
-    harnessEpoch: Option<Uuid>,
     localOwner: bool,
     lease: Option<String>,
     signals: TurnSignals,
@@ -466,7 +460,6 @@ impl Turns {
                 key,
                 source: context.source.clone(),
                 botPeer: context.botPermit.as_ref().map(|p| p.peer.clone()),
-                harnessEpoch: context.harnessEpoch,
                 localOwner: context.localOwner,
                 lease: context.lease.clone(),
                 signals: signals.clone(),
@@ -491,7 +484,6 @@ impl Turns {
         let active = Arc::new(Running {
             source: req.context.source.clone(),
             botPeer: req.context.botPermit.as_ref().map(|p| p.peer.clone()),
-            harnessEpoch: req.context.harnessEpoch,
             lease: req.context.lease.clone(),
             ending: CancellationToken::new(),
             admission: Default::default(),
@@ -523,66 +515,6 @@ impl Turns {
         }
         Ok(())
     }
-    /// 仅从已验证设备及控制代次的专用入口到达，不改变原回合执行身份。
-    #[cfg(feature = "harness")]
-    pub(crate) async fn controlHarness(
-        &self,
-        directory: &std::path::Path,
-        file: &str,
-        source: &RequestSource,
-        action: &str,
-        input: &Value,
-        hub: &crate::interactions::Interactions,
-    ) -> Result<(), TurnError> {
-        let key = Key::work(directory.to_owned(), file.to_owned());
-        let active = self
-            .runs
-            .lock()
-            .unwrap()
-            .get(&key)
-            .cloned()
-            .ok_or_else(TurnError::ended)?;
-        let _turn = active.admission.lock().await;
-        if active.settled.is_cancelled()
-            || active.signals.cancelled.is_cancelled()
-            || !active.localOwner
-            || active.execution.relayedMessage()
-            || !(matches!(active.source, RequestSource::Local)
-                || active.harnessEpoch.is_some() && active.source == *source)
-        {
-            return Err(TurnError::ended());
-        }
-        let owner = active
-            .execution
-            .harnessOwner()
-            .ok_or_else(TurnError::ended)?;
-        if owner.directory != directory {
-            return Err(TurnError::forbidden("工程已变化"));
-        }
-        match action {
-            "cancel" => active.signals.stop(),
-            "prompt" => {
-                if active.execution.pendingQuestion() {
-                    return Err(TurnError::busy("请先处理待答问题"));
-                }
-                let text = input["text"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty() && s.len() <= 128000)
-                    .ok_or_else(|| TurnError::bad("输入内容无效"))?;
-                active.execution.append(text).await?;
-            }
-            "answer" => {
-                let mut body = input.clone();
-                body.as_object_mut()
-                    .ok_or_else(|| TurnError::bad("无效答复"))?
-                    .insert("directory".into(), json!(directory));
-                let (_, callId, answer) = crate::interactions::parseAnswerBody(&body)?;
-                hub.answerHarness(&owner, &callId, source, &answer)?;
-            }
-            _ => return Err(TurnError::bad("未知会话操作")),
-        }
-        Ok(())
-    }
 
     async fn stop(&self, key: &Key, context: &RequestContext) -> Response {
         let isWork = matches!(key, Key::Work(_, _));
@@ -592,15 +524,9 @@ impl Turns {
             (Some(key), Some(proof)) => context.botKernelOwner() && proof.peer == key,
             (None, Some(_)) => false,
         };
-        // 可信接力发起的在途任务不归普通同账号接力。电脑本机收回后可从本机页面停止，
-        // 当前获准的手机则只能走已核验代次的 controlHarness。
-        let canStop =
-            |source: &RequestSource, owner: bool, lease: &Option<String>, epoch: Option<Uuid>| {
-                if epoch.is_some() {
-                    return context.localOwner && matches!(context.source, RequestSource::Local);
-                }
-                source == &context.source && owner == context.localOwner && lease == &context.lease
-            };
+        let canStop = |source: &RequestSource, owner: bool, lease: &Option<String>| {
+            source == &context.source && owner == context.localOwner && lease == &context.lease
+        };
         let active = {
             let pending = self.pending.lock().unwrap();
             let requests = pending.values().filter(|item| &item.key == key);
@@ -610,14 +536,9 @@ impl Turns {
                 return context.error(TurnError::forbidden("共享连接不能停止其他设备的对话"));
             }
             if isWork
-                && requests.clone().any(|item| {
-                    !canStop(
-                        &item.source,
-                        item.localOwner,
-                        &item.lease,
-                        item.harnessEpoch,
-                    )
-                })
+                && requests
+                    .clone()
+                    .any(|item| !canStop(&item.source, item.localOwner, &item.lease))
             {
                 return context.error(TurnError::forbidden("不能停止其他客户端的对话"));
             }
@@ -642,14 +563,7 @@ impl Turns {
             {
                 return context.error(TurnError::forbidden("共享连接不能停止其他设备的对话"));
             }
-            if isWork
-                && !canStop(
-                    &active.source,
-                    active.localOwner,
-                    &active.lease,
-                    active.harnessEpoch,
-                )
-            {
+            if isWork && !canStop(&active.source, active.localOwner, &active.lease) {
                 return context.error(TurnError::forbidden("不能停止其他客户端的对话"));
             }
             if active.settled.is_cancelled() {
@@ -864,16 +778,11 @@ impl Turns {
                 || active.source != request.context.source
                 || active.botPeer.as_deref()
                     != request.context.botPermit.as_ref().map(|p| p.peer.as_str())
-                || active.harnessEpoch != request.context.harnessEpoch
                 || active.localOwner != request.context.localOwner
             {
                 break;
             }
             if request.background.is_some() || prepared.execution.relayedMessage() {
-                break;
-            }
-            // 远程联调来信只开新回合：不并入进行中的回合，也不打断等提问的回合
-            if request.input.linkMessageId.is_some() {
                 break;
             }
             let ending = active.ending.is_cancelled() || active.signals.cancelled.is_cancelled();
@@ -951,7 +860,6 @@ impl Turns {
                 {
                     Err(TurnError::busy("请等待当前回复完成后再发送或切换内核"))
                 }
-                Slot::Existing(_) if request.input.linkMessageId.is_some() => Err(Self::linkBusy()),
                 Slot::Existing(active) => Self::append(active, &request, &mut output).await,
                 Slot::New(lease) => {
                     lease
@@ -1017,10 +925,6 @@ impl Turns {
         }
         writer.send(&terminal).await;
     }
-    /// 联调会话正在运行回合：来信留在队列里，页面在回合结束后重试投递。
-    fn linkBusy() -> TurnError {
-        TurnError::busy("联调会话正在运行回合，远端来信将在回合结束后投递")
-    }
 
     async fn append(
         active: &Running,
@@ -1033,7 +937,6 @@ impl Turns {
             ));
         }
         if active.source != req.context.source
-            || active.harnessEpoch != req.context.harnessEpoch
             || active.localOwner != req.context.localOwner
         {
             return Err(TurnError::busy("这轮对话由其他设备发起，请等本轮结束"));

@@ -99,13 +99,15 @@ flowchart LR
 ```
 
 - [BotContinuity](../apps/ios/app/botContinuity.swift) 协调同步与切换。[手机宿主](../crates/codaRuntime/src/mobile/companion.rs)处理签名通道。消息、删除记录和附件按[合并原则](./botContinuity.md#合并原则)处理，草稿、模型偏好和记忆仍归执行设备。
-- [四个接力模块](./iosNativeDesign.md#6-四个接力模块)通过原生页面访问电脑。Work 只开放协作空间。Harness 设备授权和 Bot 主工作机绑定分别管理。
+- [四个接力模块](./iosNativeDesign.md#6-四个接力模块)通过原生页面访问电脑。Work 只开放协作空间。Harness 与 Science 共用的设备授权和 Bot 主工作机绑定分别管理。
 
 ## Rust 宿主与对话回合
 
 [ControlRoutes](../crates/codaRuntime/src/routes/mod.rs) 先按方法和路径匹配产品与管理接口，未接管的请求交给 [NativeDispatch](../crates/codaRuntime/src/dispatch.rs) 处理对话等端点。前者依赖 `Control` 持有的业务服务，后者通过回合接口使用 [DesktopHost](../crates/codaRuntime/src/desktop/mod.rs) 提供的桌面能力。遇到路由缺失先核对实际构建的 [Cargo features](../crates/codaRuntime/Cargo.toml)。
 
-桌面 Bot 单聊从 [botChat.vue](../apps/desktop/web/src/components/bot/botChat.vue) 挂载的 [conversation.vue](../apps/desktop/web/src/components/agent/conversation.vue) 发起。Bot 用 `POST /api/bot`，工作区内置 Agent 用 `POST /api/agent`。前端直接从该请求的响应体读取事件。
+桌面 Bot 单聊从 [botChat.vue](../apps/desktop/web/src/components/bot/botChat.vue) 挂载的 [conversation.vue](../apps/desktop/web/src/components/agent/conversation.vue) 发起。Bot 用 `POST /api/bot`，Work 的内置 Agent 用 `POST /api/agent`。前端直接从该请求的响应体读取事件。
+
+Harness 与 Science 单聊不走下图的回合分发，由[本机内核层](../crates/codaLocalKernel/readme.md)直接运行。Harness 经 [`harnessAcp`](../crates/codaRuntime/src/routes/harnessAcp/mod.rs)，Science 经 [`science/chat`](../crates/codaRuntime/src/routes/science/chat.rs)。
 
 ```mermaid
 sequenceDiagram
@@ -188,8 +190,8 @@ sequenceDiagram
 | --- | --- | --- |
 | Work 画布与协作 | [workbench](../packages/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
 | 原生 Office / PDF | [docEditors](../packages/docEditors/readme.md) · [codaDocs](../crates/codaDocs/readme.md) | 页面请求和模型工具可共享同一文档会话。排查写回时核对版本、预览引用和文件冲突 |
-| Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、外部内核会话与远端终端分别管理。内置和 ACP 未发送草稿只在本次运行内保留。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
-| Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理 |
+| Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
+| Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |
 | News | [news](../packages/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../apps/news/readme.md)通过同步衔接 |
 | 远程桌面 | [会话管理](../crates/codaRuntime/src/remoteDesktop/readme.md) · [媒体进程](../crates/codaRemoteDesktop/readme.md) | 会话生命周期与屏幕采集、媒体传输分层排查，区别于桌面接力和远程终端 |
 | 设备屏幕 | [宿主侧](../crates/codaRuntime/src/deviceScreen.rs) · [工作进程](../crates/codaDeviceScreen/readme.md) | 配合 UU 远程建立虚拟屏、铺满窗口与翻译手势 |

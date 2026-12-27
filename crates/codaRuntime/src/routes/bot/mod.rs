@@ -12,7 +12,7 @@ pub(crate) mod crud;
 mod group;
 #[cfg(feature = "bot")]
 mod intro;
-#[cfg(all(feature = "bot",feature = "harness"))]
+#[cfg(all(feature = "bot",feature = "localKernel"))]
 mod kernelAccess;
 #[cfg(feature = "bot")]
 mod memory;
@@ -44,11 +44,11 @@ pub(super) enum Op {
     GroupSend,
     GroupStop,
     Intro,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     KernelAccess,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     KernelCatalog,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     KernelSave,
     MembersSave,
     MemoryGet,
@@ -83,11 +83,11 @@ impl Op {
             "/api/bot/group/send" if post => Self::GroupSend,
             "/api/bot/group/stop" if post => Self::GroupStop,
             "/api/bot/intro" if post => Self::Intro,
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             "/api/bot/kernelaccess" if post => Self::KernelAccess,
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             "/api/bot/kernelcatalog" if post => Self::KernelCatalog,
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             "/api/bot/kernel" if post => Self::KernelSave,
             "/api/bot/members/save" if post => Self::MembersSave,
             "/api/bot/memory" if get => Self::MemoryGet,
@@ -105,7 +105,7 @@ impl Op {
     }
 
     pub(super) fn noStore(self) -> bool {
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         if matches!(self, Self::KernelAccess | Self::KernelCatalog | Self::KernelSave) {
             return true;
         }
@@ -141,9 +141,9 @@ pub(super) async fn handle(
         Op::FolderMove => crud::folderMove(control, input).await?,
         Op::FolderRemove => crud::folderRemove(control, input).await?,
         Op::FolderSave => crud::folderSave(control, input).await?,
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         Op::KernelAccess => kernelAccess::handle(control, caller, input).await?,
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         Op::KernelCatalog => {
             guard::strictLocalWith(caller, "请在电脑本机选择原生模型")?;
             if caller.agentOperation || !control.nativeBot {
@@ -151,7 +151,7 @@ pub(super) async fn handle(
             }
             control.desktopHost.botKernelCatalog(Value::Object(input.clone()), None).await?
         }
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         Op::KernelSave => {
             guard::strictLocalWith(caller, "仅限桌面本机切换内核")?;
             if caller.agentOperation {

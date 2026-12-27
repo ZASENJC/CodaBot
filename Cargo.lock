@@ -1359,8 +1359,8 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "coda-core",
+ "coda-local-kernel",
  "dunce",
- "filetime",
  "flate2",
  "ignore",
  "parking_lot",
@@ -1451,6 +1451,27 @@ dependencies = [
  "tower",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "coda-local-kernel"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "coda-core",
+ "dunce",
+ "flate2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tokio",
+ "tracing",
+ "uuid",
+ "zeroize",
+ "zstd",
 ]
 
 [[package]]
@@ -1569,6 +1590,7 @@ dependencies = [
  "coda-harness",
  "coda-host",
  "coda-kernel",
+ "coda-local-kernel",
  "coda-news",
  "coda-plugin-host",
  "coda-science",

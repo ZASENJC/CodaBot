@@ -163,10 +163,10 @@ export const scienceRoute = shallowRef<RouteLocationNormalizedLoaded>();
 export const newsRoute = shallowRef<RouteLocationNormalizedLoaded>();
 export const newsDrawerOpen = ref(false);
 
-// bot 请求在工作台内置 Agent 中打开的会话；对应工程的 Agent 面板取走后清空。
+// Coda 或 News 请求在工作台内置 Agent 中打开的会话；对应工程的 Agent 面板取走后清空。
 export const harnessSession = shallowRef<{ directory: string; file: string }>();
 export type PendingHarnessPulseTarget = {
-  source?: "codacli" | "acp" | "remote";
+  source?: "acp" | "remote";
   directory?: string;
   sessionId?: string;
   hostId?: string;

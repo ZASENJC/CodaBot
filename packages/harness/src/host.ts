@@ -2,11 +2,11 @@ import type { Component, InjectionKey, MaybeRefOrGetter, Ref, VNode } from "vue"
 import type { PaneContext } from "@coda/contracts/pane";
 import type { PrimaryEntryId } from "@coda/contracts/productModules";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
-import type { AgentSubAgent, SlashActionItem } from "@coda/contracts/agent/types";
+import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import type { HarnessKernelId } from "@coda/contracts/harnessAcp";
-import type { HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
+import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
 
-// Coda Harness 对宿主的全部依赖（harnessHostVersion = 7）：宿主（apps/desktop/web）实现并在加载前安装，
+// Coda Harness 对宿主的全部依赖（harnessHostVersion = 8）：宿主（apps/desktop/web）实现并在加载前安装，
 // 包内只经 useHost() 取用，不导入宿主或工作台源码。
 
 export type HarnessProject = {
@@ -106,7 +106,7 @@ export type HarnessAgentHistory = {
   modified: string;
   messageCount: number;
   archived?: boolean;
-  /** 所属内核标识；缺省为 `codacli`，本机外部内核为 `"acp:agy"`、`"acp:dsh"` 或 `"acp:codex"`，远程 TUI 会话为 `"tui:claudeCode"`、`"tui:agy"` 或 `"tui:codex"`。 */
+  /** 所属内核标识；缺省为以前的 Coda 会话（`codacli`，只能查看），本机内核为 `"acp:agy"`、`"acp:dsh"` 或 `"acp:codex"`，远程 TUI 会话为 `"tui:claudeCode"`、`"tui:agy"` 或 `"tui:codex"`。 */
   kernel?: HarnessKernelId;
   /** 远程 TUI 会话是否在线已连接（所属主机已连接且远端终端处于运行态）。 */
   remoteConnected?: boolean;
@@ -118,7 +118,6 @@ export type HarnessAgentState = {
   parentFile?: string;
   subAgents: AgentSubAgent[];
   history: HarnessAgentHistory[];
-  runningFiles: string[];
   loading: boolean;
   historyLoading: boolean;
   initialized: boolean;
@@ -135,19 +134,8 @@ export type HarnessQuoteItem = {
 };
 
 export type WorkspacePickerHandle = { chooseDirectory(): Promise<string | null>; readonly selecting: boolean };
+/** 以前的 Coda 会话视图：只能查看、改名、归档和删除（docs/externalKernelDesign.md §4.1）。 */
 export type AgentHandle = {
-  isBusy(): boolean;
-  /** 立即停止当前组件内所有运行中的会话流。 */
-  stopAll?(): void;
-  /** 向当前对话发送一条消息；对话正忙、不可用或输入框里有未发送的草稿时返回 `false`（不覆盖草稿）。 */
-  send?(text: string): boolean;
-  /** 仅将外部参考草稿预填进输入框，不自动发送；不可用时返回 `false`。 */
-  fillPrompt?: (prompt: string, options?: { append?: boolean }) => Promise<boolean> | boolean;
-  /** 将会话中选中的片段挂入输入框引用托盘，供用户补充回复后一并发送；不可用时返回 `false`。 */
-  addQuote?: (quote: HarnessQuoteItem) => Promise<boolean> | boolean;
-  /** 远程联调：把远端来信投到已打开的会话 `sessionFile`（可不在前台），带 `linkMessageId` 发起回合；会话没打开或正忙时返回 `false`。旧宿主没有。 */
-  sendLink?(link: { sessionFile: string; messageId: string; text: string; source: string; kind: "ask" | "tell"; hostId?: string }): boolean;
-  newConversation?: () => Promise<void> | void;
   selectConversation?: (file: string) => Promise<void> | void;
   renameConversation?: (file: string, value: string) => Promise<void> | void;
   /** 返回 `false` 表示没有删除（已提示原因）；旧宿主不返回值。 */
@@ -156,7 +144,6 @@ export type AgentHandle = {
   archiveConversation?: (file: string, archived: boolean) => Promise<boolean | void> | boolean | void;
   loadHistory?: (openLatest?: boolean) => Promise<void> | void;
   backToParent?: () => void;
-  focusInput?: () => void;
 };
 export type HarnessAgentScope = {
   kind: "project";
@@ -164,10 +151,6 @@ export type HarnessAgentScope = {
   directory(): string | undefined;
   beginHistoryRead?(directory: string): (listed: HarnessAgentHistory[]) => HarnessAgentHistory[] | undefined;
   beginRename?(directory: string, file: string): (name: string) => boolean;
-  sessionStart?: Component;
-  /** 宿主输入框里的 @ 工程文件浮层（`fileMentionMenu.vue`）；旧宿主忽略此项。 */
-  fileMentionMenu?: Component;
-  slashActions?(): readonly SlashActionItem[];
   openBrowserInSidebar?(sessionId?: string): boolean;
 };
 
@@ -203,32 +186,6 @@ export type HarnessRemoteBridge = {
   startFileDrag?(paths: string[]): Promise<void>;
 };
 
-/** Harness 会话的后台服务（codacli 的 bash 以 background 启动，挂在会话上跨回合运行）。 */
-export type HarnessSessionService = {
-  id: string;
-  command: string;
-  cwd: string;
-  pid: number;
-  /** 毫秒时间戳。 */
-  startedAt: number;
-  status: "running" | "exited" | "stopped";
-  exitCode: number | null;
-  endedAt: number | null;
-  /** 输出里识别到的本机地址（只认回环地址）。 */
-  urls: string[];
-};
-export type HarnessSessionServiceOutput = HarnessSessionService & { output: string; truncated: boolean };
-
-/** 宿主提供的会话后台服务桥（`/api/agent/services*`，仅本机主人页面）。 */
-export type HarnessServicesBridge = {
-  list(directory: string, sessionFile: string, signal?: AbortSignal): Promise<HarnessSessionService[]>;
-  output(directory: string, sessionFile: string, id: string, signal?: AbortSignal): Promise<HarnessSessionServiceOutput>;
-  /** 停止并移出列表；已退出的服务同样移除。 */
-  stop(directory: string, sessionFile: string, id: string): Promise<void>;
-  /** 工程内挂着运行中服务的会话文件名（左栏标记用）；旧宿主不提供。 */
-  sessions?(directory: string, signal?: AbortSignal): Promise<string[]>;
-};
-
 /** 外部 ACP 内核请求失败：携带 HTTP 状态与路由错误码。 */
 export type HarnessAcpRequestError = Error & { status: number; code: string };
 
@@ -239,7 +196,7 @@ export type HarnessAcpBridge = {
 };
 
 export type HarnessPulseTarget = {
-  source?: "codacli" | "acp" | "remote";
+  source?: "acp" | "remote";
   directory?: string;
   sessionId?: string;
   hostId?: string;
@@ -282,8 +239,6 @@ export type HarnessBrowserBridge = {
 export type HarnessHost = {
   remote: HarnessRemoteBridge;
   acp: HarnessAcpBridge;
-  /** 会话后台服务；不提供时顶栏不显示服务。 */
-  services?: HarnessServicesBridge;
   /** 受控浏览器状态桥；提供时支持点击会话内浏览器小窗在右侧边栏打开「浏览器」栏。 */
   browser?: HarnessBrowserBridge;
   workspace: HarnessWorkspace;
@@ -298,8 +253,10 @@ export type HarnessHost = {
     /** 设置里有「本机内核」（只在电脑本机的桌面窗口提供）。 */
     readonly kernelManage?: boolean;
   };
-  /** 切换条显示哪些内核与默认内核；旧宿主没有，按全部显示、沿用当前内核处理。 */
+  /** 切换条显示哪些内核、默认内核与上次使用的内核；旧宿主没有，按全部显示处理。 */
   kernelPrefs?: Readonly<Ref<HarnessKernelPrefs>>;
+  /** 换到某个内核时记下，下次打开沿用。 */
+  rememberKernel?(family: HarnessKernelFamily): void;
   hasInsetTitlebar: boolean;
   isStandaloneApp?: boolean;
   narrowScreen: Readonly<Ref<boolean>>;
@@ -324,6 +281,9 @@ export type HarnessHost = {
   registerLeaveGuard?(guard: ((update?: { id: string; commit: boolean }, signal?: AbortSignal) => Promise<boolean>) | null): void;
   components: {
     agent: Component;
+    // 还没选定内核时占据对话区（docs/externalKernelDesign.md §3）：props `families`、`remote`（内核 → 能用它的主机名），
+    // 事件 `pick`（选中一个能用的）、`changed`（装好或更新完，页面重新检测）、`connect`（去连接远程主机）。
+    kernelChooser: Component;
     settings: Component;
     workspacePicker: Component;
     actionButton: Component;
@@ -352,7 +312,7 @@ export type HarnessHost = {
     // 远端 Markdown 文档的只读渲染（预览框与「文件」视图）：props `content`，可选 `resolveImage(src)` 把文档里的图片地址
     // 换成可显示的地址；链接点击由 Harness 在外层接管。宿主不提供时只显示源码。
     markdownView?: Component;
-    // 对话正文与思考的 Markdown 渲染，与内置内核同一实现（表格、有序列表、代码高亮、工作区文件链接）：props `content`、
+    // 对话正文与思考的 Markdown 渲染，与 Coda Bot 同一实现（表格、有序列表、代码高亮、工作区文件链接）：props `content`、
     // `streaming`（流式时未闭合的语法先不展开）、`directory`（解析工作区文件链接）与 `localFiles`（`false` 时文件链接只显示文字，
     // 原地址写在 `data-link-href` 上，由 `rows/conversationLinks` 到会话所在的主机上打开）。宿主不提供时 ACP 会话只显示原文。
     messageMarkdown?: Component;

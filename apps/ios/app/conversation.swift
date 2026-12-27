@@ -1067,6 +1067,10 @@ struct Line {
     var continued = false
     /// 同一次出行的多个路线查询，合成一张可切换的卡。
     var isTrip = false
+    /// 内核的过程提示（压缩、审查、命令、警告等）属于哪一种，空串表示电脑没有说明；不是提示时为 nil。
+    var notice: String?
+    /// 内核交出的计划的编号，空串表示电脑没有给；不是计划时为 nil。
+    var plan: String?
 
     /// 本轮里起终点相同的路线收到第一张卡里，`calls` 依次保留各次查询。
     private static func trips(_ lines: [Line]) -> [Line] {
@@ -1151,12 +1155,16 @@ struct Line {
             var result: [Line] = []
             let id = message.text("entryId", message.text("id", UUID().uuidString))
             if !text.isEmpty {
-                let kernelName = ["codex": "Codex", "codexCoda": "Codex · Coda 模型", "agy": "Antigravity"][message.text("kernel")]
+                let kernelName = ["codex": "Codex", "codexCoda": "Codex · Coda 模型", "agy": "Antigravity", "dsh": "DeepSeek Harness"][message.text("kernel")]
                 result.append(Line(text, role: role, name: speaker.text("name", message.text("name", kernelName ?? "")),
                                    id: id, note: reply.text("preview", reply.text("text")),
                                    reference: reply.text("id").nilIfEmpty,
                                    avatar: portraits[speaker.text("file")] ?? speaker.text("avatar").nilIfEmpty))
                 result[result.count - 1].kernel = message.text("kernel").nilIfEmpty
+                if message.flag("plan") {
+                    result[result.count - 1].plan = message.text("planId")
+                    result[result.count - 1].name = "计划"
+                }
                 if message.flag("queued") { result[result.count - 1].note = "排队中" }
             }
             var consecutive = false
@@ -1172,6 +1180,9 @@ struct Line {
                         row.text += "\n" + prompt.prefix(300)
                     }
                     result.append(row)
+                } else if tool.text("name") == "notice", tool.text("notice") != "hook" {
+                    consecutive = false
+                    result.append(.notice(tool, id: "\(id):notice:\(tool.text("id", String(index)))"))
                 } else if !tool.text("name").isEmpty {
                     let title = toolTitle(tool)
                     let status = tool.text("status")
@@ -1181,7 +1192,8 @@ struct Line {
                     } else {
                         consecutive = status == "success" && q.isEmpty
                         let callId = tool.text("id", part.text("id", String(index)))
-                        var row = Line(title, role: "tool", name: tool.text("name"), id: "\(id):tool:\(callId)", note: status)
+                        let name = tool.text("name") == "notice" ? "hook" : tool.text("name")
+                        var row = Line(title, role: "tool", name: name, id: "\(id):tool:\(callId)", note: status)
                         row.calls = [tool]
                         result.append(row)
                     }
@@ -1212,17 +1224,26 @@ struct Line {
         }
     }
 
+    /// 过程提示各占一行，回合失败的原因用报错卡。钩子随工具步骤一起显示，不在这里。
+    private static func notice(_ tool: Record, id: String) -> Line {
+        let kind = tool.text("notice")
+        var row = Line(tool.text("title"), role: kind == "error" ? "error" : "notice", id: id, note: tool.text("status"))
+        row.notice = kind
+        if tool.flag("detail") { row.calls = [tool] }
+        return row
+    }
+
     static func prompt(_ q: Record) -> Line {
         let title = q.text("title", q.flag("permission") ? "需要授权" : "需要回答")
-        let note = q.text("memberName")
+        let note = q.text("memberName", q.text("agent").nilIfEmpty.map { "子代理「\($0)」" } ?? "")
         return Line(q.text("question", q.text("message", title)), role: "question", name: title,
                     id: q.text("callId", UUID().uuidString), note: note, question: q)
     }
 }
 
 extension Line {
-    /// 工具、提问、附件、报错和搜索切换提示共用 `MessageCardCell`，其余为气泡。
-    var isCard: Bool { question != nil || ["tool", "file", "error", "codaSearch"].contains(role) }
+    /// 工具、过程提示、提问、附件、报错和搜索切换提示共用 `MessageCardCell`，其余为气泡。
+    var isCard: Bool { question != nil || ["tool", "notice", "file", "error", "codaSearch"].contains(role) }
 
     var markdownSource: String? {
         guard question == nil, file == nil, !text.isEmpty,
@@ -1231,12 +1252,44 @@ extension Line {
     }
 }
 
-private func toolTitle(_ tool: Record) -> String {
+private let toolNames: [String: String] = [
+    "currentLocation": "读取当前位置", "nearbyPlaces": "查找附近地点", "planRoute": "规划路线", "localWeather": "查询天气",
+    "web_fetch": "读取网页", "web_search": "搜索网页", "read": "读取文件", "write": "写入文件", "edit": "编辑文件", "ls": "列出目录",
+    "grep": "搜索内容", "memory": "记忆", "glob": "查找文件", "bash": "运行命令", "downloadImage": "下载图片", "askUser": "向你提问",
+    "loadTools": "展开工具", "biliEyes": "查看 B 站内容", "docInspect": "查看文档结构", "docRead": "阅读文档", "docRender": "渲染文档页面",
+    "docCreate": "创建文档", "docEdit": "编辑文档", "docProposeChanges": "提出修改建议", "generateImage": "生成图片",
+    "generateVideo": "生成视频", "generateAudio": "生成语音", "generateMusic": "生成音乐", "listMediaModels": "查看可用模型",
+    "getMediaStatus": "查询生成进度", "getMusicStatus": "查询音乐进度", "webfetch": "读取网页", "websearch": "搜索网页", "multiedit": "编辑文件",
+    "notebookedit": "编辑笔记本", "task": "子代理", "agent": "子代理", "todowrite": "更新待办", "askuserquestion": "向你提问",
+    "skill": "使用技能", "toolsearch": "查找工具", "subagenthandback": "交回结果",
+    // 内核自己的工具，名称按小写比对，说法与桌面 `packages/harness/src/rows/toolMeta.ts` 一致。
+    "shell": "运行命令", "exec_command": "运行命令", "run_command": "运行命令", "write_stdin": "向终端写入", "apply_patch": "编辑文件",
+    "read_file": "读取文件", "view_file": "读取文件", "write_file": "写入文件", "write_to_file": "写入文件", "edit_file": "编辑文件",
+    "replace_file_content": "编辑文件", "multi_replace_file_content": "编辑文件", "list_dir": "列出目录", "find_by_name": "查找文件",
+    "grep_search": "搜索内容", "read_url_content": "读取网页", "search_web": "搜索网页", "view_image": "查看图片",
+    "read_image": "查看图片", "image_generation": "生成图片", "subagent": "子代理", "subagent_fork": "子代理",
+    "invoke_subagent": "子代理", "spawnagent": "子代理", "spawn_agent": "子代理", "subagentactivity": "子代理", "wait": "等待子代理",
+    "wait_agent": "等待子代理", "resumeagent": "恢复子代理", "resume_agent": "恢复子代理", "closeagent": "关闭子代理",
+    "close_agent": "关闭子代理", "interruptagent": "中断子代理", "interrupt_agent": "中断子代理", "listagents": "列出子代理",
+    "list_agents": "列出子代理", "sendinput": "追加输入", "send_input": "追加输入", "sendmessage": "发送消息", "send_message": "发送消息",
+    "followuptask": "追加任务", "workflow": "工作流", "run_workflow": "工作流", "waitforresult": "等待结果", "sleep": "等待",
+    "job_list": "后台任务", "manage_task": "后台任务", "job_output": "后台输出", "job_kill": "停止后台任务", "create_goal": "设定目标",
+    "get_goal": "查看目标", "update_goal": "更新目标", "enterplanmode": "进入计划", "exitplanmode": "提交计划",
+    "exit_plan_mode": "提交计划", "todo_write": "更新待办", "update_plan": "更新待办", "update_steps": "更新待办",
+    "contextcompaction": "压缩上下文", "ask_user_question": "向你提问", "request_user_input": "向你提问",
+    "request_permissions": "申请权限", "list_resources": "列出资源", "list_mcp_resources": "列出资源", "read_resource": "读取资源",
+    "read_mcp_resource": "读取资源"
+]
+
+func toolTitle(_ tool: Record) -> String {
     let name = tool.text("name")
     let title = tool.text("title", name)
     guard title == name else { return title }
     if name.hasPrefix("mcp_") {
         // MCP 工具名带服务前缀和去重后缀，都不是给人看的。
+        if name.hasPrefix("mcp__"), let last = name.components(separatedBy: "__").last?.nilIfEmpty {
+            return toolNames[last] ?? last.replacingOccurrences(of: "_", with: " ")
+        }
         let plain = name.dropFirst(4).replacingOccurrences(of: "_[0-9a-f]{8,}$", with: "", options: .regularExpression)
         if plain.hasPrefix("maps_") {
             if plain.contains("weather") { return "查询天气" }
@@ -1245,16 +1298,7 @@ private func toolTitle(_ tool: Record) -> String {
         }
         return plain.replacingOccurrences(of: "_", with: " ")
     }
-    let names = ["currentLocation": "读取当前位置", "nearbyPlaces": "查找附近地点", "planRoute": "规划路线", "localWeather": "查询天气", "web_fetch": "读取网页", "web_search": "搜索网页", "read": "读取文件",
-            "write": "写入文件", "edit": "编辑文件", "ls": "列出目录",
-            "grep": "搜索内容", "memory": "记忆", "glob": "查找文件", "bash": "运行命令", "downloadImage": "下载图片",
-            "askUser": "向你提问", "loadTools": "展开工具", "biliEyes": "查看 B 站内容", "docInspect": "查看文档结构", "docRead": "阅读文档", "docRender": "渲染文档页面",
-            "docCreate": "创建文档", "docEdit": "编辑文档", "docProposeChanges": "提出修改建议", "generateImage": "生成图片",
-            "generateVideo": "生成视频", "generateAudio": "生成语音", "generateMusic": "生成音乐", "listMediaModels": "查看可用模型",
-            "getMediaStatus": "查询生成进度", "getMusicStatus": "查询音乐进度",
-            "webfetch": "读取网页", "websearch": "搜索网页", "multiedit": "编辑文件", "notebookedit": "编辑笔记本", "task": "子代理", "agent": "子代理",
-            "todowrite": "更新待办", "askuserquestion": "向你提问", "skill": "使用技能", "toolsearch": "查找工具", "subagenthandback": "交回结果"]
-    return names[name] ?? names[name.lowercased()] ?? name
+    return toolNames[name] ?? toolNames[name.lowercased()] ?? name
 }
 
 final class Bubble: UITableViewCell, UITextViewDelegate {
@@ -1751,6 +1795,9 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
         modelButton.toolTip = label
     }
 
+    /// 不能发消息的会话在底部放别的操作。
+    func showFooter(_ view: UIView) { panel.addArrangedSubview(view) }
+
     @objc func resume() {}
     func stopWatching() {
         liveTask?.cancel()
@@ -1818,6 +1865,8 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
     func submit() {}
     func stopTurn() {}
     func answer(_ q: Record, _ input: Record) async throws {}
+    /// 内核交出的计划：按它执行，或继续规划。
+    func decidePlan(_ card: Record, approve: Bool) {}
     func openFile(_ file: Record) {}
     /// 不能在对话里作答的卡片点开后去哪里处理。
     func restrictedAction(_ card: Record) -> (() -> Void)? { nil }
@@ -1968,6 +2017,7 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
                 if a.id == b.id && a.text == b.text && a.role == b.role && a.note == b.note && a.continued == b.continued &&
                     a.calls.count == b.calls.count && (!expandedTools.contains(b.id) || (a.calls as NSArray).isEqual(to: b.calls)) &&
                     a.name == b.name && a.avatar == b.avatar && a.reference == b.reference && a.removal == b.removal &&
+                    a.notice == b.notice && a.plan == b.plan &&
                     (a.question as NSDictionary?) == (b.question as NSDictionary?) &&
                     a.question.flatMap(questionRestriction) == b.question.flatMap(questionRestriction) {
                     return nil
@@ -2075,6 +2125,9 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
                 row.kernel = kernel
                 lines.append(row)
             }
+        case "retract":
+            // 内核作废了这一段，后面会给出新的内容。
+            lines.removeAll { $0.id == id }
         case "compaction":
             if event.flag("active") { setStatus("正在整理较早的对话…", .thinking) } else { setStatus("正在思考…", .thinking) }
             return
@@ -2139,8 +2192,12 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
         let line = displayed[indexPath.row]
         if line.isCard, let cell = tableView.dequeueReusableCell(withIdentifier: "card", for: indexPath) as? MessageCardCell {
             let restriction = line.question.flatMap(questionRestriction)
+            cell.revise = line.question.flatMap { card in
+                card.flag("plan") ? { [weak self] in self?.decidePlan(card, approve: false) } : nil
+            }
             cell.respond = line.question.flatMap { card in
                 if card.flag("answered") { return nil }
+                if card.flag("plan") { return { [weak self] in self?.decidePlan(card, approve: true) } }
                 return restriction == nil ? { [weak self] in self?.openQuestion(card) } : restrictedAction(card)
             }
             if line.role == "codaSearch", !["switched", "computer"].contains(line.note) {
@@ -2159,6 +2216,7 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
             cell.compact = compactSteps
             cell.apply(detailed(line), restriction: restriction, expanded: expandedTools)
             cell.removeMessage = removalAction(for: line)
+            cell.menu = { [weak self] in self?.rowMenu(line) }
             cell.toggle = { [weak self, weak cell] in
                 guard let self, let cell, let path = table.indexPath(for: cell) else { return }
                 let id = displayed[path.row].id
@@ -2249,8 +2307,10 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
 
     func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath,
                    point: CGPoint) -> UIContextMenuConfiguration? {
-        guard displayed.indices.contains(indexPath.row) else { return nil }
-        let line = displayed[indexPath.row]
+        displayed.indices.contains(indexPath.row) ? rowMenu(displayed[indexPath.row]) : nil
+    }
+
+    private func rowMenu(_ line: Line) -> UIContextMenuConfiguration? {
         var extra = Bubble.actions(source: line.markdownSource, remove: removalAction(for: line))
         if line.role == "error" {
             extra.insert(touchAction(.success, title: "复制", image: icon("doc.on.doc")) { _ in UIPasteboard.general.string = line.text }, at: 0)
@@ -2299,7 +2359,8 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
     }
 
     private func openQuestion(_ q: Record) {
-        guard questionRestriction(q) == nil, presentedViewController == nil else { return }
+        // 计划由卡片上的两个按钮决定，点卡片其他地方不作答。
+        guard questionRestriction(q) == nil, !q.flag("plan"), presentedViewController == nil else { return }
         guard canWrite else { showError(ServiceError("请先接管当前会话")); return }
         let context = conversationContext
         let id = q.text("callId")

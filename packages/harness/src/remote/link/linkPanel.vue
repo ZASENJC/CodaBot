@@ -20,9 +20,11 @@
           <span class="noticeText"><icon-player-pause :size="15" aria-hidden="true" />来回 10 轮没有你的消息，已暂停</span>
           <button type="button" class="chip" :disabled="busy === 'resume'" @click="resume">继续联调</button>
         </div>
-        <div v-if="stuckHere" class="notice warning" title="联调会话不在当前工程或尚未打开">
-          <span class="noticeText"><icon-mail :size="15" aria-hidden="true" />有来信等着投递</span>
-          <button type="button" class="chip" @click="openSession">打开联调会话</button>
+        <div v-if="hold" class="notice warning" title="有来信没投进联调会话">
+          <span class="noticeText"><icon-mail :size="15" aria-hidden="true" />{{ hold.reason }}</span>
+          <button v-if="hold.code === 'SYNC_REVIEW_REQUIRED'" type="button" class="chip" @click="openReview">前往审阅</button>
+          <button v-else-if="wrongSession.has(hold.code)" type="button" class="chip" @click="openSettings">改选会话</button>
+          <button v-else type="button" class="chip" @click="openSession">打开联调会话</button>
         </div>
 
         <section v-if="link.runs.length" class="block">
@@ -42,6 +44,13 @@
           <div v-for="item in [...running, ...queued]" :key="item.messageId" class="row">
             <span class="state" :data-state="item.state === 'running' ? 'running' : 'queued'">{{ item.state === "running" ? "处理中" : `排队 ${item.position ?? ""}` }}</span>
             <span class="grow" :title="item.text">{{ item.source }}{{ item.expectsReply ? "（等回复）" : "" }}：{{ item.text }}</span>
+            <button
+              v-if="store.ownerLetters.value.includes(item)"
+              type="button"
+              class="chip"
+              title="投给 Antigravity 会话，按逐项确认执行"
+              :disabled="busy === item.messageId"
+              @click="deliver(item)">投递</button>
             <button v-if="item.state === 'queued'" type="button" class="iconButton" aria-label="删除这条来信" title="删除" :disabled="busy === item.messageId" @click="removeMessage(item.messageId)">
               <icon-x :size="13" aria-hidden="true" />
             </button>
@@ -75,7 +84,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { IconCheck, IconClock, IconHandGrab, IconMail, IconMessage, IconMessageOff, IconPlayerPause, IconPlayerStopFilled, IconPlugConnectedX, IconX } from "@tabler/icons-vue";
-import type { HarnessLinkRunState } from "@coda/contracts/harnessRemote";
+import type { HarnessLinkMessage, HarnessLinkRunState } from "@coda/contracts/harnessRemote";
 import { useHost } from "../../host";
 import { errorMessage } from "../remoteApi";
 import { formatBytes } from "../sync/syncFormat";
@@ -97,7 +106,9 @@ const link = computed(() => (id.value ? store.links.value[id.value] : undefined)
 const audit = computed(() => (id.value ? store.audits.value[id.value] ?? [] : []));
 const queued = computed(() => (id.value ? store.queuedOf(id.value) : []));
 const running = computed(() => Object.values(store.messages.value).filter(item => item.bindingId === id.value && item.state === "running"));
-const stuckHere = computed(() => store.stuckBindings.value.has(id.value));
+const hold = computed(() => store.stuckBindings.value.get(id.value));
+// 设置里的联调会话已经用不了，要换一个。
+const wrongSession = new Set(["LINK_NO_SESSION", "LINK_SESSION_UNSUPPORTED", "ACP_SESSION_INVALID", "ACP_SESSION_NOT_FOUND"]);
 const since = computed(() => (link.value?.startedAt ? clock(link.value.startedAt) : ""));
 const runStateText: Record<HarnessLinkRunState, string> = { approval: "待放行", queued: "排队", running: "运行中" };
 
@@ -122,6 +133,10 @@ async function act(key: string, work: () => Promise<unknown>, failure: string) {
 }
 
 const stopRun = (reqId: string) => act(reqId, () => stopLinkRun(id.value, reqId), "停止命令失败");
+const deliver = (item: HarnessLinkMessage) => act(item.messageId, async () => {
+  const reason = await store.deliver(item, true);
+  if (reason) throw new Error(reason);
+}, "投递失败");
 const removeMessage = (messageId: string) => act(messageId, () => deleteLinkMessage(id.value, messageId), "删除来信失败");
 const resume = () => act("resume", () => resumeLink(id.value), "继续联调失败");
 
@@ -134,6 +149,11 @@ async function stop() {
 
 function openSettings() {
   store.openDialog(id.value);
+}
+
+function openReview() {
+  store.hooks.openReview?.(id.value);
+  store.panelId.value = "";
 }
 
 async function openSession() {

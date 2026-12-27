@@ -5,34 +5,17 @@
     :aria-busy="modelSaving || undefined"
     :class="{
       compact,
-      harnessSurface,
-      harnessExpanded: harnessSurface && harnessExpanded,
-      harnessCollapsed: harnessSurface && !harnessExpanded,
-      harnessOverflowVisible: harnessSurface && harnessOverflowVisible,
       mobileChat,
       draggingAttachments,
       voiceActive,
       glowLit: compact && !mobileChat && running,
     }"
-    @pointerdown="onHarnessPointerDown"
-    @focusin="onHarnessFocusIn"
-    @focusout="onHarnessFocusOut"
     @dragenter.capture="dragEnterAttachments"
     @dragover.capture="dragOverAttachments"
     @dragleave.capture="dragLeaveAttachments"
     @drop.capture="dropAttachments">
-    <glowField v-if="harnessSurface" ref="harnessGlow" class="inputGlowField" :on="harnessGlowOn" :live="running" />
-    <glowField v-else-if="compact && !mobileChat" class="inputGlowField" :on="running" :live="running" />
-    <component
-      :is="scope.fileMentionMenu"
-      v-if="scope.fileMentionMenu"
-      ref="fileMentionRef"
-      :directory="directory"
-      :query="locked ? undefined : mentionQuery"
-      :editor="senderElement?.querySelector('[role=textbox]')"
-      @select="(_path: string, text: string) => insertMentionText(`${text} `)"
-      @dismiss="dismissFileMention" />
-    <div :class="harnessSurface ? 'harnessCardShell' : 'composerPassThrough'">
+    <glowField v-if="compact && !mobileChat" class="inputGlowField" :on="running" :live="running" />
+    <div class="composerPassThrough">
       <div v-if="draggingAttachments" class="attachmentDropHint" role="status">
         <icon-paperclip :size="20" aria-hidden="true" />
         <span>松开添加附件</span>
@@ -41,7 +24,7 @@
       <div v-if="editingId" class="editingBanner"><span>编辑消息</span><actionButton compactTouch :disabled="busy || voiceActive" @click="cancelEdit">取消</actionButton></div>
       <div v-if="showGoalToggle && goalMode && !editingId" class="editingBanner"><span>下条消息将设为会话目标，发送前确认自动续跑上限</span><actionButton compactTouch :disabled="busy || voiceActive" @click="goalMode = false">取消</actionButton></div>
       <div
-        v-if="!compact && !harnessSurface"
+        v-if="!compact"
         class="senderResizeHandle"
         role="separator"
         aria-orientation="horizontal"
@@ -59,14 +42,6 @@
         @lostpointercapture="stopSenderResize"
         @keydown.up.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) + 16)"
         @keydown.down.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) - 16)" />
-      <quoteTray
-        v-if="harnessSurface && draftQuotes.length"
-        :quotes="draftQuotes"
-        :disabled="disabled || voiceActive"
-        @remove="removeDraftQuote"
-        @clear="draftQuotes = []"
-        @updateReply="updateDraftQuoteReply"
-        @submit="onQuoteTraySubmit" />
       <attachmentList v-if="draftAttachments.length" class="draftAttachments" :attachments="draftAttachments" :directory="directory" removable restorable :disabled="attachmentLocked" @remove="draftAttachments.splice($event, 1)" @restore="restoreTextAttachment" />
       <div class="senderBody" :style="mobileChat ? { '--voiceLevel': voiceLevel.toFixed(3) } : undefined">
         <!-- 手机辉光浮岛（docs/mobileCodaDesign.md M-D4、M-D5）：光云常驻在浮岛实体层下方；长按语音时浮岛缩成胶囊，光随音量起伏。 -->
@@ -92,73 +67,15 @@
             <div v-if="voiceText" class="voiceTranscript"><span>{{ voiceText }}</span></div>
           </div>
         </div>
-        <skillMenu
-          v-if="harnessSurface && scope.kind === 'project'"
-          ref="skillMenuRef"
-          hideTrigger
-          :directory="directory"
-          :active="active"
-          :disabled="locked || !directory"
-          :query="skillQuery"
-          :actions="scope.slashActions?.()"
-          @action="runSlashAction"
-          :editor="senderElement"
-          @select="selectSkill"
-          @dismiss="skillQuery = undefined" />
-        <div
-          class="senderActionsShell"
-          :class="{ harnessActionsDrawer: harnessSurface }"
-          :inert="harnessSurface && !harnessExpanded ? true : undefined"
-          :aria-hidden="harnessSurface && !harnessExpanded ? 'true' : undefined">
+        <div class="senderActionsShell">
           <div class="senderActionsInner">
             <div class="senderActions">
-              <div v-if="harnessSurface && !compact" class="harnessLeadingControls">
-                <dropdownMenu
-                  trigger="click"
-                  placement="top-start"
-                  :offset="8"
-                  :disabled="harnessPlusDisabled"
-                  menuClass="harnessPlusMenu"
-                  menuLabel="添加附件与功能"
-                  @command="onHarnessPlusCommand">
-                  <actionButton
-                    class="harnessPlusButton"
-                    iconOnly
-                    compactTouch
-                    :disabled="harnessPlusDisabled"
-                    aria-label="更多功能"
-                    title="添加附件、引用文件或选择操作与技能">
-                    <icon-plus :size="16" aria-hidden="true" />
-                  </actionButton>
-                  <template #dropdown>
-                    <dropdownItem command="attachment" :icon="IconPaperclip" :disabled="attachmentLocked">
-                      <span class="harnessPlusItemLabel">添加附件</span>
-                    </dropdownItem>
-                    <dropdownItem v-if="scope.fileMentionMenu" command="mention" :icon="IconAt" :disabled="locked || !directory">
-                      <span class="harnessPlusItemLabel">引用工程文件</span>
-                      <kbd class="harnessPlusShortcut" aria-hidden="true">@</kbd>
-                    </dropdownItem>
-                    <dropdownItem v-if="scope.kind === 'project'" command="skill" :icon="IconBook" :disabled="locked || !directory">
-                      <span class="harnessPlusItemLabel">操作与技能</span>
-                      <kbd class="harnessPlusShortcut" aria-hidden="true">/</kbd>
-                    </dropdownItem>
-                  </template>
-                </dropdownMenu>
-                <div
-                  ref="harnessModelSlotRef"
-                  class="harnessModelSlot"
-                  :class="{ isCompact: harnessCompactModel }">
-                  <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" v-model:contextLimit="contextLimit" v-model:outputLimit="outputLimit" :compact="harnessCompactModel" limits hideEffortBadge :active="active" :disabled="disabled || voiceActive" />
-                </div>
-              </div>
-              <template v-else-if="!compact">
-                <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" v-model:contextLimit="contextLimit" v-model:outputLimit="outputLimit" limits hideEffortBadge :active="active" :disabled="disabled || voiceActive" />
-              </template>
+              <modelPopover v-if="!compact" v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" v-model:contextLimit="contextLimit" v-model:outputLimit="outputLimit" limits hideEffortBadge :active="active" :disabled="disabled || voiceActive" />
               <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="attachmentLocked" @change="selectAttachments" />
-              <actionButton v-if="!harnessSurface" class="attachButton" iconOnly compactTouch :disabled="attachmentLocked" aria-label="添加附件" title="添加附件" @pointerdown="mobileChat && $event.preventDefault()" @click="attachmentInput?.click()"><icon-paperclip :size="mobileChat ? 20 : 16" aria-hidden="true" /></actionButton>
-              <mentionMenu v-if="!harnessSurface && scope.kind === 'project'" ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
+              <actionButton class="attachButton" iconOnly compactTouch :disabled="attachmentLocked" aria-label="添加附件" title="添加附件" @pointerdown="mobileChat && $event.preventDefault()" @click="attachmentInput?.click()"><icon-paperclip :size="mobileChat ? 20 : 16" aria-hidden="true" /></actionButton>
+              <mentionMenu v-if="scope.kind === 'project'" ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
               <groupMentionMenu v-if="scope.kind === 'bot' && groupMembers.length" ref="groupMentionMenuRef" :members="groupMembers" :active="active" :disabled="locked" :query="mentionQuery" :editor="senderElement" @select="(_member, text) => insertMentionText(text)" @dismiss="mentionQuery = undefined" />
-              <skillMenu v-if="!harnessSurface && scope.kind === 'project'" ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory" :query="skillQuery" :editor="senderElement" @select="selectSkill" @dismiss="skillQuery = undefined" />
+              <skillMenu v-if="scope.kind === 'project'" ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory" :query="skillQuery" :editor="senderElement" @select="selectSkill" @dismiss="skillQuery = undefined" />
               <slot v-if="!mobileChat && nativeModel" name="nativeThinking" />
               <thinkingSlider
                 v-else-if="!mobileChat && showThinkingSlider"
@@ -169,7 +86,7 @@
                 @commit="commitThinkingEffort" />
               <slot />
               <contextUsagePopover v-if="!nativeModel && (!mobileChat || hasMobileContextUsage)" v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
-              <permissionMode v-if="(compact || harnessSurface) && !mobileChat" :disabled="disabled || voiceActive" />
+              <permissionMode v-if="compact && !mobileChat" :disabled="disabled || voiceActive" />
               <tooltipHint
                 v-if="showGoalToggle && !mobileChat"
                 :content="goalMode ? '已设为会话目标（再次点击取消）' : '设为会话目标（自动多轮推进）'"
@@ -188,26 +105,15 @@
               </tooltipHint>
               <!-- Coda 不放麦克风按钮，按住输入框即可语音输入（占位文字有提示）。 -->
               <actionButton v-if="scope.kind !== 'bot'" class="voiceButton" :class="{ voiceActive }" iconOnly compactTouch :disabled="!voiceSupported || (!voiceActive && locked)" :aria-label="voiceButtonLabel" :aria-pressed="voiceActive" :title="voiceButtonLabel" @click="voiceActive ? cancelVoiceInput() : startVoiceInput()"><icon-microphone :size="18" aria-hidden="true" /></actionButton>
-              <template v-if="!harnessSurface">
-                <actionButton v-if="running && appendReady" class="sendButton stopButton" variant="brand" iconOnly compactTouch :aria-label="translate('停止生成')" :title="translate('停止生成')" @click="emit('stop')">
-                  <icon-player-stop-filled :size="14" aria-hidden="true" />
-                </actionButton>
-                <actionButton class="sendButton" :variant="running && !appendReady ? 'brand' : 'ink'" iconOnly compactTouch :disabled="!running && (locked || sendBlocked)" :aria-label="sendLabel" :title="sendLabel" @click="running && !appendReady ? emit('stop') : trySubmit()">
-                  <icon-player-stop-filled v-if="running && !appendReady" :size="14" aria-hidden="true" />
-                  <icon-arrow-up v-else :size="16" aria-hidden="true" />
-                </actionButton>
-              </template>
+              <actionButton v-if="running && appendReady" class="sendButton stopButton" variant="brand" iconOnly compactTouch :aria-label="translate('停止生成')" :title="translate('停止生成')" @click="emit('stop')">
+                <icon-player-stop-filled :size="14" aria-hidden="true" />
+              </actionButton>
+              <actionButton class="sendButton" :variant="running && !appendReady ? 'brand' : 'ink'" iconOnly compactTouch :disabled="!running && (locked || sendBlocked)" :aria-label="sendLabel" :title="sendLabel" @click="running && !appendReady ? emit('stop') : trySubmit()">
+                <icon-player-stop-filled v-if="running && !appendReady" :size="14" aria-hidden="true" />
+                <icon-arrow-up v-else :size="16" aria-hidden="true" />
+              </actionButton>
             </div>
           </div>
-        </div>
-        <div v-if="harnessSurface" class="harnessSendCluster">
-          <actionButton v-if="running && appendReady" class="sendButton stopButton" variant="brand" iconOnly compactTouch :aria-label="translate('停止生成')" :title="translate('停止生成')" @click="emit('stop')">
-            <icon-player-stop-filled :size="14" aria-hidden="true" />
-          </actionButton>
-          <actionButton class="sendButton" :variant="running && !appendReady ? 'brand' : 'ink'" iconOnly compactTouch :disabled="!running && (locked || sendBlocked)" :aria-label="sendLabel" :title="sendLabel" @click="onHarnessSendClick">
-            <icon-player-stop-filled v-if="running && !appendReady" :size="14" aria-hidden="true" />
-            <icon-arrow-up v-else :size="16" aria-hidden="true" />
-          </actionButton>
         </div>
       </div>
       <div v-if="mobileChat && voiceActive" class="voiceStage" :class="`intent-${voiceIntent}`">
@@ -224,29 +130,13 @@
   </div>
 </template>
 
-<script lang="ts">
-import { ref as moduleRef, watch as moduleWatch } from "vue";
-import { appMode } from "@/lib/appMode";
-
-// 每次从其他一级入口（Coda / Work / Science）切入 Harness 时递增序号，光云整层渐显一次；
-// 停留在 Harness 内部切换工程或会话时不递增，避免频繁重播。
-const harnessGlowEntrySeq = moduleRef(appMode.value === "harness" ? 1 : 0);
-let lastHarnessGlowSweptSeq = 0;
-
-moduleWatch(appMode, (mode, prev) => {
-  if (mode === "harness" && prev !== "harness") {
-    harnessGlowEntrySeq.value += 1;
-  }
-});
-</script>
-
 <script setup lang="ts">
 import { locale, t, translate } from "@coda/i18n/vue";
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { IconArrowUp, IconAt, IconBook, IconLetterCase, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconPlus, IconTarget, IconX } from "@tabler/icons-vue";
+import { IconArrowUp, IconLetterCase, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconTarget, IconX } from "@tabler/icons-vue";
 import { toast } from "@/components/ui/toast";
 import { readableFileAccept } from "@coda/contracts/documentFormats";
-import type { SlashActionItem, AgentContext, AgentMention, AgentStats } from "@coda/contracts/agent/types";
+import type { AgentContext, AgentMention, AgentStats } from "@coda/contracts/agent/types";
 import type { CanvasContext } from "@coda/contracts/canvas";
 import { readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
 import { modelChoices, resolveModelChoice } from "@/stores/settings";
@@ -255,9 +145,6 @@ import modelPopover from "@/components/modelPopover.vue";
 import thinkingSlider from "@/components/thinkingSlider.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import glowField from "@/components/ui/glowField.vue";
-import { prefersReducedMotion } from "@/components/ui/glowBreath";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
 import tooltipHint from "@/components/ui/tooltipHint.vue";
 import skillMenu from "../skillMenu.vue";
 import mentionMenu from "../mentionMenu.vue";
@@ -267,9 +154,6 @@ import { mentionName, mentionParts, mentionThumbnailProps } from "../mentionText
 import attachmentList from "../attachmentList.vue";
 import { checkDraftAttachment, createPastedTextFile, readTextAttachment } from "../textAttachments";
 import type { AgentAttachment, AgentMessage } from "../types";
-import type { DraftSnapshot } from "./draftMemory";
-import quoteTray from "./quoteTray.vue";
-import { formatQuotedPrompt, maxAttachedQuotes, quoteDedupKey, splitLeadingQuotes, type QuoteReplyItem } from "./quoteReply";
 import { useAgentScope } from "../scope";
 import contextUsagePopover from "./contextUsage.vue";
 import permissionMode from "@/components/bot/permissionMode.vue";
@@ -298,7 +182,6 @@ const createCanvasContext = inject<(() => CanvasContext | undefined) | undefined
 const scope = useAgentScope();
 // Coda 的输入框是一横条：左边模型图标，中间输入，右边上下文、语音和发送；高度跟随内容。附件仍可粘贴或拖入。
 const compact = scope.kind === "bot";
-const harnessSurface = scope.surface === "harness";
 const mobileChat = isMobile && compact;
 const selectedModelChoice = computed(() =>
   resolveModelChoice(readNodeModelId(selectedModel.value), modelChoices.value),
@@ -308,8 +191,6 @@ const showThinkingSlider = computed(() =>
   Boolean(selectedModelChoice.value && supportsThinkingAdjustment(thinkingLevelsForModel.value)),
 );
 const draftAttachments = ref<AgentAttachment[]>([]);
-const draftQuotes = ref<QuoteReplyItem[]>([]);
-const hasQuoteReply = computed(() => draftQuotes.value.some(item => Boolean(item.reply?.trim())));
 const attachmentInput = ref<HTMLInputElement>();
 const draggingAttachments = ref(false);
 let attachmentDragDepth = 0;
@@ -321,29 +202,17 @@ const attachmentAccept = computed(() => {
 const draftMentions = ref<AgentMention[]>([]);
 const draftMentionTargets = shallowRef<{ key: symbol; element: HTMLElement; mention: AgentMention }[]>([]);
 const draftMentionPreview = ref<InstanceType<typeof mentionContent>>();
-let editDraft: { model: AnyTagProps[][]; mentions: AgentMention[]; attachments: AgentAttachment[]; quotes: QuoteReplyItem[] } | undefined;
+type DraftSnapshot = { model: AnyTagProps[][] | undefined; mentions: AgentMention[]; attachments: AgentAttachment[] };
+let editDraft: DraftSnapshot | undefined;
 // 编辑器还没建好时要填回的草稿（对话视图刚挂载就恢复），建好后填入。
 let pendingDraft: DraftSnapshot | undefined;
 let restorePromise: Promise<void> | undefined;
 let sender: xSender | undefined;
 const messageInputRef = ref<HTMLElement>();
-const harnessModelSlotRef = ref<HTMLElement>();
 const senderElement = ref<HTMLElement>();
-const harnessEngaged = ref(false);
-const harnessOverflowVisible = ref(false);
-const harnessContainerWidth = ref(0);
-const harnessGlow = ref<InstanceType<typeof glowField>>();
-// 光云在会话就绪前保持熄灭；切入时整层渐显，其余情况直接从底边铺开。
-const harnessGlowOn = ref(false);
-let harnessIntroDelayTimer: ReturnType<typeof setTimeout> | undefined;
-let harnessOverflowTimer: ReturnType<typeof setTimeout> | undefined;
-let harnessBlurRaf: number | undefined;
-const composerOverlaySelector =
-  ".codaModelSelectPopper, .codaModelDetailPopover, .botPermissionPopper, .thinkingSliderPopper, .mentionOverlay, .skillPopup, .popoverSurface, .selectPopper, .dropdownMenuSurface, [data-coda-floating-surface]";
 const skillMenuRef = ref<InstanceType<typeof skillMenu>>();
 const skillQuery = ref<string>();
 const mentionMenuRef = ref<InstanceType<typeof mentionMenu>>();
-const fileMentionRef = ref<{ handleKeydown(event: KeyboardEvent): boolean }>();
 const groupMentionMenuRef = ref<InstanceType<typeof groupMentionMenu>>();
 const groupMembers = computed(() => scope.groupMembers?.() ?? []);
 const mentionQuery = ref<string>();
@@ -432,229 +301,6 @@ watch(goalToggleLocked, disabled => {
   if (disabled && goalMode.value) goalMode.value = false;
 });
 
-const harnessHasContent = computed(() =>
-  hasDraft.value
-  || draftAttachments.value.length > 0
-  || draftMentions.value.length > 0
-  || draftQuotes.value.length > 0
-  || Boolean(editingId.value)
-  || goalMode.value
-  || voiceActive.value
-  || draggingAttachments.value
-  || mentionQuery.value !== undefined
-  || skillQuery.value !== undefined
-  || contextMenuVisible.value,
-);
-const harnessExpanded = computed(() => !harnessSurface || harnessEngaged.value || harnessHasContent.value);
-const harnessExpandedWidth = computed(() =>
-  harnessContainerWidth.value > 0
-    ? Math.min(660, Math.max(0, harnessContainerWidth.value - 48))
-    : 660,
-);
-// 窄宽自动把模型框收成 28px 图标，保证底栏始终单行不换行（显示思考滑块或目标开关时提高收起阈值）。
-const harnessCompactModel = computed(() => {
-  if (!harnessSurface || compact || mobileChat) return false;
-  const threshold = (showThinkingSlider.value ? 464 : 360) + (props.showGoalToggle ? 32 : 0);
-  return harnessExpandedWidth.value < threshold;
-});
-const harnessCompactModelPillWidth = computed(() =>
-  Math.max(160, Math.min(220, harnessExpandedWidth.value - 54)),
-);
-const harnessPlusDisabled = computed(() =>
-  props.disabled
-  || voiceActive.value
-  || (attachmentLocked.value && (scope.kind !== "project" || locked.value || !props.directory)),
-);
-
-function onHarnessPlusCommand(command: unknown) {
-  if (command === "attachment") {
-    if (!attachmentLocked.value) attachmentInput.value?.click();
-    return;
-  }
-  if (command === "mention") {
-    if (locked.value || !props.directory) return;
-    skillMenuRef.value?.closeMenu();
-    void sender?.nextTick(startFileMention);
-    return;
-  }
-  if (command === "skill") {
-    if (locked.value || !props.directory) return;
-    sender?.chatElement.richText.focus({ preventScroll: true });
-    skillMenuRef.value?.openMenu();
-  }
-}
-
-function hasOpenHarnessPopover(): boolean {
-  if (contextMenuVisible.value || mentionQuery.value !== undefined || skillQuery.value !== undefined) return true;
-  return Boolean(messageInputRef.value?.querySelector('[aria-expanded="true"]'));
-}
-
-function expandHarnessComposer(focusEditor = false) {
-  if (!harnessSurface) return;
-  harnessEngaged.value = true;
-  if (focusEditor && !locked.value && sender) {
-    sender.focus("last");
-  }
-}
-
-function onHarnessPointerDown(event: PointerEvent) {
-  if (!harnessSurface) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest(".harnessSendCluster")) return;
-  if (harnessBlurRaf !== undefined) {
-    cancelAnimationFrame(harnessBlurRaf);
-    harnessBlurRaf = undefined;
-  }
-  if (!harnessEngaged.value) {
-    harnessEngaged.value = true;
-    if (!locked.value && !target?.closest(".senderEditor, button, input, textarea, [role='button']")) {
-      requestAnimationFrame(() => {
-        if (harnessEngaged.value && !locked.value) sender?.focus("last");
-      });
-    }
-  }
-}
-
-function onHarnessFocusIn() {
-  if (!harnessSurface) return;
-  if (harnessBlurRaf !== undefined) {
-    cancelAnimationFrame(harnessBlurRaf);
-    harnessBlurRaf = undefined;
-  }
-  harnessEngaged.value = true;
-}
-
-function onHarnessFocusOut(event: FocusEvent) {
-  if (scope.fileMentionMenu && senderElement.value?.contains(event.target as Node)) mentionQuery.value = undefined;
-  if (!harnessSurface || !harnessEngaged.value) return;
-  const nextTarget = event.relatedTarget as HTMLElement | null;
-  if (nextTarget && (messageInputRef.value?.contains(nextTarget) || nextTarget.closest(composerOverlaySelector))) {
-    return;
-  }
-  if (harnessBlurRaf !== undefined) cancelAnimationFrame(harnessBlurRaf);
-  harnessBlurRaf = requestAnimationFrame(() => {
-    harnessBlurRaf = undefined;
-    const activeEl = document.activeElement as HTMLElement | null;
-    // macOS WKWebView 点击内部 <button>（权限模式、思考滑块、附件等）不会聚焦按钮而会把焦点退回 body；
-    // 点击外部已由 handleHarnessOutsidePointerDown 捕获，此处仅在焦点明确移往外部控件（如 Tab 切走）时收起。
-    if (!activeEl || activeEl === document.body || activeEl === document.documentElement) return;
-    if (messageInputRef.value?.contains(activeEl) || activeEl.closest(composerOverlaySelector)) {
-      return;
-    }
-    if (hasOpenHarnessPopover()) return;
-    harnessEngaged.value = false;
-  });
-}
-
-function handleHarnessOutsidePointerDown(event: PointerEvent) {
-  const target = event.target as HTMLElement | null;
-  if (!target) return;
-  if (messageInputRef.value?.contains(target)) return;
-  if (target.closest(composerOverlaySelector)) return;
-  harnessEngaged.value = false;
-  const activeEl = document.activeElement as HTMLElement | null;
-  if (activeEl && messageInputRef.value?.contains(activeEl)) {
-    activeEl.blur();
-  }
-}
-
-function onHarnessSendClick() {
-  if (running.value && !appendReady.value) {
-    emit("stop");
-    return;
-  }
-  if (harnessSurface && !harnessExpanded.value) {
-    expandHarnessComposer(true);
-    return;
-  }
-  trySubmit();
-}
-
-watch(
-  [harnessModelSlotRef, harnessCompactModel, harnessCompactModelPillWidth],
-  ([slot, isCompact, pillW]) => {
-    if (!slot) return;
-    if (isCompact) slot.style.setProperty("--harnessModelPillW", `${pillW}px`);
-    else slot.style.removeProperty("--harnessModelPillW");
-  },
-  { immediate: true },
-);
-
-watch(messageInputRef, (el, _previous, onCleanup) => {
-  if (!harnessSurface || !el) return;
-  const host = el.parentElement ?? el;
-  const syncWidth = (rawWidth?: number) => {
-    const width = Math.round(rawWidth ?? host.getBoundingClientRect().width);
-    if (width <= 0) return;
-    // 超过 708px（660 + 48）时 harnessExpandedWidth 恒为 660，夹紧上限避免宽屏拖拽每帧触发响应式更新。
-    const capped = Math.min(708, width);
-    if (harnessContainerWidth.value !== capped) harnessContainerWidth.value = capped;
-  };
-  syncWidth();
-  if (typeof ResizeObserver === "undefined") return;
-  const observer = new ResizeObserver(entries => {
-    syncWidth(entries[0]?.contentRect.width);
-  });
-  observer.observe(host);
-  onCleanup(() => observer.disconnect());
-}, { immediate: true });
-
-watch(() => harnessSurface && harnessEngaged.value, active => {
-  if (typeof document === "undefined") return;
-  if (active) document.addEventListener("pointerdown", handleHarnessOutsidePointerDown, true);
-  else document.removeEventListener("pointerdown", handleHarnessOutsidePointerDown, true);
-}, { immediate: true });
-
-watch([harnessExpanded, () => skillQuery.value !== undefined], ([expanded, skillActive]) => {
-  clearTimeout(harnessOverflowTimer);
-  harnessOverflowTimer = undefined;
-  if (!harnessSurface || !expanded) {
-    harnessOverflowVisible.value = false;
-    return;
-  }
-  if (skillActive) {
-    harnessOverflowVisible.value = true;
-    return;
-  }
-  harnessOverflowTimer = setTimeout(() => {
-    harnessOverflowVisible.value = true;
-  }, 240);
-}, { immediate: true });
-
-watch(harnessExpanded, expanded => {
-  if (!harnessSurface || !sender) return;
-  sender.chatElement.rollBox.style.minHeight = expanded ? "36px" : "42px";
-});
-
-function triggerHarnessGlowAppear(delayMs = 40) {
-  clearTimeout(harnessIntroDelayTimer);
-  harnessIntroDelayTimer = undefined;
-  if (prefersReducedMotion()) {
-    harnessGlowOn.value = true;
-    return;
-  }
-  harnessIntroDelayTimer = setTimeout(() => {
-    harnessIntroDelayTimer = undefined;
-    // 先起渐显再点亮：光云原本熄灭时不走从底边铺开，原本亮着时也从 0 重新渐显一次。
-    harnessGlow.value?.appear();
-    harnessGlowOn.value = true;
-  }, delayMs);
-}
-
-watch(
-  () => [harnessSurface, props.active, !props.disabled, Boolean(messageInputRef.value), appMode.value, harnessGlowEntrySeq.value] as const,
-  ([isHarness, isActive, isReady, mounted, mode, entrySeq]) => {
-    // 必须等会话加载就绪（!props.disabled）再认领序号，避免 agent/index.vue 首帧占位空会话抢先消耗掉切入渐显。
-    if (!isHarness || !isActive || !isReady || !mounted || mode !== "harness") return;
-    if (entrySeq > lastHarnessGlowSweptSeq) {
-      lastHarnessGlowSweptSeq = entrySeq;
-      triggerHarnessGlowAppear();
-    } else if (!harnessGlowOn.value && !harnessIntroDelayTimer) {
-      harnessGlowOn.value = true;
-    }
-  },
-  { immediate: true },
-);
 // 声纹：录音时定时取一次音量推入历史，波形从右向左流动；中间的柱子略高，两端收窄。
 const voiceWaveSize = 24;
 const voiceWaveInterval = 70;
@@ -675,31 +321,14 @@ watch(voiceActive, active => {
   voiceHistory.value = Array(voiceWaveSize).fill(0);
   if (active) voiceWaveTimer = setInterval(() => { voiceHistory.value = [...voiceHistory.value.slice(1), voiceLevel.value]; }, voiceWaveInterval);
 });
-onBeforeUnmount(() => {
-  clearInterval(voiceWaveTimer);
-  clearTimeout(harnessOverflowTimer);
-  clearTimeout(harnessIntroDelayTimer);
-  if (harnessBlurRaf !== undefined) cancelAnimationFrame(harnessBlurRaf);
-  if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", handleHarnessOutsidePointerDown, true);
-  }
-});
+onBeforeUnmount(() => clearInterval(voiceWaveTimer));
 function inputPlaceholder() {
   if (props.placeholder) return props.placeholder;
   if (scope.kind === "bot") return translate(voiceSupported ? "输入消息，长按语音输入…" : "输入消息…");
-  if (harnessSurface) {
-    if (draftQuotes.value.length) {
-      return hasQuoteReply.value
-        ? translate("可选：补充整体说明…")
-        : translate("针对引用内容输入回复，或在上方逐条填写…");
-    }
-    return translate(scope.fileMentionMenu ? "描述开发需求，@ 引用工程文件，/ 选择操作或技能…" : "描述开发需求，/ 选择操作或技能…");
-  }
   return translate(voiceSupported ? "输入消息，长按语音输入，@ 提及节点输出…" : "输入消息，@ 提及节点输出…");
 }
 watch(voiceActive, value => { recording.value = value; }, { flush: "sync" });
 watch(() => props.placeholder, () => sender?.updateConfig({ placeholder: inputPlaceholder() }));
-watch([() => draftQuotes.value.length > 0, hasQuoteReply], () => sender?.updateConfig({ placeholder: inputPlaceholder() }));
 watch(locale, () => {
   if (!sender) return;
   sender.updateConfig({ placeholder: inputPlaceholder() });
@@ -709,17 +338,8 @@ watch(locale, () => {
   }
 });
 function setEditorEnabled(instance: xSender, enabled: boolean) {
-  if (!enabled) {
-    instance.disable();
-    return;
-  }
-  // Harness 默认折叠待命，解锁编辑器时不抢焦点，避免会话载入或回复结束后意外展开输入框。
-  if (harnessSurface && !harnessEngaged.value) {
-    instance.chatElement.richText.setAttribute("contenteditable", "true");
-    instance.chatElement.rollBox.classList.remove("disabled");
-    return;
-  }
-  instance.enable();
+  if (enabled) instance.enable();
+  else instance.disable();
 }
 
 watch([locked, () => props.active], ([locked, active]) => {
@@ -728,7 +348,6 @@ watch([locked, () => props.active], ([locked, active]) => {
 });
 watch(() => props.active, active => {
   if (!active) {
-    harnessEngaged.value = false;
     contextMenuVisible.value = false;
     mentionQuery.value = undefined;
     mentionPosition = undefined;
@@ -744,7 +363,7 @@ function handleEditorFocus(event: FocusEvent) {
 function handleEditorClick() {
   if (props.active && (isMobile || touchInput.value) && !keyboardOpen.value) emit("openKeyboard");
   if (historyIndex < 0) suppressedMentionUntilEdit = false;
-  if (scope.fileMentionMenu || scope.kind === "bot" && groupMembers.value.length) void sender?.nextTick(() => updateMentionQuery());
+  if (scope.kind === "bot" && groupMembers.value.length) void sender?.nextTick(() => updateMentionQuery());
 }
 
 watch(keyboardOpen, open => {
@@ -783,34 +402,15 @@ function textBeforeCursor(): string {
   return current?.instance?.type === "Write" ? current.instance.text.slice(0, current.offset) : "";
 }
 
-// Harness 里 @ 引用工程文件：按 Esc 关掉后，同一个 @ 继续写不再弹出，光标离开后恢复。
-let dismissedMentionStart = -1;
-function dismissFileMention() {
-  dismissedMentionStart = textBeforeCursor().length - (mentionQuery.value?.length ?? 0) - 1;
-  mentionQuery.value = undefined;
-}
-
-/** 从「+」菜单进入：在光标处补一个 @。 */
-async function startFileMention() {
-  const instance = sender;
-  if (!instance || locked.value) return;
-  instance.chatElement.richText.focus({ preventScroll: true });
-  endHistoryBrowsing();
-  await instance.setText(/[\w@/]$/.test(textBeforeCursor()) ? " @" : "@");
-}
-
 function updateMentionQuery() {
   if (!sender || insertingMentions || suppressMentionDepth > 0 || suppressedMentionUntilEdit || historyIndex >= 0 || sender.chatEditor.isComposition || !sender.chatElement.richText.contains(sender.getSelection().anchorNode)) return;
-  if (scope.kind === "bot" ? !groupMembers.value.length : harnessSurface && !scope.fileMentionMenu) {
+  if (scope.kind === "bot" && !groupMembers.value.length) {
     mentionQuery.value = undefined;
     return;
   }
   const before = textBeforeCursor();
-  const pattern = scope.kind === "bot" ? /(?:^|[^\w@＠])[@＠]([^\s@＠]*)$/
-    : scope.fileMentionMenu ? /(?:^|[^\w@/])@([^\s@]*)$/ : /(?:^|[^\w@])@([^\s@]*)$/;
-  const query = pattern.exec(before)?.[1];
-  if (query === undefined || before.length - query.length - 1 !== dismissedMentionStart) dismissedMentionStart = -1;
-  mentionQuery.value = dismissedMentionStart < 0 ? query : undefined;
+  const pattern = scope.kind === "bot" ? /(?:^|[^\w@＠])[@＠]([^\s@＠]*)$/ : /(?:^|[^\w@])@([^\s@]*)$/;
+  mentionQuery.value = pattern.exec(before)?.[1];
   if (mentionQuery.value !== undefined) captureMentionPosition();
 }
 
@@ -823,20 +423,8 @@ function handleSenderKeydown(event: KeyboardEvent) {
     return;
   }
   if (mentionMenuRef.value?.handleKeydown(event)) return;
-  if (fileMentionRef.value?.handleKeydown(event)) return;
   if (groupMentionMenuRef.value?.handleKeydown(event)) return;
   skillMenuRef.value?.handleKeydown(event);
-  if (
-    harnessSurface
-    && event.key === "Escape"
-    && !event.defaultPrevented
-    && !harnessHasContent.value
-    && !hasOpenHarnessPopover()
-  ) {
-    harnessEngaged.value = false;
-    (document.activeElement as HTMLElement | null)?.blur();
-    return;
-  }
   if (!event.defaultPrevented) browseInputHistory(event);
 }
 
@@ -928,16 +516,6 @@ async function removeDraftMention(id: string) {
   if (!locked.value) await sender?.removeMention([id]);
 }
 
-async function runSlashAction(action: SlashActionItem) {
-  const instance = sender;
-  if (!instance || locked.value) return;
-  if (/^\/[^\s/]*$/.test(getDraftContent())) {
-    skillQuery.value = undefined;
-    await resetWithoutMentionTrigger(instance, { clearHistory: false }, () => { hasDraft.value = false; });
-  }
-  if (sender === instance) action.run();
-}
-
 async function selectSkill(name: string) {
   const instance = sender;
   if (!instance || locked.value) return;
@@ -988,23 +566,19 @@ async function fillPrompt(prompt: string, optionsOrAttachments?: FillPromptOptio
       : [...options.attachments];
   } else if (!append) {
     draftMentions.value = [];
-    draftQuotes.value = [];
   }
   if (!instance) {
     pendingDraft = {
       model: mergePromptLines(pendingDraft?.model, promptLines),
       mentions: pendingDraft?.mentions ?? [...draftMentions.value],
       attachments: pendingDraft?.attachments ?? [...draftAttachments.value],
-      quotes: append ? (pendingDraft?.quotes ?? [...draftQuotes.value]) : [],
     };
     hasDraft.value = Boolean(modelHasContent(pendingDraft.model));
-    if (harnessSurface) harnessEngaged.value = true;
     return true;
   }
   const nextModel = append && hasUserDraft()
     ? mergePromptLines(readDraftModel(instance), promptLines)
     : promptLines;
-  if (harnessSurface) harnessEngaged.value = true;
   await resetWithoutMentionTrigger(instance, { clearHistory: false, chatNode: nextModel }, () => {
     hasDraft.value = Boolean(getDraftContent().trim() || prompt.trim());
     if (sender === instance) {
@@ -1012,74 +586,6 @@ async function fillPrompt(prompt: string, optionsOrAttachments?: FillPromptOptio
       instance.focus("last");
     }
   });
-  return true;
-}
-
-function removeDraftQuote(id: string) {
-  if (props.disabled || voiceActive.value) return;
-  draftQuotes.value = draftQuotes.value.filter(item => item.id !== id);
-  if (!sender && pendingDraft) {
-    pendingDraft = { ...pendingDraft, quotes: draftQuotes.value.map(entry => ({ ...entry })) };
-  }
-}
-
-function updateDraftQuoteReply(id: string, reply: string) {
-  if (props.disabled || voiceActive.value) return;
-  const target = draftQuotes.value.find(item => item.id === id);
-  if (!target) return;
-  target.reply = reply;
-  if (!sender && pendingDraft) {
-    pendingDraft = { ...pendingDraft, quotes: draftQuotes.value.map(entry => ({ ...entry })) };
-  }
-}
-
-function onQuoteTraySubmit() {
-  if (!locked.value) trySubmit();
-}
-
-async function addQuote(quote: QuoteReplyItem): Promise<boolean> {
-  if (restorePromise) await restorePromise;
-  if (props.disabled) return false;
-  if (editingId.value !== undefined) {
-    toast.warning("请先完成或取消当前消息编辑");
-    return false;
-  }
-  const key = quoteDedupKey(quote);
-  const incomingReply = quote.reply?.trim() || "";
-  const exactExisting = draftQuotes.value.find(
-    item => quoteDedupKey(item) === key && (item.reply?.trim() || "") === incomingReply,
-  );
-  if (exactExisting) {
-    toast.info("该片段已在引用列表中");
-    return true;
-  }
-  const emptyExisting = incomingReply
-    ? draftQuotes.value.find(item => quoteDedupKey(item) === key && !item.reply?.trim())
-    : undefined;
-  if (emptyExisting) {
-    emptyExisting.reply = incomingReply;
-    if (!sender && pendingDraft) {
-      pendingDraft = { ...pendingDraft, quotes: draftQuotes.value.map(entry => ({ ...entry })) };
-    }
-    toast.info("已更新该引用的回复");
-    return true;
-  }
-  if (draftQuotes.value.length >= maxAttachedQuotes) {
-    toast.info(`单次最多附带 ${maxAttachedQuotes} 条引用`);
-    return false;
-  }
-  const item: QuoteReplyItem = {
-    ...quote,
-    id: quote.id || `hq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    ...(incomingReply ? { reply: incomingReply } : {}),
-  };
-  draftQuotes.value = [...draftQuotes.value, item];
-  if (!sender && pendingDraft) {
-    pendingDraft = { ...pendingDraft, quotes: draftQuotes.value.map(entry => ({ ...entry })) };
-  }
-  if (running.value) {
-    toast.info("当前回复仍在生成，已将引用放入输入框");
-  }
   return true;
 }
 
@@ -1092,28 +598,14 @@ async function editMessage(item: AgentMessage) {
       model: readDraftModel(instance),
       mentions: [...draftMentions.value],
       attachments: [...draftAttachments.value],
-      quotes: draftQuotes.value.map(entry => ({ ...entry })),
     };
   }
   editingId.value = item.id;
   draftMentions.value = [...item.mentions ?? []];
   draftAttachments.value = [...item.attachments ?? []];
-  const parsedQuotes = harnessSurface ? splitLeadingQuotes(item.content, Boolean(item.attachments?.length)) : null;
-  const canExtractQuotes = Boolean(
-    parsedQuotes
-    && parsedQuotes.quotes.every(quote => !quote.text.includes("{{mention:") && !quote.reply?.includes("{{mention:")),
-  );
-  draftQuotes.value = canExtractQuotes
-    ? parsedQuotes!.quotes.map((quote, index) => ({
-        id: `edit-${item.id}-${index}`,
-        text: quote.text,
-        ...(quote.reply ? { reply: quote.reply } : {}),
-      }))
-    : [];
-  const editableContent = canExtractQuotes ? parsedQuotes!.body : item.content;
   mentionMenuRef.value?.closeMenu();
   groupMentionMenuRef.value?.closeMenu();
-  const model: AnyTagProps[][] = editableContent.split("\n").map(line => mentionParts(line, item.mentions).map(part => part.mention
+  const model: AnyTagProps[][] = item.content.split("\n").map(line => mentionParts(line, item.mentions).map(part => part.mention
     ? { type: "Mention", id: part.mention.id, name: mentionName(part.mention) } : { type: "Write", text: part.text }));
   await resetWithoutMentionTrigger(instance, { chatNode: model }, () => {
     if (sender === instance) instance.focus("last");
@@ -1126,7 +618,6 @@ async function restoreEditingDraft() {
   editingId.value = undefined;
   draftMentions.value = draft?.mentions ?? [];
   draftAttachments.value = draft?.attachments ?? [];
-  draftQuotes.value = draft?.quotes ?? [];
   if (sender) await resetWithoutMentionTrigger(sender, { chatNode: draft?.model });
 }
 
@@ -1194,13 +685,7 @@ function looksLikeCloudflareToken(text: string): boolean {
 
 function trySubmit() {
   if (props.sendBlocked) return;
-  const rawPrompt = getDraftContent();
-  if (draftQuotes.value.length && !rawPrompt.trim() && !draftAttachments.value.length && !hasQuoteReply.value) {
-    toast.info("请输入针对引用内容的回复");
-    if (!locked.value && sender) sender.focus("last");
-    return;
-  }
-  if (looksLikeCloudflareToken(rawPrompt) || draftQuotes.value.some(item => item.reply && looksLikeCloudflareToken(item.reply))) {
+  if (looksLikeCloudflareToken(getDraftContent())) {
     toast.warning("检测到疑似 Cloudflare API Token 或密钥：为防泄露已拦截发送，请等待预检卡片弹出后在密码框内提交");
     return;
   }
@@ -1297,11 +782,9 @@ watch(senderElement, (element, _previous, onCleanup) => {
   // 对话异步打开时，用户可能已在别处输入（如在卡牌上改名），此时不抢焦点。
   const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement || (document.activeElement as HTMLElement | null)?.isContentEditable;
   const instance = createXSender(element, {
-    autoFocus: !harnessSurface && props.active && !typing && !touchInput.value,
+    autoFocus: props.active && !typing && !touchInput.value,
     placeholder: inputPlaceholder(),
-    chatStyle: harnessSurface
-      ? { minHeight: harnessExpanded.value ? "36px" : "42px", maxHeight: "164px", fontSize: "14px", lineHeight: "22px" }
-      : { minHeight: compact ? "40px" : "44px", maxHeight: "50vh", fontSize: "14px", lineHeight: "24px" },
+    chatStyle: { minHeight: compact ? "40px" : "44px", maxHeight: "50vh", fontSize: "14px", lineHeight: "24px" },
     keyboardSendFun: event => {
       if (event.key !== "Enter" || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return false;
       // 从文档提问区回车加入草稿会转移焦点，按住同一个键不能继续发送或改写草稿。
@@ -1419,12 +902,8 @@ watch(senderElement, (element, _previous, onCleanup) => {
 
 
 function getDraft() {
-  const rawPrompt = getDraftContent();
-  const prompt = draftQuotes.value.length ? formatQuotedPrompt(rawPrompt, draftQuotes.value) : rawPrompt;
   return {
-    prompt,
-    rawPrompt,
-    quotes: draftQuotes.value,
+    prompt: getDraftContent(),
     attachments: draftAttachments.value,
     mentions: draftMentions.value,
     mentionedIds: sender?.getTagData().mention.map(mention => mention.id) ?? [],
@@ -1436,55 +915,36 @@ function snapshotDraft(): DraftSnapshot {
     model: sender ? readDraftModel(sender) : undefined,
     mentions: draftMentions.value.map(item => ({ ...item })),
     attachments: draftAttachments.value.map(item => ({ ...item })),
-    quotes: draftQuotes.value.map(item => ({ ...item })),
   };
 }
 
 function hasUserDraft(): boolean {
   const liveText = sender?.chatElement.richText.textContent?.replace(/[\ufeff\u200b]/g, "").trim();
-  return Boolean(getDraftContent().trim() || liveText || draftAttachments.value.length || draftMentions.value.length || draftQuotes.value.length);
-}
-
-function mergeDraftQuotes(base?: readonly QuoteReplyItem[], extra?: readonly QuoteReplyItem[]): QuoteReplyItem[] {
-  const merged: QuoteReplyItem[] = [];
-  const seen = new Set<string>();
-  for (const item of [...(base ?? []), ...(extra ?? [])]) {
-    const key = `${quoteDedupKey(item)}\0${item.reply?.trim() ?? ""}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    merged.push({ ...item });
-    if (merged.length >= maxAttachedQuotes) break;
-  }
-  return merged;
+  return Boolean(getDraftContent().trim() || liveText || draftAttachments.value.length || draftMentions.value.length);
 }
 
 async function restoreDraft(draft: DraftSnapshot, options: { focus?: boolean } = {}) {
   historyIndex = -1;
   const queued = pendingDraft;
-  const restoredQuotes = draft.quotes?.map(item => ({ ...item })) ?? [];
   if (!sender) {
     if (queued) {
       draftMentions.value = [...draft.mentions.map(item => ({ ...item })), ...queued.mentions];
       draftAttachments.value = [...draft.attachments.map(item => ({ ...item })), ...queued.attachments];
-      draftQuotes.value = mergeDraftQuotes(restoredQuotes, queued.quotes);
       pendingDraft = {
         model: mergePromptLines(draft.model, queued.model ?? []),
         mentions: [...draftMentions.value],
         attachments: [...draftAttachments.value],
-        quotes: draftQuotes.value.map(item => ({ ...item })),
       };
       hasDraft.value = Boolean(modelHasContent(pendingDraft.model));
     } else {
       draftMentions.value = draft.mentions.map(item => ({ ...item }));
       draftAttachments.value = draft.attachments.map(item => ({ ...item }));
-      draftQuotes.value = restoredQuotes;
-      pendingDraft = { ...draft, quotes: restoredQuotes.map(item => ({ ...item })) };
+      pendingDraft = { ...draft };
     }
     return;
   }
   draftMentions.value = draft.mentions.map(item => ({ ...item }));
   draftAttachments.value = draft.attachments.map(item => ({ ...item }));
-  draftQuotes.value = restoredQuotes;
   const instance = sender;
   const task = resetWithoutMentionTrigger(instance, { chatNode: draft.model }, () => {
     hasDraft.value = Boolean(getDraftContent().trim());
@@ -1502,53 +962,26 @@ function modelHasContent(model: AnyTagProps[][] | undefined) {
   return Boolean(model?.some(line => line.some(tag => tag.type === "Write" || tag.type === "Input" ? tag.text?.trim() : true)));
 }
 
-// 对话视图卸载前要留下的草稿：编辑器还没建好时是待填入的那份，正在编辑历史消息时是进入编辑前的草稿，否则是输入框当前内容；没有内容时为空。
-function draftToKeep(): DraftSnapshot | undefined {
-  if (!sender) {
-    if (pendingDraft) return pendingDraft;
-    return draftQuotes.value.length
-      ? { model: undefined, mentions: [], attachments: [], quotes: draftQuotes.value.map(item => ({ ...item })) }
-      : undefined;
-  }
-  if (editingId.value !== undefined) {
-    const draft = editDraft;
-    if (!draft || !(draft.attachments.length || draft.mentions.length || draft.quotes.length || modelHasContent(draft.model))) return undefined;
-    return {
-      model: draft.model,
-      mentions: draft.mentions.map(item => ({ ...item })),
-      attachments: draft.attachments.map(item => ({ ...item })),
-      quotes: draft.quotes.map(item => ({ ...item })),
-    };
-  }
-  return hasUserDraft() ? snapshotDraft() : undefined;
-}
-
 async function clearDraft() {
   historyIndex = -1;
   draftAttachments.value = [];
   draftMentions.value = [];
-  draftQuotes.value = [];
   if (sender) await resetWithoutMentionTrigger(sender);
   hasDraft.value = false;
-  if (harnessSurface) harnessEngaged.value = false;
 }
 
 defineExpose({
-  harnessExpanded,
   getDraft,
   snapshotDraft,
   hasUserDraft,
-  draftOccupied: computed(() => hasDraft.value || Boolean(draftAttachments.value.length || draftMentions.value.length || draftQuotes.value.length)),
+  draftOccupied: computed(() => hasDraft.value || Boolean(draftAttachments.value.length || draftMentions.value.length)),
   restoreDraft,
-  draftToKeep,
   clearDraft,
   fillPrompt,
-  addQuote,
   editMessage,
   cancelEdit,
   restoreEditingDraft,
   focus: () => {
-    if (harnessSurface) harnessEngaged.value = true;
     if (!locked.value && sender) {
       setEditorEnabled(sender, props.active && !locked.value);
       sender.chatElement.richText.focus({ preventScroll: true });
@@ -1577,8 +1010,8 @@ defineExpose({
     transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
 
     .composerPassThrough,
-    .senderActionsShell:not(.harnessActionsDrawer),
-    .senderActionsShell:not(.harnessActionsDrawer) > .senderActionsInner {
+    .senderActionsShell,
+    .senderActionsShell > .senderActionsInner {
       display: contents;
     }
 
@@ -1616,268 +1049,9 @@ defineExpose({
       }
     }
 
-    &.harnessSurface {
-      --chat-rect-padding: 10px;
-      --harnessRadius: 21px;
-      width: calc(100% - 48px);
-      max-width: 440px;
-      margin: 14px auto 28px;
-      border-radius: var(--harnessRadius);
-      background: transparent;
-      box-shadow: none;
-      overflow: visible;
-      transition:
-        max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
-        border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1);
-
-      > .inputGlowField {
-        z-index: 1;
-      }
-
-      // 独立卡片实体层位于光云之上，免去 mask 裁切与逐帧位图重绘。中栏已承接 bgSurface 底板，用不透明叠加的 fillSubtle 与中栏拉开一层明度，光云常亮由光托起。
-      > .harnessCardShell {
-        position: relative;
-        z-index: 2;
-        border-radius: inherit;
-        background: linear-gradient(var(--uiFillSubtle), var(--uiFillSubtle)), var(--uiBgSurface);
-        box-shadow: none;
-        transition:
-          background-color var(--uiDurationFast) var(--uiEaseStandard),
-          box-shadow var(--uiDurationFast) var(--uiEaseStandard);
-
-        // 光云关闭（减弱透明度、强制配色）时回到 Float 阴影。
-        @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-          box-shadow: var(--uiShadowFloat);
-        }
-      }
-
-      &.harnessCollapsed {
-        cursor: text;
-
-        .senderEditor .chat-rich-text {
-          padding: 10px 44px 10px 14px;
-        }
-
-        .senderEditor .chat-placeholder-wrap {
-          padding: 10px 44px 10px 14px;
-          font-size: 14px;
-          line-height: 22px;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-      }
-
-      &.harnessExpanded {
-        --harnessRadius: 14px;
-        max-width: 660px;
-        border-radius: var(--harnessRadius);
-        transition:
-          max-width 250ms cubic-bezier(0.22, 1, 0.36, 1),
-          border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1);
-
-        .senderEditor .chat-rich-text {
-          padding: 10px 14px 4px 14px;
-        }
-
-        .senderEditor .chat-placeholder-wrap {
-          padding: 10px 14px 4px 14px;
-          font-size: 14px;
-          line-height: 22px;
-        }
-      }
-
-      .senderBody {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-      }
-
-      .senderEditor .chat-rich-text {
-        &::-webkit-scrollbar {
-          width: 5px;
-        }
-
-        &::-webkit-scrollbar-track {
-          background: transparent;
-          box-shadow: none;
-        }
-
-        &::-webkit-scrollbar-thumb {
-          border-radius: var(--uiRadiusFull);
-          background: var(--harnessScrollbarThumb, transparent);
-          box-shadow: none;
-
-          &:hover,
-          &:active {
-            background: var(--harnessScrollbarThumbHover, transparent);
-          }
-        }
-      }
-
-      .senderInput .voiceOverlay {
-        border-radius: inherit;
-      }
-
-      .harnessActionsDrawer {
-        display: grid;
-        grid-template-rows: 0fr;
-        transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1);
-
-        > .senderActionsInner {
-          min-height: 0;
-          overflow: hidden;
-        }
-
-        .senderActions {
-          flex-wrap: nowrap;
-          gap: 4px;
-          padding: 4px 44px 7px 10px;
-          opacity: 0;
-          transform: translate3d(0, -4px, 0);
-          pointer-events: none;
-          transition:
-            opacity 110ms var(--uiEaseExit),
-            transform 140ms var(--uiEaseExit);
-          will-change: transform, opacity;
-
-          > :not(.harnessLeadingControls) {
-            flex-shrink: 0;
-          }
-        }
-      }
-
-      &.harnessExpanded .harnessActionsDrawer {
-        grid-template-rows: 1fr;
-        transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1);
-
-        .senderActions {
-          opacity: 1;
-          transform: translate3d(0, 0, 0);
-          pointer-events: auto;
-          transition:
-            opacity 170ms cubic-bezier(0.22, 1, 0.36, 1) 25ms,
-            transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 20ms;
-        }
-      }
-
-      &.harnessOverflowVisible .harnessActionsDrawer > .senderActionsInner {
-        overflow: visible;
-      }
-
-      .harnessSendCluster {
-        position: absolute;
-        right: 6px;
-        bottom: 6px;
-        z-index: 12;
-        display: inline-flex;
-        align-items: center;
-        gap: var(--uiSpace4);
-
-        .sendButton {
-          width: 30px;
-          height: 30px;
-          margin-left: 0;
-          transition:
-            background-color var(--uiDurationFast) var(--uiEaseStandard),
-            transform var(--uiDurationSpringSnappy) var(--uiSpringSnappy);
-
-          &:active:not(:disabled) {
-            transform: scale(0.92);
-          }
-        }
-      }
-
-      .senderActions {
-        .harnessLeadingControls {
-          display: flex;
-          flex: 1 1 0;
-          flex-wrap: nowrap;
-          align-items: center;
-          gap: var(--uiSpace4);
-          min-width: 0;
-          margin-right: auto;
-
-          .harnessPlusButton {
-            width: 28px;
-            height: 28px;
-            flex-shrink: 0;
-            margin: 0;
-            padding: 0;
-            border-radius: var(--uiRadiusFull);
-            color: var(--uiTextSecondary);
-
-            &[aria-expanded="true"] {
-              background: var(--uiFillDefault);
-              color: var(--uiTextPrimary);
-            }
-          }
-
-          .harnessModelSlot {
-            flex: 1 1 0;
-            min-width: 0;
-            max-width: 196px;
-
-            .modelPopover {
-              width: 100%;
-              max-width: 196px;
-              margin-right: 0;
-            }
-
-            &.isCompact {
-              position: relative;
-              z-index: 14;
-              flex: 0 0 28px;
-              width: 28px;
-              height: 28px;
-              max-width: 28px;
-
-              .modelPopover.compact {
-                position: absolute;
-                bottom: 0;
-                left: 0;
-                width: var(--harnessModelPillW, 220px);
-                max-width: none;
-                height: 28px;
-                clip-path: inset(0 calc(100% - 28px) 0 0 round var(--uiRadiusFull));
-
-                &:hover,
-                &:focus-within,
-                &.expanded {
-                  background: var(--uiBgElevated);
-                  box-shadow: none;
-                  clip-path: inset(0 0 0 0 round var(--uiRadiusFull));
-                }
-
-                .modelSelectInput .selectTrigger {
-                  gap: 6px;
-                  min-height: 28px;
-                  padding: 0 8px 0 6px;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    &:focus-within:not(.harnessSurface) {
-      background: var(--uiFillDefault);
-    }
-
-    &.draggingAttachments:not(.harnessSurface) {
-      background: var(--uiFillDefault);
-    }
-
-    &.voiceActive:not(.harnessSurface) {
-      background: var(--uiBrandTint);
-    }
-
-    &.harnessSurface.voiceActive > .harnessCardShell {
-      background: var(--uiBrandTint);
-    }
-
     &.voiceActive {
+      background: var(--uiBrandTint);
+
       .senderInput {
         min-height: 100px;
         touch-action: none;
@@ -2182,28 +1356,6 @@ defineExpose({
         }
         .modelPopover { flex-basis: 100%; max-width: none; }
       }
-      &.harnessSurface {
-        .harnessActionsDrawer .senderActions {
-          flex-wrap: nowrap;
-          padding-right: 44px;
-
-          .contextButton {
-            width: 24px;
-            height: 24px;
-          }
-
-          .permissionButton,
-          .goalToggleButton,
-          .voiceButton {
-            width: 28px;
-            height: 28px;
-          }
-        }
-        .harnessSendCluster .sendButton {
-          width: 30px;
-          height: 30px;
-        }
-      }
       &.compact {
         .senderBody { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px; padding: 8px; }
         .senderInput { grid-column: 1 / -1; grid-row: 1; }
@@ -2444,42 +1596,6 @@ defineExpose({
         .senderBody, .senderBody > .islandGlow, .voiceCapsule > span { transition: none; }
         .voiceCapsule, .voiceStage .voiceBubble, .voiceStage .voiceTarget { animation: none; }
       }
-    }
-  }
-}
-
-.dropdownMenuSurface.harnessPlusMenu {
-  min-width: 184px;
-
-  .harnessPlusItemLabel {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .harnessPlusShortcut {
-    flex-shrink: 0;
-    min-width: 18px;
-    padding: 1px 5px;
-    border-radius: var(--uiRadiusSm);
-    background: var(--uiFillSubtle);
-    color: var(--uiTextTertiary);
-    font-family: var(--uiFontMono);
-    font-size: var(--uiFontCaption);
-    line-height: 16px;
-    text-align: center;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agentConversation .messageInput.harnessSurface {
-    transition: none;
-
-    .harnessActionsDrawer,
-    .harnessActionsDrawer .senderActions,
-    .senderEditor .chat-rich-text {
-      transition: none;
-      filter: none;
-      transform: none;
     }
   }
 }

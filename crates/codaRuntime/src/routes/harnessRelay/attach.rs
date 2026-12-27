@@ -1,8 +1,8 @@
 //! 接力附件（HD-D9）：手机先用工作区文件写入把附件放进工程的 `assets/chat/`，发送时只带相对路径。
-//! 这里核对路径仍在工程内且是普通文件，再按内核交给 Work 回合、ACP 提示或远程终端上传。
+//! 这里核对路径仍在工程内且是普通文件，再按内核交给 ACP 提示或远程终端上传。
 use super::{super::Fail, bad};
 use crate::turn::TurnError;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
 /// 与 iOS 附件和桌面一致：最多 8 个，单个不超过 60 MiB。
@@ -17,13 +17,6 @@ pub(super) struct Attached {
     /// 电脑上的绝对路径（已规范化）。
     pub path: PathBuf,
     pub size: u64,
-}
-
-impl Attached {
-    /// Work 回合的 `attachments` 项。
-    pub fn work(&self) -> Value {
-        json!({"name":self.name,"path":self.rel,"mimeType":self.mime})
-    }
 }
 
 /// 读出 `input.attachments`；缺省为空。

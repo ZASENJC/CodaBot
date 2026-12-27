@@ -1,6 +1,7 @@
 use super::*;
-use crate::routes::harnessAcp::acpFail;
-use coda_harness::acp::{
+use crate::routes::harnessAcp::{acpFail, ownerPrompt, requireReviewed};
+use coda_local_kernel::action::KernelAction;
+use coda_local_kernel::acp::{
     KernelHub,
     api::{
         AcpAuthRequest, AcpCloseSessionRequest, AcpConfigOption, AcpCreateSessionRequest, AcpElicitReplyRequest,
@@ -35,9 +36,17 @@ pub(super) async fn available(control: &Control) -> Result<Out, Fail> {
         probe(AcpVendorId::Dsh),
         probe(AcpVendorId::Codex)
     );
-    Ok(Out::Data(
-        json!({"kernels":[{"vendor":"coda","available":true},agy,dsh,codex]}),
-    ))
+    let settings = Value::Object(control.settings.read().map_err(|_| unavailable())?);
+    let prefs = &settings["settings"]["stores"][crate::routes::settings::harnessKernelKey];
+    let picked = |keys: &[&str]| {
+        keys.iter().filter_map(|key| prefs[key].as_str()).find(|id| !id.is_empty()).map(str::to_owned)
+    };
+    // 手机没选过内核时跟随电脑：默认优先，其次上次用的。
+    Ok(Out::Data(json!({
+        "kernels":[{"vendor":"coda","available":false},agy,dsh,codex],
+        "default":picked(&["default", "last"]),
+        "science":picked(&["science", "default", "last"]).filter(|id| id != "claudeCode"),
+    })))
 }
 
 fn model(option: &AcpConfigOption) -> bool {
@@ -49,9 +58,17 @@ fn readOnly(detail: &AcpSessionDetail) -> bool {
     detail.codexWriterBusy == Some(true)
 }
 
+/// 已打开的会话是否属于这个工程。Science 的会话与 Harness 共用中枢，不在工程会话里，一律当作别人的。
+fn mine(hub: &KernelHub, directory: &str, id: &str) -> Option<bool> {
+    hub.locate(id).map(|(home, scope)| !scope.isScience() && home == directory)
+}
+
 fn snapshot(hub: &KernelHub, directory: &str, id: &str) -> Result<(AcpSessionDetail, bool), Fail> {
+    if mine(hub, directory, id) == Some(false) {
+        return Err(denied());
+    }
     let (detail, _) = hub.relayView(id).map_err(acpFail)?;
-    if detail.directory != directory || detail.sessionId != id {
+    if detail.sessionId != id {
         return Err(denied());
     }
     let limited = readOnly(&detail);
@@ -67,7 +84,49 @@ async fn settings(hub: &KernelHub, vendor: AcpVendorId) -> Value {
     json!({"sandbox":status.sandbox,"fullAccess":status.fullAccess})
 }
 
+/// 手机上能做的内核操作（HD-D10「⋯」菜单）。自己敲命令、装插件、信任钩子、登录服务与删除对话只在电脑上做。
+const phoneActions: [&str; 12] = [
+    "review", "compact", "plan", "goal", "setGoal", "changeGoal", "clearGoal", "turns", "branch", "jobs", "jobOutput", "stopJob",
+];
+/// 只读的列表与输出：看一眼不必把控制从电脑手里接过来。
+const glances: [&str; 4] = ["goal", "turns", "jobs", "jobOutput"];
+/// 任务结果随整个视图重发，只带开头；全文从子代理记录里看。
+const resultChars: usize = 2_000;
+/// 由界面执行的内核命令，与桌面的 `kernelCommands.ts` 一致。当消息发出去，模型会自己去翻本机配置来回答。
+const panelCommands: &[&str] = &[
+    "review", "goal", "compact", "turns", "rollback", "rename", "resume", "archive", "jobs", "agents", "ps", "skills", "plugins", "mcp", "hooks",
+];
+/// 后台任务的输出，超长保留首尾。
+const outputChars: usize = 20_000;
+
+pub(super) fn isGlance(input: &Value) -> bool {
+    input["action"].as_str().is_some_and(|action| glances.contains(&action))
+}
+
+/// 内核给的输出先脱敏再截断。逐行 JSON 的日志按行处理：整段解析不了会全部挡掉。
+fn safeText(text: &str, limit: usize) -> String {
+    let clean = |part: &str| match crate::approval::redactSecrets(&json!(part)) {
+        Value::String(text) => text,
+        _ => String::new(),
+    };
+    let rows = text.lines().next().is_some_and(|line| serde_json::from_str::<Value>(line).is_ok());
+    let whole = (!rows).then(|| clean(text)).filter(|safe| safe != text);
+    let safe = whole.unwrap_or_else(|| text.lines().map(clean).collect::<Vec<_>>().join("\n"));
+    super::message::clip(&safe, limit)
+}
+
 fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
+    let features = hub.features();
+    // 改名与子代理记录在接力里另有动作（`rename`、`subagent`）。
+    let actions: Vec<_> = features.actions.iter()
+        .filter(|name| phoneActions.contains(name) || matches!(**name, "rename" | "agentMessages"))
+        .collect();
+    let mut tasks = detail.tasks.clone();
+    for task in &mut tasks {
+        if let Some(result) = &mut task.result {
+            *result = safeText(result, resultChars);
+        }
+    }
     let models: Vec<_> = detail
         .configOptions
         .iter()
@@ -82,7 +141,7 @@ fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
         .collect();
     let permissions:Vec<_> = detail.pendingPermissions.iter().map(|p| json!({
         "requestId":p.requestId,"title":p.title,"toolName":p.toolName,"kind":p.kind,
-        "options":p.options,"tainted":p.tainted,"diff":super::message::clip(&super::message::patch(&p.diffs), 20_000),"args":crate::approval::redactSecrets(&p.args)
+        "reason":p.reason,"agent":p.agent,"options":p.options,"tainted":p.tainted,"diff":super::message::clip(&super::message::patch(&p.diffs), 20_000),"args":crate::approval::redactSecrets(&p.args)
     })).collect();
     let messages = super::message::acp(&detail);
     json!({"sessionId":detail.sessionId,"title":detail.title,"running":detail.running,
@@ -90,6 +149,7 @@ fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
         "configOptions":detail.configOptions,"commands":detail.commands,
         "questions":detail.pendingElicitations,"plan":detail.plan,"writerBusy":detail.codexWriterBusy,
         "background":detail.background,"usage":detail.usage,"contextUsage":detail.contextUsage,
+        "actions":actions,"steering":features.steering,"tasks":tasks,"goal":detail.goal,"retry":detail.retry,
         "error":hub.turnError(&detail.sessionId)})
 }
 
@@ -129,7 +189,7 @@ pub(super) async fn sessions(control: &Control, vendor: AcpVendorId, directory: 
 }
 
 /// 会话管理与内核登录（HD-D10、HD-D11），与桌面一致：
-/// 归档写进电脑设置里两端共用的表；移除即关闭会话；重命名只有 Codex 支持；分叉要内核声明支持。
+/// 归档写进电脑设置里两端共用的表；移除即关闭会话；重命名与分叉要内核声明支持。
 /// 登录在电脑上打开浏览器，设备码流程把验证码和网址交给手机。
 async fn manage(control: &Control, hub: &KernelHub, vendor: AcpVendorId, req: &Command) -> Result<Out, Fail> {
     let id = &req.sessionId;
@@ -174,13 +234,9 @@ async fn manage(control: &Control, hub: &KernelHub, vendor: AcpVendorId, req: &C
         }
         "rename" => {
             req.resource()?;
-            let KernelHub::Codex(codex) = hub else {
-                return Err(TurnError::forbidden("此内核不支持重命名").into());
-            };
             let name = req.input["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(bad)?;
             ensureOpen(hub, &req.directory, id).await?;
-            let action = serde_json::from_value(json!({"action":"rename","name":name})).map_err(|_| bad())?;
-            codex.action(id, action).await.map_err(acpFail)?;
+            hub.action(id, KernelAction::Rename { name: name.to_owned() }).await.map_err(acpFail)?;
         }
         _ => {
             req.resource()?;
@@ -197,8 +253,8 @@ async fn manage(control: &Control, hub: &KernelHub, vendor: AcpVendorId, req: &C
 
 /// 会话须属于这个工程：已打开的看会话目录，未打开的看本工程的会话列表。
 async fn owned(hub: &KernelHub, directory: &str, id: &str) -> Result<(), Fail> {
-    if let Ok((detail, _)) = hub.relayView(id) {
-        return if detail.directory == directory { Ok(()) } else { Err(denied()) };
+    if let Some(mine) = mine(hub, directory, id) {
+        return if mine { Ok(()) } else { Err(denied()) };
     }
     let list = hub
         .listSessions(AcpListSessionsRequest { directory: directory.to_owned(), limit: None })
@@ -215,21 +271,16 @@ async fn ensureOpen(hub: &KernelHub, directory: &str, id: &str) -> Result<(), Fa
             directory: directory.to_owned(),
             sessionId: id.to_owned(),
             mode: None,
+            scope: Default::default(),
         })
         .await
         .map_err(acpFail)?;
     }
-    let (detail, _) = hub.relayView(id).map_err(acpFail)?;
-    if detail.directory != directory {
-        return Err(denied());
-    }
-    Ok(())
+    snapshot(hub, directory, id).map(|_| ())
 }
 
-/// Codex 原生操作（HD-D10「⋯」菜单）：审查、压缩与会话目标，与桌面面板同一白名单。
-fn codexAction(input: &Value) -> Result<coda_harness::codex::hub::CodexAction, Fail> {
-    let allowed = ["review", "compact", "goal", "setGoal", "changeGoal", "clearGoal"];
-    if !input["action"].as_str().is_some_and(|a| allowed.contains(&a)) {
+fn kernelAction(input: &Value) -> Result<KernelAction, Fail> {
+    if !input["action"].as_str().is_some_and(|action| phoneActions.contains(&action)) {
         return Err(bad());
     }
     serde_json::from_value(input.clone()).map_err(|_| bad())
@@ -281,7 +332,7 @@ pub(super) async fn handle(
         }
         "create" => {
             let detail = hub
-                .createSession(AcpCreateSessionRequest { directory })
+                .createSession(AcpCreateSessionRequest { directory, scope: Default::default() })
                 .await
                 .map_err(acpFail)?;
             control
@@ -317,11 +368,15 @@ pub(super) async fn handle(
         }
         "open" => {
             req.resource()?;
+            if mine(hub, &directory, id) == Some(false) {
+                return Err(denied());
+            }
             if hub.relayView(id).is_err() {
                 hub.openSession(AcpOpenSessionRequest {
                     directory: directory.clone(),
                     sessionId: id.clone(),
                     mode: None,
+                    scope: Default::default(),
                 })
                 .await
                 .map_err(acpFail)?;
@@ -337,6 +392,17 @@ pub(super) async fn handle(
     }
     if req.action == "events" {
         return subscribe(routes, client, hub.clone(), directory, id.to_owned());
+    }
+    // 子代理的记录只看不改，与远程终端的同名动作返回相同的写法。
+    if req.action == "subagent" || req.action == "detail" && req.input["agentId"].is_string() {
+        let agent = req.input["agentId"].as_str().ok_or_else(bad)?;
+        let found = hub.action(id, KernelAction::AgentMessages { id: agent.to_owned() }).await.map_err(acpFail)?;
+        let messages = found.messages.unwrap_or_default();
+        return Ok(Out::Data(if req.action == "subagent" {
+            super::message::transcript(messages)
+        } else {
+            super::message::transcriptDetail(messages, req.input["id"].as_str().ok_or_else(bad)?)
+        }));
     }
     if req.action == "detail" {
         let call = req.input["id"].as_str().ok_or_else(bad)?;
@@ -355,13 +421,24 @@ pub(super) async fn handle(
     let data = match req.action.as_str() {
         "take" => control
             .harnessRelay
-            .take(client, req.resource()?, detail.title, None)?,
+            .take(client, req.resource()?, detail.title)?,
         "prompt" => {
             // 与桌面相同，命令与技能（`/名称`、Codex 的 `$名称`）按正文原样交给内核。
             let attached = super::attach::parse(&directory, &req.input)?;
             let text = req.input["text"].as_str().unwrap_or_default().to_owned();
             if text.trim().is_empty() && attached.is_empty() {
                 return Err(bad());
+            }
+            // `agy` 没有内核操作，照常发送；`dsh` 自己认得 `/goal` 与 `/compact`。
+            let passes = |name: &str| {
+                hub.features().actions.is_empty()
+                    || vendor == AcpVendorId::Dsh && matches!(name, "goal" | "compact")
+                    || detail.commands.iter().any(|cmd| cmd.name == name)
+            };
+            let typed = text.trim_start().strip_prefix('/').and_then(|rest| rest.split_whitespace().next());
+            if let Some(name) = typed.filter(|name| panelCommands.contains(name) && !passes(name)) {
+                let message = format!("/{name} 要从输入 / 后出现的菜单里选；菜单里没有，说明这个内核没有这项功能");
+                return Err(TurnError::bad(&message).into());
             }
             let attachments = tokio::task::spawn_blocking(move || promptAttachments(attached))
                 .await
@@ -370,14 +447,24 @@ pub(super) async fn handle(
                 text,
                 promptId: Some(Uuid::new_v4().to_string()),
                 attachments,
+                continueFrom: req.input["continueFrom"].as_str().map(str::to_owned),
+                ..Default::default()
             };
-            json!(hub.promptSession(id, prompt).await.map_err(acpFail)?)
+            json!(ownerPrompt(control, hub, vendor, id, prompt).await?)
         }
-        "codex" => {
-            let KernelHub::Codex(codex) = hub else {
-                return Err(TurnError::forbidden("此操作只适用于本机 Codex").into());
-            };
-            codex.action(id, codexAction(&req.input)?).await.map_err(acpFail)?
+        // `codex` 是旧版手机的叫法。
+        "kernel" | "codex" => {
+            let action = kernelAction(&req.input)?;
+            if action.startsWork() {
+                requireReviewed(control, &directory)?;
+            }
+            let mut result = hub.action(id, action).await.map_err(acpFail)?;
+            let output = result.output.take().map(|text| safeText(&text, outputChars));
+            let mut result = crate::approval::redactSecrets(&json!(result));
+            if let Some(output) = output {
+                result["output"] = json!(output);
+            }
+            result
         }
         "model" | "config" => {
             if req.action == "config" && !req.input["settings"].is_null() {
@@ -476,6 +563,7 @@ async fn configure(
             directory: directory.to_owned(),
             sessionId: id.to_owned(),
             mode: None,
+            scope: Default::default(),
         })
         .await
         .map_err(acpFail)?;

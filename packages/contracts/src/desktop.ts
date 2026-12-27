@@ -59,13 +59,13 @@ export type workbenchFileName = typeof workbenchFileNames[number];
 export const workbenchFileLimits: Record<workbenchFileName, number> = { "workbench.js": 32 * 1024 * 1024, "workbench.css": 8 * 1024 * 1024 };
 
 // harnessHostVersion 是 Coda Harness 宿主注入接口（packages/harness/src/host.ts 的 HarnessHost）的版本，接口变化时加一。
-export const harnessHostVersion = 7;
+export const harnessHostVersion = 8;
 export const harnessFileNames = ["harness.js", "harness.css"] as const;
 export type harnessFileName = typeof harnessFileNames[number];
 export const harnessFileLimits: Record<harnessFileName, number> = { "harness.js": 32 * 1024 * 1024, "harness.css": 8 * 1024 * 1024 };
 
 // scienceHostVersion 是 Coda for Science 宿主注入接口（packages/science/src/host.ts 的 ScienceHost）的版本，接口变化时加一。
-export const scienceHostVersion = 6;
+export const scienceHostVersion = 7;
 export const scienceFileNames = ["science.js", "science.css"] as const;
 export type scienceFileName = typeof scienceFileNames[number];
 export const scienceFileLimits: Record<scienceFileName, number> = { "science.js": 32 * 1024 * 1024, "science.css": 8 * 1024 * 1024 };
@@ -125,7 +125,7 @@ export function parseNewsReleasePayload(text: string): newsReleasePayload {
   return parseModuleReleasePayload(text, "news", newsFileNames, newsFileLimits, "News");
 }
 
-// 可选远端助手（crates/codaHarness/agent）：Linux 静态 musl 二进制，随版本单独签名发布（kind: "harnessAgent"，与 cli、模块包隔离）。
+// 可选远端助手（crates/codaHarness/agent）：Linux 静态 musl 二进制，随版本单独签名发布（kind: "harnessAgent"，与模块包隔离）。
 // 签名载荷覆盖版本、协议号与每个架构的大小和 SHA-256；协议号与助手包 main.rs 的 `protocol` 一致。
 export const harnessAgentProtocol = 2;
 export const harnessAgentArches = ["linuxX64", "linuxArm64"] as const;

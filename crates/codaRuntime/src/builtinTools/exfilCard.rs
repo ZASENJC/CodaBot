@@ -19,7 +19,7 @@ const turnExfilReason: &str =
     "其中疑似包含本回合从本机读取的内容（可能被外部不可信内容诱导外传）。\n疑似来源：";
 
 /// 格式化外传闸门授权卡文案：最多列 10 项来源标签，超出以「…另有 N 项」收尾，绝不回显命中原文。
-pub(super) fn formatExfilQuestion(
+pub(crate) fn formatExfilQuestion(
     target: &str,
     what: &str,
     reason: &str,

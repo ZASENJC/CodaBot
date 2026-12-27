@@ -5,6 +5,8 @@
 //! - 支持 `--runtime <运行信息文件>` 与 `--url <URL> [--token-env <变量名>]` 两种模式；
 //! - 桥接工具列表/调用与资源列表/读取/模板列表，透传并传播取消信号（`notifications/cancelled`），
 //!   每次工具调用最长等待 30 分钟，禁用客户端响应缓存以始终读取最新目录与内容；
+//! - 客户端等不了那么久时用 `--reply-within <秒>`：到点先答复「还没有完成」和编号，
+//!   模型再用多出来的 `waitForResult` 工具接着取，主人有时间处理授权卡；
 //! - stdout 只传 MCP JSON-RPC 消息，错误与帮助只写 stderr；
 //! - 兼容 `2025-03-26`、`2025-06-18`、`2025-11-25`（及更早 `2024-11-05`/`2024-10-07`）协议初始化与自动回退。
 // 由外部 MCP 客户端启动：stdout 是协议通道，stderr 归外部客户端，帮助与参数错误照常写终端。
@@ -23,6 +25,7 @@ use rmcp::{
     },
 };
 use rustls_platform_verifier::BuilderVerifierExt;
+use parking_lot::Mutex;
 use serde::Deserialize;
 use std::{
     borrow::Cow,
@@ -37,7 +40,8 @@ use std::{
     },
     time::Duration,
 };
-use tokio_util::sync::CancellationToken;
+use tokio::task::JoinHandle;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// 桌面主程序启动隐藏 stdio 桥接模式使用的保留参数（必须在 Tauri/GUI 初始化前匹配）。
 pub const stdioWorkerArg: &str = "--coda-mcp-stdio";
@@ -50,6 +54,9 @@ const connectTimeout: Duration = Duration::from_secs(30);
 const httpConnectTimeout: Duration = Duration::from_secs(15);
 const callTimeout: Duration = Duration::from_secs(30 * 60);
 const closeTimeout: Duration = Duration::from_secs(2);
+/// 先答复了的调用这么久没有来取，就取消。
+const unclaimedLimit: Duration = Duration::from_secs(120);
+const waitTool: &str = "waitForResult";
 
 enum CliAction {
     Help,
@@ -62,6 +69,7 @@ struct CliOptions {
     /// 显式给出 `--token-env`：`--runtime` 模式下令牌改从该环境变量读（远程工具包授权，运行信息文件不含令牌）。
     tokenEnvExplicit: bool,
     runtime: Option<PathBuf>,
+    replyWithin: Option<Duration>,
 }
 
 struct Target {
@@ -134,7 +142,7 @@ fn runCli(args: &[OsString]) -> i32 {
     let options = match parseArgs(args) {
         Ok(CliAction::Help) => {
             eprintln!(
-                "coda-desktop {stdioWorkerArg} --url <MCP URL> --token-env <环境变量名>\ncoda-desktop {stdioWorkerArg} --runtime <运行信息文件> [--token-env <环境变量名>]"
+                "coda-desktop {stdioWorkerArg} --url <MCP URL> --token-env <环境变量名>\ncoda-desktop {stdioWorkerArg} --runtime <运行信息文件> [--token-env <环境变量名>]\n可选：--reply-within <秒>，工具调用超过这么久先答复，再用 {waitTool} 取结果"
             );
             return 0;
         }
@@ -166,7 +174,7 @@ fn runCli(args: &[OsString]) -> i32 {
     };
 
     let tokenForSanitize = target.token.clone();
-    let outcome = runtime.block_on(runBridge(target, locale));
+    let outcome = runtime.block_on(runBridge(target, locale, options.replyWithin));
     // `tokio::io::stdin()` 的阻塞读线程在收到信号时不可取消，避免 `drop(runtime)` 无限阻塞。
     runtime.shutdown_timeout(Duration::from_millis(200));
 
@@ -184,6 +192,7 @@ fn parseArgs(args: &[OsString]) -> Result<CliAction, String> {
     let mut tokenEnv = defaultTokenEnv.to_owned();
     let mut tokenEnvExplicit = false;
     let mut runtime: Option<PathBuf> = None;
+    let mut replyWithin = None;
     let mut index = 0;
 
     while index < args.len() {
@@ -217,6 +226,16 @@ fn parseArgs(args: &[OsString]) -> Result<CliAction, String> {
                     .ok_or_else(|| "缺少 --runtime 参数值".to_owned())?;
                 runtime = Some(PathBuf::from(value));
             }
+            Some("--reply-within") => {
+                index += 1;
+                let seconds = args
+                    .get(index)
+                    .and_then(|value| value.to_str())
+                    .and_then(|value| value.parse().ok())
+                    .filter(|seconds| *seconds > 0)
+                    .ok_or_else(|| "--reply-within 需要大于 0 的秒数".to_owned())?;
+                replyWithin = Some(Duration::from_secs(seconds));
+            }
             Some(flag) if flag.starts_with("--url=") => {
                 url = Some(flag["--url=".len()..].to_owned());
             }
@@ -245,6 +264,7 @@ fn parseArgs(args: &[OsString]) -> Result<CliAction, String> {
         tokenEnv,
         tokenEnvExplicit,
         runtime,
+        replyWithin,
     }))
 }
 
@@ -539,7 +559,7 @@ fn spawnOwnerWatcher(owner: OwnerWatch, ct: CancellationToken, ownerExited: Arc<
     });
 }
 
-async fn runBridge(target: Target, locale: String) -> Result<(), String> {
+async fn runBridge(target: Target, locale: String, replyWithin: Option<Duration>) -> Result<(), String> {
     let shutdownCt = CancellationToken::new();
     let _shutdownGuard = CancelOnDrop(shutdownCt.clone());
     let ownerExited = Arc::new(AtomicBool::new(false));
@@ -609,6 +629,8 @@ async fn runBridge(target: Target, locale: String) -> Result<(), String> {
         token: Arc::new(target.token),
         hasResources,
         instructions,
+        replyWithin,
+        waiting: Arc::default(),
     };
 
     let (reader, writer) = rmcp::transport::io::stdio_pipes();
@@ -662,9 +684,71 @@ struct BridgeHandler {
     token: Arc<String>,
     hasResources: bool,
     instructions: Option<String>,
+    replyWithin: Option<Duration>,
+    /// 先答复了、还没取走结果的调用，按编号存。
+    waiting: Arc<Mutex<HashMap<String, Running>>>,
+}
+
+/// 已交给上游的一次工具调用，释放时取消。
+struct Running {
+    task: JoinHandle<Result<CallToolResult, ErrorData>>,
+    _cancel: DropGuard,
+}
+
+fn aborted() -> ErrorData {
+    ErrorData::internal_error("This operation was aborted", None)
+}
+
+fn waitToolSpec() -> Tool {
+    let schema = serde_json::json!({
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "Id from the unfinished reply." } },
+        "required": ["id"],
+        "additionalProperties": false,
+    });
+    Tool::new(
+        waitTool,
+        "Keep waiting for a call to this server that replied it is not finished yet. Returns that call's real result, or another unfinished reply with a new id.",
+        Arc::new(serde_json::from_value::<JsonObject>(schema).expect("固定参数声明")),
+    )
 }
 
 impl BridgeHandler {
+    async fn callUpstream(
+        &self,
+        request: CallToolRequestParams,
+        ct: &CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let result = self
+            .forward(
+                ClientRequest::CallToolRequest(CallToolRequest::new(request)),
+                ct,
+                Some(callTimeout),
+            )
+            .await?;
+        match result {
+            ServerResult::CallToolResult(done) => Ok(done),
+            ServerResult::EmptyResult(_) => Ok(CallToolResult::default()),
+            _ => Err(ErrorData::internal_error("上游返回了非预期的工具调用结果", None)),
+        }
+    }
+
+    /// 到点还没做完：留着继续跑，先告诉模型怎么取结果。
+    fn park(&self, call: Running) -> CallToolResult {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        self.waiting.lock().insert(id.clone(), call);
+        let text = format!(
+            "还没有完成，编号 {id}。可能在等主人处理授权卡，也可能还在执行。不要重复提交同样的操作，马上用 {waitTool} 带上这个编号继续等；{} 秒内没有来取就会取消。",
+            unclaimedLimit.as_secs()
+        );
+        let waiting = self.waiting.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(unclaimedLimit).await;
+            waiting.lock().remove(&id);
+        });
+        CallToolResult::success(vec![ContentBlock::text(text)])
+    }
+
     fn mapServiceError(&self, error: ServiceError) -> ErrorData {
         match error {
             ServiceError::McpError(data) => data,
@@ -686,9 +770,7 @@ impl BridgeHandler {
     ) -> Result<ServerResult, ErrorData> {
         let handle = tokio::select! {
             biased;
-            _ = ct.cancelled() => {
-                return Err(ErrorData::internal_error("This operation was aborted", None));
-            }
+            _ = ct.cancelled() => return Err(aborted()),
             sent = self
                 .upstream
                 .send_request_with_option(request, PeerRequestOptions::no_options()) => {
@@ -718,7 +800,7 @@ impl BridgeHandler {
                     )),
                 )
                 .await;
-                Err(ErrorData::internal_error("This operation was aborted", None))
+                Err(aborted())
             }
             outcome = response => match outcome {
                 Ok(result) => result.map_err(|err| self.mapServiceError(err)),
@@ -787,7 +869,12 @@ impl ServerHandler for BridgeHandler {
             )
             .await?;
         match result {
-            ServerResult::ListToolsResult(list) => Ok(list),
+            ServerResult::ListToolsResult(mut list) => {
+                if self.replyWithin.is_some() && list.next_cursor.is_none() && !list.tools.is_empty() {
+                    list.tools.push(waitToolSpec());
+                }
+                Ok(list)
+            }
             _ => Err(ErrorData::internal_error("上游返回了非预期的工具列表结果", None)),
         }
     }
@@ -797,19 +884,31 @@ impl ServerHandler for BridgeHandler {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let result = self
-            .forward(
-                ClientRequest::CallToolRequest(CallToolRequest::new(request)),
-                &context.ct,
-                Some(callTimeout),
-            )
-            .await?;
-        match result {
-            ServerResult::CallToolResult(done) => Ok(CallToolResponse::Complete(done)),
-            ServerResult::EmptyResult(_) => {
-                Ok(CallToolResponse::Complete(CallToolResult::default()))
+        let Some(limit) = self.replyWithin else {
+            return self.callUpstream(request, &context.ct).await.map(CallToolResponse::Complete);
+        };
+        let mut call = if request.name == waitTool {
+            let id = request.arguments.as_ref().and_then(|args| args.get("id")?.as_str());
+            let Some(call) = id.and_then(|id| self.waiting.lock().remove(id)) else {
+                let text = "没有这个编号的操作：结果已经取走，或太久没有来取而取消了";
+                return Ok(CallToolResponse::Complete(CallToolResult::error(vec![ContentBlock::text(text)])));
+            };
+            call
+        } else {
+            let ct = CancellationToken::new();
+            let (handler, inner) = (self.clone(), ct.clone());
+            Running {
+                task: tokio::spawn(async move { handler.callUpstream(request, &inner).await }),
+                _cancel: ct.drop_guard(),
             }
-            _ => Err(ErrorData::internal_error("上游返回了非预期的工具调用结果", None)),
+        };
+        tokio::select! {
+            biased;
+            _ = context.ct.cancelled() => Err(aborted()),
+            done = &mut call.task => done
+                .unwrap_or_else(|error| Err(ErrorData::internal_error(error.to_string(), None)))
+                .map(CallToolResponse::Complete),
+            _ = tokio::time::sleep(limit) => Ok(CallToolResponse::Complete(self.park(call))),
         }
     }
 

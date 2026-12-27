@@ -115,6 +115,8 @@ export function isActiveScienceImageGenTool(tool: ScienceToolCall): boolean {
   return false;
 }
 
+const memoryWrites = new Set(["add", "save", "write", "update", "invalidate", "delete", "forget", "pin", "unpin", "archive"]);
+
 export function resolveScienceToolLane(tool: ScienceToolCall): TrajectoryLane {
   if (typeof tool.lane === "string" && validLanes.has(tool.lane)) {
     return tool.lane as TrajectoryLane;
@@ -138,12 +140,29 @@ export function resolveScienceToolLane(tool: ScienceToolCall): TrajectoryLane {
     return action === "run" || action === "export" ? "execute" : "explore";
   }
   if (name === "memory") {
-    return ["save", "write", "update", "delete", "forget", "pin", "unpin", "archive"].includes(action) ? "edit" : "search";
+    return memoryWrites.has(action) ? "edit" : "search";
   }
   return "delegate";
 }
 
+// 内核自带的工具没有固定名称：按步骤种类起名，对象取命令、路径或检索词，都没有时用内核给的标题。
+const nativeLabels: Partial<Record<TrajectoryLane, { label: string; runningLabel: string; keys: readonly string[] }>> = {
+  execute: { label: "运行命令", runningLabel: "正在运行命令", keys: ["command", "cmd", "CommandLine"] },
+  edit: { label: "修改文件", runningLabel: "正在修改文件", keys: ["path", "file_path", "TargetFile", "AbsolutePath"] },
+  explore: { label: "读取", runningLabel: "正在读取", keys: ["path", "file_path", "AbsolutePath", "DirectoryPath", "url", "Url"] },
+  search: { label: "搜索", runningLabel: "正在搜索", keys: ["query", "pattern", "Query", "Pattern"] },
+};
+
+function nativeToolMeta(tool: ScienceToolCall) {
+  const { label, runningLabel, keys } = nativeLabels[resolveScienceToolLane(tool)]
+    ?? { label: "使用工具", runningLabel: "正在使用工具", keys: [] };
+  const files = (tool.result as { files?: string[] } | null | undefined)?.files;
+  return { label, runningLabel, target: readArg(tool.args, keys) || files?.[0] || tool.title || tool.name };
+}
+
 export function scienceToolMeta(tool: ScienceToolCall): { label: string; runningLabel: string; target: string } {
+  if (tool.name === "askUser") return { label: "向你提问", runningLabel: "等你回答", target: "" };
+  if (tool.native) return nativeToolMeta(tool);
   const action = readArg(tool.args, ["action"]).toLowerCase();
   switch (tool.name) {
     case "literatureSearch":
@@ -212,7 +231,7 @@ export function scienceToolMeta(tool: ScienceToolCall): { label: string; running
       }
       return { label: "OCR 工作流", runningLabel: "正在查询 OCR 工作流", target: readArg(tool.args, ["workflowId", "paperSlug"]) };
     case "memory":
-      if (["save", "write", "update", "delete", "forget", "pin", "unpin"].includes(action)) {
+      if (memoryWrites.has(action)) {
         return { label: "记录工作区记忆", runningLabel: "正在记录工作区记忆", target: readArg(tool.args, ["title", "query", "content"]).slice(0, 48) };
       }
       return { label: "检索工作区记忆", runningLabel: "正在检索工作区记忆", target: readArg(tool.args, ["query"]) };
@@ -366,7 +385,7 @@ function buildProcessSummary(items: readonly ScienceProcessItem[], trailingLive:
 }
 
 /**
- * 将 Science 单模型研讨消息拆分为有序展示块：
+ * 将 Science 单聊消息拆分为有序展示块：
  * - 连续的思考分段与普通工具调用合并为一个步骤块（`process`）；
  * - 正文（`text`）、等待授权卡（`approval`）与活跃生图占位卡（`imageGen`）原位独立呈现。
  */

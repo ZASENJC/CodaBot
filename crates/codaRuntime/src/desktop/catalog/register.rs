@@ -259,20 +259,6 @@ impl RegisteredTools {
                     cwd: ws.cwd.clone(),
                     shellPath: None,
                     mode: ShellMode::Coda,
-                    services: None,
-                }),
-            )?;
-        } else if let Some(owner) = input.services.clone()
-            && input.profile.hasHarnessShell()
-            && let Some(bash) = shell::descriptor(ShellMode::Work)
-        {
-            self.host(
-                std::iter::once(bash).chain(shell::serviceDescriptors()),
-                Arc::new(ShellExecutor {
-                    cwd: ws.cwd.clone(),
-                    shellPath: None,
-                    mode: ShellMode::Work,
-                    services: Some(owner),
                 }),
             )?;
         }

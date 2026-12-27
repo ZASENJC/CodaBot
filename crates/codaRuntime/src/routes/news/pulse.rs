@@ -77,6 +77,14 @@ fn projectDisplayName(dir: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[cfg(feature = "localKernel")]
+fn acpRoute(surface: coda_local_kernel::scope::KernelSurface) -> &'static str {
+    match surface {
+        coda_local_kernel::scope::KernelSurface::Harness => "/harness",
+        coda_local_kernel::scope::KernelSurface::Science => "/science",
+    }
+}
+
 fn pulsePriority(status: NewsPulseStatus) -> u8 {
     match status {
         NewsPulseStatus::WaitingApproval => 0,
@@ -92,7 +100,7 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
     let activeRuns = control.desktopHost.activeRunsSnapshot();
     let pendingQuestions = control.desktopHost.interactions().pendingQuestionsSnapshot();
 
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     let acpSnaps: Vec<_> = control.kernels.started().map(|hub| hub.pulseSnapshot()).collect();
     #[cfg(feature = "harness")]
     let remoteHub = control.harnessRemote.get().cloned();
@@ -180,7 +188,7 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
                 updatedAt: now,
                 settledOutcome: None,
                 target: NewsPulseTarget {
-                    route: "/harness".to_owned(),
+                    route: "/workbench".to_owned(),
                     directory: Some(dirStr),
                     sessionId: Some(run.file),
                     runId: None,
@@ -203,7 +211,7 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
         } else {
             NewsPulseSource::Codacli
         };
-        let route = if isBot { "/coda" } else { "/harness" };
+        let route = if isBot { "/coda" } else { "/workbench" };
         let projName = if isBot {
             botNames.get(&q.sessionId).cloned().or_else(|| Some("Coda Bot".to_owned()))
         } else {
@@ -246,18 +254,19 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
         });
     }
 
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     for snap in acpSnaps {
         for s in snap.running {
             let projName = projectDisplayName(&s.directory);
             let title = if s.title.trim().is_empty() {
                 projName
                     .as_deref()
-                    .map(|n| format!("ACP · {n}"))
-                    .unwrap_or_else(|| "ACP 会话执行中".to_owned())
+                    .map(|n| format!("{n} · 执行中"))
+                    .unwrap_or_else(|| "会话执行中".to_owned())
             } else {
                 s.title.clone()
             };
+            let route = acpRoute(s.surface);
             items.push(NewsPulseItem {
                 id: format!("acp:run:{}", s.sessionId),
                 source: NewsPulseSource::Acp,
@@ -270,7 +279,7 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
                 updatedAt: now,
                 settledOutcome: None,
                 target: NewsPulseTarget {
-                    route: "/harness".to_owned(),
+                    route: route.to_owned(),
                     directory: (!s.directory.is_empty()).then_some(s.directory),
                     sessionId: Some(s.sessionId),
                     runId: None,
@@ -286,10 +295,11 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
         for p in snap.pending {
             let projName = projectDisplayName(&p.directory);
             let title = if p.title.trim().is_empty() {
-                format!("ACP 待确认：{}", p.toolName)
+                format!("待确认：{}", p.toolName)
             } else {
                 p.title.clone()
             };
+            let route = acpRoute(p.surface);
             items.push(NewsPulseItem {
                 id: format!("acp:{}:{}", p.kind, p.requestId),
                 source: NewsPulseSource::Acp,
@@ -302,7 +312,7 @@ pub(super) async fn collectPulseSnapshot(control: &Arc<Control>) -> NewsPulseSna
                 updatedAt: now,
                 settledOutcome: None,
                 target: NewsPulseTarget {
-                    route: "/harness".to_owned(),
+                    route: route.to_owned(),
                     directory: (!p.directory.is_empty()).then_some(p.directory),
                     sessionId: Some(p.sessionId),
                     runId: None,

@@ -1,0 +1,948 @@
+//! DeepSeek Harness（`dsh`）会话日志读取（设计 `docs/harnessDshDesign.md` §4.4～§4.5）：`dsh` 的 ACP 没有 `session/load` 回放，
+//! 历史会话的列表信息与消息由 Coda 直接读日志得到。
+//!
+//! - 日志位置 `<DSH_HOME>/sessions/<按工作目录编码的目录>/<sessionId>/session.v4.jsonl.zstd`（zstd 压缩的 JSONL，头行 `type=session`）。
+//!   按 `sessionId` 扫一层子目录定位，不自己实现目录编码。
+//! - 只读 `sessions/` 下的日志文件，绝不碰 `DSH_HOME` 里的凭据、环境文件与档位配置。
+//! - 流式解压、逐行宽容解析：未知事件、缺字段、半行（写入中或崩溃）一律跳过，不让一行坏数据拖垮整个会话。
+//! - 列表信息按（日志路径、修改时间、大小）缓存，不重复解压。
+
+mod locator;
+pub use locator::{LogFile, locate};
+use locator::locateBatch;
+
+use super::AcpError;
+use super::api::{
+    AcpDiffBlock, AcpListSessionsResponse, AcpMessage, AcpMessageAttachment, AcpMessagePart, AcpNotice, AcpSessionSummary,
+    AcpTask, AcpTaskKind, AcpTaskStatus, AcpUsage,
+};
+use super::dshView::{self, agentLabel, commandNotice, compactFailure, ownCommands, plainFailure, planTool, wakeNotice, word};
+use super::prompt::{plainTitle, takeLinks};
+use super::timestamp::nowMs;
+use crate::parts::{addText, clip, compactNotice, errorNotice, finishTask, headline};
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use uuid::Uuid;
+
+/// 本模块认得的日志格式版本（头行 `version`），其他版本不投影。
+const supportedLogVersion: u64 = 4;
+/// 投影结果在内存里保留的文本量上限：超出后丢弃最早的消息，保留末尾（最近的回合）。
+const maxProjectedBytes: usize = 64 * 1024 * 1024;
+/// 解压后总量硬上限，防止异常文件拖住后台线程；超出后停止读取，已得到的部分照常返回。
+const maxDecodedBytes: u64 = 1 << 30;
+/// 单行上限：更长的行（如异常的大请求记录）整行跳过。
+const maxLineBytes: usize = 32 * 1024 * 1024;
+/// 单个工具输出保留的字节数上限（发给页面的详情里不带无限长的输出）。
+const maxToolOutputBytes: usize = 128 * 1024;
+const maxTitleChars: usize = 40;
+const maxCacheEntries: usize = 4096;
+/// 列会话时，凑够条数后最多再多看几条来判断「是否还有更多」，其余未看的保守视为还有。
+const maxExtraProbes: usize = 8;
+/// 日志格式版本不认识时给出的单条提示。
+const unsupportedNotice: &str = "此版本的历史格式暂不支持展示，可以继续对话";
+const truncatedNotice: &str = "（历史较长，仅显示最近的部分）";
+
+/// 列表用的会话摘要。
+#[derive(Clone, Debug)]
+pub struct DshSummary {
+    pub title: String,
+    /// 最后一行事件的时间，RFC 3339（UTC，毫秒），与 `agy` 的 `updatedAt` 同形。
+    pub updatedAt: String,
+    /// 有对话内容：存在 `source.kind == "user"` 的 `user/message` 或 `turn/start`（失败的 `session/new` 会残留只有头行的幽灵会话）。
+    pub hasConversation: bool,
+}
+
+/// 日志投影结果。
+#[derive(Clone, Debug, Default)]
+pub struct DshProjection {
+    pub title: String,
+    pub messages: Vec<AcpMessage>,
+    /// 分派过的子代理。
+    pub tasks: Vec<AcpTask>,
+    /// 最近一个回合的用量，以及它没有正常做完的原因。
+    pub usage: Option<AcpUsage>,
+    pub stopReason: Option<String>,
+    /// 日志格式版本不认识：`messages` 里只有一条提示。
+    pub unsupported: bool,
+}
+
+/// 摘要缓存：日志路径 -> （修改时间毫秒、大小、摘要）。
+type SummaryCache = HashMap<PathBuf, (i64, u64, DshSummary)>;
+
+fn summaryCache() -> &'static Mutex<SummaryCache> {
+    static CACHE: OnceLock<Mutex<SummaryCache>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// 逐行读 zstd 日志。回调返回 `false` 提前结束；读取出错（半截帧等）按文件结束处理。返回是否因解压总量超限而中止。
+fn readLines(path: &Path, mut onLine: impl FnMut(&[u8]) -> bool) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let Ok(mut decoder) = zstd::stream::read::Decoder::new(file) else {
+        return false;
+    };
+    let mut line: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    let mut decoded = 0u64;
+    let mut skipping = false;
+    loop {
+        let n = match decoder.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        decoded += n as u64;
+        let mut rest = &chunk[..n];
+        while !rest.is_empty() {
+            match rest.iter().position(|b| *b == b'\n') {
+                Some(pos) => {
+                    if !skipping {
+                        line.extend_from_slice(&rest[..pos]);
+                        if line.len() <= maxLineBytes && !onLine(&line) {
+                            return false;
+                        }
+                    }
+                    line.clear();
+                    skipping = false;
+                    rest = &rest[pos + 1..];
+                }
+                None => {
+                    if !skipping {
+                        line.extend_from_slice(rest);
+                        if line.len() > maxLineBytes {
+                            line.clear();
+                            skipping = true;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        if decoded > maxDecodedBytes {
+            return true;
+        }
+    }
+    // 最后一行没有换行符（写入中或进程被杀）：照常交给回调，解析不了就跳过。
+    if !skipping && !line.is_empty() {
+        onLine(&line);
+    }
+    false
+}
+
+/// 取行首 `{"type":"<类型>"` 里的类型（`dsh` 紧凑写法）；格式对不上时为 `None`，调用方改走完整解析。
+fn lineType(line: &[u8]) -> Option<&str> {
+    let rest = line.strip_prefix(br#"{"type":""#)?;
+    let end = rest.iter().position(|b| *b == b'"')?;
+    std::str::from_utf8(&rest[..end]).ok()
+}
+
+/// 在行首附近取 `"<key>":<数字>`（`time` 在 `type`、`seq` 之后、`data` 之前），免得为取时间戳解析整行。
+fn fastNumber(line: &[u8], needle: &[u8]) -> Option<i64> {
+    let head = &line[..line.len().min(192)];
+    let at = head.windows(needle.len()).position(|w| w == needle)?;
+    let digits: Vec<u8> = head[at + needle.len()..]
+        .iter()
+        .copied()
+        .skip_while(|b| *b == b' ')
+        .take_while(u8::is_ascii_digit)
+        .collect();
+    std::str::from_utf8(&digits).ok()?.parse().ok()
+}
+
+/// 1970-01-01 起的天数转公历年月日。
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Unix 毫秒转 RFC 3339（UTC，毫秒精度）。
+pub fn isoFromMs(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let milli = ms.rem_euclid(1000);
+    let (y, m, d) = civil(secs.div_euclid(86_400));
+    let rem = secs.rem_euclid(86_400);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{milli:03}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn parseLine(line: &[u8]) -> Option<Value> {
+    serde_json::from_slice(line).ok()
+}
+
+/// 消息 `content`（块数组或纯字符串）里的文本块，按行拼接。
+fn contentText(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(blocks)) => blocks
+            .iter()
+            .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// 第几块文本。
+fn textBlock(data: &Value, at: usize) -> Option<&str> {
+    word(&data["content"].as_array()?.get(at)?["text"])
+}
+
+/// 用户发来的真实提问（排除 `runtime-context`、`user-approval`、`model-selection` 等合成消息）。
+fn isUserPrompt(data: &Value) -> bool {
+    data.get("source")
+        .and_then(|source| source.get("kind"))
+        .and_then(Value::as_str)
+        == Some("user")
+}
+
+/// 首条提问前 `maxTitleChars` 个字符，空白折叠成单个空格。
+fn titleFromPrompt(text: &str) -> String {
+    plainTitle(text).chars().take(maxTitleChars).collect()
+}
+
+/// 解压并扫一遍日志得到摘要。
+fn scanSummary(file: &LogFile) -> DshSummary {
+    let mut hasConversation = false;
+    let mut title = String::new();
+    let mut firstPrompt = String::new();
+    let mut lastTimeMs: Option<i64> = None;
+    readLines(&file.path, |line| {
+        if let Some(ms) =
+            fastNumber(line, br#""time":"#).or_else(|| fastNumber(line, br#""createdAt":"#))
+        {
+            lastTimeMs = Some(ms);
+        }
+        let kind = lineType(line);
+        match kind {
+            Some("turn/start") => hasConversation = true,
+            Some("user/message" | "session/title" | "session") | None => {
+                let Some(value) = parseLine(line) else {
+                    return true;
+                };
+                match value.get("type").and_then(Value::as_str) {
+                    Some("session") => {
+                        // 版本不认识：判断不了有没有对话，宁可显示出来。
+                        if value.get("version").and_then(Value::as_u64) != Some(supportedLogVersion)
+                        {
+                            hasConversation = true;
+                        }
+                    }
+                    Some("turn/start") => hasConversation = true,
+                    Some("user/message") => {
+                        if let Some(data) = value.get("data").filter(|d| isUserPrompt(d)) {
+                            hasConversation = true;
+                            if firstPrompt.is_empty() {
+                                firstPrompt = titleFromPrompt(&contentText(data.get("content")));
+                            }
+                        }
+                    }
+                    Some("session/title") => {
+                        if let Some(text) = value
+                            .get("data")
+                            .and_then(|d| d.get("title"))
+                            .and_then(Value::as_str)
+                            .map(plainTitle)
+                            .filter(|t| !t.is_empty())
+                        {
+                            title = text;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Some(_) => {}
+        }
+        true
+    });
+    DshSummary {
+        title: if title.is_empty() { firstPrompt } else { title },
+        updatedAt: isoFromMs(lastTimeMs.unwrap_or(file.mtimeMs)),
+        hasConversation,
+    }
+}
+
+/// 带缓存的摘要：日志文件的修改时间与大小都没变就不再解压。
+fn summaryOf(file: &LogFile) -> DshSummary {
+    if let Some((mtimeMs, size, summary)) = summaryCache().lock().get(&file.path)
+        && *mtimeMs == file.mtimeMs
+        && *size == file.size
+    {
+        return summary.clone();
+    }
+    let summary = scanSummary(file);
+    let mut cache = summaryCache().lock();
+    if cache.len() >= maxCacheEntries {
+        cache.clear();
+    }
+    cache.insert(
+        file.path.clone(),
+        (file.mtimeMs, file.size, summary.clone()),
+    );
+    summary
+}
+
+/// 单个会话的摘要；找不到日志时为 `None`。
+pub fn summary(sessionId: &str) -> Option<DshSummary> {
+    locate(sessionId).map(|file| summaryOf(&file))
+}
+
+/// 在候选会话里挑出有对话内容的：按日志修改时间从新到旧逐个看，凑够 `cap` 条后再多看几条判断是否还有更多。
+/// 返回（候选下标，摘要）与「是否还有更多」；没有日志的候选直接略过。
+pub fn selectConversations(
+    sessionIds: &[String],
+    cap: Option<usize>,
+) -> (Vec<(usize, DshSummary)>, bool) {
+    let logs = locateBatch(sessionIds.iter().map(|id| Some(id.as_str())));
+    selectIndexed(&logs, cap)
+}
+
+// 同一修改时间保持输入顺序，返回值仍是本批输入中的原始位置。
+fn selectIndexed(
+    logs: &[Option<LogFile>],
+    cap: Option<usize>,
+) -> (Vec<(usize, DshSummary)>, bool) {
+    let mut files: Vec<_> = logs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, file)| file.as_ref().map(|file| (index, file)))
+        .collect();
+    files.sort_by_key(|(_, file)| std::cmp::Reverse(file.mtimeMs));
+    let mut matched = Vec::new();
+    let mut hasMore = false;
+    let mut extraProbes = 0usize;
+    for (index, file) in files {
+        if cap.is_some_and(|cap| matched.len() >= cap) {
+            if extraProbes >= maxExtraProbes {
+                hasMore = true;
+                break;
+            }
+            extraProbes += 1;
+            if summaryOf(file).hasConversation {
+                hasMore = true;
+                break;
+            }
+            continue;
+        }
+        let summary = summaryOf(file);
+        if summary.hasConversation {
+            matched.push((index, summary));
+        }
+    }
+    (matched, hasMore)
+}
+
+/// 将 Hub 在锁内截取的活动摘要与 CLI 返回的历史候选合并。目录归属由调用方先行确认。
+/// 所有日志 I/O 只占一个阻塞任务，不为每个活动会话串行创建任务。
+pub(super) async fn listSessions(
+    directory: String,
+    listed: Vec<String>,
+    active: Vec<AcpSessionSummary>,
+    limit: Option<usize>,
+    morePages: bool,
+) -> Result<AcpListSessionsResponse, AcpError> {
+    tokio::task::spawn_blocking(move || {
+        let mut seen: HashSet<_> = active.iter().map(|s| s.sessionId.as_str()).collect();
+        let candidates = listed
+            .iter()
+            .map(String::as_str)
+            .filter(|&id| seen.insert(id))
+            .collect::<Vec<_>>();
+        let activeIds = active.iter().map(|s| {
+            (!(s.running || s.background) || s.title.is_empty()).then_some(s.sessionId.as_str())
+        });
+        let logs = locateBatch(candidates.iter().copied().map(Some).chain(activeIds));
+        let (candidateLogs, activeLogs) = logs.split_at(candidates.len());
+        let cap = limit.map(|n| n.clamp(1, 200));
+        let (picked, moreLogs) = selectIndexed(candidateLogs, cap);
+        let mut sessions = Vec::with_capacity(picked.len() + active.len());
+        for (index, summary) in picked {
+            sessions.push(AcpSessionSummary {
+                sessionId: candidates[index].to_owned(),
+                cwd: directory.clone(),
+                title: summary.title,
+                updatedAt: summary.updatedAt,
+                running: false,
+                background: false,
+            });
+        }
+        for (mut item, file) in active.into_iter().zip(activeLogs) {
+            let logged = file.as_ref().map(summaryOf);
+            // 活动回合的日志写入有节流，时间用当前值。有标题时无需再解压。
+            let busy = item.running || item.background;
+            item.updatedAt = match &logged {
+                Some(summary) if !busy => summary.updatedAt.clone(),
+                _ => isoFromMs(nowMs() as i64),
+            };
+            if item.title.is_empty()
+                && let Some(summary) = logged
+            {
+                item.title = summary.title;
+            }
+            sessions.push(item);
+        }
+        sessions.sort_by(|a, b| b.updatedAt.cmp(&a.updatedAt));
+        let hasMore = morePages || moreLogs || cap.is_some_and(|n| sessions.len() > n);
+        if let Some(cap) = cap {
+            sessions.truncate(cap);
+        }
+        AcpListSessionsResponse { sessions, hasMore }
+    })
+    .await
+    .map_err(|_| AcpError::badGateway("ACP_LIST_FAILED", "读取 dsh 会话日志的任务被中断"))
+}
+
+/// 日志读取失败仍可通过 session/resume 继续会话。
+pub(super) async fn replay(sessionId: &str) -> Option<DshProjection> {
+    let id = sessionId.to_owned();
+    tokio::task::spawn_blocking(move || project(&id)).await.ok().flatten()
+}
+
+/// 助手消息里各块的粗略字节数，用于控制内存。
+fn approxSize(message: &AcpMessage) -> usize {
+    message.text.len()
+        + message
+            .parts
+            .iter()
+            .map(|part| match part {
+                AcpMessagePart::Text { text }
+                | AcpMessagePart::Thinking { text, .. }
+                | AcpMessagePart::Plan { text, .. } => text.len(),
+                AcpMessagePart::Tool { tool } => {
+                    tool.output.as_ref().map_or(0, String::len)
+                        + tool.args.to_string().len()
+                        + tool
+                            .diffs
+                            .iter()
+                            .map(|d| d.newText.len() + d.oldText.as_ref().map_or(0, String::len))
+                            .sum::<usize>()
+                }
+                _ => 0,
+            })
+            .sum::<usize>()
+}
+
+fn truncateOutput(text: String) -> String {
+    if text.len() <= maxToolOutputBytes {
+        return text;
+    }
+    let mut end = maxToolOutputBytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n…（输出过长，已截断）", &text[..end])
+}
+
+/// 投影状态：把日志事件折成与实时会话同形的消息列表（连续的助手步骤合成一条消息，直到下一条用户提问）。
+struct Projector {
+    title: String,
+    /// 首条提问的前几十个字，没有 `session/title` 时当标题。
+    firstPrompt: String,
+    messages: Vec<AcpMessage>,
+    retained: usize,
+    truncated: bool,
+    usage: Option<AcpUsage>,
+    stopReason: Option<String>,
+    directory: String,
+    /// 子代理的会话：消息前后带着 `dsh` 加的说明。
+    child: bool,
+    tasks: Vec<AcpTask>,
+    /// 回合刚开头，还没有主人的话。
+    opening: bool,
+    /// 这一轮是谁叫醒的，等确认主人没有同时说话再显示。
+    woke: Option<(AcpNotice, u64)>,
+    /// 还没出结果的斜线命令，编号对名字。
+    commands: HashMap<String, String>,
+}
+
+impl Projector {
+    fn new() -> Self {
+        Self {
+            title: String::new(),
+            firstPrompt: String::new(),
+            messages: Vec::new(),
+            retained: 0,
+            truncated: false,
+            usage: None,
+            stopReason: None,
+            directory: String::new(),
+            child: false,
+            tasks: Vec::new(),
+            opening: false,
+            woke: None,
+            commands: HashMap::new(),
+        }
+    }
+
+    /// 最后一条是助手消息就沿用，否则新开一条；同轮后续步骤有较新非零时间时顺手刷新回复时间。
+    fn assistant(&mut self, id: Option<&str>, createdAt: u64) -> &mut AcpMessage {
+        if self.messages.last().is_none_or(|m| m.role != "assistant") {
+            self.messages.push(AcpMessage {
+                id: id.map_or_else(|| Uuid::new_v4().to_string(), str::to_owned),
+                role: "assistant".to_owned(),
+                text: String::new(),
+                parts: Vec::new(),
+                attachments: Vec::new(),
+                createdAt,
+            });
+        } else if createdAt > 0
+            && let Some(last) = self.messages.last_mut()
+        {
+            last.createdAt = createdAt;
+        }
+        self.messages.last_mut().expect("助手消息刚推入")
+    }
+
+    /// 超出保留量就从最早的消息开始丢弃。
+    fn enforceBudget(&mut self) {
+        if self.retained <= maxProjectedBytes {
+            return;
+        }
+        self.truncated = true;
+        while self.retained > maxProjectedBytes / 4 * 3 && self.messages.len() > 1 {
+            let dropped = self.messages.remove(0);
+            self.retained = self.retained.saturating_sub(approxSize(&dropped));
+        }
+    }
+
+    fn notice(&mut self, notice: AcpNotice, createdAt: u64) {
+        self.assistant(None, createdAt).parts.push(AcpMessagePart::Notice(notice));
+    }
+
+    fn onUser(&mut self, data: &Value, createdAt: u64) {
+        let text = if self.child {
+            let at = usize::from(data["source"]["kind"] == "agent-message");
+            textBlock(data, at).unwrap_or_default().to_owned()
+        } else {
+            contentText(data.get("content"))
+        };
+        let (text, mut attachments) = takeLinks(&self.directory, &text);
+        let blocks = data["content"].as_array().into_iter().flatten();
+        attachments.extend(blocks.filter(|block| block["type"] == "image").map(|block| AcpMessageAttachment {
+            kind: "image".to_owned(),
+            name: "图片".to_owned(),
+            path: None,
+            mimeType: word(&block["attachment"]["mediaType"]).map(str::to_owned),
+        }));
+        if text.trim().is_empty() && attachments.is_empty() {
+            return;
+        }
+        if self.firstPrompt.is_empty() {
+            self.firstPrompt = titleFromPrompt(&text);
+        }
+        (self.opening, self.woke) = (false, None);
+        let message = AcpMessage {
+            id: data
+                .get("id")
+                .and_then(Value::as_str)
+                .map_or_else(|| Uuid::new_v4().to_string(), str::to_owned),
+            role: "user".to_owned(),
+            text,
+            parts: Vec::new(),
+            attachments,
+            createdAt,
+        };
+        self.retained += approxSize(&message);
+        self.messages.push(message);
+        self.enforceBudget();
+    }
+
+    /// 不是主人说的话：子代理的结果与来信、后台任务、目标的下一轮。只有它叫醒了会话才提示，与运行中看到的一致。
+    fn onWake(&mut self, data: &Value, createdAt: u64) {
+        let source = &data["source"];
+        let id = format!("wake-{}", data["id"].as_str().unwrap_or_default());
+        let Some(mut notice) = wakeNotice(id, source, |id| agentLabel(&self.tasks, id)) else { return };
+        if source["kind"] == "agent-message" {
+            notice.detail = textBlock(data, 1).map(clip);
+        }
+        let sender = source["senderSessionId"].as_str().filter(|_| source["kind"] == "subagent-settled");
+        if let Some(task) = sender.and_then(|id| self.tasks.iter_mut().find(|task| task.id == id)) {
+            let status = match source["stopReason"].as_str() {
+                Some("completed") | None => AcpTaskStatus::Completed,
+                Some("error") => AcpTaskStatus::Failed,
+                Some(_) => AcpTaskStatus::Stopped,
+            };
+            finishTask(task, status, textBlock(data, 2));
+            task.endedAt = (createdAt > 0).then_some(createdAt);
+        }
+        if self.opening && self.woke.is_none() {
+            self.woke = Some((notice, createdAt));
+        }
+    }
+
+    fn showWake(&mut self) {
+        self.opening = false;
+        if let Some((notice, createdAt)) = self.woke.take() {
+            self.notice(notice, createdAt);
+        }
+    }
+
+    /// 分派了一个子代理：对上还没有结果的那次调用。
+    fn onAgent(&mut self, data: &Value, createdAt: u64) {
+        let Some(id) = word(&data["childId"]) else { return };
+        let label = data["label"].as_str().unwrap_or_default();
+        let taken = |callId: &str| self.tasks.iter().any(|task| task.toolCallId.as_deref() == Some(callId));
+        let recent = self.messages.iter().skip(self.messages.len().saturating_sub(4)).flat_map(|message| &message.parts);
+        let call = recent.into_iter().find_map(|part| match part {
+            AcpMessagePart::Tool { tool }
+                if dshView::spawnsAgent(&tool.name)
+                    && tool.status == "in_progress"
+                    && tool.args["description"] == label
+                    && !taken(&tool.toolCallId) =>
+            {
+                Some(tool.toolCallId.clone())
+            }
+            _ => None,
+        });
+        let mut task = AcpTask::new(id, AcpTaskKind::Agent, data["childCreatedAt"].as_u64().unwrap_or(createdAt));
+        task.title = headline(label);
+        task.name = word(&data["name"]).map(str::to_owned);
+        task.toolCallId = call;
+        self.tasks.push(task);
+    }
+
+    fn onCommand(&mut self, data: &Value, createdAt: u64) {
+        let (Some(id), Some(name)) = (word(&data["commandId"]), word(&data["name"])) else { return };
+        self.commands.insert(id.to_owned(), name.to_owned());
+        if ownCommands.contains(&name) {
+            return;
+        }
+        let args = data["args"].as_str().unwrap_or_default().trim();
+        self.messages.push(AcpMessage {
+            id: id.to_owned(),
+            role: "user".to_owned(),
+            text: format!("/{name} {args}").trim_end().to_owned(),
+            parts: Vec::new(),
+            attachments: Vec::new(),
+            createdAt,
+        });
+    }
+
+    fn onCommandDone(&mut self, data: &Value, createdAt: u64) {
+        let Some(name) = data["commandId"].as_str().and_then(|id| self.commands.remove(id)) else { return };
+        if let Some(notice) = commandNotice(&name, &Ok(data.clone())) {
+            self.notice(notice, createdAt);
+        }
+    }
+
+    fn onCompacted(&mut self, data: &Value, createdAt: u64) {
+        let Some(id) = word(&data["compactionId"]) else { return };
+        let failure = word(&data["error"]).or_else(|| word(&data["error"]["message"])).map(compactFailure);
+        self.notice(compactNotice(format!("compact-{id}"), false, failure), createdAt);
+    }
+
+    fn onAssistant(&mut self, data: &Value, createdAt: u64) {
+        let Some(message) = data.get("message") else {
+            return;
+        };
+        let id = message.get("id").and_then(Value::as_str);
+        let blocks = message.get("content").and_then(Value::as_array);
+        let mut added = 0usize;
+        let directory = self.directory.clone();
+        let target = self.assistant(id, createdAt);
+        for block in blocks.into_iter().flatten() {
+            match block.get("type").and_then(Value::as_str) {
+                Some("reasoning") => {
+                    if let Some(text) = block
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                    {
+                        added += text.len();
+                        target.parts.push(AcpMessagePart::Thinking {
+                            text: text.to_owned(),
+                            startedAt: (createdAt > 0).then_some(createdAt),
+                            endedAt: None,
+                        });
+                    }
+                }
+                Some("text") => {
+                    if let Some(text) = block
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                    {
+                        added += text.len() * 2;
+                        addText(target, text.to_owned());
+                    }
+                }
+                Some("tool-call") => {
+                    let Some(callId) = block.get("id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let name = block
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let args = match block.get("arguments") {
+                        Some(Value::String(raw)) => {
+                            serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.clone()))
+                        }
+                        Some(other) => other.clone(),
+                        None => json!({}),
+                    };
+                    added += args.to_string().len() + name.len();
+                    if name == planTool {
+                        if let Some(text) = word(&args["plan"]) {
+                            target.parts.push(AcpMessagePart::Plan { id: callId.to_owned(), text: text.to_owned() });
+                        }
+                        continue;
+                    }
+                    let mut tool = dshView::call(&name, args, &directory);
+                    tool.toolCallId = callId.to_owned();
+                    tool.startedAt = (createdAt > 0).then_some(createdAt);
+                    target.parts.push(AcpMessagePart::Tool { tool: Box::new(tool) });
+                }
+                _ => {}
+            }
+        }
+        if let Some(more) = dshView::usage(&data["usage"]) {
+            self.usage.get_or_insert_default().add(&more);
+        }
+        self.retained += added;
+        self.enforceBudget();
+    }
+
+    fn onToolResult(&mut self, data: &Value, createdAt: u64) {
+        let Some(message) = data.get("message") else {
+            return;
+        };
+        let Some(callId) = message.get("toolCallId").and_then(Value::as_str) else {
+            return;
+        };
+        let isError = message.get("isError").and_then(Value::as_bool) == Some(true);
+        let mut output = contentText(message.get("content"));
+        if output.is_empty() && isError {
+            output = data
+                .get("error")
+                .and_then(|e| e.get("code").or_else(|| e.get("name")))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+        }
+        let diffs: Vec<AcpDiffBlock> = data
+            .get("meta")
+            .and_then(|meta| meta.get("diffs"))
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        Some(AcpDiffBlock {
+                            path: dshView::absolute(&self.directory, item.get("path").and_then(Value::as_str)?),
+                            oldText: item
+                                .get("oldText")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned),
+                            newText: item
+                                .get("newText")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let directory = self.directory.clone();
+        // 结果紧跟在调用之后，只往最近几条消息里找。
+        let tool = self
+            .messages
+            .iter_mut()
+            .rev()
+            .take(8)
+            .flat_map(|m| m.parts.iter_mut().rev())
+            .find_map(|part| match part {
+                AcpMessagePart::Tool { tool } if tool.toolCallId == callId => Some(tool.as_mut()),
+                _ => None,
+            });
+        let Some(tool) = tool else {
+            let planned = |msg: &&mut AcpMessage| msg.parts.iter().any(|part| matches!(part, AcpMessagePart::Plan { id, .. } if id == callId));
+            if let Some(part) = dshView::planFeedback(callId, &output)
+                && let Some(message) = self.messages.iter_mut().rev().take(8).find(planned)
+            {
+                message.parts.push(part);
+            }
+            return;
+        };
+        let added = output.len()
+            + diffs
+                .iter()
+                .map(|d| d.newText.len() + d.oldText.as_ref().map_or(0, String::len))
+                .sum::<usize>();
+        tool.status = if isError { "failed" } else { "completed" }.to_owned();
+        tool.output = (!output.is_empty()).then(|| truncateOutput(output));
+        if !diffs.is_empty() {
+            tool.diffs = diffs;
+        }
+        dshView::describe(tool, &directory);
+        if createdAt > 0 {
+            tool.endedAt = Some(createdAt);
+        }
+        self.retained += added;
+        self.enforceBudget();
+    }
+
+    fn onTurnEnd(&mut self, data: &Value, createdAt: u64) {
+        let reason = &data["reason"];
+        let Some(kind) = reason["kind"].as_str() else { return };
+        if kind == "error" {
+            let message = plainFailure(reason["error"]["message"].as_str().unwrap_or_default());
+            let part = errorNotice(format!("error-{}", data["turn"]), &message, None);
+            self.assistant(None, createdAt).parts.push(part);
+        } else {
+            self.stopReason = Some(dshView::stopReason(kind).to_owned());
+        }
+    }
+}
+
+/// 把会话日志投影成与实时会话同形的消息列表。
+/// 日志不存在或无法打开为 `None`；头行版本不认识时不投影，只给一条提示（页面仍可继续对话）。
+pub fn project(sessionId: &str) -> Option<DshProjection> {
+    let file = locate(sessionId)?;
+    let mut projector = Projector::new();
+    let mut unsupported = false;
+    let decodeCapped = readLines(&file.path, |line| {
+        let Some(value) = parseLine(line) else {
+            return true;
+        };
+        let timeMs = value
+            .get("time")
+            .or_else(|| value.get("createdAt"))
+            .or_else(|| value.get("timestamp"))
+            .and_then(super::timestamp::parseTimestampValue)
+            .unwrap_or(0);
+        let Some(data) = value.get("data") else {
+            if value["type"] == "session" {
+                if value["version"] != supportedLogVersion {
+                    unsupported = true;
+                    return false;
+                }
+                projector.directory = value["cwd"].as_str().unwrap_or_default().to_owned();
+                projector.child = value["origin"] == "subagent";
+            }
+            return true;
+        };
+        let kind = value.get("type").and_then(Value::as_str);
+        if matches!(kind, Some("assistant/message" | "compaction/end" | "turn/end")) {
+            projector.showWake();
+        }
+        match kind {
+            Some("turn/start") => {
+                projector.usage = None;
+                projector.stopReason = None;
+                projector.opening = true;
+                projector.woke = None;
+            }
+            Some("user/message") => {
+                if isUserPrompt(data) || projector.child && data["source"]["kind"] == "agent-message" {
+                    projector.onUser(data, timeMs);
+                } else {
+                    projector.onWake(data, timeMs);
+                }
+            }
+            // 分叉型子代理的日志开头是主会话的历史，不是它自己做的。从磁盘恢复时也有这个标记，但不带 `inherited`，前面是它自己的过程。
+            Some("session/end-seed") if projector.child && data["inherited"] == true => {
+                let directory = std::mem::take(&mut projector.directory);
+                projector = Projector { directory, child: true, ..Projector::new() };
+            }
+            Some("subagent/catalog") => projector.onAgent(data, timeMs),
+            Some("command/run") => projector.onCommand(data, timeMs),
+            Some("command/done") => projector.onCommandDone(data, timeMs),
+            Some("compaction/end") => projector.onCompacted(data, timeMs),
+            Some("assistant/message") => projector.onAssistant(data, timeMs),
+            Some("tool/result") => projector.onToolResult(data, timeMs),
+            Some("turn/end") => projector.onTurnEnd(data, timeMs),
+            Some("session/title") => {
+                if let Some(text) = data
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(plainTitle)
+                    .filter(|t| !t.is_empty())
+                {
+                    projector.title = text;
+                }
+            }
+            _ => {}
+        }
+        true
+    });
+    if unsupported {
+        return Some(DshProjection {
+            title: String::new(),
+            messages: vec![AcpMessage {
+                id: Uuid::new_v4().to_string(),
+                role: "assistant".to_owned(),
+                text: unsupportedNotice.to_owned(),
+                parts: vec![AcpMessagePart::Text {
+                    text: unsupportedNotice.to_owned(),
+                }],
+                attachments: Vec::new(),
+                createdAt: 0,
+            }],
+            unsupported: true,
+            ..Default::default()
+        });
+    }
+    // 没等到结果的工具调用（回合被中断或进程被杀）不再显示为进行中。
+    for message in &mut projector.messages {
+        for part in &mut message.parts {
+            if let AcpMessagePart::Tool { tool } = part
+                && tool.status == "in_progress"
+            {
+                tool.status = "failed".to_owned();
+            }
+        }
+    }
+    // 还在跑的由 `dsh` 重新报上来。
+    for task in projector.tasks.iter_mut().filter(|task| task.status.open()) {
+        finishTask(task, AcpTaskStatus::Stopped, None);
+        task.endedAt = None;
+    }
+    let mut messages = projector.messages;
+    if projector.truncated || decodeCapped {
+        messages.insert(
+            0,
+            AcpMessage {
+                id: Uuid::new_v4().to_string(),
+                role: "assistant".to_owned(),
+                text: truncatedNotice.to_owned(),
+                parts: vec![AcpMessagePart::Text {
+                    text: truncatedNotice.to_owned(),
+                }],
+                attachments: Vec::new(),
+                createdAt: 0,
+            },
+        );
+    }
+    Some(DshProjection {
+        title: if projector.title.is_empty() {
+            projector.firstPrompt
+        } else {
+            projector.title
+        },
+        messages,
+        tasks: projector.tasks,
+        usage: projector.usage,
+        stopReason: projector.stopReason,
+        unsupported: false,
+    })
+}

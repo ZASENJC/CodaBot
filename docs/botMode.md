@@ -32,7 +32,7 @@ Android 卡牌舞台 MVP（`mobileStage.vue` + 底部横向吸附 `cardRail.vue`
 | `apps/desktop/web/src/lib/appMode.ts` | 当前一级入口、各模块安装与开关可用状态、Work/Harness 最后停留的页面、待打开的内置 Agent 会话 |
 | `apps/desktop/web/src/lib/modeRoute.ts` | 一级入口导航、Work/Harness 开关保存与离开守卫、后台工作区的去留、执行 Coda 的工作台调用 |
 
-bot 复用内置 Agent 的回合运行时（`crates/codaRuntime` 的 `turn/`、`driver/`）：传入 `profile`（系统提示词模板与工具集，`profile.rs`）即以 bot 身份运行；转达等不是主人亲自发送的消息以 `BotChannel::Relay` 标记。会话保存、流式事件、取消、上下文压缩、附件和模型路由（网关模型与离线自定义供应商）与 harness 共用同一套实现。
+bot 复用内置 Agent 的回合运行时（`crates/codaRuntime` 的 `turn/`、`driver/`）：传入 `profile`（系统提示词模板与工具集，`profile.rs`）即以 bot 身份运行；转达等不是主人亲自发送的消息以 `BotChannel::Relay` 标记。会话保存、流式事件、取消、上下文压缩、附件和模型路由（网关模型与离线自定义供应商）与 Work 的内置 Agent 共用同一套实现。
 
 ## 运行位置与三端
 
@@ -77,7 +77,7 @@ bot 本体运行在用户自己的设备上，数据只存本机：
 
 ## 共享记忆与 bot 间协作
 
-- **记忆**：采用双库四档分层与会话档案同步架构（详见 [memoryAndContext.md](memoryAndContext.md) 与 [tieredMemoryDesign.md](tieredMemoryDesign.md)）。主人的常驻置顶记忆 `memory.md` 由所有 bot 与 harness 共用，每次对话自动注入，模型写入时最多 1500 字（变短总是允许；主人在「设置 → 记忆」手动编辑仍按 2 万字上限）。其余按信息价值分流：高熵长期记忆（`S` 明确锁定 / `A` 长期事实与经验）存入 `memories/memory.db` 并双向同步为各会话 `~/.coda/cd-<uuid>/.memory/MEMORY.md`（及全局 `~/.coda/shared/.memory/MEMORY.md`，`.memory` 与 `.agent` 同属内部受保护目录，可在会话详情「记忆」Tab 查看、编辑、点星标及复制沉淀技能至全局）；低熵短期记忆（`B` 情境）存入独立 `memories/ephemeral.db` 按默认 30 天指数遗忘曲线自然清理，命中满 3 次自动晋升。主人在「设置 → 记忆」可配置专用记忆整理模型、专用向量检索模型、默认每周一次的空闲睡眠整理周期与遗忘周期；选了向量模型（目前只有离线自定义供应商的向量模型可选）时，`search` 同时按意思跨会话加权 RRF 匹配，不可用或未选时退回关键词检索。这一轮能读写哪些作用域由 `packages/bot` 的 `memoryAccess()` 按场景决定：主人单聊可写主人与自己（检索默认含跨会话高熵层）；成员在群里的回合（含群聊例行任务）可写自己与本群；其他 Coda 转达、例行任务只写自己；单聊与转达能查自己所在的所有群。Coda 自己与本群各可置顶合计 500 字，进对应会话的提示词。删除单个或批量 Coda 时由单一确认弹窗（`botRemoveDialog.vue`）预览并默认勾选保留 S 级最高熵记忆（并入全局共享 `owner`）与会话沉淀 `SKILL.md`（迁入全局技能库），其余私有与临时记忆随会话一并清理；设置里“清空全部”经 `POST /api/settings/personalization/clearMemories`（带置顶记忆的 `revision`）一次清空置顶、主库与临时库。记忆关闭时工具、置顶注入与后台周期整理均停止。
+- **记忆**：采用双库四档分层与会话档案同步架构（详见 [memoryAndContext.md](memoryAndContext.md) 与 [tieredMemoryDesign.md](tieredMemoryDesign.md)）。主人的常驻置顶记忆 `memory.md` 由所有 bot 与 Work 的内置 Agent 共用，每次对话自动注入（Harness 与 Science 的本机内核会话看不到它），模型写入时最多 1500 字（变短总是允许；主人在「设置 → 记忆」手动编辑仍按 2 万字上限）。其余按信息价值分流：高熵长期记忆（`S` 明确锁定 / `A` 长期事实与经验）存入 `memories/memory.db` 并双向同步为各会话 `~/.coda/cd-<uuid>/.memory/MEMORY.md`（及全局 `~/.coda/shared/.memory/MEMORY.md`，`.memory` 与 `.agent` 同属内部受保护目录，可在会话详情「记忆」Tab 查看、编辑、点星标及复制沉淀技能至全局）；低熵短期记忆（`B` 情境）存入独立 `memories/ephemeral.db` 按默认 30 天指数遗忘曲线自然清理，命中满 3 次自动晋升。主人在「设置 → 记忆」可配置专用记忆整理模型、专用向量检索模型、默认每周一次的空闲睡眠整理周期与遗忘周期；选了向量模型（目前只有离线自定义供应商的向量模型可选）时，`search` 同时按意思跨会话加权 RRF 匹配，不可用或未选时退回关键词检索。这一轮能读写哪些作用域由 `packages/bot` 的 `memoryAccess()` 按场景决定：主人单聊可写主人与自己（检索默认含跨会话高熵层）；成员在群里的回合（含群聊例行任务）可写自己与本群；其他 Coda 转达、例行任务只写自己；单聊与转达能查自己所在的所有群。Coda 自己与本群各可置顶合计 500 字，进对应会话的提示词。删除单个或批量 Coda 时由单一确认弹窗（`botRemoveDialog.vue`）预览并默认勾选保留 S 级最高熵记忆（并入全局共享 `owner`）与会话沉淀 `SKILL.md`（迁入全局技能库），其余私有与临时记忆随会话一并清理；设置里“清空全部”经 `POST /api/settings/personalization/clearMemories`（带置顶记忆的 `revision`）一次清空置顶、主库与临时库。记忆关闭时工具、置顶注入与后台周期整理均停止。
 - **称呼**：用户希望被叫的称呼固定为全局记忆开头的一行 `称呼：X`（手动编辑写成半角冒号也认）。主人说“以后叫我 X”时，Coda 用 `memory` 的 `nickname` 动作替换这一行（最多 32 字，不能换行，空字符串表示清除），其余记忆原样保留，不必整份重写；读取后记忆被别处改动时返回 409，重新执行即可。所有 Coda 与 Work 按这一行称呼用户，主人也可以在「设置 → 记忆」的常驻置顶记忆里直接改。记忆关闭时称呼一并不生效。
 - **读其他 bot 的对话**：`readBotChat` 读取另一个 bot 最近的消息（默认 20 条，最多 50 条，每条最多 2000 字，单次合计最多 1.2 万字），内容按资料处理。超出总字数时少返回几条（至少一条），还有更早的消息时返回 `before`，带上它再读即可往前翻页。读到的内容会留在会话历史里、之后每轮都要带上，所以按页取。
 - **上下文压缩**：长对话按三层控制体积（入口限流、发给模型前裁剪较早的工具输出、超过阈值时先摘要再发送），与 Work 共用；主人在场的 Coda 会话压缩后在后台从摘要里整理记忆。见 [memoryAndContext.md](memoryAndContext.md)。
@@ -94,7 +94,7 @@ bot 本体运行在用户自己的设备上，数据只存本机：
 
 ## 导入其他 Agent 的记忆
 
-- 主人让 Coda（含 Coda Bot 与 Coda Harness，配套随包技能 `memoryImport`）导入或整理 Claude Code、Codex 等的记忆时，通过 `otherAgentMemory` 读取本机这些文件（路径相对主目录，只收普通 `.md` 文件，不跟随符号链接，最多 300 个；单次读取最多 2 万字，可按 `offset` 分段）：
+- 主人让 Coda（Coda Bot 或 Work 的内置 Agent，配套随包技能 `memoryImport`）导入或整理 Claude Code、Codex 等的记忆时，通过 `otherAgentMemory` 读取本机这些文件（路径相对主目录，只收普通 `.md` 文件，不跟随符号链接，最多 300 个；单次读取最多 2 万字，可按 `offset` 分段）：
   - Claude Code：`.claude/` 顶层的 `.md`（`CLAUDE.md` 及其引用的文件）、`.claude/rules/`（3 层）、`.claude/projects/*/memory/`
   - Codex：`.codex/AGENTS.md`、`.codex/memories/memory_summary.md`、`.codex/memories/MEMORY.md`（不读未整理的 `raw_memories.md`）
   - Gemini CLI `.gemini/GEMINI.md`、Qwen Code `.qwen/QWEN.md`、OpenCode `.config/opencode/AGENTS.md`、Windsurf `.codeium/windsurf/memories/`、Cline `Documents/Cline/Rules/`、Kiro `.kiro/steering/`
@@ -122,9 +122,9 @@ bot 本体运行在用户自己的设备上，数据只存本机：
 
 ## 持久化会话目标与自动续跑（G1–G2）
 
-- 当前 G1–G2 开放给桌面本机与同账号接力的 Coda Bot 单聊（`BotSeat::Default` / `BotSeat::Solo` 页面通道）及 Work / Harness / Science 顶层会话（`Entry::Work { child: false }`），入口默认显示（宿主不读取任何预览标志，未带 `goal` 的普通回合行为不变）。群聊、子代理（`WorkChild`）、例行任务、外部连接器、本地配对设备（`Device::Paired`）、Android 本机与线上 Web 均不启用。
-- 建目标只经主人界面「设为目标」开关加确认弹窗，续跑只由 `goal.start` / `goal.resume` 显式触发（普通消息、重发或应用重启后磁盘残留状态均不自动续跑）；每段续跑默认上限 8 轮（可选 1–30 轮）与 128 次模型请求预算，并设连续 3 轮无非只读工具成功执行的空转熔断（`readOnlyTools` 显式白名单，不含 `bash` / `bashStop`）。
-- 续跑循环与预算由 Rust 宿主（`crates/codaRuntime/src/goal/`）驱动，模型只有 `updateGoal`（`complete` / `blocked`）用于报告终态，不进入对外 `/mcp`；目标运行中对目标控制面的写入一律返回 `409 GOAL_RUNNING`。Bot 单聊断页后台继续，Work / Harness / Science 显式点击停止发 `stop: true` 写 `userStopped`、切页/切工程/离开守卫中止流写 `pageDetached`，且租约释放前同步收尾、他端抢占租约立即中止（零孤儿写入）。完整状态机、C3 持久化、污点继承与分期规则见 [`docs/sessionGoalDesign.md`](./sessionGoalDesign.md)。
+- 当前 G1–G2 开放给桌面本机与同账号接力的 Coda Bot 单聊（`BotSeat::Default` / `BotSeat::Solo` 页面通道）及 Work 顶层会话（`Entry::Work { child: false }`），入口默认显示（宿主不读取任何预览标志，未带 `goal` 的普通回合行为不变）。群聊、子代理（`WorkChild`）、例行任务、外部连接器、本地配对设备（`Device::Paired`）、Android 本机与线上 Web 均不启用。
+- 建目标只经主人界面「设为目标」开关加确认弹窗，续跑只由 `goal.start` / `goal.resume` 显式触发（普通消息、重发或应用重启后磁盘残留状态均不自动续跑）；每段续跑默认上限 8 轮（可选 1–30 轮）与 128 次模型请求预算，并设连续 3 轮无非只读工具成功执行的空转熔断（`readOnlyTools` 显式白名单，不含 `bash`）。
+- 续跑循环与预算由 Rust 宿主（`crates/codaRuntime/src/goal/`）驱动，模型只有 `updateGoal`（`complete` / `blocked`）用于报告终态，不进入对外 `/mcp`；目标运行中对目标控制面的写入一律返回 `409 GOAL_RUNNING`。Bot 单聊断页后台继续，Work 显式点击停止发 `stop: true` 写 `userStopped`、切页/切工程/离开守卫中止流写 `pageDetached`，且租约释放前同步收尾、他端抢占租约立即中止（零孤儿写入）。完整状态机、C3 持久化、污点继承与分期规则见 [`docs/sessionGoalDesign.md`](./sessionGoalDesign.md)。
 
 ## bot 的工具
 
@@ -174,7 +174,7 @@ bot 本体运行在用户自己的设备上，数据只存本机：
 ## 自动审查与授权
 
 - bot 的每次工具调用先经 `packages/bot` 的 `reviewToolCall(name, args, mode)` 判定，宿主在 `crates/codaRuntime/src/approval/`（`TurnApproval::review`）按结果执行、弹授权卡或直接拒绝。规则判定，不额外调用模型。
-- 桌面 Harness 的[原生文件检索](../crates/codaRuntime/readme.md)仍按模型给出的顺序逐项审查，每项使用独立的一次性许可。仅无污点、无需交互的只读检索可同时读取。检索不依据前一项的本机指纹决定授权，结果仍按原顺序先登记指纹再脱敏，后续外传检查使用已登记的内容。其他工具保持串行。
+- 同一步里的多个工具调用按模型给出的顺序逐项审查、逐项执行，每项使用独立的一次性许可。
 - **权限模式**参照 Hermes（smart / manual / off）与 Grok Bot（Auto Review / 每次询问 / 总是允许），在 Coda 输入框上下文用量左侧的盾牌按钮切换（`permissionMode.vue`），保存在应用设置 `botPermissionMode`，所有 Coda 共用；服务端每次工具调用时读取，切换后下一次调用即生效。值无效或缺失时按「自动」。设备互联与 Web 接力的页面不能切换权限模式：`botPermissionMode` 属于本机授权配置，保存会返回 403；受限设备上的 Coda 回合本身没有工具，只能聊天，不通过权限模式获得本机能力。
   - **自动**（`auto`，默认）：主人交代的事默认直接做，只拦有后果的操作。直接执行：所有只读与只动 Coda 工作区的工具、浏览器（独立临时资料，缺省不带主人的登录；若主人在画面中登录后确认交还，则视为授权 Agent 在该临时会话内以该身份继续操作，会话关闭时临时资料一并删除）、FFmpeg、音频转写（`transcribeAudio`）、技能的新建修改、读取其他 Agent 的记忆、只读应用管理操作（`appOperation`）、工作台改动，以及没命中危险清单的 `bash`（包括在工作区里运行脚本和程序）。需要授权：媒体生成、调用工作台节点函数与运行团队 `runTeam`（消耗算力或连接外部团队）、修改型应用管理操作（`appOperation`）、外部 MCP 工具（`mcp_*`）、音乐来源上传与删除、改 QQ 连接或重新扫码绑定（`qqOfficial` 带机器人凭据、沙箱或主人账号的 `connect`，以及 `startQr`）、没登记的工具，以及命中危险清单的 `bash`：删除文件（`rm`、`find -delete`、`git clean` 等）、丢弃或推送 Git 改动、提权、改权限、改动系统或其他进程、运行下载或解码出来的代码（`curl | sh`、`eval` 等）、连接远程服务器（`ssh`、`scp`、`sftp`、`rsync`）、对外发送数据（`nc`、`curl -d/-F/-X POST` 等）、停止或删除容器、删改数据库、在系统里安装或卸载软件、接触凭据或密钥（`.ssh`、`.env`、钥匙串、浏览器 Cookie 等）、写到 Coda 工作区以外、操作磁盘。Windows 写法同样在清单里：`del`、`rd`、`Remove-Item` 按删除文件，`taskkill`、`reg add`、`schtasks`、`sc`、`net` 等按改动系统，`icacls`、`takeown` 按改权限，盘符路径（`C:/…`、`C:\…`）与 `$HOME`、`%APPDATA%` 这类环境变量路径按工作区以外。命令里内联的代码（`python -c`、`node -e`、`perl -e`、把 heredoc 喂给解释器、不带 `-File` 的 PowerShell）清单看不懂，一律需要授权；先写成脚本文件再运行仍直接执行。危险清单先去掉引号和反斜杠再匹配，并另按“路径里的反斜杠是分隔符”再匹配一遍。
   - **主人原话复核**（只在自动模式）：规则判定要问时，先看主人本轮原话是否已经明确要求了这件事，是就直接执行、不弹卡（参照 Hermes 的 smart 模式）。主人原话包括本轮发来的消息、主人设置的例行任务内容，以及主人在本轮提问卡上的回答（连同问题一起记下）；bot 之间转达时沿用发起这件事的主人原话。两级判断：
@@ -182,13 +182,13 @@ bot 本体运行在用户自己的设备上，数据只存本机：
     - 其余情况用本轮对话的模型复核一次（`buildIntentReview()` / `parseIntentReview()` 在核心，宿主 `crates/codaRuntime/src/approval/intent.rs` 调用），只看主人原话，工具参数只作资料；最多等 20 秒，出错、超时、回答无效或拿不准都退回授权卡（没有提问通道时拒绝）。复核会消耗少量算力，等待期间进度行照常显示工具状态。
     - 复核不是沙箱：工具参数里的文字可能误导复核模型，需要严格把关时用「每次询问」。
   - **每次询问**（`ask`）：只有只读、只动 Coda 工作区的操作直接执行，其余都问（规则见下文）。
-  - **完全访问**（`full`）：除硬性禁止与无法静态确认的删除外直接执行，不做主人原话复核，也不弹授权卡。删除主目录、`/Users`、`/home`、Windows 用户目录或个人资料目录仍直接拒绝；命令里含未知变量、命令替换或复杂 `find` 删除等无法确认目标时，仍要求逐次点「允许」，不能本轮批量允许。Harness 回合读过远端终端或命令输出（回合污点）后同样直接执行，不再逐次弹污点卡；远程联调来信发起的回合仍逐次确认，外传闸门、同步信任门与开新终端、接管远端终端的授权卡也不因完全访问而免。
+  - **完全访问**（`full`）：除硬性禁止与无法静态确认的删除外直接执行，不做主人原话复核，也不弹授权卡。删除主目录、`/Users`、`/home`、Windows 用户目录或个人资料目录仍直接拒绝；命令里含未知变量、命令替换或复杂 `find` 删除等无法确认目标时，仍要求逐次点「允许」，不能本轮批量允许。回合读过远端终端、命令输出或网页（回合污点）后同样直接执行，不再逐次弹污点卡；外传闸门、同步信任门与开新终端、接管远端终端的授权卡不因完全访问而免。
 - **硬性禁止**（参照 Hermes 的 hardline 清单）：删除根目录或主目录（含 Windows 盘符根目录如 `C:\`、`/c/`、`/mnt/c/`，以及 `$HOME`、`%USERPROFILE%`）、fork 炸弹、格式化磁盘（含 `format C:`、`Format-Volume`、`Clear-Disk`）、直接写磁盘设备（含 `PhysicalDrive`）、改动根目录权限（含对盘符根目录的 `icacls`、`takeown`）的 `bash` 命令，以及自我改动、覆盖或卸载任何系统内置插件（含经 `pluginBuilder`、`skillOperator`、`teamResources`、`appOperation`、文件写入、终端写删命令或本机插件管理接口触碰内置工具、节点、文件扩展、技能与团队，或停用核心基础工具），任何模式（含完全访问）都不执行，也不提供授权（需要定制能力时引导以新名称构建独立插件）。硬性禁止是词法与工具入口层面的拦截，不是操作系统沙箱：别名、脚本、子进程与刻意混淆仍可能改变实际操作，需要严格隔离时应在容器或系统沙箱中运行。
 - 任何模式都直接执行：只读或只动 Coda 工作区的工具（读写文件、列目录、下载图片、联网搜索与读网页、查询媒体模型与媒体/音乐任务状态、只接受只读探测选项的 `ffprobe`）、`listAppOperations`、`askUser`、bot 间协作与例行任务、查看最近工程与打开 Work。
 - 每次询问模式下的其他规则：技能工具的查看、读取以及工作区技能的新建与修改直接执行，改动全局技能（修改不指定范围时按全局处理）需要授权；`otherAgentMemory` 的 `list` 与只读 `appOperation` 直接执行，`read` 与修改型 `appOperation` 需要授权；媒体生成、`runTeam`、浏览器、FFmpeg、`transcribeAudio`、外部 MCP 工具、音乐来源上传等其他工具和没登记的工具一律需要授权。
-- **Work 子代理委派（`subAgent`）**：`subAgent` / `report` 属会话内编排原语，仅在 Work 入口内提供（详见 [`subagentForkDesign.md`](./subagentForkDesign.md)），不进入 Coda 对话或对外 `/mcp`。因 Work 与 Coda 共用 `packages/bot` 的 `reviewToolCall()`，`subAgent` 登记为「消耗算力」类——每次询问与自动模式下需主人授权，完全访问模式放行，回合污点时逐次确认（完全访问模式下只有远程联调来信回合逐次确认）；当调用包含 `context: "fork"`（仅顶层 Work 回合可用）时，授权卡会标明 `fork` 会将当前对话上下文整段交给子代理。
+- **Work 子代理委派（`subAgent`）**：`subAgent` / `report` 属会话内编排原语，仅在 Work 入口内提供（详见 [`subagentForkDesign.md`](./subagentForkDesign.md)），不进入 Coda 对话或对外 `/mcp`。因 Work 与 Coda 共用 `packages/bot` 的 `reviewToolCall()`，`subAgent` 登记为「消耗算力」类——每次询问与自动模式下需主人授权，完全访问模式放行，回合污点时逐次确认（完全访问模式除外）；当调用包含 `context: "fork"`（仅顶层 Work 回合可用）时，授权卡会标明 `fork` 会将当前对话上下文整段交给子代理。
 - **回合污点、外传闸门与受控浏览器护栏**（规则唯一以 [`browserUseDesign.md`](./browserUseDesign.md) 与 [`harnessRemoteDesign.md`](./harnessRemoteDesign.md) 为准，宿主实现见 [`crates/codaRuntime/readme.md`](../crates/codaRuntime/readme.md)「受控浏览器路由与安全加固」）：
-  - **回合污点**：回合读过远端终端 / 命令输出、协作空间公网或他人可写内容、受控浏览器网页（`approval/guard.rs` 的 `taintSources`）后，本机高风险操作一律走 `reviewTaintedTurn` 逐次请主人确认（自动模式也弹卡，无提问通道时直接拒绝；完全访问模式下只对远程联调来信回合生效）；`packages/bot` 的 `isTaintSafe` 放行不产生本机副作用或自带主人卡的工具以及 `browser`（出网内容由外传闸门兜底）。
+  - **回合污点**：回合读过远端终端 / 命令输出、协作空间公网或他人可写内容、受控浏览器网页（`approval/guard.rs` 的 `taintSources`）后，本机高风险操作一律走 `reviewTaintedTurn` 逐次请主人确认（自动模式也弹卡，无提问通道时直接拒绝；完全访问模式除外）；`packages/bot` 的 `isTaintSafe` 放行不产生本机副作用或自带主人卡的工具以及 `browser`（出网内容由外传闸门兜底）。
   - **本机内容外传闸门**：回合读过本机文件或用户数据后，向远端终端发文本、`browser` 的 `type` 与 `navigate` / `open` / `newTab` 网址在执行前比对本机内容指纹，命中一律由公共 `exfilCard` 弹主人授权卡（任何权限模式都不免，只展示来源标签）。对外 `/mcp` 单次调用与 v2 插件桥结果不受回合级污点与闸门保护。
   - **浏览器人机边界**：密码、支付卡、验证码类输入拒绝代填（`SENSITIVE_INPUT`），交主人在画面中输入（经接力时建议在电脑本机输入）；主人在画面中的任一人工输入即抢占控制权，Agent 的交互与导航返回 `CONTROL_RECLAIMED`，只有主人点「交还」（`POST /api/browser/handback`）才恢复并清空元素 `ref`；本地配对受限设备不能接管与交还。连接走 `--remote-debugging-pipe`，直连环境经本机过滤代理出网且回环始终拦截，检测到系统代理或 PAC 时退回 `Fetch` + DNS 预检。
 - 每次询问模式下的 `bash` 参照 Claude Code 与 Codex 的审批规则，宁可多问：命令按 `;`、`|`、`&`、换行切段，每段都是只读命令（`ls`、`cat`、`head`、`tail`、`wc`、`grep`、`rg`、`find`、`tree`、`sort`、`diff`、`stat`、`du`、`cd <目录>` 等；排除 `find -exec/-delete`、`sort -o/--files0-from`、`rg --pre`、`tree -o/-R` 这类会写文件或执行程序的参数；`uniq` 只在只带选项时放行），参数里没有绝对路径、盘符路径（`C:/…`）、`~`、`..`、以 `.` 或 `-` 开头的通配时直接执行。含变量、命令替换、注释、反斜杠、子 shell、花括号、环境变量赋值或写文件的重定向（只放行完整的 `2>&1` 与 `>/dev/null`）的命令无法确认只读，一律请主人授权。`git` 会按仓库配置运行外部程序（fsmonitor、textconv 等），任何子命令都需要授权。
@@ -215,7 +215,7 @@ bot 本体运行在用户自己的设备上，数据只存本机：
 
 | 接口 | 说明 |
 | --- | --- |
-| `POST /api/bot` | 与指定 bot 对话（NDJSON 流），`sessionFile` 必填（群聊改走 `/api/bot/group/*`）；G1–G2 单聊（及 Work / Harness / Science 顶层会话经 `POST /api/agent`）可带 `goal`（`start` / `resume`）进入有限自动续跑并随流下发 `goalEvent` 帧 |
+| `POST /api/bot` | 与指定 bot 对话（NDJSON 流），`sessionFile` 必填（群聊改走 `/api/bot/group/*`）；G1–G2 单聊（及 Work 顶层会话经 `POST /api/agent`）可带 `goal`（`start` / `resume`）进入有限自动续跑并随流下发 `goalEvent` 帧 |
 | `GET` / `POST /api/agent/goal` | 读取当前分支持久化会话目标快照（`GET`，叠加运行中与中断投影）或终止非运行中的目标（`POST`，`action: "cancel"`，运行中写入返回 `409 GOAL_RUNNING`，列入 `pairedLocalOnly`）；完整契约见 [`docs/sessionGoalDesign.md`](./sessionGoalDesign.md) |
 | `GET /api/bot/state` | Coda 工作区 |
 | `POST /api/bot/workbenchResult` | 页面回传本轮 `workbenchCall` 的结果（`callId`，`result` 或 `error`） |
@@ -281,7 +281,7 @@ bot 本体运行在用户自己的设备上，数据只存本机：
 - **工具调用、任务规划卡片与居中提醒折叠**：bot 的工具调用都进消息流。有自己界面的工具保留界面（授权卡、打开 Work 的卡片、提问表单、模型选择卡、目标 Coda 选择卡、超长/难任务的 TODO 规划卡 `botTodoCard.vue`——同一轮多次调用 `todoPlan` 只在首次出现位置原位更新同一张规划卡片，展示完成计数、`scaleX` 进度条与各项状态并支持点击折叠/展开），其余与协作工具、`codaNotice` 提示条一样显示为居中的一行状态（`botToolLine.vue`，如“查看了其他 Coda”“运行了命令 ls”），文案由 `botToolLabels.ts` 按工具拼出（`generateMusic` 按 `input.op` 显示对应音乐操作名称），行尾带路径、命令、搜索词或网址；`bash` 运行中实时附带终端最新一行输出并可点开查看实时输出（完成后自动收起），`messageBot` 运行中实时同步对方 Coda 的阶段摘要与当前工具状态，单个工具持续运行满 5 秒后在行尾显示已耗时（完成后隐去）；失败的行可展开看错误。没登记的工具显示“调用了 工具名”。当对话内连续出现超过 3 条居中提醒（含同轮连续居中工具行或相邻连续的纯居中提醒消息）时，默认折叠为一个居中胶囊按钮（显示条数与最新状态摘要），点击后展开全部提醒并可再次点击收起。
 - **消息动画与滚动**（`conversation/messageMotion.ts`，曲线与时长见设计规范，减弱动效时时长归零）：
   - 本页发出的消息（含回复中追加的）无论停在哪都滚到底，气泡从输入框弹出、缩放飞到自己的位置。
-  - 停在底部时内容变高（新消息、流式输出），本帧内直接贴底，再让整块消息以位移动画从原位置平滑顶上去；连续增长时从当前位置接着走。动画作用在行外的轨道 `messageTrack` 上，外层 `overflow: clip`，否则位移会计入滚动高度、滚动追着位移走。往上滚哪怕一点（在底部附近也算）即停止跟随，触控板慢慢上滑时不会被流式增长一次次拽回；往下滚回底部附近或点“回到最新消息”恢复，跳到底部途中向下的滚动不算离开。Coda Harness 的内置内核会话共用这套逻辑。
+  - 停在底部时内容变高（新消息、流式输出），本帧内直接贴底，再让整块消息以位移动画从原位置平滑顶上去；连续增长时从当前位置接着走。动画作用在行外的轨道 `messageTrack` 上，外层 `overflow: clip`，否则位移会计入滚动高度、滚动追着位移走。往上滚哪怕一点（在底部附近也算）即停止跟随，触控板慢慢上滑时不会被流式增长一次次拽回；往下滚回底部附近或点“回到最新消息”恢复，跳到底部途中向下的滚动不算离开。Work 的内置 Agent 与 Harness 里以前的 Coda 会话共用这套逻辑。
   - 其他新到的消息（转达、例行任务、上报）弹入，时间分隔淡入，操作按钮稍后淡入；回复进行中每段内容（工具行、分段气泡、卡片）各自弹入，流式输出到达新段落时自动弹出下一个独立会话气泡（批量到达时按间隔错峰弹出），工具行状态变化时图标弹一下、失败时整行一晃，运行中的动作文案有明暗扫过；展开的错误详情、开场的招呼与推荐（逐条错开）、“回到最新消息”按钮也都有入场与按压反馈。输入框上方的进度每换一句，旧的上移淡出、新的从下方弹入。
   - 是否算新消息按显示条数增长判断，打开对话、滚动重新挂载、回复结束换成服务端消息都不播放。滚到底部两种对话都生效，动效只在 Coda 播放。
   - 首次打开旧会话时，消息轨道保留布局但暂不显示，在实际视口内同步测量末尾虚拟行并直接定位；末行已挂载、行高与缓存一致且滚动确已到底后才显示内容并启用动效，不用一次 `nextTick` 判定完成。初始化期间切换会话会取消旧定位回调，再次进入继续定位；已经打开过的会话保留原滚动位置。

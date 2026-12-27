@@ -5,9 +5,6 @@ import type {
   HarnessHost,
   HarnessRemoteBridge,
   HarnessRemoteRequestError,
-  HarnessServicesBridge,
-  HarnessSessionService,
-  HarnessSessionServiceOutput,
 } from "@coda/harness";
 import {
   browserSessions,
@@ -26,6 +23,7 @@ import thinkingSlider from "@/components/thinkingSlider.vue";
 import { modelIcon } from "@coda/model-icons";
 import settingsPanel from "@/components/settings/index.vue";
 import agent from "@/components/agent/index.vue";
+import kernelChooser from "@/components/kernels/kernelChooser.vue";
 import { agentScopeKey } from "@/components/agent/scope";
 import workspacePicker from "@/components/workspacePicker.vue";
 import memoryPanel from "@/components/memory/memoryPanel.vue";
@@ -53,7 +51,8 @@ import { clientId } from "@/lib/projectLease";
 import { useHarnessWorkspaceStore } from "@/stores/harnessWorkspace";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { hostCapabilities } from "@/lib/host";
-import { kernelPrefs } from "@/lib/kernelPrefs";
+import { envelopeCode, kernelHeaders, kernelRequest } from "@/lib/kernelAcp";
+import { kernelPrefs, rememberKernel } from "@/lib/kernelPrefs";
 import { hasInsetTitlebar, isDesktop, isRemoteConnection } from "@/lib/platform";
 import { paneContext, paneNarrowScreen } from "@/lib/paneContext";
 import { appMode, pendingHarnessDirectory, pendingHarnessNewsDraft, pendingHarnessPulseTarget } from "@/lib/appMode";
@@ -62,21 +61,12 @@ import { useMenuCommand } from "@/lib/menuCommand";
 import { keptHarnessRoute, registerHarnessLeaveGuard } from "@/lib/modeRoute";
 import { ensureElementPlus } from "@/lib/elementPlus";
 import { loadHarnessModule } from "@/lib/harnessSource";
-import { locale } from "@coda/i18n/vue";
 import { defineAsyncComponent } from "vue";
 
 // Coda Harness（@coda/harness）只经这里接入：宿主在加载前注入 HarnessHost，路由只经 loadHarness() 取用其公开入口。
-const remoteHeaders = () => ({ "x-coda-desktop": "1", "x-coda-workspace": "1", "Accept-Language": locale.value });
 
 function remoteError(status: number, code: string, message: string, hostId?: string): HarnessRemoteRequestError {
   return Object.assign(new Error(message), { status, code }, hostId ? { hostId } : {});
-}
-
-// 运行时失败信封为 `{ code: HTTP 状态, data: { code: 错误码 }, message }`：路由错误码在 `data.code`，顶层 `code` 是数字。
-function envelopeCode(result: unknown) {
-  const envelope = result as { code?: unknown; data?: { code?: unknown } | null } | null;
-  const code = envelope?.data?.code ?? envelope?.code;
-  return typeof code === "string" ? code : "";
 }
 
 // 出错的主机（如经跳板连接时指纹变化的那一跳）在 `data.hostId`。
@@ -86,7 +76,7 @@ function envelopeHostId(result: unknown) {
 }
 
 async function remoteRequest<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const headers: Record<string, string> = remoteHeaders();
+  const headers: Record<string, string> = kernelHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response: Response;
   try {
@@ -105,7 +95,7 @@ async function remoteRequest<T>(method: string, path: string, body?: unknown, si
 
 // NDJSON 事件流：逐行解析，空行为心跳；流被服务端结束时视为中断，由调用方重连。
 async function remoteStream(path: string, onEvent: (event: unknown) => void, signal: AbortSignal) {
-  const response = await fetch(`${harnessRemoteApiBase}${path}`, { headers: remoteHeaders(), signal });
+  const response = await fetch(`${harnessRemoteApiBase}${path}`, { headers: kernelHeaders(), signal });
   if (!response.ok) {
     const result = await response.json().catch(() => null);
     throw remoteError(response.status, envelopeCode(result), typeof result?.message === "string" ? result.message : `事件流请求失败（${response.status}）`);
@@ -154,58 +144,10 @@ const remote: HarnessRemoteBridge = {
   startFileDrag: async paths => { await remoteRequest("POST", "/stages/drag", { paths }); },
 };
 
-// ACP 单次请求的客户端兜底超时：覆盖后端冷启动、模型目录拉取与 RPC 耗时，同时防止连接异常时界面无限转圈。
-function acpRequestTimeoutMs(path: string): number {
-  const clean = path.split("?", 1)[0] ?? "";
-  if (clean === "/auth") return 330_000;
-  // 冷启动可能串行等待初始化、目录、建线程与 turn/start，单轮合计可超过 110 秒。
-  if (clean.endsWith("/prompt") || clean.endsWith("/codex")) return 150_000;
-  if (
-    clean === "/status"
-    || clean === "/sessions/list"
-    || clean === "/sessions/create"
-    || clean === "/sessions/open"
-    || clean.endsWith("/fork")
-  ) {
-    return 90_000;
-  }
-  return 45_000;
-}
-
 const acp: HarnessAcpBridge = {
-  async request<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const headers: Record<string, string> = remoteHeaders();
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    const timeoutSignal = AbortSignal.timeout(acpRequestTimeoutMs(path));
-    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-    let response: Response;
-    try {
-      response = await fetch(`${harnessAcpApiBase}${path}`, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: requestSignal,
-      });
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      if (timeoutSignal.aborted) {
-        throw Object.assign(new Error("请求本机服务超时，请稍后重试"), { status: 0, code: "TIMEOUT" }) as HarnessAcpRequestError;
-      }
-      throw Object.assign(new Error("无法连接本机服务，请稍后重试"), { status: 0, code: "" }) as HarnessAcpRequestError;
-    }
-    const result = await response.json().catch(() => null) as { code?: unknown; data?: T; message?: unknown } | null;
-    if (signal?.aborted) throw signal.reason;
-    if (timeoutSignal.aborted) {
-      throw Object.assign(new Error("请求本机服务超时，请稍后重试"), { status: 0, code: "TIMEOUT" }) as HarnessAcpRequestError;
-    }
-    if (!response.ok) {
-      const message = typeof result?.message === "string" && result.message ? result.message : `ACP 请求失败（${response.status}）`;
-      throw Object.assign(new Error(message), { status: response.status, code: envelopeCode(result) }) as HarnessAcpRequestError;
-    }
-    return result?.data as T;
-  },
+  request: kernelRequest,
   async stream(path: string, onEvent: (event: unknown) => void, signal: AbortSignal) {
-    const response = await fetch(`${harnessAcpApiBase}${path}`, { headers: remoteHeaders(), signal });
+    const response = await fetch(`${harnessAcpApiBase}${path}`, { headers: kernelHeaders(), signal });
     if (!response.ok) {
       const result = await response.json().catch(() => null);
       throw Object.assign(
@@ -231,35 +173,6 @@ const acp: HarnessAcpBridge = {
   },
 };
 
-// 会话后台服务走工作台历史管理面（`/api/agent/services*`）：带工作区与租约头，由运行时按目录、会话与本机主人核验。
-async function servicesRequest<T>(method: "GET" | "POST", path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  const headers: Record<string, string> = { "x-coda-workspace": "1", "x-coda-lease": clientId(), "Accept-Language": locale.value };
-  const query = method === "GET" ? `?${new URLSearchParams(params)}` : "";
-  if (method === "POST") headers["Content-Type"] = "application/json";
-  const response = await fetch(`/api/agent/services${path}${query}`, {
-    method, headers, body: method === "POST" ? JSON.stringify(params) : undefined, signal,
-  });
-  const result = await response.json().catch(() => null) as { data?: T; message?: unknown } | null;
-  if (!response.ok) throw new Error(typeof result?.message === "string" && result.message ? result.message : `后台服务请求失败（${response.status}）`);
-  return result?.data as T;
-}
-
-const services: HarnessServicesBridge = {
-  async list(directory, sessionFile, signal) {
-    const data = await servicesRequest<{ services: HarnessSessionService[] }>("GET", "", { directory, sessionFile }, signal);
-    return data?.services ?? [];
-  },
-  output: (directory, sessionFile, id, signal) =>
-    servicesRequest<HarnessSessionServiceOutput>("GET", "/output", { directory, sessionFile, id }, signal),
-  async stop(directory, sessionFile, id) {
-    await servicesRequest("POST", "/stop", { directory, sessionFile, id });
-  },
-  async sessions(directory, signal) {
-    const data = await servicesRequest<{ sessions: string[] }>("GET", "/sessions", { directory }, signal);
-    return data?.sessions ?? [];
-  },
-};
-
 const browser: HarnessBrowserBridge = {
   sessions: browserSessions,
   sidebarRequest: browserSidebarRequest,
@@ -271,7 +184,6 @@ function createHarnessHost(): HarnessHost {
   return {
     remote,
     acp,
-    services,
     browser,
     workspace: useHarnessWorkspaceStore(),
     pendingDirectory: pendingHarnessDirectory,
@@ -285,6 +197,7 @@ function createHarnessHost(): HarnessHost {
       kernelManage: isDesktop && !isRemoteConnection,
     },
     kernelPrefs,
+    rememberKernel,
     hasInsetTitlebar,
     isStandaloneApp,
     narrowScreen: paneNarrowScreen("harness"),
@@ -303,6 +216,7 @@ function createHarnessHost(): HarnessHost {
     registerLeaveGuard: registerHarnessLeaveGuard,
     components: {
       agent,
+      kernelChooser,
       settings: settingsPanel,
       workspacePicker,
       actionButton,

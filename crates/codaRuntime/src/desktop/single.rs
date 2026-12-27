@@ -213,7 +213,6 @@ impl TemporaryDriver for DesktopHost {
             pinnedWorkPage: None,
             initialGuard: Default::default(),
             goal: None,
-            services: None,
             extraHostTools: Vec::new(),
         };
         let clients = s

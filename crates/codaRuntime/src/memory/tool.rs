@@ -141,7 +141,12 @@ impl MemoryContext {
         let mut desc: Value =
             serde_json::from_str(&include_str!("toolDescriptor.json").replace("{canWrite}", &writable))
                 .expect("内置的记忆工具声明必须是有效 JSON");
-        if self.isolated && self.archiveTarget.as_ref().is_some_and(|t| !t.isScience) {
+        if self.isolated && self.archiveTarget.as_ref().is_some_and(|t| t.autoGitExclude && !t.isScience) {
+            desc["description"] = Value::String(
+                "读写当前工程专属的分层记忆（只属于这个工程，不含主人的个人记忆与其他工程）。优先用 search/add/update/invalidate 维护工程约定、技术决定与常用流程（durable/explicit）和近期进展（ephemeral）；read/save 读写工程目录下的 .memory/MEMORY.md 档案。"
+                    .to_owned(),
+            );
+        } else if self.isolated && self.archiveTarget.as_ref().is_some_and(|t| !t.isScience) {
             desc["description"] = Value::String(
                 "读写这个 QQ 会话专属的分层记忆（只在本群或本私聊，不与主记忆库或其他 QQ 会话共享；群聊记忆群里所有人都会读到，不要写主人的私事或本机内容）。用 search/add/update/invalidate 维护本会话的长期事实、约定与流程（durable/explicit）与近期情况（ephemeral）；read/save 读写本会话 .memory/MEMORY.md 档案。"
                     .to_owned(),
@@ -189,7 +194,7 @@ impl MemoryStore {
                     if matches!(args.action, Action::Nickname) {
                         return Err(MemoryError::new(
                             403,
-                            "论文工作区记忆与个人资料隔离，不支持修改个人称呼",
+                            "这份记忆与个人资料隔离，不支持修改个人称呼",
                         ));
                     }
                     let Some(ref target) = context.archiveTarget else {

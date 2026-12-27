@@ -20,11 +20,7 @@
             <actionButton compactTouch @click="emit('retryIntro')">重试</actionButton>
           </p>
         </section>
-        <section v-else-if="scope.surface === 'harness'" class="harnessWelcome" aria-label="开始编程对话" data-quote-skip="1">
-          <component :is="scope.sessionStart" v-if="scope.sessionStart" :directory="directory" />
-          <h3 v-else>Coda</h3>
-        </section>
-        <section v-else class="welcomeMessage" aria-label="开始新对话">
+        <section v-else-if="scope.surface !== 'harness'" class="welcomeMessage" aria-label="开始新对话">
           <div class="welcomeHeader">
             <div>
               <p class="welcomeLabel">你好，我是 Coda Bot 助手</p>
@@ -247,23 +243,12 @@
             </div>
             <div v-if="!item.streaming && !item.goalRound" class="messageActions" data-quote-skip="1">
               <template v-if="editingId === item.id">
-                <actionButton :disabled="busy || deletingId !== undefined || rewindingId !== undefined || forkingId !== undefined || voiceActive" @click="emit('cancelEdit')"><icon-x :size="14" aria-hidden="true" />取消</actionButton>
-                <span class="editingHint">{{ scope.surface === 'harness' ? '正在下方改写' : '正在下方编辑' }}</span>
+                <actionButton :disabled="busy || deletingId !== undefined || voiceActive" @click="emit('cancelEdit')"><icon-x :size="14" aria-hidden="true" />取消</actionButton>
+                <span class="editingHint">正在下方编辑</span>
               </template>
               <template v-else-if="scope.surface === 'harness'">
-                <template v-if="item.role === 'user' && !item.relay && !item.link">
-                  <time v-if="harnessTime(item)" class="messageTimestamp tabularNums" :datetime="harnessTime(item)!.iso" :title="harnessTime(item)!.full">{{ harnessTime(item)!.short }}</time>
-                  <actionButton v-if="copyText(item)" iconOnly aria-label="复制消息" title="复制" @click="emit('copy', mentionPlainText(copyText(item), item.mentions))"><icon-copy :size="14" aria-hidden="true" /></actionButton>
-                  <actionButton v-if="!item.entryId && item.error" iconOnly :disabled="historyLocked" aria-label="重新发送" title="重新发送" @click="emit('resend', item)"><icon-refresh :size="14" aria-hidden="true" /></actionButton>
-                  <actionButton v-if="!item.directTo" iconOnly :disabled="historyLocked" aria-label="改写消息" title="改写" @click="emit('edit', item)"><icon-pencil :size="14" aria-hidden="true" /></actionButton>
-                  <actionButton v-if="!item.directTo && !isSubAgent && item.entryId" iconOnly :loading="rewindingId === item.id" :disabled="historyLocked" aria-label="回退到此消息前" title="回退" @click="emit('rewind', item)"><icon-arrow-back-up :size="14" aria-hidden="true" /></actionButton>
-                </template>
-                <template v-else>
-                  <time v-if="harnessTime(item)" class="messageTimestamp tabularNums" :datetime="harnessTime(item)!.iso" :title="harnessTime(item)!.full">{{ harnessTime(item)!.short }}</time>
-                  <actionButton v-if="copyText(item)" iconOnly aria-label="复制消息" title="复制" @click="emit('copy', mentionPlainText(copyText(item), item.mentions))"><icon-copy :size="14" aria-hidden="true" /></actionButton>
-                  <actionButton v-if="item.role === 'assistant' && !item.report && !isNoticeMessage(item) && !isSubAgent && (item.entryId || item.replyTo)" iconOnly :loading="forkingId === item.id" :disabled="historyLocked" aria-label="从此回复创建对话分支" title="对话分支" @click="emit('fork', item)"><icon-git-fork :size="14" aria-hidden="true" /></actionButton>
-                  <actionButton v-if="!item.report && !isNoticeMessage(item)" iconOnly :loading="deletingId === item.id" :disabled="historyLocked" aria-label="删除回复" title="删除" @click="emit('delete', item)"><icon-trash :size="14" aria-hidden="true" /></actionButton>
-                </template>
+                <time v-if="harnessTime(item)" class="messageTimestamp tabularNums" :datetime="harnessTime(item)!.iso" :title="harnessTime(item)!.full">{{ harnessTime(item)!.short }}</time>
+                <actionButton v-if="copyText(item)" iconOnly aria-label="复制消息" title="复制" @click="emit('copy', mentionPlainText(copyText(item), item.mentions))"><icon-copy :size="14" aria-hidden="true" /></actionButton>
               </template>
               <template v-else>
                 <actionButton v-if="copyText(item)" iconOnly aria-label="复制消息" title="复制消息" @click="emit('copy', mentionPlainText(copyText(item), item.mentions))"><icon-copy :size="14" aria-hidden="true" /></actionButton>
@@ -305,7 +290,7 @@ const motionLimitMs = 3000;
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, watch, type ComponentPublicInstance } from "vue";
 import { defaultRangeExtractor, measureElement, observeElementRect, useVirtualizer, type VirtualItem } from "@tanstack/vue-virtual";
-import { IconArrowBackUp, IconArrowDown, IconArrowUpRight, IconAt, IconAtom, IconChevronDown, IconChevronRight, IconChevronUp, IconClock, IconCopy, IconCornerDownRight, IconGitFork, IconMessageForward, IconMovie, IconPencil, IconPhoto, IconPlugConnected, IconRefresh, IconRepeat, IconTrash, IconUsersGroup, IconVector, IconWorld, IconX } from "@tabler/icons-vue";
+import { IconArrowDown, IconArrowUpRight, IconAt, IconAtom, IconChevronDown, IconChevronRight, IconChevronUp, IconClock, IconCopy, IconCornerDownRight, IconMessageForward, IconMovie, IconPencil, IconPhoto, IconPlugConnected, IconRefresh, IconRepeat, IconTrash, IconUsersGroup, IconVector, IconWorld, IconX } from "@tabler/icons-vue";
 import { botTools, harnessTools, readToolTodoPlan, type TodoPlanPayload } from "@coda/bot";
 import { isBrowserTool, parseBrowserToolSession } from "@/components/builtinTools/browser/browserClient";
 import { mentionAssetType } from "@coda/contracts/agent/mentionSources";
@@ -342,9 +327,9 @@ import { isLongQuoteText, splitLeadingQuotes } from "./quoteReply";
 
 const browserPanel = defineAsyncComponent(() => import("@/components/builtinTools/browser/browserPanel.vue"));
 
-const props = defineProps<{ messages: AgentMessage[]; directory?: string; active: boolean; disabled: boolean; locked: boolean; modelSaving?: boolean; busy: boolean; remoteRunning: boolean; compacting: boolean; editingId?: string; deletingId?: string; rewindingId?: string; forkingId?: string; isSubAgent?: boolean; subAgents?: readonly LiveSubAgent[]; voiceActive: boolean; draftOccupied?: boolean; intro?: AgentIntro; bottomInset?: number }>();
+const props = defineProps<{ messages: AgentMessage[]; directory?: string; active: boolean; disabled: boolean; locked: boolean; modelSaving?: boolean; busy: boolean; remoteRunning: boolean; compacting: boolean; editingId?: string; deletingId?: string; subAgents?: readonly LiveSubAgent[]; voiceActive: boolean; draftOccupied?: boolean; intro?: AgentIntro; bottomInset?: number }>();
 const historyLocked = computed(() => props.locked || props.modelSaving || props.remoteRunning);
-const emit = defineEmits<{ fillPrompt: [prompt: string]; sendPrompt: [prompt: string]; retryIntro: []; copy: [content: string]; resend: [message: AgentMessage]; edit: [message: AgentMessage]; rewind: [message: AgentMessage]; fork: [message: AgentMessage]; delete: [message: AgentMessage]; cancelEdit: []; openSubAgent: [file: string] }>();
+const emit = defineEmits<{ fillPrompt: [prompt: string]; sendPrompt: [prompt: string]; retryIntro: []; copy: [content: string]; resend: [message: AgentMessage]; edit: [message: AgentMessage]; delete: [message: AgentMessage]; cancelEdit: []; openSubAgent: [file: string] }>();
 const scope = useAgentScope();
 function readBrowserSessionHint(tool: AgentToolCall): { id?: string; closed?: boolean } {
   const parsed = parseBrowserToolSession(tool.result);
@@ -1574,23 +1559,6 @@ const welcomeSuggestions = [
     // 定位条在列内时右缘让位；挂到窗口右缘后，窗口够宽（两侧留白不少于 40px）就不再让位。
     &.hasLocator .messageRow { padding-right: 28px; }
     @media (min-width: 900px) { &.hasLocator.locatorAside .messageRow { padding-right: 12px; } }
-
-    // Harness 空对话与其他内核共用模块提供的新会话视图。
-    .messageList:has(> .chatEntry > .harnessWelcome) {
-      display: flex;
-      flex-direction: column;
-
-      > .chatEntry:has(> .harnessWelcome) {
-        flex: 1 0 auto;
-        align-items: center;
-      }
-    }
-
-    .harnessWelcome {
-      width: 100%;
-      min-width: 0;
-      text-align: center;
-    }
 
     .welcomeMessage {
       display: flex;

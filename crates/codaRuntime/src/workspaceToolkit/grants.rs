@@ -47,6 +47,9 @@ pub(crate) struct Grant {
     pub createdAt: u64,
     tokenHash: String,
     pub revoked: CancellationToken,
+    /// 会话正在处理远端来信时的护栏。
+    #[cfg(feature = "harness")]
+    pub letter: crate::kernelToolkit::letter::LetterSlot,
     tainted: AtomicBool,
     lastUsed: AtomicU64,
     persistedUse: AtomicU64,
@@ -55,7 +58,7 @@ pub(crate) struct Grant {
 impl Grant {
     pub fn sourceLabel(&self) -> String {
         match self.kind {
-            GrantKind::Acp => format!("agy 会话 · {}", self.name),
+            GrantKind::Acp => format!("本机内核 · {}", self.name),
             GrantKind::Client => format!("外部 Agent · {}", self.name),
         }
     }
@@ -180,6 +183,8 @@ impl GrantBook {
                 createdAt: item.createdAt,
                 tokenHash: item.tokenHash,
                 revoked: CancellationToken::new(),
+                #[cfg(feature = "harness")]
+                letter: Default::default(),
                 tainted: AtomicBool::new(false),
                 lastUsed: AtomicU64::new(item.lastUsedAt),
                 persistedUse: AtomicU64::new(item.lastUsedAt),
@@ -241,6 +246,8 @@ impl GrantBook {
             createdAt: nowMs(),
             tokenHash: hashToken(&token),
             revoked: CancellationToken::new(),
+            #[cfg(feature = "harness")]
+            letter: Default::default(),
             tainted: AtomicBool::new(false),
             lastUsed: AtomicU64::new(0),
             persistedUse: AtomicU64::new(0),

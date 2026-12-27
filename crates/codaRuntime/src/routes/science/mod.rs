@@ -96,6 +96,8 @@ pub(super) enum Op {
     SessionsArchive,
     SessionsRename,
     SessionsDelete,
+    ChatKernel,
+    ChatOption,
     ChatStream,
     ChatAnswer,
     ChatStop,
@@ -159,6 +161,8 @@ impl Op {
             "/api/science/sessions/archive" if post => Self::SessionsArchive,
             "/api/science/sessions/rename" if post => Self::SessionsRename,
             "/api/science/sessions/delete" if post => Self::SessionsDelete,
+            "/api/science/chat/kernel" if post => Self::ChatKernel,
+            "/api/science/chat/option" if post => Self::ChatOption,
             "/api/science/chat/stream" if post => Self::ChatStream,
             "/api/science/chat/answer" if post => Self::ChatAnswer,
             "/api/science/chat/stop" if post => Self::ChatStop,
@@ -325,10 +329,22 @@ pub(super) async fn handle(
             .await
             .map(Out::Data),
 
-        Op::ChatStream => chat::stream(control, caller, lease.as_deref(), &input).await,
-        Op::ChatAnswer => chat::answer(control, caller, lease.as_deref(), &input)
-            .await
-            .map(Out::Data),
+        Op::ChatKernel => {
+            let owner = chat::Owner::verify(control, caller, "scienceKernel", input).await?;
+            chat::openKernel(control, caller, lease.as_deref(), owner).await.map(Out::Data)
+        }
+        Op::ChatOption => {
+            let owner = chat::Owner::verify(control, caller, "scienceOption", input).await?;
+            chat::setOption(control, caller, lease.as_deref(), owner).await.map(Out::Data)
+        }
+        Op::ChatStream => {
+            let owner = chat::Owner::verify(control, caller, "scienceStream", input).await?;
+            chat::stream(control, caller, lease.as_deref(), owner).await
+        }
+        Op::ChatAnswer => {
+            let owner = chat::Owner::verify(control, caller, "scienceAnswer", input).await?;
+            chat::answer(control, caller, lease.as_deref(), owner).await.map(Out::Data)
+        }
         Op::ChatStop => chat::stop(control, caller, &input).await.map(Out::Data),
 
         Op::RoundtableStart => roundtable::start(control, caller, lease.as_deref(), &input).await,

@@ -1,21 +1,41 @@
 <template>
   <taskDock ref="dockRef" :plan="effectivePlan" :tasks="tasks" :expanded="expanded">
+    <template #actions="{ task }">
+      <actionButton v-if="isOpen(task) && kernelTask(task.key)" iconOnly aria-label="停止" title="停止" :loading="stopping === task.key" @click="stop(task.key)">
+        <icon-player-stop-filled :size="16" aria-hidden="true" />
+      </actionButton>
+    </template>
     <template #detail="{ task }">
-      <taskPanel :key="task.key" v-bind="panels.get(task.key)!" :running="task.status === 'running'" :directory="directory" />
+      <acpTaskPanel
+        v-if="kernelTask(task.key)"
+        :key="task.key"
+        :store="store"
+        :sessionId="sessionId"
+        :task="kernelTask(task.key)!"
+        :tool="startedBy(kernelTask(task.key)!)"
+        :meta="taskMeta(kernelTask(task.key)!, now, modelName)"
+        :directory="directory" />
+      <taskPanel v-else :key="`message:${task.key}`" v-bind="panels.get(task.key)!" :running="task.status === 'running'" :directory="directory" />
     </template>
   </taskDock>
 </template>
 
 <script setup lang="ts">
-// 本机外部内核输入框上方的任务清单、子代理与后台任务：从会话消息里提取，外观与详情弹窗在共用的 `taskDock` / `taskPanel`。
+// 本机外部内核输入框上方的任务清单、子代理与后台任务：`dsh` / `codex` 用内核上报的任务（能看输出、能停止），`agy` 从会话消息里提取；
+// 外观与详情弹窗在共用的 `taskDock` / `taskPanel`。
 import { computed, ref, watch, type Component } from "vue";
-import { IconClock, IconGitBranch, IconTerminal2, IconUsersGroup } from "@tabler/icons-vue";
-import type { AcpMessage, AcpPlanEntry, AcpToolCall } from "@coda/contracts/harnessAcp";
+import { IconClock, IconGitBranch, IconPlayerStopFilled, IconTerminal2, IconUsersGroup } from "@tabler/icons-vue";
+import type { AcpMessage, AcpPlanEntry, AcpTask, AcpToolCall } from "@coda/contracts/harnessAcp";
+import { useHost } from "../host";
 import taskDock, { type DockTask } from "../rows/taskDock.vue";
 import taskPanel from "../rows/taskPanel.vue";
-import { codexAgentStates, formatSeconds, planEntriesFromTool, subagentInfoFromTool, terminalCommand, toolState, trajectoryAgent, turnPhases, type TurnMarks, type TurnPhase } from "../rows/toolMeta";
+import { formatSeconds, planEntriesFromTool, subagentInfoFromTool, terminalCommand, toolState, trajectoryAgent, turnPhases, type TurnMarks, type TurnPhase } from "../rows/toolMeta";
+import type { AcpSessionStore } from "./acpSession";
+import acpTaskPanel from "./acpTaskPanel.vue";
+import { isTaskOpen, taskElapsed, taskMeta, taskTitle, useTaskClock } from "./acpTasks";
 
 const props = defineProps<{
+  store: AcpSessionStore;
   sessionId: string;
   plan: readonly AcpPlanEntry[];
   messages: readonly AcpMessage[];
@@ -25,15 +45,20 @@ const props = defineProps<{
   busy: boolean;
   expanded?: boolean;
   directory?: string;
+  /** 模型编号 → 显示名。 */
+  modelName: (id: string) => string;
 }>();
+const { toast, components: { actionButton } } = useHost();
 
 type TaskPanelContent = { kind: "subagent" | "background"; result?: string; prompt?: string; command?: string; meta?: string[] };
 type TrackedTask = { task: DockTask; panel: TaskPanelContent };
 
 const dockRef = ref<InstanceType<typeof taskDock>>();
 
+const reported = computed(() => props.store.features.value.actions.includes("jobs"));
+
 const effectivePlan = computed<readonly AcpPlanEntry[]>(() => {
-  if (props.plan.length > 0) return props.plan;
+  if (props.plan.length > 0 || reported.value) return props.plan;
   // 兜底从消息流里的最新 `update_steps` / `TodoWrite` / `update_plan` 工具调用还原清单，避免快照或事件顺序差异导致遗漏。
   for (let m = props.messages.length - 1; m >= 0; m -= 1) {
     const msg = props.messages[m];
@@ -67,7 +92,6 @@ function toolLeaf(name: string): string {
 const dockStatus: Record<ReturnType<typeof toolState>, DockTask["status"]> = { running: "running", pending: "waiting", completed: "done", failed: "error" };
 
 const turns = computed(() => turnPhases(props.messages, props.busy, props.turnMarks));
-const agentStates = computed(() => codexAgentStates(props.messages, turns.value));
 
 // `movedOn`：这次工具调用之后模型已接着说话，或回合已经结束；`turn` 是所在回合的状态。
 function extractTrackedTask(tool: AcpToolCall, movedOn: boolean, turn: TurnPhase): TrackedTask | null {
@@ -85,7 +109,7 @@ function extractTrackedTask(tool: AcpToolCall, movedOn: boolean, turn: TurnPhase
     },
     panel,
   });
-  const agent = trajectoryAgent(tool, turn, () => agentStates.value);
+  const agent = trajectoryAgent(tool, turn);
   if (agent) {
     const info = subagentInfoFromTool(tool)!;
     return {
@@ -103,7 +127,7 @@ function extractTrackedTask(tool: AcpToolCall, movedOn: boolean, turn: TurnPhase
     return entry(IconClock, title, { kind: "background", command: readArgString(tool.args, ["Prompt"]) || undefined, result: tool.output });
   }
   // 只收后台与守护命令，前台命令看消息流即可。`agy` 用 `IsDaemon` 参数标守护命令，转入后台时在输出里写明；
-  // `codex` 的命令条目没有后台标记，`agy` 也可能只保持「执行中」：命令没结束而模型已往下走，就是已转入后台。
+  // 也可能只保持「执行中」：命令没结束而模型已往下走，就是已转入后台。
   if (leaf === "run_command" || tool.kind === "execute") {
     // 被停止的回合里没跑完的前台命令是中断了，不是转入后台。
     if (movedOn && !interrupted) movedOnIds.add(tool.toolCallId);
@@ -121,6 +145,7 @@ function extractTrackedTask(tool: AcpToolCall, movedOn: boolean, turn: TurnPhase
 // 已判定转入后台的命令：之后再发新消息、新回合还没出正文时仍算后台。
 const movedOnIds = new Set<string>();
 const tracked = computed<TrackedTask[]>(() => {
+  if (reported.value) return [];
   const list: TrackedTask[] = [];
   let movedOn = !props.running;
   for (let m = props.messages.length - 1; m >= 0; m -= 1) {
@@ -139,8 +164,53 @@ const tracked = computed<TrackedTask[]>(() => {
   const active = list.filter(({ task }) => task.status === "running" || task.status === "waiting").reverse();
   return [...active, ...list.filter(({ task }) => task.status !== "running" && task.status !== "waiting")];
 });
-const tasks = computed(() => tracked.value.map(item => item.task));
 const panels = computed(() => new Map(tracked.value.map(item => [item.task.key, item.panel])));
+
+// —— 内核上报的任务 ——
+
+const kernelTasks = computed(() => (reported.value ? props.store.openSessions[props.sessionId]?.tasks ?? [] : []));
+const now = useTaskClock(() => kernelTasks.value.some(isTaskOpen));
+const taskStatus: Record<AcpTask["status"], DockTask["status"]> = { running: "running", waiting: "waiting", completed: "done", failed: "error", stopped: "stopped" };
+const stopping = ref("");
+
+const kernelTask = (id: string) => kernelTasks.value.find(task => task.id === id);
+const isOpen = ({ status }: DockTask) => status === "running" || status === "waiting";
+
+/** 启动这个任务的那次调用：命令、指令与已有的输出从它取。 */
+function startedBy(task: AcpTask): AcpToolCall | undefined {
+  if (!task.toolCallId) return undefined;
+  for (let m = props.messages.length - 1; m >= 0; m -= 1) {
+    for (const part of props.messages[m]!.parts ?? []) {
+      if (part.type === "tool" && part.tool.toolCallId === task.toolCallId) return part.tool;
+    }
+  }
+  return undefined;
+}
+
+const tasks = computed<DockTask[]>(() => {
+  if (!reported.value) return tracked.value.map(item => item.task);
+  const list = kernelTasks.value.map(task => ({
+    key: task.id,
+    icon: task.kind === "agent" ? IconUsersGroup : IconTerminal2,
+    title: taskTitle(task),
+    note: (isTaskOpen(task) && task.activity) || (task.name === taskTitle(task) ? undefined : task.name),
+    status: taskStatus[task.status],
+    elapsed: taskElapsed(task, now.value),
+  }));
+  return [...list.filter(isOpen), ...list.filter(item => !isOpen(item)).reverse()];
+});
+
+async function stop(id: string) {
+  if (stopping.value) return;
+  stopping.value = id;
+  try {
+    await props.store.kernelAction(props.sessionId, { action: "stopJob", id });
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "没有停下来，请重试");
+  } finally {
+    stopping.value = "";
+  }
+}
 
 watch(() => props.sessionId, () => dockRef.value?.close());
 </script>

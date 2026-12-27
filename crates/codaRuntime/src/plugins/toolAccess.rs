@@ -17,12 +17,9 @@ pub(crate) trait ToolAccess: Send + Sync {
     #[cfg(feature = "bot")]
     fn permissions(&self) -> crate::permissionConnector::PermissionContext;
 
-    /// 在同一次停服准入内取得中枢与该回合的联调来源。
+    /// 在停服准入内取得与侧边栏同一个中枢。
     #[cfg(feature = "harness")]
-    fn remoteSession(
-        &self,
-        runId: &str,
-    ) -> Result<(Arc<coda_harness::remote::RemoteHub>, Option<String>), HostFailure>;
+    fn remoteHub(&self) -> Result<Arc<coda_harness::remote::RemoteHub>, HostFailure>;
 
     /// 先检查移动端与模块状态，工具完成调用方检查后才允许初始化协作空间。
     #[cfg(feature = "work")]

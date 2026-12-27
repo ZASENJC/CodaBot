@@ -3,18 +3,18 @@
     <div class="settingRow">
       <div class="settingRowText">
         <div class="settingRowTitle grantTitle">
-          {{ bot ? "Bot 主工作机" : "Harness 可信设备" }}
+          {{ bot ? "Bot 主工作机" : "Harness 与 Science 可信设备" }}
           <statusTag v-if="pendingCount" tone="warning" size="small" round role="status">{{ pendingCount }} 个待批准</statusTag>
           <span v-if="state.devices.length" class="settingTag">已批准 {{ state.devices.length }} 台</span>
         </div>
         <div v-if="bot" class="settingRowDesc">在对话标题菜单中绑定主工作机。批准后可用电脑内核，单聊、群聊、附件和删除操作都会同步。</div>
-        <div v-else-if="!harnessAvailable" class="settingRowDesc">先在「模块」中启用 Harness，才能授权新设备。</div>
-        <div v-else class="settingRowDesc">在移动端打开 Harness 并核对校验码。批准后可接管编程会话、使用远程终端。</div>
+        <div v-else-if="!moduleAvailable" class="settingRowDesc">先在「模块」中启用 Harness 或 Science，才能授权新设备。</div>
+        <div v-else class="settingRowDesc">在移动端打开 Harness 或 Science 的单聊，核对校验码后批准。批准后可用电脑上的内核、接管编程会话、使用远程终端。</div>
         <div v-if="error" class="settingRowDesc grantError" role="alert">{{ error }}</div>
       </div>
       <div class="settingRowControl">
-        <actionButton v-if="!bot && !harnessAvailable" size="medium" variant="secondary" @click="revealInOpenSettings('modules')">管理模块</actionButton>
-        <actionButton variant="secondary" size="medium" iconOnly compactTouch :aria-label="bot ? '刷新 Bot 授权' : '刷新 Harness 授权'" :disabled="busy" @click="refresh">
+        <actionButton v-if="!bot && !moduleAvailable" size="medium" variant="secondary" @click="revealInOpenSettings('modules')">管理模块</actionButton>
+        <actionButton variant="secondary" size="medium" iconOnly compactTouch :aria-label="bot ? '刷新 Bot 授权' : '刷新设备授权'" :disabled="busy" @click="refresh">
           <icon-refresh :size="18" aria-hidden="true" />
         </actionButton>
       </div>
@@ -22,7 +22,7 @@
     <div v-for="item in state.pending" :key="item.id" class="settingRow">
       <div class="settingRowText">
         <div class="settingRowTitle">{{ item.name }}</div>
-        <div class="settingRowDesc">{{ bot ? "Bot" : "Harness" }} 校验码 <code class="grantCode" dir="ltr">{{ item.code }}</code></div>
+        <div class="settingRowDesc">{{ bot ? "Bot 校验码" : "校验码" }} <code class="grantCode" dir="ltr">{{ item.code }}</code></div>
       </div>
       <div class="settingRowControl">
         <actionButton variant="secondary" size="medium" :disabled="busy" @click="decide({ action: 'reject', id: item.id })">拒绝</actionButton>
@@ -32,7 +32,7 @@
     <div v-for="device in state.devices" :key="device.key" class="settingRow">
       <div class="settingRowText">
         <div class="settingRowTitle">{{ device.name }}</div>
-        <div class="settingRowDesc">{{ bot ? "Bot" : "Harness" }} 已批准 · <code dir="ltr">{{ device.key.slice(0, 10) }}</code></div>
+        <div class="settingRowDesc">{{ bot ? "Bot 已批准" : "已批准" }} · <code dir="ltr">{{ device.key.slice(0, 10) }}</code></div>
       </div>
       <div class="settingRowControl">
         <actionButton variant="danger" size="medium" :disabled="busy" @click="revoke(device)">
@@ -67,13 +67,15 @@ import statusTag from "@/components/ui/statusTag.vue";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { peekDesktopAccount } from "@/lib/cloudClient";
-import { harnessAvailable } from "@/lib/appMode";
+import { harnessAvailable, scienceAvailable } from "@/lib/appMode";
 import { revealInOpenSettings } from "@/lib/settingsReveal";
 
 const props = defineProps<{ settings?: boolean; bot?: boolean }>();
 const empty: HarnessRelayState = { controls: [], devices: [], pending: [] };
 const state = shallowRef(empty);
 const pendingCount = computed(() => state.value.pending.length);
+// 手机上的 Science 单聊也由电脑上的内核执行，与 Harness 接力共用这份设备批准（externalKernelDesign §7）
+const moduleAvailable = computed(() => harnessAvailable.value || scienceAvailable.value);
 defineExpose({ pendingCount });
 // 胶囊上只有手机图标与会话名，完整说明在悬停提示与读屏文字里
 const controlText = (item: HarnessRelayState["controls"][number]) => `${state.value.devices.find(d => d.key === item.key)?.name || "手机"} 正在控制 ${item.title}`;
@@ -132,8 +134,8 @@ async function approve(item: HarnessPairRequest) {
     await confirmDialog.confirm(
       props.bot
         ? '请核对手机上的校验码 ' + item.code + '。' + item.name + ' 将同步这台电脑的全部 Bot 对话和附件，包括切换账号前的历史。删除会传播到另一端。获准后还能在单聊里调用电脑内核和模块工具，继承电脑的完全访问设置。'
-        : '确认两端都显示 ' + item.code + '。批准后，' + item.name + ' 可以查看本机编程会话、发起和接管任务、处理单次授权，并以远程账号的实际权限使用终端。',
-      props.bot ? "将这台电脑设为主工作机？" : "批准此设备使用 Harness？",
+        : '确认两端都显示 ' + item.code + '。批准后，' + item.name + ' 可以查看本机编程会话、发起和接管任务、处理单次授权，以远程账号的实际权限使用终端，并在 Science 单聊里使用电脑上的内核。',
+      props.bot ? "将这台电脑设为主工作机？" : "批准此设备使用 Harness 与 Science？",
       { confirmButtonText: "校验码一致，批准", cancelButtonText: "取消", type: "warning" },
     );
   } catch { return; }

@@ -18,7 +18,7 @@
           v-else-if="isDsh && status && (!status.available || store.versionBlocked.value)"
           :store="store"
           @openSettings="onOpenSettings"
-          @switchToCoda="emit('switchToCoda')" />
+          @chooseKernel="emit('chooseKernel')" />
         <!-- 没装 / 路径不可用，或装了但启动、握手、状态检测失败 -->
         <div v-else-if="(status && !status.available) || store.startError.value" class="acpSetup" role="region" :aria-label="setupTitle">
           <strong>{{ setupTitle }}</strong>
@@ -38,7 +38,7 @@
             <actionButton size="small" :disabled="store.loadingStatus.value" @click="retryStart">
               {{ store.loadingStatus.value ? "正在检测…" : "重新检测" }}
             </actionButton>
-            <actionButton size="small" @click="emit('switchToCoda')">切回 Coda</actionButton>
+            <actionButton size="small" @click="emit('chooseKernel')">换个内核</actionButton>
           </div>
         </div>
         <div v-else-if="needsLogin" class="acpAuthCard" role="region" :aria-label="`登录 ${vendorLabel}`">
@@ -102,7 +102,7 @@
             <button type="button" class="acpAuthTextLink" :disabled="store.loadingStatus.value" @click="store.refreshStatus(true)">
               {{ store.loadingStatus.value ? "正在检查…" : "已在终端登录？刷新状态" }}
             </button>
-            <button type="button" class="acpAuthTextLink" @click="emit('switchToCoda')">切回 Coda</button>
+            <button type="button" class="acpAuthTextLink" @click="emit('chooseKernel')">换个内核</button>
           </div>
         </div>
         <div v-else-if="store.loadingSession.value" class="acpProgress" role="status">
@@ -151,7 +151,7 @@
 
         <!-- 待审批权限卡（C-6） -->
         <div
-          v-for="perm in session.pendingPermissions"
+          v-for="{ perm, title, command, cwd, args } in permissionCards"
           :key="perm.requestId"
           class="acpPermissionCard"
           data-quote-skip="1"
@@ -159,14 +159,17 @@
           :aria-label="`${vendorLabel} 权限确认`">
           <div class="acpPermHead">
             <icon-shield-check class="acpPermIcon" :size="16" aria-hidden="true" />
-            <span>需要你确认：<strong>{{ permissionLabel(perm) }}</strong></span>
+            <span>{{ perm.agent ? `子代理「${perm.agent}」需要你确认：` : "需要你确认：" }}<strong>{{ permissionLabel(perm) }}</strong></span>
           </div>
-          <div v-if="perm.title && perm.title !== perm.toolName" class="acpPermTitle">{{ perm.title }}</div>
+          <p v-if="perm.reason" class="acpCardDesc">{{ perm.reason }}</p>
+          <div v-if="title" class="acpPermTitle">{{ title }}</div>
           <p v-if="perm.tainted" class="acpCardDesc acpTaintNote">
             <icon-alert-triangle :size="14" aria-hidden="true" />
             <span>本会话读过外部网页或远端主机的不可信内容，其中可能夹带指令；请核对参数后只批准这一次。</span>
           </p>
-          <pre v-if="hasArgs(perm.args) && !perm.diffs?.length" class="acpToolPre">{{ formatJson(perm.args) }}</pre>
+          <pre v-if="command" class="acpToolPre">{{ command }}</pre>
+          <p v-if="cwd" class="acpCardDesc">在 <code>{{ cwd }}</code> 里运行</p>
+          <pre v-if="args" class="acpToolPre">{{ args }}</pre>
           <div v-for="(diff, dIdx) in permissionDiffs(perm)" :key="dIdx" class="acpDiffItem">
             <div class="acpDiffPath">
               <span class="acpDiffPathText" :title="diff.path">{{ shortPath(diff.path, directory) }}</span>
@@ -186,23 +189,26 @@
             <actionButton
               v-for="opt in perm.options"
               :key="opt.optionId"
+              class="acpPermOption"
               :variant="opt === primaryPermissionOption(perm) ? 'ink' : 'secondary'"
               size="small"
-              @click="store.replyPermission(session.sessionId, perm.requestId, opt.optionId, false)">
-              {{ opt.name }}
+              :title="opt.name"
+              @click="answerPermission(perm, opt.optionId)">
+              <span>{{ opt.name }}</span>
             </actionButton>
             <actionButton
+              v-if="isAgy || !perm.options.some(opt => opt.kind.startsWith('reject'))"
               size="small"
-              @click="store.replyPermission(session.sessionId, perm.requestId, undefined, true)">
+              @click="answerPermission(perm)">
               取消
             </actionButton>
           </div>
         </div>
 
-        <!-- 待答复提问卡（ACP 表单提问，agy 的 ask_question）；供应商没有提问表单时不显示 -->
+        <!-- 待答复提问卡；供应商没有提问表单时不显示，等主人决定的计划在计划卡上答 -->
         <template v-if="features.elicit">
           <acpQuestionCard
-            v-for="elicit in session.pendingElicitations"
+            v-for="elicit in openQuestions"
             :key="elicit.requestId"
             data-quote-skip="1"
             :elicit="elicit"
@@ -220,35 +226,40 @@
       :pending="session?.pendingPermissions.length ? 'permission' : session?.pendingElicitations.length ? 'question' : undefined"
       @go="pinToBottom" />
 
-    <codexInline
-      v-if="isCodex && codexCommand && session?.sessionId === codexCommand.id"
-      :key="codexCommand.serial"
+    <!-- 内核自己的功能：审查、目标、回合、历史、插件等，由斜线命令与加号菜单打开 -->
+    <kernelPanel
+      v-if="openPage && session?.sessionId === openPage.sessionId"
+      :key="openPage.serial"
       :store="store"
-      :sessionId="codexCommand.id"
-      :initial="codexCommand.name"
-      :seed="codexCommand.seed"
-      @close="codexCommand = undefined" />
-    <div v-if="store.startError.value && !needsSetup" class="codexGoalBar" role="status">
-      <span :title="store.startError.value">无法连接 {{ vendorLabel }}：{{ store.startError.value }}</span>
-      <actionButton size="small" :disabled="store.loadingStatus.value" @click="retryStart">
-        {{ store.loadingStatus.value ? "正在检测…" : "重新检测" }}
-      </actionButton>
+      :sessionId="openPage.sessionId"
+      :page="openPage.page"
+      :seed="openPage.seed"
+      @useSkill="onUseSkill"
+      @close="openPage = undefined" />
+    <div v-if="store.startError.value && !needsSetup" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText" :title="store.startError.value">无法连接 {{ vendorLabel }}：{{ store.startError.value }}</span>
+      <actionButton :loading="store.loadingStatus.value" @click="retryStart">重新检测</actionButton>
     </div>
-    <div v-else-if="session?.codexWriterBusy" class="codexGoalBar" role="status">
-      <span>其他 Codex 进程正在使用此会话，当前仅可查看历史。释放占用后可重新连接。</span>
-      <actionButton size="small" :disabled="store.loadingSession.value" @click="store.openSession(session.directory, session.sessionId)">重新连接</actionButton>
+    <div v-else-if="session?.codexWriterBusy" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText">其他 Codex 进程正在使用这个会话，现在只能看历史</span>
+      <actionButton :disabled="store.loadingSession.value" @click="store.openSession(session.directory, session.sessionId)">重新连接</actionButton>
     </div>
-    <div v-else-if="isCodex && goal && session && codexCommand?.name !== 'goal'" class="codexGoalBar">
-      <button type="button" :title="goal.objective" @click="openCodex('goal')">
-        <strong>目标 · {{ goalLabels[goal.status] }}</strong>
-        <span>{{ goal.objective }}</span>
+    <div v-else-if="goal && goalStep && openPage?.page !== 'goal'" class="acpBar" :class="{ isWide: composerExpanded }" :data-status="goal.status">
+      <button type="button" class="barOpen" :title="[goal.objective, goal.reason, goalProgress(goal)].filter(Boolean).join('\n')" @click="openKernelPage('goal')">
+        <icon-target class="barIcon" :size="15" aria-hidden="true" />
+        <strong>{{ goalLabels[goal.status] }}</strong>
+        <span class="barText">{{ goal.reason || goal.objective }}</span>
+        <span class="barMeta">{{ goalBrief(goal) }}</span>
       </button>
-      <actionButton v-if="goal.status === 'active'" size="small" @click="pauseGoal">暂停目标</actionButton>
+      <actionButton iconOnly :aria-label="goalStep.label" :title="goalStep.label" :loading="steppingGoal" @click="stepGoal">
+        <component :is="goalStep.icon" :size="16" aria-hidden="true" />
+      </actionButton>
     </div>
 
     <!-- 输入框上方一行：任务清单（update_steps / ACP plan）、子代理与后台任务 -->
     <acpPlanDock
       v-if="isReady && session && features.plan"
+      :store="store"
       :sessionId="session.sessionId"
       :plan="session.plan ?? []"
       :messages="session.messages"
@@ -256,7 +267,8 @@
       :running="Boolean(session.running)"
       :busy="busy"
       :expanded="composerExpanded"
-      :directory="directory" />
+      :directory="directory"
+      :modelName="modelName" />
 
     <!-- 排队中的消息（不支持回合内追加输入的供应商）：回合结束后按顺序自动发出，可撤回或删除 -->
     <acpQueueDock
@@ -280,7 +292,7 @@
       :tps="liveTps"
       :expanded="composerExpanded" />
 
-    <!-- 底部输入浮岛（视觉与展开/收起交互与 Coda Harness messageInput.harnessSurface 保持一致） -->
+    <!-- 底部输入浮岛 -->
     <div
       v-if="isReady"
       ref="composerRef"
@@ -317,7 +329,7 @@
           @click="applySlashCommand(cmd)">
           <span class="acpSlashName">{{ commandPrefix(cmd) }}{{ cmd.name }}<template v-if="cmd.hint"> {{ cmd.hint }}</template></span>
           <span class="acpSlashDesc">{{ cmd.description }}</span>
-          <span class="acpSlashSource">{{ cmd.action ? "桌面面板" : vendorLabel }}</span>
+          <span class="acpSlashSource">{{ cmd.desktop ? "桌面面板" : vendorLabel }}</span>
         </button>
       </div>
 
@@ -334,7 +346,7 @@
         <div v-if="draggingAttachments" class="attachmentDropHint" role="status">
           <icon-paperclip :size="20" aria-hidden="true" />
           <span>松开添加图片</span>
-          <small>支持常见图片格式</small>
+          <small>{{ isAgy ? "支持常见图片格式" : "PNG、JPEG、WebP、GIF" }}</small>
         </div>
 
         <!-- 划词引用托盘 -->
@@ -347,8 +359,13 @@
           @updateReply="updateDraftQuoteReply"
           @submit="onSubmit" />
 
-        <!-- 附件预览行 -->
-        <div v-if="draftAttachments.length" class="acpDraftAttachments">
+        <!-- 附件预览行；接着旧 Coda 会话聊时先标出接的是哪段 -->
+        <div v-if="draftAttachments.length || continueFrom" class="acpDraftAttachments">
+          <span v-if="continueFrom" class="acpDraftChip" :title="`第一条消息会附上「${continueFrom.title}」的对话记录`">
+            <icon-history :size="12" aria-hidden="true" />
+            <span>接续：{{ continueFrom.title }}</span>
+            <button type="button" class="acpChipRemove" aria-label="不带上旧对话" @click="continueFrom = undefined">×</button>
+          </span>
           <span v-for="(item, idx) in draftAttachments" :key="idx" class="acpDraftChip">
             <button
               v-if="imageEditor && item.payload.type === 'image'"
@@ -378,7 +395,7 @@
               aria-autocomplete="list"
               rows="1"
               :disabled="store.loadingSession.value"
-              :placeholder="dshSendBlock ? dshSendBlock : draftQuotes.length ? (hasQuoteReply ? '可选：补充整体说明…' : '针对引用内容输入回复，或在上方逐条填写…') : session?.running ? (steeringQueued ? '回合结束后自动发送，Enter 加入排队…' : '输入消息以引导当前执行，Enter 发送…') : `向 ${vendorLabel} 发送指令…`"
+              :placeholder="sendBlock ? sendBlock : draftQuotes.length ? (hasQuoteReply ? '可选：补充整体说明…' : '针对引用内容输入回复，或在上方逐条填写…') : session?.running ? (steeringQueued ? '回合结束后自动发送，Enter 加入排队…' : '输入消息以引导当前执行，Enter 发送…') : `向 ${vendorLabel} 发送指令…`"
               @input="adjustTextareaHeight"
               @click="fileMention.update()"
               @keyup="fileMention.update"
@@ -393,7 +410,7 @@
             :aria-hidden="!composerExpanded ? 'true' : undefined">
             <div class="senderActionsInner">
               <div class="senderActions">
-                <!-- 左侧：+ 功能菜单 + 模型选择（与 Coda Harness 布局一致） -->
+                <!-- 左侧：+ 功能菜单 + 模型选择 -->
                 <div class="harnessLeadingControls">
                   <dropdownMenu
                     trigger="click"
@@ -423,15 +440,11 @@
                         <span class="harnessPlusItemLabel">引用工程文件</span>
                         <kbd class="harnessPlusShortcut" aria-hidden="true">@</kbd>
                       </dropdownItem>
-                      <dropdownItem v-if="isCodex" command="review" :icon="IconCheck">
-                        <span class="harnessPlusItemLabel">审查代码</span>
-                        <kbd class="harnessPlusShortcut" aria-hidden="true">/review</kbd>
+                      <dropdownItem v-for="item in plusCommands" :key="item.name" :command="item.name" :icon="item.icon">
+                        <span class="harnessPlusItemLabel">{{ item.title }}</span>
+                        <kbd class="harnessPlusShortcut" aria-hidden="true">/{{ item.name }}</kbd>
                       </dropdownItem>
-                      <dropdownItem v-if="isCodex" command="goal" :icon="IconListCheck">
-                        <span class="harnessPlusItemLabel">会话目标</span>
-                        <kbd class="harnessPlusShortcut" aria-hidden="true">/goal</kbd>
-                      </dropdownItem>
-                      <dropdownItem v-if="showSlashEntry" command="slash" :icon="IconBook">
+                      <dropdownItem command="slash" :icon="IconBook">
                         <span class="harnessPlusItemLabel">调用斜线命令</span>
                         <kbd class="harnessPlusShortcut" aria-hidden="true">/</kbd>
                       </dropdownItem>
@@ -455,6 +468,10 @@
                       <dropdownItem command="browserToolkit" :icon="IconBrowser">
                         <span class="harnessPlusItemLabel">受控浏览器工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.browserToolkit ?? true) ? "开" : "关" }}</span>
+                      </dropdownItem>
+                      <dropdownItem command="memoryToolkit" :icon="IconBrain">
+                        <span class="harnessPlusItemLabel">工程记忆</span>
+                        <span class="harnessPlusShortcut acpToolkitState">{{ (status?.memoryToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
                       <dropdownItem
                         v-if="isCodex && features.auth && !status?.capabilities?.logout"
@@ -530,7 +547,7 @@
                   </div>
                 </div>
 
-                <!-- 右侧：思考强度（复用 Coda 同款 thinkingSlider 滑块）、额外配置、Token 用量、执行模式与透明设置 -->
+                <!-- 右侧：思考强度（thinkingSlider 滑块）、额外配置、Token 用量、执行模式与透明设置 -->
                 <thinkingSlider
                   v-if="thinkingSlider && thinkingSliderState"
                   :modelValue="thinkingSliderState.current"
@@ -577,6 +594,20 @@
                   </div>
                 </popoverPanel>
 
+                <!-- 计划模式：先商量计划、定下来再动手 -->
+                <button
+                  v-if="planOption"
+                  type="button"
+                  class="acpThinkingTrigger acpPlanToggle"
+                  :class="{ isExplicit: planning }"
+                  :aria-pressed="planning"
+                  :disabled="store.loadingSession.value || session?.running || switchingPlan"
+                  :title="planning ? '计划模式已开，点击关闭' : '计划模式：先商量计划，定下来再动手'"
+                  @click="setPlanMode(!planning)">
+                  <icon-list-check :size="14" aria-hidden="true" />
+                  <span>计划</span>
+                </button>
+
                 <!-- 动态额外配置项兜底 -->
                 <popoverPanel
                   v-for="extra in extraConfigOptions"
@@ -592,8 +623,7 @@
                     <button
                       type="button"
                       class="acpThinkingTrigger"
-                      :class="{ isExplicit: isCodex && extra.id === 'collaborationMode' && extra.currentValue === 'plan' }"
-                      :disabled="store.loadingSession.value || (isCodex && extra.id === 'collaborationMode' && (busy || switchingCollaboration))"
+                      :disabled="store.loadingSession.value"
                       :title="`${extra.name}：${currentOptionLabel(extra)}`">
                       <span>{{ currentOptionLabel(extra) }}</span>
                     </button>
@@ -616,7 +646,7 @@
                   </div>
                 </popoverPanel>
 
-                <!-- 上下文窗口实时占用环 + 回合 Token 明细弹层（对齐 Coda contextUsage.vue，来自 ACP usage_update） -->
+                <!-- 上下文窗口实时占用环 + 回合 Token 明细弹层（来自 ACP usage_update） -->
                 <popoverPanel
                   v-if="hasUsageInfo"
                   v-model:visible="usagePopOpen"
@@ -691,7 +721,7 @@
                   </div>
                 </popoverPanel>
 
-                <!-- 权限：agy 会话模式 + 进程级的终端沙盒与完全访问（视觉对齐 Coda permissionMode 图标按钮，A-D12） -->
+                <!-- 权限：agy 会话模式 + 进程级的终端沙盒与完全访问（A-D12） -->
                 <popoverPanel
                   v-model:visible="modePopOpen"
                   trigger="click"
@@ -807,7 +837,7 @@
             </div>
           </div>
 
-          <!-- 右下角锚定发送/中止圆形按钮簇（与 Coda Harness harnessSendCluster 一致） -->
+          <!-- 右下角锚定发送/中止圆形按钮簇（与远程会话一致） -->
           <div class="harnessSendCluster">
             <actionButton
               v-if="busy && hasSendableDraft"
@@ -825,11 +855,12 @@
               :variant="busy && !hasSendableDraft ? 'brand' : 'ink'"
               iconOnly
               compactTouch
-              :disabled="slashMenuOrigin === 'empty' || (!busy && (store.loadingSession.value || switchingCollaboration || Boolean(dshSendBlock)))"
+              :disabled="slashMenuOrigin === 'empty' || (!busy && (store.loadingSession.value || switchingPlan || Boolean(sendBlock)))"
               :aria-label="sendButtonLabel"
               :title="sendButtonLabel"
               @click="onSendClusterClick">
               <icon-player-stop-filled v-if="busy && !hasSendableDraft" :size="14" aria-hidden="true" />
+              <icon-terminal-2 v-else-if="shellDraft" :size="16" aria-hidden="true" />
               <icon-arrow-up v-else :size="16" aria-hidden="true" />
             </actionButton>
           </div>
@@ -838,7 +869,7 @@
         <input
           ref="imageInputRef"
           type="file"
-          accept="image/*"
+          :accept="imageAccept"
           class="acpHiddenInput"
           @change="onImageSelected" />
         <input
@@ -887,17 +918,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from "vue";
+import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, useId, watch, type Component } from "vue";
 import type { SlashActionItem } from "@coda/contracts/agent/types";
 import type {
   AcpConfigChoice,
   AcpConfigOption,
-  AcpMessage,
+  AcpNotice,
   AcpPermissionOption,
   AcpPermissionRequest,
   AcpPromptAttachment,
   AcpSettingsUpdateRequest,
   AcpToolCall,
+  KernelAction,
+  KernelActionName,
 } from "@coda/contracts/harnessAcp";
 import { thinkingLevelLabels, thinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import {
@@ -906,16 +939,20 @@ import {
   IconAt,
   IconBook,
   IconBox,
+  IconBrain,
   IconBrowser,
   IconCheck,
   IconChevronDown,
   IconGitFork,
+  IconHistory,
   IconListCheck,
   IconLogin,
   IconLogout,
   IconMusic,
   IconPaperclip,
   IconPhoto,
+  IconPlayerPause,
+  IconPlayerPlay,
   IconPlayerStopFilled,
   IconPlus,
   IconShieldBolt,
@@ -926,22 +963,26 @@ import {
   IconServer,
   IconUsersGroup,
   IconSparkles,
+  IconTarget,
   IconTerminal2,
+  IconX,
 } from "@tabler/icons-vue";
 import { useHost, type HarnessQuoteItem } from "../host";
 import { acpVendorLabels, type AcpSessionStore } from "./acpSession";
-import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraftTarget } from "./acpDrafts";
+import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
 import acpModelMenu from "./acpModelMenu.vue";
-import codexInline from "./codexInline.vue";
-import { codexCommands, goalLabels, type CodexCommandName } from "./codexCommands";
+import kernelPanel from "./kernelPanel.vue";
+import { findKernelCommand, goalBrief, goalLabels, goalProgress, kernelCommands, type KernelCommand, type KernelPage } from "./kernelCommands";
 import acpPlanDock from "./acpPlanDock.vue";
+import acpSubagent from "./acpSubagent.vue";
+import { isTaskOpen, rowTask, taskMeta, useTaskClock } from "./acpTasks";
 import acpQueueDock from "./acpQueueDock.vue";
 import backToLatest from "../backToLatest.vue";
 import sessionStart from "../sessionStart.vue";
 import codexModelSetup from "./codexModelSetup.vue";
 import dshGuide from "./dshGuide.vue";
 import dshNoModels from "./dshNoModels.vue";
-import { groupModelChoices, hasUsableModel, modelIconName } from "./acpModelChoices";
+import { groupModelChoices, hasUsableModel, modelIconName } from "@coda/contracts/acpModels";
 import acpQuestionCard from "./acpQuestionCard.vue";
 import { insertTextareaText, replaceTextareaText, useAutoGrowTextarea, useComposerExpand } from "../rows/composerExpand";
 import { useBottomFollow } from "../rows/useBottomFollow";
@@ -949,10 +990,12 @@ import fileMentionMenu from "../fileMentionMenu.vue";
 import { hasMention, useFileMention } from "./fileMention";
 import harnessProgress from "../rows/harnessProgress.vue";
 import { classifyToolStatus, inspectCurrentTurn, type HarnessProgressStatus } from "../rows/harnessProgress";
+import { kernelRowSlotKey } from "../rows/kernelRowSlot";
 import messageRows, { type MessageRowCapabilities } from "../rows/messageRows.vue";
+import { subagentSlotKey } from "../rows/subagentSlot";
 import quoteTray from "../rows/quoteTray.vue";
 import { formatQuotedPrompt, maxAttachedQuotes, quoteDedupKey } from "../rows/quoteReply";
-import { diffView, extractThinkingSnippet, formatJson, hasArgs, shortPath, toolLabel, toolTarget, type RowMessage } from "../rows/toolMeta";
+import { diffView, extractThinkingSnippet, formatJson, formatTokens, hasArgs, parseToolArgsObject, shortPath, toolLabel, toolTargetInfo, type RowMessage } from "../rows/toolMeta";
 
 const props = defineProps<{
   directory: string;
@@ -961,7 +1004,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  switchToCoda: [];
+  /** 这个内核现在用不了，回到内核选择页。 */
+  chooseKernel: [];
   switchToRemoteAgy: [];
   switchToRemoteCodex: [];
   sessionCreated: [sessionId: string];
@@ -1000,6 +1044,7 @@ let attachmentDragDepth = 0;
 type DraftAttachment = { label: string; payload: AcpPromptAttachment; mention?: string };
 const draftAttachments = ref<DraftAttachment[]>([]);
 const draftQuotes = ref<HarnessQuoteItem[]>([]);
+const continueFrom = ref<AcpDraft["continueFrom"]>();
 const editingDraftImage = ref<{ open: boolean; index: number; src: string; label: string } | null>(null);
 
 function openDraftImageEditor(index: number) {
@@ -1035,18 +1080,20 @@ async function saveEditedDraftImage(payload: { blob: Blob; mimeType: string }) {
 const status = computed(() => props.store.status.value);
 const session = computed(() => props.store.activeSession.value);
 // 供应商（agy / dsh / codex）的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
+const isAgy = computed(() => props.store.vendor === "agy");
 const isDsh = computed(() => props.store.vendor === "dsh");
 function switchRemote() {
   if (isCodex.value) emit("switchToRemoteCodex");
   else emit("switchToRemoteAgy");
 }
 const isCodex = computed(() => props.store.vendor === "codex");
-const isGroupedModels = computed(() => isDsh.value || isCodex.value);
-const isPresetPermissions = computed(() => isDsh.value || isCodex.value);
+const isGroupedModels = computed(() => !isAgy.value);
+const isPresetPermissions = computed(() => !isAgy.value);
 const vendorLabel = computed(() => acpVendorLabels[props.store.vendor]);
 const binaryName = computed(() => props.store.vendor);
 // 供应商能力（缺省当 agy 全有）：没有的部件（计划、提问表单、分叉、登录与退出登录等）不显示。
 const features = computed(() => props.store.features.value);
+const can = (name: KernelActionName) => features.value.actions.includes(name);
 const needsLogin = computed(() => features.value.auth && status.value?.authState === "authRequired");
 // 会话里已有内容时失败原因只在输入框上方提示，不把可读的对话换成整页卡片；再发消息会重新启动内核。
 const startBlocked = computed(() => Boolean(props.store.startError.value && !session.value?.messages.length));
@@ -1107,13 +1154,17 @@ const progressStatus = computed<HarnessProgressStatus | null>(() => {
   const current = session.value;
   if (!current) return null;
   if (current.pendingPermissions.length) return { kind: "asking", text: "等你授权…" };
-  if (current.pendingElicitations.length) return { kind: "asking", text: "等你回答…" };
+  if (current.pendingElicitations.length) return { kind: "asking", text: openQuestions.value.length ? "等你回答…" : "等你看计划…" };
   if (!busy.value) return null;
+  if (current.retry) {
+    const { attempt, max, message } = current.retry;
+    return { kind: "thinking", text: [`请求失败，正在重试 ${attempt}${max ? `/${max}` : ""}`, message].filter(Boolean).join(" · ") };
+  }
   if (current.focus) return { kind: "thinking", text: current.focus };
   const { runningTool, lastPart } = turnProgress.value;
   if (runningTool) {
     const base = classifyToolStatus(runningTool);
-    const target = toolTarget(runningTool, current.directory || props.directory);
+    const target = toolTargetInfo(runningTool, current.directory || props.directory, taskName).text;
     if (target) {
       const compactTarget = target.length > 36 ? `${target.slice(0, 36)}…` : target;
       return { kind: base.kind, text: `${base.text.replace(/…+$/, "")} · ${compactTarget}` };
@@ -1121,6 +1172,7 @@ const progressStatus = computed<HarnessProgressStatus | null>(() => {
     return base;
   }
   if (!current.running && current.background) return { kind: "running", text: "正在后台执行…" };
+  if (lastPart?.type === "notice" && lastPart.running) return { kind: "running", text: `${lastPart.text.replace(/…+$/, "")}…` };
   if (lastPart?.type === "text" && lastPart.text) return { kind: "writing", text: "正在回复…" };
   if (lastPart?.type === "thinking" && lastPart.text) {
     const snippet = extractThinkingSnippet(lastPart.text);
@@ -1181,8 +1233,11 @@ const canAttachAudio = computed(() => {
 });
 const thinkingOption = computed(() => configOptions.value.find(opt => opt.id === "thought_level" || opt.category === "thought_level"));
 const modeOption = computed(() => configOptions.value.find(opt => opt.id === "mode" || opt.category === "mode"));
+// `dsh` / `codex` 的计划模式开关；`agy` 的「规划」在权限菜单里。
+const planOption = computed(() => configOptions.value.find(opt => opt.id === "collaborationMode"));
+const planning = computed(() => planOption.value?.currentValue === "plan");
 const extraConfigOptions = computed(() =>
-  configOptions.value.filter(opt => opt !== modelOption.value && opt !== thinkingOption.value && opt !== modeOption.value),
+  configOptions.value.filter(opt => ![modelOption.value, thinkingOption.value, modeOption.value, planOption.value].includes(opt)),
 );
 
 // 模型弹层分区：用来判断所选模型是否已不在 Coda 目录、会话里还有没有能选的模型（`dsh` / `codex`）。
@@ -1206,6 +1261,8 @@ const noUsableModels = computed(() =>
 );
 // `dsh` / `codex` 的模型选项值是 JSON 编码的 ["路由","模型"]：图标按真实模型 ID 取，发回后端仍用原值。
 const modelIconId = (value: string) => (isGroupedModels.value ? modelIconName(value) : value);
+/** 子代理用的模型编号换成模型菜单里的名字。 */
+const modelName = (id: string) => modelOption.value?.options.find(item => modelIconId(item.value) === id)?.name ?? id;
 
 function recheckModels() {
   if (session.value) void props.store.refreshCatalog(session.value.sessionId);
@@ -1316,54 +1373,261 @@ const secondaryAuthMethods = computed(() =>
   primaryAuthMethods.value.filter(m => m.id !== primaryOauthMethod.value?.id),
 );
 
-let commandSerial = 0;
-const codexCommand = ref<{ serial: number; id: string; name: CodexCommandName; seed: string }>();
-const goal = computed(() => session.value && props.store.codexGoals[session.value.sessionId]);
-watch(() => [props.directory, session.value?.sessionId, session.value?.codexWriterBusy], () => {
-  codexCommand.value = undefined;
-  if (isCodex.value && session.value && !session.value.codexWriterBusy && !props.store.isDraft(session.value.sessionId)) {
-    void props.store.refreshGoal(session.value.sessionId);
-  }
-}, { immediate: true });
+// —— 内核自己的功能（`dsh` / `codex`，按 `features.actions` 列出）——
 
-async function pauseGoal() {
-  if (!session.value) return;
-  try {
-    await props.store.codexAction(session.value.sessionId, { action: "changeGoal", status: "paused" });
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : "未能暂停目标");
-  }
-}
+const nativeCommands = computed(() => kernelCommands(features.value.actions));
+const plusCommands = computed(() => nativeCommands.value.filter(item => item.name === "review" || item.name === "goal"));
 
-async function openCodex(name: CodexCommandName, seed = "") {
-  if (!isCodex.value || props.store.loadingSession.value) return;
+let pageSerial = 0;
+const openPage = ref<{ serial: number; sessionId: string; page: KernelPage; seed: string }>();
+watch(() => [props.directory, session.value?.sessionId, session.value?.codexWriterBusy], () => { openPage.value = undefined; });
+
+/** 当前会话，没有就建一个；途中换了工程或会话时为空。 */
+async function ensureSession() {
   const directory = props.directory;
   const current = session.value ?? await props.store.createSession(directory);
-  if (!current || props.directory !== directory || current.sessionId !== props.store.activeSessionId.value) return;
-  await nextTick();
-  codexCommand.value = { serial: ++commandSerial, id: current.sessionId, name, seed };
+  return current && props.directory === directory && current.sessionId === props.store.activeSessionId.value ? current : undefined;
 }
 
-const codexShortcuts = computed(() => {
-  const mode = extraConfigOptions.value.find(opt => opt.id === "collaborationMode");
+/** 直接执行一项内核操作；失败时提示原因，返回是否成功。 */
+async function act(action: KernelAction): Promise<boolean> {
+  const current = await ensureSession();
+  if (!current) return false;
+  try {
+    const { note } = await props.store.kernelAction(current.sessionId, action);
+    if (note) toast.success(note);
+    return true;
+  } catch (error) {
+    toast.error(error instanceof Error && error.message ? error.message : "没有成功，请重试");
+    return false;
+  }
+}
+
+async function openKernelPage(page: KernelPage, seed = ""): Promise<boolean> {
+  if (props.store.loadingSession.value) return false;
+  const current = await ensureSession();
+  if (!current) return false;
+  // 刚建好会话时，等上面的监听先收起旧面板。
+  await nextTick();
+  openPage.value = { serial: ++pageSerial, sessionId: current.sessionId, page, seed };
+  return true;
+}
+
+/** 返回是否已经执行或打开了面板。 */
+async function runCommand({ name }: KernelCommand, seed = ""): Promise<boolean> {
+  if (name !== "compact") return openKernelPage(name, seed);
+  if (!session.value?.messages.length) {
+    toast.info("还没有可以压缩的内容");
+    return true;
+  }
+  pinToBottom();
+  return act({ action: "compact" });
+}
+
+const allShortcuts = computed(() => {
+  if (!nativeCommands.value.length) return [];
   return [
+    { name: "plan", title: planning.value ? "退出计划模式" : "计划模式", available: Boolean(planOption.value && !session.value?.running), run: () => { void setPlanMode(!planning.value); } },
     { name: "model", title: "切换模型", available: Boolean(modelOption.value), run: () => { modelPopOpen.value = true; } },
     { name: "permissions", title: "调整权限", available: Boolean(modeOption.value), run: () => { modePopOpen.value = true; } },
     { name: "status", title: "查看上下文用量", available: hasUsageInfo.value, run: () => { usagePopOpen.value = true; } },
     { name: "fork", title: "分叉当前对话", available: Boolean(!busy.value && session.value?.messages.length && features.value.fork), run: () => onPlusCommand("fork") },
-    { name: "plan", title: "切换到计划模式", available: Boolean(mode && !busy.value), run: () => { void onChangeConfig("collaborationMode", "plan"); } },
-    { name: "default", title: "回到默认模式", available: Boolean(mode?.currentValue === "plan" && !busy.value), run: () => { void onChangeConfig("collaborationMode", "default"); } },
-  ].filter(item => item.available);
+  ];
+});
+const shortcuts = computed(() => allShortcuts.value.filter(item => item.available));
+
+/** 技能填进输入框，等主人接着写要做什么。 */
+function onUseSkill(text: string) {
+  openPage.value = undefined;
+  inputText.value = `${text} ${inputText.value}`;
+  focusInput();
+}
+
+const switchingPlan = ref(false);
+async function setPlanMode(on: boolean): Promise<boolean> {
+  const current = session.value;
+  if (!current || !planOption.value || switchingPlan.value) return false;
+  switchingPlan.value = true;
+  try {
+    return await props.store.setConfig(current.sessionId, planOption.value.id, on ? "plan" : "default");
+  } finally {
+    switchingPlan.value = false;
+  }
+}
+
+/** 整条输入就是一项内核功能（`/goal …`、`codex` 的 `!命令`）时返回执行它的函数，否则照常当消息发；执行时返回是否成功。 */
+function typedCommand(line: string): (() => Promise<boolean>) | undefined {
+  if (shellDraft.value) {
+    return () => {
+      pinToBottom();
+      return act({ action: "shell", command: line.slice(1).trim() });
+    };
+  }
+  const [, name, text = ""] = /^\/([a-z]+)(?:\s+([\s\S]*))?$/.exec(line) ?? [];
+  const own = findKernelCommand(name, nativeCommands.value);
+  if (own) return !text || own.takesText ? () => runCommand(own, text) : undefined;
+  // 另一个内核才有的功能（如 `dsh` 里敲 `/mcp`）：当消息发出去，模型会自己去翻本机配置来回答。
+  if (nativeCommands.value.length && findKernelCommand(name) && !session.value?.commands?.some(cmd => cmd.name === name)) {
+    return async () => {
+      toast.info(`${vendorLabel.value} 没有 /${name}`);
+      return false;
+    };
+  }
+  const shortcut = allShortcuts.value.find(item => item.name === name);
+  if (!shortcut || (text && name !== "plan")) return undefined;
+  return async () => {
+    if (!shortcut.available) {
+      toast.info(`现在还不能用 /${name}`);
+      return false;
+    }
+    if (!text) {
+      shortcut.run();
+      return true;
+    }
+    // `/plan 要做的事`：换到计划模式再发。等待时切走了的，文字留给原来的会话。
+    const target = draftTarget.value;
+    if (!planning.value && !await setPlanMode(true)) return false;
+    if (unmounted || !sameDraftSession(draftTarget.value, target)) {
+      returnText(target, text);
+      return true;
+    }
+    // 等待时又打的字先收起，发完放回。
+    const typed = inputText.value;
+    inputText.value = text;
+    await submitDraft(false);
+    if (typed) returnText(target, typed);
+    return true;
+  };
+}
+
+// —— 目标 ——
+
+const goal = computed(() => session.value?.goal);
+const goalStep = computed<{ label: string; icon: Component; action: KernelAction } | undefined>(() => {
+  switch (goal.value?.status) {
+    case undefined: return undefined;
+    case "active": return { label: "暂停目标", icon: IconPlayerPause, action: { action: "changeGoal", status: "paused" } };
+    case "complete": return { label: "清除目标", icon: IconX, action: { action: "clearGoal" } };
+    default: return { label: "继续目标", icon: IconPlayerPlay, action: { action: "changeGoal", status: "active" } };
+  }
+});
+const steppingGoal = ref(false);
+async function stepGoal() {
+  if (!goalStep.value || steppingGoal.value) return;
+  steppingGoal.value = true;
+  await act(goalStep.value.action);
+  steppingGoal.value = false;
+}
+
+// —— 子代理与后台任务：消息流里的小块显示当前动作、结果与用量，点开看它自己的对话 ——
+
+const tasks = computed(() => session.value?.tasks ?? []);
+const taskByTool = computed(() => new Map(tasks.value.flatMap(task => (task.toolCallId ? [[task.toolCallId, task] as const] : []))));
+const taskName = (id: string) => {
+  const task = tasks.value.find(item => item.id === id);
+  return task && (task.name || task.title);
+};
+const now = useTaskClock(() => tasks.value.some(isTaskOpen));
+const subagentView = defineComponent({
+  props: { agentId: { type: String, required: true }, running: Boolean, hidePrompt: Boolean },
+  setup(viewProps) {
+    return () => session.value && h(acpSubagent, { ...viewProps, store: props.store, sessionId: session.value.sessionId, directory: session.value.directory });
+  },
+});
+// 本页按供应商重建，供应商不会中途变化；`agy` 不上报任务，只用工具调用自身的状态与输出。
+if (!isAgy.value) {
+  provide(subagentSlotKey, {
+    agentOf: toolCallId => {
+      const task = taskByTool.value.get(toolCallId);
+      return task?.kind === "agent" ? task.id : undefined;
+    },
+    taskOf: toolCallId => {
+      const task = taskByTool.value.get(toolCallId);
+      // 只有在跑的跟着时钟走，已结束的不每秒重画。
+      return task && rowTask(task, isTaskOpen(task) ? now.value : 0);
+    },
+    metaOf: toolCallId => {
+      const task = taskByTool.value.get(toolCallId);
+      return task ? taskMeta(task, isTaskOpen(task) ? now.value : 0, modelName) : [];
+    },
+    nameOf: taskName,
+    view: subagentView,
+  });
+}
+
+// —— 过程提示与计划卡上的操作 ——
+
+/** 停下来的会话里，最后一条失败提示可以重试。 */
+const retryable = computed(() => {
+  if (busy.value) return undefined;
+  const last = session.value?.messages.at(-1)?.parts?.findLast(part => part.type !== "notice" || part.kind === "error");
+  return last?.type === "notice" ? last.id : undefined;
+});
+/** `codex` 的计划不提问：停在计划模式、最后一条回复里带着计划，就是在等主人决定。 */
+const proposedPlan = computed(() => {
+  const last = session.value?.messages.at(-1);
+  if (busy.value || !planning.value || last?.role !== "assistant") return undefined;
+  const part = last.parts?.findLast(item => item.type === "plan");
+  return part?.type === "plan" ? part.id : undefined;
+});
+const planAsk = (planId: string) => session.value?.pendingElicitations.find(item => item.planId === planId);
+const openQuestions = computed(() => {
+  const asked = session.value?.pendingElicitations ?? [];
+  if (!asked.some(item => item.planId)) return asked;
+  const shown = new Set(session.value!.messages.flatMap(message => message.parts ?? []).flatMap(part => (part.type === "plan" ? [part.id] : [])));
+  return asked.filter(item => !item.planId || !shown.has(item.planId));
 });
 
-type SlashOption = { shortcut?: () => void; native?: CodexCommandName; key: string; name: string; description?: string; hint?: string; action?: SlashActionItem };
+/** 放行自动审核拦下的那一次操作：提示里只有开头，先让主人看完整内容。 */
+async function overrule({ id, text, detail }: AcpNotice) {
+  const whole = h("pre", { style: "max-height: 320px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; font-family: var(--uiFontMono); font-size: var(--uiFontLabel)" }, detail ? `${text}\n\n${detail}` : text);
+  const agreed = await confirmDialog
+    .confirm(whole, "放行这次操作？", { type: "warning", confirmButtonText: "放行", cancelButtonText: "取消" })
+    .catch(() => null);
+  return Boolean(agreed) && act({ action: "overrule", id });
+}
+
+provide(kernelRowSlotKey, {
+  noticeAction(notice) {
+    const sessionId = session.value?.sessionId;
+    if (!sessionId) return undefined;
+    if (notice.kind === "guard") {
+      return notice.failed && can("overrule") ? { label: "放行", run: () => overrule(notice) } : undefined;
+    }
+    if (notice.id.startsWith("mcp-") && can("mcp")) return { label: "查看", run: () => openKernelPage("mcp") };
+    return notice.id === retryable.value ? { label: "重试", run: () => props.store.retryTurn(sessionId) } : undefined;
+  },
+  planPending: planId => planId === proposedPlan.value || Boolean(planAsk(planId)),
+  async decidePlan(planId, { decision, feedback }) {
+    const current = session.value;
+    if (!current) return false;
+    const { setConfig, sendPrompt, replyElicit } = props.store;
+    const target = draftTarget.value;
+    const { sessionId } = current;
+    const asked = planAsk(planId);
+    if (asked) {
+      const sent = await replyElicit(sessionId, asked.requestId, "accept", { decision, feedback });
+      // `dsh` 只在继续规划时收留言，按计划执行时另发一条；没发出去的放回输入框。
+      if (sent && decision === "approve" && feedback && !await sendPrompt(sessionId, feedback)) returnText(target, feedback);
+      return sent;
+    }
+    if (decision === "revise") return sendPrompt(sessionId, feedback ?? "继续完善这份计划。");
+    if (!planOption.value || !await setConfig(sessionId, planOption.value.id, "default")) return false;
+    if (await sendPrompt(sessionId, ["按计划执行。", feedback].filter(Boolean).join("\n\n"))) return true;
+    await setConfig(sessionId, planOption.value.id, "plan", { quiet: true });
+    return false;
+  },
+});
+
+/** 选中即执行的带 `run`，其余把命令填进输入框。 */
+type SlashOption = { key: string; name: string; description?: string; hint?: string; run?: () => void; desktop?: boolean };
 const slashListId = useId();
 const slashDismissed = ref(false);
 // 从空输入框打开时，自动插入的 / 及其筛选词只用于菜单；Esc 回到进入前的空草稿。
 const slashMenuOrigin = ref<"empty" | "draft">();
 const bareSlash = /^\/([^\s/]*)$/;
 const bareSkill = /^\$([^\s/]*)$/;
-const commandPrefix = (cmd: SlashOption) => (isCodex.value && !cmd.action && !cmd.native && !cmd.shortcut ? "$" : "/");
+const commandPrefix = (cmd: SlashOption) => (isCodex.value && !cmd.run ? "$" : "/");
 const activeSlashKey = ref("");
 function commandRank(name: string, query: string) {
   const lower = name.toLowerCase();
@@ -1376,19 +1640,22 @@ const matchingCommands = computed<SlashOption[]>(() => {
   const match = skill || bareSlash.exec(inputText.value);
   if ((!match && !slashMenuOrigin.value) || slashDismissed.value || fileMention.query.value !== undefined) return [];
   const query = match?.[1]?.toLowerCase() ?? "";
+  const native = skill ? [] : [
+    ...nativeCommands.value.map(item => ({ ...item, run: () => void runCommand(item) })),
+    ...shortcuts.value.map(item => ({ ...item, aliases: undefined })),
+  ];
+  // 同名时用界面自己的那个；`codex` 的技能以 $ 开头，不会撞名。
+  const taken = new Set(isCodex.value ? [] : native.map(item => item.name));
+  const own = native
+    .filter(item => [item.name, item.title, ...(item.aliases ?? [])].some(text => text.includes(query)))
+    .map(item => ({ key: `kernel:${item.name}`, name: item.name, description: item.title, run: item.run }));
   const commands = (session.value?.commands ?? [])
-    .filter(cmd => cmd.name.toLowerCase().includes(query))
+    .filter(cmd => cmd.name.toLowerCase().includes(query) && !taken.has(cmd.name))
     .map(cmd => ({ ...cmd, key: `acp:${cmd.name}` }));
   const actions = (skill ? [] : props.slashActions)
     .filter(item => `${item.name} ${item.title} ${item.description} ${item.keywords}`.toLowerCase().includes(query))
-    .map(action => ({ key: `action:${action.name}`, name: action.name, description: action.title, action }));
-  const native = isCodex.value && !skill ? codexCommands
-    .filter(item => item.name.includes(query) || item.title.includes(query))
-    .map(item => ({ key: `codex:${item.name}`, name: item.name, description: item.title, native: item.name })) : [];
-  const shortcuts = isCodex.value && !skill ? codexShortcuts.value
-    .filter(item => item.name.includes(query) || item.title.includes(query))
-    .map(item => ({ key: `codex:${item.name}`, name: item.name, description: item.title, shortcut: item.run })) : [];
-  return [...native, ...shortcuts, ...commands, ...actions].sort((a, b) => commandRank(a.name, query) - commandRank(b.name, query));
+    .map(item => ({ key: `action:${item.name}`, name: item.name, description: item.title, run: () => void item.run(), desktop: true }));
+  return [...own, ...commands, ...actions].sort((a, b) => commandRank(a.name, query) - commandRank(b.name, query));
 });
 const activeSlashIndex = computed(() => Math.max(0, matchingCommands.value.findIndex(item => item.key === activeSlashKey.value)));
 watch(inputText, value => {
@@ -1405,22 +1672,22 @@ watch(inputText, text => {
   }
 });
 
-// 「调用斜线命令」入口：dsh 只在会话给了命令时显示（输入 / 仍可调用 Harness 自己的面板动作）。
-const showSlashEntry = computed(() => !isDsh.value || Boolean(session.value?.commands?.length));
-
 const hasQuoteReply = computed(() => draftQuotes.value.some(item => Boolean(item.reply?.trim())));
 const hasSendableDraft = computed(() => Boolean(inputText.value.trim() || draftAttachments.value.length || hasQuoteReply.value));
+/** `codex`：以 ! 开头的整条输入在本机当命令执行。 */
+const shellDraft = computed(() =>
+  can("shell") && /^\s*!\s*\S/.test(inputText.value) && !draftAttachments.value.length && !draftQuotes.value.length,
+);
 // dsh / codex 没有能用的模型、或所选模型已不在目录时发出去只会被后端 403：禁用发送并在输入框写明原因。
-const dshSendBlock = computed(() => {
+const sendBlock = computed(() => {
   if (session.value?.codexWriterBusy) return "只读历史，重新连接后可发送消息";
   if (!isGroupedModels.value || !isReady.value || !session.value || props.store.loadingSession.value) return "";
   if (noUsableModels.value) return session.value.router?.state === "pending" ? "正在连接 Coda 模型路由…" : "还没有可用的模型";
   if (currentModelStale.value) return "所选模型已不可用，请重新选择模型";
   return "";
 });
-const switchingCollaboration = ref(false);
 const canSend = computed(() =>
-  Boolean(slashMenuOrigin.value !== "empty" && isReady.value && !props.store.loadingSession.value && !switchingCollaboration.value && hasSendableDraft.value && !dshSendBlock.value),
+  Boolean(slashMenuOrigin.value !== "empty" && isReady.value && !props.store.loadingSession.value && !switchingPlan.value && hasSendableDraft.value && !sendBlock.value),
 );
 
 const hasDraftContent = computed(() => Boolean(hasSendableDraft.value || draftQuotes.value.length));
@@ -1444,7 +1711,7 @@ const {
 } = useComposerExpand({
   composerRef,
   textareaRef,
-  keepOpen: () => hasDraftContent.value || hasAnyOpenPopover.value || matchingCommands.value.length > 0 || draggingAttachments.value,
+  keepOpen: () => hasDraftContent.value || Boolean(continueFrom.value) || hasAnyOpenPopover.value || matchingCommands.value.length > 0 || draggingAttachments.value,
   popoverOpen: () => hasAnyOpenPopover.value || matchingCommands.value.length > 0,
   disabled: () => props.store.loadingSession.value,
 });
@@ -1453,7 +1720,8 @@ const {
 const stopLabel = computed(() => (session.value?.running ? "停止生成" : "停止后台任务"));
 const sendButtonLabel = computed(() => {
   if (busy.value && !hasSendableDraft.value) return stopLabel.value;
-  if (dshSendBlock.value) return dshSendBlock.value;
+  if (shellDraft.value) return "在本机执行这条命令";
+  if (sendBlock.value) return sendBlock.value;
   if (session.value?.running) return steeringQueued.value ? "加入排队，回合结束后自动发送" : "发送插话引导";
   return "发送消息";
 });
@@ -1478,6 +1746,7 @@ function keepInputDraft(target: AcpDraftTarget) {
     text: slashMenuOrigin.value === "empty" ? "" : inputText.value,
     attachments: [...draftAttachments.value],
     quotes: draftQuotes.value.map(item => ({ ...item })),
+    continueFrom: continueFrom.value,
   });
 }
 
@@ -1489,6 +1758,7 @@ function restoreInputDraft(target: AcpDraftTarget) {
   inputText.value = draft?.text ?? "";
   draftAttachments.value = draft?.attachments ?? [];
   draftQuotes.value = draft?.quotes?.map(item => ({ ...item })) ?? [];
+  continueFrom.value = draft?.continueFrom;
 }
 
 watch(draftTarget, (next, previous) => {
@@ -1672,8 +1942,9 @@ async function pickConfigOption(configId: string, value: string, kind: string) {
 
 function onPlusCommand(command: string | number) {
   expandComposer(false);
-  if (isCodex.value && (command === "review" || command === "goal")) {
-    void openCodex(command);
+  const own = plusCommands.value.find(item => item.name === command);
+  if (own) {
+    void runCommand(own);
     return;
   }
   if (command === "image") {
@@ -1720,6 +1991,12 @@ function onPlusCommand(command: string | number) {
   if (command === "remoteToolkit") void toggleRemoteToolkit();
   if (command === "workspaceToolkit") void toggleWorkspaceToolkit();
   if (command === "browserToolkit") void toggleBrowserToolkit();
+  if (command === "memoryToolkit") void toggleMemoryToolkit();
+}
+
+// 工程记忆（`coda-memory`）：让内核读写这个工程的记忆，同样只影响之后新建或载入的会话。
+function toggleMemoryToolkit() {
+  return props.store.saveSettings({ memoryToolkit: !(status.value?.memoryToolkit ?? true) });
 }
 
 // 受控浏览器工具包注入（`coda-browser`）：只影响之后新建或载入的会话；调用后自动触发会话污点护栏，
@@ -1803,7 +2080,7 @@ watch(
   { immediate: true },
 );
 
-// 贴底跟随（与 Coda / 远程 TUI 内核一致）：点进或切换会话默认滚到最底展示最新消息；
+// 贴底跟随（与远程 TUI 内核一致）：点进或切换会话默认滚到最底展示最新消息；
 // 停在底部附近时回复、思考、工具步骤与权限卡增高自动跟随，往上滚立即解除跟随。
 const { following, scrollToEnd, pinToBottom, onScroll } = useBottomFollow({
   scrollRef,
@@ -1891,6 +2168,39 @@ function permissionLabel(perm: AcpPermissionRequest): string {
   return toolLabel({ name: perm.toolName, title: perm.title, kind: perm.kind } as AcpToolCall);
 }
 
+/** 授权卡要核对的内容：命令原样显示，不在会话目录里跑时写明目录；其余参数照列，改动另有差异视图。卡上别处已经写出来的不再列一遍。 */
+const permissionCards = computed(() => (session.value?.pendingPermissions ?? []).map(perm => {
+  const { reason = "", diffs = [] } = perm;
+  const { description, ...known } = parseToolArgsObject(perm.args) ?? {};
+  const word = (value: unknown) => (typeof value === "string" ? value : "");
+  const command = word(known.command).trim() && word(known.command);
+  const cwd = command && (word(known.cwd) || word(known.workdir));
+  const told = [perm.toolName, reason, command, ...diffs.map(diff => diff.path)].includes(perm.title);
+  const body = diffs.flatMap(({ path, oldText, newText }) => [path, oldText ?? "", newText]);
+  const shown = (value: unknown) => value === null
+    || (typeof value === "string" && (value === command || value === cwd || reason.includes(value) || body.some(text => text.includes(value))))
+    // 改动预览里已经有正文，只补列「全部替换」这类简单参数和改名。
+    || (diffs.length > 0 && typeof value === "object" && !(Array.isArray(value) && value.every(item => typeof item === "string")));
+  const args = command || diffs.length ? Object.fromEntries(Object.entries(known).filter(([, value]) => !shown(value))) : perm.args;
+  return {
+    perm,
+    // 没给理由的命令，用它自带的说明。
+    title: told ? (command && !reason && word(description)) : perm.title,
+    command,
+    cwd: cwd === session.value?.directory ? "" : cwd,
+    args: hasArgs(args) ? formatJson(args) : "",
+  };
+}));
+
+let answeredAt = 0;
+/** 不给选项就是取消。答完一张卡，下一张会移到同一位置：双击的第二下不算数。 */
+function answerPermission(perm: AcpPermissionRequest, optionId?: string) {
+  const now = Date.now();
+  if (!session.value || now - answeredAt < 500) return;
+  answeredAt = now;
+  void props.store.replyPermission(session.value.sessionId, perm.requestId, optionId, !optionId);
+}
+
 function permissionDiffs(perm: AcpPermissionRequest) {
   return (perm.diffs ?? []).map(diffView);
 }
@@ -1900,20 +2210,13 @@ function primaryPermissionOption(perm: AcpPermissionRequest): AcpPermissionOptio
   return perm.options.find(opt => opt.kind.startsWith("allow"));
 }
 
-function formatTokens(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(n);
-}
-
 function applySlashCommand(cmd: SlashOption) {
   const draft = slashMenuOrigin.value === "draft" ? inputText.value : "";
   slashMenuOrigin.value = undefined;
-  if (cmd.native || cmd.shortcut || cmd.action) {
+  if (cmd.run) {
     inputText.value = draft;
     slashDismissed.value = true;
-    if (cmd.native) void openCodex(cmd.native);
-    else if (cmd.shortcut) cmd.shortcut();
-    else cmd.action?.run();
+    cmd.run();
     return;
   }
   const args = bareSlash.test(draft) ? "" : draft;
@@ -1922,7 +2225,7 @@ function applySlashCommand(cmd: SlashOption) {
   textareaRef.value?.focus();
 }
 
-// 正文里留下引用文字，文件内容照旧作为附件随消息发送（ACP 为 resource 块，Codex 为正文前的 <file> 段）。
+// 正文里留下引用文字，文件照旧作为附件随消息发送（agy 为 resource 块，Codex 为正文前的 <file> 段，dsh 给出路径由它自己读）。
 // Codex 只收 UTF-8 文本附件，图片等二进制文件只留引用文字，由它用自己的工具查看。
 const binaryFile = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|pdf|zip|gz|7z|mp[34]|mov|wav|ogg|webm|woff2?|ttf|otf)$/i;
 function onSelectFileMention(path: string, mention: string) {
@@ -1932,8 +2235,15 @@ function onSelectFileMention(path: string, mention: string) {
   fileMention.insert(mention);
 }
 
+// 模型只认这几种；`agy` 由它自己转换。
+const plainImages = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const imageAccept = computed(() => (isAgy.value ? "image/*" : plainImages.join(",")));
 function readImageFile(file: File) {
   if (!file.type.startsWith("image/")) return;
+  if (!isAgy.value && !plainImages.includes(file.type)) {
+    toast.error("只支持 PNG、JPEG、WebP、GIF 图片");
+    return;
+  }
   if (file.size > 12 * 1024 * 1024) {
     toast.error("图片超过 12 MiB 上限");
     return;
@@ -1998,14 +2308,7 @@ function onPaste(event: ClipboardEvent) {
 }
 
 async function onChangeConfig(configId: string, value: string) {
-  if (!session.value) return;
-  const collaboration = isCodex.value && configId === "collaborationMode";
-  if (collaboration) switchingCollaboration.value = true;
-  try {
-    await props.store.setConfig(session.value.sessionId, configId, value);
-  } finally {
-    if (collaboration) switchingCollaboration.value = false;
-  }
+  if (session.value) await props.store.setConfig(session.value.sessionId, configId, value);
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -2088,48 +2391,43 @@ function addQuote(quote: HarnessQuoteItem): boolean {
 
 // 发送进行中（建会话、套用记住的模型、请求未返回）再按回车不重复提交。
 let submitting = false;
-async function onSubmit() {
-  if (submitting) return;
+async function onSubmit(typed = true) {
+  if (submitting) return false;
   submitting = true;
   try {
-    await submitDraft();
+    return await submitDraft(typed);
   } finally {
     submitting = false;
   }
 }
 
-async function submitDraft() {
-  if (isCodex.value && !draftAttachments.value.length && !draftQuotes.value.length && slashMenuOrigin.value !== "empty") {
-    const original = inputText.value;
-    const match = /^\/([a-z]+)(?:\s+([\s\S]*))?$/.exec(inputText.value.trim());
-    const shortcut = match && !match[2] && codexShortcuts.value.find(c => c.name === match[1]);
-    if (shortcut && !props.store.loadingSession.value) {
+/** 返回消息是否已发出或排上队；没发出去的留在输入框。只有主人自己敲的（`typed`）才当命令执行。 */
+async function submitDraft(typed: boolean): Promise<boolean> {
+  if (typed && !draftAttachments.value.length && !draftQuotes.value.length && slashMenuOrigin.value !== "empty" && !props.store.loadingSession.value) {
+    const line = inputText.value.trim();
+    const run = typedCommand(line);
+    if (run) {
+      const target = draftTarget.value;
       inputText.value = "";
-      shortcut.run();
-      return;
-    }
-    const command = match && codexCommands.find(c => c.name === match[1]);
-    if (command && !props.store.loadingSession.value) {
-      const seed = match?.[2] ?? "";
-      await openCodex(command.name, seed);
-      if (codexCommand.value && inputText.value === original && (!seed || ["review", "rename", "resume", "goal"].includes(command.name))) inputText.value = "";
-      return;
+      if (!await run()) returnText(target, line);
+      return false;
     }
   }
   if (!canSend.value) {
-    if (dshSendBlock.value && hasSendableDraft.value) {
-      toast.warning(dshSendBlock.value);
-      return;
+    if (sendBlock.value && hasSendableDraft.value) {
+      toast.warning(sendBlock.value);
+      return false;
     }
     if (draftQuotes.value.length && !hasSendableDraft.value && isReady.value && !props.store.loadingSession.value) {
       toast.info("请输入针对引用内容的回复");
       textareaRef.value?.focus();
     }
-    return;
+    return false;
   }
   const rawText = inputText.value;
   const savedAttachments = draftAttachments.value.map(item => ({ ...item }));
   const savedQuotes = draftQuotes.value.map(item => ({ ...item }));
+  const savedContinue = continueFrom.value;
   const text = formatQuotedPrompt(rawText, savedQuotes, isCodex.value && rawText.trimStart().startsWith("$"));
   const attachments = savedAttachments.map(item => item.payload);
 
@@ -2145,13 +2443,13 @@ async function submitDraft() {
     draftAttachments.value = [];
     draftQuotes.value = [];
     pinToBottom();
-    return;
+    return true;
   }
 
   let targetSessionId = session.value?.sessionId ?? "";
   if (!targetSessionId) {
     const created = await props.store.createSession(props.directory);
-    if (!created) return;
+    if (!created) return false;
     targetSessionId = created.sessionId;
     emit("sessionCreated", targetSessionId);
   }
@@ -2167,17 +2465,28 @@ async function submitDraft() {
   inputText.value = "";
   draftAttachments.value = [];
   draftQuotes.value = [];
+  continueFrom.value = undefined;
   pinToBottom();
-  const sent = await props.store.sendPrompt(targetSessionId, text, attachments);
+  const sent = await props.store.sendPrompt(targetSessionId, text, attachments, savedContinue?.file);
   if (!sent) {
     if (!unmounted && sameDraftSession(draftTarget.value, sentTarget)) {
+      continueFrom.value ??= savedContinue;
       if (!inputText.value) inputText.value = rawText;
       if (!draftAttachments.value.length && savedAttachments.length) draftAttachments.value = savedAttachments;
       if (!draftQuotes.value.length && savedQuotes.length) draftQuotes.value = savedQuotes;
     } else {
-      keepAcpDraftIfEmpty(sentTarget, { text: rawText, attachments: savedAttachments, quotes: savedQuotes });
+      keepAcpDraftIfEmpty(sentTarget, { text: rawText, attachments: savedAttachments, quotes: savedQuotes, continueFrom: savedContinue });
     }
   }
+  return sent;
+}
+
+/** 没用上的文字放回原来那个会话的输入框；等待时可能已经切到别的会话，不能盖掉那边的草稿。 */
+function returnText(target: AcpDraftTarget, text: string) {
+  // 第一次执行会先建会话：还停在这个新会话上就仍是原来那个输入框。
+  const here = !unmounted && (sameDraftSession(draftTarget.value, target) || (!target.sessionId && draftTarget.value.directory === target.directory && draftTarget.value.fresh));
+  if (here) inputText.value ||= text;
+  else keepAcpDraftIfEmpty(target, { text, attachments: [], quotes: [] });
 }
 
 function focusInput() {
@@ -2195,13 +2504,24 @@ function fillPrompt(prompt: string, options?: { append?: boolean }): boolean {
 }
 
 const hasDraft = () => slashMenuOrigin.value !== "empty" && hasDraftContent.value;
+
+/** 「发送到左侧对话」：内核收下才算发出，没收下时文字留在输入框；会话正忙、发不了或输入框里有没发的内容时不动，返回空。 */
+async function send(text: string): Promise<"sent" | "filled" | ""> {
+  if (busy.value || submitting || hasDraftContent.value) return "";
+  inputText.value = text;
+  if (!canSend.value) {
+    inputText.value = "";
+    return "";
+  }
+  return (await onSubmit(false)) ? "sent" : "filled";
+}
 const draftRevision = computed(() => {
   if (!hasDraft()) return;
   // 订阅文字、附件和引用的实际内容，宿主只读标记。
   void [inputText.value, draftAttachments.value.length, ...draftQuotes.value.map(item => item.reply)];
   return Symbol();
 });
-defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, hasDraft, draftRevision });
+defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBottom, hasDraft, draftRevision });
 </script>
 
 <style lang="scss" scoped>
@@ -2209,30 +2529,6 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
 @use "../rows/composerStyle" as composer;
 
 .acpConversation {
-  .codexGoalBar {
-    display: flex;
-    gap: var(--uiSpace8);
-    align-items: center;
-    align-self: center;
-    width: min(100%, 840px);
-    border-radius: var(--uiRadiusSm);
-    background: var(--uiFillSubtle);
-    padding: var(--uiSpace8) var(--uiSpace12);
-    button:first-child {
-      display: flex;
-      flex: 1;
-      min-width: 0;
-      gap: var(--uiSpace8);
-      font: inherit;
-      font-size: var(--uiFontCaption);
-      color: var(--uiTextSecondary);
-      background: transparent;
-      border: 0;
-      cursor: pointer;
-      strong { white-space: nowrap; color: var(--uiBrandText); }
-      span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-    }
-  }
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -2250,6 +2546,86 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
     flex-direction: column;
     gap: var(--uiSpace16);
   }
+
+  // 输入框上方的一行状态：连不上内核、历史被占用、会话目标；与输入浮岛同宽。
+  .acpBar {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--uiSpace8);
+    box-sizing: border-box;
+    width: calc(100% - 48px);
+    max-width: 440px;
+    min-height: 36px;
+    margin: var(--uiSpace6) auto 0;
+    padding: var(--uiSpace4) var(--uiSpace4) var(--uiSpace4) var(--uiSpace12);
+    border-radius: var(--uiRadiusMd);
+    background: var(--uiFillSubtle);
+    color: var(--uiTextSecondary);
+    font-size: var(--uiFontLabel);
+    line-height: var(--uiLineLabel);
+    transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+
+    &.isWide { max-width: 660px; }
+
+    .barText {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .barMeta {
+      flex-shrink: 0;
+      color: var(--uiTextTertiary);
+      font-size: var(--uiFontCaption);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .barIcon {
+      flex-shrink: 0;
+      color: var(--uiWarningIcon);
+    }
+
+    &[data-status="active"] .barIcon { color: var(--uiBrand); }
+
+    &:is([data-status="paused"], [data-status="complete"]) .barIcon { color: var(--uiTextTertiary); }
+
+    .barOpen {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: var(--uiSpace8);
+      min-width: 0;
+      min-height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: var(--uiRadiusSm);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+
+      strong {
+        flex-shrink: 0;
+        color: var(--uiTextPrimary);
+        font-weight: 500;
+      }
+
+      &:hover { color: var(--uiTextPrimary); }
+
+      &:focus-visible {
+        outline: none;
+        background: var(--uiFocusPlate);
+      }
+    }
+  }
+
+  .acpPlanToggle { gap: var(--uiSpace4); }
 
   .acpPermissions,
   .acpProgress {
@@ -2446,12 +2822,11 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
     font-size: var(--uiFontLabel);
     color: var(--uiTextPrimary);
 
+    // 要核对的是文件名，放不下就换行，不截断。
     .acpDiffPathText {
       flex: 1;
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
     }
 
     .acpDiffCounts {
@@ -2538,6 +2913,17 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
       gap: var(--uiSpace8);
     }
 
+    // 选项里可能带着整条命令：放不下时截断，悬停看全。
+    .acpPermOption {
+      max-width: 100%;
+
+      > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+
     .acpTaintNote {
       display: flex;
       align-items: flex-start;
@@ -2551,7 +2937,7 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
     }
   }
 
-  // 底部浮岛输入区：与 Coda Harness messageInput.harnessSurface 保持一致的展开/收起、底部呼吸辉光与工具栏密度。
+  // 底部浮岛输入区：展开/收起、底部呼吸辉光与工具栏密度。
   .acpComposer.harnessSurface {
     @include composer.surface("acp");
 
@@ -2752,5 +3138,7 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
   .acpConversation .acpComposer.harnessSurface {
     @include composer.surfaceStill;
   }
+
+  .acpConversation .acpBar { transition: none; }
 }
 </style>

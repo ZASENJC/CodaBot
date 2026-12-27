@@ -1,6 +1,6 @@
 //! 回合内的只读回忆和模块操作使用两枚独立凭证。回忆工具不接受路径或作用域。
 use crate::{
-    harnessAccess::hashToken,
+    grantToken::hashToken,
     mcpServer::{
         CallContext, SourceFuture, StdioEntry, ToolSource,
         access::{GrantAdmission, GrantAuthority},
@@ -9,7 +9,7 @@ use crate::{
     model::BoundModel,
     settings::readJson,
 };
-use coda_harness::acp::{InjectOptions, InjectedServer, McpInjector};
+use coda_local_kernel::acp::{InjectOptions, InjectedServer, McpInjector};
 use parking_lot::Mutex;
 use rmcp::{
     ErrorData,

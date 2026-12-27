@@ -1,8 +1,9 @@
 // ACP 表单提问（`elicitation/create` 的 `requestedSchema`）解析成提问卡上的问题，并把作答拼回 `content`。
 // `agy` 的 ask_question：每题一个属性 `qN`（单选为 `oneOf: [{ const, title }]`，多选为 `type: array` + `items.anyOf`），
-// 旁边配一个可选的自由回答 `qN_other`；推荐项的标题以「(Recommended)」开头。其他 ACP 内核按规范的扁平表单显示。
+// 旁边配一个可选的自由回答 `qN_other`。`dsh` 与 Codex 由后端拼成同一形状，选项的标题是「名字 — 说明」。
+// 推荐项在名字前后标着「(Recommended)」。其他 ACP 内核按规范的扁平表单显示。
 
-export type ElicitChoice = { value: string | number; label: string; recommended: boolean };
+export type ElicitChoice = { value: string | number; label: string; note: string; recommended: boolean };
 
 export type ElicitField = {
   key: string;
@@ -26,7 +27,7 @@ export type ElicitValues = Record<string, unknown>;
 
 type SchemaRecord = Record<string, unknown>;
 
-const recommendedPrefix = /^\s*[(（]\s*(?:recommended|推荐)\s*[)）]\s*/iu;
+const recommendedMark = /^\s*[(（]\s*(?:recommended|推荐)\s*[)）]\s*|\s*[(（]\s*(?:recommended|推荐)\s*[)）]\s*$/iu;
 
 function isRecord(value: unknown): value is SchemaRecord {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -42,8 +43,9 @@ function count(value: unknown): number | undefined {
 
 function choice(value: string | number, title: unknown): ElicitChoice {
   const raw = text(title) || String(value);
-  const recommended = recommendedPrefix.test(raw);
-  return { value, label: (recommended && raw.replace(recommendedPrefix, "")) || raw, recommended };
+  const note = raw.startsWith(`${value} — `) ? raw.slice(`${value} — `.length) : "";
+  const name = note ? String(value) : raw;
+  return { value, label: name.replace(recommendedMark, "") || name, note, recommended: recommendedMark.test(name) };
 }
 
 /** 选项：`oneOf` / `anyOf` 的 `{ const, title }`，或 `enum`（可带旧式 `enumNames`）。 */

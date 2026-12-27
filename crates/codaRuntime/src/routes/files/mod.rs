@@ -11,7 +11,9 @@ mod importLocal;
 #[cfg(feature = "work")]
 mod library;
 mod openFile;
-pub(crate) use openFile::{openDirectory, openUrl};
+pub(crate) use openFile::openDirectory;
+#[cfg(feature = "harness")]
+pub(crate) use openFile::openUrl;
 pub(super) mod outbound;
 pub(super) mod pairedGuard;
 pub(super) mod sendFile;

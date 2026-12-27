@@ -91,6 +91,9 @@ onBeforeUnmount(stopPoll);
   flex-direction: column;
   gap: var(--rowGap);
   min-width: 0;
+
+  // 末条消息的时间行伸进列表间距里，留出位置免得被裁掉。
+  &:has(> .convMsg) { padding-bottom: var(--rowGap); }
 }
 
 .ccSubagentNote {

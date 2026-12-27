@@ -72,8 +72,8 @@ pub fn toolTrajectoryLane(name: &str, args: &Value) -> &'static str {
 
         // 记忆系统
         "memory" | "othermemory" => match action.as_str() {
-            "save" | "write" | "update" | "delete" | "forget" | "pin" | "unpin" | "archive"
-            | "consolidate" => "edit",
+            "add" | "save" | "write" | "update" | "invalidate" | "delete" | "forget" | "pin"
+            | "unpin" | "archive" | "consolidate" => "edit",
             _ => "search",
         },
 

@@ -1,12 +1,13 @@
 //! 错误映射框架：把授权、传输与上游错误统一成「状态码 + 稳定失败码 + 可直接给人看的中文消息」。
-//! 消息只写固定文案，不带上游原文、路径与凭据（ACP 错误帧只带消息文字，设计 harnessDshDesign §5.9）。
+//! 账号网关与供应商代理给的说明已经脱敏，原样带上，主人才知道该怎么办；其余错误只写固定文案，不带路径、凭据与错误链
+//! （ACP 错误帧只带消息文字，设计 harnessDshDesign §5.9）。
 
 use coda_core::{
-    desktopAccount::DesktopAccountError, model::ModelError, offlineProviders::OfflineProviderError,
+    desktopAccount::{DesktopAccountError, mapGatewayErrorMessage}, model::ModelError, offlineProviders::OfflineProviderError,
 };
 use coda_kernel::{
     KernelError,
-    transport::{TransportFailureKind, messageLimitCode, messageLimitHint, proxyFailureStatus, transportFailureKind},
+    transport::{ProxyFailureDetail, TransportFailureKind, messageLimitCode, messageLimitHint, proxyFailureDetail, transportFailureKind},
 };
 
 /// 流内错误里表示「输出达到上限被截断」的内部失败码：不当作错误，按 `max-tokens` 结束。
@@ -18,11 +19,13 @@ pub(super) struct Failure {
     pub code: &'static str,
     pub message: String,
     pub retryAfterMs: Option<u64>,
+    /// 出错那一步自己的错误码，只写进日志：对外的 `code` 归类很粗，单看它查不出是哪一步失败。
+    pub cause: Option<String>,
 }
 
 impl Failure {
     pub fn new(status: u16, code: &'static str, message: impl Into<String>) -> Self {
-        Self { status, code, message: message.into(), retryAfterMs: None }
+        Self { status, code, message: message.into(), retryAfterMs: None, cause: None }
     }
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(400, "INVALID_REQUEST", message)
@@ -33,8 +36,20 @@ impl Failure {
     pub fn busy() -> Self {
         Self { retryAfterMs: Some(1000), ..Self::new(429, "RATE_LIMIT", "同时进行的生成请求太多，请稍后再试") }
     }
+    pub fn cancelled() -> Self {
+        Self::new(499, "ABORTED", "请求已取消")
+    }
     pub fn server(message: impl Into<String>) -> Self {
         Self::new(502, "SERVER", message)
+    }
+    /// 取令牌、读账号模型目录这几步失败，请求还没有送到模型服务。
+    pub fn account() -> Self {
+        Self::new(503, "SERVER", "Coda 账号服务暂时不可用，请稍后再试")
+    }
+
+    /// 稍等片刻可能就好的失败。
+    pub fn passing(&self) -> bool {
+        matches!((self.code, self.status), ("RATE_LIMIT", 429) | ("SERVER", 502 | 503))
     }
 
     /// 按 HTTP 状态归类（授权、代理与上游共用）。
@@ -46,7 +61,7 @@ impl Failure {
             408 | 504 => Self::new(504, "TIMEOUT", "模型响应超时，请稍后再试"),
             429 => Self { retryAfterMs: Some(2000), ..Self::new(429, "RATE_LIMIT", "模型请求过于频繁，请稍后再试") },
             400 | 413 | 422 => Self::invalid(format!("模型服务拒绝了这次请求（HTTP {status}）")),
-            499 => Self::new(499, "ABORTED", "请求已取消"),
+            499 => Self::cancelled(),
             500..=599 => Self::new(if status == 502 { 502 } else { 503 }, "SERVER", format!("模型服务返回 HTTP {status}，请检查服务可用性或切换模型")),
             _ => Self::server(format!("模型服务返回了意外的状态（HTTP {status}）")),
         }
@@ -60,9 +75,23 @@ impl Failure {
             Some("PROVIDER_NOT_FOUND") => Self::unsupported("自定义供应商不可用，请检查是否已启用并重新选择模型"),
             Some("PROVIDER_URL_INVALID") => Self::invalid("自定义供应商地址无效，请检查接口地址"),
             Some("UPSTREAM_UNAVAILABLE") => Self::new(503, "SERVER", "无法连接模型服务，请检查网络和服务地址"),
+            Some("REFRESH_COOLDOWN" | "REFRESH_TRANSIENT" | "GATEWAY_MODELS_FAILED" | "GATEWAY_MODELS_UPSTREAM") => Self::account(),
             Some("MODEL_PROTOCOL") => Self::server("模型响应协议无法识别，请核对接口类型和流式支持"),
             _ => Self::byStatus(status),
         }
+    }
+
+    fn byProxy(detail: &ProxyFailureDetail<'_>) -> Self {
+        let status = detail.status.as_u16();
+        let mut failure = Self::byService(status, detail.code);
+        let explained = mapGatewayErrorMessage(status, detail.code, detail.message, detail.retryAfterSecs).or_else(|| {
+            let message = detail.message.map(str::trim).filter(|text| !text.is_empty() && status < 500)?;
+            Some(format!("{}：{message}", failure.message))
+        });
+        if let Some(message) = explained {
+            failure.message = message;
+        }
+        failure
     }
 
     fn byKernel(code: &str) -> Option<Self> {
@@ -90,9 +119,40 @@ impl Failure {
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        if let Some(failure) = error.downcast_ref::<Failure>() {
-            return failure.clone();
+        Self::from(&error)
+    }
+}
+
+/// 只取固定的错误码；上游自己写的只认标识符样子的，不把正文带进日志。
+fn causeOf(error: &anyhow::Error) -> Option<String> {
+    let code = if let Some(kernel) = error.downcast_ref::<KernelError>() {
+        kernel.0
+    } else if let Some(model) = error.downcast_ref::<ModelError>() {
+        model.code()
+    } else if let Some(account) = error.downcast_ref::<DesktopAccountError>() {
+        account.code()
+    } else if let Some(provider) = error.downcast_ref::<OfflineProviderError>() {
+        provider.code()
+    } else if let Some(kind) = transportFailureKind(error) {
+        return Some(format!("{kind:?}"));
+    } else {
+        let plain = |code: &&str| code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b));
+        proxyFailureDetail(error)?.code.filter(plain)?
+    };
+    Some(code.to_owned())
+}
+
+impl From<&anyhow::Error> for Failure {
+    fn from(error: &anyhow::Error) -> Self {
+        match error.downcast_ref::<Failure>() {
+            Some(failure) => failure.clone(),
+            None => Self { cause: causeOf(error), ..Self::explain(error) },
         }
+    }
+}
+
+impl Failure {
+    fn explain(error: &anyhow::Error) -> Self {
         if let Some(kernel) = error.downcast_ref::<KernelError>() {
             return Self::byKernel(kernel.0).unwrap_or_else(|| Self::server("内核无法处理当前请求，请核对模型能力或切换模型"));
         }
@@ -105,15 +165,23 @@ impl From<anyhow::Error> for Failure {
             };
         }
         if let Some(account) = error.downcast_ref::<DesktopAccountError>() {
-            return Self::byService(account.status(), Some(account.code()));
+            let (status, code) = (account.status(), Some(account.code()));
+            if status < 500 {
+                return Self::byService(status, code);
+            }
+            let mut failure = Self::account();
+            if let Some(message) = mapGatewayErrorMessage(status, code, None, None) {
+                failure.message = message;
+            }
+            return failure;
         }
         if let Some(provider) = error.downcast_ref::<OfflineProviderError>() {
             return Self::byService(provider.status(), Some(provider.code()));
         }
-        if let Some((status, code)) = proxyFailureStatus(&error) {
-            return Self::byService(status.as_u16(), code);
+        if let Some(detail) = proxyFailureDetail(error) {
+            return Self::byProxy(&detail);
         }
-        if let Some(kind) = transportFailureKind(&error) {
+        if let Some(kind) = transportFailureKind(error) {
             return match kind {
                 TransportFailureKind::OutputTruncated => Self::new(502, truncatedCode, "模型输出达到上限被截断"),
                 TransportFailureKind::StreamTimeout | TransportFailureKind::StreamIdleTimeout => Self::byStatus(504),

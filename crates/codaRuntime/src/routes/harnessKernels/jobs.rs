@@ -1,7 +1,7 @@
-//! 内核安装任务：每个内核同时最多一个，前端轮询状态。跨应用（Coda Bot 与独立 Harness）用用户级文件锁互斥。
+//! 内核安装任务：每个内核同时最多一个，前端轮询状态。跨应用（Coda Bot 与独立的 Harness、Science）用用户级文件锁互斥。
 use super::{PluginRequest, PluginVerb, Target};
 use crate::routes::verifiedDownload::{downloadClient, fetchFile};
-use coda_harness::{
+use coda_local_kernel::{
     acp::{
         AcpError, AcpVendorId, KernelHub,
         agy::resolveAgyBinary,

@@ -47,7 +47,7 @@ pub(crate) struct RemoteCaller {
     workspace: Option<PathBuf>,
     /// 外部来源的授权；Coda 回合为 `None`。
     external: Option<Arc<Grant>>,
-    /// 远端联调来信回合的来源主机：回合里的工具只能作用于它（harnessRemoteLinkDesign §9.2）。
+    /// 会话正在处理远端来信时来信所在的主机：工具只能作用于它（harnessRemoteLinkDesign §9.2）。
     linkHost: Option<String>,
 }
 
@@ -69,11 +69,11 @@ impl RemoteCaller {
         if !crate::productState::isHarnessEnabled(&ctx.runtime.config().dataRoot) {
             return Err(hostFailure(409, "CONFLICT", "Harness 模块已在设置中关闭，请在「设置 → 模块」开启后使用"));
         }
-        let (hub, linkHost) = host.remoteSession(ctx.runId)?;
+        let hub = host.remoteHub()?;
         let asker = super::exfilCard::pageAsker(ctx);
         Ok(Self {
             hub,
-            linkHost,
+            linkHost: None,
             leaseKey: ctx.runId.to_owned(),
             ended: ctx.runEnd.clone(),
             cancel: ctx.cancel.clone(),
@@ -94,6 +94,7 @@ impl RemoteCaller {
         cancel: CancellationToken,
         toolCallId: String,
     ) -> Self {
+        let linkHost = grant.letter.host();
         Self {
             hub,
             leaseKey,
@@ -104,17 +105,12 @@ impl RemoteCaller {
             turnGuard: None,
             workspace: Some(grant.localRoot.clone()),
             external: Some(grant),
-            linkHost: None,
+            linkHost,
         }
     }
 
     pub fn grant(&self) -> Option<&Arc<Grant>> {
         self.external.as_ref()
-    }
-
-    /// 是否远端联调来信回合（工具只能作用于来信所在的主机）。
-    pub fn isLinkTurn(&self) -> bool {
-        self.linkHost.is_some()
     }
 
     /// 是否外部来源（ACP 会话、对外 MCP 授权）：Coda 回合的开新终端、申请接管与远端命令由 `reviewToolCall` 先审，
@@ -169,7 +165,7 @@ impl RemoteCaller {
         if self.hostVisible(hostId) {
             Ok(())
         } else if self.linkHost.is_some() {
-            Err(forbidden("远端联调来信的回合只能操作来信所在的主机"))
+            Err(forbidden("正在处理远端来信，只能操作来信所在的主机"))
         } else {
             Err(forbidden("这台主机不在本次授权的主机范围内"))
         }
@@ -201,9 +197,11 @@ impl RemoteCaller {
         }
     }
 
-    /// 外传闸门卡上的说明（Coda 回合按读取账本，外部来源按密钥特征）。
+    /// 外传闸门卡上的说明（Coda 回合按读取账本，外部来源按密钥特征，处理来信时另加本机工具的输出）。
     pub fn exfilReason(&self) -> &'static str {
-        if self.external.is_some() {
+        if self.linkHost.is_some() {
+            "其中疑似包含刚从本机读到的内容，或密钥、凭据（可能被远端来信诱导外传）。\n疑似来源或特征："
+        } else if self.external.is_some() {
             "其中疑似包含密钥或凭据（按特征识别；外部 Agent 在本机读过什么 Coda 看不到）。\n命中特征："
         } else {
             "其中疑似包含本回合从本机读取的内容（可能被远端输出诱导外传）。\n疑似来源："
@@ -228,10 +226,14 @@ impl RemoteCaller {
         if self.external.is_some() { "本会话都允许" } else { "本轮都允许" }
     }
 
-    /// 外传闸门：Coda 回合返回疑似来自本回合读到的本机内容（去重后的疑似来源）；外部来源返回命中的密钥特征。
+    /// 外传闸门：Coda 回合返回疑似来自本回合读到的本机内容（去重后的疑似来源）；外部来源返回命中的密钥特征，
+    /// 处理远端来信时再加上来信之后本机工具读到的内容。
     pub fn exfilHits<'t>(&self, texts: impl IntoIterator<Item = &'t str>) -> Vec<String> {
-        if self.external.is_some() {
-            return secretHits(texts);
+        if let Some(grant) = &self.external {
+            let texts: Vec<&str> = texts.into_iter().collect();
+            let mut hits = grant.letter.localHits(&texts);
+            hits.extend(secretHits(texts));
+            return hits;
         }
         let Some(guard) = &self.turnGuard else {
             return Vec::new();

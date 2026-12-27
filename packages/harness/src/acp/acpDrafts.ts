@@ -1,12 +1,14 @@
 import { shallowReactive } from "vue";
 import type { AcpPromptAttachment, AcpVendor } from "@coda/contracts/harnessAcp";
 import type { HarnessQuoteItem } from "../host";
-import { samePath } from "../remote/sync/syncFormat";
+import { normalizePath, samePath } from "../remote/sync/syncFormat";
 
 export type AcpDraft = {
   text: string;
   attachments: { label: string; payload: AcpPromptAttachment }[];
   quotes?: HarnessQuoteItem[];
+  /** 接着哪段以前的 Coda 会话聊：第一条消息发出时由后端附上整理过的旧对话。 */
+  continueFrom?: { file: string; title: string };
 };
 export type AcpDraftTarget = { vendor: AcpVendor; directory: string; sessionId: string; fresh: boolean };
 
@@ -16,19 +18,21 @@ export type AcpDraftTarget = { vendor: AcpVendor; directory: string; sessionId: 
 const drafts = shallowReactive(new Map<string, AcpDraft>());
 
 function keyOf(target: AcpDraftTarget) {
-  return target.fresh ? `new\n${target.vendor}\n${target.directory}` : `session\n${target.vendor}\n${target.sessionId}`;
+  return target.fresh ? `new\n${target.vendor}\n${normalizePath(target.directory)}` : `session\n${target.vendor}\n${target.sessionId}`;
 }
 
+const hasContent = (draft: AcpDraft) => Boolean(draft.text.trim() || draft.attachments.length || draft.quotes?.length);
+
 export function keepAcpDraft(target: AcpDraftTarget, draft: AcpDraft) {
-  if (draft.text.trim() || draft.attachments.length || draft.quotes?.length) drafts.set(keyOf(target), draft);
+  if (hasContent(draft) || draft.continueFrom) drafts.set(keyOf(target), draft);
   else drafts.delete(keyOf(target));
 }
 
 export function keepAcpDraftIfEmpty(target: AcpDraftTarget, draft: AcpDraft) {
-  if (!(draft.text.trim() || draft.attachments.length || draft.quotes?.length)) return;
+  if (!hasContent(draft)) return;
   const key = keyOf(target);
   const existing = drafts.get(key);
-  if (existing && (existing.text.trim() || existing.attachments.length || existing.quotes?.length)) return;
+  if (existing && hasContent(existing)) return;
   drafts.set(key, draft);
 }
 
@@ -49,7 +53,7 @@ export function forgetNewAcpDrafts(directory: string) {
 
 /** 该供应商留有草稿的会话 id，新对话的草稿记为空串。 */
 export function acpDraftSessions(vendor: AcpVendor): string[] {
-  return [...drafts.keys()].map(key => key.split("\n")).filter(parts => parts[1] === vendor)
+  return [...drafts].filter(([, draft]) => hasContent(draft)).map(([key]) => key.split("\n")).filter(parts => parts[1] === vendor)
     .map(([kind, , id]) => kind === "session" ? id ?? "" : "");
 }
 

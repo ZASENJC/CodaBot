@@ -1,30 +1,30 @@
-//! Science 单模型流式语义研讨路由：`/api/science/chat/{stream,answer,stop}`。
-//! 支持将 `pinnedRefs` 文献/知识卡分块注入上下文，在模型支持工具调用时开放当前工作区工具
-//! （`literatureSearch`、`literatureFeed`、`scienceKnowledge`、`scienceManuscript`、`runScienceFigure`、`scienceOcrWorkflow`、
-//! 工作区 `memory`，以及仅限桌面本机主人的 `zoteroLibrary` 与受控浏览器 `browser`），
-//! 统一接入 `TurnApproval` / `reviewToolCall()` 授权审查，并对非桌面本机连接统一拦截 Zotero、本地脚本执行及本机磁盘 PDF 导入；
-//! 每次执行结果都经 `ApprovedCall::finish` 记回合护栏（`browser` 置回合污点、`memory` 记本机内容指纹）并统一脱敏，
-//! `browser` 与 Coda 回合共用 `builtinTools::callBrowser`（外传闸门的主人卡走本会话内联授权卡通道）；
-//! 每轮最多请求模型 `maxChatRequests` 次，完整回合历史落盘至 `sci-<sessionId>.json`，续聊时为历史回复附带执行附注（工具调用摘要与中途停下的原因）。
+//! Science 单聊路由：`/api/science/chat/{kernel,option,stream,answer,stop}`。
+//! 回合由外部内核（Codex、`agy`、`dsh`）执行，与 Harness 共用同一个中枢、设置和登录状态；会话文件只记消息与线程编号。
+//! 科研工具、工作区 `memory` 与受控浏览器经论文工具包（`kernelToolkit::science`）交给内核，执行仍在本回合里：
+//! 统一接入 `TurnApproval` / `reviewToolCall()` 授权审查，非桌面本机连接拦截 Zotero、本地脚本执行及本机磁盘 PDF 导入，
+//! 结果经 `ApprovedCall::finish` 记回合护栏（`browser` 置回合污点、`memory` 记本机内容指纹）并脱敏。
+//! 默认逐项确认，完全访问只在本机由研究者开启，且不写进会话文件：会话文件可能随工程同步而来，不能替主人作授权。
+//! 手机发起时须是已在电脑上批准的设备，请求由设备签名（externalKernelDesign §7）；完全访问只在电脑上开启。
+//! 完整回合历史落盘至 `sci-<sessionId>.json`；换内核时把线程没看过的消息整理后补给它。
 #![allow(non_snake_case, non_upper_case_globals)]
 
+mod kernel;
 mod toolCalls;
 mod trajectory;
 use super::{
     deriveSessionTitle, isDesktopLocalOwner, mapScienceError, ndjsonResponse, parseAttachedQuotes,
-    parsePinnedRefs, parseThinkingLevelOpt, relayIdentityFor, requireAuthorizedWriteLease,
-    requireDirectoryField, requireModelAuthority, resolveAuthorizedDir, sendNdjsonEvent,
+    parsePinnedRefs, relayIdentityFor, requireAuthorizedWriteLease, requireDirectoryField, requireModelAuthority, resolveAuthorizedDir, sendNdjsonEvent,
     sessions::{
-        StoredScienceSession, appendTurn, loadOrCreateStoredSession, persist, validateSessionId,
+        KernelBinding, KernelThread, StoredScienceSession, appendTurn, loadOrCreateStoredSession, persist,
+        validateSessionId,
     },
 };
 use crate::{
     approval::{ApprovalHost, ApprovalOptions, Asker, ToolCall, TurnApproval, redactSecrets},
-    builtinTools::{
-        BrowserTurnCall, browserParameters, browserPrompt, browserToolDescription, callBrowser,
-        hostFailureToResult,
-    },
+    builtinTools::{BrowserTurnCall, callBrowser, hostFailureToResult},
     driver::toolResult,
+    kernelToolkit::science::ScienceToolkit,
+    kernelTurn::Turn,
     model::BoundModel,
     policy::{PermissionMode, TrustedReviewContext},
     profile::{
@@ -32,11 +32,14 @@ use crate::{
         Workbench,
     },
     routes::{
-        Caller, Control, Fail, Out, invalidField, settings::SettingsStore, trimmed, unavailable,
+        Caller, Control, Fail, Out,
+        harnessAcp::{acpFail, requireReviewed},
+        invalidField, settings::SettingsStore, trimmed,
+        unavailable,
     },
     science::{
         PendingApprovalsMap, ScienceRunRegistry,
-        modelBridge::{AuthorityScienceChatClient, StreamChatRequest, extractReplyTextAndThinking},
+        modelBridge::AuthorityScienceChatClient,
         toolBridge::{
             ScienceContextParams, buildScienceToolContext, validateLocalOwnerScienceTool,
         },
@@ -48,31 +51,33 @@ use anyhow::bail;
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use bytes::Bytes;
-use coda_contracts::{KernelContent, KernelToolResult, RunOptionsThinkingLevel};
+use coda_contracts::{KernelContent, KernelToolResult};
 use coda_host::{BrowserBridge, BrowserContext};
-use coda_kernel::embedded::{Block, Content, Message, ModelReply, ToolDefinition, ToolResult};
+use coda_local_kernel::acp::{
+    AcpVendorId, KernelHub,
+    api::{AcpPromptRequest, AcpSetConfigRequest},
+};
 use coda_science::{
     prompts::scienceSystemPromptText,
-    roundtable::{ChatStreamCallback, ChatStreamDelta, PinnedReference, buildPinnedContext},
-    tools::{ToolCatalogMode, executeScienceTool, scienceToolDescriptorsForMode},
+    roundtable::{PinnedReference, buildPinnedContext},
+    tools::{ToolCatalogMode, executeScienceTool},
     workspace::nowIsoUtc,
 };
+use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
-use toolCalls::{ChatTurn, Completion, ToolCalls, buildWorkspaceScienceTools};
-use trajectory::{Answer, ModelStep};
+use kernel::ChatSink;
+use toolCalls::{Record, Toolbox};
+use trajectory::{Answer, Recorder};
 use uuid::Uuid;
 
-/// 单轮研讨最多请求模型的次数，与 Coda 单聊每回合的上限一致；用完仍要调工具时以 `REQUEST_LIMIT` 暂停。
-const maxChatRequests: usize = 64;
-/// 续聊历史里每条回复最多附带的工具调用摘要条数与单条参数长度。
+/// 交接历史里每条回复最多附带的工具调用摘要条数与单条参数长度。
 const historyToolDigestItems: usize = 30;
 const historyToolDigestArgChars: usize = 160;
-/// 开放受控浏览器时追加的系统提示；通用操作规范沿用内置工具的 `browserPrompt`。
-const scienceBrowserNote: &str = "本机受控浏览器 `browser` 可用：需要浏览网页、查找文献线索或核对出版信息时使用；它不下载文件，找到论文后改用 DOI 或 arXiv 编号经 `scienceKnowledge`（`importPaper`）导入工作区。研究者可在窗口顶部的浏览器状态胶囊里查看画面、接管或关闭浏览器。";
-
+/// 替手机选识别扫描件的模型时，模型目录最多等这么久。
+const catalogWait: Duration = Duration::from_secs(5);
 /// Science 单聊与圆桌席位查阅共用的审查宿主：主人按设置里的权限模式，非主人强制严格模式。
 pub(super) struct ScienceChatApprovalHost {
     pub(super) toolNames: HashSet<String>,
@@ -80,8 +85,10 @@ pub(super) struct ScienceChatApprovalHost {
     pub(super) roots: crate::desktop::catalog::Roots,
     pub(super) settings: Arc<SettingsStore>,
     pub(super) workspace: PathBuf,
-    pub(super) chatClient: AuthorityScienceChatClient,
-    pub(super) bound: Arc<BoundModel>,
+    /// 本轮是否开了完全访问。没有这个选择的入口（圆桌）为空，按设置里的权限模式。
+    pub(super) full: Option<bool>,
+    /// 意图复核用的模型。外部内核的回合没有，需要复核的调用直接问研究者。
+    pub(super) intent: Option<(AuthorityScienceChatClient, Arc<BoundModel>)>,
 }
 
 /// 审查用的入口画像：主人（本机或账号接力）按 Coda 页面独聊，配对设备按受限工作入口。
@@ -100,7 +107,6 @@ pub(super) fn scienceProfileEntry(isOwner: bool, isLocal: bool, question: bool) 
                     question,
                     canvas: false,
                     workbench: false,
-                    harness: false,
                     device: false,
                 },
             },
@@ -127,14 +133,24 @@ impl ApprovalHost for ScienceChatApprovalHost {
         let roots = self.roots.clone();
         let workspace = self.workspace.clone();
         let settings = self.settings.clone();
+        let full = self.full;
         tokio::task::spawn_blocking(move || {
             let mut ctx = roots.workspaceReview(&workspace)?;
-            ctx.mode = if isOwner {
+            ctx.mode = if isOwner && full == Some(true) {
+                PermissionMode::Full
+            } else if isOwner {
                 let root = settings.read().map_err(|e| anyhow::anyhow!(e.message))?;
-                root.get("settings")
+                let mode = root
+                    .get("settings")
                     .and_then(|s| s.get("botPermissionMode"))
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
-                    .unwrap_or(PermissionMode::Auto)
+                    .unwrap_or(PermissionMode::Auto);
+                // 别处开着的完全访问不带进研讨会话。
+                if full.is_some() && matches!(mode, PermissionMode::Full) {
+                    PermissionMode::Auto
+                } else {
+                    mode
+                }
             } else {
                 // 受限配对设备绝不继承本机主人的 Auto/Full 模式，强制按严格模式审查并拦截敏感写入。
                 PermissionMode::Ask
@@ -158,14 +174,18 @@ impl ApprovalHost for ScienceChatApprovalHost {
         prompt: String,
         cancel: &CancellationToken,
     ) -> anyhow::Result<String> {
-        self.chatClient
-            .completeIntentText(&self.bound, &systemPrompt, &prompt, cancel)
+        let Some((client, bound)) = &self.intent else {
+            bail!("外部内核的回合不做模型复核");
+        };
+        client
+            .completeIntentText(bound, &systemPrompt, &prompt, cancel)
             .await
     }
 }
 
 struct ScienceChatAsker {
-    tx: mpsc::UnboundedSender<Bytes>,
+    /// 把授权卡送到页面。论文工具的卡与它的工具记录走同一条队伍，先后才对得上。
+    send: Box<dyn Fn(Value) + Send + Sync>,
     pendingApprovals: PendingApprovalsMap,
     taskCancel: CancellationToken,
 }
@@ -178,7 +198,7 @@ impl Asker for ScienceChatAsker {
         request: Value,
         cancel: &CancellationToken,
     ) -> Result<Value, String> {
-        if self.taskCancel.is_cancelled() || cancel.is_cancelled() || self.tx.is_closed() {
+        if self.taskCancel.is_cancelled() || cancel.is_cancelled() {
             return Err("已取消授权".into());
         }
         let (respTx, respRx) = oneshot::channel();
@@ -203,16 +223,13 @@ impl Asker for ScienceChatAsker {
             key: toolCallId.to_owned(),
         };
 
-        sendNdjsonEvent(
-            &self.tx,
-            &json!({
-                "type": "approval",
-                "approval": {
-                    "toolCallId": toolCallId,
-                    "request": request,
-                }
-            }),
-        );
+        (self.send)(json!({
+            "type": "approval",
+            "approval": {
+                "toolCallId": toolCallId,
+                "request": request,
+            }
+        }));
 
         tokio::select! {
             biased;
@@ -298,15 +315,6 @@ pub(super) fn scienceMemoryUnavailableNotice(reason: &str) -> String {
     )
 }
 
-fn pushConversationMessage(out: &mut Vec<Message>, msg: Message) {
-    match (out.last_mut(), &msg) {
-        (Some(Message::User { content: prev }), Message::User { content: next }) => {
-            prev.extend(next.iter().cloned());
-        }
-        _ => out.push(msg),
-    }
-}
-
 pub(super) fn clipChars(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((cut, _)) => format!("{}…", &text[..cut]),
@@ -377,71 +385,6 @@ fn assistantHistoryNote(item: &Value) -> String {
     )
 }
 
-fn buildHistoryMessages(storedMessages: &[Value], currentPrompt: &str) -> Vec<Message> {
-    let mut out = Vec::new();
-    for item in storedMessages {
-        let Some(role) = item.get("role").and_then(Value::as_str) else {
-            continue;
-        };
-        let content = item
-            .get("content")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        let note = if role == "assistant" {
-            assistantHistoryNote(item)
-        } else {
-            String::new()
-        };
-        let text = [content, note.as_str()].join("\n\n").trim().to_owned();
-        if text.is_empty() {
-            continue;
-        }
-        match role {
-            "user" => pushConversationMessage(
-                &mut out,
-                Message::User {
-                    content: vec![Content::Text { text }],
-                },
-            ),
-            "assistant" => {
-                if out.is_empty() {
-                    continue;
-                }
-                pushConversationMessage(
-                    &mut out,
-                    Message::Assistant {
-                        blocks: vec![Block::Text { text }],
-                    },
-                );
-            }
-            "roundtable" => {
-                if out.is_empty() {
-                    continue;
-                }
-                pushConversationMessage(
-                    &mut out,
-                    Message::Assistant {
-                        blocks: vec![Block::Text {
-                            text: format!("[此前圆桌主持收束结论]\n{text}"),
-                        }],
-                    },
-                );
-            }
-            _ => {}
-        }
-    }
-    pushConversationMessage(
-        &mut out,
-        Message::User {
-            content: vec![Content::Text {
-                text: currentPrompt.to_owned(),
-            }],
-        },
-    );
-    out
-}
-
 /// 单模型与圆桌共用会话文件和用户消息格式。持久化时仍使用开轮拿到的租约。
 pub(super) struct SessionTurn {
     pub(super) dir: PathBuf,
@@ -481,7 +424,12 @@ impl SessionTurn {
         })
     }
 
-    pub(super) async fn save(self, createdAt: String, reply: Value) -> Result<(), Value> {
+    pub(super) async fn save(
+        self,
+        createdAt: String,
+        reply: Value,
+        kernel: Option<KernelBinding>,
+    ) -> Result<(), Value> {
         let Self {
             dir,
             lease,
@@ -507,7 +455,7 @@ impl SessionTurn {
             "quotes": (!quotes.is_empty()).then_some(quotes),
             "createdAt": createdAt,
         });
-        persist(move || appendTurn(&dir, lease.as_deref(), stored, [user, reply])).await
+        persist(move || appendTurn(&dir, lease.as_deref(), stored, [user, reply], kernel.as_ref())).await
     }
 
     pub(super) fn registration(
@@ -543,8 +491,9 @@ impl Drop for Registration {
 
 struct SingleChat {
     session: SessionTurn,
-    modelId: String,
-    thinkingLevel: Option<RunOptionsThinkingLevel>,
+    vendor: AcpVendorId,
+    full: bool,
+    visionModelId: Option<String>,
     pinned: Vec<PinnedReference>,
     tx: mpsc::UnboundedSender<Bytes>,
     cancel: CancellationToken,
@@ -552,63 +501,66 @@ struct SingleChat {
     pending: PendingApprovalsMap,
 }
 
+enum Completion {
+    Done,
+    Cancelled,
+    Failed(String, &'static str),
+}
+
+/// 一轮单聊的结果。`binding` 为空表示内核没有收下这条提问，本轮不留记录。
+struct Outcome {
+    completion: Completion,
+    answer: Answer,
+    binding: Option<KernelBinding>,
+    model: Option<String>,
+    effort: Option<String>,
+}
+
+impl Outcome {
+    fn undelivered(completion: Completion) -> Self {
+        Self {
+            completion,
+            answer: Answer::default(),
+            binding: None,
+            model: None,
+            effort: None,
+        }
+    }
+}
+
 impl SingleChat {
-    async fn bind(&self, host: &ChatHost) -> Option<(AuthorityScienceChatClient, Arc<BoundModel>)> {
-        let client = AuthorityScienceChatClient::new(
-            host.authority.clone(),
-            self.session.dir.clone(),
-            host.local,
-            host.relay.clone(),
-        );
-        let bound = match client
-            .bindForRequest(&self.modelId, None, &self.cancel)
-            .await
-        {
-            Ok(bound) => Arc::new(bound),
-            Err(err) => {
-                if self.cancel.is_cancelled() || err.code == "CANCELLED" {
-                    sendNdjsonEvent(&self.tx, &json!({"type":"done","cancelled":true}));
-                } else {
-                    sendNdjsonEvent(
-                        &self.tx,
-                        &json!({"type":"error","message":err.message,"code":err.code}),
-                    );
-                }
-                return None;
-            }
-        };
-        Some((client, bound))
+    fn asker(&self, send: impl Fn(Value) + Send + Sync + 'static) -> ScienceChatAsker {
+        ScienceChatAsker {
+            send: Box::new(send),
+            pendingApprovals: self.pending.clone(),
+            taskCancel: self.cancel.clone(),
+        }
     }
 
-    fn messages(&self) -> Vec<Message> {
-        let session = &self.session;
-        let pinned = buildPinnedContext(&session.dir, &self.pinned);
-        let composed;
-        let prompt = if pinned.is_empty() {
-            session.prompt.as_str()
-        } else {
-            composed = format!("{pinned}\n\n### 当前研究提问\n\n{}", session.prompt);
-            &composed
-        };
-        buildHistoryMessages(&session.stored.messages, prompt)
-    }
-
-    fn approval(
+    /// 论文工具包在本轮的执行方。工作区上下文建不起来时不提供工具，对话照常进行。
+    async fn toolbox(
         &self,
-        model: Arc<ScienceChatApprovalHost>,
-        policy: Arc<crate::policy::BotPolicy>,
-        science: crate::profile::ScienceState,
-        local: bool,
-        memoryEnabled: bool,
-    ) -> (TurnApproval, Option<Arc<dyn Asker>>) {
-        let owner = model.isOwner;
-        // 审查授权卡和浏览器的主人卡共用本会话的内联通道。
-        let asker = owner.then(|| {
-            Arc::new(ScienceChatAsker {
-                tx: self.tx.clone(),
-                pendingApprovals: self.pending.clone(),
-                taskCancel: self.cancel.clone(),
-            }) as Arc<dyn Asker>
+        host: &ChatHost,
+        memory: Option<ScienceWorkspaceMemory>,
+        records: mpsc::UnboundedSender<Record>,
+    ) -> Option<Arc<Toolbox>> {
+        let visionModelId = match &self.visionModelId {
+            None if !host.local => host.visionModel().await,
+            chosen => chosen.clone(),
+        };
+        let context = host.toolContext(&self.session, visionModelId).await?;
+        let queue = records.clone();
+        let asker = Arc::new(self.asker(move |event| {
+            let _ = queue.send(Record::Event(event));
+        })) as Arc<dyn Asker>;
+        let model = Arc::new(ScienceChatApprovalHost {
+            toolNames: crate::kernelToolkit::science::toolNames(),
+            isOwner: true,
+            roots: host.roots.clone(),
+            settings: host.settings.clone(),
+            workspace: self.session.dir.clone(),
+            full: Some(self.full),
+            intent: None,
         });
         let approval = TurnApproval::new(ApprovalOptions {
             target: RunTarget {
@@ -616,24 +568,134 @@ impl SingleChat {
                 runId: self.registration.id.to_string(),
             },
             host: model,
-            policy,
+            policy: host.policy.clone(),
             standing: None,
-            question: asker.clone(),
-            ownerWords: if owner {
-                vec![self.session.prompt.clone()]
-            } else {
-                Vec::new()
-            },
+            question: Some(asker.clone()),
+            ownerWords: vec![self.session.prompt.clone()],
             profile: Profile::new(
                 Platform::Desktop,
-                scienceProfileEntry(owner, local, true),
+                scienceProfileEntry(true, host.local, true),
                 Workbench::Missing,
-                memoryEnabled,
+                memory.is_some(),
             )
-            .withScience(science),
+            .withScience(host.science),
             initialGuard: Default::default(),
         });
-        (approval, asker)
+        Some(Arc::new(Toolbox {
+            dir: self.session.dir.clone(),
+            sessionId: self.session.sessionId.clone(),
+            context,
+            authority: host.authority.clone(),
+            local: host.local,
+            memory,
+            browser: host.browser.clone(),
+            asker: Some(asker),
+            approval,
+            records,
+            cancel: self.cancel.child_token(),
+        }))
+    }
+
+    async fn turn(&self, host: &ChatHost, entryId: &str) -> Outcome {
+        let session = &self.session;
+        let hub = &host.hub;
+        let opened = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Outcome::undelivered(Completion::Cancelled),
+            opened = kernel::open(hub, self.vendor, &self.registration.runs, &session.dir, &session.stored, self.full) => opened,
+        };
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                let (message, code) = kernel::failure(error);
+                return Outcome::undelivered(Completion::Failed(message, code));
+            }
+        };
+        let sessionId = opened.detail.sessionId.as_str();
+        let (running, background) = hub.activity(sessionId);
+        if running || background {
+            return Outcome::undelivered(Completion::Failed(
+                "这个内核会话还有任务在执行，请等它结束或先停止".to_owned(),
+                "KERNEL_BUSY",
+            ));
+        }
+        let model = kernel::chosen(&opened.detail, ["model", "model_id"]);
+        let effort = kernel::chosen(&opened.detail, ["reasoning_effort", "thought_level"]);
+        sendNdjsonEvent(
+            &self.tx,
+            &json!({"type": "model", "kernel": self.vendor.asStr(), "modelLabel": model, "effortLabel": effort}),
+        );
+
+        let memory = host.workspaceMemory(session).await;
+        let prompt = kernel::compose(
+            session,
+            opened.seen.as_deref(),
+            &buildPinnedContext(&session.dir, &self.pinned),
+            || instructions(&memory),
+        );
+        let (records, mut queue) = mpsc::unbounded_channel();
+        let toolbox = self.toolbox(host, memory.ok().flatten(), records).await;
+        let active = toolbox
+            .clone()
+            .map(|tools| host.toolkit.begin(kernel::ownerKey(&session.dir, &session.sessionId), tools));
+        let tx = self.tx.clone();
+        let asker = self.asker(move |event| sendNdjsonEvent(&tx, &event));
+        let mut recorder = Recorder::new(self.tx.clone());
+        let mut sink = ChatSink {
+            recorder: &mut recorder,
+            records: &mut queue,
+            toolbox: toolbox.as_deref(),
+            asker: &asker,
+            cancel: &self.cancel,
+            vendor: self.vendor,
+            delivered: false,
+        };
+        let turn = Turn {
+            hub,
+            sessionId,
+            cancel: &self.cancel,
+            background: true,
+        };
+        let request = AcpPromptRequest {
+            text: prompt,
+            ..Default::default()
+        };
+        let result = turn.run(request, &mut sink).await;
+        // 先停用工具再收尾：迟到的调用会被拒绝，已经执行完的补记进这条回复。
+        drop(active);
+        if let Some(tools) = &toolbox {
+            tools.approval.close();
+            tools.cancel.cancel();
+        }
+        while let Ok(record) = sink.records.try_recv() {
+            let _ = sink.record(record);
+        }
+        let delivered = sink.delivered;
+        let completion = match result {
+            Ok(end) if end.cancelled => Completion::Cancelled,
+            Ok(_) => Completion::Done,
+            Err(_) if self.cancel.is_cancelled() => Completion::Cancelled,
+            Err(error) => Completion::Failed(error.to_string(), "KERNEL_FAILED"),
+        };
+        let done = matches!(completion, Completion::Done);
+        if delivered {
+            let owner = kernel::ownerKey(&session.dir, &session.sessionId);
+            self.registration.runs.clearDraftThread(owner, self.vendor.asStr());
+        }
+        Outcome {
+            binding: delivered.then(|| KernelBinding {
+                kernel: self.vendor.asStr().to_owned(),
+                thread: kernel::threadId(hub, sessionId).map(|thread| KernelThread {
+                    thread,
+                    seen: format!("a-{entryId}"),
+                    owner: kernel::ownerKey(&session.dir, &session.sessionId),
+                }),
+            }),
+            answer: recorder.finish(done),
+            completion,
+            model,
+            effort,
+        }
     }
 
     async fn run(self, host: ChatHost) {
@@ -647,135 +709,68 @@ impl SingleChat {
             &self.tx,
             &json!({"type":"entry","entryId":entryId,"role":"assistant"}),
         );
-        let Some((client, bound)) = self.bind(&host).await else {
-            return;
-        };
-        let memory = host.workspaceMemory(&self.session).await;
-        let messages = self.messages();
-        let canCall = bound.description().toolCalls;
-        let withBrowser = canCall && host.browser.is_some();
-        let system = systemPrompt(&memory, withBrowser);
-        let memory = memory.ok().flatten();
-        let tools = if canCall {
-            buildWorkspaceScienceTools(
-                host.local,
-                memory.as_ref().map(|(_, context, _)| context),
-                withBrowser,
-            )
-        } else {
-            Vec::new()
-        };
-        let context = if tools.is_empty() {
-            None
-        } else {
-            host.toolContext(
-                &self.session,
-                bound.description().vision.then(|| self.modelId.clone()),
-            )
-            .await
-        };
-        let owner = host.local || host.relay.is_some();
-        let model = Arc::new(ScienceChatApprovalHost {
-            toolNames: tools.iter().map(|t| t.name.clone()).collect(),
-            isOwner: owner,
-            roots: host.roots,
-            settings: host.settings,
-            workspace: self.session.dir.clone(),
-            chatClient: client,
-            bound,
-        });
-        let (approval, asker) = self.approval(
-            model.clone(),
-            host.policy,
-            host.science,
-            host.local,
-            memory.is_some(),
-        );
-        let calls = context.map(|context| ToolCalls {
-            session: &self.session,
-            context,
-            authority: &host.authority,
-            local: host.local,
-            memory,
-            browser: host.browser,
-            asker,
-        });
-        let mut turn = ChatTurn {
-            tx: &self.tx,
-            cancel: &self.cancel,
-            model: &model,
-            approval: &approval,
-            answer: Answer::default(),
-        };
-        let completion = turn
-            .run(messages, self.thinkingLevel, &system, &tools, calls.as_ref())
-            .await;
-        approval.close();
-        let answer = turn.answer;
-        self.finish(entryId, createdAt, answer, completion).await;
+        let outcome = self.turn(&host, &entryId).await;
+        self.finish(entryId, createdAt, outcome).await;
     }
 
-    async fn finish(
-        self,
-        entryId: String,
-        userCreatedAt: String,
-        answer: Answer,
-        completion: Completion,
-    ) {
+    async fn finish(self, entryId: String, userCreatedAt: String, outcome: Outcome) {
         let Self {
             session,
-            modelId,
-            thinkingLevel,
+            vendor,
             tx,
-            cancel,
             registration: _registration,
             ..
         } = self;
-        let cancelled = match &completion {
-            Completion::Done => false,
-            Completion::Cancelled => true,
-            Completion::Failed(..) => cancel.is_cancelled(),
-        };
+        let Outcome {
+            completion,
+            answer,
+            binding,
+            model,
+            effort,
+        } = outcome;
+        let cancelled = matches!(completion, Completion::Cancelled);
         let error = match &completion {
             Completion::Failed(message, _) => Some(message),
             _ => None,
         };
-        let mut reply = json!({
-            "id":format!("a-{entryId}"),"entryId":entryId,"role":"assistant",
-            "thinkingCollapsed":true,"modelId":modelId,"thinkingLevel":thinkingLevel,
-            "quotes":(!session.quotes.is_empty()).then_some(&session.quotes),
-            "cancelled":cancelled.then_some(true),"error":error,"createdAt":nowIsoUtc(),
-        });
-        reply["content"] = Value::String(answer.text);
-        reply["thinking"] = Value::from((!answer.thinking.is_empty()).then_some(answer.thinking));
-        reply["tools"] = Value::from((!answer.tools.is_empty()).then_some(answer.tools));
-        reply["partLayout"] = Value::from((!answer.layout.is_empty()).then_some(answer.layout));
-        if let Err(event) = session.save(userCreatedAt, reply).await {
-            sendNdjsonEvent(&tx, &event);
-            return;
+        // 内核没收下的提问不留记录，页面据此把原文还给输入框。
+        let saved = binding.is_some();
+        if saved {
+            let mut reply = json!({
+                "id":format!("a-{entryId}"),"entryId":entryId,"role":"assistant",
+                "thinkingCollapsed":true,"kernel":vendor.asStr(),"modelLabel":model,"effortLabel":effort,
+                "quotes":(!session.quotes.is_empty()).then_some(&session.quotes),
+                "cancelled":cancelled.then_some(true),"error":error,"createdAt":nowIsoUtc(),
+            });
+            reply["content"] = Value::String(answer.text);
+            reply["thinking"] = Value::from((!answer.thinking.is_empty()).then_some(answer.thinking));
+            reply["tools"] = Value::from((!answer.tools.is_empty()).then_some(answer.tools));
+            reply["partLayout"] = Value::from((!answer.layout.is_empty()).then_some(answer.layout));
+            if let Err(event) = session.save(userCreatedAt, reply, binding).await {
+                sendNdjsonEvent(&tx, &event);
+                return;
+            }
         }
         if let Completion::Failed(message, code) = completion {
-            sendNdjsonEvent(&tx, &json!({"type":"error","message":message,"code":code}));
+            sendNdjsonEvent(&tx, &json!({"type":"error","message":message,"code":code,"saved":saved}));
             return;
         }
         sendNdjsonEvent(
             &tx,
-            &json!({"type":"done","cancelled":cancelled,"entryId":entryId}),
+            &json!({"type":"done","cancelled":cancelled,"entryId":entryId,"saved":saved}),
         );
     }
 }
 
-fn systemPrompt(
-    memory: &Result<Option<ScienceWorkspaceMemory>, String>,
-    withBrowser: bool,
-) -> String {
+/// 新线程第一条消息里的研讨准则。
+fn instructions(memory: &Result<Option<ScienceWorkspaceMemory>, String>) -> String {
     let mut prompt = format!(
-        "{}\n\n你处于科研工作区单模型研讨模式：严格以工作区文献、知识卡与搜索结果为准作答；可按需调用工作区工具检索公开论文/订阅动态、查询或保存知识卡、导入文献、浏览与读取工作区内文件、读取文稿并通过 `scienceManuscript(proposeEdit)` 提交待审阅修改建议（不直接覆盖原文），以及运行和查看科研绘图快照。研究者交代的多步任务在本轮连续做完，不要每完成一步就停下来问是否继续；只有缺少必要信息或需要研究者拍板时才停下提问。",
+        "{}\n\n你在科研工作区里和研究者单独研讨：严格以工作区文献、知识卡与搜索结果为准作答。工作区的工具由 MCP 服务 `coda-science` 提供（工具名可能带服务名前缀）：检索公开论文与订阅动态、查询或保存知识卡、导入文献、读取工作区文件与文稿、运行和查看科研绘图快照。\n文稿改动一律用 `scienceManuscript` 的 `proposeEdit` 提交修改建议，由研究者审阅后生效；不要用你自带的编辑或命令工具直接改写文稿、知识卡和 `.coda` 目录。科研绘图一律用 `runScienceFigure`，不要另起脚本出图，否则没有版本与数据留痕。需要浏览网页时优先用 `coda-browser`。\n研究者交代的多步任务在本轮连续做完，不要每完成一步就停下来问是否继续；只有缺少必要信息或需要研究者拍板时才停下提问。",
         scienceSystemPromptText(),
     );
     match memory {
         Ok(Some((_, _, block))) => {
-            prompt.push_str("\n\n你可使用 `memory` 工具检索或记录本论文工作区的重要研究假设、口径规范、关键文献结论与阶段进展（记忆仅垂直保存在当前论文工作区，不跨工作区共享）。");
+            prompt.push_str("\n\n用 `coda-memory` 的 `memory` 工具检索或记录本论文工作区的重要研究假设、口径规范、关键文献结论与阶段进展（只保存在当前论文工作区，不跨工作区共享）。");
             if !block.is_empty() {
                 prompt.push_str("\n\n");
                 prompt.push_str(block);
@@ -786,9 +781,6 @@ fn systemPrompt(
             prompt.push_str("\n\n");
             prompt.push_str(&scienceMemoryUnavailableNotice(reason));
         }
-    }
-    if withBrowser {
-        prompt.push_str(&format!("\n\n{scienceBrowserNote}\n{browserPrompt}"));
     }
     prompt
 }
@@ -804,12 +796,14 @@ struct ChatHost {
     desktop: Arc<crate::desktop::DesktopHost>,
     outbound: Arc<coda_science::outbound::ScienceOutbound>,
     browser: Option<Arc<dyn BrowserBridge>>,
+    hub: KernelHub,
+    toolkit: Arc<ScienceToolkit>,
     local: bool,
     relay: Option<(coda_core::oidc::Tenant, String)>,
 }
 
 impl ChatHost {
-    fn capture(control: &Control, caller: &Caller, local: bool) -> Result<Self, Fail> {
+    fn capture(control: &Control, caller: &Caller, local: bool, vendor: AcpVendorId) -> Result<Self, Fail> {
         Ok(Self {
             authority: requireModelAuthority(control)?.clone(),
             policy: control.botPolicy()?,
@@ -822,7 +816,30 @@ impl ChatHost {
             desktop: control.desktopHost.clone(),
             outbound: control.scienceOutbound()?,
             browser: scienceBrowser(control, local),
+            hub: hubFor(control, vendor).clone(),
+            toolkit: control.toolkits.science().clone(),
         })
+    }
+
+    /// 手机不带识别扫描件用的模型，由电脑选：优先主人的默认模型，它看不了图就取第一个能看图的。
+    async fn visionModel(&self) -> Option<String> {
+        let site = self.relay.as_ref().map(|(site, _)| *site);
+        let models = tokio::time::timeout(catalogWait, self.authority.listTextCatalog(self.local, site, false))
+            .await
+            .ok()?
+            .ok()?;
+        let usable = || {
+            models
+                .iter()
+                .filter(|model| model["customProviderId"].is_null() || model["vision"] == true)
+                .filter_map(|model| model["modelId"].as_str())
+                .filter(|id| !crate::model::isEmbedding(id))
+        };
+        let preferred = self.desktop.defaultBotModelId().await.ok();
+        usable()
+            .find(|id| Some(*id) == preferred.as_deref())
+            .or_else(|| usable().next())
+            .map(str::to_owned)
     }
 
     async fn toolContext(
@@ -865,37 +882,180 @@ impl ChatHost {
     }
 }
 
-pub(super) async fn stream(
+fn hubFor(control: &Control, vendor: AcpVendorId) -> &KernelHub {
+    control
+        .kernels
+        .hub(vendor, &control.data, control.model.as_ref(), &control.toolkits)
+}
+
+fn kernelField(input: &Map<String, Value>) -> Result<AcpVendorId, Fail> {
+    AcpVendorId::parse(trimmed(input, "kernel", 1, 16)?).ok_or_else(|| invalidField("kernel"))
+}
+
+/// 单聊由电脑上的内核执行，只给电脑主人用：本机页面直接通过，手机须是已批准的设备并逐次签名。
+pub(super) struct Owner {
+    pub(super) input: Map<String, Value>,
+    #[cfg(feature = "harness")]
+    device: Option<crate::routes::harnessRelay::ScienceClient>,
+}
+
+impl Owner {
+    pub(super) async fn verify(
+        control: &Control,
+        caller: &Caller,
+        action: &str,
+        input: Map<String, Value>,
+    ) -> Result<Self, Fail> {
+        #[cfg(feature = "harness")]
+        {
+            if isDesktopLocalOwner(caller) {
+                return Ok(Self { input, device: None });
+            }
+            if relayIdentityFor(caller).is_some() {
+                let (device, input) =
+                    crate::routes::harnessRelay::ScienceClient::verify(control, caller, action, input).await?;
+                return Ok(Self { input, device: Some(device) });
+            }
+            Err(TurnError::forbidden("单聊由电脑上的内核执行，请在电脑或已批准的手机上使用").into())
+        }
+        #[cfg(not(feature = "harness"))]
+        {
+            let _ = (control, action);
+            super::requireDesktopLocalOwner(caller, "单聊由电脑上的内核执行，请在电脑上使用")?;
+            Ok(Self { input })
+        }
+    }
+}
+
+/// 单聊接口共用的入口核对：主人身份、工作区与占用、会话编号和所选内核。
+struct Target {
+    dir: PathBuf,
+    sessionId: String,
+    lease: Option<String>,
+    vendor: AcpVendorId,
+    /// 完全访问只认本机页面当次请求里的选择。
+    full: bool,
+}
+
+impl Target {
+    fn parse(control: &Control, caller: &Caller, lease: Option<&str>, owner: &Owner) -> Result<Self, Fail> {
+        let input = &owner.input;
+        let vendor = kernelField(input)?;
+        let sessionId = validateSessionId(trimmed(input, "sessionId", 1, 96)?)?;
+        let dir = resolveAuthorizedDir(control, caller, requireDirectoryField(input, "directory")?)?;
+        let lease = requireAuthorizedWriteLease(&dir, lease)?;
+        Ok(Self {
+            dir,
+            sessionId,
+            lease,
+            vendor,
+            full: input.get("full") == Some(&Value::Bool(true)) && isDesktopLocalOwner(caller),
+        })
+    }
+
+    /// 打开本会话在所选内核里的线程，不发消息。
+    async fn open(&self, control: &Control) -> Result<kernel::Opened, Fail> {
+        let (dir, sessionId) = (self.dir.clone(), self.sessionId.clone());
+        let stored = tokio::task::spawn_blocking(move || loadOrCreateStoredSession(&dir, &sessionId, "", "single"))
+            .await
+            .map_err(|_| unavailable())?
+            .map_err(mapScienceError)?;
+        let hub = hubFor(control, self.vendor);
+        kernel::open(hub, self.vendor, &control.scienceRuns, &self.dir, &stored, self.full)
+            .await
+            .map_err(acpFail)
+    }
+
+    /// 页面据此显示模型与思考强度，并判断哪些模型现在能用。
+    async fn view(&self, control: &Control, opened: &kernel::Opened) -> Value {
+        let (running, background) = hubFor(control, self.vendor).activity(&opened.detail.sessionId);
+        // 只有 Codex 在没登录自己的账号时也能用（走 Coda 模型），要另外说明自带模型能不能选。
+        let signedIn = match self.vendor {
+            AcpVendorId::Codex => Some(hubFor(control, self.vendor).status(false).await.capabilities.logout),
+            _ => None,
+        };
+        json!({
+            "kernel": self.vendor.asStr(),
+            "running": running || background,
+            "fresh": opened.seen.is_none(),
+            "options": kernel::options(&opened.detail),
+            "router": opened.detail.router,
+            "signedIn": signedIn,
+        })
+    }
+}
+
+/// 选好内核后先打开线程，页面据此显示模型与思考强度。
+pub(super) async fn openKernel(
     control: &Control,
     caller: &Caller,
     lease: Option<&str>,
-    input: &Map<String, Value>,
-) -> Result<Out, Fail> {
-    let rawDir = requireDirectoryField(input, "directory")?;
-    let sessionIdRaw = trimmed(input, "sessionId", 1, 96)?;
-    let sessionId = validateSessionId(sessionIdRaw)?;
-    let prompt = trimmed(input, "prompt", 1, 128_000)?.to_owned();
-    let modelId = trimmed(input, "modelId", 1, 256)?.to_owned();
-    let thinkingLevel = parseThinkingLevelOpt(input.get("thinkingLevel"))?;
-    let (pinnedUi, pinnedCore) = parsePinnedRefs(input.get("pinnedRefs"));
-    let attachedQuotes = parseAttachedQuotes(input.get("quotes"));
+    owner: Owner,
+) -> Result<Value, Fail> {
+    let target = Target::parse(control, caller, lease, &owner)?;
+    let opened = target.open(control).await?;
+    // 登录 Coda 账号或添加供应商之后目录会变：顺手重算，页面再取一次就能看到。没有 Coda 模型的内核不支持，忽略即可。
+    let _ = hubFor(control, target.vendor).refreshModels(&opened.detail.sessionId);
+    Ok(target.view(control, &opened).await)
+}
 
-    let isLocal = isDesktopLocalOwner(caller);
-    if modelId.starts_with("custom:") && !isLocal {
-        return Err(TurnError::forbidden("接力或配对连接不可使用本机离线自定义供应商").into());
+pub(super) async fn setOption(
+    control: &Control,
+    caller: &Caller,
+    lease: Option<&str>,
+    owner: Owner,
+) -> Result<Value, Fail> {
+    let target = Target::parse(control, caller, lease, &owner)?;
+    let configId = trimmed(&owner.input, "optionId", 1, 128)?.to_owned();
+    // 空值有意义：`dsh` 用它表示「跟随模型默认」。
+    let value = trimmed(&owner.input, "value", 0, 512)?.to_owned();
+    let mut opened = target.open(control).await?;
+    if !kernel::options(&opened.detail).iter().any(|option| option.id == configId) {
+        return Err(invalidField("optionId"));
     }
+    let hub = hubFor(control, target.vendor);
+    let request = AcpSetConfigRequest { configId, value };
+    let mut updated = hub.setConfigOption(&opened.detail.sessionId, request.clone()).await;
+    // Codex 的线程开始后不能在自带模型与 Coda 模型之间切换：换一个新线程，之前的内容随下一条提问补上。
+    if updated.as_ref().is_err_and(|error| error.code == Some("CODEX_CHANNEL_LOCKED")) {
+        opened = kernel::create(hub, target.vendor, &control.scienceRuns, &target.dir, &target.sessionId, target.full)
+            .await
+            .map_err(acpFail)?;
+        updated = hub.setConfigOption(&opened.detail.sessionId, request).await;
+    }
+    opened.detail.configOptions = updated.map_err(acpFail)?.configOptions;
+    Ok(target.view(control, &opened).await)
+}
 
-    let dir = resolveAuthorizedDir(control, caller, rawDir)?;
-    let leaseOwned = requireAuthorizedWriteLease(&dir, lease)?;
+pub(super) async fn stream(
+    control: &Arc<Control>,
+    caller: &Caller,
+    lease: Option<&str>,
+    owner: Owner,
+) -> Result<Out, Fail> {
+    let target = Target::parse(control, caller, lease, &owner)?;
+    let input = &owner.input;
+    let prompt = trimmed(input, "prompt", 1, 128_000)?.to_owned();
+    requireReviewed(control, &target.dir.to_string_lossy())?;
+    let local = isDesktopLocalOwner(caller);
+    // 识别扫描件的视觉模型仍由 Coda 直接调用，与执行回合的内核无关。
+    let visionModelId = input
+        .get("visionModelId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && id.len() <= 256 && (local || !id.starts_with("custom:")))
+        .map(str::to_owned);
+    let (pinnedUi, pinnedCore) = parsePinnedRefs(input.get("pinnedRefs"));
+    let quotes = parseAttachedQuotes(input.get("quotes"));
 
-    let host = ChatHost::capture(control, caller, isLocal)?;
+    let host = ChatHost::capture(control, caller, local, target.vendor)?;
     let session = SessionTurn::load(
-        dir,
-        sessionId,
-        leaseOwned,
+        target.dir,
+        target.sessionId,
+        target.lease,
         prompt,
         pinnedUi,
-        attachedQuotes,
+        quotes,
         "single",
     )
     .await?;
@@ -912,14 +1072,19 @@ pub(super) async fn stream(
     let (tx, rx) = mpsc::unbounded_channel();
     let task = SingleChat {
         session,
-        modelId,
-        thinkingLevel,
+        vendor: target.vendor,
+        full: target.full,
+        visionModelId,
         pinned: pinnedCore,
         tx,
         cancel: cancel.clone(),
         registration,
         pending,
     };
+    #[cfg(feature = "harness")]
+    if let Some(device) = owner.device {
+        device.follow(control, cancel.clone());
+    }
     tokio::spawn(task.run(host));
 
     Ok(Out::Raw(ndjsonResponse(rx, cancel)))
@@ -929,12 +1094,9 @@ pub(super) async fn answer(
     control: &Control,
     caller: &Caller,
     lease: Option<&str>,
-    input: &Map<String, Value>,
+    owner: Owner,
 ) -> Result<Value, Fail> {
-    let isLocal = isDesktopLocalOwner(caller);
-    if !isLocal && relayIdentityFor(caller).is_none() {
-        return Err(TurnError::forbidden("仅本机或同账号接力主人可确认工具授权").into());
-    }
+    let input = &owner.input;
     let rawDir = requireDirectoryField(input, "directory")?;
     let sessionIdRaw = trimmed(input, "sessionId", 1, 96)?;
     let sessionId = validateSessionId(sessionIdRaw)?;

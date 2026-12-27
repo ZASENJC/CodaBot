@@ -1,28 +1,26 @@
-// 外部内核会话（Antigravity、远程 Claude Code）的工具调用与思考如何成行：图标、名称、目标摘要、Diff 统计，以及把连续的
+// 外部内核会话（本机内核与远程终端）的工具调用与思考如何成行：图标、名称、目标摘要、Diff 统计，以及把连续的
 // 工具调用收成执行时间线（与内置内核 Harness 视图同一套规则：连续两个及以上的工具调用合成一条可展开的时间线）。
 import type { Component } from "vue";
 import {
   IconArrowsExchange,
   IconAtom,
   IconBrowser,
-  IconClock,
   IconCompass,
   IconPencil,
   IconFileText,
-  IconGitBranch,
   IconListCheck,
-  IconMessageForward,
   IconMessageQuestion,
   IconSearch,
   IconTerminal2,
   IconTool,
   IconTrash,
-  IconUsersGroup,
+  IconWebhook,
   IconWorld,
 } from "@tabler/icons-vue";
-import type { AcpDiffBlock, AcpMediaBlock, AcpMessage, AcpPlanEntry, AcpResourceLink, AcpToolCall, TrajectoryLane } from "@coda/contracts/harnessAcp";
+import type { AcpDiffBlock, AcpMediaBlock, AcpMessage, AcpNotice, AcpPlanEntry, AcpResourceLink, AcpToolCall, TrajectoryLane } from "@coda/contracts/harnessAcp";
 import { collapseDiff, diffLines, type DiffRow } from "../remote/sync/lineDiff";
 import type { SubagentTask } from "./subagentSlot";
+import { codaToolIcon, codaToolNames, nativeToolIcons, nativeToolNames } from "./toolNames";
 
 /** 消息列表的一项：ACP 消息，加上 CC 会话记录才有的分界 / 提示 / 打断（`note`）、排队送达、图片数与斜杠命令标记。 */
 export type RowMessage = AcpMessage & {
@@ -121,117 +119,6 @@ export function imageGenStatus(tool: AcpToolCall): string {
   return `正在生成图片 · ${snippet}`;
 }
 
-const exactToolLabels: Record<string, string> = {
-  update_steps: "任务清单",
-  TodoWrite: "任务清单",
-  todo_write: "任务清单",
-  update_plan: "任务清单",
-  update_focus: "当前状态",
-  invoke_subagent: "子代理",
-  define_subagent: "定义子代理",
-  manage_subagents: "管理子代理",
-  send_message: "发送消息",
-  manage_task: "后台任务",
-  schedule: "定时任务",
-  run_workflow: "工作流",
-  swarm: "协作群",
-  read_file: "读取文件",
-  write_file: "写入文件",
-  edit_file: "编辑文件",
-  run_command: "运行命令",
-  view_file: "读取文件",
-  list_dir: "列出目录",
-  find_by_name: "查找文件",
-  grep_search: "搜索代码",
-  read_url_content: "获取网页",
-  replace_file_content: "编辑文件",
-  multi_replace_file_content: "编辑文件",
-  write_to_file: "写入文件",
-  search_web: "搜索网页",
-  search_marketplace: "搜索插件",
-  list_resources: "列出资源",
-  read_resource: "读取资源",
-  call_mcp_tool: "MCP 工具",
-  browser: "浏览器",
-  // Claude Code 的原生工具。
-  Task: "子代理",
-  Agent: "子代理",
-  Bash: "运行命令",
-  BashOutput: "后台输出",
-  TaskOutput: "后台输出",
-  KillShell: "停止后台任务",
-  TaskStop: "停止后台任务",
-  Monitor: "监听任务",
-  Read: "读取文件",
-  NotebookRead: "读取文件",
-  Write: "写入文件",
-  Edit: "编辑文件",
-  MultiEdit: "编辑文件",
-  NotebookEdit: "编辑文件",
-  LS: "列出目录",
-  Glob: "查找文件",
-  Grep: "搜索代码",
-  WebFetch: "获取网页",
-  WebSearch: "搜索网页",
-  Skill: "技能",
-  ToolSearch: "查找工具",
-  EnterPlanMode: "进入计划",
-  ExitPlanMode: "提交计划",
-  SendMessage: "发送消息",
-  // DeepSeek Harness（dsh）的原生工具：名称就是标题、类型是 other，只能按名称识别。
-  bash: "运行命令",
-  read: "读取文件",
-  write: "写入文件",
-  edit: "编辑文件",
-  glob: "查找文件",
-  grep: "搜索代码",
-  web_fetch: "获取网页",
-  subagent: "子代理",
-  subagent_fork: "子代理",
-  job_list: "后台任务",
-  job_output: "后台输出",
-  job_kill: "停止后台任务",
-  // Codex（codex app-server）的原生工具。
-  exec_command: "运行命令",
-  write_stdin: "向终端写入",
-  apply_patch: "编辑文件",
-  web_search: "搜索网页",
-  view_image: "查看图片",
-  request_permissions: "申请权限",
-  request_user_input: "提问",
-  spawnAgent: "子代理",
-  wait: "等待子代理",
-  resumeAgent: "恢复子代理",
-  closeAgent: "关闭子代理",
-  interruptAgent: "中断子代理",
-  listAgents: "列出子代理",
-  sendInput: "追加输入",
-  sendMessage: "发送消息",
-  followupTask: "追加任务",
-  subAgentActivity: "子代理",
-  contextCompaction: "压缩上下文",
-  enteredReviewMode: "开始审查",
-  sleep: "等待",
-};
-
-// dsh 工具按名称给图标（类型是 other，按类型取不到）；`bash` 走终端判断，不在此列。
-const leafIcons: Record<string, Component> = {
-  read: IconFileText,
-  write: IconPencil,
-  edit: IconPencil,
-  glob: IconSearch,
-  grep: IconSearch,
-  web_fetch: IconWorld,
-  job_list: IconTerminal2,
-  job_output: IconTerminal2,
-  job_kill: IconTerminal2,
-  exec_command: IconTerminal2,
-  write_stdin: IconTerminal2,
-  apply_patch: IconPencil,
-  web_search: IconWorld,
-  view_image: IconFileText,
-};
-
 function canonicalToolLeaf(raw: string): string {
   const trimmed = raw.trim();
   const stripped = trimmed.replace(/^run\s+/i, "").trim();
@@ -244,7 +131,7 @@ function toolLeaf(name: string): string {
   return canonicalToolLeaf(name);
 }
 
-function parseToolArgsObject(args: unknown): Record<string, unknown> | null {
+export function parseToolArgsObject(args: unknown): Record<string, unknown> | null {
   if (args && typeof args === "object" && !Array.isArray(args)) {
     return args as Record<string, unknown>;
   }
@@ -270,9 +157,10 @@ export function isPlanTool(tool: AcpToolCall): boolean {
   return false;
 }
 
-const codaBrowserActions = new Set([
-  "open", "navigate", "snapshot", "read", "click", "hover", "type", "pressKey",
-  "scroll", "screenshot", "tabs", "newTab", "selectTab", "closeTab", "close",
+const codaBrowserActions = new Map([
+  ["open", "打开"], ["navigate", "前往网页"], ["snapshot", "查看页面"], ["read", "读取页面"], ["click", "点击"], ["hover", "悬停"],
+  ["type", "输入"], ["pressKey", "按键"], ["scroll", "滚动"], ["screenshot", "截图"], ["tabs", "标签页"], ["newTab", "新标签页"],
+  ["selectTab", "切换标签页"], ["closeTab", "关闭标签页"], ["close", "关闭"],
 ]);
 
 function unwrapMcpToolCall(tool: AcpToolCall): { serverName: string; toolName: string; args?: Record<string, unknown> } | null {
@@ -409,13 +297,12 @@ export function subagentInfoFromTool(tool: AcpToolCall): AcpSubagentInfo | null 
 }
 
 // 启动后台子代理时工具只回执一句编号说明，不是它的结果。
-const launchReceipt = /^(?:Async agent launched|Created the following subagent)/i;
+const launchReceipt = /^(?:Async agent launched|Created the following subagent|Started subagent)/i;
 
 /** 工具输出里可当作子代理结果的正文；只有启动回执时为空。 */
 export function subagentOutput(tool: AcpToolCall): string {
   const output = tool.output?.trim() ?? "";
-  if (launchReceipt.test(output)) return "";
-  return tool.name === "spawnAgent" ? parseAgentStates(output)[0]?.message ?? output : output;
+  return launchReceipt.test(output) ? "" : output;
 }
 
 /** 子代理或后台任务可显示的结果：失败而没有正文时用完成通知里的说明（失败原因）。 */
@@ -423,54 +310,50 @@ export function taskResult(task: SubagentTask): string | undefined {
   return task.result || (task.kind === "background" || task.status === "failed" ? task.summary : undefined);
 }
 
-type AgentState = { id: string; status: string; message: string };
-/** `codex` 子代理编号 → 最后一次报告，`turn` 是报告所在回合的状态。 */
-export type AgentStates = ReadonlyMap<string, AgentState & { turn: TurnPhase }>;
-
-/** `codex` 管理子代理的调用按子代理分段输出，每段首行是「编号 · 状态」。 */
-function parseAgentStates(output: string): AgentState[] {
-  return output.split(/\n\n(?=\S+ · \w*(?:\n|$))/).flatMap(block => {
-    const match = /^(\S+) · (\w*)(?:\n([\s\S]*))?$/.exec(block);
-    return match ? [{ id: match[1]!, status: match[2]!, message: match[3]?.trim() ?? "" }] : [];
-  });
+/** 去掉强调记号；反引号里的原样保留，下划线多半是文件名的一部分，不动。 */
+function plainInline(text: string): string {
+  return text.split("`").map((piece, index) => (index % 2 ? piece : piece.replace(/\*+|~~/g, ""))).join("");
 }
 
 /** 去掉 Markdown 标记后的首个非空行，用作一行摘要。 */
 export function firstLine(raw: string): string {
-  const line = raw.split(/\r?\n/).map(part => part.replace(/^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s+/, "").replace(/[*_`~]+/g, "").trim()).find(Boolean) ?? "";
+  const line = raw.split(/\r?\n/).map(part => plainInline(part.replace(/^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s+/, "")).trim()).find(Boolean) ?? "";
   return line.length > 120 ? `${line.slice(0, 120)}…` : line;
 }
 
 export function toolIcon(tool: AcpToolCall): Component {
-  const leaf = toolLeaf(tool.name);
   if (questionItems(tool).length) return IconMessageQuestion;
   if (isPlanTool(tool)) return IconListCheck;
-  if (leaf === "update_focus") return IconCompass;
-  if (subagentToolNames.has(leaf) || leaf === "define_subagent" || leaf === "manage_subagents" || leaf === "swarm" || leaf === "wait" || leaf === "subAgentActivity") return IconUsersGroup;
-  if (leaf === "send_message" || leaf === "sendMessage" || leaf === "SendMessage") return IconMessageForward;
-  if (isMcpTool(tool)) return IconTool;
-  if (leaf === "schedule") return IconClock;
-  if (leaf === "run_workflow") return IconGitBranch;
   if (isBrowserToolCall(tool)) return IconBrowser;
-  if (leaf === "search_web") return IconWorld;
-  if (leaf === "search_marketplace") return IconSearch;
+  const mcp = mcpCallOf(tool);
+  if (mcp) return codaToolIcon(mcp.toolName) ?? IconTool;
+  const leaf = toolLeaf(tool.name);
+  if (leaf === "update_focus") return IconCompass;
+  if (nativeToolIcons[leaf]) return nativeToolIcons[leaf]!;
+  if (codaToolNames[leaf]) return codaToolIcon(leaf) ?? IconTool;
   if (isTerminalTool(tool)) return IconTerminal2;
   if (tool.diffs?.length) return IconPencil;
-  return kindIcons[tool.kind] ?? leafIcons[leaf] ?? IconTool;
+  return kindIcons[tool.kind] ?? IconTool;
 }
 
-// 会话记录里的 MCP 工具名是 `mcp__服务器__工具`，类型一律记作获取，不能按类型取名。
-function isMcpTool(tool: AcpToolCall): boolean {
-  return /^mcp_/.test(tool.name);
+/** MCP 工具的服务器、工具名与参数：`mcp__服务器__工具`，或 `agy` 用 `call_mcp_tool` 转述的；不是 MCP 工具时为空。 */
+function mcpCallOf(tool: AcpToolCall): { serverName: string; toolName: string; args: unknown } | null {
+  const wrapped = unwrapMcpToolCall(tool);
+  if (wrapped) return { ...wrapped, args: wrapped.args };
+  if (!/^mcp_/.test(tool.name)) return null;
+  const [, serverName = "", toolName = toolLeaf(tool.name)] = /^mcp__(.+?)__(.+)$/.exec(tool.name) ?? [];
+  return { serverName, toolName, args: tool.args };
 }
 
-/** 行首名称：识别各内核的原生工具为简洁中文名，其余有独立工具名就用它，否则用工具类型的中文名。 */
+/** 行首名称：各内核的原生工具与 Coda 的工具包用中文名，第三方工具用它自己的名字，都没有就用工具类型的中文名。 */
 export function toolLabel(tool: AcpToolCall): string {
   if (questionItems(tool).length) return "提问";
   if (isBrowserToolCall(tool)) return "浏览器";
+  const mcp = mcpCallOf(tool);
+  if (mcp) return codaToolNames[mcp.toolName] ?? (mcp.toolName || "MCP 工具");
   const leaf = toolLeaf(tool.name);
-  if (exactToolLabels[leaf]) return exactToolLabels[leaf]!;
-  if (isMcpTool(tool)) return leaf;
+  const known = nativeToolNames[leaf] ?? codaToolNames[leaf];
+  if (known) return known;
   if (tool.name && tool.name !== tool.title) return tool.name;
   return kindLabels[tool.kind] ?? "工具调用";
 }
@@ -491,18 +374,18 @@ function readString(value: unknown, keys: readonly string[]): string {
 
 export type AcpQuestionItem = { question: string; options: string[]; multi: boolean };
 
-/** 提问类调用（`agy` 的 ask_question）参数里的问题：`questions: [{ question, options, is_multi_select }]`；不是提问时为空。 */
+/** 提问类调用参数里的问题：`questions: [{ question, options, is_multi_select }]`，选项是文字或带 `label` 的对象；不是提问时为空。 */
 export function questionItems(tool: AcpToolCall): AcpQuestionItem[] {
   const list = tool.args && typeof tool.args === "object" ? (tool.args as Record<string, unknown>).questions : undefined;
   if (!Array.isArray(list)) return [];
   return list.flatMap(item => {
     const question = readString(item, ["question"]);
     if (!question) return [];
-    const options = (item as Record<string, unknown>).options;
+    const { options, is_multi_select: multiple, multiSelect } = item as Record<string, unknown>;
     return [{
       question,
-      options: Array.isArray(options) ? options.filter((option): option is string => typeof option === "string" && Boolean(option.trim())) : [],
-      multi: (item as Record<string, unknown>).is_multi_select === true,
+      options: Array.isArray(options) ? options.map(option => (typeof option === "string" ? option.trim() : readString(option, ["label"]))).filter(Boolean) : [],
+      multi: multiple === true || multiSelect === true,
     }];
   });
 }
@@ -536,7 +419,27 @@ function lineRange(tool: AcpToolCall): string {
   return typeof end === "number" && end > start ? `:${start}-${end}` : `:${start}`;
 }
 
-export function toolTargetInfo(tool: AcpToolCall, directory?: string): ToolTarget {
+/** 按编号取子代理或后台任务的名字。 */
+export type TaskNameOf = (id: string) => string | undefined;
+
+const agentToolPattern = /^(?:wait|(?:wait|resume|close|interrupt)_?agent|send_?(?:input|message)|followup_?task)$/i;
+
+/** 管理子代理的调用指向谁、说了什么：`codex` 给编号，`dsh` 直接给名字。 */
+function agentTarget(tool: AcpToolCall, taskName?: TaskNameOf): string {
+  const args = parseToolArgsObject(tool.args);
+  const names = (Array.isArray(args?.agents) ? args.agents : []).flatMap(id => (typeof id === "string" ? taskName?.(id) ?? [] : []));
+  const who = names.join("、") || readString(args, ["agent", "name"]);
+  return [who, firstLine(readString(args, ["message", "prompt"]))].filter(Boolean).join("：");
+}
+
+/** MCP 工具的目标：参数里最说明问题的一项，都没有时第三方工具写它的服务器。 */
+function mcpTarget({ serverName, toolName, args }: NonNullable<ReturnType<typeof mcpCallOf>>, directory?: string): ToolTarget {
+  const exact = readString(args, ["command", "path", "remotePath", "file_path", "filePath", "url", "pattern"]);
+  if (exact) return code(shortPath(exact, directory));
+  return prose(readString(args, ["query", "title", "name", "objective", "text"]) || (codaToolNames[toolName] ? "" : serverName));
+}
+
+export function toolTargetInfo(tool: AcpToolCall, directory?: string, taskName?: TaskNameOf): ToolTarget {
   const leaf = toolLeaf(tool.name);
   const questions = questionItems(tool);
   if (questions.length) return prose(questions[0]!.question + (questions.length > 1 ? ` 等 ${questions.length} 个问题` : ""));
@@ -552,6 +455,19 @@ export function toolTargetInfo(tool: AcpToolCall, directory?: string): ToolTarge
   }
   const sub = subagentInfoFromTool(tool);
   if (sub) return prose(sub.typeName ? `${sub.role} (${sub.typeName})` : sub.role);
+  if (isBrowserToolCall(tool)) {
+    const inner = unwrapBrowserToolArgs(tool);
+    const url = readString(inner, ["url", "Url"]);
+    if (url) return code(url);
+    const action = readString(inner, ["action", "Action"]);
+    if (action) return codaBrowserActions.has(action) ? prose(codaBrowserActions.get(action)!) : code(action);
+  }
+  const mcp = mcpCallOf(tool);
+  if (mcp) return mcpTarget(mcp, directory);
+  if (agentToolPattern.test(leaf)) {
+    const target = agentTarget(tool, taskName);
+    if (target) return prose(target);
+  }
   const command = isTerminalTool(tool) ? oneLine(terminalCommand(tool)) : "";
   if (leaf === "run_command") {
     const summary = readString(tool.args, ["toolSummary"]);
@@ -570,7 +486,7 @@ export function toolTargetInfo(tool: AcpToolCall, directory?: string): ToolTarge
   }
   if (leaf === "job_output" || leaf === "job_kill") {
     const jobId = readString(tool.args, ["job_id"]);
-    if (jobId) return code(jobId);
+    if (jobId) return code(taskName?.(jobId) ?? jobId);
   }
   if (leaf === "schedule") {
     const cron = readString(tool.args, ["CronExpression"]);
@@ -581,15 +497,6 @@ export function toolTargetInfo(tool: AcpToolCall, directory?: string): ToolTarge
   if (leaf === "run_workflow") {
     const desc = readString(tool.args, ["Description"]);
     if (desc) return prose(desc);
-  }
-  if (isBrowserToolCall(tool)) {
-    const inner = unwrapBrowserToolArgs(tool);
-    const target = readString(inner, ["url", "Url", "action", "Action"]);
-    if (target) return code(target);
-  }
-  if (leaf === "call_mcp_tool") {
-    const toolName = readString(tool.args, ["ToolName", "toolName", "tool_name"]);
-    if (toolName) return code(toolName);
   }
   if (leaf === "search_marketplace" && tool.args && typeof tool.args === "object") {
     const queries = (tool.args as Record<string, unknown>).queries;
@@ -608,11 +515,6 @@ export function toolTargetInfo(tool: AcpToolCall, directory?: string): ToolTarge
   if (path) return file(path, lineRange(tool), directory);
   const query = readString(tool.args, ["query", "Query"]);
   return query ? prose(query) : code(readString(tool.args, ["pattern", "url", "Url", "Action", "action", "skill"]));
-}
-
-/** 行内的目标文字：标题（与名称不同时）、命令、文件路径，取第一个有的。 */
-export function toolTarget(tool: AcpToolCall, directory?: string): string {
-  return toolTargetInfo(tool, directory).text;
 }
 
 export function hasArgs(args: unknown): boolean {
@@ -698,6 +600,11 @@ export function formatSeconds(ms: number): string {
   return rest ? `${Math.floor(seconds / 60)} 分 ${rest} 秒` : `${seconds / 60} 分`;
 }
 
+/** token 数的简写：不到一千照写，其余以 k 为单位。 */
+export function formatTokens(count: number): string {
+  return count >= 1000 ? `${(count / 1000).toFixed(count >= 100_000 ? 0 : 1)}k` : String(count);
+}
+
 /** 终端里读到的用时（`48s`、`1m 12s`）换成同一种写法，认不出时原样返回。 */
 export function localElapsed(raw?: string): string | undefined {
   const match = /^(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?$/.exec(raw?.trim() ?? "");
@@ -711,12 +618,7 @@ export function extractThinkingSnippet(raw: string): { lineIndex: number; text: 
   const lines = raw
     .split(/\r?\n/)
     .map(line =>
-      line
-        .trim()
-        .replace(/^#{1,6}\s+/, "")
-        .replace(/^[-*+]\s+/, "")
-        .replace(/^\d+[.)]\s+/, "")
-        .replace(/[*_`~]+/g, "")
+      plainInline(line.trim().replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, ""))
         .replace(/\s+/g, " ")
         .trim(),
     )
@@ -772,6 +674,8 @@ export type AcpTrajectoryAgent = {
   result?: string;
   output?: string;
   steps?: number;
+  /** 已用 token 的文字（如 `12.4k`）。 */
+  tokens?: string;
   elapsed?: string;
 };
 
@@ -793,6 +697,8 @@ export type AcpTrajectoryStep = {
   durationMs?: number;
   startedAt?: number;
   endedAt?: number;
+  /** 没有更多内容可看时为假。 */
+  expandable?: boolean;
 };
 
 export type AcpTrajectorySummary = {
@@ -817,7 +723,7 @@ export function resolveAcpToolLane(tool: AcpToolCall): TrajectoryLane {
   if (
     leaf === "invoke_subagent" || leaf === "define_subagent" || leaf === "manage_subagents"
     || leaf === "send_message" || leaf === "swarm" || leaf === "run_workflow"
-    || leaf === "subagent" || leaf === "subagent_fork" || leaf === "task" || leaf === "agent"
+    || leaf === "subagent" || leaf === "subagent_fork" || leaf === "task" || leaf === "agent" || agentToolPattern.test(leaf)
   ) {
     return "delegate";
   }
@@ -826,9 +732,9 @@ export function resolveAcpToolLane(tool: AcpToolCall): TrajectoryLane {
   if (tool.kind === "edit" || tool.kind === "delete" || tool.kind === "move") return "edit";
   if (tool.kind === "search" || tool.kind === "fetch") return "search";
   if (tool.kind === "read") return "explore";
-  if (leaf === "edit" || leaf === "edit_file" || leaf === "write" || leaf === "write_file") return "edit";
-  if (leaf === "grep" || leaf === "glob" || leaf === "search_web" || leaf === "web_fetch" || leaf === "search_marketplace") return "search";
-  if (leaf === "read" || leaf === "read_file" || leaf === "list_resources" || leaf === "read_resource") return "explore";
+  if (leaf === "edit" || leaf === "edit_file" || leaf === "write" || leaf === "write_file" || leaf === "apply_patch") return "edit";
+  if (leaf === "grep" || leaf === "glob" || leaf === "search_web" || leaf === "web_search" || leaf === "web_fetch" || leaf === "search_marketplace") return "search";
+  if (leaf === "read" || leaf === "read_file" || leaf === "read_image" || leaf === "view_image" || leaf === "list_resources" || leaf === "read_resource") return "explore";
   if (leaf === "job_list" || leaf === "job_output" || leaf === "job_kill" || leaf === "manage_task" || leaf === "schedule") return "execute";
   return "delegate";
 }
@@ -851,7 +757,9 @@ export type AcpProcessItem =
     key: string;
     tool: AcpToolCall;
     target: ToolTarget;
-  };
+  }
+  /** 钩子的提示：跟前后的步骤排在一起，不算进步数。 */
+  | { kind: "notice"; key: string; notice: AcpNotice };
 
 export type AcpProcessSummary = {
   status: "running" | "failed" | "done";
@@ -871,6 +779,8 @@ export type AcpBlock =
   | { kind: "resourceLink"; key: string; link: AcpResourceLink }
   | { kind: "browser"; key: string }
   | { kind: "tool"; key: string; tool: AcpToolCall }
+  | { kind: "plan"; key: string; id: string; text: string }
+  | { kind: "notice"; key: string; notice: AcpNotice }
   | {
     kind: "process";
     key: string;
@@ -901,6 +811,7 @@ function buildAcpProcessSummary(
       if (item.durationMs > 0) totalDurationMs += item.durationMs;
       continue;
     }
+    if (item.kind === "notice") continue;
     toolCount += 1;
     tools.push(item.tool);
     if (item.tool.startedAt && item.tool.endedAt && item.tool.endedAt >= item.tool.startedAt) {
@@ -958,7 +869,7 @@ function buildAcpProcessSummary(
     return {
       status: "running",
       tickerKey: `thinking:after:${items.length}`,
-      headline: "正在思考",
+      headline: last?.kind === "notice" && last.notice.running ? last.notice.text : "正在思考",
       detail: lastTool ? [toolLabel(lastTool.tool), lastTool.target.text].filter(Boolean).join(" · ") : "",
       detailMono: Boolean(lastTool?.target.mono),
       stepCountLabel: toolCount > 0 ? `${toolCount} 步` : "",
@@ -985,7 +896,8 @@ function buildAcpProcessSummary(
       }
     }
   } else {
-    headline = "已思考";
+    const last = items.at(-1);
+    headline = thinkingCount || last?.kind !== "notice" ? "已思考" : last.notice.text;
   }
 
   return {
@@ -1004,32 +916,13 @@ function buildAcpProcessSummary(
 const stepStatusOf: Record<AcpToolState, AcpTrajectoryStep["status"]> = { running: "running", pending: "pending", failed: "error", completed: "done" };
 const taskStepStatus: Record<SubagentTask["status"], AcpTrajectoryStep["status"]> = { running: "running", waiting: "running", completed: "done", failed: "error", stopped: "interrupted" };
 const taskAgentStatus: Record<SubagentTask["status"], AcpTrajectoryAgent["status"]> = { running: "running", waiting: "waiting", completed: "done", failed: "error", stopped: "stopped" };
-const codexAgentStatus: Record<string, AcpTrajectoryAgent["status"]> = { pendingInit: "running", running: "running", completed: "done", errored: "error", interrupted: "stopped", shutdown: "stopped", notFound: "stopped" };
 
 function toolDurationMs(tool: AcpToolCall): number {
   return tool.startedAt && tool.endedAt && tool.endedAt > tool.startedAt ? tool.endedAt - tool.startedAt : 0;
 }
 
-const codexAgentTools = new Set(["spawnAgent", "sendInput", "resumeAgent", "wait", "closeAgent"]);
-
-/** `codex` 用一次启动加后续的等待、追加输入等调用管理子代理，之间可能隔着几条消息：取整个会话里最后一次报告的状态，完成后再关闭仍算完成。 */
-export function codexAgentStates(messages: readonly AcpMessage[], turns: readonly TurnPhase[]): AgentStates {
-  const states = new Map<string, AgentState & { turn: TurnPhase }>();
-  messages.forEach((message, index) => {
-    for (const part of message.parts ?? []) {
-      if (part.type !== "tool" || !codexAgentTools.has(part.tool.name) || !part.tool.output) continue;
-      for (const next of parseAgentStates(part.tool.output)) {
-        const known = states.get(next.id);
-        if (known?.status === "completed" && next.status === "shutdown") continue;
-        states.set(next.id, { ...next, message: next.message || known?.message || "", turn: turns[index] });
-      }
-    }
-  });
-  return states;
-}
-
-/** 子代理小块的内容：有实时任务就用它，否则从工具调用自身的状态与输出、所在回合的状态取；`states` 只在 `codex` 启动子代理时读。 */
-export function trajectoryAgent(tool: AcpToolCall, turn: TurnPhase, states?: () => AgentStates | undefined, task?: SubagentTask): AcpTrajectoryAgent | undefined {
+/** 子代理小块的内容：有实时任务就用它，否则从工具调用自身的状态与输出、所在回合的状态取。 */
+export function trajectoryAgent(tool: AcpToolCall, turn: TurnPhase, task?: SubagentTask): AcpTrajectoryAgent | undefined {
   const info = subagentInfoFromTool(tool);
   if (!info) return undefined;
   if (task) {
@@ -1043,6 +936,7 @@ export function trajectoryAgent(tool: AcpToolCall, turn: TurnPhase, states?: () 
       result: firstLine(output ?? "") || undefined,
       output,
       steps: task.usage?.toolUses,
+      tokens: task.usage?.tokens ? formatTokens(task.usage.tokens) : undefined,
       elapsed: ms ? formatSeconds(ms) : localElapsed(task.elapsed),
     };
   }
@@ -1060,12 +954,6 @@ export function trajectoryAgent(tool: AcpToolCall, turn: TurnPhase, states?: () 
   const output = subagentOutput(tool);
   if (state === "failed") return agent("error", output);
   if (state !== "completed") return agent(unsettled(state === "pending" ? "waiting" : "running", turn, false), output);
-  const spawned = tool.name === "spawnAgent" ? parseAgentStates(tool.output ?? "")[0] : undefined;
-  if (spawned) {
-    const latest = states?.()?.get(spawned.id) ?? { ...spawned, turn };
-    const status = codexAgentStatus[latest.status] ?? "done";
-    return agent(status === "running" ? unsettled(status, latest.turn, true) : status, latest.message);
-  }
   if (output || !tool.output?.trim()) return agent("done", output, toolDurationMs(tool));
   // 只有启动回执：子代理还在后台跑。
   return agent(unsettled("running", turn, true));
@@ -1078,17 +966,17 @@ export type AcpBlockContext = {
   browserToolIds?: ReadonlySet<string>;
   formatRunningTool?: (tool: AcpToolCall) => string;
   taskOf?: (toolCallId: string) => SubagentTask | undefined;
-  agentStates?: () => AgentStates | undefined;
+  taskName?: TaskNameOf;
 };
 
 /**
  * 把一条助手消息拆成显示块：连续的思考与工具调用合并成一个默认折叠的过程块（`process`），
- * 仅在正文、媒体、资源链接、浏览器预览与生图占位卡处切开。
+ * 仅在正文、计划、过程提示、媒体、资源链接、浏览器预览与生图占位卡处切开。
  */
 export function buildAcpBlocks(
   message: AcpMessage,
   live: boolean,
-  { directory, turn, browserToolIds, formatRunningTool, taskOf, agentStates }: AcpBlockContext = {},
+  { directory, turn, browserToolIds, formatRunningTool, taskOf, taskName }: AcpBlockContext = {},
 ): AcpBlock[] {
   const parts = message.parts?.length ? message.parts : message.text ? [{ type: "text" as const, text: message.text }] : [];
   const blocks: AcpBlock[] = [];
@@ -1115,6 +1003,18 @@ export function buildAcpBlocks(
           endedAt: item.endedAt,
         };
       }
+      if (item.kind === "notice") {
+        const { text, detail, running, failed } = item.notice;
+        return {
+          key: item.key,
+          lane: "delegate",
+          kind: "tool",
+          status: failed ? "error" : running && turn === "live" ? "running" : "done",
+          label: text,
+          icon: IconWebhook,
+          expandable: Boolean(detail),
+        };
+      }
       const durMs = toolDurationMs(item.tool);
       const task = taskOf?.(item.tool.toolCallId);
       const state = toolState(item.tool.status);
@@ -1131,7 +1031,7 @@ export function buildAcpBlocks(
         path: item.target.path,
         hint: item.target.hint,
         icon: toolIcon(item.tool),
-        agent: trajectoryAgent(item.tool, turn, agentStates, task),
+        agent: trajectoryAgent(item.tool, turn, task),
         diff: diffTotals([item.tool]),
         duration: durMs > 0 ? formatSeconds(durMs) : undefined,
         durationMs: durMs || undefined,
@@ -1182,8 +1082,13 @@ export function buildAcpBlocks(
         kind: "tool",
         key: part.tool.toolCallId,
         tool: part.tool,
-        target: toolTargetInfo(part.tool, directory),
+        target: toolTargetInfo(part.tool, directory, taskName),
       });
+      return;
+    }
+    if (part.type === "notice" && part.kind === "hook") {
+      if (!processKeySeed) processKeySeed = part.id;
+      processItems.push({ kind: "notice", key: `${message.id}:notice:${part.id}`, notice: part });
       return;
     }
     if (part.type === "thinking") {
@@ -1212,6 +1117,10 @@ export function buildAcpBlocks(
       blocks.push({ kind: "media", key: `${message.id}:media:${index}`, media: part.media });
     } else if (part.type === "resourceLink") {
       blocks.push({ kind: "resourceLink", key: `${message.id}:link:${index}`, link: part.link });
+    } else if (part.type === "plan") {
+      blocks.push({ kind: "plan", key: `${message.id}:plan:${part.id}`, id: part.id, text: part.text });
+    } else if (part.type === "notice") {
+      blocks.push({ kind: "notice", key: `${message.id}:notice:${part.id}`, notice: part });
     } else if (part.text) {
       blocks.push({ kind: "text", key: `${message.id}:${index}`, text: part.text, live: live && index === parts.length - 1 });
     }

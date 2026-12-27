@@ -66,13 +66,19 @@ pub mod deviceScreen;
 pub mod remoteDesktop;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod executors;
+#[cfg(feature = "localKernel")]
+pub(crate) mod grantToken;
+#[cfg(feature = "localKernel")]
+pub(crate) mod kernelToolkit;
+#[cfg(feature = "localKernel")]
+pub(crate) mod kernelTurn;
 #[cfg(feature = "harness")]
 pub(crate) mod harnessAccess;
 #[cfg(feature = "harness")]
 pub(crate) mod harnessToolkit;
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 pub mod modelBridge;
-#[cfg(all(feature = "harness", any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(all(feature = "localKernel", any(target_os = "linux", target_os = "macos", windows)))]
 pub(crate) mod browserToolkit;
 
 /// 安装进程级缺省 `rustls`（`ring`）密码提供方（线程安全、幂等）。

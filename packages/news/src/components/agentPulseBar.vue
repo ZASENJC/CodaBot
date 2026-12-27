@@ -100,7 +100,8 @@ const visibleItems = computed<NewsPulseItem[]>(() => {
 
   return items
     .filter(item => {
-      if (inHarness && activeDir && item.status === "running" && normalizeDir(item.directory) === activeDir) {
+      // 左侧打开的 Harness 会话不重复提示；同一目录里 Work 与 Science 的回合照常显示。
+      if (inHarness && activeDir && item.status === "running" && item.target.route === "/harness" && normalizeDir(item.directory) === activeDir) {
         return false;
       }
       if (item.status === "settled" && currentNow - item.updatedAt >= settledFadeMs) {
@@ -132,8 +133,8 @@ const primaryTitle = computed(() => {
 
 function sourceLabel(source: NewsPulseSource): string {
   switch (source) {
-    case "codacli": return "Harness";
-    case "acp": return "ACP";
+    case "codacli": return "Work";
+    case "acp": return "本机内核";
     case "remote": return "远程";
     case "bot": return "Coda";
   }

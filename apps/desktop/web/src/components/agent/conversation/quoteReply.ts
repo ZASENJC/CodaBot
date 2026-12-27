@@ -1,65 +1,14 @@
-// Harness 中栏会话划词引用回复（内置 codacli 对话端）：与 @coda/harness 共用同一引用格式契约。
-export type QuoteReplyItem = {
-  id: string;
-  text: string;
-  /** 针对该条引用的一一对应回复（与 Science `comment` 语义对齐）。 */
-  reply?: string;
-  source?: string;
-  sourceMessageId?: string;
-  truncated?: boolean;
-};
-
-export type ParsedQuoteItem = {
+// 旧的 Harness Coda 会话里，主人的消息可能带划词引用：查看时拆成引用块与正文。
+type ParsedQuoteItem = {
   text: string;
   reply?: string;
 };
-
-export const maxQuoteChars = 4000;
-export const maxAttachedQuotes = 8;
-export const multiQuoteDirective = "请按引用编号逐条回应以下每条引用及其对应的回复：";
 
 const quoteLinePattern = /^>(?: |$)/;
 const replyLinePrefix = "对应回复：";
 const structuredAnchorPattern = /(?:^|\n\n)(?:请按引用编号逐条回应以下每条引用及其对应的回复：\n\n)?\[引用 1\]\n>(?: |$)/;
 
-export function quoteDedupKey(quote: Pick<QuoteReplyItem, "text" | "sourceMessageId">): string {
-  return quote.sourceMessageId ? `${quote.sourceMessageId}\0${quote.text}` : quote.text;
-}
-
-export function formatQuoteBlock(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .map(line => (line.trim() ? `> ${line}` : ">"))
-    .join("\n");
-}
-
-export function formatQuotedPrompt(
-  overallReply: string,
-  quotes: readonly Pick<QuoteReplyItem, "text" | "reply">[],
-): string {
-  const overall = overallReply.trim();
-  const list = quotes
-    .map(item => ({
-      text: item.text.trim(),
-      reply: item.reply?.trim() || undefined,
-    }))
-    .filter(item => Boolean(item.text));
-  if (!list.length) return overallReply;
-  if (list.length === 1 && !list[0]!.reply) {
-    const md = formatQuoteBlock(list[0]!.text);
-    return overall ? `${md}\n\n${overall}` : md;
-  }
-  const numbered = list
-    .map((item, idx) => {
-      const replyLine = item.reply ? `\n${replyLinePrefix}${item.reply}` : "";
-      return `[引用 ${idx + 1}]\n${formatQuoteBlock(item.text)}${replyLine}`;
-    })
-    .join("\n\n");
-  const block = list.length > 1 ? `${multiQuoteDirective}\n\n${numbered}` : numbered;
-  return overall ? `${overall}\n\n${block}` : block;
-}
-
-export type SplitLeadingQuotesResult = {
+type SplitLeadingQuotesResult = {
   quotes: ParsedQuoteItem[];
   body: string;
 };
@@ -156,17 +105,6 @@ export function splitLeadingQuotes(content: string, allowEmptyBody = false): Spl
   if (!content) return null;
   const normalized = content.replace(/\r\n?/g, "\n");
   return parseStructuredQuotes(normalized, allowEmptyBody) ?? parseLegacyLeadingQuotes(normalized, allowEmptyBody);
-}
-
-export function stripLeadingQuotes(content: string): string {
-  const parsed = splitLeadingQuotes(content, true);
-  if (!parsed) return content;
-  if (parsed.body) return parsed.body;
-  const replies = parsed.quotes
-    .map((item, idx) => (item.reply ? (parsed.quotes.length > 1 ? `#${idx + 1} ${item.reply}` : item.reply) : ""))
-    .filter(Boolean);
-  if (replies.length) return replies.join(" · ");
-  return `引用 ${parsed.quotes.length} 条片段`;
 }
 
 export function isLongQuoteText(text: string): boolean {

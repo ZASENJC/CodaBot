@@ -10,7 +10,9 @@ use std::{
 use tokio::sync::{Semaphore, SemaphorePermit};
 use url::{Host, Url};
 
-static slots: Semaphore = Semaphore::const_new(8);
+/// 全应用同时对外的连接数，满了直接拒绝。一次模型生成从头到尾占一条，账号网关允许每人同时生成 16 路，
+/// 另给读目录、刷新登录等短请求留出余量。
+static slots: Semaphore = Semaphore::const_new(32);
 const maxDnsCandidates: usize = 64;
 const maxDohResponseBytes: usize = 64 * 1024;
 const dohConnectTimeout: Duration = Duration::from_secs(4);

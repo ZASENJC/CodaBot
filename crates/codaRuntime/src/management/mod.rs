@@ -8,8 +8,7 @@ use crate::interactions::{Interactions, PageChannel, PageKind};
 use crate::{
     request::RequestContext,
     history::{
-        DeleteTarget, ForkTarget, HistoryDirectory, Selection, WorkHistory,
-        buildForkSnapshotFromRange, locateConversationForkRange,
+        DeleteTarget, HistoryDirectory, Selection, WorkHistory,
     },
     turnError::TurnError,
 };
@@ -29,18 +28,10 @@ pub enum WorkAction {
     Rename,
     Archive,
     Message,
-    Rewind,
-    Fork,
     Answer,
     CanvasResult,
     WorkbenchResult,
     WorkbenchClaim,
-    /// Harness 会话的后台服务：列表、查看输出、停止（仅本机主人页面）。
-    Services,
-    ServiceOutput,
-    ServiceStop,
-    /// 工程内挂着运行中后台服务的会话（Harness 左栏标记用，仅本机主人页面）。
-    ServiceSessions,
 }
 impl WorkAction {
     pub(crate) fn lookup(method: &Method, path: &str) -> Option<Self> {
@@ -51,26 +42,6 @@ impl WorkAction {
         #[cfg(feature = "bot")]
         if *method == Method::POST && path.eq_ignore_ascii_case("/api/bot/workbenchResult") {
             return Some(Self::WorkbenchResult);
-        }
-        if let Some(action) = [
-            (Method::GET, "/api/agent/services", Self::Services),
-            (
-                Method::GET,
-                "/api/agent/services/output",
-                Self::ServiceOutput,
-            ),
-            (Method::POST, "/api/agent/services/stop", Self::ServiceStop),
-            (
-                Method::GET,
-                "/api/agent/services/sessions",
-                Self::ServiceSessions,
-            ),
-        ]
-        .into_iter()
-        .find(|(m, p, _)| m == method && p.eq_ignore_ascii_case(path))
-        .map(|(_, _, a)| a)
-        {
-            return Some(action);
         }
         let (parent, action) = path.rsplit_once('/')?;
         if !parent.eq_ignore_ascii_case("/api/agent") {
@@ -87,8 +58,6 @@ impl WorkAction {
             (Method::PATCH, "rename", Self::Rename),
             (Method::PATCH, "archive", Self::Archive),
             (Method::DELETE, "message", Self::Message),
-            (Method::POST, "rewind", Self::Rewind),
-            (Method::POST, "fork", Self::Fork),
         ]
         .into_iter()
         .find(|(m, p, _)| m == method && p.eq_ignore_ascii_case(action))
@@ -160,18 +129,6 @@ pub(crate) async fn handle(
     ) {
         return callbacks::handle(host.as_ref(), action, context, &body).await;
     }
-    if matches!(
-        action,
-        WorkAction::Services
-            | WorkAction::ServiceOutput
-            | WorkAction::ServiceStop
-            | WorkAction::ServiceSessions
-    ) && !(matches!(context.source, crate::request::RequestSource::Local) && context.localOwner)
-    {
-        return Err(TurnError::forbidden(
-            "后台服务只能在本机 Harness 页面查看或停止",
-        ));
-    }
     let request = input::Input::parse(action, &body)?;
     let target = host
         .resolveHistory(context, &request.directory, action, request.file.as_deref())
@@ -204,11 +161,6 @@ fn execute(
     target: &HistoryTarget,
     request: input::Input,
 ) -> Result<Value, TurnError> {
-    if action == WorkAction::ServiceSessions {
-        return Ok(json!({
-            "sessions": crate::shell::services::runningSessions(&target.workspace),
-        }));
-    }
     let dir = &target.directory;
     if action == WorkAction::List {
         let mut failure = None;
@@ -348,11 +300,6 @@ fn execute(
             host.beforeMutateGroupFile(target, file)?;
             let mut history = dir.take(file, Selection::Last).map_err(historyError)?;
             history.setArchived(archived).map_err(historyError)?;
-            // 归档的会话不再出现在列表里，挂在它上面的后台服务一并停掉，不留看不见的进程。
-            if archived {
-                let owner = serviceOwner(target, file);
-                std::thread::spawn(move || crate::shell::services::stopAll(&owner));
-            }
             Ok(json!({
                 "file": file,
                 "archived": history.work().map_err(historyError)?.archived(),
@@ -391,93 +338,6 @@ fn execute(
                 &children,
             )
         }
-        WorkAction::Rewind => {
-            let entryId = request
-                .entryId
-                .as_deref()
-                .ok_or_else(|| TurnError::bad("请选择要回退的消息"))?;
-            if host.activeHistory(target, file)?.is_some() {
-                return Err(TurnError::new(
-                    StatusCode::CONFLICT,
-                    "对话正在进行中，请先停止当前回复后再回退",
-                ));
-            }
-            let mut history = dir.take(file, Selection::Last).map_err(historyError)?;
-            if history.work().map_err(historyError)?.parentSession().is_some() {
-                return Err(TurnError::forbidden("子会话不支持回退"));
-            }
-            history.rewindToBefore(entryId).map_err(historyError)?;
-            detail(
-                &history.work().map_err(historyError)?,
-                file,
-                history.leaf(),
-                false,
-                false,
-                &children,
-            )
-        }
-        WorkAction::Fork => {
-            let forkTarget = match (request.entryId.as_deref(), request.reply.as_deref()) {
-                (Some(entryId), None) => ForkTarget::EntryId(entryId),
-                (None, Some(replyTo)) => ForkTarget::ReplyTo(replyTo),
-                _ => return Err(TurnError::bad("请选择要创建分支的回复")),
-            };
-            if host.activeHistory(target, file)?.is_some() {
-                return Err(TurnError::new(
-                    StatusCode::CONFLICT,
-                    "对话正在进行中，请等待结束后再创建分支",
-                ));
-            }
-            // 创建新文件前保持源会话的单写者占有，避免核实检查后父会话又派发工具。
-            let source = dir.take(file, Selection::Last).map_err(historyError)?;
-            let work = source.work().map_err(historyError)?;
-            if work.parentSession().is_some() {
-                return Err(TurnError::forbidden("子会话不支持创建对话分支"));
-            }
-            let leaf = source.leaf();
-            work.recoveryGate(leaf).map_err(historyError)?;
-            let branch = work.branch(leaf).map_err(historyError)?;
-            let range = locateConversationForkRange(&branch, forkTarget).map_err(historyError)?;
-            let sourceDetail = work.detail(file, leaf).map_err(historyError)?;
-            let forkName = forkSessionName(sourceDetail["name"].as_str().unwrap_or_default());
-            let initialRows = forkInitialRows(&branch, &range.entries, &forkName);
-            let forked = dir
-                .createForkedWork(&initialRows, |history| {
-                    buildForkSnapshotFromRange(&range, |body| history.appendHostDeferred(body))?;
-                    Ok(())
-                })
-                .map_err(historyError)?;
-            let forkedFile = forked
-                .file()
-                .ok_or_else(|| historyError(KernelError("EIO")))?;
-            detail(
-                &forked.work().map_err(historyError)?,
-                forkedFile,
-                forked.leaf(),
-                false,
-                false,
-                &children,
-            )
-        }
-        WorkAction::Services => Ok(json!({
-            "services": crate::shell::services::list(&serviceOwner(target, file)),
-        })),
-        WorkAction::ServiceOutput => {
-            let id = request
-                .id
-                .as_deref()
-                .ok_or_else(|| TurnError::bad("参数错误"))?;
-            crate::shell::services::view(&serviceOwner(target, file), id)
-                .ok_or_else(|| TurnError::new(StatusCode::NOT_FOUND, "后台服务不存在或已停止"))
-        }
-        WorkAction::ServiceStop => {
-            let id = request
-                .id
-                .as_deref()
-                .ok_or_else(|| TurnError::bad("参数错误"))?;
-            crate::shell::services::stop(&serviceOwner(target, file), id)
-                .ok_or_else(|| TurnError::new(StatusCode::NOT_FOUND, "后台服务不存在或已停止"))
-        }
         _ => unreachable!(),
     }
 }
@@ -500,130 +360,6 @@ fn goalView(
         crate::goal::projectGoalWithRecovery(&record, activeGoal == Some(true), !recovery.is_empty())
     });
     Ok(json!({ "goal": goal, "recovery": recovery, "running": activeGoal.is_some() }))
-}
-
-fn forkSessionName(base: &str) -> String {
-    let suffix = "（分支）";
-    let trimmed = base.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
-    let mut normalized = String::new();
-    let mut inBreak = false;
-    for ch in trimmed.chars() {
-        if matches!(ch, '\r' | '\n') {
-            if !inBreak {
-                normalized.push(' ');
-            }
-            inBreak = true;
-        } else {
-            normalized.push(ch);
-            inBreak = false;
-        }
-    }
-    let source = if normalized.is_empty() {
-        "新对话"
-    } else {
-        normalized.as_str()
-    };
-    let maxBase = 80usize.saturating_sub(suffix.encode_utf16().count());
-    let mut prefix = String::new();
-    let mut units = 0usize;
-    for ch in source.chars() {
-        let len = ch.len_utf16();
-        if units + len > maxBase {
-            break;
-        }
-        prefix.push(ch);
-        units += len;
-    }
-    format!("{prefix}{suffix}")
-}
-
-fn forkInitialRows(branch: &[&Value], slice: &[&Value], name: &str) -> Vec<Value> {
-    let validId = |s: &&str| !s.is_empty() && s.encode_utf16().count() <= 1024;
-    let pickReasoning = |rows: &[&Value]| {
-        rows.iter()
-            .rev()
-            .find(|r| r["type"] == "custom" && r["customType"] == "codaReasoning")
-            .and_then(|r| r.get("data"))
-            .filter(|v| v.is_object())
-            .cloned()
-    };
-    let pickThinkingLevel = |rows: &[&Value]| {
-        rows.iter()
-            .rev()
-            .find(|r| {
-                (r["type"] == "custom" && r["customType"] == "codaReasoning")
-                    || r["type"] == "thinking_level_change"
-            })
-            .and_then(|r| {
-                if r["type"] == "custom" {
-                    r["data"]["thinkingLevel"].as_str()
-                } else {
-                    r["thinkingLevel"].as_str()
-                }
-            })
-            .map(str::trim)
-            .filter(validId)
-            .map(str::to_owned)
-    };
-    let pickModel = |rows: &[&Value]| -> Option<(String, String)> {
-        if let Some(row) = rows.iter().rev().find(|r| r["type"] == "model_change")
-            && let (Some(provider), Some(modelId)) = (
-                row["provider"].as_str().filter(validId),
-                row["modelId"].as_str().filter(validId),
-            )
-        {
-            return Some((provider.to_owned(), modelId.to_owned()));
-        }
-        rows.iter()
-            .rev()
-            .find(|r| r["type"] == "message" && r["message"]["role"] == "assistant")
-            .and_then(|r| {
-                let provider = r["message"]["provider"].as_str().filter(validId)?;
-                let modelId = r["message"]["model"].as_str().filter(validId)?;
-                Some((provider.to_owned(), modelId.to_owned()))
-            })
-    };
-
-    let reasoningData = pickReasoning(slice).or_else(|| pickReasoning(branch));
-    let thinkingLevel = pickThinkingLevel(slice).or_else(|| pickThinkingLevel(branch));
-    let model = pickModel(slice).or_else(|| pickModel(branch));
-
-    let mut rows = Vec::new();
-    if let Some(data) = reasoningData {
-        rows.push(json!({
-            "type": "custom",
-            "customType": "codaReasoning",
-            "data": data,
-        }));
-    } else {
-        rows.push(json!({
-            "type": "custom",
-            "customType": "codaReasoning",
-            "data": { "thinkingLevel": thinkingLevel },
-        }));
-    }
-    rows.push(json!({ "type": "session_info", "name": name }));
-    if let Some((provider, modelId)) = model {
-        rows.push(json!({
-            "type": "model_change",
-            "provider": provider,
-            "modelId": modelId,
-        }));
-    }
-    if let Some(level) = thinkingLevel {
-        rows.push(json!({
-            "type": "thinking_level_change",
-            "thinkingLevel": level,
-        }));
-    }
-    rows
-}
-
-fn serviceOwner(target: &HistoryTarget, file: &str) -> crate::shell::services::Owner {
-    crate::shell::services::Owner {
-        workspace: target.workspace.clone(),
-        file: file.to_owned(),
-    }
 }
 
 fn detail(

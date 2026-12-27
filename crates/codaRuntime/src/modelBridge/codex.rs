@@ -6,6 +6,7 @@ use super::{
     catalog::{self, Computed, codaRoute, customRoute},
     failure::{Failure, truncatedCode},
     inputs::DirInputs,
+    retry::Retries,
     server::{Call, DropCancel, Entrance, Grant, Kind, Server, errorResponse, streamResponse},
 };
 use crate::model::{BoundModel, ModelAuthority};
@@ -16,7 +17,7 @@ use axum::{
 use bytes::Bytes;
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
 use coda_core::model::ModelProtocol;
-use coda_harness::codex::host::{CodexBridgeTicket, CodexCodaCatalog, CodexCodaModel};
+use coda_local_kernel::codex::host::{CodexBridgeTicket, CodexCodaCatalog, CodexCodaModel, RetrySink, SearchGate};
 use coda_kernel::{
     KernelError,
     embedded::{
@@ -30,16 +31,14 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod search;
 mod toolGroups;
 use toolGroups::ToolGroups;
 
@@ -47,11 +46,8 @@ const maxRegistrations: usize = 64;
 const maxBound: usize = 16;
 const boundIdle: Duration = Duration::from_secs(30 * 60);
 const responsesBodyLimit: usize = 32 * 1024 * 1024;
-const headWait: Duration = Duration::from_secs(30);
-const queueWait: Duration = Duration::from_secs(30);
-const maxQueued: usize = 8;
-const maxRetries: usize = 2;
 const heartbeat: Duration = Duration::from_secs(15);
+const eventStream: &str = "text/event-stream; charset=utf-8";
 
 const imageOmitted: &str = "[图片未随请求发送：当前模型不支持图片输入，或图片数据缺失]";
 const toolInterrupted: &str = "（这次工具调用没有返回结果）";
@@ -74,17 +70,32 @@ pub(super) struct CodexReg {
 
 pub(super) struct Codex {
     model: Option<ModelAuthority>,
+    /// 数据目录：联网搜索按这里的设置选服务。
+    data: PathBuf,
     server: Arc<Server>,
     regs: Mutex<HashMap<String, Arc<CodexReg>>>,
+    retrySink: Mutex<Option<RetrySink>>,
+    searchGate: Mutex<Option<SearchGate>>,
 }
 
 impl Codex {
-    pub fn new(model: Option<ModelAuthority>, server: Arc<Server>) -> Arc<Self> {
+    pub fn new(model: Option<ModelAuthority>, data: PathBuf, server: Arc<Server>) -> Arc<Self> {
         Arc::new(Self {
             model,
+            data,
             server,
             regs: Mutex::new(HashMap::new()),
+            retrySink: Mutex::new(None),
+            searchGate: Mutex::new(None),
         })
+    }
+
+    pub fn onRetry(&self, sink: RetrySink) {
+        *self.retrySink.lock() = Some(sink);
+    }
+
+    pub fn onSearch(&self, gate: SearchGate) {
+        *self.searchGate.lock() = Some(gate);
     }
 
     fn lookup(&self, id: &str) -> Option<Arc<CodexReg>> {
@@ -133,7 +144,7 @@ impl Codex {
             return Err("工程目录无效".to_owned());
         }
         if self.regs.lock().len() >= maxRegistrations {
-            return Err("同时运行的 Codex 模型桥进程过多".to_owned());
+            return Err("同时运行的 Codex 进程过多".to_owned());
         }
         let computed = catalog::compute(model, &path, None)
             .await
@@ -155,7 +166,7 @@ impl Codex {
             let mut regs = self.regs.lock();
             if regs.len() >= maxRegistrations {
                 self.server.revoke(&id);
-                return Err("同时运行的 Codex 模型桥进程过多".to_owned());
+                return Err("同时运行的 Codex 进程过多".to_owned());
             }
             regs.insert(id.clone(), reg);
         }
@@ -208,7 +219,8 @@ impl Codex {
             return Err(Failure::server("模型服务不可用"));
         };
         if !self.inCatalog(reg, modelId).await {
-            return Err(Failure::unsupported("所选模型不在当前 Coda 模型目录里，请重新选择"));
+            let route = if modelId.starts_with("custom:") { customRoute } else { codaRoute };
+            return Err(reg.computed.lock().absent(route));
         }
         let cached = {
             let mut cache = reg.bound.lock();
@@ -369,6 +381,8 @@ struct BuiltRequest {
     groups: ToolGroups,
     customTools: HashSet<String>,
     toolOrigins: HashMap<String, ToolOrigin>,
+    /// 联网搜索交给模型时用的名字，Codex 没有要搜索时没有。
+    search: Option<String>,
     modelName: String,
 }
 
@@ -492,9 +506,35 @@ struct ToolCollector {
     out: Vec<ToolDefinition>,
     customTools: HashSet<String>,
     toolOrigins: HashMap<String, ToolOrigin>,
+    search: Option<String>,
+    /// 命名空间的说明，按首次出现的顺序。
+    notes: Vec<(String, String)>,
 }
 
 impl ToolCollector {
+    /// Codex 把 MCP 服务的使用说明放在命名空间的说明里，工具拍平后没有对应位置，留给 `notesPrompt` 写进系统提示。
+    fn note(&mut self, namespace: &str, description: &str) {
+        let text = description.trim();
+        // Codex 给没有说明的命名空间补的占位句。
+        if text.is_empty()
+            || text == format!("Tools in the {namespace} namespace.")
+            || self.notes.iter().any(|(name, _)| name == namespace)
+        {
+            return;
+        }
+        self.notes.push((namespace.to_owned(), text.to_owned()));
+    }
+
+    fn notesPrompt(&self) -> Option<String> {
+        (!self.notes.is_empty()).then(|| {
+            let mut prompt = "# Tool instructions".to_owned();
+            for (name, text) in &self.notes {
+                prompt.push_str(&format!("\n\n## {name}\n\n{text}"));
+            }
+            prompt
+        })
+    }
+
     fn register(&mut self, namespace: Option<&str>, rawName: &str) -> Option<String> {
         let name = rawName.trim();
         if name.is_empty() {
@@ -537,6 +577,16 @@ impl ToolCollector {
     }
 }
 
+/// Codex 用 `encrypted` 要求模型服务加密这个参数，经模型桥到不了能解密的一端，按普通参数传。
+fn withoutEncryption(schema: &Map<String, Value>) -> Map<String, Value> {
+    let clean = |value: &Value| match value {
+        Value::Object(map) => Value::Object(withoutEncryption(map)),
+        other => other.clone(),
+    };
+    let kept = schema.iter().filter(|(key, value)| key.as_str() != "encrypted" || !value.is_boolean());
+    kept.map(|(key, value)| (key.clone(), clean(value))).collect()
+}
+
 fn collectTools(list: &[Value], namespace: Option<&str>, collector: &mut ToolCollector) {
     for tool in list {
         let kind = tool["type"].as_str().unwrap_or("");
@@ -549,7 +599,7 @@ fn collectTools(list: &[Value], namespace: Option<&str>, collector: &mut ToolCol
                     continue;
                 };
                 let parameters = match &tool["parameters"] {
-                    Value::Object(map) => map.clone(),
+                    Value::Object(map) => withoutEncryption(map),
                     _ => Map::from_iter([
                         ("type".to_owned(), json!("object")),
                         ("properties".to_owned(), json!({})),
@@ -592,9 +642,18 @@ fn collectTools(list: &[Value], namespace: Option<&str>, collector: &mut ToolCol
                     parameters,
                 });
             }
+            "web_search" => {
+                if let Some(wireName) = collector.register(None, search::toolName) {
+                    collector.out.push(search::definition(wireName.clone()));
+                    collector.search = Some(wireName);
+                }
+            }
             "namespace" => {
                 let nsName = tool["name"].as_str();
                 if let Some(children) = tool["tools"].as_array() {
+                    if let (Some(name), Some(text)) = (nsName, tool["description"].as_str()) {
+                        collector.note(name, text);
+                    }
                     collectTools(children, nsName, collector);
                 }
             }
@@ -735,6 +794,8 @@ fn buildRequest(
         }
     }
 
+    system.extend(collector.notesPrompt());
+
     let groups = ToolGroups::pack(&mut collector, &body["input"])?;
     let mut messages = Vec::new();
     let mut pendingAssistant: Vec<Block> = Vec::new();
@@ -760,6 +821,14 @@ fn buildRequest(
             let itemType = item["type"].as_str().unwrap_or("");
             match itemType {
                 "additional_tools" => {}
+                // 子代理之间的消息：明文的当作用户消息转交。
+                "agent_message" => {
+                    flushAssistant(&mut pendingAssistant, &mut messages);
+                    let text = extractPlainText(&item["content"]).join("\n");
+                    if !text.is_empty() {
+                        messages.push(Message::User { content: vec![Content::Text { text }] });
+                    }
+                }
                 "message" | "" => {
                     let role = item["role"].as_str().unwrap_or("");
                     match role {
@@ -781,7 +850,22 @@ fn buildRequest(
                         _ => {}
                     }
                 }
+                "web_search_call" => {
+                    let Some(rawId) = search::callId(item) else { continue };
+                    pendingAssistant.push(Block::ToolCall {
+                        call: ToolCall {
+                            id: wireId(rawId, anthropic),
+                            name: collector.search.as_deref().unwrap_or(search::toolName).to_owned(),
+                            args: search::args(item["action"]["query"].as_str().unwrap_or_default()),
+                        },
+                    });
+                }
                 "reasoning" => {
+                    if let Some(result) = search::recall(item, anthropic) {
+                        flushAssistant(&mut pendingAssistant, &mut messages);
+                        messages.push(result);
+                        continue;
+                    }
                     let mut parts = Vec::new();
                     for s in item["summary"].as_array().into_iter().flatten() {
                         if let Some(t) = s["text"].as_str().filter(|t| !t.trim().is_empty()) {
@@ -888,6 +972,7 @@ fn buildRequest(
         },
         customTools: collector.customTools,
         toolOrigins: collector.toolOrigins,
+        search: collector.search,
         modelName,
     })
 }
@@ -1362,7 +1447,8 @@ fn responsesUsage(usage: &Usage) -> Value {
     json!({
         "input_tokens": inputTokens,
         "input_tokens_details": {
-            "cached_tokens": usage.cache_read
+            "cached_tokens": usage.cache_read,
+            "cache_write_tokens": usage.cache_write
         },
         "output_tokens": usage.output,
         "output_tokens_details": {
@@ -1372,44 +1458,25 @@ fn responsesUsage(usage: &Usage) -> Value {
     })
 }
 
-fn failureResponse(failure: &Failure) -> Response {
-    let status = StatusCode::from_u16(failure.status).unwrap_or(StatusCode::BAD_GATEWAY);
-    errorResponse(
-        status,
-        openAiErrorCode(failure.code),
-        &failure.message,
-        failure.retryAfterMs,
-    )
+/// 还没写出内容就失败时的整段答复。能补试的桥里已经试过，用 Codex 不会重试的错误码交代，免得它再整轮重来。
+fn refusal(model: &str, failure: &Failure) -> Bytes {
+    let code = if failure.code == "CONTEXT_WINDOW_EXCEEDED" { openAiErrorCode(failure.code) } else { "invalid_prompt" };
+    let mut response = json!({
+        "id": format!("resp_{}", Uuid::new_v4().simple()),
+        "object": "response",
+        "status": "in_progress",
+        "model": model,
+        "output": []
+    });
+    let created = json!({ "type": "response.created", "response": response });
+    response["status"] = json!("failed");
+    response["error"] = json!({ "code": code, "message": failure.message });
+    let failed = json!({ "type": "response.failed", "response": response });
+    Bytes::from(format!("event: response.created\ndata: {created}\n\nevent: response.failed\ndata: {failed}\n\n"))
 }
 
-struct Waiting(Arc<AtomicUsize>);
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-async fn acquire(grant: &Grant) -> Result<OwnedSemaphorePermit, Failure> {
-    if let Ok(permit) = grant.permits.clone().try_acquire_owned() {
-        return Ok(permit);
-    }
-    if grant.waiting.fetch_add(1, Ordering::AcqRel) >= maxQueued {
-        grant.waiting.fetch_sub(1, Ordering::AcqRel);
-        return Err(Failure::busy());
-    }
-    let _waiting = Waiting(grant.waiting.clone());
-    tokio::select! {
-        _ = grant.cancel.cancelled() => Err(Failure::new(401, "AUTH", "令牌已吊销")),
-        result = tokio::time::timeout(queueWait, grant.permits.clone().acquire_owned()) => match result {
-            Ok(Ok(permit)) => Ok(permit),
-            _ => Err(Failure::busy()),
-        },
-    }
-}
-
-fn retryable(failure: &Failure) -> bool {
-    matches!((failure.code, failure.status), ("RATE_LIMIT", 429) | ("SERVER", 502 | 503))
+fn refuse(model: &str, failure: &Failure) -> Response {
+    streamResponse(eventStream, stream::iter([Ok(refusal(model, failure))]))
 }
 
 // Codex 可能只展示错误消息。用固定的阶段、来源和协议定位问题，避免回显自定义模型标识和地址。
@@ -1429,7 +1496,7 @@ fn modelFailure(mut failure: Failure, stage: &str, custom: bool, protocol: Optio
         (true, "ACCOUNT_QUOTA") => "请检查自定义供应商的可用额度",
         _ => &failure.message,
     };
-    failure.message = format!("Codex 模型桥{stage}失败（{source}{api}）：{hint}");
+    failure.message = format!("{stage}失败（{source}{api}）：{hint}");
     failure
 }
 
@@ -1439,93 +1506,46 @@ async fn handleResponses(
     grant: Grant,
     body: Bytes,
 ) -> Response {
-    let permit = match acquire(&grant).await {
+    let permit = match grant.acquire().await {
         Ok(permit) => permit,
-        Err(failure) => return failureResponse(&failure),
+        Err(failure) => return refuse("", &failure),
     };
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
-        Err(_) => return failureResponse(&Failure::invalid("Responses 请求正文不是有效的 JSON")),
+        Err(_) => return refuse("", &Failure::invalid("Responses 请求正文不是有效的 JSON")),
     };
     drop(body);
     let modelId = parsed["model"].as_str().map(str::trim).unwrap_or("").to_owned();
     if modelId.is_empty() {
-        return failureResponse(&Failure::invalid("请求缺少 model 字段"));
+        return refuse("", &Failure::invalid("请求缺少 model 字段"));
     }
 
     let cancel = grant.cancel.child_token();
     let guard = DropCancel(cancel.clone());
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let responseModel = modelId.clone();
+    let (tx, rx) = mpsc::unbounded_channel();
+    let model = modelId.clone();
     tokio::spawn(runResponses(codex, reg, parsed, modelId, tx, cancel, permit));
-
-    let first = match tokio::time::timeout(headWait, rx.recv()).await {
-        Ok(Some(StreamItem::Failed(failure))) => return failureResponse(&failure),
-        Ok(None) => return failureResponse(&Failure::server("模型桥内部错误")),
-        Ok(Some(item)) => Some(item),
-        Err(_) => None,
-    };
 
     struct Out {
         rx: mpsc::UnboundedReceiver<StreamItem>,
-        first: Option<StreamItem>,
         model: String,
         ticker: tokio::time::Interval,
         _guard: DropCancel,
     }
     let ticker = tokio::time::interval_at(tokio::time::Instant::now() + heartbeat, heartbeat);
-    let out = Out {
-        rx,
-        first,
-        model: responseModel,
-        ticker,
-        _guard: guard,
-    };
-    let body = stream::unfold(out, |mut out| async move {
-        let item = match out.first.take() {
-            Some(item) => item,
-            None => tokio::select! {
-                biased;
-                item = out.rx.recv() => item?,
-                _ = out.ticker.tick() => return Some((Ok::<Bytes, std::io::Error>(Bytes::from_static(b": ping\n\n")), out)),
-            },
+    let body = stream::unfold(Out { rx, model, ticker, _guard: guard }, |mut out| async move {
+        let item = tokio::select! {
+            biased;
+            item = out.rx.recv() => item?,
+            _ = out.ticker.tick() => return Some((Ok(Bytes::from_static(b": ping\n\n")), out)),
         };
         let bytes = match item {
             StreamItem::Frame(bytes) => bytes,
-            StreamItem::Failed(failure) => {
-                let respId = format!("resp_{}", Uuid::new_v4().simple());
-                let created = json!({
-                    "type": "response.created",
-                    "response": {
-                        "id": respId,
-                        "object": "response",
-                        "status": "in_progress",
-                        "model": out.model,
-                        "output": []
-                    }
-                });
-                let failed = json!({
-                    "type": "response.failed",
-                    "response": {
-                        "id": respId,
-                        "object": "response",
-                        "status": "failed",
-                        "model": out.model,
-                        "error": {
-                            "code": openAiErrorCode(failure.code),
-                            "message": failure.message
-                        },
-                        "output": []
-                    }
-                });
-                Bytes::from(format!(
-                    "event: response.created\ndata: {created}\n\nevent: response.failed\ndata: {failed}\n\n"
-                ))
-            }
+            StreamItem::Failed(failure) => refusal(&out.model, &failure),
         };
         Some((Ok(bytes), out))
     });
-    streamResponse("text/event-stream; charset=utf-8", body)
+    streamResponse(eventStream, body)
 }
 
 async fn runResponses(
@@ -1540,13 +1560,24 @@ async fn runResponses(
     let _permit = permit;
     let started = Instant::now();
     let sessionKey = safeSessionKey(body["prompt_cache_key"].as_str(), &reg.id);
-    let bound = match codex.bind(&reg, &sessionKey, &modelId, &cancel).await {
+    let tell = {
+        let (codex, sessionKey) = (codex.clone(), sessionKey.clone());
+        move |retry| {
+            let sink = codex.retrySink.lock().clone();
+            if let Some(sink) = sink {
+                sink(&sessionKey, retry);
+            }
+        }
+    };
+    let mut retries = Retries::new(&cancel, tell);
+    let bound = match retries.bind(|| codex.bind(&reg, &sessionKey, &modelId, &cancel)).await {
         Ok(bound) => bound,
         Err(failure) => {
             tracing::info!(
                 model = %modelId,
                 status = failure.status,
                 code = failure.code,
+                cause = failure.cause.as_deref().unwrap_or_default(),
                 ms = started.elapsed().as_millis() as u64,
                 "codex 模型桥授权失败"
             );
@@ -1586,43 +1617,57 @@ async fn runResponses(
         let writer = writer.clone();
         move |delta: ModelDelta| writer.lock().delta(delta)
     };
-    let mut attempt = 0;
-    let mut reply = loop {
-        match bound.complete(&built.request, &emit, cancel.clone()).await {
-            Ok(reply) => break reply,
-            Err(error) => {
-                let failure = Failure::from(error);
-                if attempt >= maxRetries
-                    || writer.lock().createdSent
-                    || cancel.is_cancelled()
-                    || !retryable(&failure)
-                {
-                    tracing::info!(
-                        model = %modelId,
-                        status = failure.status,
-                        code = failure.code,
-                        ms = started.elapsed().as_millis() as u64,
-                        "codex 模型桥生成失败"
-                    );
-                    writer.lock().fail(describe(failure, "生成回复"));
-                    return;
-                }
-                attempt += 1;
-                tracing::info!(attempt, status = failure.status, "codex 模型桥重试上游请求");
-                tokio::select! {
-                    _ = cancel.cancelled() => {
-                        writer.lock().fail(Failure::new(499, "ABORTED", "请求已取消"));
-                        return;
-                    }
-                    _ = tokio::time::sleep(Duration::from_secs(attempt as u64)) => {}
-                }
+    let mut request = built.request;
+    let (mut rounds, mut written) = (0, 0);
+    let reply = loop {
+        let mut reply = match retries.complete(&bound, &request, &emit).await {
+            Ok(reply) => reply,
+            Err(failure) => {
+                tracing::info!(
+                    model = %modelId,
+                    status = failure.status,
+                    code = failure.code,
+                    cause = failure.cause.as_deref().unwrap_or_default(),
+                    ms = started.elapsed().as_millis() as u64,
+                    "codex 模型桥生成失败"
+                );
+                writer.lock().fail(describe(failure, "生成回复"));
+                return;
             }
+        };
+        if let Err(failure) = built.groups.unpack(&mut reply) {
+            writer.lock().fail(describe(failure, "还原工具调用"));
+            return;
         }
+        // 用量：输出逐轮累加；输入只算最后一轮，它已含前面的内容，Codex 按它算上下文。
+        if let Some(usage) = &mut reply.usage {
+            usage.output += written;
+            written = usage.output;
+        }
+        let calls = search::take(&mut reply, built.search.as_deref());
+        if calls.is_empty() || rounds > search::maxRounds {
+            break reply;
+        }
+        rounds += 1;
+        // 搜满了：不再搜，让模型用手上的结果回答。
+        let over = rounds > search::maxRounds;
+        let results = tokio::select! {
+            _ = cancel.cancelled() => {
+                writer.lock().fail(Failure::cancelled());
+                return;
+            }
+            results = async { if over { Ok(search::refuse(&calls)) } else { search::run(&codex, &sessionKey, &writer, &calls).await } } => results,
+        };
+        let Ok(results) = results else { return };
+        // 还有别的调用时先交给 Codex 执行，搜索结果随它的下一次请求带回来。
+        if reply.blocks.iter().any(|block| matches!(block, Block::ToolCall { .. })) {
+            break reply;
+        }
+        let mut blocks = reply.blocks;
+        blocks.extend(calls.into_iter().map(|call| Block::ToolCall { call }));
+        request.messages.push(Message::Assistant { blocks });
+        request.messages.extend(results);
     };
-    if let Err(failure) = built.groups.unpack(&mut reply) {
-        writer.lock().fail(describe(failure, "还原工具调用"));
-        return;
-    }
     if let Err(err) = writer.lock().complete(&reply) {
         tracing::debug!(model = %modelId, error = %err, "codex 模型桥写出完成帧失败");
         return;
@@ -1636,6 +1681,7 @@ async fn runResponses(
         output = usage.output,
         cacheRead = usage.cache_read,
         cacheWrite = usage.cache_write,
+        searchRounds = rounds,
         "codex 模型桥生成完成"
     );
 }

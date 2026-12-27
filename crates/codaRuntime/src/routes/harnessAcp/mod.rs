@@ -1,11 +1,15 @@
 //! Harness 外部 ACP / 本地内核原生路由（`/api/harness/acp/*`，按供应商接入：官方 `agy acp`、`dsh` 与本机 `codex app-server`）。
 //!
-//! 仅在 `harness` feature 下编译；全部路由（含 GET 与事件流）先过 `devicePolicy`
+//! 仅在 `localKernel` feature 下编译（Harness 与 Science 共用）；全部路由（含 GET 与事件流）先过 `devicePolicy`
 //! （`relayLocalOnly` + `pairedLocalOnly`），再过严格本机守卫 `guard::strictLocal`（`C-5`）。
 //! 所有路由接受可选查询参数 `vendor=agy|dsh|codex`（缺省 `agy`，非法值 `400 ACP_VENDOR_INVALID`）选中对应供应商的中枢，
 //! 事件流也按供应商分开。
 
+#[cfg(feature = "harness")]
+mod handover;
 mod kernels;
+#[cfg(feature = "harness")]
+pub(super) use handover::strip;
 pub(super) use kernels::Kernels;
 
 use super::{Caller, Control, Fail, Out, guard};
@@ -17,12 +21,13 @@ use axum::{
     body::{Body, to_bytes},
     http::{Method, StatusCode, header, request::Parts},
 };
-use coda_harness::acp::{
+use coda_local_kernel::action::KernelAction;
+use coda_local_kernel::acp::{
     AcpError, AcpVendorId, KernelHub,
     api::{
         AcpAuthRequest, AcpCloseSessionRequest, AcpCreateSessionRequest, AcpElicitReplyRequest,
         AcpListSessionsRequest, AcpOpenSessionRequest, AcpPermissionReplyRequest, AcpPromptRequest,
-        AcpSetConfigRequest, AcpSettingsUpdateRequest,
+        AcpPromptResponse, AcpSetConfigRequest, AcpSettingsUpdateRequest,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -51,7 +56,7 @@ pub(super) enum Op {
     SessionPermission,
     SessionElicit,
     SessionFork,
-    SessionCodex,
+    SessionAction,
     SessionModelsRefresh,
     Events,
 }
@@ -75,9 +80,6 @@ fn segments(path: &str) -> Option<Vec<&str>> {
 
 impl Op {
     pub(super) fn lookup(method: &Method, path: &str) -> Option<Self> {
-        if !coda_harness::isHarnessRoutePath(path) {
-            return None;
-        }
         let parts = segments(path)?;
         let lowerParts: Vec<String> = parts.iter().map(|s| s.to_ascii_lowercase()).collect();
         let refs: Vec<&str> = lowerParts.iter().map(String::as_str).collect();
@@ -98,7 +100,7 @@ impl Op {
                 Self::SessionPermission
             }
             ("POST", ["sessions", id, "elicit"]) if validSessionId(id) => Self::SessionElicit,
-            ("POST", ["sessions", id, "codex"]) if validSessionId(id) => Self::SessionCodex,
+            ("POST", ["sessions", id, "action"]) if validSessionId(id) => Self::SessionAction,
             ("POST", ["sessions", id, "fork"]) if validSessionId(id) => Self::SessionFork,
             ("POST", ["sessions", id, "models", "refresh"]) if validSessionId(id) => {
                 Self::SessionModelsRefresh
@@ -195,6 +197,53 @@ fn ok() -> Result<Out, Fail> {
     Ok(Out::Data(json!({ "ok": true })))
 }
 
+/// 目录里有远端改过、主人还没审阅的可执行配置或 Agent 指令文件时，不把消息交给内核（externalKernelDesign §4.3）。
+/// 外部内核的命令不经过 Coda，又会自己读 `AGENTS.md` 一类的文件，只能在发送之前拦下。
+pub(super) fn requireReviewed(control: &Control, directory: &str) -> Result<(), Fail> {
+    #[cfg(feature = "harness")]
+    if control.harnessHubForGate().is_some_and(|hub| hub.hasSyncReviews(directory)) {
+        return Err(acpFail(AcpError::conflict(
+            "SYNC_REVIEW_REQUIRED",
+            "远端改了可执行配置或 Agent 指令文件，请先审阅再发送",
+        )));
+    }
+    #[cfg(not(feature = "harness"))]
+    let _ = (control, directory);
+    Ok(())
+}
+
+/// 同上，按已打开的会话找目录；会话没打开时交给内核自己报错。
+pub(super) fn requireSessionReviewed(control: &Control, hub: &KernelHub, sessionId: &str) -> Result<(), Fail> {
+    match hub.locate(sessionId) {
+        Some((directory, _)) => requireReviewed(control, &directory),
+        None => Ok(()),
+    }
+}
+
+/// 主人发出一条消息：先过镜像审阅，接着旧 Coda 会话聊的补上旧对话，联调会话还要登记这一轮。
+#[cfg_attr(not(feature = "harness"), allow(unused_mut, unused_variables))]
+pub(super) async fn ownerPrompt(
+    control: &Control,
+    hub: &KernelHub,
+    vendor: AcpVendorId,
+    sessionId: &str,
+    mut request: AcpPromptRequest,
+) -> Result<AcpPromptResponse, Fail> {
+    requireSessionReviewed(control, hub, sessionId)?;
+    #[cfg(feature = "harness")]
+    if let (Some(file), Some((directory, _))) = (request.continueFrom.take(), hub.locate(sessionId)) {
+        request.text = handover::attach(control, &directory, &file, &request.text).await?;
+    }
+    #[cfg(feature = "harness")]
+    let turn = super::harnessRemote::ownerTurn(control, hub, vendor, sessionId);
+    let response = hub.promptSession(sessionId, request).await.map_err(acpFail)?;
+    #[cfg(feature = "harness")]
+    if let Some(turn) = turn {
+        turn.follow();
+    }
+    Ok(response)
+}
+
 /// 保留原始路径中 `sessionId` 的大小写。
 fn sessionIdFromParts(parts: &Parts) -> Result<String, Fail> {
     segments(parts.uri.path())
@@ -232,7 +281,8 @@ pub(super) async fn handle(
     body: Body,
 ) -> Result<Out, Fail> {
     guard::strictLocal(caller)?;
-    if matches!(op, Op::SessionPrompt | Op::SessionConfig | Op::SessionCancel | Op::SessionPermission | Op::SessionElicit | Op::SessionFork | Op::SessionCodex | Op::SessionModelsRefresh)
+    #[cfg(feature = "harness")]
+    if matches!(op, Op::SessionPrompt | Op::SessionConfig | Op::SessionCancel | Op::SessionPermission | Op::SessionElicit | Op::SessionFork | Op::SessionAction | Op::SessionModelsRefresh)
         && control.harnessRelay.hasControl(&super::harnessRelay::kernelKey(vendorFromQuery(parts)?, &sessionIdFromParts(parts)?)) {
         return Err(TurnError::busy("手机正在控制此会话，请先收回控制权").into());
     }
@@ -276,6 +326,7 @@ pub(super) async fn handle(
         }
         Op::SessionsClose => {
             let req: AcpCloseSessionRequest = required(op, parts, body).await?;
+            #[cfg(feature = "harness")]
             control.harnessRelay.reclaim(&super::harnessRelay::kernelKey(vendorFromQuery(parts)?, &req.sessionId));
             hub.closeSession(req).await.map_err(acpFail)?;
             ok()
@@ -288,7 +339,7 @@ pub(super) async fn handle(
         Op::SessionPrompt => {
             let sid = sessionIdFromParts(parts)?;
             let req: AcpPromptRequest = required(op, parts, body).await?;
-            data(&hub.promptSession(&sid, req).await.map_err(acpFail)?)
+            data(&ownerPrompt(control, hub, vendorFromQuery(parts)?, &sid, req).await?)
         }
         Op::SessionCancel => {
             let sid = sessionIdFromParts(parts)?;
@@ -307,13 +358,13 @@ pub(super) async fn handle(
             hub.replyElicit(&sid, req).map_err(acpFail)?;
             ok()
         }
-        Op::SessionCodex => {
-            let KernelHub::Codex(codex) = hub else {
-                return Err(acpFail(AcpError::unsupported("此操作只适用于本机 Codex")));
-            };
+        Op::SessionAction => {
             let sid = sessionIdFromParts(parts)?;
-            let req: coda_harness::codex::hub::CodexAction = required(op, parts, body).await?;
-            Ok(Out::Data(codex.action(&sid, req).await.map_err(acpFail)?))
+            let req: KernelAction = required(op, parts, body).await?;
+            if req.startsWork() {
+                requireSessionReviewed(control, hub, &sid)?;
+            }
+            data(&hub.action(&sid, req).await.map_err(acpFail)?)
         }
         Op::SessionFork => {
             let sid = sessionIdFromParts(parts)?;

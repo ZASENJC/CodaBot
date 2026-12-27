@@ -46,11 +46,14 @@ fn renewUnavailable(error: StorageError) -> Fail {
     .into()
 }
 
+/// 本机页面领取占用时登记的名称。
+pub(crate) const desktopLabel: &str = "本机桌面客户端";
+
 fn label(source: &RequestSource) -> &'static str {
     match source {
         RequestSource::Relay(_) => "线上 Web 接力",
         RequestSource::Paired(_) => "设备互联的其他设备",
-        RequestSource::Local => "本机桌面客户端",
+        RequestSource::Local => desktopLabel,
     }
 }
 

@@ -14,7 +14,7 @@ export function acpDirectoryOf(store: AcpSessionStore, sessionId: string): strin
   return undefined;
 }
 
-export const isRemoteTuiKernel = (kernel: HarnessKernelId) => kernel === "tui:claudeCode" || kernel === "tui:agy" || kernel === "tui:codex";
+export const isRemoteTuiKernel = (kernel: HarnessKernelId | null) => kernel === "tui:claudeCode" || kernel === "tui:agy" || kernel === "tui:codex";
 
 // 文件键已包含外部内核前缀。元组编码只用于内存索引，不解析目录中的分隔符。
 const sessionKey = (directory: string, file: string) => JSON.stringify([directory, file]);
@@ -112,7 +112,7 @@ function fillLateProgress(
 interface ProjectionOptions {
   currentDirectory: Ref<string>;
   displayProjects: Ref<readonly HarnessProject[]>;
-  activeKernel: Ref<HarnessKernelId>;
+  activeKernel: Ref<HarnessKernelId | null>;
   acpStores: Record<AcpVendor, AcpSessionStore>;
   ccStore: CcStore;
   archivedExternalSessions: Ref<Record<string, string[]>>;
@@ -142,13 +142,14 @@ export function useSessionProjection(options: ProjectionOptions) {
     parentFile: undefined,
     subAgents: [],
     history: [],
-    runningFiles: [],
     loading: false,
     historyLoading: false,
     initialized: false,
   });
 
-  // 当前内核是 ACP 内核时对应的存储（Coda 与远程 TUI 内核时为 null）。
+  // 正在查看以前的 Coda 会话；其余时候宿主会话视图里的内容与中栏无关。
+  const viewingOld = computed(() => activeKernel.value === "codacli");
+  // 当前内核是本机内核时对应的存储（远程会话、旧 Coda 会话与还没选内核时为 null）。
   const activeAcpStore = computed<AcpSessionStore | null>(() => {
     const vendor = acpVendorOfKernel(activeKernel.value);
     return vendor ? acpStores[vendor] : null;
@@ -160,13 +161,7 @@ export function useSessionProjection(options: ProjectionOptions) {
   }
 
   function mergeDirectoryHistory(directory: string, codacliList: readonly HarnessAgentHistory[]): HarnessAgentHistory[] {
-    const activeRunning = directory === currentDirectory.value ? agentState.runningFiles : [];
-    const filteredCodacli = codacliList.filter(
-      item =>
-        (item.messageCount ?? 0) > 0
-        || activeRunning.includes(item.file)
-        || sessionUnread(directory, item.file),
-    );
+    const filteredCodacli = codacliList.filter(item => (item.messageCount ?? 0) > 0);
     const archivedExternal = new Set(archivedExternalSessions.value[directory] ?? []);
     const acpList = allAcpStores.flatMap(store => store.historyItemsForDirectory(directory)).map(item =>
       archivedExternal.has(item.file) ? { ...item, archived: true } : item,
@@ -228,23 +223,22 @@ export function useSessionProjection(options: ProjectionOptions) {
       const adapter = ccStore.activeSession.value ? sessionAdapter(ccStore.activeSession.value) : activeKernel.value === "tui:codex" ? "codex" : activeKernel.value === "tui:agy" ? "agy" : "claudeCode";
       return tuiFileKey(adapter, sessionId);
     }
-    return agentState.sessionFile;
+    return viewingOld.value ? agentState.sessionFile : undefined;
   });
   const displaySessionName = computed(() => {
     if (!currentDirectory.value) return isGuidePreview.value ? (previewHistory[0]?.name ?? "示例对话") : "";
     const acp = activeAcpStore.value;
     if (acp) {
       const sessionId = acp.activeSessionId.value;
-      const loadingTitle = sessionId && !acp.activeSession.value
-        ? acp.sessionsByDirectory[currentDirectory.value]?.find(item => item.sessionId === sessionId)?.title
-        : "";
-      return acp.activeSession.value?.title || loadingTitle || "新对话";
+      // 会话还在载入，或内核没给标题时，与左栏同一条会话同名。
+      const listed = sessionId ? acp.sessionsByDirectory[currentDirectory.value]?.find(item => item.sessionId === sessionId)?.title : "";
+      return acp.activeSession.value?.title || listed || "新对话";
     }
     if (isRemoteTuiKernel(activeKernel.value)) {
       const session = ccStore.activeSession.value;
       return session ? ccStore.title(session) : "新对话";
     }
-    return agentState.name;
+    return viewingOld.value ? agentState.name : "新对话";
   });
   const isCurrentSessionDraft = computed(() => {
     const acp = activeAcpStore.value;
@@ -254,15 +248,13 @@ export function useSessionProjection(options: ProjectionOptions) {
       return !sessionId || (acp.isDraft(sessionId) && !active?.messages.length);
     }
     if (isRemoteTuiKernel(activeKernel.value)) return !ccStore.activeSessionId.value;
-    return !agentState.sessionFile;
+    return !viewingOld.value;
   });
+  // 旧会话的子代理会话与它的父会话。
+  const viewedParent = computed(() => (viewingOld.value ? agentState.parentFile : undefined));
+  const viewedSubAgents = computed(() => (viewingOld.value ? agentState.subAgents : []));
 
-  const displayRunningFiles = computed<readonly string[]>(() => [
-    ...agentState.runningFiles,
-    ...allAcpStores.flatMap(store => store.runningFileKeys.value),
-    ...ccStore.runningFileKeys.value,
-  ]);
-  const isAnySessionRunning = computed(() => displayRunningFiles.value.length > 0);
+  const isAnySessionRunning = computed(() => allAcpStores.some(store => store.busyIds.value.length > 0) || ccStore.runningFileKeys.value.length > 0);
 
   // 记录每个目录实际运行的会话。远端重连或重绑时，不能把旧终端的未读交给其他主机。
   const remoteByKey = computed(() => {
@@ -276,15 +268,9 @@ export function useSessionProjection(options: ProjectionOptions) {
   const working = computed(() => {
     const entries = new Map<string, SessionEntry>();
     const add = (entry: SessionEntry) => entries.set(sessionKey(entry.directory, entry.file), entry);
-    const directory = currentDirectory.value;
-    if (directory) {
-      for (const file of agentState.runningFiles) {
-        if (file && file !== "__draft__") add({ directory, file });
-      }
-    }
     for (const store of allAcpStores) {
       for (const id of store.busyIds.value) {
-        const dir = acpDirectoryOf(store, id) || directory;
+        const dir = acpDirectoryOf(store, id) || currentDirectory.value;
         if (dir) add({ directory: dir, file: store.fileKey(id) });
       }
     }
@@ -310,7 +296,7 @@ export function useSessionProjection(options: ProjectionOptions) {
 
   const viewedSessionKey = computed(() => {
     if (!viewed.value || !currentDirectory.value || !displaySessionFile.value) return undefined;
-    if (activeKernel.value === "codacli" && agentState.parentFile) return undefined;
+    if (viewedParent.value) return undefined;
     return sessionKey(currentDirectory.value, displaySessionFile.value);
   });
   const unread = reactive(new Map<string, SessionEntry>());
@@ -356,10 +342,7 @@ export function useSessionProjection(options: ProjectionOptions) {
       return terminal?.hostId === entry.hostId && terminal?.status === "running"
         && (terminal.agent.state === "idle" || terminal.agent.state === "awaitingHuman");
     }
-    // 切换工程会中止原工程的 codacli 流，不误标为完成。
-    if (directory !== currentDirectory.value) return false;
-    const matched = sessionsByDirectory[directory]?.find(item => item.file === file);
-    return Boolean(matched && !matched.archived);
+    return false;
   }
 
   watch(runningKeys, keys => {
@@ -498,13 +481,8 @@ export function useSessionProjection(options: ProjectionOptions) {
     }
   }
 
-  function onAgentStateChange({ history, runningFiles, ...state }: HarnessAgentState) {
+  function onAgentStateChange({ history, ...state }: HarnessAgentState) {
     Object.assign(agentState, state);
-    // 宿主每次通知都复制运行文件列表，内容没变时不让整份左栏重新计算。
-    const running = agentState.runningFiles;
-    if (running.length !== runningFiles.length || running.some((file, i) => file !== runningFiles[i])) {
-      agentState.runningFiles = [...runningFiles];
-    }
     const directory = currentDirectory.value;
     // 切换工程加载中不覆写已缓存列表，避免目标工程会话列表闪烁消失。
     if (!directory || (!state.initialized && (state.loading || state.historyLoading || !history.length))) {
@@ -547,7 +525,7 @@ export function useSessionProjection(options: ProjectionOptions) {
 
   return {
     agentState, onAgentStateChange, beginAgentHistoryRead, beginSessionChange, loadingDirectories, failedDirectories, loadProjectSessions, refreshAllProjectSessions, forgetDirectory,
-    displaySessionsByDirectory, displayHistory, displaySessionFile, displaySessionName, displayRunningFiles, isAnySessionRunning,
-    activeAcpStore, isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, clearUnreadSession, parseAcpTarget,
+    displaySessionsByDirectory, displayHistory, displaySessionFile, displaySessionName, isAnySessionRunning,
+    activeAcpStore, viewingOld, viewedParent, viewedSubAgents, isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, clearUnreadSession, parseAcpTarget,
   };
 }

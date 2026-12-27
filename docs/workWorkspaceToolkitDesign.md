@@ -8,8 +8,8 @@
 
 - **补齐**：`crates/codaRuntime/src/routes/workspaceCollab/` 的 57 条业务路由（另有 6 条工具包自身管理路由，共 63 条）（Work 界面 `packages/workbench/src/collab/` 能做的事）逐条归入「对应工具」或「只给真人」，不留未归类路由；工具从 12 个补齐到 35 个，覆盖空间概览与分区、在线文档全生命周期（列表 / 读 / 建 / CAS 保存 / 删除 / 软锁 / 历史版本 / 覆盖恢复 / 核验 / 公开分享）、FTS5 检索、运维知识库检索 / 待审提案 / 提交提案、TODO、调研全流程（列表 / 详情 / 9 种字段类型的建改与发布参数 / 去 IP 样本 / 有效性 / 统计 / CSV 导入与去标识导出）、附件读写与离线只读缓存，并保留本机主人的 CF 预检 / 部署与页面跳转。
 - **开放**：同一份执行器（`crates/codaWork/src/tools.rs::executeWorkspaceTool`）经三个出口服务不同的 Agent：
-  1. **内嵌 codacli**：Coda Bot、Work 浮窗 Agent 与 Harness 回合（折叠组 `workspace`）。
-  2. **外部 ACP 内核**：agy 等 ACP 会话按需注入（`mcpServers`），随会话签发与吊销。
+  1. **内嵌 codacli**：Coda Bot 与 Work 浮窗 Agent 回合（折叠组 `workspace`）。
+  2. **本机外部内核**：Harness 会话按需注入（`mcpServers`），随会话签发与吊销。
   3. **对外 MCP**：本机 `/mcp`（作用域授权令牌 `coda_wst_` 与 `--coda-mcp-stdio` 桥）；自建 Worker 远端 `/mcp`（Agent Token `coda_ws_agent_`）对齐同名同参的子集。
 - **不降安全**：公网暴露、破坏性操作与本机文件上传一律由执行器强制弹主人授权卡；外部来源的授权卡只在 Coda 桌面弹出；安全闸本身（审稿发布、成员 / 邀请码 / Agent Token、原始 IP、CF 凭据、整空间增删）物理上不做成工具。
 
@@ -116,7 +116,7 @@
 
 | 构造 | 场景 | 授权卡通道 | 本机文件范围 | 来源标签 |
 | --- | --- | --- | --- | --- |
-| `turn(asker, toolCallId, workspace)` | 电脑本机主人的 Coda Bot / Work 浮窗 / Harness 回合（配对设备、接力、群成员与受限回合不给提问通道与本机目录，强制授权卡一律 403） | 本回合页面提问通道（`permission: true` 的单选卡） | 本回合工程目录 | `Coda Bot` |
+| `turn(asker, toolCallId, workspace)` | 电脑本机主人的 Coda Bot / Work 浮窗回合（配对设备、接力、群成员与受限回合不给提问通道与本机目录，强制授权卡一律 403） | 本回合页面提问通道（`permission: true` 的单选卡） | 本回合工程目录 | `Coda Bot` |
 | `globalMcp(approvals)` | 本机 `/mcp` 全局令牌会话 | 外部授权收件箱 | 无（拒绝读本机文件） | `本机 MCP · 全局令牌` |
 | `granted(approvals, grant)` | `coda_wst_` 授权会话与 ACP 注入 | 外部授权收件箱，与授权吊销、调用取消竞速 | 授权的本机目录 | `外部 Agent · 名称` / `agy 会话 · 名称` |
 
@@ -166,7 +166,7 @@
 
 ## 6. ACP 注入
 
-- `crates/codaHarness/src/acp/inject.rs::McpInjector::issue(cwd, InjectOptions { remoteToolkit, workspaceToolkit, browserToolkit })` 返回 `entries: Vec<Value>`；`crates/codaRuntime/src/harnessToolkit/mod.rs::CombinedInjector` 按开关分别向 Harness 远程工具包、协作空间工具包（`WorkspaceToolkit::issueAcp`，仅 `work` feature）与受控浏览器工具包签发，组合 ID 统一吊销与查询污点。
+- `crates/codaLocalKernel/src/acp/inject.rs::McpInjector::issue(cwd, InjectOptions)` 返回 `entries: Vec<Value>`；`crates/codaRuntime/src/kernelToolkit/mod.rs::Injector` 按开关分别向远程、协作空间（`WorkspaceToolkit::issueAcp`，仅 `work` feature）、受控浏览器与工程记忆工具包签发，组合 ID 统一吊销与查询污点。
 - 设置 `AcpSettings.workspaceToolkit`（默认开启），Harness ACP 会话「+」菜单「协作空间工具包」开关；只影响之后新建或载入的会话；Work 未下载或本机 `/mcp` 端口尚未就绪时不注入。
 - 注入条目名 `coda-workspace`，为 Coda 自身可执行文件的 `--coda-mcp-stdio` 桥；`mcpServers` 是 ACP 公开协议字段，不触碰合规红线 `C-1`～`C-6`。
 

@@ -18,6 +18,8 @@ export type TrajectoryAgent = {
   result?: string;
   /** 已执行的工具步数。 */
   steps?: number;
+  /** 已用 token 的文字（如 `12.4k`）。 */
+  tokens?: string;
   /** 用时文字。 */
   elapsed?: string;
 };

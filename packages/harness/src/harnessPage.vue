@@ -75,12 +75,11 @@
               :pickingDirectory="pickingDirectory"
               :history="displayHistory"
               :activeSessionFile="displaySessionFile"
-              :activeSessionName="displaySessionName"
-              :parentFile="activeKernel === 'codacli' ? agentState.parentFile : undefined"
-              :subAgents="activeKernel === 'codacli' ? agentState.subAgents : []"
-              :runningFiles="displayRunningFiles"
+              :parentFile="viewedParent"
+              :subAgents="viewedSubAgents"
               :sessionRunning="sessionRunning"
               :sessionUnread="sessionUnread"
+              :canRenameSession="canRenameSession"
               :loadingSessions="agentState.loading || agentState.historyLoading"
               :initialized="agentState.initialized"
               reserveLeft
@@ -152,12 +151,11 @@
                 :pickingDirectory="pickingDirectory"
                 :history="displayHistory"
                 :activeSessionFile="displaySessionFile"
-                :activeSessionName="displaySessionName"
-                :parentFile="activeKernel === 'codacli' ? agentState.parentFile : undefined"
-                :subAgents="activeKernel === 'codacli' ? agentState.subAgents : []"
-                :runningFiles="displayRunningFiles"
+                :parentFile="viewedParent"
+                :subAgents="viewedSubAgents"
                 :sessionRunning="sessionRunning"
                 :sessionUnread="sessionUnread"
+                :canRenameSession="canRenameSession"
                 :loadingSessions="agentState.loading || agentState.historyLoading"
                 :initialized="agentState.initialized"
                 showCollapseButton
@@ -204,7 +202,7 @@
             :class="{ reserveLeft: stageReserveLeft, reserveRight: stageReserveRight }">
             <div class="barLeft" :class="{ titled: Boolean(displaySessionName) }">
               <button
-                v-if="agentState.parentFile"
+                v-if="viewedParent"
                 type="button"
                 class="barIconBtn"
                 aria-label="返回父 Agent"
@@ -229,7 +227,7 @@
                 <icon-cloud :size="13" aria-hidden="true" />
                 <span class="mirrorDot" :data-tone="toneOf(currentDirectory)" aria-hidden="true" />
               </span>
-              <!-- 本机 ACP 内核（Antigravity / DeepSeek Harness）且镜像存在待审改动时，在顶栏收为紧凑提示胶囊，点击看说明并直达审阅（A-D9） -->
+              <!-- 本机内核的会话在审阅前不能发消息（externalKernelDesign §4.3），顶栏给出个数与审阅入口 -->
               <popoverPanel
                 v-if="!isGuidePreview && currentDirectory && isAcpKernel(activeKernel) && mirrorPendingCount > 0"
                 v-model:visible="mirrorReviewPopoverOpen"
@@ -243,8 +241,8 @@
                   <button
                     type="button"
                     class="mirrorReviewPill electrobun-webkit-app-region-no-drag"
-                    :aria-label="`当前镜像工作区有 ${mirrorPendingCount} 项待审远端改动；${activeAcpLabel} 不受 Coda 信任门拦截`"
-                    :title="`当前镜像工作区有 ${mirrorPendingCount} 项待审远端改动；${activeAcpLabel} 不受 Coda 信任门拦截，点击查看或前往审阅`">
+                    :aria-label="`有 ${mirrorPendingCount} 项远端改动待审阅，审阅前不能给 ${activeAcpLabel} 发消息`"
+                    :title="`有 ${mirrorPendingCount} 项远端改动待审阅，审阅前不能给 ${activeAcpLabel} 发消息`">
                     <icon-alert-triangle :size="12" aria-hidden="true" />
                     <span class="mirrorReviewLabel">待审</span>
                     <span class="tabularNums">{{ mirrorPendingCount }}</span>
@@ -257,21 +255,16 @@
                     <span class="mirrorReviewCount tabularNums">{{ mirrorPendingCount }} 项</span>
                   </div>
                   <p class="mirrorReviewDesc">
-                    远端改动命中了可执行配置或 Agent 指令文件清单。{{ activeAcpLabel }}（{{ activeAcpStore?.vendor }}）在独立子进程中执行本地命令并读取工作区指令，不受 Coda 信任门拦截；建议先审阅确认{{ activeAcpStore?.vendor === "agy" && !acpStore.status.value?.sandbox ? "，或为 agy 开启终端沙盒" : "" }}。
+                    远端改了可执行配置或 Agent 指令文件，{{ activeAcpLabel }} 会直接读取和运行它们。审阅前不能发消息，联调来信也会等着。
                   </p>
                   <div class="mirrorReviewActions">
-                    <actionButton variant="ink" size="small" @click="openMirrorReview">前往审阅</actionButton>
+                    <actionButton variant="ink" size="small" @click="openMirrorReview()">前往审阅</actionButton>
                     <actionButton variant="ghost" size="small" @click="mirrorReviewPopoverOpen = false">知道了</actionButton>
                   </div>
                 </div>
               </popoverPanel>
-              <sessionServices
-                v-if="activeKernel === 'codacli' && !isGuidePreview && currentDirectory"
-                :directory="currentDirectory"
-                :sessionFile="agentState.parentFile || agentState.sessionFile"
-                :busy="Boolean(agentState.sessionFile && agentState.runningFiles.includes(agentState.sessionFile))" />
               <textInput
-                v-if="editingTitle && !agentState.parentFile"
+                v-if="editingTitle"
                 ref="titleInputRef"
                 v-model="titleDraft"
                 class="stageTitleInput"
@@ -284,9 +277,9 @@
               <span
                 v-else
                 class="stageTitle electrobun-webkit-app-region-no-drag"
-                :class="{ editable: Boolean(activeKernel === 'codacli' && agentState.sessionFile && !agentState.parentFile && currentDirectory) }"
+                :class="{ editable: titleEditable }"
                 :title="displaySessionName"
-                :tabindex="activeKernel === 'codacli' && agentState.sessionFile && !agentState.parentFile && currentDirectory ? 0 : -1"
+                :tabindex="titleEditable ? 0 : -1"
                 @dblclick="startTitleEdit"
                 @keydown.enter.prevent="startTitleEdit">
                 {{ displaySessionName || "新对话" }}
@@ -295,7 +288,7 @@
 
             <div class="barRight">
               <popoverPanel
-                v-if="agentState.subAgents.length"
+                v-if="viewedSubAgents.length"
                 v-model:visible="subAgentsVisible"
                 trigger="click"
                 placement="bottom-end"
@@ -305,14 +298,14 @@
                   <button
                     type="button"
                     class="barPillBtn"
-                    :aria-label="`子 Agent，共 ${agentState.subAgents.length} 个`"
+                    :aria-label="`子 Agent，共 ${viewedSubAgents.length} 个`"
                     title="子 Agent">
                     <icon-users-group :size="14" aria-hidden="true" />
-                    <span class="tabularNums">{{ agentState.subAgents.length }}</span>
+                    <span class="tabularNums">{{ viewedSubAgents.length }}</span>
                   </button>
                 </template>
                 <ul class="subAgentPopList">
-                  <li v-for="sub in agentState.subAgents" :key="sub.file">
+                  <li v-for="sub in viewedSubAgents" :key="sub.file">
                     <button
                       type="button"
                       class="subAgentPopItem"
@@ -350,7 +343,7 @@
 
               <!-- 内核切换条与分支选择器保持同等胶囊尺度（harnessTermViewDesign §6.1）；顶栏不足 480px 时换成下面的 kernelFold -->
               <div
-                v-if="currentKernel"
+                v-if="kernelSwitchShown"
                 ref="kernelSwitchRef"
                 class="kernelSwitcher"
                 :class="{ ready: kernelThumbReady }"
@@ -387,17 +380,18 @@
                 </button>
               </div>
               <!-- 只留当前内核，点开再选，把位置让给会话标题 -->
-              <div v-if="currentKernel" class="kernelFold">
+              <div v-if="kernelSwitchShown" class="kernelFold">
                 <dropdownMenu ref="kernelMenuRef" placement="bottom-end" menuLabel="选择会话内核" @command="onKernelMenu">
                   <button
                     type="button"
                     class="barPillBtn"
-                    :aria-label="`会话内核：${currentKernel.label}`"
-                    :title="kernelSwitchTitle(currentKernel.target)">
-                    <span class="kernelMark" aria-hidden="true">
+                    :aria-label="currentKernel ? `会话内核：${currentKernel.label}` : undefined"
+                    :title="currentKernel ? kernelSwitchTitle(currentKernel.target) : '用选中的内核开新对话'">
+                    <span v-if="currentKernel" class="kernelMark" aria-hidden="true">
                       <img :src="currentKernel.logo" class="kernelLogo" :class="{ monochrome: currentKernel.family === 'codex' }" alt="" />
                       <span v-if="currentKernel.warning" class="kernelWarnDot" :title="currentKernel.warning" />
                     </span>
+                    <template v-else>选择内核</template>
                     <icon-chevron-down class="kernelFoldCaret" :size="12" aria-hidden="true" />
                   </button>
                   <template #dropdown>
@@ -423,7 +417,7 @@
 
               <!-- 外部内核账号额度胶囊（本机 Antigravity / Codex、远程 Antigravity、远程 Claude Code） -->
               <accountQuotaPopover
-                v-if="!isGuidePreview && currentDirectory && !agentState.parentFile && activeQuotaKernel"
+                v-if="!isGuidePreview && currentDirectory && activeQuotaKernel"
                 :kernel="activeQuotaKernel"
                 :acpAvailable="activeQuotaAcpAvailable"
                 :acpAuthRequired="activeQuotaAcpAuthRequired"
@@ -467,13 +461,40 @@
 
           <div class="stageMain">
             <div v-if="currentDirectory" ref="piStageRef" class="piStage">
-              <agent
-                ref="agentView"
-                v-show="activeKernel === 'codacli'"
-                v-model="agentVisible"
-                hideMenu
-                @stateChange="onAgentStateChange"
-                @turnSettled="onAgentTurnSettled" />
+              <!-- 以前的 Coda 会话只能查看（externalKernelDesign §4.1）；视图一直挂着，历史、改名与归档都经它读写 -->
+              <div v-show="viewingOld" class="oldSession">
+                <agent ref="agentView" v-model="agentVisible" hideMenu @stateChange="onAgentStateChange" />
+                <div v-if="viewingOld && agentState.sessionFile && !viewedParent" class="oldSessionBar">
+                  <span class="oldSessionNote">以前的 Coda 会话，只能查看</span>
+                  <span v-if="continueKernels.length" class="oldSessionActions" role="group" aria-label="换内核继续">
+                    <span>换内核继续</span>
+                    <actionButton
+                      v-for="kernel in continueKernels"
+                      :key="kernel.vendor"
+                      variant="secondary"
+                      size="small"
+                      :aria-label="`用 ${kernel.label} 继续`"
+                      :title="`用 ${kernel.label} 开新对话，第一条消息附上这段对话的记录`"
+                      @click="continueOld(kernel.vendor)">
+                      <span class="kernelMark" aria-hidden="true">
+                        <img :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.vendor === 'codex' }" alt="" />
+                      </span>
+                      {{ kernel.label }}
+                    </actionButton>
+                  </span>
+                  <actionButton v-else variant="secondary" size="small" @click="chooseKernel">选择内核</actionButton>
+                </div>
+              </div>
+              <div v-if="!activeKernel" class="kernelStage">
+                <spinnerIcon v-if="probing && !choosing" :size="20" />
+                <kernelChooser
+                  v-else
+                  :families="chooserFamilies"
+                  :remote="chooserHosts"
+                  @pick="pickKernel"
+                  @changed="refreshKernels"
+                  @connect="openRemoteForCc" />
+              </div>
               <acpConversation
                 v-if="activeAcpStore"
                 :key="activeAcpStore.vendor"
@@ -482,7 +503,7 @@
                 :store="activeAcpStore"
                 :slashActions="sessionSlashActions"
                 @openSettings="openSettingsPanel"
-                @switchToCoda="selectKernel('codacli')"
+                @chooseKernel="chooseKernel"
                 @switchToRemoteAgy="selectKernel('tui:agy', true)"
                 @switchToRemoteCodex="selectKernel('tui:codex', true)" />
               <ccConversation
@@ -501,7 +522,7 @@
                 @draftHostChange="ccDraftHostId = $event" />
               <selectionQuoteMenu
                 :root="piStageRef"
-                :active="stageActive"
+                :active="stageActive && Boolean(kernelFamily(activeKernel))"
                 :contextKey="quoteContextKey"
                 @quote="onQuoteReply" />
               <conversationLinks
@@ -851,8 +872,6 @@ import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessKernelFamily } from "@coda/contracts/harnessKernels";
 import type { HarnessSyncStatus } from "@coda/contracts/harnessRemote";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
-import sessionStart from "./sessionStart.vue";
-import fileMentionMenu from "./fileMentionMenu.vue";
 import acpConversation from "./acp/acpConversation.vue";
 import {
   acpVendorLabels,
@@ -871,7 +890,6 @@ import harnessLeftRail from "./leftRail/harnessLeftRail.vue";
 import harnessSearchModal from "./harnessSearchModal.vue";
 import { availableSlashActions, type HarnessCommandId } from "./slashActions";
 import { installScrollReveal } from "./scrollReveal";
-import sessionServices from "./sessionServices.vue";
 import rightSidebar from "./remote/rightSidebar.vue";
 import { useRemotePanel } from "./useRemotePanel";
 import { useSessionTerminals } from "./useSessionTerminals";
@@ -880,7 +898,7 @@ import archiveDialog from "./remote/sync/archiveDialog.vue";
 import approvalStack from "./remote/toolkit/approvalStack.vue";
 import { normalizePath, pathWithin, samePath } from "./remote/sync/syncFormat";
 import { dirsOf } from "./remote/terminalTree";
-import { forgetNewAcpDrafts } from "./acp/acpDrafts";
+import { forgetNewAcpDrafts, keepAcpDraft, takeAcpDraft, type AcpDraftTarget } from "./acp/acpDrafts";
 import { useProjectNavigation, waitForHistory, type ProjectAction, type NavigationResult } from "./useProjectNavigation";
 import { useWorktreeGroups } from "./remote/sync/worktreeGroups";
 import linkButton from "./remote/link/linkButton.vue";
@@ -889,7 +907,6 @@ import harnessInspectorPanel, { type HarnessInspectorTab } from "./rightInspecto
 import accountQuotaPopover from "./quota/accountQuotaPopover.vue";
 import conversationLinks from "./rows/conversationLinks.vue";
 import selectionQuoteMenu from "./rows/selectionQuoteMenu.vue";
-import { formatQuotedPrompt } from "./rows/quoteReply";
 import gitBranchPicker from "./rightInspector/gitBranchPicker.vue";
 import type { GitSummary } from "./rightInspector/gitDiffInspector.vue";
 import { fetchGitStatus, isAbortError } from "./gitApi";
@@ -903,6 +920,7 @@ const {
   hasInsetTitlebar,
   hostCapabilities,
   kernelPrefs,
+  rememberKernel,
   isStandaloneApp = false,
   pane,
   appMode,
@@ -914,10 +932,9 @@ const {
   exitHarness,
   staysInBackground,
   registerLeaveGuard,
-  components: { agent, settings, actionButton, dropdownItem, dropdownMenu, modalDialog, popoverPanel, textInput, workspacePicker, harnessMark },
+  components: { agent, kernelChooser, settings, actionButton, dropdownItem, dropdownMenu, modalDialog, popoverPanel, spinnerIcon, textInput, workspacePicker, harnessMark },
 } = useHost();
 
-// ACT: 复用宿主的内置 Agent 组件；同一会话被其他页面同时打开时，由服务端会话锁保证不并发写入。
 const hasRouter = Boolean(getCurrentInstance()?.appContext.config.globalProperties.$router);
 const route = hasRouter ? useRoute() : undefined;
 const isGuidePreview = computed(() => route?.query.guidePreview === "1");
@@ -1044,58 +1061,32 @@ const displayProjects = computed<readonly HarnessProject[]>(() => {
 const worktreeRail = computed(() => worktreeGroups.railMarks(displayProjects.value));
 
 const piStageRef = ref<HTMLElement>();
-const activeKernel = ref<HarnessKernelId>("codacli");
+type ExternalKernel = Exclude<HarnessKernelId, "codacli">;
+// 空表示还没选定内核，中栏显示选择页；`codacli` 只用来查看以前的 Coda 会话，不能发消息。
+const activeKernel = ref<HarnessKernelId | null>(null);
 const preferredCodexKernel = ref<"acp:codex" | "tui:codex" | null>(null);
 const codexActive = computed(() => activeKernel.value === "acp:codex" || activeKernel.value === "tui:codex");
 const remoteAdapter = computed(() => activeKernel.value === "tui:codex" ? "codex" : activeKernel.value === "tui:agy" ? "agy" : "claudeCode");
 const preferredAgyKernel = ref<"acp:agy" | "tui:agy" | null>(null);
-const acpViewRef = ref<{
-  hasDraft?: () => boolean;
+/** 中栏两种会话视图（本机内核、远程终端）给页面用的方法。 */
+type StageView = {
+  hasDraft(): boolean;
   draftRevision?: symbol;
-  focusInput?: () => void;
-  fillPrompt?: (prompt: string, options?: { append?: boolean }) => boolean;
-  addQuote?: (quote: HarnessQuoteItem) => boolean;
-  scrollToBottom?: () => void;
-}>();
-const ccViewRef = ref<{
-  hasDraft: () => boolean;
-  draftRevision?: symbol;
-  focusInput?: () => void;
-  fillPrompt?: (prompt: string, options?: { append?: boolean }) => boolean;
-  addQuote?: (quote: HarnessQuoteItem) => boolean;
-  scrollToBottom?: () => void;
-}>();
+  focusInput(): void;
+  fillPrompt(prompt: string, options?: { append?: boolean }): boolean;
+  send(text: string): Promise<"sent" | "filled" | ""> | "sent" | "";
+  addQuote(quote: HarnessQuoteItem): boolean;
+  scrollToBottom(): void;
+};
+const acpViewRef = ref<StageView>();
+const ccViewRef = ref<StageView>();
+const stageView = () => (isAcpKernel(activeKernel.value) ? acpViewRef.value : isRemoteTuiKernel(activeKernel.value) ? ccViewRef.value : undefined);
 const quoteContextKey = computed(() => `${currentDirectory.value}\0${activeKernel.value}\0${displaySessionFile.value}`);
 
-async function onQuoteReply(quote: HarnessQuoteItem, done?: (accepted: boolean) => void) {
-  let accepted = false;
-  try {
-    if (isAcpKernel(activeKernel.value)) {
-      if (acpViewRef.value?.addQuote) accepted = acpViewRef.value.addQuote(quote);
-      else toast.warning(`当前 ${activeAcpLabel.value} 会话尚未就绪，请稍后再试`);
-      return;
-    }
-    if (isRemoteTuiKernel(activeKernel.value)) {
-      if (ccViewRef.value?.addQuote) accepted = ccViewRef.value.addQuote(quote);
-      else toast.warning("当前远程会话正在启动中，请稍后再试");
-      return;
-    }
-    if (agentView.value?.addQuote) {
-      accepted = Boolean(await agentView.value.addQuote(quote));
-      if (!accepted && (agentState.loading || agentState.historyLoading || !agentState.initialized)) {
-        toast.warning("当前会话尚未就绪，请稍后再试");
-      }
-      return;
-    }
-    // 兼容旧版宿主：尚无 addQuote 时退回预填 Markdown 引用块。
-    const fallback = `${formatQuotedPrompt("", [quote])}\n\n`;
-    accepted = Boolean(await agentView.value?.fillPrompt?.(fallback, { append: true }));
-    if (!accepted) {
-      toast.warning("当前会话暂不可引用回复，请稍后再试");
-    }
-  } finally {
-    done?.(accepted);
-  }
+function onQuoteReply(quote: HarnessQuoteItem, done?: (accepted: boolean) => void) {
+  const view = stageView();
+  if (!view) toast.warning(viewingOld.value ? "以前的 Coda 会话只能查看，请先新建对话" : activeKernel.value ? "当前会话尚未就绪，请稍后再试" : "请先选择内核");
+  done?.(view?.addQuote(quote) ?? false);
 }
 
 // 「变更」页引用代码：对话此刻被右栏盖住时提示一句，否则输入框里直接可见。
@@ -1105,9 +1096,8 @@ function onInspectorQuote(quote: HarnessQuoteItem, done?: (accepted: boolean) =>
     done?.(accepted);
   });
 }
-const kernelLabels: Record<HarnessKernelFamily, string> = { coda: "Coda", claudeCode: "Claude Code", ...acpVendorLabels };
+const kernelLabels: Record<HarnessKernelFamily, string> = { claudeCode: "Claude Code", ...acpVendorLabels };
 const kernelLogos: Record<HarnessKernelFamily, string> = {
-  coda: "/logoMark.svg",
   agy: antigravityLogo,
   claudeCode: claudeCodeLogo,
   codex: codexLogo,
@@ -1150,8 +1140,9 @@ watch(kernelSwitchRef, (el, prev) => {
   void nextTick(updateKernelThumb);
 });
 
-// 回合结束：刷新右栏 Git 状态与该工程的会话列表（各供应商共用）。
+// 回合结束：投递等着的联调来信，刷新右栏 Git 状态与该工程的会话列表（各供应商共用）。
 function onAcpTurnSettled(store: AcpSessionStore, sessionId: string) {
+  linkStore.pump();
   const dir = acpDirectoryOf(store, sessionId) || currentDirectory.value;
   if (!dir || dir === currentDirectory.value) {
     rightInspectorRef.value?.refreshAfterTurn();
@@ -1163,9 +1154,14 @@ function onAcpTurnSettled(store: AcpSessionStore, sessionId: string) {
 }
 
 // 每个外部内核供应商一个会话存储（自己的事件流、会话表与左栏历史）；文件键里的供应商决定会话归哪个存储。
-const acpStore = createAcpSessionStore({ vendor: "agy", onTurnSettled: id => onAcpTurnSettled(acpStore, id) });
-const dshStore = createAcpSessionStore({ vendor: "dsh", onTurnSettled: id => onAcpTurnSettled(dshStore, id) });
-const codexStore = createAcpSessionStore({ vendor: "codex", onTurnSettled: id => onAcpTurnSettled(codexStore, id) });
+// 宿主拦下发送时，本页的同步状态可能还没更新到：先取一次再打开审阅。
+const onReviewRequired = async () => {
+  if (!mirrorPendingCount.value) await syncStore.load();
+  openMirrorReview();
+};
+const acpStore = createAcpSessionStore({ vendor: "agy", onTurnSettled: id => onAcpTurnSettled(acpStore, id), onReviewRequired });
+const dshStore = createAcpSessionStore({ vendor: "dsh", onTurnSettled: id => onAcpTurnSettled(dshStore, id), onReviewRequired });
+const codexStore = createAcpSessionStore({ vendor: "codex", onTurnSettled: id => onAcpTurnSettled(codexStore, id), onReviewRequired });
 const acpStores: Record<AcpVendor, AcpSessionStore> = { agy: acpStore, dsh: dshStore, codex: codexStore };
 const allAcpStores = Object.values(acpStores);
 
@@ -1189,10 +1185,11 @@ const agySwitchTarget = computed<"acp:agy" | "tui:agy">(() =>
   preferredAgyKernel.value ?? (acpKernelAvailable.value ? "acp:agy" : "tui:agy"),
 );
 
-const kernelFamilyIds: readonly HarnessKernelFamily[] = ["coda", "agy", "claudeCode", "codex", "dsh"];
+const kernelFamilyIds: readonly HarnessKernelFamily[] = ["agy", "claudeCode", "codex", "dsh"];
 
-function kernelFamily(kernel: HarnessKernelId): HarnessKernelFamily {
-  return kernel === "codacli" ? "coda" : kernel.slice(4) as HarnessKernelFamily;
+// 旧 Coda 会话与还没选内核时为空。
+function kernelFamily(kernel: HarnessKernelId | null): HarnessKernelFamily | null {
+  return !kernel || kernel === "codacli" ? null : kernel.slice(4) as HarnessKernelFamily;
 }
 
 // 正在使用的内核总是显示，免得从左栏打开旧会话后切换条上没有选中项。
@@ -1201,10 +1198,9 @@ function kernelShown(family: HarnessKernelFamily): boolean {
 }
 
 // 切到某家内核时用的位置：正在用的就是当前位置，其他按上次的选择或本机是否可用。
-function kernelTarget(family: HarnessKernelFamily): HarnessKernelId {
-  if (kernelFamily(activeKernel.value) === family) return activeKernel.value;
+function kernelTarget(family: HarnessKernelFamily): ExternalKernel {
+  if (kernelFamily(activeKernel.value) === family) return activeKernel.value as ExternalKernel;
   switch (family) {
-    case "coda": return "codacli";
     case "agy": return agySwitchTarget.value;
     case "claudeCode": return "tui:claudeCode";
     case "codex": return codexSwitchTarget.value;
@@ -1234,15 +1230,14 @@ const kernelChoices = computed(() => kernelFamilyIds
     active: kernelFamily(activeKernel.value) === family,
     warning: kernelWarning(family),
   })));
-// 未打开工程、子会话与引导预览下没有内核可选，顶栏不显示切换条。
-const currentKernel = computed(() => isGuidePreview.value || !currentDirectory.value || agentState.parentFile
-  ? undefined
-  : kernelChoices.value.find(kernel => kernel.active));
+// 选择页自己列出各内核，此时顶栏不再重复；未打开工程、旧会话的子会话与引导预览下也没有内核可选。
+const kernelSwitchShown = computed(() =>
+  Boolean(activeKernel.value && currentDirectory.value) && !isGuidePreview.value && !viewedParent.value);
+const currentKernel = computed(() => (kernelSwitchShown.value ? kernelChoices.value.find(kernel => kernel.active) : undefined));
 
 function kernelReady(family: HarnessKernelFamily): boolean {
   const hasHost = remoteSession.hosts.value.length > 0;
   switch (family) {
-    case "coda": return true;
     case "agy": return acpKernelAvailable.value || hasHost;
     case "claudeCode": return hasHost;
     case "codex": return codexStore.detected.value || hasHost;
@@ -1250,24 +1245,68 @@ function kernelReady(family: HarnessKernelFamily): boolean {
   }
 }
 
-// 打开工程与新建对话用的内核：先用设置里的默认内核；没设或还不能用时沿用当前的，当前的已被隐藏则换成第一个可用的。
-function freshKernel(): HarnessKernelId {
-  const active = activeKernel.value;
+// 打开工程与新建对话用的内核：设置里的默认、正在用的、上次用的，再是唯一能用的；都没有就为空，由主人在选择页里选。
+function freshKernel(): ExternalKernel | null {
   const prefs = kernelPrefs?.value;
-  if (!prefs) return active;
-  const current = kernelFamily(active);
-  let family = prefs.default && kernelReady(prefs.default) ? prefs.default : current;
-  if (prefs.hidden.includes(family)) {
-    family = kernelFamilyIds.find(id => !prefs.hidden.includes(id) && kernelReady(id)) ?? current;
-  }
-  return kernelTarget(family);
+  const active = kernelFamily(activeKernel.value);
+  const usable = kernelFamilyIds.filter(id => !prefs?.hidden.includes(id) && (id === active || kernelReady(id)));
+  const family = [prefs?.default, active, prefs?.last].find(id => id && usable.includes(id))
+    || (usable.length === 1 ? usable[0] : undefined);
+  return family ? kernelTarget(family) : null;
+}
+
+// 要在本机执行的请求用的内核：默认、上次用的，再是第一个能用的本机内核；一个都没有为空。
+function freshLocalKernel(): ExternalKernel | null {
+  const prefs = kernelPrefs?.value;
+  const usable = kernelFamilyIds.filter(id => !prefs?.hidden.includes(id) && id !== "claudeCode" && acpStores[id].status.value?.available
+    && (id !== "dsh" || !dshStore.versionBlocked.value));
+  const family = [prefs?.default, prefs?.last].find(id => id && usable.includes(id)) || usable[0];
+  return family && family !== "claudeCode" ? `acp:${family}` : null;
+}
+
+const probing = ref(!isGuidePreview.value);
+// 主人点了「换个内核」：停在选择页，不自动回到上次用的。
+const choosing = ref(false);
+
+// 只做轻量探测（`connect=0`，不拉起进程）。
+const refreshKernels = () => Promise.allSettled(allAcpStores.map(store => store.refreshStatus(false)));
+
+// 还没选定内核时自动定一个：默认或上次用的一探测到就用，其余等全部探测完，免得先进了别的。
+function settleKernel() {
+  if (activeKernel.value || choosing.value || !currentDirectory.value || switchingDirectory.value) return;
+  const preferred = kernelPrefs?.value.default || kernelPrefs?.value.last;
+  if (probing.value && !(preferred && (preferred === "claudeCode" || acpStores[preferred].status.value) && kernelReady(preferred))) return;
+  const kernel = freshKernel();
+  if (kernel) selectKernel(kernel);
+}
+
+function chooseKernel() {
+  if (switchingDirectory.value) return;
+  choosing.value = true;
+  activeKernel.value = null;
+}
+
+const chooserFamilies = computed(() => kernelFamilyIds.filter(id => !kernelPrefs?.value.hidden.includes(id)));
+// 能在远程主机上用的内核标出会用哪台：先看镜像所在主机，再看右栏选中的。
+const chooserHosts = computed(() => {
+  const hosts = remoteSession.hosts.value;
+  const id = currentMirror.value?.binding.hostId || remoteSession.selectedHostId.value;
+  const alias = (hosts.find(item => item.hostId === id) ?? hosts[0])?.alias;
+  return alias ? { agy: alias, claudeCode: alias, codex: alias } : {};
+});
+
+async function pickKernel(family: HarnessKernelFamily) {
+  // 刚装好的内核先更新探测结果，才知道该用本机还是远程。
+  const store = family === "claudeCode" ? undefined : acpStores[family];
+  if (store && !store.status.value?.available) await store.refreshStatus(false);
+  if (!activeKernel.value) selectKernel(kernelTarget(family));
 }
 
 const ccDraftHostId = ref("");
 // 仅本机 Antigravity / Codex、远程 Antigravity / Claude Code 支持账号额度；本机还需检查 usage 能力。
 const activeQuotaKernel = computed<Exclude<HarnessKernelId, "codacli" | "acp:dsh" | "tui:codex"> | null>(() => {
   const kernel = activeKernel.value;
-  if (kernel === "codacli" || kernel === "acp:dsh" || kernel === "tui:codex") return null;
+  if (!kernel || kernel === "codacli" || kernel === "acp:dsh" || kernel === "tui:codex") return null;
   if (kernel === "acp:agy" && acpStore.features.value.usage === false) return null;
   if (kernel === "acp:codex" && codexStore.features.value.usage === false) return null;
   return kernel;
@@ -1340,7 +1379,10 @@ function openSettingsPanel(panel: string) {
   settingsVisible.value = true;
 }
 watch(settingsVisible, visible => {
-  if (!visible) settingsPanel.value = undefined;
+  if (visible) return;
+  settingsPanel.value = undefined;
+  // 设置里可能装了、换了内核。
+  if (!isGuidePreview.value) void refreshKernels();
 });
 const activeRecentDirectory = ref<string | null>(null);
 const subAgentsVisible = ref(false);
@@ -1419,10 +1461,41 @@ const projection = useSessionProjection({
 });
 const {
   agentState, onAgentStateChange, loadingDirectories, failedDirectories, loadProjectSessions, refreshAllProjectSessions,
-  displaySessionsByDirectory, displayHistory, displaySessionFile, displaySessionName, displayRunningFiles, isAnySessionRunning,
+  displaySessionsByDirectory, displayHistory, displaySessionFile, displaySessionName, isAnySessionRunning,
   isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, parseAcpTarget, activeAcpStore,
+  viewingOld, viewedParent, viewedSubAgents,
 } = projection;
 const activeAcpLabel = computed(() => acpVendorLabels[activeAcpStore.value?.vendor ?? "agy"]);
+
+watch(
+  [probing, choosing, currentDirectory, switchingDirectory, activeKernel, () => kernelFamilyIds.filter(kernelReady).join()],
+  settleKernel,
+);
+watch(activeKernel, kernel => {
+  if (kernel) choosing.value = false;
+  const family = kernelFamily(kernel);
+  if (family) rememberKernel?.(family);
+});
+// 正在看的旧会话被删除或归档：没有内容可看，回到能用的内核。
+watch(
+  () => viewingOld.value && !switchingDirectory.value && !agentState.loading && !agentState.historyLoading && !agentState.sessionFile,
+  gone => {
+    if (gone) activeKernel.value = null;
+  },
+);
+
+// 旧会话换内核继续：能接着聊的本机内核。
+const continueKernels = computed(() => allAcpStores
+  .filter(store => kernelReady(store.vendor) && store.status.value?.available && !kernelPrefs?.value.hidden.includes(store.vendor))
+  .map(({ vendor }) => ({ vendor, label: kernelLabels[vendor], logo: kernelLogos[vendor] })));
+
+function continueOld(vendor: AcpVendor) {
+  const file = agentState.sessionFile;
+  if (!file || switchingDirectory.value) return;
+  const target: AcpDraftTarget = { vendor, directory: currentDirectory.value, sessionId: "", fresh: true };
+  keepAcpDraft(target, { text: "", attachments: [], ...takeAcpDraft(target), continueFrom: { file, title: agentState.name } });
+  selectKernel(acpStores[vendor].kernel);
+}
 
 const leftToggleLabel = computed(() => {
   if (leftSidebarOpen.value) return "收起左栏";
@@ -1659,9 +1732,6 @@ function findRunningCheckoutKernels(targetDir: string): string[] {
     if (normalizeFsPath(dir) === normalizeFsPath(targetDir)) return true;
     return Boolean(repoRoot && isWithinPath(dir, repoRoot));
   };
-  if (matchesScope(currentDirectory.value) && (Boolean(agentView.value?.isBusy()) || agentState.runningFiles.length > 0)) {
-    kernels.push("Coda");
-  }
   for (const store of allAcpStores) {
     const hasRunning = store.busyIds.value.some(sessionId => {
       const sessionDir = store.openSessions[sessionId]?.directory
@@ -1768,9 +1838,6 @@ const sessionSlashActions = computed(() => availableActions.value.map(({ id, nam
 provide(agentScopeKey, {
   kind: "project",
   surface: "harness",
-  sessionStart,
-  fileMentionMenu,
-  slashActions: () => sessionSlashActions.value,
   directory: () => currentDirectory.value || undefined,
   beginHistoryRead: projection.beginAgentHistoryRead,
   beginRename(directory, file) {
@@ -1835,20 +1902,35 @@ watch(() => syncStore.toolProject.value, async event => {
 const openWorkspaceHook = async (directory: string) => await activateDirectory(directory) === "done";
 const openSessionHook = async (directory: string, file: string) => await selectProjectSession(directory, file) === "done";
 
-const sendHook = (text: string) => agentView.value?.send?.(text) ?? false;
+// 打开着的会话直接发出；没有会话（新对话、看旧会话、还没选内核）时只填进输入框，由主人确认后发（externalKernelDesign §4.2）。
+// `local`：要在本机执行，左侧是远程会话时改填进本机内核的新对话。
+async function sendHook(text: string, local = false): Promise<"sent" | "filled" | ""> {
+  if (!currentDirectory.value || switchingDirectory.value) return "";
+  if (local && isRemoteTuiKernel(activeKernel.value)) {
+    const kernel = freshLocalKernel();
+    if (!kernel || await navigate({ kind: "newChat", directory: currentDirectory.value, kernel }) !== "done") return "";
+  }
+  if (activeKernel.value && !viewingOld.value && !isCurrentSessionDraft.value) return (await stageView()?.send(text)) ?? "";
+  if (!stageView() && (!freshKernel() || await onNewChat() !== "done")) return "";
+  if (!stageView()?.fillPrompt(text, { append: true })) return "";
+  if (effectiveNarrow.value || centerDockHidden.value) toast.success("已放进对话输入框，确认后发送");
+  return "filled";
+}
 syncStore.hooks.openWorkspace = openWorkspaceHook;
 syncStore.hooks.openSession = openSessionHook;
 syncStore.hooks.send = sendHook;
 
-// 远程联调（设计 harnessRemoteLinkDesign §9.2）：远端来信由本页代办投递到联调会话；开启弹窗读当前会话作默认联调会话。
+// 远程联调（设计 harnessRemoteLinkDesign §9.2）：远端来信由宿主投到联调会话；开启弹窗读当前会话作默认联调会话。
 const linkStore = useLinkStore();
 const linkHooks: Parameters<typeof linkStore.registerHooks>[0] = {
-  sendLink: link => (activeKernel.value === "codacli" ? agentView.value?.sendLink?.(link) ?? false : false),
-  currentSession: () => (currentDirectory.value && activeKernel.value === "codacli" && !agentState.parentFile
-    ? { directory: currentDirectory.value, file: agentState.sessionFile, title: agentState.name }
+  currentSession: () => (currentDirectory.value && activeAcpStore.value
+    ? { directory: currentDirectory.value, file: displaySessionFile.value, title: displaySessionName.value }
     : null),
-  // 与左栏点选同一条路：跨工程时等新工程的历史载完再选中，停在 agy 会话时切回 codacli
+  // 与左栏点选同一条路：跨工程时等新工程的历史载完再选中
   openSession: openSessionHook,
+  openReview: openMirrorReview,
+  // 会话可能还没在本页打开过：连上那家内核的事件流，左栏才标出它在运行，也才收得到授权提醒
+  delivered: (directory, file) => parseAcpTarget(file)?.store.follow(directory),
 };
 
 const unregisterLinkHooks = linkStore.registerHooks(linkHooks);
@@ -1915,18 +1997,13 @@ for (const store of allAcpStores) {
   );
 }
 
-function onAgentTurnSettled() {
-  linkStore.pump();
-  rightInspectorRef.value?.refreshAfterTurn();
-  if ((!rightInspectorRef.value || !gitTabVisible.value) && currentDirectory.value) {
-    void refreshGitSummary(currentDirectory.value);
-  }
-  if (currentDirectory.value) void loadProjectSessions(currentDirectory.value);
-}
+const titleEditable = computed(() => Boolean(
+  currentDirectory.value && displaySessionFile.value && !viewedParent.value && canRenameSession(displaySessionFile.value),
+));
 
 async function startTitleEdit() {
-  if (activeKernel.value !== "codacli" || !currentDirectory.value || !agentState.sessionFile || agentState.parentFile) return;
-  titleDraft.value = agentState.name;
+  if (!titleEditable.value) return;
+  titleDraft.value = displaySessionName.value;
   editingTitle.value = true;
   await nextTick();
   titleInputRef.value?.select?.();
@@ -1935,8 +2012,8 @@ async function startTitleEdit() {
 function commitTitleEdit(event: Event) {
   if (!editingTitle.value || (event instanceof KeyboardEvent && event.isComposing)) return;
   const value = titleDraft.value.trim();
-  if (value && agentState.sessionFile && !agentState.parentFile) {
-    void agentView.value?.renameConversation?.(agentState.sessionFile, value);
+  if (value && value !== displaySessionName.value && displaySessionFile.value && titleEditable.value) {
+    void onRenameProjectSession(currentDirectory.value, displaySessionFile.value, value);
   }
   editingTitle.value = false;
 }
@@ -2003,7 +2080,7 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
   }
 }
 
-function kernelSwitchTitle(target: HarnessKernelId): string {
+function kernelSwitchTitle(target: ExternalKernel): string {
   if (target === "acp:agy" && acpAuthRequired.value) {
     return "本机已检测到 agy，尚未登录官方 Antigravity 账号（点击查看登录引导）";
   }
@@ -2018,21 +2095,18 @@ function kernelSwitchTitle(target: HarnessKernelId): string {
         ? "Codex（本机）"
         : target === "tui:agy"
           ? "远程 Antigravity (TUI)"
-          : target === "tui:claudeCode"
-            ? "远程 Claude Code"
-            : "Coda (codacli)";
+          : "远程 Claude Code";
   if (activeKernel.value === target) return `当前会话使用 ${label} 内核`;
   return isCurrentSessionDraft.value ? `切换到 ${label} 内核` : `切换到 ${label} 内核并新建对话`;
 }
 
-function onKernelMenu(command: HarnessKernelId | "manage") {
+function onKernelMenu(command: ExternalKernel | "manage") {
   if (command === "manage") openSettingsPanel("kernels");
   else selectKernel(command);
 }
 
-function selectKernel(target: HarnessKernelId, rememberLocation = false) {
+function selectKernel(target: ExternalKernel, rememberLocation = false) {
   if (switchingDirectory.value) return;
-  startupKernelPending = false;
   if (rememberLocation && (target === "acp:codex" || target === "tui:codex")) {
     preferredCodexKernel.value = target;
   }
@@ -2040,51 +2114,23 @@ function selectKernel(target: HarnessKernelId, rememberLocation = false) {
     preferredAgyKernel.value = target;
   }
   if (activeKernel.value === target) return;
-  const wasDraft = isCurrentSessionDraft.value;
   activeKernel.value = target;
-  if (isAcpKernel(target)) {
-    if (currentDirectory.value) void prepareAcpDraft(currentDirectory.value);
-    return;
-  }
   if (isRemoteTuiKernel(target)) {
     ccStore.clearActive();
     remoteSession.start();
-    return;
-  }
-  if (!wasDraft || agentState.sessionFile) {
-    void agentView.value?.newConversation?.();
-  }
+  } else if (currentDirectory.value) void prepareAcpDraft(currentDirectory.value);
 }
 
 function focusActiveInput() {
-  if (isAcpKernel(activeKernel.value)) acpViewRef.value?.focusInput?.();
-  else if (isRemoteTuiKernel(activeKernel.value)) ccViewRef.value?.focusInput?.();
-  else agentView.value?.focusInput?.();
-}
-
-// 首次打开时停在新对话页：等本机探测与远程主机读完再换到默认内核；期间主人已经操作过、或带着跳转目标进来就不再换。
-let startupKernelPending = !isGuidePreview.value && !pendingPulseTarget?.value && !pendingNewsDraft?.value
-  && Boolean(kernelPrefs?.value.default || kernelPrefs?.value.hidden.length);
-
-function applyStartupKernel() {
-  if (!startupKernelPending) return;
-  if (switchingDirectory.value) {
-    const stop = watch(switchingDirectory, busy => {
-      if (busy) return;
-      stop();
-      applyStartupKernel();
-    });
-    return;
-  }
-  startupKernelPending = false;
-  if (activeKernel.value === "codacli" && isCurrentSessionDraft.value && !agentView.value?.isBusy()) selectKernel(freshKernel());
+  stageView()?.focusInput();
 }
 
 function onNewChat() {
   return navigate({ kind: "newChat", directory: currentDirectory.value });
 }
 
-async function createChat(kernel: HarnessKernelId, signal: AbortSignal): Promise<NavigationResult> {
+// `kernel` 为空：还不知道用哪个内核，停在选择页。
+async function createChat(kernel: ExternalKernel | null, signal: AbortSignal): Promise<NavigationResult> {
   if (effectiveNarrow.value && rightDrawerOpen.value && !(await closeRightDrawer())) return "cancelled";
   if (signal.aborted) return "cancelled";
   searchModalVisible.value = false;
@@ -2101,8 +2147,6 @@ async function createChat(kernel: HarnessKernelId, signal: AbortSignal): Promise
   } else if (isRemoteTuiKernel(kernel)) {
     ccStore.clearActive();
     remoteSession.start();
-  } else {
-    await agentView.value?.newConversation?.();
   }
   await nextTick();
   if (signal.aborted || currentDirectory.value !== directory || activeKernel.value !== kernel) return "cancelled";
@@ -2125,7 +2169,7 @@ function onNewChatInProjectFromDrawer(directory: string) {
 }
 
 function onRefreshSessions() {
-  void agentView.value?.loadHistory?.(!agentState.initialized);
+  void agentView.value?.loadHistory?.(false);
   void ccStore.load();
   refreshAllProjectSessions();
   syncAllBoundRemoteHistory(true);
@@ -2155,8 +2199,12 @@ async function selectSession(file: string, signal: AbortSignal): Promise<Navigat
     activeKernel.value = acp.kernel;
     if (!await acp.store.openSession(currentDirectory.value, acp.sessionId)) return "failed";
   } else {
-    activeKernel.value = "codacli";
+    // 以前的 Coda 会话先读出来再换过去，读不到就留在原处。
     await agentView.value?.selectConversation?.(file);
+    await nextTick();
+    if (signal.aborted) return "cancelled";
+    if (agentState.sessionFile !== file) return "failed";
+    activeKernel.value = "codacli";
   }
   await nextTick();
   if (signal.aborted) return "cancelled";
@@ -2184,7 +2232,7 @@ function onSelectProjectSessionFromDrawer(directory: string, file: string) {
   onSelectProjectSession(directory, file);
 }
 
-const { onRenameProjectSession, onArchiveProjectSession, onRemoveProjectSession, forgetSessions } =
+const { canRenameSession, onRenameProjectSession, onArchiveProjectSession, onRemoveProjectSession, forgetSessions } =
   useSessionActions({ currentDirectory, isGuidePreview, agentView, ccStore, preferences, projection, onSelectSession });
 
 function onTogglePinProject(directory: string) {
@@ -2221,23 +2269,11 @@ function exitPage() {
 }
 
 async function confirmProjectSwitch(): Promise<boolean> {
-  const dirty = Boolean(rightInspectorRef.value?.isDirty());
-  const busy = Boolean(agentView.value?.isBusy());
-  if (!dirty && !busy) return true;
-  const message = dirty && busy
-    ? "右侧文件编辑器存在未保存修改，且当前工程仍有对话或会话目标正在推进中，切换工程将放弃未保存修改并立即暂停当前运行，是否继续？"
-    : dirty
-      ? "右侧文件编辑器存在未保存修改，切换工程将放弃这些修改，是否继续？"
-      : "当前工程仍有对话或会话目标正在推进中，切换工程后将立即暂停当前运行，是否继续？";
-  const confirmButtonText = dirty && busy
-    ? "放弃修改并暂停切换"
-    : dirty
-      ? "放弃修改并切换"
-      : "暂停并切换";
+  if (!rightInspectorRef.value?.isDirty()) return true;
   const confirmed = await confirmDialog
-    .confirm(message, "切换工程", {
+    .confirm("右侧文件编辑器存在未保存修改，切换工程将放弃这些修改，是否继续？", "切换工程", {
       type: "warning",
-      confirmButtonText,
+      confirmButtonText: "放弃修改并切换",
       cancelButtonText: "取消",
     })
     .catch(() => null);
@@ -2262,9 +2298,6 @@ async function openDirectory(directory: string, silent: boolean, signal: AbortSi
   try {
     const opened = await workspaceStore.addProject(directory, undefined, signal);
     if (signal.aborted) return "cancelled";
-    if (opened.project.directory !== currentDirectory.value && agentView.value?.isBusy()) {
-      agentView.value.stopAll?.();
-    }
     // 先换内核再换工程：外部内核的草稿由工程变化时统一准备。
     if (fresh && opened.project.directory !== currentDirectory.value) enterFreshKernel();
     currentDirectory.value = opened.project.directory;
@@ -2272,14 +2305,12 @@ async function openDirectory(directory: string, silent: boolean, signal: AbortSi
   } catch (error) {
     if (signal.aborted) return "cancelled";
     if (!silent) throw error;
-    if (currentDirectory.value && agentView.value?.isBusy()) agentView.value.stopAll?.();
     currentDirectory.value = "";
     return "failed";
   }
 }
 
 async function runProjectAction(action: ProjectAction, signal: AbortSignal): Promise<NavigationResult> {
-  if (action.kind !== "open" || !action.silent) startupKernelPending = false;
   if (action.kind === "remove") return removeProject(action.directory, signal);
   // 使用宿主目录原值，避免把 Unix 文件名中的反斜杠当成路径分隔符。
   const switching = action.directory !== currentDirectory.value;
@@ -2295,18 +2326,13 @@ async function runProjectAction(action: ProjectAction, signal: AbortSignal): Pro
     if (action.kind === "open" || result !== "done") return result;
   }
   if (signal.aborted) return "cancelled";
-  const kernel = action.kind === "newChat" ? freshKernel() : activeKernel.value;
-  const external = action.kind === "select"
-    ? isAcpFileKey(action.file) || parseTuiFileKey(action.file)
-    : isAcpKernel(kernel) || isRemoteTuiKernel(kernel);
-  if (!external && (switching || action.kind === "select")) {
+  if (action.kind !== "select") return createChat(action.kernel ?? freshKernel(), signal);
+  if (!isAcpFileKey(action.file) && !parseTuiFileKey(action.file)) {
     const directory = currentDirectory.value;
     await waitForHistory(signal, agentState);
     if (signal.aborted || currentDirectory.value !== directory) return "cancelled";
-    // 列表失败时左栏仍可能有可用条目。明确选中的文件可以单独读取并完成初始化。
-    if (action.kind !== "select" && !agentState.initialized) return "failed";
   }
-  return action.kind === "select" ? selectSession(action.file, signal) : createChat(kernel, signal);
+  return selectSession(action.file, signal);
 }
 
 // 更新先征求同意，其他窗口确认期间的输入变化会撤销本轮同意。日常离开不复用更新的确认。
@@ -2316,7 +2342,7 @@ const acpUnfinished = computed(() => allAcpStores.map(store => Object.values(sto
 watch(
   () => updateApproval.value && [
     rightInspectorRef.value?.dirtyRevision(), ccViewRef.value?.draftRevision,
-    ccStore.unsent, ccStore.drafts, ccStore.sendingKeys, agentView.value?.isBusy(),
+    ccStore.unsent, ccStore.drafts, ccStore.sendingKeys,
     acpUnfinished.value, acpViewRef.value?.draftRevision,
   ],
   (current, previous) => {
@@ -2337,8 +2363,6 @@ async function leaveGuard(update?: { id: string; commit: boolean }, signal?: Abo
     if (update) return updateApproval.value === update.id;
   }
   updateApproval.value = undefined;
-  // 主窗在实际卸载时暂停，导航失败时继续工作。独立 App 和模块窗口重启时可能没有卸载回调。
-  if (isStandaloneApp && agentView.value?.isBusy()) agentView.value.stopAll?.();
   return true;
 }
 
@@ -2348,20 +2372,18 @@ let pendingLeaveConfirm: Promise<boolean> | null = null;
 async function confirmLeave(updating: boolean): Promise<boolean> {
   if (pendingLeaveConfirm) return pendingLeaveConfirm;
   const dirty = Boolean(rightInspectorRef.value?.isDirty());
-  const busy = Boolean(agentView.value?.isBusy());
   const drafts = ccStore.unsent.size || ccStore.drafts.size || ccStore.sendingKeys.size || ccViewRef.value?.hasDraft();
   const kernelsWith = (match: (store: AcpSessionStore) => unknown) =>
     allAcpStores.filter(match).map(store => acpVendorLabels[store.vendor]).join("、");
   const acpRunning = kernelsWith(store => store.unfinished.value.running || store.unfinished.value.background);
   const acpQueued = kernelsWith(store => store.unfinished.value.queued);
-  const acpDrafts = kernelsWith(store => store.unfinished.value.drafts || (store === activeAcpStore.value && acpViewRef.value?.hasDraft?.()));
-  if (!dirty && !busy && !drafts && !acpRunning && !acpQueued && !acpDrafts) return true;
+  const acpDrafts = kernelsWith(store => store.unfinished.value.drafts || (store === activeAcpStore.value && acpViewRef.value?.hasDraft()));
+  if (!dirty && !drafts && !acpRunning && !acpQueued && !acpDrafts) return true;
   const message = [
     dirty && "右侧文件编辑器中未保存的修改将丢失。",
     drafts && "远程终端中未发送、待取回或正在发送的草稿不会保留。",
     acpDrafts && `${acpDrafts} 输入框中未发送的草稿不会保留。`,
     acpQueued && `${acpQueued} 排队中的消息不会发出。`,
-    busy && "正在进行的对话或会话目标将暂停。",
     acpRunning && `${acpRunning} 仍有回合或后台任务在运行，${updating ? "将被中断" : "离开后会在后台继续"}。`,
     "确定离开 Harness 吗？",
   ].filter(Boolean).join("");
@@ -2370,7 +2392,7 @@ async function confirmLeave(updating: boolean): Promise<boolean> {
       type: "warning",
       confirmButtonText: dirty || drafts || acpDrafts || acpQueued
         ? "放弃未保存内容并离开"
-        : busy ? "暂停并离开" : updating ? "中断并离开" : "离开",
+        : updating ? "中断并离开" : "离开",
       cancelButtonText: "留在当前页",
     })
     .then(() => true, () => false)
@@ -2380,7 +2402,7 @@ async function confirmLeave(updating: boolean): Promise<boolean> {
   return pendingLeaveConfirm;
 }
 if (hasRouter) {
-  // 切到其他一级入口时页面留在后台，对话与会话目标照常推进，不必暂停。
+  // 切到其他一级入口时页面留在后台，不必确认。
   onBeforeRouteLeave(async () => staysInBackground?.() || leaveGuard());
   registerLeaveGuard?.(leaveGuard);
   onBeforeUnmount(() => registerLeaveGuard?.(null));
@@ -2418,19 +2440,10 @@ async function removeProject(directory: string, signal: AbortSignal): Promise<Na
   const name = displayProjects.value.find(item => item.directory === directory)?.name || projectBaseName(directory);
   const isCurrent = directory === currentDirectory.value;
   const dirty = isCurrent && Boolean(rightInspectorRef.value?.isDirty());
-  const busy = isCurrent && Boolean(agentView.value?.isBusy());
-  const warnings: string[] = [];
-  if (dirty && busy) {
-    warnings.push("当前工程的右侧文件编辑器有未保存修改，且有对话或会话目标正在推进中，移除将放弃未保存修改并立即暂停当前运行。");
-  } else if (dirty) {
-    warnings.push("当前工程的右侧文件编辑器有未保存修改，移除将放弃这些修改。");
-  } else if (busy) {
-    warnings.push("当前工程仍有对话或会话目标正在推进中，移除将立即暂停当前运行。");
-  }
   const message = [
     `确定将项目「${name}」从 Coda 移除吗？仅移除其在 Coda 中的项目记录，不会删除电脑上的本地文件。`,
-    ...warnings,
-  ].join("\n\n");
+    dirty && "当前工程的右侧文件编辑器有未保存修改，移除将放弃这些修改。",
+  ].filter(Boolean).join("\n\n");
   const confirmed = await confirmDialog
     .confirm(message, "移除项目", {
       type: "warning",
@@ -2451,15 +2464,11 @@ async function removeProject(directory: string, signal: AbortSignal): Promise<Na
     else if (isRemoteTuiKernel(activeKernel.value)) ccStore.clearActive();
     await openDirectory(nextProject.directory, true, signal, true);
     if (signal.aborted) return "cancelled";
-    if (currentDirectory.value === directory) {
-      if (agentView.value?.isBusy()) agentView.value.stopAll?.();
-      currentDirectory.value = "";
-    }
+    if (currentDirectory.value === directory) currentDirectory.value = "";
     removeProjectRecord(directory);
     return "done";
   }
 
-  if (agentView.value?.isBusy()) agentView.value.stopAll?.();
   for (const store of allAcpStores) store.clearActiveDraft();
   ccStore.clearActive();
   currentDirectory.value = "";
@@ -2578,8 +2587,8 @@ function applyPulseTarget(target: HarnessPulseTarget) {
     void selectProjectSession(directory, pulseStore ? pulseStore.fileKey(target.sessionId) : target.sessionId);
   } else if (directory && directory !== currentDirectory.value) {
     void activateDirectory(directory);
-  } else if (!switchingDirectory.value) {
-    activeKernel.value = pulseStore?.kernel ?? "codacli";
+  } else if (pulseStore) {
+    selectKernel(pulseStore.kernel);
   }
   if (inspectorMaximized.value && !maximizedChatOpen.value) maximizedChatOpen.value = true;
 }
@@ -2611,7 +2620,6 @@ watch(
 let applyingNewsDraftKey = "";
 let openingNewsDraft: HarnessNewsDraft | undefined;
 let warnedEmptyNewsDraftKey = "";
-let retriedNewsDraftConvKey = "";
 let warnedLockedNewsDraftKey = "";
 
 watch(
@@ -2621,13 +2629,9 @@ watch(
     currentDirectory.value,
     switchingDirectory.value,
     activeKernel.value,
-    agentState.initialized,
-    agentState.loading,
-    agentState.historyLoading,
     activeAcpStore.value?.status.value?.available,
     activeAcpStore.value?.status.value?.authState,
     activeAcpStore.value?.loadingSession.value,
-    agentView.value,
     acpViewRef.value,
     ccViewRef.value,
   ] as const,
@@ -2637,13 +2641,9 @@ watch(
     dir,
     switching,
     kernel,
-    codacliInit,
-    codacliLoading,
-    codacliHistoryLoading,
     acpAvail,
     acpAuth,
     acpLoading,
-    codacliView,
     acpView,
     ccView,
   ]) => {
@@ -2674,15 +2674,18 @@ watch(
     if (inspectorMaximized.value && !maximizedChatOpen.value) {
       maximizedChatOpen.value = true;
     }
+    // 正在看以前的 Coda 会话：先开新对话。还没选内核时等主人选好再填。
+    if (kernel === "codacli") void onNewChat();
+    if (!kernel || kernel === "codacli") return;
     const stillCurrent = () => pendingNewsDraft?.value === draft && !switchingDirectory.value && activeKernel.value === kernel && currentDirectory.value === dir;
     if (isAcpKernel(kernel)) {
-      if (!acpAvail || acpAuth === "authRequired" || acpLoading || !acpView?.fillPrompt) return;
+      if (!acpAvail || acpAuth === "authRequired" || acpLoading || !acpView) return;
       if (applyingNewsDraftKey === draftKey) return;
       applyingNewsDraftKey = draftKey;
       try {
         await nextTick();
         if (!stillCurrent()) return;
-        if (acpViewRef.value?.fillPrompt?.(draft.prompt, { append: true })) {
+        if (acpViewRef.value?.fillPrompt(draft.prompt, { append: true })) {
           if (pendingNewsDraft?.value === draft) pendingNewsDraft.value = undefined;
         }
       } finally {
@@ -2690,47 +2693,12 @@ watch(
       }
       return;
     }
-    if (isRemoteTuiKernel(kernel)) {
-      if (!ccView?.fillPrompt) return;
-      if (applyingNewsDraftKey === draftKey) return;
-      applyingNewsDraftKey = draftKey;
-      try {
-        await nextTick();
-        if (!stillCurrent()) return;
-        const applied = Boolean(ccViewRef.value?.fillPrompt?.(draft.prompt, { append: true }));
-        if (applied && pendingNewsDraft?.value === draft) {
-          pendingNewsDraft.value = undefined;
-        } else if (!applied && warnedLockedNewsDraftKey !== draftKey) {
-          warnedLockedNewsDraftKey = draftKey;
-          toast.warning("当前输入框暂时锁定，请完成当前操作后重试");
-        }
-      } finally {
-        if (applyingNewsDraftKey === draftKey) applyingNewsDraftKey = "";
-      }
-      return;
-    }
-    if (!codacliInit || codacliLoading || codacliHistoryLoading || !codacliView?.fillPrompt) return;
-    if (applyingNewsDraftKey === draftKey) return;
+    if (!ccView || applyingNewsDraftKey === draftKey) return;
     applyingNewsDraftKey = draftKey;
     try {
-      let openedNew = false;
-      if (codacliView.isBusy()) {
-        openedNew = true;
-        retriedNewsDraftConvKey = draftKey;
-        await codacliView.newConversation?.();
-        await nextTick();
-      }
       await nextTick();
       if (!stillCurrent()) return;
-      let applied = Boolean(await agentView.value?.fillPrompt?.(draft.prompt, { append: true }));
-      if (!applied && !openedNew && retriedNewsDraftConvKey !== draftKey && stillCurrent()) {
-        openedNew = true;
-        retriedNewsDraftConvKey = draftKey;
-        await codacliView.newConversation?.();
-        await nextTick();
-        if (!stillCurrent()) return;
-        applied = Boolean(await agentView.value?.fillPrompt?.(draft.prompt, { append: true }));
-      }
+      const applied = Boolean(ccViewRef.value?.fillPrompt(draft.prompt, { append: true }));
       if (applied && pendingNewsDraft?.value === draft) {
         pendingNewsDraft.value = undefined;
       } else if (!applied && warnedLockedNewsDraftKey !== draftKey) {
@@ -2754,7 +2722,7 @@ watch(appMode, (mode, prev) => {
   }
 });
 
-watch(() => [agentState.sessionFile, agentState.parentFile], () => {
+watch(() => [activeKernel.value, displaySessionFile.value, viewedParent.value], () => {
   editingTitle.value = false;
   subAgentsVisible.value = false;
 });
@@ -2797,7 +2765,7 @@ function stepSession(offset: 1 | -1) {
     .filter(item => !item.archived)
     .sort((a, b) => (pinned.includes(a.file) ? pinned.indexOf(a.file) : pinned.length) - (pinned.includes(b.file) ? pinned.indexOf(b.file) : pinned.length));
   if (!list.length) return;
-  const activeFile = (activeKernel.value === "codacli" ? agentState.parentFile : undefined) || displaySessionFile.value;
+  const activeFile = viewedParent.value || displaySessionFile.value;
   const index = list.findIndex(item => item.file === activeFile);
   const next = list[index < 0 ? (offset > 0 ? 0 : list.length - 1) : (index + offset + list.length) % list.length];
   if (next && next.file !== activeFile) onSelectSession(next.file);
@@ -2823,9 +2791,7 @@ onMounted(() => {
   window.addEventListener("keydown", onWindowKeydown);
   if (pageRef.value) disposeScrollReveal = installScrollReveal(pageRef.value);
   if (!isGuidePreview.value) {
-    // dsh / codex 只做轻量探测（`connect=0`，不拉起进程），探测到才在顶栏显示对应的内核段。
-    const probes = allAcpStores.map(store => store.refreshStatus(false));
-    if (startupKernelPending) void Promise.allSettled([...probes, remoteSession.refresh()]).then(applyStartupKernel);
+    void Promise.allSettled([refreshKernels(), remoteSession.refresh()]).then(() => { probing.value = false; });
   }
   const initialPulse = pendingPulseTarget?.value;
   const initialPulseHasOtherLocalDir = Boolean(
@@ -2852,12 +2818,10 @@ onBeforeUnmount(() => {
   if (pendingNewsDraft?.value) {
     pendingNewsDraft.value = undefined;
   }
-  agentView.value?.stopAll?.();
   // 只清本页登记的钩子，不清之后挂载的页面登记的。
   if (syncStore.hooks.openWorkspace === openWorkspaceHook) syncStore.hooks.openWorkspace = undefined;
   if (syncStore.hooks.openSession === openSessionHook) syncStore.hooks.openSession = undefined;
   if (syncStore.hooks.send === sendHook) syncStore.hooks.send = undefined;
-  startupKernelPending = false;
   unregisterLinkHooks();
   disposeRemotePanel();
   for (const store of allAcpStores) store.stop();
@@ -3550,6 +3514,47 @@ onBeforeUnmount(() => {
           min-height: 0;
           overflow: hidden;
         }
+
+        .oldSession {
+          display: flex;
+          flex: 1 1 auto;
+          flex-direction: column;
+          min-height: 0;
+        }
+
+        // 占输入框的位置，与会话正文同宽
+        .oldSessionBar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--uiSpace8) var(--uiSpace16);
+          flex-shrink: 0;
+          align-self: center;
+          box-sizing: border-box;
+          width: min(100%, 840px);
+          padding: var(--uiSpace12) var(--uiSpace20) var(--uiSpace16);
+          color: var(--uiTextSecondary);
+          font-size: var(--uiFontBodySm);
+        }
+
+        .oldSessionActions {
+          display: inline-flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: var(--uiSpace6);
+        }
+
+        .kernelStage {
+          display: flex;
+          flex: 1 1 auto;
+          align-items: center;
+          justify-content: center;
+          min-height: 0;
+          padding: 0 var(--uiSpace20);
+          overflow-y: auto;
+          color: var(--uiTextTertiary);
+        }
       }
     }
 
@@ -4121,7 +4126,7 @@ onBeforeUnmount(() => {
       color: var(--uiTextPrimary);
     }
 
-    // 顶栏很窄时只留警示图标与个数（同 sessionServices.vue）
+    // 顶栏很窄时只留警示图标与个数
     @container (max-width: 480px) {
       .mirrorReviewLabel { display: none; }
     }

@@ -1,4 +1,4 @@
-// 中栏底部输入浮岛的展开 / 收起（与 Coda Harness `messageInput.harnessSurface` 一致）：点进或聚焦即展开，有草稿、弹层开着或
+// 中栏底部输入浮岛的展开 / 收起：点进或聚焦即展开，有草稿、弹层开着或
 // 正在拖入附件时保持展开，焦点与指针都离开浮岛（含它挂在 body 下的弹层）后收起；展开动画走完再放开工具栏的溢出，弹层才不被裁掉。
 // agy（acp）与 Claude Code（cc）两个内核共用，样式见 `composerStyle.scss`。
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
@@ -152,6 +152,8 @@ export function useComposerExpand(options: {
   const overflowVisible = ref(false);
   let blurRaf: number | undefined;
   let overflowTimer: ReturnType<typeof setTimeout> | undefined;
+  // 正在浮岛外按着指针。
+  let pressing = false;
 
   const expanded = computed(() => engaged.value || options.keepOpen());
 
@@ -188,7 +190,7 @@ export function useComposerExpand(options: {
     }
   }
 
-  /** 空展开态按 Esc 收起并失焦（与 Coda 内核 messageInput.vue 保持一致）。 */
+  /** 空展开态按 Esc 收起并失焦。 */
   function collapseIfIdle(): boolean {
     if (!engaged.value || options.keepOpen() || hasDomExpandedPopover()) return false;
     engaged.value = false;
@@ -229,6 +231,7 @@ export function useComposerExpand(options: {
     if (blurRaf !== undefined) cancelAnimationFrame(blurRaf);
     blurRaf = requestAnimationFrame(() => {
       blurRaf = undefined;
+      if (pressing) return;
       const activeEl = document.activeElement as HTMLElement | null;
       if (!activeEl || activeEl === document.body || activeEl === document.documentElement) return;
       if (composerRef.value?.contains(activeEl) || activeEl.closest(composerOverlaySelector)) return;
@@ -242,13 +245,33 @@ export function useComposerExpand(options: {
     if (!target) return;
     if (composerRef.value?.contains(target) || target.closest(composerOverlaySelector)) return;
     options.onOutside?.();
-    engaged.value = false;
+    // 收起时对话内容会跟着移动：等这次点击落定再收，否则按下与抬起对着不同的位置，点按钮没有反应。
+    pressing = true;
+    window.addEventListener("pointerup", onOutsideRelease, true);
+    window.addEventListener("pointercancel", onOutsideRelease, true);
     const activeEl = document.activeElement as HTMLElement | null;
     if (activeEl && composerRef.value?.contains(activeEl)) activeEl.blur();
   }
 
+  function stopWaitingRelease() {
+    window.removeEventListener("pointerup", onOutsideRelease, true);
+    window.removeEventListener("pointercancel", onOutsideRelease, true);
+  }
+
+  function onOutsideRelease() {
+    stopWaitingRelease();
+    // click 在 pointerup 之后才派发。点的按钮又把焦点放回输入框（如引用）时保持展开。
+    setTimeout(() => {
+      pressing = false;
+      if (!composerRef.value?.contains(document.activeElement)) engaged.value = false;
+    });
+  }
+
   onBeforeUnmount(() => {
-    if (typeof window !== "undefined") window.removeEventListener("pointerdown", onOutsidePointerDown, true);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pointerdown", onOutsidePointerDown, true);
+      stopWaitingRelease();
+    }
     if (blurRaf !== undefined) cancelAnimationFrame(blurRaf);
     if (overflowTimer !== undefined) clearTimeout(overflowTimer);
   });

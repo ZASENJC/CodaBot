@@ -9,8 +9,9 @@ license.workspace = true
 default = ["bot", "work", "harness", "science", "news", "remoteDesktop", "deviceScreen"]
 bot = ["docsSession", "docsPpt", "coda-docs/full"]
 work = ["dep:coda-work", "docsSession", "docsPpt", "coda-docs/full"]
-harness = ["dep:coda-harness", "coda-core/harnessSsh"]
-science = ["dep:coda-science", "docsSession", "coda-docs/pdf", "coda-docs/word"]
+harness = ["localKernel", "dep:coda-harness", "coda-core/harnessSsh"]
+localKernel = ["dep:coda-local-kernel"]
+science = ["localKernel", "dep:coda-science", "docsSession", "coda-docs/pdf", "coda-docs/word"]
 docsSession = ["coda-docs/session", "coda-docs/word", "coda-docs/excel"]
 docsPpt = ["coda-docs/ppt"]
 remoteDesktop = ["coda-core/remoteDesktop"]
@@ -36,6 +37,7 @@ coda-docs = { path = "../codaDocs", default-features = false, features = ["read"
 coda-harness = { path = "../codaHarness", optional = true }
 coda-host = { path = "../codaHost" }
 coda-kernel = { path = "../codaKernel" }
+coda-local-kernel = { path = "../codaLocalKernel", optional = true }
 coda-news = { path = "../codaNews", optional = true }
 coda-plugin-host = { path = "../codaPluginHost" }
 coda-science = { path = "../codaScience", optional = true }

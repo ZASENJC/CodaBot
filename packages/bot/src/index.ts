@@ -1128,8 +1128,6 @@ const autoTools = new Set<string>([
   // loadTools 只在本会话内展开已有的折叠工具组（追加一条 codaToolGroups 会话条目），不读写工作区外的内容，也不执行任何被展开的工具；
   // 展开后的每个工具照常逐次审查。updateGoal 只能把当前活动目标推向终态（complete / blocked），不读写工作区。两者均归为「只动会话自身」，任何模式直接放行。
   "loadTools", "updateGoal", "memory",
-  // Harness 会话后台服务：只读本会话自己起的服务的输出、停掉它们（启动走 bash，照常按命令审查）。
-  "bashOutput", "bashStop",
   "read", "ls", "glob", "grep", "docInspect", "docRead", "docRender", "runtimeInfo", "currentLocation", "nearbyPlaces", "planRoute", "localWeather", "write", "edit", "downloadImage", "getDocument", "web_search", "web_fetch", "askUser", "ffprobe",
   "listMediaModels", "getMediaStatus", "getMusicStatus", "getMusicConnection", "listMusicWorks", "getMusicUpload", "stopMusic",
 ]);
@@ -1138,7 +1136,7 @@ const autoTools = new Set<string>([
 // 明确不包含 bash、write、edit、downloadImage、memory、appOperation（以及 v2 插件与外部 MCP），由 policyAdapter 经 botToolPolicy 带回 Rust 宿主。
 export const readOnlyTools: readonly string[] = [
   "read", "ls", "glob", "grep", "docInspect", "docRead", "docRender",
-  "runtimeInfo", "currentLocation", "nearbyPlaces", "planRoute", "localWeather", "getDocument", "web_search", "web_fetch", "ffprobe", "bashOutput",
+  "runtimeInfo", "currentLocation", "nearbyPlaces", "planRoute", "localWeather", "getDocument", "web_search", "web_fetch", "ffprobe",
   "listMediaModels", "getMediaStatus", "getMusicStatus", "getMusicConnection", "listMusicWorks", "getMusicUpload",
   hostTools.listAppOperations,
   "askUser", "loadTools", botTools.plan,
@@ -1188,8 +1186,6 @@ export type ReviewToolOptions = {
   home?: string;
   // 本回合已读过远端终端、网页或其他外部不可信内容（回合污点）：本机高风险操作改为每次都须主人确认，见 reviewTaintedTurn。
   tainted?: boolean;
-  // 本回合由远端发起（远程联调来信），从第一步起带污点；完全访问模式也照常逐次确认，见 reviewTaintedTurn。
-  remoteOrigin?: boolean;
 };
 
 function normalizeLookupPath(raw: string, workspace?: string, home?: string): string {
@@ -1919,7 +1915,7 @@ function reviewVpsTool(name: string, args: Record<string, unknown>, mode: Permis
 }
 
 // 回合污点：本回合读过远端终端、网页或其他外部不可信内容后，其中可能夹带提示注入，诱导模型对本机做高风险操作（设计 harnessRemoteDesign §8.2、§9 第 6 项，browserUseDesign §3.1 B-D1）。
-// 完全访问模式下主人已选择不再逐次确认，主人自己发起的回合读过远端内容后照常放行；远端发起的回合（联调来信）不在此列，见 reviewTaintedTurn。
+// 完全访问模式下主人已选择不再逐次确认，读过远端内容后照常放行，见 reviewTaintedTurn。
 // 白名单思路：只有「不产生本机副作用、也不向外发送」或「出网内容已由执行器外传闸门兜底」的工具在污点下照常走原有审查，其余一律要主人逐次确认，
 // 这样新增工具默认受保护，不会因漏登记而绕过。
 // - 内置 vps* 工具（只读的列目录、读文件、端口、Git 审阅与同步明细；vpsWorktreeOpen、传文件、删除、转发、冲突处理与归档总是弹主人卡）：自带主人卡片与外传闸门，不在这里重复拦截；vpsSyncHandoff 见下，推回（to 缺省或 remote）自带总是弹出的主人卡，拉齐（to=local）按工作区写入处理。
@@ -1932,7 +1928,7 @@ function reviewVpsTool(name: string, args: Record<string, unknown>, mode: Permis
 // bash、写文件、browser 的 upload、网络与外发（web_fetch、web_search、邮箱、QQ、连接器）、插件与技能安装、MCP 等都不在白名单内。
 const taintSafeTools = new Set<string>([
   "askUser", "loadTools", "updateGoal", "runtimeInfo", "listMediaModels", "getMediaStatus", "getMusicStatus", "getMusicConnection",
-  "listMusicWorks", "getMusicUpload", hostTools.listAppOperations, "bashOutput", "bashStop", botTools.replyInGroup,
+  "listMusicWorks", "getMusicUpload", hostTools.listAppOperations, botTools.replyInGroup,
 ]);
 // 只认这些内置远程 VPS 工具名（名字已保留），不按前缀放行：第三方插件起名 vpsXxx 不得借此免检。
 // 本机副作用（下载、取入提交、切换工作树、冲突与暂停处理、归档）都由执行器逐次弹主人卡，故整组放行。
@@ -1970,9 +1966,8 @@ function isTaintSafe(name: string, args: ToolArgs & Record<string, unknown>, opt
 
 function reviewTaintedTurn(name: string, args: ToolArgs & Record<string, unknown>, mode: PermissionMode, options?: ReviewToolOptions): ToolReview | undefined {
   if (!options?.tainted || isTaintSafe(name, args, options)) return undefined;
-  // 完全访问：主人回合读过远端内容后不再逐次弹污点卡（硬性禁止、删除确认、外传闸门与同步信任门照旧）；
-  // 远端来信发起的回合每一步都由远端内容驱动，仍逐次确认。
-  if (mode === "full" && !options.remoteOrigin) return undefined;
+  // 完全访问：主人回合读过远端内容后不再逐次弹污点卡（硬性禁止、删除确认、外传闸门与同步信任门照旧）。
+  if (mode === "full") return undefined;
   const reason = name === "subAgent" && hasForkSubAgentTask(args)
     ? `${taintedReason}；本次调用包含 context: "fork"，会把当前对话上下文整段交给子代理`
     : taintedReason;
@@ -2087,7 +2082,7 @@ export function reviewToolCall(name: string, params: unknown, mode: PermissionMo
       ? { allow: false, reason: permissionProposalReason(args), requireConfirmation: true }
       : { allow: true };
   }
-  // 回合污点须在 autoTools 的提前放行之前判断，write、web_fetch 等也不例外；完全访问只对主人发起的回合免检（见 reviewTaintedTurn）。
+  // 回合污点须在 autoTools 的提前放行之前判断，write、web_fetch 等也不例外；完全访问免检（见 reviewTaintedTurn）。
   const taintReview = reviewTaintedTurn(name, args, mode, options);
   if (taintReview) return taintReview;
   const vpsReview = reviewVpsTool(name, args, mode);

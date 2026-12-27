@@ -111,6 +111,19 @@ impl MemoryContext {
         }
     }
 
+    /// 外部内核会话的工程记忆上下文：与 [`Self::forWorkspace`] 同一个作用域和档案，但只开放这一个工程，
+    /// 读不到也写不了主人的个人记忆、其他工程与 Bot 会话。
+    #[cfg(feature = "localKernel")]
+    pub(crate) fn forProject(wsId: &str, wsName: &str, workspaceDir: &Path) -> Self {
+        let scope = format!("workspace:{wsId}");
+        let mut context = Self::forWorkspace(wsId, wsName, workspaceDir, None);
+        context.isolated = true;
+        context.read = vec![(MemoryScope::Agent, vec![scope.clone()])];
+        context.write = vec![(MemoryScope::Agent, scope.clone())];
+        context.labels = vec![(scope, format!("本工程「{}」", context.writer))];
+        context
+    }
+
     /// Coda for Science 论文工作区垂直隔离上下文：绑定该论文工作区独立记忆库，不读取也不写入个人全局库或其他论文工作区。
     pub fn forScienceWorkspace(wsName: &str, workspaceDir: &Path) -> Self {
         let cleanName = if wsName.is_empty() {

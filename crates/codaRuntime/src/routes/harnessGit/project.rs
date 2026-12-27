@@ -1,7 +1,7 @@
 //! 工具只查看 Harness 已登记的工程，沿用页面的 Git 读取实现。没有工作区路径参数或切换分支操作。
 use super::{Control, Fail, GitView, Out, branchesAt, statusAt, trackedDiff};
 use crate::{
-    harnessAccess::hashToken,
+    grantToken::hashToken,
     memory::secret::isSecretLike,
     registry::operations::harness::{Action, Query, Scope},
     routes::{harnessRelay, workbench},

@@ -6,6 +6,7 @@ use super::{
 use serde_json::{Value, json};
 use std::{
     io,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
@@ -254,8 +255,31 @@ const streamDefault: u64 = 600;
 /// 取消或超时后先发 SIGTERM，等这么久再强制结束整组。
 const streamGrace: Duration = Duration::from_secs(3);
 
+/// 全机同时运行的联调命令上限，防止多个联调合计占满资源。
+const maxStreams: usize = 20;
+static streams: AtomicUsize = AtomicUsize::new(0);
+
+/// 一条联调命令的占位：结束（含出错、取消）时释放。
+pub struct StreamSlot(());
+
+impl Drop for StreamSlot {
+    fn drop(&mut self) {
+        streams.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// 为一条联调命令占一个全机名额；已满时返回说明。
+pub fn reserveStream() -> Result<StreamSlot, String> {
+    let running = streams.fetch_add(1, Ordering::SeqCst);
+    let slot = StreamSlot(());
+    if running >= maxStreams {
+        return Err(format!("这台电脑上已有 {maxStreams} 条联调命令在运行，请主人先停掉不再需要的"));
+    }
+    Ok(slot)
+}
+
 /// 阻塞执行一条命令并把输出（标准输出与标准错误合并）原样逐段交给 `onData`。
-/// 与 Work 回合的终端命令同一套进程组与环境清理；未申明时限时按默认 600 秒并启用「连续 120 秒无输出即停」。
+/// 与 Coda 的终端命令同一套进程组与环境清理；未申明时限时按默认 600 秒并启用「连续 120 秒无输出即停」。
 /// 取消与超时先向整组发 SIGTERM，3 秒后强制结束（Windows 直接终止 Job）。
 pub fn runStream(
     command: &str,
@@ -270,7 +294,7 @@ pub fn runStream(
         cwd,
         shellPath: None,
         timeout: Some(seconds as f64),
-        mode: ShellMode::Work,
+        mode: ShellMode::Link,
     };
     let (mut child, mut reader) = start(&request)?;
     let started = Instant::now();

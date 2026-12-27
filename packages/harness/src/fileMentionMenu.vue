@@ -39,7 +39,7 @@ import { matchFiles, useFileIndex } from "./fileIndex";
 import { mediaKindForPath, splitFilePath } from "./format";
 import { useHost } from "./host";
 
-// @ 文件引用浮层：外部内核（acpConversation.vue）与内置内核（经 HarnessAgentScope.fileMentionMenu 交给宿主输入框）共用。
+// @ 文件引用浮层，供 acpConversation.vue 的输入框使用。
 // 输入框负责识别 @ 与插入文字，本组件只管取数、匹配与选择。
 const props = defineProps<{
   directory?: string;

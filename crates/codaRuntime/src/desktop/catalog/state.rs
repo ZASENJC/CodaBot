@@ -192,7 +192,6 @@ impl Review<'_> {
             readonlyOperations,
             builtinNames: self.protected.builtinNames,
             tainted: false,
-            remoteOrigin: false,
         }
     }
 }

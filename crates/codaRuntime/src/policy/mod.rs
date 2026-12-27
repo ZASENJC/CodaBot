@@ -217,7 +217,7 @@ impl BotPolicy {
     }
 
     /// 只返回角色人设。外部通道的角色卡用默认主人称呼，不向 CLI 附送登录名或工作区配置。
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) fn kernelPersona(&self, identity: &BotIdentity, persona: Option<String>) -> Result<String> {
         self.request(
             PolicyOp::Prompt,

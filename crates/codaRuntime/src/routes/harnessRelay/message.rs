@@ -1,11 +1,12 @@
 //! 外部内核与远程 TUI 的会话记录 → 手机会话行。快照里的工具与思考只带一行摘要，全文由 `detail` 动作按编号另取，
 //! 长会话的快照不会随工具输出变大。
 use super::*;
-use coda_harness::acp::api::{AcpDiffBlock, AcpLiveKind, AcpMessage, AcpMessagePart, AcpSessionDetail, AcpToolCall};
+use coda_local_kernel::acp::api::{AcpDiffBlock, AcpLiveKind, AcpMessage, AcpMessagePart, AcpSessionDetail, AcpToolCall};
 use similar::{ChangeTag, TextDiff};
 
 const briefChars: usize = 200;
 const detailChars: usize = 20_000;
+const maxLinks: usize = 20;
 
 /// 折叠时说明这次调用针对什么的参数，与手机工具卡取的字段一致。
 const subjects: [&str; 8] = ["command", "path", "file_path", "url", "query", "pattern", "keywords", "description"];
@@ -54,7 +55,10 @@ fn clipArgs(value: &Value) -> Value {
     }
 }
 
-/// 可展开的一行：工具调用或思考。
+/// 子代理记录在手机上最多列出的行数，更早的不带。
+const transcriptRows: usize = 300;
+
+/// 可展开的一行：工具调用、思考或过程提示。
 pub(super) fn step(row: String, call: &str, name: &str, title: &str, status: &str, args: &Value) -> Value {
     json!({"id":row,"role":"assistant","text":"","parts":[{"type":"tool","tool":{
         "id":call,"name":name,"title":title,"status":status,"args":brief(args),"detail":true}}]})
@@ -100,10 +104,12 @@ fn split(message: &AcpMessage, active: bool, out: &mut Vec<Value>) {
     let files: Vec<_> = message.attachments.iter()
         .map(|a| json!({"name":a.name,"path":a.path,"mimeType":a.mimeType})).collect();
     let written = message.parts.iter().any(|p| matches!(p, AcpMessagePart::Text { .. }));
-    if (message.role == "user" || !written) && (!message.text.is_empty() || !files.is_empty()) {
-        out.push(json!({"id":message.id,"role":message.role,"text":message.text,"attachments":files}));
+    let user = message.role == "user";
+    let text = if user { crate::routes::harnessAcp::strip(&message.text) } else { &message.text };
+    if (user || !written) && (!text.is_empty() || !files.is_empty()) {
+        out.push(json!({"id":message.id,"role":message.role,"text":text,"attachments":files}));
     }
-    if message.role == "user" {
+    if user {
         return;
     }
     let last = message.parts.len().saturating_sub(1);
@@ -119,6 +125,18 @@ fn split(message: &AcpMessage, active: bool, out: &mut Vec<Value>) {
             }
             AcpMessagePart::Tool { tool } => {
                 out.push(step(row, &tool.toolCallId, &tool.name, &tool.title, status(&tool.status), &tool.args));
+            }
+            // 计划按正文显示；旧版手机不认识 `plan`，照样看得到内容。
+            AcpMessagePart::Plan { id, text } => {
+                out.push(json!({"id":row,"role":message.role,"text":text,"plan":true,"planId":id}));
+            }
+            AcpMessagePart::Notice(notice) => {
+                let state = if notice.running { "running" } else if notice.failed { "error" } else { "success" };
+                let mut line = step(row, &notice.id, "notice", &notice.text, state, &Value::Null);
+                let tool = &mut line["parts"][0]["tool"];
+                tool["notice"] = json!(notice.kind);
+                tool["detail"] = json!(notice.detail.as_deref().is_some_and(|text| !text.trim().is_empty()));
+                out.push(line);
             }
             AcpMessagePart::ResourceLink { link } => {
                 out.push(json!({"id":row,"role":message.role,"text":format!("[{}]({})", link.title.as_deref().unwrap_or(&link.name), link.uri)}));
@@ -156,33 +174,70 @@ pub(super) fn acp(detail: &AcpSessionDetail) -> Vec<Value> {
 }
 
 fn toolDetail(tool: &AcpToolCall) -> Value {
-    detail(&tool.args, tool.output.as_deref(), Some(patch(&tool.diffs)))
+    let mut out = detail(&tool.args, tool.output.as_deref(), Some(patch(&tool.diffs)));
+    let web = |uri: &str| uri.starts_with("https://") || uri.starts_with("http://");
+    let links: Vec<_> = tool.resourceLinks.iter().filter(|link| web(&link.uri)).take(maxLinks)
+        .map(|link| json!({"title":clip(link.title.as_ref().unwrap_or(&link.name), briefChars),"url":link.uri}))
+        .collect();
+    if !links.is_empty() {
+        out["links"] = json!(links);
+    }
+    out
+}
+
+fn thinking(text: &str) -> Value {
+    json!({"thinking":clip(text, detailChars)})
+}
+
+/// 按行上的编号取全文。
+fn partDetail(messages: &[AcpMessage], id: &str) -> Option<Value> {
+    if let Some(row) = id.strip_prefix("thinking:") {
+        return messages.iter().rev().find_map(|m| {
+            let index: usize = row.strip_prefix(m.id.as_str())?.strip_prefix(':')?.parse().ok()?;
+            match m.parts.get(index)? {
+                AcpMessagePart::Thinking { text, .. } => Some(thinking(text)),
+                _ => None,
+            }
+        });
+    }
+    messages.iter().rev().flat_map(|m| &m.parts).find_map(|p| match p {
+        AcpMessagePart::Tool { tool } if tool.toolCallId == id => Some(toolDetail(tool)),
+        AcpMessagePart::Notice(notice) if notice.id == id => Some(detail(&Value::Null, notice.detail.as_deref(), None)),
+        _ => None,
+    })
 }
 
 /// 按 `acp` 给出的编号取全文；实时片段还没定稿时返回已到的部分。
 pub(super) fn acpDetail(session: &AcpSessionDetail, id: &str) -> Option<Value> {
-    if let Some(row) = id.strip_prefix("thinking:") {
-        let thought = session.messages.iter().rev().find_map(|m| {
-            let index: usize = row.strip_prefix(m.id.as_str())?.strip_prefix(':')?.parse().ok()?;
-            match m.parts.get(index)? {
-                AcpMessagePart::Thinking { text, .. } => Some(text.as_str()),
-                _ => None,
-            }
-        });
-        let live = || session.live.as_ref().and_then(|live| {
-            live.blocks.iter().find(|b| row == format!("{}:{}", live.attempt, b.block)).map(|b| b.text.as_str())
-        });
-        return thought.or_else(live).map(|text| json!({"thinking":clip(text, detailChars)}));
+    partDetail(&session.messages, id).or_else(|| {
+        let live = session.live.as_ref()?;
+        let row = id.strip_prefix("thinking:");
+        let block = live.blocks.iter().find(|b| {
+            let key = format!("{}:{}", live.attempt, b.block);
+            row == Some(&key) || id == key || b.toolCallId.as_deref() == Some(id)
+        })?;
+        Some(if row.is_some() { thinking(&block.text) } else { detail(&Value::Null, Some(&block.text), None) })
+    })
+}
+
+/// 子代理的记录每次都从头读，内核没给编号的消息每次不同；行编号改按先后，取全文时才对得上。
+fn numbered(mut messages: Vec<AcpMessage>) -> Vec<AcpMessage> {
+    for (index, message) in messages.iter_mut().enumerate() {
+        message.id = format!("m{index}");
     }
-    session.messages.iter().rev().flat_map(|m| &m.parts)
-        .find_map(|p| match p {
-            AcpMessagePart::Tool { tool } if tool.toolCallId == id => Some(toolDetail(tool)),
-            _ => None,
-        })
-        .or_else(|| {
-            let live = session.live.as_ref()?;
-            live.blocks.iter()
-                .find(|b| b.toolCallId.as_deref() == Some(id) || id == format!("{}:{}", live.attempt, b.block))
-                .map(|b| detail(&Value::Null, Some(&b.text), None))
-        })
+    messages
+}
+
+/// 本机内核的子代理记录，行的写法与会话视图相同。
+pub(super) fn transcript(messages: Vec<AcpMessage>) -> Value {
+    let mut rows = vec![];
+    for message in &numbered(messages) {
+        split(message, false, &mut rows);
+    }
+    let dropped = rows.len().saturating_sub(transcriptRows);
+    json!({"messages":rows.split_off(dropped),"truncated":dropped > 0})
+}
+
+pub(super) fn transcriptDetail(messages: Vec<AcpMessage>, id: &str) -> Value {
+    partDetail(&numbered(messages), id).unwrap_or_else(|| json!({}))
 }

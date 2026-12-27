@@ -1,7 +1,36 @@
-//! 单次工具调用。先发运行中事件，授权后统一记账，最后写回会话和模型上下文。
+//! 论文工具包在本回合的执行：先记一条运行中的工具，经审查与授权后执行，统一记回合护栏并脱敏，结果交回内核。
 use super::*;
-use crate::approval::ApprovedCall;
+use crate::{approval::ApprovedCall, kernelToolkit::science::TurnTools};
 use coda_science::tools::ScienceToolContext;
+use rmcp::model::JsonObject;
+
+/// 执行方交给回合记录的内容。与内核事件排在同一条队伍里，页面上的先后才对得上。
+pub(super) enum Record {
+    Tool(Value),
+    Event(Value),
+    /// 审查通道失效，整个回合必须终止。
+    Stop(String),
+}
+
+pub(super) struct Toolbox {
+    pub dir: PathBuf,
+    pub sessionId: String,
+    pub context: ScienceToolContext,
+    pub authority: crate::model::ModelAuthority,
+    pub local: bool,
+    pub memory: Option<ScienceWorkspaceMemory>,
+    pub browser: Option<Arc<dyn BrowserBridge>>,
+    pub asker: Option<Arc<dyn Asker>>,
+    pub approval: TurnApproval,
+    pub records: mpsc::UnboundedSender<Record>,
+    pub cancel: CancellationToken,
+}
+
+// 策略拒绝和工具故障交回模型，审查通道失效则必须终止整个回合。
+enum Failure {
+    Report(String),
+    Stop(String),
+}
 
 fn textToolResult(outcome: Result<Value, String>) -> anyhow::Result<KernelToolResult> {
     let wire = match outcome {
@@ -28,190 +57,12 @@ fn toolResultText(result: &KernelToolResult) -> String {
         .join("\n")
 }
 
-/// 交给模型的工具结果：文字原样；浏览器截图只给支持视觉的模型，否则换成一句说明，不把 base64 当文字塞进上下文。
-fn modelToolContent(result: &KernelToolResult, vision: bool) -> Vec<Content> {
-    result
-        .content
-        .iter()
-        .filter_map(|part| match part {
-            KernelContent::Text { text } => Some(Content::Text { text: text.clone() }),
-            KernelContent::Image { .. } if vision => coda_kernel::media::content(part.clone()).ok(),
-            KernelContent::Image { .. } => Some(Content::Text {
-                text: "（截图已省略：所选模型不支持图片输入）".to_owned(),
-            }),
-            _ => None,
-        })
-        .collect()
-}
-
-pub(super) fn buildWorkspaceScienceTools(
-    isLocal: bool,
-    scienceMemoryCtx: Option<&crate::memory::MemoryContext>,
-    withBrowser: bool,
-) -> Vec<ToolDefinition> {
-    let mut tools = Vec::new();
-    for desc in scienceToolDescriptorsForMode(ToolCatalogMode::ScienceWorkspace) {
-        if !isLocal && desc.name.as_str() == "zoteroLibrary" {
-            continue;
-        }
-        if let Ok(Value::Object(params)) = serde_json::to_value(&desc.parameters) {
-            tools.push(ToolDefinition {
-                name: desc.name.to_string(),
-                description: desc.description,
-                parameters: params,
-            });
-        }
-    }
-    if let Some(memCtx) = scienceMemoryCtx {
-        let desc = memCtx.descriptor();
-        if let (Some(description), Some(params)) = (
-            desc.get("description").and_then(Value::as_str),
-            desc.get("parameters").and_then(Value::as_object),
-        ) {
-            tools.push(ToolDefinition {
-                name: "memory".to_owned(),
-                description: description.to_owned(),
-                parameters: params.clone(),
-            });
-        }
-    }
-    if withBrowser && let Value::Object(params) = browserParameters() {
-        tools.push(ToolDefinition {
-            name: "browser".to_owned(),
-            description: browserToolDescription.to_owned(),
-            parameters: params,
-        });
-    }
-    tools
-}
-
-pub(super) struct ChatTurn<'a> {
-    pub(super) tx: &'a mpsc::UnboundedSender<Bytes>,
-    pub(super) cancel: &'a CancellationToken,
-    pub(super) model: &'a ScienceChatApprovalHost,
-    pub(super) approval: &'a TurnApproval,
-    pub(super) answer: Answer,
-}
-
-pub(super) enum Completion {
-    Done,
-    Cancelled,
-    Failed(String, &'static str),
-}
-
-impl ChatTurn<'_> {
-    pub(super) async fn run(
-        &mut self,
-        mut messages: Vec<Message>,
-        thinkingLevel: Option<RunOptionsThinkingLevel>,
-        systemPrompt: &str,
-        tools: &[ToolDefinition],
-        calls: Option<&ToolCalls<'_>>,
-    ) -> Completion {
-        for step in 0..maxChatRequests {
-            if self.cancel.is_cancelled() {
-                return Completion::Cancelled;
-            }
-            let (parts, onDelta) = ModelStep::begin(step, self.tx);
-            let response = self
-                .model
-                .chatClient
-                .completeStreamWithTools(
-                    &self.model.bound,
-                    StreamChatRequest {
-                        thinkingLevel,
-                        systemPrompt,
-                        messages: messages.clone(),
-                        tools: if calls.is_some() {
-                            tools.to_vec()
-                        } else {
-                            Vec::new()
-                        },
-                        onDelta,
-                        cancel: self.cancel,
-                    },
-                )
-                .await;
-            parts
-                .lock()
-                .finish(&mut self.answer, response.as_ref().ok());
-            let reply = match response {
-                Ok(reply) => reply,
-                Err(err) if self.cancel.is_cancelled() || err.code == "CANCELLED" => {
-                    return Completion::Cancelled;
-                }
-                Err(err) => return Completion::Failed(err.message, err.code),
-            };
-            let Some(calls) = calls else {
-                return Completion::Done;
-            };
-            let mut results = Vec::new();
-            for block in &reply.blocks {
-                let Block::ToolCall { call } = block else {
-                    continue;
-                };
-                if self.cancel.is_cancelled() {
-                    return Completion::Cancelled;
-                }
-                let call = ToolCall {
-                    toolCallId: call.id.clone(),
-                    name: call.name.clone(),
-                    label: None,
-                    params: Value::Object(call.args.clone()),
-                    revision: 1,
-                };
-                match self.tool(calls, call, step).await {
-                    Ok(result) => results.push(result),
-                    Err(_) if self.cancel.is_cancelled() => return Completion::Cancelled,
-                    Err(message) => return Completion::Failed(message, "TOOL_APPROVAL_FAILED"),
-                }
-            }
-            if results.is_empty() {
-                return Completion::Done;
-            }
-            messages.push(Message::Assistant {
-                blocks: reply.blocks,
-            });
-            messages.extend(results);
-        }
-        if self.cancel.is_cancelled() {
-            return Completion::Cancelled;
-        }
-        Completion::Failed(
-            format!(
-                "本轮已连续请求模型 {maxChatRequests} 次仍未做完，先停在这里；回复「继续」可接着做"
-            ),
-            "REQUEST_LIMIT",
-        )
-    }
-}
-
-pub(super) struct ToolCalls<'a> {
-    pub session: &'a SessionTurn,
-    pub context: ScienceToolContext,
-    pub authority: &'a crate::model::ModelAuthority,
-    pub local: bool,
-    pub memory: Option<ScienceWorkspaceMemory>,
-    pub browser: Option<Arc<dyn BrowserBridge>>,
-    pub asker: Option<Arc<dyn Asker>>,
-}
-
-// 策略拒绝和工具故障交回模型，审查通道失效则必须终止整个回合。
-enum Failure {
-    Report(String),
-    Stop(String),
-}
-
-impl ToolCalls<'_> {
-    async fn memory(
-        &self,
-        approved: &ApprovedCall,
-        bound: &Arc<BoundModel>,
-    ) -> anyhow::Result<KernelToolResult> {
+impl Toolbox {
+    async fn memory(&self, approved: &ApprovedCall) -> anyhow::Result<KernelToolResult> {
         let Some((store, context, _)) = &self.memory else {
             return textToolResult(Err("当前论文工作区记忆未启用".into()));
         };
-        let embedder = store.embedder(bound).await.ok().flatten();
+        let embedder = store.embedderFor(&self.authority, self.local).await.ok().flatten();
         let result = store
             .execute(context, approved.params().clone(), embedder)
             .await
@@ -224,7 +75,7 @@ impl ToolCalls<'_> {
             .map_err(|error| error.message);
         if result.is_ok() {
             store.spawnIndexMemories(
-                self.authority,
+                &self.authority,
                 self.local,
                 context.leaseClient().map(str::to_owned),
             );
@@ -246,8 +97,8 @@ impl ToolCalls<'_> {
             instanceId: "browser".to_owned(),
             pluginId: "browser".to_owned(),
             callId: callId.to_owned(),
-            workspaceId: Some(self.session.dir.to_string_lossy().into_owned()),
-            ownerSessionId: format!("science:{}", self.session.sessionId),
+            workspaceId: Some(self.dir.to_string_lossy().into_owned()),
+            ownerSessionId: format!("science:{}", self.sessionId),
             isOwner: true,
             restricted: false,
             mobile: false,
@@ -274,19 +125,14 @@ impl ToolCalls<'_> {
         }
     }
 
-    async fn execute(
-        &self,
-        call: &ToolCall,
-        model: &Arc<BoundModel>,
-        approval: &TurnApproval,
-        cancel: &CancellationToken,
-    ) -> Result<KernelToolResult, Failure> {
+    async fn execute(&self, call: &ToolCall, cancel: &CancellationToken) -> Result<KernelToolResult, Failure> {
         validateLocalOwnerScienceTool(self.local, &call.name, &call.params)
             .map_err(|message| Failure::Report(message.to_owned()))?;
-        let approved = approval
+        let approved = self
+            .approval
             .review(call, cancel)
             .await
-            .and_then(|()| approval.take(call))
+            .and_then(|()| self.approval.take(call))
             .map_err(|denied| {
                 if denied.isToolError() {
                     Failure::Report(denied.to_string())
@@ -298,7 +144,7 @@ impl ToolCalls<'_> {
             .checkActive()
             .map_err(|denied| Failure::Stop(denied.to_string()))?;
         let raw = match call.name.as_str() {
-            "memory" => self.memory(&approved, model).await,
+            "memory" => self.memory(&approved).await,
             "browser" => self.browser(&call.toolCallId, &approved, cancel).await,
             _ => textToolResult(
                 executeScienceTool(
@@ -318,81 +164,58 @@ impl ToolCalls<'_> {
     }
 }
 
-impl ChatTurn<'_> {
-    /// 只有不可恢复的审批错误才没有模型消息。三种结果都保留一个终态工具记录。
-    async fn tool(
-        &mut self,
-        tools: &ToolCalls<'_>,
-        call: ToolCall,
-        step: usize,
-    ) -> Result<Message, String> {
-        let blockId = format!("t:{step}:tool:{}", call.toolCallId);
-        let args = redactSecrets(&call.params);
-        let startedAt = crate::events::nowEpochMs();
-        let lane = crate::events::toolTrajectoryLane(&call.name, &call.params);
-        let mut entry = json!({
-            "id":call.toolCallId, "name":call.name, "status":"running",
-            "lane":lane, "startedAt":startedAt,
-        });
-        entry["args"] = args;
-        sendNdjsonEvent(
-            self.tx,
-            &json!({"type":"tool","blockId":blockId,"tool":entry}),
-        );
-        let outcome = tools
-            .execute(&call, &self.model.bound, self.approval, self.cancel)
-            .await;
-        let failed = if self.cancel.is_cancelled() {
+#[async_trait]
+impl TurnTools for Toolbox {
+    async fn call(&self, name: String, args: JsonObject, outer: &CancellationToken) -> anyhow::Result<KernelToolResult> {
+        let call = ToolCall {
+            toolCallId: Uuid::new_v4().to_string(),
+            name,
+            label: None,
+            params: Value::Object(args),
+            revision: 1,
+        };
+        // 主人停止、内核放弃调用、会话结束，任何一个都取消进行中的操作。
+        let cancel = self.cancel.child_token();
+        let _guard = cancel.clone().drop_guard();
+        let record = |value: Value| {
+            let _ = self.records.send(Record::Tool(value));
+        };
+        record(json!({
+            "id": call.toolCallId, "name": call.name, "status": "running",
+            "lane": crate::events::toolTrajectoryLane(&call.name, &call.params),
+            "args": redactSecrets(&call.params),
+        }));
+        let outcome = tokio::select! {
+            biased;
+            _ = outer.cancelled() => Err(Failure::Report("工具调用已取消".to_owned())),
+            outcome = self.execute(&call, &cancel) => outcome,
+        };
+        let failed = if self.cancel.is_cancelled() || outer.is_cancelled() {
             "interrupted"
         } else {
             "error"
         };
-        let (status, details, reply) = match outcome {
+        let finish = |status: &str, result: Value| {
+            record(json!({"id": call.toolCallId, "status": status, "result": result}));
+        };
+        match outcome {
             Ok(result) => {
-                let is_error = result.is_error == Some(true);
-                let content = modelToolContent(&result, self.model.bound.description().vision);
-                let (status, details) = if is_error {
-                    (failed, json!({"error":toolResultText(&result)}))
+                if result.is_error == Some(true) {
+                    finish(failed, json!({"error": toolResultText(&result)}));
                 } else {
-                    ("success", result.details.0)
-                };
-                (
-                    status,
-                    details,
-                    Ok(ToolResult {
-                        content,
-                        details: Value::Null,
-                        is_error,
-                    }),
-                )
+                    finish("success", result.details.0.clone());
+                }
+                Ok(result)
             }
             Err(Failure::Report(message)) => {
-                let details = json!({"error":message});
-                let result = ToolResult {
-                    content: vec![Content::Text { text: message }],
-                    details: Value::Null,
-                    is_error: true,
-                };
-                (failed, details, Ok(result))
+                finish(failed, json!({"error": message}));
+                bail!(message)
             }
-            Err(Failure::Stop(message)) => (failed, json!({"error":message}), Err(message)),
-        };
-        let durationMs = crate::events::nowEpochMs().saturating_sub(startedAt);
-        entry["status"] = Value::from(status);
-        entry["durationMs"] = Value::from(durationMs);
-        entry["result"] = details;
-        sendNdjsonEvent(
-            self.tx,
-            &json!({"type":"tool","blockId":blockId,"tool":entry}),
-        );
-        self.answer.layout.push(json!({
-            "id":blockId, "type":"tool", "startedAt":startedAt, "durationMs":durationMs,
-        }));
-        self.answer.tools.push(entry);
-        reply.map(|result| Message::Tool {
-            call_id: call.toolCallId,
-            name: call.name,
-            result,
-        })
+            Err(Failure::Stop(message)) => {
+                finish(failed, json!({"error": message}));
+                let _ = self.records.send(Record::Stop(message.clone()));
+                bail!(message)
+            }
+        }
     }
 }

@@ -1,12 +1,17 @@
 //! 同一宿主内的 ACP 注入和 MCP 授权共享工具包。回调只在实际调用时升级宿主或工具包。
+#[cfg(any(feature = "harness", feature = "work"))]
 use super::RemoteClient;
 #[cfg(all(
-    feature = "harness",
+    feature = "localKernel",
     any(target_os = "linux", target_os = "macos", windows)
 ))]
 use crate::browserToolkit::BrowserToolkit;
 #[cfg(feature = "harness")]
-use crate::harnessToolkit::{CombinedInjector, Toolkit};
+use crate::harnessToolkit::Toolkit;
+#[cfg(feature = "localKernel")]
+use crate::kernelToolkit::{Injector, memory::MemoryToolkit};
+#[cfg(feature = "science")]
+use crate::kernelToolkit::science::ScienceToolkit;
 #[cfg(feature = "work")]
 use crate::workspaceToolkit::WorkspaceToolkit;
 use crate::{desktop::DesktopHost, mcpServer::access::Access};
@@ -21,10 +26,14 @@ pub(super) struct Toolkits {
     #[cfg(feature = "harness")]
     harness: OnceLock<Arc<Toolkit>>,
     #[cfg(all(
-        feature = "harness",
+        feature = "localKernel",
         any(target_os = "linux", target_os = "macos", windows)
     ))]
     browser: OnceLock<Arc<BrowserToolkit>>,
+    #[cfg(feature = "localKernel")]
+    memory: OnceLock<Arc<MemoryToolkit>>,
+    #[cfg(feature = "science")]
+    science: OnceLock<Arc<ScienceToolkit>>,
     #[cfg(feature = "work")]
     workspace: OnceLock<Arc<WorkspaceToolkit>>,
 }
@@ -37,17 +46,21 @@ impl Toolkits {
             #[cfg(feature = "harness")]
             harness: OnceLock::new(),
             #[cfg(all(
-                feature = "harness",
+                feature = "localKernel",
                 any(target_os = "linux", target_os = "macos", windows)
             ))]
             browser: OnceLock::new(),
+            #[cfg(feature = "localKernel")]
+            memory: OnceLock::new(),
+            #[cfg(feature = "science")]
+            science: OnceLock::new(),
             #[cfg(feature = "work")]
             workspace: OnceLock::new(),
         }
     }
 
     // 客户端可能迟于工具包就绪，每次都通过本宿主的停服准入重新取端口。
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     fn port(&self) -> impl Fn() -> Option<u16> + Send + Sync + 'static {
         let host = self.host.clone();
         move || host.upgrade()?.activeToolkit().ok()?.target.port()
@@ -66,7 +79,7 @@ impl Toolkits {
     }
 
     #[cfg(all(
-        feature = "harness",
+        feature = "localKernel",
         any(target_os = "linux", target_os = "macos", windows)
     ))]
     fn browser(&self) -> &Arc<BrowserToolkit> {
@@ -85,6 +98,26 @@ impl Toolkits {
         })
     }
 
+    #[cfg(feature = "localKernel")]
+    fn memory(&self) -> &Arc<MemoryToolkit> {
+        self.memory
+            .get_or_init(|| MemoryToolkit::new(self.host.clone(), self.port()))
+    }
+
+    #[cfg(feature = "science")]
+    pub(super) fn science(&self) -> &Arc<ScienceToolkit> {
+        self.science.get_or_init(|| {
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            let browser = {
+                let toolkit = self.browser().clone();
+                move || toolkit.isAvailable()
+            };
+            #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+            let browser = || false;
+            ScienceToolkit::new(self.host.clone(), self.port(), browser)
+        })
+    }
+
     #[cfg(feature = "work")]
     pub(super) fn workspace(&self) -> &Arc<WorkspaceToolkit> {
         self.workspace.get_or_init(|| {
@@ -100,29 +133,37 @@ impl Toolkits {
     }
 
     /// 每个内核独立记录自己签发的组合授权，同一宿主复用底层工具包。
-    #[cfg(feature = "harness")]
-    pub(super) fn injector(&self) -> Arc<CombinedInjector> {
-        CombinedInjector::new(
+    #[cfg(feature = "localKernel")]
+    pub(super) fn injector(&self) -> Arc<Injector> {
+        Injector::new(
+            #[cfg(feature = "harness")]
             self.harness().clone(),
             #[cfg(feature = "work")]
             self.workspace().clone(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             self.browser().clone(),
+            self.memory().clone(),
+            #[cfg(feature = "science")]
+            self.science().clone(),
         )
     }
 
     pub(super) fn register(&self, access: &Access) {
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         if let Some(host) = self.host.upgrade() {
             access.addGrantAuthority(crate::desktop::recall::prefix, host.recall.clone());
         }
         #[cfg(feature = "harness")]
         access.addGrantAuthority(crate::harnessAccess::tokenPrefix, self.harness().clone());
         #[cfg(all(
-            feature = "harness",
+            feature = "localKernel",
             any(target_os = "linux", target_os = "macos", windows)
         ))]
         access.addGrantAuthority(crate::browserToolkit::tokenPrefix, self.browser().clone());
+        #[cfg(feature = "localKernel")]
+        access.addGrantAuthority(crate::kernelToolkit::memory::tokenPrefix, self.memory().clone());
+        #[cfg(feature = "science")]
+        access.addGrantAuthority(crate::kernelToolkit::science::tokenPrefix, self.science().clone());
         #[cfg(feature = "work")]
         access.addGrantAuthority(
             crate::workspaceToolkit::grants::tokenPrefix,
@@ -130,6 +171,7 @@ impl Toolkits {
         );
     }
 
+    #[cfg(any(feature = "harness", feature = "work"))]
     pub(super) fn listen(&self, client: &RemoteClient) {
         #[cfg(feature = "harness")]
         let harness = Arc::downgrade(self.harness());
@@ -154,10 +196,18 @@ impl Toolkits {
             toolkit.shutdown();
         }
         #[cfg(all(
-            feature = "harness",
+            feature = "localKernel",
             any(target_os = "linux", target_os = "macos", windows)
         ))]
         if let Some(toolkit) = self.browser.get() {
+            toolkit.shutdown();
+        }
+        #[cfg(feature = "localKernel")]
+        if let Some(toolkit) = self.memory.get() {
+            toolkit.shutdown();
+        }
+        #[cfg(feature = "science")]
+        if let Some(toolkit) = self.science.get() {
             toolkit.shutdown();
         }
         #[cfg(feature = "work")]

@@ -463,6 +463,18 @@ async function loadFile() {
   }
 }
 
+// 内核可能直接改了这份文稿：内容确实变了、又没有未保存的修改时才重新载入；有修改时留给保存时的冲突提示。
+async function reloadIfChanged() {
+  const item = props.item;
+  const directory = props.directory;
+  if (!item || !isCurrentDocLoaded.value || dirty.value || saving.value || directory.startsWith("guidePreview://")) return;
+  const latest = await (item.workspaceFile
+    ? scienceApi.readWorkspaceFile(directory, item.path)
+    : scienceApi.readKnowledge(directory, item.path)).catch(() => undefined);
+  if (!latest || latest.content === savedFullContent.value || dirty.value || saving.value) return;
+  if (props.directory === directory && props.item?.path === item.path) await loadFile();
+}
+
 async function loadSuggestions() {
   const targetDir = props.directory;
   const targetPath = props.item?.path;
@@ -715,6 +727,7 @@ function insertMarkdown(markdown: string) {
 defineExpose({
   isDirty: () => dirty.value,
   flushSave: () => (dirty.value ? saveFile(true) : Promise.resolve()),
+  reloadIfChanged,
   reloadSuggestions: loadSuggestions,
   insertMarkdown,
 });

@@ -7,6 +7,7 @@ use super::{
     WorkbenchAccessClaims, clientId, hasRequiredScope, isValidRefreshToken,
 };
 use crate::{
+    credentials::VaultError,
     oidc::{
         Tenant,
         jwt::{self, PublicKey},
@@ -108,8 +109,9 @@ pub(crate) async fn connectOrigin(url: &Url) -> Result<origin::Destination, Desk
             DesktopAccountError::unavailable("ORIGIN_UNAVAILABLE", "服务暂时不可用，请稍后再试")
         });
     }
-    origin::connect(url).await.map_err(|_| {
-        DesktopAccountError::unavailable("ORIGIN_UNAVAILABLE", "服务暂时不可用，请稍后再试")
+    origin::connect(url).await.map_err(|error| match error {
+        VaultError::Busy => DesktopAccountError::unavailable("ORIGIN_BUSY", "同时进行的网络请求太多，请稍后再试"),
+        _ => DesktopAccountError::unavailable("ORIGIN_UNAVAILABLE", "服务暂时不可用，请稍后再试"),
     })
 }
 

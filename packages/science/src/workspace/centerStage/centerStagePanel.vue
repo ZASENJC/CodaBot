@@ -110,15 +110,15 @@
         aria-label="论文研讨消息流"
         :aria-busy="loadingHistory"
         @scroll.passive="onStreamScroll">
-        <div v-if="!messages.length && !loadingHistory" class="streamEmpty">
+        <div v-if="!messages.length && !loadingHistory && !chatCard" class="streamEmpty">
           <div class="emptyBadge" aria-hidden="true"><icon-messages :size="28" stroke="1.4" /></div>
           <h3 class="emptyHeading">在论文工作区中展开研讨</h3>
           <p class="emptyText">
-            支持单模型深度精读、2–4 席位异构多模型圆桌（可调并行盲答/顺序接力、多轮共识迭代、匿名互评与主持收束）及中途 @席位 定向插话。
+            支持单聊深度精读、2–4 席位异构多模型圆桌（可调并行盲答/顺序接力、多轮共识迭代、匿名互评与主持收束）及中途 @席位 定向插话。
           </p>
         </div>
 
-        <transition-group v-else name="sciMsg" tag="div" class="messagesColumn">
+        <transition-group v-if="messages.length || loadingHistory" name="sciMsg" tag="div" class="messagesColumn">
           <div
             v-for="msg in messages"
             :key="msg.id"
@@ -170,13 +170,14 @@
             <div v-else class="userText">{{ msg.content }}</div>
           </div>
 
-          <!-- 单模型回复 -->
+          <!-- 单聊回复 -->
           <div v-else-if="msg.role === 'assistant'" class="assistantCard">
             <div class="assistantHead">
-              <div class="modelIdentity">
-                <modelIcon v-if="msg.modelId" :model="msg.modelId" :size="15" />
-                <span class="modelLabel">{{ msg.modelLabel || (msg.modelId ? modelLabelFor(msg.modelId) : "学术助手") }}</span>
-                <span v-if="msg.thinkingLevel" class="thinkingBadge">思考:{{ thinkingLevelLabels[msg.thinkingLevel] }}</span>
+              <div class="modelIdentity" :title="msg.kernel && kernelLabels[msg.kernel]">
+                <kernelMark v-if="msg.kernel" :kernel="msg.kernel" :size="15" />
+                <modelIcon v-else-if="msg.modelId" :model="msg.modelId" :size="15" />
+                <span class="modelLabel">{{ replyLabel(msg) }}</span>
+                <span v-if="msg.effortLabel || msg.thinkingLevel" class="thinkingBadge">思考:{{ msg.effortLabel || thinkingLevelLabels[msg.thinkingLevel!] }}</span>
               </div>
 
               <div class="msgActions">
@@ -208,7 +209,7 @@
                     title: '研讨结论沉淀',
                     content: msg.content,
                     entryId: msg.entryId,
-                    seats: msg.modelId ? [{ roleName: '单模型研讨', modelId: msg.modelId, thinkingLevel: msg.thinkingLevel }] : undefined,
+                    seats: replySource(msg),
                     paperSlugs: extractQuotedPaperSlugs(msg.quotes),
                   })">
                   <icon-bookmark-plus :size="13" aria-hidden="true" />
@@ -244,7 +245,7 @@
               </div>
             </div>
 
-            <!-- 单模型研讨有序展示块：连续的思考与工具收成一组步骤；正文、授权卡与生图占位卡原位独立呈现 -->
+            <!-- 单聊有序展示块：连续的思考与工具收成一组步骤；正文、授权卡与生图占位卡原位独立呈现 -->
             <template v-for="block in buildScienceVisibleBlocks(msg)" :key="block.key">
               <template v-if="block.kind === 'process'">
                 <component
@@ -263,7 +264,7 @@
                       </div>
                       <div v-else class="toolDetailBox">
                         <pre v-if="block.items[index]!.tool.args !== undefined" class="toolPre">{{ formatToolPayload(block.items[index]!.tool.args) }}</pre>
-                        <pre v-if="block.items[index]!.tool.result !== undefined" class="toolPre">{{ formatToolPayload(block.items[index]!.tool.result) }}</pre>
+                        <pre v-if="toolResultText(block.items[index]!.tool)" class="toolPre">{{ toolResultText(block.items[index]!.tool) }}</pre>
                       </div>
                     </template>
                   </template>
@@ -294,7 +295,7 @@
                       </summary>
                       <div class="toolDetailBox">
                         <pre v-if="step.tool.args !== undefined" class="toolPre">{{ formatToolPayload(step.tool.args) }}</pre>
-                        <pre v-if="step.tool.result !== undefined" class="toolPre">{{ formatToolPayload(step.tool.result) }}</pre>
+                        <pre v-if="toolResultText(step.tool)" class="toolPre">{{ toolResultText(step.tool) }}</pre>
                       </div>
                     </details>
                   </template>
@@ -316,7 +317,7 @@
                 @keydown.stop
                 @keyup.stop>
                 <div class="approvalHeader">
-                  <icon-shield-check class="approvalShield" :size="15" aria-hidden="true" />
+                  <component :is="isQuestion(block.tool) ? IconMessageQuestion : IconShieldCheck" class="approvalShield" :size="15" aria-hidden="true" />
                   <div class="approvalBody">
                     <div v-if="block.tool.approval.request.header || block.tool.approval.request.title" class="approvalTitle">
                       {{ block.tool.approval.request.header || block.tool.approval.request.title }}
@@ -326,17 +327,42 @@
                     </div>
                   </div>
                 </div>
+                <textInput
+                  v-if="block.tool.approval.request.input"
+                  v-model="block.tool.approval.draft"
+                  maxlength="4000"
+                  aria-label="回答"
+                  placeholder="输入回答"
+                  @keydown.enter.prevent="submitWrittenAnswer(block.tool)" />
                 <div class="approvalActions">
+                  <actionButton
+                    v-if="block.tool.approval.request.input"
+                    variant="ink"
+                    size="compact"
+                    compactTouch
+                    :disabled="!block.tool.approval.draft?.trim() || Boolean(block.tool.approval.submitting)"
+                    @click="submitWrittenAnswer(block.tool)">
+                    回答
+                  </actionButton>
                   <actionButton
                     v-for="choice in approvalOptions(block.tool.approval.request)"
                     :key="choice"
-                    :variant="choice === '允许' ? 'ink' : 'secondary'"
+                    :variant="choice === '允许' || choice === '允许一次' ? 'ink' : 'secondary'"
                     size="compact"
                     compactTouch
                     :loading="block.tool.approval.submitting === choice"
                     :disabled="Boolean(block.tool.approval.submitting)"
                     @click="submitToolApproval(block.tool, choice)">
                     {{ choice }}
+                  </actionButton>
+                  <actionButton
+                    v-if="isQuestion(block.tool)"
+                    variant="ghost"
+                    size="compact"
+                    compactTouch
+                    :disabled="Boolean(block.tool.approval.submitting)"
+                    @click="submitToolApproval(block.tool)">
+                    跳过
                   </actionButton>
                 </div>
               </div>
@@ -346,7 +372,7 @@
                 class="assistantBody"
                 :data-quote-kind="msg.streaming ? undefined : 'reply'"
                 :data-quote-message-id="msg.id"
-                :data-quote-title="msg.modelLabel || (msg.modelId ? modelLabelFor(msg.modelId) : '学术助手')">
+                :data-quote-title="replyLabel(msg)">
                 <messageMarkdown :content="block.content" :streaming="block.streaming" :directory="directory" />
               </div>
             </template>
@@ -357,7 +383,7 @@
               role="status"
               aria-label="正在生成回复">
               <component :is="thinkingOrb" />
-              <span class="pulseLabel">正在推演回复…</span>
+              <span class="pulseLabel">{{ stopping ? "正在停止…" : singleStreamPhase === "starting" ? "正在启动内核…" : "正在推演回复…" }}</span>
             </div>
 
             <div v-if="msg.error" class="errorBlock" role="alert">{{ msg.error }}</div>
@@ -376,13 +402,32 @@
             @convertToSuggestions="payload => emit('convertRoundtableToSuggestions', payload)" />
         </div>
         </transition-group>
+
+        <!-- 单聊的内核还没选好或不能用：在对话的位置就地选择、安装或登录 -->
+        <div v-if="chatCard" class="chatSetup" :class="{ centered: !messages.length }">
+          <kernelChooser v-if="chatCard === 'choosing'" :families="chat.families" @pick="chat.choose($event)" />
+          <kernelSetup
+            v-else
+            :vendor="chat.vendor"
+            :problem="chatCard"
+            :message="chat.message"
+            :router="chat.router"
+            @retry="chat.retry()"
+            @choose="chat.chooseAgain()"
+            @openSettings="emit('openSettings', $event)" />
+        </div>
       </div>
     </div>
 
     <!-- 底部控制与输入区 -->
     <composerBox
       ref="composerRef"
+      v-model:mode="chatMode"
+      :chat="chat"
+      :lastModelLabel="lastModelLabel"
+      :canSteer="roundtableRunning"
       :streaming="streaming"
+      :stopping="stopping"
       :statusActive="streaming || loadingHistory"
       :pinnedCount="pinnedRefs.length"
       :lastRoundtableSeats="lastRoundtableSeats"
@@ -391,14 +436,15 @@
       @sendRoundtable="handleSendRoundtable"
       @steer="handleSteer"
       @followUp="handleFollowUp"
-      @stop="stopActiveStream">
+      @openSettings="emit('openSettings', $event)"
+      @stop="stopActiveStream()">
       <template #status>
         <scienceChatProgress
           :messages="messages"
           :streaming="streaming"
           :loadingHistory="loadingHistory"
           :activeStreamKind="activeStreamKind"
-          :singleStreamPhase="singleStreamPhase"
+          :singleStreamPhase="stopping ? 'stopping' : singleStreamPhase"
           @mentionSeat="roleName => composerRef?.fillSeatMention(roleName)" />
       </template>
     </composerBox>
@@ -425,7 +471,7 @@
             <icon-archive class="archivedRowIcon" :size="15" aria-hidden="true" />
             <span class="archivedRowMeta">
               <span class="archivedRowTitle">{{ sess.title }}</span>
-              <span class="archivedRowSub">{{ sess.mode === "roundtable" ? "圆桌研讨" : "单模型研讨" }} · {{ sess.messageCount ?? 0 }} 条记录</span>
+              <span class="archivedRowSub">{{ sess.mode === "roundtable" ? "圆桌研讨" : "单聊" }} · {{ sess.messageCount ?? 0 }} 条记录</span>
             </span>
           </button>
           <div class="archivedRowActions">
@@ -500,6 +546,7 @@ import {
   IconCornerDownRight,
   IconLink,
   IconMessagePlus,
+  IconMessageQuestion,
   IconMessages,
   IconPencil,
   IconPin,
@@ -510,12 +557,15 @@ import {
   IconTrash,
 } from "@tabler/icons-vue";
 import { modelIcon } from "@coda/model-icons";
-import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
+import type { AcpVendor } from "@coda/contracts/harnessAcp";
+import { kernelLabels } from "@coda/contracts/harnessKernels";
 import {
   answerScienceChatApproval,
   isAbortError,
   scienceApi,
+  scienceErrorCode,
   scienceErrorMessage,
+  ScienceRequestError,
   type PinnedReference,
   type RoundtableIterationTurn,
   type RoundtableModeratorConfig,
@@ -545,20 +595,22 @@ import {
   stripQuotedPromptTail,
   type ScienceQuote,
 } from "../../quote";
+import { chatVendor, useChatKernel } from "./chatKernel";
 import composerBox from "./composerBox.vue";
 import roundtableTurnView from "./roundtableTurnView.vue";
 import scienceChatLocator, { type ScienceLocatorItem } from "./scienceChatLocator.vue";
 import scienceChatProgress, { type SingleStreamPhase } from "./scienceChatProgress.vue";
-import { buildScienceVisibleBlocks } from "./scienceTrajectory";
+import { buildScienceVisibleBlocks, scienceToolMeta } from "./scienceTrajectory";
 
 const {
   availableModels,
   confirmDialog,
+  defaultModelId,
   harnessAvailable,
   isStandaloneApp,
   openInHarness,
   toast,
-  components: { spinnerIcon, actionButton, messageMarkdown, modalDialog, selectBox, selectOption, textInput, thinkingOrb, imageGenCard, trajectoryGraph },
+  components: { spinnerIcon, actionButton, messageMarkdown, modalDialog, selectBox, selectOption, textInput, thinkingOrb, imageGenCard, trajectoryGraph, kernelChooser, kernelMark, kernelSetup },
 } = useScienceHost();
 
 const props = defineProps<{
@@ -573,6 +625,9 @@ const emit = defineEmits<{
   cardSaved: [item: ScienceMarkdownItem];
   openQuote: [quote: ScienceQuote];
   manuscriptSuggestionsUpdated: [path: string];
+  /** 内核运行过命令或直接改过文件，右栏打开的文稿可能变了。 */
+  filesChanged: [];
+  openSettings: [panel: string];
   convertRoundtableToSuggestions: [payload: { synthesisContent: string; entryId?: string }];
 }>();
 
@@ -594,14 +649,46 @@ const archiveToasts = new Map<string, { close(): void }>();
 const maxSessionTitleLength = 80;
 const messages = ref<ScienceChatMessage[]>([]);
 const loadingHistory = ref(false);
+// 当前研讨的记录已读完，可以决定用哪个内核。
+const historyReady = ref(false);
 const streaming = ref(false);
 const activeStreamKind = ref<"single" | "roundtable" | null>(null);
+// 圆桌进行中才能插话；席位续答和单聊要等这一轮结束。
+const roundtableRunning = ref(false);
 const singleStreamPhase = ref<SingleStreamPhase>("thinking");
 const scrollViewportRef = ref<HTMLElement>();
 const composerRef = ref<InstanceType<typeof composerBox>>();
 const activeLocatorId = ref<string>();
 const flashMessageId = ref<string>();
 
+const chatMode = ref<"single" | "roundtable">("single");
+// 还没有研讨时先用本地生成的标识打开内核，发出第一条消息才留下记录。
+const draftSessionId = ref(crypto.randomUUID());
+const usedKernel = ref<AcpVendor>();
+const chat = useChatKernel({
+  directory: () => props.directory,
+  sessionId: () => activeSessionId.value || draftSessionId.value,
+  used: () => usedKernel.value,
+  active: () => chatMode.value === "single" && historyReady.value && !isGuidePreview.value,
+  lazy: () => messages.value.length > 0,
+});
+const chatCard = computed(() => {
+  const { state } = chat;
+  if (chatMode.value !== "single" || !historyReady.value || streaming.value) return undefined;
+  return state === "choosing" || state === "login" || state === "noModels" || state === "failed" ? state : undefined;
+});
+const lastModelLabel = computed(() => {
+  const last = messages.value.findLast(msg => msg.role === "assistant" && msg.kernel);
+  return last?.kernel === chat.vendor ? last?.modelLabel : undefined;
+});
+watch(chatCard, card => {
+  if (card && messages.value.length) scrollToBottom();
+});
+
+// 单聊点了停止后最多等电脑这么久：内核交回已完成的部分有 10 秒期限。
+const stopWaitMs = 12_000;
+const stopping = ref(false);
+let stopSingle: (() => void) | undefined;
 let streamController: AbortController | undefined;
 let historyController: AbortController | undefined;
 let locatorScrollRaf: number | null = null;
@@ -657,7 +744,7 @@ const locatorItems = computed<ScienceLocatorItem[]>(() => {
     } else if (i === 0 || messages.value[i - 1]?.role !== "user") {
       const text = msg.role === "roundtable" && msg.roundtable
         ? `圆桌研讨 · ${msg.roundtable.seats.length} 席位`
-        : (msg.modelLabel || "学术回复");
+        : replyLabel(msg);
       const reply = msg.role === "roundtable" && msg.roundtable
         ? plainSummary(msg.roundtable.moderator.content || msg.roundtable.seats[0]?.content)
         : plainSummary(msg.content);
@@ -754,13 +841,15 @@ const lastRoundtableSeats = computed(() =>
 
 watch(
   () => props.directory,
-  dir => {
-    stopActiveStream();
+  (dir, previous) => {
+    stopActiveStream(previous);
+    streamController?.abort();
     dismissArchiveToast();
     archivedModalOpen.value = false;
     sessions.value = [];
-    activeSessionId.value = "";
-    messages.value = [];
+    historyReady.value = false;
+    draftSessionId.value = crypto.randomUUID();
+    showEmptySession("");
     if (dir) void loadSessions();
   },
   { immediate: true },
@@ -788,6 +877,27 @@ const modelLabeler = computed(() => createModelLabeler(availableModels.value));
 
 function modelLabelFor(modelId: string): string {
   return modelLabeler.value.labelOf(modelId);
+}
+
+function replyLabel(msg: ScienceChatMessage): string {
+  if (msg.modelLabel) return msg.modelLabel;
+  if (msg.modelId) return modelLabelFor(msg.modelId);
+  return msg.kernel ? kernelLabels[msg.kernel] : "学术助手";
+}
+
+// 知识卡的来源：哪个内核的哪个模型，旧记录只有模型。
+function replySource(msg: ScienceChatMessage): RoundtableSeatMeta[] | undefined {
+  if (msg.kernel) {
+    return [{ roleName: "单聊", modelId: [kernelLabels[msg.kernel], msg.modelLabel].filter(Boolean).join(" · ") }];
+  }
+  return msg.modelId ? [{ roleName: "单聊", modelId: msg.modelId, thinkingLevel: msg.thinkingLevel }] : undefined;
+}
+
+// 切到没有对话的研讨；空标识表示还没建立。
+function showEmptySession(sessionId: string) {
+  activeSessionId.value = sessionId;
+  usedKernel.value = undefined;
+  messages.value = [];
 }
 
 async function loadSessions() {
@@ -822,6 +932,7 @@ async function loadSessions() {
   }
   historyController?.abort();
   historyController = new AbortController();
+  loadingHistory.value = false;
   try {
     const list = await scienceApi.listSessions(props.directory, historyController.signal);
     sessions.value = list;
@@ -829,30 +940,37 @@ async function loadSessions() {
     if (firstActive) {
       activeSessionId.value = firstActive.sessionId;
       await loadSessionHistory(firstActive.sessionId);
-    } else {
-      activeSessionId.value = "";
-      messages.value = [];
+      return;
     }
+    showEmptySession("");
   } catch (error) {
     if (isAbortError(error)) return;
     toast.error(scienceErrorMessage(error, "读取研讨会话列表失败"));
   }
+  historyReady.value = true;
 }
 
 async function loadSessionHistory(sessionId: string) {
   if (!sessionId) return;
   historyController?.abort();
-  historyController = new AbortController();
+  const controller = historyController = new AbortController();
   loadingHistory.value = true;
+  historyReady.value = false;
   try {
-    const res = await scienceApi.getSessionHistory(props.directory, sessionId, historyController.signal);
+    const res = await scienceApi.getSessionHistory(props.directory, sessionId, controller.signal);
     messages.value = res.messages;
+    usedKernel.value = chatVendor(res.kernel);
     scrollToBottom();
   } catch (error) {
     if (isAbortError(error)) return;
+    showEmptySession(sessionId);
     toast.error(scienceErrorMessage(error, "读取会话记录失败"));
   } finally {
-    loadingHistory.value = false;
+    // 期间又切到别的研讨时，由后一次读取收尾。
+    if (historyController === controller) {
+      loadingHistory.value = false;
+      historyReady.value = true;
+    }
   }
 }
 
@@ -896,7 +1014,9 @@ async function refreshSessionSummaries(capturedDirectory: string) {
   try {
     const list = await scienceApi.listSessions(capturedDirectory);
     if (props.directory !== capturedDirectory || streaming.value) return;
-    sessions.value = list;
+    // 刚建立的研讨可能还没写进记录，先留着。
+    const current = activeSession.value;
+    sessions.value = current && !list.some(item => item.sessionId === current.sessionId) ? [current, ...list] : list;
   } catch {
     // 后台刷新会话元数据失败不影响当前对话展示。
   }
@@ -911,8 +1031,7 @@ async function createNewSession() {
     const created = await scienceApi.createSession({ directory: capturedDirectory });
     if (props.directory !== capturedDirectory) return;
     sessions.value = [created, ...sessions.value];
-    activeSessionId.value = created.sessionId;
-    messages.value = [];
+    showEmptySession(created.sessionId);
   } catch (error) {
     toast.error(scienceErrorMessage(error, "新建研讨会话失败"));
   } finally {
@@ -994,8 +1113,7 @@ async function toggleSessionArchive(sessionId: string, archived: boolean) {
           activeSessionId.value = nextActive.sessionId;
           await loadSessionHistory(nextActive.sessionId);
         } else {
-          activeSessionId.value = "";
-          messages.value = [];
+          showEmptySession("");
         }
       }
       dismissArchiveToast(sessionId);
@@ -1068,8 +1186,7 @@ async function deleteArchivedSession(target: ScienceSessionSummary) {
         activeSessionId.value = nextActive.sessionId;
         await loadSessionHistory(nextActive.sessionId);
       } else {
-        activeSessionId.value = "";
-        messages.value = [];
+        showEmptySession("");
       }
     }
     toast.success("已删除归档研讨会话");
@@ -1086,26 +1203,47 @@ function markSessionActive(session: ScienceSessionSummary | undefined) {
   session.archivedAt = undefined;
 }
 
-async function ensureActiveSession(mode: "single" | "roundtable"): Promise<string> {
+async function ensureRoundtableSession(): Promise<string> {
   if (activeSessionId.value) {
     markSessionActive(activeSession.value);
     return activeSessionId.value;
   }
-  const created = await scienceApi.createSession({ directory: props.directory, mode });
+  const created = await scienceApi.createSession({ directory: props.directory, mode: "roundtable" });
   sessions.value = [created, ...sessions.value];
   activeSessionId.value = created.sessionId;
   return created.sessionId;
 }
 
-async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote[]; modelId: string; thinkingLevel: ThinkingLevel }) {
-  if (streaming.value || sessionActionBusy.value) return;
-  const capturedDirectory = props.directory;
-  let sessionId = "";
-  try {
-    sessionId = await ensureActiveSession("single");
-  } catch (error) {
-    toast.error(scienceErrorMessage(error, "初始化会话失败"));
+// 论文工具识别扫描件要用能看图的 Coda 模型，优先默认模型。
+function visionModelId(): string | undefined {
+  const usable = availableModels.value.filter(model => model.supportsVision);
+  return (usable.find(model => model.id === defaultModelId.value) ?? usable[0])?.id;
+}
+
+function explainRejection(error: unknown) {
+  // 要登录或没装好时，对话区已换成对应的卡片。
+  if (chat.reject(error)) return;
+  const message = scienceErrorMessage(error, "没有发送成功，原文已放回输入框");
+  if (scienceErrorCode(error) === "SYNC_REVIEW_REQUIRED" && openInHarness) {
+    toast.warning({ message: `${message}。点击前往 Harness 审阅`, onClick: () => openInHarness(props.directory) });
     return;
+  }
+  toast.error(message);
+}
+
+async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote[]; restore: () => void }) {
+  if (streaming.value || sessionActionBusy.value) {
+    payload.restore();
+    return;
+  }
+  const capturedDirectory = props.directory;
+  const isDraft = !activeSessionId.value;
+  const sessionId = activeSessionId.value || draftSessionId.value;
+  if (isDraft) {
+    sessions.value = [{ sessionId, title: "新研讨", mode: "single", updatedAt: Date.now() }, ...sessions.value];
+    activeSessionId.value = sessionId;
+  } else {
+    markSessionActive(activeSession.value);
   }
 
   const boundQuotes = payload.quotes?.length ? payload.quotes.map(q => ({ ...q })) : undefined;
@@ -1125,9 +1263,7 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
     thinkingCollapsed: false,
     tools: [],
     parts: [],
-    modelId: payload.modelId,
-    modelLabel: modelLabelFor(payload.modelId),
-    thinkingLevel: payload.thinkingLevel,
+    kernel: chat.vendor,
     quotes: boundQuotes,
     streaming: true,
     createdAt: new Date().toISOString(),
@@ -1136,11 +1272,36 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
   scrollToBottom();
 
   streamController?.abort();
-  streamController = new AbortController();
+  const controller = streamController = new AbortController();
   streaming.value = true;
   activeStreamKind.value = "single";
-  singleStreamPhase.value = "thinking";
+  singleStreamPhase.value = "starting";
   const thinkingStarted = performance.now();
+
+  // 内核没收下这条提问：撤回刚显示的消息，把原文放回输入框。
+  const withdraw = () => {
+    messages.value = messages.value.filter(msg => msg.id !== userMsg.id && msg.id !== assistantMsg.id);
+    if (isDraft && activeSessionId.value === sessionId) {
+      sessions.value = sessions.value.filter(item => item.sessionId !== sessionId);
+      activeSessionId.value = "";
+    }
+    payload.restore();
+  };
+
+  // 内核启动可能要好几秒，期间点停止立即生效；已经发出去的等电脑收尾，才知道内核有没有收下。
+  let sent = false;
+  let stopTimer: ReturnType<typeof setTimeout> | undefined;
+  const requestStop = () => void scienceApi.stopChat(capturedDirectory, sessionId).catch(() => {});
+  const stopped = new Promise<undefined>(resolve => {
+    stopSingle = () => {
+      if (stopping.value) return;
+      stopping.value = true;
+      resolve(undefined);
+      if (!sent) return;
+      requestStop();
+      stopTimer = setTimeout(() => controller.abort(), stopWaitMs);
+    };
+  });
 
   const syncAggregateProse = () => {
     const parts = assistantMsg.parts ?? [];
@@ -1155,23 +1316,37 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
   };
 
   try {
+    const kernel = await Promise.race([chat.ready(), stopped]);
+    if (!kernel || stopping.value) {
+      withdraw();
+      return;
+    }
+    sent = true;
+    singleStreamPhase.value = "thinking";
     const stream = scienceApi.streamChat(
       {
-        directory: props.directory,
+        directory: capturedDirectory,
         sessionId,
+        kernel,
+        full: chat.full || undefined,
         prompt: payload.prompt,
-        modelId: payload.modelId,
-        thinkingLevel: payload.thinkingLevel,
+        visionModelId: visionModelId(),
         pinnedRefs: [...props.pinnedRefs],
         quotes: boundQuotes,
       },
-      streamController.signal,
+      controller.signal,
     );
     for await (const event of stream) {
       if (event.type === "session" && event.sessionId) {
         activeSessionId.value = event.sessionId;
+        // 点停止时电脑可能还没登记这一轮，登记好了再停一次。
+        if (stopping.value) requestStop();
       } else if (event.type === "entry") {
         assistantMsg.entryId = event.entryId;
+      } else if (event.type === "model") {
+        assistantMsg.kernel = usedKernel.value = event.kernel;
+        assistantMsg.modelLabel = event.modelLabel ?? undefined;
+        assistantMsg.effortLabel = event.effortLabel ?? undefined;
       } else if (event.type === "thinking") {
         if (!event.done) singleStreamPhase.value = "thinking";
         assistantMsg.parts ??= [];
@@ -1215,6 +1390,10 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
         part.content = event.content ?? `${part.content}${event.delta ?? ""}`;
         syncAggregateProse();
         scrollToBottom();
+      } else if (event.type === "retract") {
+        // 内核作废了这一段（例如重新生成），后面会给出新的内容。
+        assistantMsg.parts = assistantMsg.parts?.filter(p => p.id !== event.blockId);
+        syncAggregateProse();
       } else if (event.type === "tool") {
         assistantMsg.tools ??= [];
         assistantMsg.parts ??= [];
@@ -1288,6 +1467,7 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
         }
         scrollToBottom();
       } else if (event.type === "done") {
+        if (event.saved === false) withdraw();
         if (event.entryId) assistantMsg.entryId = event.entryId;
         if (event.cancelled) assistantMsg.cancelled = true;
       }
@@ -1295,10 +1475,18 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
   } catch (error) {
     if ((error as { name?: string })?.name === "AbortError") {
       assistantMsg.cancelled = true;
+    } else if (error instanceof ScienceRequestError && !error.saved) {
+      withdraw();
+      explainRejection(error);
     } else {
       assistantMsg.error = scienceErrorMessage(error, "对话生成失败");
     }
   } finally {
+    clearTimeout(stopTimer);
+    stopSingle = undefined;
+    stopping.value = false;
+    // 预先生成的标识已经用掉，下次没有研讨时换一个。
+    if (isDraft && activeSessionId.value) draftSessionId.value = crypto.randomUUID();
     clearPendingApprovals(assistantMsg.cancelled ? "interrupted" : "error");
     assistantMsg.streaming = false;
     assistantMsg.thinkingCollapsed = true;
@@ -1306,6 +1494,7 @@ async function handleSendSingle(payload: { prompt: string; quotes?: ScienceQuote
     activeStreamKind.value = null;
     singleStreamPhase.value = "thinking";
     emit("treeRefresh");
+    if (assistantMsg.tools?.some(tool => tool.native && (tool.lane === "edit" || tool.lane === "execute"))) emit("filesChanged");
     void refreshSessionSummaries(capturedDirectory);
   }
 }
@@ -1326,7 +1515,7 @@ async function handleSendRoundtable(payload: {
   const capturedDirectory = props.directory;
   let sessionId = "";
   try {
-    sessionId = await ensureActiveSession("roundtable");
+    sessionId = await ensureRoundtableSession();
   } catch (error) {
     toast.error(scienceErrorMessage(error, "初始化圆桌会话失败"));
     return;
@@ -1426,6 +1615,7 @@ async function handleSendRoundtable(payload: {
   streamController?.abort();
   streamController = new AbortController();
   streaming.value = true;
+  roundtableRunning.value = true;
   activeStreamKind.value = "roundtable";
 
   try {
@@ -1620,13 +1810,14 @@ async function handleSendRoundtable(payload: {
     }
   } finally {
     streaming.value = false;
+    roundtableRunning.value = false;
     activeStreamKind.value = null;
     scrollToBottom();
     void refreshSessionSummaries(capturedDirectory);
   }
 }
 
-async function handleSteer(payload: { content: string; quotes?: ScienceQuote[]; targetSeatId?: string; targetSeatName?: string }) {
+async function handleSteer(payload: { content: string; quotes?: ScienceQuote[]; targetSeatId?: string; targetSeatName?: string; restore: () => void }) {
   if (!activeSessionId.value) return;
   try {
     const boundQuotes = payload.quotes?.length ? payload.quotes.map(q => ({ ...q })) : undefined;
@@ -1651,6 +1842,7 @@ async function handleSteer(payload: { content: string; quotes?: ScienceQuote[]; 
     }
     toast.success(payload.targetSeatName ? `已向 @${payload.targetSeatName} 发送定向插话` : "已发送全局插话");
   } catch (error) {
+    payload.restore();
     toast.error(scienceErrorMessage(error, "发送插话失败"));
   }
 }
@@ -1737,28 +1929,39 @@ function clearPendingApprovals(fallbackStatus: "interrupted" | "error" = "interr
 }
 
 function approvalOptions(request: ScienceChatApprovalRequest): string[] {
+  if (request.input) return [];
   return request.options?.length ? request.options : ["允许", "本轮都允许", "拒绝"];
 }
 
-async function submitToolApproval(tool: ScienceToolCall, choice: string) {
+// 内核向主人提的问题，不是授权。
+const isQuestion = (tool: ScienceToolCall) => tool.name === "askUser";
+
+function submitWrittenAnswer(tool: ScienceToolCall) {
+  const answer = tool.approval?.draft?.trim();
+  if (answer) void submitToolApproval(tool, answer);
+}
+
+// 不带答案表示跳过提问。
+async function submitToolApproval(tool: ScienceToolCall, choice?: string) {
   const approval = tool.approval;
   if (!approval || approval.submitting || !activeSessionId.value) return;
-  approval.submitting = choice;
+  const denied = choice === "拒绝" && !isQuestion(tool);
+  approval.submitting = choice ?? "跳过";
   // 同一工具调用可能紧接着推来第二张卡（如浏览器外传确认，toolCallId 相同），只清掉本次作答的这张。
   try {
     await answerScienceChatApproval({
       directory: props.directory,
       sessionId: activeSessionId.value,
       toolCallId: approval.toolCallId,
-      answer: choice,
+      ...(choice === undefined ? { skipped: true } : { answer: choice }),
     });
     if (tool.approval === approval) {
       tool.approval = undefined;
-      tool.status = choice === "拒绝" ? "error" : "running";
-      singleStreamPhase.value = choice === "拒绝" ? "thinking" : "tool";
+      tool.status = denied ? "error" : "running";
+      singleStreamPhase.value = denied ? "thinking" : "tool";
     }
   } catch (error) {
-    toast.error(scienceErrorMessage(error, "提交工具授权失败"));
+    toast.error(scienceErrorMessage(error, isQuestion(tool) ? "提交回答失败" : "提交工具授权失败"));
     if (tool.approval === approval) {
       tool.approval = undefined;
       tool.status = "error";
@@ -1766,16 +1969,20 @@ async function submitToolApproval(tool: ScienceToolCall, choice: string) {
   }
 }
 
-function stopActiveStream() {
+function stopActiveStream(directory = props.directory) {
   clearPendingApprovals();
   if (!streaming.value) return;
+  if (stopSingle) {
+    stopSingle();
+    return;
+  }
   const kind = activeStreamKind.value;
   streamController?.abort();
   if (activeSessionId.value) {
     if (kind === "roundtable") {
-      void scienceApi.stopRoundtable(props.directory, activeSessionId.value, activeRoundId || undefined).catch(() => {});
+      void scienceApi.stopRoundtable(directory, activeSessionId.value, activeRoundId || undefined).catch(() => {});
     } else {
-      void scienceApi.stopChat(props.directory, activeSessionId.value).catch(() => {});
+      void scienceApi.stopChat(directory, activeSessionId.value).catch(() => {});
     }
   }
 }
@@ -1842,6 +2049,7 @@ async function copyContent(text: string) {
 
 // 受控浏览器来自宿主内置工具，卡片上给出可读名称与动作；科研工具沿用工具名。
 function toolDisplayName(tool: ScienceToolCall): string {
+  if (tool.native) return scienceToolMeta(tool).label;
   if (tool.name !== "browser") return tool.name;
   const action = readScienceToolString(tool.args, "action");
   return action ? `网页浏览器 · ${action}` : "网页浏览器";
@@ -1884,6 +2092,14 @@ function scienceImageGenAspectRatio(tool: ScienceToolCall): string | number {
   return tool.name === "runScienceFigure" ? 4 / 3 : 1;
 }
 
+// 内核自带工具的输出按原样换行显示，不套一层 JSON。
+function toolResultText(tool: ScienceToolCall): string {
+  if (tool.result === undefined || tool.result === null) return "";
+  if (!tool.native) return formatToolPayload(tool.result);
+  const { output, error, files } = tool.result as { output?: string; error?: string; files?: string[] };
+  return [error ?? output, files?.join("\n")].filter(Boolean).join("\n\n");
+}
+
 function formatToolPayload(value: unknown): string {
   if (typeof value === "string") return value;
   try {
@@ -1904,11 +2120,10 @@ function extractQuotedPaperSlugs(quotes?: readonly ScienceQuote[]): string[] | u
 function quoteAssistantReply(msg: ScienceChatMessage) {
   const { text, truncated } = normalizeQuoteText(msg.content);
   if (!text) return;
-  const title = msg.modelLabel || (msg.modelId ? modelLabelFor(msg.modelId) : "学术助手");
   composerRef.value?.attachQuote({
     text,
     kind: "reply",
-    title,
+    title: replyLabel(msg),
     sourceMessageId: msg.id,
     truncated: truncated || undefined,
   });
@@ -1938,7 +2153,7 @@ function quoteSelection(quote: ScienceQuote, options?: { focus?: boolean }) {
 
 function quickAskQuote(quote: ScienceQuote, action: keyof typeof quoteActionPrompts) {
   if (composerRef.value?.sendQuickQuote(quote, quoteActionPrompts[action])) return;
-  toast.info(streaming.value ? "当前回复仍在生成，已把引用放进输入框" : "请先选择模型，已把引用放进输入框");
+  toast.info(streaming.value ? "当前回复仍在生成，已把引用放进输入框" : "单聊的内核还没准备好，已把引用放进输入框");
 }
 
 // 划词存卡：文献来源写入 citedPapers；只有引自对话回复时才关联当前会话。
@@ -1954,7 +2169,7 @@ function saveQuoteAsCard(quote: ScienceQuote) {
 function sendQuickSinglePrompt(prompt: string): boolean {
   const ok = composerRef.value?.sendQuickSingle(prompt) ?? false;
   if (!ok) {
-    toast.info(streaming.value ? "当前回复仍在生成，已把改写请求填入输入框" : "请先选择单模型，已把改写请求填入输入框");
+    toast.info(streaming.value ? "当前回复仍在生成，已把改写请求填入输入框" : "单聊的内核还没准备好，已把改写请求填入输入框");
   }
   return ok;
 }
@@ -1970,7 +2185,8 @@ function sendQuickRoundtablePrompt(prompt: string): boolean {
 defineExpose({
   activeSessionId,
   isStreaming: () => streaming.value,
-  stopStream: stopActiveStream,
+  stopStream: () => stopActiveStream(),
+  recheckKernel: () => chat.recheck(),
   createNewSession,
   quoteSelection,
   quickAskQuote,
@@ -2237,6 +2453,16 @@ defineExpose({
       color: var(--uiTextSecondary);
       font-size: var(--uiFontBodySm);
       line-height: var(--uiLineBodySm);
+    }
+  }
+
+  .chatSetup {
+    display: flex;
+    width: min(100%, 760px);
+    margin: 0 auto;
+
+    &.centered {
+      min-height: 100%;
     }
   }
 
@@ -2658,6 +2884,9 @@ defineExpose({
               }
 
               .approvalQuestion {
+                max-height: 240px;
+                overflow-y: auto;
+                white-space: pre-wrap;
                 overflow-wrap: anywhere;
               }
             }

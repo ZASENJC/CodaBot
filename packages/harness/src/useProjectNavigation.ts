@@ -1,9 +1,11 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, watch } from "vue";
+import type { HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessAgentState, HarnessToast } from "./host";
 
 export type ProjectAction =
   | { kind: "select"; directory: string; file: string }
-  | { kind: "newChat" | "remove"; directory: string }
+  | { kind: "newChat"; directory: string; kernel?: Exclude<HarnessKernelId, "codacli"> }
+  | { kind: "remove"; directory: string }
   | { kind: "open"; directory: string; silent: boolean };
 
 export type NavigationResult = "done" | "busy" | "cancelled" | "failed";
