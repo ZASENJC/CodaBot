@@ -1,7 +1,8 @@
 <template>
-  <section class="kernelChooser" aria-labelledby="kernelChooserTitle" :aria-busy="loading" data-quote-skip="1">
-    <h3 id="kernelChooserTitle">{{ anyReady ? "选择内核" : "先准备一个内核" }}</h3>
-    <spinnerIcon v-if="loading" class="chooserLoading" :size="20" />
+  <section class="kernelChooser" aria-labelledby="kernelChooserTitle" :aria-busy="loading && !elsewhere" data-quote-skip="1">
+    <h3 id="kernelChooserTitle">{{ elsewhere ? "请到电脑上使用" : anyReady ? "选择内核" : "先准备一个内核" }}</h3>
+    <p v-if="elsewhere" class="chooserElsewhere">内核只能在电脑本机上打开，请到那台电脑的 Coda 里使用。</p>
+    <spinnerIcon v-else-if="loading" class="chooserLoading" :size="20" />
     <inlineAlert v-else-if="error" :title="error" type="error" showIcon />
     <ul v-if="!loading" class="chooserList">
       <li v-for="row in rows" :key="row.id" class="chooserRow" :data-kernel="row.id">
@@ -49,6 +50,7 @@ import progressBar from "@/components/ui/progressBar.vue";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import { kernelFamilies } from "@/lib/kernelPrefs";
 import { describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
+import { isCloudRelay, isRemoteConnection } from "@/lib/platform";
 import kernelInstallDialog from "./kernelInstallDialog.vue";
 import kernelMark from "./kernelMark.vue";
 
@@ -74,6 +76,8 @@ const reach: Record<HarnessKernelFamily, string> = {
   dsh: "可用 Coda 模型或自己的密钥",
 };
 
+// 云端接力网页，或本机窗口连着另一台设备：内核接口只认电脑本机。
+const elsewhere = isCloudRelay || isRemoteConnection;
 const { kernels, error, load, post } = useLocalKernels(() => true, () => emit("changed"));
 const loading = ref(true);
 const installing = ref<KernelInfo>();
@@ -100,6 +104,7 @@ const rows = computed(() => props.families.map(id => {
 const anyReady = computed(() => rows.value.some(row => row.ready));
 
 onMounted(async () => {
+  if (elsewhere) return;
   await load();
   loading.value = false;
   // 安装前要知道最新版本；查询失败不影响使用已装好的。
@@ -133,6 +138,14 @@ onMounted(async () => {
 .chooserLoading {
   align-self: center;
   color: var(--uiTextTertiary);
+}
+
+.chooserElsewhere {
+  margin: 0;
+  color: var(--uiTextSecondary);
+  font-size: var(--uiFontBodySm);
+  line-height: var(--uiLineBodySm);
+  text-align: center;
 }
 
 .chooserList {
