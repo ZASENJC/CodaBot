@@ -12,10 +12,13 @@ use super::AcpError;
 use super::agy::augmentedPathEnv;
 use super::api::{AcpSettings, AcpSettingsUpdateRequest};
 use super::dshHost::{DshModelHost, DshPluginEvent, DshTicket};
+use super::dshRouter::{fullAccessPreset, readOnlyPreset, workspacePreset};
 use super::process::runQuickCommandEnv;
 use super::vendor::{
-    AcpVendor, AcpVendorId, BoxFuture, LaunchSpec, PluginSink, VendorFeatures, VendorProbe, isExecutableFile,
+    AcpVendor, AcpVendorId, BoxFuture, LaunchSpec, PluginSink, SessionFeatures, VendorFeatures, VendorProbe,
+    isExecutableFile,
 };
+use crate::scope::AccessLevel;
 use parking_lot::Mutex;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -522,6 +525,17 @@ impl AcpVendor for DshVendor {
                 "compact", "command", "plan", "goal", "setGoal", "changeGoal", "clearGoal", "turns", "branch", "rename", "threads",
                 "agentMessages", "jobs", "jobOutput", "stopJob", "skills",
             ],
+            sessions: SessionFeatures { autoStart: true, lower: true, toolBytes: None },
+        }
+    }
+
+    fn modeLevel(&self, mode: Option<&str>) -> Option<AccessLevel> {
+        match mode? {
+            fullAccessPreset => Some(AccessLevel::Full),
+            workspacePreset => Some(AccessLevel::Auto),
+            readOnlyPreset => Some(AccessLevel::Ask),
+            // 主人自定义的预设，或在 `dsh` 里直接改过沙箱：可能很宽，只看名字认不出。
+            _ => None,
         }
     }
 

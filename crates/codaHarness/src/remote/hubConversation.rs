@@ -4,6 +4,7 @@
 
 use super::api::Adapter;
 use super::convApi::{ConvEntry, ConvMeta, ConvPage, ConvSubagent, HistoryLookup};
+use super::liveRegion::footerMode;
 use super::procTree::runSh;
 use super::remoteShell::shellQuote;
 use super::transcript::{self, Format, TranscriptRef, transcriptUnavailable};
@@ -160,6 +161,17 @@ impl RemoteHub {
     /// 终端当前的实时层（最近一次推送的内容）；还没人订阅过该终端的中栏会话时为 `None`，订阅后随事件补上。
     pub fn liveNow(&self, terminalId: &str) -> Option<super::convApi::LiveView> {
         self.convTails.lastLive(terminalId)
+    }
+
+    /// 终端此刻屏幕上写的权限模式，不依赖有没有人订阅；看不出来时为空。
+    pub fn permissionMode(&self, terminalId: &str) -> Option<&'static str> {
+        let term = self.terminals.find(terminalId)?;
+        footerMode(term.agentView().adapter, &term.screenNow().contents)
+    }
+
+    /// 通知页面这些会话的来往有变化；`letter` 是刚发出、刚开始处理，或刚变成要主人处理的那条。
+    pub fn announceSessions(&self, keys: Vec<String>, letter: Option<serde_json::Value>) {
+        self.streams.broadcast(super::api::Event::SessionsChanged { keys, letter });
     }
 
     /// `GET /terminals/:terminalId/conversation[?before=&limit=]`：`before` 之前（缺省为文件末尾）最近的一页条目。

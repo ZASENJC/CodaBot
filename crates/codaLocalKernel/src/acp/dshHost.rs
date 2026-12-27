@@ -32,9 +32,11 @@ pub enum DshConfirm {
     Off,
     /// 运行命令和插件不认识的工具先问（Science 默认）。
     Commands,
-    /// 只有读工作区里的文件和不碰本机的工具不问（联调来信）。
+    /// 临时降权处理其他会话的消息：要问的与 `Commands` 相同，另外不能新建以后才做的事，否则等它醒来时权限已经恢复了。
+    Held,
+    /// 只有读工作区里的文件和不碰本机的工具不问（联调来信），也不能新建以后才做的事。
     Every,
-    /// 来信处理完，回到 `Off`。来信引出的后台任务还没停下时插件会拒绝，原来的确认继续有效。
+    /// 来信或消息处理完，回到 `Off`。它们引出的后台任务还没停下时插件会拒绝，原来的确认继续有效。
     Settle,
 }
 
@@ -43,6 +45,7 @@ impl DshConfirm {
         match self {
             Self::Off => "off",
             Self::Commands => "commands",
+            Self::Held => "held",
             Self::Every => "every",
             Self::Settle => "settle",
         }

@@ -9,9 +9,10 @@ use crate::acp::api::{
     AcpRouterRouteId, AcpRouterState, AcpRouterStatus, AcpSlashCommand, AcpTierInfo, AcpToolCall,
     AcpUsage, AcpTask, AcpTaskKind, AcpTaskStatus,
 };
-use crate::acp::vendor::VendorFeatures;
+use crate::acp::vendor::{SessionFeatures, VendorFeatures};
 use crate::parts::{QuestionMeta, compactNotice, errorNotice, goalAgain, headline, questionForm, readAnswers, settleNotices};
 use crate::quota::{AccountQuota, QuotaBucket, QuotaGroup, nowMs as quotaNowMs};
+use crate::scope::{AccessLevel, Confirm};
 use crate::titleText;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -22,6 +23,8 @@ pub const codexOwnRouteId: &str = "codex";
 
 pub const defaultPreset: &str = "workspace-write";
 pub const fullAccessPreset: &str = "danger-full-access";
+/// 工作区内直接执行、不逐次询问。
+pub const autoPreset: &str = "workspace-auto";
 /// 宿主定死的逐项确认，来信回合和 Science 默认使用：只有 Codex 认定的只读查看命令不问。
 /// 不在权限菜单里，主人不能选，也不记住。
 pub const askPreset: &str = "ask";
@@ -45,6 +48,7 @@ pub fn codexFeatures() -> VendorFeatures {
             "skills", "setSkill", "plugins", "installPlugin", "removePlugin", "addMarketplace", "removeMarketplace",
             "updateMarketplace", "hooks", "setHook", "mcp", "reloadMcp", "mcpLogin", "overrule",
         ],
+        sessions: SessionFeatures { autoStart: true, lower: true, toolBytes: None },
     }
 }
 
@@ -398,7 +402,7 @@ pub fn presetChoices() -> Vec<AcpConfigChoice> {
             groupName: None,
         },
         AcpConfigChoice {
-            value: "workspace-auto".to_owned(),
+            value: autoPreset.to_owned(),
             name: "工作区自动放行".to_owned(),
             description: Some("工作区内读写与命令直接执行，不再逐次询问，仍受工作区沙箱约束".to_owned()),
             group: None,
@@ -417,8 +421,22 @@ pub fn presetChoices() -> Vec<AcpConfigChoice> {
 pub fn isValidPreset(preset: &str) -> bool {
     matches!(
         preset,
-        "read-only" | "workspace-write" | "workspace-auto" | "danger-full-access"
+        "read-only" | "workspace-write" | autoPreset | "danger-full-access"
     )
+}
+
+/// 权限预设属于哪一档。
+pub(super) fn presetLevel(preset: &str) -> AccessLevel {
+    match preset {
+        fullAccessPreset => AccessLevel::Full,
+        autoPreset | defaultPreset => AccessLevel::Auto,
+        _ => AccessLevel::Ask,
+    }
+}
+
+/// 处理来信或其他会话的消息期间锁定的预设。
+pub(super) fn heldPreset(confirm: Confirm) -> &'static str {
+    if confirm == Confirm::Peer(AccessLevel::Auto) { autoPreset } else { askPreset }
 }
 
 /// 映射权限预设到 Codex 的 `(thread.sandbox, approvalPolicy, turn.sandboxPolicy)`。
@@ -426,7 +444,7 @@ pub fn presetToCodexPolicy(preset: &str) -> (&'static str, &'static str, Value) 
     match preset {
         "read-only" => ("read-only", "on-request", json!({ "type": "readOnly" })),
         askPreset => ("read-only", "untrusted", json!({ "type": "readOnly" })),
-        "workspace-auto" => (
+        autoPreset => (
             "workspace-write",
             "never",
             json!({ "type": "workspaceWrite" }),
@@ -1779,6 +1797,7 @@ pub(super) fn serverLabel(server: &str) -> &str {
         _ if known("coda-workspace") => "协作空间",
         _ if known("coda-memory") => "工程记忆",
         _ if known("coda-science") => "科研工具",
+        _ if known("coda-sessions") => "会话工具",
         _ => server,
     }
 }

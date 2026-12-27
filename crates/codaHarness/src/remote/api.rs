@@ -331,6 +331,20 @@ impl Adapter {
             Launch::Agy => Self::Agy,
         }
     }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Generic => "终端",
+            Self::ClaudeCode => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Agy => "Antigravity",
+        }
+    }
+
+    /// 收到其他会话的消息后不用主人点击就能开始一轮。`agy` 不做无人值守的请求，认不出的程序不投递。
+    pub fn autoStart(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex)
+    }
 }
 
 /// 远端 CLI 等待真人的对话框种类。
@@ -805,6 +819,14 @@ pub enum Event {
         approvalId: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         choice: Option<String>,
+    },
+    /// 这些会话的来往有变化（会话工具包，harnessSessionToolkitDesign §7），页面据此重新读取。
+    #[serde(rename = "sessions.changed")]
+    SessionsChanged {
+        keys: Vec<String>,
+        /// 刚发出、刚开始处理，或刚变成要主人处理的那条消息（`SessionLetter`）。
+        #[serde(skip_serializing_if = "Option::is_none")]
+        letter: Option<serde_json::Value>,
     },
     /// 远程联调状态变化（开启、停止、命令与卡片计数，设计 harnessRemoteLinkDesign §3）。
     #[serde(rename = "link.state")]

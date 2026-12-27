@@ -119,7 +119,7 @@ pub(super) struct SessionState {
     pub(super) preset: Option<String>,
     /// 插件在当前进程里为这个会话生效的逐项确认程度（`dsh`）；重新载入后从头设置。
     pub(super) confirm: DshConfirm,
-    /// 正在处理远端来信，权限固定为逐项确认。
+    /// 正在处理远端来信或其他会话的消息，权限锁在较低的一档。
     pub(super) held: Option<AskHold>,
     /// 新建的 `dsh` 会话还没选过模型、也没发过消息：默认模型不能用时由 `alignModel` 换掉。
     pub(super) modelPending: bool,
@@ -133,7 +133,7 @@ pub(super) struct SessionState {
     pub(super) stopReason: Option<String>,
     /// 本会话注入的远程工具包授权（`A-D11`）；会话关闭、重新载入或 agy 断开时吊销。
     pub(super) toolkitGrant: Option<String>,
-    /// 收到过远端来信：之后的授权卡按读过不可信内容处理。
+    /// 收到过远端来信，或收下过读过不可信内容的会话的消息：之后的授权卡按读过不可信内容处理。
     pub(super) tainted: bool,
     /// 实时收到、还没跑完的非守护命令（`execute` 类工具调用）；回合结束时它们还在跑就是后台任务。
     openCommands: HashSet<String>,
@@ -203,7 +203,25 @@ impl SessionState {
 
     /// 由宿主定死的权限；平时为空。
     pub(super) fn fixed(&self) -> Option<Confirm> {
-        self.scope.fixed(self.held.is_some())
+        self.scope.fixed(self.held.as_ref())
+    }
+
+    /// 回合或后台活动还没停下，这时不能锁定或恢复权限。
+    pub(super) fn working(&self) -> bool {
+        self.running() || self.background
+    }
+
+    /// 还没处理完的那次锁定。
+    pub(super) fn engaged(&self) -> Option<&AskHold> {
+        AskHold::engaged(self.held.as_ref(), self.working())
+    }
+
+    /// 接着开始的回合会按哪个模式跑：锁定的那一轮已经结束时，算恢复后的。
+    pub(super) fn nextMode(&self) -> Option<&str> {
+        if let Some(hold) = self.held.as_ref().filter(|_| self.engaged().is_none()) {
+            return Some(&hold.previous);
+        }
+        self.configOptions.iter().find(|option| isModeOption(option)).map(|option| option.currentValue.as_str())
     }
 
     pub(super) fn boundTo(&self, conn: &Arc<AcpConnection>) -> bool {

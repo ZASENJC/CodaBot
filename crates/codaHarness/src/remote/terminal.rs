@@ -156,18 +156,9 @@ pub struct Terminal {
     ctx: AgentCtx,
 }
 
-fn adapterLabel(adapter: Adapter) -> &'static str {
-    match adapter {
-        Adapter::Generic => "终端",
-        Adapter::ClaudeCode => "Claude Code",
-        Adapter::Codex => "Codex",
-        Adapter::Agy => "Antigravity",
-    }
-}
-
 /// 生成的标题：适配器名 + 终端 id 前 4 位（同名终端可区分）。
 fn defaultTitle(adapter: Adapter, terminalId: &str) -> String {
-    format!("{} {}", adapterLabel(adapter), &terminalId[..4])
+    format!("{} {}", adapter.label(), &terminalId[..4])
 }
 
 /// 判断标题是否只是未同步会话标题前的程序默认占位名（`Claude Code 044c`、`Antigravity 3e64`、`终端 abcd` 等）。

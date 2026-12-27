@@ -10,6 +10,7 @@ mod parts;
 pub mod quota;
 pub mod scope;
 
+pub use scope::AccessLevel;
 use std::path::{Path, PathBuf};
 
 /// 旧会话换内核继续时，宿主附在首条消息末尾的旧对话的开头（externalKernelDesign §4.1）。

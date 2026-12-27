@@ -1,13 +1,13 @@
-//! 工具包注入（设计 harnessRemoteToolkitDesign §6、workWorkspaceToolkitDesign §6、harnessAcpDesign `A-D11`）：`AcpHub` 在
+//! 工具包注入（设计 harnessRemoteToolkitDesign §6、workWorkspaceToolkitDesign §6、harnessSessionToolkitDesign、harnessAcpDesign `A-D11`）：`AcpHub` 在
 //! `session/new` / `session/load` / `session/resume` 的 `mcpServers` 里注入 stdio MCP 条目（Coda 自身可执行文件的 stdio 桥，
 //! 凭本会话授权令牌连回本机 `/mcp`）。Harness 会话按各自开关注入远程工具包 `coda-remote`、协作空间工具包
-//! `coda-workspace`、受控浏览器工具包 `coda-browser` 与工程记忆 `coda-memory`；Science 会话注入论文工具包 `coda-science`、
-//! 浏览器与本论文工作区的记忆，不注入远程与协作空间。
+//! `coda-workspace`、受控浏览器工具包 `coda-browser`、工程记忆 `coda-memory` 与会话工具包 `coda-sessions`；Science 会话注入
+//! 论文工具包 `coda-science`、浏览器与本论文工作区的记忆，不注入其余几个。
 //! 实现由 `crates/codaRuntime` 提供，本 crate 不反向依赖它。
 //! `mcpServers` 是 ACP v1 公开字段：不改 `agy` 启动参数、不读其凭据，`C-1`～`C-6` 不受影响。
 
 use super::api::AcpSettings;
-use super::vendor::BoxFuture;
+use super::vendor::{BoxFuture, SessionFeatures};
 use crate::scope::{KernelSurface, SessionScope};
 use serde_json::Value;
 use std::sync::{Arc, Weak};
@@ -34,12 +34,15 @@ pub struct InjectOptions {
     pub workspaceToolkit: bool,
     pub browserToolkit: bool,
     pub memoryToolkit: bool,
+    pub sessionToolkit: bool,
+    /// 内核能接受的工具说明总量（字节），空为不限制。
+    pub toolBytes: Option<u32>,
     /// 会话已经读过不可信内容。重新载入或分叉后换了授权也要沿用。
     pub tainted: bool,
 }
 
 impl InjectOptions {
-    pub(crate) fn new(settings: &AcpSettings, scope: SessionScope, tainted: bool) -> Self {
+    pub(crate) fn new(settings: &AcpSettings, sessions: SessionFeatures, scope: SessionScope, tainted: bool) -> Self {
         let harness = !scope.isScience();
         Self {
             surface: scope.surface,
@@ -49,6 +52,8 @@ impl InjectOptions {
             // 论文工具包自带浏览器与工作区记忆。再加一份会重名，`dsh` 因此拒绝建会话。
             browserToolkit: harness && settings.browserToolkit,
             memoryToolkit: harness && settings.memoryToolkit,
+            sessionToolkit: harness && settings.sessionToolkit,
+            toolBytes: sessions.toolBytes,
             tainted,
         }
     }
@@ -56,7 +61,11 @@ impl InjectOptions {
     /// 全部关闭：Harness 会话不必签发。Science 会话始终带论文工具包。
     pub(crate) fn isEmpty(&self) -> bool {
         self.surface == KernelSurface::Harness
-            && !(self.remoteToolkit || self.workspaceToolkit || self.browserToolkit || self.memoryToolkit)
+            && !(self.remoteToolkit
+                || self.workspaceToolkit
+                || self.browserToolkit
+                || self.memoryToolkit
+                || self.sessionToolkit)
     }
 }
 
@@ -80,6 +89,8 @@ pub trait McpInjector: Send + Sync {
     fn tainted(&self, grantId: &str) -> bool;
     /// 会话收到了远端来信：授权从此按读过不可信内容处理，工具包的调用在护栏失效前都要过它。
     fn guardLetter(&self, _grantId: &str, _guard: Weak<dyn LetterGuard>) {}
+    /// 会话收下了读过不可信内容的会话发来的消息：授权从此按读过不可信内容处理。
+    fn taint(&self, _grantId: &str) {}
     /// 远程工具包在这个会话里的租约键，联调接管按它认。
     fn remoteLease(&self, _grantId: &str) -> Option<String> { None }
     /// 只有实际签发本轮 Bot 工具的宿主可以确认这一身份。Harness 及用户同名服务保持独立。

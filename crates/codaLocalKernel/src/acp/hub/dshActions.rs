@@ -116,8 +116,8 @@ impl AcpHub {
     /// 来信的回合还没开始时，主人不能抢着让内核开工。
     fn refuseLetter(&self, sessionId: &str) -> Result<(), AcpError> {
         let sessions = self.sessions.lock();
-        let arriving = sessions.get(sessionId).and_then(|state| state.held.as_ref()).is_some_and(|hold| hold.arriving);
-        if arriving { Err(letterBusy()) } else { Ok(()) }
+        let arriving = sessions.get(sessionId).and_then(|state| state.held.as_ref()).filter(|hold| hold.arriving);
+        arriving.map_or(Ok(()), |hold| Err(hold.busy()))
     }
 
     fn keepGoal(&self, conn: &Arc<AcpConnection>, sessionId: &str, goal: &Value) -> Option<AcpGoal> {

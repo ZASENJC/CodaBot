@@ -41,10 +41,12 @@ const quietTools = new Set([
   'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models', 'job_list', 'job_output', 'job_kill',
   'schedule_list', 'schedule_view', 'list_mcp_resources', 'list_mcp_resource_templates',
 ])
-const codaTools = /^mcp__coda-(remote|workspace|browser|memory|science)__/
+const codaTools = /^mcp__coda-(remote|workspace|browser|memory|science|sessions)__/
 // 读文件的工具与它们的路径参数：'every' 时只有工作区以内不问。
 const readTools = new Map([['read', 'file_path'], ['read_image', 'file_path'], ['glob', 'path'], ['grep', 'path'], ['working_directory', 'cd']])
-// 会让会话以后自己接着干的工具：'every' 时不能用，否则等它醒来时，来信期间的限制已经撤了。
+// 临时加的限制，处理完就撤：'every' 处理远端来信；'held' 处理其他会话的消息，要问的与 'commands' 相同。
+const heldLevels = new Set(['every', 'held'])
+// 会让会话以后自己接着干的工具：临时限制期间不能用，否则等它醒来时，限制已经撤了。
 const laterTools = new Set(['create_goal', 'update_goal', 'schedule_create', 'schedule_edit'])
 // 每种沙箱模式可以申请的更宽模式。
 const widerModes = { 'read-only': ['workspace-write', 'danger-full-access'], 'workspace-write': ['danger-full-access'] }
@@ -690,8 +692,8 @@ export function apply(ctx, config) {
   }
 
   // ---------- 逐项确认 ----------
-  const confirms = new Map() // 会话 id -> 'commands' | 'every'；不用确认的不记
-  const jobsBefore = new Map() // 'every' 的会话 id -> 开始时就在跑的后台任务
+  const confirms = new Map() // 会话 id -> 'commands' | 'held' | 'every'；不用确认的不记
+  const jobsBefore = new Map() // 有临时限制的会话 id -> 开始时就在跑的后台任务
   const roots = new Map() // 子代理会话 id -> 最上层会话 id
 
   // 所属的最上层会话。续用子代理时 dsh 只恢复它自己，登记里会缺中间几级，归属以 dsh 核对过的为准。
@@ -724,7 +726,7 @@ export function apply(ctx, config) {
         .filter((job) => job.owner === member && (job.status === 'running' || job.status === 'stopping'))
         .map((job) => String(job.id)),
     )
-  // 来信引出的事还没停下：会话或子代理在干活，或来信之后起的后台任务还在跑（跑完会叫醒会话）。
+  // 来信或消息引出的事还没停下：会话或子代理在干活，或那之后起的后台任务还在跑（跑完会叫醒会话）。
   const unsettled = (id) =>
     membersOf(id).some((member) => service('agents')?.get(member)?.status === 'running') ||
     liveJobs(id).some((job) => !jobsBefore.get(id)?.has(job))
@@ -769,11 +771,15 @@ export function apply(ctx, config) {
     const presets = service('permissionPresets')
     if (!presets) throw new Error('权限预设服务不可用')
     if (typeof preset !== 'string' || !presets.names.includes(preset)) throw new Error(`未知的权限预设：${String(preset)}`)
-    if (confirm === 'settle' && unsettled(id)) throw new Error('远端来信启动的后台任务还在运行，停下后才能调整权限')
+    if (confirm === 'settle' && unsettled(id)) {
+      const from = confirms.get(id) === 'held' ? '其他会话的消息' : '远端来信'
+      throw new Error(`${from}启动的后台任务还在运行，停下后才能调整权限`)
+    }
     presets.set(session, preset)
-    if (confirm !== 'every') jobsBefore.delete(id)
+    const held = heldLevels.has(confirm)
+    if (!held) jobsBefore.delete(id)
     else if (!jobsBefore.has(id)) jobsBefore.set(id, new Set(liveJobs(id)))
-    if (confirm === 'commands' || confirm === 'every') confirms.set(id, confirm)
+    if (held || confirm === 'commands') confirms.set(id, confirm)
     else confirms.delete(id)
     syncSession(session) // 先报当前预设再报结果，调用方拿到结果时状态已是新的
     return true
@@ -1013,8 +1019,10 @@ export function apply(ctx, config) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
     if (decision.kind !== 'allow') return decision
-    if (laterTools.has(exec.name) && exec.agent && levelOf(exec.agent) === 'every') {
-      return { kind: 'deny', reason: 'goals and schedules cannot be set while handling a message from the remote terminal' }
+    const level = laterTools.has(exec.name) && exec.agent ? levelOf(exec.agent) : undefined
+    if (heldLevels.has(level)) {
+      const from = level === 'every' ? 'the remote terminal' : 'another session'
+      return { kind: 'deny', reason: `goals and schedules cannot be set while handling a message from ${from}` }
     }
     if (!(await needsOwner(exec).catch(() => true))) return decision
     return { kind: 'ask', reason: `tool "${exec.name}" needs the owner's approval in this session` }

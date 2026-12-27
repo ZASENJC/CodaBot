@@ -26,6 +26,9 @@ pub struct AcpSettings {
     /// 是否向会话注入当前工程的记忆工具（`coda-memory`，默认开启；记忆功能关闭时不注入）。
     #[serde(default = "enabledByDefault")]
     pub memoryToolkit: bool,
+    /// 是否向会话注入会话工具包（`coda-sessions`，与其他会话来往，默认开启）。
+    #[serde(default = "enabledByDefault")]
+    pub sessionToolkit: bool,
     /// 完全放行（`A-D12`）：主人在权限菜单里明确开启并确认后，才给 `agy acp` 附 `--dangerously-skip-permissions`；默认关闭。
     #[serde(default)]
     pub fullAccess: bool,
@@ -54,6 +57,7 @@ impl Default for AcpSettings {
             workspaceToolkit: true,
             browserToolkit: true,
             memoryToolkit: true,
+            sessionToolkit: true,
             fullAccess: false,
             mode: String::new(),
             path: String::new(),
@@ -303,6 +307,8 @@ pub struct AcpStatusResponse {
     pub browserToolkit: bool,
     /// 新建与载入的会话是否注入工程记忆工具。
     pub memoryToolkit: bool,
+    /// 新建与载入的会话是否注入会话工具包。
+    pub sessionToolkit: bool,
     /// 是否已开启完全放行（`--dangerously-skip-permissions`）。
     pub fullAccess: bool,
     pub configuredPath: String,
@@ -335,6 +341,8 @@ pub struct AcpSettingsUpdateRequest {
     pub browserToolkit: Option<bool>,
     #[serde(default)]
     pub memoryToolkit: Option<bool>,
+    #[serde(default)]
+    pub sessionToolkit: Option<bool>,
     #[serde(default)]
     pub fullAccess: Option<bool>,
 }

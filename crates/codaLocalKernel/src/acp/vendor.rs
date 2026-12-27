@@ -6,7 +6,7 @@ use super::AcpError;
 use super::api::{AcpSettings, AcpSettingsUpdateRequest};
 use serde_json::Value;
 use super::dshHost::{DshModelHost, DshPluginEvent};
-use crate::quota::AccountQuota;
+use crate::{quota::AccountQuota, scope::AccessLevel};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::PathBuf;
@@ -117,6 +117,20 @@ pub struct VendorFeatures {
     pub historyLog: bool,
     /// 这个内核做得到的操作（`KernelAction` 的 `action` 名）；命令面板、菜单与手机按它显示入口。
     pub actions: &'static [&'static str],
+    pub sessions: SessionFeatures,
+}
+
+/// 与其他会话来往时内核做得到什么（会话工具包，harnessSessionToolkitDesign §3）。
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionFeatures {
+    /// 收到会话消息后不用主人点击就能开始一轮。
+    pub autoStart: bool,
+    /// 能让某一轮按更低的权限档位执行。
+    pub lower: bool,
+    /// 能接受的工具说明总量（字节），空为不限制。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toolBytes: Option<u32>,
 }
 
 /// 探测结果（阻塞执行，调用方放 `spawn_blocking`）。
@@ -155,6 +169,9 @@ pub trait AcpVendor: Send + Sync {
     fn id(&self) -> AcpVendorId;
 
     fn features(&self) -> VendorFeatures;
+
+    /// 会话模式对应哪一档权限，认不出时为空。`mode` 为空表示会话没有模式项。
+    fn modeLevel(&self, mode: Option<&str>) -> Option<AccessLevel>;
 
     /// 定位本机可执行文件并取版本；失败时返回带供应商错误码的 `AcpError`。
     fn probe(&self, settings: &AcpSettings) -> Result<VendorProbe, AcpError>;

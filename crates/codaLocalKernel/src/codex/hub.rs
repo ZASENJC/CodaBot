@@ -16,9 +16,9 @@ use super::mapper::{
     Asking, CodexApprovalKind, CodexSkill, NativeModelEntry, allowSearchOption, askPreset, assistantText,
     buildApprovalReply, buildConfigOptions, buildMcpServersConfig, buildRouterStatus,
     buildUserInputReply, capToolOutput, codexAuthMethods, codexFeatures, decodeModelValue,
-    defaultEffortForModel, defaultPreset, effortChoicesForModel, fullAccessPreset, isCodaRoute,
+    defaultEffortForModel, defaultPreset, effortChoicesForModel, fullAccessPreset, heldPreset, isCodaRoute,
     isValidPreset, mapItemToToolCall, normalizeEffortForCodex, parseAccountInfo, serverLabel, standing,
-    parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills,
+    parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills, presetLevel,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
     attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, presetToCodexPolicy, readableError, lastStop, replayAgents, replayTurns,
     ThreadUsage, historyTitle, messageTitle, skillInputs, threadName, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
@@ -44,7 +44,7 @@ use crate::acp::{
 };
 use crate::parts::{QuestionMeta, collaborationOption, ensureAssistantMessage};
 use crate::quota::AccountQuota;
-use crate::scope::{AskHold, Confirm, KernelSurface, SessionScope, letterBusy};
+use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope};
 use crate::{WorkspaceDirError, validateCodingDirectory};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -254,7 +254,7 @@ struct SessionState {
     preset: String,
     /// 最近一个回合开始时的权限。回合中途改了权限，它也还按这个跑完。
     turnPreset: String,
-    /// 正在处理远端来信，权限固定为逐项确认。
+    /// 正在处理远端来信或其他会话的消息，权限锁在较低的一档。
     held: Option<AskHold>,
     skills: Arc<[CodexSkill]>,
     /// 未切换过的默认会话不覆盖 CLI 原有模式配置。
@@ -290,7 +290,7 @@ struct SessionState {
     /// 太久没用，已在内核里卸下：内容与授权都留着，再用时由 [`CodexHub::bindThread`] 接回。
     parked: bool,
     touched: Instant,
-    /// 收到过远端来信：之后的授权卡按读过不可信内容处理。
+    /// 收到过远端来信，或收下过读过不可信内容的会话的消息：之后的授权卡按读过不可信内容处理。
     tainted: bool,
     browserSessionId: Option<String>,
     updatedAt: String,
@@ -359,6 +359,16 @@ impl SessionState {
 
     fn goalActive(&self) -> bool {
         self.goal.as_ref().is_some_and(|goal| goal.status == "active")
+    }
+
+    /// 还有活动没停下，这时不能锁定或恢复权限。有目标时 Codex 回合结束后还会自己接着做，子代理也还会来要授权。
+    fn working(&self) -> bool {
+        self.running || self.starting || self.goalActive() || self.agentsOpen()
+    }
+
+    /// 还没处理完的那次锁定。
+    fn engaged(&self) -> Option<&AskHold> {
+        AskHold::engaged(self.held.as_ref(), self.working())
     }
 
     /// 重新载入后要沿用的权限预设；完全访问不沿用。
@@ -661,7 +671,7 @@ impl CodexHub {
 
     /// 载入和分叉使用普通预设。只有新建 Harness 草稿时才另查本工程的完全访问选择。
     fn initialPreset(&self, scope: SessionScope) -> String {
-        match scope.fixed(false) {
+        match scope.fixed(None) {
             Some(Confirm::Full) => return fullAccessPreset.to_owned(),
             Some(_) => return askPreset.to_owned(),
             None => {}
@@ -758,6 +768,7 @@ impl CodexHub {
             workspaceToolkit: settings.workspaceToolkit,
             browserToolkit: settings.browserToolkit,
             memoryToolkit: settings.memoryToolkit,
+            sessionToolkit: settings.sessionToolkit,
             fullAccess: false,
             configuredPath: settings.path,
             preset: (!settings.preset.is_empty()).then_some(settings.preset),
@@ -1164,6 +1175,9 @@ impl CodexHub {
             if let Some(memoryToolkit) = patch.memoryToolkit {
                 cur.memoryToolkit = memoryToolkit;
             }
+            if let Some(sessionToolkit) = patch.sessionToolkit {
+                cur.sessionToolkit = sessionToolkit;
+            }
             if *cur != before {
                 saveSettings(&self.harnessDir, &cur)?;
             }
@@ -1543,11 +1557,19 @@ impl CodexHub {
         };
 
         let targetConn = self.ensureConnection(lane, Some(&dirStr)).await?;
-        let tainted = self.isSessionTainted(sessionId);
+        let tainted = self.sessionTainted(sessionId);
         let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted);
         // 开着的会话因内核进程退出或换新而重新载入：用它自己的权限，不套用之后在别的会话里选的。
-        let kept = self.sessions.lock().get(sessionId).filter(|_| !scope.isScience()).and_then(SessionState::keptPreset);
+        let (kept, held) = {
+            let sessions = self.sessions.lock();
+            let own = sessions.get(sessionId).filter(|_| !scope.isScience());
+            (own.and_then(SessionState::keptPreset), own.and_then(|sess| sess.held.clone()))
+        };
         let preset = kept.unwrap_or_else(|| self.initialPreset(scope));
+        // 权限已经为其他会话的消息降下来、消息还没交进来：接着锁住，不能让它按原来的权限跑。
+        let held = held.filter(|hold| hold.arriving && hold.confirm != Confirm::Letter);
+        let held = held.map(|hold| AskHold { previous: preset.clone(), ..hold });
+        let preset = held.as_ref().map_or(preset, |hold| heldPreset(hold.confirm).to_owned());
         let (sandbox, approvalPolicy, _) = presetToCodexPolicy(&preset);
         let mut resumeParams = json!({
             "threadId": threadId,
@@ -1675,6 +1697,7 @@ impl CodexHub {
             messages,
             toolkitGrant: grantId,
             toolkits: mcpServers,
+            held,
             tainted,
             updatedAt,
             ..SessionState::new(sessionId.to_owned(), dirStr, scope, preset)
@@ -1686,7 +1709,11 @@ impl CodexHub {
             .lock()
             .insert(threadId.clone(), sessionId.to_owned());
         self.streams.setScope(sessionId, scope);
-        self.sessions.lock().insert(sessionId.to_owned(), state);
+        let replaced = self.sessions.lock().insert(sessionId.to_owned(), state);
+        // 续接期间才被标记为读过不可信内容的，补到新会话和新授权上。
+        if !tainted && replaced.is_some_and(|old| old.tainted) {
+            self.taintSession(sessionId);
+        }
         opening.finish();
         self.parkIdle(sessionId);
         self.listInHarness(&[sessionId, &threadId], !scope.isScience());
@@ -1753,7 +1780,8 @@ impl CodexHub {
 
     /// 由权限切换和目标启动共用的会话锁保护。原生自动回合不经过 startTurn，
     /// 必须先暂停并中断旧权限回合，再确认 CLI 已更新后续回合的沙盒。
-    async fn syncPreset(self: &Arc<Self>, sid: &str, preset: &str, requireAsk: bool) -> Result<(), AcpError> {
+    /// `strict` 时有线程收不紧就不切。
+    async fn syncPreset(self: &Arc<Self>, sid: &str, preset: &str, strict: bool) -> Result<(), AcpError> {
         // 空闲时卸下的会话先接回来：它的子代理线程可能还在内核里，权限要一起改。
         let apart = self.sessions.lock().get(sid).is_some_and(|sess| sess.parked && sess.preset != preset && !sess.agents.is_empty());
         if apart {
@@ -1800,10 +1828,10 @@ impl CodexHub {
             };
             match result {
                 Ok(true) => changed.push(thread),
-                // 联调来信和 Science 的逐项确认是启动前提，不能把沿用旧权限的线程当作已经收紧。
-                Ok(false) if requireAsk && self.sessions.lock().get(sid)
-                    .and_then(|sess| sess.agents.get(thread)).is_some_and(|agent| agent.exceeds(askPreset)) => {
-                    failure = Some(AcpError::conflict("ACP_PERMISSION_FIXED", "Codex 无法将已有子代理改为逐项确认，请使用新会话"));
+                // 联调来信、其他会话的消息和 Science 的逐项确认都以收紧为前提，不能把沿用旧权限的线程当作已经收紧。
+                Ok(false) if strict && self.sessions.lock().get(sid)
+                    .and_then(|sess| sess.agents.get(thread)).is_some_and(|agent| agent.exceeds(preset)) => {
+                    failure = Some(AcpError::conflict("ACP_PERMISSION_FIXED", "Codex 无法收紧已有子代理的权限，请使用新会话"));
                     break;
                 }
                 Ok(false) => {}
@@ -1841,8 +1869,7 @@ impl CodexHub {
                 return Err(AcpError::bad("ACP_CONFIG_FAILED", "无效的权限预设"));
             }
             if let Some(sess) = self.sessions.lock().get(sessionId) {
-                let working = sess.running || sess.starting || sess.goalActive() || sess.agentsOpen();
-                sess.scope.requireOwnerChoice(AskHold::engaged(sess.held.as_ref(), working))?;
+                sess.scope.requireOwnerChoice(sess.engaged())?;
             }
             self.syncPreset(sessionId, value, false).await?;
             if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
@@ -1922,9 +1949,9 @@ impl CodexHub {
         })
     }
 
-    /// 切换权限预设并告诉页面。调用方持有该会话的加载锁。
+    /// 临时降权与恢复时切换权限预设并告诉页面。调用方持有该会话的加载锁。
     async fn switchPreset(self: &Arc<Self>, sessionId: &str, preset: &str) -> Result<Vec<AcpConfigOption>, AcpError> {
-        self.syncPreset(sessionId, preset, preset == askPreset).await?;
+        self.syncPreset(sessionId, preset, true).await?;
         if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
             sess.preset = preset.to_owned();
         }
@@ -2015,7 +2042,7 @@ impl CodexHub {
         };
 
         let conn = self.ensureConnection(lane, Some(&dirStr)).await?;
-        let tainted = self.isSessionTainted(sessionId);
+        let tainted = self.sessionTainted(sessionId);
         let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted);
         let (sandbox, approvalPolicy, _) = presetToCodexPolicy(&forkPreset);
         let mut params = json!({
@@ -2126,7 +2153,7 @@ impl CodexHub {
         }
         let fresh = kept.is_none();
         let (grantId, mcpServers) =
-            kept.unwrap_or_else(|| self.issueToolkits(&directory, scope, self.isSessionTainted(sessionId)));
+            kept.unwrap_or_else(|| self.issueToolkits(&directory, scope, self.sessionTainted(sessionId)));
         let discard = || {
             if fresh {
                 self.revokeGrant(grantId.as_deref());
@@ -2180,13 +2207,18 @@ impl CodexHub {
                     sess.conn = Some(conn.clone());
                     sess.parked = false;
                     sess.toolkits = mcpServers;
-                    Ok(std::mem::replace(&mut sess.toolkitGrant, grantId))
+                    // 签发之后才被标记为读过不可信内容的，新授权也要补上。
+                    let marked = grantId.clone().filter(|_| sess.tainted);
+                    Ok((std::mem::replace(&mut sess.toolkitGrant, grantId), marked))
                 }
                 None => Err(grantId),
             }
         };
         match bound {
-            Ok(replaced) if fresh => self.revokeGrant(replaced.as_deref()),
+            Ok((replaced, marked)) if fresh => {
+                self.revokeGrant(replaced.as_deref());
+                self.taintGrant(marked.as_deref());
+            }
             Ok(_) => {}
             Err(orphaned) => {
                 self.revokeGrant(orphaned.as_deref());
@@ -2315,7 +2347,7 @@ impl CodexHub {
             }
             if let Some(hold) = sess.held.as_mut().filter(|hold| hold.arriving) {
                 if !req.exclusive {
-                    return Err(letterBusy());
+                    return Err(hold.busy());
                 }
                 hold.arriving = false;
             }
@@ -2769,7 +2801,7 @@ impl CodexHub {
         let Some(injector) = injector else {
             return (None, Vec::new());
         };
-        let opts = InjectOptions::new(&self.settings.lock(), scope, tainted);
+        let opts = InjectOptions::new(&self.settings.lock(), self.features().sessions, scope, tainted);
         if opts.isEmpty() {
             return (None, Vec::new());
         }
@@ -2803,7 +2835,7 @@ impl CodexHub {
         grant.is_some_and(|id| self.injector.lock().as_ref().is_some_and(|inj| inj.hasBotGrant(&id)))
     }
 
-    fn isSessionTainted(&self, sessionId: &str) -> bool {
+    pub(crate) fn sessionTainted(&self, sessionId: &str) -> bool {
         let Some((tainted, grant)) = self
             .sessions
             .lock()
@@ -2814,6 +2846,39 @@ impl CodexHub {
         };
         let injector = self.injector.lock().clone();
         tainted || matches!((grant, injector), (Some(grant), Some(injector)) if injector.tainted(&grant))
+    }
+
+    pub(crate) fn taintSession(&self, sessionId: &str) {
+        let grant = self.sessions.lock().get_mut(sessionId).and_then(|sess| {
+            sess.tainted = true;
+            sess.toolkitGrant.clone()
+        });
+        self.taintGrant(grant.as_deref());
+    }
+
+    fn taintGrant(&self, grantId: Option<&str>) {
+        if let (Some(grantId), Some(injector)) = (grantId, self.injector.lock().clone()) {
+            injector.taint(grantId);
+        }
+    }
+
+    pub(crate) fn sessionByGrant(&self, grantId: &str) -> Option<String> {
+        let sessions = self.sessions.lock();
+        sessions.values().find(|sess| sess.toolkitGrant.as_deref() == Some(grantId)).map(|sess| sess.sessionId.clone())
+    }
+
+    pub(crate) fn held(&self, sessionId: &str) -> bool {
+        self.sessions.lock().get(sessionId).is_some_and(|sess| sess.held.is_some())
+    }
+
+    pub(crate) fn accessLevel(&self, sessionId: &str) -> Option<AccessLevel> {
+        let sessions = self.sessions.lock();
+        let sess = sessions.get(sessionId)?;
+        // 锁定的那一轮已经结束、只等恢复：接着开始的回合按恢复后的算。
+        let restoring = sess.held.as_ref().filter(|_| sess.engaged().is_none());
+        let level = presetLevel(restoring.map_or(&sess.preset, |hold| &hold.previous));
+        // 回合中途调低了权限，正在跑的这一轮也还按开始时的执行：取两者中较高的。
+        Some(if sess.running { level.max(presetLevel(&sess.turnPreset)) } else { level })
     }
 
     pub(crate) fn guardLetter(&self, sessionId: &str, guard: Weak<dyn LetterGuard>) -> Option<String> {
@@ -2840,48 +2905,68 @@ impl CodexHub {
         self.sessions.lock().get(sessionId).map(|s| (s.directory.clone(), s.scope))
     }
 
+    pub(crate) fn title(&self, sessionId: &str) -> Option<String> {
+        self.sessions.lock().get(sessionId).map(|s| s.title.clone())
+    }
+
+    pub(crate) fn lastingId(&self, sessionId: &str) -> Option<String> {
+        self.sessions.lock().get(sessionId)?.threadId.clone().filter(|id| id != sessionId)
+    }
+
     pub(crate) fn remoteLease(&self, sessionId: &str) -> Option<String> {
         let grant = self.sessions.lock().get(sessionId)?.toolkitGrant.clone()?;
         let injector = self.injector.lock().clone()?;
         injector.remoteLease(&grant)
     }
 
-    /// 投递远端来信前切到逐项确认并锁定，返回这封来信的凭据，结束后交给 [`Self::releaseAsk`]。
-    /// 会话正忙、目标进行中或切不过去时报错，来信不投递。
-    pub(crate) async fn holdAsk(self: &Arc<Self>, sessionId: &str) -> Result<Uuid, AcpError> {
+    /// 投递远端来信或其他会话的消息前，把权限降到 `confirm` 并锁定，返回这一封的凭据，结束后交给 [`Self::releaseAsk`]。
+    /// 会话正忙、目标进行中、权限降不下来或切不过去时报错，不投递。
+    pub(crate) async fn hold(self: &Arc<Self>, sessionId: &str, confirm: Confirm) -> Result<Uuid, AcpError> {
         // 发送也要这把锁：切换期间主人发不出消息，来信不会撞上主人的回合。
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _guard = loadLock.lock().await;
-        let current = {
+        let hold = {
             let sessions = self.sessions.lock();
             let sess = sessions
                 .get(sessionId)
                 .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "未找到该 Codex 会话"))?;
             // 同一封来信可能投两次：前一次的回合还没开始时，后一次不能接过它的锁定。
             let arriving = sess.held.as_ref().is_some_and(|hold| hold.arriving);
-            if arriving || sess.running || sess.starting || sess.goalActive() || sess.agentsOpen() {
+            if arriving || sess.working() {
                 return Err(AcpError::conflict("ACP_TURN_RUNNING", "请等待当前回合结束"));
             }
+            // 「本会话允许」记在 Codex 里、撤不回。除了命令，还可能是额外的目录、网络和 MCP 工具，降到自动也照样有效。
             if sess.threadId.as_ref().is_some_and(|thread| self.standing.lock().contains(thread)) {
-                return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话里给过「本会话允许」，来信没法逐项确认，请换一个新会话接收"));
+                return Err(AcpError::conflict("ACP_PERMISSION_FIXED", match confirm {
+                    Confirm::Letter => "这个会话里给过「本会话允许」，来信没法逐项确认，请换一个新会话接收",
+                    _ => "这个会话里给过「本会话允许」，没法临时降低权限",
+                }));
             }
-            sess.preset.clone()
+            // 已经在后台跑的命令改不了权限，模型还能接着往里面输入。来信不查这一项（externalKernelDesign §4.2）。
+            if confirm != Confirm::Letter && (sess.inBackground() || !sess.commands.is_empty()) {
+                return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话有命令还在后台运行，没法临时降低权限"));
+            }
+            AskHold::next(sess.held.as_ref(), &sess.preset, confirm)
         };
         // 先备好线程：来信的主机限制按远程工具包的租约认，这一轮里不能再换授权。
-        self.ensureThread(sessionId).await?;
+        let (conn, thread) = self.ensureThread(sessionId).await?;
+        if confirm != Confirm::Letter {
+            // 做完的子代理留下的命令不在任务清单里，查不到，直接结束。
+            let agents: Vec<_> = self.sessions.lock().get(sessionId).map(|sess| sess.agents.keys().cloned().collect()).unwrap_or_default();
+            self.clearTerminals(&conn, sessionId, agents.iter().chain([&thread])).await;
+        }
         // 先切权限再锁定：切不过去时会话保持原样。
-        self.switchPreset(sessionId, askPreset).await.map(drop)?;
+        self.switchPreset(sessionId, heldPreset(hold.confirm)).await?;
         let mut sessions = self.sessions.lock();
         let sess = sessions
             .get_mut(sessionId)
             .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "未找到该 Codex 会话"))?;
-        let hold = AskHold::next(sess.held.as_ref(), &current);
         let letter = hold.letter;
         sess.held = Some(hold);
         Ok(letter)
     }
 
-    /// 来信引出的活动都停下后恢复原来的预设。还没停下或没恢复成功时报错，权限保持逐项确认，由调用方过会儿再试。
+    /// 来信或消息引出的活动都停下后恢复原来的预设。还没停下或没恢复成功时报错，权限保持锁定，由调用方过会儿再试。
     pub(crate) async fn releaseAsk(self: &Arc<Self>, sessionId: &str, letter: Uuid) -> Result<(), AcpError> {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _guard = loadLock.lock().await;
@@ -2890,8 +2975,7 @@ impl CodexHub {
             let Some(sess) = sessions.get_mut(sessionId) else {
                 return Ok(());
             };
-            // 有目标时 Codex 回合结束后还会自己接着做，子代理也还会来要授权。
-            let working = sess.running || sess.starting || sess.goalActive() || sess.agentsOpen();
+            let working = sess.working();
             let Some(hold) = sess.held.as_mut() else {
                 return Ok(());
             };
@@ -3434,7 +3518,7 @@ impl CodexHub {
         let asking = Asking {
             sessionId: &sessionId,
             requestId: &requestId,
-            tainted: self.isSessionTainted(&sessionId),
+            tainted: self.sessionTainted(&sessionId),
             agent: self.agentName(&sessionId, threadId),
         };
         let threadId = threadId.to_owned();
