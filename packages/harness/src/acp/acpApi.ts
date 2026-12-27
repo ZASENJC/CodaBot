@@ -4,6 +4,7 @@ import type {
   AcpPromptAttachment,
   AcpPromptResponse,
   AcpSessionDetail,
+  AcpSetConfigRequest,
   AcpSetConfigResponse,
   AcpSettingsUpdateRequest,
   AcpStatusResponse,
@@ -49,14 +50,14 @@ export function createAcpApi(vendor: AcpVendor) {
     createAcpSession: (directory: string) =>
       req<AcpSessionDetail>("POST", "/sessions/create", { directory }),
 
-    openAcpSession: (directory: string, sessionId: string, mode: "load" | "resume" = "load") =>
+    openAcpSession: (directory: string, sessionId: string, mode: "load" | "resume" | "draft" = "load") =>
       req<AcpSessionDetail>("POST", "/sessions/open", { directory, sessionId, mode }),
 
     closeAcpSession: (sessionId: string) =>
       req<{ ok: true }>("POST", "/sessions/close", { sessionId }),
 
-    setAcpConfigOption: (sessionId: string, configId: string, value: string) =>
-      req<AcpSetConfigResponse>("POST", sessionPath(sessionId, "config"), { configId, value }),
+    setAcpConfigOption: (sessionId: string, change: AcpSetConfigRequest) =>
+      req<AcpSetConfigResponse>("POST", sessionPath(sessionId, "config"), change),
 
     // 让后端重算该会话的模型目录（`dsh` / `codex` 的 Coda 模型随登录与供应商变化）；结果经 `acp.session.updated` 推回，不支持时返回 404。
     refreshAcpModels: (sessionId: string) =>

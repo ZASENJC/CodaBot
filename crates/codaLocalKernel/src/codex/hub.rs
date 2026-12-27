@@ -224,6 +224,8 @@ struct SessionState {
     title: String,
     /// 草稿被主人改过名，线程建立时写给 Codex。
     named: bool,
+    /// 由桌面 Harness 创建的草稿，手机接力的草稿不能套用桌面工程权限。
+    desktopDraft: bool,
     running: bool,
     /// `thread/start` / `thread/resume` / `turn/start` 正在发起期间的并发互斥标记。
     starting: bool,
@@ -304,6 +306,7 @@ impl SessionState {
             scope,
             title: String::new(),
             named: false,
+            desktopDraft: false,
             running: false,
             starting: false,
             activeTurnId: None,
@@ -450,6 +453,8 @@ pub struct CodexHub {
     botLane: Option<Lane>,
     previewExit: Mutex<Option<tokio::task::JoinHandle<()>>>,
     settings: Mutex<AcpSettings>,
+    /// 本次运行中，主人明确同意新建会话沿用完全访问的 Harness 工程。只认宿主校验后的规范目录。
+    fullAccessDirectories: Mutex<HashSet<String>>,
     meta: Mutex<CodexMeta>,
     conns: Mutex<HashMap<(Lane, String), PoolEntry>>,
     connectLock: tokio::sync::Mutex<()>,
@@ -504,6 +509,7 @@ impl CodexHub {
             botLane,
             previewExit: Mutex::new(None),
             settings: Mutex::new(settings),
+            fullAccessDirectories: Mutex::default(),
             meta: Mutex::new(CodexMeta::default()),
             conns: Mutex::new(HashMap::new()),
             connectLock: tokio::sync::Mutex::new(()),
@@ -653,7 +659,7 @@ impl CodexHub {
         }
     }
 
-    /// 新建、载入或分叉会话时用的权限预设：Science 会话按主人在 Science 里的选择；Harness 会话用记住的预设，从不自动用完全访问。
+    /// 载入和分叉使用普通预设。只有新建 Harness 草稿时才另查本工程的完全访问选择。
     fn initialPreset(&self, scope: SessionScope) -> String {
         match scope.fixed(false) {
             Some(Confirm::Full) => return fullAccessPreset.to_owned(),
@@ -665,6 +671,14 @@ impl CodexHub {
             remembered
         } else {
             defaultPreset.to_owned()
+        }
+    }
+
+    fn draftPreset(&self, scope: SessionScope, directory: &str) -> String {
+        if !scope.isScience() && self.botLane.is_none() && self.fullAccessDirectories.lock().contains(directory) {
+            fullAccessPreset.to_owned()
+        } else {
+            self.initialPreset(scope)
         }
     }
 
@@ -1157,6 +1171,7 @@ impl CodexHub {
         };
 
         if restart {
+            self.fullAccessDirectories.lock().clear();
             self.disconnectAll().await;
             let _ = self.probeBinary().await;
         }
@@ -1207,6 +1222,7 @@ impl CodexHub {
         conn.request("account/logout", json!({}), Some(rpcTimeout))
             .await
             .map_err(|err| mapRpcError("ACP_LOGOUT_FAILED", err))?;
+        self.fullAccessDirectories.lock().clear();
         *self.usageCache.lock() = None;
         self.refreshNativeMetadata(&conn).await;
         let status = self.buildStatus(self.hasAnyAlive());
@@ -1386,6 +1402,7 @@ impl CodexHub {
     pub async fn createSession(
         self: &Arc<Self>,
         req: AcpCreateSessionRequest,
+        desktopDraft: bool,
     ) -> Result<AcpSessionDetail, AcpError> {
         let canonical = validateCodingDirectory(&req.directory).map_err(mapDirError)?;
         let dirStr = canonical.to_string_lossy().into_owned();
@@ -1403,12 +1420,17 @@ impl CodexHub {
         let defaultEffort = defaultEffortForModel(&meta.nativeModels, &codaCatalog, &defaultModel)
             .unwrap_or_default();
         let scope = req.scope;
-        let preset = self.initialPreset(scope);
+        let preset = if desktopDraft {
+            self.draftPreset(scope, &dirStr)
+        } else {
+            self.initialPreset(scope)
+        };
 
         // 延迟草稿：尚未发送首条消息前不调 `thread/start`，避免在 `~/.codex/sessions` 留下空线程，
         // 同时允许用户在发送前自由切换 Coda 模型与 Codex 原生模型。
         let sessionId = format!("draft-{}", Uuid::new_v4().simple());
         let state = SessionState {
+            desktopDraft,
             modelValue: defaultModel,
             effortValue: defaultEffort,
             skills,
@@ -1471,6 +1493,12 @@ impl CodexHub {
             if let Some(existing) = sessions.get_mut(sessionId) {
                 if !pathsEqual(&existing.directory, &dirStr) {
                     return Err(AcpError::bad("ACP_SESSION_INVALID", "该 Codex 会话不属于当前工程"));
+                }
+                // 新建可能复用进入工程时预建的草稿。只在尚未绑定线程、没有工作或来信时对齐权限。
+                if req.mode.as_deref() == Some("draft") && existing.desktopDraft
+                    && existing.threadId.is_none() && existing.settled() && existing.messages.is_empty()
+                {
+                    existing.preset = self.draftPreset(scope, &existing.directory);
                 }
                 existing.touched = Instant::now();
                 if existing.threadId.is_none()
@@ -1803,12 +1831,21 @@ impl CodexHub {
                 let working = sess.running || sess.starting || sess.goalActive() || sess.agentsOpen();
                 sess.scope.requireOwnerChoice(AskHold::engaged(sess.held.as_ref(), working))?;
             }
-            let configOptions = self.switchPreset(sessionId, value).await?;
+            self.syncPreset(sessionId, value).await?;
             if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
                 // 主人自己选过，就不再恢复来信之前的权限。
                 sess.held = None;
+                sess.preset = value.to_owned();
+                if req.forNewSessions && self.botLane.is_none() && !sess.scope.isScience() {
+                    let mut directories = self.fullAccessDirectories.lock();
+                    if value == fullAccessPreset {
+                        directories.insert(sess.directory.clone());
+                    } else {
+                        directories.remove(&sess.directory);
+                    }
+                }
             }
-            return Ok(AcpSetConfigResponse { configOptions });
+            return Ok(AcpSetConfigResponse { configOptions: self.announceConfig(sessionId) });
         }
         let meta = self.meta.lock().clone();
 

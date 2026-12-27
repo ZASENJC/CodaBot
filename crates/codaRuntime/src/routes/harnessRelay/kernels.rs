@@ -488,7 +488,8 @@ pub(super) async fn handle(
             {
                 return Err(denied());
             }
-            hub.setConfigOption(id, AcpSetConfigRequest { configId, value })
+            // 手机接管只授权当前会话，不能改动电脑端后续新会话的权限。
+            hub.setConfigOption(id, AcpSetConfigRequest { configId, value, forNewSessions: false })
                 .await
                 .map_err(acpFail)?;
             let (detail, limited) = snapshot(hub, &directory, id)?;

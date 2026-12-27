@@ -201,7 +201,18 @@ impl KernelHub {
     ) -> Result<api::AcpSessionDetail, AcpError> {
         match self {
             Self::Acp(h) => h.createSession(req).await,
-            Self::Codex(h) => h.createSession(req).await,
+            Self::Codex(h) => h.createSession(req, false).await,
+        }
+    }
+
+    /// 只有电脑端 Harness 主动新建的对话使用电脑上确认的工程权限。
+    pub async fn createDesktopDraft(
+        &self,
+        req: api::AcpCreateSessionRequest,
+    ) -> Result<api::AcpSessionDetail, AcpError> {
+        match self {
+            Self::Codex(h) => h.createSession(req, true).await,
+            Self::Acp(h) => h.createSession(req).await,
         }
     }
 

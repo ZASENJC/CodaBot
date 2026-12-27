@@ -385,7 +385,7 @@ impl CodexHub {
         match &action {
             A::Plan { active } => {
                 let value = if *active { "plan" } else { "default" }.to_owned();
-                let change = AcpSetConfigRequest { configId: "collaborationMode".to_owned(), value };
+                let change = AcpSetConfigRequest { configId: "collaborationMode".to_owned(), value, forNewSessions: false };
                 self.setConfigOption(sid, change).await?;
                 return Ok(KernelActionResult::default());
             }

@@ -1380,10 +1380,11 @@ export function createAcpSessionStore(options: {
   function loadSession(
     directory: string,
     sessionId: string,
-    opts: { force?: boolean; quiet?: boolean } = {},
+    opts: { force?: boolean; quiet?: boolean; draft?: boolean } = {},
   ): Promise<AcpSessionDetail | null> {
     const pending = loads.get(sessionId);
-    if (pending) {
+    // 新建复用草稿时必须重新读取工程权限，不能合并到先前的普通载入。
+    if (pending && !opts.draft) {
       if (opts.force) pending.watch.resync = true;
       return pending.task;
     }
@@ -1392,7 +1393,7 @@ export function createAcpSessionStore(options: {
     const current = () => loads.get(sessionId)?.watch === watch;
     const task = (async () => {
       try {
-        const detail = await api.openAcpSession(directory, sessionId, "load");
+        const detail = await api.openAcpSession(directory, sessionId, opts.draft ? "draft" : "load");
         if (!current()) return null;
         startError.value = "";
         const applied = applySnapshot(detail, epoch, Boolean(opts.force), watch);
@@ -1439,7 +1440,7 @@ export function createAcpSessionStore(options: {
   async function openSession(
     directory: string,
     sessionId: string,
-    opts: { force?: boolean; quiet?: boolean } = {},
+    opts: { force?: boolean; quiet?: boolean; draft?: boolean } = {},
   ): Promise<AcpSessionDetail | null> {
     start();
     const previous = activeSessionId.value;
@@ -1453,7 +1454,7 @@ export function createAcpSessionStore(options: {
         activeSessionId.value = openSessions[previous]?.directory === directory ? previous : "";
         return null;
       }
-      markDraft(sessionId, false);
+      if (!opts.draft || detail.messages.length || detail.running) markDraft(sessionId, false);
       return detail;
     } finally {
       if (mine === selection) loadingSession.value = false;
@@ -1529,7 +1530,7 @@ export function createAcpSessionStore(options: {
     sessionId: string,
     configId: string,
     value: string,
-    opts: { remember?: boolean; quiet?: boolean } = {},
+    opts: { remember?: boolean; quiet?: boolean; forNewSessions?: boolean } = {},
   ): Promise<boolean> {
     const detail = openSessions[sessionId];
     const opt = detail?.configOptions.find(item => item.id === configId);
@@ -1539,7 +1540,7 @@ export function createAcpSessionStore(options: {
     // 主人亲手选过，首条提示词前不再用记住的值覆盖。
     if (remember && opt && (isModelOption(opt) || isEffortOption(opt))) memoryApplied.add(sessionId);
     try {
-      const res = await api.setAcpConfigOption(sessionId, configId, value);
+      const res = await api.setAcpConfigOption(sessionId, { configId, value, forNewSessions: opts.forNewSessions });
       const current = openSessions[sessionId];
       if (current) current.configOptions = res.configOptions;
       if (remember && opt && current && (isModelOption(opt) || isEffortOption(opt))) rememberChoice(sessionId);

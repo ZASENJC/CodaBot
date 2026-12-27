@@ -421,6 +421,9 @@ pub struct AcpCloseSessionRequest {
 pub struct AcpSetConfigRequest {
     pub configId: String,
     pub value: String,
+    /// 本机 Codex 完全访问的确认范围。旧客户端只确认了本会话。
+    #[serde(default)]
+    pub forNewSessions: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
