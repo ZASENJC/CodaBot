@@ -42,7 +42,7 @@
 | `M-D11` | 显式同步 + 隐式异步双通道与防双写（M4） | 用户明确要求“记住 / 忘掉 / 改称呼”时仍由主对话同步调用 `memory` 工具落盘并即时确认；日常隐式偏好与事实交给旁路异步处理。防双写以切片中标注主模型已写入记录为主防线，另由 M4b **新增**旁路落盘前的向量新颖度拦截（锁外算向量、加锁后比对 `≥ 0.92`）；无向量时只有现行同作用域原文完全相同去重 | §4.4.2 |
 | `M-D12` | 单一触发与按会话游标（M4） | 只保留一种触发：会话空闲满 3 分钟或未提取回合数达到 6（首期固定，不开放设置项），同会话单飞；游标按会话文件存入 `memory.db` 独立表 `extractionCursors`（不放按作用域成行的 `sessionDigests`）；游标不在当前分支上时重置到当前叶子；只有 `applyExtraction` 返回 `Applied` 才推进游标，模型失败与 `Skipped`（租约失效、`generation` 变化等）都保留游标待下次触发；污点回合直接推过游标 | §3.3、§4.4.2 |
 | `M-D13` | 独立日常提取模型与零感知降级（M4） | 新增 `settings.memory.extractorModelId`（独立于 `consolidationModelId`）；留空时旁路不启动、压缩提取 100% 保持现行行为；配置后压缩提取也改用它并**降级**（不产 S、S 条目只读）；主会话用离线自定义模型而提取模型在线时，旁路跳过（不设放行开关），压缩提取回退主会话模型并保持现行语义 | §4.4.1、§4.4.4、§6.1 |
-| `M-D14` | 多端与受限连接边界（M4） | 在桌面 Coda Bot 与 Harness 主人交互回合及原生 iOS 本机主人单聊启用；群聊（服从 `M-D1`）、Science（后续单议）、例行任务与转达、受限配对设备与 Android 不启用；同账号接力回合遇 `custom:` 提取模型只跳过、不改路由；工具结果与宿主生成的续跑提示不进切片，带污点的回合不进旁路；含真实密钥形态的条目整条丢弃（专用规则，不复用外传闸门的指纹判定） | §4.4.2、§4.4.3、§4.4.4 |
+| `M-D14` | 多端与受限连接边界（M4） | 在桌面 Coda Bot 与 Work 主人交互回合及原生 iOS 本机主人单聊启用；群聊（服从 `M-D1`）、Harness 与 Science（后续单议）、例行任务与转达、受限配对设备与 Android 不启用；同账号接力回合遇 `custom:` 提取模型只跳过、不改路由；工具结果与宿主生成的续跑提示不进切片，带污点的回合不进旁路；含真实密钥形态的条目整条丢弃（专用规则，不复用外传闸门的指纹判定） | §4.4.2、§4.4.3、§4.4.4 |
 
 ---
 
@@ -203,10 +203,10 @@ R(t) = S_0 \cdot \exp\!\left(-\frac{\Delta t}{\tau \cdot (1 + 0.5 \ln(1 + \text{
 1. **Coda Bot 与 Coda Harness（共用 `<data>/memories/{memory.db, ephemeral.db}`，双向互通）**：
    - **Coda Bot** 单会话作用域为 `agent:<botFile>`，档案位于 `<botHome>/cd-<uuid>/.memory/MEMORY.md`。
    - **Coda Harness** 按规范化目录派生稳定作用域 `workspace:<wsId>`，档案直接位于工程目录 `<workspace>/.memory/MEMORY.md`（沉淀技能位于 `<workspace>/.memory/skill/<slug>/SKILL.md`）；若工程处于 Git 仓库、linked worktree 或 submodule 中，经双向工作树关联校验后将 `/.memory/` 写入公共 `$GIT_COMMON_DIR/info/exclude`（默认不追踪，且绝不改动用户仓库的 `.gitignore`）。
-   - **跨会话与跨工作区检索**：`memory` 工具 `search` 在 Bot 与 Harness 中默认开启 `crossSession`（检索 `全局共享 owner ∪ 当前会话/工作区 self ∪ 所有存活 Bot 会话的高熵层（agent:*） ∪ 所有已登记 Harness 工程的高熵层（workspace:*） ∪ sessionDigests L0 摘要与沉淀 SKILL.md ∪ 当前作用域未过期临时层`），返回结果清晰标注来源（如 `跨会话「...」`、`跨工作区「...」`）。
+   - **跨会话与跨工作区检索**：`memory` 工具 `search` 在 Bot 与 Work 中默认开启 `crossSession`（检索 `全局共享 owner ∪ 当前会话/工作区 self ∪ 所有存活 Bot 会话的高熵层（agent:*） ∪ 所有已登记 Harness 工程的高熵层（workspace:*） ∪ sessionDigests L0 摘要与沉淀 SKILL.md ∪ 当前作用域未过期临时层`），返回结果清晰标注来源（如 `跨会话「...」`、`跨工作区「...」`）。Harness 的本机内核会话经 `coda-memory` 只读写当前工程，不跨会话检索（[工程记忆](./externalKernelDesign.md#44-工程记忆)）。
 2. **Coda for Science（一论文一独立库，严格垂直隔离）**：
    - 每个论文工作区由 `DesktopHost::scienceMemoryStore` 在 `<paperWorkspace>/.coda/science/memories/{memory.db, ephemeral.db}` 打开完全独立的 `MemoryStore` 实例（仅继承全局记忆开关、向量模型与整理模型配置），档案与沉淀技能隔离位于 `<paperWorkspace>/.coda/science/memories/MEMORY.md` 与 `.coda/science/memories/skill/`（处于 Git 仓库时自动写入公共 `$GIT_COMMON_DIR/info/exclude`，迁移保留旧版 `botFile: __science__` 原件期间同时排除 `/.memory/MEMORY.md` 与 `/.memory/skill/`；与 Harness 的 `.memory/` 物理隔离，且 Harness 禁止登记或导入论文工作区档案）。
-   - 作用域锁定为单一 `science:workspace` 且强制关闭 `crossSession`：**绝不读取也不写入个人全局记忆库（`owner` / `memory.md`），不同论文工作区之间物理零共享**；单模型研讨（`/api/science/chat/stream`）与异构圆桌（`/api/science/roundtable/start`）自动注入本课题 L0 摘要与 S 级锁定结论，单模型研讨挂载同一内置 `memory` 工具。
+   - 作用域锁定为单一 `science:workspace` 且强制关闭 `crossSession`：**绝不读取也不写入个人全局记忆库（`owner` / `memory.md`），不同论文工作区之间物理零共享**；单聊（`/api/science/chat/stream`）与异构圆桌（`/api/science/roundtable/start`）自动注入本课题 L0 摘要与 S 级锁定结论，单聊经 `coda-memory` 使用同一内置 `memory` 工具。
 3. **删除 Bot 会话时的遗产收口（合并进单一删除确认弹窗，零双重弹窗）**：
    - 新增预览接口 `GET /api/bot/removePreview?file=<botFile>`（批量删除时支持传 `files` 数组汇总）：统计该会话名下的 **S 级最高熵记忆列表**（用户明确要求记住 + 手动星标）以及 `cd-<uuid>/skill/` 下沉淀的技能包。
    - 改造 `botMode.vue`（及移动端删除入口）确认弹窗为统一组件 `botRemoveDialog.vue`：
@@ -249,7 +249,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
 1. **显式同步 + 隐式异步双通道（`M-D11`）**：
    - 用户当面提出「记住 / 别再犯 / 忘掉 / 改称呼」时，仍由主对话模型同步调用 `memory` 工具，落盘后再回复确认；
    - 日常对话中自然流露的偏好、项目事实、近期背景与改口信息，交给旁路在后台提取，主回复不受影响。
-2. **登记**：只有 `OutputHost.extraction` 已装配（`desktop/execution.rs` 中 `resource.memory` 有值）的主人交互回合，在回合结束时登记为待提取；不满足 §4.4.4 启用范围的回合不登记。回合中出现过污点（`approval` 回合状态 `tainted`，见 `approval/guard.rs` 的污点来源；含由 `InitialTurnGuard::remoteOrigin()` 从第一步起带污点的远程联调来信回合，登记时以审批护栏状态与分支内工具结果扫描取或）时，该回合不进旁路，并把游标直接推到该回合末尾（该回合之前尚未提取的回合随之放弃，由压缩提取兜底）。登记之外，切片构建时按分支内工具结果行再判一次污点（与审批护栏同一判定 `approval::remoteTaintedRow`），读过污点来源的回合整轮丢弃、不进切片也不作前文锚点，覆盖功能关闭期间未登记、或污点推进因失效未执行的回合。会话目标续跑轮（`sessionGoal`）与分叉子回合（`subagentFork`）按各自设计不装配 `OutputHost.extraction`，自然不登记、不计入回合阈值。
+2. **登记**：只有 `OutputHost.extraction` 已装配（`desktop/execution.rs` 中 `resource.memory` 有值）的主人交互回合，在回合结束时登记为待提取；不满足 §4.4.4 启用范围的回合不登记。回合中出现过污点（`approval` 回合状态 `tainted`，见 `approval/guard.rs` 的污点来源；登记时以审批护栏状态与分支内工具结果扫描取或）时，该回合不进旁路，并把游标直接推到该回合末尾（该回合之前尚未提取的回合随之放弃，由压缩提取兜底）。登记之外，切片构建时按分支内工具结果行再判一次污点（与审批护栏同一判定 `approval::remoteTaintedRow`），读过污点来源的回合整轮丢弃、不进切片也不作前文锚点，覆盖功能关闭期间未登记、或污点推进因失效未执行的回合。会话目标续跑轮（`sessionGoal`）与分叉子回合（`subagentFork`）按各自设计不装配 `OutputHost.extraction`，自然不登记、不计入回合阈值。
 3. **单一触发（`M-D12`）**：回合结束后若未提取回合数达到 6 立即触发；否则为该会话（重新）设一个 3 分钟空闲延时，期间有新回合开始即取消，到点触发。两项参数首期固定，不开放设置项。同一会话单飞，运行中到达的新回合留给下一批。**不设**「切换会话」与「关闭窗口前收尾」触发：页面断开后回复照常继续，进程退出时未执行的批次直接丢弃，游标未推进，下次触发时自然补上（受切片上限约束只取最近内容）。
 4. **游标（`extractionCursors`，见 §3.3）**：
    - 不放在 `sessionDigests`：该表虽以 `botFile` 为主键，实际按作用域成行（`store.rs` 的 `markDirtyForScope` 把 `workspace:*` 整个工作区写成一行，`owner` 与 `science:workspace` 分别写成 `__shared__` 与 `__science__`），Harness 同一工作区多个会话共用一行必然串位；
@@ -292,10 +292,10 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
 
 #### 4.4.4 多端边界、离线模型与成本（`M-D13`、`M-D14`）
 
-- **启用范围**：在桌面 Coda Bot 与 Coda Harness 的主人交互回合（本机主人与同账号接力）和原生 iOS 主人单聊启用，作用域按现行 `memoryAccess()`。
+- **启用范围**：在桌面 Coda Bot 与 Work 的主人交互回合（本机主人与同账号接力）和原生 iOS 主人单聊启用，作用域按现行 `memoryAccess()`。
 - **不启用**：
   - 群聊（`room:*` 与外部连接器群）：服从 `M-D1`，群聊不在本次改造范围；
-  - Coda for Science：研讨走 `routes/science/chat.rs` 的独立链路，不经 `OutputHost` 的压缩提取，也没有隐式提取；是否接入及其游标载体后续单议；
+  - Coda Harness 与 Coda for Science：外部内核会话与圆桌都不经 `OutputHost`，没有压缩提取和隐式提取，记忆只经 `coda-memory` 由内核写入；是否接入及其游标载体后续单议；
   - 例行任务与转达（无主人在场）、受限配对设备（本就没有记忆写入）、Android。
 - **离线自定义模型**：
   - 设置保存：`extractorModelId` 加入 `routes/settings/mod.rs` 中「远端连接不能新选择本机离线自定义模型」的字段清单（与 `memory.embeddingModelId`、`memory.consolidationModelId` 同列），接力保存新选 `custom:` 时返回 `403`；

@@ -393,7 +393,6 @@ impl MemberCatalog {
                 standing: None,
                 initialGuard: tools.initialGuard,
                 goal: None,
-                services: None,
                 extraHostTools: tools.extraHostTools,
             },
             request.cancel,

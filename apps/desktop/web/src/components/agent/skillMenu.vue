@@ -1,14 +1,14 @@
 <template>
   <div v-click-outside:[editor]="closeMenu" class="skillMenu" @keydown.capture="handleKeydown">
-    <actionButton v-if="!hideTrigger" class="skillButton" iconOnly compactTouch :disabled="disabled" :aria-expanded="visible" :aria-controls="listId" aria-label="选择技能" title="选择技能" @click="visible ? closeMenu() : buttonVisible = true"><icon-book :size="16" aria-hidden="true" /></actionButton>
+    <actionButton class="skillButton" iconOnly compactTouch :disabled="disabled" :aria-expanded="visible" :aria-controls="listId" aria-label="选择技能" title="选择技能" @click="visible ? closeMenu() : buttonVisible = true"><icon-book :size="16" aria-hidden="true" /></actionButton>
     <div v-if="visible" class="skillPopup">
       <div class="skillScroll">
-        <div :id="listId" class="skillList" role="listbox" :aria-label="actions?.length ? '会话指令与技能' : '技能指令'">
+        <div :id="listId" class="skillList" role="listbox" aria-label="技能指令">
           <button v-for="(item, index) in items" :id="`${listId}-${index}`" :key="item.key" class="skillItem" :class="{ active: index === activeIndex }" type="button" role="option" :aria-selected="index === activeIndex" @mouseenter="activeIndex = index" @focus="activeIndex = index" @mousedown.prevent @click="selectItem(item)">
-            <span class="skillName"><icon-book :size="15" />{{ item.label }}<small v-if="item.action" class="skillDescription">桌面操作</small></span>
+            <span class="skillName"><icon-book :size="15" />{{ item.label }}</span>
             <span class="skillDescription">{{ item.description }}</span>
           </button>
-          <div v-if="loading || loadError || !items.length" class="skillStatus" role="status">{{ loading ? "正在加载技能…" : loadError || (skills.length || actions?.length ? "没有匹配项" : "暂无可用技能") }}</div>
+          <div v-if="loading || loadError || !items.length" class="skillStatus" role="status">{{ loading ? "正在加载技能…" : loadError || (skills.length ? "没有匹配项" : "暂无可用技能") }}</div>
         </div>
       </div>
     </div>
@@ -17,14 +17,13 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from "vue";
-import type { SlashActionItem } from "@coda/contracts/agent/types";
 import axios from "axios";
 import { IconBook } from "@tabler/icons-vue";
 import { vClickOutside } from "@/lib/clickOutside";
 import actionButton from "@/components/ui/actionButton.vue";
 
-const props = defineProps<{ directory?: string; active: boolean; disabled: boolean; query?: string; editor?: HTMLElement; hideTrigger?: boolean; actions?: readonly SlashActionItem[] }>();
-const emit = defineEmits<{ select: [name: string]; action: [item: SlashActionItem]; dismiss: [] }>();
+const props = defineProps<{ directory?: string; active: boolean; disabled: boolean; query?: string; editor?: HTMLElement; }>();
+const emit = defineEmits<{ select: [name: string]; dismiss: [] }>();
 const listId = useId();
 const buttonVisible = ref(false);
 const visible = computed(() => props.active && !props.disabled && (buttonVisible.value || props.query !== undefined));
@@ -32,22 +31,13 @@ const skills = ref<{ name: string; description: string }[]>([]);
 const loading = ref(false);
 const loadError = ref("");
 const activeIndex = ref(0);
-type MenuItem = { key: string; name: string; label: string; description: string; action?: SlashActionItem };
+type MenuItem = { key: string; name: string; label: string; description: string };
 const items = computed<MenuItem[]>(() => {
   const query = (props.query ?? "").toLowerCase();
-  const actions = (props.actions ?? [])
-    .filter(item => `${item.name} ${item.title} ${item.description} ${item.keywords}`.toLowerCase().includes(query))
-    .map(action => ({ key: `action:${action.name}`, name: action.name, label: `/${action.name}`, description: action.title, action }));
-  const matches = skills.value
+  return skills.value
     .filter(skill => `skill:${skill.name} ${skill.description}`.toLowerCase().includes(query))
     .map(skill => ({ key: `skill:${skill.name}`, name: skill.name, label: `/skill:${skill.name}`, description: skill.description }));
-  return [...actions, ...matches];
 });
-
-function openMenu() {
-  if (props.disabled || !props.active) return;
-  buttonVisible.value = true;
-}
 
 function closeMenu() {
   if (!buttonVisible.value && props.query === undefined) return;
@@ -56,8 +46,7 @@ function closeMenu() {
 }
 
 function selectItem(item: MenuItem) {
-  if (item.action) emit("action", item.action);
-  else emit("select", item.name);
+  emit("select", item.name);
   closeMenu();
 }
 
@@ -116,7 +105,7 @@ watch([visible, () => props.directory], async ([open, directory], _previous, onC
   }
 });
 
-defineExpose({ handleKeydown, openMenu, closeMenu });
+defineExpose({ handleKeydown, closeMenu });
 </script>
 
 <style lang="scss" scoped>

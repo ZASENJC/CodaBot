@@ -246,7 +246,7 @@ impl LinkHost for RuntimeLinkHost {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             use crate::shell::StreamEnd;
-            let _slot = match crate::shell::services::reserveExternal() {
+            let _slot = match crate::shell::reserveStream() {
                 Ok(slot) => slot,
                 Err(message) => return LinkRunOutcome::Failed(message),
             };

@@ -6,7 +6,7 @@
     :state="rowState"
     :streaming="busy && msg.id === lastId"
     :turn="turns[index]"
-    :agentStates="agentStatesOf"
+    :openSteps="isShellOutput(index)"
     :directory="directory"
     :remoteFiles="remoteFiles"
     :capabilities="capabilities"
@@ -39,12 +39,12 @@
 <script setup lang="ts">
 // 会话消息列表（设计 harnessTermViewDesign §6.4）：用户气泡、正文、思考、工具与执行时间线同一种行，`agy` 与 CC 内核共用；
 // CC 会话记录另有分界、提示与打断（`note`）、排队送达（`queued`）、图片数（`images`）与斜杠命令（`command`）。
-// 每条消息由 `messageRow` 各自渲染，这里只算跨消息的信息（最后一条、可分支的一条、各回合与 `codex` 子代理的状态、浏览器画面归属）并保管展开状态。
+// 每条消息由 `messageRow` 各自渲染，这里只算跨消息的信息（最后一条、可分支的一条、各回合的状态、浏览器画面归属）并保管展开状态。
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useHost } from "../host";
 import { browserToolsOf, readBrowserSessionHint, type BrowserPreviewTool } from "./browserTools";
 import messageRow, { type MessageRowCapabilities, type MessageRowState } from "./messageRow.vue";
-import { codexAgentStates, turnPhases, type RowMessage, type TurnMarks } from "./toolMeta";
+import { turnPhases, type RowMessage, type TurnMarks } from "./toolMeta";
 
 export type { MessageRowCapabilities } from "./messageRow.vue";
 
@@ -70,6 +70,12 @@ const props = defineProps<{
   deletingId?: string;
 }>();
 
+/** 主人自己用 `!` 跑的命令：要看的就是输出。 */
+function isShellOutput(index: number): boolean {
+  const asked = props.messages[index - 1];
+  return props.messages[index]?.role === "assistant" && asked?.role === "user" && !asked.command && Boolean(asked.text?.startsWith("! "));
+}
+
 const emit = defineEmits<{
   rewrite: [msg: RowMessage];
   rewind: [msg: RowMessage];
@@ -90,8 +96,6 @@ function openImagePreview(payload: { src: string; title: string }) {
 
 const lastId = computed(() => props.messages.at(-1)?.id);
 const turns = computed(() => turnPhases(props.messages, props.busy, props.turnMarks));
-const agentStates = computed(() => codexAgentStates(props.messages, turns.value));
-const agentStatesOf = () => agentStates.value;
 
 const latestNonNoteId = computed(() => {
   for (let i = props.messages.length - 1; i >= 0; i -= 1) {
@@ -117,7 +121,7 @@ const browserLinks = computed(() => {
   for (const msg of props.messages) {
     if (msg.role !== "assistant" || msg.note) continue;
     lastAssistantId = msg.id;
-    if (msg.parts?.some(part => part.type === "tool" && /(?:^|__)(?:invoke_subagent|subAgent|Agent|Task)$/i.test(part.tool.name))) {
+    if (msg.parts?.some(part => part.type === "tool" && /(?:^|__)(?:invoke_subagent|subagent(?:_fork)?|spawnAgent|Agent|Task)$/i.test(part.tool.name))) {
       lastSubagentId = msg.id;
     }
     const tools = browserToolsOf(msg);

@@ -23,9 +23,6 @@ impl ToolEffect {
 
 #[async_trait]
 pub trait ApprovedExecutor: Send + Sync {
-    fn fileSearch(&self, _name: &str) -> Option<FileSearch> {
-        None
-    }
     fn effect(&self, _name: &str) -> ToolEffect {
         ToolEffect::External
     }
@@ -48,7 +45,6 @@ struct Entry {
     definition: e::ToolDefinition,
     validator: Arc<jsonschema::Validator>,
     executor: Arc<dyn ApprovedExecutor>,
-    trustedFiles: bool,
 }
 pub struct DriverTools {
     pub revision: u64,
@@ -62,14 +58,6 @@ impl DriverTools {
         }
     }
     pub fn insert(&mut self, descriptor: Value, executor: Arc<dyn ApprovedExecutor>) -> Result<()> {
-        self.insertBound(descriptor, executor, false)
-    }
-    pub(crate) fn insertBound(
-        &mut self,
-        descriptor: Value,
-        executor: Arc<dyn ApprovedExecutor>,
-        trustedFiles: bool,
-    ) -> Result<()> {
         let mut definition: e::ToolDefinition = serde_json::from_value(descriptor.clone())?;
         // 契约的 KernelRecord 用 HashMap 存参数。只稳定模型副本的根键，保留 properties 顺序。
         definition.parameters.sort_keys();
@@ -90,7 +78,6 @@ impl DriverTools {
             definition,
             validator,
             executor,
-            trustedFiles,
         });
         Ok(())
     }
@@ -103,7 +90,7 @@ impl DriverTools {
     }
 
     /// 本机外部内核使用同一份注册、Schema、权限票据和真实执行器。
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) async fn moduleCall(
         &self,
         approval: &TurnApproval,
@@ -225,7 +212,6 @@ type BoundTool = (
     ToolCall,
     Arc<dyn ApprovedExecutor>,
     Arc<jsonschema::Validator>,
-    bool,
 );
 pub(super) struct Callbacks {
     pub(super) history: std::sync::OnceLock<history::WeakHistory>,
@@ -282,50 +268,7 @@ impl Callbacks {
             },
             tool.executor.clone(),
             tool.validator.clone(),
-            tool.trustedFiles,
         ))
-    }
-
-    fn readPair(
-        &self,
-        first: &e::Invocation,
-        second: &e::Invocation,
-    ) -> Result<[(ToolCall, FileSearch); 2]> {
-        ensure!(
-            !self.single
-                && self.host.allowReadPair()
-                && !self.approval.isTainted()
-                && first.call.id != second.call.id,
-            "TOOL_PAIR_UNAVAILABLE"
-        );
-        self.history()?.checkRecovery()?;
-        let candidate = |invocation, isSecond| -> Result<_> {
-            let (call, executor, validator, trusted) = self.lookup(invocation)?;
-            ensure!(
-                trusted
-                    && matches!(call.name.as_str(), "glob" | "grep")
-                    && executor.effect(&call.name) == ToolEffect::ReadOnly
-                    && validator.is_valid(&call.params),
-                "TOOL_PAIR_UNAVAILABLE"
-            );
-            let search = executor
-                .fileSearch(&call.name)
-                .ok_or_else(|| anyhow!("TOOL_PAIR_UNAVAILABLE"))?;
-            ensure!(
-                search
-                    .files
-                    .independentSearch(&call.name, &call.params, isSecond),
-                "TOOL_PAIR_UNAVAILABLE"
-            );
-            Ok((call, search))
-        };
-        let a = candidate(first, false)?;
-        let b = candidate(second, true)?;
-        ensure!(
-            a.0.revision == b.0.revision && Arc::ptr_eq(&a.1.files, &b.1.files),
-            "STALE_TOOL_REVISION"
-        );
-        Ok([a, b])
     }
 
     async fn enter(
@@ -341,52 +284,6 @@ impl Callbacks {
         let approved = self.approval.take(call)?;
         approved.checkActive()?;
         Ok((approved, guard))
-    }
-
-    async fn prepareRead(
-        &self,
-        (call, search): (ToolCall, FileSearch),
-        cancel: &CancellationToken,
-    ) -> Result<Arc<SearchTask>> {
-        ensure!(
-            !self.deniedCalls.lock().contains_key(&call.toolCallId),
-            "TOOL_DENIED"
-        );
-        let (approved, guard) = self.enter(&call, cancel).await?;
-        let history = self.history()?;
-        history.checkRecovery()?;
-        history.checkCall(&call, ToolEffect::ReadOnly, self.host.as_ref())?;
-        let policy = (search.policy)()?;
-        ensure!(
-            policy.mode != crate::files::WorkspaceMode::Unavailable,
-            "TOOL_NOT_ACTIVE"
-        );
-        Ok(Arc::new(SearchTask {
-            approved,
-            search,
-            policy,
-            _guard: guard,
-        }))
-    }
-
-    fn finishRead(
-        &self,
-        task: Arc<SearchTask>,
-        result: Result<KernelToolResult>,
-        group: CancellationToken,
-    ) -> e::BoxFuture<'_, Result<e::ToolResult>> {
-        Box::pin(async move {
-            ensure!(
-                !group.is_cancelled() && !self.cancel.is_cancelled(),
-                "ABORTED"
-            );
-            ensure!(!self.approval.isTainted(), "TOOL_PAIR_UNAVAILABLE");
-            self.history()?.checkRecovery()?;
-            task.check()?;
-            let result = task.approved.finish(result?, false);
-            self.host.afterToolExecuted(task.approved.name()).await;
-            embedded(redactResult(result))
-        })
     }
 }
 impl e::ToolHost for Callbacks {
@@ -404,7 +301,7 @@ impl e::ToolHost for Callbacks {
         cancel: CancellationToken,
     ) -> e::BoxFuture<'a, Result<bool>> {
         Box::pin(async move {
-            let (call, executor, validator, _) = self.lookup(call)?;
+            let (call, executor, validator) = self.lookup(call)?;
             self.host.beforeAction(&cancel).await?;
             if let Some(message) = formatSchemaErrors(&call.name, &validator, &call.params) {
                 self.deny(call, message);
@@ -439,51 +336,6 @@ impl e::ToolHost for Callbacks {
             Ok(true)
         })
     }
-    fn can_read_pair(&self, first: &e::Invocation, second: &e::Invocation) -> bool {
-        self.readPair(first, second).is_ok()
-    }
-    fn execute_read_pair<'a>(
-        &'a self,
-        first: &'a e::Invocation,
-        second: &'a e::Invocation,
-        cancel: CancellationToken,
-    ) -> e::BoxFuture<'a, Result<e::ReadPair<'a>>> {
-        Box::pin(async move {
-            // 引擎已逐项审查。两项许可全部核对后才交出第一项，失权时不能退回串行重跑。
-            let [a, b] = self.readPair(first, second)?;
-            let a = self.prepareRead(a, &cancel).await?;
-            let b = self.prepareRead(b, &cancel).await?;
-            a.check()?;
-            b.check()?;
-            ensure!(
-                !self.approval.isTainted() && !cancel.is_cancelled(),
-                "ABORTED"
-            );
-            let group = cancel.child_token();
-            let (left, right) = {
-                let reads = async { tokio::join!(a.run(&group), b.run(&group)) };
-                tokio::pin!(reads);
-                loop {
-                    tokio::select! {
-                        done = &mut reads => break done,
-                        _ = self.cancel.cancelled() => {}
-                        _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
-                            if !self.approval.isTainted() && a.check().is_ok() && b.check().is_ok() {
-                                continue;
-                            }
-                        }
-                    }
-                    group.cancel();
-                    break reads.await;
-                }
-            };
-            // 并发区不做 finish。第二个 future 只在第一项已保存、发事件后才被轮询。
-            Ok([
-                self.finishRead(a, left, group.clone()),
-                self.finishRead(b, right, group),
-            ])
-        })
-    }
     fn execute<'a>(
         &'a self,
         call: &'a e::Invocation,
@@ -492,7 +344,7 @@ impl e::ToolHost for Callbacks {
     ) -> e::BoxFuture<'a, Result<e::ToolResult>> {
         Box::pin(async move {
             let run = &call.run_id;
-            let (call, executor, validator, _) = self.lookup(call)?;
+            let (call, executor, validator) = self.lookup(call)?;
             if let Some(denied) = self.deniedCalls.lock().remove(&call.toolCallId) {
                 ensure!(!cancel.is_cancelled(), "ABORTED");
                 ensure!(

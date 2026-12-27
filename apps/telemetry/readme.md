@@ -38,7 +38,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 
 ## 去重与存储
 
-v3 兼容旧客户端。新版上报额外提供可选 `harnessAgent`，服务端存为 `agent.harness`。只统计 Coda、Work 与 Harness 的内置对话，外部内核未接入。终态增加 `paused` 与 `blocked`，缺失时按零处理。收到取消结束帧时，即便前一帧显示目标暂停，也计取消。仅转交、断流或目标未确认结果的请求只计开始。
+v3 兼容旧客户端。新版上报额外提供可选 `harnessAgent`，服务端存为 `agent.harness`。只统计 Coda 与 Work 的内置对话，外部内核未接入；Harness 只用外部内核，这一项恒为零，保留给旧客户端。终态增加 `paused` 与 `blocked`，缺失时按零处理。收到取消结束帧时，即便前一帧显示目标暂停，也计取消。仅转交、断流或目标未确认结果的请求只计开始。
 
 客户端在一个会话内每次都发**累计值**并递增 `sequence`。`sessions` 表每个 `sessionId` 一行，只有 `sequence` 更大且 `anonymousId` 一致的上报才会覆盖，所以按会话直接求和就是准确总数，不需要取差值。
 

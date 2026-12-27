@@ -32,6 +32,15 @@ impl MemoryStore {
         &self,
         model: &BoundModel,
     ) -> MemoryResult<Option<Arc<dyn MemoryEmbedder>>> {
+        self.embedderFor(model.authority(), model.isLocalOwner()).await
+    }
+
+    /// 外部内核的回合没有绑定 Coda 模型，由调用方说明是否本机主人。
+    pub(crate) async fn embedderFor(
+        &self,
+        authority: &ModelAuthority,
+        localOwner: bool,
+    ) -> MemoryResult<Option<Arc<dyn MemoryEmbedder>>> {
         let Some(modelId) = self.embeddingModel()? else {
             return Ok(None);
         };
@@ -41,7 +50,7 @@ impl MemoryStore {
                 "线上账号向量模型暂未开放，当前使用关键词检索".to_owned(),
             ))));
         }
-        let result = model.authority().customEmbedder(&modelId, model.isLocalOwner()).await;
+        let result = authority.customEmbedder(&modelId, localOwner).await;
         let embedder: Arc<dyn MemoryEmbedder> = match result {
             Ok(embedder) => Arc::new(embedder),
             Err((status, message)) => Arc::new(Unavailable(status, message)),

@@ -202,6 +202,11 @@ pub(super) fn build(wire: &Wire, bound: &BoundModel, registration: &str, runId: 
     if messages.is_empty() {
         return Err(Failure::invalid("请求里没有可发送的消息"));
     }
+    // dsh 的人设写着「powered by the {{model}} model」：自定义供应商的编号带 Coda 内部前缀，只留供应商的模型名。
+    let mut system_prompt = system.join("\n\n");
+    if let Some((_, name)) = wire.model.strip_prefix("custom:").and_then(|rest| rest.split_once(':')) {
+        system_prompt = system_prompt.replace(&wire.model, name);
+    }
     let limit = description.maxOutputTokens;
     let maxOutput = wire.maxTokens.filter(|n| *n > 0).map_or(limit, |n| usize::try_from(n).unwrap_or(limit).min(limit));
     Ok(ModelRequest {
@@ -210,7 +215,7 @@ pub(super) fn build(wire: &Wire, bound: &BoundModel, registration: &str, runId: 
         run_id: Some(runId.to_owned()),
         settings: ModelSettings { thinking_level: thinking, context_window: None, max_output_tokens: Some(maxOutput) },
         model: bound.selectedModel(),
-        system_prompt: system.join("\n\n"),
+        system_prompt,
         messages,
         tools: tools(&wire.tools),
     })

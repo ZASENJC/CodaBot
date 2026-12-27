@@ -4,8 +4,6 @@ pub(super) struct Original {
     pub(super) recorded: Arc<Mutex<Option<Uuid>>>,
     pub(super) public: Option<Value>,
     pub(super) background: Option<crate::delegation::background::BackgroundTurn>,
-    /// 远程联调来信（harnessRemoteLinkDesign §9.2）：记为 `codaLinkMessage`，界面显示原文与来源，模型看到带来源说明的正文。
-    pub(super) link: Option<Value>,
     pub(super) goalRound: Option<crate::goal::GoalRoundMeta>,
 }
 pub(super) struct OutputHost {
@@ -19,7 +17,6 @@ pub(super) struct OutputHost {
     pub(super) route: Option<Delegation>,
     pub(super) goal: Option<Arc<crate::goal::ActiveGoalRound>>,
     pub(super) tracksRecovery: bool,
-    pub(super) allowReadPair: bool,
     pub(super) parentRecovery: Option<ParentRecovery>,
     pub(super) inheritedReplay: Option<Arc<crate::history::RecoveryGate>>,
     pub(super) history: OnceLock<DriverHistory>,
@@ -49,7 +46,6 @@ impl OutputHost {
             route: None,
             goal: None,
             tracksRecovery: false,
-            allowReadPair: false,
             parentRecovery: None,
             inheritedReplay: None,
             history: OnceLock::new(),
@@ -74,10 +70,6 @@ impl OutputHost {
 impl DriverHost for OutputHost {
     fn requestLimit(&self, max: NonZeroU16) -> Result<NonZeroU16> {
         self.goal.as_ref().map_or(Ok(max), |goal| goal.remaining())
-    }
-
-    fn allowReadPair(&self) -> bool {
-        self.allowReadPair
     }
 
     fn tracksRecovery(&self) -> bool {
@@ -130,12 +122,6 @@ impl DriverHost for OutputHost {
             if let Some(meta) = original.goalRound {
                 h.append(crate::goal::encodeGoalRoundRow(id, &meta))?;
                 v["goalRound"] = json!(meta);
-            }
-            if let Some(mut data) = original.link {
-                data["messageId"] = json!(id);
-                h.append(json!({"type":"custom","customType":"codaLinkMessage","data":data}))?;
-                v["content"] = data["content"].clone();
-                v["link"] = json!({"kind":data["kind"],"source":data["source"],"hostId":data["hostId"]});
             }
             if let Some(mut data) = original.public {
                 data["messageId"] = json!(id);

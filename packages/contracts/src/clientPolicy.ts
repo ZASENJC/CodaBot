@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 // C4 的 client.channel 管理原生请求去向。会话内部权限还要按已验签的具体操作判定。
+// `kernel` 里只看不改的几项（目标、回合、任务列表与输出）不必持有控制，由接力后端按具体操作放行。
 export const relayActions = {
   projects: "observe", kernels: "observe", list: "observe", sessions: "observe", snapshot: "observe", events: "observe",
   gitStatus: "observe", gitDiff: "observe", gitBranches: "observe", files: "observe", permission: "observe", subagent: "observe", commands: "observe", hosts: "observe", terminals: "observe", history: "observe", conversation: "observe", detail: "observe", file: "observe",
@@ -8,7 +9,7 @@ export const relayActions = {
   rename: "device", archive: "device", remove: "device", fork: "device", login: "device",
   gitStage: "device", gitUnstage: "device", gitDiscard: "device", gitCommit: "device", gitCheckout: "device", setPermission: "device", quota: "device",
   heartbeat: "holder", release: "holder", prompt: "holder", cancel: "holder", model: "holder", config: "holder",
-  answer: "holder", elicit: "holder", rewind: "holder", input: "holder", resize: "holder", codex: "holder",
+  answer: "holder", elicit: "holder", rewind: "holder", input: "holder", resize: "holder", codex: "holder", kernel: "holder",
 } as const;
 export type HarnessRelayAction = keyof typeof relayActions;
 
@@ -17,7 +18,8 @@ const clientModule = z.strictObject({
 }).meta({ id: "ClientModule" });
 const clientCapabilities = z.strictObject({
   modules: z.array(clientModule), nativeRelay: z.boolean(),
-  // Harness 接力协议版本：2 起支持工程会话一览、新建预建与通用配置（docs/harnessRelayDirectDesign.md）。
+  // Harness 接力协议版本：2 起支持工程会话一览、新建预建与通用配置（docs/harnessRelayDirectDesign.md）；
+  // 3 起 Science 单聊由电脑上的外部内核执行，手机须先获准并逐次签名（docs/externalKernelDesign.md §7）。
   harnessRelay: z.int().optional(),
 }).meta({ id: "ClientCapabilities" });
 const relayPair = z.strictObject({

@@ -75,10 +75,6 @@ impl BuiltinToolPlugin for HarnessRemotePlugin {
     ) -> BoxFuture<'a, Result<BuiltinToolOutput, HostFailure>> {
         Box::pin(async move {
             let caller = RemoteCaller::fromTurn(&ctx)?;
-            // 远端联调来信回合只能操作来信所在的主机（harnessRemoteLinkDesign §9.2）：按终端、绑定定位的工具也要核对
-            if caller.isLinkTurn() {
-                checkHostScope(&caller, &args).await?;
-            }
             run(&caller, toolName, args).await
         })
     }

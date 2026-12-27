@@ -575,6 +575,19 @@ impl Leases {
         assertWriteByDir(&dir, &canonPath, &id, clientId)
     }
 
+    /// The client that holds this workspace in this process under `label`, while its lease is valid.
+    /// For trusted in-process writers acting for the same owner on the same computer; any other holder yields `None`.
+    pub fn localHolder(workspace: &Path, label: &str) -> Option<String> {
+        let (_, _, _, id) = openWorkspaceDir(workspace).ok()?;
+        workspaces
+            .lock()
+            .get(&id)?
+            .owner
+            .as_ref()
+            .filter(|holder| holder.expires > Instant::now() && holder.label.as_ref() == label)
+            .map(|holder| holder.client.to_string())
+    }
+
     /// Derive the granted subdirectory from this workspace, not from a caller's path or client ID.
     pub fn scope(&self, grantedDirectory: &str) -> Result<ScopedFiles, StorageError> {
         self.scopeInQueue(grantedDirectory, None)

@@ -104,10 +104,10 @@ flowchart TB
 
 ### 3.2 Harness 间隙守望与双向转接
 
-- **Agent 脉搏条**：后端路由 `GET /api/news/pulse` 与 `GET /api/news/pulse/stream`（2 秒轮询快照、`StreamKind::Persistent` 20 秒心跳、后端保留 25 秒 `settled` 状态）只读汇总本机 `codacli` 活跃回合、`interactions` 待审批卡、`AcpHub` 活跃/待审批会话、`RemoteHub` 活跃终端/待批卡与运行中 Coda Bot。前端 `agentPulseBar.vue` 按优先级排序 `waitingApproval`（琥珀脉冲）> `running`（呼吸光点 + 耗时）> `settled`（短暂完成提醒，12–15 秒渐隐退场），在 `/harness` 拉出抽屉时隐藏当前工程自身的 `running` 态以避免冗余；点击一键跳至目标 Coda 会话、Harness 工程会话（`codacli` / `acp:agy`）或远程终端/外部审批面板并收起伴随抽屉。
+- **Agent 脉搏条**：后端路由 `GET /api/news/pulse` 与 `GET /api/news/pulse/stream`（2 秒轮询快照、`StreamKind::Persistent` 20 秒心跳、后端保留 25 秒 `settled` 状态）只读汇总本机 `codacli` 活跃回合、`interactions` 待审批卡、`AcpHub` 活跃/待审批会话、`RemoteHub` 活跃终端/待批卡与运行中 Coda Bot。前端 `agentPulseBar.vue` 按优先级排序 `waitingApproval`（琥珀脉冲）> `running`（呼吸光点 + 耗时）> `settled`（短暂完成提醒，12–15 秒渐隐退场），在 `/harness` 拉出抽屉时隐藏当前工程自身的 `running` 态以避免冗余；点击一键跳到目标 Coda 会话、Work 工程会话、Harness 的本机内核会话、Science 论文工程或远程终端/外部审批面板，并收起伴随抽屉。
 - **反向生产力转接**：
   - **发给 Coda 聊聊**：将新闻摘要或划词片段写入宿主中转草稿 `pendingBotNewsDraft`，路由切至 `/coda`、选中目标 Coda 并调用 `fillPrompt(..., { append: true })` 追加预填进输入框（不覆盖既有草稿、不自动发送）；
-  - **发给 Harness 调研/试玩**：选择目标工程（在 `/harness` 外默认最近打开的 Harness 工程），写入 `pendingHarnessNewsDraft`，路由切至 `/harness` 并经 `HarnessHost.pendingNewsDraft` 将带不可信引用边界的结构化草稿追加预填进当前内核输入框（`codacli` 若正忙则新建空白草稿会话再预填，不自动发送）；
+  - **发给 Harness 调研/试玩**：选择目标工程（在 `/harness` 外默认最近打开的 Harness 工程），写入 `pendingHarnessNewsDraft`，路由切至 `/harness` 并经 `HarnessHost.pendingNewsDraft` 将带不可信引用边界的结构化草稿追加预填进当前内核的输入框（正在看以前的 Coda 会话时先开新对话，还没选内核时等主人选好再填，不自动发送）；
   - **沉淀到记忆**：调用 `POST /api/news/items/:id/remember` 写入 `MemoryStore`（`"owner"` 作用域）并附带来源 URL 溯源，按后端 `created` 标志提示新写入或命中已存在条目。
 
 ---

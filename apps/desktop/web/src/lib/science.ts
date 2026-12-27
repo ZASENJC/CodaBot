@@ -9,8 +9,11 @@ import { botLastModel } from "@/components/bot/botState";
 import settingsPanel from "@/components/settings/index.vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import memoryPanel from "@/components/memory/memoryPanel.vue";
-import modelPopover from "@/components/modelPopover.vue";
-import thinkingSlider from "@/components/thinkingSlider.vue";
+import kernelChooser from "@/components/kernels/kernelChooser.vue";
+import kernelEffort from "@/components/kernels/kernelEffort.vue";
+import kernelMark from "@/components/kernels/kernelMark.vue";
+import kernelSetup from "@/components/kernels/kernelSetup.vue";
+import kernelSwitcher from "@/components/kernels/kernelSwitcher.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import glowField from "@/components/ui/glowField.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
@@ -36,6 +39,8 @@ import { registerScienceLeaveGuard, staysOnScreen } from "@/lib/modeRoute";
 import { acquireLease, clientId, confirmLeaseAfterRejection, releaseLease } from "@/lib/projectLease";
 import { ensureDocEditors, registerDocTiptapLoader } from "@/lib/docHost";
 import { ensureElementPlus } from "@/lib/elementPlus";
+import { kernelPrefs, rememberScienceKernel } from "@/lib/kernelPrefs";
+import { usableKernels } from "@/lib/localKernels";
 import { loadScienceModule } from "@/lib/scienceSource";
 
 async function selectDirectory(): Promise<string | null> {
@@ -121,6 +126,9 @@ function createScienceHost(): ScienceHost {
     ensureModelsLoaded: ensureAiModelsLoaded,
     defaultModelId,
     defaultThinkingLevel,
+    kernelPrefs,
+    rememberKernel: rememberScienceKernel,
+    usableKernels,
     darkTheme,
     changeTheme,
     hostCapabilities,
@@ -149,8 +157,11 @@ function createScienceHost(): ScienceHost {
       settings: settingsPanel,
       messageMarkdown,
       memoryPanel,
-      modelPopover,
-      thinkingSlider,
+      kernelMark,
+      kernelSwitcher,
+      kernelEffort,
+      kernelChooser,
+      kernelSetup,
       actionButton,
       modalDialog,
       selectBox,

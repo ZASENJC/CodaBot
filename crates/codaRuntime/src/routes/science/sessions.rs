@@ -1,4 +1,4 @@
-//! Science 工作区研讨会话列表、创建、重命名、归档、已归档删除与混合历史读取（统一持久化单模型研讨与圆桌轮次）。
+//! Science 工作区研讨会话列表、创建、重命名、归档、已归档删除与混合历史读取（单聊与圆桌轮次存在同一份记录里）。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 use super::{
@@ -21,7 +21,11 @@ use coda_science::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::{collections::HashSet, fs, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs,
+    path::Path,
+};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +57,40 @@ pub(super) struct StoredScienceSession {
     pub session: ScienceSessionSummaryRecord,
     #[serde(default)]
     pub messages: Vec<Value>,
+    /// 最近一次单聊使用的内核。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel: Option<String>,
+    /// 本会话在各内核里的线程。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kernels: BTreeMap<String, KernelThread>,
+}
+
+/// 内核线程与它看过的最后一条消息。换过内核的会话据此只补没看过的部分。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct KernelThread {
+    pub thread: String,
+    pub seen: String,
+    /// 建立线程时的会话标识（按工作区目录算出）。整个工作区被复制后会话文件一并带走，
+    /// 标识对不上就不续接，免得在副本里继续操作原来的目录。
+    pub owner: uuid::Uuid,
+}
+
+/// 单聊回合结束时随消息一起写入的内核记录。
+pub(super) struct KernelBinding {
+    pub kernel: String,
+    pub thread: Option<KernelThread>,
+}
+
+impl StoredScienceSession {
+    fn bind(&mut self, binding: Option<&KernelBinding>) {
+        let Some(binding) = binding else {
+            return;
+        };
+        self.kernel = Some(binding.kernel.clone());
+        if let Some(thread) = &binding.thread {
+            self.kernels.insert(binding.kernel.clone(), thread.clone());
+        }
+    }
 }
 
 pub(super) fn validateSessionId(raw: &str) -> Result<String, Fail> {
@@ -158,9 +196,11 @@ pub(super) fn appendTurn(
     lease: Option<&str>,
     mut stored: StoredScienceSession,
     messages: [Value; 2],
+    binding: Option<&KernelBinding>,
 ) -> ScienceResult<()> {
     let offset = stored.messages.len();
     stored.messages.extend(messages);
+    stored.bind(binding);
     match saveStoredSession(dir, lease, &mut stored) {
         Err(err) if matches!(err.code, "ESTALE" | "EEXIST") => (),
         result => return result,
@@ -184,6 +224,7 @@ pub(super) fn appendTurn(
     )? {
         current.messages.extend(stored.messages.drain(offset..));
     }
+    current.bind(binding);
     saveStoredSession(dir, lease, &mut current)
 }
 
@@ -322,6 +363,8 @@ pub(super) fn loadOrCreateStoredSession(
                     archivedAt: None,
                 },
                 messages: Vec::new(),
+                kernel: None,
+                kernels: BTreeMap::new(),
             })
         }
         Err(err) => Err(err),
@@ -360,6 +403,8 @@ fn convertLegacyRoundtableSession(rt: RoundtableSession) -> StoredScienceSession
             archivedAt: None,
         },
         messages,
+        kernel: None,
+        kernels: BTreeMap::new(),
     }
 }
 
@@ -459,6 +504,8 @@ pub(super) async fn create(
                 archivedAt: None,
             },
             messages: Vec::new(),
+            kernel: None,
+            kernels: BTreeMap::new(),
         };
         saveStoredSession(&dir, leaseOwned.as_deref(), &mut stored).map_err(mapScienceError)?;
         Ok(serde_json::to_value(stored.session).unwrap_or_else(|_| json!({})))

@@ -119,6 +119,7 @@ impl Access {
     }
 
     /// 装配一种作用域授权的认证方（同一前缀只装配一次）。
+    #[cfg(any(feature = "localKernel", feature = "work"))]
     pub(crate) fn addGrantAuthority(&self, prefix: &'static str, authority: Arc<dyn GrantAuthority>) {
         let mut grants = self.grants.write();
         if !grants.iter().any(|(p, _)| *p == prefix) {

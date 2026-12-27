@@ -985,7 +985,7 @@ pub(super) async fn handle(
             }
             let status = handleRemove(control, kind).await?;
             #[cfg(feature = "harness")]
-            if matches!(kind, BundleKind::Harness) {
+            if !super::harnessRelay::paired(control) {
                 control.harnessRelay.reset();
             }
             Ok(Out::Data(status))

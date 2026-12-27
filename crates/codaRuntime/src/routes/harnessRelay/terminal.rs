@@ -160,7 +160,7 @@ pub(super) async fn handle(
                 .ok_or_else(expired)?;
             control
                 .harnessRelay
-                .take(client, resource, term.title, None)?
+                .take(client, resource, term.title)?
         }
         "events" => return stream(routes, hub, client, id),
         "history" => json!(hub.history(id).await.map_err(remoteFail)?),

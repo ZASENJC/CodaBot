@@ -662,7 +662,7 @@ impl VerifiedAgent {
     }
 }
 
-/// 验证远端助手（`harnessAgent`）签名；签名 `kind` 与 `cli`、`workbench` 等现有类型严格隔离。
+/// 验证远端助手（`harnessAgent`）签名；签名 `kind` 与 `workbench` 等现有类型严格隔离。
 pub fn verifyHarnessAgent(signature: &[u8], expectedProtocol: u32) -> Result<VerifiedAgent> {
     let bundle: RawAgent = signed(signature)?;
     let valid = bundle.kind == "harnessAgent"

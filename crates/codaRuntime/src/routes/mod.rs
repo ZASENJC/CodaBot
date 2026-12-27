@@ -23,6 +23,8 @@ mod ffmpeg;
 pub(crate) mod files;
 mod guard;
 mod lease;
+#[cfg(feature = "localKernel")]
+pub(crate) use lease::desktopLabel;
 pub mod mobileLink;
 pub(crate) mod music;
 pub(crate) mod ocr;
@@ -30,11 +32,11 @@ mod operations;
 mod providers;
 mod relay;
 mod shell;
-#[cfg(any(feature = "harness", feature = "work"))]
+#[cfg(any(feature = "localKernel", feature = "work"))]
 mod toolkits;
 mod update;
 pub(crate) mod usage;
-#[cfg(any(target_os = "linux", target_os = "macos", windows, feature = "harness"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, feature = "localKernel"))]
 mod verifiedDownload;
 #[cfg(feature = "harness")]
 mod harnessGit;
@@ -42,9 +44,9 @@ mod harnessGit;
 pub(crate) mod workbench;
 #[cfg(feature = "work")]
 mod workspaceCollab;
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 mod harnessAcp;
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 mod harnessKernels;
 #[cfg(feature = "harness")]
 mod harnessRelay;
@@ -221,11 +223,11 @@ pub struct TeamsConfig {
 
 /// 是否有内核任务正在改动用户的程序或插件：此时退出要等它做完，否则会留下残缺的程序。
 pub fn kernelJobCritical() -> bool {
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     {
         harnessKernels::critical()
     }
-    #[cfg(not(feature = "harness"))]
+    #[cfg(not(feature = "localKernel"))]
     {
         false
     }
@@ -262,15 +264,15 @@ pub struct Control {
     /// 远程 VPS 中枢：首次使用时创建（钥匙串 profile 由启动期注入），应用退出时由 `shutdownHarness` 关闭。
     #[cfg(feature = "harness")]
     harnessRemote: std::sync::OnceLock<Arc<coda_harness::remote::RemoteHub>>,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     kernels: harnessAcp::Kernels,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     kernelManager: Arc<harnessKernels::Manager>,
     #[cfg(feature = "harness")]
     harnessRelay: harnessRelay::Manager,
     #[cfg(feature = "harness")]
     botRelay: harnessRelay::Manager,
-    #[cfg(any(feature = "harness", feature = "work"))]
+    #[cfg(any(feature = "localKernel", feature = "work"))]
     toolkits: toolkits::Toolkits,
     #[cfg(feature = "science")]
     science: Arc<workbench::ModuleBundleManager>,
@@ -337,7 +339,10 @@ impl Control {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let audio = audio::AudioManager::new(data.clone(), settings.clone(), ffmpeg.clone(), None);
         let botRegistry = desktopHost.botRegistry().clone();
-        #[cfg(any(feature = "harness", feature = "work"))]
+        // 内核握手时如实申报产品：独立 Science 不带 Harness。
+        #[cfg(all(feature = "science", not(feature = "harness")))]
+        coda_local_kernel::acp::setClientName("Coda for Science");
+        #[cfg(any(feature = "localKernel", feature = "work"))]
         let toolkits = toolkits::Toolkits::new(data.clone(), &desktopHost);
         Arc::new(Self {
             data,
@@ -368,15 +373,15 @@ impl Control {
             harness: Default::default(),
             #[cfg(feature = "harness")]
             harnessRemote: std::sync::OnceLock::new(),
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             kernels: harnessAcp::Kernels::default(),
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             kernelManager: Arc::default(),
             #[cfg(feature = "harness")]
             harnessRelay: harnessRelay::Manager::default(),
             #[cfg(feature = "harness")]
             botRelay: harnessRelay::Manager::default(),
-            #[cfg(any(feature = "harness", feature = "work"))]
+            #[cfg(any(feature = "localKernel", feature = "work"))]
             toolkits,
             #[cfg(feature = "science")]
             science: Default::default(),
@@ -461,12 +466,12 @@ impl Control {
         if let Some(hub) = self.harnessRemote.get() {
             hub.shutdown().await;
         }
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         {
             self.kernelManager.shutdown().await;
             self.kernels.shutdown().await;
         }
-        #[cfg(any(feature = "harness", feature = "work"))]
+        #[cfg(any(feature = "localKernel", feature = "work"))]
         self.toolkits.shutdown();
     }
 
@@ -655,7 +660,7 @@ impl Control {
                 ClientModule {id:id.to_owned(), installed, enabled:installed && active}
             }).collect(),
             native_relay: cfg!(feature = "harness") && self.mobileLink.is_some(),
-            harness_relay: (cfg!(feature = "harness") && self.mobileLink.is_some()).then_some(2),
+            harness_relay: (cfg!(feature = "harness") && self.mobileLink.is_some()).then_some(3),
         }))
     }
 
@@ -703,7 +708,7 @@ impl Control {
             .and_then(|c| c.bundleTools.as_deref())
     }
 
-    #[cfg(feature = "work")]
+    #[cfg(any(feature = "harness", feature = "work"))]
     pub(crate) fn protectedRoots(&self) -> &[PathBuf] {
         self.teamsConfig
             .get()
@@ -722,7 +727,7 @@ impl Control {
         let _ = self.browser.set(browser);
     }
 
-    #[cfg(all(feature = "harness", any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(all(feature = "localKernel", any(target_os = "linux", target_os = "macos", windows)))]
     pub(crate) fn browserBridge(&self) -> Option<Arc<crate::executors::browser::NativeBrowserBridge>> {
         self.browser.get().cloned()
     }
@@ -750,7 +755,7 @@ impl Control {
                     Some(pageControl.clone()),
                 ))
             });
-        #[cfg(any(feature = "harness", feature = "work"))]
+        #[cfg(any(feature = "localKernel", feature = "work"))]
         self.toolkits.register(&access);
         let _ = self.pageControl.set(pageControl);
         let _ = self.mcpAccess.set(access);
@@ -900,11 +905,11 @@ enum Route {
     /// H1a-1：Harness 远程 VPS 主机、终端与事件流（仅 `harness` feature，仅本机桌面主人）。
     #[cfg(feature = "harness")]
     HarnessRemote(harnessRemote::Op),
-    /// A1：Harness 外部 ACP 内核路由（首期官方 `agy acp`，仅 `harness` feature，仅本机桌面主人）。
-    #[cfg(feature = "harness")]
+    /// 本机外部内核的会话路由（`agy`、`dsh`、Codex，Harness 与 Science 共用，仅本机桌面主人）。
+    #[cfg(feature = "localKernel")]
     HarnessAcp(harnessAcp::Op),
     /// KM1：本机内核安装、更新与 `dsh` 插件管理（仅本机桌面主人）。
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     HarnessKernels(harnessKernels::Op),
     #[cfg(feature = "harness")]
     HarnessRelay(harnessRelay::Op),
@@ -1053,11 +1058,11 @@ impl Route {
                     if let Some(op) = harnessRemote::Op::lookup(method, other) {
                         return Some(Self::HarnessRemote(op));
                     }
-                    #[cfg(feature = "harness")]
+                    #[cfg(feature = "localKernel")]
                     if let Some(op) = harnessAcp::Op::lookup(method, other) {
                         return Some(Self::HarnessAcp(op));
                     }
-                    #[cfg(feature = "harness")]
+                    #[cfg(feature = "localKernel")]
                     if let Some(op) = harnessKernels::Op::lookup(method, other) {
                         return Some(Self::HarnessKernels(op));
                     }
@@ -1121,8 +1126,12 @@ impl Route {
             return false;
         }
         // 远程 VPS 与外部 ACP 路由在各自处理函数里使用更严守卫，不走 `run` 的桌面分支。
+        #[cfg(feature = "localKernel")]
+        if matches!(self, Self::HarnessAcp(_) | Self::HarnessKernels(_)) {
+            return false;
+        }
         #[cfg(feature = "harness")]
-        if matches!(self, Self::HarnessRemote(_) | Self::HarnessAcp(_) | Self::HarnessKernels(_) | Self::HarnessRelay(_)) {
+        if matches!(self, Self::HarnessRemote(_) | Self::HarnessRelay(_)) {
             return false;
         }
         #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
@@ -1192,9 +1201,9 @@ impl Route {
             Self::Plugins(op) => op.noStore(),
             #[cfg(feature = "harness")]
             Self::HarnessRemote(op) => op.noStore(),
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             Self::HarnessAcp(op) => op.noStore(),
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             Self::HarnessKernels(_) => true,
             #[cfg(feature = "harness")]
             Self::HarnessRelay(_) => true,
@@ -1231,16 +1240,6 @@ impl ControlRoutes {
         dispatch: Arc<NativeDispatch>,
         inner: Arc<dyn NativeRoutes>,
     ) -> Arc<Self> {
-        #[cfg(feature = "harness")]
-        {
-            let weak = Arc::downgrade(&control);
-            let _ = dispatch.handoff.set(Box::new(move |source,body,answer| {
-                if let Some(control) = weak.upgrade() {
-                    harnessRelay::checkDesktopInput(&control,source,body,answer)?;
-                }
-                Ok(())
-            }));
-        }
         Arc::new(Self {
             control,
             dispatch,
@@ -1450,9 +1449,9 @@ impl ControlRoutes {
             Route::HarnessRemote(op) => {
                 harnessRemote::handle(op, control, caller, &parts, body).await
             }
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             Route::HarnessAcp(op) => harnessAcp::handle(op, control, caller, &parts, body).await,
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             Route::HarnessKernels(op) => harnessKernels::handle(op, control, caller, &parts, body).await,
             #[cfg(feature = "docsSession")]
             Route::Docs(op) => docs::handle(op, control, caller, &parts, body).await,
@@ -1554,8 +1553,10 @@ impl ControlRoutes {
             | Route::Plugins(_)
             | Route::Agent(_)
             | Route::Connection(_) => Err(unavailable()),
+            #[cfg(feature = "localKernel")]
+            Route::HarnessAcp(_) | Route::HarnessKernels(_) => Err(unavailable()),
             #[cfg(feature = "harness")]
-            Route::HarnessRemote(_) | Route::HarnessAcp(_) | Route::HarnessKernels(_) | Route::HarnessRelay(_) => Err(unavailable()),
+            Route::HarnessRemote(_) | Route::HarnessRelay(_) => Err(unavailable()),
             #[cfg(feature = "docsSession")]
             Route::Docs(_) => Err(unavailable()),
             #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
@@ -1634,7 +1635,7 @@ const slowRequest: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// 原生路由总入口：5xx 与慢请求写诊断日志，5xx 响应带请求编号供反馈对照（`docs/diagnosticLogDesign.md` §8.1）。
 /// 只记方法、路径（不含查询串）、状态码、耗时与错误码，不记请求与响应正文。
-fn observe(
+pub(crate) fn observe(
     method: &Method,
     path: &str,
     started: std::time::Instant,

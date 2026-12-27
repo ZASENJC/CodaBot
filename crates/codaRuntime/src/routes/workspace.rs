@@ -62,18 +62,18 @@ pub fn resolveWorkspace(
     context: &Caller,
     path: &str,
 ) -> Result<PathBuf, TurnError> {
-    #[cfg(feature = "harness")]
-    let dir = coda_harness::validateCodingDirectory(path).map_err(|err| match err {
-        coda_harness::WorkspaceDirError::NotAbsolute => TurnError::bad("工作目录必须是绝对路径"),
-        coda_harness::WorkspaceDirError::WindowsPosixPath => TurnError::bad(windowsPosixPathHint),
-        coda_harness::WorkspaceDirError::NotFound => {
+    #[cfg(feature = "localKernel")]
+    let dir = coda_local_kernel::validateCodingDirectory(path).map_err(|err| match err {
+        coda_local_kernel::WorkspaceDirError::NotAbsolute => TurnError::bad("工作目录必须是绝对路径"),
+        coda_local_kernel::WorkspaceDirError::WindowsPosixPath => TurnError::bad(windowsPosixPathHint),
+        coda_local_kernel::WorkspaceDirError::NotFound => {
             TurnError::new(StatusCode::NOT_FOUND, "工作目录不存在，请重新选择文件夹")
         }
-        coda_harness::WorkspaceDirError::NotDirectory => {
+        coda_local_kernel::WorkspaceDirError::NotDirectory => {
             TurnError::new(StatusCode::NOT_FOUND, "工作目录不是文件夹，请重新选择")
         }
     })?;
-    #[cfg(not(feature = "harness"))]
+    #[cfg(not(feature = "localKernel"))]
     let dir = {
         let cleaned = normalizeDirectoryInput(path);
         if coda_core::path::isWindowsPosixPath(&cleaned) {

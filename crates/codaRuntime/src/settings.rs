@@ -15,6 +15,8 @@ use uuid::Uuid;
 
 // Harness 登记项目单独管理。工具只按目标工作区取得范围内的项目，不通过完整设置枚举。
 pub(crate) const harnessProjectKey: &str = "coda.harness.projectList";
+/// 本机内核的默认与上次选择（桌面 `lib/kernelPrefs.ts` 写入）。
+pub(crate) const harnessKernelKey: &str = "coda.harness.kernelPrefs";
 /// Harness 外部会话（ACP、远程 TUI）的归档表 `{工程目录: [会话键]}`，桌面与已批准的手机共用；只经专门入口写入。
 pub(crate) const harnessArchivedKey: &str = "harnessArchived";
 const fileName: &str = "settings.json";

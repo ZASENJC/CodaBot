@@ -9,13 +9,6 @@ use std::collections::{HashMap, HashSet};
 
 const maxSafeInteger: u64 = 9_007_199_254_740_991;
 
-/// 对话分支的定位目标：按回复条目 ID，或按所属用户消息 ID（包含该轮全部工具步骤）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ForkTarget<'a> {
-    EntryId(&'a str),
-    ReplyTo(&'a str),
-}
-
 /// 父分支中供分叉子会话复制的切片范围。
 #[derive(Debug, Clone)]
 pub struct ForkRange<'a> {
@@ -362,81 +355,6 @@ fn toolCalls(content: &Value) -> impl Iterator<Item = String> + '_ {
         .flatten()
         .filter(|block| block["type"] == "toolCall")
         .filter_map(|block| block["id"].as_str().map(str::to_owned))
-}
-
-fn isUserBoundary(row: &Value) -> bool {
-    (row["type"] == "message" && row["message"]["role"] == "user")
-        || (row["type"] == "custom" && row["customType"] == "codaDeletedUser")
-}
-
-fn isConversationReply(row: &Value) -> bool {
-    (row["type"] == "message" && row["message"]["role"] == "assistant")
-        || (row["type"] == "custom" && row["customType"] == "codaStatusReply")
-}
-
-/// 在当前分支中定位某条模型回复（含同轮全部工具调用步骤），切出从分支开头到该轮结束的完整区间，
-/// 供顶层对话创建独立分支使用。
-pub fn locateConversationForkRange<'a>(
-    branch: &[&'a Value],
-    target: ForkTarget<'_>,
-) -> Result<ForkRange<'a>> {
-    let bad = KernelError("INVALID_FORK_TARGET");
-    let endIdx = match target {
-        ForkTarget::ReplyTo(replyTo) => {
-            if replyTo.is_empty() {
-                return Err(bad);
-            }
-            let userIdx = branch
-                .iter()
-                .position(|row| row["id"].as_str() == Some(replyTo) && isUserBoundary(row))
-                .ok_or(bad)?;
-            let nextUser = branch[userIdx + 1..]
-                .iter()
-                .position(|row| isUserBoundary(row))
-                .map_or(branch.len(), |offset| userIdx + 1 + offset);
-            if !branch[userIdx + 1..nextUser]
-                .iter()
-                .any(|row| isConversationReply(row))
-            {
-                return Err(bad);
-            }
-            nextUser
-        }
-        ForkTarget::EntryId(entryId) => {
-            if entryId.is_empty() {
-                return Err(bad);
-            }
-            let targetIdx = branch
-                .iter()
-                .position(|row| row["id"].as_str() == Some(entryId) && isConversationReply(row))
-                .ok_or(bad)?;
-            if branch[targetIdx]["type"] == "custom"
-                && branch[targetIdx]["customType"] == "codaStatusReply"
-            {
-                targetIdx + 1
-            } else {
-                branch[targetIdx + 1..]
-                    .iter()
-                    .position(|row| isUserBoundary(row))
-                    .map_or(branch.len(), |offset| targetIdx + 1 + offset)
-            }
-        }
-    };
-
-    let slice = &branch[..endIdx];
-    let leafId = slice
-        .last()
-        .and_then(|r| r["id"].as_str())
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let lastCompaction = slice.iter().rposition(|r| r["type"] == "compaction");
-
-    Ok(ForkRange {
-        leafId,
-        entries: slice.to_vec(),
-        lastCompaction,
-        trailingCustom: Vec::new(),
-    })
 }
 
 #[derive(Default)]
@@ -809,7 +727,7 @@ pub fn buildForkSnapshotFromRange(
 ) -> Result<ForkSnapshot> {
     let mut state = SnapshotState::default();
 
-    // 对话分支还会复制压缩前的行。裁剪边界只认模型可见的调用及结果，且同一目标以最后一次编辑为准。
+    // 裁剪边界只认模型可见的调用及结果，且同一目标以最后一次编辑为准。
     let start = visibleStart(&range.entries, range.lastCompaction);
     let edits: HashMap<_, _> = range.entries[start..]
         .iter()

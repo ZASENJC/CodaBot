@@ -8,7 +8,7 @@
 
 | 要做的决定 | 建议 | 验收依据 |
 |---|---|---|
-| 优先验收 | 宿主所有权和 Harness 导航可并行验证。双读优化单独收口 | 同进程重启没有旧任务回写，连续点项目不串会话，工具回执顺序不变 |
+| 优先验收 | 宿主所有权和 Harness 导航可并行验证 | 同进程重启没有旧任务回写，连续点项目不串会话，工具回执顺序不变 |
 | 何时拆 crate | 先在 `codaRuntime` 内划清依赖。独立编译确有收益再搬出 | 候选模块不引用上层对象，已有两个独立使用者或明确构建收益 |
 | 保留哪些设计 | 产品 feature、前端宿主注入、内嵌 codacli、C1–C4、项目租约和单一写队列 | 独立产品可编译，旧会话、插件、工程能直接使用 |
 | 暂缓什么 | 大规模目录搬迁、通用事件总线、统一服务容器、整仓异步框架改造 | 每次变更能说清删掉了哪个反向依赖或哪个重复写入点 |
@@ -34,7 +34,7 @@
 | D6 | [6dc14794](https://github.com/ZASENJC/codabot/commit/6dc14794431c47b23aa8e23c7b27520db8dfa194)、[a1eeac70](https://github.com/ZASENJC/codabot/commit/a1eeac705e11ea8d8c1087cfff9f975ea40a579c)。记忆层负责索引与降级，模型层只提供受限绑定。页面和内部读取共享模型目录，不再反向挂载页面源码 | 自定义向量模型、账号切换、缓存与失租 |
 | D7 | [f5a6ca07](https://github.com/ZASENJC/codabot/commit/f5a6ca077c15b8df0a83d6bbd2dcced48861a1c1)。安装器与管理路由共用[清单解析](../crates/codaRuntime/src/plugins/metadata.rs)，以前的两次配置树遍历合并为一次 | 对照已有第三方包的安装和更新 |
 
-**K1 合流**　成对读取已随 [0.2.9 整合](./integration029.md) 进入 `dev`。`localDesktopPage` 由请求类型持有，普通构造和后台请求保持 false，仅由已验证的桌面入口按原条件赋值。此标志不赋予权限。
+**K1 已移除**　成对读取只对 Harness 的 Coda 内核开放，2026-12-26 随它一起删除，见[外部内核设计](./externalKernelDesign.md)。`localDesktopPage` 由请求类型持有，普通构造和后台请求保持 false，仅由已验证的桌面入口按原条件赋值。此标志不赋予权限。
 
 ### 开发分支与计划分支对照
 
@@ -137,7 +137,7 @@ Runtime 的 Rust 源码净减 264 行。原先 11 个超过 400 行的函数已�
 |---|---:|---:|---:|---|
 | [DesktopHost](../crates/codaRuntime/src/desktop/mod.rs) | 26 / 83 | 27 / 93 | 27 / 89 | 工具目录统一装配后，宿主删去四个方法。执行、页面和工具资源仍有共享入口 |
 | [Control](../crates/codaRuntime/src/routes/mod.rs) | 52 / 49 | 46 / 43 | 46 / 43 | 本批拆开桌面操作分派，控制对象仍负责多个产品的路由与准入 |
-| [AcpHub](../crates/codaHarness/src/acp/hub.rs) | 24 / 83 | 24 / 90 | 24 / 90 | 本批改善的是前端会话状态。后端仍集中管理连接、会话和部分供应商差异 |
+| [AcpHub](../crates/codaLocalKernel/src/acp/hub.rs) | 24 / 83 | 24 / 90 | 24 / 90 | 本批改善的是前端会话状态。后端仍集中管理连接、会话和部分供应商差异 |
 
 后续应优先减少跨模块调用需要的资源范围。新增工具按需传入本次所需的目录和操作接口。调整供应商接入时，把供应商差异留在对应适配器。继续用失败、取消和重开场景验证边界。
 
@@ -205,8 +205,8 @@ MCP 和 DSH 各 12 轮，轮换版本顺序。每轮用 2 字节、72,000 字节
 | `DesktopHost::resources` | 266 | 72 | [入口和记忆](../crates/codaRuntime/src/desktop/resources.rs) 复用本次会话视图和设置。[活动执行表](../crates/codaRuntime/src/desktop/runs.rs) 按登记身份回收，旧任务退出不能删除后继任务。 |
 | `ControlRoutes::serve` | 180 | 63 | [路由](../crates/codaRuntime/src/routes/mod.rs) 分开准入、专用返回与 JSON 分派。外部内核与工具包自行管理实例，`Control` 字段由 52 个减至 46 个。 |
 | `McpCatalog::assembleListing` | 130 | 77 | [筛选后的注册项](../crates/codaRuntime/src/registry/mcpSource.rs) 同时服务列举与执行。单次调用只生成命中项的参数结构，等待执行前释放无关插件。 |
-| `AcpHub::listSessions` | 132 | 26 | [列表查询](../crates/codaHarness/src/acp/dshLog.rs) 按批次定位，按输入位置保序，未命中不写入负缓存。 |
-| `AcpHub::handleSessionUpdate` | 315 | 48 | [单会话投影](../crates/codaHarness/src/acp/hub/session.rs) 处理消息和配置。[Hub](../crates/codaHarness/src/acp/hub.rs) 校验接收连接并排序广播。 |
+| `AcpHub::listSessions` | 132 | 26 | [列表查询](../crates/codaLocalKernel/src/acp/dshLog.rs) 按批次定位，按输入位置保序，未命中不写入负缓存。 |
+| `AcpHub::handleSessionUpdate` | 315 | 48 | [单会话投影](../crates/codaLocalKernel/src/acp/hub/session.rs) 处理消息和配置。[Hub](../crates/codaLocalKernel/src/acp/hub.rs) 校验接收连接并排序广播。 |
 | `AcpHub::promptSession` | 233 | 100 | 同一轮追加输入共享回合标识，旧回执不能结算重开后的同名会话。 |
 
 `DesktopHost` 和 `AcpHub` 的字段数分别保持在 27 和 24。ACP 主文件从 4,856 行减至 4,023 行，同时增加了 822 行的单会话模块。为了在载入前绑定接收连接，并在回复时核实其身份，`loadSessionOnConn` 从 168 行增至 201 行。Runtime 的 56 个顶层模块间仍是原有 284 条显式引用，未形成环。详见[依赖索引](./codaRuntimeDependencies.md)。
@@ -522,6 +522,8 @@ flowchart TD
 ## 5　K　保护内核边界与工具能力
 
 ### K1　保留双读优化，去掉驱动反向依赖
+
+> 2026-12-26 已移除（见[当前进度](#当前进度)），以下是立项时的分析。
 
 对比 `86743742` 与 `219a9231`，Runtime 新增的两个引用方向都集中在 [driver/native.rs](https://github.com/ZASENJC/codabot/blob/219a923126a3b989bb5c694279333ff4cf87cd67/crates/codaRuntime/src/driver/native.rs#L23)。`FileSearch` 为取得文件对象和策略依赖整个 `plugins::WorkspaceAccess`，为了生成错误结果又调用 `builtinTools`。插件和内置工具本来就实现了驱动侧的 `ApprovedExecutor`，这样就有两对新的双向引用。
 

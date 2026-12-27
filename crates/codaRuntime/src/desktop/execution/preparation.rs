@@ -196,7 +196,6 @@ impl DriveOptions<'_> {
         &mut self,
         exec: &Execution,
         attachments: &inputs::Content,
-        linkRecord: Option<Value>,
     ) -> Original {
         let public = if !attachments.attachments.is_empty() || !attachments.mentions.is_empty() {
             Some(
@@ -210,7 +209,6 @@ impl DriveOptions<'_> {
             recorded: exec.recorded.clone(),
             public,
             background: self.request.and_then(|r| r.background.clone()),
-            link: linkRecord,
             goalRound: self.goalRound.take(),
         }
     }
@@ -391,31 +389,6 @@ impl Execution {
             sessionId,
             runId: Uuid::new_v4().to_string(),
         };
-        #[cfg(feature = "harness")]
-        let mut attachments = attachments;
-        // 远程联调：来信回合按编号认领原文并从第一步起带污点；联调会话的真人回合也登记（接管随会话延续）
-        #[cfg(feature = "harness")]
-        let linkTurn = if child.is_none() {
-            link::begin(
-                &self.host,
-                opts.request,
-                &self.workspace,
-                &self.file,
-                &target.runId,
-            )?
-        } else {
-            None
-        };
-        #[cfg(feature = "harness")]
-        let linkRecord = linkTurn
-            .as_ref()
-            .and_then(|l| l.start.as_ref())
-            .map(|start| {
-                attachments.model = start.prompt.clone();
-                start.record.clone()
-            });
-        #[cfg(not(feature = "harness"))]
-        let linkRecord: Option<Value> = None;
         let policy = Arc::new(BotPolicy::start()?);
         let isChild = workView.parentSession().is_some();
         let isForkChild = child.is_some_and(|c| c.forked)
@@ -483,18 +456,8 @@ impl Execution {
                 allowedTools: child.map(|c| c.tools.clone()),
                 collab,
                 pinnedWorkPage: mcpPinned,
-                initialGuard: if linkRecord.is_some() {
-                    crate::approval::InitialTurnGuard::remoteOrigin()
-                } else {
-                    std::mem::take(&mut opts.initialGuard)
-                },
+                initialGuard: std::mem::take(&mut opts.initialGuard),
                 goal: opts.goalHandle.clone(),
-                services: resource.profile.hasHarnessShell().then(|| {
-                    crate::shell::services::Owner {
-                        workspace: self.workspace.clone(),
-                        file: self.file.clone(),
-                    }
-                }),
                 extraHostTools: Vec::new(),
             },
             &signals.cancelled,
@@ -533,27 +496,6 @@ impl Execution {
             && !self.host.isMobile()
             && !self.file.contains('/')
             && !self.host.isGroupBotFile(&self.file);
-        #[cfg(feature = "harness")]
-        {
-            // 目标续轮可能复用上一轮的 Profile。只接收本次桌面页面直接提交的普通工作区消息。
-            host.allowReadPair = host.tracksRecovery
-                && parentHistory.is_some()
-                && resource.profile.hasHarnessShell()
-                && resource.profile.hasQuestion()
-                && ctx.localDesktopPage
-                && ctx.lease.as_deref().is_some_and(|id| !id.is_empty())
-                && host.goal.is_none()
-                && linkTurn.is_none()
-                && opts.request.is_some_and(|request| {
-                    request.entry == Entry::Work
-                        && request.background.is_none()
-                        && request.input.harness
-                        && request.input.linkMessageId.is_none()
-                        && request.input.goal.is_none()
-                        && request.input.resendFrom.is_none()
-                })
-                && crate::productState::isHarnessEnabled(&self.host.data);
-        }
         host.extraction = if isForkChild || continuation {
             None
         } else if let Some(qq) = resource.qqChat {
@@ -563,7 +505,7 @@ impl Execution {
                 .memory
                 .map(|m| (self.host.memory.clone(), m, model.clone()))
         };
-        host.original = Mutex::new(Some(opts.original(self, &attachments, linkRecord)));
+        host.original = Mutex::new(Some(opts.original(self, &attachments)));
         let emitter = Arc::new(host);
         let prevLeaf = slot.withRef(|history| Ok(history.leaf().map(str::to_owned)))?;
         let sidecarPlan = sidecar::SidecarTurnPlan::prepare(sidecar::SidecarPrepare {
@@ -622,8 +564,6 @@ impl Execution {
             catalog,
             stats,
             sidecar: sidecarPlan,
-            #[cfg(feature = "harness")]
-            link: linkTurn,
         })
     }
 }

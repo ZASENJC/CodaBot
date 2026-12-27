@@ -13,7 +13,7 @@
           <span>{{ field.title }}</span>
           <span v-if="field.kind === 'multi'" class="fieldHint">可多选</span>
         </div>
-        <p v-if="field.description && !field.otherKey" class="fieldDesc">{{ field.description }}</p>
+        <p v-if="field.description" class="fieldDesc">{{ field.description }}</p>
       </template>
 
       <div
@@ -31,7 +31,7 @@
           :aria-checked="isPicked(field, item)"
           :disabled="busy || isCapped(field, item)"
           @click="pick(field, item)">
-          <span class="choiceLabel">{{ item.label }}</span>
+          <span class="choiceLabel">{{ item.label }}<span v-if="item.note" class="choiceNote">{{ item.note }}</span></span>
           <span v-if="item.recommended" class="choiceTag">推荐</span>
           <icon-check v-if="isPicked(field, item)" class="choiceCheck" :size="14" aria-hidden="true" />
         </button>
@@ -78,12 +78,12 @@ import {
   type ElicitField,
 } from "./acpElicitForm";
 
-// ACP 内核的表单提问（`agy` 的 ask_question）：每题一组可点选的选项（推荐项带标记），配对的自由回答放在选项下方。
+// 本机内核的表单提问：每题一组可点选的选项（推荐项带标记），配对的自由回答放在选项下方。
 // 提交时按表单自己的键与值回给内核，跳过回 `decline`；回复中整张卡禁用，失败时由调用方提示、卡片保留。
 const props = defineProps<{
   elicit: AcpElicitRequest;
   vendorLabel?: string;
-  reply: (action: "accept" | "decline", content?: Record<string, unknown>) => Promise<void>;
+  reply: (action: "accept" | "decline", content?: Record<string, unknown>) => Promise<unknown>;
 }>();
 
 const { components: { actionButton, checkBox, textInput } } = useHost();
@@ -96,11 +96,11 @@ const ready = computed(() => canSubmitElicit(fields.value, values));
 
 const questionCount = computed(() => fields.value.filter(field => field.choices.length).length);
 const heading = computed(() => {
-  const label = props.vendorLabel || "Antigravity";
-  return questionCount.value > 1 ? `${label} 有 ${questionCount.value} 个问题` : `${label} 提问`;
+  const asker = props.elicit.agent ? `子代理「${props.elicit.agent}」` : `${props.vendorLabel || "Antigravity"} `;
+  return questionCount.value > 1 ? `${asker}有 ${questionCount.value} 个问题` : `${asker}提问`;
 });
-// ACT: `agy` / `codex` 的默认套话消息与标题重复，不再重复显示；其他内核的说明照常显示。
-const genericMessage = /^(?:the agent has (?:a|an|\d+) questions?\.?|codex 有 \d+ 个问题)$/iu;
+// ACT: 内核的默认套话与标题重复，不再重复显示；其余说明照常显示。
+const genericMessage = /^(?:the agent has (?:a|an|\d+) questions?\.?|(?:codex|dsh) 有 \d+ 个问题)$/iu;
 const note = computed(() => {
   const message = props.elicit.message.trim();
   if (!fields.value.length) return message ? `${message}（这个提问的表单无法在这里填写，只能跳过）` : "这个提问的表单无法在这里填写，只能跳过。";
@@ -253,6 +253,12 @@ function submit() {
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .choiceNote {
+    margin-left: var(--uiSpace8);
+    color: var(--uiTextSecondary);
+    font-weight: 400;
   }
 
   .choiceTag {

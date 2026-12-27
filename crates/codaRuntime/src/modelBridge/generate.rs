@@ -7,19 +7,18 @@ use super::{
     dsh::{Dsh, Registration},
     failure::{Failure, truncatedCode},
     request::{self, Wire},
+    retry::Retries,
     server::{DropCancel, Grant, errorResponse, streamResponse},
 };
 use axum::{http::StatusCode, response::Response};
 use bytes::Bytes;
 use coda_kernel::embedded::{Block, ModelDelta, ModelReply, ModelTransport, Usage};
+use coda_local_kernel::acp::dshHost::DshPluginEvent;
 use futures_util::stream;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
@@ -29,11 +28,6 @@ use uuid::Uuid;
 /// 等第一条输出或第一个失败的最长时间：快速失败（鉴权、额度、上游 4xx / 5xx）仍能回带 HTTP 状态的 JSON 错误，
 /// 超过后才发响应头并开始心跳，之后的失败改走流内 `finish`。远小于 undici 默认的 300 秒响应头 / 空闲超时。
 const headWait: Duration = Duration::from_secs(30);
-/// 并发名额占满时最多排队等多久、最多排几个；dsh 对 Coda 路由不重试，超限直接失败比短暂排队更伤。
-const queueWait: Duration = Duration::from_secs(30);
-const maxQueued: usize = 8;
-/// 上游 429 / 502 / 503 且还没写出任何分片时，桥内最多重试几次（`BoundModel` 不重试，dsh 的 Coda 路由 `maxRetries: 0`）。
-const maxRetries: usize = 2;
 /// 流里没有输出时每 15 秒发一个空行（插件按行读取、忽略空行），挡住 Node `fetch` 的空闲超时。
 const heartbeat: Duration = Duration::from_secs(15);
 
@@ -159,41 +153,8 @@ fn checkRoute(wire: &Wire) -> Result<(), Failure> {
     }
 }
 
-/// 排队计数在等待结束（含请求被丢弃）时归还。
-struct Waiting(Arc<AtomicUsize>);
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// 取并发名额：有空位立即拿；占满时排队最多 `queueWait`（队列也有上限），仍拿不到才回 429。
-async fn acquire(grant: &Grant) -> Result<OwnedSemaphorePermit, Failure> {
-    if let Ok(permit) = grant.permits.clone().try_acquire_owned() {
-        return Ok(permit);
-    }
-    if grant.waiting.fetch_add(1, Ordering::AcqRel) >= maxQueued {
-        grant.waiting.fetch_sub(1, Ordering::AcqRel);
-        return Err(Failure::busy());
-    }
-    let _waiting = Waiting(grant.waiting.clone());
-    tokio::select! {
-        _ = grant.cancel.cancelled() => Err(Failure::new(401, "AUTH", "令牌已吊销")),
-        result = tokio::time::timeout(queueWait, grant.permits.clone().acquire_owned()) => match result {
-            Ok(Ok(permit)) => Ok(permit),
-            _ => Err(Failure::busy()),
-        },
-    }
-}
-
-/// 只有还没往客户端写过任何分片、且是限流或网关暂不可用时才值得重试。
-fn retryable(failure: &Failure) -> bool {
-    matches!((failure.code, failure.status), ("RATE_LIMIT", 429) | ("SERVER", 502 | 503))
-}
-
 pub(super) async fn handle(dsh: Arc<Dsh>, reg: Arc<Registration>, grant: Grant, body: Bytes) -> Response {
-    let permit = match acquire(&grant).await {
+    let permit = match grant.acquire().await {
         Ok(permit) => permit,
         Err(failure) => return failureResponse(&failure),
     };
@@ -212,7 +173,7 @@ pub(super) async fn handle(dsh: Arc<Dsh>, reg: Arc<Registration>, grant: Grant, 
     tokio::spawn(run(dsh, reg, wire, tx, cancel, permit));
     let first = match tokio::time::timeout(headWait, rx.recv()).await {
         Ok(Some(Item::Failed(failure))) => return failureResponse(&failure),
-        Ok(None) => return failureResponse(&Failure::server("模型桥内部错误")),
+        Ok(None) => return failureResponse(&Failure::server("Coda 内部错误，请重试")),
         Ok(Some(item)) => Some(item),
         Err(_) => None,
     };
@@ -254,9 +215,9 @@ async fn run(dsh: Arc<Dsh>, reg: Arc<Registration>, wire: Wire, tx: mpsc::Unboun
     let usage = match execute(&dsh, &reg, &wire, &writer, &cancel).await {
         Ok(usage) => usage,
         Err(failure) => {
-            let (status, code) = (failure.status, failure.code);
+            let (status, code, cause) = (failure.status, failure.code, failure.cause.clone().unwrap_or_default());
             writer.lock().fail(failure);
-            tracing::info!(route = %wire.provider, model = %wire.model, status, code, ms = started.elapsed().as_millis() as u64, "模型桥生成失败");
+            tracing::info!(route = %wire.provider, model = %wire.model, status, code, cause, ms = started.elapsed().as_millis() as u64, "模型桥生成失败");
             return;
         }
     };
@@ -269,7 +230,16 @@ async fn run(dsh: Arc<Dsh>, reg: Arc<Registration>, wire: Wire, tx: mpsc::Unboun
 }
 
 async fn execute(dsh: &Arc<Dsh>, reg: &Arc<Registration>, wire: &Wire, writer: &Arc<Mutex<Writer>>, cancel: &CancellationToken) -> Result<Option<Usage>, Failure> {
-    let bound = dsh.bind(reg, wire, cancel).await?;
+    let tell = {
+        let (reg, sessionId) = (reg.clone(), wire.sessionId.clone());
+        move |retry| {
+            if let Some(sessionId) = sessionId.clone() {
+                reg.emit(DshPluginEvent::Retry { sessionId, retry });
+            }
+        }
+    };
+    let mut retries = Retries::new(cancel, tell);
+    let bound = retries.bind(|| dsh.bind(reg, wire, cancel)).await?;
     if !bound.description().toolCalls && !wire.tools.is_empty() {
         return Err(Failure::unsupported("所选模型不支持工具调用，不能用于 dsh 会话"));
     }
@@ -279,26 +249,7 @@ async fn execute(dsh: &Arc<Dsh>, reg: &Arc<Registration>, wire: &Wire, writer: &
         let writer = writer.clone();
         move |delta: ModelDelta| writer.lock().delta(delta)
     };
-    // ACT: 只对「一个分片都还没写出」的限流与网关暂不可用做有限次重试（间隔 1 秒、2 秒）；已经写出内容的失败交给 dsh 处理，
-    // 不在桥里重放，避免重复输出。上游 `Retry-After` 在内核传输里不可见，所以用固定间隔。
-    let mut attempt = 0;
-    let reply = loop {
-        match bound.complete(&request, &emit, cancel.clone()).await {
-            Ok(reply) => break reply,
-            Err(error) => {
-                let failure = Failure::from(error);
-                if attempt >= maxRetries || writer.lock().sent || cancel.is_cancelled() || !retryable(&failure) {
-                    return Err(failure);
-                }
-                attempt += 1;
-                tracing::info!(attempt, status = failure.status, "模型桥重试上游请求");
-                tokio::select! {
-                    _ = cancel.cancelled() => return Err(Failure::new(499, "ABORTED", "请求已取消")),
-                    _ = tokio::time::sleep(Duration::from_secs(attempt as u64)) => {}
-                }
-            }
-        }
-    };
+    let reply = retries.complete(&bound, &request, emit).await?;
     writer.lock().complete(&reply).map_err(|_| Failure::new(499, "ABORTED", "客户端已断开"))?;
     Ok(reply.usage)
 }

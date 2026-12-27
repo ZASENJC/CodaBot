@@ -1,7 +1,7 @@
 //! 工具只查看 Harness 已登记的工程，沿用页面的 Git 读取实现。没有工作区路径参数或切换分支操作。
 use super::{Control, Fail, GitView, Out, branchesAt, statusAt, trackedDiff};
 use crate::{
-    harnessAccess::hashToken,
+    grantToken::hashToken,
     memory::secret::isSecretLike,
     registry::operations::harness::{Action, Query, Scope},
     routes::{harnessRelay, workbench},
@@ -25,9 +25,9 @@ fn registered(control: &Control, scope: &Scope) -> Result<Vec<(PathBuf, Value)>>
         let path = Path::new(stored);
         if matches!(scope, Scope::Workspace(target) if target != path)
             || path.parent().is_none()
-            || [&control.data, &control.bots]
+            || [control.data.as_path(), control.desktopHost.botsDir()]
                 .into_iter()
-                .chain(control.protectedRoots())
+                .chain(control.protectedRoots().iter().map(PathBuf::as_path))
                 .any(|root| isSameOrWithinPath(root, path) || isSameOrWithinPath(path, root))
         {
             continue;

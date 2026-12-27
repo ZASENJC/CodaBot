@@ -42,16 +42,11 @@ impl ToolAccess for DesktopHost {
     }
 
     #[cfg(feature = "harness")]
-    fn remoteSession(
-        &self,
-        runId: &str,
-    ) -> Result<(Arc<coda_harness::remote::RemoteHub>, Option<String>), HostFailure> {
+    fn remoteHub(&self) -> Result<Arc<coda_harness::remote::RemoteHub>, HostFailure> {
         let active = self
             .activeToolkit()
             .map_err(|err| hostFailure(503, "SERVICE_UNAVAILABLE", err.message))?;
-        let hub = active.target.hub();
-        let linkHost = hub.linkRunHost(runId);
-        Ok((hub, linkHost))
+        Ok(active.target.hub())
     }
 
     #[cfg(feature = "work")]

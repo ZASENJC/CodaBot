@@ -4,10 +4,9 @@
 // 用法：bun apps/desktop/shell/scripts/releaseNotes.ts retry [标签...]
 // 环境：DEEPSEEK_API_KEY（或 CODA_DEEPSEEK_API_KEY_FILE）、可选 DEEPSEEK_MODEL / DEEPSEEK_URL；gh 已登录或 GH_TOKEN。
 import { readFileSync } from "@coda/file";
-import { resolve } from "node:path";
-import { readKernelInfo } from "./cliRelease";
+import { join, resolve } from "node:path";
 import { desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
-import { currentRepo, gh, git, listReleases, targetNamesForProduct, targetsForProduct, type ReleaseInfo, type TargetName } from "./releaseShared";
+import { currentRepo, gh, git, listReleases, projectDir, targetNamesForProduct, targetsForProduct, type ReleaseInfo, type TargetName } from "./releaseShared";
 
 const zhMarker = "<!-- lang:zh -->";
 export const pendingMarker = "<!-- notes:pending -->";
@@ -140,6 +139,20 @@ async function translate(sections: Sections, productName = "Coda Bot"): Promise<
   }
 }
 
+// 对话内核 codacli 的版本与提交，取自 Cargo.lock 锁定的 coda 包。独立 Harness 与 Science 的对话用本机装的内核，
+// 链入的 codacli 只负责调用模型，不写这一行。
+function embeddedKernel(product: DesktopAppProduct) {
+  if (product === "harness" || product === "science") return undefined;
+  const lock = Bun.TOML.parse(readFileSync(join(projectDir, "Cargo.lock"), "utf8")) as { package?: { name: string; version: string; source?: string }[] };
+  const entry = lock.package?.find(item => item.name === "coda" && item.source?.startsWith("git+"));
+  const commit = /#([0-9a-f]{40})$/.exec(entry?.source ?? "")?.[1]?.slice(0, 8);
+  if (!entry || !commit) throw new Error("Cargo.lock 里找不到锁定提交的 coda 包。");
+  return {
+    en: `Embedded kernel: \`codacli\` ${entry.version} (\`${commit}\`)`,
+    zh: `内置内核：\`codacli\` ${entry.version}（\`${commit}\`）`,
+  };
+}
+
 export type ReleaseNotes = { body: string; bodyWithoutNotice: string; complete: boolean; reason?: string };
 
 // 生成说明，不抛出 DeepSeek 的错误：说明写不成也不阻塞发布。
@@ -150,10 +163,8 @@ export async function writeNotes(options: {
   const tag = options.tag ?? (product === "bot" ? `v${options.version}` : `${product}-v${options.version}`);
   const from = previousRef(listReleases(options.repo), tag, options.selected, options.commit, product);
   const sections = collectSections(from ? `${from}..${options.commit}` : options.commit);
-  const kernel = readKernelInfo();
-  const kernelEn = `Embedded kernel: \`codacli\` ${kernel.version} (\`${kernel.shortCommit}\`)`;
-  const kernelZh = `内置内核：\`codacli\` ${kernel.version}（\`${kernel.shortCommit}\`）`;
-  const fallbackKernel = `${kernelZh}\n\n${kernelEn}`;
+  const kernel = embeddedKernel(product);
+  const fallbackKernel = kernel && `${kernel.zh}\n\n${kernel.en}`;
   const enNotice = options.manualReinstallNotice ? manualReinstallEn : undefined;
   const zhNotice = options.manualReinstallNotice ? manualReinstallZh : undefined;
   const fallbackNotice = options.manualReinstallNotice ? `${manualReinstallZh}\n\n${manualReinstallEn}` : undefined;
@@ -176,8 +187,8 @@ export async function writeNotes(options: {
       reason: result,
     };
   }
-  const body = [render(options.version, result.en, enNotice, kernelEn), "", zhMarker, "", render(options.version, result.zh, zhNotice, kernelZh), "", ...markers, ""].join("\n");
-  const bodyWithoutNotice = [render(options.version, result.en, undefined, kernelEn), "", zhMarker, "", render(options.version, result.zh, undefined, kernelZh), "", ...baseMarkers, ""].join("\n");
+  const body = [render(options.version, result.en, enNotice, kernel?.en), "", zhMarker, "", render(options.version, result.zh, zhNotice, kernel?.zh), "", ...markers, ""].join("\n");
+  const bodyWithoutNotice = [render(options.version, result.en, undefined, kernel?.en), "", zhMarker, "", render(options.version, result.zh, undefined, kernel?.zh), "", ...baseMarkers, ""].join("\n");
   return { body, bodyWithoutNotice, complete: true };
 }
 

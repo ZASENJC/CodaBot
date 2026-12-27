@@ -2,7 +2,7 @@
   <main
     ref="root"
     class="botMode"
-    :class="{ withDocument: docDocked }"
+    :class="{ withDocument: docDocked, picking: selectedCards.length }"
     tabindex="-1"
     aria-label="Coda"
     :style="{
@@ -79,6 +79,8 @@
         @toggleDock="toggleDocDock"
         @applied="onDraftApplied"
         @close="previewDocFile = undefined" />
+      <!-- 新建页下方是群聊成员，选中的牌在那里用来拖进去，操作条不出现。 -->
+      <selectionBar v-if="!showCreate" @remove="removeDialogRef?.open($event)" />
     </section>
     <!-- Coda Cloud 只有一个会话，卡牌栏只放这一张牌，版式与桌面端一致。 -->
     <nav v-if="cloudOpen" class="cloudDock" aria-label="Coda">
@@ -103,6 +105,7 @@
           <dropdownItem command="detail" :icon="IconInfoCircle">详情</dropdownItem>
           <dropdownItem v-if="menuBot.file === current && !showCreate" command="find" :icon="IconSearch">查找对话<span class="findHint">{{ appShortcutHintFor("bot.find") }}</span></dropdownItem>
           <dropdownItem command="rename" :icon="IconPencil">重命名</dropdownItem>
+          <dropdownItem command="pick" :icon="IconCopyCheck">多选<span class="findHint">Shift + 点按</span></dropdownItem>
           <dropdownItem v-if="!menuBot.members && hostCapabilities.agentTools" command="bindWorkspace" :icon="IconFolder">{{ menuBot.workspace ? `更换工作区（${workspaceDisplayName(menuBot.workspace)}）` : "绑定工作区" }}</dropdownItem>
           <dropdownItem v-if="!menuBot.members && menuBot.workspace && hostCapabilities.agentTools" command="clearWorkspace" :icon="IconFolderOff">解绑工作区</dropdownItem>
           <dropdownSubmenu v-if="otherFolders.length" :icon="IconFolderShare" label="移动到分组" menuLabel="移动到分组" divided>
@@ -128,6 +131,7 @@
         </template>
         <template v-else-if="menuTarget?.kind === 'folder'">
           <dropdownItem command="folderRename" :icon="IconPencil">重命名分组</dropdownItem>
+          <dropdownItem command="folderPick" :icon="IconCopyCheck">选中组内全部</dropdownItem>
           <dropdownItem command="folderRemove" :icon="IconFolderOpen">解散分组</dropdownItem>
         </template>
       </template>
@@ -139,8 +143,7 @@
 <script setup lang="ts">
 import { clientApi } from "@coda/contracts/clientApi";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from "vue";
-import { IconFolder, IconFolderMinus, IconFolderOff, IconFolderOpen, IconFolderPlus, IconFolderShare, IconInfoCircle, IconPencil, IconSearch, IconTrash, IconX } from "@tabler/icons-vue";
-import { confirmDialog } from "@/components/ui/confirmDialog";
+import { IconCopyCheck, IconFolder, IconFolderMinus, IconFolderOff, IconFolderOpen, IconFolderPlus, IconFolderShare, IconInfoCircle, IconPencil, IconSearch, IconTrash, IconX } from "@tabler/icons-vue";
 import { toast } from "@/components/ui/toast";
 import type { ResolvedDialogFile } from "@/lib/codaFiles";
 import { canPreviewDocumentInDrawer } from "@/lib/docPreview";
@@ -170,10 +173,11 @@ import liteCoda from "./liteCoda.vue";
 import botTimers from "./botTimers.vue";
 import botRemoveDialog from "./botRemoveDialog.vue";
 import dailyUsage from "./dailyUsage.vue";
+import selectionBar from "./selectionBar.vue";
 import userMenu from "./userMenu.vue";
 import {
-  botDirectory, botRequest, bots, createFolder, creatingBot, detailBot, errorMessage, findBot, folderOf, folders, isBotRunning, isDefaultBot, loadBots, moveToFolder, nextFolderName,
-  removeFolder, renamingCard, selectedCards, setActiveBot, updateBotWorkspace, type BotSummary,
+  botDirectory, botRequest, bots, creatingBot, detailBot, errorMessage, findBot, folderOf, folders, isBotRunning, isDefaultBot, loadBots,
+  pickCards, removeFolder, renamingCard, runFolderCommand, selectedCards, setActiveBot, updateBotWorkspace, type BotSummary,
 } from "./botState";
 
 // bot 模式：上方是直接嵌在背景上的对话（或正中一个头像用来新建），下方是所有 bot、群聊与分组排成的一手牌；点一张牌直接切到它。
@@ -346,7 +350,6 @@ watch(bots, list => {
     if (!valid.has(file)) lastVisited.delete(file);
   }
   opened.value = opened.value.filter(file => valid.has(file));
-  if (selectedCards.value.some(file => !findBot(file))) selectedCards.value = selectedCards.value.filter(findBot);
   if (!current.value || !valid.has(current.value)) current.value = list[0]?.file;
   pruneOpenedBots();
 });
@@ -482,63 +485,9 @@ async function openMenu(anchor: DOMRect, target: DockMenuTarget) {
   menu.value?.handleOpen();
 }
 
-async function promptName(title: string, initial: string) {
-  try {
-    const { value } = await confirmDialog.prompt("", title, {
-      inputValue: initial, confirmButtonText: "保存", cancelButtonText: "取消",
-      inputValidator: text => (text.trim().length >= 1 && text.trim().length <= 40) || "请输入 1–40 个字符",
-    });
-    return value.trim();
-  } catch {
-    return undefined;
-  }
-}
-
-async function removeBot(file: string) {
-  const bot = findBot(file);
-  if (!bot || bot.isDefault) return;
-  const selection = await removeDialogRef.value?.open([bot]);
-  if (!selection) return;
-  await botRequest("delete", clientApi.botRemove.path, {
-    file: bot.file,
-    expectedRevision: selection.revisions[bot.file],
-    retainMemoryIds: selection.retainMemoryIdsByBot[bot.file] ?? [],
-    retainSkills: selection.retainSkillsByBot[bot.file] ?? [],
-  });
-  await loadBots();
-}
-
-// 批量删除逐个进行：正在回复的会被服务端拒绝（409），其余照常删除，最后一起提示。
-async function removeBots(files: string[]) {
-  const targets = files.flatMap(file => {
-    const found = findBot(file);
-    return found && !found.isDefault ? [found] : [];
-  });
-  if (!targets.length) return;
-  const selection = await removeDialogRef.value?.open(targets);
-  if (!selection) return;
-  const failures: unknown[] = [];
-  for (const target of targets) {
-    await botRequest("delete", clientApi.botRemove.path, {
-      file: target.file,
-      expectedRevision: selection.revisions[target.file],
-      retainMemoryIds: selection.retainMemoryIdsByBot[target.file] ?? [],
-      retainSkills: selection.retainSkillsByBot[target.file] ?? [],
-    }).catch(err => failures.push(err));
-  }
-  await loadBots();
-  if (failures.length) toast.error(`${failures.length} 项未删除：${errorMessage(failures[0], "请稍后重试")}`);
-}
-
 async function runBatchCommand(command: string, files: string[]) {
-  selectedCards.value = [];
-  if (command === "remove") await removeBots(files.filter(file => !isDefaultBot(file)));
-  else if (command.startsWith("move:")) await moveToFolder(files, command.slice(5));
-  else if (command === "leaveFolder") await moveToFolder(files, null);
-  else if (command === "newFolder") {
-    const name = await promptName("新建分组", nextFolderName());
-    if (name) await createFolder(name, files);
-  }
+  if (command === "remove") removeDialogRef.value?.open(files);
+  else if (await runFolderCommand(command, files)) selectedCards.value = [];
 }
 
 async function runCommand(command: unknown) {
@@ -550,6 +499,7 @@ async function runCommand(command: unknown) {
     // 重命名在卡牌的名称处就地输入，由卡牌保存。
     if (target.kind === "folder") {
       if (command === "folderRemove") await removeFolder(target.folder.id);
+      else if (command === "folderPick") pickCards(target.folder.items);
       else if (command === "folderRename") renamingCard.value = `folder:${target.folder.id}`;
       return;
     }
@@ -557,6 +507,7 @@ async function runCommand(command: unknown) {
     if (command === "detail") showDetail(file);
     else if (command === "find" && current.value === file) chatRefs.get(file)?.openFind();
     else if (command === "rename") renamingCard.value = `bot:${file}`;
+    else if (command === "pick") pickCards([file]);
     else if (command === "bindWorkspace") {
       const chosen = await workspacePickerRef.value?.chooseDirectory();
       if (chosen) {
@@ -566,13 +517,8 @@ async function runCommand(command: unknown) {
     } else if (command === "clearWorkspace") {
       await updateBotWorkspace(file, null);
       toast.success("已恢复默认专属工作区");
-    } else if (command === "remove") await removeBot(file);
-    else if (command.startsWith("move:")) await moveToFolder([file], command.slice(5));
-    else if (command === "leaveFolder") await moveToFolder([file], null);
-    else if (command === "newFolder") {
-      const name = await promptName("新建分组", nextFolderName());
-      if (name) await createFolder(name, [file]);
-    }
+    } else if (command === "remove") removeDialogRef.value?.open([file]);
+    else await runFolderCommand(command, [file]);
   } catch (err) {
     toast.error(errorMessage(err, "操作失败，请重试"));
   }
@@ -677,6 +623,7 @@ onBeforeUnmount(() => clearInterval(poll));
   &.withDocument {
     --docWidth: min(54%, 1080px);
     .botStage > .botChat { width: calc(100% - var(--docWidth)); }
+    .botStage > .selectionBar { right: var(--docWidth); }
     :deep(.usagePill) { right: calc(var(--docWidth) + var(--uiSpace16)); }
   }
 
@@ -708,6 +655,15 @@ onBeforeUnmount(() => clearInterval(poll));
       transform: translateY(100%);
       transition: transform var(--uiDurationSlow) var(--uiEaseExit), opacity var(--uiDurationSlow) var(--uiEaseExit);
     }
+  }
+
+  // 多选操作条占用输入框（单聊 messageInput、群聊 composerBox）的位置，输入框原位隐藏，草稿与高度不变。
+  .botStage > .selectionBar { inset-block: auto var(--uiSpace10); }
+
+  &.picking :deep(:is(.messageInput, .composerBox)) {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity var(--uiDurationFast) var(--uiEaseExit), visibility var(--uiDurationFast);
   }
 
   .cloudDock {

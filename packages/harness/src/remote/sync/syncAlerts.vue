@@ -33,7 +33,7 @@
       :icon="IconHammer"
       :title="buildTitles[build.phase]"
       :meta="build.message"
-      :closeLabel="build.phase === 'done' || build.phase === 'failed' ? '关闭' : ''"
+      :closeLabel="build.phase === 'syncing' || build.phase === 'sending' ? '' : '关闭'"
       @close="store.setRecord(store.buildProgress, id, undefined)" />
 
     <!-- 提交已传到、但接收一端的工作区没更新：说明原因，需要确认的给出继续的办法 -->
@@ -221,7 +221,7 @@ const burstTip = computed(() => {
   return lines.join("\n");
 });
 
-const buildTitles = { syncing: "构建前同步中", sending: "正在发送构建", done: "构建已发送", failed: "构建已停止" } as const;
+const buildTitles = { syncing: "构建前同步中", sending: "正在发送构建", filled: "构建请求已填好", done: "构建已发送", failed: "构建已停止" } as const;
 
 function burstText(burst: HarnessSyncBurst) {
   const action = burst.kind === "add" ? "新增或变更" : "删除";

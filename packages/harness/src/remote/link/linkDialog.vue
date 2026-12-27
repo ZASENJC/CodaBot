@@ -32,6 +32,7 @@
               <icon-check class="choiceCheck" :size="13" aria-hidden="true" />
             </label>
           </div>
+          <p v-if="sessionOptions.length === 1" class="emptyLine"><icon-message :size="15" aria-hidden="true" />左侧打开这个工程里聊过的会话后可选</p>
         </div>
 
         <div class="block" role="radiogroup" aria-label="本机命令">
@@ -100,6 +101,7 @@ import { computed, h, nextTick, ref, watch } from "vue";
 import { IconAlertTriangle, IconCheck, IconChevronRight, IconClock, IconEyeOff, IconHandGrab, IconLock, IconMessage, IconMessageOff, IconTerminal2 } from "@tabler/icons-vue";
 import type { HarnessLinkCommandMode, HarnessLinkSettings } from "@coda/contracts/harnessRemote";
 import { useHost } from "../../host";
+import { isAcpFileKey } from "../../acp/acpSession";
 import launchIcon from "../launchIcon.vue";
 import { errorCode, errorMessage } from "../remoteApi";
 import { useRemoteSession } from "../remoteSession";
@@ -162,7 +164,9 @@ const currentUsable = computed(() => {
   const local = binding.value?.binding.localDirectory;
   return Boolean(session?.file && local && (pathWithin(session.directory, local) || pathWithin(local, session.directory)));
 });
-const existing = computed(() => link.value?.settings.sessionFile ? link.value.settings : undefined);
+// 以前的 Coda 会话不能再接收来信，不作为可保留的选项
+const existing = computed(() => (isAcpFileKey(link.value?.settings.sessionFile) ? link.value?.settings : undefined));
+const deliverHint = (file?: string) => (isAcpFileKey(file, "agy") ? "；Antigravity 的来信要你点「投递」才会交给它" : "");
 // 弹窗打开时联调已经在完全访问：保存其他设置不必再勾一次风险确认。
 const wasFull = computed(() => active.value && link.value?.settings.commandMode === "full");
 const modeOptions = computed(() => [
@@ -188,10 +192,10 @@ const durationOptions: { value: FullDuration; label: string }[] = [
 const sessionOptions = computed(() => {
   const options: { value: SessionChoice; label: string; hint: string }[] = [];
   if (existing.value && existing.value.sessionFile !== current.value?.file) {
-    options.push({ value: "keep", label: existing.value.sessionTitle || existing.value.sessionFile || "", hint: "保持原来的联调会话：远端来信继续投到这里" });
+    options.push({ value: "keep", label: existing.value.sessionTitle || existing.value.sessionFile || "", hint: `保持原来的联调会话：远端来信继续投到这里${deliverHint(existing.value.sessionFile)}` });
   }
   if (currentUsable.value) {
-    options.push({ value: "current", label: current.value?.title || "当前会话", hint: "左侧当前会话：远端 ask / tell 的来信投到这里，回答原样回传" });
+    options.push({ value: "current", label: current.value?.title || "当前会话", hint: `左侧当前会话：远端 ask / tell 的来信投到这里，回答原样回传${deliverHint(current.value?.file)}` });
   }
   options.push({ value: "none", label: "不指定", hint: "远端只能读写文件、跑命令，ask / tell 会提示联调会话不可用" });
   return options;
@@ -220,7 +224,7 @@ watch(() => store.dialogId.value, id => {
     modelReady.value = Boolean(config.reviewModelId);
     if (!modelReady.value && commandMode.value === "smart" && !settings) commandMode.value = "ask";
   }).catch(() => {});
-  sessionChoice.value = settings?.sessionFile ? (settings.sessionFile === current.value?.file ? "current" : "keep") : currentUsable.value ? "current" : "none";
+  sessionChoice.value = existing.value ? (existing.value.sessionFile === current.value?.file ? "current" : "keep") : currentUsable.value ? "current" : "none";
 }, { immediate: true });
 
 const excludes = computed(() => excludeText.value.split("\n").map(line => line.trim()).filter(Boolean));

@@ -218,6 +218,7 @@ watch(
 defineExpose({
   isMarkdownDirty: () => markdownRef.value?.isDirty() ?? false,
   flushMarkdownSave: () => markdownRef.value?.flushSave() ?? Promise.resolve(),
+  reloadIfChanged: () => markdownRef.value?.reloadIfChanged() ?? Promise.resolve(),
   reloadManuscriptSuggestions: () => markdownRef.value?.reloadSuggestions() ?? Promise.resolve(),
   insertIntoManuscript: (md: string) => markdownRef.value?.insertMarkdown(md),
   openPaperPage: (page?: number) => paperRef.value?.openPage(page),

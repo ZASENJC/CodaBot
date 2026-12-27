@@ -1,42 +1,5 @@
 import UIKit
 
-/// Coda 内核的权限模式（HD-D11）：电脑上的同一项设置，所有 Coda 会话共用。
-enum CodaPermission {
-    static let modes = ["auto", "ask", "full"]
-    private static let labels = [
-        "auto": ("自动", "日常操作直接做，消耗算力、删除、对外发送等有后果的操作才问你"),
-        "ask": ("每次询问", "只有查看和整理 Coda 文件夹直接做，其他操作都先问你"),
-        "full": ("完全访问", "通常直接执行；删除目标不确定时仍须确认，已知破坏性命令拒绝执行")
-    ]
-    static func label(_ mode: String) -> String { labels[mode]?.0 ?? mode }
-
-    @MainActor
-    static func load(_ relay: HarnessRelay, _ directory: String) async throws -> String {
-        try await relay.call(RelayScope(vendor: "coda", directory: directory, sessionId: ""), .permission).text("mode")
-    }
-
-    @MainActor
-    static func choices(_ current: String, _ relay: HarnessRelay, _ directory: String, from page: UIViewController,
-                        done: @escaping (String) -> Void) -> [UIMenuElement] {
-        let apply: (String) -> Void = { [weak page] mode in
-            page?.performTask {
-                let scope = RelayScope(vendor: "coda", directory: directory, sessionId: "")
-                done(try await relay.call(scope, .setPermission, ["mode": mode]).text("mode", mode))
-            }
-        }
-        return modes.map { mode in
-            let action = touchAction(.selection, title: label(mode), attributes: mode == "full" && current != mode ? .destructive : [],
-                                     state: mode == current ? .on : .off) { [weak page] _ in
-                guard mode != current else { return }
-                guard mode == "full" else { apply(mode); return }
-                page?.confirm("开启完全访问？", "对电脑上所有 Coda 会话生效，通常不再询问。", button: "开启", destructive: true) { apply(mode) }
-            }
-            action.subtitle = labels[mode]?.1
-            return action
-        }
-    }
-}
-
 /// 内核账号的额度窗口，读法与桌面额度面板一致。下拉时让电脑重新查询。
 final class QuotaPage: ListPage {
     init(_ relay: HarnessRelay, _ scope: RelayScope, name: String) {
@@ -128,17 +91,21 @@ final class QuotaPage: ListPage {
     }
 }
 
-/// 远程子代理自己的会话记录，只读。
+/// 子代理自己的会话记录，只读，远程终端与本机内核共用。还在跑时隔几秒取一次新内容。
 final class SubagentPage: ConversationPage {
     override var compactSteps: Bool { true }
     private let relay: HarnessRelay
     private let scope: RelayScope
     private let agent: String
+    private let running: () -> Bool
+    private var polling: Task<Void, Never>?
 
-    init(_ relay: HarnessRelay, _ scope: RelayScope, agent: String, title: String, avatar: String) {
+    init(_ relay: HarnessRelay, _ scope: RelayScope, agent: String, title: String, avatar: String,
+         running: @escaping () -> Bool = { false }) {
         self.relay = relay
         self.scope = scope
         self.agent = agent
+        self.running = running
         super.init(relay.api)
         self.title = title
         self.avatar = avatar
@@ -154,20 +121,66 @@ final class SubagentPage: ConversationPage {
         load()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        polling?.cancel()
+        polling = Task { [weak self] in
+            // 先看状态再取内容：结束后正好再取一次，补上收尾的部分。
+            var live = self?.running() == true
+            while live {
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                live = self?.running() == true
+                try? await self?.read()
+            }
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        polling?.cancel()
+        polling = nil
+    }
+
     private func load() {
         performTask { [weak self] in
-            guard let self else { return }
-            defer { setStatus("") }
-            let data = try await relay.call(scope, .subagent, ["agentId": agent])
-            let first = lines.isEmpty
-            lines = Line.history(data.rows("messages"))
-            if data.flag("truncated") { lines.insert(Line("较早的内容未列出", role: "error", name: "只显示最近的记录", id: "truncated"), at: 0) }
-            render(first)
+            do { try await self?.read() } catch {
+                self?.setStatus("")
+                throw error
+            }
         }
+    }
+
+    private func read() async throws {
+        let data = try await relay.call(scope, .subagent, ["agentId": agent])
+        let first = lines.isEmpty
+        var next = Line.history(data.rows("messages"))
+        if data.flag("truncated") { next.insert(Line("只显示最近的记录", role: "notice", id: "truncated"), at: 0) }
+        lines = next
+        setStatus(running() ? "进行中…" : "", .running)
+        render(first)
     }
 
     override func toolDetail(_ id: String) async throws -> Record {
         try await relay.call(scope, .detail, ["id": id, "agentId": agent])
     }
-    override func openFile(_ file: Record) { showError(ServiceError("远程主机上的文件请在终端里查看")) }
+    override func openFile(_ file: Record) {
+        if scope.vendor == "tui" { showError(ServiceError("远程主机上的文件请在终端里查看")) }
+        else { preview(file, relay, scope) }
+    }
+}
+
+extension ConversationPage {
+    /// 对话里的文件链接与附件：由电脑读取工程内的文件后预览。
+    func preview(_ file: Record, _ relay: HarnessRelay, _ scope: RelayScope) {
+        let path = file.text("path")
+        guard !path.isEmpty else { return }
+        performTask { [weak self] in
+            let data = try await relay.call(scope, .file, ["path": path]).text("data")
+            guard let bytes = Data(base64Encoded: data) else { throw ServiceError("无法读取这个文件") }
+            let page = try await Preview.make(bytes, name: file.text("name", (path as NSString).lastPathComponent))
+            guard let self, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+            present(page, animated: true)
+        }
+    }
 }

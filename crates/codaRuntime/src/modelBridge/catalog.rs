@@ -1,7 +1,7 @@
 //! `dsh` 模型目录：与 `GET /api/ai/models` 同一来源（`ModelAuthority::listTextCatalog`），
 //! 账号模型归 `coda` 路由，自定义供应商模型（含 Magpie）归 `coda-custom` 路由；只放支持流式与工具调用的文本模型。
 
-use super::inputs::cloudSite;
+use super::{failure::Failure, inputs::cloudSite};
 use crate::model::{ModelAuthority, isEmbedding};
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
 use serde_json::{Value, json};
@@ -43,6 +43,15 @@ impl Computed {
             summary,
             imageModel,
         }
+    }
+
+    /// 目录里没有所选模型：暂时读不到目录的稍后可以再试，确实没有的要重选。
+    pub fn absent(&self, route: &str) -> Failure {
+        let unread = |(name, _, reason): &(String, usize, Option<String>)| name == route && reason.as_deref() == Some("unavailable");
+        if self.summary.iter().any(unread) {
+            return Failure { cause: Some("CATALOG_UNAVAILABLE".to_owned()), ..Failure::account() };
+        }
+        Failure { cause: Some("CATALOG_ABSENT".to_owned()), ..Failure::unsupported("所选模型不在当前 Coda 模型目录里，请重新选择") }
     }
 
     fn models(&self, route: &str) -> Vec<Value> {

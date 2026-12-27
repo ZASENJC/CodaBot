@@ -16,7 +16,7 @@ impl DesktopHost {
         self.bindOperations(
             control.clone(),
             control.clone(),
-            #[cfg(feature = "harness")]
+            #[cfg(feature = "localKernel")]
             control,
         );
     }
@@ -82,17 +82,19 @@ impl TeamEndpoint for ControlRoutes {
     }
 }
 
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 impl crate::desktop::operations::ToolkitEndpoint for ControlRoutes {
     fn port(&self) -> Option<u16> {
         let port = self.control().remoteClient()?.localGatewayPort();
         (port != 0).then_some(port)
     }
 
+    #[cfg(feature = "harness")]
     fn hub(&self) -> Arc<coda_harness::remote::RemoteHub> {
         self.control().harnessHub()
     }
 
+    #[cfg(feature = "harness")]
     fn hubForGate(&self) -> Option<Arc<coda_harness::remote::RemoteHub>> {
         self.control().harnessHubForGate()
     }

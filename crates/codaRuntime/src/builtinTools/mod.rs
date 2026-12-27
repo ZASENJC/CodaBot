@@ -10,14 +10,14 @@ mod biliEyes;
 mod browser;
 mod browserAgent;
 #[cfg(feature = "science")]
-pub(crate) use crate::browserProtocol::{browserParameters, browserPrompt, browserToolDescription};
-#[cfg(feature = "science")]
 pub(crate) use browser::{BrowserTurnCall, callBrowser};
 mod canvas;
 pub(crate) use canvas::canvasOperations;
 #[cfg(feature = "docsSession")]
 mod documents;
 mod exfilCard;
+#[cfg(feature = "harness")]
+pub(crate) use exfilCard::formatExfilQuestion;
 pub mod ffmpeg;
 pub mod files;
 #[cfg(feature = "harness")]
@@ -48,7 +48,7 @@ mod permissionConnector;
 mod qqOfficial;
 pub mod skillOperator;
 pub mod webFetch;
-mod webSearch;
+pub(crate) mod webSearch;
 #[cfg(feature = "work")]
 pub mod notionImport;
 #[cfg(feature = "work")]
@@ -208,36 +208,6 @@ pub(crate) struct BuiltinToolExecutor {
 
 #[async_trait]
 impl ApprovedExecutor for BuiltinToolExecutor {
-    fn fileSearch(&self, name: &str) -> Option<crate::driver::FileSearch> {
-        let plugin: &dyn std::any::Any = self.plugin;
-        if !matches!(name, "glob" | "grep")
-            || self.plugin.id() != "files"
-            || !plugin.is::<files::FilesBuiltinToolPlugin>()
-            || !self.context.isLocalDevice
-            || !self.context.isOwner
-            || self.context.restricted
-            || self.context.mobile
-        {
-            return None;
-        }
-        let access = self.workspaceAccess.as_ref()?;
-        Some(crate::driver::FileSearch {
-            files: access.files.clone(),
-            policy: access.policy.clone(),
-            builtin: Some(crate::driver::BuiltinSearch {
-                timeout: self.plugin.executionTimeout(name),
-                onError: |error| {
-                    use crate::driver::SearchError;
-                    let failure = match error {
-                        SearchError::BadRequest(message) => badRequest(message),
-                        SearchError::Timeout => hostFailure(504, "TIMEOUT", "工具执行超时"),
-                    };
-                    hostFailureToResult(&failure)
-                },
-            }),
-        })
-    }
-
     fn effect(&self, name: &str) -> crate::driver::ToolEffect {
         use crate::driver::ToolEffect;
         match (self.plugin.id(), name) {

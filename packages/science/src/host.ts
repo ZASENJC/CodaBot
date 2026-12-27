@@ -2,6 +2,8 @@ import type { Component, Ref, VNode } from "vue";
 import type { PaneContext } from "@coda/contracts/pane";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
+import type { AcpVendor } from "@coda/contracts/harnessAcp";
+import type { HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
 
 export { scienceHostVersion } from "@coda/contracts/desktop";
 
@@ -87,8 +89,12 @@ export type ScienceHostComponents = {
   settings: Component;
   messageMarkdown: Component;
   memoryPanel: Component;
-  modelPopover: Component;
-  thinkingSlider: Component;
+  // 单聊用的本机内核：标志、切换胶囊、思考强度，以及没选好或还不能用时的两张卡（与 Harness 共用）。
+  kernelMark: Component;
+  kernelSwitcher: Component;
+  kernelEffort: Component;
+  kernelChooser: Component;
+  kernelSetup: Component;
   actionButton: Component;
   modalDialog: Component;
   selectBox: Component;
@@ -105,7 +111,7 @@ export type ScienceHostComponents = {
   // 设计规范 §11.4：8 辐条加载转圈。
   spinnerIcon: Component;
   scienceMark?: Component;
-  // 单模型研讨过程的步骤列表（与 Harness 共用）：运行中只露最近几行，结束后收成一行图标计数。
+  // 单聊过程的步骤列表（与 Harness 共用）：运行中只露最近几行，结束后收成一行图标计数。
   trajectoryGraph?: Component;
 };
 
@@ -116,6 +122,11 @@ export type ScienceHost = {
   ensureModelsLoaded?: () => void;
   defaultModelId: Readonly<Ref<string>>;
   defaultThinkingLevel: Readonly<Ref<ThinkingLevel | string | undefined>>;
+  /** 显示哪些内核、默认与上次用的内核：与 Harness 共用一份应用设置（externalKernelDesign §3）。 */
+  kernelPrefs: Readonly<Ref<HarnessKernelPrefs>>;
+  rememberKernel(id: AcpVendor): void;
+  /** 本机现在能运行的内核。 */
+  usableKernels(): Promise<AcpVendor[]>;
   darkTheme: Readonly<Ref<boolean>>;
   changeTheme?: (theme: string, point?: { x: number; y: number }) => void;
   hostCapabilities: ScienceHostCapabilities;

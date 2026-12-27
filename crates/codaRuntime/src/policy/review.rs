@@ -34,9 +34,6 @@ pub struct TrustedReviewContext {
     /// 本回合已读过远端终端或命令输出；由审批层按回合状态填入，宿主装配时恒为 false。
     #[serde(default)]
     pub tainted: bool,
-    /// 本回合由远端发起（远程联调来信）：完全访问模式也不免污点确认。由审批层按回合状态填入，宿主装配时恒为 false。
-    #[serde(default)]
-    pub remoteOrigin: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -156,7 +153,7 @@ mod tests {
     use crate::policy::{BotPolicy, PolicyInput, PolicyOutput};
     use coda_plugin_host::Cancellation;
 
-    fn context(mode: PermissionMode, tainted: bool, remoteOrigin: bool) -> TrustedReviewContext {
+    fn context(mode: PermissionMode, tainted: bool) -> TrustedReviewContext {
         TrustedReviewContext {
             mode,
             workspace: Some("/srv/codaTaintTest/project".into()),
@@ -166,7 +163,6 @@ mod tests {
             readonlyOperations: BTreeSet::new(),
             builtinNames: BTreeMap::new(),
             tainted,
-            remoteOrigin,
         }
     }
 
@@ -193,30 +189,27 @@ mod tests {
         }
     }
 
-    /// 完全访问只对主人发起的回合免去污点确认；联调来信回合、其他模式与硬性禁止照旧。
+    /// 完全访问免去污点确认；其他模式与硬性禁止照旧。
     #[test]
-    fn fullAccessSkipsTaintCardOnlyForOwnerTurns() {
+    fn fullAccessSkipsTaintCard() {
         use PermissionMode::{Ask, Auto, Full};
         let policy = BotPolicy::start().expect("内置策略启动失败");
-        let decide = |name: &str, params: Value, mode, remoteOrigin| {
-            review(&policy, name, params, context(mode, true, remoteOrigin))
-        };
+        let decide =
+            |name: &str, params: Value, mode| review(&policy, name, params, context(mode, true));
         let build = || json!({"command": "cargo test"});
         let write = || json!({"path": "/etc/hosts", "content": "x"});
         let confirm = |decision| matches!(decision, ReviewDecision::RequireConfirmation { .. });
 
-        assert_eq!(decide("bash", build(), Full, false), ReviewDecision::Allow);
-        assert_eq!(decide("write", write(), Full, false), ReviewDecision::Allow);
-        assert!(confirm(decide("bash", build(), Auto, false)));
-        assert!(confirm(decide("bash", build(), Ask, false)));
-        assert!(confirm(decide("bash", build(), Full, true)));
-        assert!(confirm(decide("write", write(), Full, true)));
+        assert_eq!(decide("bash", build(), Full), ReviewDecision::Allow);
+        assert_eq!(decide("write", write(), Full), ReviewDecision::Allow);
+        assert!(confirm(decide("bash", build(), Auto)));
+        assert!(confirm(decide("bash", build(), Ask)));
         let wipe = json!({"command": "rm -rf /"});
         assert!(matches!(
-            decide("bash", wipe, Full, false),
+            decide("bash", wipe, Full),
             ReviewDecision::Blocked { .. }
         ));
         let unknown = json!({"command": "rm -rf \"$TARGET\""});
-        assert!(confirm(decide("bash", unknown, Full, false)));
+        assert!(confirm(decide("bash", unknown, Full)));
     }
 }

@@ -250,7 +250,7 @@
       :tps="liveTps"
       :expanded="composerExpanded" />
 
-    <!-- 底部输入浮岛：与 agy 及 Coda Harness messageInput.harnessSurface 同一结构、展开收起与样式（rows/composerStyle.scss） -->
+    <!-- 底部输入浮岛：与本机内核同一结构、展开收起与样式（rows/composerStyle.scss） -->
     <div
       ref="composerRef"
       class="ccComposer harnessSurface"
@@ -398,7 +398,7 @@
                   </div>
                 </div>
 
-                <!-- 右侧：思考强度（Coda 同款滑块，仅显示当前模型支持的档位；不支持时隐藏）、上下文用量、权限模式 -->
+                <!-- 右侧：思考强度（滑块，仅显示当前模型支持的档位；不支持时隐藏）、上下文用量、权限模式 -->
                 <thinkingSlider
                   v-if="!isCodex && thinkingSlider && effortLevels.length"
                   :modelValue="effortValue"
@@ -456,7 +456,7 @@
             </div>
           </div>
 
-          <!-- 右下角发送 / 停止按钮簇（与 Coda Harness harnessSendCluster 一致）：工作中回车即排队 -->
+          <!-- 右下角发送 / 停止按钮簇（与本机内核一致）：工作中回车即排队 -->
           <div class="harnessSendCluster">
             <actionButton
               v-if="working && hasSendableDraft"
@@ -592,7 +592,7 @@ import ccSubagent from "./ccSubagent.vue";
 import { useReadingAnchor } from "./readingAnchor";
 import ccTaskBar from "./ccTaskBar.vue";
 import type { AcpMessagePart, AcpToolCall } from "@coda/contracts/harnessAcp";
-import type { RowMessage } from "../rows/toolMeta";
+import { formatTokens, type RowMessage } from "../rows/toolMeta";
 import { buildCcMessages, isLiveTextCommitted, isLiveToolSettled, mergeLiveTasks, normalizeText, share, type CcConversationView, type CcTaskItem } from "./ccMessages";
 import {
   modelChoices,
@@ -1316,7 +1316,7 @@ function taskMeta(item: CcTaskItem): string[] {
     model && [modelLabel(model, effectiveAdapter.value) || model, own?.meta?.effort].filter(Boolean).join(" "),
     item.workspace,
     steps ? `${steps} 步` : "",
-    tokens ? `${tokens >= 1000 ? `${(tokens / 1000).toFixed(tokens >= 100_000 ? 0 : 1)}k` : tokens} tokens` : "",
+    tokens ? `${formatTokens(tokens)} tokens` : "",
     item.kind === "background" ? item.outputFile : "",
   ].filter((part): part is string => Boolean(part));
 }
@@ -1357,6 +1357,7 @@ provide(subagentSlotKey, {
   get loadResult() {
     return ended.value ? undefined : (toolCallId: string) => loadFullText(taskByTool.get(toolCallId)?.fullEntry);
   },
+  remoteFiles: true,
   view: subagentView,
 });
 
@@ -1689,7 +1690,7 @@ async function submit(clearPrompt = false, pending?: CcOutgoing) {
 // 草稿按会话分开（§6.4）：切会话时存下输入框里的文字、附件与引用，切回来还原；新建草稿的键为空串。存在 store 里，切内核卸掉本组件也不丢
 const drafts = props.store.drafts;
 
-// 组件已卸掉（左栏选了 Coda 或 agy 会话，CC 的当前会话不变）：之后到达的失败回调只能存进 store 里的草稿
+// 组件已卸掉（左栏选了本机内核的会话，CC 的当前会话不变）：之后到达的失败回调只能存进 store 里的草稿
 let unmounted = false;
 
 const hasInput = computed(() => Boolean(text.value || attachments.value.length || draftQuotes.value.length));
@@ -2105,10 +2106,6 @@ function modeLabel(mode: string) {
   return modeLabels[mode] ?? mode;
 }
 
-function formatTokens(value: number) {
-  return value >= 1000 ? `${(value / 1000).toFixed(value >= 100_000 ? 0 : 1)}k` : String(value);
-}
-
 // —— 贴底跟随 ——
 
 watch(
@@ -2221,6 +2218,18 @@ function fillPrompt(prompt: string, options?: { append?: boolean }): boolean {
   return true;
 }
 
+/** 「发送到左侧对话」：直接发出一条消息；会话正忙、发不了或输入框里有没发的内容时返回空。 */
+function send(message: string): "sent" | "" {
+  if (working.value || hasInput.value) return "";
+  text.value = message;
+  if (!canSend.value) {
+    text.value = "";
+    return "";
+  }
+  void submit();
+  return "sent";
+}
+
 onMounted(() => {
   // 切内核回来：还原这个会话离开时的草稿
   const key = draftSlotKey.value;
@@ -2244,7 +2253,7 @@ const draftRevision = computed(() => {
   currentDraft();
   return Symbol();
 });
-defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, hasDraft: () => hasInput.value || !!conflict.value, draftRevision });
+defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBottom, hasDraft: () => hasInput.value || !!conflict.value, draftRevision });
 </script>
 
 <style lang="scss" scoped>
@@ -2728,7 +2737,7 @@ defineExpose({ focusInput, fillPrompt, addQuote, scrollToBottom: pinToBottom, ha
 
 .ccSpacer { flex: 1; }
 
-// 底部输入浮岛：与 agy 及 Coda Harness messageInput.harnessSurface 同一套样式（rows/composerStyle.scss）。
+// 底部输入浮岛：与本机内核同一套样式（rows/composerStyle.scss）。
 .ccConversation .ccComposer.harnessSurface {
   @include composer.surface("cc");
 

@@ -71,7 +71,7 @@ export type DockMenuTarget = { kind: "bot"; file: string } | { kind: "bots"; fil
 
 // 底部卡牌栏：bot、群聊与分组按创建先后排成一手牌，分组是一叠，点开后成员在它旁边展开。
 // active 为正在对话的 bot；再点它打开操作菜单。鼠标把一张牌拖到另一张上即合成分组，拖到分组外即移出。
-// 按住 Shift 点牌逐张多选，选中的牌一起拖动或用右键菜单一起整理；不按 Shift 点牌、点到牌以外或按 Esc 取消。
+// 菜单里的「多选」或按住 Shift 点牌进入多选：之后点牌只勾选，选中的牌一起拖动，或在操作条、右键菜单里一起整理；点对话区或按 Esc 退出。
 const { active, creating = false, menuOpen = false } = defineProps<{ active?: string; creating?: boolean; menuOpen?: boolean }>();
 const emit = defineEmits<{
   select: [file: string];
@@ -131,15 +131,14 @@ watch(() => active, async file => {
 
 function clickBot(event: MouseEvent, file: string) {
   if (wasDragging()) return;
-  if (event.shiftKey) return toggleCardSelection(file);
-  const hadSelection = selectedCards.value.length > 0;
-  selectedCards.value = [];
-  if (file === active && !hadSelection) emit("menu", (event.currentTarget as HTMLElement).getBoundingClientRect(), { kind: "bot", file });
+  if (event.shiftKey || selectedCards.value.length) return toggleCardSelection(file);
+  if (file === active) emit("menu", (event.currentTarget as HTMLElement).getBoundingClientRect(), { kind: "bot", file });
   else emit("select", file);
 }
 
+// 卡牌栏、操作条，以及挂在 body 上的菜单与弹窗（在 #app 之外）里的点击不退出多选。
 function clearOutside(event: PointerEvent) {
-  if (selectedCards.value.length && event.target instanceof Element && !event.target.closest(".botCard")) selectedCards.value = [];
+  if (selectedCards.value.length && event.target instanceof Element && event.target.closest("#app") && !event.target.closest(".botDock, .selectionBar")) selectedCards.value = [];
 }
 function clearOnEscape(event: KeyboardEvent) {
   if (event.key === "Escape" && !event.defaultPrevented) selectedCards.value = [];

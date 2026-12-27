@@ -40,6 +40,10 @@ impl Signer {
             "/api/harness/relay/pair" => "pair",
             "/api/harness/relay/command" => "command",
             "/api/harness/relay/events" => "events",
+            "/api/science/chat/kernel" => "scienceKernel",
+            "/api/science/chat/option" => "scienceOption",
+            "/api/science/chat/stream" => "scienceStream",
+            "/api/science/chat/answer" => "scienceAnswer",
             _ => return Err(invalid()),
         };
         if parts.method != Method::POST || parts.uri.query().is_some() {

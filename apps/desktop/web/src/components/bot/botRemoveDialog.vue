@@ -1,5 +1,5 @@
 <template>
-  <modalDialog v-model="state.visible" class="workDialog" width="480px" alignCenter @update:modelValue="onVisibleChange">
+  <modalDialog :modelValue="state.visible" class="workDialog" width="480px" alignCenter :beforeClose="beforeClose" @update:modelValue="close">
     <template #header="{ titleId, titleClass }">
       <span class="dialogBadge" data-tone="warning"><icon-alert-triangle aria-hidden="true" /></span>
       <span :id="titleId" :class="titleClass">{{ dialogTitle }}</span>
@@ -61,8 +61,8 @@
     </div>
 
     <template #footer>
-      <actionButton variant="secondary" size="medium" compactTouch @click="cancel">取消</actionButton>
-      <actionButton variant="danger" size="medium" compactTouch :disabled="state.loading || !state.previewReady" @click="confirm">删除</actionButton>
+      <actionButton variant="secondary" size="medium" compactTouch :disabled="state.removing" @click="close">取消</actionButton>
+      <actionButton variant="danger" size="medium" compactTouch :disabled="state.loading || !state.previewReady" :loading="state.removing" @click="confirm">删除</actionButton>
     </template>
   </modalDialog>
 </template>
@@ -74,9 +74,12 @@ import actionButton from "@/components/ui/actionButton.vue";
 import checkBox from "@/components/ui/checkBox.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
+import { toast } from "@/components/ui/toast";
 import { clientApi } from "@coda/contracts/clientApi";
 import type { ClientBotRevision } from "@coda/contracts/clientPolicy";
-import { botRequest, deletionNotice, errorMessage, type BotSummary } from "./botState";
+import { botRequest, deletionNotice, errorMessage, findBot, isUnreachable, loadBots, selectedCards, type BotSummary } from "./botState";
+
+// 删除一张或多张卡牌，桌面与手机共用：先列出可保留的记忆与技能，确认后逐个删除并刷新列表。
 
 type RetainableMemory = {
   id: string;
@@ -93,17 +96,13 @@ type RetainableSkill = {
   name: string;
   description: string;
 };
-export type BotRemoveSelection = {
-  revisions: Record<string, string>;
-  retainMemoryIdsByBot: Record<string, string[]>;
-  retainSkillsByBot: Record<string, string[]>;
-};
 
 const previewChunkSize = 100;
 
 const state = reactive<{
   visible: boolean;
   loading: boolean;
+  removing: boolean;
   previewReady: boolean;
   previewError: string;
   targets: BotSummary[];
@@ -112,6 +111,7 @@ const state = reactive<{
 }>({
   visible: false,
   loading: false,
+  removing: false,
   previewReady: false,
   previewError: "",
   targets: [],
@@ -119,11 +119,11 @@ const state = reactive<{
   skills: [],
 });
 
+let requested: string[] = [];
 let confirmedRevisions: Record<string, string> = {};
 const selectedMemoryIds = ref<Set<string>>(new Set());
 const selectedSkillKeys = ref<Set<string>>(new Set());
 let openSeq = 0;
-let activeSession: { seq: number; resolve: (result: BotRemoveSelection | null) => void } | null = null;
 
 const dialogTitle = computed(() => {
   if (state.targets.length > 1) return `删除 ${state.targets.length} 项`;
@@ -133,7 +133,8 @@ const dialogTitle = computed(() => {
 
 const warningLead = computed(() => {
   if (state.targets.length > 1) {
-    return `删除后这 ${state.targets.length} 项的对话记录、例行任务与临时记忆都会删除，无法恢复。`;
+    const names = state.targets.slice(0, 3).map(bot => `「${bot.name}」`).join("");
+    return `删除后${names}${state.targets.length > 3 ? "等" : "这"} ${state.targets.length} 项的对话记录、例行任务与未勾选的私有记忆都会删除，无法恢复。`;
   }
   const single = state.targets[0];
   if (!single) return "";
@@ -169,38 +170,44 @@ function toggleAllSkills(checked: boolean) {
   selectedSkillKeys.value = checked ? new Set(state.skills.map(s => s.key)) : new Set();
 }
 
-function settle(value: BotRemoveSelection | null) {
-  const session = activeSession;
-  activeSession = null;
+// 删除进行中不能关闭（右上角、点遮罩或 Esc）。
+function beforeClose(done: () => void) {
+  if (!state.removing) done();
+}
+
+function close() {
   openSeq += 1;
   state.loading = false;
   state.visible = false;
-  session?.resolve(value);
 }
 
-function cancel() {
-  settle(null);
-}
-
-function onVisibleChange(open: boolean) {
-  if (!open && activeSession) settle(null);
-}
-
-function confirm() {
-  if (!activeSession || state.loading || !state.previewReady) return;
-  const retainMemoryIdsByBot: Record<string, string[]> = {};
-  for (const mem of state.memories) {
-    if (selectedMemoryIds.value.has(mem.id)) {
-      (retainMemoryIdsByBot[mem.botFile] ??= []).push(mem.id);
+// 逐个删除：正在回复或核对后又有新内容的会被服务端拒绝，其余照常删除，最后一起提示。连接中断时不再试剩下的，免得逐个等到超时。
+async function confirm() {
+  if (state.loading || state.removing || !state.previewReady) return;
+  state.removing = true;
+  const removed = new Set<string>();
+  let failure: unknown;
+  for (const { file } of state.targets) {
+    try {
+      await botRequest("delete", clientApi.botRemove.path, {
+        file,
+        expectedRevision: confirmedRevisions[file],
+        retainMemoryIds: state.memories.filter(mem => mem.botFile === file && selectedMemoryIds.value.has(mem.id)).map(mem => mem.id),
+        retainSkills: state.skills.filter(skill => skill.botFile === file && selectedSkillKeys.value.has(skill.key)).map(skill => skill.slug),
+      });
+      removed.add(file);
+    } catch (error) {
+      failure = error;
+      if (isUnreachable(error)) break;
     }
   }
-  const retainSkillsByBot: Record<string, string[]> = {};
-  for (const skill of state.skills) {
-    if (selectedSkillKeys.value.has(skill.key)) {
-      (retainSkillsByBot[skill.botFile] ??= []).push(skill.slug);
-    }
-  }
-  settle({ revisions: confirmedRevisions, retainMemoryIdsByBot, retainSkillsByBot });
+  await loadBots().catch(() => {});
+  state.removing = false;
+  close();
+  // 请求超时但其实已删掉的，刷新后不在列表里，不算失败。没删掉的仍保持选中，不在这次删除里的选中不变。
+  const left = state.targets.map(bot => bot.file).filter(file => !removed.has(file) && findBot(file));
+  selectedCards.value = selectedCards.value.filter(file => !requested.includes(file) || left.includes(file));
+  if (left.length) toast.error(`${state.targets.length > 1 ? `${left.length} 项未删除：` : ""}${errorMessage(failure, "删除失败，请重试")}`);
 }
 
 async function loadPreview(seq: number, files: string[]) {
@@ -260,30 +267,22 @@ async function loadPreview(seq: number, files: string[]) {
 }
 
 function retryPreview() {
-  if (!activeSession || state.loading) return;
-  const files = state.targets.map(b => b.file);
-  void loadPreview(activeSession.seq, files);
+  if (!state.visible || state.loading) return;
+  void loadPreview(openSeq, state.targets.map(bot => bot.file));
 }
 
-function open(targets: BotSummary[]): Promise<BotRemoveSelection | null> {
-  if (!targets.length) return Promise.resolve(null);
-  if (activeSession) settle(null);
-
-  const seq = ++openSeq;
+// 默认 Coda 无法删除（服务端也会拒绝），选中里有它时跳过。
+function open(files: string[]) {
+  const targets = files.flatMap(file => findBot(file) ?? []).filter(bot => !bot.isDefault);
+  if (!targets.length || state.removing) return;
+  requested = files;
   state.targets = targets;
   state.memories = [];
   state.skills = [];
-  state.previewError = "";
-  state.previewReady = false;
   selectedMemoryIds.value = new Set();
   selectedSkillKeys.value = new Set();
   state.visible = true;
-
-  const files = targets.map(b => b.file);
-  return new Promise(resolve => {
-    activeSession = { seq, resolve };
-    void loadPreview(seq, files);
-  });
+  void loadPreview(++openSeq, targets.map(bot => bot.file));
 }
 
 defineExpose({ open });

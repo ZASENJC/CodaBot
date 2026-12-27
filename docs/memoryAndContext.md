@@ -12,7 +12,7 @@
 
 | 层 | 做法 | 触发 | 是否调用模型 |
 |---|---|---|---|
-| 0 入口限流 | 单次工具输出设上限：bot 与 Harness 的 `bash`（含 `bashOutput`）只留末尾 16000 字；`readBotChat` 单次合计 3 万字（默认 Coda）/ 1.2 万字，超出翻页 | 每次工具返回 | 否 |
+| 0 入口限流 | 单次工具输出设上限：bot 的 `bash` 只留末尾 16000 字；`readBotChat` 单次合计 3 万字（默认 Coda）/ 1.2 万字，超出翻页 | 每次工具返回 | 否 |
 | 1 工具输出裁剪 | 生成前按分支上的 `codaPrune` 边界缩短旧回执。边界内超过 1,200 个 UTF-16 单元的可裁正文保留开头至多 200 个单元和省略说明，切点落在代理对或工作区路径内时向内收。生成与摘要另按本次窗口限制工具正文，包括本轮新增结果。两者都只改请求副本 | 旧边界优先保留最近约 48,000 个单元的可裁正文，预计至少节省 80,000 个单元才推进，距上次回复超过 5 分钟时降至 8,000。每次请求的总额度与单条上限独立生效 | 否 |
 | 2 模型摘要 | codacli 对当前分支做一次无工具摘要。后续请求从摘要开始，旧行仍留在会话文件里 | 开启自动压缩时，上次实测用量超过有效窗口的 75% 会触发轮前压缩。最近两次压缩都省不到 10% 时停用这一提前触发条件。轮前及续轮还检查预算后的估算值与消息数，首次请求预检超窗时压缩后重试一次 | 是 |
 
@@ -43,8 +43,8 @@
 | 主人置顶 | `memory.md`（含称呼行） | 主人原话 | 所有主人会话的会话信息（`<system-reminder>`），模型写入时受置顶上限约束 |
 | 主人记忆 | `owner` | 主人在场的对话 | 按需检索 |
 | Coda 自己 | `agent:<会话文件>` | 只有它自己 | 置顶与 S 级锁定条目进它的提示词，其余按需检索（可跨会话/跨工作区检索） |
-| Harness 工程工作区 | `workspace:<wsId>` | 该工程内的对话 | L0 摘要与 S 级锁定条目注入 `<workspace_memory>`，档案存 `<工程>/.memory/MEMORY.md`（Git 仓库自动写入公共 `$GIT_COMMON_DIR/info/exclude` 不追踪），可与 Coda Bot 双向跨工作区/跨会话检索 |
-| Science 论文工作区 | `science:workspace`（独立库 `<论文工作区>/.coda/science/memories/`） | 仅该论文工作区自身 | L0 摘要与 S 级结论注入单聊与圆桌 `<science_workspace_memory>`，档案与技能隔离存 `<论文工作区>/.coda/science/memories/{MEMORY.md,skill/}`；本机磁盘用 WAL，位于 Windows 网络共享 / WSL 时两库经 `coda_core::storage::UncSqliteShare` 换用对应 VFS + `DELETE` 日志并由 `MemoryStore::lock()` 串行；打不开时将原因写入提示而非静默移除 `memory` 工具；**与 Harness `.memory/`、个人记忆库及其他论文工作区物理隔离** |
+| Work 与 Harness 工程工作区 | `workspace:<wsId>` | 该工程内的对话 | 档案存 `<工程>/.memory/MEMORY.md`（Git 仓库自动写入公共 `$GIT_COMMON_DIR/info/exclude` 不追踪）。Work 回合注入 `<workspace_memory>`（L0 摘要与 S 级锁定条目），可与 Coda Bot 双向跨工作区/跨会话检索；Harness 的本机内核会话经 `coda-memory` 取得同一段内容，只能读写当前工程（[工程记忆](./externalKernelDesign.md#44-工程记忆)） |
+| Science 论文工作区 | `science:workspace`（独立库 `<论文工作区>/.coda/science/memories/`） | 仅该论文工作区自身 | L0 摘要与 S 级结论注入单聊与圆桌 `<science_workspace_memory>`，单聊的内核经 `coda-memory` 读写，档案与技能隔离存 `<论文工作区>/.coda/science/memories/{MEMORY.md,skill/}`；本机磁盘用 WAL，位于 Windows 网络共享 / WSL 时两库经 `coda_core::storage::UncSqliteShare` 换用对应 VFS + `DELETE` 日志并由 `MemoryStore::lock()` 串行；打不开时将原因写入提示而非静默移除 `memory` 工具；**与 Harness `.memory/`、个人记忆库及其他论文工作区物理隔离** |
 | 群聊 | `room:<群聊会话文件>` | 群成员（含群聊例行任务回合） | 群成员回合带本群置顶快照，其余群内按需检索；成员单聊时也能查自己所在的群 |
 | 人设 | `persona.md` + 名字 | 主人在设置里改 | 所有会话，只读 |
 
@@ -72,7 +72,7 @@
 
 - 在第 2 层压缩时顺带提取（不额外每轮调用模型）：只处理主人在场的对话，跳过例行任务与转达；剥掉图片 base64 和大段工具输出；提取结果按上面的规则写入，写前先检索同作用域的候选，按 id 更新或失效。
 - **日常记忆提取模型（M4a，`settings.memory.extractorModelId`）**：在「设置 → 记忆」可单独指定日常提取模型（独立于周期整理模型，默认留空；同账号接力保存不能新选 `custom:` 本机自定义模型，返回 `403`）。留空时压缩提取与既有行为完全一致，且旁路提取不启动；选定后压缩提取改用该模型并以**降级模式**（`ExtractionMode::Restricted`）运行——提示词与 Rust `applyExtraction` 双重约束不产生 `S` 级（`add` 与 `update` 含临时转高熵的 `explicit` 均降为 `A`），已有 `S` 级候选标为只读且指向 `S` 的 `update` / `invalidate` 直接丢弃。若同账号接力回合遇到 `custom:` 提取模型，或主会话为离线 `custom:` 模型而提取模型为在线模型，压缩提取自动回退到主会话模型并保持现行语义；`applyExtraction` 返回 `ExtractionOutcome::{Applied(usize), Skipped(SkipReason)}` 区分正常写入与租约失效、`generation` 变化、存储实例不符、记忆关闭、库未打开等跳过原因。
-- **旁路提取调度器（M4b，`SidecarExtractor`）**：配置 `extractorModelId` 后，仅对桌面 Coda Bot 单聊与 Coda Harness 的主人交互回合启用（群聊、Science、例行任务与转达、受限配对设备、Android 与分叉子回合不启用）。回合开始时取消空闲延时，回合结束后非阻塞登记：未提取回合达 6 次立即触发，否则空闲满 3 分钟触发，同会话单飞、25 s 超时、`min(模型上限, 512)` Token 输出上限，不阻塞主回合也不影响主会话前缀缓存。游标按规范化会话文件路径存于 `memory.db` 的 `extractionCursors` 表（首次启用不回扫历史；切分支/重发重置到当前叶子；污点回合（审批护栏回合污点，含远程联调来信回合）直接推过游标；Bot 删会话经 `removeBotScopesOnly` 同事务清理、清库整表清空、孤儿行由 `MemoryConsolidator` 每次运行清理）。切片构建器（`memory/slice.rs`）剥离思维链、工具结果、占位行、长代码块、`codaGoalRound` 续跑轮、读过污点来源工具结果的回合以及转达与远程联调来信轮（`codaRelay` / `codaLinkMessage`，用户消息与助手正文均不进切片、不作锚点且不占 2500 字预算；前文锚点 ≤ 300 字），附注主模型同步写入记忆标记并预过滤纯确认短词。`ExtractionMode::Sidecar` 落盘前依次执行 8 道校验：全路径禁产/禁改 S 级、`updatedAt` 并发冲突比对、锁外探测向量新颖度 `≥ 0.92` 拦截、`memory/secret.rs` 专用真实密钥拦截（覆盖 `content` / `why` / 作废 `reason`，识别已知前缀、PEM、Bearer、JWT、网址内嵌口令、按口令 / 强 / 弱三档键名判定的赋值值与高熵长 token；仅丢弃命中单条，不复用外传闸门 `secretLike`），写入来源标为 `（旁路提取）`；仅 `Applied` 推进游标（游标与本批记忆写入在同一 `memory.db` 事务内提交，提交前在状态锁内核对会话 epoch，会话已失效时整批回滚；25 s 超时只覆盖模型推理与向量探测，不覆盖落盘），`Skipped`、非法 JSON、超时、模型失败与接力遇 `custom:` / 离线主会话遇在线提取模型跳过均不推进游标，并在 `GET /api/settings/memory/status` 与「设置 → 记忆」展示最近一次失败或跳过原因。
+- **旁路提取调度器（M4b，`SidecarExtractor`）**：配置 `extractorModelId` 后，仅对 Coda Bot 单聊（桌面与原生 iOS）和 Work 的主人交互回合启用（群聊、Harness 与 Science 会话、例行任务与转达、受限配对设备、Android 与分叉子回合不启用）。回合开始时取消空闲延时，回合结束后非阻塞登记：未提取回合达 6 次立即触发，否则空闲满 3 分钟触发，同会话单飞、25 s 超时、`min(模型上限, 512)` Token 输出上限，不阻塞主回合也不影响主会话前缀缓存。游标按规范化会话文件路径存于 `memory.db` 的 `extractionCursors` 表（首次启用不回扫历史；切分支/重发重置到当前叶子；污点回合（审批护栏回合污点）直接推过游标；Bot 删会话经 `removeBotScopesOnly` 同事务清理、清库整表清空、孤儿行由 `MemoryConsolidator` 每次运行清理）。切片构建器（`memory/slice.rs`）剥离思维链、工具结果、占位行、长代码块、`codaGoalRound` 续跑轮、读过污点来源工具结果的回合以及转达与以前的远程联调来信轮（`codaRelay` / `codaLinkMessage`，用户消息与助手正文均不进切片、不作锚点且不占 2500 字预算；前文锚点 ≤ 300 字），附注主模型同步写入记忆标记并预过滤纯确认短词。`ExtractionMode::Sidecar` 落盘前依次执行 8 道校验：全路径禁产/禁改 S 级、`updatedAt` 并发冲突比对、锁外探测向量新颖度 `≥ 0.92` 拦截、`memory/secret.rs` 专用真实密钥拦截（覆盖 `content` / `why` / 作废 `reason`，识别已知前缀、PEM、Bearer、JWT、网址内嵌口令、按口令 / 强 / 弱三档键名判定的赋值值与高熵长 token；仅丢弃命中单条，不复用外传闸门 `secretLike`），写入来源标为 `（旁路提取）`；仅 `Applied` 推进游标（游标与本批记忆写入在同一 `memory.db` 事务内提交，提交前在状态锁内核对会话 epoch，会话已失效时整批回滚；25 s 超时只覆盖模型推理与向量探测，不覆盖落盘），`Skipped`、非法 JSON、超时、模型失败与接力遇 `custom:` / 离线主会话遇在线提取模型跳过均不推进游标，并在 `GET /api/settings/memory/status` 与「设置 → 记忆」展示最近一次失败或跳过原因。
 
 ## 高低熵四档分层与周期整理（M1–M3 已落地，详见 [`tieredMemoryDesign.md`](./tieredMemoryDesign.md)）
 

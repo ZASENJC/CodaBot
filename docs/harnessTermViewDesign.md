@@ -26,7 +26,7 @@ Coda Harness 的特色是**远程终端**：主力 CLI Agent 跑在 VPS 的受�
 - **MVP 不做本机**：本机 CC 内核（像 `agy` 那样在顶栏切换，在本机跑原版 TUI，并用 Coda 里的代理模型对话）是 MVP 之后的方向（§12），MVP 只做远程。
 - **远程会话不截获模型流量**：不在远端设代理、不读 CLI 的凭据或网络流。所以 CLI 自己不往屏幕上逐字画正文时，远程会话的中栏也做不到逐字（§5.4）。
 - **替代终端**：中栏是同一会话的视图和输入口，终端里的原生 TUI 始终是唯一会话。
-- **喂给本机模型**：中栏内容只给真人看，不自动进入 `codacli` 或 `agy` 的上下文（读远端会话记录给模型仍只经 `vpsAgentTranscript`，污点规则不变）。
+- **喂给本机模型**：中栏内容只给真人看，不自动进入本机内核的上下文（读远端会话记录给模型仍只经 `vpsAgentTranscript`，污点规则不变）。
 - **MVP 范围外**：接入已有终端或手动启动的 CLI、远端历史会话与续接、权限菜单卡片作答、模型与权限模式切换（TV5），Codex（TV6）。
 
 ### 1.4 已定决策
@@ -186,7 +186,7 @@ TV0 实测（§13）：CC 会把正在生成的正文逐行画到屏幕上，比
 
 - 切换条图标顺序与尺寸见 [设计规范](./designSystem.md)。`agy` 用 `acp/antigravityLogo.svg`；CC 用随包的 `cc/claudeCodeLogo.svg`。`title` 与 `aria-label` 给全名；`agy` 未登录的提示点保留在标志角上。
 - 顶栏不足 480px 时整条换成一格：只留当前内核的标志与箭头，点开菜单按名称选择，当前项打勾，末行是「管理本机内核」；顶栏变宽后菜单自动收起。两种形态共用 `harnessPage.vue` 的 `kernelChoices`，加内核或改显示条件只改这一处。
-- 显示规则：Antigravity 段常驻，草稿态在「本机（ACP，`acp:agy`）/ 远程主机（TUI，`tui:agy`）」之间切换；CC 段常驻（即远程，没有主机时草稿态引导添加主机）；Codex 段在当前使用 Codex、本机探测到 Codex 或已配置远程主机时出现；DeepSeek 段（`acp:dsh`）只在本机探测到 `dsh` 时出现（见 [`harnessAcpDesign.md`](./harnessAcpDesign.md)）。未打开工程、子会话与引导预览下整条隐藏。主人可在设置的「本机内核」里隐藏任一段并指定默认内核，见[本机内核管理](./harnessKernelManagerDesign.md#3-界面)。
+- 显示规则：Antigravity 段常驻，草稿态在「本机（ACP，`acp:agy`）/ 远程主机（TUI，`tui:agy`）」之间切换；CC 段常驻（即远程，没有主机时草稿态引导添加主机）；Codex 段在当前使用 Codex、本机探测到 Codex 或已配置远程主机时出现；DeepSeek 段（`acp:dsh`）只在本机探测到 `dsh` 时出现（见 [`harnessAcpDesign.md`](./harnessAcpDesign.md)）。未打开工程、还没选内核（中栏显示[选择页](./externalKernelDesign.md#3-选择内核)）、旧 Coda 会话的子会话与引导预览下整条隐藏。主人可在设置的「本机内核」里隐藏任一段并指定默认内核，见[本机内核管理](./harnessKernelManagerDesign.md#3-界面)。
 - 内核标识新增 `tui:claudeCode`（`HarnessKernelId` 与 `HarnessAgentHistory.kernel`）；与 `agy` 一样单会话固定单内核，草稿态可切，已有会话不可切。
 - 顶栏账号额度胶囊：处于 `acp:agy`、`acp:codex`、`tui:agy` 或 `tui:claudeCode` 时，内核切换条旁展示同高 `26px` 紧凑额度胶囊，点击弹层按需查询账号剩余额度（不后台轮询、不落盘，严格零凭据读取）：`tui:agy` 经 `GET /api/harness/remote/hosts/:hostId/usage?adapter=agy` 通过 SSH `exec` 通道运行 `agy usage --json`（不干扰终端）；`tui:claudeCode` 经 `GET /api/harness/remote/hosts/:hostId/usage?adapter=claudeCode` 先以 `claude auth status --json` 读取非隐私订阅档位，再在空闲且输入框为空、由我控制的远端 CC 终端里按需执行 `/usage` 读屏解析并按 `Esc` 关闭（期间抑制中栏瞬时对话框提示；忙碌、未开终端或遇限流时回退该主机内存缓存并给出提示）。
 

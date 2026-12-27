@@ -3,13 +3,15 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 /// 接力对话的输入透传（HD-D9）：输入行左侧「+」给出照片、文件与命令，输入框上方列出计划、任务和排队。
-/// 附件先写进电脑工程的 `assets/chat/`，发送时只带相对路径，由电脑按内核交给 Work 回合、ACP 或远程终端。
+/// 附件先写进电脑工程的 `assets/chat/`，发送时只带相对路径，由电脑交给本机内核或远程终端。
 @MainActor
 final class HarnessInput: NSObject, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     struct Command {
         let insert: String
         let title: String
         let detail: String
+        /// 选中后直接执行的操作（压缩、审查等），不往输入框里填；只在打 `/` 时列出，「+」里不重复。
+        var run: (() -> Void)?
     }
 
     private weak var page: ConversationPage?
@@ -20,7 +22,7 @@ final class HarnessInput: NSObject, PHPickerViewControllerDelegate, UIDocumentPi
     private weak var picker: UIViewController?
     private(set) var files: [Attachment] = []
     private(set) var importing = false
-    /// 当前能否加附件（如 Coda 回复进行中只能追加文字）。
+    /// 当前能否加附件（远程会话结束后不能）。
     var attachable = true { didSet { refresh() } }
     /// 打开「+」或输入 `/` 时生成命令清单。
     var commands: (() async throws -> [Command])?
@@ -87,6 +89,9 @@ final class HarnessInput: NSObject, PHPickerViewControllerDelegate, UIDocumentPi
 
     var isEmpty: Bool { files.isEmpty }
 
+    /// 命令清单变了：下次打 `/` 时重新取。
+    func forgetCommands() { guide?.forget() }
+
     private func refresh() {
         strip.display(files)
         button?.isEnabled = page?.canWrite == true && !importing
@@ -110,7 +115,7 @@ final class HarnessInput: NSObject, PHPickerViewControllerDelegate, UIDocumentPi
         if !panels.isEmpty { sections.append(UIMenu(options: .displayInline, children: panels.reversed())) }
         if let commands {
             let list: [Command]
-            do { list = try await commands() } catch {
+            do { list = try await commands().filter { $0.run == nil } } catch {
                 list = []
                 sections.append(UIAction(title: "命令清单加载失败", image: icon("exclamationmark.circle"), attributes: .disabled) { _ in })
             }
@@ -386,6 +391,11 @@ final class CommandSuggest: UIScrollView {
         show(Self.match(known, draft, plain: plain))
     }
 
+    func forget() {
+        known = []
+        if !isHidden { update() }
+    }
+
     private func fetch() {
         guard loading == nil else { return }
         loading = Task { [weak self, load] in
@@ -436,8 +446,9 @@ final class CommandSuggest: UIScrollView {
     private func pick(_ command: Command) {
         guard let page else { return }
         page.field.unmarkText()
-        page.field.text = command.insert
+        page.field.text = command.run == nil ? command.insert : ""
         page.textViewDidChange(page.field)
         show([])
+        command.run?()
     }
 }

@@ -4,10 +4,11 @@
     ref="root"
     :type="editing ? undefined : 'button'"
     class="botCard"
-    :class="[kind, { active, open, selected, dropTarget, dropBefore, dropAfter, dragging, editing, tinted: bot }]"
+    :class="[kind, { active, open, selected: selected || pickedInside, dropTarget, dropBefore, dropAfter, dragging, editing, tinted: bot }]"
     :title="cardTitle"
     :aria-label="editing ? undefined : label"
     :aria-current="active ? 'true' : undefined"
+    :aria-pressed="picking && !editing ? selected : undefined"
     :aria-expanded="kind === 'folder' && !editing ? open : undefined"
     :data-drop="kind === 'add' ? undefined : ''"
     @pointerenter="hovered = true"
@@ -38,7 +39,10 @@
     <span v-if="cardRunning" class="runningDot" aria-hidden="true" />
     <span v-else-if="cardUnread" class="unreadDot" aria-hidden="true" />
     <icon-clock v-else-if="bot && hasPendingTimer(bot)" class="timerMark" :size="12" aria-hidden="true" />
-    <span v-if="selected" class="selectedMark" aria-hidden="true"><icon-check :size="12" stroke="3" /></span>
+    <span v-if="picking || pickedInside" class="selectedMark" :class="{ empty: picking && !selected }" aria-hidden="true">
+      <template v-if="pickedInside">{{ pickedInside }}</template>
+      <icon-check v-else-if="selected" :size="12" stroke="3" />
+    </span>
   </component>
 </template>
 
@@ -48,7 +52,7 @@ import { IconCheck, IconClock, IconPlus } from "@tabler/icons-vue";
 import { toast } from "@/components/ui/toast";
 import { useAgentScope } from "@/components/agent/scope";
 import botAvatar from "./botAvatar.vue";
-import { botMood, botTint, errorMessage, folderWashStops, hasPendingTimer, isBotRunning, isBotUnread, liveBotActivityLabel, renameBot, renameFolder, renamingCard, type BotFolder, type BotSummary } from "./botState";
+import { botMood, botTint, errorMessage, folderWashStops, hasPendingTimer, isBotRunning, isBotUnread, liveBotActivityLabel, renameBot, renameFolder, renamingCard, selectedCards, type BotFolder, type BotSummary } from "./botState";
 
 // 底部卡牌栏里的一张牌：bot 或群聊、一叠分组，或者新建。卡面背景放在 surface 上，分组的牌背叠在它后面。
 // 改名时整张牌换成非按钮容器（按钮里不能放输入框），名称处就地输入：回车或失焦保存，Esc 放弃。
@@ -64,6 +68,9 @@ const renaming = ref(false);
 // 卡牌上的头像只在对话运行中、指针停在牌上或这张牌正打开时才动，其余时候只显示当前表情。
 const hovered = ref(false);
 const folderStops = computed(() => kind === "folder" ? folderWashStops(members.map(item => item.file)) : "");
+// 多选中：每张可选的牌左上角有勾选圈；收起的分组写明里面选了几个，删除前看得出选了什么。
+const picking = computed(() => kind === "bot" && selectedCards.value.length > 0);
+const pickedInside = computed(() => kind === "folder" && !open ? members.filter(item => selectedCards.value.includes(item.file)).length : 0);
 const name = computed(() => bot?.name ?? folder?.name ?? "");
 const editing = computed(() => Boolean(renamingCard.value) && renamingCard.value === (folder ? `folder:${folder.id}` : bot && `bot:${bot.file}`));
 
@@ -110,9 +117,9 @@ const cardTitle = computed(() => {
 });
 const label = computed(() => {
   if (kind === "add") return "新建 Coda 或群聊";
-  if (kind === "folder") return `分组 ${name.value}，${members.length} 个${cardRunning.value ? "，有成员正在运行" : cardUnread.value ? "，有未读回复" : ""}，${open ? "收起" : "展开"}`;
+  if (kind === "folder") return `分组 ${name.value}，${members.length} 个${pickedInside.value ? `，已选中 ${pickedInside.value} 个` : ""}${cardRunning.value ? "，有成员正在运行" : cardUnread.value ? "，有未读回复" : ""}，${open ? "收起" : "展开"}`;
   const runningText = activityLabel.value ? `，${activityLabel.value}` : cardRunning.value ? "，正在回复" : cardUnread.value ? "，有未读回复" : "";
-  return `${name.value}${bot?.members ? "（群聊）" : ""}${runningText}${selected ? "，已选中" : ""}${active ? "，再点一次打开操作" : ""}`;
+  return `${name.value}${bot?.members ? "（群聊）" : ""}${runningText}${selected ? "，已选中" : ""}${active && !picking.value ? "，再点一次打开操作" : ""}`;
 });
 </script>
 
@@ -302,7 +309,7 @@ const label = computed(() => {
     &::before { right: -8px; }
   }
 
-  // Shift 多选：品牌色描边与左上角的勾，和正在对话的牌（抬起加指示条）区分开。
+  // 多选：品牌色描边与左上角的勾，和正在对话的牌（抬起加指示条）区分开；没选中的牌显示空心圈。
   &.selected {
     color: var(--uiTextPrimary);
     .surface { box-shadow: 0 0 0 2px var(--uiBrand); }
@@ -315,11 +322,21 @@ const label = computed(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
+    min-width: 18px;
     height: 18px;
+    box-sizing: border-box;
     border-radius: var(--uiRadiusFull);
     background: var(--uiBrandFill);
     color: var(--uiTextOnBrand);
+    font-size: var(--uiFontCaption);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+
+    &.empty {
+      border: 1.5px solid var(--uiBorderControl);
+      background: var(--uiBgElevated);
+    }
   }
 
   // 一起拖动时，拖影右上角显示张数。

@@ -28,12 +28,12 @@ function quote(text: string) {
   return `${fence}\n${text}\n${fence}`;
 }
 
-function sendToHarness() {
+async function sendToHarness() {
   emit("close");
   const clipped = props.text.length > maxChars;
   const body = clipped ? props.text.slice(0, maxChars) : props.text;
   const header = `以下是远程终端「${props.title}」（${props.hostAlias}）中选中的内容${clipped ? "（已截断）" : ""}：`;
-  if (!store.hooks.send?.(`${header}\n${quote(body)}`)) toast.warning("Harness 对话正忙、输入框里有未发送的内容或尚未就绪，请稍后再试");
+  if (!await store.hooks.send?.(`${header}\n${quote(body)}`)) toast.warning("Harness 对话正忙、输入框里有未发送的内容或尚未就绪，请稍后再试");
 }
 
 function copy() {

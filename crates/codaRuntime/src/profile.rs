@@ -41,8 +41,6 @@ pub struct PageBridges {
     pub question: bool,
     pub canvas: bool,
     pub workbench: bool,
-    /// 回合来自 Harness 页面（Work 入口）：本机主人的顶层回合开放本机终端与后台服务。
-    pub harness: bool,
     /// 手机发起的单聊，手机可代为查询位置、附近地点与天气。
     pub device: bool,
 }
@@ -387,14 +385,6 @@ impl Profile {
         }
     }
 
-    /// Harness 页面里本机主人的顶层回合：开放本机终端（bash，含后台服务）。
-    /// 配对设备、账号接力、子任务与只聊天的回合都不开放。
-    pub fn hasHarnessShell(&self) -> bool {
-        matches!(&self.entry, Entry::Work { child: false, bridges, .. } if bridges.harness)
-            && self.isLocalHost()
-            && !self.chatOnly()
-    }
-
     pub fn hasWorkbenchBridge(&self) -> bool {
         matches!(self.channel(), Some(BotChannel::Page { bridges, .. }) if bridges.workbench)
             && self.workbench != Workbench::Missing
@@ -433,7 +423,7 @@ impl Profile {
             && !self.chatOnly()
     }
 
-    /// App 里主人的对话（Coda 页面，工作台与 Harness 里的 Coda，含其子任务）可以用 bash 或写文件改 `settings.json`。
+    /// App 里主人的对话（Coda 页面与工作台里的 Coda，含其子任务）可以用 bash 或写文件改 `settings.json`。
     /// QQ 等外部连接器、例行任务、转达、配对设备与受限回合、只聊天回合和对外 MCP 都不行（docs/imConnectorDesign.md §13）。
     pub fn editsSettings(&self) -> bool {
         matches!(

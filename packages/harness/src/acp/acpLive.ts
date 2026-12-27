@@ -1,6 +1,6 @@
 import type { AcpLiveBlock, AcpMessage, AcpMessagePart, AcpSessionDetail } from "@coda/contracts/harnessAcp";
 
-// `dsh` 实时预览（后端对账见 `crates/codaHarness/src/acp/live.rs`）：还没定稿的块带 `live` 标记、总排在最后一条助手
+// `dsh` 实时预览（后端对账见 `crates/codaLocalKernel/src/acp/live.rs`）：还没定稿的块带 `live` 标记、总排在最后一条助手
 // 消息末尾；定稿一致时去掉标记原地转正，作废时整体移除。正式内容一律插在这段尾巴之前，所以尾巴始终在最后。
 
 type LiveDelta = Omit<AcpLiveBlock, "text"> & { attempt: string; delta: string };

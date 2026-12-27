@@ -1,7 +1,7 @@
 // Coda Harness 外部内核（本机 ACP / 远程 TUI）共用的像素状态进度解析：
 // 与 Coda Bot（botProgress.vue + pixelStatusIcon.vue）对齐 5 组 5×5 像素状态分类、简洁中文阶段短语与长任务步数/耗时阈值。
 import type { AcpMessagePart, AcpToolCall } from "@coda/contracts/harnessAcp";
-import { isActiveImageGenTool, isBrowserToolCall, isTerminalTool, questionItems, toolState, type RowMessage } from "./toolMeta";
+import { isActiveImageGenTool, isBrowserToolCall, isTerminalTool, questionItems, toolLabel, toolState, type RowMessage } from "./toolMeta";
 
 export type PixelStatusKind = "thinking" | "searching" | "writing" | "running" | "asking";
 export type HarnessProgressStatus = { kind: PixelStatusKind; text: string };
@@ -15,6 +15,8 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   AskUserQuestion: { kind: "asking", text: "等你回答…" },
   askUser: { kind: "asking", text: "等你回答…" },
   request_user_input: { kind: "asking", text: "等你回答…" },
+  ask_user_question: { kind: "asking", text: "等你回答…" },
+  exit_plan_mode: { kind: "asking", text: "等你确认计划…" },
   // 文件读取
   Read: { kind: "searching", text: "正在读取文件…" },
   read: { kind: "searching", text: "正在读取文件…" },
@@ -24,17 +26,24 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   view_code_item: { kind: "searching", text: "正在查看代码…" },
   NotebookRead: { kind: "searching", text: "正在读取笔记本…" },
   read_resource: { kind: "searching", text: "正在读取资源…" },
+  read_mcp_resource: { kind: "searching", text: "正在读取资源…" },
+  read_image: { kind: "searching", text: "正在查看图片…" },
+  view_image: { kind: "searching", text: "正在查看图片…" },
   vpsFileRead: { kind: "searching", text: "正在读取远端文件…" },
   // 目录与文件查找
   LS: { kind: "searching", text: "正在浏览文件…" },
   ls: { kind: "searching", text: "正在浏览文件…" },
   Glob: { kind: "searching", text: "正在查找文件…" },
+  glob: { kind: "searching", text: "正在查找文件…" },
   list_dir: { kind: "searching", text: "正在浏览目录…" },
   find_by_name: { kind: "searching", text: "正在查找文件…" },
   list_resources: { kind: "searching", text: "正在列出资源…" },
+  list_mcp_resources: { kind: "searching", text: "正在列出资源…" },
   vpsFilesList: { kind: "searching", text: "正在列出远端目录…" },
   // 代码搜索
   Grep: { kind: "searching", text: "正在搜索代码…" },
+  grep: { kind: "searching", text: "正在搜索代码…" },
+  lsp: { kind: "searching", text: "正在查看代码…" },
   grep_search: { kind: "searching", text: "正在搜索代码…" },
   search_marketplace: { kind: "searching", text: "正在搜索扩展…" },
   // 网页搜索与抓取
@@ -50,6 +59,8 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   tavily_extract: { kind: "searching", text: "正在获取网页…" },
   web_fetch_exa: { kind: "searching", text: "正在获取网页…" },
   memory_search: { kind: "searching", text: "正在检索记忆…" },
+  memory: { kind: "searching", text: "正在查看工程记忆…" },
+  session_search: { kind: "searching", text: "正在搜索历史…" },
   // 文件编辑与写入
   Edit: { kind: "writing", text: "正在修改文件…" },
   MultiEdit: { kind: "writing", text: "正在修改文件…" },
@@ -58,6 +69,7 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   NotebookEdit: { kind: "writing", text: "正在修改笔记本…" },
   replace_file_content: { kind: "writing", text: "正在修改文件…" },
   multi_replace_file_content: { kind: "writing", text: "正在修改文件…" },
+  apply_patch: { kind: "writing", text: "正在修改文件…" },
   Write: { kind: "writing", text: "正在写入文件…" },
   write: { kind: "writing", text: "正在写入文件…" },
   write_file: { kind: "writing", text: "正在写入文件…" },
@@ -67,13 +79,22 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   bash: { kind: "running", text: "正在运行命令…" },
   shell: { kind: "running", text: "正在运行命令…" },
   run_command: { kind: "running", text: "正在运行命令…" },
+  exec_command: { kind: "running", text: "正在运行命令…" },
+  pwsh: { kind: "running", text: "正在运行命令…" },
+  run_code: { kind: "running", text: "正在运行代码…" },
+  write_stdin: { kind: "running", text: "正在向终端输入…" },
   BashOutput: { kind: "running", text: "正在查看命令输出…" },
   KillShell: { kind: "running", text: "正在停止后台命令…" },
   TaskOutput: { kind: "running", text: "正在查看任务输出…" },
   TaskStop: { kind: "running", text: "正在停止任务…" },
   Monitor: { kind: "running", text: "正在监听任务…" },
   manage_task: { kind: "running", text: "正在管理后台任务…" },
+  job_list: { kind: "running", text: "正在查看后台任务…" },
+  job_output: { kind: "running", text: "正在查看命令输出…" },
+  job_kill: { kind: "running", text: "正在停止后台命令…" },
+  sleep: { kind: "running", text: "正在等待…" },
   schedule: { kind: "running", text: "正在安排定时任务…" },
+  waitForResult: { kind: "running", text: "正在等待上一步完成…" },
   vpsExec: { kind: "running", text: "正在执行远端命令…" },
   vpsTerminalOpen: { kind: "running", text: "正在开启远端终端…" },
   vpsTerminalTakeover: { kind: "running", text: "正在调整远端控制权…" },
@@ -105,17 +126,31 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   subagent_fork: { kind: "thinking", text: "正在调用子代理…" },
   spawnAgent: { kind: "thinking", text: "正在启动子代理…" },
   wait: { kind: "thinking", text: "正在等待子代理…" },
+  wait_agent: { kind: "thinking", text: "正在等待子代理…" },
   sendInput: { kind: "thinking", text: "正在协作处理…" },
+  sendMessage: { kind: "thinking", text: "正在协作处理…" },
+  followupTask: { kind: "thinking", text: "正在协作处理…" },
   resumeAgent: { kind: "thinking", text: "正在继续子代理…" },
   closeAgent: { kind: "thinking", text: "正在关闭子代理…" },
+  interruptAgent: { kind: "thinking", text: "正在中断子代理…" },
+  interrupt_agent: { kind: "thinking", text: "正在中断子代理…" },
+  listAgents: { kind: "thinking", text: "正在查看子代理…" },
+  list_agents: { kind: "thinking", text: "正在查看子代理…" },
   define_subagent: { kind: "thinking", text: "正在配置子代理…" },
   manage_subagents: { kind: "thinking", text: "正在协作处理…" },
   send_message: { kind: "thinking", text: "正在协作处理…" },
   run_workflow: { kind: "running", text: "正在运行工作流…" },
+  workflow: { kind: "running", text: "正在运行工作流…" },
+  skill: { kind: "thinking", text: "正在使用技能…" },
+  create_goal: { kind: "thinking", text: "正在设定目标…" },
+  get_goal: { kind: "thinking", text: "正在查看目标…" },
+  update_goal: { kind: "thinking", text: "正在更新目标…" },
   swarm: { kind: "thinking", text: "正在调度协作团队…" },
   update_steps: { kind: "thinking", text: "正在更新任务清单…" },
   update_focus: { kind: "thinking", text: "正在更新状态…" },
   TodoWrite: { kind: "thinking", text: "正在更新计划…" },
+  todo_write: { kind: "thinking", text: "正在更新任务清单…" },
+  update_plan: { kind: "thinking", text: "正在更新任务清单…" },
   todoPlan: { kind: "thinking", text: "正在更新计划…" },
   browser: { kind: "searching", text: "正在操作浏览器…" },
   sequentialthinking: { kind: "thinking", text: "正在思考…" },
@@ -184,7 +219,7 @@ export function classifyToolStatus(tool: AcpToolCall): HarnessProgressStatus {
   if (/write|edit|draft|create|save|update|patch|append|compose|generate|post|send|replace|delete|remove|mkdir|upload/i.test(leaf)) {
     return { kind: "writing", text: "正在编写内容…" };
   }
-  return { kind: "thinking", text: leaf ? `正在调用 ${leaf}…` : "正在思考…" };
+  return { kind: "thinking", text: leaf ? `正在使用「${toolLabel(tool)}」…` : "正在思考…" };
 }
 
 export function classifySpinnerStatus(verb: string): HarnessProgressStatus {

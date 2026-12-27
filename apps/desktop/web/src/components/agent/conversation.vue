@@ -13,9 +13,6 @@
       :compacting="compacting"
       :editingId="editingId"
       :deletingId="deletingId"
-      :rewindingId="rewindingId"
-      :forkingId="forkingId"
-      :isSubAgent="Boolean(initialSession?.parentFile)"
       :subAgents="subAgents"
       :voiceActive="voiceActive"
       :intro="intro"
@@ -27,15 +24,14 @@
       @copy="copyMessage"
       @resend="sendMessage($event)"
       @edit="input?.editMessage($event)"
-      @rewind="rewindMessage"
-      @fork="forkMessage"
       @delete="deleteMessage"
       @cancelEdit="input?.cancelEdit()"
       @openSubAgent="emit('openSubAgent', $event)" />
     <!-- Coda 里消息流延伸到这块下面，由它的顶边（进度行）直接盖住内容，不另加遮罩。 -->
-    <div ref="dock" class="composerDock" :class="{ covering: scope.kind === 'bot' }">
+    <!-- Harness 里的旧 Coda 会话只供查看，没有输入区。 -->
+    <div v-if="!readOnly" ref="dock" class="composerDock" :class="{ covering: scope.kind === 'bot' }">
       <botProgress v-if="scope.kind === 'bot'" :messages="messages" :retryAttempt="retryAttempt" :running="busy || remoteRunning" :compacting="compacting" />
-      <div v-else-if="scope.surface !== 'harness' && compacting" class="compactionStatus" role="status">
+      <div v-else-if="compacting" class="compactionStatus" role="status">
         <spinnerIcon class="spinIcon" :size="14" />
         <span>正在整理较早的对话…</span>
       </div>
@@ -75,15 +71,6 @@
           </div>
         </div>
       </section>
-      <botProgress
-        v-if="scope.surface === 'harness'"
-        harness
-        :expanded="harnessComposerExpanded"
-        :messages="messages"
-        :retryAttempt="retryAttempt"
-        :running="busy || remoteRunning"
-        :compacting="compacting"
-        :tps="liveTps" />
       <messageInput
         ref="input"
         v-model:selectedModel="selectedModel"
@@ -101,7 +88,7 @@
         :remoteRunning="remoteRunning"
         :sendBlocked="sendBlocked || modelSaving"
         :appendable="appendable"
-        :deletingId="deletingId ?? rewindingId ?? forkingId"
+        :deletingId="deletingId"
         :directory="directory"
         :contextUsage="contextUsage"
         :stats="stats"
@@ -165,13 +152,12 @@ import { clientApi } from "@coda/contracts/clientApi";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import { locale, translate } from "@coda/i18n/vue";
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { sendWorkbenchResult } from "@/lib/botWorkbench";
 import { isDesktop, isMobile, isRemoteConnection, isTauriShell } from "@/lib/platform";
 import { clientId, confirmLeaseLost } from "@/lib/projectLease";
 import axios from "axios";
 import { toast } from "@/components/ui/toast";
-import { confirmDialog } from "@/components/ui/confirmDialog";
 import { getReadableFileExtension, getReadableFileMimeType } from "@coda/contracts/documentFormats";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { prepareCloudProject } from "@/lib/cloudClient";
@@ -189,9 +175,6 @@ import type { CanvasContext } from "@coda/contracts/canvas";
 import { botTools } from "@coda/bot";
 import messageList from "./conversation/messageList.vue";
 import messageInput from "./conversation/messageInput.vue";
-import { draftKey, keepDraft, takeDraft } from "./conversation/draftMemory";
-import { createLiveTpsMeter } from "./conversation/liveTps";
-import { stripLeadingQuotes, type QuoteReplyItem } from "./conversation/quoteReply";
 import botProgress from "@/components/bot/botProgress.vue";
 import goalStartDialog from "@/components/bot/goalStartDialog.vue";
 import goalStatusBar from "@/components/bot/goalStatusBar.vue";
@@ -202,9 +185,10 @@ import { notifyAttention } from "@/lib/notifications";
 import { useAgentScope } from "./scope";
 
 const props = defineProps<{ active: boolean; initialSession: AgentConversation | null; sessionFile?: string; subAgents?: readonly LiveSubAgent[]; disabled: boolean; placeholder?: string; intro?: AgentIntro }>();
-const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; modelSaved: [modelId: string]; settled: []; reconnect: []; event: [event: AgentEvent]; retryIntro: []; busy: [active: boolean]; forked: [session: AgentConversation]; openSubAgent: [file: string] }>();
+const emit = defineEmits<{ session: [file: string]; sent: [prompt: string]; modelSaved: [modelId: string]; settled: []; reconnect: []; event: [event: AgentEvent]; retryIntro: []; busy: [active: boolean]; openSubAgent: [file: string] }>();
 const workspaceStore = useWorkspaceStore();
 const scope = useAgentScope();
+const readOnly = scope.surface === "harness";
 const directory = scope.directory();
 const kernelKey = computed(() => scope.kind === "bot" && props.sessionFile && isTauriShell && isDesktop && !isMobile && !isRemoteConnection
   ? props.sessionFile : "");
@@ -225,7 +209,7 @@ const pendingSends = pendingBotMessages(scope.kind === "bot" ? props.initialSess
 const recovered = pendingSends.recover(props.initialSession?.requestReceipts);
 const messages = ref<AgentMessage[]>([...(props.initialSession?.messages ?? []).map(normalizeSessionMessage), ...recovered]);
 if (recovered.length) emit("reconnect");
-const stream = createConversationStream(messages, { autoExpandThinking: scope.surface !== "harness" });
+const stream = createConversationStream(messages, { autoExpandThinking: !readOnly });
 const remoteRunning = ref(props.initialSession?.running ?? false);
 const stats = ref(props.initialSession?.stats);
 const contextUsage = ref(props.initialSession?.contextUsage);
@@ -236,22 +220,7 @@ function activeSessionFile(): string | undefined {
 }
 
 const busy = ref(false);
-const liveTps = ref<number | null>(null);
-const tpsMeter = scope.surface === "harness"
-  ? createLiveTpsMeter({ onChange: value => { liveTps.value = value; } })
-  : null;
-let lastStatsOutput = props.initialSession?.stats?.tokens.output ?? 0;
-watch(() => busy.value || remoteRunning.value, active => {
-  emit("busy", active);
-  if (!tpsMeter) return;
-  if (active) {
-    lastStatsOutput = stats.value?.tokens.output ?? lastStatsOutput;
-    tpsMeter.reset();
-    tpsMeter.noteStepStart();
-  } else {
-    tpsMeter.reset();
-  }
-}, { immediate: true });
+watch(() => busy.value || remoteRunning.value, active => emit("busy", active), { immediate: true });
 const compacting = ref(false);
 const retryAttempt = ref(props.initialSession?.modelRetry);
 function reconcileSend(id: string, optimistic: AgentMessage) {
@@ -265,12 +234,9 @@ function reconcileSend(id: string, optimistic: AgentMessage) {
   emit("reconnect");
 }
 const deletingId = ref<string>();
-const rewindingId = ref<string>();
-const forkingId = ref<string>();
 const restoringAttachment = ref(false);
 const list = ref<InstanceType<typeof messageList>>();
 const input = ref<InstanceType<typeof messageInput>>();
-const harnessComposerExpanded = computed(() => Boolean(input.value?.harnessExpanded));
 // 输入框上下方向键翻看的历史：本会话主人亲自发送的文字消息，相邻重复只留一条（跳过续跑轮宿主提示）。
 const inputHistory = computed(() => messages.value.reduce<string[]>((list, item) => {
   const text = item.role === "user" && !item.relay && !item.link && !item.report && !item.goalRound ? item.content.trim() : "";
@@ -290,7 +256,7 @@ function pauseAllMedia() {
 watch(() => props.active, active => {
   if (!active) pauseAllMedia();
 });
-// 输入区高度（进度行 + 输入框，多行输入时会变高），仅 bot 对话用它给消息流底部留白；Harness 不使用 bottomInset，不挂观察器。
+// 输入区高度（进度行 + 输入框，多行输入时会变高），仅 bot 对话用它给消息流底部留白。
 const dock = ref<HTMLDivElement>();
 const dockHeight = ref(0);
 watch(dock, (element, _previous, onCleanup) => {
@@ -309,7 +275,7 @@ watch(dock, (element, _previous, onCleanup) => {
   onCleanup(() => observer.disconnect());
 }, { immediate: true });
 const voiceActive = ref(false);
-const interactionLocked = computed(() => props.disabled || busy.value || deletingId.value !== undefined || rewindingId.value !== undefined || forkingId.value !== undefined || restoringAttachment.value || voiceActive.value);
+const interactionLocked = computed(() => props.disabled || busy.value || deletingId.value !== undefined || restoringAttachment.value || voiceActive.value);
 const editingId = ref<string>();
 // Coda 回复进行中可追加文字；等主人回答提问或授权时先答卡，不追加（服务端会把新消息当作结束提问另起一轮）。
 const appendingCount = ref(0);
@@ -335,44 +301,22 @@ function applyEvent(event: AgentEvent) {
     case "modelRetry":
       retryAttempt.value = event.attempt || undefined;
       if (event.attempt) {
-        tpsMeter?.pause();
         console.warn("模型请求重连", props.sessionFile, event.code, event.attempt);
       }
       break;
     case "compaction":
       compacting.value = event.active;
-      if (event.active) tpsMeter?.pause();
-      else tpsMeter?.noteStepStart();
       break;
     case "goalEvent": updateSessionGoal(event.goal, isGoalTerminal(event.goal)); break;
     case "session":
       latestSessionFile.value = event.file;
       emit("session", event.file);
       break;
-    case "stats": {
-      const nextOutput = event.stats?.tokens?.output ?? 0;
-      if (tpsMeter && (busy.value || remoteRunning.value)) {
-        tpsMeter.recordStepFallback(Math.max(0, nextOutput - lastStatsOutput));
-      }
-      if (nextOutput > 0) lastStatsOutput = nextOutput;
+    case "stats":
       stats.value = event.stats;
       contextUsage.value = event.contextUsage;
       break;
-    }
-    default:
-      if (tpsMeter) {
-        if ((event.type === "text" || event.type === "thinking") && event.delta) {
-          tpsMeter.pushText(event.delta);
-        } else if (event.type === "question") {
-          tpsMeter.pause();
-        } else if (event.type === "tool") {
-          if (event.tool.status === "running") tpsMeter.pause(true);
-          else tpsMeter.noteNextStepStart();
-        } else if (event.type === "userMessage") {
-          tpsMeter.noteStepStart();
-        }
-      }
-      stream.receive(event);
+    default: stream.receive(event);
   }
 }
 
@@ -474,7 +418,7 @@ function mergeMessage(previous: AgentMessage, next: AgentMessage): AgentMessage 
 
 // 后台进展（其他 bot 转达、例行任务）：本页不在发送、编辑或删除时，对齐服务端最新内容，复用已有消息与分段 ID 避免整行重建闪屏。
 function refresh(session: AgentConversation) {
-  if (busy.value || appendingCount.value > 0 || editingId.value !== undefined || deletingId.value !== undefined || rewindingId.value !== undefined || forkingId.value !== undefined || writingGoal.value) return false;
+  if (busy.value || appendingCount.value > 0 || editingId.value !== undefined || deletingId.value !== undefined || writingGoal.value) return false;
   const unresolved = pendingSends.recover(session.requestReceipts);
   const used = new Set<AgentMessage>();
   const next = session.messages.map(item => {
@@ -510,7 +454,6 @@ function refresh(session: AgentConversation) {
   remoteRunning.value = session.running ?? false;
   retryAttempt.value = session.modelRetry;
   stats.value = session.stats;
-  lastStatsOutput = session.stats?.tokens.output ?? lastStatsOutput;
   contextUsage.value = session.contextUsage;
   applyRefreshGoal(session.goal ?? null);
   return true;
@@ -608,28 +551,18 @@ defineExpose({
     if (!input.value) return false;
     return await input.value.fillPrompt(prompt, options);
   },
-  addQuote: async (quote: QuoteReplyItem): Promise<boolean> => {
-    if (!input.value) return false;
-    return await input.value.addQuote(quote);
-  },
-  sendLink,
   stop: () => stopMessage("detach"),
-  // 输入框里还有未发送的文字、附件、提及或引用：宿主代发消息前据此拒绝，避免覆盖或夹带主人的草稿
-  hasDraft: () => Boolean(input.value?.hasUserDraft()),
   focusInput: () => input.value?.focus(),
   searchMessages: () => list.value?.searchMessages() ?? [],
   locateResult: (id: string) => list.value?.locateResult(id),
   scrollToBottom: () => list.value?.scrollToBottom(),
   isBusy: () => busy.value,
-  sendBlocked,
   hasMessages: () => messages.value.length > 0,
   hasPendingState: () =>
     busy.value
     || appendingCount.value > 0
     || editingId.value !== undefined
     || deletingId.value !== undefined
-    || rewindingId.value !== undefined
-    || forkingId.value !== undefined
     || !!writingGoal.value
     || voiceActive.value
     || messages.value.some(item => !item.entryId && (
@@ -637,22 +570,6 @@ defineExpose({
       || (item.role === "assistant" && !item.report && Boolean(item.error || item.cancelled))
     )),
 });
-
-// 宿主扩展点（Harness 远程联调，harnessRemoteLinkDesign §9.2）：把一条远端来信作为新回合发出，不经输入框、不碰主人的草稿。
-// 现在不能发（忙、在编辑、在追加）返回 false；服务端没接下（联调会话正忙、来信已被别处投递）时撤下这条消息，由 Harness 页面按事件流里的来信状态再投。
-function sendLink(link: { messageId: string; text: string; source: string; kind: "ask" | "tell"; hostId?: string }) {
-  if (scope.kind !== "project" || scope.surface !== "harness" || locked.value || busy.value || remoteRunning.value) return false;
-  if (editingId.value !== undefined || appendingCount.value > 0 || modelSaving.value || !input.value) return false;
-  const message = reactive<AgentMessage>({
-    id: crypto.randomUUID(), role: "user", content: link.text,
-    link: { kind: link.kind, source: link.source, hostId: link.hostId, messageId: link.messageId }, at: new Date().toISOString(),
-  });
-  const resend: AppendResend = { message, accepted: false, started: () => {} };
-  void sendMessage(undefined, resend).finally(() => {
-    if (!resend.accepted) messages.value = messages.value.filter(item => item !== message);
-  });
-  return true;
-}
 
 // 开场正文只追加草稿。单独的发送按钮在恢复草稿后再次核对，不能带走既有附件、引用或别的会话。
 const choosingIntro = ref(false);
@@ -674,8 +591,8 @@ async function fillSuggestion(prompt: string, send = false) {
     });
     if (!send || !applied || !current() || goalMode.value) return;
     const draft = editor.getDraft();
-    if (draft.attachments.length || draft.mentions.length || draft.quotes.length || draft.mentionedIds.length ||
-        draft.rawPrompt.trim() !== prompt.trim()) return;
+    if (draft.attachments.length || draft.mentions.length || draft.mentionedIds.length ||
+        draft.prompt.trim() !== prompt.trim()) return;
     await submitMessage();
   } finally {
     choosingIntro.value = false;
@@ -706,7 +623,7 @@ function runLocalCommand() {
   const instance = input.value;
   if (!scope.command || !instance || editingId.value !== undefined) return false;
   const draft = instance.getDraft();
-  if (draft.attachments.length || draft.mentionedIds.length || draft.quotes.length || !scope.command(draft.prompt.trim())) return false;
+  if (draft.attachments.length || draft.mentionedIds.length || !scope.command(draft.prompt.trim())) return false;
   void instance.clearDraft();
   return true;
 }
@@ -752,72 +669,6 @@ async function deleteMessage(item: AgentMessage) {
     toast.error(message || (error instanceof Error ? error.message : "删除消息失败"));
   } finally {
     deletingId.value = undefined;
-  }
-}
-
-async function rewindMessage(item: AgentMessage) {
-  if (locked.value || remoteRunning.value || item.streaming || item.role !== "user" || !item.entryId || props.initialSession?.parentFile) return;
-  const sessionFile = activeSessionFile();
-  if (!directory || !sessionFile) {
-    toast.error("请重新打开对话后再回退");
-    return;
-  }
-  const confirmed = await confirmDialog
-    .confirm(
-      "回退将移除这条消息以及之后的全部对话记录，不会撤销工作区里已经修改的文件。确定要回退吗？",
-      "回退对话",
-      { type: "warning", confirmButtonText: "回退", cancelButtonText: "取消" },
-    )
-    .catch(() => null);
-  if (!confirmed || locked.value || remoteRunning.value) return;
-  rewindingId.value = item.id;
-  try {
-    const { data } = await axios.post<{ code: number; data: AgentConversation; message?: string }>("/api/agent/rewind", {
-      directory,
-      sessionFile,
-      entryId: item.entryId,
-    }, { headers: { "x-coda-workspace": "1", "x-coda-lease": clientId() } });
-    if (data.code !== 200) throw new Error(data.message || "回退对话失败");
-    if (editingId.value !== undefined) await input.value?.cancelEdit();
-    messages.value = data.data.messages.map(normalizeSessionMessage);
-    stats.value = data.data.stats;
-    contextUsage.value = data.data.contextUsage;
-    applyRefreshGoal(data.data.goal ?? null);
-    emit("settled");
-    toast.success("已回退对话");
-  } catch (error) {
-    refreshOnConflict(error);
-    const message = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
-    toast.error(message || (error instanceof Error ? error.message : "回退对话失败"));
-  } finally {
-    rewindingId.value = undefined;
-  }
-}
-
-async function forkMessage(item: AgentMessage) {
-  if (locked.value || remoteRunning.value || item.streaming || item.role !== "assistant" || item.report || props.initialSession?.parentFile) return;
-  if (!item.replyTo && !item.entryId) return;
-  const sessionFile = activeSessionFile();
-  if (!directory || !sessionFile) {
-    toast.error("请重新打开对话后再创建分支");
-    return;
-  }
-  forkingId.value = item.id;
-  try {
-    const { data } = await axios.post<{ code: number; data: AgentConversation; message?: string }>("/api/agent/fork", {
-      directory,
-      sessionFile,
-      ...(item.replyTo ? { replyTo: item.replyTo } : { entryId: item.entryId! }),
-    }, { headers: { "x-coda-workspace": "1", "x-coda-lease": clientId() } });
-    if (data.code !== 200) throw new Error(data.message || "创建对话分支失败");
-    emit("forked", data.data);
-    toast.success("已创建对话分支");
-  } catch (error) {
-    refreshOnConflict(error);
-    const message = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
-    toast.error(message || (error instanceof Error ? error.message : "创建对话分支失败"));
-  } finally {
-    forkingId.value = undefined;
   }
 }
 
@@ -954,9 +805,6 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
       ? source.entryId ?? (source.unconfirmed ? undefined : messages.value.slice(resendIndex + 1).find(item => item.role === "user" && item.entryId)?.entryId)
       : undefined;
   const previousSourceError = source?.error;
-  const hasDraftQuotes = Boolean((!source || editing) && !resend && !goalRequest && draft?.quotes.length);
-  const hasDraftQuoteReply = Boolean(draft?.quotes.some(item => Boolean(item.reply?.trim())));
-  if (hasDraftQuotes && !(draft?.rawPrompt.trim() || attachments.length || hasDraftQuoteReply)) return;
   const hasUserBubble = Boolean(resend || source || prompt || attachments.length);
   if (locked.value || !instance || (goalRequest && remoteRunning.value) || (!hasUserBubble && goalRequest?.action !== "resume")) return;
   if (goalRequest?.action === "start" && (prompt.length < minGoalObjectiveChars || prompt.length > maxGoalObjectiveChars)) {
@@ -1022,15 +870,15 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
   const handledCanvasCalls = new Set<string>();
   const pendingQuestions = new Map<string, string>();
   const activeChildFiles = new Set<string>();
-  const finishStats = anonymousData.startAgent(scope.kind === "bot" ? "coda" : scope.surface === "harness" ? "harness" : "work");
+  const finishStats = anonymousData.startAgent(scope.kind === "bot" ? "coda" : "work");
   let goalStatus: GoalStatus | undefined;
   let serverCancelled = false;
   try {
     if (!source && !resend && hasUserBubble) await instance.clearDraft();
     requestController.signal.throwIfAborted();
     await uploadAttachments(attachments, directory, requestController.signal);
-    // bot 家目录与独立 Harness 代码目录不强绑 Work 的 .coda.json 清单，也不登记到 Work 最近项目列表。
-    if (scope.kind === "project" && scope.surface !== "harness") {
+    // bot 家目录不强绑 Work 的 .coda.json 清单，也不登记到 Work 最近项目列表。
+    if (scope.kind === "project") {
       const prepared = await prepareCloudProject(directory);
       workspaceStore.updateManifest(directory, prepared.manifest);
     }
@@ -1041,8 +889,7 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
       method: "POST",
       headers: {
         "Accept-Language": locale.value, "Content-Type": "application/json", "x-coda-workspace": "1", "x-coda-lease": clientId(),
-        ...(localKernel || scope.surface === "harness" && isTauriShell && isDesktop && !isMobile && !isRemoteConnection
-          && !goalRequest && !source && !resend ? { "x-coda-desktop": "1" } : {}),
+        ...(localKernel ? { "x-coda-desktop": "1" } : {}),
       },
       body: JSON.stringify({
         prompt, mentions, attachments: attachments.map(({ name, path, mimeType }) => ({ name, path, mimeType })),
@@ -1053,10 +900,6 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
           }
           : {
             directory,
-            // Harness 页面：宿主按来源判定后为本机主人的顶层回合开放本机终端与后台服务。
-            ...(scope.surface === "harness" ? { harness: true } : {}),
-            // 远程联调来信：宿主按编号取出原文开回合，不信任这里的 prompt（harnessRemoteLinkDesign §9.2）。
-            ...(scope.surface === "harness" && userMessage?.link?.messageId ? { linkMessageId: userMessage?.link?.messageId } : {}),
             ...(goalRequest ? { goal: goalRequest } : {}),
           }),
         modelId: model?.modelId, thinkingLevel: reasoningEffort.value || undefined, sessionFile: activeSessionFile(), resendFrom,
@@ -1166,7 +1009,6 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
                 messages.value.push(userMessage, reply);
               }
               stats.value = undefined;
-              lastStatsOutput = 0;
               contextUsage.value = undefined;
             }
             if (editing) await instance.restoreEditingDraft();
@@ -1196,7 +1038,7 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
         dedupeKey: `done:${file ?? clientRequestId}`,
       });
     }
-    emit("sent", mentionPlainText(stripLeadingQuotes(prompt) || prompt, mentions) || attachments[0]?.name || (goalRequest ? "继续会话目标" : "新对话"));
+    emit("sent", mentionPlainText(prompt, mentions) || attachments[0]?.name || (goalRequest ? "继续会话目标" : "新对话"));
   } catch (error) {
     // 各入口断流后都只计已知结果。Coda 还会在后台继续，改由读取会话续上进度。
     const disconnected = posted && (requestController.signal.aborted || isStreamDetached(error));
@@ -1444,20 +1286,9 @@ watch([() => props.sessionFile, liveBotTargets] as const, ([file, current]) => {
   }
 }, { immediate: true });
 
-// Harness 输入框的草稿跟着对话走：同一工程内切换对话时视图一直保留，草稿本就还在；切换工程、离开页面会卸载视图，
-// 这时记下草稿，同一对话（新对话按工程）下次挂载时填回，不抢焦点。工程在挂载时取定，卸载时作用域可能已换到新工程。
-const draftDirectory = scope.kind === "project" && scope.surface === "harness" ? scope.directory() : undefined;
-onMounted(() => {
-  if (!draftDirectory || !input.value) return;
-  const draft = takeDraft(draftKey(draftDirectory, props.sessionFile));
-  if (draft) void input.value.restoreDraft(draft, { focus: false });
-});
-
 onBeforeUnmount(() => {
   clearWorkStopFallbackTimer();
   disposeSessionGoal();
-  const draft = draftDirectory ? input.value?.draftToKeep() : undefined;
-  if (draftDirectory && draft) keepDraft(draftKey(draftDirectory, props.sessionFile), draft);
   if (scope.kind === "bot" && previousLiveSessionFile) {
     setLiveBotActivity(previousLiveSessionFile, null);
   }
@@ -1479,25 +1310,6 @@ onBeforeUnmount(() => {
   // Coda 输入条在回复中亮起光云（§9.4），光要从输入条底边向下透出约 26px：纵向不裁切，横向仍裁切。
   &.botSurface {
     overflow: clip visible;
-  }
-
-  // Harness 中栏满宽承载滚动区，输入条居中限宽 660px，压缩提示与目标状态条同步居中对齐。
-  &.harnessSurface {
-    .composerDock {
-      .compactionStatus {
-        box-sizing: border-box;
-        width: calc(100% - var(--uiSpace48));
-        max-width: 660px;
-        margin: 0 auto var(--uiSpace8);
-      }
-
-      .goalStatusBar,
-      .recoveryCard {
-        width: calc(100% - var(--uiSpace48));
-        max-width: 660px;
-        margin: var(--uiSpace8) auto 0;
-      }
-    }
   }
 
   .composerDock {

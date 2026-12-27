@@ -312,7 +312,7 @@ const snippets = computed(() => {
     list.push({
       key: "stdio",
       label: "通用 stdio",
-      hint: "codacli 终端形态与其他支持 MCP 的 Agent：按各自的 MCP 配置格式填入下面的 stdio 条目。",
+      hint: "其他支持 MCP 的 Agent：按各自的 MCP 配置格式填入下面的 stdio 条目。",
       text: JSON.stringify({ mcpServers: { "coda-remote": { command, args, env: { [tokenEnv]: grant.token } } } }, null, 2),
     });
   }

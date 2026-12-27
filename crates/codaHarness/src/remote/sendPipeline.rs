@@ -13,7 +13,7 @@ use super::tracker::transcriptFor;
 use super::transcript::{TranscriptRef, fileSize, readUsers, verifyChunk};
 use super::uploads::pasteWord;
 use super::{RemoteError, RemoteHub};
-use crate::quota::{ClaudeUsageScreenState, inspectClaudeUsageScreen};
+use coda_local_kernel::quota::{ClaudeUsageScreenState, inspectClaudeUsageScreen};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

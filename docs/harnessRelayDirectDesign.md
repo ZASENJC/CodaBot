@@ -1,6 +1,8 @@
 # iOS Harness 接力直达与新建会话立项设计
 
 > 状态：决策已确认（2026-12-15），按第 5 节分期实施。适用于原生 iOS / iPadOS 与作为主工作机的桌面宿主。现有设备授权、控制权和接口分工见 [iOS 设计 §6.4 与 §7](./iosNativeDesign.md#64-harness)，桌面会话与内核见[外部内核](./harnessAcpDesign.md)、[远程终端会话视图](./harnessTermViewDesign.md)和 [Harness 规则](./rules/harness.md)。
+>
+> 2026-12-26 起 Harness 不再有 Coda 内核。第 3、4 节已按现状改写，第 2、7 节是当时的记录；手机上的内核、旧会话与 Science 单聊见[外部内核设计 §7](./externalKernelDesign.md#7-手机)。
 
 ## 1. 目标
 
@@ -32,17 +34,17 @@
 | --- | --- | --- |
 | HD-D1 | Harness 默认连主工作机 | 已绑定主工作机时，打开 Harness 直接使用它；未绑定时才弹出电脑选择。首次设备授权的校验码继续显示在工程列表的位置，电脑批准后自动刷新 |
 | HD-D2 | 两级结构 | 工程列表 → 工程（会话列表与新建）→ 对话。「远程主机与终端」和「Git 变更」改为顶栏按钮，不再占列表层级。iPad 左栏显示工程与会话，右栏显示对话 |
-| HD-D3 | 会话列表在电脑合并 | 新增签名动作 `sessions`。电脑并行读取 Coda、各可用 ACP 内核和远程 TUI 索引，按桌面左栏的规则过滤空会话和未发消息的草稿，已归档会话带归档标记（HD4 起收在列表最后一组），再按时间排序，一次返回。列表带 `revision`，未变化时只回 `unchanged` |
-| HD-D4 | 新建窗口 | 半屏窗口。第一行用官方 Logo 选内核：Coda、Antigravity、DeepSeek Harness、Codex、Claude Code。未安装或未登录的内核置灰并标明原因。选 Antigravity 或 Codex 时可以切换「本机 / 远程主机」。远程内核要选主机和目录，目录默认取工程在该主机上的同步路径，没有就用主机默认目录。之后是模型和思考强度两行菜单，底部是「开始」。默认值取本工程该内核上次的选择，记在手机本机 |
-| HD-D5 | 点「开始」进入对话页 | Coda 和远程 TUI 先进入草稿态，发出首条消息时电脑才创建会话，按所选模型和强度启动。ACP 的模型目录来自会话，所以在窗口里选中 ACP 内核时由电脑预建会话，与桌面新建相同。点「开始」时套用模型与强度，取消时关闭这个预建会话。没发过消息的会话不进列表 |
-| HD-D6 | 模型与强度透传 | Coda 每回合带 `modelId` 和 `thinkingLevel`，候选取电脑账号的模型目录及其档位。ACP 用统一的 `config` 动作写会话配置项（替代现有的 `model`）。远程 TUI 启动时带模型别名和强度，会话中改用 compose 的 `switchModel`。对话页输入框左侧显示「模型 · 强度」，与新建窗口共用同一套菜单 |
+| HD-D3 | 会话列表在电脑合并 | 新增签名动作 `sessions`。电脑并行读取各可用 ACP 内核、远程 TUI 索引和以前的 Coda 会话（只能查看），按桌面左栏的规则过滤空会话和未发消息的草稿，已归档会话带归档标记（HD4 起收在列表最后一组），再按时间排序，一次返回。列表带 `revision`，未变化时只回 `unchanged` |
+| HD-D4 | 新建窗口 | 半屏窗口。第一行用官方 Logo 选内核：Antigravity、DeepSeek Harness、Codex、Claude Code。未安装或未登录的内核置灰并标明原因。选 Antigravity 或 Codex 时可以切换「本机 / 远程主机」。远程内核要选主机和目录，目录默认取工程在该主机上的同步路径，没有就用主机默认目录。之后是模型和思考强度两行菜单，底部是「开始」。默认值取本工程该内核上次的选择，记在手机本机 |
+| HD-D5 | 点「开始」进入对话页 | 远程 TUI 先进入草稿态，发出首条消息时电脑才创建会话，按所选模型和强度启动。ACP 的模型目录来自会话，所以在窗口里选中 ACP 内核时由电脑预建会话，与桌面新建相同。点「开始」时套用模型与强度，取消时关闭这个预建会话。没发过消息的会话不进列表 |
+| HD-D6 | 模型与强度透传 | ACP 用统一的 `config` 动作写会话配置项（替代现有的 `model`）。远程 TUI 启动时带模型别名和强度，会话中改用 compose 的 `switchModel`。对话页输入框左侧显示「模型 · 强度」，与新建窗口共用同一套菜单 |
 | HD-D7 | 发送即接管 | 去掉单独的「接管」确认。点发送、停止或答复时，手机自动申请这一会话的控制权，照旧心跳续约，退到后台即释放。顶栏只显示状态和「交还」。电脑收回后，手机再次发送会重新申请，电脑仍可随时收回 |
 | HD-D8 | 远程 TUI 会话视图 | 接力新增 `tui` 资源，按电脑会话索引的会话号绑定，与它的终端共用控制权。打开、快照和事件流沿用桌面的会话记录分页与增量。发送走 compose，支持排队、停止（Esc）、原样发送斜杠命令和上传图片。权限菜单按桌面 TV5 规则渲染为卡片点选；信任目录、登录、引导类对话框提示去终端处理。顶栏可切到原始终端 |
-| HD-D9 | 输入透传 | 附件支持照片和文件：Coda 与 ACP 走电脑现有的上传与校验，远程 TUI 走终端上传。斜杠指令与技能列出电脑下发的清单，包括 agy 通告的命令、Codex 原生操作、Coda 技能和远程 CLI 命令（原样发送）。桌面面板类动作映射到手机的原生页面，比如 Git 变更、终端；没有对应页面的不列出。ACP 运行中发送进入排队，与桌面队列一致 |
-| HD-D10 | 会话管理与 Codex 操作 | 列表左滑归档，长按重命名或删除，删除需要二次确认。内核支持时可以分叉。Codex 的审查、压缩、目标等操作放进对话页的「⋯」菜单 |
+| HD-D9 | 输入透传 | 附件支持照片和文件：ACP 走电脑现有的上传与校验，远程 TUI 走终端上传。斜杠指令与技能列出电脑下发的清单，包括 agy 通告的命令、`dsh` 与 Codex 的内核操作和远程 CLI 命令（原样发送）。桌面面板类动作映射到手机的原生页面，比如 Git 变更、终端；没有对应页面的不列出。ACP 运行中发送直接插话，与桌面一致；旧版电脑上的 `dsh` 不能插话，先在手机上排队 |
+| HD-D10 | 会话管理与 Codex 操作 | 列表左滑归档，长按重命名或删除，删除需要二次确认。内核支持时可以分叉。`dsh` 与 Codex 的内核操作（审查、压缩、目标、子代理与后台任务、从某一轮分叉）放进对话页的「⋯」菜单，也能打 `/` 选，显示哪些由电脑随会话给出 |
 | HD-D11 | 安全边界放开 | 持有获批设备并控制该会话的手机，可以切换权限模式、终端沙盒和完全访问，处理含「始终允许」在内的全部授权选项，使用电脑自定义供应商的模型，也能打开完全访问或自定义模型的会话。内核登录可从手机发起，需要浏览器的步骤仍在电脑完成。主机档案、SSH 凭据和首次指纹确认仍只在电脑，凭据不离开电脑 |
 | HD-D12 | 延迟 | 工程列表和会话列表缓存在手机 Rust 中，按账号和电脑隔离。先显示缓存，再按 `revision` 校验。打开会话沿用快照加增量事件流，不做全量轮询 |
-| HD-D13 | 工程 Git 写入与 Coda 权限模式 | 获批设备可以暂存、取消暂存、放弃改动、提交和切换分支，电脑以主人身份转交桌面「变更」页的同一入口，路径、修订标记、钩子信任门和工程占用都由它核对。Coda 权限模式也能在手机上切换（2026-12-26 用户确认），它是电脑上的一项设置，所有 Coda 会话共用，切到完全访问前手机先确认 |
+| HD-D13 | 工程 Git 写入 | 获批设备可以暂存、取消暂存、放弃改动、提交和切换分支，电脑以主人身份转交桌面「变更」页的同一入口，路径、修订标记、钩子信任门和工程占用都由它核对。Coda 权限模式的切换已随 Coda 内核从手机移除 |
 | HD-D14 | 远程终端页与命令候选 | 会话页右上角的终端图标直接打开这个会话的真实终端，已结束的先续接再打开。打开即申请控制，画面按手机屏宽重排（字号可双指或在菜单里调，记住上次的）；断线或切回前台只跟看，由用户再点接管。跟看不改电脑的行列，整幅缩到屏宽，双击放大。手机改尺寸前电脑记下原来的行列，那一代控制结束（交还、断线超时、电脑收回或关掉接力）后恢复，主机断开时等终端接回再恢复；期间电脑窗口的尺寸只记下，桌面按手机的行列显示，放不下时整体缩小。输入框打 `/` 自动列出命令，名字或说明含有输入内容的都算；不带斜杠时认命令名的前三个字母、说明开头的两个汉字，最多三条。桌面用方向键选、回车或 Tab 填入，打的是没列出的命令时回车照常发送。两端同一筛选规则（`CommandSuggest.match`、`matchCcCommands`） |
 
 ### 界面
@@ -60,21 +62,31 @@
 | --- | --- | --- |
 | `sessions` | Observe | `{directory}` → `{sessions:[{kernel, sessionId, title, modified, running, attention}], revision}`。带 `since` 且未变化时返回 `{revision, unchanged: true}` |
 | `kernels` | Observe | 扩展为每个内核返回 `available`、`auth` 和 `locations`。远程位置附带已配置的主机（`hostId`、别名、在线状态、该工程的同步路径） |
-| `catalog` | Observe | Coda：账号模型及各自的强度档。远程 TUI：模型别名与强度档。ACP 的目录随预建会话的快照返回 |
-| `create` | Device | 扩展输入 `kernel`、`model`、`effort`、`hostId`、`cwd`。ACP 预建会话并返回配置项。Coda 和远程 TUI 返回草稿标识，首条 `prompt` 时才真正创建 |
+| `catalog` | Observe | 远程 TUI：模型别名与强度档。ACP 的目录随预建会话的快照返回 |
+| `create` | Device | 扩展输入 `kernel`、`model`、`effort`、`hostId`、`cwd`。ACP 预建会话并返回配置项。远程 TUI 返回草稿标识，首条 `prompt` 时才真正创建 |
 | `discard` | Device | 关闭未发过消息的 ACP 预建会话 |
 | `config` | Holder | `{configId, value}` 写入任一 ACP 会话配置项（模型、强度、模式等），`{settings: {sandbox?, fullAccess?}}` 改内核启动参数并把会话接回新进程，远程 TUI 为 `{model?, effort?}`（`switchModel`）。保留旧的 `model` 兼容旧手机 |
-| `prompt` | Holder | 扩展 `thinkingLevel`、`attachments`、`command`。远程 TUI 走 compose |
+| `prompt` | Holder | 扩展 `attachments`、`command`。远程 TUI 走 compose |
 | `upload` | Holder | 分块上传附件，大小与类型上限与桌面相同 |
 | `rename` / `archive` / `remove` | Device | 会话管理。`remove` 对远程 TUI 只删索引，不结束终端 |
-| `codex` | Holder | Codex 操作白名单，与桌面 `CodexAction` 同形 |
+| `kernel` | Holder | `dsh` 与 Codex 的内核操作，与桌面 [`KernelAction`](../packages/contracts/src/harnessAcp.ts) 同形，只收手机名单里的：审查、压缩、计划、目标、历史回合、从某一轮分叉、子代理与后台任务。查看目标、列出回合、列出任务和读任务输出只看不改，不必持有控制。会让内核开工的操作，在镜像有未审阅的改动时拒绝 |
+| `codex` | Holder | 旧版手机的叫法，按 `kernel` 处理 |
 | `detail` / `file` | Observe | 按编号读工具与思考的全文；只读取工程内不超过 8 MB 的文件 |
 | `gitBranches` / `files` | Observe | 分支列表；遵循 `.gitignore` 的工程文件清单 |
 | `gitStage` / `gitUnstage` / `gitDiscard` / `gitCommit` / `gitCheckout` | Device | 输入与 `/api/harness/git/*` 相同（HD-D13） |
-| `permission` / `setPermission` | Observe / Device | 读取与切换 Coda 权限模式（`auto`、`ask`、`full`） |
-| `rewind` | Holder | Coda 会话回退到 `{entryId}` 之前。`prompt` 带 `resendFrom` 即从该条消息改写或重发，`fork` 带 `replyTo` 从该条回复分叉 |
-| `history` / `subagent` | Observe | 远程会话 `{before}` 之前的一页；`{agentId}` 的子代理记录。`detail` 带同名字段时读对应内容 |
+| `permission` / `setPermission` | Observe / Device | 旧版手机切换 Coda 权限模式用，一律返回 `409 CODA_KERNEL_REMOVED`（[外部内核设计 §7](./externalKernelDesign.md#7-手机)） |
+| `history` / `subagent` | Observe | 远程会话 `{before}` 之前的一页；`{agentId}` 的子代理记录，本机 `dsh` 与 Codex 给最近 300 行，更早的省略并标 `truncated`。`detail` 带同名字段时读对应内容 |
 | `quota` | Device | 内核账号额度，`{force}` 重新查询。支持 agy、Codex，以及远程 agy 与 Claude Code |
+
+本机内核的会话视图（`open`、`snapshot`、`events`）另带这些字段：
+
+- `actions`：这个内核在手机上能做的操作。没有这个字段的是旧版电脑，手机让 Codex 走 `codex`，`dsh` 不显示操作。
+- `steering`：回合中能否插话。
+- `tasks`、`goal`、`retry`：子代理与后台任务（结果只带开头）、会话目标、正在进行的重试。
+- 授权卡的 `reason` 与 `agent`：理由，以及来自哪个子代理。
+- 提示行的 `notice` 与 `detail`：种类，以及有没有可展开的说明。计划行带 `planId`。
+
+自己敲命令、安装插件、信任钩子、登录 MCP 服务、开关技能、放行被自动审核拦下的操作、回退和查找内核的历史对话只在电脑上做。
 
 `take` 和 `release` 保留，手机改为在首次写操作前自动调用。电脑在 `clientCapabilities` 里声明接力版本，旧电脑提示「请更新电脑端 Coda」。手机不保留旧的分层界面。
 
@@ -102,7 +114,7 @@
 
 ### HD1（2026-12-15，待 Mac 编译与真机验收）
 
-- 电脑侧：新增 `sessions`（Coda 与本机 agy / dsh / codex 合并，按修订号比较）、`discard`（只关本设备预建、未发过消息且不在运行的会话）、`config`（任一 ACP 配置项；agy 的终端沙盒与完全访问改完把会话接回新进程）。ACP 的 `create` / `open` / `snapshot` 返回完整配置项、命令清单和 agy 设置。按 HD-D11 去掉完全访问、长期授权选项和自定义供应商模型的限制；只有缺少请求编号的授权卡仍要在电脑上处理。Coda 的 `prompt` 接受 `thinkingLevel`。`clientCapabilities.harnessRelay` 声明接力版本 2。
+- 电脑侧：新增 `sessions`（Coda 与本机 agy / dsh / codex 合并，按修订号比较）、`discard`（只关本设备预建、未发过消息且不在运行的会话）、`config`（任一 ACP 配置项；agy 的终端沙盒与完全访问改完把会话接回新进程）。ACP 的 `create` / `open` / `snapshot` 返回完整配置项、命令清单和 agy 设置。按 HD-D11 去掉完全访问、长期授权选项和自定义供应商模型的限制；只有缺少请求编号的授权卡仍要在电脑上处理。Coda 的 `prompt` 接受 `thinkingLevel`。`clientCapabilities.harnessRelay` 声明接力版本 2（现为 3，见[外部内核设计](./externalKernelDesign.md#7-手机)）。
 - iOS：进入 Harness 即列出电脑上的工程，远程主机与终端移到顶栏。工程页按最近活动列出各内核会话，顶栏放「新建」和「Git 变更」。新建窗口选内核、模型、思考强度和权限，并按电脑、工程和内核记住上次的选择。对话页标题显示「内核 · 模型 · 强度」，标题菜单和模型按钮可改模型、强度和权限。发送、答复和改设置时自动接管，右上角可「交还」。主工作机已绑定时，点 Harness 直接连它。
 - 与第 4 节的出入：
   - Coda 的模型和强度档直接用 `/api/ai/models`（`ClientModel` 增加 `reasoningLevels`），没有单设 `catalog`。远程 TUI 的目录随 HD2 实现。
@@ -131,7 +143,7 @@
   - 输入行左侧「+」列出命令。Coda 用新接力动作 `commands`（observe），返回工作区技能和未停用的全局技能，与桌面技能菜单相同，选中后写成 `/skill:名称`。ACP 列内核通告的命令，Codex 技能用 `$名称`。
   - 外部内核去掉了「只转发通告过的命令」的限制，正文按桌面原样交给内核。远程 TUI 的单行 `/命令` 按桌面规则作为命令发送。
   - 桌面面板类动作映射为「+」里的 Git 变更和打开终端。Codex 的审查、压缩、目标等原生操作放到 HD4 的「⋯」菜单。
-- 排队：dsh 不支持回合中追加，回合中发送的消息在手机上排队，回合结束后按顺序发出；发送失败或手动停止时暂停，可继续或移出。agy 与 Codex 运行中发送为插话引导，远程 TUI 用 CLI 原生排队，与桌面一致。队列只在当前对话页内保留。
+- 排队：旧版电脑上的 dsh 不支持回合中追加，回合中发送的消息在手机上排队，回合结束后按顺序发出；发送失败或手动停止时暂停，可继续或移出。agy 与 Codex 运行中发送为插话引导，远程 TUI 用 CLI 原生排队，与桌面一致。队列只在当前对话页内保留。
 - 计划与任务：输入框上方显示 ACP 计划（完成数与当前项，点开逐项查看），远程 TUI 显示状态槽里的子代理与后台任务（点开逐项查看并可去终端）。
 - 已验：`cargo clippy -p coda-runtime` 无新增告警，契约导出与路由清单校验通过。未验：Swift 编译与真机。
 

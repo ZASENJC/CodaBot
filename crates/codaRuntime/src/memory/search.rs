@@ -579,7 +579,7 @@ impl MemoryStore {
     }
 }
 
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 impl MemoryStore {
     /// 外部内核只读视图。排除群作用域，也排除来源为群的个人记忆和档案。
     pub(crate) async fn recallForBot(

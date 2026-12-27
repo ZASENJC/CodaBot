@@ -1,8 +1,8 @@
-//! Harness 受控浏览器工具包（`coda-browser`，仅桌面 + `harness` feature）：
+//! Harness 受控浏览器工具包（`coda-browser`，仅桌面 + `localKernel` feature）：
 //! 复用宿主原生 `NativeBrowserBridge` 与 `browserProtocol` 参数校验/结果规范化，
-//! 在外部 ACP（`agy acp`）建会话与载入会话时经公开字段 `mcpServers` 注入随会话签发的 stdio MCP 条目（令牌前缀 `coda_brt_`），
+//! 在本机内核建会话与载入会话时经公开字段 `mcpServers` 注入随会话签发的 stdio MCP 条目（令牌前缀 `coda_brt_`），
 //! 会话结束、重装或断连时吊销授权并关闭该会话启动的受控浏览器进程；
-//! 网页内容即污点：调用浏览器读取/交互后自动标记该会话污点，使 `agy` 后续本机工具权限卡带 `tainted` 提示并去除「总是允许」。
+//! 网页内容即污点：调用浏览器读取/交互后自动标记该会话污点，使内核后续的本机工具权限卡带 `tainted` 提示并去除「总是允许」。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 use crate::{
@@ -14,14 +14,12 @@ use crate::{
         CallContext, SourceFuture, ToolSource,
         access::{GrantAdmission, GrantAuthority},
     },
-    harnessAccess::hashToken,
+    grantToken::{hashToken, newToken, sameHash},
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use coda_contracts::HostBrowserInputAction;
-use coda_harness::acp::BrowserActivitySink;
+use coda_local_kernel::acp::BrowserActivitySink;
 use coda_host::{BrowserBridge, BrowserContext};
 use parking_lot::Mutex;
-use ring::rand::{SecureRandom, SystemRandom};
 use rmcp::{
     ErrorData,
     model::{
@@ -38,7 +36,6 @@ use std::{
     },
 };
 use tokio_util::sync::CancellationToken;
-use zeroize::Zeroizing;
 
 /// 作用域授权令牌前缀（`/mcp` 认证按前缀分派给 `BrowserToolkit`，与 `coda_hrt_` / `coda_wst_` 互不重叠）。
 pub(crate) const tokenPrefix: &str = "coda_brt_";
@@ -46,8 +43,8 @@ pub(crate) const tokenPrefix: &str = "coda_brt_";
 const tokenEnv: &str = "CODA_BROWSER_TOKEN";
 /// ACP 注入的 MCP 服务器名。
 const serverName: &str = "coda-browser";
-/// 内存态 ACP 授权上限，避免异常重试导致无限增长。
-const maxGrants: usize = 64;
+/// 内存态 ACP 授权上限，避免异常重试导致无限增长。空闲时从内核卸下的会话也留着授权，要按打开过的会话数留足。
+const maxGrants: usize = 512;
 
 struct BrowserGrant {
     grantId: String,
@@ -55,6 +52,9 @@ struct BrowserGrant {
     tokenHash: String,
     revoked: CancellationToken,
     tainted: AtomicBool,
+    /// 会话正在处理远端来信时的护栏。
+    #[cfg(feature = "harness")]
+    letter: crate::kernelToolkit::letter::LetterSlot,
 }
 
 impl BrowserGrant {
@@ -117,9 +117,9 @@ impl BrowserToolkit {
         }
         let port = (self.gatewayPort)()?;
         let entry = crate::mcpServer::StdioEntry::currentExe()?;
-        let token = generateToken()?;
+        let token = newToken(tokenPrefix)?;
         let grantId = format!("brt_{}", uuid::Uuid::new_v4().simple());
-        let workspaceDir = coda_harness::validateCodingDirectory(cwd)
+        let workspaceDir = coda_local_kernel::validateCodingDirectory(cwd)
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| cwd.to_owned());
         let grant = Arc::new(BrowserGrant {
@@ -131,6 +131,8 @@ impl BrowserToolkit {
             tokenHash: hashToken(&token),
             revoked: CancellationToken::new(),
             tainted: AtomicBool::new(false),
+            #[cfg(feature = "harness")]
+            letter: Default::default(),
         });
         {
             let mut map = self.grants.lock();
@@ -178,6 +180,13 @@ impl BrowserToolkit {
             .is_some_and(|grant| grant.isTainted())
     }
 
+    #[cfg(feature = "harness")]
+    pub(crate) fn guardLetter(&self, grantId: &str, guard: Weak<dyn coda_local_kernel::acp::LetterGuard>) {
+        if let Some(grant) = self.grants.lock().get(grantId) {
+            grant.letter.set(guard);
+        }
+    }
+
     /// 停服：吊销全部内存态 ACP 浏览器授权并取消在途调用。
     pub(crate) fn shutdown(&self) {
         let drained: Vec<Arc<BrowserGrant>> = self
@@ -217,17 +226,6 @@ impl GrantAuthority for BrowserToolkit {
             source: Arc::new(BrowserMcpSource { toolkit, grant }),
         })
     }
-}
-
-fn sameHash(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
-}
-
-fn generateToken() -> Option<Zeroizing<String>> {
-    let mut bytes = [0u8; 32];
-    SystemRandom::new().fill(&mut bytes).ok()?;
-    let encoded = URL_SAFE_NO_PAD.encode(bytes);
-    Some(Zeroizing::new(format!("{tokenPrefix}{encoded}")))
 }
 
 struct CancelOnDrop(CancellationToken);
@@ -290,6 +288,10 @@ impl ToolSource for BrowserMcpSource {
             let Some(bridge) = (self.toolkit.resolveBridge)() else {
                 return Ok(errorResult("本机受控浏览器尚未就绪"));
             };
+            #[cfg(feature = "harness")]
+            if !self.grant.letter.review("网页", &arguments, &self.grant.revoked).await {
+                return Ok(errorResult(crate::kernelToolkit::letter::deniedText));
+            }
             let input = match parseBrowserArgs(arguments) {
                 Ok(parsed) => parsed,
                 Err(failure) => {

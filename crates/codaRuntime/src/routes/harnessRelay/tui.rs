@@ -719,7 +719,6 @@ pub(super) async fn handle(
                 client,
                 resource,
                 conv.session.title.clone(),
-                None,
             )?));
         }
         "prompt" => {

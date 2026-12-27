@@ -1,5 +1,5 @@
 //! 单聊分享授权按 Bot 身份和渠道独立保存。管理入口只支持查看与撤回，首次授权只由当前回合答卡写入。
-use crate::{harnessAccess::hashToken, turn::TurnError, turnError::turnError};
+use crate::{grantToken::hashToken, turn::TurnError, turnError::turnError};
 use coda_contracts::ClientKernelAccess;
 use coda_core::storage::{FileKind, ScopedFiles};
 
@@ -66,8 +66,8 @@ pub(crate) fn inspect(
         Err(error) if error.code() == "ENOENT" => Vec::new(),
         Err(error) => return Err(turnError(error)),
     };
-    let codex = coda_harness::codex::binary::resolveCodexBinary("").is_ok();
-    let agy = coda_harness::acp::agy::resolveAgyBinary("").is_ok();
+    let codex = coda_local_kernel::codex::binary::resolveCodexBinary("").is_ok();
+    let agy = coda_local_kernel::acp::agy::resolveAgyBinary("").is_ok();
     let mut result = Vec::new();
     for channel in channels {
         let mut saved = Vec::new();

@@ -1,4 +1,4 @@
-//! Harness 本机内核管理路由（`/api/harness/kernels*`）：安装、更新、`dsh` 来源切换与插件管理。
+//! 本机内核管理路由（`/api/harness/kernels*`，Harness 与 Science 共用）：安装、更新、`dsh` 来源切换与插件管理。
 //! 设计见 `docs/harnessKernelManagerDesign.md`。
 //!
 //! 仅限本机桌面窗口（`relayLocalOnly` + `pairedLocalOnly` + `guard::strictLocal`）。页面只能传内核、动作与插件名；
@@ -16,7 +16,7 @@ use axum::{
     body::Body,
     http::{Method, request::Parts},
 };
-use coda_harness::acp::{AcpVendorId, KernelHub};
+use coda_local_kernel::acp::{AcpVendorId, KernelHub};
 use serde::Deserialize;
 use serde_json::json;
 

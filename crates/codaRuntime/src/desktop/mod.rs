@@ -24,7 +24,7 @@ mod modules;
 mod permissions;
 pub(crate) mod reads;
 mod resources;
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 pub(crate) mod recall;
 mod runs;
 mod single;
@@ -70,6 +70,7 @@ type AnyWeak = Weak<dyn std::any::Any + Send + Sync>;
 pub struct DesktopHost {
     data: PathBuf,
     bots: PathBuf,
+    botsReal: Arc<std::sync::OnceLock<PathBuf>>,
     model: Option<ModelAuthority>,
     interactions: Arc<Interactions>,
     runs: Arc<runs::RunRegistry>,
@@ -83,7 +84,7 @@ pub struct DesktopHost {
     plugins: Option<Arc<crate::plugins::PluginRuntime>>,
     pageControl: Option<Arc<crate::registry::control::PageControl>>,
     media: Option<Arc<crate::media::NativeMediaTasks>>,
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) recall: Arc<recall::Grants>,
     botRegistry: Arc<crate::bot::registry::BotRegistryStore>,
     pub(crate) continuityIndex: Arc<crate::continuity::IndexCache>,
@@ -188,8 +189,16 @@ impl DesktopHost {
         hub.getOrOpen(file)
     }
 
+    /// Coda 主目录的真实路径。会话头与运行登记都按真实路径认归属，iPhone 容器的 `/var` 别名或链接到别处的
+    /// `.coda` 若原样使用，会被当成另一个工作区。目录还没建好时先给原路径，建好后再解析。
     pub(crate) fn botsDir(&self) -> &Path {
-        &self.bots
+        if let Some(real) = self.botsReal.get() {
+            return real;
+        }
+        match coda_core::path::canonicalizePath(&self.bots) {
+            Ok(real) => self.botsReal.get_or_init(|| real),
+            Err(_) => &self.bots,
+        }
     }
 
     pub(crate) fn mcpClients(&self) -> Option<&Arc<crate::mcpClient::McpClients>> {
@@ -477,6 +486,7 @@ pub fn routesWithRegistry(
     let host = Arc::new(DesktopHost {
         data: data.clone(),
         bots,
+        botsReal: Arc::default(),
         model,
         bundleTools,
         protectedRoots,
@@ -486,7 +496,7 @@ pub fn routesWithRegistry(
         plugins,
         pageControl,
         media,
-        #[cfg(feature = "harness")]
+        #[cfg(feature = "localKernel")]
         recall: Arc::default(),
         botRegistry,
         continuityIndex: Arc::default(),

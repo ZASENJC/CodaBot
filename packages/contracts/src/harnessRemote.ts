@@ -1160,7 +1160,7 @@ export type HarnessRemoteEvent =
   | { type: "link.state"; status: HarnessLinkStatus }
   /** 联调审计新增一条。 */
   | { type: "link.audit"; bindingId: string; entry: HarnessLinkAuditEntry }
-  /** 远端来信新增或状态变化：联调会话所在的页面在会话空闲时带上 `linkMessageId` 代办投递（§9.2）。 */
+  /** 远端来信新增或状态变化：页面据此请宿主投递（`linkDeliver`，§9.2）。 */
   | { type: "link.message"; message: HarnessLinkMessage };
 
 /** 远程联调设置（设计 harnessRemoteLinkDesign §3）：联调会话、持续接管与追加排除。 */
@@ -1168,7 +1168,7 @@ export type HarnessRemoteEvent =
 export type HarnessLinkCommandMode = "ask" | "smart" | "full";
 
 export type HarnessLinkSettings = {
-  /** 联调会话所在的本机工程目录与会话文件名；未指定时远端 ask / tell 返回「联调会话不可用」。 */
+  /** 联调会话所在的本机工程目录与会话标识（`acp:<内核>:<会话 ID>`）；未指定时远端 ask / tell 返回「联调会话不可用」。 */
   sessionDirectory?: string;
   sessionFile?: string;
   sessionTitle?: string;
@@ -1192,6 +1192,9 @@ export type HarnessLinkConfig = {
 
 /** `POST /api/harness/remote/sync/bindings/:bindingId/link`；两端没有按 Git 对齐时返回 `409 LINK_NOT_ALIGNED`，`message` 逐行说明差异，主人确认后带 `allowUnaligned` 重来。 */
 export type HarnessLinkEnable = { settings: HarnessLinkSettings; riskAccepted: boolean; allowUnaligned?: boolean };
+
+/** `POST /api/harness/remote/sync/bindings/:bindingId/linkDeliver`：把队首来信投到联调会话。`confirmed` 表示主人亲自点的投递，Antigravity 会话必须带。 */
+export type HarnessLinkDeliver = { messageId: string; confirmed?: boolean };
 
 export type HarnessLinkRunState = "approval" | "queued" | "running";
 
@@ -1262,7 +1265,7 @@ export type HarnessLinkOverview = { links: HarnessLinkStatus[]; messages: Harnes
 /** 外部授权收件箱的一张待批卡片（设计 harnessRemoteToolkitDesign §4）。只能在 Coda 桌面作答，外部客户端自己的确认不算数。 */
 export type HarnessToolkitApproval = {
   approvalId: string;
-  /** 来源，如「Antigravity 会话 · <目录名>」「外部 Agent · <授权名称>」。 */
+  /** 来源，如「本机内核 · <目录名>」「外部 Agent · <授权名称>」。 */
   source: string;
   title: string;
   question: string;

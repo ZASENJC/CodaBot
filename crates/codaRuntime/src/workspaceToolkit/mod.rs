@@ -118,7 +118,7 @@ impl WorkspaceToolkit {
     }
 
     /// 为 agy 会话签发注入条目：返回 `(grantId, mcpServers 条目)`；Work 不可用或入口未就绪时为 `None`。
-    #[cfg_attr(not(feature = "harness"), allow(dead_code))]
+    #[cfg_attr(not(feature = "localKernel"), allow(dead_code))]
     pub(crate) fn issueAcp(&self, cwd: &str) -> Option<(String, Value)> {
         self.hub()?;
         let port = self.port.load(Ordering::Acquire);
@@ -137,12 +137,12 @@ impl WorkspaceToolkit {
         Some((grant.grantId.clone(), entry))
     }
 
-    #[cfg_attr(not(feature = "harness"), allow(dead_code))]
+    #[cfg_attr(not(feature = "localKernel"), allow(dead_code))]
     pub(crate) fn revokeGrant(&self, grantId: &str) {
         let _ = self.grants.revoke(grantId);
     }
 
-    #[cfg_attr(not(feature = "harness"), allow(dead_code))]
+    #[cfg_attr(not(feature = "localKernel"), allow(dead_code))]
     pub(crate) fn grantTainted(&self, grantId: &str) -> bool {
         self.grants.get(grantId).is_some_and(|g| g.isTainted())
     }
@@ -261,6 +261,10 @@ impl ToolSource for WorkspaceMcpSource {
             };
             let cancel = self.ended(&context).child_token();
             let _cancelOnDrop = CancelOnDrop(cancel.clone());
+            #[cfg(feature = "harness")]
+            if !self.grant.letter.review("协作空间", &arguments, &cancel).await {
+                return Ok(errorResult(crate::kernelToolkit::letter::deniedText));
+            }
             let caller = WorkspaceCaller::granted(hub.approvals().clone(), self.grant.clone());
             let workCtx = WorkspaceToolContext {
                 adapter: hub.adapter().clone(),

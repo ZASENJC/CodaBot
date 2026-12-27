@@ -1,7 +1,7 @@
 # Coda Harness 本机内核管理设计（KM0–KM4）
 
 > 状态：KM0–KM3 已实现（2026-12-25，Linux 实测）；KM4 的 macOS、Windows 实机验收待做。
-> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。
+> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
 > 相关：[Codex](./harnessCodexDesign.md)、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[外部内核规则](./rules/harness.md)。
 
 ## 1. 目标
@@ -37,7 +37,7 @@
 
 ## 3. 界面
 
-位置：「设置 → 设备与工具 → 本机内核」，Coda Bot 与独立 Harness 都有。每个内核占一行，次要操作放进「⋯」菜单。
+位置：「设置 → 设备与工具 → 本机内核」，Coda Bot、独立 Harness 与独立 Science 都有。每个内核占一行，次要操作放进「⋯」菜单。
 
 | 状态 | 行内显示 | 主按钮 |
 | --- | --- | --- |
@@ -50,8 +50,9 @@
 
 - 「⋯」菜单：重启内核、查看日志；`dsh` 另有切换来源与删除 Coda 装的版本。检查更新在标题行，指定路径仍在各内核的会话引导页，`dsh` 插件列在下方。
 - 内核切换条末尾加「＋」入口（管理本机内核），顶栏很窄时在切换菜单的末行，没装内核的用户也能找到。
-- 页首可选默认内核，打开 Harness、打开工程和新建对话时使用；不选则沿用当前内核，默认内核还不能用时也沿用当前的。
-- 每个内核（含 Coda 与远程 Claude Code）有显示开关，只决定切换条上是否出现，不停用内核、不影响已有会话。至少保留一个；隐藏默认内核会同时取消默认；正在使用的内核总是显示。两项偏好存在本机界面（`lib/kernelPrefs.ts`），多个窗口同步。
+- 页首可选默认内核，打开工程和新建对话时使用；不选则沿用上次使用的。独立 Science 没有这一项，也没有远程 Claude Code。
+- 每个内核（含远程 Claude Code）有显示开关，只决定切换条上是否出现，不停用内核、不影响已有会话。至少保留一个；隐藏默认内核会同时取消默认；正在使用的内核总是显示。两项偏好存在应用设置 `coda.harness.kernelPrefs`，多个窗口与手机接力共用。
+- 对话区的内核选择页也能直接安装，用同一个确认弹窗。
 - `dsh` 引导卡的安装命令改为按钮，点击直达本页。
 - 安装前弹一次确认，写明来源、版本、安装位置、预计占用，以及是否会改 PATH。
 - 安装完成后自动重新探测，图标随即出现，不用重启 Coda。
@@ -123,7 +124,7 @@
 - 同一内核同时只跑一个安装任务，Coda Bot 与独立 Harness App 之间用用户级文件锁（`coda-shared/kernelInstallLocks/`）互斥。
 - npm 来源先把新版本完整装到临时目录并试运行，通过后才替换；替换开始后不能取消，期间该内核不启动新进程，退出应用时最多等 120 秒（桌面外壳的退出时限随之顺延）。其余阶段都能取消。
 - 更新原有 `dsh` 前核对用户的 Node.js 版本，不够时不动原版本。
-- 占用检查只覆盖当前应用里的 Harness 与 Bot。另一个 Coda 应用或终端里正在运行的内核查不到。
+- 占用检查只覆盖当前应用里的 Harness、Science 与 Bot。另一个 Coda 应用或终端里正在运行的内核查不到。
 
 ## 5. dsh 插件
 
@@ -155,7 +156,7 @@
 
 ## 6. 后端
 
-- `crates/codaHarness/src/kernels/`：来源判断、npm 定位、目录布局、插件清单。
+- `crates/codaLocalKernel/src/kernels/`：来源判断、npm 定位、目录布局、插件清单。
 - `crates/codaRuntime/src/routes/harnessKernels/`：路由与安装任务。
 - `crates/codaRuntime/src/routes/verifiedDownload.rs`：下载与校验公共件，与 FFmpeg 共用。
 - 探测仍由各供应商负责。手填路径优先级最高。

@@ -7,6 +7,8 @@ struct ElicitField {
         let value: Any
         let label: String
         let recommended: Bool
+        /// 选项自带的说明，写在名称下面。
+        var detail = ""
     }
 
     let key: String
@@ -87,10 +89,14 @@ struct ElicitField {
             if let text = value as? String { plain = text }
             else if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { plain = number.stringValue }
             else { return nil }
-            let raw = title?.trimmed.nilIfEmpty ?? plain
+            let full = title?.trimmed.nilIfEmpty ?? plain
+            // 内核把说明接在选项名称后面（「名称 — 说明」）。
+            let mark = plain + " — "
+            let raw = full.hasPrefix(mark) ? plain : full
             let label = raw.replacingOccurrences(of: "^\\s*[(（]\\s*(recommended|推荐)\\s*[)）]\\s*", with: "",
                                                  options: [.regularExpression, .caseInsensitive])
-            return Choice(value: value as Any, label: label.nilIfEmpty ?? raw, recommended: label != raw)
+            return Choice(value: value as Any, label: label.nilIfEmpty ?? raw, recommended: label != raw,
+                          detail: raw == full ? "" : String(full.dropFirst(mark.count)))
         }
         if let titled = (item["oneOf"] ?? item["anyOf"]) as? [Record] {
             return titled.compactMap { choice($0["const"], $0["title"] as? String) }
@@ -117,7 +123,7 @@ final class ElicitPage: UITableViewController {
         self.fields = fields
         self.reply = reply
         // 内核的默认套话与标题重复，不再显示。
-        let generic = message.range(of: "^(the agent has (a|an|\\d+) questions?\\.?|codex 有 \\d+ 个问题)$", options: [.regularExpression, .caseInsensitive])
+        let generic = message.range(of: "^(the agent has (a|an|\\d+) questions?\\.?|(codex|dsh) 有 \\d+ 个问题)$", options: [.regularExpression, .caseInsensitive])
         self.message = generic == nil ? message.trimmed : ""
         super.init(style: .insetGrouped)
         self.title = title
@@ -250,7 +256,8 @@ final class ElicitPage: UITableViewController {
             let field = fields[indexPath.section], choice = field.choices[index]
             let on = picked[field.key]?.contains(index) == true
             content.text = choice.label
-            content.secondaryText = choice.recommended ? "推荐" : nil
+            content.secondaryText = [choice.recommended ? "推荐" : "", choice.detail].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty
+            content.secondaryTextProperties.numberOfLines = 0
             content.secondaryTextProperties.color = .secondaryLabel
             cell.accessoryType = on ? .checkmark : .none
             cell.accessibilityTraits = on ? [.button, .selected] : .button

@@ -1,63 +1,66 @@
-import { readonly, ref } from "vue";
-import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
+import { computed } from "vue";
+import type { AcpVendor } from "@coda/contracts/harnessAcp";
+import { kernelLabels, type HarnessKernelFamily, type HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
+import { settings, settingsStorage } from "@/stores/settings";
 
+// 存在应用设置里：多个窗口共用一份，手机接力也按它选默认内核（`routes/harnessRelay/kernels.rs` 读取）。
 const storageKey = "coda.harness.kernelPrefs";
 
 /** 与 Harness 顶栏切换条同序。 */
-export const kernelFamilies: readonly { id: HarnessKernelFamily; label: string }[] = [
-  { id: "coda", label: "Coda" },
-  { id: "agy", label: "Antigravity" },
-  { id: "claudeCode", label: "Claude Code" },
-  { id: "codex", label: "Codex" },
-  { id: "dsh", label: "DeepSeek Harness" },
-];
+export const kernelFamilies: readonly { id: HarnessKernelFamily; label: string }[] =
+  (["agy", "claudeCode", "codex", "dsh"] as const).map(id => ({ id, label: kernelLabels[id] }));
 
+const familyOf = (value: unknown) => kernelFamilies.find(item => item.id === value)?.id ?? "";
+
+// 旧版本能选内置的 Coda，读到时按没有选过处理。
 function clean(value: unknown): HarnessKernelPrefs {
-  const raw = (value && typeof value === "object" ? value : {}) as { hidden?: unknown; default?: unknown };
+  const raw = (value && typeof value === "object" ? value : {}) as Record<keyof HarnessKernelPrefs, unknown>;
   const listed = Array.isArray(raw.hidden) ? raw.hidden : [];
   const hidden = kernelFamilies.map(item => item.id).filter(id => listed.includes(id));
   // 至少留一个内核；隐藏的内核不能当默认。
   if (hidden.length === kernelFamilies.length) hidden.length = 0;
-  const preferred = kernelFamilies.find(item => item.id === raw.default)?.id;
-  return { hidden, default: preferred && !hidden.includes(preferred) ? preferred : "" };
+  const preferred = familyOf(raw.default);
+  const science = familyOf(raw.science);
+  return {
+    hidden,
+    default: preferred && !hidden.includes(preferred) ? preferred : "",
+    last: familyOf(raw.last),
+    science: science === "claudeCode" ? "" : science,
+  };
 }
 
-function read(raw: string | null): HarnessKernelPrefs {
+function stored(): unknown {
+  const stores = settings.value.stores as Record<string, unknown> | undefined;
+  if (stores && Object.hasOwn(stores, storageKey)) return stores[storageKey];
+  // 旧版本存在页面本地存储里，下次改动时写进应用设置。
   try {
-    return clean(raw ? JSON.parse(raw) : null);
+    return JSON.parse(localStorage.getItem(storageKey) ?? "null");
   } catch {
-    return clean(null);
+    return null;
   }
 }
 
-function load(): HarnessKernelPrefs {
-  try {
-    return read(localStorage.getItem(storageKey));
-  } catch {
-    return clean(null);
-  }
-}
+export const kernelPrefs = computed(() => clean(stored()));
 
-const prefs = ref(load());
-export const kernelPrefs = readonly(prefs);
-
-function save(next: HarnessKernelPrefs) {
-  prefs.value = clean(next);
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(prefs.value));
-  } catch { /* 存储不可用时只在本次运行内生效 */ }
+function save(patch: Partial<HarnessKernelPrefs>) {
+  const next = clean({ ...kernelPrefs.value, ...patch });
+  if (JSON.stringify(next) !== JSON.stringify(kernelPrefs.value)) settingsStorage.setItem(storageKey, JSON.stringify(next));
 }
 
 export function setKernelShown(id: HarnessKernelFamily, shown: boolean) {
-  const hidden = prefs.value.hidden.filter(item => item !== id);
-  save({ ...prefs.value, hidden: shown ? hidden : [...hidden, id] });
+  const hidden = kernelPrefs.value.hidden.filter(item => item !== id);
+  save({ hidden: shown ? hidden : [...hidden, id] });
 }
 
 export function setDefaultKernel(id: HarnessKernelFamily | "") {
-  save({ ...prefs.value, default: id });
+  save({ default: id });
 }
 
-// Harness 可以开在独立窗口里：别的窗口改了设置后同步过来。
-window.addEventListener("storage", event => {
-  if (event.key === storageKey || event.key === null) prefs.value = read(event.newValue);
-});
+/** Harness 换到某个内核时记下，下次打开沿用。 */
+export function rememberKernel(id: HarnessKernelFamily) {
+  save({ last: id });
+}
+
+export function rememberScienceKernel(id: AcpVendor) {
+  save({ science: id });
+}

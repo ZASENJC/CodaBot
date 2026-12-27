@@ -80,6 +80,8 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     /// 会话一览由 Rust 宿主合并本机与主工作机的会话，这里只保存最近一次结果用于立即显示。
     private var sessionRows: [Record] = []
     private var remoteState: Record = [:]
+    /// 刚在手机上删除的会话及删除时间，按会话标识记。
+    private var removedSessions: [String: Date] = [:]
     private weak var columnList: SessionCards?
     private weak var floatingList: SessionCards?
     private var columnBound: Bool?
@@ -241,7 +243,9 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     @discardableResult
     func loadSessions(refresh: Bool) async throws -> [Record] {
         let result = try await fetchSessions(scope: sessionScope, refresh: refresh)
-        sessionRows = result.rows("sessions")
+        // 电脑列表有 30 秒缓存，另一端的副本也要等下次同步才删除，这段时间里刚删除的会话先不显示。
+        removedSessions = removedSessions.filter { $0.value.timeIntervalSinceNow > -35 }
+        sessionRows = result.rows("sessions").filter { removedSessions[$0.text("key")] == nil }
         remoteState = result.object("remote")
         if refresh, remoteState.text("revision") == announcedRevision { announcedRevision = nil }
         if let api = remote, api.device == continuity.primaryDevice {
@@ -265,6 +269,11 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         list.portraits = botPage.portraits
         list.remotePortraits = remotePortraits
         list.choose = { [weak panel] destination in panel?.perform?(destination) }
+        list.service = { [weak self] session in
+            guard session.text("side") == "remote" else { return API() }
+            guard let self else { throw CancellationError() }
+            return try primaryAPI()
+        }
         if column { columnList = list } else { floatingList = list }
         list.sections = list.entries(sessionRows, current: currentSession, computer: computerName)
         list.source = { [weak self, weak list] in
@@ -283,7 +292,23 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
             sessionScope = scope
             reloadSessions()
         }
+        panel.removed = { [weak self] sessions in
+            guard let self else { return }
+            for session in sessions {
+                let page: BotPage? = session.text("side") == "remote" ? computerBot : botPage
+                page?.forget(session.text("file"))
+            }
+            sessionsRemoved(sessions.map { $0.text("key") })
+        }
         return panel
+    }
+
+    /// 已删除的会话先从列表去掉，再让两端对齐。
+    func sessionsRemoved(_ keys: [String]) {
+        for key in keys { removedSessions[key] = Date() }
+        sessionRows.removeAll { keys.contains($0.text("key")) }
+        markCurrentSession()
+        continuity.afterTurn()
     }
 
     func reloadSessions() {
@@ -401,15 +426,18 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
 
     /// 远端会话只由主工作机执行。连上主工作机后才创建对应的对话页。
     private func remotePage() throws -> BotPage {
-        guard let primary = continuity.primaryDevice else { throw ServiceError("请先绑定主工作机") }
-        guard let api = remote, api.device == primary else {
-            throw ServiceError("主工作机未连接")
-        }
+        let api = try primaryAPI()
         if let computerBot, computerBot.api == api { return computerBot }
         computerBot?.stopWatching()
         let page = BotPage(root: self, api: api)
         computerBot = page
         return page
+    }
+
+    private func primaryAPI() throws -> API {
+        guard let primary = continuity.primaryDevice else { throw ServiceError("请先绑定主工作机") }
+        guard let api = remote, api.device == primary else { throw ServiceError("主工作机未连接") }
+        return api
     }
 
     /// 改执行端：宿主先单独对齐这段对话，再在另一端打开。草稿不跨端，切换前需先发送或清空。
@@ -702,6 +730,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         botPage = BotPage(root: self, api: API())
         sessionRows = []
         remoteState = [:]
+        removedSessions = [:]
         switchComputer([:])
         showBot(botPage)
         refreshConnection()

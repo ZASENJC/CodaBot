@@ -2,6 +2,7 @@
 //! 不是 WebView 入口、不挂任何 `/api` 路由；各入口（`dsh`，将来的本机 CC）实现 `Entrance`，各自只认自己路径前缀下的令牌。
 //! 日志只记路由、状态码与耗时，绝不记令牌与请求体。
 
+use super::failure::Failure;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -23,13 +24,13 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::json;
 use std::{
     net::Ipv4Addr,
-    sync::{Arc, atomic::AtomicUsize},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
 use tokio::{
     net::TcpListener,
-    sync::{OnceCell, Semaphore},
+    sync::{OnceCell, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
 };
 use tokio_util::sync::CancellationToken;
@@ -39,8 +40,11 @@ use zeroize::{Zeroize, Zeroizing};
 const maxConnections: usize = 256;
 const headerReadTimeout: Duration = Duration::from_secs(10);
 const bodyReadTimeout: Duration = Duration::from_secs(60);
-/// 每个令牌同时进行的生成数上限。
-const maxGenerating: usize = 4;
+/// 每个令牌同时生成的上限：`dsh` 默认让 8 个子代理同时干活，主代理这时在等它们。
+const maxGenerating: usize = 8;
+/// 占满后最多排几个、等多久。模型忙时一次生成要一两分钟，等得太短会让排队的子代理白白失败。
+const maxQueued: usize = 16;
+const queueWait: Duration = Duration::from_secs(120);
 
 /// 入口种类；令牌只能访问自己入口的路径前缀。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,15 +67,29 @@ impl Kind {
 pub(super) struct Grant {
     pub kind: Kind,
     pub owner: String,
-    pub permits: Arc<Semaphore>,
-    /// 正在排队等并发名额的请求数（有上限，见 `generate`）。
-    pub waiting: Arc<AtomicUsize>,
+    permits: Arc<Semaphore>,
+    queue: Arc<Semaphore>,
     pub cancel: CancellationToken,
 }
 
 impl Grant {
     pub fn new(kind: Kind, owner: String) -> Self {
-        Self { kind, owner, permits: Arc::new(Semaphore::new(maxGenerating)), waiting: Arc::new(AtomicUsize::new(0)), cancel: CancellationToken::new() }
+        Self { kind, owner, permits: Arc::new(Semaphore::new(maxGenerating)), queue: Arc::new(Semaphore::new(maxQueued)), cancel: CancellationToken::new() }
+    }
+
+    /// 取一个生成名额：占满时排队，排不上才回 429。
+    pub async fn acquire(&self) -> Result<OwnedSemaphorePermit, Failure> {
+        if let Ok(permit) = self.permits.clone().try_acquire_owned() {
+            return Ok(permit);
+        }
+        let _queued = self.queue.try_acquire().map_err(|_| Failure::busy())?;
+        tokio::select! {
+            _ = self.cancel.cancelled() => Err(Failure::new(401, "AUTH", "令牌已吊销")),
+            result = tokio::time::timeout(queueWait, self.permits.clone().acquire_owned()) => match result {
+                Ok(Ok(permit)) => Ok(permit),
+                _ => Err(Failure::busy()),
+            },
+        }
     }
 }
 

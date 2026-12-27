@@ -1,6 +1,10 @@
 //! 原生线程游标只留在宿主数据目录。重发、删除、跨分支和中断不能借旧线程带回作废消息。
 use super::*;
-use crate::{harnessAccess::hashToken, model::BoundModel};
+use crate::{
+    grantToken::hashToken,
+    kernelTurn::history::{cost, estimate, historyBudget, render},
+    model::BoundModel,
+};
 use coda_core::storage::WriteMode;
 use coda_kernel::embedded::{
     Block, Content, Message, ModelRequest, ModelSettings, ModelTransport, RequestPurpose,
@@ -215,8 +219,6 @@ impl Handoff {
     }
 }
 
-// 预留交接提示和角色标签空间。估算按常见中英文输入，不将文本字节数当作 token 数。
-const historyBudget: usize = 3900;
 const maxNoteChars: usize = 1800;
 const summaryBudget: usize = 8000;
 
@@ -312,58 +314,6 @@ fn summaryInput(known: Option<&Note>, pending: &[Value]) -> (String, bool) {
         summaryBudget.saturating_sub(estimate(&input)),
     ));
     (input, gap || known.is_some_and(|note| note.gap))
-}
-
-fn estimate(text: &str) -> usize {
-    text.bytes().filter(u8::is_ascii).count().div_ceil(4)
-        + text.chars().filter(|c| !c.is_ascii()).count()
-}
-
-fn cost(lines: &[Value]) -> usize {
-    lines
-        .iter()
-        .map(|line| estimate(line["text"].as_str().unwrap_or_default()) + 8)
-        .sum()
-}
-
-fn tail(text: &str, budget: usize) -> &str {
-    let mut ascii = 0;
-    let mut other = 0;
-    for (index, ch) in text.char_indices().rev() {
-        if ch.is_ascii() {
-            ascii += 1usize;
-        } else {
-            other += 1;
-        }
-        if ascii.div_ceil(4) + other > budget {
-            return &text[index + ch.len_utf8()..];
-        }
-    }
-    text
-}
-
-fn render(lines: &[Value], limit: usize) -> String {
-    let mut remaining = limit;
-    let mut parts = Vec::new();
-    for line in lines.iter().rev() {
-        if remaining <= 8 {
-            break;
-        }
-        let text = line["text"].as_str().unwrap_or_default();
-        let shown = tail(text, remaining - 8);
-        parts.push(format!(
-            "{}: {}{}",
-            line["role"].as_str().unwrap_or_default(),
-            if shown.len() < text.len() { "…" } else { "" },
-            shown
-        ));
-        remaining = remaining.saturating_sub(estimate(shown) + 8);
-        if shown.len() < text.len() {
-            break;
-        }
-    }
-    parts.reverse();
-    parts.join("\n")
 }
 
 async fn summarize(model: &BoundModel, text: String, cancel: &CancellationToken) -> Option<String> {

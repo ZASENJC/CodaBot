@@ -18,6 +18,8 @@ Coda for Science 的原生 Rust 科研核心 crate，负责论文独立工作区
 
 圆桌协调器追加轮次、保存定向追问时核对读取时的文件版本。追问遇到并发修改只对同一轮次重新定位一次。公开会话结构和历史 JSON 格式不变。与统一会话的衔接见[科研设计](../../docs/scienceDesign.md#42-锁并发与轻量混合检索底座)。
 
+单聊不在本 crate：它由外部内核回答，路由与论文工具包在 [codaRuntime](../codaRuntime/readme.md)，工具仍经 `executeScienceTool` 执行，见[外部内核](../../docs/externalKernelDesign.md#6-science)。圆桌、OCR 与向量检索仍直接调用模型。
+
 ## 宿主注入 Trait 与安全边界
 
 - **宿主注入 Trait**：`ScienceEmbedder`（向量嵌入）、`ScienceVisionClient`（多模态分页 OCR）、`ScienceChatClient`（流式文本/思考模型生成）、`ScienceWorkspaceOpener`（`openInScience` 界面导航回调）与 `DirectoryAuthorizer`（工作区路径授权回调）；明文凭据与模型鉴权一律留在宿主 `codaCore` / `codaRuntime`，本 crate 不持有任何密钥。

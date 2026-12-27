@@ -71,7 +71,7 @@
         <template v-if="selected">
           <span class="taskMark" :data-status="selected.status" aria-hidden="true"><component :is="selected.icon" :size="16" /></span>
           <span :id="titleId" :class="titleClass" :title="taskHint(selected)">{{ selected.title }}</span>
-          <slot name="actions" />
+          <slot name="actions" :task="selected" />
         </template>
       </template>
       <div v-if="selected" class="taskDetail">
@@ -98,7 +98,7 @@
 
 <script setup lang="ts">
 // 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚；点开看清单或详情弹窗。
-// 本机外部内核与远程 TUI 共用，详情内容由使用方放进 `detail` 插槽。
+// 本机外部内核与远程 TUI 共用，详情内容由使用方放进 `detail` 插槽，标题栏上的按钮放进 `actions`。
 import { computed, ref, shallowRef, watch, type Component } from "vue";
 import { IconAlertCircle, IconCheck, IconCircle, IconCircleCheckFilled, IconCircleDot, IconCircleMinus, IconTerminal2 } from "@tabler/icons-vue";
 import type { AcpPlanEntry } from "@coda/contracts/harnessAcp";

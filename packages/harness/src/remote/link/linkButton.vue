@@ -31,7 +31,8 @@ const link = computed(() => {
   const current = store.links.value[id.value];
   return current?.active ? current : undefined;
 });
-const stuck = computed(() => store.stuckBindings.value.has(id.value));
+const stuck = computed(() => store.stuckBindings.value.get(id.value));
+const waitingOwner = computed(() => store.ownerLetters.value.some(item => item.bindingId === id.value));
 const mode = computed(() => link.value?.settings.commandMode ?? "ask");
 
 /** 等主人处理的事，没有时为空。 */
@@ -40,7 +41,7 @@ const alertText = computed(() => {
   if (!current) return "";
   if (current.pendingCards) return `待批 ${current.pendingCards}`;
   if (current.paused) return "已暂停";
-  return stuck.value ? "来信待投递" : "";
+  return stuck.value || waitingOwner.value ? "来信待投递" : "";
 });
 /** 按联调中显示：给了终端时它得在已选的里，有事要处理时不论。 */
 const joined = computed(() => Boolean(link.value
@@ -57,7 +58,7 @@ const detailText = computed(() => {
   if (current.runs.length) parts.push(`命令 ${current.runs.length}`);
   if (current.pendingCards) parts.push(`待批 ${current.pendingCards}`);
   if (current.paused) parts.push("已暂停");
-  else if (stuck.value) parts.push("来信待投递");
+  else if (stuck.value || waitingOwner.value) parts.push("来信待投递");
   else if (current.queuedMessages) parts.push(`来信 ${current.queuedMessages}`);
   return parts.join(" · ");
 });
@@ -74,8 +75,8 @@ const title = computed(() => {
   const hint = current.paused
     ? "连续 10 轮远端来信之间没有你的消息，已暂停自动来回：点开后选择「继续联调」"
     : stuck.value
-      ? "有远端来信等着投到联调会话，但它不在当前工程或尚未打开：点开处理"
-      : `远程联调中：选中的终端可以读本机同步工作区、请求在本机跑命令（${commandModeHint[mode.value]}）。点开看命令、来信与审计`;
+      ? `有远端来信没投进联调会话：${stuck.value.reason}。点开处理`
+      : waitingOwner.value ? "有远端来信等你投给 Antigravity：点开处理" : `远程联调中：选中的终端可以读本机同步工作区、请求在本机跑命令（${commandModeHint[mode.value]}）。点开看命令、来信与审计`;
   return props.stage ? `${detailText.value}\n${hint}` : hint;
 });
 

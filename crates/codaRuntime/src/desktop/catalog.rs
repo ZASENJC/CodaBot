@@ -65,8 +65,6 @@ pub(super) struct CatalogInput {
     pub initialGuard: crate::approval::InitialTurnGuard,
     /// 持久化会话目标续跑模式句柄；仅续跑模式传入，普通回合为 None。
     pub goal: Option<Arc<crate::goal::ActiveGoalRound>>,
-    /// Harness 对话的后台服务归属（规范化工作区与会话文件），仅本机终端开放时传入。
-    pub services: Option<crate::shell::services::Owner>,
     /// 宿主按通道额外注入的原生工具（如群聊 `replyInGroup` / `interruptGroupMember`）。
     pub extraHostTools: Vec<(ToolDescriptor, Arc<dyn ApprovedExecutor>)>,
 }
@@ -193,7 +191,7 @@ pub(super) async fn open(input: CatalogInput, cancel: &CancellationToken) -> Res
 }
 
 /// 仅供桌面 Bot 外部内核的受信调用，保留当前回合的审批与开关，不复用对外 MCP 的身份。
-#[cfg(feature = "harness")]
+#[cfg(feature = "localKernel")]
 pub(super) async fn forKernel(
     input: CatalogInput,
     cancel: &CancellationToken,

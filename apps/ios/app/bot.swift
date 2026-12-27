@@ -1162,10 +1162,6 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         present(alert, animated: true)
     }
 
-    private var removalNotice: String {
-        "已绑定设备会同步删除。"
-    }
-
     private func canRemove(file: String, token: UUID) -> Bool {
         currentFile == file && token == generation && canWrite && !removing && !busy &&
         !posting && !importing && dictation == nil && queued[file] == nil
@@ -1188,7 +1184,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
                 body["replyTo"] = id
                 hint = "保留你的提问。"
             }
-            confirm(hint.isEmpty ? "删除这条消息？" : "删除这条回复？", hint + removalNotice, button: "删除", destructive: true) { [weak self] in
+            confirm(hint.isEmpty ? "删除这条消息？" : "删除这条回复？", hint + BotRemoval.notice, button: "删除", destructive: true) { [weak self] in
                 guard let self, canRemove(file: file, token: token), lines.contains(where: { $0.removal == target }) else { return }
                 performTask { [weak self] in
                     try await self?.removeMessage(body, target: target, file: file, token: token)
@@ -1219,43 +1215,30 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             let list = try await api.json(.botList).rows("bots")
             guard let selected = list.first(where: { $0.text("file") == file }), !selected.flag("isDefault"),
                   !selected.flag("running"), canRemove(file: file, token: token) else { return }
-            let preview = try await api.json(.botRemovePreview, query: ["file": file])
-            let data = try JSONSerialization.data(withJSONObject: preview.rows("revisions"))
-            let versions = try JSONDecoder().decode([ClientBotRevision].self, from: data)
-            guard let version = versions.first(where: { $0.file == file }), !version.revision.isEmpty else {
-                throw ServiceError("无法确认会话版本，请更新执行端后重试")
-            }
+            let removal = try await BotRemoval.prepare([selected], api: api)[0]
             guard canRemove(file: file, token: token) else { return }
-            let memories = preview.rows("memories").filter { $0.text("botFile") == file && !$0.text("id").isEmpty }
-            let skills = preview.rows("skills").filter { $0.text("botFile") == file && !$0.text("slug").isEmpty }
-            let rows = memories.map { Item($0.text("content"), $0.text("why"), symbol: "brain", id: "memory." + $0.text("id")) }
-                + skills.map { Item($0.text("name"), $0.text("description"), symbol: "wand.and.stars", id: "skill." + $0.text("slug")) }
+            let rows = removal.keepable
             if rows.isEmpty {
-                confirmRemoval(selected, revision: version.revision, token: token, retain: [])
+                confirmRemoval(removal, token: token, keep: [])
             } else {
-                choose("保留到全局的记忆与技能", rows: rows, multiple: true, selected: rows.map(\.id)) { [weak self] selection in
-                    self?.confirmRemoval(selected, revision: version.revision, token: token, retain: selection)
+                choose("保留到全局的记忆与技能", rows: rows, multiple: true, selected: rows.map(\.id)) { [weak self] keep in
+                    self?.confirmRemoval(removal, token: token, keep: keep)
                 }
             }
         }
     }
 
-    private func confirmRemoval(_ bot: Record, revision: String, token: UUID, retain: [String]) {
-        let file = bot.text("file")
-        guard canRemove(file: file, token: token), !current.flag("isDefault") else { return }
-        let name = bot.text("name")
-        let retention = retain.isEmpty ? "" : "已选 \(retain.count) 项保留到全局。"
-        let detail = room ? "群聊记录与定时任务会删除，成员保留。" : "对话、专属目录、定时任务与私有记忆会删除。"
-        confirm("删除「\(name)」？", detail + retention + removalNotice, button: "删除", destructive: true) { [weak self] in
-            guard let self, canRemove(file: file, token: token), !current.flag("isDefault") else { return }
-            performTask { [weak self] in
-                try await self?.removeRole(bot, file: file, revision: revision, token: token, retain: retain)
-            }
+    private func confirmRemoval(_ removal: BotRemoval, token: UUID, keep: [String]) {
+        guard canRemove(file: removal.file, token: token), !current.flag("isDefault") else { return }
+        let text = BotRemoval.summary([removal], keep: keep.count)
+        confirm(text.title, text.detail, button: "删除", destructive: true) { [weak self] in
+            guard let self, canRemove(file: removal.file, token: token), !current.flag("isDefault") else { return }
+            performTask { [weak self] in try await self?.removeRole(removal, token: token, keep: keep) }
         }
     }
 
-    private func removeRole(_ bot: Record, file: String, revision: String, token: UUID, retain: [String]) async throws {
-        let name = bot.text("name")
+    private func removeRole(_ removal: BotRemoval, token: UUID, keep: [String]) async throws {
+        let file = removal.file, bot = removal.bot
         guard canRemove(file: file, token: token) else { return }
         removing = true
         updateActions()
@@ -1264,19 +1247,21 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         guard token == generation && file == currentFile else { return }
         guard let latest = list.first(where: { $0.text("file") == file }), !latest.flag("running"),
               !latest.flag("isDefault"), latest.text("modified") == bot.text("modified"),
-              latest.text("name") == name else { throw ServiceError("对话已更新，请重新核对后删除") }
-        _ = try await api.json(.botRemove, [
-            "file": file, "expectedRevision": revision,
-            "retainMemoryIds": retain.filter { $0.hasPrefix("memory.") }.map { String($0.dropFirst(7)) },
-            "retainSkills": retain.filter { $0.hasPrefix("skill.") }.map { String($0.dropFirst(6)) }
-        ])
+              latest.text("name") == bot.text("name") else { throw ServiceError("对话已更新，请重新核对后删除") }
+        try await removal.run(keep: keep)
+        if token == generation && file == currentFile { TouchFeedback.play(.success, from: self) }
+        forget(file)
+        root?.sessionsRemoved([identity(bot)])
+    }
+
+    /// 会话已删除：清掉它的草稿与缓存，正打开着就换到默认会话。
+    func forget(_ file: String) {
         draft.removeValue(forKey: file)
+        queued.removeValue(forKey: file)?.cancel()
         nativeMenu = nativeMenu.filter { !$0.key.hasPrefix("botLocalKernel." + (api.device ?? "") + "." + file + ".") }
-        root?.continuity.afterTurn()
         setRemoteKernel(nil, for: file)
         remoteMessages[file] = nil
-        guard token == generation && file == currentFile else { root?.reloadSessions(); return }
-        TouchFeedback.play(.success, from: self)
+        guard file == currentFile else { return }
         generation = UUID()
         current = [:]
         canWrite = false
@@ -1854,5 +1839,57 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
                 showError(error)
             }
         }
+    }
+}
+
+/// 删除角色或群聊：执行端核对过的会话版本，以及可以保留到全局的记忆与技能。对话页与会话栏多选共用。
+@MainActor
+struct BotRemoval {
+    let api: API
+    let bot: Record
+    let revision: String
+    let keepable: [Item]
+    var file: String { bot.text("file") }
+    static let notice = "已绑定设备会同步删除。"
+
+    /// `bots` 须在同一执行端，其中一个已不存在时整批报错。`named` 在每条记忆与技能前标出所属会话。
+    static func prepare(_ bots: [Record], api: API, named: Bool = false) async throws -> [BotRemoval] {
+        let preview = try await api.json(.botRemovePreview, query: ["files": bots.map { $0.text("file") }.joined(separator: ",")])
+        let data = try JSONSerialization.data(withJSONObject: preview.rows("revisions"))
+        let versions = try JSONDecoder().decode([ClientBotRevision].self, from: data)
+        return try bots.map { bot in
+            let file = bot.text("file")
+            guard let version = versions.first(where: { $0.file == file }), !version.revision.isEmpty else {
+                throw ServiceError("无法确认会话版本，请更新执行端后重试")
+            }
+            let owner = named ? bot.text("name", "Coda") : ""
+            func note(_ text: String) -> String { [owner, text].filter { !$0.isEmpty }.joined(separator: " · ") }
+            let memories = preview.rows("memories").filter { $0.text("botFile") == file && !$0.text("id").isEmpty }
+            let skills = preview.rows("skills").filter { $0.text("botFile") == file && !$0.text("slug").isEmpty }
+            var rows = memories.map { Item($0.text("content"), note($0.text("why")), symbol: "brain", id: "\(file)\nmemory.\($0.text("id"))") }
+            rows += skills.map { Item($0.text("name"), note($0.text("description")), symbol: "wand.and.stars", id: "\(file)\nskill.\($0.text("slug"))") }
+            return BotRemoval(api: api, bot: bot, revision: version.revision, keepable: rows)
+        }
+    }
+
+    static func summary(_ removals: [BotRemoval], keep: Int) -> (title: String, detail: String) {
+        let names = removals.prefix(3).map { "「" + $0.bot.text("name", "Coda") + "」" }.joined()
+        let retention = (keep == 0 ? "" : "已选 \(keep) 项保留到全局。") + notice
+        let room = removals.contains { $0.bot["members"] is [String] }
+        if removals.count == 1 {
+            return ("删除\(names)？", (room ? "群聊记录与定时任务会删除，成员保留。" : "对话、专属目录、定时任务与私有记忆会删除。") + retention)
+        }
+        let list = names + (removals.count > 3 ? "等" : "")
+        return ("删除 \(removals.count) 项？", list + "的对话、专属目录、定时任务与私有记忆会删除" + (room ? "，群聊成员保留。" : "。") + retention)
+    }
+
+    /// 正在回复，或核对后又有新内容时，执行端会拒绝。`keep` 只取属于这个会话的行。
+    func run(keep: [String]) async throws {
+        func chosen(_ kind: String) -> [String] {
+            let prefix = file + "\n" + kind + "."
+            return keep.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        }
+        _ = try await api.json(.botRemove, ["file": file, "expectedRevision": revision,
+                                            "retainMemoryIds": chosen("memory"), "retainSkills": chosen("skill")])
     }
 }

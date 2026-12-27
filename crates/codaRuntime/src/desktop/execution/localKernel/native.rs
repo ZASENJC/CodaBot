@@ -1,5 +1,7 @@
 //! 每轮只开一个独占中枢，保留原生线程号，不跨回合保留 MCP 授权或完全访问进程。
 use super::*;
+use crate::kernelTurn::{Sink, Turn, external, permissionReply};
+use async_trait::async_trait;
 
 pub(super) struct Session<'a> {
     pub hub: &'a KernelHub,
@@ -12,8 +14,56 @@ pub(super) struct Session<'a> {
     pub question: Option<&'a QuestionChannel>,
 }
 
-pub(super) fn external(e: AcpError) -> anyhow::Error {
-    anyhow!(e.message)
+/// 把内核事件写成单聊页面的事件。正文每遇到一次工具就另起一段。
+struct ChatSink<'a, 'b> {
+    turn: &'a mut LocalTurn<'b>,
+    native: &'a Session<'a>,
+    block: usize,
+}
+
+#[async_trait]
+impl Sink for ChatSink<'_, '_> {
+    async fn text(&mut self, delta: String) -> Result<()> {
+        self.turn.reply.push_str(&delta);
+        let block = format!("0:{}", self.block);
+        self.turn
+            .tx
+            .send(json!({"type":"text","blockId":block,"delta":delta}))
+            .await?;
+        Ok(())
+    }
+
+    async fn tool(&mut self, item: AcpToolCall) -> Result<()> {
+        self.turn.usedTools = true;
+        let status = match item.status.as_str() {
+            "completed" | "success" => "success",
+            "failed" | "error" => "error",
+            "cancelled" => "interrupted",
+            _ => "running",
+        };
+        let id = format!("native:{}", item.toolCallId);
+        self.turn
+            .tx
+            .send(json!({"type":"tool","blockId":id,"tool":{
+                "id":id,"name":"localKernel","status":status,
+                "args":{"operation":item.title},
+            }}))
+            .await?;
+        self.block += 1;
+        Ok(())
+    }
+
+    async fn permission(&mut self, request: AcpPermissionRequest) -> Result<AcpPermissionReplyRequest> {
+        self.turn.usedTools = true;
+        self.block += 1;
+        self.turn.permission(self.native, request).await
+    }
+
+    async fn elicit(&mut self, request: AcpElicitRequest) -> Result<AcpElicitReplyRequest> {
+        self.turn.usedTools = true;
+        self.block += 1;
+        self.turn.elicit(self.native, request).await
+    }
 }
 
 impl Session<'_> {
@@ -25,18 +75,12 @@ impl Session<'_> {
                     directory: self.directory.clone(),
                     sessionId: thread.clone(),
                     mode: None,
+                    scope: Default::default(),
                 })
                 .await;
             match opened {
                 Ok(detail) => return Ok((detail, true)),
-                Err(e)
-                    if e.status == 404
-                        || matches!(
-                            e.code,
-                            Some(
-                                "ACP_SESSION_INVALID" | "ACP_OPEN_FAILED" | "ACP_SESSION_NOT_FOUND"
-                            )
-                        ) => {}
+                Err(e) if e.sessionGone() => {}
                 Err(e) => return Err(external(e)),
             }
         }
@@ -44,6 +88,7 @@ impl Session<'_> {
             .hub
             .createSession(AcpCreateSessionRequest {
                 directory: self.directory.clone(),
+                scope: Default::default(),
             })
             .await
             .map_err(external)?;
@@ -140,90 +185,25 @@ impl LocalTurn<'_> {
             .user
             .set(id)
             .map_err(|_| anyhow!("本轮已投递"))?;
-        let mut stream = native.hub.openStream();
-        let accepted = native
-            .hub
-            .promptSession(
-                sid,
-                AcpPromptRequest {
-                    promptId: None,
-                    text: prompt,
-                    attachments,
-                },
-            )
-            .await
-            .map_err(external)?;
-        ensure!(
-            accepted.accepted && !accepted.steered,
-            "外部内核未接收新回合"
-        );
-        let mut block = 0;
-        loop {
-            let bytes = tokio::time::timeout(Duration::from_secs(600), stream.lines.recv())
-                .await
-                .context("外部内核响应超时")?
-                .context("外部内核连接已关闭")?;
-            let event: Value = serde_json::from_slice(&bytes)?;
-            if event["sessionId"].as_str().is_some_and(|s| s != sid) {
-                continue;
-            }
-            match event["type"].as_str().unwrap_or_default() {
-                "acp.turn.text" => {
-                    let delta = event["delta"].as_str().unwrap_or_default();
-                    self.reply.push_str(delta);
-                    self.tx
-                        .send(json!({"type":"text","blockId":format!("0:{block}"),"delta":delta}))
-                        .await?;
-                }
-                "acp.turn.error" => bail!(
-                    "{}",
-                    event["message"].as_str().unwrap_or("外部内核执行失败")
-                ),
-                "acp.turn.done" => {
-                    self.usage = serde_json::from_value(event["usage"].clone()).ok();
-                    ensure!(event["stopReason"] != "cancelled", "外部内核已停止");
-                    break;
-                }
-                "acp.turn.tool" => {
-                    self.usedTools = true;
-                    let item = &event["tool"];
-                    let Some(toolId) = item["toolCallId"].as_str() else {
-                        continue;
-                    };
-                    let status = match item["status"].as_str() {
-                        Some("completed" | "success") => "success",
-                        Some("failed" | "error") => "error",
-                        Some("cancelled") => "interrupted",
-                        _ => "running",
-                    };
-                    let id = format!("native:{toolId}");
-                    self.tx
-                        .send(json!({"type":"tool","blockId":id,"tool":{
-                            "id":id,"name":"localKernel","status":status,
-                            "args":{"operation":item["title"]},
-                        }}))
-                        .await?;
-                    block += 1;
-                }
-                "acp.permission.requested" => {
-                    self.usedTools = true;
-                    let permission: AcpPermissionRequest =
-                        serde_json::from_value(event["permission"].clone())?;
-                    ensure!(permission.sessionId == *sid, "授权会话不匹配");
-                    self.permission(native, permission).await?;
-                    block += 1;
-                }
-                "acp.elicit.requested" => {
-                    let request: AcpElicitRequest =
-                        serde_json::from_value(event["elicit"].clone())?;
-                    ensure!(request.sessionId == *sid, "提问会话不匹配");
-                    self.usedTools = true;
-                    self.elicit(native, request).await?;
-                    block += 1;
-                }
-                _ => {}
-            }
-        }
+        let turn = Turn {
+            hub: native.hub,
+            sessionId: sid,
+            cancel: &self.signals.cancelled,
+            background: false,
+        };
+        let mut sink = ChatSink {
+            turn: &mut *self,
+            native,
+            block: 0,
+        };
+        let prompt = AcpPromptRequest {
+            text: prompt,
+            attachments,
+            ..Default::default()
+        };
+        let end = turn.run(prompt, &mut sink).await?;
+        self.usage = end.usage;
+        ensure!(!end.cancelled, "外部内核已停止");
         ensure!(!self.reply.trim().is_empty(), "外部内核没有返回文字回复");
         // Codex 上报线程累计用量，agy 上报本轮用量。旧游标没有基数时不将整段历史计作一轮。
         let mut cumulative = None;
@@ -274,47 +254,40 @@ impl LocalTurn<'_> {
         Ok(())
     }
 
-    async fn permission(&self, native: &Session<'_>, p: AcpPermissionRequest) -> Result<()> {
+    async fn permission(
+        &self,
+        native: &Session<'_>,
+        p: AcpPermissionRequest,
+    ) -> Result<AcpPermissionReplyRequest> {
         let id = Uuid::new_v4().to_string();
         let tool = |status: &str| json!({"type":"tool","blockId":id,"tool":{"id":id,"name":"localKernel","args":{"operation":p.title},"status":status}});
         self.tx.send(tool("running")).await?;
-        let allow = p.options.iter().find(|o| o.kind == "allow_once");
-        let mut optionId = None;
-        let mut denied = true;
-        if let (Some(channel), Some(once)) = (native.question, allow) {
+        let canAllow = p.options.iter().any(|o| o.kind == "allow_once");
+        let mut allowed = None;
+        if let (Some(channel), true) = (native.question, canAllow) {
             let question = json!({"title":"外部内核请求授权","question":format!("{}\n{}",p.toolName,p.title),"options":["允许一次","拒绝"],"permission":true,"relayOnce":true,"toolArgs":crate::approval::redactSecrets(&p.args)});
             let (answer, _) = channel
                 .askOwner(&id, question, &self.signals.cancelled)
                 .await
                 .map_err(|e| anyhow!(e))?;
             if answer["skipped"] != true {
-                if answer["answer"] == "允许一次" {
-                    denied = false;
-                    optionId = Some(once.optionId.clone());
-                } else if answer["answer"] == "拒绝" {
-                    optionId = p
-                        .options
-                        .iter()
-                        .find(|o| o.kind == "reject_once")
-                        .map(|o| o.optionId.clone());
-                }
+                allowed = match answer["answer"].as_str() {
+                    Some("允许一次") => Some(true),
+                    Some("拒绝") => Some(false),
+                    _ => None,
+                };
             }
         }
-        let cancelled = optionId.is_none();
-        native
-            .hub
-            .replyPermission(
-                &p.sessionId,
-                AcpPermissionReplyRequest {
-                    requestId: p.requestId,
-                    optionId,
-                    cancelled: Some(cancelled),
-                },
-            )
-            .map_err(external)?;
         self.tx
-            .send(tool(if denied { "error" } else { "success" }))
+            .send(tool(if allowed == Some(true) { "success" } else { "error" }))
             .await?;
-        Ok(())
+        Ok(match allowed {
+            Some(allow) => permissionReply(&p, allow),
+            None => AcpPermissionReplyRequest {
+                requestId: p.requestId,
+                optionId: None,
+                cancelled: Some(true),
+            },
+        })
     }
 }

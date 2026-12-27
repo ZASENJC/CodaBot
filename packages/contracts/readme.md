@@ -23,7 +23,9 @@
 | `@coda/contracts/clientPolicy` | [src/clientPolicy.ts](./src/clientPolicy.ts) | 多端共用数据类型与可信接力操作权限分级 |
 | `@coda/contracts/clientApi` | [src/clientApi.ts](./src/clientApi.ts) | 从 C4 的 client 登记生成的接口清单，和 Swift、Rust 一同输出 |
 | `@coda/contracts/harnessRelay` | [src/harnessRelay.ts](./src/harnessRelay.ts) | 可信设备申请、批准、撤销与会话收回的管理视图及接力事件。仅限原生设备，详见[立项设计](../../docs/iosNativeDesign.md) |
-| `@coda/contracts/harnessAcp` | [src/harnessAcp.ts](./src/harnessAcp.ts) | Coda Harness 外部 ACP 内核（`/api/harness/acp/*`，按供应商 `agy` / `dsh` / `codex`，请求带查询参数 `vendor`，含 Codex 会话写入占用标记 `codexWriterBusy`、本机输入栏操作、目标事件与远程内核标识）前后端共用契约 |
+| `@coda/contracts/harnessAcp` | [src/harnessAcp.ts](./src/harnessAcp.ts) | 本机外部内核（`/api/harness/acp/*`，按供应商 `agy` / `dsh` / `codex`，请求带查询参数 `vendor`，含 `dsh` 与 Codex 共用的内核操作 `KernelAction`、目标 / 任务 / 重试事件、计划与提示片段、Codex 会话写入占用标记 `codexWriterBusy` 与 Harness 内核标识）前后端共用契约，模型、思考强度与模型桥状态的类型也供 Science 单聊使用 |
+| `@coda/contracts/acpModels` | [src/acpModels.ts](./src/acpModels.ts) | 外部内核模型列表的纯函数：按来源分区、判断 Coda 分区能不能用、找出模型与思考强度选项，Harness 与 Science 共用 |
+| `@coda/contracts/harnessKernels` | [src/harnessKernels.ts](./src/harnessKernels.ts) | 本机内核管理（`/api/harness/kernels*`）前后端共用契约、内核名称 `kernelLabels` 与显示、默认、上次使用的偏好 `HarnessKernelPrefs` |
 | `@coda/contracts/harnessRemote` | [src/harnessRemote.ts](./src/harnessRemote.ts) | Coda Harness 远程 VPS（`/api/harness/remote/*`）前后端共用契约，含远程工具包外部授权卡（`toolkit.approval` / `toolkit.approvalResolved` 事件、`/toolkit/approvals`）与对外 MCP 授权（`/toolkit/grants`） |
 | `@coda/contracts/news` | [src/news.ts](./src/news.ts) | Coda News（`/api/news/*`）前后端共用契约：频道/早晚报/快讯条目/正文清洗/三口吻流式锐评/OPML 与 4 源 Agent 脉搏快照 |
 | `@coda/contracts/projectManifest` | [src/projectManifest.ts](./src/projectManifest.ts) | 工程清单类型、严格解析和素材路径生成 |

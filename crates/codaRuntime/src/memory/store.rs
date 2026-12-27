@@ -763,6 +763,26 @@ impl MemoryStore {
             .collect::<Result<_, _>>()?)
     }
 
+    /// 注入会话的工程记忆摘要与置顶条目，没有内容时为 `None`。
+    pub(crate) fn workspaceBlock(&self, wsId: &str, wsName: &str) -> Option<String> {
+        let scope = format!("workspace:{wsId}");
+        let summary = self.digestAbstract(&scope).ok().flatten();
+        let pinned = self.pinnedMemories(&scope).unwrap_or_default();
+        if summary.is_none() && pinned.is_empty() {
+            return None;
+        }
+        let lines: Vec<_> = summary
+            .into_iter()
+            .map(|text| format!("Summary: {text}"))
+            .chain(pinned.into_iter().map(|item| format!("- {item}")))
+            .collect();
+        Some(format!(
+            "<workspace_memory workspace={}>\nLocked high-entropy rules and summary for this coding workspace (from .memory/MEMORY.md); the user's current request wins.\n{}\n</workspace_memory>",
+            serde_json::json!(wsName),
+            lines.join("\n")
+        ))
+    }
+
     pub fn countMemories(&self) -> MemoryResult<usize> {
         let state = self.lock()?;
         let main: usize = state

@@ -144,7 +144,6 @@ impl SettleReason {
 enum Slot {
     Question {
         channelId: Uuid,
-        harnessEpoch: Option<Uuid>,
         desktopOnly: bool,
         card: Value,
         cancelRun: CancellationToken,
@@ -380,17 +379,7 @@ impl Interactions {
             .filter(|e| {
                 e.owner.directory == directory
                     && e.owner.sessionId == sessionId
-                    && (if matches!(
-                        e.slot,
-                        Slot::Question {
-                            harnessEpoch: Some(_),
-                            ..
-                        }
-                    ) {
-                        matches!(origin, Origin::Local)
-                    } else {
-                        &e.origin == origin
-                    })
+                    && &e.origin == origin
                     && e.ended().is_none()
             })
             .filter_map(|e| match &e.slot {
@@ -661,25 +650,7 @@ impl Interactions {
         context: &crate::request::RequestContext,
         input: &AnswerInput,
     ) -> Result<Option<Value>, TurnError> {
-        self.resolveBoundAnswer(
-            directory,
-            callId,
-            &context.source,
-            input,
-            None,
-            context.localOwner,
-        )
-    }
-
-    #[cfg(feature = "harness")]
-    pub(crate) fn answerHarness(
-        &self,
-        owner: &Owner,
-        callId: &str,
-        origin: &Origin,
-        input: &AnswerInput,
-    ) -> Result<Option<Value>, TurnError> {
-        self.resolveBoundAnswer(&owner.directory, callId, origin, input, Some(owner), false)
+        self.resolveBoundAnswer(directory, callId, &context.source, input, context.localOwner)
     }
 
     fn resolveBoundAnswer(
@@ -688,7 +659,6 @@ impl Interactions {
         callId: &str,
         origin: &Origin,
         input: &AnswerInput,
-        takeover: Option<&Owner>,
         localOwner: bool,
     ) -> Result<Option<Value>, TurnError> {
         let missing = || notFound("提问不存在或已结束");
@@ -696,10 +666,7 @@ impl Interactions {
         let result = {
             let entry = pending.get(callId).ok_or_else(missing)?;
             let Slot::Question {
-                card,
-                desktopOnly,
-                harnessEpoch,
-                ..
+                card, desktopOnly, ..
             } = &entry.slot
             else {
                 return Err(missing());
@@ -707,24 +674,11 @@ impl Interactions {
             if entry.owner.directory != directory || entry.ended().is_some() {
                 return Err(missing());
             }
-            // 接管会话的可信设备与电脑本机同权，可处理长期授权与仅限本机的卡（HD-D11）。
-            if let Some(owner) = takeover {
-                if &entry.owner != owner
-                    || !matches!(origin, Origin::Relay(_))
-                    || !(matches!(entry.origin, Origin::Local)
-                        || harnessEpoch.is_some() && entry.origin == *origin)
-                {
-                    return Err(missing());
-                }
-            } else if matches!(&entry.origin,Origin::Relay(scope) if scope.starts_with("botDevice:")) {
+            if matches!(&entry.origin,Origin::Relay(scope) if scope.starts_with("botDevice:")) {
                 if *desktopOnly {
                     if !localOwner || !matches!(origin,Origin::Local){return Err(missing())}
                 } else {
                     checkSource(&entry.origin,origin,missing(),"提问")?;
-                }
-            } else if harnessEpoch.is_some() {
-                if !localOwner || !matches!(origin, Origin::Local) {
-                    return Err(missing());
                 }
             } else {
                 checkSource(&entry.origin, origin, missing(), "提问")?;
@@ -834,7 +788,6 @@ impl Interactions {
 
 /// 一次回合的提问通道。Coda 的提问在断页后仍等待，停止或回合结束才释放；Work 断页即停止。
 pub struct QuestionChannel {
-    harnessEpoch: Option<Uuid>,
     hub: Arc<Interactions>,
     owner: Owner,
     origin: Origin,
@@ -913,13 +866,7 @@ impl QuestionChannel {
             timeout: None,
             taskId: None,
             channelId: Uuid::new_v4(),
-            harnessEpoch: None,
         }
-    }
-
-    pub(crate) fn withHarnessEpoch(mut self, epoch: Option<Uuid>) -> Self {
-        self.harnessEpoch = epoch;
-        self
     }
 
     /// 配置非授权提问卡（如 `askUser`）的通道超时；授权卡始终不应用此超时。
@@ -1021,7 +968,6 @@ impl Asker for QuestionChannel {
             owner: self.owner.clone(),
             origin: self.origin.clone(),
             slot: Slot::Question {
-                harnessEpoch: self.harnessEpoch,
                 desktopOnly: isPermission && !isTrue(request.get("relayOnce")),
                 card: card.clone(),
                 channelId: self.channelId,

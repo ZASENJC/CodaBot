@@ -1,4 +1,4 @@
-// Harness 本机内核管理（`/api/harness/kernels*`）前后端契约，与 `crates/codaRuntime/src/routes/harnessKernels` 对应。
+// 本机内核管理（`/api/harness/kernels*`，Harness 与 Science 共用）前后端契约，与 `crates/codaRuntime/src/routes/harnessKernels` 对应。
 import type { AcpVendor } from "./harnessAcp";
 
 export const harnessKernelsApi = "/api/harness/kernels";
@@ -72,10 +72,21 @@ export type KernelPluginRequest = {
 };
 
 /** 切换条上的一个内核；同一内核的本机与远程共用一个图标。 */
-export type HarnessKernelFamily = "coda" | "agy" | "claudeCode" | "codex" | "dsh";
+export type HarnessKernelFamily = "agy" | "claudeCode" | "codex" | "dsh";
 
-/** 本机界面偏好：切换条隐藏哪些内核、打开工程和新建对话时用哪个（空串为沿用当前内核）。 */
+export const kernelLabels: Readonly<Record<HarnessKernelFamily, string>> = {
+  agy: "Antigravity",
+  claudeCode: "Claude Code",
+  codex: "Codex",
+  dsh: "DeepSeek Harness",
+};
+
+/** 界面偏好：切换条隐藏哪些内核、打开工程和新建对话时用哪个（空串为沿用上次使用的）。 */
 export interface HarnessKernelPrefs {
   readonly hidden: readonly HarnessKernelFamily[];
   readonly default: HarnessKernelFamily | "";
+  /** Harness 上次使用的内核。 */
+  readonly last: HarnessKernelFamily | "";
+  /** Science 单聊上次使用的内核，只会是本机内核。 */
+  readonly science: AcpVendor | "";
 }

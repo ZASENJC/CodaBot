@@ -55,6 +55,8 @@ impl LaunchOptions {
 
 #[cfg(desktop)]
 pub fn runDesktop(options: LaunchOptions) {
+    #[cfg(unix)]
+    coda_core::supervisor::raiseFileLimit();
     coda_runtime::ensureCryptoProvider();
     desktop::run(options);
 }

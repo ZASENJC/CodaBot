@@ -11,11 +11,9 @@ pub(super) struct Input {
     pub leaf: Option<String>,
     pub name: Option<String>,
     pub archived: Option<bool>,
-    pub entryId: Option<String>,
     pub ids: Option<Vec<String>>,
     pub reply: Option<String>,
     pub goalWrite: Option<GoalWrite>,
-    pub id: Option<String>,
 }
 fn invalid() -> TurnError {
     TurnError::bad("参数错误")
@@ -36,11 +34,6 @@ impl Input {
                 | WorkAction::Rename
                 | WorkAction::Archive
                 | WorkAction::Message
-                | WorkAction::Rewind
-                | WorkAction::Fork
-                | WorkAction::Services
-                | WorkAction::ServiceOutput
-                | WorkAction::ServiceStop
         ) {
             let s = v["sessionFile"]
                 .as_str()
@@ -63,11 +56,9 @@ impl Input {
             leaf: None,
             name: None,
             archived: None,
-            entryId: None,
             ids: None,
             reply: None,
             goalWrite: None,
-            id: None,
         };
         match action {
             WorkAction::Get | WorkAction::GoalGet => {
@@ -159,29 +150,6 @@ impl Input {
                 if request.ids.is_some() == request.reply.is_some() {
                     return Err(TurnError::bad("请选择要删除的消息"));
                 }
-            }
-            WorkAction::Rewind => {
-                request.entryId = Some(text(&v["entryId"], 128)?.into());
-            }
-            WorkAction::Fork => {
-                request.entryId = v
-                    .get("entryId")
-                    .map(|s| text(s, 128).map(str::to_owned))
-                    .transpose()?;
-                request.reply = v
-                    .get("replyTo")
-                    .map(|s| text(s, 128).map(str::to_owned))
-                    .transpose()?;
-                if request.entryId.is_some() == request.reply.is_some() {
-                    return Err(TurnError::bad("请选择要创建分支的回复"));
-                }
-            }
-            WorkAction::ServiceOutput | WorkAction::ServiceStop => {
-                let id = text(&v["id"], 32)?;
-                if !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
-                    return Err(invalid());
-                }
-                request.id = Some(id.into());
             }
             _ => {}
         }

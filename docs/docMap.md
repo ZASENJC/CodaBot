@@ -37,16 +37,16 @@
 | 浏览器 | [受控浏览器](./browserUseDesign.md)（上传下载推迟）、Harness 远程 §8.2、§9 和 Runtime |
 | Work | [后端](../crates/codaWork/readme.md)、[协作空间](./workWorkspaceDesign.md)、[工具包](./workWorkspaceToolkitDesign.md)（已合入待验）、[MCP 指南](./workspaceMcpGuide.md) |
 | 原生文档 | [codaDocs](../crates/codaDocs/readme.md)、[引擎](./codaDocsDesign.md)、[会话](./codaDocsCoreDesign.md)、[Word](./codaDocsWordDesign.md)、[Excel](./codaDocsExcelDesign.md)、[PDF](./codaDocsPdfDesign.md)、[PPT](./codaDocsPptDesign.md)（三端待验） |
-| Science | [科研设计](./scienceDesign.md)、[前端](../packages/science/readme.md)、[后端](../crates/codaScience/readme.md) |
+| Science | [科研设计](./scienceDesign.md)、[改用外部内核](./externalKernelDesign.md)（待实机验收）、[前端](../packages/science/readme.md)、[后端](../crates/codaScience/readme.md) |
 | News | [资讯设计](./newsDesign.md)（桌面已合入）、[官方推送](./newsOfficialFeedDesign.md)、[前端](../packages/news/readme.md)、[后端](../crates/codaNews/readme.md)、[云端](../apps/news/readme.md) |
-| Harness | [前端](../packages/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[内核](../crates/codaKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[修复计划](./harnessFixPlan.md)（已合入）、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理](./harnessKernelManagerDesign.md)（macOS、Windows 待验）、[Codex 会话、目标与计划模式](./harnessCodexDesign.md)（HC4 部分完成，跨平台待验） |
+| Harness | [前端](../packages/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[本机内核](../crates/codaLocalKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[修复计划](./harnessFixPlan.md)（已合入）、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理](./harnessKernelManagerDesign.md)（macOS、Windows 待验）、[改用外部内核](./externalKernelDesign.md)（待实机验收）、[Codex 会话、目标与计划模式](./harnessCodexDesign.md)（HC4 部分完成，跨平台待验） |
 | Harness 远程 | [VPS](./harnessRemoteDesign.md)、[工具包](./harnessRemoteToolkitDesign.md)、[联调](./harnessRemoteLinkDesign.md)、[终端会话](./harnessTermViewDesign.md)（含远程 Codex，真实 VPS 待验，涉及内核补读 ACP） |
 | Android | [移动客户端](./mobileCodaDesign.md)（联机待验）、[打包](../apps/desktop/mobile/readme.md)、[宿主](../crates/codaMobile/readme.md)和 Runtime |
 | 线上 Web、接力、账号 | 模块边界、[跨端交接](./crossDeviceHandoff.md)、[云端](./cloudRuntime.md)、[OIDC](../packages/identity/readme.md) |
 | 远控 | 跨端交接、[远控进程](../crates/codaRemoteDesktop/readme.md)、[自建中转](../deploy/selfHostedTurn/readme.md)、[桌面控制](./remoteDesktopDesign.md)（官方中转待做）、[媒体与多屏](./remoteDesktopMediaDesign.md)（待验）、[设备屏幕](./deviceScreenDesign.md)（UU 远程适配，验证中） |
 | 生成、自定义供应商、Magpie | [媒体兼容](./mediaCompatibilityLayer.md)（自定义见第 1、4 节）、[供应商](../packages/providers/readme.md)、[音乐](../packages/music/readme.md) |
 | 稳定性 | [Core](../crates/codaCore/readme.md)、Bot 问题反馈、[诊断日志](./diagnosticLogDesign.md)、[Windows 退出](./windowsQuitLingeringDesign.md)与[桌面壳](../apps/desktop/shell/readme.md)（已合入待验）、[连续性与用量](./productReliabilityPlan.md)（待验） |
-| 整合、性能 | [0.2.9 整合](./integration029.md)（已合入，实机待验）、[宿主解耦](./codaDecouplingPlan.md)（主体已合入，双读待验）与[累计性能](./codaDecouplingPlan.md#累计性能实测)、[Runtime 依赖与互引](./codaRuntimeDependencies.md#当前依赖边界) |
+| 整合、性能 | [0.2.9 整合](./integration029.md)（已合入，实机待验）、[宿主解耦](./codaDecouplingPlan.md)（主体已合入）与[累计性能](./codaDecouplingPlan.md#累计性能实测)、[Runtime 依赖与互引](./codaRuntimeDependencies.md#当前依赖边界) |
 | 构建、安装、发布 | [贡献指南](../CONTRIBUTING.md)、[开发指南](./development.md)、[Windows 快捷方式](./windowsStartMenuShortcutDesign.md)（待验）、Harness Linux [验收](./harnessLinuxTestSpec.md)与[空表](./harnessLinuxTestRecord.md)（实测记录留仓外） |
 
 ## 第 3 步：文档里查不到时

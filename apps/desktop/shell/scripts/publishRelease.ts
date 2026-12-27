@@ -1,6 +1,6 @@
 // 发布：校验产物 → 版本闸门 → 签名清单与工作台包 → 草稿 Release（安装包 + SHA256SUMS）→ 上传 R2 → 公开 Release
 // → 核对 latest → GitHub 备源 → 说明缺中英文时写提醒 issue。自构建链路（selfBuild.ts）构建完成后只经这里发布。
-// 用法：bun apps/desktop/shell/scripts/publishRelease.ts <版本号> [平台,...] [--product <bot|work|harness|science>] [--commit <提交>] [--requireCli]
+// 用法：bun apps/desktop/shell/scripts/publishRelease.ts <版本号> [平台,...] [--product <bot|work|harness|science>] [--commit <提交>]
 //   [--dryRun <新目录> [--previewKey <测试私钥>]]；产物读 build/desktop/releases/<平台>/<版本号>/。
 // 环境：CODA_UPDATE_SIGNING_KEY 或 CODA_UPDATE_SIGNING_KEY_FILE、CODA_DESKTOP_UPDATE_PUBLIC_KEYS、
 //   CODA_UPDATE_S3_ACCESS_KEY_ID、CODA_UPDATE_S3_SECRET_ACCESS_KEY、可选 CODA_UPDATE_S3_ENDPOINT / CODA_UPDATE_S3_TARGET；
@@ -13,7 +13,6 @@ import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import officialKeys from "../updateKeys.json";
-import { cliArchiveName, cliSignatureName, isCliTarget, readKernelInfo } from "./cliRelease";
 import { desktopProductProfiles, productEnv, resolveDesktopProduct } from "./desktopConfig";
 import { manualReinstallMarker, pendingMarker, reportMissingNotes, writeNotes, type ReleaseNotes } from "./releaseNotes";
 import { verifySignedPayload } from "./updateSigning";
@@ -29,10 +28,9 @@ const { values, positionals } = parseArgs({
     commit: { type: "string" },
     dryRun: { type: "string" },
     previewKey: { type: "string" },
-    requireCli: { type: "boolean" },
   },
 });
-if (positionals.length < 1 || positionals.length > 2) throw new Error("用法：publishRelease.ts <版本> [平台,...] [--product <bot|work|harness|science>] [--commit <提交>] [--requireCli] [--dryRun <新目录> [--previewKey <测试私钥>]]");
+if (positionals.length < 1 || positionals.length > 2) throw new Error("用法：publishRelease.ts <版本> [平台,...] [--product <bot|work|harness|science>] [--commit <提交>] [--dryRun <新目录> [--previewKey <测试私钥>]]");
 const product = resolveDesktopProduct(values.product ?? process.env.CODA_APP_PRODUCT);
 const profile = desktopProductProfiles[product];
 const isStandalone = product !== "bot";
@@ -71,7 +69,6 @@ if (repo) try {
 }
 if (tagCommit && tagCommit !== commit) throw new Error(`${tag} 指向 ${tagCommit.slice(0, 8)}，不是本次构建的 ${commit.slice(0, 8)}；请使用新版本号。`);
 
-const kernel = readKernelInfo();
 const platforms = selected.map(target => {
   let dir = dirOf(target);
   if (!existsSync(dir)) throw new Error(`${target} 的产物目录不存在：${dir}`);
@@ -79,12 +76,6 @@ const platforms = selected.map(target => {
   const installers = productTargets[target].installers(version);
   for (const installer of installers) {
     if (!allFiles.includes(installer)) throw new Error(`${productTargets[target].label} 缺少安装包 ${installer}：${dir}`);
-  }
-  const expectedCliArchive = !isStandalone && isCliTarget(target) ? cliArchiveName(target, kernel.version) : undefined;
-  const cliArchive = expectedCliArchive && allFiles.includes(expectedCliArchive) ? expectedCliArchive : undefined;
-  if (expectedCliArchive && !cliArchive) {
-    if (values.requireCli) throw new Error(`${productTargets[target].label} 缺少 CLI 归档 ${expectedCliArchive}：${dir}`);
-    console.warn(`${productTargets[target].label} 产物目录未包含 CLI 归档 ${expectedCliArchive}，跳过该平台 CLI 分发。`);
   }
   const manifest = productTargets[target].manifest;
   if (manifest && !allFiles.includes(manifest)) throw new Error(`${productTargets[target].label} 缺少更新清单 ${manifest}：${dir}`);
@@ -104,10 +95,10 @@ const platforms = selected.map(target => {
   if (preview) {
     const copy = join(preview, target);
     mkdirSync(copy);
-    for (const name of [...files, ...(cliArchive ? [cliArchive] : [])]) copyFileSync(join(dir, name), join(copy, name), constants.COPYFILE_EXCL);
+    for (const name of files) copyFileSync(join(dir, name), join(copy, name), constants.COPYFILE_EXCL);
     dir = copy;
   }
-  return { target, dir, files, installers, cliArchive, manifest, layoutVersion };
+  return { target, dir, files, installers, manifest, layoutVersion };
 });
 const manifests = platforms.flatMap(p => p.manifest ?? []);
 const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests);
@@ -172,28 +163,10 @@ async function prepareHarnessAgent() {
 }
 const harnessAgentFiles = isStandalone ? [] : await prepareHarnessAgent();
 
-const cliArchives = platforms.flatMap(platform => platform.cliArchive ? [join(platform.dir, platform.cliArchive)] : []);
-const cliOutDir = join(preview ?? staging, "cli");
-const cliNpmDir = join(preview ?? staging, "npm");
-const cliSigPath = join(cliOutDir, cliSignatureName(kernel.version));
-const cliFiles = cliArchives.length ? [...cliArchives, cliSigPath] : [];
-if (cliArchives.length) {
-  const remoteBase = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
-  const mergeSource = !preview && remoteBase ? `${remoteBase}/${cliSignatureName(kernel.version)}` : undefined;
-  const packArgs = [
-    "--outDir", cliOutDir, "--npmDir", cliNpmDir, "--appVersion", version,
-    ...(mergeSource ? ["--mergeSig", mergeSource] : []),
-    ...cliArchives,
-  ];
-  await $`bun run ${join(projectDir, "apps/desktop/shell/scripts/packCli.ts")} pack ${packArgs}`
-    .env({ ...buildEnvironment(), ...signingEnv });
-}
-
-// SHA256SUMS 覆盖 Release 里的全部安装包与 CLI 归档，格式与 sha256sum -c 兼容；补发平台时保留已有条目。
+// SHA256SUMS 覆盖 Release 里的全部安装包，格式与 sha256sum -c 兼容；补发平台时保留已有条目。
 mkdirSync(staging, { recursive: true });
 const sumsPath = join(staging, "SHA256SUMS");
 const installers = platforms.flatMap(platform => platform.installers.map(installer => join(platform.dir, installer)));
-const releaseAssets = [...installers, ...cliArchives];
 // 先查询是否已有同版本 Release，补发平台时保留已写入的校验和与桌面手动重装说明。
 const existing = (() => {
   if (!repo) return undefined;
@@ -213,9 +186,9 @@ if (repo && existing?.assets.some(asset => asset.name === "SHA256SUMS")) {
   }
 }
 const sums = new Map(publishedSums);
-for (const path of releaseAssets) sums.set(basename(path), await sha256File(path));
+for (const path of installers) sums.set(basename(path), await sha256File(path));
 // 同一批产物公开后又重跑（例如收尾步骤中断）可以继续；换过产物的全平台重发必须用新版本号。
-if (existing && !existing.isDraft && complete && releaseAssets.some(path => publishedSums.get(basename(path)) !== sums.get(basename(path)))) {
+if (existing && !existing.isDraft && complete && installers.some(path => publishedSums.get(basename(path)) !== sums.get(basename(path)))) {
   throw new Error(`${tag} 已公开发布；全平台重发请使用新版本号。`);
 }
 writeAtomicSync(sumsPath, [...sums].map(([name, hash]) => `${hash}  ${name}`).join("\n") + "\n");
@@ -228,15 +201,13 @@ const beforeManifest = [
   ...all.filter(path => !isManifest(path) && !isSignature(path)),
   ...moduleFiles.filter(path => !path.endsWith(".sig.json")),
   ...moduleFiles.filter(path => path.endsWith(".sig.json")),
-  ...cliFiles.filter(path => !path.endsWith(".sig.json")),
-  ...cliFiles.filter(path => path.endsWith(".sig.json")),
   ...all.filter(isSignature),
 ];
 if (preview) {
   const desktop = join(preview, "desktop");
   mkdirSync(desktop);
   for (const path of [...beforeManifest, ...all.filter(isManifest)]) copyFileSync(path, join(desktop, basename(path)), constants.COPYFILE_EXCL);
-  for (const path of releaseAssets) copyFileSync(path, join(staging, basename(path)), constants.COPYFILE_EXCL);
+  for (const path of installers) copyFileSync(path, join(staging, basename(path)), constants.COPYFILE_EXCL);
   console.log(`本機預演完成：更新源 ${desktop}，安裝包及 SHA256SUMS 在 ${staging}；未發布。`);
   process.exit(0);
 }
@@ -265,10 +236,10 @@ if (desktopNotesPath) writeAtomicSync(desktopNotesPath, `${notes.bodyWithoutNoti
 
 // 先建草稿：R2 上传失败时不会出现缺文件的公开发布。
 if (existing) {
-  gh(["release", "upload", tag, ...releaseAssets, sumsPath, "--clobber"], { repo });
+  gh(["release", "upload", tag, ...installers, sumsPath, "--clobber"], { repo });
   gh(["release", "edit", tag, "--notes-file", notesPath], { repo });
 } else {
-  gh(["release", "create", tag, ...releaseAssets, sumsPath, "--draft", "--target", commit, "--title", releaseTitle,
+  gh(["release", "create", tag, ...installers, sumsPath, "--draft", "--target", commit, "--title", releaseTitle,
     "--notes-file", notesPath, ...(!isStable(version) ? ["--prerelease"] : [])], { repo });
 }
 

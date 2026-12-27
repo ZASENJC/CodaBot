@@ -58,6 +58,7 @@ fn opener(op: Op, path: &Path) -> Command {
 }
 
 /// 在电脑的默认浏览器里打开内核登录页（手机发起登录时用）。只接受 https 网址，参数直接交给系统程序，不经 shell。
+#[cfg(feature = "harness")]
 pub(crate) fn openUrl(url: &str) -> std::io::Result<()> {
     if cfg!(target_os = "android")
         || !url.starts_with("https://")

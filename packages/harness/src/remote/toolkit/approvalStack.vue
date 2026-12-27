@@ -2,7 +2,7 @@
   <!-- 挂到 body：Harness 页面退到后台（切到其他一级入口）时，页面仍挂载、事件流仍在，后端照常把卡片交给它；
        留在页面里会被藏进 display: none / inert 的容器，主人看不到也点不了。 -->
   <Teleport to="body">
-    <section v-if="owner && approvals.length" class="approvalStack" aria-label="外部 Agent 待授权操作" aria-live="polite">
+    <section v-if="owner && (approvals.length || ownerLetters.length)" class="approvalStack" aria-label="等你处理的请求" aria-live="polite">
       <article
         v-for="item in visible"
         :key="item.approvalId"
@@ -34,20 +34,58 @@
         </div>
       </article>
       <p v-if="hidden" class="moreNote">还有 {{ hidden }} 项待处理，先处理上面的</p>
+      <article
+        v-for="letter in ownerLetters"
+        :key="letter.messageId"
+        class="approvalCard"
+        role="alertdialog"
+        :aria-labelledby="`linkLetter-${letter.messageId}`">
+        <header class="cardHead">
+          <icon-mail :size="16" aria-hidden="true" />
+          <strong :id="`linkLetter-${letter.messageId}`">远端来信</strong>
+          <span class="cardSource" :title="letter.source">{{ letter.source }}</span>
+        </header>
+        <p class="cardQuestion letterText" dir="auto">{{ letter.text }}</p>
+        <p v-if="letterErrors[letter.messageId]" class="cardError" role="alert">{{ letterErrors[letter.messageId] }}</p>
+        <div class="cardActions">
+          <actionButton size="small" variant="ink" title="投给 Antigravity 会话，按逐项确认执行" :disabled="Boolean(posting)" @click="deliverLetter(letter)">投递</actionButton>
+          <actionButton size="small" variant="secondary" :disabled="Boolean(posting)" @click="removeLetter(letter)">删除</actionButton>
+        </div>
+      </article>
     </section>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref } from "vue";
-import { IconChevronRight, IconShieldCheck } from "@tabler/icons-vue";
+import { IconChevronRight, IconMail, IconShieldCheck } from "@tabler/icons-vue";
+import type { HarnessLinkMessage } from "@coda/contracts/harnessRemote";
 import { useHost } from "../../host";
+import { deleteLinkMessage } from "../link/linkApi";
+import { useLinkStore } from "../link/linkStore";
+import { errorMessage } from "../remoteApi";
 import { useToolkitStore } from "./toolkitStore";
 
-// 外部授权收件箱（设计 harnessRemoteToolkitDesign §4、T-D3）：agy 会话与对外 MCP 授权的主人授权卡只在 Coda 桌面弹出。
+// 外部授权收件箱（设计 harnessRemoteToolkitDesign §4、T-D3）：本机内核会话与对外 MCP 授权的主人授权卡只在 Coda 桌面弹出。
+// 投给 Antigravity 的联调来信也在这里等主人点（externalKernelDesign §4.2）。
 // 同一时刻若挂着多份（如页面切换的过渡期），只让最后挂载的那份显示，避免同一张卡出现两次。
 const { components: { actionButton } } = useHost();
 const { approvals, answering, errors, answer } = useToolkitStore();
+
+const { ownerLetters, deliver } = useLinkStore();
+const posting = ref("");
+const letterErrors = reactive<Record<string, string>>({});
+
+async function handleLetter(letter: HarnessLinkMessage, work: () => Promise<string>) {
+  if (posting.value) return;
+  posting.value = letter.messageId;
+  letterErrors[letter.messageId] = await work();
+  posting.value = "";
+}
+
+const deliverLetter = (letter: HarnessLinkMessage) => handleLetter(letter, () => deliver(letter, true));
+const removeLetter = (letter: HarnessLinkMessage) => handleLetter(letter, () =>
+  deleteLinkMessage(letter.bindingId, letter.messageId).then(() => "", error => errorMessage(error, "删除来信失败")));
 
 const maxVisible = 3;
 const visible = computed(() => approvals.value.slice(0, maxVisible));
@@ -138,6 +176,11 @@ const mounted = ref<symbol[]>([]);
   font-size: var(--uiFontBodySm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.letterText {
+  max-height: 160px;
+  overflow-y: auto;
 }
 
 .argsToggle {

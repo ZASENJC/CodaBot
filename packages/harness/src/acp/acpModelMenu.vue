@@ -51,7 +51,7 @@ import { computed } from "vue";
 import { IconCheck } from "@tabler/icons-vue";
 import type { AcpConfigOption, AcpRouterStatus, AcpVendor } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
-import { groupModelChoices, modelIconName, type ModelRow, type ModelSection } from "./acpModelChoices";
+import { groupModelChoices, modelIconName, type ModelRow, type ModelSection } from "@coda/contracts/acpModels";
 
 const props = defineProps<{
   option: AcpConfigOption;

@@ -42,9 +42,6 @@ pub use crate::turnError::{KernelFailure, ToolStopped};
 
 #[async_trait]
 pub trait DriverHost: Send + Sync {
-    fn allowReadPair(&self) -> bool {
-        false
-    }
     fn tracksRecovery(&self) -> bool {
         false
     }

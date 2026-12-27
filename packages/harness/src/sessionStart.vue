@@ -36,17 +36,17 @@ import deepseekLogo from "./acp/deepseekLogo.svg";
 import codexLogo from "./acp/codexLogo.svg";
 import claudeCodeLogo from "./cc/claudeCodeLogo.svg";
 
-const props = withDefaults(defineProps<{
-  kernel?: "coda" | "agy" | "dsh" | "codex" | "claudeCode";
-  name?: string;
+const props = defineProps<{
+  kernel: "agy" | "dsh" | "codex" | "claudeCode";
+  name: string;
   directory?: string;
   version?: string;
   tier?: string;
   remote?: boolean;
   localTitle?: string;
-}>(), { kernel: "coda", name: "Coda" });
+}>();
 const emit = defineEmits<{ switchLocation: [] }>();
-const logos = { coda: "/logoMark.svg", agy: antigravityLogo, dsh: deepseekLogo, codex: codexLogo, claudeCode: claudeCodeLogo };
+const logos = { agy: antigravityLogo, dsh: deepseekLogo, codex: codexLogo, claudeCode: claudeCodeLogo };
 const logo = computed(() => logos[props.kernel]);
 const switchable = computed(() => props.kernel === "agy" || props.kernel === "codex");
 const project = computed(() => props.directory?.split(/[\\/]/).filter(Boolean).pop() || props.directory);

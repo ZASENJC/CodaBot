@@ -40,8 +40,6 @@ struct State {
     applications: Vec<Instant>,
     /// 手机新建窗口预建、尚未发消息的会话（资源 → 设备公钥），只有预建者能关掉。
     drafts: HashMap<String, String>,
-    /// 手机发起的 Coda 回合失败原因（资源 → 原因与失败时的消息数）。会话文件不记失败，消息有变化后不再显示。
-    failures: HashMap<String, (String, Option<usize>)>,
     /// 手机把终端改成自己的行列前，电脑原来的尺寸（终端资源 → 改尺寸的控制代次与行列），那一代控制结束后恢复。
     sizes: HashMap<String, (Uuid, (u16, u16))>,
 }
@@ -66,7 +64,6 @@ pub(super) struct Holder {
     key: String,
     ticket: String,
     title: String,
-    history: Option<String>,
     pub(super) epoch: Uuid,
     pub cancel: CancellationToken,
     until: Instant,
@@ -194,6 +191,15 @@ impl Manager {
                 .clients
                 .get(&client.key)
                 .is_some_and(|c| c.ticket == client.ticket)
+    }
+
+    /// 进行中的长任务算作设备仍在使用，凭据不因空闲过期。
+    #[cfg(feature = "science")]
+    pub(super) fn touch(&self, client: &Client) {
+        let mut state = self.state.lock();
+        if let Some(known) = state.clients.get_mut(&client.key).filter(|c| c.ticket == client.ticket) {
+            known.until = Instant::now() + idleWindow;
+        }
     }
 
     pub(in crate::routes) fn hasControl(&self, resource: &str) -> bool {
@@ -440,43 +446,11 @@ impl Manager {
         true
     }
 
-    pub(super) fn setFailure(&self, resource: &str, reason: Option<String>) {
-        let mut state = self.state.lock();
-        match reason {
-            Some(reason) => state.failures.insert(resource.to_owned(), (reason, None)),
-            None => state.failures.remove(resource),
-        };
-    }
-
-    /// 回合收尾后第一次读取时记下消息数，之后数目变了说明又有新的一轮。
-    pub(super) fn failure(&self, resource: &str, running: bool, count: usize) -> Option<String> {
-        let mut state = self.state.lock();
-        let (reason, seen) = state.failures.get_mut(resource)?;
-        if running {
-            return None;
-        }
-        if *seen.get_or_insert(count) == count {
-            return Some(reason.clone());
-        }
-        state.failures.remove(resource);
-        None
-    }
-
-    pub(super) fn hasHistoryControl(&self, history: &str) -> bool {
-        let mut state = self.state.lock();
-        state.purge();
-        state
-            .controls
-            .values()
-            .any(|h| h.history.as_deref() == Some(history))
-    }
-
     pub(super) fn take(
         &self,
         client: &Client,
         resource: String,
         title: String,
-        history: Option<String>,
     ) -> Result<Value, Fail> {
         let mut state = self.state.lock();
         state.purge();
@@ -496,7 +470,6 @@ impl Manager {
             ticket: client.ticket.clone(),
             epoch,
             title,
-            history,
             until: Instant::now() + controlWindow,
             cancel: client.cancel.child_token(),
         };

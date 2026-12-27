@@ -302,7 +302,7 @@ impl WorkHistory {
 }
 
 impl History {
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) fn beginModule(
         &mut self,
         user: &str,
@@ -316,7 +316,7 @@ impl History {
         self.appendHost(row)?;
         Ok(())
     }
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) fn finishModule(&mut self, user: &str, call: &str) -> Result<()> {
         self.appendHost(json!({"type":"custom","customType":moduleReceipt,"data":{
             "sessionId":self.id(),"intentId":user,"callId":call

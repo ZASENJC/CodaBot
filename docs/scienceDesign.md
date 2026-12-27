@@ -1,6 +1,6 @@
 # Coda for Science 立项与架构设计
 
-> 状态（2026-12-10）：S0 定稿、S1a 与 S1b 已合入 `dev`（10 个工具经宿主与对外 MCP 统一注册、`TurnApproval` / `reviewToolCall()` 审查闭环、`coda-science` 可选链接裁剪、签名模块包与 macOS arm64 独立 App 本机共存已验证）。待执行：线上付费多模态 OCR、真实付费模型圆桌与文稿面板端到端桌面手测，Windows / Linux 独立 App 打包验证（三平台独立 App 对外发布归 S3）。
+> 状态（2026-12-10）：S0 定稿、S1a 与 S1b 已合入 `dev`（10 个工具经宿主与对外 MCP 统一注册、`TurnApproval` / `reviewToolCall()` 审查闭环、`coda-science` 可选链接裁剪、签名模块包与 macOS arm64 独立 App 本机共存已验证）。待执行：线上付费多模态 OCR、真实付费模型圆桌与文稿面板端到端桌面手测，Windows / Linux 独立 App 打包验证（三平台独立 App 对外发布归 S3）。2026-12-26 起单聊改由用户选定的外部内核执行，与 Harness 共用接入（[设计](./externalKernelDesign.md#6-science)，桌面端代码完成、待实机验收）；圆桌、OCR 与向量检索仍直接调模型。
 > 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主、C1–C4 契约与插件规范服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，产品系列公共规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节。本文档是 **Coda for Science**（产品 ID `science`）立项范围、模块与独立 App 双形态边界、嵌入 Coda Bot 机制、工作区布局、核心模块与分期路线的唯一设计文档。
 
 ---
@@ -36,11 +36,11 @@ Coda for Science 面向**社科/文科研究者**及**重度纯 API 科研用户
 
 ### 2.1 「Coda Bot 模块」与「独立桌面 App」边界对照
 
-两种形态共用同一套 Tauri 2 外壳源码、共用 Rust 核心（`codaCore`、`codaRuntime`、`codaKernel`、`codaPluginHost`）、同一份后端 crate（`crates/codaScience`）与同一份前端包（`packages/science`），按构建档组装：
+两种形态共用同一套 Tauri 2 外壳源码、共用 Rust 核心（`codaCore`、`codaRuntime`、`codaKernel`、`codaPluginHost`）、外部内核接入（`codaLocalKernel`）、同一份后端 crate（`crates/codaScience`）与同一份前端包（`packages/science`），按构建档组装：
 
 | 维度 | 形态一：作为模块装进 Coda Bot | 形态二：Coda for Science 独立桌面 App |
 | --- | --- | --- |
-| **二进制链接与前端分发** | `coda-science` 随宿主常驻链接；前端 `@coda/science` 不进安装包，在「设置 → 模块」按需下载同版本 Ed25519 签名包（`kind: "science"`） | 构建档仅链接共用核心 + `coda-science`（不链 Work / Harness 后端）；`@coda/science` 前端直接随安装包内置 |
+| **二进制链接与前端分发** | `coda-science` 随宿主常驻链接；前端 `@coda/science` 不进安装包，在「设置 → 模块」按需下载同版本 Ed25519 签名包（`kind: "science"`） | 构建档仅链接共用核心 + `coda-science` + `coda-local-kernel`（不链 Work / Harness 后端）；`@coda/science` 前端直接随安装包内置 |
 | **进程、身份与数据目录** | 与 Coda Bot 同进程，共用 SSO 登录态、`settings.json`、系统钥匙串句柄、全局记忆库与插件配置 | 独立进程、独立 Bundle ID（`local.coda.science`）、独立数据目录（`data-science`）与独立钥匙串条目；更新清单与签名绑定 App 身份防互相冒用 |
 | **启动落点与一级入口** | 启动默认进 `Coda`；顶部一级入口按可用性依次显示 `Coda · Work · Harness · Science · News` | 无一级入口切换栏，启动直接进入 Science「论文工作区选择 / 新建页」（或恢复上次打开的论文工作区） |
 | **周边能力范围** | 享有完整 Coda Bot 本体能力：无工作区对话、多角色卡、`routine` 定时文献早报、QQ/邮箱连接器、手机同账号接力 | **剔除个人伴侣界面**：不含 Coda 闲聊卡牌栏、角色卡、桌宠、QQ/邮箱连接器与聊天定时推送；保留账号、网关/离线供应商、通用工具插件（如 `webSearch`）、对外 MCP 与全部论文工作区能力 |
@@ -109,9 +109,9 @@ flowchart LR
      - 顶部切换当前论文工作区，下方分 `文献库 (literature/)`、`知识卡片 (knowledge/)`、`文稿 (manuscript/)` 三个分组树；末尾「其他文件」只读列出工作区内用户自己的文件夹与文件（不含 `.` 开头条目；上述目录只在含有专门分组未列出的内容时补列，每个文件夹最多 300 条），文本与文稿支持的格式可在右栏只读预览，文稿格式可「转为 .md」副本到 `manuscript/`；仅桌面本机可用，接力与 iOS 不提供。
      - 支持勾选若干文献或知识卡固定为当前会话的参考上下文（Pinned References）；提供「导入文献（搜公开信源 / 从 Zotero 同步 / 拖入 PDF）」与「本课题文献雷达」按钮。
    - **中栏（强对话与异构圆桌）**：
-     - 单模型研讨在原有正文、思考和工具记录之外用 `partLayout` 保存各块顺序、时间及文本字节长度。历史接口据此还原交错的 `parts`，旧会话或索引不完整时沿用原有聚合字段。单模型、圆桌和追问写入同一会话文件，超过读取上限（16 MiB）或保存失败时保留原件并返回错误。
-     - 复用宿主注入的流式 Markdown（含 KaTeX 数学公式）、附件引用、思考强度选择器与工具审查授权卡。单模型研讨每轮最多请求模型 64 次（与 Coda 单聊每回合上限一致），多步任务在一轮内连续做完；用完仍要调用工具时以 `REQUEST_LIMIT` 明确暂停并提示回复「继续」，续聊历史为每条回复附带系统执行附注（工具调用摘要：名称、截断参数与成败；中途停下时的原因），不必重做已完成的步骤。
-     - 输入框内提供**「单模型 / 圆桌研讨」模式切换**，开启圆桌时输入框上方展示可折叠异构模型席位与流程配置表（支持一键套用「社科思辨组」「方法论挑刺组」等分层选模组合及自定义保存预设，支持切换并行盲答 / 顺序接力、配置 1–5 轮迭代与共识提前收敛、独立开关交叉互评与主持综合、填写可选流程规则）；会话加载与模型运行期间，输入框正上方展示**情境化五态矢量动画状态条**（`点阵下落` 对应深度思考与多步推理、`书本翻页` 对应文献/Zotero/知识库查阅检索与文稿研读、`像素扫描` 对应科研绘图与多模态视觉 OCR、`地球自转` 对应公开信源拉取/外部联网检索与圆桌并发盲答/修订迭代及匿名互评、`流式文本` 对应回复正文输出、顺序接力发言与文稿修改建议撰写），圆桌运行期间同时内嵌 `@席位名` 快捷插话胶囊；消息区按折叠席位卡片展示流式输出（多轮讨论顶部提供紧凑轮次切换条与弹窗跨轮回看，流式运行中自动跟随最新轮次、手动点击历史轮次后停留对比），支持点击任意席位快捷带出 `@席位名 ` 进行定向打断/追问。
+     - 单聊在原有正文、思考和工具记录之外用 `partLayout` 保存各块顺序、时间及文本字节长度。历史接口据此还原交错的 `parts`，旧会话或索引不完整时沿用原有聚合字段。单聊、圆桌和追问写入同一会话文件，超过读取上限（16 MiB）或保存失败时保留原件并返回错误。
+     - 复用宿主注入的流式 Markdown（含 KaTeX 数学公式）、附件引用与工具审查授权卡。单聊的内核、模型、思考强度与完全访问由宿主的内核组件选择，何时启动内核、卡片与失败处理见[外部内核设计 §6.4](./externalKernelDesign.md#64-单聊界面)。
+     - 输入框内提供**「单聊 / 圆桌」模式切换**，开启圆桌时输入框上方展示可折叠异构模型席位与流程配置表（支持一键套用「社科思辨组」「方法论挑刺组」等分层选模组合及自定义保存预设，支持切换并行盲答 / 顺序接力、配置 1–5 轮迭代与共识提前收敛、独立开关交叉互评与主持综合、填写可选流程规则）；会话加载与模型运行期间，输入框正上方展示**情境化五态矢量动画状态条**（`点阵下落` 对应深度思考与多步推理、`书本翻页` 对应文献/Zotero/知识库查阅检索与文稿研读、`像素扫描` 对应科研绘图与多模态视觉 OCR、`地球自转` 对应公开信源拉取/外部联网检索与圆桌并发盲答/修订迭代及匿名互评、`流式文本` 对应回复正文输出、顺序接力发言与文稿修改建议撰写），圆桌运行期间同时内嵌 `@席位名` 快捷插话胶囊；消息区按折叠席位卡片展示流式输出（多轮讨论顶部提供紧凑轮次切换条与弹窗跨轮回看，流式运行中自动跟随最新轮次、手动点击历史轮次后停留对比），支持点击任意席位快捷带出 `@席位名 ` 进行定向打断/追问。
      - 每轮圆桌收束卡片及单条深度回复右上角均带**「沉淀至知识库」**按钮，一键生成带来源溯源的 Markdown 卡片。
    - **右栏（上下文检视、文稿写作与图表留痕抽屉，支持一键放大）**：
      - **文献对照态**：上方或并排对照原 PDF 页与转译后的 Markdown 段落（按页码锚点同步滚动，支持外部 `openPage(page)` 精准定位）。
@@ -121,16 +121,16 @@ flowchart LR
      - **论文工作区记忆态（「记忆」Tab）**：复用宿主注入的共享记忆面板 `memoryPanel.vue`，以 `12px` 小卡片展示本论文工作区垂直隔离的 L0 课题摘要、S/A 级高熵研究结论与假设（支持点击卡片就地编辑、星标切换、「整理」与 `.coda/science/memories/MEMORY.md` 档案编辑）、沉淀流程技能及可折叠 B 级临时记忆；记忆完全独立于 Harness `.memory/`、个人全局记忆库与其他论文工作区。
    - **划词多引用与回复绑定（跨栏通用）**：
      - 在右栏文献转译 Markdown、知识卡、文稿及中栏助手回复中选中文字，选区上方/下方浮现**紧凑图标化悬浮工具条**（默认仅显示圆形图标，鼠标悬停或键盘聚焦时向上/下平滑浮现文字标签）：支持「引用提问」「解释」「翻译」「存为知识卡」以及**「插入文稿」**（默认按 Markdown 引用块插入，文献自动附带 `[@citeKey, p. N]`；未打开文稿时弹出文稿选择器支持选用或新建文稿）。
-     - 支持在输入框多引用托盘**收集并叠加最多 8 条跨来源引用**（自动去重、单条可删、超过 1 条时带 `#1..#N` 编号与一键清空）；发送单模型研讨、异构圆桌或定向续答时，所附 `quotes` 同步持久化到 `sci-<sessionId>.json` 的用户消息及对应助手/圆桌/续答回复上，回复顶部显式渲染「回复绑定引用」胶囊（点击直接跳回原文献页、原文档或对话中被引用消息并闪烁高亮），单模型回复右上角亦提供「引用」快捷按钮。
-     - 在文稿与知识卡富文本编辑态选中文字，选区上方浮现同样风格的紧凑图标悬浮条（悬停显文字）：支持**「润色改写 / 精简 / 自定义改写」**（单模型调用 `scienceManuscript(proposeEdit)` 实时在原处亮出内联 diff）、**「让圆桌挑刺」**（发起异构圆桌研讨，收束后由作者手动点击「转为文稿修改建议」生成内联 diff）与「引用提问」。
+     - 支持在输入框多引用托盘**收集并叠加最多 8 条跨来源引用**（自动去重、单条可删、超过 1 条时带 `#1..#N` 编号与一键清空）；发送单聊、异构圆桌或定向续答时，所附 `quotes` 同步持久化到 `sci-<sessionId>.json` 的用户消息及对应助手/圆桌/续答回复上，回复顶部显式渲染「回复绑定引用」胶囊（点击直接跳回原文献页、原文档或对话中被引用消息并闪烁高亮），单聊回复右上角亦提供「引用」快捷按钮。
+     - 在文稿与知识卡富文本编辑态选中文字，选区上方浮现同样风格的紧凑图标悬浮条（悬停显文字）：支持**「润色改写 / 精简 / 自定义改写」**（交给单聊，内核调用 `scienceManuscript(proposeEdit)` 后在原处亮出内联 diff）、**「让圆桌挑刺」**（发起异构圆桌研讨，收束后由作者手动点击「转为文稿修改建议」生成内联 diff）与「引用提问」。
      - 公式按 KaTeX 源码还原为 `$...$`，页码徽标等界面标签以 `data-quote-skip` 排除，单次引用上限 4000 字（超出截断并在引用条提示）。暂不支持 PDF 原文 iframe 内选区。
 
 ### 3.2 包边界与 `ScienceHost` 契约
 
 - 包位置为 `packages/science`（`@coda/science`），公开入口仅保留 `.`（导出 `installScience(host)`、`loadSciencePage()`、`scienceHostVersion` 与契约类型），不开放深层私有路径，不导入 `apps/*` 或 `@coda/workbench`、`@coda/harness`。
-- 在 `@coda/contracts` 登记 `scienceHostVersion = 6`、`scienceFileNames`、`scienceFileLimits` 与 `scienceReleasePayload`（随 M1 产品模块注册表统一管理）。
+- 在 `@coda/contracts` 登记 `scienceHostVersion = 7`、`scienceFileNames`、`scienceFileLimits` 与 `scienceReleasePayload`（随 M1 产品模块注册表统一管理）。
 - 桌面开发模式（`CODA_WEB_SCIENCE=bundled`）由源码动态导入；桌面正式构建（`CODA_WEB_SCIENCE=installed`）把 `lib/scienceSource.ts` 换成 `lib/scienceInstalled.ts`，经共用的 `moduleBundleInstalled.ts`（同时注入 `codaWorkbenchHost`、`codaHarnessHost` 与 `codaScienceHost` 全局共享依赖桥）从 `/api/science/files` 加载 `<data>/science/<ver>-<uuid>/science.{js,css}`（验签 `kind: "science"`，共用官方 Ed25519 更新公钥），并通过 `ScienceHost.pendingDirectory` 承接 `openInScience` 目标工作区跳入。线上 Web（`--mode web`）打包映射 `scienceUnavailable.ts`，绝不打包或提供 `@coda/science`。
-- **模型选择与报错**：默认模型沿用 Coda 上次所选模型，旧的 `<模型>@<uuid>` 分组模型 ID 经宿主 `resolveModelChoice` 解析到当前条目，解析不到时回落到列表第一项。宿主模型桥（`crates/codaRuntime/src/science/modelBridge.rs`）把内核与网关错误映射为 Science 错误：模型已下线返回 `404 MODEL_OFFLINE`（提示重选）、协议不支持返回 `400 ENDPOINT_NOT_SUPPORTED`，网关失败沿用账号网关的统一提示文案，未扣费时注明「本次未扣费，可重试」。
+- **模型选择与报错**：圆桌席位与 OCR 等直接调模型的地方，默认模型沿用 Coda 上次所选模型，旧的 `<模型>@<uuid>` 分组模型 ID 经宿主 `resolveModelChoice` 解析到当前条目，解析不到时回落到列表第一项。宿主模型桥（`crates/codaRuntime/src/science/modelBridge.rs`）把内核与网关错误映射为 Science 错误：模型已下线返回 `404 MODEL_OFFLINE`（提示重选）、协议不支持返回 `400 ENDPOINT_NOT_SUPPORTED`，网关失败沿用账号网关的统一提示文案，未扣费时注明「本次未扣费，可重试」。
 
 ---
 
@@ -161,7 +161,7 @@ flowchart LR
   manuscript/                     # 论文正文草稿目录（文本与 .docx/.odt/.rtf/.html/.doc 直接编辑、壳层保留与只读原件转换，共覆盖 36 种格式）
   .coda/
     sessions/
-      sci-<sessionId>.json        # 经 WriteQueue 与 Leases::assertWrite 原子落盘单模型与异构多模型圆桌混合历史
+      sci-<sessionId>.json        # 经 WriteQueue 与 Leases::assertWrite 原子落盘单聊与异构多模型圆桌混合历史，并记录各内核的线程
     science/
       index.db                    # rusqlite 派生索引库（删除后可从 literature/ 与 knowledge/ 及可编辑 manuscript/ 完整重建）
       memories/                   # 本论文工作区垂直隔离的分层记忆：memory.db（L0 摘要、S/A 条目与向量）+ ephemeral.db（低熵临时库）、MEMORY.md 档案与 skill/（与 Harness .memory/、个人库及其他课题物理隔离；Git 仓库自动写入公共 $GIT_COMMON_DIR/info/exclude；工作区在 Windows 网络共享 / WSL 上时两库用 DELETE 日志并按次进入跨进程锁，见 crates/codaRuntime/readme.md）
@@ -172,7 +172,7 @@ flowchart LR
 
 ### 4.2 锁并发与轻量混合检索底座
 
-- **研讨会话**　单模型和圆桌共用的 `sci-*.json`、协调器追加轮次和追问所用的 `rt-*.json` 在原有租约和写入队列内按原始文件摘要核对版本。首次创建使用独占写入，版本信息不写入会话 JSON。
+- **研讨会话**　单聊和圆桌共用的 `sci-*.json`、协调器追加轮次和追问所用的 `rt-*.json` 在原有租约和写入队列内按原始文件摘要核对版本。首次创建使用独占写入，版本信息不写入会话 JSON。
 - **并发提交**　新消息与元数据修改冲突时，统一会话最多重读一次。只向仍在、未归档且原消息前缀完整的版本追加。若旧圆桌已经迁移本轮，按 `roundId` 补齐用户提问与引用，保留新标题和追问。旧文件损坏、标识不符或读取失败时不创建空历史。
 - **已归档会话的席位追问**　在请求模型前读取目标会话并确认轮次。原本已归档的会话随追问成功落盘一起恢复，取消或保存失败不恢复。若生成期间会话版本改变，只允许在仍存在且未归档的目标轮次补入本次追问，保留同时发生的改名与其他回复。
 - **保存结果**　历史写入失败通过既有流式 `error` 事件返回，不再发送成功的 `done`。圆桌文件和统一历史仍独立提交，其中一份失败不代表另一份也已回滚。
@@ -259,7 +259,7 @@ flowchart LR
 
 ### 5.5 文稿建议账本、原生多格式直编、Word 修订追踪与引文按页摘录（`crates/codaScience/src/manuscript.rs` & `manuscriptFormat.rs`）
 
-1. **非破坏性修改建议账本与并发串行化**：AI（单模型、Coda Bot 折叠组、对外 MCP 或圆桌收束转建议）对 `manuscript/` 全部直接可编辑格式与 `knowledge/*.md` 提出的所有修订统一经 `scienceManuscript(action: "proposeEdit")` 提交，以 `originalText` + 上下文片段（`contextBefore`/`contextAfter`）+ `replacement` + `rationale` 落盘至 `.coda/science/suggestions/<sha256(path)[..32]>.json`（受进程内路径锁串行化、`WriteMode::Exclusive` / 原文件 SHA-256 CAS、`Leases::assertWrite` 与 `WriteQueue` 保护），**绝不直接改写原文**；账本容量受单文稿最多 200 条待审建议与序列化体积上限 8 MiB 约束，自动清理最旧已结算记录且绝不悄然丢弃待审记录（超限时显式返回 `LEDGER_FULL` / `PAYLOAD_TOO_LARGE`）。多处匹配仅在上下文消歧唯一胜出时定位，同分则拒绝猜测。
+1. **非破坏性修改建议账本与并发串行化**：AI（单聊、Coda Bot 折叠组、对外 MCP 或圆桌收束转建议）对 `manuscript/` 全部直接可编辑格式与 `knowledge/*.md` 提出的所有修订统一经 `scienceManuscript(action: "proposeEdit")` 提交，以 `originalText` + 上下文片段（`contextBefore`/`contextAfter`）+ `replacement` + `rationale` 落盘至 `.coda/science/suggestions/<sha256(path)[..32]>.json`（受进程内路径锁串行化、`WriteMode::Exclusive` / 原文件 SHA-256 CAS、`Leases::assertWrite` 与 `WriteQueue` 保护），**Coda 的工具不直接改写原文**（单聊的内核另有自带的编辑工具，主人在授权卡上放行或开了完全访问时会直接改写，见[外部内核设计 §6.2](./externalKernelDesign.md#62-工具)）；账本容量受单文稿最多 200 条待审建议与序列化体积上限 8 MiB 约束，自动清理最旧已结算记录且绝不悄然丢弃待审记录（超限时显式返回 `LEDGER_FULL` / `PAYLOAD_TOO_LARGE`）。多处匹配仅在上下文消歧唯一胜出时定位，同分则拒绝猜测。
 2. **正文锚定、冲突防护与状态隔离**：前端通过 ProseMirror Decoration 在不污染真实文档与撤销栈的前提下内联展示删除线与建议块；同时对公式、引文芯片与硬换行等原子节点边界做保护（拒绝跨节点内部子串匹配）。点击接受时按建议 ID 在当前文档重新计算唯一定位并核对原文，先在编辑器内执行替换事务（保留 `Cmd/Ctrl+Z` 撤销）并静默保存正文成功后，再调用 `/api/science/manuscript/suggestions/resolve` 标记 `accepted`；富文本里没有连续对应文字的建议（跨段落、表格、链接、转义字符等）改按 Markdown 源码定位，在建议对照面板逐条或批量接受，接受时按源码替换并重载编辑器；若作者修改了重叠原文导致两种定位都未命中或出现多处同分歧义，自动归入冲突提示面板供人工核对或拒绝。切换文稿或目录时销毁并重建编辑器实例以清空撤销历史；所有新建、导入与升级入口统一使用 `WriteMode::Exclusive` 独占创建（导入遇到同名自动递增候选名，重名新建返回 `409 MANUSCRIPT_EXISTS`）。非 Markdown 纯文本与标记源码（`.txt`/`.tex`/`.rst`/`.adoc`/`.org` 等）以及含图片、脚注、引用定义或原生 HTML 的 `.md` 文稿均以源码模式直编以保留完整内容（源码模式同样支持建议定位、逐条/批量接受与保存，同格式 `.tex`/`.txt` 导出直接输出原始快照不经 Markdown 转换）。
 3. **原生多格式直编、无损往返防护与原件备份**：`manuscriptFormat.rs` 内置 Safe ZIP 读写、UTF-16（含代理对）/GB18030 与声明代码页（`\ansicpgN`）解码（页面、建议工具与三审三校工作流共用）及 `.doc` 四变体嗅探；对仅含可无损往返结构的 `.docx`/`.docm`/`.odt`/`.html`/`.rtf` 才允许原位直编（其中 `.docx`/`.docm` 保留未编辑原生段落 XML、样式表、`header*/footer*`、`sectPr` 与归档内媒体文件；`.odt`/`.html` 保留外层壳体并拦截带自定义样式或富标签的原件），首次覆盖非纯文本文稿前自动通过 `WriteMode::Exclusive` 在 `.coda/science/backups/` 留存不可变原件备份；若原稿正文中检测到插图/绘图对象、Word 编号/项目符号列表（`w:numPr`）、既有修订、批注锚点、脚注/尾注、原生公式、超链接/域代码、HTML 上下标/内联样式/复杂标签、ODT 自定义 `style-name`、合并单元格/嵌套表格、复杂表格单元格（含竖线 `|` 或多段落）、RTF 页眉页脚/富样式/未配对代理字符/非标准或混用代码页，或工作区已有的二进制 OLE2 `.doc`，`inspectNativeRoundtripBlockers` 与 `/api/science/knowledge/save` 会拦截原位写回（返回 `409 LOSSY_ROUNDTRIP_BLOCKED`），页面自动设为只读并引导「转为 `.md`」或「转为 `.docx`」副本（只读 `.docx` 仍加载待审建议并支持直接导出 Word 修订副本），防止原位保存丢失原生正文节点。
 4. **Word 原生修订追踪（Track Changes）**：`patchDocxWithMarkdown` 支持按唯一匹配（含重叠候选枚举 + `originalText`/`contextBefore/After` 消歧，且跳过跨段落建议留待编辑器内逐条接受，防止合并段落边界导致在 Word 拒绝修订时无法恢复）在 OOXML 正文（含加粗/斜体/删除线/行内代码、表格表头与代码块）精准生成 `<w:del>`/`<w:ins>` 修订节点、在 `word/comments.xml` 写入修改依据批注（附带 `<w:commentRangeStart/End>`），并在 `word/settings.xml`（兼容自闭合 `<w:settings .../>` 根节点）自动开启 `<w:trackRevisions/>`，写回全流程与建议状态结算共用同一文稿账本互斥锁并仅对仍为 `pending` 且实际生成修订节点的建议结算 `accepted`。当前界面对无损直编的 `.docx`/`.docm` 提供原位「写入 Word 修订」（带 `expectedRevision` 哈希 CAS、写入期间只读锁定与提交前文档身份核验），对其余文稿（含只读含图/既有修订 `.docx`、`.md`、`.tex` 等）在导出菜单与建议条均提供「导出 Word 修订」生成 `<stem>-修订版.docx` 副本；从 `.docm` 导出 `.docx`（含修订版）时自动剥离 `vba*`/`activex` 部件并重置主文档内容类型。
@@ -284,7 +284,7 @@ flowchart LR
 | `scienceOcrWorkflow` | 执行或查看可编排三阶段系统 OCR / 多模态标黄标红校对 / 三审三校工作流（`status` / `list` / `read` / `run` / `export`） | 可用（`!= Missing`） | 常驻可用 | 可用 | `status`/`list`/`read` 只读；`run` 启用视觉审校或三审三校时按消耗模型额度审查，纯系统 OCR 与 `export` 按写工作区规则审查 |
 | `openInScience` | 在对话流展示跳转卡片并让前端切入 `/science` 打开目标论文工作区 | 可用（仅 `Enabled` 且有页面时） | — | 对应 `openScienceProject` | 界面导航操作（仅对本机/同账号接力主人开放） |
 
-Science 工作区内的单模型研讨（`/api/science/chat/stream`）另开放两项宿主工具：论文工作区垂直隔离的 `memory`（见 §3「记忆」Tab），以及宿主内置的受控浏览器 `browser`。`browser` 只在桌面本机主人回合、原生浏览器桥已装配且内置 `browser` 未在设置里停用或卸载时出现，接力与配对设备不出现；描述、参数与操作规范复用内置工具，执行与 Coda 回合共用同一份实现（含外传闸门，主人卡走研讨会话的内联授权卡），审查沿用 `reviewToolCall()` 的 `browser` 分级。研讨循环的每次工具结果都经 `ApprovedCall::finish` 记回合护栏并脱敏：调用过 `browser` 的回合带网页污点，之后 `runScienceFigure` 等非污点安全的工具按污点规则逐次确认（完全访问模式除外），`memory` 结果记入本机内容指纹供外传闸门比对。浏览器不下载文件，找到的论文经 `scienceKnowledge`（`importPaper`，DOI / arXiv 编号）导入；画面在全局常驻浏览器胶囊里查看与接管，细节见 [`browserUseDesign.md`](./browserUseDesign.md) §3.5。
+单聊（`/api/science/chat/stream`）由外部内核执行。上表「Science 工作区内对话」一列经随会话授权的 `coda-science` 提供给内核，另有两项：论文工作区垂直隔离的 `memory`（服务 `coda-memory`，见 §3「记忆」Tab）与宿主内置的受控浏览器 `browser`（服务 `coda-browser`）。三个服务只在进行中的回合里可用（[外部内核设计 §6.2](./externalKernelDesign.md#62-工具)）。内核自带的读写与命令工具不在此表内，由内核自己的权限管。`browser` 只在原生浏览器桥已装配且内置 `browser` 未在设置里停用或卸载时出现，只供桌面本机主人的回合使用；描述、参数与操作规范复用内置工具，执行与 Coda 回合共用同一份实现（含外传闸门，主人卡走研讨会话的内联授权卡），审查沿用 `reviewToolCall()` 的 `browser` 分级。这三个服务的每次工具结果都经 `ApprovedCall::finish` 记回合护栏并脱敏：调用过 `browser` 的回合带网页污点，之后 `runScienceFigure` 等非污点安全的工具按污点规则逐次确认（完全访问模式除外），`memory` 结果记入本机内容指纹供外传闸门比对。浏览器不下载文件，找到的论文经 `scienceKnowledge`（`importPaper`，DOI / arXiv 编号）导入；画面在全局常驻浏览器胶囊里查看与接管，细节见 [`browserUseDesign.md`](./browserUseDesign.md) §3.5。
 
 ---
 
@@ -304,7 +304,7 @@ Science 工作区内的单模型研讨（`/api/science/chat/stream`）另开放�
 | 阶段 | 核心交付范围 | 前置依赖与衔接点 | 验收标准 |
 | --- | --- | --- | --- |
 | **S0** | 立项设计定稿（本文档），明确双形态边界、Coda Bot 嵌入机制、信源方案与 MVP 范围 | — | 本文档与 [`productFamily.md`](./productFamily.md) 同步完成（2026-12-02 已完成） |
-| **S1a（底座与骨架）** | ① 完成 §5.4 `webSearch` 参数与配置升级；② 在 `@coda/contracts` 扩展 `scienceHostVersion`（首版 1，现为 5）与 `scienceReleasePayload`，打通 `apps/desktop/web` 三态门控加载、`/science` 路由、`modules.vue` 管理与 `packScience.ts` / `publishRelease.ts` 通用签名包构建；③ 建立 `crates/codaScience` 与 `packages/science` 骨架，接入论文工作区入口页与目录初始化 | 衔接 M1（产品模块注册表与一级入口）与 M2（通用模块签名包管理）；开发态可先用源码直连联调 | 前端宿主契约、三态路由、`@coda/bot` 折叠组、`packScience.ts` 与 `crates/codaScience` 全仓合入、`coda-science` 可选链接裁剪与静态构建签名校验通过（2026-12-02 已完成） |
+| **S1a（底座与骨架）** | ① 完成 §5.4 `webSearch` 参数与配置升级；② 在 `@coda/contracts` 扩展 `scienceHostVersion`（首版 1，现为 7）与 `scienceReleasePayload`，打通 `apps/desktop/web` 三态门控加载、`/science` 路由、`modules.vue` 管理与 `packScience.ts` / `publishRelease.ts` 通用签名包构建；③ 建立 `crates/codaScience` 与 `packages/science` 骨架，接入论文工作区入口页与目录初始化 | 衔接 M1（产品模块注册表与一级入口）与 M2（通用模块签名包管理）；开发态可先用源码直连联调 | 前端宿主契约、三态路由、`@coda/bot` 折叠组、`packScience.ts` 与 `crates/codaScience` 全仓合入、`coda-science` 可选链接裁剪与静态构建签名校验通过（2026-12-02 已完成） |
 | **S1b（首期 MVP 闭环）** | ① 四大公开信源（`arXiv / bioRxiv / PubMed / OpenAlex`，含 `arXiv` OpenAlex 镜像与 `PubMed` Europe PMC 抗限流回退）检索与增量订阅工具，打通 Coda Bot `routine` 每日文献推送与「文献情报员」预设（`botPresetIds` 仅在 Science `Enabled` 时可见）；② Zotero 只读联动 + 系统 OCR / 网关多模态模型 PDF 分页转 Markdown 入库 + `index.db` 混合检索 + `scienceOcrWorkflow` 三阶段工作流；③ 异构多模型圆桌（含中途 `@` 打断插话）与结论一键转存 `knowledge/`；④ `runScienceFigure` 可信解释器隔离执行、版本留痕与只读 `diff` 回滚抽屉及顶栏「在 Harness 中打开」交接；⑤ 所见即所得富文本（TipTap 3 + KaTeX + 大纲 + `[@citeKey]` 悬停回看原文页）、右栏一键放大与滑出 Coda 抽屉、以及 `scienceManuscript` 统一工具 + 内联 diff 审阅闭环 | S1a 完成；宿主共用前置第 2（输入框与选模面板已透明展示生效思考档位）、3 项就绪 | 10 工具（含 `scienceOcrWorkflow` 与 `scienceManuscript`）宿主/MCP 统一注册与 `TurnApproval`/`reviewToolCall()` 审查闭环（含 `/api/science/chat/answer` 内联授权卡）、绘图可信解释器与缓存隔离、文稿所见即所得富文本与内联修改建议账本、`cargo check`/`clippy` 与前端构建类型检查已完成；**线上付费多模态 OCR、真实付费模型圆桌生成与文稿面板端到端桌面交互手测待执行** |
 | **S2（深度写作与知识流）** | 通用期刊 RSS 订阅源、论文/专著双语对照翻译管理、引文网络可视化滚雪球视图、Obsidian 外部笔记目录双向联动、LaTeX 写作与本机受控编译预览、Git 论文版本快照、可视化研究流程（评估复用 Work 画布并生成阶段简报） | S1b 完成 | LaTeX 编译与跨目录笔记联动均遵守 `Leases` 与受监督子进程约束；课题组外部通知（如飞书 CLI）涉及多人协作时按 `productFamily.md` §4.3 单独评估，不突破本地工程边界 |
 | **S3（发表闭环与独立 App）** | 成文多模型模拟同行评审（AI 审稿人报告）、投稿状态追踪（复用高速浏览器自动化）；按 M6 构建档打包发布独立的 **Coda for Science** 桌面安装包 | S1b 与 M6（跨进程工程文件锁、按 App 绑定更新签名）完成，且首次发布前经用户确认 | Windows/Linux 独立 App 打包验证与三个桌面平台独立 App 启动、登录、更新及同机 Coda Bot 跨进程工程占用接管验收通过（macOS arm64 本机共存已验证，Windows/Linux 独立安装包编译验收待执行） |

@@ -42,7 +42,9 @@ const archiveRequest = ref<{ bindingId: string } | null>(null);
 // 最近一次没能更新接收一端工作区的同步结果与「同步并在本地构建」的进度，按绑定保存。
 // 附当时的两端指纹：主人在别处合并、推送后提交变了，旧提示不再显示。
 const lastHandoff = ref<Record<string, HarnessSyncHandoffResult & { key: string }>>({});
-const buildProgress = ref<Record<string, { phase: "syncing" | "sending" | "failed" | "done"; message: string }>>({});
+/** `filled`：构建请求只放进了输入框，还没发送。 */
+export type BuildPhase = "syncing" | "sending" | "failed" | "filled" | "done";
+const buildProgress = ref<Record<string, { phase: BuildPhase; message: string }>>({});
 // 主人收起的「两端提交不同」提示：记下收起时的指纹（见 syncFormat 的 commitKey），提交有变化时重新提示。
 const hiddenCommits = ref<Record<string, string>>({});
 
@@ -50,7 +52,8 @@ const hiddenCommits = ref<Record<string, string>>({});
 const hooks = reactive({
   openWorkspace: undefined as ((directory: string) => Promise<boolean>) | undefined,
   openSession: undefined as ((directory: string, file: string) => Promise<boolean>) | undefined,
-  send: undefined as ((text: string) => boolean) | undefined,
+  /** 打开着的会话直接发出；还没有会话时只填进新对话的输入框，由主人确认后发；主人没同意收起右侧面板时为 `declined`，都不行时为空串。`local` 表示要在本机执行，不发给远程会话。 */
+  send: undefined as ((text: string, local?: boolean) => Promise<"sent" | "filled" | "declined" | "">) | undefined,
 });
 
 function setRecord<T>(target: { value: Record<string, T> }, bindingId: string, value: T | undefined) {

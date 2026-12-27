@@ -4,10 +4,14 @@
 mod catalog;
 mod embedding;
 mod project;
+#[cfg(feature = "localKernel")]
+mod retries;
 mod routes;
 pub(crate) use project::project;
 pub(crate) use catalog::{CatalogError, official};
 pub(crate) use embedding::CustomEmbedder;
+#[cfg(feature = "localKernel")]
+pub(crate) use retries::notifyingRetries;
 #[cfg(feature = "science")]
 pub(crate) use embedding::embedTexts;
 pub(crate) use routes::isEmbedding;
@@ -143,7 +147,7 @@ impl ModelAuthority {
     }
 
     // 外部单聊只为辅助任务提前绑定，允许使用当前账号仍有效的目录。实际请求前后仍强制复核。
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) async fn openAuxiliary(
         &self,
         inputs: Arc<dyn ModelInputs>,
@@ -157,17 +161,17 @@ impl ModelAuthority {
         let resolved = self.resolve(&selection, inputs.as_ref(), fresh).await?;
         let proxy = match resolved.provider {
             Some(view) => DesktopModelProxy::inProcess(|token| {
-                self.providers.boundTextRouter(
+                watched(self.providers.boundTextRouter(
                     token,
                     view,
                     resolved.upstream,
                     resolved.description.protocol,
-                )
+                ))
             }),
             None if selection.customProviderId.is_some() => {
-                DesktopModelProxy::inProcess(|token| customRouter(self.providers.clone(), token))
+                DesktopModelProxy::inProcess(|token| watched(customRouter(self.providers.clone(), token)))
             }
-            None => DesktopModelProxy::inProcess(|token| onlineRouter(self.account.clone(), token)),
+            None => DesktopModelProxy::inProcess(|token| watched(onlineRouter(self.account.clone(), token))),
         };
         let transport = proxy.bind(resolved.grant, workspace).await?;
         ensure!(
@@ -189,6 +193,13 @@ impl ModelAuthority {
             revoked: AtomicBool::new(false),
         })
     }
+}
+
+/// 外部内核的回合要告诉主人模型传输重试了几次。
+fn watched(router: axum::Router) -> axum::Router {
+    #[cfg(feature = "localKernel")]
+    let router = router.layer(axum::middleware::from_fn(retries::watch));
+    router
 }
 
 // 此快照始终私有。Magpie 的比较包括本轮凭据、地址及 UA，既不序列化也不做 Debug 输出。

@@ -195,8 +195,18 @@ export function useSessionActions(options: SessionActions) {
     return agentState.sessionFile === file || agentState.history.some(item => item.file === file);
   }
 
+  function canRenameSession(file: string) {
+    const acp = parseAcpTarget(file);
+    return acp ? acp.store.features.value.actions.includes("rename") : !parseTuiFileKey(file);
+  }
+
   async function onRenameProjectSession(directory: string, file: string, name: string) {
     if (!directory || !file) return;
+    const acp = parseAcpTarget(file);
+    if (acp) {
+      await acp.store.renameSession(directory, acp.sessionId, name);
+      return;
+    }
     // 左栏单独刷新后，当前工程也可能有宿主尚未载入的会话。
     if (directory === currentDirectory.value && knownToAgent(file) && agentView.value?.renameConversation) {
       void agentView.value.renameConversation(file, name);
@@ -436,5 +446,5 @@ export function useSessionActions(options: SessionActions) {
   }
 
   onBeforeUnmount(() => dismissArchiveToast());
-  return { onRenameProjectSession, onArchiveProjectSession, onRemoveProjectSession, forgetSessions };
+  return { canRenameSession, onRenameProjectSession, onArchiveProjectSession, onRemoveProjectSession, forgetSessions };
 }

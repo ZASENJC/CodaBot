@@ -29,7 +29,7 @@
 
 ### 一个应用，四种工作方式
 
-Coda 是以 **Coda Bot** 为主体的模块化产品家族。桌面端可在 **「设置 → 模块」** 按需下载、开关或删除 Work、Harness 与 Science 模块（并支持开关桌面内置的 Coda News 模块），共用自研 `codacli` 内核并支持组装为独立桌面 App。
+Coda 是以 **Coda Bot** 为主体的模块化产品家族。桌面端可在 **「设置 → 模块」** 按需下载、开关或删除 Work、Harness 与 Science 模块（并支持开关桌面内置的 Coda News 模块），也可按用途组装为独立桌面 App。Bot、Work 与 News 使用自研 `codacli` 内核，Harness 与 Science 单聊使用你选定的[外部内核](./docs/externalKernelDesign.md)。
 
 <p align="center">
   <picture>
@@ -43,8 +43,8 @@ Coda 是以 **Coda Bot** 为主体的模块化产品家族。桌面端可在 **�
 | --- | --- | --- |
 | **Coda Bot** | 全平台个人 Agent（主应用）。支持查资料、处理文件、操控浏览器、定时巡检与多角色群聊协作。 | 桌面、Android、[原生 iOS / iPadOS](./apps/ios/readme.md) 与线上 Web（Web 提供 Coda Cloud 轻量会话与跨端接力） |
 | **Coda for Work** | 节点画布工作台与团队协作空间，串联文本/图片/视频/配音/音乐创作、TODO、在线文档、运维知识库（含审稿箱与 MCP）及调研表。在工作台切换到「文件」可查看和编辑本地 Word、Excel、PDF 与 PPT。 | 桌面模块（`/work`、`/workbench`、`/workspace`），支持离线 SQLite 与自建 Cloudflare Worker（`apps/workspace`）；公网 CF 一键部署待进一步验收 |
-| **Coda Harness** | 面向专业开发者与 vibe coding 用户的编程 Agent，支持独立全屏与终端 CLI（`coda`）。 | 桌面模块（`/harness`）与 Release CLI 归档；独立桌面 App 构建底座已就绪；远程 VPS 侧边栏、远程联调、[远程终端会话视图](./docs/harnessTermViewDesign.md)（Claude Code、Codex、Antigravity）、会话指令与本机外部内核（`agy`、`dsh`、[Codex](./docs/harnessCodexDesign.md)），部分平台与真实 VPS 待实机复验 |
-| **Coda for Science** | 科研论文独立工作区：聚合公开学术信源与本地 Zotero 只读桥接、OCR 审校、多模型圆桌讨论及可溯源科研绘图。 | 桌面模块（`/science`）与 macOS arm64 独立 App 已落地；付费多模态生成与 Win / Linux 独立安装包验收中 |
+| **Coda Harness** | 面向专业开发者与 vibe coding 用户的编程工作台。内核由你选择：Antigravity、Claude Code（远程）、Codex 或 DeepSeek Harness。 | 桌面模块（`/harness`）；独立桌面 App 构建底座已就绪；远程 VPS 侧边栏、远程联调、[远程终端会话视图](./docs/harnessTermViewDesign.md)（Claude Code、Codex、Antigravity）、会话指令与本机外部内核（`agy`、`dsh`、[Codex](./docs/harnessCodexDesign.md)），部分平台与真实 VPS 待实机复验 |
+| **Coda for Science** | 科研论文独立工作区：聚合公开学术信源与本地 Zotero 只读桥接、OCR 审校、与 Codex 等外部内核单聊、多模型圆桌讨论及可溯源科研绘图。 | 桌面模块（`/science`）与 macOS arm64 独立 App 已落地；付费多模态生成与 Win / Linux 独立安装包验收中 |
 | **Coda News** | 面向 AI 编程间隙的科技/AI 资讯、早晚报刊物、三口吻按需 AI 锐评、双语对照阅读器与 Harness 脉搏守望联动。 | 桌面内置模块（`/news` 与可拖到左右两侧的伴随抽屉 `Cmd/Ctrl+Shift+N`），由 `apps/news` 公开只读聚合 + 本地 SQLite/RSS 混合驱动；`askCoda` / `sendToHarness` 严格只预填不发送 |
 
 > **模块说明**：关闭模块仅隐藏入口（已下载的 Work / Science 后台能力仍可供 Coda 调用）；删除模块只移除前端包，本地工程、会话与配置完整保留。详见 [产品系列与模块架构](./docs/productFamily.md)。
@@ -219,7 +219,7 @@ bun run --cwd packages/ext/myViewer build
 
 ### 核心工程红线
 
-1. **一份工具实现，多处统一对接**：原生内置工具、自定义 v2 插件与业务能力只写一份实现，经 `ToolCatalog` 同时供给 Coda、Work / Harness / Science Agent 与对外 MCP。
+1. **一份工具实现，多处统一对接**：原生内置工具、自定义 v2 插件与业务能力只写一份实现，经 `ToolCatalog` 同时供给 Coda、Work、外部内核会话的工具包与对外 MCP。
 2. **全链路强制策略审查**：每次工具调用均经过内嵌策略 `reviewToolCall()` 审查，高风险操作挂起等待主人授权，硬性禁止项在任何模式及外部 MCP 下都不放行。
 3. **凭据隔离与单一权威锁**：明文凭据与 TLS 私钥绝不出 Rust `codaCore`；受管文件写入走唯一 `WriteQueue` 三态锁 + 会话 SHA-256 CAS，工程占用由 `Leases` 跨进程／跨独立 App 互斥。
 
@@ -264,7 +264,7 @@ bun run dev           # 启动单 Rust 宿主 (cargo run) + Vite 前端热更新
 | 命令 | 说明 |
 | --- | --- |
 | `bun run dev` | 启动 Tauri 2 单 Rust 宿主并连接 Vite 热更新 |
-| `cargo check --workspace --locked` | 检查全部 15 个 Cargo workspace 成员 |
+| `cargo check --workspace --locked` | 检查全部 Cargo workspace 成员 |
 | `cargo clippy --workspace --locked` | 运行 Rust 静态 lint 检查 |
 | `bun run typecheck` | 运行全仓 TypeScript / Vue 类型检查 |
 | `bun run build` | 组装当前平台 Tauri 应用（可设 `CODA_APP_PRODUCT` 构建独立 App） |

@@ -800,7 +800,7 @@ pub(super) async fn start(
             &taskCancel,
         );
         if let Some(reply) = reply
-            && let Err(event) = session.save(userCreatedAt, reply).await
+            && let Err(event) = session.save(userCreatedAt, reply, None).await
         {
             sendNdjsonEvent(&tx, &event);
             return;

@@ -1,4 +1,4 @@
-//! `dsh` 入口（立项 harnessDshDesign §5）：登记、一次性引导令牌换运行令牌、事件流（目录与预设指令）、插件上报、生成，
+//! `dsh` 入口（立项 harnessDshDesign §5）：登记、一次性引导令牌换运行令牌、事件流（目录与会话操作）、插件上报、生成、联网搜索，
 //! 以及面向 `AcpHub` 的 `DshModelHost` 实现。凭据与上游请求全留在 Rust 里，插件只拿到本机回环上的运行令牌。
 
 use super::{
@@ -10,16 +10,19 @@ use super::{
     request::Wire,
     server::{Call, Entrance, Grant, Kind, Server, errorResponse, randomToken, sameToken, streamResponse},
 };
-use crate::model::{BoundModel, ModelAuthority};
+use crate::{
+    builtinTools::webSearch::searchForKernel,
+    model::{BoundModel, ModelAuthority},
+};
 use axum::{
     body::Body,
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
-use coda_harness::{
+use coda_local_kernel::{
     acp::dshHost::{BoxFuture as HostFuture, DshLiveEvent, DshLiveKind, DshModelHost, DshPluginEvent, DshTicket},
-    codex::host::{BoxFuture as CodexHostFuture, CodexBridgeTicket, CodexCodaCatalog, CodexModelHost},
+    codex::host::{BoxFuture as CodexHostFuture, CodexBridgeTicket, CodexCodaCatalog, CodexModelHost, RetrySink, SearchGate},
 };
 use coda_kernel::{KernelError, embedded::BoxFuture};
 use futures_util::stream;
@@ -27,7 +30,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Weak,
         atomic::{AtomicBool, Ordering},
@@ -49,12 +52,13 @@ const lostAfter: Duration = Duration::from_secs(30);
 const keepAlive: Duration = Duration::from_secs(15);
 /// 目录周期重算间隔（只对有插件在线的登记）。
 const pollEvery: Duration = Duration::from_secs(20);
-const presetTimeout: Duration = Duration::from_secs(10);
 /// 同一登记缓存的已授权模型上限与空闲时限。
 const maxBound: usize = 16;
 const boundIdle: Duration = Duration::from_secs(30 * 60);
 const generateBodyLimit: usize = 32 * 1024 * 1024;
 const smallBodyLimit: usize = 64 * 1024;
+/// 插件上报：会话操作的结果里可能有整份任务输出，文件改动带前后内容（插件侧各有上限）。
+const reportBodyLimit: usize = 8 * 1024 * 1024;
 /// 实时分片一批的请求体上限与条数上限（插件约每 50 毫秒发一批，同一块的增量已合并）。
 const liveBodyLimit: usize = 1024 * 1024;
 const maxLiveEvents: usize = 512;
@@ -86,13 +90,13 @@ pub(super) struct Registration {
     grant: Grant,
     bootstrap: Mutex<Option<Zeroizing<String>>>,
     state: Mutex<State>,
-    pending: Mutex<HashMap<String, oneshot::Sender<Result<(), String>>>>,
+    pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
     bound: Mutex<Vec<Cached>>,
     refreshing: AtomicBool,
 }
 
 impl Registration {
-    fn emit(&self, event: DshPluginEvent) {
+    pub(super) fn emit(&self, event: DshPluginEvent) {
         (self.events)(event);
     }
 
@@ -155,6 +159,8 @@ fn spawn(future: impl std::future::Future<Output = ()> + Send + 'static) {
 
 pub(super) struct Dsh {
     pub model: Option<ModelAuthority>,
+    /// 数据目录：联网搜索按这里的设置选服务。
+    data: PathBuf,
     server: Arc<Server>,
     regs: Mutex<HashMap<String, Arc<Registration>>>,
     poller: AtomicBool,
@@ -163,9 +169,10 @@ pub(super) struct Dsh {
 }
 
 impl Dsh {
-    pub fn new(model: Option<ModelAuthority>, server: Arc<Server>) -> Arc<Self> {
+    pub fn new(model: Option<ModelAuthority>, data: PathBuf, server: Arc<Server>) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             model,
+            data,
             server,
             regs: Mutex::new(HashMap::new()),
             poller: AtomicBool::new(false),
@@ -252,21 +259,21 @@ impl Dsh {
         tracing::info!(registration = %id, "dsh 模型桥吊销");
     }
 
-    async fn setPreset(&self, id: &str, sessionId: &str, preset: &str) -> Result<(), String> {
-        let reg = self.lookup(id).ok_or("登记已失效")?;
+    async fn call(&self, id: &str, sessionId: &str, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        let reg = self.lookup(id).ok_or("dsh 已经退出")?;
         if reg.state.lock().sinks.is_empty() {
-            return Err("模型路由插件当前没有连上模型桥".to_owned());
+            return Err("dsh 里的 Coda 插件没有连上".to_owned());
         }
-        let reqId = Uuid::new_v4().simple().to_string();
+        let callId = Uuid::new_v4().simple().to_string();
         let (tx, rx) = oneshot::channel();
-        reg.pending.lock().insert(reqId.clone(), tx);
-        reg.push("preset", &json!({ "reqId": reqId, "sessionId": sessionId, "preset": preset }));
-        match tokio::time::timeout(presetTimeout, rx).await {
+        reg.pending.lock().insert(callId.clone(), tx);
+        reg.push("call", &json!({ "id": callId, "sessionId": sessionId, "method": method, "params": params }));
+        match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("登记已失效".to_owned()),
+            Ok(Err(_)) => Err("dsh 已经退出".to_owned()),
             Err(_) => {
-                reg.pending.lock().remove(&reqId);
-                Err("插件 10 秒内没有回应权限预设切换".to_owned())
+                reg.pending.lock().remove(&callId);
+                Err("dsh 没有在限定时间内回应".to_owned())
             }
         }
     }
@@ -350,7 +357,7 @@ impl Dsh {
         };
         let session = wire.sessionId.clone().unwrap_or_default();
         if !self.inCatalog(reg, wire).await {
-            return Err(Failure::unsupported("所选模型不在当前模型目录里，请重新选择"));
+            return Err(reg.state.lock().computed.absent(&wire.provider));
         }
         let cached = {
             let mut cache = reg.bound.lock();
@@ -420,10 +427,29 @@ impl Dsh {
                 Some(reg) => live(&reg, &body),
                 None => unauthorized(),
             },
-            (_, "/dsh/v1/token" | "/dsh/v1/events" | "/dsh/v1/report" | "/dsh/v1/generate" | "/dsh/v1/live", _) => {
+            (Method::POST, "/dsh/v1/search", Some(grant)) => match self.lookup(&grant.owner) {
+                Some(_) => self.search(&body).await,
+                None => unauthorized(),
+            },
+            (_, "/dsh/v1/token" | "/dsh/v1/events" | "/dsh/v1/report" | "/dsh/v1/generate" | "/dsh/v1/live" | "/dsh/v1/search", _) => {
                 errorResponse(StatusCode::METHOD_NOT_ALLOWED, "NOT_FOUND", "请求方法不被允许", None)
             }
             _ => errorResponse(StatusCode::NOT_FOUND, "NOT_FOUND", "没有这个接口", None),
+        }
+    }
+
+    /// `POST /search`：`dsh` 的 `web_search` 用 Coda 里选好的搜索服务，返回 `dsh` 的来源列表格式。
+    async fn search(&self, body: &[u8]) -> Response {
+        let input = serde_json::from_slice::<Value>(body).unwrap_or_default();
+        let settings = crate::productState::readSettingsJson(&self.data);
+        let limit = input["maxResults"].as_u64().and_then(|n| usize::try_from(n).ok());
+        let account = self.model.as_ref().map(|model| model.account().as_ref());
+        match searchForKernel(&settings, input["query"].as_str().unwrap_or_default(), limit, account).await {
+            Ok(found) => axum::Json(found).into_response(),
+            Err(error) => {
+                let status = u16::try_from(error.status).ok().and_then(|n| StatusCode::from_u16(n).ok());
+                errorResponse(status.filter(|s| !s.is_success()).unwrap_or(StatusCode::BAD_GATEWAY), "SEARCH", &error.message, None)
+            }
         }
     }
 
@@ -524,10 +550,10 @@ impl Dsh {
     /// `POST /report`：插件上报。未知种类忽略；字段做长度截断，不信任内容。
     fn report(&self, reg: &Arc<Registration>, body: &[u8]) -> Response {
         let ok = || Response::builder().status(StatusCode::NO_CONTENT).body(Body::empty()).unwrap_or_default();
-        let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        let Ok(mut value) = serde_json::from_slice::<Value>(body) else {
             return errorResponse(StatusCode::BAD_REQUEST, "INVALID_REQUEST", "上报内容不是有效的 JSON", None);
         };
-        let short = |v: &Value| v.as_str().map(|s| s.chars().take(200).collect::<String>());
+        let short = |v: &Value| v.as_str().map(|s| s.chars().take(300).collect::<String>());
         match value["kind"].as_str() {
             Some("registered") => {
                 let routes = value["routes"]
@@ -549,11 +575,15 @@ impl Dsh {
                     reg.emit(DshPluginEvent::SessionPreset { sessionId, preset });
                 }
             }
-            Some("preset-result") => {
-                let reqId = value["reqId"].as_str().unwrap_or_default();
-                if let Some(tx) = reg.pending.lock().remove(reqId) {
-                    let result = if value["ok"] == true { Ok(()) } else { Err(short(&value["error"]).unwrap_or_else(|| "插件拒绝了权限预设切换".to_owned())) };
+            Some("reply") => {
+                if let Some(tx) = reg.pending.lock().remove(value["id"].as_str().unwrap_or_default()) {
+                    let result = if value["ok"] == true { Ok(value["result"].take()) } else { Err(short(&value["error"]).unwrap_or_else(|| "dsh 没有完成这个操作".to_owned())) };
                     let _ = tx.send(result);
+                }
+            }
+            Some("session") => {
+                if let (Some(sessionId), Some(kind)) = (short(&value["sessionId"]), short(&value["type"])) {
+                    reg.emit(DshPluginEvent::Session { sessionId, kind, data: value["data"].take() });
                 }
             }
             Some("log") => {
@@ -635,6 +665,7 @@ impl Entrance for Dsh {
         match path {
             "/dsh/v1/generate" => generateBodyLimit,
             "/dsh/v1/live" => liveBodyLimit,
+            "/dsh/v1/report" => reportBodyLimit,
             _ => smallBodyLimit,
         }
     }
@@ -650,11 +681,12 @@ pub struct ModelBridge {
 }
 
 impl ModelBridge {
-    pub fn new(model: Option<ModelAuthority>) -> Arc<Self> {
+    /// `data` 是数据目录（`settings.json` 所在）。
+    pub fn new(model: Option<ModelAuthority>, data: &Path) -> Arc<Self> {
         let server = Arc::new(Server::default());
         Arc::new(Self {
-            dsh: Dsh::new(model.clone(), server.clone()),
-            codex: Codex::new(model, server),
+            dsh: Dsh::new(model.clone(), data.to_owned(), server.clone()),
+            codex: Codex::new(model, data.to_owned(), server),
         })
     }
 
@@ -684,9 +716,9 @@ impl DshModelHost for ModelBridge {
     fn revoke(&self, ticketId: &str) {
         self.dsh.revoke(ticketId);
     }
-    fn setPreset(&self, ticketId: &str, sessionId: &str, preset: &str) -> HostFuture<'_, Result<(), String>> {
-        let (dsh, ticketId, sessionId, preset) = (self.dsh.clone(), ticketId.to_owned(), sessionId.to_owned(), preset.to_owned());
-        Box::pin(async move { dsh.setPreset(&ticketId, &sessionId, &preset).await })
+    fn call(&self, ticketId: &str, sessionId: &str, method: &'static str, params: Value, timeout: Duration) -> HostFuture<'_, Result<Value, String>> {
+        let (dsh, ticketId, sessionId) = (self.dsh.clone(), ticketId.to_owned(), sessionId.to_owned());
+        Box::pin(async move { dsh.call(&ticketId, &sessionId, method, params, timeout).await })
     }
     fn refreshCatalog(&self, ticketId: &str) {
         self.dsh.refreshCatalog(ticketId);
@@ -701,6 +733,13 @@ impl CodexModelHost for ModelBridge {
     }
     fn revoke(&self, ticketId: &str) {
         self.codex.revoke(ticketId);
+    }
+    fn onRetry(&self, sink: RetrySink) {
+        self.codex.onRetry(sink);
+    }
+
+    fn onSearch(&self, gate: SearchGate) {
+        self.codex.onSearch(gate);
     }
     fn catalog(&self, directory: String) -> CodexHostFuture<'_, CodexCodaCatalog> {
         let codex = self.codex.clone();

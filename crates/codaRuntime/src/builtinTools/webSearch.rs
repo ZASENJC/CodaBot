@@ -5,6 +5,8 @@ use super::{
     BuiltinToolSpec, hostFailure,
 };
 use crate::{driver::toolResult, plugins::services::search, tools::trimJs};
+#[cfg(feature = "localKernel")]
+use coda_core::desktopAccount::DesktopAccountAuthority;
 use coda_contracts::{HostFailure, ToolDescriptor};
 use coda_host::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -318,6 +320,48 @@ fn parseConfig(merged: &Map<String, Value>) -> Result<SearchConfig, String> {
         maxResults,
         timeoutMs,
     })
+}
+
+/// 按配置组装一次搜索请求，密钥只带当前服务用得到的。
+fn searchPayload(cfg: &SearchConfig, query: &str, maxResults: usize, depth: &str) -> Map<String, Value> {
+    let mut payload = Map::new();
+    payload.insert("query".into(), json!(query));
+    payload.insert("provider".into(), json!(cfg.provider));
+    payload.insert("maxResults".into(), json!(maxResults));
+    payload.insert("timeoutMs".into(), json!(cfg.timeoutMs));
+    payload.insert("depth".into(), json!(depth));
+    if cfg.provider == "antigravity" {
+        payload.insert("apiKey".into(), json!(cfg.apiKey));
+    } else if cfg.provider == "tavily" {
+        payload.insert("tavilyBaseUrl".into(), json!(cfg.tavilyBaseUrl));
+        payload.insert("tavilyApiKey".into(), json!(cfg.tavilyApiKey));
+    }
+    payload
+}
+
+/// 本机内核的联网搜索：沿用主人在「联网搜索」里选的服务、排除域名和结果上限。`settings` 是整份设置。
+#[cfg(feature = "localKernel")]
+pub(crate) async fn searchForKernel(
+    settings: &Value,
+    query: &str,
+    limit: Option<usize>,
+    account: Option<&DesktopAccountAuthority>,
+) -> Result<Value, HostFailure> {
+    let saved = settings.pointer("/toolConfigs/webSearch").and_then(Value::as_object).cloned();
+    let cfg = parseConfig(&saved.unwrap_or_default()).map_err(badRequest)?;
+    let query = trimJs(query);
+    if query.is_empty() || utf16Len(query) > 500 {
+        return Err(badRequest("搜索关键词须为 1 到 500 个字符"));
+    }
+    let maxResults = limit.map_or(cfg.maxResults, |n| n.clamp(1, cfg.maxResults));
+    let mut payload = searchPayload(&cfg, query, maxResults, &cfg.defaultDepth);
+    let (_, excludes) = normalizeDefaultExcludeDomains(&json!(cfg.defaultExcludeDomains)).map_err(badRequest)?;
+    if !excludes.is_empty() {
+        payload.insert("excludeDomains".into(), json!(excludes));
+    }
+    let secrets = [cfg.apiKey.as_str(), cfg.tavilyApiKey.as_str()];
+    let raw = search::query(payload, account).await.map_err(|e| scrubFailure(e, &secrets))?;
+    sanitizeSources(&raw, maxResults).map_err(|e| scrubFailure(e, &secrets))
 }
 
 fn configToMap(cfg: &SearchConfig) -> Map<String, Value> {
@@ -653,12 +697,7 @@ impl BuiltinToolPlugin for WebSearchPlugin {
                 Some(_) => return Err(badRequest("depth 必须是 basic 或 advanced")),
             };
 
-            let mut payload = Map::new();
-            payload.insert("query".into(), Value::String(query.to_owned()));
-            payload.insert("provider".into(), Value::String(parsed.provider.clone()));
-            payload.insert("maxResults".into(), json!(parsed.maxResults));
-            payload.insert("timeoutMs".into(), json!(parsed.timeoutMs));
-            payload.insert("depth".into(), Value::String(depth));
+            let mut payload = searchPayload(&parsed, query, parsed.maxResults, &depth);
             if !includeDomains.is_empty() {
                 payload.insert("includeDomains".into(), json!(includeDomains));
             }
@@ -667,12 +706,6 @@ impl BuiltinToolPlugin for WebSearchPlugin {
             }
             if let Some(tr) = timeRange {
                 payload.insert("timeRange".into(), Value::String(tr));
-            }
-            if parsed.provider == "antigravity" {
-                payload.insert("apiKey".into(), Value::String(parsed.apiKey.clone()));
-            } else if parsed.provider == "tavily" {
-                payload.insert("tavilyBaseUrl".into(), Value::String(parsed.tavilyBaseUrl.clone()));
-                payload.insert("tavilyApiKey".into(), Value::String(parsed.tavilyApiKey.clone()));
             }
 
             let secrets = [parsed.apiKey.as_str(), parsed.tavilyApiKey.as_str()];
@@ -742,19 +775,7 @@ impl BuiltinToolPlugin for WebSearchPlugin {
             }
 
             let cfg = parseConfig(&mergedDraft).map_err(badRequest)?;
-            let mut payload = Map::new();
-            payload.insert("query".into(), json!("latest science news"));
-            payload.insert("provider".into(), Value::String(cfg.provider.clone()));
-            payload.insert("maxResults".into(), json!(1));
-            payload.insert("timeoutMs".into(), json!(cfg.timeoutMs));
-            payload.insert("depth".into(), json!("basic"));
-            if cfg.provider == "antigravity" {
-                payload.insert("apiKey".into(), Value::String(cfg.apiKey.clone()));
-            } else if cfg.provider == "tavily" {
-                payload.insert("tavilyBaseUrl".into(), Value::String(cfg.tavilyBaseUrl.clone()));
-                payload.insert("tavilyApiKey".into(), Value::String(cfg.tavilyApiKey.clone()));
-            }
-
+            let payload = searchPayload(&cfg, "latest science news", 1, "basic");
             let account = ctx.services.native.as_ref().and_then(|n| n.account());
             let secrets = [cfg.apiKey.as_str(), cfg.tavilyApiKey.as_str()];
             let startedAt = Instant::now();

@@ -139,6 +139,8 @@
             @cardSaved="onCardSaved"
             @openQuote="onOpenBoundQuote"
             @manuscriptSuggestionsUpdated="onManuscriptSuggestionsUpdated"
+            @filesChanged="rightInspectorRef?.reloadIfChanged()"
+            @openSettings="emit('openSettings', $event)"
             @convertRoundtableToSuggestions="onConvertRoundtableToSuggestions" />
         </div>
       </main>
@@ -339,7 +341,7 @@ const props = defineProps<{
   initialProject?: ScienceProjectSummary | null;
 }>();
 
-const emit = defineEmits<{ exitWorkspace: [] }>();
+const emit = defineEmits<{ exitWorkspace: []; openSettings: [panel: string] }>();
 
 const tree = ref<ScienceWorkspaceTree | null>(null);
 const loadingTree = ref(false);
@@ -1374,6 +1376,7 @@ defineExpose({
   isStreaming: () => centerStageRef.value?.isStreaming() ?? false,
   stopStream: () => centerStageRef.value?.stopStream(),
   createNewSession: () => centerStageRef.value?.createNewSession(),
+  recheckKernel: () => centerStageRef.value?.recheckKernel(),
   isMarkdownDirty: () => rightInspectorRef.value?.isMarkdownDirty() ?? false,
   flushMarkdownSave: () => rightInspectorRef.value?.flushMarkdownSave() ?? Promise.resolve(),
 });

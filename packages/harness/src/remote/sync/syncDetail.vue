@@ -15,7 +15,7 @@
 
       <section v-else-if="tab === 'review'" class="pane">
         <div class="paneHead">
-          <p class="paneHint">远端改动了可执行配置或 Agent 指令文件；确认前本机构建和 Agent 会提示风险。</p>
+          <p class="paneHint">远端改动了可执行配置或 Agent 指令文件，确认后才能给本机内核发消息。</p>
           <button type="button" class="chip primary" :disabled="Boolean(busy) || !pending?.reviews.length" @click="approveItems(pending?.reviews ?? [], true)">全部确认</button>
         </div>
         <template v-if="pending?.reviews.length">

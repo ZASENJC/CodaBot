@@ -4,6 +4,8 @@
 use coda_contracts::{KernelContent, KernelToolResult};
 use regex::Regex;
 use serde_json::Value;
+#[cfg(feature = "harness")]
+use std::collections::HashSet;
 use std::collections::{HashMap, hash_map::Entry};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
@@ -38,7 +40,6 @@ const taintSources: &[&str] = &[
 const localSources: &[&str] = &[
     "harnessProject",
     "bash",
-    "bashOutput",
     "read",
     "ls",
     "glob",
@@ -611,13 +612,14 @@ fn secretLike(token: &str) -> bool {
         && distinct.len() >= 10
 }
 
+fn secretTokens(line: &str) -> impl Iterator<Item = &str> {
+    line.split(|c: char| !tokenChar(c))
+        .map(|token| token.trim_matches(['.', '/', '-']))
+        .filter(|token| secretLike(token))
+}
+
 fn tokenPrints(line: &str, out: &mut Vec<u64>) {
-    for token in line.split(|c: char| !tokenChar(c)) {
-        let token = token.trim_matches(['.', '/', '-']);
-        if secretLike(token) {
-            out.push(hashOf(token));
-        }
-    }
+    out.extend(secretTokens(line).map(hashOf));
 }
 
 fn linePrints(text: &str) -> Vec<u64> {
@@ -878,8 +880,6 @@ pub(super) fn isSensitiveSource(name: &str, params: &Value) -> bool {
     let text = |key: &str| params.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
     let detail = if name == "bash" {
         text("command")
-    } else if name == "bashOutput" {
-        text("id")
     } else {
         text("path").or_else(|| text("file")).or_else(|| text("filePath"))
     };
@@ -918,6 +918,70 @@ fn percentDecodeUrl(raw: &str, plusAsSpace: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// 读文件和搜索的结果，每行前面常有行号或「文件:行号」（`12: 正文`、`Line 12: 正文`、`src/a.rs:12:正文`、`nl` 与 `cat -n`）。
+/// 模型转述时不会带上它们。按空白折叠后的样子匹配。
+#[cfg(feature = "harness")]
+static linePrefixRegex: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:Line )?(?:\S+?[:-])?\d+(?: ?[:|│→-] ?| )").expect("static regex")
+});
+
+/// 照搬比对时一段的宽度，ASCII 算 1，其他字符算 2。
+#[cfg(feature = "harness")]
+const pieceWidth: usize = 48;
+
+/// 外部内核处理来信时用（harnessRemoteLinkDesign §9.3）：`texts` 照搬了哪些来源的本机内容，返回来源标签。
+/// 会话记录里有原文，不必像回合护栏那样按行比指纹：折叠空白后直接查找，夹在命令、网址或引号里也认得出。
+#[cfg(feature = "harness")]
+pub(crate) fn copiedFrom<'a>(texts: &[&str], sources: impl Iterator<Item = (String, &'a str)>) -> Vec<String> {
+    let mut sent = Vec::new();
+    for text in texts.iter().map(|text| clipped(text)) {
+        sent.push(normalizedLine(text));
+        if text.contains('%') || text.contains("://") {
+            sent.extend([true, false].map(|plusAsSpace| normalizedLine(&percentDecodeUrl(text, plusAsSpace))));
+        }
+    }
+    // 先按开头几个字节排除，绝大多数行到这里就结束。
+    let starts: HashSet<&[u8]> = sent.iter().flat_map(|text| text.as_bytes().windows(minTokenChars)).collect();
+    let copied = |piece: &str| {
+        piece.as_bytes().get(..minTokenChars).is_some_and(|start| starts.contains(start))
+            && sent.iter().any(|text| text.contains(piece))
+    };
+    let mut labels = Vec::new();
+    for (label, output) in sources {
+        let known = labels.len() >= maxHitLabels || labels.contains(&label);
+        if !known && clipped(output).lines().any(|line| lineCopied(line, copied)) {
+            labels.push(label);
+        }
+    }
+    labels
+}
+
+#[cfg(feature = "harness")]
+fn lineCopied(raw: &str, copied: impl Fn(&str) -> bool) -> bool {
+    let line = normalizedLine(raw);
+    let bare = linePrefixRegex.find(&line).map_or("", |prefix| &line[prefix.end()..]);
+    secretTokens(&line).any(&copied) || [line.as_str(), bare].into_iter().flat_map(piecesOf).any(copied)
+}
+
+/// 长行切成固定宽度的几段，出现一段就算照搬；短行要整行出现。太短或没有信息量的不比。
+#[cfg(feature = "harness")]
+fn piecesOf(line: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut start, mut width) = (0, 0);
+    for (at, c) in line.char_indices() {
+        if width >= pieceWidth {
+            pieces.push(&line[start..at]);
+            (start, width) = (at, 0);
+        }
+        width += if c.is_ascii() { 1 } else { 2 };
+    }
+    if width >= minLineChars {
+        pieces.push(&line[start..]);
+    }
+    pieces.retain(|piece| informative(piece));
+    pieces
+}
+
 fn isUrlSeparator(c: char) -> bool {
     c.is_whitespace()
         || matches!(
@@ -948,8 +1012,6 @@ pub(super) fn sourceLabel(name: &str, params: &Value) -> String {
     let text = |key: &str| params.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
     let detail = if name == "bash" {
         text("command")
-    } else if name == "bashOutput" {
-        text("id")
     } else {
         text("path").or_else(|| text("file")).or_else(|| text("filePath"))
     };

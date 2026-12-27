@@ -32,7 +32,24 @@ private final class ToolValue: UITextView {
         textContainer.lineFragmentPadding = 0
         font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
         adjustsFontForContentSizeCategory = true
-        if diff, let string = value as? String, let font {
+        if let links = value as? [Record] {
+            // 搜索到的网页：标题点开就是原文。
+            let list = links.filter { URL(string: $0.text("url"))?.scheme?.hasPrefix("http") == true }.map { link in
+                NSAttributedString(string: link.text("title", link.text("url")), attributes: [
+                    .link: link.text("url"), .font: UIFont.preferredFont(forTextStyle: .footnote)
+                ])
+            }
+            let body = NSMutableAttributedString()
+            for (index, item) in list.enumerated() {
+                if index > 0 { body.append(NSAttributedString(string: "\n")) }
+                body.append(item)
+            }
+            let style = NSMutableParagraphStyle()
+            style.paragraphSpacing = 6
+            body.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: body.length))
+            attributedText = body
+            linkTextAttributes = [.foregroundColor: UIColor.link]
+        } else if diff, let string = value as? String, let font {
             attributedText = diffText(string, font: font)
         } else if let string = value as? String {
             let content = resultTool.map { Self.resultText(string, tool: $0) } ?? string
@@ -57,12 +74,21 @@ private final class ToolValue: UITextView {
     }
 }
 
+extension MessageCardCell: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? { menu?() }
+}
+
 /// 对话里除文字气泡以外的内容都用这一种卡片：图标、标题与说明、右侧状态，下面按需接内容或按钮。
 /// 左缘与回复气泡对齐，用户发出的附件靠右。
 final class MessageCardCell: UITableViewCell {
     var toggle: (() -> Void)?
     var toggleStep: ((String) -> Void)?
     var respond: (() -> Void)?
+    /// 计划卡上的「继续规划」。
+    var revise: (() -> Void)?
+    /// 长按标题行：它是按钮，列表自己的长按菜单收不到。
+    var menu: (() -> UIContextMenuConfiguration?)?
     var removeMessage: (() -> Void)? {
         didSet {
             accessibilityCustomActions = removeMessage.map { remove in
@@ -92,6 +118,8 @@ final class MessageCardCell: UITableViewCell {
     private let arrow = UIImageView()
     private let message = UILabel()
     private let action = UIButton(configuration: .filled())
+    private let other = UIButton(configuration: .gray())
+    private lazy var actions = UIStackView(arrangedSubviews: [other, action])
     private var values: [ToolValue] = []
     private var extras: [UIView] = []
     private var amap: AmapToolCard?
@@ -151,13 +179,20 @@ final class MessageCardCell: UITableViewCell {
         }
         header.addSubview(summary)
         header.addAction(touchAction { [weak self] _ in self?.toggle?() }, for: .touchUpInside)
+        header.addInteraction(UIContextMenuInteraction(delegate: self))
 
         action.configuration?.cornerStyle = .capsule
         action.configuration?.baseBackgroundColor = .label
         action.configuration?.baseForegroundColor = .systemBackground
         action.configuration?.titleLineBreakMode = .byWordWrapping
         action.addAction(UIAction { [weak self] _ in self?.respond?() }, for: .touchUpInside)
-        for item in [header, message, action] { card.addArrangedSubview(item) }
+        other.configuration?.cornerStyle = .capsule
+        other.configuration?.baseForegroundColor = .label
+        other.configuration?.title = "继续规划…"
+        other.addAction(UIAction { [weak self] _ in self?.revise?() }, for: .touchUpInside)
+        actions.distribution = .fillEqually
+        actions.spacing = 8
+        for item in [header, message, actions] { card.addArrangedSubview(item) }
         card.setCustomSpacing(4, after: header)
 
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -218,16 +253,20 @@ final class MessageCardCell: UITableViewCell {
         for view in extras { view.removeFromSuperview() }
         extras.removeAll()
         values.removeAll()
-        let tool = line.role == "tool"
+        let tool = line.role == "tool", notice = line.role == "notice"
+        // 过程提示只有带说明时才能展开。
+        let opens = tool || (line.notice != nil && !line.calls.isEmpty)
         if !tool { dropMap() }
-        header.isUserInteractionEnabled = tool
-        header.isAccessibilityElement = tool
+        header.isUserInteractionEnabled = opens
+        header.isAccessibilityElement = opens
         isAccessibilityElement = false
         accessibilityTraits = []
         symbol.tintColor = .secondaryLabel
         message.textColor = .label
+        message.font = .preferredFont(forTextStyle: notice ? .footnote : .subheadline)
         message.text = nil
         action.isHidden = true
+        other.isHidden = true
         title.lineBreakMode = .byTruncatingTail
         setState(nil)
         arrow.image = nil
@@ -235,14 +274,24 @@ final class MessageCardCell: UITableViewCell {
         if tool {
             if line.steps.isEmpty { applyTool(line, expanded: expanded.contains(line.id)) }
             else { applySteps(line, expanded: expanded) }
+        } else if notice {
+            symbol.image = icon(Self.noticeSymbol(line.notice ?? ""))
+            symbol.tintColor = line.note == "error" ? .systemRed : line.notice == "warning" ? .systemOrange : .secondaryLabel
+            title.text = line.text
+            detail.text = nil
+            message.text = line.name.nilIfEmpty
+            message.textColor = .secondaryLabel
+            setState(line.note == "running" ? "running" : nil)
+            if opens { explain(line, expanded: expanded.contains(line.id)) }
         } else if let question = line.question {
-            let permission = question.flag("permission")
-            symbol.image = icon(permission ? "hand.raised" : "questionmark.bubble")
+            let permission = question.flag("permission"), plan = question.flag("plan")
+            symbol.image = icon(permission ? "hand.raised" : plan ? "list.bullet.clipboard" : "questionmark.bubble")
             title.text = line.name
             detail.text = [line.note.nilIfEmpty, restriction].compactMap { $0 }.joined(separator: " · ")
             message.text = line.text == line.name ? nil : line.text
             action.isHidden = respond == nil
-            action.configuration?.title = question.flag("terminalOnly") ? "打开终端" : question.flag("panel") ? "打开面板" : permission ? "允许…" : "回答…"
+            action.configuration?.title = question.flag("terminalOnly") ? "打开终端" : question.flag("panel") ? "打开面板" : permission ? "允许…" : plan ? "按计划执行" : "回答…"
+            other.isHidden = !plan || revise == nil
             action.configuration?.showsActivityIndicator = false
             action.accessibilityHint = permission ? "打开授权选项，可选择允许或拒绝" : nil
         } else if line.role == "codaSearch" {
@@ -262,6 +311,7 @@ final class MessageCardCell: UITableViewCell {
             detail.text = nil
             message.text = line.text == title.text ? nil : line.text
             message.textColor = .secondaryLabel
+            if opens { explain(line, expanded: expanded.contains(line.id)) }
         } else {
             let kind = (line.text as NSString).pathExtension
             symbol.image = icon(Self.fileSymbol(kind.lowercased()))
@@ -276,12 +326,15 @@ final class MessageCardCell: UITableViewCell {
             }
         }
         // 地图、路线和天气有自己的画面，照旧用整张卡。
-        restyle(compact && tool && amap == nil)
+        restyle(compact && (tool || notice) && amap == nil)
+        // 提示的文字就是全部内容，不截断。
+        title.numberOfLines = notice ? 0 : flat ? 1 : 2
         if flat { mark.isHidden = true }
         detail.isHidden = detail.text?.nilIfEmpty == nil
         message.isHidden = message.text?.nilIfEmpty == nil
         arrow.isHidden = arrow.image == nil
-        let bare = message.isHidden && action.isHidden && extras.isEmpty && amap == nil
+        actions.isHidden = action.isHidden && other.isHidden
+        let bare = message.isHidden && actions.isHidden && extras.isEmpty && amap == nil
         card.directionalLayoutMargins.bottom = bare ? 0 : flat ? 8 : Self.inset
         if flat { for view in extras { view.backgroundColor = .secondarySystemBackground } }
     }
@@ -325,6 +378,15 @@ final class MessageCardCell: UITableViewCell {
         describe(line.note, expanded: expanded)
         guard expanded else { return }
         for views in details(line, numbered: count > 1) { addTile([views]) }
+    }
+
+    /// 过程提示与报错的说明，点开才读取。
+    private func explain(_ line: Line, expanded: Bool) {
+        describe(line.note, expanded: expanded)
+        header.accessibilityLabel = line.text
+        header.accessibilityHint = expanded ? "收起说明" : "展开说明"
+        guard expanded else { return }
+        for view in details(line, numbered: false) { addTile([view]) }
     }
 
     private func describe(_ note: String, expanded: Bool) {
@@ -372,13 +434,14 @@ final class MessageCardCell: UITableViewCell {
             var parts = [("args", "调用参数"), ("result", "返回结果")]
             if call.flag("detail") {
                 // 接力会话的全文点开时才读取，只列有内容的部分。
-                parts = [("thinking", "思考"), ("args", "调用参数"), ("diff", "改动"), ("result", "返回结果")].filter { call.keys.contains($0.0) }
+                parts = [("thinking", "思考"), ("args", "调用参数"), ("diff", "改动"), ("result", "返回结果"), ("links", "来源")]
+                    .filter { call.keys.contains($0.0) }
                 if !call.flag("loaded") { parts = [("loading", "正在读取…")] }
                 else if parts.isEmpty { parts = [("loading", "没有更多内容")] }
             }
             return parts.map { key, caption in
-                // 思考是给人读的文字：卡片标题已写明，直接显示正文。
-                if key == "thinking", let text = call["thinking"] as? String, text.count <= 8000 {
+                // 思考和提示的说明是给人读的文字：卡片标题已写明，直接显示正文。
+                if key == "thinking" || (key == "result" && line.notice != nil), let text = call[key] as? String, text.count <= 8000 {
                     let body = UILabel()
                     body.font = .preferredFont(forTextStyle: .footnote)
                     body.adjustsFontForContentSizeCategory = true
@@ -421,7 +484,7 @@ final class MessageCardCell: UITableViewCell {
         var args = call.object("args")
         if args.isEmpty, let text = call["args"] as? String,
            let parsed = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record { args = parsed }
-        for key in ["command", "path", "file_path", "url", "query", "pattern", "keywords"] {
+        for key in ["command", "path", "file_path", "url", "query", "pattern", "keywords", "description"] {
             if let text = args.text(key).nilIfEmpty {
                 return String(text.prefix(200)).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             }
@@ -429,10 +492,24 @@ final class MessageCardCell: UITableViewCell {
         return ""
     }
 
+    private static func noticeSymbol(_ kind: String) -> String {
+        switch kind {
+        case "compact": "arrow.down.right.and.arrow.up.left"
+        case "review": "checklist"
+        case "model": "arrow.triangle.2.circlepath"
+        case "guard": "shield.slash"
+        case "command": "command"
+        case "resume": "arrow.forward.circle"
+        case "warning": "exclamationmark.triangle"
+        default: "info.circle"
+        }
+    }
+
     private static func toolSymbol(_ name: String) -> String {
         let name = name.lowercased()
-        for (words, symbol) in [(["thinking"], "brain"), (["maps_"], "map"), (["askuser"], "questionmark.bubble"), (["bilieyes", "generatevideo"], "play.rectangle"),
-                                (["generateaudio"], "waveform"), (["music"], "music.note"), (["web", "browse", "url"], "globe"), (["bash", "shell", "terminal", "command"], "terminal"),
+        for (words, symbol) in [(["thinking"], "brain"), (["hook"], "bolt"), (["agent"], "person.2"), (["goal"], "target"), (["maps_"], "map"),
+                                (["askuser", "ask_user", "request_user"], "questionmark.bubble"), (["bilieyes", "generatevideo"], "play.rectangle"),
+                                (["generateaudio"], "waveform"), (["music"], "music.note"), (["web", "browse", "url"], "globe"), (["bash", "shell", "terminal", "command", "job_", "stdin"], "terminal"),
                                 (["write", "edit", "patch"], "square.and.pencil"), (["search", "grep", "glob", "find"], "magnifyingglass"),
                                 (["image", "photo"], "photo"), (["memory"], "brain"), (["read", "doc"], "doc.text"), (["ls", "list"], "folder")]
         where words.contains(where: { $0 == "ls" ? name == $0 : name.contains($0) }) { return symbol }

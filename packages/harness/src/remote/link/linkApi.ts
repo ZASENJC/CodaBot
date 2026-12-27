@@ -1,6 +1,7 @@
 import type {
   HarnessLinkAuditEntry,
   HarnessLinkConfig,
+  HarnessLinkDeliver,
   HarnessLinkEnable,
   HarnessLinkOverview,
   HarnessLinkSettings,
@@ -20,5 +21,6 @@ export const updateLink = (bindingId: string, settings: HarnessLinkSettings) => 
 export const disableLink = (bindingId: string) => bridge().request<unknown>("DELETE", `${base(bindingId)}/link`);
 export const resumeLink = (bindingId: string) => bridge().request<unknown>("POST", `${base(bindingId)}/linkResume`);
 export const stopLinkRun = (bindingId: string, reqId: string) => bridge().request<unknown>("POST", `${base(bindingId)}/linkStopRun`, { reqId });
+export const deliverLink = (bindingId: string, body: HarnessLinkDeliver) => bridge().request<unknown>("POST", `${base(bindingId)}/linkDeliver`, body);
 export const deleteLinkMessage = (bindingId: string, messageId: string) =>
   bridge().request<unknown>("POST", `${base(bindingId)}/linkDeleteMessage`, { messageId });

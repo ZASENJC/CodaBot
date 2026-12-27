@@ -11,7 +11,15 @@
     </div>
     <template v-else-if="msg.role === 'user'">
       <div class="convUserBubble" :class="{ command: msg.command }">
-        <div v-if="msg.attachments?.length" class="convAttachTags" data-quote-skip="1">
+        <div v-if="user.letter || user.continued || msg.attachments?.length" class="convAttachTags" data-quote-skip="1">
+          <span v-if="user.letter" class="convAttachChip" title="远端终端经联调发来的消息">
+            <icon-mail :size="12" aria-hidden="true" />
+            <span>远端 · {{ user.letter }}</span>
+          </span>
+          <span v-if="user.continued" class="convAttachChip" title="这条消息后面附上了旧对话的记录">
+            <icon-history :size="12" aria-hidden="true" />
+            <span>接续自「{{ user.continued }}」</span>
+          </span>
           <component
             :is="att.path ? 'button' : 'span'"
             v-for="(att, idx) in msg.attachments"
@@ -57,7 +65,7 @@
           </div>
           <p v-if="userQuotes.body" class="convUserText">{{ userQuotes.body }}</p>
         </template>
-        <p v-else-if="msg.text" class="convUserText">{{ msg.text }}</p>
+        <p v-else-if="user.text" class="convUserText">{{ user.text }}</p>
         <span v-if="msg.images" class="convUserMeta" data-quote-skip="1">{{ msg.images }} 张图片</span>
         <span v-if="msg.queued" class="convUserMeta" data-quote-skip="1">工作中发送，已排队送达</span>
       </div>
@@ -100,7 +108,8 @@
             :is="trajectoryGraph"
             v-if="block.kind === 'process' && trajectoryGraph"
             :steps="block.trajectorySteps"
-            :summary="block.trajectorySummary">
+            :summary="block.trajectorySummary"
+            :initialExpandedStepKeys="openSteps ? block.trajectorySteps.map(step => step.key) : undefined">
             <template #stepDetail="{ index }">
               <template v-if="block.items[index]">
                 <div
@@ -117,6 +126,7 @@
                     :localFiles="!remoteFiles" />
                   <template v-else>{{ block.items[index]!.text }}</template>
                 </div>
+                <pre v-else-if="block.items[index]!.kind === 'notice'" class="convNoticeDetail" tabindex="0" aria-label="钩子的输出">{{ block.items[index]!.notice.detail }}</pre>
                 <toolStep
                   v-else
                   :tool="block.items[index]!.tool"
@@ -177,6 +187,12 @@
                     :localFiles="!remoteFiles" />
                   <template v-else>{{ block.items[0]!.text }}</template>
                 </div>
+                <noticeRow
+                  v-else-if="block.items[0]!.kind === 'notice'"
+                  :notice="block.items[0]!.notice"
+                  :live="turn === 'live'"
+                  :open="!state.closedTools[block.items[0]!.key]"
+                  @toggle="toggle(state.closedTools, block.items[0]!.key)" />
                 <toolStep
                   v-else
                   :tool="block.items[0]!.tool"
@@ -204,6 +220,12 @@
                       <template v-else>{{ step.text }}</template>
                     </div>
                   </div>
+                  <noticeRow
+                    v-else-if="step.kind === 'notice'"
+                    :notice="step.notice"
+                    :live="turn === 'live'"
+                    :open="state.openBlocks[step.key]"
+                    @toggle="toggle(state.openBlocks, step.key)" />
                   <toolStep
                     v-else
                     :tool="step.tool"
@@ -224,6 +246,22 @@
             <template v-else>{{ block.text }}</template>
           </div>
 
+          <!-- 内核交出的计划与过程提示（压缩、审查、重试、拦截等） -->
+          <planCard
+            v-else-if="block.kind === 'plan'"
+            :planId="block.id"
+            :text="block.text"
+            :open="state.openBlocks[block.key]"
+            :directory="directory"
+            :remoteFiles="remoteFiles"
+            @toggle="toggle(state.openBlocks, block.key)" />
+          <noticeRow
+            v-else-if="block.kind === 'notice'"
+            :notice="block.notice"
+            :live="turn === 'live'"
+            :open="state.openBlocks[block.key]"
+            @toggle="toggle(state.openBlocks, block.key)" />
+
           <!-- 助手直接返回的富媒体（图片 / 音频）与资源链接 -->
           <div v-else-if="block.kind === 'media'" class="convMediaBlock">
             <button
@@ -231,7 +269,7 @@
               type="button"
               class="convMediaImageBtn"
               title="点击查看大图"
-              @click="emit('openImage', { src: `data:${block.media.mimeType};base64,${block.media.data}`, title: 'Antigravity 输出图片' })">
+              @click="emit('openImage', { src: `data:${block.media.mimeType};base64,${block.media.data}`, title: '助手输出图片' })">
               <img class="convMediaImage" :src="`data:${block.media.mimeType};base64,${block.media.data}`" alt="助手输出图片" />
             </button>
             <audio v-else-if="block.media.kind === 'audio'" class="convMediaAudio" controls :src="`data:${block.media.mimeType};base64,${block.media.data}`" />
@@ -309,14 +347,17 @@
 // 会话里的一条消息（用户气泡、助手回复或分界提示）。每条消息一个组件：流式增量、时间刷新与列表变化只重渲染受影响的那一条，
 // 历史消息不参与；展开收起状态由 `messageRows` 统一保管（按块的 key），切换会话再回来仍保留。
 import { computed, inject } from "vue";
-import { IconAlertCircle, IconArrowBackUp, IconAtom, IconChevronRight, IconCircleCheck, IconCopy, IconCornerDownRight, IconExternalLink, IconGitFork, IconPaperclip, IconPencil, IconTrash } from "@tabler/icons-vue";
+import { IconAlertCircle, IconArrowBackUp, IconAtom, IconChevronRight, IconCircleCheck, IconCopy, IconCornerDownRight, IconExternalLink, IconGitFork, IconHistory, IconMail, IconPaperclip, IconPencil, IconTrash } from "@tabler/icons-vue";
 import { useHost } from "../host";
+import noticeRow from "./noticeRow.vue";
+import planCard from "./planCard.vue";
 import toolStep from "./toolStep.vue";
 import { browserToolsOf, type BrowserPreviewTool } from "./browserTools";
 import { classifyToolStatus } from "./harnessProgress";
-import { buildAcpBlocks, formatHarnessMessageTime, type AcpBlock, type AgentStates, type RowMessage, type TurnPhase } from "./toolMeta";
+import { buildAcpBlocks, formatHarnessMessageTime, type AcpBlock, type RowMessage, type TurnPhase } from "./toolMeta";
 import { isLongQuoteText, splitLeadingQuotes } from "./quoteReply";
 import { subagentSlotKey } from "./subagentSlot";
+import { splitUserText } from "./userText";
 
 export type MessageRowCapabilities = {
   userCopy?: boolean;
@@ -343,8 +384,8 @@ const props = defineProps<{
   streaming: boolean;
   /** 所在回合的状态：还没有结果的步骤与子代理据此算进行中或已停止。 */
   turn?: TurnPhase;
-  /** 整个会话里 `codex` 子代理的最新状态；只有启动过子代理的消息才读，其余消息不随它重渲染。 */
-  agentStates?: () => AgentStates;
+  /** 步骤一出现就展开。 */
+  openSteps?: boolean;
   directory?: string;
   remoteFiles?: boolean;
   capabilities?: MessageRowCapabilities;
@@ -376,15 +417,16 @@ function toggle(map: Record<string, boolean>, key: string) {
   map[key] = !map[key];
 }
 
+const user = computed(() => splitUserText(props.msg.role === "user" ? props.msg.text ?? "" : ""));
 const userQuotes = computed(() => {
   const msg = props.msg;
-  if (msg.role !== "user" || msg.command || !msg.text) return null;
-  return splitLeadingQuotes(msg.text, Boolean(msg.attachments?.length || msg.images));
+  if (msg.command || !user.value.text) return null;
+  return splitLeadingQuotes(user.value.text, Boolean(msg.attachments?.length || msg.images));
 });
 
 const copyText = computed(() => {
   const msg = props.msg;
-  if (msg.role === "user") return msg.text ?? "";
+  if (msg.role === "user") return user.value.text;
   if (msg.parts?.length) {
     const texts = msg.parts
       .filter((part): part is Extract<typeof part, { type: "text" }> => part.type === "text" && Boolean(part.text))
@@ -436,7 +478,7 @@ const blocks = computed<AcpBlock[]>(() => {
     browserToolIds: hidden,
     formatRunningTool: tool => classifyToolStatus(tool).text,
     taskOf: subagentSlot?.taskOf,
-    agentStates: props.agentStates,
+    taskName: subagentSlot?.nameOf,
   });
   if (props.delegatedBrowser && !out.some(block => block.kind === "browser")) out.push({ kind: "browser", key: `${msg.id}:browser` });
   return out;
@@ -802,6 +844,27 @@ button.convAttachChip {
   color: var(--uiTextTertiary);
   font-size: var(--uiFontCaption);
   line-height: var(--uiLineCaption);
+}
+
+.convNoticeDetail {
+  margin: 0;
+  max-height: 240px;
+  padding: var(--uiSpace10) var(--uiSpace12);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--uiRadiusSm);
+  background: var(--uiFillSubtle);
+  color: var(--uiTextSecondary);
+  font-family: var(--uiFontMono);
+  font-size: var(--uiFontLabel);
+  line-height: var(--uiLineLabel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  &:focus-visible {
+    outline: none;
+    background: var(--uiFillDefault);
+  }
 }
 
 .convMediaBlock {

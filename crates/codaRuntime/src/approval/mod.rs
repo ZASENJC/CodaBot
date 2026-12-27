@@ -14,12 +14,15 @@ mod syncGate;
 
 pub use capabilities::OwnerApproval;
 pub use guard::Fingerprints as LocalFingerprints;
+#[cfg(feature = "harness")]
+pub(crate) use guard::copiedFrom;
 pub use intent::boundIntentText;
 pub use syncGate::{GateTicket, SyncGate};
 pub use media::{action as modelChoiceAction, requested as requestedModelId, withModelId};
 pub use redact::{redactResult, redactSecrets};
 
 /// 远程工具的结果是否带远端不可信内容（与回合污点护栏同一判定）；外部来源据此给授权置污点。
+#[cfg(feature = "harness")]
 pub(crate) fn remoteTainted(name: &str, result: &coda_contracts::KernelToolResult) -> bool {
     guard::isTaintSource(name) || guard::taintedByResult(name, result)
 }
@@ -215,8 +218,6 @@ struct State {
     closed: bool,
     /// 本回合已读过远端终端、网页或其他外部不可信内容；只增不减，随回合结束消失。
     tainted: bool,
-    /// 本回合由远端发起（远程联调来信）；完全访问模式也不免污点确认。只由初始护栏给定。
-    remoteOrigin: bool,
     /// 本回合内主人是否在授权卡上拒绝或跳过过授权。
     ownerDenied: bool,
     /// 本回合读到的本机内容指纹，供外传闸门比对；群聊并发成员可共享同一份 `Arc<Mutex<...>>`。
@@ -225,13 +226,11 @@ struct State {
     gateLock: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// 新建回合时的安全护栏初始状态（污点标记、远端发起标记与本机内容指纹），
+/// 新建回合时的安全护栏初始状态（污点标记与本机内容指纹），
 /// 供分叉子回合继承父回合状态、持久化会话目标（sessionGoal）及群聊同房间并发指纹共享复用。
 #[derive(Clone, Default)]
 pub struct InitialTurnGuard {
     pub tainted: bool,
-    /// 回合由远端发起（远程联调来信）：完全访问模式下污点确认照常逐次弹卡。
-    pub remoteOrigin: bool,
     pub localFingerprints: Option<LocalFingerprints>,
     /// 共享本机内容指纹表（如群聊同房间并发成员实时互通外传指纹）。
     pub sharedLocalFingerprints: Option<Arc<Mutex<LocalFingerprints>>>,
@@ -241,17 +240,6 @@ impl InitialTurnGuard {
     pub fn fromTainted(tainted: bool) -> Self {
         Self {
             tainted,
-            remoteOrigin: false,
-            localFingerprints: None,
-            sharedLocalFingerprints: None,
-        }
-    }
-
-    /// 远端发起的回合（远程联调来信）：从第一步起带污点，且不因完全访问免检。
-    pub fn remoteOrigin() -> Self {
-        Self {
-            tainted: true,
-            remoteOrigin: true,
             localFingerprints: None,
             sharedLocalFingerprints: None,
         }
@@ -264,7 +252,6 @@ impl InitialTurnGuard {
     ) -> Self {
         Self {
             tainted,
-            remoteOrigin: false,
             localFingerprints: None,
             sharedLocalFingerprints: Some(shared),
         }
@@ -387,7 +374,7 @@ fn redactedArgs(params: &Value) -> Map<String, Value> {
 }
 
 impl TurnApproval {
-    /// 本回合安全护栏的只读句柄（远程联调回复的外传闸门按它比对本机内容指纹，harnessRemoteLinkDesign §9.3）。
+    /// 本回合安全护栏的只读句柄（外传闸门按它比对本机内容指纹）。
     pub fn turnGuard(&self) -> TurnGuard {
         TurnGuard { state: self.state.clone() }
     }
@@ -436,7 +423,6 @@ impl TurnApproval {
             state: Arc::new(Mutex::new(State {
                 words,
                 tainted: options.initialGuard.tainted,
-                remoteOrigin: options.initialGuard.remoteOrigin,
                 local,
                 ..State::default()
             })),
@@ -660,11 +646,7 @@ impl TurnApproval {
             .reviewContext()
             .await
             .map_err(|err| denied(err.to_string()))?;
-        {
-            let state = self.state.lock();
-            context.tainted = state.tainted;
-            context.remoteOrigin = state.remoteOrigin;
-        }
+        context.tainted = self.state.lock().tainted;
         let mode = context.mode;
         let workspace = context.workspace.clone();
         let input = ReviewInput {
@@ -1012,7 +994,7 @@ impl ApprovedCall {
         dispatch.sent();
         self.dispatch = Some(dispatch);
     }
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "localKernel")]
     pub(crate) fn trackModule(&mut self) -> CancellationToken {
         let signal = CancellationToken::new();
         self.moduleUncertain = Some(signal.clone());
@@ -1056,14 +1038,13 @@ impl ApprovedCall {
     }
     /// 导出当前回合的安全护栏快照（污点状态与本机内容指纹的独立副本），供派生回合注入初值。
     pub fn guardSnapshot(&self) -> InitialTurnGuard {
-        let (tainted, remoteOrigin, local) = {
+        let (tainted, local) = {
             let state = self.state.lock();
-            (state.tainted, state.remoteOrigin, state.local.clone())
+            (state.tainted, state.local.clone())
         };
         let snapshot = local.lock();
         InitialTurnGuard {
             tainted,
-            remoteOrigin,
             localFingerprints: (!snapshot.isEmpty()).then(|| snapshot.clone()),
             sharedLocalFingerprints: None,
         }

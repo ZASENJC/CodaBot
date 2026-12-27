@@ -16,7 +16,6 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpat
 import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { cliArchiveName, isCliTarget, readKernelInfo } from "./cliRelease";
 import desktopConfig, { productEnv } from "./desktopConfig";
 import { runRemoteJob } from "./remoteJob";
 import {
@@ -187,13 +186,7 @@ async function buildMac() {
     APPLE_API_KEY_PATH: process.env.APPLE_API_KEY_PATH || process.env.ELECTROBUN_APPLEAPIKEYPATH,
   };
   await $`bun run release:desktop ${version} ${releaseMode}`.cwd(projectDir).env(env);
-  // 一项失败也要等另一项结束再抛出：失败后会清理产物目录，仍在运行的 packCli 结束时会把它重建出来，挡住重试。
-  const results = await Promise.allSettled([
-    ...(isStandalone ? [] : [$`bun apps/desktop/shell/scripts/packCli.ts build --target macArm64 --appVersion ${version} --outDir ${outDir}`.cwd(projectDir).env(env)]),
-    $`bun apps/desktop/shell/scripts/smokeLaunch.ts ${outDir}`.cwd(projectDir).env(env),
-  ]);
-  const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
-  if (failed) throw failed.reason;
+  await $`bun apps/desktop/shell/scripts/smokeLaunch.ts ${outDir}`.cwd(projectDir).env(env);
 }
 
 async function buildAndroid() {
@@ -265,10 +258,6 @@ async function buildWindows() {
     "Run bun @('install', '--frozen-lockfile')",
     "step '构建'",
     `Run bun @('run', 'release:desktop', '${version}', '${releaseMode}')`,
-    ...(isStandalone ? [] : [
-      "step '构建 CLI'",
-      `Run bun @('apps/desktop/shell/scripts/packCli.ts', 'build', '--target', 'windowsX64', '--appVersion', '${version}', '--outDir', '${winOutRel}')`,
-    ]),
     "step '启动检查'",
     `Run bun @('apps/desktop/shell/scripts/smokeLaunch.ts', '${winOutRel}')`,
     "step '生成产物清单'",
@@ -355,7 +344,6 @@ async function buildLinux() {
 const builders: Record<TargetName, () => Promise<void>> = {
   macArm64: buildMac, androidArm64: buildAndroid, windowsX64: buildWindows, linuxX64: buildLinux,
 };
-const kernel = readKernelInfo();
 // 每个平台单独计时、核验产物并记下成功或失败原因，单个平台失败不阻断其他平台继续构建与发布。
 const passed = new Set<TargetName>();
 const errors = new Map<TargetName, string>();
@@ -365,10 +353,6 @@ const build = async (name: TargetName) => {
   const files = readdirSync(productReleaseDir(name, version, product));
   for (const installer of productTargets[name].installers(version)) {
     if (!files.includes(installer)) throw new Error(`${name} 缺少安装包 ${installer}`);
-  }
-  if (!isStandalone && isCliTarget(name)) {
-    const cliArchive = cliArchiveName(name, kernel.version);
-    if (!files.includes(cliArchive)) throw new Error(`${name} 缺少 CLI 归档 ${cliArchive}`);
   }
   passed.add(name);
   console.log(`${productTargets[name].label} 构建并启动检查通过，用时 ${minutes(since)}`);
