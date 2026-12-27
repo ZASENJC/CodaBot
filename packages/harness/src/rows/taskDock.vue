@@ -29,6 +29,7 @@
       :key="item.key"
       type="button"
       class="dockPill"
+      aria-haspopup="dialog"
       :aria-label="taskHint(item)"
       :title="taskHint(item)"
       @click="open(item)">
@@ -40,41 +41,46 @@
       <span class="taskMark" data-status="running" aria-hidden="true"><icon-terminal-2 :size="14" /></span>
       <span class="pillName">{{ extra }}</span>
     </button>
-    <popoverPanel v-if="rest.length" v-model:visible="listOpen" class="restSlot" placement="top-end" :width="360" panelLabel="子代理与后台任务">
-      <template #reference>
-        <button type="button" class="dockPill quiet" :class="{ open: listOpen }" :aria-label="`全部子代理与后台任务，共 ${tasks.length} 项`" :title="restHint">
-          <span v-for="group in restGroups" :key="group.key" class="restGroup" :class="{ failed: group.failed }">
-            <component :is="group.icon" :size="14" aria-hidden="true" />{{ group.count }}
-          </span>
-        </button>
+    <button
+      v-if="rest.length"
+      type="button"
+      class="dockPill quiet restSlot"
+      :class="{ open: dialogOpen && !picked }"
+      aria-haspopup="dialog"
+      :aria-label="`全部子代理与后台任务，共 ${tasks.length} 项`"
+      :title="restHint"
+      @click="open()">
+      <span v-for="group in restGroups" :key="group.key" class="restGroup" :class="{ failed: group.failed }">
+        <component :is="group.icon" :size="14" aria-hidden="true" />{{ group.count }}
+      </span>
+    </button>
+
+    <modalDialog
+      v-model="dialogOpen"
+      :width="picked ? 'min(720px, 92vw)' : 'min(640px, 92vw)'"
+      dialogClass="workDialog"
+      alignCenter
+      destroyOnClose
+      @closed="picked = undefined">
+      <template #header="{ titleId, titleClass }">
+        <span v-if="!picked" :id="titleId" :class="titleClass">子代理与后台任务</span>
+        <template v-else-if="selected">
+          <span class="taskMark" :data-status="selected.status" aria-hidden="true"><component :is="selected.icon" :size="16" /></span>
+          <span :id="titleId" :class="titleClass" :title="taskHint(selected)">{{ selected.title }}</span>
+          <slot name="actions" :task="selected" />
+        </template>
       </template>
-      <ul class="taskList">
+      <ul v-if="!picked" ref="listRef" class="taskList">
         <li v-for="item in tasks" :key="item.key">
-          <button type="button" class="taskItem" :title="taskHint(item)" @click="open(item)">
-            <span class="taskMark" :data-status="item.status" aria-hidden="true"><component :is="item.icon" :size="14" /></span>
+          <button type="button" class="taskItem" :aria-label="taskHint(item)" :title="taskHint(item)" @click="open(item)">
+            <span class="taskMark" :data-status="item.status" aria-hidden="true"><component :is="item.icon" :size="16" /></span>
             <span class="taskName">{{ item.title }}</span>
             <span v-if="item.note" class="taskNote">{{ item.note }}</span>
             <span v-if="item.elapsed" class="taskTime">{{ item.elapsed }}</span>
           </button>
         </li>
       </ul>
-    </popoverPanel>
-
-    <modalDialog
-      :modelValue="Boolean(selected)"
-      width="min(720px, 92vw)"
-      dialogClass="workDialog"
-      alignCenter
-      destroyOnClose
-      @update:modelValue="(value: boolean) => { if (!value) picked = undefined; }">
-      <template #header="{ titleId, titleClass }">
-        <template v-if="selected">
-          <span class="taskMark" :data-status="selected.status" aria-hidden="true"><component :is="selected.icon" :size="16" /></span>
-          <span :id="titleId" :class="titleClass" :title="taskHint(selected)">{{ selected.title }}</span>
-          <slot name="actions" :task="selected" />
-        </template>
-      </template>
-      <div v-if="selected" class="taskDetail">
+      <div v-else-if="selected" class="taskDetail">
         <div v-if="tasks.length > 1" class="taskSwitch" role="tablist" aria-label="切换任务">
           <button
             v-for="item in tasks"
@@ -97,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-// 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚；点开看清单或详情弹窗。
+// 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚，点开在同一弹窗看全部任务与详情。
 // 本机外部内核与远程 TUI 共用，详情内容由使用方放进 `detail` 插槽，标题栏上的按钮放进 `actions`。
 import { computed, ref, shallowRef, watch, type Component } from "vue";
 import { IconAlertCircle, IconCheck, IconCircle, IconCircleCheckFilled, IconCircleDot, IconCircleMinus, IconTerminal2 } from "@tabler/icons-vue";
@@ -127,7 +133,8 @@ const { components: { modalDialog, popoverPanel } } = useHost();
 
 const shownMax = 2;
 const planOpen = ref(false);
-const listOpen = ref(false);
+const dialogOpen = ref(false);
+const listRef = ref<HTMLElement>();
 const picked = shallowRef<DockTask>();
 
 type StepTone = "done" | "active" | "failed" | "skipped" | "pending";
@@ -170,20 +177,29 @@ const selected = computed(() => {
   return props.tasks.find(item => item.key === target.key)
     ?? props.tasks.find(item => item.icon === target.icon && (item.title === target.title || (start !== "" && start !== target.title && item.title.startsWith(start))));
 });
-watch(selected, item => { if (!item) picked.value = undefined; });
 
 const statusWords: Record<DockTask["status"], string> = { running: "运行中", waiting: "等待中", done: "已完成", error: "失败", stopped: "已停止" };
 function taskHint(item: DockTask): string {
   return [item.title, statusWords[item.status], item.note, item.elapsed].filter(Boolean).join(" · ");
 }
 
-function open(item: DockTask) {
-  listOpen.value = false;
+function open(item?: DockTask) {
+  // 从列表进入详情时复用同一弹窗，重置正文滚动位置，移除列表按钮前收回焦点。
+  if (dialogOpen.value && listRef.value) {
+    listRef.value.scrollIntoView({ block: "start" });
+    listRef.value.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+  }
   picked.value = item;
+  dialogOpen.value = true;
 }
 
-watch(detailClosed, () => { picked.value = undefined; });
-defineExpose({ close: () => { picked.value = undefined; } });
+function close() {
+  dialogOpen.value = false;
+}
+
+watch(() => picked.value ? Boolean(selected.value) : props.tasks.length > 0, available => { if (!available) close(); });
+watch(detailClosed, close);
+defineExpose({ close });
 </script>
 
 <script lang="ts">
@@ -216,8 +232,6 @@ export function closeTaskDetail() {
   > :deep(.popoverTrigger) {
     display: flex;
     min-width: 0;
-
-    &.restSlot { flex-shrink: 0; }
   }
 }
 
@@ -250,6 +264,7 @@ export function closeTaskDetail() {
   }
 
   &.quiet { color: var(--uiTextSecondary); }
+  &.restSlot { flex-shrink: 0; }
 
   .pillName {
     min-width: 0;
@@ -307,12 +322,15 @@ export function closeTaskDetail() {
 
 .planList,
 .taskList {
-  max-height: min(44vh, 320px);
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.planList {
+  max-height: min(44vh, 320px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  list-style: none;
 }
 
 .planItem {
@@ -355,19 +373,24 @@ export function closeTaskDetail() {
 .taskItem {
   display: flex;
   align-items: center;
-  gap: var(--uiSpace8);
+  gap: var(--uiSpace10);
   width: 100%;
   min-width: 0;
-  height: 32px;
-  padding: 0 var(--uiSpace8);
+  min-height: 40px;
+  padding: var(--uiSpace8) var(--uiSpace10);
   border: 0;
-  border-radius: var(--uiRadiusSm);
+  border-radius: var(--uiRadiusControl);
   background: transparent;
   color: var(--uiTextPrimary);
   font: inherit;
-  font-size: var(--uiFontBodySm);
-  text-align: left;
+  font-size: var(--uiFontBody);
+  line-height: var(--uiLineBody);
+  text-align: start;
   cursor: pointer;
+
+  @media (max-width: 640px), (pointer: coarse) {
+    min-height: 44px;
+  }
 
   &:hover { background: var(--uiFillSubtle); }
 
@@ -392,7 +415,7 @@ export function closeTaskDetail() {
 
   .taskTime {
     flex-shrink: 0;
-    margin-left: auto;
+    margin-inline-start: auto;
     color: var(--uiTextTertiary);
     font-size: var(--uiFontCaption);
     font-variant-numeric: tabular-nums;
