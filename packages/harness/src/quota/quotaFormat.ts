@@ -1,6 +1,22 @@
-import type { HarnessAccountQuota, HarnessQuotaBucket, HarnessQuotaGroup } from "@coda/contracts/harnessAcp";
+import type { HarnessAccountQuota, HarnessKernelId, HarnessQuotaBucket, HarnessQuotaGroup } from "@coda/contracts/harnessAcp";
 
+export type QuotaKernel = Exclude<HarnessKernelId, "codacli" | "acp:dsh" | "tui:codex">;
 export type QuotaTone = "normal" | "warning" | "danger" | "muted";
+
+/** 弹层里的一行额度，`percent` 为空表示没读到或未启用。 */
+export interface QuotaRow {
+  label: string;
+  percent: number | null;
+  tone: QuotaTone;
+  value: string;
+  detail: string;
+}
+
+export interface QuotaSection {
+  title: string;
+  description?: string;
+  rows: QuotaRow[];
+}
 
 export interface QuotaPillSummary {
   percent: number;
@@ -23,6 +39,7 @@ const bucketLabelMap: Record<string, string> = {
   "current week (sonnet only)": "每周限额（Sonnet）",
   "current week (opus only)": "每周限额（Opus）",
   "extra usage": "额外用量",
+  "usage credits": "额外用量",
 };
 
 const readableLabelRe = /[\p{L}\p{N}]/u;
@@ -125,6 +142,51 @@ export function formatResetLabel(bucket: HarnessQuotaBucket, nowMs = Date.now())
   return "";
 }
 
+const claudeResetRe = /^resets (?:([a-z]{3})[a-z]* (\d{1,2})(?:,| at)? )?(\d{1,2})(?::(\d{2}))?(am|pm) \((.+)\)$/i;
+const monthKeys = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** 把「Resets Dec 30, 9am (Europe/Paris)」换成时间：读取之后第一次到这个钟点。认不出时返回空。 */
+function claudeResetTime(bucket: HarnessQuotaBucket, fetchedAt: number): string | undefined {
+  const match = claudeResetRe.exec(bucket.resetText ?? "");
+  if (!match) return undefined;
+  const [, month, day, hour, minute, half, timeZone] = match;
+  try {
+    // 该时区的钟面时间，按 UTC 存，便于加减。
+    const wall = (ms: number) => Date.parse(`${new Date(ms).toLocaleString("sv-SE", { timeZone }).replace(" ", "T")}Z`);
+    const today = new Date(wall(fetchedAt));
+    const at = (addYears: number, addDays: number) => {
+      const target = Date.UTC(
+        today.getUTCFullYear() + addYears,
+        month ? monthKeys.indexOf(month.toLowerCase()) : today.getUTCMonth(),
+        (month ? Number(day) : today.getUTCDate()) + addDays,
+        (Number(hour) % 12) + (half?.toLowerCase() === "pm" ? 12 : 0),
+        Number(minute ?? 0),
+      );
+      const guess = target - (wall(target) - target);
+      return target - (wall(guess) - guess);
+    };
+    // 面板只精确到分钟，刚过一分钟内仍算这一次。5 小时窗口最多 5 小时后重置，下一次要更久的就是已经过了（多留一小时给时钟差）。
+    const oldest = fetchedAt - (bucket.window === "5h" ? 18 * 3_600_000 : 60_000);
+    const next = (month ? [at(0, 0), at(1, 0)] : [at(0, -1), at(0, 0), at(0, 1)]).find(time => time > oldest);
+    return next === undefined ? undefined : new Date(next).toISOString();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Claude Code 只给一句重置说明，补上 `resetTime` 后与其他内核用同一种倒计时。 */
+export function withResetTimes(quota: HarnessAccountQuota): HarnessAccountQuota {
+  return {
+    ...quota,
+    groups: quota.groups.map(group => ({
+      ...group,
+      buckets: group.buckets.map(bucket => bucket.resetTime || !bucket.resetText
+        ? bucket
+        : { ...bucket, resetTime: claudeResetTime(bucket, quota.fetchedAt) }),
+    })),
+  };
+}
+
 export function formatFetchedAt(fetchedAt: number, nowMs = Date.now()): string {
   if (!fetchedAt) return "";
   const diffSec = Math.max(0, Math.floor((nowMs - fetchedAt) / 1000));
@@ -177,4 +239,78 @@ export function primaryPillSummary(
     bucketName: formatBucketName(chosen.bucket),
     groupName: formatGroupName(preferred.name),
   };
+}
+
+type QuotaSlot = [label: string, takes: (bucket: HarnessQuotaBucket) => boolean];
+interface QuotaLayoutSection {
+  title: string;
+  pick: (groups: readonly HarnessQuotaGroup[]) => HarnessQuotaGroup | undefined;
+  slots: QuotaSlot[];
+}
+
+const isPerModel = (bucket: HarnessQuotaBucket) => /^current week\s*\((?!all models\))/i.test(bucket.name.trim());
+const fiveHourSlot: QuotaSlot = ["5 小时窗口", bucket => bucket.window === "5h"];
+const windowSlots: QuotaSlot[] = [fiveHourSlot, ["每周限额", bucket => bucket.window === "weekly"]];
+const agyLayout: QuotaLayoutSection[] = [
+  { title: "Gemini 模型", pick: groups => groups.find(group => /gemini/i.test(group.name)), slots: windowSlots },
+  { title: "Claude 与 GPT 模型", pick: groups => groups.find(group => /claude|gpt/i.test(group.name)), slots: windowSlots },
+];
+
+/** 每个内核固定的版式：有哪几行、叫什么、按什么顺序。 */
+const quotaLayouts: Record<QuotaKernel, QuotaLayoutSection[]> = {
+  "acp:agy": agyLayout,
+  "tui:agy": agyLayout,
+  "acp:codex": [{
+    title: "",
+    pick: groups => groups.find(group => /^codex(?: 额度)?$/i.test(group.name)),
+    slots: windowSlots,
+  }],
+  "tui:claudeCode": [{
+    title: "",
+    pick: groups => groups[0],
+    slots: [
+      fiveHourSlot,
+      ["每周限额（全部模型）", bucket => bucket.window === "weekly" && !isPerModel(bucket)],
+      ["每周限额（单个模型）", isPerModel],
+    ],
+  }],
+};
+
+function quotaRow(bucket: HarnessQuotaBucket, nowMs: number): QuotaRow {
+  const percent = remainingPercentOf(bucket);
+  return {
+    label: formatBucketName(bucket),
+    percent,
+    tone: bucketTone(bucket),
+    value: percent === null ? (bucket.disabled ? "未启用" : "—") : `剩余 ${formatPercent(percent)}`,
+    detail: [formatResetLabel(bucket, nowMs), bucket.description].filter(Boolean).join(" · "),
+  };
+}
+
+/**
+ * 把读到的额度填进该内核固定的版式。行名、行数和顺序不随每次结果变，没读到的留空。
+ * 版式里没有的额度（额外用量、Codex 的其他模型）接在后面，样式相同。
+ */
+export function quotaSections(kernel: QuotaKernel, quota: HarnessAccountQuota | null, nowMs: number): QuotaSection[] {
+  const rest = [...(quota?.groups ?? [])];
+  const fixed = quotaLayouts[kernel].map(({ title, pick, slots }) => {
+    const group = pick(rest);
+    if (group) rest.splice(rest.indexOf(group), 1);
+    const buckets = [...(group?.buckets ?? [])];
+    const rows = slots.map(([label, takes]): QuotaRow => {
+      const index = buckets.findIndex(takes);
+      const [bucket] = index < 0 ? [] : buckets.splice(index, 1);
+      return bucket ? quotaRow(bucket, nowMs) : { label, percent: null, tone: "muted", value: "—", detail: "" };
+    });
+    return { title, description: group?.description, rows: [...rows, ...buckets.map(bucket => quotaRow(bucket, nowMs))] };
+  });
+  const others = rest
+    .filter(group => group.buckets.length)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(group => ({
+      title: formatGroupName(group.name),
+      description: group.description,
+      rows: group.buckets.map(bucket => quotaRow(bucket, nowMs)),
+    }));
+  return [...fixed, ...others];
 }

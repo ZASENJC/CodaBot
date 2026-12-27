@@ -267,7 +267,7 @@
 
 ## 7. 文档同步
 
-实施各期时同步：`docs/designSystem.md`（§11.2 导航轨的拖动与右键菜单、新增分屏与分隔条规范）、`docs/moduleBoundaries.md`（宿主接口分区上下文）、`docs/docMap.md` 与 `docs/readme.md` 条目。
+实施各期时同步：`docs/designSystem.md`（§11.2 导航轨的拖动与右键菜单、新增分屏与分隔条规范）、`docs/moduleBoundaries.md`（宿主接口分区上下文）、`docs/docMap.md` 条目。
 
 ---
 

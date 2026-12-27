@@ -101,6 +101,24 @@ pub enum ConvBody {
         #[serde(skip_serializing_if = "Option::is_none")]
         durationMs: Option<u64>,
     },
+    /// 子代理交回的结果（`handback`）或发来的消息（`<agent-message>`）。同一封先排队、后送达，各有一条：
+    /// `arrival` 为 `queued`（刚到，主会话还没读）、`turn`（回合中读到）或 `wake`（叫醒了空闲的主会话）。
+    AgentMessage {
+        /// 来信子代理的 id。
+        from: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        handback: bool,
+        arrival: String,
+        /// CLI 审查没通过时写的警告，要与正文一起完整显示；排队时还不知道审查结论，附注都先放在这里。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
+        /// CLI 写在结果前面的其他附注，例如结果可能转述了别处的内容。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        truncated: bool,
+    },
     /// 排队操作：`enqueue` / `remove` / `dequeue` / `popAll`。
     Queue { op: String, text: String },
 }

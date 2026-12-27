@@ -1,6 +1,6 @@
 # Coda 产品系列与模块架构
 
-> 状态（第三版，D1–D15 已定）：第 1–6 节是现行的产品分类与代码归属规则，新代码按此放置；标为“目标”的内容尚未实现，按第 7 节分阶段推进，进度以第 7 节状态表为准（各立项后续分期见 [`docMap.md`](./docMap.md)）。与 [`AGENTS.md`](../AGENTS.md) 冲突时以 `AGENTS.md` 为准；“现状”与源码不一致时以源码为准并更正本文。
+> 状态（第三版，D1–D15 已定）：第 1–6 节是现行的产品分类与代码归属规则，新代码按此放置；标为“目标”的内容尚未实现，按第 7 节分阶段推进，进度以第 7 节状态表为准（各立项的分期见各自的设计文档，入口在 [`docMap.md`](./docMap.md)）。与 [`AGENTS.md`](../AGENTS.md) 冲突时以 `AGENTS.md` 为准；“现状”与源码不一致时以源码为准并更正本文。
 
 ## 1. 产品系列
 
@@ -82,14 +82,14 @@ flowchart TB
    - 每个模块有两个门控状态：已安装（服务端 `isXInstalled()`、前端 `xInstalled`），以及可用（已安装且开关开启：`isXAvailable()`、`xAvailable`）。
 4. **单一信任根。** 下载的模块包与 Coda 同版本，用桌面更新的同一把 Ed25519 密钥签名。签名 payload 用 `kind` 区分（已有 `workbench`、`harness`、`science`，契约已预留 `news` 对应 `newsHostVersion = 2`，N2 补齐签名包下载链路），不同模块的签名不能互相冒用。不另建信任根，不放宽验签。每个模块有自己的宿主接口版本号，接口不兼容时加一。
 5. **模块之间不互相导入。** 前端模块包只依赖宿主注入的接口（Work 是 `WorkbenchHost`、Harness 是 `HarnessHost`、Science 是 `ScienceHost`、News 是 `NewsHost`），不导入 `apps/*`，也不导入其他模块包。模块之间的联动（如在 Work 工作区里打开 Harness，从 Coda / Science 打开目标工作区，或从 News 跳转目标会话并预填只读调研草稿）由宿主转接，任一方不可用时，联动入口隐藏。
-6. **一份能力实现。** 模块对外提供的能力仍按 `AGENTS.md`“工具化与 MCP”做成工具，由 Coda、内置 Agent 与对外 MCP 共用，不另建 Coda 专用或 MCP 专用实现。
+6. **一份能力实现。** 模块对外提供的能力仍按[工具规则](./rules/tools.md#工具化与-mcp)做成工具，由 Coda、内置 Agent 与对外 MCP 共用，不另建 Coda 专用或 MCP 专用实现。
 7. **不做成模块的部分。** 以下部分都不可关闭或删除：宿主、Coda 对话、账号、设置、插件、记忆、接力，以及 codacli 内核。
 
 ### 3.2 独立 App（D8）
 
 1. **同一套源码，按构建档组装。** 独立 App 与 Coda Bot 共用 Tauri 外壳源码与第 2 节的共用 Rust 核心，按构建档选择链接的产品后端与打包的前端：Coda Bot 链接全部产品后端，产品前端按需下载；独立 App 只链接本产品的后端，本产品前端随包打包。不为独立 App 另写宿主、账号、工具审查或更新实现。
 2. **共用能力。** 账号登录（同一 SSO，沿用三租户规则）、模型网关与离线自定义供应商、工具注册与 `reviewToolCall()` 审查、对外 MCP、插件与更新，都与 Coda Bot 是同一份实现。Coda Bot 独有的能力（Coda 对话与人设、记忆、社交插件、Bot 协作与例行任务）缺省不进独立 App，需要时由该产品立项决定。
-3. **身份与数据。** 每个 App 有自己的应用名、bundle ID、图标与数据目录（位置规则同 `AGENTS.md`“模块边界 · 文件、数据与凭据”中的数据目录条，即 `coda_core::storage::DataRoots::resolve`），设置、会话与凭据各自独立，各自登录。Coda Bot 沿用现有的应用名、bundle ID `local.coda.desktop`、签名与安装位置；独立 App 的 bundle ID 在 7.6 确定，发布后不改。
+3. **身份与数据。** 每个 App 有自己的应用名、bundle ID、图标与数据目录（位置规则同[存储细则](./rules/storage.md#客户端数据)中的数据目录条，即 `coda_core::storage::DataRoots::resolve`），设置、会话与凭据各自独立，各自登录。Coda Bot 沿用现有的应用名、bundle ID `local.coda.desktop`、签名与安装位置；独立 App 的 bundle ID 在 7.6 确定，发布后不改。
 4. **同机共存。** 同一台机器可以同时装 Coda Bot 与独立 App，二者可能打开同一个工程文件夹（工程身份仍是 `.coda.json`）。`coda_core::lease::Leases` 已对含 `.coda.json` 的工程目录经 `.coda/lease.{lock,json}` 跨进程与跨 App 互斥（M6A）；他端接管仍须用户确认。
 5. **更新。** 独立 App 使用同一把更新密钥，签名内容须绑定 App 身份，不同 App 的更新包不能互相冒用。独立 App 使用带产品段的前缀 `stable-<product>-<平台>-<架构>-tauri-*`，由 `coda_core::update::AppTarget` 绑定 App 身份验签；Coda Bot 的现有前缀（`<channel>-<平台>-<架构>-tauri-*`）与清单不变。版本号沿用仓库统一版本。
 6. **平台。** 独立 App 只有桌面版（Windows x64、macOS arm64、Linux x64）。

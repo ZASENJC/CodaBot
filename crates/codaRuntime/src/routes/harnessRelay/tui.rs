@@ -286,6 +286,21 @@ fn messages(entries: &[ConvEntry], live: bool) -> Vec<Value> {
             _ => None,
         })
         .collect();
+    // 子代理的标题：启动它的调用里写明；那次调用不在这一页时取完成通知里引号内的，那里转义过
+    let mut names: std::collections::HashMap<&str, String> = entries
+        .iter()
+        .filter_map(|e| match &e.body {
+            ConvBody::TaskNotification { taskId: Some(id), summary, .. } => {
+                let name = summary.split_once('"')?.1.rsplit_once('"')?.0;
+                Some((id.as_str(), name.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")))
+            }
+            _ => None,
+        })
+        .collect();
+    names.extend(entries.iter().filter_map(|e| match &e.body {
+        ConvBody::ToolUse { toolUseId, input, .. } => Some((*agents.get(toolUseId.as_str())?, input["description"].as_str()?.to_owned())),
+        _ => None,
+    }));
     let mark = |id: &str, title: &str| json!({"id":id,"role":"assistant","text":"","parts":[{"type":"tool","tool":{"title":title,"name":"divider","status":"success"}}]});
     shown(entries)
         .into_iter()
@@ -326,6 +341,20 @@ fn messages(entries: &[ConvEntry], live: bool) -> Vec<Value> {
                 let (title, state) = taskTitle(taskKind, status.as_deref());
                 Some(super::message::step(e.id.clone(), &format!("task:{}", e.id), "task", &title, state, &json!({"description":summary})))
             }
+            ConvBody::AgentMessage { from, handback, arrival, warning, .. } if arrival != "queued" => {
+                let name = names.get(from.as_str()).map(|name| format!("「{name}」")).unwrap_or_default();
+                let mut title = format!("子代理{name}{}", if *handback { "交回了结果" } else { "发来消息" });
+                if let Some(warning) = warning {
+                    title.push_str(&format!("，附有警告：{warning}"));
+                }
+                // 回合中读到的排进步骤，叫醒了会话的另起一行，与桌面一致
+                let step = arrival == "turn" && warning.is_none();
+                let mut row = super::message::step(e.id.clone(), &format!("letter:{}", e.id), if step { "agent" } else { "notice" }, &title, "success", &Value::Null);
+                if !step {
+                    row["parts"][0]["tool"]["notice"] = json!(if warning.is_some() { "warning" } else { "resume" });
+                }
+                Some(row)
+            }
             ConvBody::Notice { text, level } if level != "info" => {
                 Some(json!({"id":e.id,"role":"error","text":text}))
             }
@@ -343,9 +372,9 @@ fn messages(entries: &[ConvEntry], live: bool) -> Vec<Value> {
         .collect()
 }
 
-/// 思考、命令输出与任务通知按条目编号取，其余是工具调用编号。
+/// 思考、命令输出、任务通知与来信按条目编号取，其余是工具调用编号。
 fn entryOf(id: &str) -> Option<&str> {
-    ["thinking:", "output:", "task:"].iter().find_map(|head| id.strip_prefix(head))
+    ["thinking:", "output:", "task:", "letter:"].iter().find_map(|head| id.strip_prefix(head))
 }
 
 /// 工具、思考或命令输出的全文，编号同 `messages` 下发的。
@@ -353,7 +382,8 @@ fn detail(entries: &[ConvEntry], id: &str) -> Value {
     if let Some(entry) = entryOf(id) {
         return match entries.iter().find(|e| e.id == entry).map(|e| &e.body) {
             Some(ConvBody::Thinking { text }) => json!({"thinking":text}),
-            Some(ConvBody::CommandOutput { text }) => super::message::detail(&Value::Null, Some(text), None),
+            Some(ConvBody::CommandOutput { text } | ConvBody::AgentMessage { text, note: None, .. }) => super::message::detail(&Value::Null, Some(text), None),
+            Some(ConvBody::AgentMessage { text, note: Some(note), .. }) => super::message::detail(&Value::Null, Some(&format!("{note}\n\n{text}")), None),
             Some(ConvBody::TaskNotification { summary, result, .. }) => {
                 super::message::detail(&Value::Null, Some(result.as_deref().filter(|r| !r.trim().is_empty()).unwrap_or(summary)), None)
             }
@@ -453,7 +483,7 @@ async fn fill(hub: &Arc<RemoteHub>, conv: &Conv, found: &mut [ConvEntry], id: &s
     for entry in found.iter_mut() {
         let cut = matches!(&entry.body,
             ConvBody::ToolUse { toolUseId, truncated: true, .. } | ConvBody::ToolResult { toolUseId, truncated: true, .. } if toolUseId == id)
-            || (matches!(entry.body, ConvBody::TaskNotification { truncated: true, .. }) && entryOf(id) == Some(entry.id.as_str()));
+            || (matches!(entry.body, ConvBody::TaskNotification { truncated: true, .. } | ConvBody::AgentMessage { truncated: true, .. }) && entryOf(id) == Some(entry.id.as_str()));
         let Some(index) = entry.id.rsplit_once(':').and_then(|(_, n)| n.parse().ok()).filter(|_| cut) else { continue };
         if let Ok(full) = hub.conversationItem(terminal, entry.offset, index).await {
             *entry = full;

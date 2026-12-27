@@ -34,5 +34,5 @@ bun run --cwd packages/musicServer typecheck
 ## 相关文档
 
 - [AGENTS.md · 模块边界](../../AGENTS.md#模块边界)
-- [AGENTS.md · 工程清单与工程位置](../../AGENTS.md#工程清单与工程位置详见-docscrossdevicehandoffmd)
+- [工程清单与工程位置](../../docs/rules/storage.md#工程清单与工程位置)
 - [双端模块边界（`docs/moduleBoundaries.md`）](../../docs/moduleBoundaries.md)

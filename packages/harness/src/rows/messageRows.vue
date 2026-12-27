@@ -6,6 +6,7 @@
     :state="rowState"
     :streaming="busy && msg.id === lastId"
     :turn="turns[index]"
+    :continued="continued[index]"
     :openSteps="isShellOutput(index)"
     :directory="directory"
     :remoteFiles="remoteFiles"
@@ -44,7 +45,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useHost } from "../host";
 import { browserToolsOf, readBrowserSessionHint, type BrowserPreviewTool } from "./browserTools";
 import messageRow, { type MessageRowCapabilities, type MessageRowState } from "./messageRow.vue";
-import { turnPhases, type RowMessage, type TurnMarks } from "./toolMeta";
+import { continuedTurns, turnPhases, type RowMessage, type TurnMarks } from "./toolMeta";
 
 export type { MessageRowCapabilities } from "./messageRow.vue";
 
@@ -96,6 +97,7 @@ function openImagePreview(payload: { src: string; title: string }) {
 
 const lastId = computed(() => props.messages.at(-1)?.id);
 const turns = computed(() => turnPhases(props.messages, props.busy, props.turnMarks));
+const continued = computed(() => continuedTurns(props.messages, props.turnMarks));
 
 const latestNonNoteId = computed(() => {
   for (let i = props.messages.length - 1; i >= 0; i -= 1) {

@@ -1,8 +1,8 @@
 # Coda 功能架构地图
 
-从用户操作查实现。每行按排查顺序给出入口、相关模块和验证场景，链接相邻不一定代表直接调用。场景是验收建议，实际结果以对应提交记录为准。看系统边界用[项目全景](./projectMap.md)，找领域规范用[文档地图](./docMap.md)，追 Runtime 内部依赖用[依赖快照](./codaRuntimeDependencies.md)。
+从用户操作查实现。每行按排查顺序给出入口、相关模块和验证场景，链接相邻不一定代表直接调用。场景是验收建议，实际结果以对应提交记录为准。看系统边界用[项目全景](./projectMap.md)，找领域规范用[文档地图](./docMap.md)，追 Runtime 内部依赖用 `bun run map --deps`。
 
-在已安装工作区依赖的仓库根目录运行以下命令，无需启动客户端。无参数列出功能，多词按交集查询。先用 `bun run map | rg -i harness` 筛标题，再用 `bun run map Harness 未发送草稿` 查入口。路径用正斜线。查 API 时把实例 ID 换成清单中的参数名，产品实际可用范围受编译开关及运行环境限制。
+在已安装工作区依赖的仓库根目录运行以下命令，无需启动客户端。无参数列出功能，多词按交集查询。命中超过 10 项时只列标题，再加一个词就能看到入口，例如 `bun run map Harness 未发送草稿`。路径用正斜线。查 API 时把实例 ID 换成清单中的参数名，产品实际可用范围受编译开关及运行环境限制。
 
 ```sh
 bun run map
@@ -20,10 +20,13 @@ bun run map --tools
 bun run map --crates
 bun run map --packages
 bun run map --section docs/codaDocsCoreDesign.md 3.5
-bun run map --section docs/codaRuntimeDependencies.md model
+bun run map --deps
+bun run map --deps model
 ```
 
 `--section 文档路径 [节号或标题]` 只读取仓库内的 Markdown。省略关键词列出一、二级标题。指定关键词时优先匹配完整标题，再按节号或关键词找标题。唯一命中二级及以下标题时显示正文和子节；命中多个或只有一级标题时仅列位置。支持行首带 `#` 的标题，会跳过围栏代码块里的标题示例。
+
+`--deps [模块]` 从当前源码现算 `crates/codaRuntime/src` 顶层模块的引用。省略模块名给出总览、两两互引和循环，指定模块时列出引用它的模块、它引用的模块与首个位置。只认 `crate::` 路径，不展开宏、相对路径和别名，各平台与特性合并统计。
 
 没有 Bun 或尚未安装依赖时，用 `rg -n -F '文档保存' docs/featureMap.md`，再按命中文件查具体符号。查长文先用 `rg -n '^#{2,3} ' docs/codaDocsCoreDesign.md` 确定范围。
 
@@ -50,7 +53,7 @@ flowchart TD
 
 - **保存问题**先区分普通文本 `PUT /api/workspaces/files/write`、原生文件 `/api/docs/save`、协作空间 `/api/workspace/docs/save` 和模型工具 `docEdit`。工具与原生页面共享会话，入口不同。
 - **断线问题**先区分桌面接力、远程桌面、Harness 远程终端与 ACP 内核。相同的“重连”按钮可能对应不同进程。
-- **入口找不到**时先看产品裁剪，再查[路由清单](../packages/contracts/frontendApi.json)、[原生注册表](../crates/codaRuntime/src/builtinTools/mod.rs)和[包目录](./readme.md)。路由清单仅覆盖登记的前端接口。目录查询按清单读取声明，不推断运行时是否已启用。
+- **入口找不到**时先看产品裁剪，再查[路由清单](../packages/contracts/frontendApi.json)、[原生注册表](../crates/codaRuntime/src/builtinTools/mod.rs)和[包目录](../packages/readme.md)。路由清单仅覆盖登记的前端接口。目录查询按清单读取声明，不推断运行时是否已启用。
 
 [宿主与产品](#宿主与产品) · [对话与内核](#对话与内核) · [工具与扩展](#工具与扩展) · [原生文档](#原生文档) · [Work 与协作](#work-与协作) · [Harness 编程](#harness-编程) · [Science 科研](#science-科研) · [远控与资讯](#远控与资讯) · [共享能力](#共享能力) · [云端与交付](#云端与交付)
 
@@ -58,7 +61,7 @@ flowchart TD
 
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
-| Runtime 模块依赖 反向引用 循环依赖 | [`src/lib.rs`](../crates/codaRuntime/src/lib.rs) → [直接互引](./codaRuntimeDependencies.md#当前依赖边界) | 按模块名定位引用文件，再核对编译特性 | [依赖总览](./codaRuntimeDependencies.md#模块总览) |
+| Runtime 模块依赖 反向引用 循环依赖 | [`src/lib.rs`](../crates/codaRuntime/src/lib.rs) → [`runtimeDeps`](../docs/featureMap.ts) | 先用 `bun run map --deps` 看互引与循环，再加模块名定位引用文件，最后核对编译特性 | [Runtime](../crates/codaRuntime/readme.md) |
 | 桌面启动 Tauri DesktopHost | [`shell/src/main.rs`](../apps/desktop/shell/src/main.rs) → [`shell/src/lib.rs`](../apps/desktop/shell/src/lib.rs) → [`DesktopHost`](../crates/codaRuntime/src/desktop/mod.rs) → [`web/src/main.ts`](../apps/desktop/web/src/main.ts) | 壳装配宿主，WebView 挂载页面。冷启动后切换产品，核对首页与工作目录。 | [developerWhitepaper](./developerWhitepaper.md) |
 | 原生请求与分发 NativeDispatch 路由 | [`lib/host.ts`](../apps/desktop/web/src/lib/host.ts) → [`codaCore/src/gateway.rs`](../crates/codaCore/src/gateway.rs) → [`ControlRoutes`](../crates/codaRuntime/src/routes/mod.rs) → [`NativeDispatch`](../crates/codaRuntime/src/dispatch.rs) | ControlRoutes 先匹配产品和管理接口。命中后由 Control 提供服务，未命中再交 NativeDispatch。 | [developerWhitepaper](./developerWhitepaper.md) |
 | 产品裁剪 模块懒加载 Work Science Harness | [`lib/appProduct.ts`](../apps/desktop/web/src/lib/appProduct.ts) → [`lib/moduleBundleInstalled.ts`](../apps/desktop/web/src/lib/moduleBundleInstalled.ts) → [`lib/docEditorsSource.ts`](../apps/desktop/web/src/lib/docEditorsSource.ts) → [`web/vite.config.ts`](../apps/desktop/web/vite.config.ts) | 区分内置和安装模块。首次导入失败后重试，确认编辑器依赖可用。 | [moduleSplitDesign](./moduleSplitDesign.md) |
@@ -82,7 +85,7 @@ flowchart TD
 | Bot 双向删除 记忆保留 多选 批量管理会话 | [`botRemoveDialog.vue`](../apps/desktop/web/src/components/bot/botRemoveDialog.vue) · [`selectionBar.vue`](../apps/desktop/web/src/components/bot/selectionBar.vue) · [`bot.swift`](../apps/ios/app/bot.swift) · [`sessionCards.swift`](../apps/ios/app/sessionCards.swift) → [`crud.rs`](../crates/codaRuntime/src/routes/bot/crud.rs) · [`delete.rs`](../crates/codaRuntime/src/history/work/delete.rs) | 核对消息范围、侧滑确认与保留选项 | [双向删除](./botContinuity.md#双向删除) |
 | Bot 登录完成状态与历史归属 | [`desktopAccount.rs`](../crates/codaCore/src/desktopAccount.rs) → [`account.rs`](../crates/codaRuntime/src/routes/account.rs) → [`account.vue`](../apps/desktop/web/src/components/settings/panels/account.vue) · [`settings.swift`](../apps/ios/app/settings.swift) | 区分等待浏览器和本机处理 | [登录处理](./botContinuity.md#登录处理) |
 | Bot 存量对话 缺失附件 补传 | [`bots.rs`](../crates/codaRuntime/src/desktop/reads/bots.rs) → [`store.rs`](../crates/codaRuntime/src/continuity/store.rs) → [`merge.rs`](../crates/codaRuntime/src/continuity/merge.rs) | 核对旧会话、原件状态与接收端摘要 | [存量对话与附件](./botContinuity.md#存量对话与附件) |
-| iOS 工具调用 状态提示 合并次数 展开参数 返回结果 JSON 格式化 折叠动画 快速置底 | [`Line.history`、`ToolStatusCell`](../apps/ios/app/conversation.swift) | 相同普通调用连续成功合并计次，点按展开逐次详情，翻看历史时可回到最新消息 | [消息正文与复制](./iosNativeDesign.md#消息正文与复制) |
+| iOS 工具调用 状态提示 合并次数 展开参数 返回结果 JSON 格式化 折叠动画 快速置底 | [`Line`](../apps/ios/app/conversation.swift) → [`MessageCardCell`](../apps/ios/app/messageCard.swift) | 相同普通调用连续成功合并计次，点按展开逐次详情，翻看历史时可回到最新消息 | [消息正文与复制](./iosNativeDesign.md#消息正文与复制) |
 | iOS 切换电脑 断开连接 草稿保护 | [`DevicePage`](../apps/ios/app/application.swift) → [`hasUnsentDraft`](../apps/ios/app/bot.swift) | 重选原电脑保留输入，换机前检查其他会话、附件及在途发送 | [离线与手动断开](./botContinuity.md#离线和手动断开) |
 | Bot 主工作机 离线 手动断开 重连 解绑 | [`connection/mod.rs`](../crates/codaRuntime/src/routes/connection/mod.rs) → [`application.swift`](../apps/ios/app/application.swift) → [`companion.rs`](../crates/codaRuntime/src/mobile/companion.rs) | 核对本机账号、绑定目标与主动断开记录 | [离线和手动断开](./botContinuity.md#离线和手动断开) |
 | Bot 主工作机 对话合并 可信设备 | [`botContinuity.swift`](../apps/ios/app/botContinuity.swift) → [`companion.rs`](../crates/codaRuntime/src/mobile/companion.rs) → [`bot.rs`](../crates/codaRuntime/src/routes/harnessRelay/bot.rs) → [`merge.rs`](../crates/codaRuntime/src/continuity/merge.rs) | [切换账号与接力权限](./botContinuity.md#切换账号与接力权限)、撤销、同一角色接续、离线增量和删除冲突 | [对话同步](./botContinuity.md) |

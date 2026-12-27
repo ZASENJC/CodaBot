@@ -1,6 +1,6 @@
 # 远程桌面媒体与显示器升级
 
-已随 [0.2.9 整合](./integration029.md) 进入 `dev`，待跨平台实测。适用于 Coda Bot 桌面构建档，沿用[远控总设计](./remoteDesktopDesign.md)的鉴权、会话、许可和媒体隔离边界。本设计细化 RD3 和 RD5 的五项工作。开发分支为 `plan/remoteDesktopMedia`，每阶段以独立提交交付，不在该分支改版本。
+状态：已随 [0.2.9 整合](./integration029.md) 进入 `dev`，跨平台实测待完成。适用于 Coda Bot 桌面构建档，沿用[远控总设计](./remoteDesktopDesign.md)的鉴权、会话、许可和媒体隔离边界。本设计细化 RD3 和 RD5 的五项工作。开发分支为 `plan/remoteDesktopMedia`，每阶段以独立提交交付，不在该分支改版本。
 
 ## 1. 基线和边界
 

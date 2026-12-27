@@ -1,6 +1,6 @@
 # 多用户后端
 
-`apps/lite/server` 提供线上 Web 所需的登录会话、Coda Cloud 轻量对话与持久媒体任务、R2 生成产物存储、用户设置以及跨端接力浏览器入口，作为服务端 OIDC 机密客户端（BFF）接入外部身份认证服务（接入边界见 [`AGENTS.md`](../AGENTS.md#在线身份与模型网关接入边界)），前端由 `apps/desktop/web` 的 Web 模式（`build/webWorkbench`，仅保留 Coda Cloud 与接力入口，不打包工作台与 Harness；旧 `apps/lite/web` 已移除）提供。所有在线模型生成统一经 `/v1` 模型网关调用，不向浏览器或客户端暴露上游凭据。
+`apps/lite/server` 提供线上 Web 所需的登录会话、Coda Cloud 轻量对话与持久媒体任务、R2 生成产物存储、用户设置以及跨端接力浏览器入口，作为服务端 OIDC 机密客户端（BFF）接入外部身份认证服务（接入边界见[在线身份与模型网关](./rules/identity.md)），前端由 `apps/desktop/web` 的 Web 模式（`build/webWorkbench`，仅保留 Coda Cloud 与接力入口，不打包工作台与 Harness；旧 `apps/lite/web` 已移除）提供。所有在线模型生成统一经 `/v1` 模型网关调用，不向浏览器或客户端暴露上游凭据。
 
 ## 启动与配置
 
@@ -125,7 +125,7 @@ Web 工作台首页只对已知的 `build/webWorkbench/index.html` 放开 dotfil
 
 ## 身份与数据
 
-身份、积分与模型权益全部由独立三租户 SSO 服务负责（接入边界见 [`AGENTS.md`](../AGENTS.md#在线身份与模型网关接入边界)）。工作台服务端作为 OIDC 机密客户端经 `apps/lite/server/src/utils/cloud/identity.ts` 登录，浏览器只持有工作台自己的 HttpOnly Cookie，不接触 SSO 令牌；项目、素材、任务查询都限定已认证用户，素材以不透明 ID 访问，不返回服务器绝对路径。
+身份、积分与模型权益全部由独立三租户 SSO 服务负责（接入边界见[在线身份与模型网关](./rules/identity.md)）。工作台服务端作为 OIDC 机密客户端经 `apps/lite/server/src/utils/cloud/identity.ts` 登录，浏览器只持有工作台自己的 HttpOnly Cookie，不接触 SSO 令牌；项目、素材、任务查询都限定已认证用户，素材以不透明 ID 访问，不返回服务器绝对路径。
 
 ### 网页跨标签页会话与预期身份
 

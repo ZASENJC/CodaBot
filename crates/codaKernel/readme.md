@@ -48,3 +48,8 @@ Tauri 主进程通过本 crate 链接 codacli 的 `coda::EmbeddedEngine`。`Carg
 Bot、Work、团队、News 与手机本机对话使用 codacli。Harness 与 Science 单聊改用[外部内核](../../docs/externalKernelDesign.md)，以前的 Coda 会话只读。自定义模型与 Magpie 模型按目录声明的 `vision` 处理图片。账号模型沿用网关调用，由上游判断能否接收图片。用户消息与工具结果中的图片每张估算为 1200 token。宿主（`crates/codaRuntime/src/context/attachment.rs`）按 C3 历史中的引用读取附件、缩放图片，并按预算卸载较早的图片，保存 `codaImageOffload` 供续聊时使用。内联图片上限 20 MiB，模型请求总上限 32 MiB。
 
 宿主负责旧 pi 会话的无损转换、设备来源核对与权限审查。转换成功后，历史中的分段系统提示和工具声明留作归档，发给模型的是本轮提示词与有效工具。压缩摘要使用 `<summary>` 包装。旧会话的转换、只读条件与安装版验证见[产品路线第 7.4 节](../../docs/productFamily.md#74-m4替换-pi)。
+
+已知限制：
+
+- Chat Completions 请求不回传模型上一轮的思考内容（`reasoning_content`）。要求回传的思考模型（如 DeepSeek 思考模式、Kimi K2 Thinking）在工具调用后的续轮可能返回 400。各供应商要求不一，有的反而拒绝回传，须先用真实接口核实，再按模型开关。
+- 模型调用了本轮没有声明的工具名时整轮失败，不会把错误交回模型重试。检查在 [store.rs](./src/store.rs)（`UNDECLARED_TOOL`）和 codacli 的 `embedded/turn.rs`（`INVALID_TOOL_CALL`）两处，修改须先改内核。

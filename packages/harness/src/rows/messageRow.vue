@@ -107,6 +107,7 @@
           <component
             :is="trajectoryGraph"
             v-if="block.kind === 'process' && trajectoryGraph"
+            class="convSteps"
             :steps="block.trajectorySteps"
             :summary="block.trajectorySummary"
             :initialExpandedStepKeys="openSteps ? block.trajectorySteps.map(step => step.key) : undefined">
@@ -126,6 +127,7 @@
                     :localFiles="!remoteFiles" />
                   <template v-else>{{ block.items[index]!.text }}</template>
                 </div>
+                <letterBody v-else-if="block.items[index]!.kind === 'notice' && block.items[index]!.notice.letter" :notice="block.items[index]!.notice" :directory="directory" :remoteFiles="remoteFiles" />
                 <pre v-else-if="block.items[index]!.kind === 'notice'" class="convNoticeDetail" tabindex="0" aria-label="钩子的输出">{{ block.items[index]!.notice.detail }}</pre>
                 <toolStep
                   v-else
@@ -192,6 +194,8 @@
                   :notice="block.items[0]!.notice"
                   :live="turn === 'live'"
                   :open="!state.closedTools[block.items[0]!.key]"
+                  :directory="directory"
+                  :remoteFiles="remoteFiles"
                   @toggle="toggle(state.closedTools, block.items[0]!.key)" />
                 <toolStep
                   v-else
@@ -225,6 +229,8 @@
                     :notice="step.notice"
                     :live="turn === 'live'"
                     :open="state.openBlocks[step.key]"
+                    :directory="directory"
+                    :remoteFiles="remoteFiles"
                     @toggle="toggle(state.openBlocks, step.key)" />
                   <toolStep
                     v-else
@@ -241,7 +247,7 @@
 
           <!-- 正文与内置内核同一个 Markdown 渲染（表格、有序列表、代码高亮、工作区文件链接）；
                外部内核会读不可信的远端内容，远程图片只显示为链接，不自动下载进工程（防经图片网址外传数据） -->
-          <div v-else-if="block.kind === 'text'" class="convProse" :class="{ plain: !messageMarkdown }">
+          <div v-else-if="block.kind === 'text'" class="convProse" :class="[block.tone, { plain: !messageMarkdown }]">
             <component :is="messageMarkdown" v-if="messageMarkdown" :content="block.text" :streaming="block.live" :directory="directory" :remoteImages="false" :localFiles="!remoteFiles" />
             <template v-else>{{ block.text }}</template>
           </div>
@@ -260,6 +266,8 @@
             :notice="block.notice"
             :live="turn === 'live'"
             :open="state.openBlocks[block.key]"
+            :directory="directory"
+            :remoteFiles="remoteFiles"
             @toggle="toggle(state.openBlocks, block.key)" />
 
           <!-- 助手直接返回的富媒体（图片 / 音频）与资源链接 -->
@@ -349,6 +357,7 @@
 import { computed, inject } from "vue";
 import { IconAlertCircle, IconArrowBackUp, IconAtom, IconChevronRight, IconCircleCheck, IconCopy, IconCornerDownRight, IconExternalLink, IconGitFork, IconHistory, IconMail, IconPaperclip, IconPencil, IconTrash } from "@tabler/icons-vue";
 import { useHost } from "../host";
+import letterBody from "./letterBody.vue";
 import noticeRow from "./noticeRow.vue";
 import planCard from "./planCard.vue";
 import toolStep from "./toolStep.vue";
@@ -384,6 +393,8 @@ const props = defineProps<{
   streaming: boolean;
   /** 所在回合的状态：还没有结果的步骤与子代理据此算进行中或已停止。 */
   turn?: TurnPhase;
+  /** 说完之后内核又自己接着做了，用来分清边做边说与回答。 */
+  continued?: boolean;
   /** 步骤一出现就展开。 */
   openSteps?: boolean;
   directory?: string;
@@ -475,6 +486,7 @@ const blocks = computed<AcpBlock[]>(() => {
   const out = buildAcpBlocks(msg, props.streaming, {
     directory: props.directory,
     turn: props.turn,
+    continued: props.continued,
     browserToolIds: hidden,
     formatRunningTool: tool => classifyToolStatus(tool).text,
     taskOf: subagentSlot?.taskOf,
@@ -761,7 +773,6 @@ button.convAttachChip {
   @include rail;
   min-width: 0;
   padding: var(--uiSpace2) 0 var(--uiSpace4) var(--uiSpace12);
-  color: var(--uiTextSecondary);
   font-size: var(--uiFontBodySm);
   line-height: var(--uiLineBodySm);
   overflow-wrap: anywhere;
@@ -780,7 +791,6 @@ button.convAttachChip {
 .convProcessSingleThinking {
   min-width: 0;
   padding: var(--uiSpace2) 0 var(--uiSpace4) var(--uiSpace6);
-  color: var(--uiTextSecondary);
   font-size: var(--uiFontBodySm);
   line-height: var(--uiLineBodySm);
   overflow-wrap: anywhere;
@@ -796,9 +806,45 @@ button.convAttachChip {
   font-size: var(--uiFontBodySm);
   line-height: var(--uiLineBodySm);
   overflow-wrap: anywhere;
+  transition: color var(--uiDurationFast) var(--uiEaseStandard), background-color var(--uiDurationFast) var(--uiEaseStandard);
 
   &.plain { white-space: pre-wrap; }
+
+  // 回答垫一块浅底，和前后的步骤隔开；分成几段的连成一块。
+  &.answer {
+    margin-block: var(--uiSpace8);
+    padding: var(--uiSpace12) var(--uiSpace16);
+    border-radius: var(--uiRadiusMd);
+    background: var(--uiFillSubtle);
+
+    &:first-child { margin-top: 0; }
+    &:last-child { margin-bottom: 0; }
+
+    &:has(+ .answer) {
+      margin-bottom: 0;
+      padding-bottom: 0;
+      border-end-start-radius: 0;
+      border-end-end-radius: 0;
+    }
+
+    & + .answer {
+      margin-top: calc(-1 * var(--uiSpace6));
+      border-start-start-radius: 0;
+      border-start-end-radius: 0;
+    }
+  }
 }
+
+// 过程里的文字（边做边说的话、思考正文、步骤行）比回答暗一档；Markdown 渲染自带主文字色，让它跟随外层。
+.convProse.aside,
+.convThinkingText,
+.convProcessSingleThinking {
+  color: var(--uiTextSecondary);
+
+  :deep(.markdownChunk) { color: inherit; }
+}
+
+.convSteps :deep(.stepEntry:not(.thinking)) { color: var(--uiTextSecondary); }
 
 // CC 会话记录的分界（压缩、清空换文件）、提示与打断：一行小字，分界两侧带细线。
 .convNote {

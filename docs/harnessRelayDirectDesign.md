@@ -1,6 +1,6 @@
 # iOS Harness 接力直达与新建会话立项设计
 
-> 状态：决策已确认（2026-12-15），按第 5 节分期实施。适用于原生 iOS / iPadOS 与作为主工作机的桌面宿主。现有设备授权、控制权和接口分工见 [iOS 设计 §6.4 与 §7](./iosNativeDesign.md#64-harness)，桌面会话与内核见[外部内核](./harnessAcpDesign.md)、[远程终端会话视图](./harnessTermViewDesign.md)和 [Harness 规则](./rules/harness.md)。
+> 状态：HD1–HD5、2026-12-26 的桌面功能对齐和终端页重写（HD-D14）均已合入 `dev`，在模拟器走查过，真机与 Windows 验收待完成，明细见第 7 节。适用于原生 iOS / iPadOS 与作为主工作机的桌面宿主。现有设备授权、控制权和接口分工见 [iOS 设计 §6.4 与 §7](./iosNativeDesign.md#64-harness)，桌面会话与内核见[外部内核](./harnessAcpDesign.md)、[远程终端会话视图](./harnessTermViewDesign.md)和 [Harness 规则](./rules/harness.md)。
 >
 > 2026-12-26 起 Harness 不再有 Coda 内核。第 3、4 节已按现状改写，第 2、7 节是当时的记录；手机上的内核、旧会话与 Science 单聊见[外部内核设计 §7](./externalKernelDesign.md#7-手机)。
 

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 用户操作、符号或文件 | `bun run map 文档保存`、`bun run map AcpHub` | 排查顺序、源码入口、验证场景 |
 | 先筛领域 | `bun run map \| rg -i harness` | 先列匹配标题，再以两三个词缩小范围 |
-| Runtime 影响范围 | `bun run map --section docs/codaRuntimeDependencies.md context` | 显式引用该模块的上游、它依赖的下游及源码位置 |
+| Runtime 影响范围 | `bun run map --deps context` | 引用该模块的上游、它引用的下游及源码位置 |
 | 前端请求 | `bun run map --routes /api/docs/save` | 登记的方法、路径模板和 Rust 来源文件 |
 | 原生工具组 | `bun run map --tools documents` | 插件注册位置和条件编译标记 |
 | Rust 模块 | `bun run map --crates coda-docs` | 包与本地依赖声明，可同时看到引用它的包 |
@@ -32,6 +32,9 @@ flowchart TB
     domains["产品服务"]
     kernel["codaKernel 与 codacli"]
     docs["文档会话与子进程"]
+    external["本机内核层：Codex / agy / dsh"]
+    broker["宿主工具与审查"]
+    localBot["手机内置内核"]
     media["远控管理器与媒体进程"]
   end
   subgraph cloud["线上服务"]
@@ -47,20 +50,22 @@ flowchart TB
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
   phone -->|本机允许的端点| routes
-  ios -->|本机 Bot| localBot["手机内置内核"]
+  ios -->|本机 Bot| localBot
   localBot -->|在线请求| model
   ios -->|设备接力| relay
   ios -.->|签名请求与历史同步| relay
   routes --> turn
   routes --> domains
   turn -->|内置回合| kernel
-  turn -->|电脑单聊| external["Codex / agy"]
-  external -->|授权后查询与操作| broker["宿主回合工具与审查"]
+  turn -->|"电脑单聊，限 Codex / agy"| external
+  domains -->|Harness 与 Science 单聊| external
+  external -->|授权后查询与操作| broker
   broker --> domains
   turn -->|文档工具| docs
   domains --> docs
   domains --> media
   domains -->|按产品同步| sync
+  domains -->|"Harness 远程，经 SSH"| vps["远程 VPS：终端、文件与 Git"]
   kernel -->|在线请求| model
   lite --> model
 ```
@@ -75,7 +80,8 @@ flowchart TB
 | 桌面连接另一台电脑 | 本机网关按执行设备转发，远端持有工程与会话 | [连接路由](../crates/codaRuntime/src/routes/connection)、[跨设备交接](./crossDeviceHandoff.md) |
 | Android 本机 | 手机网关托管页面和手机专用接口，部分请求进入共享路由 | [移动网关](../crates/codaRuntime/src/mobile/gateway.rs)、[平台桥](../crates/codaMobile/readme.md) |
 | iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
-| iOS 电脑执行 | 切到电脑 Bot 后由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
+| iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
+| Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |
 | 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../apps/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
 | 线上 Web | Lite 提供页面和云端接口，云端请求没有桌面本机工程目录 | [Lite](../apps/lite/readme.md)、[云端说明](./cloudRuntime.md) |
 
@@ -170,11 +176,11 @@ sequenceDiagram
 | Bot 查看 Harness 工程 | [模块工具](../crates/codaRuntime/src/registry/operations/harness.rs) | [工程过滤与分页](../crates/codaRuntime/src/routes/harnessGit/project.rs) → [原生 Git](../crates/codaRuntime/src/routes/harnessGit.rs) |
 | 工具可见但无法调用 | [工具目录](../crates/codaRuntime/src/registry/tools.rs) | [审批](../crates/codaRuntime/src/approval/mod.rs) → [工具执行](../crates/codaRuntime/src/driver/tools.rs) |
 
-[单聊与群聊同步](./botContinuity.md)只在两端保存历史。[索引与提交](../crates/codaRuntime/src/continuity/store.rs)、[版本合并](../crates/codaRuntime/src/continuity/merge.rs)、[分块与回执](../crates/codaRuntime/src/continuity/transfer.rs)由手机协调。单聊切换与回忆见[本地内核立项](./botLocalKernelsDesign.md)。继续深入可查[内核适配](../crates/codaKernel/readme.md)、[记忆与上下文](./memoryAndContext.md)和 [Runtime 依赖快照](./codaRuntimeDependencies.md)。跨层箭头表示排查顺序，精确函数签名与调用关系以当前源码为准。
+[单聊与群聊同步](./botContinuity.md)只在两端保存历史。[索引与提交](../crates/codaRuntime/src/continuity/store.rs)、[版本合并](../crates/codaRuntime/src/continuity/merge.rs)、[分块与回执](../crates/codaRuntime/src/continuity/transfer.rs)由手机协调。单聊切换与回忆见[本地内核立项](./botLocalKernelsDesign.md)。继续深入可查[内核适配](../crates/codaKernel/readme.md)和[记忆与上下文](./memoryAndContext.md)。跨层箭头表示排查顺序，精确函数签名与调用关系以当前源码为准。
 
 ### Runtime 引用关系
 
-上图描述请求和事件。修改 Rust 接口时，从[依赖总览](./codaRuntimeDependencies.md#模块总览)反查调用方。[当前互引](./codaRuntimeDependencies.md#当前依赖边界)涉及对话同步、桌面与路由、工具与操作绑定。分层按强连通分量计算，同层模块也可能互相依赖。
+上图描述请求和事件。修改 Rust 接口时，用 `bun run map --deps 模块名` 反查调用方和它的下游。不带模块名时列出当前的两两互引和循环。结果只反映源码里的引用，不代表运行时递归或 Cargo 包循环。
 
 ## 产品和状态归属
 

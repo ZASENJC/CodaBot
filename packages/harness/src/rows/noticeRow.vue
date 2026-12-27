@@ -1,15 +1,16 @@
 <template>
-  <div class="noticeRow" :class="[notice.kind, { divider, wraps }]" :data-tone="tone" data-quote-skip="1">
-    <div class="noticeLine">
-      <component :is="notice.detail ? 'button' : 'div'" v-bind="headAttrs" class="noticeHead" @click="notice.detail && emit('toggle')">
+  <div class="noticeRow" :class="[notice.kind, { divider, wraps, letter: notice.letter }]" :data-tone="tone" :data-quote-skip="notice.letter ? undefined : '1'">
+    <div class="noticeLine" data-quote-skip="1">
+      <component :is="foldable ? 'button' : 'div'" v-bind="headAttrs" class="noticeHead" @click="foldable && emit('toggle')">
         <span v-if="running" class="rowPulse" aria-hidden="true" />
         <component :is="icon" v-else-if="!divider" class="noticeIcon" :size="15" aria-hidden="true" />
         <span class="noticeText" :class="{ shimmer: running }">{{ notice.text }}</span>
-        <icon-chevron-right v-if="notice.detail" class="rowChevron" :class="{ open }" :size="14" aria-hidden="true" />
+        <icon-chevron-right v-if="foldable" class="rowChevron" :class="{ open }" :size="14" aria-hidden="true" />
       </component>
       <actionButton v-if="action" variant="secondary" class="noticeAction" :loading="acting" @click="act">{{ action.label }}</actionButton>
     </div>
-    <pre v-if="open && notice.detail" class="noticeDetail" tabindex="0" aria-label="详细内容">{{ notice.detail }}</pre>
+    <letterBody v-if="notice.letter && (open || !foldable)" :notice="notice" :directory="directory" :remoteFiles="remoteFiles" />
+    <pre v-else-if="open && notice.detail && !notice.letter" class="noticeDetail" tabindex="0" aria-label="详细内容">{{ notice.detail }}</pre>
   </div>
 </template>
 
@@ -21,12 +22,16 @@ import { IconAlertCircle, IconAlertTriangle, IconChevronRight, IconEye, IconPlay
 import type { AcpNotice } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
 import { kernelRowSlotKey } from "./kernelRowSlot";
+import letterBody from "./letterBody.vue";
+import type { RowNotice } from "./toolMeta";
 
 const props = defineProps<{
-  notice: AcpNotice;
+  notice: RowNotice;
   open?: boolean;
   /** 所在回合还在进行：不在进行的提示不再显示成执行中。 */
   live?: boolean;
+  directory?: string;
+  remoteFiles?: boolean;
 }>();
 const emit = defineEmits<{ toggle: [] }>();
 
@@ -59,7 +64,9 @@ const tone = computed(() => {
 });
 /** 原因要看全，不截成一行。 */
 const wraps = computed(() => Boolean(tone.value));
-const headAttrs = computed(() => (props.notice.detail ? { type: "button", "aria-expanded": Boolean(props.open) } : { role: "note" }));
+/** 带警告的来信一直展开，不能收起。 */
+const foldable = computed(() => Boolean(props.notice.detail) && !(props.notice.letter && props.notice.kind === "warning"));
+const headAttrs = computed(() => (foldable.value ? { type: "button", "aria-expanded": Boolean(props.open) } : { role: "note" }));
 const action = computed(() => slot?.noticeAction(props.notice));
 
 async function act() {
@@ -140,6 +147,9 @@ async function act() {
 .noticeRow[data-tone="warning"] .noticeIcon { color: var(--uiWarningIcon); }
 
 .noticeAction { flex-shrink: 0; }
+
+// 来信的分界总在一条消息的头上，离上一条的操作行远一点。
+.letter.divider { margin-top: var(--uiSpace6); }
 
 // 分界：小字居中，两侧细线，与远程终端会话里的压缩分界一致。
 .divider .noticeLine {
