@@ -43,8 +43,8 @@ pub(crate) const tokenPrefix: &str = "coda_brt_";
 const tokenEnv: &str = "CODA_BROWSER_TOKEN";
 /// ACP 注入的 MCP 服务器名。
 const serverName: &str = "coda-browser";
-/// 内存态 ACP 授权上限，避免异常重试导致无限增长。
-const maxGrants: usize = 64;
+/// 内存态 ACP 授权上限，避免异常重试导致无限增长。空闲时从内核卸下的会话也留着授权，要按打开过的会话数留足。
+const maxGrants: usize = 512;
 
 struct BrowserGrant {
     grantId: String,

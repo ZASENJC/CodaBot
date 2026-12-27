@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 use tokio_util::sync::CancellationToken;
 
-/// 同时有效的授权上限，避免异常重试导致无限增长。
-const maxGrants: usize = 192;
+/// 同时有效的授权上限，避免异常重试导致无限增长。空闲时从内核卸下的会话也留着授权，要按打开过的会话数留足。
+const maxGrants: usize = 1536;
 
 pub(crate) struct Grant<T> {
     pub id: String,

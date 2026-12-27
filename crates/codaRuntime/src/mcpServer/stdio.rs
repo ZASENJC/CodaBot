@@ -54,8 +54,9 @@ const connectTimeout: Duration = Duration::from_secs(30);
 const httpConnectTimeout: Duration = Duration::from_secs(15);
 const callTimeout: Duration = Duration::from_secs(30 * 60);
 const closeTimeout: Duration = Duration::from_secs(2);
-/// 先答复了的调用这么久没有来取，就取消。
+/// 先答复了的调用这么久没有来取：没做完的取消，做完的结果再留 [`finishedLimit`]。
 const unclaimedLimit: Duration = Duration::from_secs(120);
+const finishedLimit: Duration = Duration::from_secs(30 * 60);
 const waitTool: &str = "waitForResult";
 
 enum CliAction {
@@ -738,12 +739,17 @@ impl BridgeHandler {
         let id = uuid::Uuid::new_v4().simple().to_string();
         self.waiting.lock().insert(id.clone(), call);
         let text = format!(
-            "还没有完成，编号 {id}。可能在等主人处理授权卡，也可能还在执行。不要重复提交同样的操作，马上用 {waitTool} 带上这个编号继续等；{} 秒内没有来取就会取消。",
+            "还没有完成，编号 {id}。可能在等主人处理授权卡，也可能还在执行。不要重复提交同样的操作，马上用 {waitTool} 带上这个编号继续等；{} 秒内没有来取，还没做完的就会取消。",
             unclaimedLimit.as_secs()
         );
         let waiting = self.waiting.clone();
         tokio::spawn(async move {
             tokio::time::sleep(unclaimedLimit).await;
+            // 模型可能正忙着同一步里的另一条长命令：已经做完的留着，别让它以为没做而重来一遍。
+            let finished = waiting.lock().get(&id).is_some_and(|call| call.task.is_finished());
+            if finished {
+                tokio::time::sleep(finishedLimit).await;
+            }
             waiting.lock().remove(&id);
         });
         CallToolResult::success(vec![ContentBlock::text(text)])
