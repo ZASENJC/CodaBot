@@ -9,6 +9,13 @@ use crate::parts::{activityOf, clip, finishTask, headline};
 const taskLimit: usize = 100;
 const stopTimeout: Duration = Duration::from_secs(5);
 
+/// 改一个线程之后各回合的权限；正在跑的那一轮不受影响。
+pub(super) async fn updatePolicy(conn: &AcpConnection, threadId: &str, preset: &str) -> Result<Value, JsonRpcError> {
+    let (_, approval, sandbox) = presetToCodexPolicy(preset);
+    let params = json!({ "threadId": threadId, "approvalPolicy": approval, "sandboxPolicy": sandbox });
+    conn.request("thread/settings/update", params, Some(rpcTimeout)).await
+}
+
 impl SessionState {
     pub(super) fn agentsOpen(&self) -> bool {
         self.tasks.iter().any(|task| task.kind == AcpTaskKind::Agent && task.status.open())
@@ -17,6 +24,12 @@ impl SessionState {
     /// 没有进行中的回合，但子代理或后台命令还在跑。
     pub(super) fn inBackground(&self) -> bool {
         !self.running && self.tasks.iter().any(|task| task.status.open())
+    }
+
+    /// 主会话还在后台跑的命令。
+    fn openJobs(&self) -> Vec<String> {
+        let open = self.tasks.iter().filter(|task| task.kind == AcpTaskKind::Job && task.status.open());
+        open.map(|task| task.id.clone()).collect()
     }
 
     fn addTask(&mut self, task: AcpTask) {
@@ -111,7 +124,7 @@ impl CodexHub {
 
     /// 登记一个子代理线程，已登记过的只补信息。
     fn registerAgent(self: &Arc<Self>, conn: &Arc<AcpConnection>, sessionId: &str, threadId: &str, fill: impl FnOnce(&mut AcpTask)) {
-        let fresh = {
+        let (fresh, preset) = {
             let mut sessions = self.sessions.lock();
             let Some(sess) = sessions.get_mut(sessionId) else { return };
             if !sess.tasks.iter().any(|task| task.id == threadId) {
@@ -119,16 +132,22 @@ impl CodexHub {
             }
             let fresh = !sess.agents.contains_key(threadId);
             sess.agents.entry(threadId.to_owned()).or_default();
-            fresh
+            // 它的权限随分派它的回合来；回合中途改过权限的，要另外改成现在的。
+            (fresh, (sess.turnPreset != sess.preset).then(|| sess.preset.clone()))
         };
         self.touchTask(sessionId, threadId, fill);
         if !fresh {
             return;
         }
-        // 名字与类型只在线程信息里有。
         let (hub, conn) = (self.clone(), conn.clone());
         let (sessionId, threadId) = (sessionId.to_owned(), threadId.to_owned());
         tokio::spawn(async move {
+            if let Some(preset) = preset
+                && let Err(error) = updatePolicy(&conn, &threadId, &preset).await
+            {
+                tracing::warn!(code = error.code, "新派的 Codex 子代理没有换成会话现在的权限");
+            }
+            // 名字与类型只在线程信息里有。
             let params = json!({ "threadId": threadId, "includeTurns": false });
             let Ok(found) = conn.request("thread/read", params, Some(rpcTimeout)).await else { return };
             let thread = &found["thread"];
@@ -370,14 +389,24 @@ impl CodexHub {
         self.closeTask(sessionId, threadId);
     }
 
+    /// 退出完全访问时结束各线程留在后台的命令：它们是按完全访问起的，改了权限也约束不到。
+    /// 做完的子代理留下的命令不在任务清单里，所以每个线程都清一遍；已经退出的线程会报错，不用管。
+    pub(super) async fn clearTerminals(&self, conn: &AcpConnection, sessionId: &str, threads: impl Iterator<Item = &String>) {
+        for threadId in threads {
+            let _ = conn.request("thread/backgroundTerminals/clean", json!({ "threadId": threadId }), Some(stopTimeout)).await;
+        }
+        let jobs = self.sessions.lock().get(sessionId).map(SessionState::openJobs).unwrap_or_default();
+        for id in jobs {
+            self.closeTask(sessionId, &id);
+        }
+    }
+
     /// 结束主会话留在后台的命令。
     pub(super) async fn stopJobs(&self, sessionId: &str) -> Result<(), AcpError> {
         let (conn, threadId, jobs) = {
             let sessions = self.sessions.lock();
             let Some(sess) = sessions.get(sessionId) else { return Ok(()) };
-            let open = sess.tasks.iter().filter(|task| task.kind == AcpTaskKind::Job && task.status.open());
-            let jobs: Vec<String> = open.map(|task| task.id.clone()).collect();
-            (sess.conn.clone().filter(|conn| !conn.isClosed()), sess.threadId.clone(), jobs)
+            (sess.conn.clone().filter(|conn| !conn.isClosed()), sess.threadId.clone(), sess.openJobs())
         };
         let (Some(conn), Some(threadId)) = (conn, threadId) else { return Ok(()) };
         if jobs.is_empty() {

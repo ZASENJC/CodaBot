@@ -355,7 +355,7 @@ impl CodexHub {
         let (route, modelId) = decodeModelValue(&modelValue)
             .ok_or_else(|| AcpError::bad("ACP_CONFIG_FAILED", "请先选择一个可用的模型"))?;
         let lane = if isCodaRoute(&route) { Lane::Coda } else { Lane::Native };
-        let conn = self.modelConnection(lane, &directory, &modelId).await?;
+        let conn = self.modelConnection(sid, lane, &directory, &modelId).await?;
         let id = self.bindThread(sid, &conn, lane, &modelId).await?;
         Ok((conn, id))
     }

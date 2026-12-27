@@ -46,6 +46,8 @@ const codaTools = /^mcp__coda-(remote|workspace|browser|memory|science)__/
 const readTools = new Map([['read', 'file_path'], ['read_image', 'file_path'], ['glob', 'path'], ['grep', 'path'], ['working_directory', 'cd']])
 // 会让会话以后自己接着干的工具：'every' 时不能用，否则等它醒来时，来信期间的限制已经撤了。
 const laterTools = new Set(['create_goal', 'update_goal', 'schedule_create', 'schedule_edit'])
+// 每种沙箱模式可以申请的更宽模式。
+const widerModes = { 'read-only': ['workspace-write', 'danger-full-access'], 'workspace-write': ['danger-full-access'] }
 // 只在 'every' 时先问。
 const outwardTools = new Set(['web_fetch', 'web_search', 'skill', 'subagent', 'subagent_fork', 'send_message', 'read_mcp_resource'])
 
@@ -692,10 +694,27 @@ export function apply(ctx, config) {
   const jobsBefore = new Map() // 'every' 的会话 id -> 开始时就在跑的后台任务
   const roots = new Map() // 子代理会话 id -> 最上层会话 id
 
+  // 所属的最上层会话。续用子代理时 dsh 只恢复它自己，登记里会缺中间几级，归属以 dsh 核对过的为准。
+  function rootOf(agent) {
+    const id = String(agent.session.header.id)
+    if (agent.session.header.origin !== 'subagent') return id
+    try {
+      roots.set(id, String(service('subagents').rootOf(agent).session.header.id))
+    } catch {
+      // 正在卸下：沿用创建时登记的
+    }
+    return roots.get(id) ?? id
+  }
+
   // 子代理跟随最上层会话。它没有自己的授权通道，需要确认的调用由 dsh 直接拒绝。
-  const levelOf = (session) => {
-    const id = String(session.header.id)
-    return confirms.get(roots.get(id) ?? id)
+  const levelOf = (agent) => confirms.get(rootOf(agent))
+
+  // 子代理把分派时的沙箱记在自己身上：主人之后调低了权限，它先跟着降下来再执行。
+  function followRoot(agent) {
+    const top = service('sessions')?.get(rootOf(agent))
+    if (!top || top === agent.session) return
+    const [limit, mode] = [top, agent.session].map((session) => service('sandboxPolicy')?.resolve({ session })?.mode)
+    if (widerModes[limit]?.includes(mode)) agent.session.append('sandbox/mode', { mode: limit })
   }
 
   const membersOf = (id) => [id, ...[...roots.keys()].filter((child) => roots.get(child) === id)]
@@ -728,14 +747,15 @@ export function apply(ctx, config) {
   async function needsOwner(exec) {
     const session = exec.agent?.session
     if (!session) return confirms.size > 0
-    const level = levelOf(session)
+    followRoot(exec.agent)
+    const level = levelOf(exec.agent)
     if (!level || quietTools.has(exec.name) || codaTools.test(exec.name)) return false
     const args = exec.arguments ?? {}
     if (exec.name === 'bash' || exec.name === 'write' || exec.name === 'edit') {
       const mode = service('fs')?.sandboxMode === undefined ? undefined : service('sandboxPolicy')?.resolve({ session })?.mode
       if (mode === undefined) return true
-      // 申请更宽的沙箱时工具自己会问；只读沙箱会拦下写文件。
-      if (args.sandbox_permissions !== undefined && args.sandbox_permissions !== mode) return false
+      // 申请更宽的沙箱时工具自己会问；申请同样或更窄的，dsh 会按当前沙箱直接执行，照常先问。只读沙箱会拦下写文件。
+      if (widerModes[mode]?.includes(args.sandbox_permissions)) return false
       return exec.name === 'bash' || mode !== 'read-only'
     }
     if (readTools.has(exec.name)) return level === 'every' && !(await insideWorkspace(exec, args[readTools.get(exec.name)]))
@@ -952,6 +972,14 @@ export function apply(ctx, config) {
         // 监听失败不影响会话
       }
     })
+    // 续用的子代理开始干活前先认准归属，进度才报得到最上层会话。
+    ctx.on('agent/status', ({ agent, status }) => {
+      try {
+        if (status === 'running') rootOf(agent)
+      } catch {
+        // 监听失败不影响会话
+      }
+    })
     // 实时生成分片：dsh 在生成循环里同步调用，这里只排队，绝不抛错、不做耗时工作。
     ctx.on('agent/assistant-stream', (payload) => {
       try {
@@ -975,8 +1003,8 @@ export function apply(ctx, config) {
 
   // 会话能力挂不上时只少这些功能，模型照常可用。
   try {
-    const rootOf = (id) => roots.get(id) ?? id
-    methods = { ...mountSession(ctx, { signal: life.signal, service, report, rootOf, request, randomId, messageOf }), ...methods }
+    const rootById = (id) => roots.get(id) ?? id
+    methods = { ...mountSession(ctx, { signal: life.signal, service, report, rootOf: rootById, request, randomId, messageOf }), ...methods }
   } catch (error) {
     warn(`挂载会话能力失败：${messageOf(error)}`)
   }
@@ -985,7 +1013,7 @@ export function apply(ctx, config) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
     if (decision.kind !== 'allow') return decision
-    if (laterTools.has(exec.name) && exec.agent && levelOf(exec.agent.session) === 'every') {
+    if (laterTools.has(exec.name) && exec.agent && levelOf(exec.agent) === 'every') {
       return { kind: 'deny', reason: 'goals and schedules cannot be set while handling a message from the remote terminal' }
     }
     if (!(await needsOwner(exec).catch(() => true))) return decision

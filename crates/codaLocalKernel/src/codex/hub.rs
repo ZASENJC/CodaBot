@@ -6,6 +6,7 @@ mod actions;
 mod agents;
 mod items;
 
+use agents::updatePolicy;
 use super::binary::{
     CodexProbe, buildCodaLaunchSpec, buildNativeLaunchSpec, probeCodex, resolveCodexBinary,
 };
@@ -250,6 +251,8 @@ struct SessionState {
     modelValue: String,
     effortValue: String,
     preset: String,
+    /// 最近一个回合开始时的权限。回合中途改了权限，它也还按这个跑完。
+    turnPreset: String,
     /// 正在处理远端来信，权限固定为逐项确认。
     held: Option<AskHold>,
     skills: Arc<[CodexSkill]>,
@@ -319,6 +322,7 @@ impl SessionState {
             conn: None,
             modelValue: String::new(),
             effortValue: String::new(),
+            turnPreset: preset.clone(),
             preset,
             held: None,
             skills: Arc::default(),
@@ -355,6 +359,12 @@ impl SessionState {
         self.goal.as_ref().is_some_and(|goal| goal.status == "active")
     }
 
+    /// 重新载入后要沿用的权限预设；完全访问不沿用。
+    fn keptPreset(&self) -> Option<String> {
+        let preset = self.held.as_ref().map_or(&self.preset, |hold| &hold.previous);
+        (preset != fullAccessPreset).then(|| preset.clone())
+    }
+
     /// 没有任何正在进行的事，可以先从内核里卸下。
     fn settled(&self) -> bool {
         let busy = self.running || self.starting || self.inBackground() || self.goalActive() || !self.commands.is_empty();
@@ -363,6 +373,7 @@ impl SessionState {
 
     /// 准备开始一个新回合。
     fn resetTurn(&mut self) {
+        self.turnPreset.clone_from(&self.preset);
         self.stopReason = None;
         self.pendingTurnError = None;
         self.stoppedTurn = None;
@@ -953,7 +964,13 @@ impl CodexHub {
 
     /// 取得能跑这个模型的连接。模型是进程启动后才加进账号的，就换一个新进程，会话随后在上面接回；
     /// 有别的会话正在用时先不换，按后备参数跑。
-    async fn modelConnection(self: &Arc<Self>, lane: Lane, directory: &str, modelId: &str) -> Result<Arc<AcpConnection>, AcpError> {
+    async fn modelConnection(
+        self: &Arc<Self>,
+        sessionId: &str,
+        lane: Lane,
+        directory: &str,
+        modelId: &str,
+    ) -> Result<Arc<AcpConnection>, AcpError> {
         if lane == Lane::Coda {
             let key = (lane, workspaceKey(directory));
             let stale = {
@@ -961,8 +978,10 @@ impl CodexHub {
                 let entry = conns.get(&key).filter(|entry| !entry.models.is_empty() && !entry.models.contains(modelId));
                 let busy = entry.is_some_and(|entry| {
                     self.sessions.lock().values().any(|sess| {
-                        sess.conn.as_ref().is_some_and(|conn| Arc::ptr_eq(conn, &entry.conn))
-                            && (sess.running || sess.goalActive() || sess.inBackground())
+                        // 别的会话正在启动，可能还没记下连接。
+                        let starting = sess.starting && sess.sessionId != sessionId && workspaceKey(&sess.directory) == key.1;
+                        let bound = sess.conn.as_ref().is_some_and(|conn| Arc::ptr_eq(conn, &entry.conn));
+                        starting || bound && (sess.running || sess.goalActive() || sess.inBackground())
                     })
                 });
                 if entry.is_some() && !busy { conns.remove(&key) } else { None }
@@ -1501,7 +1520,9 @@ impl CodexHub {
         let targetConn = self.ensureConnection(lane, Some(&dirStr)).await?;
         let tainted = self.isSessionTainted(sessionId);
         let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted);
-        let preset = self.initialPreset(scope);
+        // 开着的会话因内核进程退出或换新而重新载入：用它自己的权限，不套用之后在别的会话里选的。
+        let kept = self.sessions.lock().get(sessionId).filter(|_| !scope.isScience()).and_then(SessionState::keptPreset);
+        let preset = kept.unwrap_or_else(|| self.initialPreset(scope));
         let (sandbox, approvalPolicy, _) = presetToCodexPolicy(&preset);
         let mut resumeParams = json!({
             "threadId": threadId,
@@ -1721,40 +1742,50 @@ impl CodexHub {
                 return Ok(());
             }
             sess.conn.clone().zip(sess.threadId.clone()).map(|(conn, id)| {
-                (conn, id, sess.goalActive(), sess.preset == fullAccessPreset && (sess.running || sess.inBackground()))
+                let working = sess.running || sess.inBackground();
+                (conn, id, sess.goalActive(), sess.preset.clone(), working)
             })
         };
-        let Some((conn, id, goalActive, revokeRunning)) = binding else {
+        let Some((conn, id, goalActive, current, working)) = binding else {
             return Ok(());
         };
         if conn.isClosed() {
             return Ok(());
         }
-        if goalActive || revokeRunning {
+        let leavingFull = current == fullAccessPreset;
+        if goalActive || (leavingFull && working) {
             self.cancelSession(sid).await?;
         }
-        let (_, approval, sandbox) = presetToCodexPolicy(preset);
         // 子代理做完后线程还在，模型可以接着用：权限一起改，漏掉一个就不算切好。
         let agents: Vec<_> = self.sessions.lock().get(sid).map(|sess| sess.agents.keys().cloned().collect()).unwrap_or_default();
+        if leavingFull {
+            self.clearTerminals(&conn, sid, agents.iter().chain([&id])).await;
+        }
+        let mut changed = Vec::new();
+        let mut failure = None;
         for thread in agents.iter().chain([&id]) {
-            let result = conn.request(
-                "thread/settings/update",
-                json!({ "threadId": thread, "approvalPolicy": approval, "sandboxPolicy": sandbox }),
-                Some(rpcTimeout),
-            ).await;
-            match result {
-                Ok(_) => {}
+            match updatePolicy(&conn, thread, preset).await {
+                Ok(_) => changed.push(thread),
                 // 未提供此方法的旧版本也不能经本面板启动原生目标，普通回合仍逐次传递权限。
                 Err(e) if e.code == -32601 && !goalActive && agents.is_empty() => return Ok(()),
-                Err(e) if e.code == -32601 && !agents.is_empty() => {
-                    return Err(AcpError::conflict("ACP_CONFIG_FAILED", "这个版本的 Codex 不能调整子代理的权限，请更新 Codex，或换一个新会话"));
-                }
                 // 已经从内核里退出的子代理用不了了。
                 Err(e) if *thread != id && e.message.starts_with("thread not found") => {}
-                Err(e) => return Err(mapRpcError("ACP_CONFIG_FAILED", e)),
+                Err(e) if e.code == -32601 && !agents.is_empty() => {
+                    failure = Some(AcpError::conflict("ACP_CONFIG_FAILED", "这个版本的 Codex 不能调整子代理的权限，请更新 Codex，或换一个新会话"));
+                    break;
+                }
+                Err(e) => {
+                    failure = Some(mapRpcError("ACP_CONFIG_FAILED", e));
+                    break;
+                }
             }
         }
-        Ok(())
+        let Some(failure) = failure else { return Ok(()) };
+        // 没切成时会话还是原来的权限，已经改掉的也改回去。
+        for thread in changed {
+            let _ = updatePolicy(&conn, thread, &current).await;
+        }
+        Err(failure)
     }
 
     pub async fn setConfigOption(
@@ -2281,7 +2312,7 @@ impl CodexHub {
         let (mut inputBlocks, displayAttachments) =
             buildCodexInputs(&dirStr, &req.text, &req.attachments)?;
 
-        let conn = self.modelConnection(targetLane, &dirStr, &modelId).await?;
+        let conn = self.modelConnection(sessionId, targetLane, &dirStr, &modelId).await?;
         // Bot 没有技能面板，只在实际输入以 $技能 开头时解析当前目录。
         if self.botLane.is_some() && trimmedText.starts_with('$') {
             let available = loadSkills(&conn, &dirStr, false).await;
