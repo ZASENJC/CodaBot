@@ -685,7 +685,7 @@ impl CodexHub {
 
     async fn stopTask(self: &Arc<Self>, sid: &str, id: &str) -> Result<KernelActionResult, AcpError> {
         let (conn, thread) = self.liveThread(sid)?;
-        let turn = self.sessions.lock().get(sid).and_then(|sess| sess.agents.get(id).cloned());
+        let turn = self.sessions.lock().get(sid).and_then(|sess| sess.agents.get(id).map(|agent| agent.turnId.clone()));
         if let Some(turn) = turn {
             let turn = turn.ok_or_else(|| AcpError::conflict("ACP_TURN_RUNNING", "这个子代理已经停下"))?;
             self.cancelPending(|_, asker| asker == id);

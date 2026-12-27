@@ -28,8 +28,8 @@
 | `app/attachments.swift`、`app/attachmentStrip.swift`、`app/voiceClip.swift` | 系统照片与文件选择、草稿附件预览与移除、长按空输入区转写和电脑单聊的[原声录制](../../docs/iosNativeDesign.md#录制原声) |
 | `app/work.swift`、`app/harness.swift`、`app/terminal.swift`、`app/science.swift`、`app/news.swift` | 电脑接力界面，程序与项目在电脑执行 |
 | [外部内核提问页](./app/elicitForm.swift) | 表单提问的解析、校验与提交，规则同[桌面提问卡](../../packages/harness/src/acp/acpElicitForm.ts) |
-| `app/harnessTui.swift`、`app/harnessInput.swift` | Harness 远程 TUI 会话页，与对话页共用的附件、命令、计划与任务输入栏 |
-| [本机内核操作](./app/harnessKernel.swift) | `dsh` 与 Codex 共用的操作、目标、计划、子代理与后台任务；显示哪些由电脑随会话给出 |
+| `app/harnessTui.swift`、`app/harnessInput.swift` | Harness 远程 TUI 会话页，与对话页共用的附件、命令、计划与任务输入栏。远程 Claude Code 和 Antigravity 工作中也可切换[已识别的权限模式](../../docs/harnessRelayDirectDesign.md#界面) |
+| [本机内核操作](./app/harnessKernel.swift) | `dsh` 与 Codex 共用的操作、目标、计划、子代理与后台任务，显示哪些由电脑随会话给出。运行中从[对话页](./app/harness.swift)的标题或盾牌按钮切换[会话权限](../../docs/harnessRelayDirectDesign.md#界面) |
 | `buildRust.sh`、`src/bin/iosRelease.rs` | Xcode 构建阶段、iOS 本地构建与签名导出 |
 
 [应用图标](./app/appIcon.icon/icon.json)使用 Icon Composer，图层来自[品牌矢量标识](../../brand/logo/mark/logoMark.svg)。外观见[原生界面](../../docs/designSystem.md#133-原生-ios-与-ipados)。

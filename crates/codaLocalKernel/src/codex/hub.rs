@@ -6,7 +6,7 @@ mod actions;
 mod agents;
 mod items;
 
-use agents::updatePolicy;
+use agents::{AgentThread, updatePolicy};
 use super::binary::{
     CodexProbe, buildCodaLaunchSpec, buildNativeLaunchSpec, probeCodex, resolveCodexBinary,
 };
@@ -237,8 +237,8 @@ struct SessionState {
     goal: Option<AcpGoal>,
     /// 子代理与转到后台的命令，先到的在前。
     tasks: Vec<AcpTask>,
-    /// 子代理线程 → 它进行中的回合。
-    agents: HashMap<String, Option<String>>,
+    /// 子代理即使已经交回结果，仍可能被主会话再次唤醒。
+    agents: HashMap<String, AgentThread>,
     /// 子代理正在改的文件，授权卡用它显示改动。
     agentEdits: HashMap<String, AcpToolCall>,
     /// 还没结束的命令 → 启动后是否已经过了一轮模型请求。
@@ -1479,7 +1479,7 @@ impl CodexHub {
             }
             Some((current, false)) if current != scope => {
                 let preset = self.initialPreset(scope);
-                self.syncPreset(sessionId, &preset).await?;
+                self.syncPreset(sessionId, &preset, preset == askPreset).await?;
                 if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
                     sess.scope = scope;
                     sess.preset = preset;
@@ -1713,7 +1713,7 @@ impl CodexHub {
             self.pauseGoal(sessionId, "user").await?;
         }
         // 退订后线程还会在内核里留一会儿，先收紧权限：很快又打开时不能沿用宽松的旧权限。
-        let _ = self.syncPreset(sessionId, askPreset).await;
+        let _ = self.syncPreset(sessionId, askPreset, false).await;
         self.abandonTurn(sessionId);
         let removed = self.sessions.lock().remove(sessionId);
         let persistedTid = removed.as_ref().and_then(|s| s.threadId.clone());
@@ -1753,7 +1753,7 @@ impl CodexHub {
 
     /// 由权限切换和目标启动共用的会话锁保护。原生自动回合不经过 startTurn，
     /// 必须先暂停并中断旧权限回合，再确认 CLI 已更新后续回合的沙盒。
-    async fn syncPreset(self: &Arc<Self>, sid: &str, preset: &str) -> Result<(), AcpError> {
+    async fn syncPreset(self: &Arc<Self>, sid: &str, preset: &str, requireAsk: bool) -> Result<(), AcpError> {
         // 空闲时卸下的会话先接回来：它的子代理线程可能还在内核里，权限要一起改。
         let apart = self.sessions.lock().get(sid).is_some_and(|sess| sess.parked && sess.preset != preset && !sess.agents.is_empty());
         if apart {
@@ -1781,8 +1781,11 @@ impl CodexHub {
         let leavingFull = current == fullAccessPreset;
         if goalActive || (leavingFull && working) {
             self.cancelSession(sid).await?;
+            if self.sessions.lock().get(sid).is_some_and(SessionState::hasAgentTurn) {
+                return Err(AcpError::conflict("ACP_TURN_RUNNING", "仍有子代理在运行，权限未切换"));
+            }
         }
-        // 子代理做完后线程还在，模型可以接着用：权限一起改，漏掉一个就不算切好。
+        // 中断和清理适用于所有线程。只有接受直接输入的子代理才允许单独改设置。
         let agents: Vec<_> = self.sessions.lock().get(sid).map(|sess| sess.agents.keys().cloned().collect()).unwrap_or_default();
         if leavingFull {
             self.clearTerminals(&conn, sid, agents.iter().chain([&id])).await;
@@ -1790,12 +1793,22 @@ impl CodexHub {
         let mut changed = Vec::new();
         let mut failure = None;
         for thread in agents.iter().chain([&id]) {
-            match updatePolicy(&conn, thread, preset).await {
-                Ok(_) => changed.push(thread),
+            let result = if thread == &id {
+                updatePolicy(&conn, thread, preset).await.map(|_| true)
+            } else {
+                self.updateAgentPolicy(&conn, sid, thread, preset).await
+            };
+            match result {
+                Ok(true) => changed.push(thread),
+                // 联调来信和 Science 的逐项确认是启动前提，不能把沿用旧权限的线程当作已经收紧。
+                Ok(false) if requireAsk && self.sessions.lock().get(sid)
+                    .and_then(|sess| sess.agents.get(thread)).is_some_and(|agent| agent.exceeds(askPreset)) => {
+                    failure = Some(AcpError::conflict("ACP_PERMISSION_FIXED", "Codex 无法将已有子代理改为逐项确认，请使用新会话"));
+                    break;
+                }
+                Ok(false) => {}
                 // 未提供此方法的旧版本也不能经本面板启动原生目标，普通回合仍逐次传递权限。
                 Err(e) if e.code == -32601 && !goalActive && agents.is_empty() => return Ok(()),
-                // 已经从内核里退出的子代理用不了了。
-                Err(e) if *thread != id && e.message.starts_with("thread not found") => {}
                 Err(e) if e.code == -32601 && !agents.is_empty() => {
                     failure = Some(AcpError::conflict("ACP_CONFIG_FAILED", "这个版本的 Codex 不能调整子代理的权限，请更新 Codex，或换一个新会话"));
                     break;
@@ -1831,7 +1844,7 @@ impl CodexHub {
                 let working = sess.running || sess.starting || sess.goalActive() || sess.agentsOpen();
                 sess.scope.requireOwnerChoice(AskHold::engaged(sess.held.as_ref(), working))?;
             }
-            self.syncPreset(sessionId, value).await?;
+            self.syncPreset(sessionId, value, false).await?;
             if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
                 // 主人自己选过，就不再恢复来信之前的权限。
                 sess.held = None;
@@ -1911,7 +1924,7 @@ impl CodexHub {
 
     /// 切换权限预设并告诉页面。调用方持有该会话的加载锁。
     async fn switchPreset(self: &Arc<Self>, sessionId: &str, preset: &str) -> Result<Vec<AcpConfigOption>, AcpError> {
-        self.syncPreset(sessionId, preset).await?;
+        self.syncPreset(sessionId, preset, preset == askPreset).await?;
         if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
             sess.preset = preset.to_owned();
         }

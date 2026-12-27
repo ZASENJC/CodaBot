@@ -52,6 +52,8 @@
 - 工程列表：每行显示工程名、最近活动时间和进行中标记。顶栏右侧有终端按钮（远程主机与终端）。
 - 工程页：会话行显示内核 Logo、标题和时间。进行中显示转圈，等人处理时显示提醒点。顶栏右侧依次是 Git 变更和新建（加号）。
 - 对话页：标题副标题显示「内核 · 模型 · 强度」，控制状态只用一个图标表示。远程 TUI 会话的顶栏另有终端切换按钮。
+- 电脑本机的 Codex、`dsh` 和 `agy` 回合进行中，点标题或输入栏的盾牌按钮可切换内核提供的会话权限模式。完全访问仍需确认。模型、强度和 `agy` 的进程选项等回合结束后再改。
+- 远程 Claude Code 和 Antigravity 工作中也可从相同入口切换已识别的权限模式。终端有对话框时先作答，电脑在按键前核对画面，并从页脚确认切换结果。远程 Codex 仍在原始终端中操作。
 - 文案遵守[原生界面](./designSystem.md#133-原生-ios-与-ipados)的规则：只写状态和动作，靠图标与控件状态引导。
 
 ## 4. 接口
@@ -65,7 +67,7 @@
 | `catalog` | Observe | 远程 TUI：模型别名与强度档。ACP 的目录随预建会话的快照返回 |
 | `create` | Device | 扩展输入 `kernel`、`model`、`effort`、`hostId`、`cwd`。ACP 预建会话并返回配置项。远程 TUI 返回草稿标识，首条 `prompt` 时才真正创建 |
 | `discard` | Device | 关闭未发过消息的 ACP 预建会话 |
-| `config` | Holder | `{configId, value}` 写入任一 ACP 会话配置项（模型、强度、模式等），`{settings: {sandbox?, fullAccess?}}` 改内核启动参数并把会话接回新进程，远程 TUI 为 `{model?, effort?}`（`switchModel`）。保留旧的 `model` 兼容旧手机 |
+| `config` | Holder | `{configId, value}` 写入任一 ACP 会话配置项（模型、强度、模式等），`{settings: {sandbox?, fullAccess?}}` 改内核启动参数并把会话接回新进程，远程 TUI 为 `{model?, effort?}`（`switchModel`）或 `{mode}`（`Shift+Tab`）。保留旧的 `model` 兼容旧手机 |
 | `prompt` | Holder | 扩展 `attachments`、`command`。远程 TUI 走 compose |
 | `upload` | Holder | 分块上传附件，大小与类型上限与桌面相同 |
 | `rename` / `archive` / `remove` | Device | 会话管理。`remove` 对远程 TUI 只删索引，不结束终端 |
@@ -128,7 +130,7 @@
 - 控制权与原始终端共用 `terminal:<id>`，电脑在中栏发送或敲键时照常收回。实时层由 `RemoteHub::liveNow` 提供最近一次推送，后来的订阅者先拿到当前画面。
 - iOS 侧：
   - 新建窗口分「本机 / 远程」。远程模式选主机和目录，内核可选 Claude Code、Codex 或 Antigravity。模型目录在这台主机上没见过选择器时用缺省列表，切换后记下选择器列出的选项，规则同桌面。
-  - 远程会话页的标题菜单可改思考强度、权限模式（仅 Claude Code）和模型，右上角能打开这个会话的原始终端。
+  - 远程 Claude Code 和 Antigravity 会话页的标题菜单可改思考强度、权限模式和模型，右上角能打开这个会话的原始终端。
   - 信任目录、登录和引导类对话框只能在终端里处理。会话已结束时，发送会先续接，等 CLI 空闲后再发出这条消息。
 - 已验：`cargo clippy -p coda-runtime` 无新增告警。未验：Swift 编译与真机。
 

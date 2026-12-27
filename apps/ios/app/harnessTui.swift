@@ -27,8 +27,8 @@ enum TuiModels {
         Choice(value: "Claude Opus 5.5", label: "Claude Opus 5.5", detail: "复杂任务与深度推理"),
         Choice(value: "Claude Sonnet 5.5", label: "Claude Sonnet 5.5", detail: "日常编码均衡高效")
     ]
-    private static let modeLabels = ["default": "逐项确认", "acceptEdits": "自动接受编辑", "plan": "计划模式",
-                                     "bypassPermissions": "跳过确认", "auto": "自动模式"]
+    fileprivate static let modeLabels = ["default": "逐项确认", "acceptEdits": "自动接受编辑", "plan": "计划模式",
+                                         "bypassPermissions": "跳过确认", "auto": "自动模式"]
 
     private static func key(_ api: API, _ hostId: String, _ kernel: HarnessKernel) -> String {
         "coda.harness.tuiModels." + (api.device ?? "") + "." + hostId + "." + kernel.adapter
@@ -221,7 +221,7 @@ final class TuiPage: ConversationPage {
             pageSpinner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8)
         ])
         prepareHeading(heading, in: self) { [weak self] in
-            guard let self, canWrite, !busy, !resuming else { return [] }
+            guard let self else { return [] }
             return try await modelActions()
         }
         handBack = UIBarButtonItem(title: "交还", primaryAction: touchAction(.stop) { [weak self] _ in self?.control.release() })
@@ -427,7 +427,11 @@ final class TuiPage: ConversationPage {
             setStatus(busy ? "正在执行…" : "", .running)
         }
         modelButton.isHidden = kernel == .tuiCodex
-        showModel(model, title: TuiModels.label(model, kernel: kernel).nilIfEmpty ?? "默认模型")
+        if busy, canSwitchMode {
+            showModel("", title: "会话权限", symbol: "checkmark.shield")
+        } else {
+            showModel(model, title: TuiModels.label(model, kernel: kernel).nilIfEmpty ?? "默认模型")
+        }
         tasks = view.rows("tasks")
         background = (view["background"] as? [String]) ?? []
         suggestion = view.text("suggestion")
@@ -555,9 +559,16 @@ final class TuiPage: ConversationPage {
 
     override var conversationContext: String { "\(connection)" }
 
+    private var canSwitchMode: Bool {
+        (kernel == .claudeCode || kernel == .tuiAgy) && connected && !ended && !terminalId.isEmpty
+            && !dialogOpen && (agentState == "idle" || agentState == "working") && TuiModels.modeLabels[mode] != nil
+    }
+    override var canOpenModelMenu: Bool {
+        canWrite && !resuming && !configuring && kernel != .tuiCodex && (!busy || canSwitchMode)
+    }
+
     override func updateActions() {
         super.updateActions()
-        if configuring || resuming { modelButton.isEnabled = false }
         terminalItem?.isEnabled = canWrite && !resuming
         input?.setEnabled(canWrite && !waiting && !resuming)
     }
@@ -571,13 +582,13 @@ final class TuiPage: ConversationPage {
         card.flag("terminalOnly") ? "请在终端里处理" : card.flag("panel") ? "选项、按键与输入" : super.questionRestriction(card)
     }
 
-    /// 模型按钮与标题菜单：思考强度、权限模式（Claude Code）与模型，都只改本会话。
+    /// 模型按钮与标题菜单共用。远端工作中只允许调整权限模式。
     override func modelActions() async throws -> [UIMenuElement] {
-        guard canWrite, !busy, !resuming, kernel != .tuiCodex else { return [] }
+        guard canOpenModelMenu else { return [] }
         let context = conversationContext
         var settings: [UIMenuElement] = []
         let levels = TuiModels.efforts(model, kernel: kernel)
-        if !levels.isEmpty {
+        if !busy, !levels.isEmpty {
             let current = effort
             settings.append(UIMenu(title: "思考强度", subtitle: HarnessEffort.label(current), image: icon("brain"), options: .singleSelection,
                                    children: levels.map { level in
@@ -587,18 +598,19 @@ final class TuiPage: ConversationPage {
                                        }
                                    }))
         }
-        if kernel != .tuiCodex, !mode.isEmpty, !ended {
+        if canSwitchMode {
             var modes = ["default", "acceptEdits", "plan", "auto"]
             if !modes.contains(mode) { modes.append(mode) }
             let current = mode
             settings.append(UIMenu(title: "权限模式", subtitle: TuiModels.modeLabel(current), image: icon("checkmark.shield"),
                                    options: .singleSelection, children: modes.map { item in
                                        touchAction(.selection, title: TuiModels.modeLabel(item), state: item == current ? .on : .off) { [weak self] _ in
-                                           guard let self, context == conversationContext, item != current else { return }
+                                           guard let self, context == conversationContext, mode == current, item != current else { return }
                                            configure(["mode": item])
                                        }
                                    }))
         }
+        if busy { return settings }
         var menu: [UIMenuElement] = settings.isEmpty ? [] : [UIMenu(options: .displayInline, children: settings)]
         var choices = TuiModels.choices(api, hostId: hostId, kernel: kernel)
         if kernel == .tuiAgy { choices.removeAll { TuiModels.isDefault($0.value) } }
@@ -630,13 +642,15 @@ final class TuiPage: ConversationPage {
     }
 
     private func configure(_ input: Record) {
+        guard canOpenModelMenu else { return }
+        let isMode = input["mode"] != nil
+        guard isMode ? canSwitchMode : !busy else { return }
         if ended {
-            if canWrite, !busy, !resuming { chooseNext(input) }
+            chooseNext(input)
             return
         }
         nextLaunch = nil
         let context = conversationContext
-        guard canWrite, !busy, !ended, !configuring else { return }
         configuring = true
         setStatus("正在切换…", .running)
         updateActions()
@@ -649,8 +663,15 @@ final class TuiPage: ConversationPage {
                 if connected, let view = (context == conversationContext ? outcome : nil) ?? held { apply(view) }
                 updateActions()
             }
+            guard context == conversationContext else { return }
             let view = try await control.send(.config, input)
-            outcome = view
+            if isMode, var latest = held, view.text("movedTo").isEmpty {
+                // 切模式时终端仍在输出，只把页脚确认的结果合进最新画面。
+                latest["mode"] = view.object("outcome")["mode"] ?? view["mode"]
+                outcome = latest
+            } else {
+                outcome = view
+            }
             if let lines = view.object("outcome")["models"] as? [String] {
                 TuiModels.remember(lines, api: api, hostId: hostId, kernel: kernel)
             }

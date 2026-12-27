@@ -779,6 +779,9 @@
                         </button>
                       </div>
                       <p v-if="!modeOption || !features.modes" class="acpOptionFoot acpOptionFootAlone">由 {{ vendorLabel }} 决定：没有可切换的权限预设，工具权限按它自己的规则与授权卡执行。</p>
+                      <p v-else-if="isCodex && (busy || goal?.status === 'active')" class="acpOptionFoot">
+                        {{ goal?.status === 'active' ? "切换会暂停目标并停止当前任务。" : fullAccess ? "退出完全访问会停止当前任务。" : "新权限从下一轮生效，当前任务沿用原权限。" }}
+                      </p>
                     </template>
                     <template v-else>
                       <div v-if="modeOption" class="acpOptionGroup" role="radiogroup" :aria-label="`${vendorLabel} 会话模式`">
