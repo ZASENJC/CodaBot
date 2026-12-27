@@ -101,7 +101,7 @@ export type ScienceHostComponents = {
   selectGroup: Component;
   selectOption: Component;
   textInput: Component;
-  // 设计规范 §9.4：输入浮岛下的光云与思考光点。
+  // 设计规范 §9.4：输入框的弧光与倒影、思考光点。
   glowField: Component;
   thinkingOrb: Component;
   // 会话图片生成占位动效（六边形色散点阵波纹卡片）。

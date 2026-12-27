@@ -25,7 +25,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { prefersReducedMotion, readDurationToken, startGlowBreath } from "./glowBreath";
 
-// 设计规范 §9.4 G2 光云（D59、D66）：以 Harness 输入浮岛光云为起点改良的共享组件。
+// 设计规范 §9.4：News 锐评卡的蓝色光云。对话输入框使用 composerLight。
 // 放在浮岛卡片下方（宿主让卡片实体层盖住它），宿主负责定位与层级，本组件铺满宿主（inset: 0）。
 // - on：光云亮着；由暗转亮时从底边中点向两侧铺开，转暗时缓慢淡出。
 // - live：AI 回复中，满档并以底边为原点外扩。

@@ -3,18 +3,18 @@
     ref="messageInputRef"
     class="messageInput"
     :aria-busy="modelSaving || undefined"
+    :style="voiceActive && compact ? { '--voiceLevel': voiceLevel.toFixed(3) } : undefined"
     :class="{
       compact,
       mobileChat,
       draggingAttachments,
       voiceActive,
-      glowLit: compact && !mobileChat && running,
     }"
     @dragenter.capture="dragEnterAttachments"
     @dragover.capture="dragOverAttachments"
     @dragleave.capture="dragLeaveAttachments"
     @drop.capture="dropAttachments">
-    <glowField v-if="compact && !mobileChat" class="inputGlowField" :on="running" :live="running" />
+    <composerLight v-if="compact && !mobileChat" :live="running" :listening="voiceActive" />
     <div class="composerPassThrough">
       <div v-if="draggingAttachments" class="attachmentDropHint" role="status">
         <icon-paperclip :size="20" aria-hidden="true" />
@@ -43,11 +43,9 @@
         @keydown.up.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) + 16)"
         @keydown.down.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? 44) - 16)" />
       <attachmentList v-if="draftAttachments.length" class="draftAttachments" :attachments="draftAttachments" :directory="directory" removable restorable :disabled="attachmentLocked" @remove="draftAttachments.splice($event, 1)" @restore="restoreTextAttachment" />
-      <div class="senderBody" :style="mobileChat ? { '--voiceLevel': voiceLevel.toFixed(3) } : undefined">
-        <!-- 手机辉光浮岛（docs/mobileCodaDesign.md M-D4、M-D5）：光云常驻在浮岛实体层下方；长按语音时浮岛缩成胶囊，光随音量起伏。 -->
+      <div class="senderBody">
         <template v-if="mobileChat">
-          <glowField class="islandGlow" :on="true" :live="running || voiceActive" />
-          <span class="islandSurface" aria-hidden="true" />
+          <composerLight :live="running" :listening="voiceActive" />
           <div v-if="voiceActive" class="voiceCapsule" aria-hidden="true">
             <span v-for="(level, index) in capsuleWave" :key="index" :style="{ transform: `scaleY(${level})` }" />
           </div>
@@ -144,7 +142,7 @@ import { supportsThinkingAdjustment } from "@/lib/thinkingLevel";
 import modelPopover from "@/components/modelPopover.vue";
 import thinkingSlider from "@/components/thinkingSlider.vue";
 import actionButton from "@/components/ui/actionButton.vue";
-import glowField from "@/components/ui/glowField.vue";
+import composerLight from "@/components/ui/composerLight.vue";
 import tooltipHint from "@/components/ui/tooltipHint.vue";
 import skillMenu from "../skillMenu.vue";
 import mentionMenu from "../mentionMenu.vue";
@@ -1015,40 +1013,6 @@ defineExpose({
       display: contents;
     }
 
-    // 设计规范 §9.4 G2 光云（glowField）：藏在卡片实体层之下，宿主只负责层级。
-    // Coda 输入条：回复进行中亮起。卡片底色是半透明填充，亮起时在光云之上垫一层不透明的同色底，光只从卡片四周透出。
-    &.compact:not(.mobileChat) {
-      --inputGlowCover: linear-gradient(var(--uiFillDefault), var(--uiFillDefault)), var(--uiBgCanvas);
-
-      > .inputGlowField {
-        z-index: -2;
-      }
-
-      &::before {
-        position: absolute;
-        inset: 0;
-        z-index: -1;
-        border-radius: inherit;
-        background: var(--inputGlowCover);
-        opacity: 0;
-        pointer-events: none;
-        content: "";
-        // 熄灭时等光云淡出（--uiGlowFade）后再撤掉垫底，免得最后一段光透进卡片。
-        transition: opacity var(--uiDurationFast) var(--uiEaseStandard) var(--uiGlowFade);
-      }
-
-      &.glowLit::before {
-        opacity: 1;
-        transition-delay: 0s;
-      }
-
-      @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-        &::before {
-          display: none;
-        }
-      }
-    }
-
     &.voiceActive {
       background: var(--uiBrandTint);
 
@@ -1363,8 +1327,7 @@ defineExpose({
         .senderActions { grid-column: 2; grid-row: 2; margin: 0; }
       }
     }
-    // 手机辉光浮岛（docs/mobileCodaDesign.md §3、设计规范 §9.4）：光云常驻在实体层下方，浮岛由光托起、不加阴影；
-    // 长按语音时整条收成居中的胶囊，光云与胶囊随音量（--voiceLevel，0–1）起伏。
+    // 长按语音时浮岛缩成胶囊，弧光与声纹跟随同一音量。
     &.mobileChat.compact {
       --islandHeight: 56px;
       --capsuleWidth: 184px;
@@ -1395,26 +1358,12 @@ defineExpose({
         margin-inline: auto;
         padding: var(--uiSpace8);
         border-radius: var(--uiRadiusXl);
-        background: transparent;
+        background: var(--uiBgElevated);
         box-shadow: none;
         transition:
           width var(--uiDurationSlow) var(--uiEaseOutExpo),
-          transform 90ms linear;
-
-        > .islandGlow {
-          z-index: -2;
-          transform-origin: 50% 100%;
-          transition: transform 90ms linear, opacity var(--uiDurationBase) var(--uiEaseStandard);
-        }
-
-        > .islandSurface {
-          position: absolute;
-          inset: 0;
-          z-index: -1;
-          border-radius: inherit;
-          background: var(--uiBgElevated);
-          transition: background-color var(--uiDurationBase) var(--uiEaseStandard);
-        }
+          transform 90ms linear,
+          background-color var(--uiDurationBase) var(--uiEaseStandard);
 
         > .modelSlot, > .senderInput, > .senderActionsShell {
           transition: opacity var(--uiDurationFast) var(--uiEaseStandard);
@@ -1448,9 +1397,7 @@ defineExpose({
           overflow: visible;
           transform: scale(calc(1 + var(--voiceLevel, 0) * 0.06));
 
-          // 品牌淡色叠在浮岛底色上（不做色彩空间混合，免得半透明品牌色混出偏色）。
-          > .islandSurface { background: linear-gradient(var(--uiBrandTint), var(--uiBrandTint)), var(--uiBgElevated); }
-          > .islandGlow { transform: scale(calc(1 + var(--voiceLevel, 0) * 0.2), calc(1 + var(--voiceLevel, 0) * 0.6)); }
+          background: linear-gradient(var(--uiBrandTint), var(--uiBrandTint)), var(--uiBgElevated);
           > .modelSlot, > .senderInput, > .senderActionsShell {
             opacity: 0;
             pointer-events: none;
@@ -1593,7 +1540,8 @@ defineExpose({
       &.voiceActive .senderEditor { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
       @media (prefers-reduced-motion: reduce) {
-        .senderBody, .senderBody > .islandGlow, .voiceCapsule > span { transition: none; }
+        .senderBody, .voiceCapsule > span { transition: none; }
+        &.voiceActive .senderBody { transform: none; }
         .voiceCapsule, .voiceStage .voiceBubble, .voiceStage .voiceTarget { animation: none; }
       }
     }

@@ -299,7 +299,7 @@ export type HarnessHost = {
     harnessMark?: Component;
     thinkingSlider?: Component;
     modelIcon?: Component;
-    // 设计规范 §9.4：输入浮岛下的光云。
+    // 设计规范 §9.4：输入框的弧光与倒影。
     glowField?: Component;
     // 会话图片生成占位动效（六边形色散点阵波纹卡片）。
     imageGenCard?: Component;

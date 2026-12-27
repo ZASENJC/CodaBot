@@ -29,7 +29,7 @@ import workspacePicker from "@/components/workspacePicker.vue";
 import memoryPanel from "@/components/memory/memoryPanel.vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import actionButton from "@/components/ui/actionButton.vue";
-import glowField from "@/components/ui/glowField.vue";
+import composerLight from "@/components/ui/composerLight.vue";
 import imageEditor from "@/components/ui/imageEditor/index.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
@@ -232,7 +232,7 @@ function createHarnessHost(): HarnessHost {
       harnessMark,
       thinkingSlider,
       modelIcon,
-      glowField,
+      glowField: composerLight,
       imageGenCard,
       imageEditor,
       spinnerIcon,

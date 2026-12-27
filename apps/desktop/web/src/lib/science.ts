@@ -15,7 +15,7 @@ import kernelMark from "@/components/kernels/kernelMark.vue";
 import kernelSetup from "@/components/kernels/kernelSetup.vue";
 import kernelSwitcher from "@/components/kernels/kernelSwitcher.vue";
 import actionButton from "@/components/ui/actionButton.vue";
-import glowField from "@/components/ui/glowField.vue";
+import composerLight from "@/components/ui/composerLight.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
 import thinkingOrb from "@/components/ui/thinkingOrb.vue";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
@@ -168,7 +168,7 @@ function createScienceHost(): ScienceHost {
       selectGroup,
       selectOption,
       textInput,
-      glowField,
+      glowField: composerLight,
       thinkingOrb,
       imageGenCard,
       imageEditor: defineAsyncComponent(() => import("@/components/ui/imageEditor/index.vue")),

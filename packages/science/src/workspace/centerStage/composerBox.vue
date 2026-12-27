@@ -31,10 +31,8 @@
       </div>
     </transition>
 
-    <!-- 一体化悬浮输入岛（与 Coda Bot 保持同一视觉家族）；回复中浮岛下方亮起光云（§9.4 G2） -->
-    <div class="inputHalo" :class="{ glowLit: streaming }">
-    <component :is="glowField" v-if="glowField" class="inputGlowField" :on="streaming" :live="streaming" />
     <div ref="inputShellRef" class="inputShell">
+      <component :is="glowField" v-if="glowField" :on="true" :live="streaming" />
       <transition name="sciPopover">
         <div v-if="mentionMenuOpen && filteredMentionSeats.length" class="mentionAutocomplete" role="listbox" aria-label="选择要 @ 的圆桌席位">
           <button
@@ -230,7 +228,6 @@
           </actionButton>
         </div>
       </div>
-    </div>
     </div>
   </div>
 </template>
@@ -945,35 +942,9 @@ defineExpose({
     font-size: var(--uiFontLabel);
   }
 
-  // 光云藏在浮岛卡片下方；亮起时卡片换成不透明叠加的 fillSubtle 底并卸下 Float 阴影，由光托起且在 bgSurface 中栏底板上保持轮廓清晰。
-  .inputHalo {
-    position: relative;
-    isolation: isolate;
-    border-radius: var(--uiRadiusLg);
-
-    > .inputGlowField {
-      z-index: 0;
-    }
-
-    > .inputShell {
-      z-index: 1;
-    }
-
-    &.glowLit > .inputShell {
-      background: linear-gradient(var(--uiFillSubtle), var(--uiFillSubtle)), var(--uiBgSurface);
-      box-shadow: none;
-    }
-
-    @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-      &.glowLit > .inputShell {
-        background: var(--uiMaterialGlass);
-        box-shadow: var(--uiShadowFloat);
-      }
-    }
-  }
-
   .inputShell {
     position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: var(--uiSpace8);
@@ -982,8 +953,11 @@ defineExpose({
     background: var(--uiMaterialGlass);
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     backdrop-filter: blur(20px) saturate(180%);
-    box-shadow: var(--uiShadowFloat);
-    transition: background-color var(--uiDurationFast) var(--uiEaseStandard), box-shadow var(--uiDurationBase) var(--uiEaseStandard);
+    transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+
+    @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+      box-shadow: var(--uiShadowFloat);
+    }
 
     &:focus-within {
       background: var(--uiGlassMenu);
@@ -1437,11 +1411,6 @@ defineExpose({
       }
     }
   }
-}
-
-html.macGlass .composerDock .inputHalo.glowLit > .inputShell {
-  background: var(--uiGlassMenu);
-  box-shadow: inset 0 0 0 0.5px var(--uiBorderSubtle);
 }
 
 @media (prefers-reduced-motion: reduce) {

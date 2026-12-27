@@ -83,6 +83,13 @@
   --uiGlowSoft: rgba(90, 171, 241, 0.12);
   --uiGlowCometCore: rgba(90, 171, 241, 0.8);
 
+  /* 对话输入框弧光，首尾同色以便横向循环（D74） */
+  --uiGlowSpectrum: #ffa043, #0ebd96, #448bff, #b342ed, #ff5674, #ffbf44, #00b99f, #ffa043;
+  --uiGlowMist: 0.33;
+  --uiGlowRibbon: 0.51;
+  --uiGlowRim: 0.44;
+  --uiGlowRibbonTint: transparent;
+
   /* 3.1 12 色节点色板（浅色，保持不变） */
   --uiOnNodeSolid: #18181B;
   --uiNode0Tint: #FEE9D4;
@@ -381,6 +388,13 @@
   --uiGlowMid: rgba(90, 171, 241, 0.2);
   --uiGlowSoft: rgba(90, 171, 241, 0.07);
   --uiGlowCometCore: rgba(90, 171, 241, 0.5);
+
+  /* 对话输入框弧光，首尾同色以便横向循环（D74） */
+  --uiGlowSpectrum: #ffad65, #62e1b9, #88baff, #dd69f0, #ff746e, #ffdd92, #46decc, #ffad65;
+  --uiGlowMist: 0.56;
+  --uiGlowRibbon: 0.70;
+  --uiGlowRim: 0.54;
+  --uiGlowRibbonTint: rgb(255 255 255 / 51%);
 
   /* 3.1 12 色节点色板（深色，保持不变） */
   --uiOnNodeSolid: #18181B;

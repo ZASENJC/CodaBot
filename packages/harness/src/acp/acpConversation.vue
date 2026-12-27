@@ -310,9 +310,6 @@
       @dragover.capture="onDragOver"
       @dragleave.capture="onDragLeave"
       @drop.capture="onDropFiles">
-      <!-- 浮岛下方常亮的光云（§9.4 G2），回复中满档外扩 -->
-      <component :is="glowField" v-if="glowField" class="inputGlowField" :on="true" :live="busy" />
-
       <div v-if="matchingCommands.length" :id="slashListId" class="acpFloatingPopup acpSlashPopup" role="listbox" aria-label="会话指令与桌面操作">
         <button
           v-for="(cmd, index) in matchingCommands"
@@ -343,6 +340,7 @@
         @dismiss="fileMention.dismiss" />
 
       <div class="harnessCardShell">
+        <component :is="glowField" v-if="glowField" :on="true" :live="busy" />
         <div v-if="draggingAttachments" class="attachmentDropHint" role="status">
           <icon-paperclip :size="20" aria-hidden="true" />
           <span>松开添加图片</span>

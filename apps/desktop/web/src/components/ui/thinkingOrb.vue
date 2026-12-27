@@ -9,7 +9,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { startGlowBreath } from "./glowBreath";
 
-// 设计规范 §9.4 思考光点：8px Coda Blue 实心点 + 32px 光云，与 G2 光云同一呼吸（5s、随机抖动、吸气放大到 1.06）。
+// 设计规范 §9.4 思考光点：8px Coda Blue 实心点 + 32px 光云，独立呼吸（5s、随机抖动、吸气放大到 1.06）。
 // 取代 v2.0 的 6px 微脉冲；旁边的「正在思考」文字由使用方自己加扫光。
 const halo = ref<HTMLElement>();
 let stopBreath: (() => void) | undefined;

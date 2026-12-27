@@ -3035,7 +3035,7 @@ defineExpose({
         .thinkingPulse {
           display: inline-flex;
           align-items: center;
-          // §9.4 思考光点（8px 实心点 + 32px 光云，与输入浮岛光云同一呼吸）。
+          // §9.4 思考光点（8px 实心点 + 32px 光云，随文字扫光一起显示）。
           gap: var(--uiSpace10);
           padding: var(--uiSpace6) 0 var(--uiSpace6) 2px;
 

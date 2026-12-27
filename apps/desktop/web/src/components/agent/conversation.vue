@@ -1307,7 +1307,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
 
-  // Coda 输入条在回复中亮起光云（§9.4），光要从输入条底边向下透出约 26px：纵向不裁切，横向仍裁切。
+  // 输入条的弧光倒影（§9.4）从底边向下渐隐：纵向不裁切，横向仍裁切。
   &.botSurface {
     overflow: clip visible;
   }
