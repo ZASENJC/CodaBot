@@ -13,7 +13,7 @@ use super::tracker::transcriptFor;
 use super::transcript::{TranscriptRef, fileSize, readUsers, verifyChunk};
 use super::uploads::pasteWord;
 use super::{RemoteError, RemoteHub};
-use coda_local_kernel::quota::{ClaudeUsageScreenState, inspectClaudeUsageScreen};
+use coda_local_kernel::quota::{ClaudeUsageScreenState, inspectClaudeUsageScreen, parseClaudeUsageScreen};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -184,6 +184,8 @@ const pickerOpenWait: Duration = Duration::from_secs(6);
 /// 查询 Claude Code 额度：发 `/usage` 后等面板打开、加载与关闭的上限。
 const usageOpenWait: Duration = Duration::from_secs(6);
 const usageLoadWait: Duration = Duration::from_secs(12);
+/// 面板放不下、看不到「Refreshing usage…」时，等数字换新的上限。
+const usageRefreshWait: Duration = Duration::from_secs(2);
 const usageCloseWait: Duration = Duration::from_secs(3);
 /// 调思考强度时 `←` / `→` 至多按几次。
 const effortPressMax: usize = 8;
@@ -530,6 +532,13 @@ impl RemoteHub {
                 Err(RemoteError::conflict("USAGE_PANEL_NOT_SHOWN", "发出 /usage 后未等到额度面板，请在终端里查看"))
             }
             Some(ClaudeUsageScreenState::Ready) => {
+                // 面板先画上次的缓存再换成新结果。右下角有「↓」表示还有内容在屏幕外，看不出是否刷新完，就等数字变化。
+                let first = term.screenNow().contents;
+                if first.trim_end().ends_with('↓') {
+                    let rows = |screen: &str| parseClaudeUsageScreen(screen, None, None).groups;
+                    let cached = rows(&first);
+                    flow.waitFor(usageRefreshWait, || (rows(&term.screenNow().contents) != cached).then_some(())).await?;
+                }
                 let _ = flow.pause(Duration::from_millis(350)).await;
                 Ok(term.screenNow().contents)
             }

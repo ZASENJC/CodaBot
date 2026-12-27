@@ -44,52 +44,36 @@
           </button>
         </header>
 
-        <div v-if="!canFetch" class="quotaNotice" role="status">
-          <icon-info-circle :size="16" aria-hidden="true" />
-          <span>{{ unavailableReason }}</span>
-        </div>
-        <div v-else-if="isLoading && !currentQuota" class="quotaStatus" role="status">正在查询额度…</div>
-        <template v-else>
-          <div v-if="currentError" class="quotaNotice error" role="alert">
-            <icon-alert-triangle :size="16" aria-hidden="true" />
-            <span>{{ currentError }}</span>
-          </div>
-          <div v-else-if="currentQuota?.notice" class="quotaNotice" role="status">
-            <icon-info-circle :size="16" aria-hidden="true" />
-            <span>{{ currentQuota.notice }}</span>
-          </div>
-
-          <section v-for="(group, index) in groups" :key="`${index}:${group.name}`" class="quotaGroup">
-            <strong v-if="groups.length > 1 || group.name !== displayTier" class="groupName" :title="group.description">
-              {{ formatGroupName(group.name) }}
-            </strong>
-            <div v-for="bucket in group.buckets" :key="bucket.id" class="quotaBucket" :data-tone="bucket.tone">
-              <div class="bucketRow">
-                <span>{{ bucket.label }}</span>
-                <strong class="bucketValue">{{ bucket.value }}</strong>
-              </div>
-              <div
-                v-if="bucket.percent !== null"
-                class="quotaTrack"
-                role="progressbar"
-                :aria-label="`${group.name} ${bucket.label}剩余`"
-                :aria-valuenow="bucket.percent"
-                :aria-valuetext="bucket.value">
-                <div class="quotaFill" :style="{ transform: `scaleX(${bucket.percent / 100})` }" />
-              </div>
-              <div v-if="bucket.detail" class="bucketDetail">{{ bucket.detail }}</div>
+        <section v-for="(section, sectionIndex) in sections" :key="sectionIndex" class="quotaGroup">
+          <strong v-if="section.title" class="groupName" :title="section.description">{{ section.title }}</strong>
+          <div v-for="(row, index) in section.rows" :key="index" class="quotaBucket" :data-tone="row.tone">
+            <div class="bucketRow">
+              <span :title="row.label">{{ row.label }}</span>
+              <strong class="bucketValue">{{ row.value }}</strong>
             </div>
-          </section>
-          <pre v-if="!groups.length && currentQuota?.rawLines?.length" class="quotaRawBox">{{ currentQuota.rawLines.join("\n") }}</pre>
-          <div v-else-if="!groups.length && !currentError && !currentQuota?.notice" class="quotaStatus" role="status">
-            暂无额度数据
+            <div
+              class="quotaTrack"
+              :role="row.percent === null ? undefined : 'progressbar'"
+              :aria-label="row.percent === null ? undefined : `${section.title} ${row.label}剩余`.trim()"
+              :aria-valuenow="row.percent ?? undefined"
+              :aria-valuetext="row.percent === null ? undefined : row.value">
+              <div class="quotaFill" :style="{ transform: `scaleX(${(row.percent ?? 0) / 100})` }" />
+            </div>
+            <div class="bucketDetail" :title="row.detail">{{ row.detail }}</div>
           </div>
-        </template>
+        </section>
 
-        <footer v-if="canFetch && currentQuota?.fetchedAt" class="quotaFoot">
-          <span v-if="currentError || currentQuota.cached">缓存数据</span>
-          <span>{{ formatFetchedAt(currentQuota.fetchedAt, nowTick) }}</span>
+        <footer v-if="isLoading || currentQuota?.groups.length" class="quotaFoot">
+          <span v-if="isLoading" role="status">正在查询…</span>
+          <template v-else-if="currentQuota">
+            <span v-if="currentError || currentQuota.cached">缓存数据</span>
+            <span>{{ formatFetchedAt(currentQuota.fetchedAt, nowTick) }}</span>
+          </template>
         </footer>
+        <div v-if="message" class="quotaNotice" :class="{ error: currentError }" :role="currentError ? 'alert' : 'status'">
+          <component :is="currentError ? IconAlertTriangle : IconInfoCircle" :size="16" aria-hidden="true" />
+          <span>{{ message }}</span>
+        </div>
       </div>
     </popoverPanel>
   </div>
@@ -98,7 +82,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { IconAlertTriangle, IconGauge, IconInfoCircle, IconRefresh } from "@tabler/icons-vue";
-import type { HarnessAccountQuota, HarnessKernelId, HarnessQuotaBucket } from "@coda/contracts/harnessAcp";
+import type { HarnessAccountQuota } from "@coda/contracts/harnessAcp";
 import antigravityLogo from "../acp/antigravityLogo.svg";
 import codexLogo from "../acp/codexLogo.svg";
 import claudeCodeLogo from "../cc/claudeCodeLogo.svg";
@@ -107,15 +91,12 @@ import type { CcStore } from "../cc/ccSession";
 import { useHost } from "../host";
 import { errorMessage, fetchHostUsage } from "../remote/remoteApi";
 import {
-  bucketTone,
-  formatBucketName,
   formatFetchedAt,
-  formatGroupName,
-  formatResetLabel,
-  preferGroupForModel,
-  primaryPillSummary,
-  remainingPercentOf,
   formatPercent,
+  primaryPillSummary,
+  quotaSections,
+  withResetTimes,
+  type QuotaKernel,
 } from "./quotaFormat";
 
 // 本机外部内核额度：agy 与 codex 均走各自 `/api/harness/acp/usage?vendor=`。
@@ -123,7 +104,7 @@ const agyApi = createAcpApi("agy");
 const codexApi = createAcpApi("codex");
 
 const props = defineProps<{
-  kernel: Exclude<HarnessKernelId, "codacli" | "acp:dsh" | "tui:codex">;
+  kernel: QuotaKernel;
   acpAvailable: boolean;
   acpAuthRequired: boolean;
   acpTier?: string;
@@ -183,30 +164,14 @@ const unavailableReason = computed(() => {
   return props.kernel === "acp:codex" ? "登录 ChatGPT 后可查看 Codex 额度" : "登录 Antigravity 后可查看额度";
 });
 
-const orderedGroups = computed(() => {
-  const quota = currentQuota.value;
-  if (!quota) return [];
-  const first = preferGroupForModel(quota.groups, quota.source, props.activeModel ?? "");
-  if (!first || first === quota.groups[0]) return quota.groups;
-  return [first, ...quota.groups.filter(group => group !== first)];
+const sections = computed(() => quotaSections(props.kernel, currentQuota.value, nowTick.value));
+// 版式固定，没读到数字的原因统一写在最下面，不挤动上面的行。
+const message = computed(() => {
+  if (!canFetch.value) return unavailableReason.value;
+  if (currentError.value || !currentQuota.value) return currentError.value;
+  if (currentQuota.value.notice || currentQuota.value.groups.length) return currentQuota.value.notice;
+  return props.kernel === "tui:claudeCode" ? "没有读到额度，请在终端里用 /usage 查看" : "没有读到额度";
 });
-
-const groups = computed(() => orderedGroups.value
-  .filter(group => group.buckets.length)
-  .map(group => ({
-    ...group,
-    buckets: group.buckets.map(bucket => {
-      const percent = remainingPercentOf(bucket);
-      return {
-        id: bucket.id,
-        label: formatBucketName(bucket),
-        percent,
-        tone: bucketTone(bucket),
-        value: percent === null ? (bucket.disabled ? "未启用" : "暂无数据") : `剩余 ${formatPercent(percent)}`,
-        detail: bucketSubText(bucket),
-      };
-    }),
-  })));
 
 const pillSummary = computed(() => primaryPillSummary(currentQuota.value, props.activeModel ?? ""));
 const triggerWarnDot = computed(() => Boolean(
@@ -224,11 +189,6 @@ const triggerAriaLabel = computed(() => {
 const triggerTooltip = computed(() =>
   currentError.value ? `${triggerAriaLabel.value} · ${currentError.value}` : triggerAriaLabel.value,
 );
-
-function bucketSubText(bucket: HarnessQuotaBucket): string {
-  const reset = formatResetLabel(bucket, nowTick.value);
-  return [bucket.description, reset].filter(Boolean).join(" · ");
-}
 
 async function refresh(force: boolean) {
   if (!canFetch.value || isLoading.value) return;
@@ -253,7 +213,7 @@ async function refresh(force: boolean) {
               terminalId: kernel === "tui:claudeCode" ? terminalId : undefined,
               force,
             });
-    slot.quota = quota;
+    slot.quota = withResetTimes(quota);
     slot.error = "";
     nowTick.value = Date.now();
   } catch (error) {
@@ -268,7 +228,7 @@ function onPopoverOpened() {
   nowTick.value = Date.now();
   if (!canFetch.value || isLoading.value) return;
   const existing = currentQuota.value;
-  const stale = !existing || currentError.value || !groups.value.length
+  const stale = !existing || currentError.value || !existing.groups.length
     || nowTick.value - existing.fetchedAt >= staleThresholdMs
     || existing.groups.some(group => group.buckets.some(bucket => bucket.resetTime && Date.parse(bucket.resetTime) <= nowTick.value));
   if (stale) {
@@ -445,8 +405,7 @@ watch([targetKey, canFetch], ([key, ready], [previous]) => {
     }
   }
 
-  .quotaNotice,
-  .quotaStatus {
+  .quotaNotice {
     display: flex;
     align-items: flex-start;
     gap: var(--uiSpace8);
@@ -489,6 +448,12 @@ watch([targetKey, canFetch], ([key, ready], [previous]) => {
       align-items: baseline;
       justify-content: space-between;
       gap: var(--uiSpace8);
+
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     }
 
     .bucketValue { flex-shrink: 0; }
@@ -515,16 +480,12 @@ watch([targetKey, canFetch], ([key, ready], [previous]) => {
     line-height: var(--uiLineLabel);
   }
 
-  .quotaRawBox {
-    margin: 0;
-    padding: var(--uiSpace8);
-    border-radius: var(--uiRadiusSm);
-    background: var(--uiFillSubtle);
-    color: var(--uiTextSecondary);
-    font-family: var(--uiFontMono);
-    font-size: var(--uiFontLabel);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+  // 没有内容时也占一行，每次查询高度都一样
+  .bucketDetail {
+    min-height: var(--uiLineLabel);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .quotaFoot {

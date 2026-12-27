@@ -223,7 +223,7 @@ impl RemoteHub {
                 cached.authMethod = auth.authMethod.clone();
             }
             cached.cached = true;
-            cached.notice = Some(format!("{reason}；以下为上次缓存"));
+            cached.notice = Some(format!("{reason}；显示的是上次结果"));
             return cached;
         }
         AccountQuota {
