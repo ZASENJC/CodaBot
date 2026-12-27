@@ -200,7 +200,7 @@
 | `crates/codaRuntime/src/approval/guard.rs` | 不可信来源 |
 | `crates/codaRuntime/src/tools/entries.rs` | 团队排除（带卡工具） |
 | `packages/contracts/src/workspace.ts` | 共享类型、`workspaceAgentScopes`、`workspaceToolSubsets` |
-| 文档 | 本文 §2；[`AGENTS.md`](../AGENTS.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`apps/workspace/readme.md`、`packages/workbench/readme.md` |
+| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`apps/workspace/readme.md`、`packages/workbench/readme.md` |
 
 **自动核对**：`bun run --cwd packages/contracts validate:inventory`（`packages/contracts/scripts/validateApiInventory.ts`）在校验路由清单格式后逐行解析 `toolCatalog.rs` 的 `tool(...)` 与 `mod.rs` 的 `routeTable` / `Op::binding()`，核对：路由表 ↔ 归类 ↔ `frontendApi.json` 完全一致；归类引用的工具都在目录里，目录工具都有路由（纯界面跳转 `openInWorkspace` 除外）；`packages/bot` 工具常量、进度文案与按风险的审查分级；桌面标签；保留名单；不可信工具都在污点来源；带卡工具都在团队排除；远端 Worker 工具 = 目录 `everywhere` 子集；Worker scope = contracts scope；contracts 子集 = Rust 可授权子集；本文登记了每个工具与每条路由。书写格式变化须同步脚本。
 

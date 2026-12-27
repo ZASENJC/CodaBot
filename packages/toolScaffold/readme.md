@@ -184,7 +184,7 @@ await createToolConfig({
 - `ffmpeg`：FFmpeg 媒体处理，提供 `ffprobe`、`ffmpeg` 与 `transcribeAudio`。
 - `files`：工作区文件，提供 `read`、`write`、`edit`、`ls`、`glob`、`grep` 与 `downloadImage`，可开启只读模式。
 - `fishPet`：大肥鱼桌宠，提供伴侣状态联动、Token 投喂升级、互动、台词气泡、对话卡片与本地透明角色桌宠窗口（首次安装且无记录时默认写入 `fishPet.disabled`）。
-- `harnessRemote`：远程 VPS（仅 `harness` 构建特性），24 个 `vps*` 工具操作 Coda Harness 已连接的远程主机终端、文件、端口、Git 审阅与镜像同步；对外开放范围见 [`AGENTS.md`「工具化与 MCP」](../../AGENTS.md#工具化与-mcpcoda-对话可调用详见-cratescodaruntimereadmemd)。
+- `harnessRemote`：远程 VPS（仅 `harness` 构建特性），24 个 `vps*` 工具操作 Coda Harness 已连接的远程主机终端、文件、端口、Git 审阅与镜像同步；对外开放范围见 [Harness 规则](../../docs/rules/harness.md#远程工具组-harnessremote)。
 - `mailbox`：邮箱收件提醒，支持 Microsoft Outlook / Google Gmail OAuth 授权连接并绑定默认 Coda 私聊投递提醒。
 - `mediaGeneration`：媒体生成，查询已配置媒体模型并生成图片、视频、音频或操作音乐任务保存到当前工作区。
 - `permissionConnector`：权限连接器，管理 IM 平台与例行任务上的长期授权（`list` / `propose` / `revoke`，`propose` 每次弹卡由主人确认），只在 App 页面主人的单聊回合可见，见 [`docs/imConnectorDesign.md`](../../docs/imConnectorDesign.md)。

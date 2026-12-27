@@ -75,7 +75,7 @@ flowchart LR
   client --> remote["外部 MCP 服务"]
 ```
 
-对外 MCP 与 Coda/Work 回合共用同一份工具注册，走自己的凭证与工作区校验：桌面由 `crates/codaRuntime/src/mcpServer`（`McpHost`，含 `/mcp`、独立监听与 stdio）经 `desktop/mcpSource.rs` 的 `NativeMcpSource` 调用 `registry/mcpSource.rs`，与对话共用 `registry/discovery.rs` 和 `registry/tools.rs`（Android 手机本机工具目录为空，`/mcp*` 返回 403）。例外按 [`AGENTS.md`「工具化与 MCP」](../AGENTS.md#工具化与-mcpcoda-对话可调用详见-cratescodaruntimereadmemd)：全局 MCP 令牌看不到 `harnessRemote`，该组只经作用域授权开放（`mcpServer/access.rs` 认 `coda_hrt_` 令牌，授权在 `harnessAccess/mod.rs`）；协作空间工具包（`coda_wst_` 令牌，授权在 `workspaceToolkit/grants.rs`）与桌面受控浏览器工具包（`coda_brt_` 令牌，`browserToolkit/`）同样支持作用域授权与 ACP 注入；工程记忆（`coda_mem_`）与论文工具包（`coda_sci_`）由 `kernelToolkit/` 按会话签发，只给本机内核会话使用；`todoPlan`、`subAgent` / `report`、`updateGoal` 等会话内编排原语不经对外 MCP 暴露。外部 MCP 客户端在桌面是 `mcpClient`（`McpClients`）。Coda 与 Work 均可加载外部 MCP，服务可单独关闭 Coda 可用；Coda 调用继续经过工具审查。Bot、Work 和 MCP 的可用工具受各自上下文限制。
+对外 MCP 与 Coda/Work 回合共用同一份工具注册，走自己的凭证与工作区校验：桌面由 `crates/codaRuntime/src/mcpServer`（`McpHost`，含 `/mcp`、独立监听与 stdio）经 `desktop/mcpSource.rs` 的 `NativeMcpSource` 调用 `registry/mcpSource.rs`，与对话共用 `registry/discovery.rs` 和 `registry/tools.rs`（Android 手机本机工具目录为空，`/mcp*` 返回 403）。例外按[工具规则](./rules/tools.md#例外)：全局 MCP 令牌看不到 `harnessRemote`，该组只经作用域授权开放（`mcpServer/access.rs` 认 `coda_hrt_` 令牌，授权在 `harnessAccess/mod.rs`）；协作空间工具包（`coda_wst_` 令牌，授权在 `workspaceToolkit/grants.rs`）与桌面受控浏览器工具包（`coda_brt_` 令牌，`browserToolkit/`）同样支持作用域授权与 ACP 注入；工程记忆（`coda_mem_`）与论文工具包（`coda_sci_`）由 `kernelToolkit/` 按会话签发，只给本机内核会话使用；`todoPlan`、`subAgent` / `report`、`updateGoal` 等会话内编排原语不经对外 MCP 暴露。外部 MCP 客户端在桌面是 `mcpClient`（`McpClients`）。Coda 与 Work 均可加载外部 MCP，服务可单独关闭 Coda 可用；Coda 调用继续经过工具审查。Bot、Work 和 MCP 的可用工具受各自上下文限制。
 
 
 ## 插件怎样接入

@@ -330,7 +330,7 @@ flowchart LR
 v1 不交付移动端。以下是将来适配时的已知约束与建议路线，供另行立项时参考：
 
 - **现状约束**：
-  - iOS 是没有 Rust 宿主的瘦客户端（`AGENTS.md`「设备支持」），经本机回环转接层访问桌面；[`crates/codaMobile/readme.md`](../crates/codaMobile/readme.md) 规定 Android / iOS 都不向 WebView 开放通用 invoke 命令；
+  - iOS 是原生 UIKit 界面加本机 Rust 宿主，Work 限协作空间、由电脑执行（见[设备支持](./rules/products.md#设备支持)）；Android 不向 WebView 开放通用 invoke 命令（见 [`crates/codaMobile/readme.md`](../crates/codaMobile/readme.md)）；
   - Android 本机模式只做纯对话：工具目录为空，不启动插件、MCP 与例行任务（[`apps/desktop/mobile/readme.md`](../apps/desktop/mobile/readme.md)），也没有 Work 模块。
 - **建议路线**：第一步只做「经接力查看」——桌面宿主渲染，手机取 Tile 与切片，`DocTransport` 沿用同一 HTTP 实现；需要把 `/api/docs/*` 加入 iOS 转接层的数据通道白名单与 Android `mobileLocalApiAllowlist`（[`mobile/gateway.rs`](../crates/codaRuntime/src/mobile/gateway.rs)），接力下 Tile 走 JPEG / PNG 并合并请求。移动端本机解析与编辑在有明确需求时再立项（进程内有界执行器、内存预算与系统字体发现另行设计）。
 - **v1 期间保持可移植**：执行器与字体发现走 trait；核心逻辑不调用桌面专属 API；前端按注入的 `touchInput` / `narrowScreen` 信号布局，不写死桌面尺寸，手势状态机保留触控分支。

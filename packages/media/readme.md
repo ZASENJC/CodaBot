@@ -30,6 +30,6 @@ bun --cwd packages/media run typecheck
 
 ## 相关文档
 
-- [AGENTS.md · 工程清单与工程位置](../../AGENTS.md#工程清单与工程位置详见-docscrossdevicehandoffmd)
+- [工程清单与工程位置](../../docs/rules/storage.md#工程清单与工程位置)
 - [双端模块边界 · 当前共享边界](../../docs/moduleBoundaries.md#当前共享边界)
 - [跨端工程交接与最终模型边界](../../docs/crossDeviceHandoff.md)

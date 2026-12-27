@@ -31,7 +31,7 @@ Bot 可调用的桌面模块工具由 [Rust 宿主](./botLocalKernelsDesign.md#�
 
 ## 本地与云端的适配方式
 
-生成核心不接收 `directory`，只通过 `MediaStorage` 读取引用和保存结果。客户端本机通过系统浏览器完成 OIDC 授权码 + PKCE 登录，在系统钥匙串中密封保存访问令牌，将在线生成请求发送到 `/v1` 模型网关鉴权并把结果写入 `assets/generated/<assetId>.<ext>` 与 `.coda.json`。线上轻量后端经 OIDC BFF 接入同一身份服务，管理云端会话任务与 R2 生成产物，不向浏览器暴露服务器绝对路径。详见 [`AGENTS.md`](../AGENTS.md#在线身份与模型网关接入边界)。
+生成核心不接收 `directory`，只通过 `MediaStorage` 读取引用和保存结果。客户端本机通过系统浏览器完成 OIDC 授权码 + PKCE 登录，在系统钥匙串中密封保存访问令牌，将在线生成请求发送到 `/v1` 模型网关鉴权并把结果写入 `assets/generated/<assetId>.<ext>` 与 `.coda.json`。线上轻量后端经 OIDC BFF 接入同一身份服务，管理云端会话任务与 R2 生成产物，不向浏览器暴露服务器绝对路径。详见[在线身份与模型网关](./rules/identity.md)。
 
 云端素材由 SQLite 元数据和 S3 对象共同组成，不再是服务器上的私有素材目录。`apps/lite/server/src/utils/cloud/objectStorage.ts` 是唯一 S3 入口，负责对象键 `users/<userId>/projects/<projectId>/assets/<assetId>`、写入、签名、转发下载和删除；对象级 ACL 已全部移除；私有性不依赖对象 ACL，主要目标 Cloudflare R2 使用默认私有 Bucket 与限定该 Bucket 的 `Object Read & Write` API Token，AWS 兼容服务使用 Bucket Policy 与 Block Public Access。其余模块不得自行初始化 S3。`apps/lite/server/src/utils/cloud/assets.ts` 负责配额、状态机、失败清理、24 小时自动清理与迁移冲突判定，只允许“本地大小等于记录、远端大小不符”这一种情况覆盖已有对象。Work 退出线上 Web 后，浏览器素材上传入口 `/api/cloud/assets/upload` 已移除，R2 仅保存 Coda Cloud 异步生成结果与内部音乐提取写入，预览返回 600 秒单对象签名地址且先核对对象存在与大小，下载由服务端转发以保留文件名和 Range，Bucket 不公开。
 
@@ -60,10 +60,10 @@ Coda for Science 前端包 `packages/science`（`@coda/science`，`scienceHostVe
 - 本机 HTTP 路径与响应形状保持现有节点调用方式；新请求只传 `modelId`，校验仍在接口边界执行。
 - 生成提交不自动重试，查询失败不会重新提交生成。取消仅请求终止，不能承诺上游撤销费用。
 - local 配置与工作区继续按单机方式管理；旧 `customProviders`、`mediaProviderConfigs` 和专用供应商目录只在启动时不可逆清理，cloud 的用户偏好、项目与素材独立隔离。
-- 桌面本机以 local 模式启动；联网账号、网关与 Web 工作台使用生产机上的 `*.codabot.app`（见[本地测试与桌面落地](../AGENTS.md#本地测试与桌面落地)）。云端 Lite 的镜像与编排在 `apps/lite/Dockerfile` 与 `apps/lite/compose.yaml`。
+- 桌面本机以 local 模式启动；联网账号、网关与 Web 工作台使用生产机上的 `*.codabot.app`（见[本地测试与桌面落地](./rules/desktop.md)）。云端 Lite 的镜像与编排在 `apps/lite/Dockerfile` 与 `apps/lite/compose.yaml`。
 
 线上功能限制必须同时作用于后端权限和功能装配；轻量构建应避免加载未启用的重型模块，不能只隐藏菜单。
 
 ## 验证边界
 
-使用现有路由生成、类型检查、对应宿主的构建和必要的实际 HTTP/浏览器操作。日常本地测试和桌面落地遵循 [本地测试与桌面落地规则](../AGENTS.md#本地测试与桌面落地)；需要隔离的配置验证使用独立数据目录和隔离的真实 S3 兼容 Bucket，不新增测试模块、临时测试脚本或模拟供应商，不触发真实付费生成。
+使用现有路由生成、类型检查、对应宿主的构建和必要的实际 HTTP/浏览器操作。日常本地测试和桌面落地遵循[本地测试与桌面落地规则](./rules/desktop.md)；需要隔离的配置验证使用独立数据目录和隔离的真实 S3 兼容 Bucket，不新增测试模块、临时测试脚本或模拟供应商，不触发真实付费生成。
