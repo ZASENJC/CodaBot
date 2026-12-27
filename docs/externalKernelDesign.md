@@ -1,6 +1,6 @@
 # Harness 与 Science 改用外部内核设计（XK0–XK5）
 
-> 状态：2026-12-26 已确认，第 9 节全部按建议执行。代码已完成，待实机验收，其中手机页面还没有编译过，进度见[第 10 节](#10-分期与验收)。
+> 状态：2026-12-26 已确认，第 9 节全部按建议执行。代码已完成，待实机验收，其中手机页面只在模拟器走查过，进度见[第 10 节](#10-分期与验收)。
 > 范围：Harness（桌面模块、独立 App、手机接力）与 Science（桌面模块、独立 App、手机页面）移除内置 Coda 内核，由用户选择一个已兼容的内核。
 > 相关：[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[Codex](./harnessCodexDesign.md)、[本机内核管理](./harnessKernelManagerDesign.md)、[Bot 单聊本地内核](./botLocalKernelsDesign.md)、[Science](./scienceDesign.md)。
 
@@ -250,7 +250,7 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 | XK1 | 抽出共用内核层，内核管理不再依赖 Harness 模块 | Harness 与 Bot 单聊行为不变；独立 Science 构建能探测和安装内核 | 代码完成，待实机验收 |
 | XK2 | Harness 桌面：选择页、旧会话、发送到对话、联调、发送前审阅、工程记忆 | 没装内核、只有一个、有多个时都能走到可发送；三个内核各完成一次联调提问 | 代码完成，待实机验收 |
 | XK3 | Science 单聊改用内核中枢，加 `coda-science` 工具包 | 三个内核都能检索文献、提文稿建议、跑绘图；中途换内核和圆桌后继续都带上历史 | 代码完成，待实机验收 |
-| XK4 | 手机 Harness 与 Science 页面 | 新旧手机与新旧电脑的四种组合都有明确结果 | 代码完成，未编译，待实机验收 |
+| XK4 | 手机 Harness 与 Science 页面 | 新旧手机与新旧电脑的四种组合都有明确结果 | 代码完成，已在模拟器走查，待实机验收 |
 | XK5 | 删除不再使用的代码，改规则、引导与功能地图 | Harness 与 Science 界面、接口里不再出现 Coda 内核；Bot、Work 回归正常 | 代码完成，待实机验收 |
 
 XK5 删掉了没有其他调用方的部分：Harness 对话的本机终端与后台服务（含 `sessionServices.vue`）、Coda 会话的来信回合、手机遥控 Coda 对话的部分、只有旧 Harness 对话用到的分叉与回退接口（`/api/agent/fork`、`/api/agent/rewind`）、终端程序的打包与发布，以及只为这些回合做的并行读文件。
