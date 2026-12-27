@@ -52,8 +52,8 @@ const hiddenCommits = ref<Record<string, string>>({});
 const hooks = reactive({
   openWorkspace: undefined as ((directory: string) => Promise<boolean>) | undefined,
   openSession: undefined as ((directory: string, file: string) => Promise<boolean>) | undefined,
-  /** 打开着的会话直接发出；还没有会话时只填进新对话的输入框，由主人确认后发；都不行时为空串。`local` 表示要在本机执行，不发给远程会话。 */
-  send: undefined as ((text: string, local?: boolean) => Promise<"sent" | "filled" | "">) | undefined,
+  /** 打开着的会话直接发出；还没有会话时只填进新对话的输入框，由主人确认后发；主人没同意收起右侧面板时为 `declined`，都不行时为空串。`local` 表示要在本机执行，不发给远程会话。 */
+  send: undefined as ((text: string, local?: boolean) => Promise<"sent" | "filled" | "declined" | "">) | undefined,
 });
 
 function setRecord<T>(target: { value: Record<string, T> }, bindingId: string, value: T | undefined) {

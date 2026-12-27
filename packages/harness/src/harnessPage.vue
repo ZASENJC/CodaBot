@@ -1172,7 +1172,9 @@ const dshKernelVisible = computed(() =>
 const codexKernelVisible = computed(() =>
   !isGuidePreview.value && kernelShown("codex") && (codexActive.value || codexStore.detected.value || remoteSession.hosts.value.length > 0),
 );
-const codexSwitchTarget = computed(() => preferredCodexKernel.value ?? (codexStore.detected.value ? "acp:codex" : "tui:codex"));
+// 手填的路径已失效时用远程主机上的；没有主机仍进本机，那里写着原因。
+const codexSwitchTarget = computed(() => preferredCodexKernel.value
+  ?? (codexStore.status.value?.available || (codexStore.detected.value && !remoteSession.hosts.value.length) ? "acp:codex" : "tui:codex"));
 const codexAuthRequired = computed(() =>
   Boolean(codexStore.status.value?.available) && codexStore.status.value?.authState === "authRequired",
 );
@@ -1299,7 +1301,10 @@ async function pickKernel(family: HarnessKernelFamily) {
   // 刚装好的内核先更新探测结果，才知道该用本机还是远程。
   const store = family === "claudeCode" ? undefined : acpStores[family];
   if (store && !store.status.value?.available) await store.refreshStatus(false);
-  if (!activeKernel.value) selectKernel(kernelTarget(family));
+  if (activeKernel.value) return;
+  // 与选择页写的一致：本机的用不了就用远程主机上的，哪怕上次用的是本机。
+  const remote = family !== "dsh" && !store?.status.value?.available && chooserHosts.value[family];
+  selectKernel(remote ? `tui:${family}` : kernelTarget(family));
 }
 
 const ccDraftHostId = ref("");
@@ -1381,8 +1386,9 @@ function openSettingsPanel(panel: string) {
 watch(settingsVisible, visible => {
   if (visible) return;
   settingsPanel.value = undefined;
-  // 设置里可能装了、换了内核。
-  if (!isGuidePreview.value) void refreshKernels();
+  if (isGuidePreview.value) return;
+  // 设置里可能装了、换了内核，也可能登录了 Coda 账号、加了供应商：停在登录卡上的内核要连一次才知道能用了。
+  for (const store of allAcpStores) void store.refreshStatus(store === activeAcpStore.value && store.status.value?.authState === "authRequired");
 });
 const activeRecentDirectory = ref<string | null>(null);
 const subAgentsVisible = ref(false);
@@ -1903,15 +1909,19 @@ const openWorkspaceHook = async (directory: string) => await activateDirectory(d
 const openSessionHook = async (directory: string, file: string) => await selectProjectSession(directory, file) === "done";
 
 // 打开着的会话直接发出；没有会话（新对话、看旧会话、还没选内核）时只填进输入框，由主人确认后发（externalKernelDesign §4.2）。
-// `local`：要在本机执行，左侧是远程会话时改填进本机内核的新对话。
-async function sendHook(text: string, local = false): Promise<"sent" | "filled" | ""> {
+// `local`：要在本机执行，左侧不是本机内核的会话时改填进本机内核的新对话。
+async function sendHook(text: string, local = false): Promise<"sent" | "filled" | "declined" | ""> {
   if (!currentDirectory.value || switchingDirectory.value) return "";
-  if (local && isRemoteTuiKernel(activeKernel.value)) {
+  if (local && !isAcpKernel(activeKernel.value)) {
     const kernel = freshLocalKernel();
-    if (!kernel || await navigate({ kind: "newChat", directory: currentDirectory.value, kernel }) !== "done") return "";
+    const opened = kernel && await navigate({ kind: "newChat", directory: currentDirectory.value, kernel });
+    if (opened !== "done") return opened === "cancelled" ? "declined" : "";
   }
   if (activeKernel.value && !viewingOld.value && !isCurrentSessionDraft.value) return (await stageView()?.send(text)) ?? "";
-  if (!stageView() && (!freshKernel() || await onNewChat() !== "done")) return "";
+  if (!stageView()) {
+    const opened = freshKernel() && await onNewChat();
+    if (opened !== "done") return opened === "cancelled" ? "declined" : "";
+  }
   if (!stageView()?.fillPrompt(text, { append: true })) return "";
   if (effectiveNarrow.value || centerDockHidden.value) toast.success("已放进对话输入框，确认后发送");
   return "filled";
@@ -2675,8 +2685,16 @@ watch(
       maximizedChatOpen.value = true;
     }
     // 正在看以前的 Coda 会话：先开新对话。还没选内核时等主人选好再填。
-    if (kernel === "codacli") void onNewChat();
-    if (!kernel || kernel === "codacli") return;
+    if (kernel === "codacli") {
+      if (openingNewsDraft === draft) return;
+      openingNewsDraft = draft;
+      const result = await onNewChat();
+      if (openingNewsDraft === draft) openingNewsDraft = undefined;
+      // 主人没同意收起右侧面板：这份草稿就此作罢，不反复问。
+      if (result !== "done" && result !== "busy" && pendingNewsDraft?.value === draft) pendingNewsDraft.value = undefined;
+      return;
+    }
+    if (!kernel) return;
     const stillCurrent = () => pendingNewsDraft?.value === draft && !switchingDirectory.value && activeKernel.value === kernel && currentDirectory.value === dir;
     if (isAcpKernel(kernel)) {
       if (!acpAvail || acpAuth === "authRequired" || acpLoading || !acpView) return;

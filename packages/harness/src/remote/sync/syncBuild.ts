@@ -14,8 +14,8 @@ export function buildRequestText(preset: HarnessSyncBuildPreset, subdirectory = 
   return `在${where}执行构建预设「${preset.name}」：${preset.command}，并汇报输出（失败时整理关键错误）。`;
 }
 
-// 镜像目录不在左侧当前工程之内时先切到镜像目录；切换后对话视图会重建，发送失败时短暂重试。
-async function deliver(status: HarnessSyncStatus, preset: HarnessSyncBuildPreset): Promise<"sent" | "filled" | ""> {
+// 镜像目录不在左侧当前工程之内时先切到镜像目录；切换后对话视图会重建，发送失败时短暂重试。主人不同意就不再试。
+async function deliver(status: HarnessSyncStatus, preset: HarnessSyncBuildPreset): Promise<"sent" | "filled" | "declined" | ""> {
   const store = useSyncStore();
   const { hooks } = store;
   if (!hooks.send) return "";
@@ -62,6 +62,8 @@ export async function syncAndBuild(status: HarnessSyncStatus, preset: HarnessSyn
     toast.success("已发送给左侧 Harness 对话");
   } else if (outcome === "filled") {
     progress("filled", `「${preset.name}」已放进对话输入框，确认后发送`);
+  } else if (outcome === "declined") {
+    progress("done", "已同步，构建请求没有发送");
   } else {
     progress("failed", "对话正忙、输入框有未发内容或对话不可用，请稍后手动发送");
   }

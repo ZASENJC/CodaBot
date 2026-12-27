@@ -262,8 +262,8 @@ const stateEvents = new Set<AcpStreamEvent["type"]>(["acp.session.updated", "acp
 type TurnTrace = { spoke: boolean; failed: boolean; outcome?: string };
 
 type SentPrompt = { text: string; attachments: AcpPromptAttachment[]; continueFrom?: string };
-/** 本页发起的最近一轮，失败后照样再来一次。 */
-type LastRun = { action: KernelAction } | { messageId: string; prompt: SentPrompt };
+/** 本页发起的最近一轮，失败后照样再来一次。`started`：这项操作的回合已经开始过。 */
+type LastRun = { action: KernelAction; started?: boolean } | { messageId: string; prompt: SentPrompt };
 
 const repeatable = new Set<KernelAction["action"]>(["review", "compact", "shell", "command"]);
 
@@ -795,6 +795,12 @@ export function createAcpSessionStore(options: {
         if (sent && sent.sessionId === event.sessionId) {
           pendingPrompts.delete(event.promptId!);
           if (event.userMessage) lastRuns.set(event.sessionId, { messageId: event.userMessage.id, prompt: sent.prompt });
+        }
+        const last = lastRuns.get(event.sessionId);
+        if (last && "action" in last && !runningIds.value.has(event.sessionId)) {
+          // 操作自己的回合之后又开的一轮来自别处（手机、来信、目标），它失败了不能重跑这项操作。
+          if (last.started) lastRuns.delete(event.sessionId);
+          else last.started = true;
         }
         flushPendingDeltas(event.sessionId);
         markDraft(event.sessionId, false);
@@ -1599,9 +1605,9 @@ export function createAcpSessionStore(options: {
     try {
       return await api.kernelAction(sessionId, action, signal);
     } catch (error) {
-      // 没执行成的不留作重试，之后别的回合失败时会重跑它。
+      // 回合都没开始的不留作重试，之后别的回合失败时会重跑它；开始过的，失败提示上的「重试」要用。
       const last = lastRuns.get(sessionId);
-      if (last && "action" in last && last.action === action) lastRuns.delete(sessionId);
+      if (last && "action" in last && last.action === action && !last.started) lastRuns.delete(sessionId);
       noteReviewRequired(error);
       throw error;
     }
