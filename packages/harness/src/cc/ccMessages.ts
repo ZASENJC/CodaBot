@@ -3,7 +3,7 @@
 import { toRaw } from "vue";
 import type { AcpDiffBlock, AcpToolCall, TrajectoryLane } from "@coda/contracts/harnessAcp";
 import type { HarnessConvEntry, HarnessConvLiveTask } from "@coda/contracts/harnessRemote";
-import type { RowMessage } from "../rows/toolMeta";
+import type { RowMessage, RowNoticePart } from "../rows/toolMeta";
 
 type Kind = HarnessConvEntry["kind"];
 type EntryOf<K extends Kind> = Extract<HarnessConvEntry, { kind: K }>;
@@ -139,6 +139,11 @@ function resultOutput(entry: EntryOf<"toolResult">): string {
   const pairs = Object.entries(answers).filter(([, value]) => typeof value === "string");
   if (pairs.length) return pairs.map(([question, answer]) => `${question}\n→ ${answer}`).join("\n\n");
   return entry.truncated ? `${entry.text}\n…（已截断）` : entry.text;
+}
+
+/** 来信当作子代理的结果时：警告写在正文前面。 */
+export function letterText(entry: EntryOf<"agentMessage">): string {
+  return entry.warning ? `${entry.warning}\n\n${entry.text}` : entry.text;
 }
 
 function commandText(entry: EntryOf<"command">): string {
@@ -323,12 +328,13 @@ function* shownEntries(entries: readonly HarnessConvEntry[]): Generator<HarnessC
   }
 }
 
-// 这些条目只更新已有的工具、任务或排队状态，自己不成消息。
+// 这些条目只更新已有的工具、任务或排队状态，自己不成消息；子代理的来信在主会话读到时才成一条。
 const silentKinds = new Set<Kind>(["toolResult", "taskNotification", "turnEnd", "queue"]);
+const isSilent = (entry: HarnessConvEntry) => silentKinds.has(entry.kind) || (entry.kind === "agentMessage" && entry.arrival === "queued");
 
 /** 有没有可显示的消息：遇到第一条就返回，不整表构建。 */
 export function hasCcMessages(entries: readonly HarnessConvEntry[]): boolean {
-  for (const entry of shownEntries(entries)) if (!silentKinds.has(entry.kind)) return true;
+  for (const entry of shownEntries(entries)) if (!isSilent(entry)) return true;
   return false;
 }
 
@@ -358,6 +364,7 @@ export function buildCcMessages(entries: readonly HarnessConvEntry[], previous?:
   let taskByToolUse = new Map<string, CcTaskItem>();
   let taskById = new Map<string, CcTaskItem>();
   let pending: string[] = [];
+  const letters: { notice: RowNoticePart; entry: EntryOf<"agentMessage">; task?: CcTaskItem }[] = [];
   let assistant: RowMessage | undefined;
   let open = false;
 
@@ -707,6 +714,33 @@ export function buildCcMessages(entries: readonly HarnessConvEntry[], previous?:
         }
         break;
       }
+      case "agentMessage": {
+        // 交回的结果一到就写进它的小块，不等主会话读到；排队时还不认识它的，读到时再写
+        const task = findTask(undefined, entry.from);
+        if (entry.handback && task) {
+          task.result = letterText(entry);
+          task.truncated = Boolean(entry.truncated);
+          task.fullEntry = { offset: entry.offset, index: entryIndexOf(entry.id) };
+          task.updatedAt = Math.max(task.updatedAt, at(entry));
+        }
+        if (entry.arrival === "queued") break;
+        const wake = entry.arrival === "wake";
+        if (wake) {
+          assistant = undefined;
+          open = true;
+        }
+        const notice: RowNoticePart = {
+          type: "notice",
+          id: entry.id,
+          kind: entry.warning ? "warning" : "resume",
+          letter: wake ? "wake" : "turn",
+          text: "",
+          detail: `${entry.note ? `${entry.note.replace(/^/gm, "> ")}\n\n` : ""}${entry.text}${entry.truncated ? "\n\n…（已截断）" : ""}`,
+        };
+        assistantFor(entry).parts!.push(notice);
+        letters.push({ notice, entry, task });
+        break;
+      }
       case "interrupted":
         settle("failed");
         open = false;
@@ -740,6 +774,12 @@ export function buildCcMessages(entries: readonly HarnessConvEntry[], previous?:
         }
         break;
     }
+  }
+  // 子代理的标题可能在来信之后才出现（随完成通知），最后再写
+  for (const { notice, entry, task } of letters) {
+    const title = (task ?? taskById.get(entry.from))?.title;
+    const sender = title && title !== "子代理" ? `子代理「${title}」` : "子代理";
+    notice.text = `${sender}${entry.handback ? "交回了结果" : "发来消息"}${entry.warning ? `，附有警告：${entry.warning}` : ""}`;
   }
   const known = new Map(previous?.messages.map(item => [item.id, item]));
   return { messages: messages.map(item => share(known.get(item.id), item)), pending, tasks, open };

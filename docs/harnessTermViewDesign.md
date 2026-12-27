@@ -125,6 +125,7 @@ flowchart LR
 | `thinking` | `assistant` 的 `thinking` 块（为空或被遮蔽时只显示「思考」与时长） | 折叠的思考行 |
 | `tool` | `tool_use` + 配对的 `tool_result` / `toolUseResult` | 工具行（标题、目标、状态、差异统计），结果正文截断，展开再取全文；相邻同类工具合成「Ran N commands」类工具组 |
 | `subagent` / `taskNotification` | CC 的 `Task` / `Agent` 工具、后台 `Bash` 与 `<task-notification>`；`agy` 的 `invoke_subagent`、后台 `run_command` / `schedule`、`manage_subagents` / `manage_task` 与 `SYSTEM_MESSAGE` | 不直接把通知正文塞进消息流或排队列表；子代理在消息流原位显示成小块（当前动作或结果首行、用时，点开看结果 / 过程 / 指令）；输入框上方另有一行胶囊，进行中的至多露出 2 个，其余收成带数量的一枚，点开看列表或详情弹窗（含返回结果、按偏移补取全文与实时同步的子代理会话记录） |
+| `agentMessage` | 子代理的来信 `<agent-message from="…">`，排队、叫醒空闲的会话、回合中读到各记一次；交回的结果带 `[Subagent hand-back]` 首行 | 结果一到就写进子代理小块，不进排队列表。主会话读到时才在消息流里出现：叫醒会话的是一条分界（「子代理「标题」交回了结果」「…发来消息」），回合中读到的是步骤里的一行，都是点开看 Markdown 正文。CLI 审查没通过的（`origin.flagged`）单独成行，警告与正文一直展开；CLI 的其他附注放在正文开头 |
 | `divider` | `compact_boundary` | 分界线（`/clear`、`/new`、`/resume` 换会话不插分界线，见 `TV-D21`） |
 | `turnEnd` | `turn_duration` | 回合耗时 |
 | `meta` | `permission-mode`、`effort`、`message.model`、最后一条 `usage`、`custom-title` / `ai-title`（`custom-title` 优先于 `ai-title`），以及 `/model`、`/effort` 输出里的新模型与强度 | 不入列表，汇总成输入框状态条与会话标题（§6.6） |

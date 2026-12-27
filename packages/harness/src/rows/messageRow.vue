@@ -126,6 +126,7 @@
                     :localFiles="!remoteFiles" />
                   <template v-else>{{ block.items[index]!.text }}</template>
                 </div>
+                <letterBody v-else-if="block.items[index]!.kind === 'notice' && block.items[index]!.notice.letter" :notice="block.items[index]!.notice" :directory="directory" :remoteFiles="remoteFiles" />
                 <pre v-else-if="block.items[index]!.kind === 'notice'" class="convNoticeDetail" tabindex="0" aria-label="钩子的输出">{{ block.items[index]!.notice.detail }}</pre>
                 <toolStep
                   v-else
@@ -192,6 +193,8 @@
                   :notice="block.items[0]!.notice"
                   :live="turn === 'live'"
                   :open="!state.closedTools[block.items[0]!.key]"
+                  :directory="directory"
+                  :remoteFiles="remoteFiles"
                   @toggle="toggle(state.closedTools, block.items[0]!.key)" />
                 <toolStep
                   v-else
@@ -225,6 +228,8 @@
                     :notice="step.notice"
                     :live="turn === 'live'"
                     :open="state.openBlocks[step.key]"
+                    :directory="directory"
+                    :remoteFiles="remoteFiles"
                     @toggle="toggle(state.openBlocks, step.key)" />
                   <toolStep
                     v-else
@@ -260,6 +265,8 @@
             :notice="block.notice"
             :live="turn === 'live'"
             :open="state.openBlocks[block.key]"
+            :directory="directory"
+            :remoteFiles="remoteFiles"
             @toggle="toggle(state.openBlocks, block.key)" />
 
           <!-- 助手直接返回的富媒体（图片 / 音频）与资源链接 -->
@@ -349,6 +356,7 @@
 import { computed, inject } from "vue";
 import { IconAlertCircle, IconArrowBackUp, IconAtom, IconChevronRight, IconCircleCheck, IconCopy, IconCornerDownRight, IconExternalLink, IconGitFork, IconHistory, IconMail, IconPaperclip, IconPencil, IconTrash } from "@tabler/icons-vue";
 import { useHost } from "../host";
+import letterBody from "./letterBody.vue";
 import noticeRow from "./noticeRow.vue";
 import planCard from "./planCard.vue";
 import toolStep from "./toolStep.vue";

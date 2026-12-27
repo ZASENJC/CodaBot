@@ -196,6 +196,7 @@ fn mapAny(rec: &Value, offset: u64, limits: Limits) -> Vec<ConvEntry> {
     let at = str(rec, "timestamp").map(str::to_owned);
     let bodies = match str(rec, "type") {
         Some("user") if !flag(rec, "isMeta") && !flag(rec, "isCompactSummary") && !flag(rec, "isVisibleInTranscriptOnly") => userBodies(rec, limits),
+        Some("user") if flag(rec, "isMeta") => injectedBodies(rec, limits),
         Some("assistant") => assistantBodies(rec, limits),
         Some("system") => systemBodies(rec),
         Some("attachment") => attachmentBodies(rec, limits),
@@ -226,7 +227,7 @@ fn userBodies(rec: &Value, limits: Limits) -> Vec<ConvBody> {
                 match str(block, "type") {
                     Some("text") => {
                         if let Some(t) = str(block, "text") {
-                            if let Some(tasks) = parseTaskNotifications(t, limits) {
+                            if let Some(tasks) = parseTaskNotifications(t, "wake", limits) {
                                 out.extend(tasks);
                             } else {
                                 texts.push(t.to_owned());
@@ -246,6 +247,76 @@ fn userBodies(rec: &Value, limits: Limits) -> Vec<ConvBody> {
         out.extend(userText(&text, images, limits));
     }
     out
+}
+
+/// CLI 自己送进会话的话里只映射子代理的来信，其余不显示。
+fn injectedBodies(rec: &Value, limits: Limits) -> Vec<ConvBody> {
+    let text = rec.pointer("/message/content").map(blockText).unwrap_or_default();
+    // 外框前另有一行 CLI 的说明
+    let letter = text.split_once('\n').map(|(_, rest)| rest).filter(|rest| rest.starts_with(agentOpen)).unwrap_or(&text);
+    // 由 CLI 开了新回合的是叫醒，否则是回合中送达
+    let arrival = if str(rec, "promptSource") == Some("system") { "wake" } else { "turn" };
+    agentLetters(letter, rec.get("origin"), arrival, limits).unwrap_or_default()
+}
+
+const agentOpen: &str = "<agent-message ";
+const agentClose: &str = "\n</agent-message>";
+
+/// 子代理的来信 `<agent-message from="…">…</agent-message>`；不以外框开头或没有闭合时返回 `None`。
+/// `origin`：送达的记录里 CLI 写明的来源。几封合成一条时其中没有 `body`，要逐封拆开；其余连同还没有来源的排队记录都只有一封，正文里引用的来信不拆。
+fn agentLetters(text: &str, origin: Option<&Value>, arrival: &str, limits: Limits) -> Option<Vec<ConvBody>> {
+    let mut rest = text.trim_start();
+    if !rest.starts_with(agentOpen) {
+        return None;
+    }
+    let joined = origin.is_some_and(|o| o.get("body").is_none());
+    // 审查没通过的才带 `flagged`；排队时还不知道，附注先当警告
+    let flagged = origin.is_none_or(|o| flag(o, "flagged"));
+    let mut out = Vec::new();
+    while let Some(open) = rest.strip_prefix(agentOpen) {
+        let (attrs, body) = open.split_once('>')?;
+        // 正文里可能引用闭合标签：合成的一条在后面紧跟下一封时断开，否则认最后一个
+        let ends: Vec<usize> = body.match_indices(agentClose).map(|(at, _)| at).collect();
+        let end = ends.iter().find(|at| joined && body[**at + agentClose.len()..].trim_start().starts_with(agentOpen)).or(ends.last()).copied()?;
+        let report = handedBack(&body[..end], origin.is_some_and(|o| flag(o, "handback")));
+        let handback = report.is_some();
+        let (note, letter) = report.unwrap_or_else(|| (String::new(), body[..end].to_owned()));
+        let (text, truncated) = clip(stripAnsi(&letter).trim(), limits.text);
+        let note = Some(note).filter(|note| !note.is_empty());
+        let (warning, note) = if flagged { (note, None) } else { (None, note) };
+        if !text.is_empty() {
+            out.push(ConvBody::AgentMessage {
+                from: attrs.split_once("from=\"").and_then(|(_, value)| value.split_once('"')).map_or("", |(id, _)| id).to_owned(),
+                text,
+                handback,
+                arrival: arrival.to_owned(),
+                warning,
+                note,
+                truncated,
+            });
+        }
+        rest = body[end + agentClose.len()..].trim_start();
+    }
+    Some(out)
+}
+
+/// 交回的结果：外框里有一行顶格的说明，CLI 的附注在它上面、报告在它下面，各行都缩进两格。返回附注与报告；不是交回的结果时返回 `None`。
+/// `known`：来源里已经写明是交回的结果；没写明时（排队的记录）上面有顶格的文字就当作普通消息里的引用。
+fn handedBack(body: &str, known: bool) -> Option<(String, String)> {
+    let (note, rest) = body.split_once("\n[Subagent hand-back]")?;
+    if !known && note.lines().any(|line| !line.is_empty() && !line.starts_with("  ")) {
+        return None;
+    }
+    let plain = |line: &str| line.strip_prefix("  ").unwrap_or(line).to_owned();
+    // 附注里单独一行的 `<…/>` 是给客户端认的记号
+    let note: Vec<String> = note.lines().map(plain).filter(|line| !(line.starts_with('<') && line.ends_with("/>"))).collect();
+    let report: Vec<String> = rest.lines().skip(1).map(plain).skip_while(|line| isHarnessNote(line)).collect();
+    Some((note.join("\n").trim().to_owned(), report.join("\n")))
+}
+
+/// CLI 在子代理的报告前后写给模型的说明，不是报告的内容。
+fn isHarnessNote(text: &str) -> bool {
+    text.starts_with("[harness: ") || text.starts_with("[Harness note, ")
 }
 
 /// 去掉开头可能附带的 `<system-reminder>` / `<local-command-caveat>` 块。
@@ -301,7 +372,16 @@ fn taskNotificationBlocks(text: &str) -> Vec<&str> {
     out
 }
 
-fn parseOneTaskNotification(note: &str, limits: Limits) -> ConvBody {
+/// 报告已经作为来信另送的通知，`<result>` 里只剩一行指过去的话（前面可能有附注）。返回接在它后面的内容，也就是子代理之后又回的话，没有就是空串；不是这种通知时返回 `None`。
+fn afterHandback(result: &str) -> Option<&str> {
+    let at = result.find("This agent's report was delivered to you as a message from \"").filter(|at| *at == 0 || result[..*at].ends_with('\n'))?;
+    let (_, rest) = result[at..].split_once("it is not repeated here.")?;
+    let rest = rest.trim_start();
+    Some(rest.strip_prefix("Its reply to a message sent since:").unwrap_or(rest).trim())
+}
+
+/// 一份任务通知；子代理交回报告之后又回了话的，另加一封来信。
+fn parseOneTaskNotification(note: &str, arrival: &str, limits: Limits) -> Vec<ConvBody> {
     let resultRange = note.find("<result>").map(|start| {
         let bodyStart = start + "<result>".len();
         match note[bodyStart..].rfind("</result>") {
@@ -328,10 +408,12 @@ fn parseOneTaskNotification(note: &str, limits: Limits) -> ConvBody {
     let rawSummary = meta("summary").or_else(|| status.clone()).unwrap_or_else(|| "后台任务更新".to_owned());
     let summary = clip(&stripAnsi(&rawSummary), 500).0;
 
+    let mut reply = None;
     let (result, truncated) = match resultRange {
         Some((_, bodyStart, end, _)) => {
             let cleaned = stripAnsi(note[bodyStart..end].trim());
-            if cleaned.is_empty() {
+            reply = afterHandback(&cleaned).map(|text| text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"));
+            if cleaned.is_empty() || reply.is_some() {
                 (None, false)
             } else {
                 let (clipped, cut) = clip(&cleaned, limits.result);
@@ -356,11 +438,17 @@ fn parseOneTaskNotification(note: &str, limits: Limits) -> ConvBody {
         || lower.starts_with("teammate ");
     let taskKind = if isSubagent { "subagent" } else { "background" }.to_owned();
 
-    ConvBody::TaskNotification { taskId, toolUseId, taskKind, status, summary, result, truncated, outputFile, tokens, toolUses, durationMs }
+    let letter = reply.filter(|text| !text.is_empty()).zip(taskId.clone()).map(|(reply, from)| {
+        let (text, truncated) = clip(&reply, limits.text);
+        ConvBody::AgentMessage { from, text, handback: false, arrival: arrival.to_owned(), warning: None, note: None, truncated }
+    });
+    let mut out = vec![ConvBody::TaskNotification { taskId, toolUseId, taskKind, status, summary, result, truncated, outputFile, tokens, toolUses, durationMs }];
+    out.extend(letter);
+    out
 }
 
 /// 识别以 `<task-notification>` 开头的系统任务通知（避免误伤真人对话中提及该标签的句子）。
-fn parseTaskNotifications(text: &str, limits: Limits) -> Option<Vec<ConvBody>> {
+fn parseTaskNotifications(text: &str, arrival: &str, limits: Limits) -> Option<Vec<ConvBody>> {
     let rest = stripLeadingMetaTags(text);
     if !rest.starts_with("<task-notification>") {
         return None;
@@ -369,7 +457,7 @@ fn parseTaskNotifications(text: &str, limits: Limits) -> Option<Vec<ConvBody>> {
     if blocks.is_empty() {
         return None;
     }
-    Some(blocks.into_iter().map(|note| parseOneTaskNotification(note, limits)).collect())
+    Some(blocks.into_iter().flat_map(|note| parseOneTaskNotification(note, arrival, limits)).collect())
 }
 
 /// 解包 Claude Code 为折叠粘贴写入的 `<pasted_content id="…">\n…\n</pasted_content id="…">` 标签。
@@ -462,7 +550,7 @@ fn userText(text: &str, images: u32, limits: Limits) -> Vec<ConvBody> {
     if trimmed.starts_with("[Request interrupted by user") {
         return vec![ConvBody::Interrupted {}];
     }
-    if let Some(tasks) = parseTaskNotifications(text, limits) {
+    if let Some(tasks) = parseTaskNotifications(text, "wake", limits) {
         return tasks;
     }
     // 标记只在 CLI 自己写的记录开头出现；正文里引用这些标签仍是普通文字
@@ -665,8 +753,11 @@ fn attachmentBodies(rec: &Value, limits: Limits) -> Vec<ConvBody> {
     if text.trim().is_empty() {
         return Vec::new();
     }
-    if let Some(tasks) = parseTaskNotifications(&text, limits) {
+    if let Some(tasks) = parseTaskNotifications(&text, "turn", limits) {
         return tasks;
+    }
+    if let Some(letters) = agentLetters(&text, att.get("origin"), "turn", limits).filter(|_| flag(att, "isMeta")) {
+        return letters;
     }
     if str(att, "commandMode") == Some("task-notification") {
         let (result, truncated) = clip(&stripAnsi(text.trim()), limits.result);
@@ -698,8 +789,8 @@ fn attachmentBodies(rec: &Value, limits: Limits) -> Vec<ConvBody> {
 fn queueBodies(rec: &Value, limits: Limits) -> Vec<ConvBody> {
     let Some(op) = str(rec, "operation") else { return Vec::new() };
     let text = rec.get("content").map(blockText).unwrap_or_default();
-    if let Some(tasks) = parseTaskNotifications(&text, limits) {
-        return if op == "enqueue" { tasks } else { Vec::new() };
+    if let Some(bodies) = parseTaskNotifications(&text, "queued", limits).or_else(|| agentLetters(&text, None, "queued", limits)) {
+        return if op == "enqueue" { bodies } else { Vec::new() };
     }
     vec![ConvBody::Queue { op: op.to_owned(), text: unwrapPastedContent(&text) }]
 }

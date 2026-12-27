@@ -593,7 +593,7 @@ import { useReadingAnchor } from "./readingAnchor";
 import ccTaskBar from "./ccTaskBar.vue";
 import type { AcpMessagePart, AcpToolCall } from "@coda/contracts/harnessAcp";
 import { formatTokens, type RowMessage } from "../rows/toolMeta";
-import { buildCcMessages, isLiveTextCommitted, isLiveToolSettled, mergeLiveTasks, normalizeText, share, type CcConversationView, type CcTaskItem } from "./ccMessages";
+import { buildCcMessages, isLiveTextCommitted, isLiveToolSettled, letterText, mergeLiveTasks, normalizeText, share, type CcConversationView, type CcTaskItem } from "./ccMessages";
 import {
   modelChoices,
   modelEffortLevels,
@@ -1335,6 +1335,7 @@ async function loadFullText(at?: { offset: number; index: number }): Promise<str
   try {
     const entry = await props.store.loadConversationItem(at.offset, at.index);
     if (entry?.kind === "toolResult") return entry.text;
+    if (entry?.kind === "agentMessage") return letterText(entry);
     return entry?.kind === "taskNotification" ? entry.result ?? "" : "";
   } catch (error) {
     toast.error(error instanceof Error ? error.message : "读取完整输出失败");

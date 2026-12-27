@@ -1430,6 +1430,16 @@ export type HarnessConvBody =
     toolUses?: number;
     durationMs?: number;
   }
+  | {
+    kind: "agentMessage";
+    from: string;
+    text: string;
+    handback?: boolean;
+    arrival: "queued" | "turn" | "wake" | string;
+    warning?: string;
+    note?: string;
+    truncated?: boolean;
+  }
   | { kind: "queue"; op: "enqueue" | "remove" | "dequeue" | "popAll" | string; text: string };
 
 /** 一条条目：`id` 为 `<offset>:<index>`，`offset` 为来源行的起始字节偏移。 */

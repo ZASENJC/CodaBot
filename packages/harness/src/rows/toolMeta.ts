@@ -10,6 +10,7 @@ import {
   IconFileText,
   IconListCheck,
   IconMessageQuestion,
+  IconMessageReply,
   IconSearch,
   IconTerminal2,
   IconTool,
@@ -17,13 +18,21 @@ import {
   IconWebhook,
   IconWorld,
 } from "@tabler/icons-vue";
-import type { AcpDiffBlock, AcpMediaBlock, AcpMessage, AcpNotice, AcpPlanEntry, AcpResourceLink, AcpToolCall, TrajectoryLane } from "@coda/contracts/harnessAcp";
+import type { AcpDiffBlock, AcpMediaBlock, AcpMessage, AcpMessagePart, AcpNotice, AcpPlanEntry, AcpResourceLink, AcpToolCall, TrajectoryLane } from "@coda/contracts/harnessAcp";
 import { collapseDiff, diffLines, type DiffRow } from "../remote/sync/lineDiff";
 import type { SubagentTask } from "./subagentSlot";
 import { codaToolIcon, codaToolNames, nativeToolIcons, nativeToolNames } from "./toolNames";
 
-/** 消息列表的一项：ACP 消息，加上 CC 会话记录才有的分界 / 提示 / 打断（`note`）、排队送达、图片数与斜杠命令标记。 */
-export type RowMessage = AcpMessage & {
+/**
+ * 过程提示；`letter` 只有 CC 会话记录才有：子代理的来信，`detail` 是它的 Markdown 正文。
+ * `turn` 在回合中读到，排进步骤里；`wake` 叫醒了空闲的会话，自成分界。带警告的来信用 `warning`，警告与正文一直完整显示。
+ */
+export type RowNotice = AcpNotice & { letter?: "turn" | "wake" };
+export type RowNoticePart = RowNotice & { type: "notice"; live?: never };
+
+/** 消息列表的一项：ACP 消息，加上 CC 会话记录才有的来信、分界 / 提示 / 打断（`note`）、排队送达、图片数与斜杠命令标记。 */
+export type RowMessage = Omit<AcpMessage, "parts"> & {
+  parts?: (Exclude<AcpMessagePart, { type: "notice" }> | RowNoticePart)[];
   note?: { kind: "divider" | "notice" | "interrupted"; text: string; level?: string };
   queued?: boolean;
   images?: number;
@@ -758,8 +767,8 @@ export type AcpProcessItem =
     tool: AcpToolCall;
     target: ToolTarget;
   }
-  /** 钩子的提示：跟前后的步骤排在一起，不算进步数。 */
-  | { kind: "notice"; key: string; notice: AcpNotice };
+  /** 钩子的提示与回合中读到的来信：跟前后的步骤排在一起，不算进步数。 */
+  | { kind: "notice"; key: string; notice: RowNotice };
 
 export type AcpProcessSummary = {
   status: "running" | "failed" | "done";
@@ -780,7 +789,7 @@ export type AcpBlock =
   | { kind: "browser"; key: string }
   | { kind: "tool"; key: string; tool: AcpToolCall }
   | { kind: "plan"; key: string; id: string; text: string }
-  | { kind: "notice"; key: string; notice: AcpNotice }
+  | { kind: "notice"; key: string; notice: RowNotice }
   | {
     kind: "process";
     key: string;
@@ -974,7 +983,7 @@ export type AcpBlockContext = {
  * 仅在正文、计划、过程提示、媒体、资源链接、浏览器预览与生图占位卡处切开。
  */
 export function buildAcpBlocks(
-  message: AcpMessage,
+  message: RowMessage,
   live: boolean,
   { directory, turn, browserToolIds, formatRunningTool, taskOf, taskName }: AcpBlockContext = {},
 ): AcpBlock[] {
@@ -1004,14 +1013,14 @@ export function buildAcpBlocks(
         };
       }
       if (item.kind === "notice") {
-        const { text, detail, running, failed } = item.notice;
+        const { text, detail, running, failed, letter } = item.notice;
         return {
           key: item.key,
           lane: "delegate",
           kind: "tool",
           status: failed ? "error" : running && turn === "live" ? "running" : "done",
           label: text,
-          icon: IconWebhook,
+          icon: letter ? IconMessageReply : IconWebhook,
           expandable: Boolean(detail),
         };
       }
@@ -1086,7 +1095,7 @@ export function buildAcpBlocks(
       });
       return;
     }
-    if (part.type === "notice" && part.kind === "hook") {
+    if (part.type === "notice" && (part.kind === "hook" || (part.letter === "turn" && part.kind !== "warning"))) {
       if (!processKeySeed) processKeySeed = part.id;
       processItems.push({ kind: "notice", key: `${message.id}:notice:${part.id}`, notice: part });
       return;
