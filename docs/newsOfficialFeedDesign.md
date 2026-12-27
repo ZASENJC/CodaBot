@@ -73,4 +73,4 @@
 
 ## 8. 同步修改的文档
 
-`docs/newsDesign.md`（状态、§3.1、§4.1、§4.2、§6 N1e）、`apps/news/readme.md`、`packages/news/readme.md`、`docs/docMap.md` 与 `docs/readme.md`。
+`docs/newsDesign.md`（状态、§3.1、§4.1、§4.2、§6 N1e）、`apps/news/readme.md`、`packages/news/readme.md` 与 `docs/docMap.md`。

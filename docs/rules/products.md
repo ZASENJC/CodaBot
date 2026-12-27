@@ -21,7 +21,7 @@
   - **外部内核**：只开放给[桌面主人与主工作机可信接力 Bot 单聊](./bot.md#单聊本地内核)、Harness 与 Science 单聊，包括官方 `agy acp`、本机 DeepSeek Harness `dsh --profile acp` 与本机 Codex CLI `codex app-server --stdio`（详见[外部内核规则](./harness.md)、`docs/harnessAcpDesign.md` 与 `docs/harnessDshDesign.md`）。
     Harness 与 Science 由用户选定内核，没有可用的就引导安装或登录，不回退到 `codacli`；只限本机桌面主人的交互会话（含按[可信接力规则](./harness.md)逐台批准的原生设备），不得用于后台任务。唯一的例外是主人开启远程联调后的来信：Codex 与 `dsh` 可自动处理，`agy` 须主人逐条点击（[联调规则](./harness.md#远程-vps)）。Science 的圆桌、OCR 与向量检索仍直接调模型。
     `agy` 不接任何模型代理，`dsh` 经内嵌的「Coda 模型路由」插件与宿主本机模型桥使用 Coda 账号模型与自定义模型（凭据与协议转换只在 Rust，插件不碰），`codex` 在保留自身原生登录/模型的同时可经宿主本机模型桥（OpenAI Responses `/codex/v1/responses`）使用 Coda 账号模型与自定义模型（凭据同样不出 Rust）。
-  - **设备支持**：iOS / iPadOS 26 起使用 `apps/ios` 原生 UIKit 和单 Rust 宿主，本机支持独立对话、群聊与记忆，电脑 Bot 手动切换。四个模块入口只访问电脑，Work 限协作空间。Android 保持卡牌舞台与本机单聊。详见[原生 iOS 设计](../iosNativeDesign.md)。
+  - **设备支持**：iOS / iPadOS 26 起使用 `apps/ios` 原生 UIKit 和单 Rust 宿主，本机支持独立对话、群聊与记忆。电脑上的会话从会话一览直接打开，仍由电脑执行。四个模块入口只访问电脑，Work 限协作空间。Android 保持卡牌舞台与本机单聊。详见[原生 iOS 设计](../iosNativeDesign.md)。
   - **兼容标识**：前端 `appMode` 统一为 `"bot" | "work" | "harness" | "science" | "news"`（旧本地存储 `"harness"` 自动迁移为 `"work"`）；Coda 工具名 `openInHarness` 保留以兼容会话历史（职责是在 Work 中打开工程）；旧设置 `codaWork.harness` 仅作老用户升级维护 Harness 模块包的兼容线索，不再用于切换 harness。
 
 ## Rust 优先

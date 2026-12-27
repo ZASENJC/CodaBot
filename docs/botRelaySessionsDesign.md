@@ -1,6 +1,6 @@
 # Bot 接力会话一览与远端续聊立项设计
 
-> 状态：决策已确认（2026-12-14），按第 6 节分期实施。适用于原生 iOS / iPadOS 与作为主工作机的桌面宿主。现有接力与合并规则见[对话同步](./botContinuity.md)，手机界面见 [iOS 设计](./iosNativeDesign.md)，电脑单聊内核见[单聊内核](./botLocalKernelsDesign.md)。
+> 状态：R1–R6 已合入 `dev`，真机验收待完成。决策确认于 2026-12-14，分期见第 6 节。适用于原生 iOS / iPadOS 与作为主工作机的桌面宿主。现有接力与合并规则见[对话同步](./botContinuity.md)，手机界面见 [iOS 设计](./iosNativeDesign.md)，电脑单聊内核见[单聊内核](./botLocalKernelsDesign.md)。
 
 ## 1. 目标
 

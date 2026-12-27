@@ -1,6 +1,6 @@
 # Coda Bot 原生 iOS 与 Harness 可信接力立项设计
 
-> 原生目标与桌面接力已合入 dev。跨机联验待完成，文末列出验证范围。构建与签名见[原生工程](../apps/ios/readme.md)。
+> 状态：原生目标与桌面接力已合入 `dev`，跨机联验待完成，文末列出验证范围。构建与签名见[原生工程](../apps/ios/readme.md)。
 >
 > 产品归属沿用 Coda Bot。客户端业务逻辑沿用 Rust，界面使用 Swift 与 UIKit。四个桌面模块由手机提供原生操作界面，业务与数据仍归连接的电脑。
 
@@ -66,7 +66,7 @@ flowchart TD
 - `crates/codaRuntime/src/routes/` 和 `crates/codaHarness/` 执行设备授权、接管与会话操作。桌面在设备互联面板提供批准与撤销，在 Harness 会话和终端提供状态和收回。模块与宿主的联动走公开接口。
 - HTTP 路由同步 `packages/contracts/frontendApi.json`，共享类型沿用 `packages/contracts`，按开发白皮书生成。中继只负责现有同账号转发，不存储工程、终端记录或设备私钥。SSO、模型网关和线上 Web 不新增业务数据库。
 
-宿主沿用[解耦后的生命周期](./codaDecouplingPlan.md)。请求身份从 `request` 进入，群聊房间由分派器持有，成员执行复用 `desktop/groupMember`。媒体引擎按宿主实例注入，停止时先关闭准入再排空，不能新建全局实例。接力会话沿用内核已绑定的连接身份，过期回执不能落到重开的会话。依赖方向见[模块索引](./codaRuntimeDependencies.md)。
+宿主沿用[解耦后的生命周期](./codaDecouplingPlan.md)。请求身份从 `request` 进入，群聊房间由分派器持有，成员执行复用 `desktop/groupMember`。媒体引擎按宿主实例注入，停止时先关闭准入再排空，不能新建全局实例。接力会话沿用内核已绑定的连接身份，过期回执不能落到重开的会话。依赖方向用 `bun run map --deps` 查。
 
 ### 4.2 请求与生命周期
 
