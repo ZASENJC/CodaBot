@@ -463,7 +463,7 @@ async fn saveSettings(
         .map_err(storeFail)?;
     let (nodeMenu, savedMemoryConfig) = nodeMenu;
     #[cfg(feature = "harness")]
-    if !super::workbench::relayHarnessAvailable(control) {
+    if !super::harnessRelay::paired(control) {
         control.harnessRelay.reset();
     }
     let scienceStores = control

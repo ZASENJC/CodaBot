@@ -573,7 +573,7 @@ impl AcpHub {
     }
 
     /// 结束回合：撤下卡片和没定稿的内容，再把结果告诉页面。全程占着排序锁，下一个回合的开始排在它后面。
-    fn conclude(&self, sessionId: &str, settle: impl FnOnce(&mut SessionState) -> Option<Closing>) {
+    pub(super) fn conclude(&self, sessionId: &str, settle: impl FnOnce(&mut SessionState) -> Option<Closing>) {
         let _order = self.liveOrder.lock();
         let events = {
             let mut sessions = self.sessions.lock();

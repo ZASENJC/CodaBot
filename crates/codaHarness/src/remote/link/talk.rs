@@ -407,7 +407,13 @@ impl RemoteHub {
         if takeover {
             self.terminals.rekeyRun(&linkKey(&link.bindingId), runId);
         }
-        self.link.turnRuns.lock().insert(runId.to_owned(), run);
+        {
+            let mut runs = self.link.turnRuns.lock();
+            // 来信和主人的消息同时到时内核只收来信，主人这条随后会被拒：不能盖掉来信的登记。
+            if messageId.is_some() || !runs.contains_key(runId) {
+                runs.insert(runId.to_owned(), run);
+            }
+        }
         broadcastAll(self, &link);
         Ok(start)
     }
@@ -430,9 +436,15 @@ impl RemoteHub {
         }
     }
 
-    /// 回合结束（运行时在回合收尾时调用）：联调接管转回联调持有，来信回合交回回复。
-    pub fn linkTurnFinished(self: &Arc<Self>, runId: &str, outcome: Option<LinkTurnOutcome>) {
-        let Some(run) = self.link.turnRuns.lock().remove(runId) else { return };
+    /// 回合结束（运行时在回合收尾时调用）：联调接管转回联调持有，来信回合交回回复。`messageId` 与开始时相同：
+    /// 同一会话的回合共用 `runId`，已经换成别的回合时不动它的登记。
+    pub fn linkTurnFinished(self: &Arc<Self>, runId: &str, messageId: Option<&str>, outcome: Option<LinkTurnOutcome>) {
+        let run = {
+            let mut runs = self.link.turnRuns.lock();
+            let own = runs.get(runId).is_some_and(|run| run.messageId.as_deref() == messageId);
+            own.then(|| runs.remove(runId)).flatten()
+        };
+        let Some(run) = run else { return };
         let Some(link) = self.link.find(&run.bindingId) else { return };
         if link.settings.lock().takeover {
             self.terminals.rekeyRunWhere(runId, &linkKey(&link.bindingId), |t| t.hostId() == link.hostId && link.allows(&terminalKey(t)));

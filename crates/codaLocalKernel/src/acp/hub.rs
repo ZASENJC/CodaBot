@@ -2473,6 +2473,8 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
         self.cancelPendingForSession(sessionId);
+        // 摘掉以后内核再报回合结束就认不出了，先替它报一次：等结束的一方（联调来信、手机接力）才知道已经停了。
+        self.conclude(sessionId, |state| state.running().then(|| state.closeTurn(TurnEnd::Stopped("cancelled".to_owned()))));
         let removed = self.sessions.lock().remove(sessionId);
         self.earlyUpdates.lock().remove(sessionId);
         let grant = removed.as_ref().and_then(|s| s.toolkitGrant.clone());

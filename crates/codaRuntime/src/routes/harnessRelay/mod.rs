@@ -95,7 +95,7 @@ fn outdated() -> Fail {
 }
 
 /// 设备批准由 Harness 接力与 Science 单聊共用，两者有一个可用就保留。
-fn paired(control: &Control) -> bool {
+pub(super) fn paired(control: &Control) -> bool {
     #[cfg(feature = "science")]
     if control.scienceState() == crate::profile::ScienceState::Enabled {
         return true;

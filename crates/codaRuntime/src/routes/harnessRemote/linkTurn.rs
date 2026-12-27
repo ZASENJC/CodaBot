@@ -128,7 +128,7 @@ async fn begin(
         host: start.hostId,
     });
     let letter = Letter {
-        run: LinkRun { remote, runId, done: false },
+        run: LinkRun { remote, runId, messageId: Some(messageId), done: false },
         grant: watch.attach(),
         watch,
         hold,
@@ -171,20 +171,22 @@ async fn ensureOpen(kernel: &KernelHub, directory: &str, sessionId: &str) -> Res
 struct LinkRun {
     remote: Arc<RemoteHub>,
     runId: String,
+    /// 来信编号；主人自己的回合为空。
+    messageId: Option<String>,
     done: bool,
 }
 
 impl LinkRun {
     fn finish(&mut self, outcome: Option<LinkTurnOutcome>) {
         self.done = true;
-        self.remote.linkTurnFinished(&self.runId, outcome);
+        self.remote.linkTurnFinished(&self.runId, self.messageId.as_deref(), outcome);
     }
 }
 
 impl Drop for LinkRun {
     fn drop(&mut self) {
         if !self.done {
-            self.remote.linkTurnFinished(&self.runId, None);
+            self.finish(None);
         }
     }
 }
@@ -321,6 +323,11 @@ fn ranCommand(tool: &AcpToolCall) -> bool {
 
 impl LetterSink<'_> {
     fn outcome(self, result: anyhow::Result<crate::kernelTurn::TurnEnd>) -> LinkTurnOutcome {
+        let watch = &self.letter.watch;
+        if watch.kernel.locate(&watch.sessionId).is_none() {
+            // 主人移除了会话，没法再核对回复里有没有本机内容：只告诉对方中断了。
+            return LinkTurnOutcome { reply: String::new(), records: Vec::new(), interrupted: true, localHits: Vec::new(), error: None };
+        }
         let mut records: Vec<String> = self.denied.iter().map(|label| format!("主人拒绝：{label}")).collect();
         for tool in self.tools.iter().filter(|tool| ranCommand(tool)) {
             let label = toolLabel(&tool.name, &tool.title, &tool.args);
@@ -333,7 +340,7 @@ impl LetterSink<'_> {
                 records.push(format!("本机命令 `{label}` → {state}"));
             }
         }
-        let localHits = self.letter.watch.localHits(&[&self.reply, &records.join("\n")]);
+        let localHits = watch.localHits(&[&self.reply, &records.join("\n")]);
         let (interrupted, error) = match result {
             Ok(end) => (end.cancelled, None),
             Err(error) => (false, Some(error.to_string())),
@@ -410,7 +417,7 @@ pub(in crate::routes) fn ownerTurn(
     }
     remote.linkTurnStarted(&runId, &directory, &sessionFile(vendor, sessionId), None).ok()?;
     remote.isLinkTurn(&runId).then(|| OwnerTurn {
-        run: LinkRun { remote, runId, done: false },
+        run: LinkRun { remote, runId, messageId: None, done: false },
         events: Events::open(kernel, sessionId),
     })
 }

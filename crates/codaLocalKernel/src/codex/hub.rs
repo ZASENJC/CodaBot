@@ -1689,6 +1689,7 @@ impl CodexHub {
         }
         // 退订后线程还会在内核里留一会儿，先收紧权限：很快又打开时不能沿用宽松的旧权限。
         let _ = self.syncPreset(sessionId, askPreset).await;
+        self.abandonTurn(sessionId);
         let removed = self.sessions.lock().remove(sessionId);
         let persistedTid = removed.as_ref().and_then(|s| s.threadId.clone());
         let threadId = persistedTid

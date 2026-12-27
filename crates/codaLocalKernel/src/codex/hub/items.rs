@@ -270,6 +270,17 @@ impl CodexHub {
         });
     }
 
+    /// 会话要关了，内核还没报回合结束：替它报一次。等结束的一方（联调来信、手机接力）才知道已经停了。
+    pub(super) fn abandonTurn(&self, sessionId: &str) {
+        let usage = {
+            let mut sessions = self.sessions.lock();
+            let Some(sess) = sessions.get_mut(sessionId).filter(|sess| sess.running) else { return };
+            sess.running = false;
+            sess.usage.clone()
+        };
+        self.broadcast(AcpStreamEvent::TurnDone { sessionId: sessionId.to_owned(), stopReason: "cancelled".to_owned(), usage });
+    }
+
     /// 正在重试模型请求；`None` 表示已恢复。
     pub(super) fn setRetry(&self, sessionId: &str, retry: Option<AcpRetry>) {
         {
