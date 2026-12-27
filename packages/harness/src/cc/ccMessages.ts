@@ -749,6 +749,7 @@ export function buildCcMessages(entries: readonly HarnessConvEntry[], previous?:
       case "turnEnd":
         settle("completed");
         open = false;
+        if (assistant) assistant.closed = true;
         assistant = undefined;
         break;
       case "divider":

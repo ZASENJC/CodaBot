@@ -30,10 +30,13 @@ import { codaToolIcon, codaToolNames, nativeToolIcons, nativeToolNames } from ".
 export type RowNotice = AcpNotice & { letter?: "turn" | "wake" };
 export type RowNoticePart = RowNotice & { type: "notice"; live?: never };
 
-/** 消息列表的一项：ACP 消息，加上 CC 会话记录才有的来信、分界 / 提示 / 打断（`note`）、排队送达、图片数与斜杠命令标记。 */
+export type RowPart = Exclude<AcpMessagePart, { type: "notice" }> | RowNoticePart;
+
+/** 消息列表的一项：ACP 消息，加上 CC 会话记录才有的来信、分界 / 提示 / 打断（`note`）、回合已结束、排队送达、图片数与斜杠命令标记。 */
 export type RowMessage = Omit<AcpMessage, "parts"> & {
-  parts?: (Exclude<AcpMessagePart, { type: "notice" }> | RowNoticePart)[];
+  parts?: RowPart[];
   note?: { kind: "divider" | "notice" | "interrupted"; text: string; level?: string };
+  closed?: boolean;
   queued?: boolean;
   images?: number;
   command?: boolean;
@@ -49,13 +52,60 @@ export function turnPhases(messages: readonly RowMessage[], busy: boolean, marks
   const phases = new Array<TurnPhase>(messages.length);
   let end = messages.length;
   for (let i = end - 1; i >= 0; i -= 1) {
-    const { id, role, queued } = messages[i]!;
-    const mark = marks?.get(id);
-    if (i > 0 && (role !== "user" || queued || mark === "steered")) continue;
-    phases.fill(busy && end === messages.length ? "live" : mark === "stopped" ? "stopped" : undefined, i, end);
+    if (i > 0 && !asksAnew(messages[i]!, marks)) continue;
+    phases.fill(busy && end === messages.length ? "live" : marks?.get(messages[i]!.id) === "stopped" ? "stopped" : undefined, i, end);
     end = i;
   }
   return phases;
+}
+
+/** 主人新提的一件事；工作中追加的输入不算。 */
+function asksAnew({ id, role, queued }: RowMessage, marks?: TurnMarks): boolean {
+  return role === "user" && !queued && marks?.get(id) !== "steered";
+}
+
+/** 各条助手消息说完之后，内核有没有在同一次提问里自己接着做（后台任务完成、子代理交回结果），与 `messages` 一一对应。 */
+export function continuedTurns(messages: readonly RowMessage[], marks?: TurnMarks): boolean[] {
+  const continued = new Array<boolean>(messages.length).fill(false);
+  let later = false;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i]!;
+    if (asksAnew(msg, marks)) later = false;
+    if (msg.role !== "assistant" || msg.note) continue;
+    continued[i] = later;
+    later = true;
+  }
+  return continued;
+}
+
+/** 正文的语气：`aside` 是边做边说，`answer` 是回答；为空的还在说，两种都有可能。 */
+export type ProseTone = "aside" | "answer" | undefined;
+
+/**
+ * 一条助手消息里各段正文的语气，下标同 `parts`。说完就停下的是回答；说完又接着做的，短的只是交代进展，长的仍是正经汇报：
+ * 回合停过一次的（等后台任务、等子代理）从 200 字算起，回合没停的从 600 字算起。
+ */
+function proseTones(parts: readonly RowPart[], live: boolean, continued: boolean): ProseTone[] {
+  const tones: ProseTone[] = [];
+  let said: number[] = [];
+  let size = 0;
+  const settle = (reportLength: number) => {
+    for (const at of said) tones[at] = size < reportLength ? "aside" : "answer";
+    said = [];
+    size = 0;
+  };
+  parts.forEach((part, at) => {
+    if (part.type === "text") {
+      said.push(at);
+      size += part.text.length;
+    } else if (part.type === "tool" || (part.type === "thinking" && part.text.trim())) {
+      settle(600);
+    } else if (part.type === "notice" && part.kind === "resume") {
+      settle(200);
+    }
+  });
+  if (!live) settle(continued ? 200 : 0);
+  return tones;
 }
 
 export type AcpToolState = "running" | "pending" | "completed" | "failed";
@@ -783,7 +833,7 @@ export type AcpProcessSummary = {
 };
 
 export type AcpBlock =
-  | { kind: "text"; key: string; text: string; live: boolean }
+  | { kind: "text"; key: string; text: string; live: boolean; tone?: ProseTone }
   | { kind: "media"; key: string; media: AcpMediaBlock }
   | { kind: "resourceLink"; key: string; link: AcpResourceLink }
   | { kind: "browser"; key: string }
@@ -972,6 +1022,8 @@ export type AcpBlockContext = {
   directory?: string;
   /** 所在回合的状态。 */
   turn?: TurnPhase;
+  /** 说完之后内核又自己接着做了（`continuedTurns`）。 */
+  continued?: boolean;
   browserToolIds?: ReadonlySet<string>;
   formatRunningTool?: (tool: AcpToolCall) => string;
   taskOf?: (toolCallId: string) => SubagentTask | undefined;
@@ -985,9 +1037,10 @@ export type AcpBlockContext = {
 export function buildAcpBlocks(
   message: RowMessage,
   live: boolean,
-  { directory, turn, browserToolIds, formatRunningTool, taskOf, taskName }: AcpBlockContext = {},
+  { directory, turn, continued = false, browserToolIds, formatRunningTool, taskOf, taskName }: AcpBlockContext = {},
 ): AcpBlock[] {
   const parts = message.parts?.length ? message.parts : message.text ? [{ type: "text" as const, text: message.text }] : [];
+  const tones = proseTones(parts, live && !message.closed, continued);
   const blocks: AcpBlock[] = [];
   let processItems: AcpProcessItem[] = [];
   let processKeySeed = "";
@@ -1131,7 +1184,7 @@ export function buildAcpBlocks(
     } else if (part.type === "notice") {
       blocks.push({ kind: "notice", key: `${message.id}:notice:${part.id}`, notice: part });
     } else if (part.text) {
-      blocks.push({ kind: "text", key: `${message.id}:${index}`, text: part.text, live: live && index === parts.length - 1 });
+      blocks.push({ kind: "text", key: `${message.id}:${index}`, text: part.text, live: live && index === parts.length - 1, tone: tones[index] });
     }
   });
   flushProcess(true);
