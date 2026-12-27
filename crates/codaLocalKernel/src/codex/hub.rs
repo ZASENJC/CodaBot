@@ -21,7 +21,7 @@ use super::mapper::{
     parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
     attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, presetToCodexPolicy, readableError, lastStop, replayAgents, replayTurns,
-    ThreadUsage, skillInputs, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
+    ThreadUsage, historyTitle, messageTitle, skillInputs, threadName, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
 };
 use crate::acp::{
     AcpError, InjectOptions, LetterGuard, McpInjector,
@@ -44,7 +44,6 @@ use crate::acp::{
 };
 use crate::parts::{QuestionMeta, collaborationOption, ensureAssistantMessage};
 use crate::quota::AccountQuota;
-use crate::titleText;
 use crate::scope::{AskHold, Confirm, KernelSurface, SessionScope, letterBusy};
 use crate::{WorkspaceDirError, validateCodingDirectory};
 use parking_lot::Mutex;
@@ -1298,11 +1297,7 @@ impl CodexHub {
                 let summary = AcpSessionSummary {
                     sessionId: s.sessionId.clone(),
                     cwd: s.directory.clone(),
-                    title: if s.title.is_empty() {
-                        "Codex 会话".to_owned()
-                    } else {
-                        s.title.clone()
-                    },
+                    title: s.title.clone(),
                     updatedAt: s.updatedAt.clone(),
                     running: s.running,
                     background: s.inBackground(),
@@ -1326,14 +1321,11 @@ impl CodexHub {
                 continue;
             }
             let active = byId.get(&sessionId);
-            let named = threadTitle(item);
+            let title = threadTitle(item, active.map(|s| s.title.as_str()));
             // 过滤无可读内容的空线程（仍在运行或内存已有消息的除外）。
-            if named.is_none() && active.is_none() {
+            if title.is_none() && active.is_none() && item["preview"].as_str().is_none_or(|s| s.trim().is_empty()) {
                 continue;
             }
-            let title = named
-                .or_else(|| active.map(|s| s.title.clone()).filter(|title| !title.is_empty()))
-                .unwrap_or_else(|| "Codex 会话".to_owned());
             let updatedAt = item["updatedAt"]
                 .as_i64()
                 .map(unixSecToRfc3339)
@@ -1345,7 +1337,7 @@ impl CodexHub {
                 AcpSessionSummary {
                     sessionId,
                     cwd: item["cwd"].as_str().unwrap_or(&dirStr).to_owned(),
-                    title,
+                    title: title.unwrap_or_default(),
                     updatedAt,
                     running,
                     background,
@@ -1354,6 +1346,11 @@ impl CodexHub {
         }
 
         let mut sessions: Vec<AcpSessionSummary> = byId.into_values().collect();
+        for session in &mut sessions {
+            if session.title.is_empty() {
+                session.title = "Codex 会话".to_owned();
+            }
+        }
         sessions.sort_unstable_by(|a, b| {
             b.updatedAt.cmp(&a.updatedAt).then_with(|| a.sessionId.cmp(&b.sessionId))
         });
@@ -1584,7 +1581,7 @@ impl CodexHub {
         let skills = self.sessionSkills(&source, &dirStr).await;
         let turns = resumeRes["thread"]["turns"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         let messages = if self.botLane.is_some() { Vec::new() } else { replayTurns(turns) };
-        let title = threadTitle(thread).unwrap_or_default();
+        let title = historyTitle(&resumeRes["thread"], thread, &messages).unwrap_or_default();
 
         let resumedModel = resumeRes["model"]
             .as_str()
@@ -2017,7 +2014,8 @@ impl CodexHub {
             }
         };
 
-        let title = threadTitle(&forkRes["thread"]).unwrap_or_else(|| "分叉会话".to_owned());
+        let title = historyTitle(&forkRes["thread"], &Value::Null, &messages)
+            .unwrap_or_else(|| "分叉会话".to_owned());
 
         let state = SessionState {
             threadId: Some(newThreadId.clone()),
@@ -2327,14 +2325,6 @@ impl CodexHub {
             ));
         }
         let threadId = self.bindThread(sessionId, &conn, targetLane, &modelId).await?;
-        let title = match trimmedText {
-            "" => displayAttachments.first().map_or("", |file| &file.name),
-            text => titleText(text),
-        };
-        if let Some(sess) = self.sessions.lock().get_mut(sessionId).filter(|sess| sess.title.is_empty()) {
-            sess.title = title.chars().take(80).collect();
-        }
-
         let userMsg = AcpMessage {
             id: format!("u-{}", Uuid::new_v4().simple()),
             role: "user".to_owned(),
@@ -2387,6 +2377,7 @@ impl CodexHub {
             settings["input"] = Value::Array(inputBlocks);
             ("turn/start", settings)
         };
+        self.seedTitle(sessionId, || messageTitle(&userMsg));
         // 审查与压缩由消息流里的提示交代，不算主人发的消息。
         let message = matches!(native, None | Some(actions::NativeTurn::Shell(_))).then_some(userMsg);
         {
@@ -3283,33 +3274,18 @@ impl CodexHub {
                 });
             }
             "thread/name/updated" => {
-                let Some(title) = params["threadName"]
-                    .as_str()
-                    .map(|s| titleText(s).trim())
-                    .filter(|s| !s.is_empty())
-                else {
+                let mut sessions = self.sessions.lock();
+                let Some(sess) = sessions.get_mut(&sessionId) else { return };
+                if !sess.conn.as_ref().is_some_and(|bound| Arc::ptr_eq(bound, conn)) {
                     return;
-                };
-                {
-                    let mut sessions = self.sessions.lock();
-                    if let Some(sess) = sessions.get_mut(&sessionId) {
-                        sess.title = title.to_owned();
-                    }
                 }
-                self.broadcast(AcpStreamEvent::SessionUpdated {
-                    sessionId,
-                    title: Some(title.to_owned()),
-                    configOptions: None,
-                    commands: None,
-                    running: None,
-                    usage: None,
-                    contextUsage: None,
-                    plan: None,
-                    focus: None,
-                    background: None,
-                    router: None,
-                    browserSessionId: None,
-                });
+                let title = threadName(&params["threadName"])
+                    .or_else(|| threadName(&params["name"]))
+                    .or_else(|| sess.messages.iter().find_map(messageTitle));
+                if let Some(title) = title.filter(|title| *title != sess.title) {
+                    sess.title.clone_from(&title);
+                    self.announceTitle(&sessionId, title);
+                }
             }
             "turn/completed" => {
                 let turn = &params["turn"];

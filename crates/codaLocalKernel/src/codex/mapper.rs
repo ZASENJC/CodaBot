@@ -231,14 +231,37 @@ const reviewHeads: [&str; 4] = [
     "Review the code changes introduced by commit",
 ];
 
-/// 线程的标题：起过名字用名字，否则用首条提问。
-pub(super) fn threadTitle(thread: &Value) -> Option<String> {
-    let named = thread["name"].as_str().map(|text| titleText(text).trim()).filter(|text| !text.is_empty());
-    let title = named.map(str::to_owned).or_else(|| promptTitle(thread["preview"].as_str()?))?;
-    if reviewHeads.iter().any(|head| title.starts_with(head)) {
-        return Some("代码审查".to_owned());
+/// 原生名字和手动改名保留原文，不按提问截句或剥掉 Markdown。
+pub(super) fn threadName(value: &Value) -> Option<String> {
+    let name = titleText(value.as_str()?).trim();
+    (!name.is_empty()).then(|| name.chars().take(80).collect())
+}
+
+/// 列表的 preview 可能只剩附件开头，优先沿用已打开会话的标题。
+pub(super) fn threadTitle(thread: &Value, current: Option<&str>) -> Option<String> {
+    threadName(&thread["name"])
+        .or_else(|| current.filter(|s| !s.is_empty()).map(str::to_owned))
+        .or_else(|| promptTitle(thread["preview"].as_str()?))
+}
+
+/// 续接、只读快照与分叉都有回放。部分 CLI 只在第一次读取元数据时带名字或预览。
+pub(super) fn historyTitle(thread: &Value, previous: &Value, messages: &[AcpMessage]) -> Option<String> {
+    let sources = [thread, previous];
+    sources.iter().find_map(|source| threadName(&source["name"]))
+        .or_else(|| messages.iter().find_map(messageTitle))
+        .or_else(|| sources.iter().find_map(|source| promptTitle(source["preview"].as_str()?)))
+}
+
+pub(super) fn messageTitle(message: &AcpMessage) -> Option<String> {
+    if message.role != "user" {
+        return None;
     }
-    Some(title.chars().take(80).collect())
+    promptTitle(&message.text).or_else(|| message.attachments.iter().find_map(|file| fileTitle(&file.name)))
+}
+
+fn fileTitle(name: &str) -> Option<String> {
+    let name = name.rsplit(['/', '\\']).next()?.trim();
+    (!name.is_empty()).then(|| name.chars().take(80).collect())
 }
 
 const fileHead: &str = "<file path=\"";
@@ -280,15 +303,32 @@ fn baseName(path: &str) -> String {
 
 /// 一条提问的标题：附件正文不算，只有附件时用文件名。会话列表给的首条提问可能被截断，附件没有收尾。
 pub(super) fn promptTitle(text: &str) -> Option<String> {
-    let (files, said) = splitAttached(text);
+    let (files, said) = splitAttached(text.trim_start());
     let said = titleText(said).trim();
+    if reviewHeads.iter().any(|head| said.starts_with(head)) {
+        return Some("代码审查".to_owned());
+    }
     if let Some(rest) = said.strip_prefix(fileHead) {
-        return rest.split('"').next().map(baseName);
+        return fileTitle(rest.split('"').next()?);
+    }
+    // 资料 JSON 的正文可能排在文件名之前，预览截断时不能当作提问。
+    if said.starts_with(materialHead) {
+        return Some("附件资料".to_owned());
     }
     if said.is_empty() {
-        return files.into_iter().next().map(|file| file.name);
+        return files.iter().find_map(|file| fileTitle(&file.name));
     }
-    Some(said.to_owned())
+    let said = if said.starts_with("# Context from my IDE setup:") {
+        said.split_once("## My request for Codex:")?.1.trim()
+    } else if said.starts_with("[远端联调来信 · ") {
+        said.split_once("\n\n")?.1.trim()
+    } else {
+        said
+    };
+    let line = headline(said);
+    let sentence = line.split(['。', '！', '？', '；']).next().unwrap_or_default().trim();
+    let title = if sentence.chars().count() >= 6 { sentence } else { &line };
+    (!title.is_empty()).then(|| title.to_owned())
 }
 
 /// 显示用的模型名。自定义供应商的模型编号是 `custom:<供应商>:<模型>`，只留模型。
