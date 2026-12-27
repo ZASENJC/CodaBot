@@ -99,6 +99,16 @@ impl crate::desktop::operations::ToolkitEndpoint for ControlRoutes {
         self.control().harnessHubForGate()
     }
 
+    #[cfg(feature = "harness")]
+    fn sessionTool(
+        &self,
+        caller: crate::kernelToolkit::sessions::SessionCaller,
+        name: String,
+        arguments: rmcp::model::JsonObject,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        Box::pin(async move { self.runSessionTool(caller, &name, arguments).await })
+    }
+
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     fn browser(&self) -> Option<Arc<crate::executors::browser::NativeBrowserBridge>> {
         self.control().browserBridge()

@@ -404,6 +404,36 @@ function mcpCallOf(tool: AcpToolCall): { serverName: string; toolName: string; a
   return { serverName, toolName, args: tool.args };
 }
 
+const codaSessionsServerPattern = /^coda[-_]sessions(?:_[0-9a-f]{8})?$/i;
+
+/** Coda 会话工具包（`coda-sessions`）的调用：工具名与参数；不是时为空。 */
+export function sessionCallOf(tool: AcpToolCall): { name: string; args: Record<string, unknown> } | null {
+  const mcp = mcpCallOf(tool);
+  if (!mcp || !codaSessionsServerPattern.test(mcp.serverName.trim())) return null;
+  return { name: mcp.toolName, args: parseToolArgsObject(mcp.args) ?? {} };
+}
+
+/** 会话工具的结果对象（按 `letterId` 认）：有的内核原样给出 JSON，有的外面再包一层 `content` 或加几行说明；解析不了时只取编号。 */
+export function sessionResultOf(tool: AcpToolCall): Record<string, unknown> | null {
+  const read = (raw: unknown, depth: number): Record<string, unknown> | null => {
+    if (depth > 6 || !raw) return null;
+    if (typeof raw === "string") {
+      const letterId = /letterId\\*"\s*:\s*\\*"([0-9a-f]{12})/.exec(raw)?.[1];
+      if (!letterId) return null;
+      return read(parseToolArgsObject(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)), depth + 1) ?? { letterId };
+    }
+    if (typeof raw !== "object") return null;
+    const record = raw as Record<string, unknown>;
+    if (typeof record.letterId === "string") return record;
+    for (const value of Object.values(record)) {
+      const found = read(value, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  };
+  return read(tool.output, 0);
+}
+
 /** 行首名称：各内核的原生工具与 Coda 的工具包用中文名，第三方工具用它自己的名字，都没有就用工具类型的中文名。 */
 export function toolLabel(tool: AcpToolCall): string {
   if (questionItems(tool).length) return "提问";
@@ -838,6 +868,8 @@ export type AcpBlock =
   | { kind: "resourceLink"; key: string; link: AcpResourceLink }
   | { kind: "browser"; key: string }
   | { kind: "tool"; key: string; tool: AcpToolCall }
+  /** 发给另一个会话的消息。 */
+  | { kind: "send"; key: string; tool: AcpToolCall }
   | { kind: "plan"; key: string; id: string; text: string }
   | { kind: "notice"; key: string; notice: RowNotice }
   | {
@@ -1032,7 +1064,7 @@ export type AcpBlockContext = {
 
 /**
  * 把一条助手消息拆成显示块：连续的思考与工具调用合并成一个默认折叠的过程块（`process`），
- * 仅在正文、计划、过程提示、媒体、资源链接、浏览器预览与生图占位卡处切开。
+ * 仅在正文、计划、过程提示、媒体、资源链接、浏览器预览、生图占位卡与发给其他会话的消息处切开。
  */
 export function buildAcpBlocks(
   message: RowMessage,
@@ -1137,6 +1169,11 @@ export function buildAcpBlocks(
       if (isActiveImageGenTool(part.tool)) {
         flushProcess(false);
         blocks.push({ kind: "tool", key: part.tool.toolCallId, tool: part.tool });
+        return;
+      }
+      if (sessionCallOf(part.tool)?.name === "sessionSend") {
+        flushProcess(false);
+        blocks.push({ kind: "send", key: part.tool.toolCallId, tool: part.tool });
         return;
       }
       if (!processKeySeed) processKeySeed = part.tool.toolCallId;

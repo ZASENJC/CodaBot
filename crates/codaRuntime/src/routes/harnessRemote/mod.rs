@@ -9,7 +9,7 @@ mod secrets;
 mod toolkit;
 
 pub(super) use link::RuntimeLinkHost;
-pub(super) use linkTurn::ownerTurn;
+pub(super) use linkTurn::{ensureOpen, ownerTurn, settle, toolLabel};
 pub(super) use secrets::VaultSecrets;
 
 use super::{Caller, Control, Fail, Out, guard};
@@ -607,8 +607,13 @@ pub(super) async fn handle(
             data(&hub.ccPatch(&idAt(parts, 2)?, patch).map_err(remoteFail)?)
         }
         Op::CcDelete => {
-            let mode = closeMode(parts)?;
-            hub.ccDelete(&idAt(parts, 2)?, mode).await.map_err(remoteFail)?;
+            let (id, mode) = (idAt(parts, 2)?, closeMode(parts)?);
+            let known = hub.ccSessions().map(|list| list.sessions).unwrap_or_default();
+            hub.ccDelete(&id, mode).await.map_err(remoteFail)?;
+            let gone = known.iter().find(|session| session.sessionId == id);
+            if let Some(key) = gone.and_then(super::harnessRelay::tuiKey) {
+                super::harnessSessions::forget(control, &key);
+            }
             ok()
         }
         Op::CcAttach => {

@@ -907,6 +907,7 @@ import harnessInspectorPanel, { type HarnessInspectorTab } from "./rightInspecto
 import accountQuotaPopover from "./quota/accountQuotaPopover.vue";
 import conversationLinks from "./rows/conversationLinks.vue";
 import selectionQuoteMenu from "./rows/selectionQuoteMenu.vue";
+import { sessionLinksKey, useSessionLinks } from "./sessions/sessionLinks";
 import gitBranchPicker from "./rightInspector/gitBranchPicker.vue";
 import type { GitSummary } from "./rightInspector/gitDiffInspector.vue";
 import { fetchGitStatus, isAbortError } from "./gitApi";
@@ -1852,6 +1853,15 @@ provide(agentScopeKey, {
   },
   openBrowserInSidebar,
 });
+provide(sessionLinksKey, useSessionLinks(
+  () => (isGuidePreview.value ? undefined : displaySessionFile.value),
+  peer => {
+    // 会话移除后来往记录里还有它。本机会话打不开时自己会提示，远程会话要先查。
+    const tui = parseTuiFileKey(peer.key);
+    if (tui && !ccStore.sessions.value.some(item => item.sessionId === tui.sessionId)) toast.warning("找不到这个会话，可能已经移除");
+    else onSelectProjectSession(peer.directory, peer.key);
+  },
+));
 
 const { onOpenSessionTerminal, onCloseSessionTerminal } = useSessionTerminals({
   ccStore, remoteSession, selectProjectSession, openCcTerminal,
@@ -1939,8 +1949,11 @@ const linkHooks: Parameters<typeof linkStore.registerHooks>[0] = {
   // 与左栏点选同一条路：跨工程时等新工程的历史载完再选中
   openSession: openSessionHook,
   openReview: openMirrorReview,
-  // 会话可能还没在本页打开过：连上那家内核的事件流，左栏才标出它在运行，也才收得到授权提醒
-  delivered: (directory, file) => parseAcpTarget(file)?.store.follow(directory),
+  // 会话可能还没在本页打开过：连上那家内核的事件流，左栏才标出它在运行，也才收得到授权提醒。会话互通的来信也走这里
+  delivered: (directory, file, returns) => {
+    const acp = parseAcpTarget(file);
+    acp?.store.follow(directory, returns ? acp.sessionId : undefined);
+  },
 };
 
 const unregisterLinkHooks = linkStore.registerHooks(linkHooks);

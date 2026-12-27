@@ -1,5 +1,5 @@
 use super::*;
-use crate::routes::harnessAcp::{acpFail, ownerPrompt, requireReviewed};
+use crate::routes::{harnessAcp::{acpFail, ownerPrompt, requireReviewed}, harnessSessions};
 use coda_local_kernel::action::KernelAction;
 use coda_local_kernel::acp::{
     KernelHub,
@@ -229,7 +229,8 @@ async fn manage(control: &Control, hub: &KernelHub, vendor: AcpVendorId, req: &C
             hub.closeSession(AcpCloseSessionRequest { sessionId: id.clone() })
                 .await
                 .map_err(acpFail)?;
-            let key = format!("acp:{}:{id}", vendor.asStr());
+            let key = harnessSessions::kernelKey(vendor, id);
+            harnessSessions::forget(control, &key);
             super::super::settings::harnessArchive::set(control, &req.directory, vec![key], false).await?;
         }
         "rename" => {
@@ -496,6 +497,7 @@ pub(super) async fn handle(
             view(hub, detail, limited)
         }
         "cancel" => {
+            harnessSessions::ownerStopped(control, &harnessSessions::kernelKey(vendor, id));
             hub.cancelSession(id).await.map_err(acpFail)?;
             json!({"ok":true})
         }

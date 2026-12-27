@@ -42,7 +42,7 @@ const defaultTitles: Record<AttentionEventKind, string> = {
   approval: "需要你授权确认",
 };
 
-// 去重与防连环打扰窗口：同 key 10 秒内只触发一次，全局 1.2 秒内合并多次提示。
+// 去重与防连环打扰窗口：同 key 10 秒内只触发一次，全局 1.2 秒内只响一次、完成提醒合并成一条。
 const dedupeWindowMs = 10_000;
 const throttleWindowMs = 1_200;
 const seenKeys = new Map<string, number>();
@@ -410,13 +410,15 @@ export function notifyAttention(notice: AttentionNotice) {
     if (prev !== undefined && now - prev <= dedupeWindowMs) return;
     seenKeys.set(notice.dedupeKey, now);
   }
-  if (now - lastNotifiedAt < throttleWindowMs) return;
+  // 授权与提问不处理就一直停着，紧跟在别的提醒后面也要弹，只是不再响。
+  const crowded = now - lastNotifiedAt < throttleWindowMs;
+  if (crowded && notice.kind === "done") return;
   lastNotifiedAt = now;
 
   const title = compactBody(notice.title) || defaultTitles[notice.kind];
   const body = compactBody(notice.body);
 
   // 选用合成音或关闭提示音时系统通知一律传 silent: true，避免与 Coda 提示音叠音冲突；选「系统默认」时声音交给系统通知。
-  dispatchSystemNotification(title, body, soundStyle !== "system");
-  if (soundStyle !== "off" && soundStyle !== "system") playSynthesizedSound(soundStyle);
+  dispatchSystemNotification(title, body, crowded || soundStyle !== "system");
+  if (!crowded && soundStyle !== "off" && soundStyle !== "system") playSynthesizedSound(soundStyle);
 }

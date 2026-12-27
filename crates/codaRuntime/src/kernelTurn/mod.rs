@@ -184,14 +184,15 @@ impl Events {
         }
     }
 
-    /// 跟到这一轮结束或连接断开，不答卡、不看内容。
+    /// 跟到这一轮结束，不答卡、不看内容。事件流断开时返回空。可以随时放弃再重新等。
     #[cfg(feature = "harness")]
-    pub(crate) async fn finished(mut self) {
+    pub(crate) async fn finished(&mut self) -> Option<TurnEnd> {
         while let Ok(event) = self.next().await {
             if matches!(event["type"].as_str(), Some("acp.turn.done" | "acp.turn.error")) {
-                return;
+                return Some(ended(&event));
             }
         }
+        None
     }
 
     async fn receive(&mut self) -> Result<Value> {

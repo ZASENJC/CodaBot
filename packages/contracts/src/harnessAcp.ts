@@ -30,6 +30,11 @@ export type AcpVendorFeatures = {
   auth: boolean;
   /** 打开旧会话时由 Coda 读日志投影（`dsh`）。 */
   historyLog: boolean;
+  /**
+   * 会话互通：`autoStart` 收到其他会话的消息后不用主人点击就能开始一轮；`lower` 能让某一轮按更低的权限执行；
+   * `toolBytes` 是能接受的工具说明总量（字节），缺省为不限制。
+   */
+  sessions: { autoStart: boolean; lower: boolean; toolBytes?: number };
   /** 支持的操作，斜杠菜单与「＋」菜单按它显示入口。 */
   actions: KernelActionName[];
 };
@@ -178,6 +183,8 @@ export type AcpStatusResponse = {
   browserToolkit?: boolean;
   /** 新建与载入的会话是否注入当前工程的记忆（`coda-memory`，默认开启）。 */
   memoryToolkit?: boolean;
+  /** 新建与载入的会话是否注入会话互通工具包（`coda-sessions`，默认开启）。 */
+  sessionToolkit?: boolean;
   /** 完全访问：agy 以 `--dangerously-skip-permissions` 运行（`A-D12`，默认关闭，主人确认后才开）；`dsh` 为权限预设 `danger-full-access`。 */
   fullAccess: boolean;
   /** `dsh` 记住的非完全访问权限预设；缺省沿用 `dsh` 的默认。 */
@@ -199,6 +206,7 @@ export type AcpSettingsUpdateRequest = {
   workspaceToolkit?: boolean;
   browserToolkit?: boolean;
   memoryToolkit?: boolean;
+  sessionToolkit?: boolean;
   fullAccess?: boolean;
 };
 

@@ -1,3 +1,15 @@
+/** 其他会话经 `coda-sessions` 送来的一条：来信、对方的回复，或会话给自己定的提醒。 */
+export type SessionLetterHead = {
+  kind: "message" | "reply" | "wake";
+  /** 回复写的是原消息的编号，来信与提醒是它自己的。 */
+  id: string;
+  /** 对方的标题与来源（如「Codex · 工程名」）；提醒没有。 */
+  title?: string;
+  source?: string;
+  /** 来信：这一轮的回答会交回给对方。 */
+  replies: boolean;
+};
+
 /** 用户消息里由宿主拼进去的部分：气泡只显示原话，来历另外标出来。 */
 export type UserText = {
   text: string;
@@ -5,15 +17,26 @@ export type UserText = {
   continued?: string;
   /** 远端联调来信（harnessRemoteLinkDesign §9.2）的来源。 */
   letter?: string;
+  /** 不是主人说的，是其他会话送来的（harnessSessionToolkitDesign §7）。 */
+  session?: SessionLetterHead;
 };
 
 const historyOpen = "<conversation_history";
 const historyClose = "</conversation_history>";
 const letterHead = /^\[远端联调来信 · (.*?)\] 以下消息来自远端联调终端，[^\n]*\n\n/u;
+// 与宿主写开头的地方（`routes/harnessSessions/post.rs`）对应。
+const sessionHead = /^\[会话(来信|回复|提醒) #([0-9a-f]{12})(?: · 来自「([^\n]*?)」（([^\n）]*)）)?\] ([^\n]*)(?:\n\n|$)/u;
+const sessionKinds: Record<string, SessionLetterHead["kind"]> = { 来信: "message", 回复: "reply", 提醒: "wake" };
 
 export function splitUserText(raw: string): UserText {
   const letter = letterHead.exec(raw);
   if (letter) return { text: raw.slice(letter[0].length), letter: letter[1] };
+  const sent = sessionHead.exec(raw);
+  if (sent) {
+    const [head, name, id, title, source, note] = sent;
+    const kind = sessionKinds[name!]!;
+    return { text: raw.slice(head.length), session: { kind, id: id!, title, source, replies: kind === "message" && !note!.includes("不用回复") } };
+  }
   const at = raw.trimEnd().endsWith(historyClose) ? raw.lastIndexOf(historyOpen) : -1;
   const source = at < 0 ? null : /^<conversation_history source="([^"]*)">/u.exec(raw.slice(at));
   return source ? { text: raw.slice(0, at).trimEnd(), continued: source[1] || "旧对话" } : { text: raw };

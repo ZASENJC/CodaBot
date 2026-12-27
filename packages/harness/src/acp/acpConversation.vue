@@ -471,6 +471,10 @@
                         <span class="harnessPlusItemLabel">工程记忆</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.memoryToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
+                      <dropdownItem command="sessionToolkit" :icon="IconMessages">
+                        <span class="harnessPlusItemLabel">会话互通</span>
+                        <span class="harnessPlusShortcut acpToolkitState">{{ (status?.sessionToolkit ?? true) ? "开" : "关" }}</span>
+                      </dropdownItem>
                       <dropdownItem
                         v-if="isCodex && features.auth && !status?.capabilities?.logout"
                         command="loginCodex"
@@ -949,6 +953,7 @@ import {
   IconListCheck,
   IconLogin,
   IconLogout,
+  IconMessages,
   IconMusic,
   IconPaperclip,
   IconPhoto,
@@ -1994,11 +1999,17 @@ function onPlusCommand(command: string | number) {
   if (command === "workspaceToolkit") void toggleWorkspaceToolkit();
   if (command === "browserToolkit") void toggleBrowserToolkit();
   if (command === "memoryToolkit") void toggleMemoryToolkit();
+  if (command === "sessionToolkit") void toggleSessionToolkit();
 }
 
 // 工程记忆（`coda-memory`）：让内核读写这个工程的记忆，同样只影响之后新建或载入的会话。
 function toggleMemoryToolkit() {
   return props.store.saveSettings({ memoryToolkit: !(status.value?.memoryToolkit ?? true) });
+}
+
+// 会话互通（`coda-sessions`）：让内核读取其他 Harness 会话、给它们发消息，同样只影响之后新建或载入的会话。
+function toggleSessionToolkit() {
+  return props.store.saveSettings({ sessionToolkit: !(status.value?.sessionToolkit ?? true) });
 }
 
 // 受控浏览器工具包注入（`coda-browser`）：只影响之后新建或载入的会话；调用后自动触发会话污点护栏，

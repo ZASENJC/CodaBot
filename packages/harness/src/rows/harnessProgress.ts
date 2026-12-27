@@ -117,6 +117,11 @@ const exactToolStatus: Record<string, HarnessProgressStatus> = {
   vpsSyncResolve: { kind: "writing", text: "正在处理同步冲突…" },
   vpsWorktreeOpen: { kind: "writing", text: "正在打开工作树…" },
   vpsWorktreeArchive: { kind: "writing", text: "正在归档工作树…" },
+  sessionList: { kind: "searching", text: "正在查看其他会话…" },
+  sessionRead: { kind: "searching", text: "正在读取会话…" },
+  sessionSend: { kind: "writing", text: "正在给会话发消息…" },
+  sessionWait: { kind: "running", text: "正在等待会话…" },
+  sessionStop: { kind: "running", text: "正在停止会话…" },
   // 子代理与规划
   Task: { kind: "thinking", text: "正在调用子代理…" },
   Agent: { kind: "thinking", text: "正在调用子代理…" },

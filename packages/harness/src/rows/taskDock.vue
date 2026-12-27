@@ -1,5 +1,5 @@
 <template>
-  <div v-if="plan?.length || tasks.length || extra" class="taskDock" :class="{ isWide: Boolean(expanded) }" role="region" aria-label="任务清单、子代理与后台任务">
+  <div v-if="plan?.length || tasks.length || extra || hasLinks(links)" class="taskDock" :class="{ isWide: Boolean(expanded) }" role="region" aria-label="任务清单、子代理、后台任务与会话来往">
     <!-- 任务清单：每一步一段进度，点开看全部步骤 -->
     <popoverPanel v-if="plan?.length" v-model:visible="planOpen" placement="top-start" :width="340" panelLabel="任务清单">
       <template #reference>
@@ -54,6 +54,7 @@
         <component :is="group.icon" :size="14" aria-hidden="true" />{{ group.count }}
       </span>
     </button>
+    <linksPill v-if="hasLinks(links)" class="restSlot" />
 
     <modalDialog
       v-model="dialogOpen"
@@ -103,12 +104,14 @@
 </template>
 
 <script setup lang="ts">
-// 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚，点开在同一弹窗看全部任务与详情。
+// 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚，点开在同一弹窗看全部任务与详情。末尾是与其他会话的来往。
 // 本机外部内核与远程 TUI 共用，详情内容由使用方放进 `detail` 插槽，标题栏上的按钮放进 `actions`。
-import { computed, ref, shallowRef, watch, type Component } from "vue";
+import { computed, inject, ref, shallowRef, watch, type Component } from "vue";
 import { IconAlertCircle, IconCheck, IconCircle, IconCircleCheckFilled, IconCircleDot, IconCircleMinus, IconTerminal2 } from "@tabler/icons-vue";
 import type { AcpPlanEntry } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
+import linksPill from "../sessions/linksPill.vue";
+import { hasLinks, sessionLinksKey } from "../sessions/sessionLinks";
 
 export type DockTask = {
   key: string;
@@ -130,6 +133,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ openTerminal: [] }>();
 const { components: { modalDialog, popoverPanel } } = useHost();
+const links = inject(sessionLinksKey, null)?.links;
 
 const shownMax = 2;
 const planOpen = ref(false);
@@ -212,6 +216,8 @@ export function closeTaskDetail() {
 </script>
 
 <style lang="scss" scoped>
+@use "./dockStyle" as *;
+
 .taskDock {
   position: relative;
   z-index: 4;
@@ -232,53 +238,15 @@ export function closeTaskDetail() {
   > :deep(.popoverTrigger) {
     display: flex;
     min-width: 0;
+
+    &.restSlot { flex-shrink: 0; }
   }
 }
 
 .dockPill {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--uiSpace6);
-  min-width: 0;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 var(--uiSpace10) 0 var(--uiSpace8);
-  border: 0;
-  border-radius: var(--uiRadiusFull);
-  background: var(--uiFillSubtle);
-  color: var(--uiTextPrimary);
-  font: inherit;
-  font-size: var(--uiFontLabel);
-  line-height: var(--uiLineLabel);
-  cursor: pointer;
-  user-select: none;
-  transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+  @include pill;
 
-  &:hover,
-  &.open { background: var(--uiFillDefault); }
-
-  &:focus-visible {
-    outline: none;
-    background: var(--uiFocusPlate);
-  }
-
-  &.quiet { color: var(--uiTextSecondary); }
   &.restSlot { flex-shrink: 0; }
-
-  .pillName {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .pillCount {
-    flex-shrink: 0;
-    color: var(--uiTextTertiary);
-    font-size: var(--uiFontCaption);
-    font-variant-numeric: tabular-nums;
-  }
 
   .pillDone { color: var(--uiSuccessIcon); }
 
@@ -320,17 +288,12 @@ export function closeTaskDetail() {
   }
 }
 
-.planList,
+.planList { @include list; }
+
 .taskList {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.planList {
-  max-height: min(44vh, 320px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .planItem {
@@ -422,20 +385,7 @@ export function closeTaskDetail() {
   }
 }
 
-.taskMark {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  color: var(--uiTextTertiary);
-
-  &[data-status="running"] {
-    color: var(--uiBrand);
-    animation: dockPulse var(--uiDurationPulse) var(--uiEaseInOut) infinite;
-  }
-
-  &[data-status="waiting"] { color: var(--uiWarningIcon); }
-  &[data-status="error"] { color: var(--uiDangerIcon); }
-}
+.taskMark { @include mark; }
 
 .taskDetail {
   display: flex;
@@ -456,13 +406,8 @@ export function closeTaskDetail() {
   }
 }
 
-@keyframes dockPulse {
-  50% { opacity: 0.55; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .taskDock { transition: none; }
-  .planTrack > i,
-  .taskMark { animation: none !important; }
+  .planTrack > i { animation: none !important; }
 }
 </style>

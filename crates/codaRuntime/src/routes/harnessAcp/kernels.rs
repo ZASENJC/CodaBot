@@ -60,6 +60,16 @@ impl Kernels {
         })
     }
 
+    /// 用过的内核；还没用过时为空，不会因此创建。
+    #[cfg(feature = "harness")]
+    pub(in crate::routes) fn known(&self, vendor: AcpVendorId) -> Option<&KernelHub> {
+        match vendor {
+            AcpVendorId::Agy => self.agy.get(),
+            AcpVendorId::Dsh => self.dsh.get(),
+            AcpVendorId::Codex => self.codex.get(),
+        }
+    }
+
     pub(in crate::routes) fn started(&self) -> impl Iterator<Item = &KernelHub> {
         [self.agy.get(), self.dsh.get(), self.codex.get()]
             .into_iter()

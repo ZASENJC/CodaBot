@@ -206,7 +206,7 @@ const settingOutputs: [&str; 7] =
     ["Set model to ", "Kept model as ", "Set effort level to ", "Effort level ", "Fast mode ", "Set output style to ", "Theme set to "];
 
 /// 去掉被 `/rewind` 回退的一段：后一条消息与它同一上级，从它到后一条之间都已不在对话里。
-fn kept(entries: &[ConvEntry]) -> Vec<&ConvEntry> {
+pub(in crate::routes) fn kept(entries: &[ConvEntry]) -> Vec<&ConvEntry> {
     let mut seen: std::collections::HashMap<&str, usize> = Default::default();
     let mut out: Vec<&ConvEntry> = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -838,7 +838,7 @@ pub(super) async fn handle(
 
 /// 新建（HD-D5）：在所选主机与目录开受管终端，模型和强度作为启动参数；第一条消息在对话页里发。
 /// 桌面左栏的会话键（`tui:<adapter>:<id>`），与归档表一致。
-pub(super) fn archiveKey(session: &CcSession) -> Option<String> {
+pub(in crate::routes) fn archiveKey(session: &CcSession) -> Option<String> {
     let adapter = match session.adapter {
         Adapter::ClaudeCode => "claudeCode",
         Adapter::Codex => "codex",
@@ -872,6 +872,7 @@ async fn manage(
         hub.ccDelete(&session.sessionId, mode)
             .await
             .map_err(remoteFail)?;
+        super::super::harnessSessions::forget(control, &key);
         super::super::settings::harnessArchive::set(control, &req.directory, vec![key], false)
             .await?;
     }

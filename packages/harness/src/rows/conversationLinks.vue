@@ -16,7 +16,8 @@
 <script setup lang="ts">
 // 中栏会话里的文件与网址，各内核共用：点开正文、工具输出里的路径就能查看，右键可下载、定位、复制。
 // 在页面上统一识别，不改消息组件：明确是文件的元素带 `data-link-path`（行号 `data-link-line`），链接带 `data-link-href`，步骤行带
-// `data-step-path`；其余按鼠标处的文字识别、核实（`textLinks.ts`、`linkResolver.ts`）。
+// `data-step-path`；其余按鼠标处的文字识别、核实（`textLinks.ts`、`linkResolver.ts`）。其他主机上的会话写来的正文带
+// `data-foreign-files`，里面的路径不在这台主机上，不识别。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from "vue";
 import { IconCopy, IconDownload, IconFileText, IconFolderOpen, IconFolderSearch } from "@tabler/icons-vue";
 import { relativePath, useFileStat } from "../fileIndex";
@@ -68,6 +69,7 @@ type Spot = {
 const areaSelector = "[data-harness-quote-root], [data-text-links]";
 const markedSelector = "[data-link-path], [data-step-path], [data-link-href], a, input, textarea, select";
 const controlSelector = "button, summary, label, [role='button'], [role='tab']";
+const foreignSelector = "[data-foreign-files]";
 const linkPaint = "coda-file-link";
 const hoverPaint = "coda-file-link-hover";
 const checkDelayMs = 60;
@@ -108,7 +110,7 @@ const tip = ref<{ x: number; y: number; text: string } | null>(null);
 // ---- 识别 ----
 
 function inside(target: EventTarget | null): target is Element {
-  if (!(target instanceof Element)) return false;
+  if (!(target instanceof Element) || target.closest(foreignSelector)) return false;
   const area = target.closest(areaSelector);
   // 任务详情弹窗挂在页面外层，带 `data-text-links`
   return Boolean(area && (props.root?.contains(area) || area.matches("[data-text-links]")));
@@ -402,7 +404,7 @@ function visibleMarks() {
     if (box.top > view.bottom) break;
     for (const element of message.querySelectorAll<HTMLElement>("code, [data-link-href]")) {
       const text = plain(element.textContent ?? "");
-      if (!text || text.length > codeCharsMax || element.closest("pre, a")) continue;
+      if (!text || text.length > codeCharsMax || element.closest(`pre, a, ${foreignSelector}`)) continue;
       const href = element.dataset.linkHref;
       const file = href ? parseFileHref(href) ?? undefined : undefined;
       if (!href || file) found.push({ element, text, file });

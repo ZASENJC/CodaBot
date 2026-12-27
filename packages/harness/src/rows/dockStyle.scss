@@ -1,0 +1,102 @@
+// 输入框上方那一行共用的样子（D73，设计规范 §11.11）：任务清单、子代理、后台任务与会话来往的胶囊、状态图标和弹层里的列表。
+@mixin pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--uiSpace6);
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 var(--uiSpace10) 0 var(--uiSpace8);
+  border: 0;
+  border-radius: var(--uiRadiusFull);
+  background: var(--uiFillSubtle);
+  color: var(--uiTextPrimary);
+  font: inherit;
+  font-size: var(--uiFontLabel);
+  line-height: var(--uiLineLabel);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+
+  &:hover,
+  &.open { background: var(--uiFillDefault); }
+
+  &:focus-visible {
+    outline: none;
+    background: var(--uiFocusPlate);
+  }
+
+  &.quiet { color: var(--uiTextSecondary); }
+
+  .pillName {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pillCount {
+    flex-shrink: 0;
+    color: var(--uiTextTertiary);
+    font-size: var(--uiFontCaption);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// 状态图标：进行中品牌色呼吸，等主人处理警告色，失败危险色。
+@mixin mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--uiTextTertiary);
+
+  &[data-status="running"] {
+    color: var(--uiBrand);
+    animation: dockPulse var(--uiDurationPulse) var(--uiEaseInOut) infinite;
+
+    @media (prefers-reduced-motion: reduce) { animation: none; }
+  }
+
+  &[data-status="waiting"] { color: var(--uiWarningIcon); }
+  &[data-status="error"] { color: var(--uiDangerIcon); }
+}
+
+@mixin list {
+  max-height: min(44vh, 320px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+// 列表里点得开的一行。
+@mixin item {
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace8);
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--uiSpace8);
+  border: 0;
+  border-radius: var(--uiRadiusSm);
+  background: transparent;
+  color: var(--uiTextPrimary);
+  font: inherit;
+  font-size: var(--uiFontBodySm);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover { background: var(--uiFillSubtle); }
+
+  &:focus-visible {
+    outline: none;
+    background: var(--uiFocusPlate);
+  }
+}
+
+@keyframes dockPulse {
+  50% { opacity: 0.55; }
+}

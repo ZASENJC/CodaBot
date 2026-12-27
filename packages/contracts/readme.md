@@ -26,7 +26,8 @@
 | `@coda/contracts/harnessAcp` | [src/harnessAcp.ts](./src/harnessAcp.ts) | 本机外部内核（`/api/harness/acp/*`，按供应商 `agy` / `dsh` / `codex`，请求带查询参数 `vendor`，含 `dsh` 与 Codex 共用的内核操作 `KernelAction`、目标 / 任务 / 重试事件、计划与提示片段、Codex 写入占用标记 `codexWriterBusy`、桌面权限范围 `forNewSessions` 与 Harness 内核标识）前后端共用契约，模型、思考强度与模型桥状态的类型也供 Science 单聊使用 |
 | `@coda/contracts/acpModels` | [src/acpModels.ts](./src/acpModels.ts) | 外部内核模型列表的纯函数：按来源分区、判断 Coda 分区能不能用、找出模型与思考强度选项，Harness 与 Science 共用 |
 | `@coda/contracts/harnessKernels` | [src/harnessKernels.ts](./src/harnessKernels.ts) | 本机内核管理（`/api/harness/kernels*`）前后端共用契约、内核名称 `kernelLabels` 与显示、默认、上次使用的偏好 `HarnessKernelPrefs` |
-| `@coda/contracts/harnessRemote` | [src/harnessRemote.ts](./src/harnessRemote.ts) | Coda Harness 远程 VPS（`/api/harness/remote/*`）前后端共用契约，含远程工具包外部授权卡（`toolkit.approval` / `toolkit.approvalResolved` 事件、`/toolkit/approvals`）与对外 MCP 授权（`/toolkit/grants`） |
+| `@coda/contracts/harnessRemote` | [src/harnessRemote.ts](./src/harnessRemote.ts) | Coda Harness 远程 VPS（`/api/harness/remote/*`）前后端共用契约，含远程工具包外部授权卡（`toolkit.approval` / `toolkit.approvalResolved` 事件、`/toolkit/approvals`）与对外 MCP 授权（`/toolkit/grants`），会话来往变化也经它的事件流通知（`sessions.changed`） |
+| `@coda/contracts/harnessSessions` | [src/harnessSessions.ts](./src/harnessSessions.ts) | Harness 会话互通（`/api/harness/sessions/*`，工具包 `coda-sessions`）前后端共用契约：来往的双方、消息与状态 |
 | `@coda/contracts/news` | [src/news.ts](./src/news.ts) | Coda News（`/api/news/*`）前后端共用契约：频道/早晚报/快讯条目/正文清洗/三口吻流式锐评/OPML 与 4 源 Agent 脉搏快照 |
 | `@coda/contracts/projectManifest` | [src/projectManifest.ts](./src/projectManifest.ts) | 工程清单类型、严格解析和素材路径生成 |
 | `@coda/contracts/nodeMenu` | [src/nodeMenu.ts](./src/nodeMenu.ts) | 节点菜单的归一化、解析、过滤和序列化 |

@@ -20,6 +20,7 @@ import { kernelLabels } from "@coda/contracts/harnessKernels";
 import { tryUseHost, useHost, type HarnessAgentHistory } from "../host";
 import { createLiveTpsMeter, estimateJsonTokens, estimateTokens, type LiveTpsMeter } from "../rows/liveTps";
 import { focusFromTool, planEntriesFromTool, toolState } from "../rows/toolMeta";
+import { splitUserText } from "../rows/userText";
 import { createAcpApi } from "./acpApi";
 import { acpDraftSessions, type AcpDraft } from "./acpDrafts";
 import { applyLiveDelta, assistantTail, attachLiveTail, commitLive, dropLive, endThinkingBefore, forgetLive, liveRunStart } from "./acpLive";
@@ -89,6 +90,7 @@ export const defaultVendorFeatures: AcpVendorFeatures = {
   usage: true,
   auth: true,
   historyLog: false,
+  sessions: { autoStart: false, lower: false },
   actions: [],
 };
 
@@ -370,6 +372,8 @@ export function createAcpSessionStore(options: {
   const pendingPrompts = new Map<string, { sessionId: string; prompt: SentPrompt }>();
   const lastRuns = new Map<string, LastRun>();
   const turnTraces = new Map<string, TurnTrace>();
+  // 正在回答其他会话来信的会话：做完由那个会话接着办，不用提醒主人。
+  const answering = new Set<string>();
   // 已经为它重读过列表的陌生会话（`<开始|结束>:<会话>`）。
   const relisted = new Set<string>();
   let relistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -808,8 +812,16 @@ export function createAcpSessionStore(options: {
         meterFor(event.sessionId).noteStepStart();
         const detail = openSessions[event.sessionId];
         const said = event.userMessage;
-        if (!runningIds.value.has(event.sessionId)) turnTraces.set(event.sessionId, { spoke: false, failed: false });
-        else if (said && !detail?.messages.some(msg => msg.id === said.id)) turnMarks.set(said.id, "steered");
+        const sender = splitUserText(said?.text ?? "").session;
+        if (!runningIds.value.has(event.sessionId)) {
+          turnTraces.set(event.sessionId, { spoke: false, failed: false });
+          if (sender?.replies) answering.add(event.sessionId);
+          else answering.delete(event.sessionId);
+        } else if (said && !detail?.messages.some(msg => msg.id === said.id)) {
+          turnMarks.set(said.id, "steered");
+          // 主人在来信那一轮里插了话，做完也要告诉主人。
+          if (!sender) answering.delete(event.sessionId);
+        }
         if (detail) {
           detail.stopReason = undefined;
           detail.focus = undefined;
@@ -907,6 +919,7 @@ export function createAcpSessionStore(options: {
         flushPendingDeltas(event.sessionId);
         const detail = openSessions[event.sessionId];
         const trace = turnTraces.get(event.sessionId);
+        const returns = answering.delete(event.sessionId);
         turnTraces.delete(event.sessionId);
         lastRuns.delete(event.sessionId);
         // 只有压缩、改名这类提示的回合不算回复；本页中途才连上的回合照常算。
@@ -926,7 +939,7 @@ export function createAcpSessionStore(options: {
         markRunning(event.sessionId, false);
         if (!backgroundIds.value.has(event.sessionId)) clearMeter(event.sessionId);
         // 目标还在进行时内核会自己接着跑，有了结果再提醒。
-        if (event.stopReason !== "cancelled" && (trace?.outcome || (spoke && detail?.goal?.status !== "active"))) {
+        if (event.stopReason !== "cancelled" && (trace?.outcome || (spoke && !returns && detail?.goal?.status !== "active"))) {
           notifyDone(event.sessionId, trace?.outcome ?? "已完成回复", detail?.title);
         }
         options.onTurnSettled?.(event.sessionId);
@@ -941,6 +954,7 @@ export function createAcpSessionStore(options: {
         flushPendingDeltas(event.sessionId);
         const detail = openSessions[event.sessionId];
         const trace = turnTraces.get(event.sessionId);
+        answering.delete(event.sessionId);
         turnTraces.delete(event.sessionId);
         // 内核已经把原因写进消息流时不再另写一条，眼前的会话也不再弹提示。
         const told = trace?.failed ?? detail?.messages.at(-1)?.parts?.some(part => part.type === "notice" && part.kind === "error") ?? false;
@@ -1034,8 +1048,12 @@ export function createAcpSessionStore(options: {
     void runStreamLoop(controller.signal);
   }
 
-  /** 宿主在这个工程的会话里开始了回合（联调来信）。事件流还没建立时会漏掉开头，连上后重读列表补上运行状态。 */
-  function follow(directory: string) {
+  /**
+   * 宿主在这个工程的会话里开始了回合（联调来信、其他会话的消息）。事件流还没建立时会漏掉开头，连上后重读列表补上运行状态。
+   * `answerer` 是正在回答其他会话来信的会话，漏掉开头也认得出。
+   */
+  function follow(directory: string, answerer?: string) {
+    if (answerer) answering.add(answerer);
     if (streamOnline.value) return;
     followed.add(directory);
     start();
@@ -1496,6 +1514,7 @@ export function createAcpSessionStore(options: {
   function forgetSession(sessionId: string) {
     lastRuns.delete(sessionId);
     turnTraces.delete(sessionId);
+    answering.delete(sessionId);
     // 关闭只撤销当时在途的请求。后续重开同一 ID 时，旧快照及其补载不能接管新会话。
     loads.delete(sessionId);
     noteListChange(sessionId, null);

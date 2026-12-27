@@ -69,10 +69,10 @@ export function useRemotePanel(options: PanelOptions) {
   const remoteFaceOpen = computed(() => rightSidebarOpen.value && !isGuidePreview.value && isRemoteTab(inspectorTab.value));
 
   provide(remoteSessionKey, remoteSession);
-  // 本机内核会话注入了远程工具包时，需主人授权的操作经远程事件流弹卡（A-D11），所以内核在线期间常驻事件流。
+  // 本机内核会话注入了远程或会话互通工具包时，需主人授权的操作经远程事件流弹卡（A-D11），会话来往的变化也从这里来，所以内核在线期间常驻事件流。
   watch(
     () => !isGuidePreview.value
-      && allAcpStores.some(store => Boolean(store.status.value?.connected && store.status.value.remoteToolkit)),
+      && allAcpStores.some(({ status: { value: status } }) => Boolean(status?.connected && (status.remoteToolkit || (status.sessionToolkit ?? true)))),
     on => {
       if (on) remoteSession.start();
     },

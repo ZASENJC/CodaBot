@@ -23,6 +23,7 @@
     "./acpModels": "./src/acpModels.ts",
     "./harnessKernels": "./src/harnessKernels.ts",
     "./harnessRemote": "./src/harnessRemote.ts",
+    "./harnessSessions": "./src/harnessSessions.ts",
     "./news": "./src/news.ts",
     "./projectManifest": "./src/projectManifest.ts",
     "./nodeMenu": "./src/nodeMenu.ts",

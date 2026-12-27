@@ -15,6 +15,7 @@ import * as api from "./remoteApi";
 import { useSyncStore } from "./sync/syncStore";
 import { useToolkitStore } from "./toolkit/toolkitStore";
 import { useLinkStore } from "./link/linkStore";
+import { sessionLinksStore } from "../sessions/sessionLinks";
 
 export type TerminalFeedEvent = Extract<HarnessRemoteEvent, { type: "term.snapshot" | "term.output" }>;
 type TerminalFeed = (event: TerminalFeedEvent) => void;
@@ -289,6 +290,7 @@ export function createRemoteSession() {
       }
       void syncStore.load();
       void linkStore.load();
+      sessionLinksStore.reload();
       pushSubscription();
     } else if (event.type === "term.snapshot" || event.type === "term.output") {
       feeds.get(event.terminalId)?.(event);
@@ -320,7 +322,7 @@ export function createRemoteSession() {
       upsertForward(event.forward);
     } else if (event.type === "forward.removed") {
       forwards.value = { ...forwards.value, [event.hostId]: (forwards.value[event.hostId] ?? []).filter(item => item.forwardId !== event.forwardId) };
-    } else if (!toolkitStore.handleEvent(event) && !linkStore.handleEvent(event)) {
+    } else if (!toolkitStore.handleEvent(event) && !linkStore.handleEvent(event) && !sessionLinksStore.handleEvent(event)) {
       syncStore.handleEvent(event);
     }
   }
