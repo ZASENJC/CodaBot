@@ -262,9 +262,8 @@
       @pointerdown="onComposerPointerDown"
       @focusin="onComposerFocusIn"
       @focusout="onComposerFocusOut">
-      <component :is="glowField" v-if="glowField" class="inputGlowField" :on="true" :live="working" />
-
       <div class="harnessCardShell">
+        <component :is="glowField" v-if="glowField" :on="true" :live="working" />
         <quoteTray
           v-if="draftQuotes.length"
           :quotes="draftQuotes"

@@ -266,7 +266,7 @@ func placeHeading(_ button: UIButton, in page: UIViewController, width: CGFloat)
 
 /// 外部内核的权限相关设置：模式、内核另给的选项，以及 agy 的终端沙盒与完全访问（HD-D11）。
 @MainActor
-func kernelSettingsMenu(_ kernel: HarnessKernel, options: [AcpOption], settings: Record, from page: UIViewController,
+func kernelSettingsMenu(_ kernel: HarnessKernel, options: [AcpOption], settings: Record, from page: UIViewController, modeNote: String? = nil,
                         configure: @escaping (Record) -> Void) -> [UIMenuElement] {
     let choose: (String, String) -> Void = { [weak page] id, value in
         let input: Record = ["configId": id, "value": value]
@@ -275,7 +275,8 @@ func kernelSettingsMenu(_ kernel: HarnessKernel, options: [AcpOption], settings:
     }
     var rows: [UIMenuElement] = []
     if let mode = options.first(where: \.isMode) {
-        rows.append(UIMenu(title: mode.name.nilIfEmpty ?? "模式", subtitle: mode.currentName.nilIfEmpty, image: icon("checkmark.shield"),
+        let subtitle = [mode.currentName.nilIfEmpty, modeNote].compactMap { $0 }.joined(separator: " · ")
+        rows.append(UIMenu(title: mode.name.nilIfEmpty ?? "模式", subtitle: subtitle.nilIfEmpty, image: icon("checkmark.shield"),
                            options: .singleSelection, children: mode.menu(choose: choose)))
     }
     for extra in options where !extra.isModel && !extra.isEffort && !extra.isMode {
@@ -1683,6 +1684,8 @@ private final class CodingPage: ConversationPage {
     private var plan: [Record] = []
     private var usage: Record = [:]
     private var agents: [Record] = []
+    private var background = false
+    private var goalActive = false
     /// 接着哪段旧会话聊：随第一条消息带上，发出后清空。
     private var origin: OldSession?
     /// 旧会话里子代理的记录，只看不能接着聊。
@@ -1724,7 +1727,7 @@ private final class CodingPage: ConversationPage {
     override func viewDidLoad() {
         super.viewDidLoad()
         prepareHeading(heading, in: self) { [weak self] in
-            guard let self, canWrite, !busy else { return [] }
+            guard let self, canOpenModelMenu else { return [] }
             return try await modelActions()
         }
         handBack = UIBarButtonItem(title: "交还", primaryAction: touchAction(.stop) { [weak self] _ in self?.control.release() })
@@ -1893,7 +1896,10 @@ private final class CodingPage: ConversationPage {
         canWrite = !limited
         showControl()
         title = view.text("title", title ?? "编程会话")
+        options = view.rows("configOptions").map(AcpOption.init)
         busy = view.flag("running")
+        background = view.flag("background")
+        goalActive = view.object("goal").text("status") == "active"
         lines = Line.history(view.rows("messages"))
         // 被拦下的操作只有 Codex 能放行，要在电脑上做，手机只说明。
         if kernel == .codex {
@@ -1920,12 +1926,15 @@ private final class CodingPage: ConversationPage {
         } else if busy && lines.last?.role == "assistant" {
             setStatus("正在回复…", .writing)
         } else { setStatus(busy ? "正在执行…" : "", .running) }
-        options = view.rows("configOptions").map(AcpOption.init)
         if let next = view["settings"] as? Record { settings = next }
-        let model = options.first(where: \.isModel)
         modelButton.isHidden = options.isEmpty && settings.isEmpty
-        showModel(AcpOption.modelId(model?.current ?? ""), title: model?.currentName.nilIfEmpty ?? "会话设置",
-                  symbol: model == nil ? "slider.horizontal.3" : nil)
+        if busy, permissionMode != nil {
+            showModel("", title: "会话权限", symbol: "checkmark.shield")
+        } else {
+            let model = options.first(where: \.isModel)
+            showModel(AcpOption.modelId(model?.current ?? ""), title: model?.currentName.nilIfEmpty ?? "会话设置",
+                      symbol: model == nil ? "slider.horizontal.3" : nil)
+        }
         let known = view.rows("commands")
         if desk.update(view) || !(known as NSArray).isEqual(to: commands) {
             commands = known
@@ -2083,21 +2092,37 @@ private final class CodingPage: ConversationPage {
 
     override var conversationContext: String { "\(connection)" }
 
+    private var permissionMode: AcpOption? { options.first(where: \.isMode) }
+    private var modeNote: String? {
+        guard kernel == .codex else { return nil }
+        if goalActive { return "切换会暂停目标并停止当前任务" }
+        guard busy || background else { return nil }
+        return permissionMode?.current == AcpOption.fullAccess ? "切换会停止当前任务" : "下轮生效，当前任务沿用原权限"
+    }
+    override var canOpenModelMenu: Bool { canWrite && !configuring && (!busy || permissionMode != nil) }
+
     override func updateActions() {
         super.updateActions()
-        if configuring { modelButton.isEnabled = false }
         input?.setEnabled(canWrite && !waiting)
     }
 
     /// 模型按钮与标题菜单共用，改的是会话配置。
     override func modelActions() async throws -> [UIMenuElement] {
+        if busy {
+            guard let permissionMode else { return [] }
+            let context = conversationContext
+            return kernelSettingsMenu(kernel, options: [permissionMode], settings: [:], from: self, modeNote: modeNote) { [weak self] in
+                guard let self, context == conversationContext else { return }
+                configure($0)
+            }
+        }
         let choose: (String, String) -> Void = { [weak self] id, value in self?.configure(["configId": id, "value": value]) }
         var menu: [UIMenuElement] = []
         if let effort = options.first(where: \.isEffort) {
             menu.append(UIMenu(title: effort.name.nilIfEmpty ?? "思考强度", subtitle: effort.currentName.nilIfEmpty, image: icon("brain"),
                                options: .singleSelection, children: effort.menu(choose: choose)))
         }
-        menu += kernelSettingsMenu(kernel, options: options, settings: settings, from: self) { [weak self] input in
+        menu += kernelSettingsMenu(kernel, options: options, settings: settings, from: self, modeNote: modeNote) { [weak self] input in
             self?.configure(input)
         }
         var result: [UIMenuElement] = menu.isEmpty ? [] : [UIMenu(options: .displayInline, children: menu)]
@@ -2109,14 +2134,19 @@ private final class CodingPage: ConversationPage {
 
     private func configure(_ input: Record) {
         let context = conversationContext
-        guard canWrite, !busy, !configuring else { return }
+        let isMode = permissionMode?.id == input.text("configId")
+        guard canOpenModelMenu, !busy || isMode else { return }
         configuring = true
         updateActions()
         performTask { [weak self] in
             guard let self else { return }
             defer { configuring = false; updateActions() }
             let view = try await control.send(.config, input)
-            if context == conversationContext { apply(view) }
+            guard context == conversationContext, view.text("sessionId") == control.scope.sessionId else { return }
+            if isMode {
+                // 切换期间事件流可能已经更新了正文与回合状态。
+                options = view.rows("configOptions").map(AcpOption.init)
+            } else { apply(view) }
         }
     }
 

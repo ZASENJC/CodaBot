@@ -1835,6 +1835,7 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
     }
     var hasInput: Bool { !field.text.trimmed.isEmpty }
     var allowAppend: Bool { false }
+    var canOpenModelMenu: Bool { canWrite && !busy }
     func updateActions() {
         guard isViewLoaded else { return }
         closeExpiredQuestion()
@@ -1843,7 +1844,7 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
         send.isHidden = busy && !allowAppend
         send.isEnabled = hasInput && canWrite && !changingModel && (!busy || allowAppend)
         field.isEditable = canWrite && !surface.listening
-        modelButton.isEnabled = !busy && canWrite && !changingModel
+        modelButton.isEnabled = canOpenModelMenu && !changingModel
         placeholder.isHidden = !field.text.isEmpty
         surface.light.set(active: busy || field.isFirstResponder || surface.listening, listening: surface.listening)
     }
@@ -1930,7 +1931,7 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
         guard modelButton.isEnabled, !modelButton.isHidden else { return }
         TouchFeedback.play(.tap)
         modelMenu.menu = UIMenu(children: [ModelMenu.deferred { [weak self] in
-            guard let self, canWrite, !busy else { return [] }
+            guard let self, canOpenModelMenu else { return [] }
             return try await modelActions()
         }])
         modelMenu.reveal()

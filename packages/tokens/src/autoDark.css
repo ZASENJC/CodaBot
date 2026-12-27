@@ -81,6 +81,13 @@
     --uiGlowSoft: rgba(90, 171, 241, 0.07);
     --uiGlowCometCore: rgba(90, 171, 241, 0.5);
 
+    /* 对话输入框弧光，首尾同色以便横向循环（D74） */
+    --uiGlowSpectrum: #ffad65, #62e1b9, #88baff, #dd69f0, #ff746e, #ffdd92, #46decc, #ffad65;
+    --uiGlowMist: 0.56;
+    --uiGlowRibbon: 0.70;
+    --uiGlowRim: 0.54;
+    --uiGlowRibbonTint: rgb(255 255 255 / 51%);
+
     /* 3.1 12 色节点色板（深色，保持不变） */
     --uiOnNodeSolid: #18181B;
     --uiNode0Tint: #422B13;

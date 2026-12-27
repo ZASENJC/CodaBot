@@ -1926,7 +1926,7 @@ const welcomeSuggestions = [
       }
     }
 
-    // §9.4 思考光点：8px 实心点 + 32px 光云，与输入浮岛光云同一呼吸；文字扫光。
+    // §9.4 思考光点：8px 实心点 + 32px 光云，随文字扫光一起显示；文字扫光。
     .streamingIndicator {
       display: inline-flex;
       align-items: center;

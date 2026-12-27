@@ -495,6 +495,13 @@ export type AcpPromptResponse = {
   steered: boolean;
 };
 
+export type AcpSetConfigRequest = {
+  configId: string;
+  value: string;
+  /** 主人确认本工程新建的 Codex 会话也沿用完全访问。旧客户端只确认当前会话。 */
+  forNewSessions?: boolean;
+};
+
 export type AcpSetConfigResponse = {
   configOptions: AcpConfigOption[];
 };

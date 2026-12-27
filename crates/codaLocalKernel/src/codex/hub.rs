@@ -6,7 +6,7 @@ mod actions;
 mod agents;
 mod items;
 
-use agents::updatePolicy;
+use agents::{AgentThread, updatePolicy};
 use super::binary::{
     CodexProbe, buildCodaLaunchSpec, buildNativeLaunchSpec, probeCodex, resolveCodexBinary,
 };
@@ -21,7 +21,7 @@ use super::mapper::{
     parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
     attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, presetToCodexPolicy, readableError, lastStop, replayAgents, replayTurns,
-    ThreadUsage, skillInputs, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
+    ThreadUsage, historyTitle, messageTitle, skillInputs, threadName, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
 };
 use crate::acp::{
     AcpError, InjectOptions, LetterGuard, McpInjector,
@@ -44,7 +44,6 @@ use crate::acp::{
 };
 use crate::parts::{QuestionMeta, collaborationOption, ensureAssistantMessage};
 use crate::quota::AccountQuota;
-use crate::titleText;
 use crate::scope::{AskHold, Confirm, KernelSurface, SessionScope, letterBusy};
 use crate::{WorkspaceDirError, validateCodingDirectory};
 use parking_lot::Mutex;
@@ -225,6 +224,8 @@ struct SessionState {
     title: String,
     /// 草稿被主人改过名，线程建立时写给 Codex。
     named: bool,
+    /// 由桌面 Harness 创建的草稿，手机接力的草稿不能套用桌面工程权限。
+    desktopDraft: bool,
     running: bool,
     /// `thread/start` / `thread/resume` / `turn/start` 正在发起期间的并发互斥标记。
     starting: bool,
@@ -236,8 +237,8 @@ struct SessionState {
     goal: Option<AcpGoal>,
     /// 子代理与转到后台的命令，先到的在前。
     tasks: Vec<AcpTask>,
-    /// 子代理线程 → 它进行中的回合。
-    agents: HashMap<String, Option<String>>,
+    /// 子代理即使已经交回结果，仍可能被主会话再次唤醒。
+    agents: HashMap<String, AgentThread>,
     /// 子代理正在改的文件，授权卡用它显示改动。
     agentEdits: HashMap<String, AcpToolCall>,
     /// 还没结束的命令 → 启动后是否已经过了一轮模型请求。
@@ -305,6 +306,7 @@ impl SessionState {
             scope,
             title: String::new(),
             named: false,
+            desktopDraft: false,
             running: false,
             starting: false,
             activeTurnId: None,
@@ -451,6 +453,8 @@ pub struct CodexHub {
     botLane: Option<Lane>,
     previewExit: Mutex<Option<tokio::task::JoinHandle<()>>>,
     settings: Mutex<AcpSettings>,
+    /// 本次运行中，主人明确同意新建会话沿用完全访问的 Harness 工程。只认宿主校验后的规范目录。
+    fullAccessDirectories: Mutex<HashSet<String>>,
     meta: Mutex<CodexMeta>,
     conns: Mutex<HashMap<(Lane, String), PoolEntry>>,
     connectLock: tokio::sync::Mutex<()>,
@@ -505,6 +509,7 @@ impl CodexHub {
             botLane,
             previewExit: Mutex::new(None),
             settings: Mutex::new(settings),
+            fullAccessDirectories: Mutex::default(),
             meta: Mutex::new(CodexMeta::default()),
             conns: Mutex::new(HashMap::new()),
             connectLock: tokio::sync::Mutex::new(()),
@@ -654,7 +659,7 @@ impl CodexHub {
         }
     }
 
-    /// 新建、载入或分叉会话时用的权限预设：Science 会话按主人在 Science 里的选择；Harness 会话用记住的预设，从不自动用完全访问。
+    /// 载入和分叉使用普通预设。只有新建 Harness 草稿时才另查本工程的完全访问选择。
     fn initialPreset(&self, scope: SessionScope) -> String {
         match scope.fixed(false) {
             Some(Confirm::Full) => return fullAccessPreset.to_owned(),
@@ -666,6 +671,14 @@ impl CodexHub {
             remembered
         } else {
             defaultPreset.to_owned()
+        }
+    }
+
+    fn draftPreset(&self, scope: SessionScope, directory: &str) -> String {
+        if !scope.isScience() && self.botLane.is_none() && self.fullAccessDirectories.lock().contains(directory) {
+            fullAccessPreset.to_owned()
+        } else {
+            self.initialPreset(scope)
         }
     }
 
@@ -1158,6 +1171,7 @@ impl CodexHub {
         };
 
         if restart {
+            self.fullAccessDirectories.lock().clear();
             self.disconnectAll().await;
             let _ = self.probeBinary().await;
         }
@@ -1208,6 +1222,7 @@ impl CodexHub {
         conn.request("account/logout", json!({}), Some(rpcTimeout))
             .await
             .map_err(|err| mapRpcError("ACP_LOGOUT_FAILED", err))?;
+        self.fullAccessDirectories.lock().clear();
         *self.usageCache.lock() = None;
         self.refreshNativeMetadata(&conn).await;
         let status = self.buildStatus(self.hasAnyAlive());
@@ -1298,11 +1313,7 @@ impl CodexHub {
                 let summary = AcpSessionSummary {
                     sessionId: s.sessionId.clone(),
                     cwd: s.directory.clone(),
-                    title: if s.title.is_empty() {
-                        "Codex 会话".to_owned()
-                    } else {
-                        s.title.clone()
-                    },
+                    title: s.title.clone(),
                     updatedAt: s.updatedAt.clone(),
                     running: s.running,
                     background: s.inBackground(),
@@ -1326,14 +1337,11 @@ impl CodexHub {
                 continue;
             }
             let active = byId.get(&sessionId);
-            let named = threadTitle(item);
+            let title = threadTitle(item, active.map(|s| s.title.as_str()));
             // 过滤无可读内容的空线程（仍在运行或内存已有消息的除外）。
-            if named.is_none() && active.is_none() {
+            if title.is_none() && active.is_none() && item["preview"].as_str().is_none_or(|s| s.trim().is_empty()) {
                 continue;
             }
-            let title = named
-                .or_else(|| active.map(|s| s.title.clone()).filter(|title| !title.is_empty()))
-                .unwrap_or_else(|| "Codex 会话".to_owned());
             let updatedAt = item["updatedAt"]
                 .as_i64()
                 .map(unixSecToRfc3339)
@@ -1345,7 +1353,7 @@ impl CodexHub {
                 AcpSessionSummary {
                     sessionId,
                     cwd: item["cwd"].as_str().unwrap_or(&dirStr).to_owned(),
-                    title,
+                    title: title.unwrap_or_default(),
                     updatedAt,
                     running,
                     background,
@@ -1354,6 +1362,11 @@ impl CodexHub {
         }
 
         let mut sessions: Vec<AcpSessionSummary> = byId.into_values().collect();
+        for session in &mut sessions {
+            if session.title.is_empty() {
+                session.title = "Codex 会话".to_owned();
+            }
+        }
         sessions.sort_unstable_by(|a, b| {
             b.updatedAt.cmp(&a.updatedAt).then_with(|| a.sessionId.cmp(&b.sessionId))
         });
@@ -1389,6 +1402,7 @@ impl CodexHub {
     pub async fn createSession(
         self: &Arc<Self>,
         req: AcpCreateSessionRequest,
+        desktopDraft: bool,
     ) -> Result<AcpSessionDetail, AcpError> {
         let canonical = validateCodingDirectory(&req.directory).map_err(mapDirError)?;
         let dirStr = canonical.to_string_lossy().into_owned();
@@ -1406,12 +1420,17 @@ impl CodexHub {
         let defaultEffort = defaultEffortForModel(&meta.nativeModels, &codaCatalog, &defaultModel)
             .unwrap_or_default();
         let scope = req.scope;
-        let preset = self.initialPreset(scope);
+        let preset = if desktopDraft {
+            self.draftPreset(scope, &dirStr)
+        } else {
+            self.initialPreset(scope)
+        };
 
         // 延迟草稿：尚未发送首条消息前不调 `thread/start`，避免在 `~/.codex/sessions` 留下空线程，
         // 同时允许用户在发送前自由切换 Coda 模型与 Codex 原生模型。
         let sessionId = format!("draft-{}", Uuid::new_v4().simple());
         let state = SessionState {
+            desktopDraft,
             modelValue: defaultModel,
             effortValue: defaultEffort,
             skills,
@@ -1460,7 +1479,7 @@ impl CodexHub {
             }
             Some((current, false)) if current != scope => {
                 let preset = self.initialPreset(scope);
-                self.syncPreset(sessionId, &preset).await?;
+                self.syncPreset(sessionId, &preset, preset == askPreset).await?;
                 if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
                     sess.scope = scope;
                     sess.preset = preset;
@@ -1474,6 +1493,12 @@ impl CodexHub {
             if let Some(existing) = sessions.get_mut(sessionId) {
                 if !pathsEqual(&existing.directory, &dirStr) {
                     return Err(AcpError::bad("ACP_SESSION_INVALID", "该 Codex 会话不属于当前工程"));
+                }
+                // 新建可能复用进入工程时预建的草稿。只在尚未绑定线程、没有工作或来信时对齐权限。
+                if req.mode.as_deref() == Some("draft") && existing.desktopDraft
+                    && existing.threadId.is_none() && existing.settled() && existing.messages.is_empty()
+                {
+                    existing.preset = self.draftPreset(scope, &existing.directory);
                 }
                 existing.touched = Instant::now();
                 if existing.threadId.is_none()
@@ -1584,7 +1609,7 @@ impl CodexHub {
         let skills = self.sessionSkills(&source, &dirStr).await;
         let turns = resumeRes["thread"]["turns"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         let messages = if self.botLane.is_some() { Vec::new() } else { replayTurns(turns) };
-        let title = threadTitle(thread).unwrap_or_default();
+        let title = historyTitle(&resumeRes["thread"], thread, &messages).unwrap_or_default();
 
         let resumedModel = resumeRes["model"]
             .as_str()
@@ -1688,7 +1713,7 @@ impl CodexHub {
             self.pauseGoal(sessionId, "user").await?;
         }
         // 退订后线程还会在内核里留一会儿，先收紧权限：很快又打开时不能沿用宽松的旧权限。
-        let _ = self.syncPreset(sessionId, askPreset).await;
+        let _ = self.syncPreset(sessionId, askPreset, false).await;
         self.abandonTurn(sessionId);
         let removed = self.sessions.lock().remove(sessionId);
         let persistedTid = removed.as_ref().and_then(|s| s.threadId.clone());
@@ -1728,7 +1753,7 @@ impl CodexHub {
 
     /// 由权限切换和目标启动共用的会话锁保护。原生自动回合不经过 startTurn，
     /// 必须先暂停并中断旧权限回合，再确认 CLI 已更新后续回合的沙盒。
-    async fn syncPreset(self: &Arc<Self>, sid: &str, preset: &str) -> Result<(), AcpError> {
+    async fn syncPreset(self: &Arc<Self>, sid: &str, preset: &str, requireAsk: bool) -> Result<(), AcpError> {
         // 空闲时卸下的会话先接回来：它的子代理线程可能还在内核里，权限要一起改。
         let apart = self.sessions.lock().get(sid).is_some_and(|sess| sess.parked && sess.preset != preset && !sess.agents.is_empty());
         if apart {
@@ -1756,8 +1781,11 @@ impl CodexHub {
         let leavingFull = current == fullAccessPreset;
         if goalActive || (leavingFull && working) {
             self.cancelSession(sid).await?;
+            if self.sessions.lock().get(sid).is_some_and(SessionState::hasAgentTurn) {
+                return Err(AcpError::conflict("ACP_TURN_RUNNING", "仍有子代理在运行，权限未切换"));
+            }
         }
-        // 子代理做完后线程还在，模型可以接着用：权限一起改，漏掉一个就不算切好。
+        // 中断和清理适用于所有线程。只有接受直接输入的子代理才允许单独改设置。
         let agents: Vec<_> = self.sessions.lock().get(sid).map(|sess| sess.agents.keys().cloned().collect()).unwrap_or_default();
         if leavingFull {
             self.clearTerminals(&conn, sid, agents.iter().chain([&id])).await;
@@ -1765,12 +1793,22 @@ impl CodexHub {
         let mut changed = Vec::new();
         let mut failure = None;
         for thread in agents.iter().chain([&id]) {
-            match updatePolicy(&conn, thread, preset).await {
-                Ok(_) => changed.push(thread),
+            let result = if thread == &id {
+                updatePolicy(&conn, thread, preset).await.map(|_| true)
+            } else {
+                self.updateAgentPolicy(&conn, sid, thread, preset).await
+            };
+            match result {
+                Ok(true) => changed.push(thread),
+                // 联调来信和 Science 的逐项确认是启动前提，不能把沿用旧权限的线程当作已经收紧。
+                Ok(false) if requireAsk && self.sessions.lock().get(sid)
+                    .and_then(|sess| sess.agents.get(thread)).is_some_and(|agent| agent.exceeds(askPreset)) => {
+                    failure = Some(AcpError::conflict("ACP_PERMISSION_FIXED", "Codex 无法将已有子代理改为逐项确认，请使用新会话"));
+                    break;
+                }
+                Ok(false) => {}
                 // 未提供此方法的旧版本也不能经本面板启动原生目标，普通回合仍逐次传递权限。
                 Err(e) if e.code == -32601 && !goalActive && agents.is_empty() => return Ok(()),
-                // 已经从内核里退出的子代理用不了了。
-                Err(e) if *thread != id && e.message.starts_with("thread not found") => {}
                 Err(e) if e.code == -32601 && !agents.is_empty() => {
                     failure = Some(AcpError::conflict("ACP_CONFIG_FAILED", "这个版本的 Codex 不能调整子代理的权限，请更新 Codex，或换一个新会话"));
                     break;
@@ -1806,12 +1844,21 @@ impl CodexHub {
                 let working = sess.running || sess.starting || sess.goalActive() || sess.agentsOpen();
                 sess.scope.requireOwnerChoice(AskHold::engaged(sess.held.as_ref(), working))?;
             }
-            let configOptions = self.switchPreset(sessionId, value).await?;
+            self.syncPreset(sessionId, value, false).await?;
             if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
                 // 主人自己选过，就不再恢复来信之前的权限。
                 sess.held = None;
+                sess.preset = value.to_owned();
+                if req.forNewSessions && self.botLane.is_none() && !sess.scope.isScience() {
+                    let mut directories = self.fullAccessDirectories.lock();
+                    if value == fullAccessPreset {
+                        directories.insert(sess.directory.clone());
+                    } else {
+                        directories.remove(&sess.directory);
+                    }
+                }
             }
-            return Ok(AcpSetConfigResponse { configOptions });
+            return Ok(AcpSetConfigResponse { configOptions: self.announceConfig(sessionId) });
         }
         let meta = self.meta.lock().clone();
 
@@ -1877,7 +1924,7 @@ impl CodexHub {
 
     /// 切换权限预设并告诉页面。调用方持有该会话的加载锁。
     async fn switchPreset(self: &Arc<Self>, sessionId: &str, preset: &str) -> Result<Vec<AcpConfigOption>, AcpError> {
-        self.syncPreset(sessionId, preset).await?;
+        self.syncPreset(sessionId, preset, preset == askPreset).await?;
         if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
             sess.preset = preset.to_owned();
         }
@@ -2017,7 +2064,8 @@ impl CodexHub {
             }
         };
 
-        let title = threadTitle(&forkRes["thread"]).unwrap_or_else(|| "分叉会话".to_owned());
+        let title = historyTitle(&forkRes["thread"], &Value::Null, &messages)
+            .unwrap_or_else(|| "分叉会话".to_owned());
 
         let state = SessionState {
             threadId: Some(newThreadId.clone()),
@@ -2327,14 +2375,6 @@ impl CodexHub {
             ));
         }
         let threadId = self.bindThread(sessionId, &conn, targetLane, &modelId).await?;
-        let title = match trimmedText {
-            "" => displayAttachments.first().map_or("", |file| &file.name),
-            text => titleText(text),
-        };
-        if let Some(sess) = self.sessions.lock().get_mut(sessionId).filter(|sess| sess.title.is_empty()) {
-            sess.title = title.chars().take(80).collect();
-        }
-
         let userMsg = AcpMessage {
             id: format!("u-{}", Uuid::new_v4().simple()),
             role: "user".to_owned(),
@@ -2387,6 +2427,7 @@ impl CodexHub {
             settings["input"] = Value::Array(inputBlocks);
             ("turn/start", settings)
         };
+        self.seedTitle(sessionId, || messageTitle(&userMsg));
         // 审查与压缩由消息流里的提示交代，不算主人发的消息。
         let message = matches!(native, None | Some(actions::NativeTurn::Shell(_))).then_some(userMsg);
         {
@@ -3283,33 +3324,18 @@ impl CodexHub {
                 });
             }
             "thread/name/updated" => {
-                let Some(title) = params["threadName"]
-                    .as_str()
-                    .map(|s| titleText(s).trim())
-                    .filter(|s| !s.is_empty())
-                else {
+                let mut sessions = self.sessions.lock();
+                let Some(sess) = sessions.get_mut(&sessionId) else { return };
+                if !sess.conn.as_ref().is_some_and(|bound| Arc::ptr_eq(bound, conn)) {
                     return;
-                };
-                {
-                    let mut sessions = self.sessions.lock();
-                    if let Some(sess) = sessions.get_mut(&sessionId) {
-                        sess.title = title.to_owned();
-                    }
                 }
-                self.broadcast(AcpStreamEvent::SessionUpdated {
-                    sessionId,
-                    title: Some(title.to_owned()),
-                    configOptions: None,
-                    commands: None,
-                    running: None,
-                    usage: None,
-                    contextUsage: None,
-                    plan: None,
-                    focus: None,
-                    background: None,
-                    router: None,
-                    browserSessionId: None,
-                });
+                let title = threadName(&params["threadName"])
+                    .or_else(|| threadName(&params["name"]))
+                    .or_else(|| sess.messages.iter().find_map(messageTitle));
+                if let Some(title) = title.filter(|title| *title != sess.title) {
+                    sess.title.clone_from(&title);
+                    self.announceTitle(&sessionId, title);
+                }
             }
             "turn/completed" => {
                 let turn = &params["turn"];

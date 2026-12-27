@@ -142,6 +142,7 @@ pub(super) async fn preview(
         let request = AcpSetConfigRequest {
             configId: model.id.clone(),
             value: item.value.clone(),
+            forNewSessions: false,
         };
         options = hub
             .setConfigOption(&detail.sessionId, request)
@@ -169,6 +170,7 @@ impl Session<'_> {
                 AcpSetConfigRequest {
                     configId: id.to_owned(),
                     value,
+                    forNewSessions: false,
                 },
             )
             .await

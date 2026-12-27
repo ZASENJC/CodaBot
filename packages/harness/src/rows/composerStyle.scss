@@ -1,4 +1,4 @@
-// 中栏底部输入浮岛（展开 / 收起、光云、工具栏密度与发送按钮簇）：
+// 中栏底部输入浮岛（展开 / 收起、弧光、工具栏密度与发送按钮簇）：
 // `agy`（acp）与 Claude Code（cc）两个内核共用，类名前缀由参数给出，模板结构见 `acpConversation.vue` / `ccConversation.vue`。
 
 // 浮岛本体，挂在 `.<前缀>Composer.harnessSurface` 里。
@@ -22,10 +22,6 @@
   // 向上弹出的命令与文件引用列表盖住上方的任务胶囊。
   &:has([role="listbox"]) { z-index: 5; }
 
-  > .inputGlowField {
-    z-index: 1;
-  }
-
   > .harnessCardShell {
     position: relative;
     z-index: 2;
@@ -36,7 +32,7 @@
       background-color var(--uiDurationFast) var(--uiEaseStandard),
       box-shadow var(--uiDurationFast) var(--uiEaseStandard);
 
-    // 光云关闭（减弱透明度、强制配色）时回到 Float 阴影。
+    // 弧光关闭（减弱透明度、强制配色）时回到 Float 阴影。
     @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
       box-shadow: var(--uiShadowFloat);
     }

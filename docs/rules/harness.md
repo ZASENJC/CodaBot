@@ -121,7 +121,7 @@
 - 零接触 `~/.codex/` 凭据，不直接改写用户 `config.toml`。插件、钩子、技能开关与 MCP 登录由主人在电脑上逐次操作后交 Codex 自己写入。
 - 按工程维护原生与 Coda 模型桥两个通道的进程。模型桥运行令牌只经进程环境变量 `CODA_CODEX_BRIDGE_TOKEN` 传入，并由 `shell_environment_policy.set` 在子 shell 里置空。
 - 工具包经该会话线程的 `config.mcp_servers` 注入。
-- 完全访问预设（`danger-full-access`）仅限当前会话，不持久化。
+- 完全访问预设（`danger-full-access`）不持久化。默认只作用于当前会话。主人在电脑上确认沿用后，本次运行中在电脑上为同一工程新建的 Harness 对话也使用完全访问。在电脑上切回普通权限后停止沿用。打开历史、分叉、手机接力新建和其他产品不继承这项选择。
 
 ### 本机内核管理
 

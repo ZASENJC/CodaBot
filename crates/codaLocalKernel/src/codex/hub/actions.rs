@@ -1,6 +1,6 @@
 //! 桌面 Codex 操作白名单。线程、连接、工作目录和权限只从宿主会话取用。
 
-use super::super::mapper::{goalFrom, guardPrefix, innerCommand, lastStop, promptTitle, readableError, reviewInner, threadTitle};
+use super::super::mapper::{goalFrom, guardPrefix, innerCommand, lastStop, promptTitle, readableError, reviewInner};
 use crate::parts::headline;
 use super::*;
 use crate::acp::api::{AcpGoal, AcpTaskKind};
@@ -117,7 +117,7 @@ fn workspaceThreads(list: &Value, dir: &str) -> Vec<KernelItem> {
         .filter(|thread| !thread["parentThreadId"].is_string() && !thread["agentRole"].is_string())
         .filter_map(|thread| {
             let id = word(&thread["id"]).filter(|id| seen.insert(id.to_string()))?;
-            let title = threadTitle(thread).map(|title| headline(&title)).filter(|title| !title.is_empty());
+            let title = threadTitle(thread, None);
             let mut row = KernelItem::new(title.unwrap_or_else(|| "没有标题的对话".to_owned()));
             row.id = Some(id.to_owned());
             row.at = thread["updatedAt"].as_u64().map(|secs| secs * 1000);
@@ -288,7 +288,7 @@ fn turnRow(turn: &Value, first: Option<&str>, at: usize, latest: &str) -> Option
             .map(|item| format!("! {}", innerCommand(item["command"].as_str().unwrap_or_default())))
     };
     let review = || entries().any(|item| item["type"] == "enteredReviewMode").then(|| "代码审查".to_owned());
-    let name = asked.and_then(promptTitle).map(|text| headline(&text)).or_else(shell).or_else(review);
+    let name = asked.and_then(promptTitle).or_else(shell).or_else(review);
     let mut row = KernelItem::new(name.unwrap_or_else(|| "继续执行".to_owned()));
     row.id = Some(id.to_owned());
     row.detail = Some(format!("第 {} 回合", at + 1));
@@ -385,7 +385,7 @@ impl CodexHub {
         match &action {
             A::Plan { active } => {
                 let value = if *active { "plan" } else { "default" }.to_owned();
-                let change = AcpSetConfigRequest { configId: "collaborationMode".to_owned(), value };
+                let change = AcpSetConfigRequest { configId: "collaborationMode".to_owned(), value, forNewSessions: false };
                 self.setConfigOption(sid, change).await?;
                 return Ok(KernelActionResult::default());
             }
@@ -454,8 +454,7 @@ impl CodexHub {
                     }
                     change["tokenBudget"] = json!(limit);
                 }
-                let title = headline(&objective);
-                self.changeGoal(sid, change, Some(title)).await
+                self.changeGoal(sid, change, promptTitle(&objective)).await
             }
             A::ChangeGoal { status } => {
                 let status = match status {
@@ -548,7 +547,17 @@ impl CodexHub {
             .ok_or_else(|| AcpError::unavailable("ACP_DISCONNECTED", "Codex 已断开，请重新打开会话"))
     }
 
-    fn announceTitle(&self, sid: &str, title: String) {
+    /// 在首个回合开始前同步给列表和已打开的详情。后到的原生名字仍能替换这个摘要。
+    pub(super) fn seedTitle(&self, sid: &str, make: impl FnOnce() -> Option<String>) {
+        if let Some(sess) = self.sessions.lock().get_mut(sid).filter(|s| s.title.is_empty())
+            && let Some(title) = make()
+        {
+            sess.title.clone_from(&title);
+            self.announceTitle(sid, title);
+        }
+    }
+
+    pub(super) fn announceTitle(&self, sid: &str, title: String) {
         self.broadcast(AcpStreamEvent::SessionUpdated {
             sessionId: sid.to_owned(),
             title: Some(title),
@@ -573,12 +582,9 @@ impl CodexHub {
         let (conn, id) = self.ensureThread(sid).await?;
         if starting {
             let settings = {
-                let mut sessions = self.sessions.lock();
-                let sess = sessions.get_mut(sid).ok_or_else(|| invalid("该 Codex 会话已关闭"))?;
+                let sessions = self.sessions.lock();
+                let sess = sessions.get(sid).ok_or_else(|| invalid("该 Codex 会话已关闭"))?;
                 let (_, model) = decodeModelValue(&sess.modelValue).ok_or_else(|| invalid("请先选择模型"))?;
-                if sess.title.is_empty() {
-                    sess.title = title.unwrap_or_default();
-                }
                 turnSettings(&id, &model, &sess.preset, &sess.effortValue, sess.collaborationMode)
             };
             request(&conn, "thread/settings/update", settings).await?;
@@ -586,6 +592,9 @@ impl CodexHub {
         change["threadId"] = json!(id);
         change["origin"] = json!("user");
         let result = request(&conn, "thread/goal/set", change).await?;
+        if starting {
+            self.seedTitle(sid, || title);
+        }
         let goal = self.updateGoal(sid, &conn, &result["goal"]);
         if goal.as_ref().is_some_and(|goal| goal.status == "active") && !self.streams.hasPage() {
             self.pauseGoal(sid, "automatic").await?;
@@ -676,7 +685,7 @@ impl CodexHub {
 
     async fn stopTask(self: &Arc<Self>, sid: &str, id: &str) -> Result<KernelActionResult, AcpError> {
         let (conn, thread) = self.liveThread(sid)?;
-        let turn = self.sessions.lock().get(sid).and_then(|sess| sess.agents.get(id).cloned());
+        let turn = self.sessions.lock().get(sid).and_then(|sess| sess.agents.get(id).map(|agent| agent.turnId.clone()));
         if let Some(turn) = turn {
             let turn = turn.ok_or_else(|| AcpError::conflict("ACP_TURN_RUNNING", "这个子代理已经停下"))?;
             self.cancelPending(|_, asker| asker == id);

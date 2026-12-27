@@ -310,9 +310,6 @@
       @dragover.capture="onDragOver"
       @dragleave.capture="onDragLeave"
       @drop.capture="onDropFiles">
-      <!-- 浮岛下方常亮的光云（§9.4 G2），回复中满档外扩 -->
-      <component :is="glowField" v-if="glowField" class="inputGlowField" :on="true" :live="busy" />
-
       <div v-if="matchingCommands.length" :id="slashListId" class="acpFloatingPopup acpSlashPopup" role="listbox" aria-label="会话指令与桌面操作">
         <button
           v-for="(cmd, index) in matchingCommands"
@@ -343,6 +340,7 @@
         @dismiss="fileMention.dismiss" />
 
       <div class="harnessCardShell">
+        <component :is="glowField" v-if="glowField" :on="true" :live="busy" />
         <div v-if="draggingAttachments" class="attachmentDropHint" role="status">
           <icon-paperclip :size="20" aria-hidden="true" />
           <span>松开添加图片</span>
@@ -779,6 +777,9 @@
                         </button>
                       </div>
                       <p v-if="!modeOption || !features.modes" class="acpOptionFoot acpOptionFootAlone">由 {{ vendorLabel }} 决定：没有可切换的权限预设，工具权限按它自己的规则与授权卡执行。</p>
+                      <p v-else-if="isCodex && (busy || goal?.status === 'active')" class="acpOptionFoot">
+                        {{ goal?.status === 'active' ? "切换会暂停目标并停止当前任务。" : fullAccess ? "退出完全访问会停止当前任务。" : "新权限从下一轮生效，当前任务沿用原权限。" }}
+                      </p>
                     </template>
                     <template v-else>
                       <div v-if="modeOption" class="acpOptionGroup" role="radiogroup" :aria-label="`${vendorLabel} 会话模式`">
@@ -1891,7 +1892,7 @@ async function pickDshPreset(value: string) {
   const option = modeOption.value;
   const current = session.value;
   if (!current || !option || value === option.currentValue) return;
-  if (await props.store.setConfig(current.sessionId, option.id, value)) {
+  if (await props.store.setConfig(current.sessionId, option.id, value, { forNewSessions: isCodex.value })) {
     void props.store.saveSettings({ preset: value }, { quiet: true });
   }
 }
@@ -1906,7 +1907,9 @@ const dshFullAccessWarning = () => h("div", { style: { textAlign: "left" } }, [
     h("li", "远程工具包等仍由授权卡把关"),
   ]),
   h("p", { style: { margin: "0" } }, "建议只在沙箱或可丢弃的环境使用。"),
-  h("p", { style: { margin: "0" } }, "只作用于当前会话，重新打开后恢复为记住的预设。"),
+  h("p", { style: { margin: "0" } }, isCodex.value
+    ? "在电脑上为本工程新建的 Codex 对话也会沿用，直到切回普通权限或退出应用。"
+    : "只作用于当前会话，重新打开后恢复为记住的预设。"),
 ]);
 
 async function toggleDshFullAccess() {
@@ -1928,8 +1931,7 @@ async function toggleDshFullAccess() {
     .confirm(dshFullAccessWarning(), "开启完全访问？", { type: "warning", confirmButtonText: "开启完全访问", cancelButtonText: "取消" })
     .catch(() => null);
   if (!confirmed) return;
-  // 完全访问只切本会话，不写进设置：不随记忆带到别的会话，也不在重新打开时自动恢复（§4.6、DS-C6）。
-  await props.store.setConfig(current.sessionId, option.id, full.value);
+  await props.store.setConfig(current.sessionId, option.id, full.value, { forNewSessions: isCodex.value });
 }
 
 async function pickConfigOption(configId: string, value: string, kind: string) {

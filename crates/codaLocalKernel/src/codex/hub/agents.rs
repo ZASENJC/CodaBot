@@ -4,10 +4,37 @@
 use super::super::mapper::{agentLabel, modelLabel, turnFailure};
 use super::*;
 use crate::acp::api::{AcpTask, AcpTaskKind, AcpTaskStatus};
-use crate::parts::{activityOf, clip, finishTask, headline};
+use crate::parts::{activityOf, clip, errorNotice, finishTask, headline};
 
 const taskLimit: usize = 100;
 const stopTimeout: Duration = Duration::from_secs(5);
+
+pub(super) struct AgentThread {
+    pub(super) turnId: Option<String>,
+    /// 回合启动时允许的权限，晚到的线程信息也按这一轮判断。
+    turnPreset: String,
+    /// multi-agent v2 由 Codex 管理，不能直接发 thread/settings/update。
+    managed: bool,
+    parentId: Option<String>,
+    inherited: String,
+}
+
+impl AgentThread {
+    fn outdatedTurn(&self) -> Option<&str> {
+        self.turnId.as_deref().filter(|_| self.exceeds(&self.turnPreset))
+    }
+
+    /// 已驻留的 v2 子代理可能仍用分派时的沙盒，收紧权限后不能让它按旧权限继续做事。
+    pub(super) fn exceeds(&self, preset: &str) -> bool {
+        self.managed && self.inherited != preset && match preset {
+            askPreset => true,
+            "read-only" => self.inherited != askPreset,
+            defaultPreset => matches!(self.inherited.as_str(), "workspace-auto" | fullAccessPreset),
+            "workspace-auto" => self.inherited == fullAccessPreset,
+            _ => false,
+        }
+    }
+}
 
 /// 改一个线程之后各回合的权限；正在跑的那一轮不受影响。
 pub(super) async fn updatePolicy(conn: &AcpConnection, threadId: &str, preset: &str) -> Result<Value, JsonRpcError> {
@@ -17,13 +44,48 @@ pub(super) async fn updatePolicy(conn: &AcpConnection, threadId: &str, preset: &
 }
 
 impl SessionState {
+    /// 通知和 thread/read 可能晚于首个回合。后台子代理派出的任务继承父线程的沙盒。
+    fn describeAgent(&mut self, id: &str, parent: Option<&str>, managed: bool) -> Vec<(String, String)> {
+        let mut stops = Vec::new();
+        let inherited = parent.and_then(|key| self.agents.get(key)).map(|agent| agent.inherited.clone());
+        let Some(agent) = self.agents.get_mut(id) else { return stops };
+        if let Some(parent) = parent {
+            agent.parentId = Some(parent.to_owned());
+        }
+        let preset = inherited.unwrap_or_else(|| agent.inherited.clone());
+        let mut apply = |key: &str, agent: &mut AgentThread| {
+            let outdated = agent.outdatedTurn().is_some();
+            agent.managed |= key == id && managed;
+            agent.inherited.clone_from(&preset);
+            if !outdated && let Some(turn) = agent.outdatedTurn() {
+                stops.push((key.to_owned(), turn.to_owned()));
+            }
+        };
+        apply(id, agent);
+        // 父线程可能比下级更晚登记。只向权限有变化的下级继续传递，同步复核已经启动的回合。
+        let mut parents = vec![id.to_owned()];
+        while let Some(parent) = parents.pop() {
+            for (key, child) in &mut self.agents {
+                if child.parentId.as_deref() == Some(&parent) && child.inherited != preset {
+                    apply(key, child);
+                    parents.push(key.clone());
+                }
+            }
+        }
+        stops
+    }
+
+    pub(super) fn hasAgentTurn(&self) -> bool {
+        self.agents.values().any(|agent| agent.turnId.is_some())
+    }
+
     pub(super) fn agentsOpen(&self) -> bool {
-        self.tasks.iter().any(|task| task.kind == AcpTaskKind::Agent && task.status.open())
+        self.hasAgentTurn() || self.tasks.iter().any(|task| task.kind == AcpTaskKind::Agent && task.status.open())
     }
 
     /// 没有进行中的回合，但子代理或后台命令还在跑。
     pub(super) fn inBackground(&self) -> bool {
-        !self.running && self.tasks.iter().any(|task| task.status.open())
+        !self.running && (self.hasAgentTurn() || self.tasks.iter().any(|task| task.status.open()))
     }
 
     /// 主会话还在后台跑的命令。
@@ -59,6 +121,26 @@ impl SessionState {
 }
 
 impl CodexHub {
+    /// 返回是否实际改动，失败回滚时只还原写入过的线程。调用方持有会话加载锁。
+    pub(super) async fn updateAgentPolicy(self: &Arc<Self>, conn: &Arc<AcpConnection>, sid: &str, id: &str, preset: &str) -> Result<bool, JsonRpcError> {
+        if self.sessions.lock().get(sid).and_then(|s| s.agents.get(id)).is_none_or(|agent| agent.managed) {
+            return Ok(false);
+        }
+        match updatePolicy(conn, id, preset).await {
+            Ok(_) => Ok(true),
+            Err(e) if e.message.starts_with("thread not found") => Ok(false),
+            // 旧版或首个通知早于 thread/read 时可能还不知道线程能力。只认子线程上的精确拒绝。
+            Err(e) if e.code == -32600 && e.message == "direct app-server input is not allowed for multi-agent v2 sub-agents" => {
+                let outdated = self.sessions.lock().get_mut(sid).map(|s| s.describeAgent(id, None, true)).unwrap_or_default();
+                for (key, turn) in outdated {
+                    self.stopOutdated(conn, sid, &key, turn);
+                }
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// 子代理线程归哪个会话。
     pub(super) fn agentOwner(&self, threadId: &str) -> Option<String> {
         let sessions = self.sessions.lock();
@@ -123,34 +205,62 @@ impl CodexHub {
     }
 
     /// 登记一个子代理线程，已登记过的只补信息。
-    fn registerAgent(self: &Arc<Self>, conn: &Arc<AcpConnection>, sessionId: &str, threadId: &str, fill: impl FnOnce(&mut AcpTask)) {
-        let (fresh, preset) = {
+    fn registerAgent(
+        self: &Arc<Self>, conn: &Arc<AcpConnection>, sessionId: &str, threadId: &str,
+        parent: Option<&str>, managed: bool, fill: impl FnOnce(&mut AcpTask),
+    ) {
+        let (fresh, outdated) = {
             let mut sessions = self.sessions.lock();
             let Some(sess) = sessions.get_mut(sessionId) else { return };
+            if threadId.is_empty() || sess.threadId.as_deref() == Some(threadId) {
+                return;
+            }
             if !sess.tasks.iter().any(|task| task.id == threadId) {
                 sess.addTask(AcpTask::new(threadId, AcpTaskKind::Agent, nowMs()));
             }
-            let fresh = !sess.agents.contains_key(threadId);
-            sess.agents.entry(threadId.to_owned()).or_default();
-            // 它的权限随分派它的回合来；回合中途改过权限的，要另外改成现在的。
-            (fresh, (sess.turnPreset != sess.preset).then(|| sess.preset.clone()))
+            let fresh = if let std::collections::hash_map::Entry::Vacant(slot) = sess.agents.entry(threadId.to_owned()) {
+                let inherited = sess.turnPreset.clone();
+                slot.insert(AgentThread { turnId: None, turnPreset: String::new(), managed, parentId: None, inherited });
+                true
+            } else { false };
+            (fresh, sess.describeAgent(threadId, parent, managed))
         };
         self.touchTask(sessionId, threadId, fill);
+        for (key, turn) in outdated {
+            self.stopOutdated(conn, sessionId, &key, turn);
+        }
         if !fresh {
             return;
         }
         let (hub, conn) = (self.clone(), conn.clone());
         let (sessionId, threadId) = (sessionId.to_owned(), threadId.to_owned());
         tokio::spawn(async move {
+            // 复用取名字的请求识别线程能力。等待期间主人可能又切了权限，拿锁后只读最新选择。
+            let params = json!({ "threadId": threadId, "includeTurns": false });
+            let found = conn.request("thread/read", params, Some(rpcTimeout)).await.unwrap_or_default();
+            let thread = &found["thread"];
+            let lock = hub.sessionLoadLocks.get(&sessionId);
+            let _guard = lock.lock().await;
+            let (preset, outdated) = {
+                let mut sessions = hub.sessions.lock();
+                let Some(sess) = sessions.get_mut(&sessionId) else { return };
+                if !sess.conn.as_ref().is_some_and(|live| Arc::ptr_eq(live, &conn)) {
+                    return;
+                }
+                let managed = thread["canAcceptDirectInput"] == false;
+                let outdated = sess.describeAgent(&threadId, thread["parentThreadId"].as_str(), managed);
+                let Some(agent) = sess.agents.get(&threadId) else { return };
+                let preset = (agent.inherited != sess.preset && !agent.managed).then(|| sess.preset.clone());
+                (preset, outdated)
+            };
+            for (key, turn) in outdated {
+                hub.stopOutdated(&conn, &sessionId, &key, turn);
+            }
             if let Some(preset) = preset
-                && let Err(error) = updatePolicy(&conn, &threadId, &preset).await
+                && let Err(error) = hub.updateAgentPolicy(&conn, &sessionId, &threadId, &preset).await
             {
                 tracing::warn!(code = error.code, "新派的 Codex 子代理没有换成会话现在的权限");
             }
-            // 名字与类型只在线程信息里有。
-            let params = json!({ "threadId": threadId, "includeTurns": false });
-            let Ok(found) = conn.request("thread/read", params, Some(rpcTimeout)).await else { return };
-            let thread = &found["thread"];
             let word = |key: &str| thread[key].as_str().map(str::trim).filter(|text| !text.is_empty());
             let name = word("agentNickname").or_else(|| word("agentRole")).map(str::to_owned);
             hub.touchTask(&sessionId, &threadId, |task| {
@@ -178,7 +288,7 @@ impl CodexHub {
             Some("collabAgentToolCall") if item["tool"] == "spawnAgent" => {
                 for id in item["receiverThreadIds"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     let title = headline(item["prompt"].as_str().unwrap_or_default());
-                    self.registerAgent(conn, sessionId, id, |task| fill(task, title));
+                    self.registerAgent(conn, sessionId, id, parent, false, |task| fill(task, title));
                 }
             }
             Some("collabAgentToolCall") => {
@@ -200,7 +310,7 @@ impl CodexHub {
                 let Some(id) = item["agentThreadId"].as_str() else { return };
                 if item["kind"] == "started" {
                     let label = agentLabel(item["agentPath"].as_str().unwrap_or_default());
-                    self.registerAgent(conn, sessionId, id, |task| fill(task, label));
+                    self.registerAgent(conn, sessionId, id, parent, true, |task| fill(task, label));
                 }
             }
             _ => {}
@@ -221,17 +331,23 @@ impl CodexHub {
                     .find(|sess| sess.lastTurnId.as_deref() == Some(root))
                     .map(|sess| sess.sessionId.clone());
                 let Some(owner) = owner else { return };
-                self.registerAgent(conn, &owner, threadId, |_| {});
+                self.registerAgent(conn, &owner, threadId, None, false, |_| {});
                 owner
             }
         };
         match method {
             "turn/started" => {
-                let stopped = {
+                let (stopped, outdated) = {
                     let mut sessions = self.sessions.lock();
                     let Some(sess) = sessions.get_mut(&sessionId) else { return };
-                    sess.agents.insert(threadId.to_owned(), turn["id"].as_str().map(str::to_owned));
-                    turn["rootTurnId"].as_str().is_some_and(|root| sess.stoppedTurn.as_deref() == Some(root))
+                    let Some(agent) = sess.agents.get_mut(threadId) else { return };
+                    agent.turnId = turn["id"].as_str().map(str::to_owned);
+                    let root = turn["rootTurnId"].as_str();
+                    let stopped = root.is_some() && root == sess.stoppedTurn.as_deref();
+                    // 当轮中新派的子代理跟随该轮。后续回合唤醒旧子代理时才核对新沙盒。
+                    let sameTurn = sess.running && root.is_some() && root == sess.activeTurnId.as_deref();
+                    agent.turnPreset.clone_from(if sameTurn { &sess.turnPreset } else { &sess.preset });
+                    (stopped, agent.outdatedTurn().map(str::to_owned))
                 };
                 self.touchTask(&sessionId, threadId, |task| {
                     task.status = AcpTaskStatus::Running;
@@ -240,11 +356,16 @@ impl CodexHub {
                 if stopped {
                     let hub = self.clone();
                     tokio::spawn(async move { hub.stopAgents(&sessionId).await });
+                } else if let Some(turnId) = outdated {
+                    self.stopOutdated(conn, &sessionId, threadId, turnId);
                 }
             }
             "turn/completed" => {
-                if let Some(turnId) = self.sessions.lock().get_mut(&sessionId).and_then(|sess| sess.agents.get_mut(threadId)) {
-                    *turnId = None;
+                if let Some(agent) = self.sessions.lock().get_mut(&sessionId).and_then(|sess| sess.agents.get_mut(threadId)) {
+                    if agent.turnId.is_some() && turn["id"].as_str() != agent.turnId.as_deref() {
+                        return;
+                    }
+                    agent.turnId = None;
                 }
                 self.cancelPending(|_, asker| asker == threadId);
                 let answer = turn["items"].as_array().into_iter().flatten().rev().find_map(assistantText).map(str::to_owned);
@@ -365,7 +486,7 @@ impl CodexHub {
                 let sessions = self.sessions.lock();
                 let Some(sess) = sessions.get(sessionId) else { return };
                 let running: Vec<(String, String)> =
-                    sess.agents.iter().filter_map(|(id, turn)| Some((id.clone(), turn.clone()?))).collect();
+                    sess.agents.iter().filter_map(|(id, agent)| Some((id.clone(), agent.turnId.clone()?))).collect();
                 (sess.conn.clone().filter(|conn| !conn.isClosed()), running)
             };
             let Some(conn) = conn.filter(|_| !running.is_empty()) else { return };
@@ -376,17 +497,44 @@ impl CodexHub {
         }
     }
 
+    fn stopOutdated(self: &Arc<Self>, conn: &Arc<AcpConnection>, sessionId: &str, threadId: &str, turn: String) {
+        let (hub, conn, sid, id) = (self.clone(), conn.clone(), sessionId.to_owned(), threadId.to_owned());
+        tokio::spawn(async move { hub.stopThread(&conn, &sid, &id, &turn).await });
+    }
+
     /// 中断一个子代理的回合，并结束它留在后台的命令。
-    pub(super) async fn stopThread(&self, conn: &AcpConnection, sessionId: &str, threadId: &str, turnId: &str) {
+    pub(super) async fn stopThread(&self, conn: &Arc<AcpConnection>, sessionId: &str, threadId: &str, turnId: &str) {
         let params = json!({ "threadId": threadId, "turnId": turnId });
-        if conn.request("turn/interrupt", params, Some(stopTimeout)).await.is_ok()
-            && let Some(turn) = self.sessions.lock().get_mut(sessionId).and_then(|sess| sess.agents.get_mut(threadId))
-            && turn.as_deref() == Some(turnId)
-        {
-            *turn = None;
+        let stopped = match conn.request("turn/interrupt", params, Some(stopTimeout)).await {
+            Ok(_) => true,
+            Err(e) => e.code == -32600 && e.message.starts_with("thread not found"),
+        };
+        let stillOutdated = {
+            let mut sessions = self.sessions.lock();
+            let Some(sess) = sessions.get_mut(sessionId) else { return };
+            if !sess.conn.as_ref().is_some_and(|live| Arc::ptr_eq(live, conn)) {
+                return;
+            }
+            let Some(agent) = sess.agents.get_mut(threadId) else { return };
+            if agent.turnId.as_deref().is_some_and(|id| id != turnId) {
+                return;
+            }
+            if stopped {
+                agent.turnId = None;
+            }
+            agent.outdatedTurn() == Some(turnId)
+        };
+        // 只能在旧权限回合仍活跃、连接也未更换时关闭进程。普通的手动停止失败不影响其他会话。
+        if stillOutdated && !conn.isClosed() {
+            let message = "无法中断仍在使用旧权限的子代理，正在关闭该 Codex 进程。共用此进程的会话也会中断。";
+            self.pushPart(sessionId, errorNotice(format!("error-{turnId}"), message, None));
+            self.stopConnection(conn.clone());
+            return;
+        }
+        if stopped {
+            self.closeTask(sessionId, threadId);
         }
         let _ = conn.request("thread/backgroundTerminals/clean", json!({ "threadId": threadId }), Some(stopTimeout)).await;
-        self.closeTask(sessionId, threadId);
     }
 
     /// 退出完全访问时结束各线程留在后台的命令：它们是按完全访问起的，改了权限也约束不到。

@@ -1014,7 +1014,7 @@ pub(super) async fn setOption(
         return Err(invalidField("optionId"));
     }
     let hub = hubFor(control, target.vendor);
-    let request = AcpSetConfigRequest { configId, value };
+    let request = AcpSetConfigRequest { configId, value, forNewSessions: false };
     let mut updated = hub.setConfigOption(&opened.detail.sessionId, request.clone()).await;
     // Codex 的线程开始后不能在自带模型与 Coda 模型之间切换：换一个新线程，之前的内容随下一条提问补上。
     if updated.as_ref().is_err_and(|error| error.code == Some("CODEX_CHANNEL_LOCKED")) {

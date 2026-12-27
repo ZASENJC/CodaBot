@@ -318,10 +318,16 @@ pub(super) async fn handle(
         }
         Op::SessionsCreate => {
             let req: AcpCreateSessionRequest = required(op, parts, body).await?;
-            data(&hub.createSession(req).await.map_err(acpFail)?)
+            data(&hub.createDesktopDraft(req).await.map_err(acpFail)?)
         }
         Op::SessionsOpen => {
             let req: AcpOpenSessionRequest = required(op, parts, body).await?;
+            #[cfg(feature = "harness")]
+            if req.mode.as_deref() == Some("draft")
+                && control.harnessRelay.hasControl(&super::harnessRelay::kernelKey(vendorFromQuery(parts)?, req.sessionId.trim()))
+            {
+                return Err(TurnError::busy("手机正在控制此会话，请先收回控制权").into());
+            }
             data(&hub.openSession(req).await.map_err(acpFail)?)
         }
         Op::SessionsClose => {

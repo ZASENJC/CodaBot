@@ -23,6 +23,8 @@
 
 ## 模块边界
 
+[对话输入框辉光](./src/components/ui/composerLight.vue)由桌面和 Android 的 Bot 单聊共用，Harness 与 Science 通过宿主 `components.glowField` 接入。光带位于输入框底色与内容之间，倒影留在底边外。颜色和动效见[设计系统 §9.4](../../../docs/designSystem.md#94-辉光与-ai-状态d59d66d74)。News 锐评卡保留 [glowField.vue](./src/components/ui/glowField.vue)。
+
 [对话内查找](./src/components/bot/chatFind.vue)按当前角色装配，卡片菜单和应用快捷键共用 [botChat.vue](./src/components/bot/botChat.vue) 的 `openFind`。已隐藏的常驻弹窗不阻止查找。过滤范围见 [Bot](../../../docs/botMode.md#对话内查找)。
 
 [开场建议与草稿](./src/components/agent/conversation.vue)、[对话历史](./src/components/agent/conversation/messageList.vue)的虚拟行测量和首次显示见 [Bot 前端](../../../docs/botMode.md#前端)。

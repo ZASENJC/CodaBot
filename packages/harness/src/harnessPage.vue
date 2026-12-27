@@ -2061,7 +2061,8 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
       && !item.running,
   );
   if (reusable) {
-    store.selectSession(reusable.sessionId);
+    if (store.vendor === "codex") await store.openSession(directory, reusable.sessionId, { draft: true });
+    else store.selectSession(reusable.sessionId);
     return;
   }
   const inflight = pendingAcpDrafts.get(store);
