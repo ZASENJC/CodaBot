@@ -166,7 +166,7 @@
 
 ## 6. ACP 注入
 
-- `crates/codaLocalKernel/src/acp/inject.rs::McpInjector::issue(cwd, InjectOptions)` 返回 `entries: Vec<Value>`；`crates/codaRuntime/src/kernelToolkit/mod.rs::Injector` 按开关分别向远程、协作空间（`WorkspaceToolkit::issueAcp`，仅 `work` feature）、受控浏览器与工程记忆工具包签发，组合 ID 统一吊销与查询污点。
+- `crates/codaLocalKernel/src/acp/inject.rs::McpInjector::issue(cwd, InjectOptions)` 返回 `entries: Vec<Value>`；`crates/codaRuntime/src/kernelToolkit/mod.rs::Injector` 按开关分别向远程、协作空间（`WorkspaceToolkit::issueAcp`，仅 `work` feature）、受控浏览器、工程记忆与[会话互通](./harnessSessionToolkitDesign.md)工具包签发，组合 ID 统一吊销与查询污点。
 - 设置 `AcpSettings.workspaceToolkit`（默认开启），Harness ACP 会话「+」菜单「协作空间工具包」开关；只影响之后新建或载入的会话；Work 未下载或本机 `/mcp` 端口尚未就绪时不注入。
 - 注入条目名 `coda-workspace`，为 Coda 自身可执行文件的 `--coda-mcp-stdio` 桥；`mcpServers` 是 ACP 公开协议字段，不触碰合规红线 `C-1`～`C-6`。
 
