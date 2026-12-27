@@ -1,5 +1,5 @@
 <template>
-  <main class="mobileStage" :class="{ keyboardUp: keyboardOpen, isPrintingUsage: usagePrinting }">
+  <main class="mobileStage" :class="{ keyboardUp: keyboardOpen, isPrintingUsage: usagePrinting, isPicking: selectedCards.length }">
     <header class="stageBar">
       <button class="mobileIconButton profileButton" :class="{ isSignedIn: account.signedIn }" type="button" :aria-label="account.signedIn ? `设置（已登录 ${accountName}）` : '设置'" @click="openSettings()">
         <span v-if="account.signedIn" class="profileInitial">{{ accountInitial }}</span>
@@ -34,6 +34,7 @@
         <p>{{ error }}</p>
         <actionButton variant="secondary" size="medium" compactTouch @click="load">重试</actionButton>
       </div>
+      <selectionBar @remove="removeDialogRef?.open($event)" />
     </section>
 
     <cardRail class="stageRail" :inert="usagePrinting" :active="current" @select="selectBot" @create="openCreate" @action="openActions" />
@@ -49,6 +50,7 @@
       <template #header="{ titleId, titleClass }"><span :id="titleId" :class="titleClass">{{ actionTitle }}</span></template>
       <div v-if="actionTarget?.kind === 'bot' && actionBot" class="actionList">
         <button class="mobileRow" type="button" @click="runAction('rename')"><icon-pencil :size="22" /><span class="rowText">重命名</span></button>
+        <button class="mobileRow" type="button" @click="runAction('pick')"><icon-copy-check :size="22" /><span class="rowText">多选</span></button>
         <button v-if="!actionBot.members && canEditAvatar" class="mobileRow" type="button" @click="runAction('avatar')"><icon-photo :size="22" /><span class="rowText">更换头像</span></button>
         <button class="mobileRow" type="button" @click="runAction('folder')"><icon-folder :size="22" /><span class="rowText">移到分组</span><span class="rowValue">{{ folderOf(actionBot.file)?.name ?? "未分组" }}</span></button>
         <button class="mobileRow" type="button" @click="runAction('library')"><icon-books :size="22" /><span class="rowText">资料库</span></button>
@@ -57,6 +59,7 @@
       </div>
       <div v-else-if="actionTarget?.kind === 'folder'" class="actionList">
         <button class="mobileRow" type="button" @click="runAction('renameFolder')"><icon-pencil :size="22" /><span class="rowText">重命名分组</span></button>
+        <button class="mobileRow" type="button" @click="runAction('pickFolder')"><icon-copy-check :size="22" /><span class="rowText">选中组内全部</span></button>
         <button class="mobileRow" type="button" @click="runAction('ungroup')"><icon-folder-off :size="22" /><span class="rowText">解散分组</span><span class="rowValue">成员保留</span></button>
       </div>
     </modalDialog>
@@ -112,7 +115,7 @@ import { clientApi } from "@coda/contracts/clientApi";
 import axios from "axios";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { IconBooks, IconCamera, IconDownload, IconFolder, IconFolderOff, IconPencil, IconPhoto, IconPlus, IconTrash, IconUser, IconUsers } from "@tabler/icons-vue";
+import { IconBooks, IconCamera, IconCopyCheck, IconDownload, IconFolder, IconFolderOff, IconPencil, IconPhoto, IconPlus, IconTrash, IconUser, IconUsers } from "@tabler/icons-vue";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { agentScopeKey } from "@/components/agent/scope";
@@ -127,13 +130,14 @@ import botAvatarPicker, { type AvatarDraftChoice } from "@/components/bot/botAva
 import botChat from "@/components/bot/botChat.vue";
 import botRemoveDialog from "@/components/bot/botRemoveDialog.vue";
 import dailyUsage from "@/components/bot/dailyUsage.vue";
+import selectionBar from "@/components/bot/selectionBar.vue";
 import modelPopover from "@/components/modelPopover.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
 import textInput from "@/components/ui/textInput.vue";
 import {
-  botDirectory, botLastModel, botRequest, bots, createFolder, effectiveDockKeys, errorMessage, findBot, folderOf, folders, isBotRunning, loadBots, moveToFolder, nextFolderName,
-  rememberBotModel, removeFolder, renameBot, renameFolder, setActiveBot, type BotSummary,
+  botDirectory, botLastModel, botRequest, bots, effectiveDockKeys, errorMessage, findBot, folderOf, folders, isBotRunning, loadBots, moveToFolder,
+  pickCards, rememberBotModel, removeFolder, renameBot, renameFolder, runFolderCommand, selectedCards, setActiveBot, type BotSummary,
 } from "@/components/bot/botState";
 import cardRail, { type RailTarget } from "./cardRail.vue";
 import mobileSettings from "./mobileSettings.vue";
@@ -232,6 +236,11 @@ function openSettings(panel?: string) {
 function closeSettings() {
   void router.replace({ path: "/coda" });
 }
+function leavePicking(): boolean {
+  if (!selectedCards.value.length) return false;
+  selectedCards.value = [];
+  return true;
+}
 function goBack(): boolean {
   if (screen.value === "settings" && settingsPanel.value) {
     openSettings();
@@ -281,29 +290,20 @@ async function runAction(command: string) {
       } else if (command === "ungroup") {
         await confirmDialog.confirm(`解散「${target.folder.name}」后，组内的 Coda 回到卡牌带，不会被删除。`, "解散分组", { confirmButtonText: "解散", cancelButtonText: "取消" });
         await removeFolder(target.folder.id);
-      }
+      } else if (command === "pickFolder") pickCards(target.folder.items);
       return;
     }
     const bot = findBot(target.file);
     if (!bot) return;
     if (command === "folder") folderVisible.value = true;
+    else if (command === "pick") pickCards([bot.file]);
     else if (command === "avatar") avatarBot.value = bot.file;
     else if (command === "library") libraryVisible.value = true;
     else if (command === "members") membersVisible.value = true;
     else if (command === "rename") {
       const answer = await confirmDialog.prompt("", "重命名", { inputValue: bot.name, confirmButtonText: "保存", cancelButtonText: "取消", inputValidator: renameRule });
       await renameBot(directory.value, bot.file, answer.value.trim());
-    } else if (command === "remove" && !bot.isDefault) {
-      const selection = await removeDialogRef.value?.open([bot]);
-      if (!selection) return;
-      await botRequest("delete", clientApi.botRemove.path, {
-        file: bot.file,
-        expectedRevision: selection.revisions[bot.file],
-        retainMemoryIds: selection.retainMemoryIdsByBot[bot.file] ?? [],
-        retainSkills: selection.retainSkillsByBot[bot.file] ?? [],
-      });
-      await loadBots();
-    }
+    } else if (command === "remove") removeDialogRef.value?.open([bot.file]);
   } catch (cause) {
     if (cause !== "cancel" && cause !== "close") toast.error(errorMessage(cause, "操作失败"));
   }
@@ -322,10 +322,8 @@ async function newFolder() {
   const file = actionTarget.value?.kind === "bot" ? actionTarget.value.file : undefined;
   if (!file) return;
   try {
-    const { value } = await confirmDialog.prompt("", "新建分组", { inputValue: nextFolderName(), confirmButtonText: "创建", cancelButtonText: "取消", inputValidator: renameRule });
-    await createFolder(value.trim(), [file]);
-    folderVisible.value = false;
-  } catch (cause) { if (cause !== "cancel" && cause !== "close") toast.error(errorMessage(cause, "创建分组失败")); }
+    if (await runFolderCommand("newFolder", [file])) folderVisible.value = false;
+  } catch (cause) { toast.error(errorMessage(cause, "创建分组失败")); }
 }
 
 // ---- 新建 ----
@@ -339,6 +337,7 @@ const createAvatarPickerVisible = ref(false);
 const createDraftAvatarPreview = computed(() => newAvatarDraft.value?.dataUrl ?? newAvatarDraft.value?.avatar);
 
 function openCreate() {
+  selectedCards.value = [];
   newName.value = "";
   newModel.value = "";
   newThinking.value = "";
@@ -497,8 +496,8 @@ const accountEvents: [string, () => void][] = [
 ];
 let unregisterBack: (() => void) | undefined;
 onMounted(() => {
-  // 系统返回键先收起正在打印或展示的用量小票，再收起设置；舞台本身是最底层。
-  unregisterBack = registerMobileBack(() => dailyUsageRef.value?.closeOverlay() || goBack());
+  // 系统返回键先收起正在打印或展示的用量小票，再收起设置、退出多选；舞台本身是最底层。
+  unregisterBack = registerMobileBack(() => dailyUsageRef.value?.closeOverlay() || goBack() || leavePicking());
   void load();
   void loadAccountState();
   void checkMobileUpdate().catch(() => {});
@@ -688,6 +687,9 @@ onBeforeUnmount(() => {
     opacity: 0;
     pointer-events: none;
   }
+
+  // 多选操作条占用输入框（单聊 messageInput、群聊 composerBox）的位置，输入框原位隐藏，草稿不变。
+  &.isPicking :is(.messageInput, .composerBox) { visibility: hidden; }
 
   &.isPrintingUsage .stageRail {
     opacity: 0;

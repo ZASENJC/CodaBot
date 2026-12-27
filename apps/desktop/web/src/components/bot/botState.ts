@@ -54,6 +54,11 @@ export function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+// 没连上执行端（断网、超时或电脑离线），不同于被拒绝：接着试同一批的其他项也不会成功。
+export function isUnreachable(error: unknown) {
+  return axios.isAxiosError(error) && (!error.response || [502, 503, 504].includes(error.response.status));
+}
+
 export async function botRequest<T>(method: "get" | "post" | "patch" | "delete", url: string, data?: object) {
   const response = await axios.request<{ code: number; data: T; message?: string }>({
     method,
@@ -125,6 +130,7 @@ export async function loadBots() {
     bots.value = list.bots;
     folders.value = list.folders;
     dockOrder.value = list.dockOrder ?? [];
+    if (selectedCards.value.some(file => !findBot(file))) selectedCards.value = selectedCards.value.filter(findBot);
   }
   return list.bots;
 }
@@ -197,6 +203,21 @@ export async function removeFolder(id: string) {
   await loadBots();
 }
 
+// 卡牌菜单与多选操作条共用的分组命令：move:<分组 id> 移入、leaveFolder 移出、newFolder 起名新建。取消起名返回 false，失败原样抛出。
+export async function runFolderCommand(command: string, files: string[]) {
+  if (command.startsWith("move:")) await moveToFolder(files, command.slice(5));
+  else if (command === "leaveFolder") await moveToFolder(files, null);
+  else if (command === "newFolder") {
+    const name = await confirmDialog.prompt("", "新建分组", {
+      inputValue: nextFolderName(), confirmButtonText: "创建", cancelButtonText: "取消",
+      inputValidator: text => (text.trim().length >= 1 && text.trim().length <= 40) || "请输入 1–40 个字符",
+    }).then(({ value }) => value.trim(), () => undefined);
+    if (!name) return false;
+    await createFolder(name, files);
+  }
+  return true;
+}
+
 // 卡牌栏顶层顺序：默认按创建先后（分组排在最早成员的位置），保存过的 dockOrder 在前，其余按默认补齐。
 // 只含仍存在的 Coda 与至少有一个现存成员的分组；桌面卡牌栏与手机卡牌带共用。
 export function effectiveDockKeys(): string[] {
@@ -230,8 +251,14 @@ export async function saveDockOrder(options: { dockOrder?: string[]; folderId?: 
   }
 }
 
-// 按住 Shift 点选的卡牌：一起拖动，或右键一起整理、删除；不改变正在对话的 bot。
+// 多选中的卡牌，桌面卡牌栏与手机卡牌带共用；有选中即处于多选，点牌只勾选、不切换正在对话的 bot。
+// 由卡牌菜单的「多选」或按住 Shift 点牌开始，在操作条（selectionBar）里一起整理、删除，桌面还能一起拖动。
 export const selectedCards = ref<string[]>([]);
+
+// 加入多选，已选中的不变。
+export function pickCards(files: string[]) {
+  selectedCards.value = [...new Set([...selectedCards.value, ...files])].filter(findBot);
+}
 
 export function toggleCardSelection(file: string) {
   selectedCards.value = selectedCards.value.includes(file) ? selectedCards.value.filter(item => item !== file) : [...selectedCards.value, file];

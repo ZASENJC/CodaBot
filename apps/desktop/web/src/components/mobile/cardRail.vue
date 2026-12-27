@@ -23,6 +23,7 @@
             kind="bot"
             :bot="entry.bot"
             :active="entry.bot.file === active"
+            :selected="selectedCards.includes(entry.bot.file)"
             @pointerdown="press($event, entry)"
             @contextmenu.prevent
             @click="tap(entry)" />
@@ -38,10 +39,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { haptic } from "@/lib/haptics";
 import { prefersReducedMotion } from "@/components/ui/glowBreath";
 import botCard from "@/components/bot/botCard.vue";
-import { bots, effectiveDockKeys, folderOf, folderWashStops, folders, type BotFolder, type BotSummary } from "@/components/bot/botState";
+import { bots, effectiveDockKeys, folderOf, folderWashStops, folders, selectedCards, toggleCardSelection, type BotFolder, type BotSummary } from "@/components/bot/botState";
 
 // 手机卡牌带（docs/mobileCodaDesign.md M-D3）：与桌面卡牌栏同一套牌与顺序，横向滚动吸附，停在中央的 bot 牌即当前会话。
 // 点牌把它滚到中央；分组牌点开后成员在它后面就地展开；长按牌打开操作菜单；末尾是新建牌。
+// 长按菜单里的「多选」开始多选：之后点牌只勾选，滑动只浏览、不切换会话；退出后回到当前会话。
 export type RailTarget = { kind: "bot"; file: string } | { kind: "folder"; folder: BotFolder };
 type Entry =
   | { kind: "bot"; key: string; bot: BotSummary; memberOf?: string; firstMember?: boolean; lastMember?: boolean }
@@ -147,7 +149,7 @@ function settle() {
   const key = nearestKey();
   if (!key) return;
   centered.value = key;
-  if (wasProgrammatic) return;
+  if (wasProgrammatic || selectedCards.value.length) return;
   const entry = entries.value.find(item => item.key === key);
   if (entry?.kind === "bot" && entry.bot.file !== active) emit("select", entry.bot.file);
 }
@@ -171,12 +173,17 @@ function tap(entry: Entry) {
     });
     return;
   }
+  if (selectedCards.value.length) {
+    haptic("tap");
+    toggleCardSelection(entry.bot.file);
+    return;
+  }
   if (entry.bot.file !== active) emit("select", entry.bot.file);
   scrollToKey(entry.key, true);
 }
 
 function press(event: PointerEvent, entry: Entry) {
-  if (!event.isPrimary || event.button !== 0 || entry.kind === "add") return;
+  if (!event.isPrimary || event.button !== 0 || entry.kind === "add" || selectedCards.value.length) return;
   clearLongPress();
   const target: RailTarget = entry.kind === "folder" ? { kind: "folder", folder: entry.folder } : { kind: "bot", file: entry.bot.file };
   longPress = {
@@ -217,6 +224,13 @@ watch(() => [active, active ? folderOf(active)?.id : undefined] as const, async 
   const key = entryKeyOf(file);
   if (centered.value !== key) scrollToKey(key, centered.value !== undefined);
 }, { immediate: true });
+
+// 多选时可能滑到了别处：退出后把当前会话带回中央。
+watch(() => selectedCards.value.length > 0, async picking => {
+  if (picking || !active) return;
+  await nextTick();
+  scrollToKey(entryKeyOf(active), true);
+});
 
 // 列表刷新（改名、移动、删除）后若中央的牌不见了，回到当前会话。
 watch(entries, async () => {
@@ -272,8 +286,8 @@ onBeforeUnmount(() => {
   gap: var(--uiSpace12);
   width: max-content;
   margin: 0;
-  // 首尾留出半屏，任意一张牌都能停到中央；顶部留出当前牌抬起的高度，底部留出指示条。
-  padding: 18px calc(50vw - var(--railCardW) / 2) var(--uiSpace16);
+  // 首尾留出半屏，任意一张牌都能停到中央；顶部留出当前牌抬起与多选勾选圈的高度，底部留出指示条。
+  padding: var(--uiSpace20) calc(50vw - var(--railCardW) / 2) var(--uiSpace16);
   list-style: none;
 }
 

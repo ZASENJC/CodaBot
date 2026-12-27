@@ -294,7 +294,11 @@ class ListPage: UITableViewController {
                 tableView.insertRows(at: added, with: effect)
             }
         }
-        // 包含屏幕外已预取的行。没有单元格的行不会因此创建。
+        refreshRows()
+    }
+
+    /// 就地更新全部行，不动滚动位置。包含屏幕外已预取的行，没有单元格的行不会因此创建。
+    func refreshRows() {
         let rows = sections.indices.flatMap { section in
             sections[section].items.indices.map { IndexPath(row: $0, section: section) }
         }

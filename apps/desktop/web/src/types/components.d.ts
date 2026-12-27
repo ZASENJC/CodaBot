@@ -176,6 +176,7 @@ declare module 'vue' {
     SegmentedRadio: typeof import('./../components/ui/segmentedRadio.vue')['default']
     SelectBox: typeof import('./../components/ui/selectBox.vue')['default']
     SelectGroup: typeof import('./../components/ui/selectGroup.vue')['default']
+    SelectionBar: typeof import('./../components/bot/selectionBar.vue')['default']
     SelectOption: typeof import('./../components/ui/selectOption.vue')['default']
     Settings: typeof import('./../components/settings/index.vue')['default']
     SetupGuide: typeof import('./../components/setupGuide/setupGuide.vue')['default']
