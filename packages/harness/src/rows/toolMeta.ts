@@ -782,7 +782,7 @@ export function formatHarnessMessageTime(value?: string | number, nowMs = Date.n
 export type AcpTrajectoryAgent = {
   name: string;
   type?: string;
-  /** 所用内核的标志与模型名，工作流的步骤才有：各步可能不在同一个内核上。 */
+  /** 所用内核的标志、模型名与来源，工作流的步骤才有：各步可能不在同一个内核上。 */
   icon?: Component;
   model?: string;
   status: "running" | "waiting" | "done" | "error" | "stopped";

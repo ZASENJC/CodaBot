@@ -2,6 +2,7 @@
 //! 派活、检查和叫醒主会话在 `drive.rs`。
 use super::{
     book::{Errand, Lasting, Letter, Peer, Reply, excerptOf, now},
+    peers::Model,
     post::clip,
 };
 use crate::privateFile::writeAtomicFile;
@@ -101,7 +102,10 @@ pub(super) struct Step {
     pub peer: Peer,
     #[serde(default)]
     pub model: Option<String>,
-    /// 模型的编号，重开子会话时照着选：几家可能有同名的模型。
+    /// 模型的来源：用量记在那里。
+    #[serde(default)]
+    pub source: Option<String>,
+    /// 模型的编号，重开子会话时照着选：几个来源可能有同名的模型。
     #[serde(default)]
     pub modelId: Option<String>,
     #[serde(default)]
@@ -198,6 +202,7 @@ impl Step {
         let options = [
             ("reason", json!(self.reason.as_ref().filter(|_| self.status == StepStatus::Interrupted))),
             ("model", json!(self.model)),
+            ("source", json!(self.source)),
             ("effort", json!(self.effort)),
             ("check", json!(self.check)),
             ("checked", json!(self.verdict)),
@@ -508,6 +513,18 @@ impl Flows {
             Some(())
         })
         .is_some()
+    }
+
+    /// 记下这一步现在用的模型。编号没变就不动：模型目录暂时取不到时，名字和来源反而不全。
+    pub fn uses(&self, id: &str, step: &str, now: Model) {
+        self.change(id, |flow| {
+            let step = flow.stepMut(step).filter(|step| match (&step.modelId, &now.id) {
+                (Some(old), Some(new)) => old != new,
+                _ => step.model.as_ref() != Some(&now.name),
+            })?;
+            (step.model, step.source, step.modelId) = (Some(now.name), now.source, now.id);
+            Some(())
+        });
     }
 
     /// 还没送达就撤回的一步放回排队。

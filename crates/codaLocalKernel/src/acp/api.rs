@@ -99,6 +99,14 @@ pub struct AcpConfigChoice {
     pub groupName: Option<String>,
 }
 
+impl AcpConfigChoice {
+    /// 模型从哪来：菜单里的分组名。Coda 自定义模型写供应商的名字，注明是自定义的，免得和内核自带的同名。
+    pub fn source(&self) -> Option<String> {
+        let supplier = self.description.as_ref().filter(|_| self.group.as_deref() == Some("coda-custom"));
+        supplier.map(|name| format!("{name}（自定义）")).or_else(|| self.groupName.clone())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpConfigOption {
@@ -125,10 +133,14 @@ impl AcpConfigOption {
         matches!(self.id.as_str(), "reasoning_effort" | "thought_level") && self.within("thought_level")
     }
 
+    /// 现在选中的那个，不在列表里时为空。
+    pub fn current(&self) -> Option<&AcpConfigChoice> {
+        self.options.iter().find(|choice| choice.value == self.currentValue)
+    }
+
     /// 现在选中的那个的显示名。
     pub fn currentName(&self) -> String {
-        let current = self.options.iter().find(|choice| choice.value == self.currentValue);
-        current.map_or(&self.currentValue, |choice| &choice.name).clone()
+        self.current().map_or(&self.currentValue, |choice| &choice.name).clone()
     }
 }
 

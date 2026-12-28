@@ -10,7 +10,7 @@ import { flowCallsKey, ledFlow, sessionKernel, sessionLinksKey } from "./session
 // 更早的查不到了，用会话里最后一次安排的结果，那时还没做完的不会再有结果。
 
 /** 主会话在工具参数里写的一步。 */
-type PlannedStep = Pick<SessionStep, "id" | "title" | "model" | "effort" | "readOnly"> & {
+type PlannedStep = Pick<SessionStep, "id" | "title" | "model" | "source" | "effort" | "readOnly"> & {
   task?: string;
   /** 省略时与主会话相同。 */
   kernel?: SessionPeer["kernel"];
@@ -30,6 +30,7 @@ export const plannedSteps = ({ starts, args }: FlowCall): PlannedStep[] => recor
   task: text(step.task),
   kernel: kernelNamed(step.kernel),
   model: text(step.model),
+  source: text(step.source),
   effort: text(step.effort),
   session: text(step.session),
   readOnly: step.readOnly === true,
@@ -42,7 +43,12 @@ export const sentSteps = ({ args }: FlowCall) => records(args.send).map(step => 
 /** 工具结果里各步那时的情况。 */
 const reachedSteps = (result: FlowCall["result"] | undefined) => new Map(records(result?.steps).map(step => [
   text(step.id) ?? "",
-  { status: typeof step.status === "string" && step.status in stepWords ? (step.status as SessionStepStatus) : undefined, session: text(step.session), model: text(step.model) },
+  {
+    status: typeof step.status === "string" && step.status in stepWords ? (step.status as SessionStepStatus) : undefined,
+    session: text(step.session),
+    model: text(step.model),
+    source: text(step.source),
+  },
 ]));
 
 export function useFlowRecord(tool: () => AcpToolCall, directory: () => string | undefined) {
@@ -67,7 +73,7 @@ export function useFlowRecord(tool: () => AcpToolCall, directory: () => string |
     const reached = reachedSteps(calls.value.findLast(({ result }) => reachedSteps(result).size)?.result);
     const over = Boolean(flowId.value && slot?.links.value);
     return planned.value.map(({ id, title, effort, readOnly, later, ...step }) => {
-      const { status = later ? "later" : "queued", session, model } = reached.get(id) ?? {};
+      const { status = later ? "later" : "queued", session, model, source } = reached.get(id) ?? {};
       const key = step.session ?? session ?? "";
       const kernel = step.kernel ?? sessionKernel(key) ?? sessionKernel(slot?.links.value?.key ?? "") ?? "codex";
       const own = !step.session;
@@ -76,6 +82,7 @@ export function useFlowRecord(tool: () => AcpToolCall, directory: () => string |
         id, title, effort, readOnly, kernel, own,
         status: over && (status === "queued" || isStepBusy({ status })) ? "interrupted" : status,
         model: model ?? step.model,
+        source: source ?? step.source,
         // 借来的会话不一定在这个工程里
         peer: own && key && home ? { key, kernel, title, directory: home, project: "" } : undefined,
         returned: 0, checks: 0, files: 0, tokens: 0,

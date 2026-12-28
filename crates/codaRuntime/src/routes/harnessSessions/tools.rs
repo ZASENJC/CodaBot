@@ -242,7 +242,7 @@ fn row(line: &peers::Line) -> Value {
         ("kernel", json!(peers::kernelName(&peer.kernel))),
         ("project", json!(peer.project)),
         ("host", json!(peer.host)),
-        ("model", json!(found.model())),
+        ("model", json!(found.model().map(|model| model.name))),
         ("state", json!(found.state())),
         ("access", json!(found.levelNow())),
         ("startsAlone", json!(found.autoStart())),

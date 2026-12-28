@@ -29,7 +29,7 @@ import { useHost } from "../host";
 import taskPanel from "../rows/taskPanel.vue";
 import { formatSeconds, formatTokens, type AcpTrajectoryAgent, type AcpTrajectoryStep, type AcpTrajectorySummary } from "../rows/toolMeta";
 import { useFlowRecord } from "./flowRecord";
-import { checkWords, isStepBusy, kernelMark, stepNote, stepOrigin, stepWords } from "./flowSteps";
+import { checkWords, isStepBusy, kernelMark, stepModel, stepNote, stepOrigin, stepWords } from "./flowSteps";
 import { isForeign } from "./sessionLinks";
 
 const props = defineProps<{
@@ -76,7 +76,7 @@ const cards = computed<AcpTrajectoryStep[]>(() => steps.value.map(step => {
       name: step.title,
       type: stepOrigin(step),
       icon: kernelMark(step.kernel),
-      model: step.model ?? kernelLabels[step.kernel],
+      model: stepModel(step) || kernelLabels[step.kernel],
       status,
       // 在跑的看光点就知道，只在检查时说一声
       activity: step.status === "running" ? undefined : step.status === "checking" ? word : stepNote(step) || word,

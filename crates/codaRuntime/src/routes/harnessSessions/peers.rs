@@ -18,7 +18,7 @@ use coda_local_kernel::{
     AccessLevel,
     acp::{
         AcpError, AcpVendorId, KernelHub,
-        api::{AcpConfigOption, AcpListSessionsRequest, AcpPromptRequest, AcpSessionDetail},
+        api::{AcpConfigChoice, AcpConfigOption, AcpListSessionsRequest, AcpPromptRequest, AcpSessionDetail},
     },
 };
 use serde_json::{Value, json};
@@ -320,32 +320,72 @@ pub(super) async fn glance(control: &Control, key: &str) -> (Option<String>, boo
     (Some(session.title), running)
 }
 
+/// 模型的来源，和模型菜单的叫法一致；内核自己登录的账号写「自带」。
+pub(super) fn sourceOf(vendor: AcpVendorId, choice: &AcpConfigChoice) -> Option<String> {
+    let source = choice.source()?;
+    Some(if source == vendor.displayName() { format!("{source} 自带") } else { source })
+}
+
+/// 按来源分开的显示名，同一个来源里重名的只留一个。
+pub(super) fn bySource<'a>(
+    vendor: AcpVendorId,
+    choices: impl IntoIterator<Item = &'a AcpConfigChoice>,
+) -> Vec<(Option<String>, Vec<&'a str>)> {
+    let mut groups: Vec<(Option<String>, Vec<&str>)> = Vec::new();
+    for choice in choices {
+        let source = sourceOf(vendor, choice);
+        let at = groups.iter().position(|(known, _)| *known == source).unwrap_or_else(|| {
+            groups.push((source, Vec::new()));
+            groups.len() - 1
+        });
+        let names = &mut groups[at].1;
+        if !names.contains(&choice.name.as_str()) {
+            names.push(&choice.name);
+        }
+    }
+    groups
+}
+
+/// 一个会话现在用的模型。远端的只知道名字。
+pub(super) struct Model {
+    pub name: String,
+    pub source: Option<String>,
+    pub id: Option<String>,
+}
+
+/// 选中的模型。内核还没定下模型时，选中的是空的。
+pub(super) fn modelOf(vendor: AcpVendorId, options: &[AcpConfigOption]) -> Option<Model> {
+    let option = options.iter().find(|option| option.isModel() && !option.currentValue.is_empty())?;
+    let source = option.current().and_then(|choice| sourceOf(vendor, choice));
+    Some(Model { name: option.currentName(), source, id: Some(option.currentValue.clone()) })
+}
+
 /// 本机装了哪些内核；`lines` 是已知的会话，从打开着的会话里看有哪些模型。
 pub(super) async fn kernels(control: &Control, lines: &[Line]) -> Vec<Value> {
     let mut list = Vec::new();
     for vendor in vendors {
         let hub = kernelHub(control, vendor);
-        let mut models: Vec<String> = Vec::new();
+        let mut choices: Vec<AcpConfigChoice> = Vec::new();
         for line in lines {
             if let Station::Kernel { hub, vendor: known, id } = &line.found.station
                 && *known == vendor
                 && let Ok((detail, _)) = hub.relayView(id)
             {
                 let option = detail.configOptions.into_iter().find(AcpConfigOption::isModel);
-                for choice in option.map(|option| option.options).unwrap_or_default() {
-                    if !models.contains(&choice.name) {
-                        models.push(choice.name);
-                    }
-                }
+                choices.extend(option.map(|option| option.options).unwrap_or_default());
             }
         }
+        let models = bySource(vendor, &choices).into_iter().map(|(source, names)| match source {
+            Some(source) => json!({ "source": source, "names": names }),
+            None => json!({ "names": names }),
+        });
         list.push(json!({
             "kernel": vendor.asStr(),
             "name": vendor.displayName(),
             "available": hub.status(false).await.available,
             "startsAlone": hub.features().sessions.autoStart,
             "readOnlySteps": hub.features().sessions.readOnly,
-            "models": models,
+            "models": models.collect::<Vec<_>>(),
         }));
     }
     list
@@ -487,16 +527,16 @@ impl Found {
         }
     }
 
-    pub fn model(&self) -> Option<String> {
+    pub fn model(&self) -> Option<Model> {
         match &self.station {
-            Station::Kernel { hub, id, .. } => {
-                let (detail, _) = hub.relayView(id).ok()?;
-                detail.configOptions.iter().find(|option| option.isModel()).map(AcpConfigOption::currentName)
-            }
+            Station::Kernel { hub, vendor, id } => modelOf(*vendor, &hub.relayView(id).ok()?.0.configOptions),
             // 来自远端的记录文件，只收像模型编号的，免得夹带指令。
-            Station::Terminal { session, .. } => session.model.clone().filter(|model| {
-                model.len() <= modelChars && model.chars().all(|c| c.is_ascii_alphanumeric() || "-._[]".contains(c))
-            }),
+            Station::Terminal { session, .. } => {
+                let name = session.model.clone().filter(|model| {
+                    model.len() <= modelChars && model.chars().all(|c| c.is_ascii_alphanumeric() || "-._[]".contains(c))
+                })?;
+                Some(Model { name, source: None, id: None })
+            }
         }
     }
 

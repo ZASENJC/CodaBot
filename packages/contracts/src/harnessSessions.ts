@@ -61,6 +61,8 @@ export type SessionStep = {
   reason?: string;
   kernel: SessionPeer["kernel"];
   model?: string;
+  /** 模型的来源，用量记在那里：内核自带、Coda 账号模型，或自定义供应商的名字。 */
+  source?: string;
   effort?: string;
   /** 执行它的会话。有没有开始看 `status`。 */
   peer?: SessionPeer;

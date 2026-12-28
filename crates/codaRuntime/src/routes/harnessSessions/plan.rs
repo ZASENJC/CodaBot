@@ -3,7 +3,7 @@ use super::{
     book::{Peer, now},
     drive,
     flows::{Cleared, Flow, FlowStatus, Order, Step, StepStatus, Todo, runName},
-    peers::{self, Found, Station, closedTerminal, kernelName},
+    peers::{self, Found, Model, Station, closedTerminal, kernelName},
     post,
     tools::{Want, consent, describe, levelName, levelOf, other, parse, refuse, refused},
 };
@@ -12,14 +12,14 @@ use coda_harness::remote::toolkit::ApprovalAsk;
 use coda_local_kernel::{
     AccessLevel, SessionScope, StepAccess,
     acp::{
-        KernelHub,
-        api::{AcpCloseSessionRequest, AcpConfigOption, AcpCreateSessionRequest, AcpSetConfigRequest},
+        AcpVendorId, KernelHub,
+        api::{AcpCloseSessionRequest, AcpConfigChoice, AcpConfigOption, AcpCreateSessionRequest, AcpSetConfigRequest},
     },
     action::KernelAction,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::{cmp::Reverse, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 /// 一个工作流最多几步；轮数默认多少，最多写多少（§6.4）。
 const maxSteps: usize = 20;
@@ -46,6 +46,8 @@ struct StepInput {
     kernel: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -175,7 +177,7 @@ fn newId() -> String {
 fn outcome(control: &Control, id: &str, note: &str) -> Result<Value, String> {
     let flow = control.sessions().flows.get(id).ok_or("工作流已经不在了")?;
     let steps = flow.steps.iter().map(|step| {
-        json!({ "id": step.id, "status": step.status, "session": step.peer.key, "model": step.model })
+        json!({ "id": step.id, "status": step.status, "session": step.peer.key, "model": step.model, "source": step.source })
     });
     let mut out = json!({
         "flowId": flow.id,
@@ -229,13 +231,15 @@ async fn make(control: &Arc<Control>, me: &Found, flow: &Flow, input: StepInput,
         Some(key) => borrow(control, me, &input, key).await,
         None => create(control, me, flow, &input, &title, drafts).await,
     };
-    let Member { found, model, modelId, effort } = member.map_err(fail)?;
+    let Member { found, model, effort } = member.map_err(fail)?;
+    let (model, source, modelId) = model.map(|model| (Some(model.name), model.source, model.id)).unwrap_or_default();
     Ok(Step {
         id: input.id,
         title,
         status: if input.later { StepStatus::Later } else { StepStatus::Queued },
         reason: None,
         model,
+        source,
         modelId,
         effort,
         own: input.session.is_none(),
@@ -264,15 +268,14 @@ async fn make(control: &Arc<Control>, me: &Found, flow: &Flow, input: StepInput,
 /// 执行一步的会话。
 struct Member {
     found: Found,
-    model: Option<String>,
-    modelId: Option<String>,
+    model: Option<Model>,
     effort: Option<String>,
 }
 
 /// 用一个已有会话。
 async fn borrow(control: &Control, me: &Found, input: &StepInput, key: &str) -> Result<Member, String> {
-    if input.kernel.is_some() || input.model.is_some() || input.effort.is_some() {
-        return Err("用已有会话时不能再写 kernel、model、effort".to_owned());
+    if [&input.kernel, &input.model, &input.source, &input.effort].into_iter().any(Option::is_some) {
+        return Err("用已有会话时不能再写 kernel、model、source、effort".to_owned());
     }
     if input.readOnly {
         return Err("只读步骤要新开子会话，不能用已有会话".to_owned());
@@ -289,7 +292,7 @@ async fn borrow(control: &Control, me: &Found, input: &StepInput, key: &str) -> 
         return Err("这个会话正在另一个工作流里".to_owned());
     }
     found.open().await?;
-    Ok(Member { model: found.model(), modelId: None, effort: None, found })
+    Ok(Member { model: found.model(), effort: None, found })
 }
 
 /// 新开一个子会话，设好模型、思考强度和权限。
@@ -304,6 +307,11 @@ async fn create(control: &Control, me: &Found, flow: &Flow, input: &StepInput, t
     if input.readOnly && !features.readOnly {
         return Err(format!("{name} 没有只读沙箱，做不了只读步骤"));
     }
+    // 模型常把不用的选填项写成空的。
+    let source = input.source.as_deref().map(str::trim).filter(|source| !source.is_empty());
+    if source.is_some() && input.model.is_none() {
+        return Err("写了 source 还要写 model".to_owned());
+    }
     if !hub.status(false).await.available {
         return Err(format!("这台电脑上用不了 {name}"));
     }
@@ -314,16 +322,17 @@ async fn create(control: &Control, me: &Found, flow: &Flow, input: &StepInput, t
     drafts.children.push((hub.clone(), id.clone()));
     let mut options = detail.configOptions;
     // 能选的强度跟着模型变，先选模型。
-    for (picks, wanted) in [(AcpConfigOption::isModel as Picks, &input.model), (AcpConfigOption::isEffort, &input.effort)] {
+    let wishes = [
+        (AcpConfigOption::isModel as Picks, &input.model, source),
+        (AcpConfigOption::isEffort, &input.effort, None),
+    ];
+    for (picks, wanted, source) in wishes {
         if let Some(wanted) = wanted {
-            options = choose(hub, &id, options, picks, wanted).await?;
+            options = choose(hub, &id, options, picks, wanted, source).await?;
         }
     }
-    // 内核还没定下模型时，选中的是空的。
-    let chosen = |picks: Picks| options.iter().find(|option| picks(option) && !option.currentValue.is_empty());
-    let shown = |picks: Picks| chosen(picks).map(AcpConfigOption::currentName);
-    let (model, effort) = (shown(AcpConfigOption::isModel), shown(AcpConfigOption::isEffort));
-    let modelId = chosen(AcpConfigOption::isModel).map(|option| option.currentValue.clone());
+    let model = peers::modelOf(vendor, &options);
+    let effort = options.iter().find(|option| option.isEffort() && !option.currentValue.is_empty()).map(AcpConfigOption::currentName);
     if !input.readOnly {
         let level = levelOf(me).min(flow.cap);
         hub.setAccess(&id, level, me.mode(vendor).as_deref()).await.map_err(|error| error.message)?;
@@ -331,7 +340,7 @@ async fn create(control: &Control, me: &Found, flow: &Flow, input: &StepInput, t
     // 起不了名字不影响使用。
     let _ = hub.action(&id, KernelAction::Rename { name: title.to_owned() }).await;
     let found = peers::child(hub, vendor, &id, title, &me.peer);
-    Ok(Member { found, model, modelId, effort })
+    Ok(Member { found, model, effort })
 }
 
 /// 给一步重新开一个和原来一样的子会话。
@@ -350,31 +359,69 @@ pub(super) async fn reopen(control: &Arc<Control>, main: &Found, flow: &Flow, st
 
 type Picks = fn(&AcpConfigOption) -> bool;
 
+/// 几个都叫这个名字时怎么写明。来源也一样的只能写编号。
+fn several(vendor: AcpVendorId, wanted: &str, named: &[&AcpConfigChoice]) -> String {
+    let sources: Vec<String> = peers::bySource(vendor, named.iter().copied()).into_iter().filter_map(|(source, _)| source).collect();
+    if sources.len() == named.len() {
+        return format!("「{wanted}」有几个来源：{}。用 source 写明用哪个", sources.join("、"));
+    }
+    let lines = named.iter().map(|choice| format!("{} {}", peers::sourceOf(vendor, choice).unwrap_or_default(), choice.value));
+    format!("有几个都叫「{wanted}」，把 model 写成编号：{}", lines.collect::<Vec<_>>().join("、"))
+}
+
+/// 没有这个来源或模型时列出可以用的。来源写对了只列它的，否则每个来源都列到，免得长的把别的挤掉。
+fn absent(vendor: AcpVendorId, choices: &[AcpConfigChoice], wanted: &str, source: Option<&str>) -> String {
+    let mut groups = peers::bySource(vendor, choices);
+    let head = match source {
+        Some(source) if groups.iter().all(|(own, _)| own.as_deref() != Some(source)) => {
+            format!("没有「{source}」这个来源，名字要一字不差，也可能是暂时取不到。它是主人指定的就先告诉主人，不要换别家。现在有")
+        }
+        _ => {
+            groups.retain(|(own, _)| source.is_none() || own.as_deref() == source);
+            format!("没有「{wanted}」，可以用")
+        }
+    };
+    let share = namesChars / groups.len().max(1);
+    let lines = groups.into_iter().map(|(own, names)| {
+        let own = own.map(|own| format!("{own}：")).unwrap_or_default();
+        let (names, cut) = post::clip(&names.join("、"), share);
+        format!("{own}{names}{}", if cut { "……" } else { "" })
+    });
+    format!("{head}：{}", lines.collect::<Vec<_>>().join("；"))
+}
+
 /// 按编号或显示名选一项，返回选过之后的全部选项。`dsh` 的模型列表可能比会话晚到，选不到时等一等再看。
-async fn choose(hub: &KernelHub, id: &str, mut options: Vec<AcpConfigOption>, picks: Picks, wanted: &str) -> Result<Vec<AcpConfigOption>, String> {
-    let wanted = wanted.trim();
-    let same = |text: &str| text.eq_ignore_ascii_case(wanted);
+/// 几个来源都有这个模型、又没写明用哪个时报错，不替主会话选：选错了用量会记到别处。
+/// 已经选中的也照样选一次，`dsh` 才不会再替它换默认模型。
+async fn choose(
+    hub: &KernelHub,
+    id: &str,
+    mut options: Vec<AcpConfigOption>,
+    picks: Picks,
+    wanted: &str,
+    source: Option<&str>,
+) -> Result<Vec<AcpConfigOption>, String> {
+    let (vendor, wanted) = (hub.vendorId(), wanted.trim());
     let mut looks = optionLooks;
     let request = loop {
         let option = options.iter().find(|option| picks(option));
         let choices = option.map(|option| option.options.as_slice()).unwrap_or_default();
-        // 编号依次是来源、供应商和模型，和现在选中的开头相同越多就越近。
-        let near = |value: &str| option.map_or(0, |option| value.bytes().zip(option.currentValue.bytes()).take_while(|(a, b)| a == b).count());
-        // 先认编号。几家有同名的模型时，取和现在选中的同一家的，免得用量记到别处。
-        let found = choices
+        let named: Vec<&AcpConfigChoice> = choices
             .iter()
-            .filter(|choice| same(&choice.value) || same(&choice.name))
-            .min_by_key(|choice| (!same(&choice.value), Reverse(near(&choice.value))));
-        if let Some((option, found)) = option.zip(found) {
-            if found.value == option.currentValue {
-                return Ok(options);
-            }
+            .filter(|choice| choice.name.eq_ignore_ascii_case(wanted))
+            .filter(|choice| source.is_none() || peers::sourceOf(vendor, choice).as_deref() == source)
+            .collect();
+        let byId = |same: fn(&str, &str) -> bool| choices.iter().find(|choice| same(&choice.value, wanted));
+        let exact = byId(|a, b| a == b).or_else(|| byId(str::eq_ignore_ascii_case));
+        if exact.is_none() && named.len() > 1 {
+            return Err(several(vendor, wanted, &named));
+        }
+        if let Some((option, found)) = option.zip(exact.or(named.first().copied())) {
             break AcpSetConfigRequest { configId: option.id.clone(), value: found.value.clone(), forNewSessions: false };
         }
         looks -= 1;
         if looks == 0 {
-            let names: Vec<&str> = choices.iter().map(|choice| choice.name.as_str()).collect();
-            return Err(format!("没有「{wanted}」，可以用：{}", post::clip(&names.join("、"), namesChars).0));
+            return Err(absent(vendor, choices, wanted, source));
         }
         tokio::time::sleep(optionPoll).await;
         if let Ok((detail, _)) = hub.relayView(id) {
@@ -401,7 +448,8 @@ async fn ask(control: &Control, main: &Peer, title: &str, question: String, yes:
 async fn confirmPlan(control: &Control, me: &Found, flow: &Flow, steps: &[Step], plan: Value) -> Result<(), String> {
     let mut lines: Vec<String> = steps.iter().enumerate().map(|(at, step)| {
         let who = if step.own {
-            [Some(kernelName(&step.peer.kernel)), step.model.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+            let parts = [Some(kernelName(&step.peer.kernel)), step.model.as_deref(), step.source.as_deref()];
+            parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
         } else {
             describe(&step.peer)
         };

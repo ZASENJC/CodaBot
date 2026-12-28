@@ -85,12 +85,18 @@ async fn seat(control: &Arc<Control>, main: &Found, flow: &Flow, step: &Step) ->
     let opened = match peers::find(control, &step.peer.key, &step.peer.directory).await {
         // 子会话名单坏了时，它会按普通会话打开：只读的改得了文件，也用得上主人自己的工具。
         Ok(found) => found.open().await.and_then(|()| {
-            if step.own && !found.step() { Err("没能认出这是工作流的子会话，不能接着用".to_owned()) } else { Ok(()) }
+            if step.own && !found.step() { Err("没能认出这是工作流的子会话，不能接着用".to_owned()) } else { Ok(found.model()) }
         }),
         Err(error) => Err(error),
     };
     match opened {
-        Ok(()) => Ok((step.peer.clone(), None)),
+        Ok(model) => {
+            // 主人可能在里面换过模型，`dsh` 也会换掉用不了的默认模型。
+            if let Some(model) = model {
+                control.sessions().flows.uses(&flow.id, &step.id, model);
+            }
+            Ok((step.peer.clone(), None))
+        }
         Err(_) if step.own && step.unused() => {
             plan::reopen(control, main, flow, step).await.map(|(peer, drafts)| (peer, Some(drafts)))
         }
@@ -135,8 +141,8 @@ fn concluded(control: &Arc<Control>, id: &str, step: &str, letter: Option<&str>,
 }
 
 fn stepName(step: &Step) -> String {
-    let model = step.model.as_ref().map(|model| format!(" · {model}")).unwrap_or_default();
-    format!("{}（{} · {}{model}）", step.title, step.id, kernelName(&step.peer.kernel))
+    let parts = [Some(step.id.as_str()), Some(kernelName(&step.peer.kernel)), step.model.as_deref(), step.source.as_deref()];
+    format!("{}（{}）", step.title, parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
 
 /// 主会话看到的结论：等审核的各步写全，其余只写状态。

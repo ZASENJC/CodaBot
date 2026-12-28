@@ -636,7 +636,7 @@ watch(() => props.steps.map(step => `${step.key}:${step.status}`).join("|"), not
     text-overflow: ellipsis;
     white-space: nowrap;
 
-    // 内核标志、模型名，后面跟当前动作或结果；放不下时先省略结果。
+    // 内核标志、模型名与来源，后面跟当前动作或结果；放不下时先省略结果，留四个字宽，再省略模型。
     &.withModel {
       display: flex;
       align-items: center;
@@ -644,15 +644,18 @@ watch(() => props.steps.map(step => `${step.key}:${step.status}`).join("|"), not
 
       .agentModel,
       .agentWord {
-        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
       }
 
       .agentModel {
-        flex-shrink: 0;
-        max-width: 60%;
+        min-width: 0;
         color: var(--uiTextSecondary);
+      }
+
+      .agentWord {
+        flex: 1 1 0;
+        min-width: 4em;
       }
     }
   }

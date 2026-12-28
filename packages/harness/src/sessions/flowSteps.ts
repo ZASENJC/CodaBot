@@ -24,9 +24,12 @@ export const isStepBusy = ({ status }: Pick<SessionStep, "status">) => status ==
 /** 能过去看的会话。子会话在计划成立时就开好了，还没派过活的里面是空的，不给；借来的会话本来就有内容。 */
 export const stepPeer = ({ own, peer, startedAt }: SessionStep) => (own && !startedAt ? undefined : peer);
 
+/** 模型和它的来源。 */
+export const stepModel = ({ model, source }: Pick<SessionStep, "model" | "source">) => [model, source].filter(Boolean).join(" · ");
+
 /** 内核、模型与思考强度；只读的写明。 */
-export const stepOrigin = ({ kernel, model, effort, readOnly }: Pick<SessionStep, "kernel" | "model" | "effort"> & { readOnly?: boolean }) =>
-  [kernelLabels[kernel], model, effort, readOnly && "只读"].filter(Boolean).join(" · ");
+export const stepOrigin = ({ kernel, effort, readOnly, ...step }: Pick<SessionStep, "kernel" | "model" | "source" | "effort"> & { readOnly?: boolean }) =>
+  [kernelLabels[kernel], stepModel(step), effort, readOnly && "只读"].filter(Boolean).join(" · ");
 
 /** 状态之外要说的一句：在等什么、为什么没做完、在跑哪条检查，或结论的开头。 */
 export function stepNote({ status, reason, check, excerpt }: SessionStep): string {
