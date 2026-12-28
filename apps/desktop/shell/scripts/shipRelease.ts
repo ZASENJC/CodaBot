@@ -99,7 +99,7 @@ async function prepare() {
   const failed = gh(["api", `repos/${repo}/commits/${commit}/status`, "-q", '.statuses[] | select(.context == "coda-ci/candidate") | .state']) === "failure";
   const asked = !failed && comments.some(item => item.body.trim() === command && item.user.login === me && item.created_at === item.updated_at);
   const after = asked ? "" : gh(["api", "--method", "POST", `repos/${repo}/issues/${pull.number}/comments`, "-f", `body=${command}`, "-q", ".created_at"]);
-  log(`${asked ? "已请求过" : "已请求"}提前构建 ${commit.slice(0, 8)}，与审查同时进行。`);
+  log(`${asked ? "已请求过" : "已请求"}提前构建 ${commit.slice(0, 8)}。`);
   if (values.noWait) return;
   const ok = await waitStatus(commit, "coda-ci/candidate", after);
   log(ok ? `三端都已就绪。确认合并后运行：bun run release:ship ${version} --merge` : "有平台没有通过，见上面的状态。修好后推送并重跑本命令，或用 --retry 重试。");
