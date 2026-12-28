@@ -106,6 +106,8 @@ struct RuntimeMeta {
     promptCapabilities: AcpPromptCapabilities,
     capabilities: AcpAgentCapabilities,
     supportsResume: bool,
+    supportsLoad: bool,
+    supportsList: bool,
     supportsSystemPromptAppend: bool,
     launchArgs: Vec<String>,
     lastError: Option<(Option<String>, String)>,
@@ -123,6 +125,8 @@ impl Default for RuntimeMeta {
             promptCapabilities: AcpPromptCapabilities::default(),
             capabilities: AcpAgentCapabilities::default(),
             supportsResume: false,
+            supportsLoad: false,
+            supportsList: false,
             supportsSystemPromptAppend: false,
             launchArgs: Vec::new(),
             lastError: None,
@@ -525,6 +529,14 @@ impl AcpHub {
         let prefix = vendor.id().filePrefix();
         let settings = match botFullAccess {
             Some(fullAccess) => AcpSettings { fullAccess, ..Default::default() },
+            None if vendor.id() == AcpVendorId::Generic => AcpSettings {
+                remoteToolkit: false,
+                workspaceToolkit: false,
+                browserToolkit: false,
+                memoryToolkit: false,
+                sessionToolkit: false,
+                ..Default::default()
+            },
             None => loadSettings(&harnessDir, prefix),
         };
         let sessionDirs = loadSessionDirs(&harnessDir, prefix);
@@ -855,8 +867,11 @@ impl AcpHub {
         let binaryVersion = meta.probe.as_ref().map(|p| p.version.clone());
         let isAgy = vendorId == AcpVendorId::Agy;
         AcpStatusResponse {
-            vendor: vendorId,
-            vendorFeatures: self.features,
+            vendor: self.vendor.key().to_owned(),
+            vendorFeatures: VendorFeatures {
+                replay: self.features.replay || meta.supportsLoad,
+                ..self.features
+            },
             available: meta.probe.is_some(),
             agyPath: binaryPath.clone().filter(|_| isAgy),
             agyVersion: binaryVersion.clone().filter(|_| isAgy),
@@ -925,7 +940,7 @@ impl AcpHub {
                 }
             }
         }
-        let needProbe = self.vendor.id() == AcpVendorId::Agy || self.meta.lock().probe.is_none();
+        let needProbe = self.vendor.id() != AcpVendorId::Dsh || self.meta.lock().probe.is_none();
         if needProbe {
             let settings = self.settings.lock().clone();
             let vendor = self.vendor.clone();
@@ -1029,14 +1044,20 @@ impl AcpHub {
         Ok(status)
     }
 
-    /// 替换或切换内核程序前断开空闲连接；有回合、后台任务或待确认的请求时拒绝，不打断用户。
-    pub async fn releaseIdle(&self) -> Result<(), AcpError> {
+    /// 登记项持有写租约时先查空闲，登记成功后再退出原进程。
+    pub fn requireIdle(&self) -> Result<(), AcpError> {
         let busy = self.sessions.lock().values().any(|state| state.running() || state.background)
             || !self.pendingPermissions.lock().is_empty()
             || !self.pendingElicitations.lock().is_empty();
         if busy {
             return Err(AcpError::conflict("KERNEL_BUSY", "有对话正在运行，请等它结束或先停止"));
         }
+        Ok(())
+    }
+
+    /// 原位替换前断开空闲连接。
+    pub async fn releaseIdle(&self) -> Result<(), AcpError> {
+        self.requireIdle()?;
         self.disconnectAll().await;
         Ok(())
     }
@@ -1217,7 +1238,7 @@ impl AcpHub {
         let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), label).map_err(|err| {
             AcpError::unavailable(
                 "ACP_SPAWN_FAILED",
-                format!("启动官方 {label} 进程失败：{err}"),
+                format!("启动 {label} 进程失败：{err}"),
             )
         })?;
         guard.setConn(conn.clone());
@@ -1254,6 +1275,9 @@ impl AcpHub {
             .await
             .map_err(|err| self.rpcError("ACP_INIT_FAILED", err))?;
 
+        if self.vendor.id() == AcpVendorId::Generic && initRes["protocolVersion"].as_u64() != Some(1) {
+            return Err(AcpError::badGateway("ACP_INIT_FAILED", "该程序没有协商到 ACP v1"));
+        }
         // 进程已就绪，解除守卫并删除临时文件（覆盖层等）。
         if let Some(doneSpec) = guard.disarm() {
             removeCleanupFiles(&doneSpec);
@@ -1269,6 +1293,10 @@ impl AcpHub {
             meta.promptCapabilities = parsed.promptCapabilities;
             meta.capabilities = parsed.capabilities;
             meta.supportsResume = parsed.supportsResume;
+            if self.vendor.id() == AcpVendorId::Generic {
+                meta.supportsLoad = parsed.supportsLoad;
+                meta.supportsList = parsed.supportsList;
+            }
             meta.supportsSystemPromptAppend = parsed.supportsSystemPromptAppend;
             // 状态里展示的是 Harness 的启动参数，Science 单独开的进程不改它。
             if !scope.isScience() {
@@ -1311,6 +1339,7 @@ impl AcpHub {
             AcpVendorId::Agy => ("AGY_PROBE_FAILED", "agy"),
             AcpVendorId::Dsh => ("DSH_PROBE_FAILED", "dsh"),
             AcpVendorId::Codex => ("CODEX_PROBE_FAILED", "codex"),
+            AcpVendorId::Generic => ("ACP_PROBE_FAILED", "ACP"),
         };
         AcpError::unavailable(code, format!("探测 {name} 任务被中断"))
     }
@@ -1759,6 +1788,14 @@ impl AcpHub {
     }
 
     async fn refreshAuthState(&self, conn: &Arc<AcpConnection>) {
+        // 标准 ACP 允许省略 session/list。授权是否必要以 session/new 的应答为准。
+        if self.vendor.id() == AcpVendorId::Generic {
+            let mut meta = self.meta.lock();
+            if meta.authState == AcpAuthState::Unknown {
+                meta.authState = AcpAuthState::Authenticated;
+            }
+            return;
+        }
         // 没有认证流程的供应商（`dsh`）直接视为已认证。
         if !self.features.auth {
             let mut meta = self.meta.lock();
@@ -1803,10 +1840,10 @@ impl AcpHub {
         }
         let (conn, _ctrlGuard) = self.ensureAnyConnected(None).await?;
         let allowedMethods = self.meta.lock().authMethods.clone();
-        if !allowedMethods.is_empty() && !allowedMethods.iter().any(|m| m.id == methodId) {
+        if (self.vendor.id() == AcpVendorId::Generic || !allowedMethods.is_empty()) && !allowedMethods.iter().any(|m| m.id == methodId) {
             return Err(AcpError::bad(
                 "ACP_AUTH_METHOD_UNSUPPORTED",
-                format!("当前 agy acp 不支持认证方式：{methodId}"),
+                format!("当前内核不支持认证方式：{methodId}"),
             ));
         }
 
@@ -1818,6 +1855,9 @@ impl AcpHub {
         .await
         .map_err(|err| self.rpcError("ACP_AUTH_FAILED", err))?;
 
+        if self.vendor.id() == AcpVendorId::Generic {
+            self.meta.lock().authState = AcpAuthState::Authenticated;
+        }
         self.refreshAuthState(&conn).await;
         *self.usageCache.lock() = None;
         let connected = !conn.isClosed() || self.conns.lock().hasAlive();
@@ -1906,6 +1946,9 @@ impl AcpHub {
     ) -> Result<AcpListSessionsResponse, AcpError> {
         let dir = validateCodingDirectory(&request.directory).map_err(mapDirError)?;
         let dirStr = dir.to_string_lossy().into_owned();
+        if self.vendor.id() == AcpVendorId::Generic {
+            return self.genericHistory(&dirStr, request.limit).await;
+        }
         if self.features.historyLog {
             return self.listSessionsFromLog(request.limit, dirStr).await;
         }
@@ -1916,7 +1959,7 @@ impl AcpHub {
             .map_err(|err| {
                 if self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
-                    AcpError::authRequired("请先登录官方 Antigravity 账号")
+                    AcpError::authRequired("请先登录当前内核")
                 } else {
                     self.rpcError("ACP_LIST_FAILED", err)
                 }
@@ -1925,6 +1968,76 @@ impl AcpHub {
         self.meta.lock().authState = AcpAuthState::Authenticated;
         let candidates = self.historyCandidates(&res, &dirStr);
         Ok(self.selectHistory(&dirStr, candidates, request.limit).await)
+    }
+
+    /// 通用程序只在明确连接后查询历史。未声明回放时，仅列出本次运行仍能继续的会话。
+    async fn genericHistory(
+        self: &Arc<Self>,
+        directory: &str,
+        limit: Option<usize>,
+    ) -> Result<AcpListSessionsResponse, AcpError> {
+        let (list, load) = {
+            let meta = self.meta.lock();
+            (meta.supportsList, meta.supportsLoad)
+        };
+        let cap = limit.unwrap_or(100).clamp(1, 200);
+        let mut sessions = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cursor = None;
+        // 只向主人已在该工程打开的进程查询。侧栏刷新其他工程时只读本机索引。
+        if list && load
+            && let Some(conn) = self.findLiveSessionConn(None, Some(directory), SessionScope::default())
+        {
+            for _ in 0..maxListPages {
+                let mut params = json!({ "cwd": directory });
+                if let Some(next) = cursor.take() {
+                    params["cursor"] = Value::String(next);
+                }
+                let response = conn.request("session/list", params, Some(rpcTimeout)).await
+                    .map_err(|err| {
+                        if self.authError(&err) {
+                            self.meta.lock().authState = AcpAuthState::AuthRequired;
+                        }
+                        self.rpcError("ACP_LIST_FAILED", err)
+                    })?;
+                for mut item in self.historyCandidates(&response, directory) {
+                    if !super::generic::validSessionId(&item.sessionId) || !seen.insert(item.sessionId.clone()) {
+                        continue;
+                    }
+                    if self.listedHistory(&mut item, false) != Some(false) {
+                        sessions.push(item);
+                    }
+                }
+                cursor = response.get("nextCursor").and_then(Value::as_str)
+                    .filter(|next| !next.is_empty()).map(str::to_owned);
+                if cursor.is_none() || sessions.len() >= cap {
+                    break;
+                }
+            }
+        }
+        let hidden = self.unlisted();
+        let dirs = self.sessionDirs.lock().clone();
+        let states = self.sessions.lock();
+        for (id, dir) in dirs {
+            if dir != directory || hidden.contains(&id) || !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(live) = states.get(&id) {
+                if load || (live.loaded && live.conn.as_ref().is_some_and(|c| !c.isClosed())) {
+                    sessions.push(live.summary());
+                }
+            } else if load {
+                sessions.push(AcpSessionSummary {
+                    sessionId: id, cwd: dir, title: String::new(), updatedAt: String::new(),
+                    running: false, background: false,
+                });
+            }
+        }
+        drop(states);
+        sessions.sort_by_key(|item| !(item.running || item.background));
+        let hasMore = cursor.is_some() || sessions.len() > cap;
+        sessions.truncate(cap);
+        Ok(AcpListSessionsResponse { sessions, hasMore })
     }
 
     fn historyCandidates(&self, response: &Value, directory: &str) -> Vec<AcpSessionSummary> {
@@ -2077,7 +2190,7 @@ impl AcpHub {
             .map_err(|err| {
                 if self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
-                    AcpError::authRequired("请先登录官方 Antigravity 账号")
+                    AcpError::authRequired("请先登录当前内核")
                 } else {
                     self.rpcError("ACP_CREATE_FAILED", err)
                 }
@@ -2096,6 +2209,9 @@ impl AcpHub {
                 format!("{} 未返回 sessionId", self.vendor.id().asStr()),
             ));
         };
+        if self.vendor.id() == AcpVendorId::Generic && !super::generic::validSessionId(&sessionId) {
+            return Err(AcpError::badGateway("ACP_BAD_RESPONSE", "内核返回的会话编号不受支持"));
+        }
         if let Some(access) = scope.step
             && let Err(error) = self.steps.add(&sessionId, access)
         {
@@ -2145,6 +2261,11 @@ impl AcpHub {
             if let Some(early) = self.earlyUpdates.lock().remove(&sessionId) {
                 early.apply(&mut state);
             }
+            if self.vendor.id() == AcpVendorId::Generic && guard.get(&sessionId).is_some_and(|old| {
+                old.loaded || old.running() || old.background || !old.messages.is_empty() || old.directory != dirStr
+            }) {
+                return Err(AcpError::conflict("ACP_SESSION_INVALID", "内核返回了重复的会话编号"));
+            }
             let replaced = guard
                 .get_mut(&sessionId)
                 .and_then(|existing| existing.toolkitGrant.take());
@@ -2178,7 +2299,7 @@ impl AcpHub {
         let knownDir = self.sessions.lock().get(&sessionId).map(|s| s.directory.clone());
         let knownDir = knownDir.or_else(|| self.sessionDirs.lock().get(&sessionId).cloned());
         let sameDirectory = knownDir.as_ref().is_some_and(|dir| pathsEqual(dir, &dirStr));
-        if self.vendor.id() == AcpVendorId::Agy && knownDir.is_some() && !sameDirectory {
+        if self.vendor.id() != AcpVendorId::Dsh && knownDir.is_some() && !sameDirectory {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "该会话不属于当前工程"));
         }
         let scope = request.scope.restored(self.stepAccess(&sessionId))?;
@@ -2258,6 +2379,9 @@ impl AcpHub {
         useResume: bool,
         refreshHistory: bool,
     ) -> Result<(), AcpError> {
+        if self.vendor.id() == AcpVendorId::Generic && (useResume || !self.meta.lock().supportsLoad) {
+            return Err(self.unsupported("恢复历史会话，请新建对话"));
+        }
         // 若后台列表正好在探测同一会话，先等其 `session/close` 收尾，避免通知路由交错。
         self.waitProbeFinished(sessionId).await;
         // 新进程先就绪、旧进程 Closed 还没到时，先让旧回合结算一次。调用方持有此会话加载锁。
@@ -2400,7 +2524,7 @@ impl AcpHub {
                 self.revokeGrant(grant);
                 if self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
-                    return Err(AcpError::authRequired("请先登录官方 Antigravity 账号"));
+                    return Err(AcpError::authRequired("请先登录当前内核"));
                 }
                 return Err(self.rpcError("ACP_OPEN_FAILED", err));
             }
@@ -2590,6 +2714,13 @@ impl AcpHub {
                 Some(state) => {
                     let option = state.configOptions.iter().find(|o| o.id == request.configId);
                     let isMode = option.is_some_and(isModeOption);
+                    if self.vendor.id() == AcpVendorId::Generic && !option.is_some_and(|item| {
+                        let supported = isModelOption(item) || matches!(item.id.as_str(), "thought_level" | "reasoning_effort")
+                            || item.category.as_deref() == Some("thought_level");
+                        supported && !isMode && item.options.iter().any(|choice| choice.value == request.value)
+                    }) {
+                        return Err(self.unsupported("切换该配置"));
+                    }
                     // 选过模型就不再替主人换默认模型。
                     if option.is_some_and(isModelOption) {
                         state.modelPending = false;
@@ -2853,7 +2984,7 @@ impl AcpHub {
             .map_err(|err| {
                 if self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
-                    AcpError::authRequired("请先登录官方 Antigravity 账号")
+                    AcpError::authRequired("请先登录当前内核")
                 } else {
                     self.rpcError("ACP_FORK_FAILED", err)
                 }
@@ -2973,7 +3104,7 @@ impl AcpHub {
         let aligned = match self.vendor.id() {
             AcpVendorId::Agy => self.alignMode(conn, sessionId, fixed).await,
             AcpVendorId::Dsh => self.alignPreset(conn, sessionId, fixed).await,
-            AcpVendorId::Codex => Ok(()),
+            AcpVendorId::Codex | AcpVendorId::Generic => Ok(()),
         };
         aligned.map_err(|error| AcpError {
             message: format!("没能设置会话权限：{}", error.message),
@@ -4338,7 +4469,7 @@ fn presetUnavailable() -> AcpError {
 
 fn mapRpcError(code: &'static str, err: JsonRpcError) -> AcpError {
     if isAuthRequiredError(&err) {
-        return AcpError::authRequired("请先登录官方 Antigravity 账号");
+        return AcpError::authRequired("请先登录当前内核");
     }
     if err.code == -32098 {
         return AcpError::timeout(err.message);

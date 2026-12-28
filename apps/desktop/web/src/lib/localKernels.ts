@@ -39,7 +39,8 @@ export function useLocalKernels(active: () => boolean, onSettled?: () => void | 
       method: body === undefined ? "GET" : "POST",
       headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: lifetime.signal,
+      // 登记可能仍在安装。面板卸载后也要收到提交结果，让工作台刷新选择器。
+      signal: path === "/registry" && body !== undefined ? undefined : lifetime.signal,
     });
     const result = await response.json().catch(() => null) as { data?: T; message?: unknown } | null;
     if (!response.ok || !result?.data) {

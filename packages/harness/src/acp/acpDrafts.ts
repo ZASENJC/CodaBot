@@ -1,5 +1,5 @@
 import { shallowReactive } from "vue";
-import type { AcpPromptAttachment, AcpVendor } from "@coda/contracts/harnessAcp";
+import type { AcpPromptAttachment, LocalAcpVendor } from "@coda/contracts/harnessAcp";
 import type { HarnessQuoteItem } from "../host";
 import { normalizePath, samePath } from "../remote/sync/syncFormat";
 
@@ -10,7 +10,7 @@ export type AcpDraft = {
   /** 接着哪段以前的 Coda 会话聊：第一条消息发出时由后端附上整理过的旧对话。 */
   continueFrom?: { file: string; title: string };
 };
-export type AcpDraftTarget = { vendor: AcpVendor; directory: string; sessionId: string; fresh: boolean };
+export type AcpDraftTarget = { vendor: LocalAcpVendor; directory: string; sessionId: string; fresh: boolean };
 
 // ACP 内核（agy / dsh）输入框里没发出的草稿，按「供应商 + 工程 + 会话」记在模块里（两个供应商的草稿互不串）：
 // 切换会话时存下当前会话的、换上目标会话的；切换内核、离开 Harness 页面卸载输入框时也存下，回来取出填回。
@@ -52,7 +52,7 @@ export function forgetNewAcpDrafts(directory: string) {
 }
 
 /** 该供应商留有草稿的会话 id，新对话的草稿记为空串。 */
-export function acpDraftSessions(vendor: AcpVendor): string[] {
+export function acpDraftSessions(vendor: LocalAcpVendor): string[] {
   return [...drafts].filter(([, draft]) => hasContent(draft)).map(([key]) => key.split("\n")).filter(parts => parts[1] === vendor)
     .map(([kind, , id]) => kind === "session" ? id ?? "" : "");
 }

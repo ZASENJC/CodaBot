@@ -1,6 +1,6 @@
-//! 外部 ACP（Agent Client Protocol）内核中枢（按供应商实例化：官方 `agy acp` 与 DeepSeek Harness `dsh`）。
+//! 外部 ACP（Agent Client Protocol）内核中枢（按专用供应商或通用 ACP 登记项实例化）。
 //!
-//! 严格遵循 `docs/harnessAcpDesign.md` 的六条合规红线（`C-1`～`C-6`）：
+//! 其中 Antigravity 适配严格遵循 `docs/harnessAcpDesign.md` 的六条合规红线（`C-1`～`C-6`）：
 //! - 仅调用用户本机未修改的官方 `agy acp` 与公开参数白名单；
 //! - `initialize.clientInfo` 如实申报产品名（`Coda Harness`，独立 Science App 为 `Coda for Science`），绝不伪装白名单 IDE；
 //! - 凭据零接触、零提取、不入钥匙串，认证完全委派 `agy` 官方流程；
@@ -21,6 +21,7 @@ pub mod hub;
 pub mod inject;
 mod live;
 pub mod mapper;
+pub mod generic;
 pub mod process;
 mod prompt;
 pub mod protocol;
@@ -41,7 +42,7 @@ use crate::{
     scope::{AccessLevel, Confirm, SessionScope, StepAccess},
 };
 
-/// 统一的外部内核中枢枚举：供 `coda-runtime` 路由、停服清理与脉搏汇总透明分派至 `AcpHub`（`agy` / `dsh`）或 `CodexHub`（`codex`）。
+/// 统一的外部内核中枢枚举：供 `coda-runtime` 路由、停服清理与脉搏汇总透明分派至 `AcpHub`（`agy` / `dsh` / 通用 ACP）或 `CodexHub`（`codex`）。
 #[derive(Clone)]
 pub enum KernelHub {
     Acp(std::sync::Arc<AcpHub>),

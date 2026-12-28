@@ -1,6 +1,6 @@
 //! `/api/harness/acp/*` 路由与 NDJSON 事件流的序列化契约（与 `packages/contracts/src/harnessAcp.ts` 逐字段对应）。
 
-use super::vendor::{AcpVendorId, VendorFeatures};
+use super::vendor::VendorFeatures;
 use crate::scope::{SessionScope, StepAccess};
 use coda_core::modelId::{displayModelId, splitModelId};
 use serde::{Deserialize, Serialize};
@@ -331,7 +331,7 @@ pub struct AcpRouterStatus {
 #[serde(rename_all = "camelCase")]
 pub struct AcpStatusResponse {
     /// 本中枢对应的供应商。
-    pub vendor: AcpVendorId,
+    pub vendor: String,
     /// 供应商能力声明，前端据此裁剪界面。
     pub vendorFeatures: VendorFeatures,
     pub available: bool,

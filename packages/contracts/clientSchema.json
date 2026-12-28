@@ -56,6 +56,18 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "acpRegistryEntry": {
+      "$ref": "#/definitions/AcpRegistryEntry"
+    },
+    "acpRegistry": {
+      "$ref": "#/definitions/AcpRegistry"
+    },
+    "acpCandidates": {
+      "$ref": "#/definitions/AcpCandidates"
+    },
+    "acpRegistryChange": {
+      "$ref": "#/definitions/AcpRegistryChange"
+    },
     "clientLoginProgress": {
       "$ref": "#/definitions/ClientLoginProgress"
     },
@@ -394,6 +406,10 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "acpRegistryEntry",
+    "acpRegistry",
+    "acpCandidates",
+    "acpRegistryChange",
     "clientLoginProgress",
     "clientBotRevision",
     "clientBotSync",
@@ -4940,6 +4956,102 @@
       },
       "required": [
         "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "AcpRegistryEntry": {
+      "type": "object",
+      "properties": {
+        "kernel": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "program": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "version": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kernel",
+        "label",
+        "source",
+        "program",
+        "args",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "AcpRegistry": {
+      "type": "object",
+      "properties": {
+        "kernels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AcpRegistryEntry"
+          }
+        }
+      },
+      "required": [
+        "kernels"
+      ],
+      "additionalProperties": false
+    },
+    "AcpCandidates": {
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AcpRegistryEntry"
+          }
+        },
+        "manifest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidates",
+        "manifest"
+      ],
+      "additionalProperties": false
+    },
+    "AcpRegistryChange": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "kernel",
+        "revision"
       ],
       "additionalProperties": false
     },

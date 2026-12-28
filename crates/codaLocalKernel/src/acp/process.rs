@@ -343,6 +343,7 @@ impl ManagedAcpProcess {
         args: &[String],
         env: &[(String, String)],
         cwd: Option<&Path>,
+        cleanEnv: bool,
     ) -> io::Result<(Self, mpsc::UnboundedReceiver<String>)> {
         let live = KernelLive::enter(binary, args.first().map(PathBuf::from).unwrap_or_default())?;
         let (childIn, mut hostIn) = io::pipe()?;
@@ -351,6 +352,19 @@ impl ManagedAcpProcess {
 
         let owned = {
             let mut cmd = Command::new(binary);
+            if cleanEnv {
+                cmd.env_clear();
+                for name in [
+                    "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
+                    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DISPLAY",
+                    "WAYLAND_DISPLAY", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+                    "PROGRAMDATA", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
+                ] {
+                    if let Some(value) = std::env::var_os(name) {
+                        cmd.env(name, value);
+                    }
+                }
+            }
             cmd.args(args)
                 .env("PATH", augmentedPathEnv())
                 .envs(env.iter().map(|(key, value)| (key, value)))
@@ -434,6 +448,7 @@ impl ManagedAcpProcess {
         _args: &[String],
         _env: &[(String, String)],
         _cwd: Option<&Path>,
+        _cleanEnv: bool,
     ) -> io::Result<(Self, mpsc::UnboundedReceiver<String>)> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,

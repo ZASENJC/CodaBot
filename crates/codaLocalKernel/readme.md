@@ -15,7 +15,8 @@
 
 | 入口 | 用途 |
 | --- | --- |
-| `acp::KernelHub` | 按内核分派到 `AcpHub`（`agy`、`dsh`）或 `CodexHub`。会话的新建、打开、发送、停止、答复、分叉与关闭都从这里走 |
+| `acp::KernelHub` | 按内核分派到 `AcpHub`（`agy`、`dsh`、通用 ACP）或 `CodexHub`。会话的新建、打开、发送、停止、答复、分叉与关闭都从这里走 |
+| [`GenericVendor`](./src/acp/generic.rs) | 桌面 Harness 通过宿主登记的可执行程序和参数连接标准 ACP，按内核独立管理连接与回放能力。范围见[通用 ACP 内核](../../docs/harnessKernelManagerDesign.md#通用-acp-内核) |
 | `KernelHub::openStream` / `openSessionStream` | 前者给 Harness 页面，看不到 Science 的会话；后者只收一个会话的事件，Science 单聊与联调来信用它跟到回合结束 |
 | `KernelHub::holdAsk` / `holdAt` / `releaseAsk` / `held` | 临时降低会话的权限并锁定，引出的活动都停下后恢复。`holdAsk` 切到逐项确认，联调来信使用；`holdAt` 降到不高于发起会话的一档，处理其他会话的消息时使用。`held` 查是不是正锁着、还没恢复 |
 | `KernelHub::setAccess` / `isStep` | 工作流代开的子会话使用。新建后直接用指定的权限档位，不改主人记住的选择；查一个会话是不是子会话，没打开时也认得 |
@@ -34,7 +35,7 @@
 - `src/action.rs`：内核操作的参数与结果（`KernelAction`），与共享契约逐项对应。
 - `src/parts.rs`：两个中枢共用的展示片段：标题、失败提示、计划模式选项、提问表单、子代理与后台任务的动作和结局。
 - `src/acp/`（外部 ACP 内核中枢，按供应商实例化：官方 `agy acp` 与 DeepSeek Harness `dsh` 的供应商均已接入，`dsh` 的 Coda 模型经模型路由插件与本机模型桥接入，详见 [`docs/harnessAcpDesign.md`](../../docs/harnessAcpDesign.md)、[`docs/harnessDshDesign.md`](../../docs/harnessDshDesign.md)）：`AcpHub` 为应用级常驻入口，一个供应商一个中枢（`AcpHub::new(harnessDir, clientVersion, vendor)`，连接池、会话表、权限回执与事件流各自独立，持久化文件按供应商分开：`agy` 沿用 `acp*.json`，`dsh` 用 `dsh*.json`），供 `crates/codaRuntime` 的 `/api/harness/acp/*` 18 条严格本机路由按查询参数 `vendor` 选中调用。严守合规红线 `C-1`～`C-6`：
-  - `vendor.rs`：供应商接口 `AcpVendor`（探测 `probe`、启动描述 `launch` → `LaunchSpec`、进程结束清理 `released`、启动时清扫残留临时文件 `sweepStale`、插件事件接收器 `setPluginSink`、模型桥宿主 `modelHost`、能力声明 `VendorFeatures`、会话模式对应的权限档位 `modeLevel`，另有专属设置更新 `applyVendorSettings`、可选会话元数据 `sessionMeta`、设置路径、预览参数、需重启的设置变更与额度查询）与 `AcpVendorId`（`agy` / `dsh` / `codex`，内核标识 `acp:<供应商>`）；中枢里所有供应商专属行为（认证、额度、分叉、提问、旧版模式、启动参数）都经它或按 `features()` 判断，不支持的操作返回 `404 ACP_UNSUPPORTED`；`clientInfo.name` 也在此（缺省 `Coda Harness`，独立 Science App 经 `setClientName` 报 `Coda for Science`）。
+  - `vendor.rs`：供应商接口 `AcpVendor`（探测 `probe`、启动描述 `launch` → `LaunchSpec`、进程结束清理 `released`、启动时清扫残留临时文件 `sweepStale`、插件事件接收器 `setPluginSink`、模型桥宿主 `modelHost`、能力声明 `VendorFeatures`、会话模式对应的权限档位 `modeLevel`，另有专属设置更新 `applyVendorSettings`、可选会话元数据 `sessionMeta`、设置路径、预览参数、需重启的设置变更与额度查询）与 `AcpVendorId`（三个专用类型及 `Generic`，`key()` 给出具体登记标识）；中枢里所有供应商专属行为（认证、额度、分叉、提问、旧版模式、启动参数）都经它或按 `features()` 判断，不支持的操作返回 `404 ACP_UNSUPPORTED`；`clientInfo.name` 也在此（缺省 `Coda Harness`，独立 Science App 经 `setClientName` 报 `Coda for Science`）。
   - `mod.rs` / `api.rs`：`AcpHub`、`KernelHub`（统一分派 `Acp(Arc<AcpHub>)` 与 `Codex(Arc<CodexHub>)`）、`AcpError`、`BrowserActivitySink` 与前后端共享序列化类型（与 `packages/contracts/src/harnessAcp.ts` 逐字段对应，含 `AcpSessionDetail` 与 `acp.session.updated` 的可选 `browserSessionId` 用于联动受控浏览器预览，以及 `AcpAuthResponse` 的可选 `authUrl` / `userCode` / `verificationUrl`）。在 `available_commands_update` 中，命令名称、描述和可选的 `input.hint` 经映射传给输入框。
   - `agy.rs`：探测本机已安装的官方 `agy` 可执行文件、校验 `agy --version` / `agy acp --help`（同时探测是否支持 `--process-per-session`）并按需执行公开子命令 `agy usage --json` 读取账号额度；公开参数白名单构造（`acp`、`usage`、`--json`、工作区连接在支持时附加 `--process-per-session`（`control` 连接保持单进程）、可选 `--sandbox`；默认绝不附 `--dangerously-skip-permissions`，只在主人开启「完全访问」并确认后附加，`A-D12`；禁传内部旗标）；包装成 `AgyVendor`（能力：回放、追加输入、模式、计划、提问、分叉、额度、认证均有，无日志投影）。
   - `process.rs`：复用 `coda_core::supervisor::processGroup`（Unix 守护进程组 / Windows Job Object）托管子进程与有界 `stderr` 环形缓冲，`shutdown` 关闭 `stdin` 后提供约 2 秒优雅退出宽限再无条件清理进程组 / Job Object 并回收工作线程；子进程按供应商的 `LaunchSpec`（程序、参数、仅追加给该进程的环境变量）启动，临时 `cleanup` 文件清理与 `released` 交还由 `hub.rs` 负责。

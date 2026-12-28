@@ -233,6 +233,7 @@
                             height="14"
                             alt="Codex"
                             title="Codex（本机）">
+                          <icon-terminal2 v-else-if="sess.kernel?.startsWith('acp:ext-')" class="kernelLogo" :size="14" aria-label="本机 ACP" />
                           <span
                             v-else-if="sess.kernel === 'tui:agy' || sess.kernel === 'tui:codex'"
                             class="kernelLogoWrap remote"
@@ -455,6 +456,7 @@
                             height="14"
                             alt="Codex"
                             title="Codex（本机）">
+                          <icon-terminal2 v-else-if="sess.kernel?.startsWith('acp:ext-')" class="kernelLogo" :size="14" aria-label="本机 ACP" />
                           <span
                             v-else-if="sess.kernel === 'tui:agy' || sess.kernel === 'tui:codex'"
                             class="kernelLogoWrap remote"

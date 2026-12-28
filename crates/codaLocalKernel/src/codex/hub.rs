@@ -761,7 +761,7 @@ impl CodexHub {
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned());
         AcpStatusResponse {
-            vendor: AcpVendorId::Codex,
+            vendor: AcpVendorId::Codex.asStr().to_owned(),
             vendorFeatures: codexFeatures(),
             available,
             binaryPath: binaryPathStr,

@@ -1,7 +1,8 @@
 <template>
   <section class="sessionStart" :aria-label="`${name} 新会话`" data-quote-skip="1">
     <header class="identity">
-      <img :src="logo" :class="{ monochrome: kernel === 'codex' }" width="40" height="40" alt="" />
+      <icon-terminal2 v-if="!logo" :size="40" aria-hidden="true" />
+      <img v-else :src="logo" :class="{ monochrome: kernel === 'codex' }" width="40" height="40" alt="" />
       <h3 :title="version ? `${name} · ${version}` : name">{{ name }}</h3>
       <div v-if="switchable" class="locations" role="group" :aria-label="`${name} 运行位置`">
         <button type="button" :aria-pressed="!remote" :title="localTitle" @click="remote && emit('switchLocation')">
@@ -30,14 +31,15 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { IconDeviceDesktop, IconFolder, IconServer } from "@tabler/icons-vue";
+import type { HarnessKernelFamily } from "@coda/contracts/harnessKernels";
+import { IconDeviceDesktop, IconFolder, IconServer, IconTerminal2 } from "@tabler/icons-vue";
 import antigravityLogo from "./acp/antigravityLogo.svg";
 import deepseekLogo from "./acp/deepseekLogo.svg";
 import codexLogo from "./acp/codexLogo.svg";
 import claudeCodeLogo from "./cc/claudeCodeLogo.svg";
 
 const props = defineProps<{
-  kernel: "agy" | "dsh" | "codex" | "claudeCode";
+  kernel: HarnessKernelFamily;
   name: string;
   directory?: string;
   version?: string;
@@ -46,7 +48,7 @@ const props = defineProps<{
   localTitle?: string;
 }>();
 const emit = defineEmits<{ switchLocation: [] }>();
-const logos = { agy: antigravityLogo, dsh: deepseekLogo, codex: codexLogo, claudeCode: claudeCodeLogo };
+const logos: Partial<Record<HarnessKernelFamily, string>> = { agy: antigravityLogo, dsh: deepseekLogo, codex: codexLogo, claudeCode: claudeCodeLogo };
 const logo = computed(() => logos[props.kernel]);
 const switchable = computed(() => props.kernel === "agy" || props.kernel === "codex");
 const project = computed(() => props.directory?.split(/[\\/]/).filter(Boolean).pop() || props.directory);

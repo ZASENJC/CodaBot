@@ -94,7 +94,7 @@ struct JobState {
 }
 
 /// 一个任务。取消令牌与状态分开，命令输出线程只碰状态。
-struct Job {
+pub(super) struct Job {
     cancel: CancellationToken,
     state: Mutex<JobState>,
 }
@@ -138,6 +138,10 @@ impl Job {
             criticalJobs.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
+    }
+
+    pub(super) fn commitRegistry(&self) -> Result<(), AcpError> {
+        self.commit().map_err(|error| packageFailure(error.message))
     }
 
     fn line(&self, text: &str) {
@@ -251,6 +255,7 @@ fn resolveBinary(vendor: AcpVendorId, configured: &str) -> Result<PathBuf, AcpEr
         AcpVendorId::Agy => resolveAgyBinary(configured),
         AcpVendorId::Dsh => resolveDshBinary(configured),
         AcpVendorId::Codex => resolveCodexBinary(configured),
+        AcpVendorId::Generic => Err(AcpError::unsupported("请从 ACP 目录管理通用内核")),
     }
 }
 
@@ -307,6 +312,25 @@ pub(in crate::routes) struct Manager {
 }
 
 impl Manager {
+    // 复用安装互斥与退出时的取消逻辑。窗口在下载中关闭时，由任务持有临时目录直到子进程退出。
+    pub(super) async fn changeRegistry(
+        self: &Arc<Self>,
+        control: Arc<super::Control>,
+        change: coda_contracts::AcpRegistryChange,
+    ) -> Result<Value, AcpError> {
+        let job = Job::new("install", true, None);
+        let lock = self.begin(AcpVendorId::Generic, &job)?;
+        tokio::spawn(async move {
+            let _lock = lock;
+            let result = control.kernels.registry.change(&control, change, &job).await;
+            let state = result.as_ref().map(|_| None).map_err(|err| JobError {
+                code: err.code, message: err.message.clone(),
+            });
+            Self::finish(&job, state);
+            result
+        }).await.map_err(|_| packageFailure("登记内核时任务中断"))?
+    }
+
     fn cancelAll(&self) {
         for job in self.jobs.lock().values() {
             job.cancel.cancel();
@@ -382,7 +406,7 @@ impl Manager {
         for hub in hubs {
             // 管理页打开与手动检查时重新探测，发现用户在终端里做的改动；轮询时用已有结果。
             let status = if check.is_some() { hub.reprobe().await } else { hub.status(false).await };
-            let vendor = status.vendor;
+            let vendor = hub.vendorId();
             let binary = status.binaryPath.as_ref().map(PathBuf::from);
             let source = binary.as_deref().map(|path| detectSource(vendor, path, &root.0));
             let version = status.binaryVersion.clone();
@@ -819,7 +843,7 @@ async fn installOfficial(job: &Arc<Job>, vendor: AcpVendorId) -> Result<(), JobE
         (AcpVendorId::Codex, true) => "https://chatgpt.com/codex/install.ps1",
         (AcpVendorId::Agy, false) => "https://antigravity.google/cli/install.sh",
         (AcpVendorId::Agy, true) => "https://antigravity.google/cli/install.ps1",
-        (AcpVendorId::Dsh, _) => return Err("DeepSeek Harness 没有官方安装脚本".into()),
+        (AcpVendorId::Dsh | AcpVendorId::Generic, _) => return Err("该内核没有官方安装脚本".into()),
     };
     job.step("下载官方安装脚本");
     let dir = tempfile::Builder::new().prefix("coda-kernel-").tempdir().map_err(|err| err.to_string())?;
@@ -1019,6 +1043,97 @@ async fn npmInstall(
     job.run(npm.node.clone(), args, vec![("PATH".to_owned(), pathWith(&dirs))], None).await.map(|_| ())
 }
 
+fn packageFailure(err: impl std::fmt::Display) -> AcpError {
+    AcpError::unavailable("KERNEL_REGISTRY_FAILED", err.to_string())
+}
+
+pub(super) async fn officialCatalog() -> Result<Value, AcpError> {
+    let dir = tempfile::tempdir().map_err(packageFailure)?;
+    let path = dir.path().join("registry.json");
+    let client = downloadClient().map_err(packageFailure)?;
+    let source = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+    fetchFile(&client, source, "ACP 目录", &path, 4 * 1024 * 1024, &CancellationToken::new(), |_, _| {})
+        .await.map_err(packageFailure)?;
+    let bytes = tokio::fs::read(path).await.map_err(packageFailure)?;
+    serde_json::from_slice(&bytes).map_err(packageFailure)
+}
+
+pub(super) fn validPackage(name: &str, version: &str) -> bool {
+    static package: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$").expect("固定正则")
+    });
+    name.len() <= 214 && package.is_match(name)
+        && semver::Version::parse(version).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty())
+}
+
+/// 直接交给受管 Node.js 执行，避开 shell、系统 PATH 查找与 npm 生成的命令包装。
+pub(super) fn packageEntry(
+    root: &ManagedRoot, dir: &Path, name: &str, version: &str,
+) -> Result<(PathBuf, String), AcpError> {
+    let npm = Npm::managed(&root.nodeDir()).ok_or_else(|| packageFailure("缺少 Coda 管理的 Node.js"))?;
+    let package = dir.join("node_modules").join(name);
+    let base = dunce::canonicalize(&package).map_err(packageFailure)?;
+    if !base.starts_with(dunce::canonicalize(dir).map_err(packageFailure)?) {
+        return Err(packageFailure("内核包目录无效"));
+    }
+    let manifest = std::fs::read(base.join("package.json")).map_err(packageFailure)?;
+    let info: Value = serde_json::from_slice(&manifest).map_err(packageFailure)?;
+    if info["name"] != name || info["version"] != version {
+        return Err(packageFailure("安装的包名或版本与 ACP 目录不一致"));
+    }
+    let bin = &info["bin"];
+    let executable = bin.as_str().or_else(|| {
+        let bins = bin.as_object()?;
+        if bins.len() == 1 {
+            bins.values().next()?.as_str()
+        } else {
+            bins.get(name.rsplit('/').next()?)?.as_str()
+        }
+    }).ok_or_else(|| packageFailure("该包没有唯一的命令行入口"))?;
+    let file = dunce::canonicalize(base.join(executable)).map_err(packageFailure)?;
+    if !file.starts_with(&base) || !file.is_file()
+        || !matches!(file.extension().and_then(|ext| ext.to_str()), Some("js" | "mjs" | "cjs"))
+    {
+        return Err(packageFailure("仅支持包内的 Node.js 入口"));
+    }
+    Ok((npm.node, file.to_string_lossy().into_owned()))
+}
+
+pub(super) async fn installPackage(
+    job: &Arc<Job>, root: &ManagedRoot, dir: &Path, name: &str, version: &str,
+) -> Result<(), AcpError> {
+    if !validPackage(name, version) {
+        return Err(packageFailure("需要固定版本的 npm 包"));
+    }
+    // 与 dsh 的安装共用同一份经过校验的 Node.js。
+    let npm = {
+        let _nodeLock = lockKernel(AcpVendorId::Dsh)?;
+        ensureNode(job, root, false).await.map_err(|err| packageFailure(err.message))?
+    };
+    if dir.exists() {
+        return packageEntry(root, dir, name, version).map(|_| ());
+    }
+    let parent = dir.parent().ok_or_else(|| packageFailure("内核安装目录无效"))?;
+    std::fs::create_dir_all(parent).map_err(packageFailure)?;
+    let stage = tempfile::Builder::new().prefix(".staging-").tempdir_in(parent).map_err(packageFailure)?;
+    let cwd = stage.path();
+    std::fs::write(cwd.join("package.json"), r#"{"private":true}"#).map_err(packageFailure)?;
+    let args = vec![
+        npm.cli.to_string_lossy().into_owned(), "install".into(),
+        "--no-audit".into(), "--no-fund".into(), "--ignore-scripts".into(), "--no-update-notifier".into(),
+        "--prefix".into(), cwd.to_string_lossy().into_owned(),
+        format!("--userconfig={}", cwd.join("user.npmrc").display()),
+        format!("--globalconfig={}", cwd.join("global.npmrc").display()),
+        format!("--cache={}", root.0.join("npmCache").display()),
+        format!("--registry={officialRegistry}"), format!("{name}@{version}"),
+    ];
+    let dirs = npm.node.parent().map(Path::to_path_buf).into_iter().collect::<Vec<_>>();
+    job.run(npm.node, args, vec![("PATH".into(), pathWith(&dirs))], Some(cwd.to_owned()))
+        .await.map_err(packageFailure)?;
+    packageEntry(root, cwd, name, version)?;
+    std::fs::rename(cwd, dir).map_err(packageFailure)
+}
+
 async fn ensureNode(job: &Arc<Job>, root: &ManagedRoot, mirror: bool) -> Result<Npm, JobError> {
     let target = root.nodeDir();
     if let Some(npm) = Npm::managed(&target) {
@@ -1108,6 +1223,7 @@ async fn latestVersion(vendor: AcpVendorId) -> Result<String, String> {
             format!("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{system}_{arch}.json")
         }
         AcpVendorId::Dsh => return Ok(supportedDshVersions[0].to_owned()),
+        AcpVendorId::Generic => return Err("请从 ACP 目录检查更新".to_owned()),
     };
     let dir = tempfile::tempdir().map_err(|err| err.to_string())?;
     let file = dir.path().join("latest.json");

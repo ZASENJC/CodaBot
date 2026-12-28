@@ -1,6 +1,6 @@
 import axios from "axios";
 import { computed, reactive, shallowReactive, toRaw, watch, onBeforeUnmount, type Ref } from "vue";
-import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
+import type { LocalAcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessAgentHistory, HarnessAgentState, HarnessProject } from "./host";
 import { parseAcpFileKey, acpVendorOfKernel, type AcpSessionStore } from "./acp/acpSession";
 import { parseTuiFileKey, tuiFileKey, sessionAdapter, type CcStore } from "./cc/ccSession";
@@ -115,7 +115,8 @@ interface ProjectionOptions {
   currentDirectory: Ref<string>;
   displayProjects: Ref<readonly HarnessProject[]>;
   activeKernel: Ref<HarnessKernelId | null>;
-  acpStores: Record<AcpVendor, AcpSessionStore>;
+  acpStores: Record<LocalAcpVendor, AcpSessionStore>;
+  allAcpStores: readonly AcpSessionStore[];
   ccStore: CcStore;
   archivedExternalSessions: Ref<Record<string, string[]>>;
   viewed: Ref<boolean>;
@@ -125,7 +126,7 @@ interface ProjectionOptions {
 
 export function useSessionProjection(options: ProjectionOptions) {
   const { currentDirectory, displayProjects, activeKernel, acpStores, ccStore, archivedExternalSessions, viewed, isGuidePreview, previewDirectory } = options;
-  const allAcpStores = Object.values(acpStores);
+  const { allAcpStores } = options;
   const previewHistory: HarnessAgentHistory[] = [
     { file: "preview-1.jsonl", name: "修复模型上下文窗口推断", modified: new Date(Date.now() - 180_000).toISOString(), messageCount: 6 },
     { file: "preview-2.jsonl", name: "梳理三栏代码与 Diff 检视", modified: new Date(Date.now() - 3_600_000).toISOString(), messageCount: 4 },
@@ -154,12 +155,13 @@ export function useSessionProjection(options: ProjectionOptions) {
   // 当前内核是本机内核时对应的存储（远程会话、旧 Coda 会话与还没选内核时为 null）。
   const activeAcpStore = computed<AcpSessionStore | null>(() => {
     const vendor = acpVendorOfKernel(activeKernel.value);
-    return vendor ? acpStores[vendor] : null;
+    return vendor ? acpStores[vendor] ?? null : null;
   });
   // 文件键 → 所属存储、内核与会话 id。
   function parseAcpTarget(file: string | undefined) {
     const key = parseAcpFileKey(file);
-    return key ? { store: acpStores[key.vendor], kernel: acpStores[key.vendor].kernel, sessionId: key.sessionId } : null;
+    const store = key && acpStores[key.vendor];
+    return store ? { store, kernel: store.kernel, sessionId: key.sessionId } : null;
   }
 
   function mergeDirectoryHistory(directory: string, codacliList: readonly HarnessAgentHistory[]): HarnessAgentHistory[] {

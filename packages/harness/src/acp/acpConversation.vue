@@ -23,7 +23,7 @@
         <div v-else-if="(status && !status.available) || store.startError.value" class="acpSetup" role="region" :aria-label="setupTitle">
           <strong>{{ setupTitle }}</strong>
           <p v-if="setupReason" class="acpCardDesc acpSetupReason">{{ setupReason }}</p>
-          <div v-if="status && (!status.available || status.configuredPath)" class="acpPathRow">
+          <div v-if="!isGeneric && status && (!status.available || status.configuredPath)" class="acpPathRow">
             <textInput
               v-model="pathDraft"
               size="small"
@@ -56,6 +56,7 @@
             </button>
           </div>
 
+          <p v-if="isGeneric && !primaryOauthMethod" class="acpCardDesc">请在终端完成 {{ vendorLabel }} 登录，再刷新状态。</p>
           <div class="acpAuthPrimaryList">
             <actionButton
               v-if="primaryOauthMethod"
@@ -99,7 +100,7 @@
           </div>
 
           <div class="acpAuthFooter">
-            <button type="button" class="acpAuthTextLink" :disabled="store.loadingStatus.value" @click="store.refreshStatus(true)">
+            <button type="button" class="acpAuthTextLink" :disabled="store.loadingStatus.value" @click="isGeneric ? retryLogin() : store.refreshStatus(true)">
               {{ store.loadingStatus.value ? "正在检查…" : "已在终端登录？刷新状态" }}
             </button>
             <button type="button" class="acpAuthTextLink" @click="emit('chooseKernel')">换个内核</button>
@@ -155,6 +156,7 @@
           :key="perm.requestId"
           :perm="perm"
           :vendor="store.vendor"
+          :vendorLabel="store.label"
           :directory="directory"
           :sessionDirectory="session.directory"
           @answer="answerPermission(store, session!.sessionId, perm, $event)" />
@@ -409,26 +411,26 @@
                         :icon="IconGitFork">
                         <span class="harnessPlusItemLabel">分叉当前会话</span>
                       </dropdownItem>
-                      <dropdownItem command="binaryPath" :icon="IconTerminal2">
+                      <dropdownItem v-if="!isGeneric" command="binaryPath" :icon="IconTerminal2">
                         <span class="harnessPlusItemLabel">设置 {{ binaryName }} 路径</span>
                       </dropdownItem>
-                      <dropdownItem command="remoteToolkit" :icon="IconServer">
+                      <dropdownItem v-if="!isGeneric" command="remoteToolkit" :icon="IconServer">
                         <span class="harnessPlusItemLabel">远程 VPS 工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ status?.remoteToolkit ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem command="workspaceToolkit" :icon="IconUsersGroup">
+                      <dropdownItem v-if="!isGeneric" command="workspaceToolkit" :icon="IconUsersGroup">
                         <span class="harnessPlusItemLabel">协作空间工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ status?.workspaceToolkit ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem command="browserToolkit" :icon="IconBrowser">
+                      <dropdownItem v-if="!isGeneric" command="browserToolkit" :icon="IconBrowser">
                         <span class="harnessPlusItemLabel">受控浏览器工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.browserToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem command="memoryToolkit" :icon="IconBrain">
+                      <dropdownItem v-if="!isGeneric" command="memoryToolkit" :icon="IconBrain">
                         <span class="harnessPlusItemLabel">工程记忆</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.memoryToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem command="sessionToolkit" :icon="IconMessages">
+                      <dropdownItem v-if="!isGeneric" command="sessionToolkit" :icon="IconMessages">
                         <span class="harnessPlusItemLabel">会话互通</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.sessionToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
@@ -439,7 +441,7 @@
                         <span class="harnessPlusItemLabel">登录 Codex / ChatGPT 账号</span>
                       </dropdownItem>
                       <dropdownItem
-                        v-if="features.auth && status?.capabilities?.logout && status?.authState === 'authenticated'"
+                        v-if="!isGeneric && features.auth && status?.capabilities?.logout && status?.authState === 'authenticated'"
                         command="logout"
                         :icon="IconLogout">
                         <span class="harnessPlusItemLabel">退出 {{ vendorLabel }} 账号</span>
@@ -911,7 +913,7 @@ import {
   IconX,
 } from "@tabler/icons-vue";
 import { useHost, type HarnessQuoteItem } from "../host";
-import { acpVendorLabels, type AcpSessionStore } from "./acpSession";
+import type { AcpSessionStore } from "./acpSession";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
 import acpPermissionCard from "./acpPermissionCard.vue";
 import kernelPanel from "./kernelPanel.vue";
@@ -925,7 +927,7 @@ import sessionStart from "../sessionStart.vue";
 import codexModelSetup from "./codexModelSetup.vue";
 import dshGuide from "./dshGuide.vue";
 import dshNoModels from "./dshNoModels.vue";
-import { chosenModelIssue, createChoiceNamer, groupModelChoices, hasUsableModel, modelIconName, parseModelValue } from "@coda/contracts/acpModels";
+import { chosenModelIssue, createChoiceNamer, groupModelChoices, hasUsableModel, isEffortOption, isModelOption, modelIconName, parseModelValue } from "@coda/contracts/acpModels";
 import { displayModelId } from "@coda/contracts/customModel";
 import { offlineModelHint } from "@coda/contracts/modelCatalog";
 import acpQuestionCard from "./acpQuestionCard.vue";
@@ -1028,6 +1030,7 @@ const status = computed(() => props.store.status.value);
 const session = computed(() => props.store.activeSession.value);
 const stepAsks = useStepAsks();
 // 供应商（agy / dsh / codex）的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
+const isGeneric = computed(() => props.store.vendor.startsWith("ext-"));
 const isAgy = computed(() => props.store.vendor === "agy");
 const isDsh = computed(() => props.store.vendor === "dsh");
 function switchRemote() {
@@ -1035,9 +1038,9 @@ function switchRemote() {
   else emit("switchToRemoteAgy");
 }
 const isCodex = computed(() => props.store.vendor === "codex");
-const isGroupedModels = computed(() => !isAgy.value);
+const isGroupedModels = computed(() => isCodex.value || isDsh.value);
 const isPresetPermissions = computed(() => !isAgy.value);
-const vendorLabel = computed(() => acpVendorLabels[props.store.vendor]);
+const vendorLabel = computed(() => props.store.label);
 const binaryName = computed(() => props.store.vendor);
 // 供应商能力（缺省当 agy 全有）：没有的部件（计划、提问表单、分叉、登录与退出登录等）不显示。
 const features = computed(() => props.store.features.value);
@@ -1054,6 +1057,11 @@ const setupTitle = computed(() => status.value && !status.value.available
   ? `无法运行 ${binaryName.value}，请检查安装路径`
   : `无法连接 ${vendorLabel.value}`);
 const setupReason = computed(() => (status.value && !status.value.available ? status.value.error : props.store.startError.value) ?? "");
+
+async function retryLogin() {
+  if (!props.directory || props.store.loadingSession.value) return;
+  await props.store.createSession(props.directory);
+}
 
 async function retryStart() {
   await props.store.refreshStatus(true);
@@ -1173,13 +1181,17 @@ const cacheHitSuffix = computed(() => {
 });
 const activeTierName = computed(() => session.value?.tier?.name || status.value?.tier?.name || "");
 
-const configOptions = computed<AcpConfigOption[]>(() => session.value?.configOptions ?? []);
+const configOptions = computed<AcpConfigOption[]>(() => {
+  const options = session.value?.configOptions ?? [];
+  if (!isGeneric.value) return options;
+  return options.filter(option => option.category !== "mode" && option.id !== "mode" && (isModelOption(option) || isEffortOption(option)));
+});
 const modelOption = computed(() => configOptions.value.find(opt => opt.id === "model" || opt.category === "model"));
 const canAttachAudio = computed(() => {
   const caps = status.value?.promptCapabilities;
   return caps?.audio && (!isCodex.value || caps.audioModels?.includes(modelOption.value?.currentValue ?? ""));
 });
-const thinkingOption = computed(() => configOptions.value.find(opt => opt.id === "thought_level" || opt.category === "thought_level"));
+const thinkingOption = computed(() => configOptions.value.find(opt => opt.id === "thought_level" || opt.category === "thought_level" || (isGeneric.value && isEffortOption(opt))));
 const modeOption = computed(() => configOptions.value.find(opt => opt.id === "mode" || opt.category === "mode"));
 // `dsh` / `codex` 的计划模式开关；`agy` 的「规划」在权限菜单里。
 const planOption = computed(() => configOptions.value.find(opt => opt.id === "collaborationMode"));
@@ -1249,6 +1261,19 @@ function onWithdrawQueued(id: string) {
   const sessionId = session.value?.sessionId;
   const item = sessionId ? props.store.takeQueued(sessionId, id) : undefined;
   if (!item) return;
+  if (props.store.disposed.value) {
+    // 取走最后一条会触发登记刷新。先存到工程草稿，原内核没有历史回放时也可取回。
+    const target = { ...draftTarget.value, sessionId: "", fresh: true };
+    const existing = takeAcpDraft(target);
+    keepAcpDraft(target, {
+      text: [item.draft.text, existing?.text].filter(Boolean).join("\n\n"),
+      attachments: [...item.draft.attachments, ...(existing?.attachments ?? [])],
+      quotes: [...(item.draft.quotes ?? []), ...(existing?.quotes ?? [])],
+      continueFrom: existing?.continueFrom ?? item.draft.continueFrom,
+    });
+    toast.info(`已撤回到当前工程的 ${vendorLabel.value} 新对话草稿`);
+    return;
+  }
   inputText.value = inputText.value.trim() ? `${item.draft.text.trimEnd()}\n\n${inputText.value}` : item.draft.text;
   draftAttachments.value = [...item.draft.attachments, ...draftAttachments.value];
   draftQuotes.value = [...(item.draft.quotes ?? []).map(quote => ({ ...quote })), ...draftQuotes.value].slice(0, maxAttachedQuotes);
@@ -1313,7 +1338,7 @@ async function onCommitThinkingLevel(level: string) {
 
 const primaryAuthMethods = computed(() => {
   const list = status.value?.authMethods ?? [];
-  if (list.length) return list;
+  if (list.length || isGeneric.value) return list;
   return [
     { id: "oauth-personal", name: "Log in with Google", description: "" },
     { id: "oauth-business", name: "Log in with Gemini Enterprise", description: "" },
@@ -1641,6 +1666,7 @@ const shellDraft = computed(() =>
 );
 // dsh / codex 没有能用的模型、或所选模型已不在目录时发出去只会被后端 403：禁用发送并在输入框写明原因。
 const sendBlock = computed(() => {
+  if (props.store.disposed.value) return "内核登记已变更，请取回待发消息";
   if (session.value?.codexWriterBusy) return "只读历史，重新连接后可发送消息";
   if (!isGroupedModels.value || !isReady.value || !session.value || props.store.loadingSession.value) return "";
   if (noUsableModels.value) return session.value.router?.state === "pending" ? "正在连接 Coda 模型路由…" : "还没有可用的模型";

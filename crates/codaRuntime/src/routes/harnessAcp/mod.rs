@@ -1,8 +1,8 @@
-//! Harness 外部 ACP / 本地内核原生路由（`/api/harness/acp/*`，按供应商接入：官方 `agy acp`、`dsh` 与本机 `codex app-server`）。
+//! Harness 外部 ACP / 本地内核原生路由（`/api/harness/acp/*`，供专用适配器及桌面 Harness 的通用 ACP 程序使用）。
 //!
 //! 仅在 `localKernel` feature 下编译（Harness 与 Science 共用）；全部路由（含 GET 与事件流）先过 `devicePolicy`
 //! （`relayLocalOnly` + `pairedLocalOnly`），再过严格本机守卫 `guard::strictLocal`（`C-5`）。
-//! 所有路由接受可选查询参数 `vendor=agy|dsh|codex`（缺省 `agy`，非法值 `400 ACP_VENDOR_INVALID`）选中对应供应商的中枢，
+//! 会话与状态路由接受可选查询参数 `vendor`（缺省 `agy`，非法值 `400 ACP_VENDOR_INVALID`）选中对应供应商的中枢，
 //! 事件流也按供应商分开。
 
 #[cfg(feature = "harness")]
@@ -23,7 +23,7 @@ use axum::{
 };
 use coda_local_kernel::action::KernelAction;
 use coda_local_kernel::acp::{
-    AcpError, AcpVendorId, KernelHub,
+    AcpError, AcpVendorId, KernelHub, generic::validSessionId,
     api::{
         AcpAuthRequest, AcpCloseSessionRequest, AcpCreateSessionRequest, AcpElicitReplyRequest,
         AcpListSessionsRequest, AcpOpenSessionRequest, AcpPermissionReplyRequest, AcpPromptRequest,
@@ -38,10 +38,10 @@ const routeBase: &str = "/api/harness/acp";
 const maxBodyBytes: usize = 64 * 1024;
 /// Prompt 正文上限：允许附带多张 base64 截图或工作区文件引用。
 const maxPromptBytes: usize = 32 * 1024 * 1024;
-const maxSessionIdLen: usize = 128;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
+    Registry,
     Status,
     Usage,
     SettingsUpdate,
@@ -62,13 +62,6 @@ pub(super) enum Op {
     Events,
 }
 
-fn validSessionId(id: &str) -> bool {
-    (1..=maxSessionIdLen).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
 fn segments(path: &str) -> Option<Vec<&str>> {
     let trimmed = path.strip_suffix('/').unwrap_or(path);
     let lower = trimmed.to_ascii_lowercase();
@@ -85,6 +78,7 @@ impl Op {
         let lowerParts: Vec<String> = parts.iter().map(|s| s.to_ascii_lowercase()).collect();
         let refs: Vec<&str> = lowerParts.iter().map(String::as_str).collect();
         Some(match (method.as_str(), refs.as_slice()) {
+            ("GET", ["registry"]) => Self::Registry,
             ("GET", ["status"]) => Self::Status,
             ("GET", ["usage"]) => Self::Usage,
             ("PATCH", ["settings"]) => Self::SettingsUpdate,
@@ -235,6 +229,9 @@ pub(super) async fn ownerPrompt(
     if let (Some(file), Some((directory, _))) = (request.continueFrom.take(), hub.locate(sessionId)) {
         request.text = handover::attach(control, &directory, &file, &request.text).await?;
     }
+    if vendor == AcpVendorId::Generic {
+        return hub.promptSession(sessionId, request).await.map_err(acpFail);
+    }
     #[cfg(feature = "harness")]
     let turn = super::harnessRemote::ownerTurn(control, hub, vendor, sessionId);
     let response = hub.promptSession(sessionId, request).await.map_err(acpFail)?;
@@ -264,19 +261,7 @@ fn queryFlag<'a>(parts: &'a Parts, key: &str) -> Option<&'a str> {
     })
 }
 
-/// 解析查询参数 `vendor`：缺省 `agy`，只认 `agy` / `dsh` / `codex`。
-fn vendorFromQuery(parts: &Parts) -> Result<AcpVendorId, Fail> {
-    match queryFlag(parts, "vendor") {
-        None => Ok(AcpVendorId::Agy),
-        Some(text) => AcpVendorId::parse(text).ok_or_else(|| {
-            acpFail(AcpError::bad(
-                "ACP_VENDOR_INVALID",
-                "vendor 只能是 agy、dsh 或 codex",
-            ))
-        }),
-    }
-}
-
+/// 专用适配器按枚举分派，通用 ACP 程序按已确认的登记标识分派。
 pub(super) async fn handle(
     op: Op,
     control: &Arc<Control>,
@@ -285,18 +270,30 @@ pub(super) async fn handle(
     body: Body,
 ) -> Result<Out, Fail> {
     guard::strictLocal(caller)?;
+    if op == Op::Registry {
+        return control.kernels.registry.list(control).map(Out::Data).map_err(acpFail);
+    }
+    let key = queryFlag(parts, "vendor").unwrap_or("agy");
+    let builtin = AcpVendorId::parse(key);
     #[cfg(feature = "harness")]
-    if matches!(op, Op::SessionPrompt | Op::SessionConfig | Op::SessionCancel | Op::SessionPermission | Op::SessionElicit | Op::SessionFork | Op::SessionAction | Op::SessionModelsRefresh)
-        && control.harnessRelay.hasControl(&super::harnessRelay::kernelKey(vendorFromQuery(parts)?, &sessionIdFromParts(parts)?)) {
+    if let Some(id) = builtin
+        && matches!(op, Op::SessionPrompt | Op::SessionConfig | Op::SessionCancel | Op::SessionPermission | Op::SessionElicit | Op::SessionFork | Op::SessionAction | Op::SessionModelsRefresh)
+        && control.harnessRelay.hasControl(&super::harnessRelay::kernelKey(id, &sessionIdFromParts(parts)?)) {
         return Err(TurnError::busy("手机正在控制此会话，请先收回控制权").into());
     }
-    let hub = control.kernels.hub(
-        vendorFromQuery(parts)?,
-        &control.data,
-        control.model.as_ref(),
-        &control.toolkits,
-    );
+    let registered;
+    let hub = if let Some(id) = builtin {
+        control.kernels.hub(id, &control.data, control.model.as_ref(), &control.toolkits)
+    } else {
+        // 只有基础 ACP 路由可访问登记项。整个操作持有读租约，防止更新时旧进程重新启动。
+        if matches!(op, Op::SettingsUpdate | Op::Usage | Op::Logout | Op::SessionAction | Op::SessionFork | Op::SessionModelsRefresh) {
+            return Err(acpFail(AcpError::bad("ACP_VENDOR_INVALID", "该操作需要专用内核")));
+        }
+        registered = control.kernels.registry.resolve(control, key).await.map_err(acpFail)?;
+        &registered
+    };
     match op {
+        Op::Registry => unreachable!(),
         Op::Status => {
             let probeConnect = queryFlag(parts, "connect") != Some("0");
             data(&hub.status(probeConnect).await)
@@ -318,17 +315,30 @@ pub(super) async fn handle(
         }
         Op::SessionsList => {
             let req: AcpListSessionsRequest = required(op, parts, body).await?;
+            if builtin.is_none() {
+                requireReviewed(control, &req.directory)?;
+            }
             data(&hub.listSessions(req).await.map_err(acpFail)?)
         }
         Op::SessionsCreate => {
             let req: AcpCreateSessionRequest = required(op, parts, body).await?;
+            if builtin.is_none() {
+                requireReviewed(control, &req.directory)?;
+            }
             data(&hub.createDesktopDraft(req).await.map_err(acpFail)?)
         }
         Op::SessionsOpen => {
             let req: AcpOpenSessionRequest = required(op, parts, body).await?;
+            if builtin.is_none() {
+                requireReviewed(control, &req.directory)?;
+                if !validSessionId(&req.sessionId) {
+                    return Err(invalidBody());
+                }
+            }
             #[cfg(feature = "harness")]
-            if req.mode.as_deref() == Some("draft")
-                && control.harnessRelay.hasControl(&super::harnessRelay::kernelKey(vendorFromQuery(parts)?, req.sessionId.trim()))
+            if let Some(vendor) = builtin
+                && req.mode.as_deref() == Some("draft")
+                && control.harnessRelay.hasControl(&super::harnessRelay::kernelKey(vendor, req.sessionId.trim()))
             {
                 return Err(TurnError::busy("手机正在控制此会话，请先收回控制权").into());
             }
@@ -337,14 +347,15 @@ pub(super) async fn handle(
         Op::SessionsClose => {
             let req: AcpCloseSessionRequest = required(op, parts, body).await?;
             #[cfg(feature = "harness")]
-            let vendor = vendorFromQuery(parts)?;
-            #[cfg(feature = "harness")]
-            let key = super::harnessSessions::kernelKey(vendor, &req.sessionId);
-            #[cfg(feature = "harness")]
-            control.harnessRelay.reclaim(&super::harnessRelay::kernelKey(vendor, &req.sessionId));
+            let key = builtin.map(|vendor| {
+                control.harnessRelay.reclaim(&super::harnessRelay::kernelKey(vendor, &req.sessionId));
+                super::harnessSessions::kernelKey(vendor, &req.sessionId)
+            });
             hub.closeSession(req).await.map_err(acpFail)?;
             #[cfg(feature = "harness")]
-            super::harnessSessions::forget(control, &key);
+            if let Some(key) = key {
+                super::harnessSessions::forget(control, &key);
+            }
             ok()
         }
         Op::SessionConfig => {
@@ -355,12 +366,14 @@ pub(super) async fn handle(
         Op::SessionPrompt => {
             let sid = sessionIdFromParts(parts)?;
             let req: AcpPromptRequest = required(op, parts, body).await?;
-            data(&ownerPrompt(control, hub, vendorFromQuery(parts)?, &sid, req).await?)
+            data(&ownerPrompt(control, hub, hub.vendorId(), &sid, req).await?)
         }
         Op::SessionCancel => {
             let sid = sessionIdFromParts(parts)?;
             #[cfg(feature = "harness")]
-            super::harnessSessions::ownerStopped(control, &super::harnessSessions::kernelKey(vendorFromQuery(parts)?, &sid));
+            if let Some(vendor) = builtin {
+                super::harnessSessions::ownerStopped(control, &super::harnessSessions::kernelKey(vendor, &sid));
+            }
             hub.cancelSession(&sid).await.map_err(acpFail)?;
             ok()
         }

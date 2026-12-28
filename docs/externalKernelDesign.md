@@ -24,7 +24,7 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 - 不删除 `crates/codaKernel`。Bot、Work、团队、News 和手机本机对话继续用它。
 - 不动 `crates/codaCore`。它是账号、存储、更新等公共底座，和 Coda 内核无关。
-- 不新增内核。本机 Claude Code 仍按自己的立项推进，合入后再加进列表。
+- 桌面 Harness 的通用接入见[本机内核管理](./harnessKernelManagerDesign.md#通用-acp-内核)。
 - 不删除、不改写任何已有会话文件。
 
 ## 2. 移除前的情况
@@ -45,7 +45,8 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 | 产品 | 可选内核 |
 | --- | --- |
-| Harness | 本机 Codex、Antigravity、DeepSeek Harness；远程 Claude Code、Codex、Antigravity |
+| Harness 桌面 | 本机 Codex、Antigravity、DeepSeek Harness、已登记的标准 ACP 程序，以及远程 Claude Code、Codex、Antigravity |
+| Harness 手机接力 | 电脑上的三个专用内核与远程 TUI |
 | Science | 本机 Codex、Antigravity、DeepSeek Harness |
 
 打开工程、新建对话或打开研讨时，按下面的顺序取第一个能用的：

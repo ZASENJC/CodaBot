@@ -21,6 +21,12 @@ const prefixes: [&str; 6] = [
 
 /// 会话键与桌面一致：`acp:<vendor>:<id>` 或 `tui:<adapter>:<id>`。
 pub(crate) fn validKey(key: &str) -> bool {
+    #[cfg(feature = "localKernel")]
+    if let Some((kernel, id)) = key.strip_prefix("acp:").and_then(|rest| rest.split_once(':'))
+        && super::super::harnessKernels::validKey(kernel)
+    {
+        return coda_local_kernel::acp::generic::validSessionId(id);
+    }
     prefixes.iter().any(|prefix| {
         key.strip_prefix(prefix)
             .is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.contains(char::is_control))

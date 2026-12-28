@@ -291,6 +291,7 @@ pub fn buildNativeLaunchSpec(binary: &Path) -> Result<LaunchSpec, AcpError> {
         "analytics.enabled=false".to_owned(),
     ]);
     Ok(LaunchSpec {
+        cleanEnv: false,
         program: launcher.program,
         args,
         env: vec![("PATH".to_owned(), childPath(binary.parent()))],
@@ -331,6 +332,7 @@ pub fn buildCodaLaunchSpec(
     ]);
     args.extend(catalogArgs);
     Ok(LaunchSpec {
+        cleanEnv: false,
         program: launcher.program,
         args,
         env: vec![

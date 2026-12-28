@@ -22,6 +22,8 @@ pub struct ParsedInitialize {
     pub promptCapabilities: AcpPromptCapabilities,
     pub capabilities: AcpAgentCapabilities,
     pub supportsResume: bool,
+    pub supportsLoad: bool,
+    pub supportsList: bool,
     pub supportsSystemPromptAppend: bool,
 }
 
@@ -123,6 +125,8 @@ pub fn parseInitializeResult(result: &Value) -> ParsedInitialize {
         authMethods,
         promptCapabilities,
         capabilities,
+        supportsLoad: agentCaps.and_then(|c| c.get("loadSession")).and_then(Value::as_bool).unwrap_or(false),
+        supportsList: sessionCaps.and_then(|s| s.get("list")).is_some_and(|v| v.is_object() || v == true),
         supportsResume: sessionCaps.and_then(|s| s.get("resume"))
             .is_some_and(|v| v.is_object() || v == true),
         supportsSystemPromptAppend,

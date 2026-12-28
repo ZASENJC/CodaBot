@@ -42,7 +42,7 @@
 import { computed, ref } from "vue";
 import { IconCheck, IconSearch } from "@tabler/icons-vue";
 import { createChoiceNamer, groupModelChoices, modelIconName, parseModelValue, type ModelBlock, type ModelRow, type ModelSection } from "@coda/contracts/acpModels";
-import type { AcpConfigOption, AcpRouterStatus, AcpVendor } from "@coda/contracts/harnessAcp";
+import type { AcpConfigOption, AcpRouterStatus, LocalAcpVendor } from "@coda/contracts/harnessAcp";
 import { offlineModelTag } from "@coda/contracts/modelCatalog";
 import { scoreModelMatch } from "@/lib/modelSearch";
 import { modelChoices } from "@/stores/settings";
@@ -51,7 +51,7 @@ import modelRow from "../modelRow.vue";
 // 外部内核的模型列表，Harness 与 Science 的弹层共用：先分来源（Coda 账号、自定义供应商、内核自带），来源里再按分组列。
 const props = defineProps<{
   option: AcpConfigOption;
-  vendor: AcpVendor;
+  vendor: LocalAcpVendor;
   router?: AcpRouterStatus;
   /** Codex 自己的账号还没登录：它自带的模型置灰，并给登录入口。 */
   codexLoginNeeded?: boolean;

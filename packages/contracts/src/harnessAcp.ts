@@ -7,10 +7,21 @@ export type { TrajectoryLane };
 export const harnessAcpApiBase = "/api/harness/acp";
 
 /** 外部内核供应商：每个供应商一个后端中枢、一条事件流；所有 `/api/harness/acp/*` 请求用查询参数 `vendor` 选中枢，缺省 `agy`。 */
-export type AcpVendor = "agy" | "dsh" | "codex";
+export const builtinAcpVendors = ["agy", "dsh", "codex"] as const;
+export type AcpVendor = typeof builtinAcpVendors[number];
+export type GenericAcpVendor = `ext-${"local" | "acp"}-${string}`;
+export type LocalAcpVendor = AcpVendor | GenericAcpVendor;
+
+export function isGenericAcpVendor(id: unknown): id is GenericAcpVendor {
+  return typeof id === "string" && /^ext-(?:local|acp)-[a-z][a-z0-9-]{0,47}$/.test(id);
+}
+
+export function isLocalAcpVendor(id: unknown): id is LocalAcpVendor {
+  return builtinAcpVendors.some(vendor => vendor === id) || isGenericAcpVendor(id);
+}
 
 /** 中栏内核：内置 Coda、本机外部内核（`agy` / `dsh` / `codex`，内核标识为 `acp:<供应商>`）、远程 Claude Code / Antigravity 原版 TUI（`tui:claudeCode` / `tui:agy`，设计 harnessTermViewDesign §6.1）。 */
-export type HarnessKernelId = "codacli" | "acp:agy" | "acp:dsh" | "acp:codex" | "tui:claudeCode" | "tui:agy" | "tui:codex";
+export type HarnessKernelId = "codacli" | `acp:${LocalAcpVendor}` | "tui:claudeCode" | "tui:agy" | "tui:codex";
 
 /** 供应商能力：中栏据此显示或隐藏部件（回放、回合中追加输入、模式菜单、计划、提问表单、分叉、额度、认证）。 */
 export type AcpVendorFeatures = {
@@ -155,7 +166,7 @@ export type AcpResourceLink = {
 
 export type AcpStatusResponse = {
   /** 本状态所属的供应商（同一供应商的事件流与状态一一对应）。 */
-  vendor: AcpVendor;
+  vendor: LocalAcpVendor;
   vendorFeatures: AcpVendorFeatures;
   available: boolean;
   /** 供应商可执行文件的路径与版本（两种供应商都填；`agy` 同时保留 `agyPath` / `agyVersion`）。 */

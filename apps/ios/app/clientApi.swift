@@ -129,6 +129,9 @@ struct Endpoint {
     static let desktopWebSearch = Endpoint(method: "GET", path: "/api/desktop/webSearch")
     static let desktopWebSearchSave = Endpoint(method: "POST", path: "/api/desktop/webSearch/save")
     static let desktopWebSearchTest = Endpoint(method: "POST", path: "/api/desktop/webSearch/test")
+    static let harnessAcpRegistry = Endpoint(method: "GET", path: "/api/harness/acp/registry")
+    static let harnessKernelCandidates = Endpoint(method: "GET", path: "/api/harness/kernels/registry")
+    static let harnessKernelChange = Endpoint(method: "POST", path: "/api/harness/kernels/registry")
     static let harnessRelayManageRead = Endpoint(method: "GET", path: "/api/harness/relay/manage")
     static let harnessRelayManageWrite = Endpoint(method: "POST", path: "/api/harness/relay/manage")
     static let harnessRelayPair = Endpoint(method: "POST", path: "/api/harness/relay/pair")
@@ -190,6 +193,32 @@ struct Endpoint {
     static let workspacesLeaseClaim = Endpoint(method: "POST", path: "/api/workspaces/lease/claim")
     static let workspacesLeaseHeartbeat = Endpoint(method: "POST", path: "/api/workspaces/lease/heartbeat")
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
+}
+
+struct AcpRegistryEntry: Codable {
+    var kernel: String
+    var label: String
+    var source: String
+    var program: String
+    var args: [String]
+    var version: String
+    var revision: String
+}
+
+struct AcpRegistry: Codable {
+    var kernels: [AcpRegistryEntry]
+}
+
+struct AcpCandidates: Codable {
+    var candidates: [AcpRegistryEntry]
+    var manifest: String
+}
+
+struct AcpRegistryChange: Codable {
+    var action: String
+    var kernel: String
+    var revision: String
+    var previous: String? = nil
 }
 
 struct ClientLoginProgress: Codable {
