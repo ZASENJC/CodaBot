@@ -338,7 +338,7 @@ watch(() => [data.value.sifengDraft.enabled, data.value.musicDraft.sources?.leng
   if (count && generate && generateMusic && (!currentMusic || !pairMusicModels(generateMusic, currentMusic))) {
     const cover = findSifengPair(generate, music => pairMusicModels(generateMusic, music));
     if (cover) draft.modelId = cover.modelId;
-  } else if (!count && generate) draft.modelId = generate.modelId;
+  } else if (!count && generate && current?.modelId !== generate.modelId) draft.modelId = generate.modelId;
 }, { flush: "sync", immediate: true });
 let musicIdentityRequest: Promise<void> | undefined;
 let musicController: AbortController | undefined;
@@ -662,9 +662,8 @@ async function analyzeVisualForMusic(signal?: AbortSignal, fromStartMusic = fals
     if (!visual?.value || !model?.music || !model.music.operations.includes("generate")) throw new Error("请选择支持生成的音乐模型并连接视觉素材");
     if (!visionModels.value.length) await loadVisionModels();
     signal?.throwIfAborted();
-    const picked = readNodeModelId(data.value.visionModel);
-    const modelId = resolveModelChoice(picked, visionModels.value)?.modelId;
-    if (!modelId) throw new Error(picked && visionModels.value.length ? `视觉理解${offlineModelHint}` : "请选择视觉理解模型");
+    const modelId = readNodeModelId(data.value.visionModel);
+    if (!resolveModelChoice(modelId, visionModels.value)) throw new Error(modelId && visionModels.value.length ? `视觉理解${offlineModelHint}` : "请选择视觉理解模型");
     const key = currentVisionKey.value;
     workspace = files.getWorkspaceFiles();
     const sourceDirectory = currentWorkspaceDirectory();
@@ -857,6 +856,8 @@ function importNetease(value: { text: string }) {
 async function startMusic() {
   if (busy.value || data.value.musicTaskId) throw new Error("请先处理原音乐任务");
   if (data.value.sifengDraft.enabled && data.value.sifengDraft.previous?.japanesePending) throw new Error("日文读音资源尚未就绪，请等待加载完成");
+  // 按编号提交，先取最新目录：用户可能刚换了默认分组。
+  if (!modelsRequest) invalidateNodeModels("media");
   await loadModels();
   if (busy.value || data.value.musicTaskId || disposed) throw new Error("请先处理原音乐任务");
   musicStarting.value = true;

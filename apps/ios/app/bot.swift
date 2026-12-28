@@ -1326,7 +1326,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
     }
 
     override func selectModel(_ id: String) async throws {
-        guard !writingKernel, catalog.contains(where: { $0.modelId == id }) else { return }
+        guard !writingKernel, ModelCatalog.resolve(id, in: catalog) != nil else { return }
         let file = currentFile, context = modelContext
         let bridge = kernel == "codex"
         if bridge && root?.continuity.signedChannel(for: api) != true { throw ServiceError("主工作机未连接") }
@@ -1366,7 +1366,8 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             }
             let models = try await api.models()
             guard context == modelContext, canWrite, !busy else { return }
-            guard let id = wanted.lazy.compactMap({ ModelCatalog.resolve($0, in: models)?.modelId }).first else {
+            // 存回电脑的是原来的编号：换算后的不带分组。
+            guard let id = wanted.first(where: { ModelCatalog.resolve($0, in: models) != nil }) else {
                 missing = true
                 return
             }

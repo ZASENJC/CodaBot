@@ -1335,7 +1335,7 @@ async function generateAiReport() {
     const result = await ai.run(
       {
         model: {
-          modelId: model.modelId,
+          modelId: selectedModelId.value,
           label: model.label,
           providerLabel: model.providerLabel,
           protocol: "openai-completions",

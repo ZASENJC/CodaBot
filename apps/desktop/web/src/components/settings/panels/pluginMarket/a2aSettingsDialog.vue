@@ -109,7 +109,7 @@ async function submit(rotateToken = false) {
     // 只换令牌时不因模型用不了拦住。
     if (enabled.value && !rotateToken && !model) throw new Error("请选择可用的文本模型");
     const { data } = await axios.put("/api/agents/a2a/save", {
-      enabled: enabled.value, directory: directory.value.trim(), modelId: model?.modelId ?? picked,
+      enabled: enabled.value, directory: directory.value.trim(), modelId: picked,
       ...(thinkingLevel.value ? { thinkingLevel: thinkingLevel.value } : {}),
       ...(rotateToken ? { rotateToken: true } : {}),
     }, { headers });

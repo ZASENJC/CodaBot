@@ -557,7 +557,8 @@ export function useNodeAi() {
       if (!selected) throw new Error("所选模型不存在，请重新选择");
       return currentHost().run({
         prompt: input.prompt, systemPrompt: input.systemPrompt, references: input.references,
-        tools: input.tools, onEvent: input.onEvent, target, model: selected,
+        // 这份列表可能是旧的：编号照原样交给宿主，由它按最新目录对回，免得按别的分组计费。
+        tools: input.tools, onEvent: input.onEvent, target, model: { ...selected, modelId },
       }, callSignal);
     };
     if (input.trackTask === false) return runGenerate(requestSignal(input.signal));

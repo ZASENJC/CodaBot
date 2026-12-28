@@ -252,7 +252,7 @@ const running = computed(() => props.busy || props.remoteRunning);
 const modelDisabled = computed(() => props.disabled || voiceActive.value || (compact && running.value));
 const thinkingDisabled = computed(() => (compact ? modelDisabled.value : props.disabled || voiceActive.value));
 function commitThinkingEffort(value: string) {
-  const modelId = selectedModelChoice.value?.modelId ?? readNodeModelId(selectedModel.value);
+  const modelId = readNodeModelId(selectedModel.value);
   if (!modelId) return;
   emit("modelPicked", {
     modelId,

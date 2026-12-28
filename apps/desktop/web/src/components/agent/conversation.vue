@@ -903,7 +903,8 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
             directory,
             ...(goalRequest ? { goal: goalRequest } : {}),
           }),
-        modelId: model?.modelId, thinkingLevel: reasoningEffort.value || undefined, sessionFile: activeSessionFile(), resendFrom,
+        // 发原来的编号，由宿主按最新目录对回：换算后的编号不带分组，默认分组再变就会按别的分组计费。
+        modelId: model && readNodeModelId(selectedModel.value), thinkingLevel: reasoningEffort.value || undefined, sessionFile: activeSessionFile(), resendFrom,
         contextWindow: contextLimit.value, maxOutputTokens: outputLimit.value,
         canvas: canvasContext?.id && canvasDirectory ? { id: canvasContext.id, tools: canvasContext.tools } : undefined,
       }),
@@ -1173,7 +1174,7 @@ async function appendMessage() {
   if (!instance || !draft || !appendable.value || !prompt) return;
   if (draft.attachments.length || draft.mentionedIds.length) return toast.warning("回复进行中只能追加文字，附件请等当前回复结束后发送");
   // 追加排进正在进行的回复，不看页面选的模型：它刚下线也能追加。
-  const modelId = selectedModelChoice.value?.modelId ?? readNodeModelId(selectedModel.value);
+  const modelId = readNodeModelId(selectedModel.value);
   if (!modelId) return toast.warning(modelNotice.value);
   const userMessage = reactive<AgentMessage>({ id: crypto.randomUUID(), role: "user", content: prompt, at: new Date().toISOString() });
   messages.value.push(userMessage);

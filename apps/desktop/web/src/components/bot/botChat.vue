@@ -108,7 +108,7 @@ import { parseBotIntro } from "@coda/bot";
 import { locale } from "@coda/i18n/vue";
 import { readAgentEvents } from "@/components/agent/replyStream";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { magpieDefaultModel, modelChoices, resolveModelChoice } from "@/stores/settings";
+import { magpieDefaultModel, modelChoices, usableModelId } from "@/stores/settings";
 import { hostCapabilities } from "@/lib/host";
 import { isMobile, isRemoteConnection } from "@/lib/platform";
 import { isSpeechSupported } from "@/lib/speechInput";
@@ -207,13 +207,11 @@ const intro = computed<AgentIntro | undefined>(() => {
 const activeSessionModelId = computed(() => {
   const id = session.value?.modelId;
   if (!id) return undefined;
-  if (modelChoices.value.length > 0) {
-    return resolveModelChoice(id, modelChoices.value)?.modelId;
-  }
+  if (modelChoices.value.length > 0) return usableModelId(id);
   return parseCustomModelKey(id)?.providerId === "magpie" && !magpieDefaultModel.value ? undefined : id;
 });
 const modelId = computed(() => activeSessionModelId.value
-  || (botLastModel.value?.modelId ? resolveModelChoice(botLastModel.value.modelId, modelChoices.value)?.modelId : undefined)
+  || usableModelId(botLastModel.value?.modelId)
   || (session.value?.modelId || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
 let seenModified = bot.modified;
 let refreshing = false;

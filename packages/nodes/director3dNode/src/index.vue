@@ -368,7 +368,7 @@ async function generate() {
     if (disposed) return;
     await ai.generate({
       references: mediaReferences,
-      modelId: choice.modelId,
+      modelId: readNodeModelId(model.value),
       systemPrompt: directorPrompt,
       prompt: JSON.stringify({ instruction: requirement, references, selectedPlanId: basePlanId, document: draft.summary() }),
       directory,

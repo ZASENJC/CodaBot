@@ -332,7 +332,8 @@ function pickModel(modelId: string, changes: Partial<Omit<ModelPick, "modelId">>
   if (props.disabled) return;
   const current = effectiveSelectedId.value === modelId;
   const pick: ModelPick = {
-    modelId,
+    // 只调档位或上限时保留原来的编号：换算后的编号不带分组，存回去就丢了主人选的分组。
+    modelId: current ? readNodeModelId(selectedModel.value) : modelId,
     thinkingLevel: current ? reasoningEffort.value : "",
     contextWindow: current ? contextLimit.value : undefined,
     maxOutputTokens: current ? outputLimit.value : undefined,
@@ -412,7 +413,7 @@ function normalizeSelectedModel(items: readonly ResolvedAiModel[]) {
     return;
   }
   const usual = props.fallback && !away(props.fallback.modelId) ? props.fallback : undefined;
-  const next = usual ? resolveModelChoice(usual.modelId, items)?.modelId ?? usual.modelId : items[0]!.modelId;
+  const next = usual ? usual.modelId : items[0]!.modelId;
   displaced = yields ? { wanted: current, effort: reasoningEffort.value, shown: next } : undefined;
   selectedModel.value = next;
   reasoningEffort.value = usual?.thinkingLevel ?? "";

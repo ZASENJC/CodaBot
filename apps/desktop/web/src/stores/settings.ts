@@ -5,7 +5,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { invalidateNodeModels, type NodeModelPricing } from "@coda/nodes-scaffold/nodeAi";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@coda/contracts/canvasShortcuts";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { createModelNamer, groupModels, isModelOffline } from "@coda/contracts/modelCatalog";
+import { createModelNamer, groupModels, isModelOffline, resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@coda/contracts/nodeMenu";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { toast } from "@/components/ui/toast";
@@ -284,7 +284,7 @@ export type ResolvedAiModel = {
   pricing?: ModelPricing;
 };
 
-export { resolveModelChoice } from "@coda/contracts/modelCatalog";
+export { resolveModelChoice };
 
 /** 能不能看图：供应商里标过的按标的算，没标的账号模型都算能。 */
 export const supportsVision = (model: ResolvedAiModel) => model.supportsVision ?? model.vision ?? !model.customProviderId;
@@ -308,6 +308,13 @@ export function modelSourceAway(modelId: string): boolean {
   if (!provider) return false;
   if (provider === "magpie") return !availableModels.value.some(isMagpieCatalogModel);
   return !canRetainCustomModels() || (hostCapabilities.remoteConnection && !availableModels.value.some(isCustomCatalogModel));
+}
+/**
+ * 选过的模型还能用就原样返回它的编号，用不了返回空。发送和保存都用它：换算后的编号不带分组，
+ * 存下来就丢了主人选的分组，默认分组再变时会按别的分组计费。
+ */
+export function usableModelId(modelId?: string): string | undefined {
+  return modelId && resolveModelChoice(modelId, modelChoices.value) ? modelId : undefined;
 }
 /** 所选模型是不是下线了：目录读完整了、来源也在，还是找不到它。 */
 export function isChoiceOffline(modelId: string): boolean {

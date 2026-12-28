@@ -84,7 +84,7 @@ import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import type { AgentConversation } from "@/components/agent/types";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
 import modelSelect from "@/components/modelSelect.vue";
-import { isChoiceOffline, magpieDefaultModel, modelChoices, resolveModelChoice } from "@/stores/settings";
+import { isChoiceOffline, magpieDefaultModel, modelChoices, usableModelId } from "@/stores/settings";
 import { botLastModel, botRequest, describeTimer, errorMessage, loadBots, type BotSchedule, type BotSummary, type BotTimer } from "./botState";
 
 const { bot } = defineProps<{ bot: BotSummary }>();
@@ -94,13 +94,11 @@ const sessionModel = ref<string>();
 const activeSessionModelId = computed(() => {
   const id = sessionModel.value;
   if (!id) return undefined;
-  if (modelChoices.value.length > 0) {
-    return resolveModelChoice(id, modelChoices.value)?.modelId;
-  }
+  if (modelChoices.value.length > 0) return usableModelId(id);
   return parseCustomModelKey(id)?.providerId === "magpie" && !magpieDefaultModel.value ? undefined : id;
 });
 const modelId = computed(() => activeSessionModelId.value
-  || (botLastModel.value?.modelId ? resolveModelChoice(botLastModel.value.modelId, modelChoices.value)?.modelId : undefined)
+  || usableModelId(botLastModel.value?.modelId)
   || (sessionModel.value || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
 type Draft = { id?: string; title: string; prompt: string; modelId: string; enabled: boolean; kind: BotSchedule["kind"]; time: string; at: Date; minutes: number };
 const scheduleKindOptions: readonly SegmentedRadioOption<BotSchedule["kind"]>[] = [
@@ -194,12 +192,8 @@ function onDateTimeBlur(event: Event) {
 
 function edit(timer?: BotTimer) {
   const schedule = timer?.schedule;
-  const rawModel = timer?.modelId ?? modelId.value ?? "";
-  const resolvedModel = rawModel && modelChoices.value.length
-    ? (resolveModelChoice(rawModel, modelChoices.value)?.modelId ?? rawModel)
-    : rawModel;
   draft.value = {
-    id: timer?.id, title: timer?.title ?? "", prompt: timer?.prompt ?? "", modelId: resolvedModel, enabled: timer?.enabled ?? true,
+    id: timer?.id, title: timer?.title ?? "", prompt: timer?.prompt ?? "", modelId: timer?.modelId ?? modelId.value ?? "", enabled: timer?.enabled ?? true,
     kind: schedule?.kind ?? "daily",
     time: schedule?.kind === "daily" ? schedule.time : "09:00",
     at: schedule?.kind === "once" ? new Date(schedule.at) : new Date(Date.now() + 3600000),
