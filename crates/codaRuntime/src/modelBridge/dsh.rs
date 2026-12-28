@@ -676,6 +676,7 @@ pub struct ModelBridge {
     dsh: Arc<Dsh>,
     codex: Arc<Codex>,
     grok: Arc<Codex>,
+    claude: Arc<Codex>,
 }
 
 impl ModelBridge {
@@ -685,12 +686,13 @@ impl ModelBridge {
         Arc::new(Self {
             dsh: Dsh::new(model.clone(), data.to_owned(), server.clone()),
             codex: Codex::new(Kind::Codex, model.clone(), data.to_owned(), server.clone()),
+            claude: Codex::new(Kind::Claude, model.clone(), data.to_owned(), server.clone()),
             grok: Codex::new(Kind::Grok, model, data.to_owned(), server),
         })
     }
 
     fn entrances(&self) -> Vec<Arc<dyn Entrance>> {
-        vec![self.dsh.clone(), self.codex.clone(), self.grok.clone()]
+        vec![self.dsh.clone(), self.codex.clone(), self.grok.clone(), self.claude.clone()]
     }
 
     /// 停监听、吊销全部令牌并取消在途生成。
@@ -698,6 +700,7 @@ impl ModelBridge {
         self.dsh.shutdown();
         self.codex.shutdown();
         self.grok.shutdown();
+        self.claude.shutdown();
     }
 }
 
@@ -731,6 +734,23 @@ impl DshModelHost for ModelBridge {
 }
 
 impl coda_local_kernel::acp::grok::GrokModelHost for ModelBridge {
+    fn issueClaude(&self, ticket: &str, model: &str) -> Result<Zeroizing<String>, String> {
+        self.claude.issueClaude(ticket, model)
+    }
+    fn releaseClaude(&self, token: &str) {
+        self.claude.releaseClaude(token);
+    }
+
+    fn registerClaude(&self, directory: String) -> CodexHostFuture<'_, Result<CodexBridgeTicket, String>> {
+        let claude = self.claude.clone();
+        let entrances = self.entrances();
+        Box::pin(async move { claude.register(directory, entrances).await })
+    }
+
+    fn revokeClaude(&self, ticketId: &str) {
+        self.claude.revoke(ticketId);
+    }
+
     fn registerGrok(&self, directory: String) -> CodexHostFuture<'_, Result<CodexBridgeTicket, String>> {
         let grok = self.grok.clone();
         let entrances = self.entrances();

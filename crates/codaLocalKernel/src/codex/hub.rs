@@ -915,7 +915,7 @@ impl CodexHub {
         };
 
         let cwdPath = directory.map(Path::new);
-        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex) {
+        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex, None) {
             Ok(pair) => pair,
             Err(err) => {
                 if let Some(ticket) = &spec.ticket

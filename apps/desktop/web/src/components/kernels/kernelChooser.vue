@@ -82,7 +82,7 @@ const reach: Partial<Record<HarnessKernelFamily, string>> = {
   claudeCode: "在远程主机上使用",
   codex: "可用 Coda 模型或 ChatGPT 账号",
   dsh: "可用 Coda 模型或自己的密钥",
-  claude: "使用本机 Claude Code 登录和模型",
+  claude: "使用 Claude 原生模型或 Coda 模型",
   grok: "使用 Grok 原生模型或 Coda 模型",
 };
 

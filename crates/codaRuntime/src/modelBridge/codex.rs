@@ -37,6 +37,7 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod messages;
 mod search;
 mod toolGroups;
 use toolGroups::ToolGroups;
@@ -150,7 +151,7 @@ impl Codex {
             return Err("同时运行的模型桥进程过多".to_owned());
         }
         // 取目录前固定登录会话。无清单的本机工程也不能借旧令牌换账号续发。
-        let grokAccount = if self.kind == Kind::Grok {
+        let grokAccount = if matches!(self.kind, Kind::Grok | Kind::Claude) {
             model.account().currentAccount().await.ok().and_then(|view| view.snapshot)
         } else {
             None
@@ -159,7 +160,7 @@ impl Codex {
             .await
             .unwrap_or_else(Computed::unavailable);
         let mut codexCatalog = toCodexCatalog(&computed);
-        if self.kind == Kind::Grok {
+        if matches!(self.kind, Kind::Grok | Kind::Claude) {
             // 模型权威保留 custom: 前缀给本机供应商。冲突的账号条目不能进入启动配置或令牌的允许列表。
             codexCatalog.models.retain(|model| match model.route.as_str() {
                 codaRoute => grokAccount.is_some() && !model.id.starts_with("custom:"),
@@ -173,14 +174,15 @@ impl Codex {
         let port = self.server.listen(entrances).await?;
         let id = Uuid::new_v4().simple().to_string();
         let grant = Grant::new(self.kind, id.clone());
-        let token = self.server.issue(&grant)?;
+        // Claude 工程连接只持有模型目录。每轮 CLI 单独签发与回收。
+        let token = if self.kind == Kind::Claude { zeroize::Zeroizing::new(String::new()) } else { self.server.issue(&grant)? };
         let reg = Arc::new(CodexReg {
             id: id.clone(),
             directory: path,
             detachedId: Uuid::new_v4().to_string(),
             grant,
             grokAccount,
-            grokModels: if self.kind == Kind::Grok {
+            grokModels: if matches!(self.kind, Kind::Grok | Kind::Claude) {
                 codexCatalog.models.iter().map(|model| {
                     (coda_local_kernel::acp::grok::modelKey(model), model.id.clone())
                 }).collect()
@@ -205,6 +207,20 @@ impl Codex {
             token,
             catalog: codexCatalog,
         })
+    }
+
+    pub fn issueClaude(&self, id: &str, model: &str) -> Result<zeroize::Zeroizing<String>, String> {
+        let regs = self.regs.lock();
+        let reg = regs.get(id).filter(|reg| self.kind == Kind::Claude && reg.grokModels.contains_key(model))
+            .ok_or("模型桥登记已失效")?;
+        let mut grant = reg.grant.clone();
+        grant.cancel = reg.grant.cancel.child_token();
+        grant.model = Some(model.to_owned());
+        self.server.issue(&grant)
+    }
+
+    pub fn releaseClaude(&self, token: &str) {
+        self.server.revokeChild(token);
     }
 
     pub fn revoke(&self, id: &str) {
@@ -314,7 +330,11 @@ impl Codex {
             grant,
         } = call;
         match (method, path.strip_prefix(self.kind.prefix()), grant) {
-            (Method::POST, Some("responses"), Some(grant)) => match self.lookup(&grant.owner) {
+            (Method::POST, Some("messages"), Some(grant)) if self.kind == Kind::Claude => match self.lookup(&grant.owner) {
+                Some(reg) => handleResponses(self, reg, grant, body).await,
+                None => errorResponse(StatusCode::UNAUTHORIZED, "AUTH", "令牌无效或已吊销", None),
+            },
+            (Method::POST, Some("responses"), Some(grant)) if self.kind != Kind::Claude => match self.lookup(&grant.owner) {
                 Some(reg) => handleResponses(self, reg, grant, body).await,
                 None => errorResponse(StatusCode::UNAUTHORIZED, "AUTH", "令牌无效或已吊销", None),
             },
@@ -966,7 +986,7 @@ fn buildRequest(
                         result: ToolResult {
                             content,
                             details: Value::Null,
-                            is_error: false,
+                            is_error: item["is_error"] == true,
                         },
                     });
                 }
@@ -1052,6 +1072,7 @@ impl ResponseStream {
 struct SseWriter {
     tx: mpsc::UnboundedSender<StreamItem>,
     stream: ResponseStream,
+    messages: Option<messages::Writer>,
     responseId: String,
     modelName: String,
     customTools: HashSet<String>,
@@ -1072,6 +1093,7 @@ impl SseWriter {
         Self {
             tx,
             stream: ResponseStream::new(),
+            messages: None,
             responseId: format!("resp_{}", Uuid::new_v4().simple()),
             modelName,
             customTools,
@@ -1084,6 +1106,11 @@ impl SseWriter {
     }
 
     fn emit(&mut self, event: &str, payload: Value) -> anyhow::Result<()> {
+        if let Some(messages) = &mut self.messages {
+            let bytes = messages.event(event, &payload);
+            if bytes.is_empty() { return Ok(()); }
+            return self.tx.send(StreamItem::Frame(bytes)).map_err(|_| anyhow::anyhow!("客户端已断开"));
+        }
         let mut frame = Vec::with_capacity(256);
         frame.extend_from_slice(b"event: ");
         frame.extend_from_slice(event.as_bytes());
@@ -1575,16 +1602,26 @@ async fn handleResponses(
         Err(_) => return refuse("", &Failure::invalid("Responses 请求正文不是有效的 JSON")),
     };
     drop(body);
+    let claude = codex.kind == Kind::Claude;
+    let parsed = if claude {
+        match messages::convert(&parsed) {
+            Ok(body) => body,
+            Err(message) => return errorResponse(StatusCode::BAD_REQUEST,"INVALID_REQUEST",message,None),
+        }
+    } else { parsed };
     let modelId = parsed["model"].as_str().map(str::trim).unwrap_or("").to_owned();
     if modelId.is_empty() {
         return refuse("", &Failure::invalid("请求缺少 model 字段"));
     }
 
+    if claude && grant.model.as_deref() != Some(modelId.as_str()) {
+        return errorResponse(StatusCode::FORBIDDEN, "FORBIDDEN", "请求模型与会话选择不一致", None);
+    }
     let model = modelId.clone();
     // Grok 只认识启动时下发的目录键。正文与 SSE 保留同一个键，只有模型绑定使用真实编号。
-    let modelId = if codex.kind == Kind::Grok {
+    let modelId = if matches!(codex.kind, Kind::Grok | Kind::Claude) {
         let Some(id) = reg.grokModels.get(&modelId) else {
-            return refuse("", &Failure::invalid("所选模型不在当前 Grok Build 目录中"));
+            return refuse("", &Failure::invalid("所选模型不在当前内核目录中"));
         };
         id.clone()
     } else {
@@ -1599,10 +1636,11 @@ async fn handleResponses(
         rx: mpsc::UnboundedReceiver<StreamItem>,
         model: String,
         ticker: tokio::time::Interval,
+        claude: bool,
         _guard: DropCancel,
     }
     let ticker = tokio::time::interval_at(tokio::time::Instant::now() + heartbeat, heartbeat);
-    let body = stream::unfold(Out { rx, model, ticker, _guard: guard }, |mut out| async move {
+    let body = stream::unfold(Out { rx, model, ticker, claude, _guard: guard }, |mut out| async move {
         let item = tokio::select! {
             biased;
             item = out.rx.recv() => item?,
@@ -1610,6 +1648,7 @@ async fn handleResponses(
         };
         let bytes = match item {
             StreamItem::Frame(bytes) => bytes,
+            StreamItem::Failed(failure) if out.claude => messages::error(&failure.message),
             StreamItem::Failed(failure) => refusal(&out.model, &failure),
         };
         Some((Ok(bytes), out))
@@ -1666,7 +1705,7 @@ async fn runResponses(
     };
     // 解析完成即释放原始 JSON（可能包含大图与长历史），无需让它跨越整次流式生成。
     drop(body);
-    if codex.kind == Kind::Grok && built.search.is_some() {
+    if matches!(codex.kind, Kind::Grok | Kind::Claude) && built.search.is_some() {
         let _ = tx.send(StreamItem::Failed(Failure::unsupported("Grok Build 请使用内核自身的搜索工具")));
         return;
     }
@@ -1687,6 +1726,9 @@ async fn runResponses(
         built.customTools,
         built.toolOrigins,
     )));
+    if codex.kind == Kind::Claude {
+        writer.lock().messages = Some(messages::Writer::default());
+    }
     let emit = {
         let writer = writer.clone();
         move |delta: ModelDelta| writer.lock().delta(delta)

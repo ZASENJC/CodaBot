@@ -44,7 +44,7 @@ impl Kernels {
             };
             let vendor: Arc<dyn AcpVendor> = match vendor {
                 AcpVendorId::Agy => Arc::new(AgyVendor),
-                AcpVendorId::Claude => Arc::new(coda_local_kernel::acp::claude::ClaudeVendor),
+                AcpVendorId::Claude => Arc::new(coda_local_kernel::acp::claude::ClaudeVendor::new(&root, bridge())),
                 AcpVendorId::Grok => Arc::new(GrokVendor::new(&root, bridge())),
                 AcpVendorId::Dsh => {
                     let vendor = DshVendor::new(root.clone());
@@ -80,6 +80,9 @@ impl Kernels {
     #[cfg(feature = "harness")]
     pub(in crate::routes) async fn shutdownHarness(&self) {
         if let Some(hub) = self.known(AcpVendorId::Grok) {
+            hub.shutdown().await;
+        }
+        if let Some(hub) = self.known(AcpVendorId::Claude) {
             hub.shutdown().await;
         }
         self.registry.shutdown().await;

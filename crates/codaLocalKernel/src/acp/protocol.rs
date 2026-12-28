@@ -92,13 +92,15 @@ impl AcpConnection {
         spec: &LaunchSpec,
         cwd: Option<&Path>,
         vendor: super::AcpVendorId,
+        models: Option<&super::grok::GrokModels>,
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
         let label = vendor.processLabel();
         let (process, mut stdoutRx) =
             if vendor == super::AcpVendorId::Claude {
                 let spec = spec.clone();
+                let host = models.map(|m| m.host.clone());
                 let dir = cwd.map(Path::to_owned);
-                ManagedAcpProcess::adapter(move |rx, tx| super::claude::run(spec, dir, rx, tx))?
+                ManagedAcpProcess::adapter(move |rx, tx| super::claude::run(spec, host, dir, rx, tx))?
             } else {
                 ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?
             };

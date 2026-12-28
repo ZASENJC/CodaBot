@@ -1864,7 +1864,7 @@ export function createAcpSessionStore(options: {
       dropMeter(current.sessionId);
       markDraft(current.sessionId, false);
       selectSession("");
-      await createSession(current.directory || directory, vendor === "grok" && Boolean(current.router));
+      await createSession(current.directory || directory, (vendor === "grok" || vendor === "claude") && Boolean(current.router));
       return;
     }
     await openSession(current.directory || directory, current.sessionId);

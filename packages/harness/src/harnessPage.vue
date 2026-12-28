@@ -1232,6 +1232,9 @@ function kernelWarning(family: HarnessKernelFamily): string {
   if (family === "codex" && codexAuthRequired.value && kernelTarget(family) === "acp:codex") {
     return "尚未登录本机 Codex 账号（也可使用 Coda 模型）";
   }
+  if (family === "claude" && acpStores.claude.status.value?.authState === "authRequired") {
+    return acpStores.claude.activeSession.value?.router ? "" : "尚未登录 Claude Code（也可使用 Coda 模型）";
+  }
   if (family === "grok" && acpStores.grok.status.value?.authState === "authRequired") {
     return acpStores.grok.activeSession.value?.router ? "" : "尚未登录 Grok Build（也可使用 Coda 模型）";
   }
@@ -2162,9 +2165,9 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
   const task = (async () => {
     const candidates = Object.values(store.openSessions);
     const selected = store.activeSession.value;
-    if (store.vendor === "grok" && selected) candidates.unshift(selected);
+    if ((store.vendor === "grok" || store.vendor === "claude") && selected) candidates.unshift(selected);
     // 登录卡完成原生登录时没有选中会话，不能把未发送的 Coda 草稿接到原生入口。
-    const nativeOnly = store.vendor === "grok" && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
+    const nativeOnly = (store.vendor === "grok" || store.vendor === "claude") && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
     const reusable = candidates.find(item =>
       (!nativeOnly || !item.router) && samePath(item.directory, directory) && store.isDraft(item.sessionId)
       && !item.messages.length && !item.running,
@@ -2815,7 +2818,7 @@ watch(
     if (!kernel) return;
     const stillCurrent = () => pendingNewsDraft?.value === draft && !switchingDirectory.value && activeKernel.value === kernel && currentDirectory.value === dir;
     if (isAcpKernel(kernel)) {
-      if (!acpAvail || (acpAuth === "authRequired" && !(kernel === "acp:grok" && acpStores.grok.activeSession.value?.router)) || acpLoading || !acpView) return;
+      if (!acpAvail || (acpAuth === "authRequired" && !((kernel === "acp:grok" || kernel === "acp:claude") && activeAcpStore.value?.activeSession.value?.router)) || acpLoading || !acpView) return;
       if (applyingNewsDraftKey === draftKey) return;
       applyingNewsDraftKey = draftKey;
       try {

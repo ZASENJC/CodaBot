@@ -242,11 +242,11 @@ pub(super) async fn ownerPrompt(
     if let (Some(file), Some((directory, _))) = (request.continueFrom.take(), hub.locate(sessionId)) {
         request.text = handover::attach(control, &directory, &file, &request.text).await?;
     }
-    if matches!(vendor, AcpVendorId::Generic | AcpVendorId::Claude | AcpVendorId::Grok) {
+    if matches!(vendor, AcpVendorId::Generic | AcpVendorId::Grok) {
         return hub.promptSession(sessionId, request).await.map_err(acpFail);
     }
     #[cfg(feature = "harness")]
-    let turn = super::harnessRemote::ownerTurn(control, hub, vendor, sessionId);
+    let turn = (vendor != AcpVendorId::Claude).then(|| super::harnessRemote::ownerTurn(control, hub, vendor, sessionId)).flatten();
     let response = hub.promptSession(sessionId, request).await.map_err(acpFail)?;
     #[cfg(feature = "harness")]
     {

@@ -532,16 +532,6 @@ impl AcpHub {
         let prefix = vendor.id().filePrefix();
         let settings = match botFullAccess {
             Some(fullAccess) => AcpSettings { fullAccess, ..Default::default() },
-            None if vendor.id() == AcpVendorId::Claude => AcpSettings {
-                path: loadSettings(&harnessDir, prefix).path,
-                remoteToolkit: false,
-                workspaceToolkit: false,
-                browserToolkit: false,
-                memoryToolkit: false,
-                sessionToolkit: false,
-                fullAccess: false,
-                ..Default::default()
-            },
             None if vendor.id() == AcpVendorId::Generic => AcpSettings {
                 remoteToolkit: false,
                 workspaceToolkit: false,
@@ -549,6 +539,10 @@ impl AcpHub {
                 memoryToolkit: false,
                 sessionToolkit: false,
                 ..Default::default()
+            },
+            None if vendor.id() == AcpVendorId::Claude => AcpSettings {
+                fullAccess: false,
+                ..loadSettings(&harnessDir, prefix)
             },
             None if vendor.id() == AcpVendorId::Grok => AcpSettings {
                 sessionToolkit: false,
@@ -665,7 +659,8 @@ impl AcpHub {
         if conn.grokCatalog.get().is_some() && let Some(servers) = params["mcpServers"].as_array_mut() {
             // stdio 子进程默认继承环境。工具包只使用各自的授权。
             for server in servers.iter_mut().filter(|server| server["command"].is_string()) {
-                let clear = json!({ "name": "CODA_GROK_BRIDGE_TOKEN", "value": "" });
+                let token = if self.vendor.id() == AcpVendorId::Claude { "ANTHROPIC_AUTH_TOKEN" } else { "CODA_GROK_BRIDGE_TOKEN" };
+                let clear = json!({ "name": token, "value": "" });
                 if let Some(env) = server["env"].as_array_mut() {
                     env.push(clear);
                 } else {
@@ -1037,8 +1032,8 @@ impl AcpHub {
         self: &Arc<Self>,
         patch: AcpSettingsUpdateRequest,
     ) -> Result<AcpStatusResponse, AcpError> {
-        if self.vendor.id() == AcpVendorId::Claude && [patch.remoteToolkit, patch.workspaceToolkit, patch.browserToolkit, patch.memoryToolkit, patch.sessionToolkit, patch.fullAccess, patch.sandbox].contains(&Some(true)) {
-            return Err(self.unsupported("启用工具包或更改执行权限"));
+        if self.vendor.id() == AcpVendorId::Claude && [patch.fullAccess, patch.sandbox].contains(&Some(true)) {
+            return Err(self.unsupported("更改执行权限"));
         }
         let (restart, toolkitChanged) = {
             let mut cur = self.settings.lock();
@@ -1287,7 +1282,12 @@ impl AcpHub {
         let mut spec = self.vendor.launch(&probe, &settings, cwd).await?;
         let catalog = if grokCoda {
             let models = self.vendor.grokModels().ok_or_else(|| self.unsupported("Coda 模型"))?;
-            Some(models.prepare(cwd.ok_or_else(|| self.connectionReset())?, &mut spec).await?)
+            let dir = cwd.ok_or_else(|| self.connectionReset())?;
+            Some(if self.vendor.id() == AcpVendorId::Claude {
+                models.prepareClaude(dir, &mut spec).await?
+            } else {
+                models.prepare(dir, &mut spec).await?
+            })
         } else {
             None
         };
@@ -1299,7 +1299,7 @@ impl AcpHub {
         if !grokCoda && let Some(ticket) = &spec.ticket {
             self.routers.lock().insert(ticket.clone(), RouterEntry::new());
         }
-        let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id()).map_err(|err| {
+        let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id(), self.vendor.grokModels()).map_err(|err| {
             AcpError::unavailable(
                 "ACP_SPAWN_FAILED",
                 format!("启动 {label} 进程失败：{err}"),
@@ -1353,7 +1353,7 @@ impl AcpHub {
         } else {
             None
         };
-        if grokCoda && auth != Some(AcpAuthState::Authenticated) {
+        if grok && grokCoda && auth != Some(AcpAuthState::Authenticated) {
             return Err(AcpError::unavailable("GROK_MODELS_UNAVAILABLE", "Grok Build 未接受 Coda 模型配置，请检查 CLI 版本和模型策略"));
         }
         if cwd.is_some() && auth == Some(AcpAuthState::AuthRequired) {
@@ -2363,8 +2363,8 @@ impl AcpHub {
         request: AcpCreateSessionRequest,
         grokCoda: bool,
     ) -> Result<AcpSessionDetail, AcpError> {
-        if grokCoda && (self.vendor.id() != AcpVendorId::Grok || request.scope != SessionScope::default() || self.bot) {
-            return Err(self.unsupported("使用 Grok Build 的 Coda 模型通道"));
+        if grokCoda && (self.vendor.grokModels().is_none() || request.scope != SessionScope::default() || self.bot) {
+            return Err(self.unsupported("使用 Coda 模型通道"));
         }
         let dir = validateCodingDirectory(&request.directory).map_err(mapDirError)?;
         let dirStr = dir.to_string_lossy().into_owned();
@@ -2377,6 +2377,9 @@ impl AcpHub {
             "cwd": dirStr,
             "mcpServers": mcpServers,
         });
+        if self.vendor.id() == AcpVendorId::Claude && let Some(catalog) = conn.grokCatalog.get() {
+            createParams["modelKeys"] = json!(catalog.keys());
+        }
         self.attachSessionMeta(&mut createParams, &mcpServers, &conn);
         let res = conn
             .request("session/new", createParams, Some(rpcTimeout))
@@ -2446,7 +2449,7 @@ impl AcpHub {
         state.conn = Some(conn.clone());
         state.configOptions = configOptions;
         state.legacyModes = legacyModes;
-        if self.vendor.id() == AcpVendorId::Grok {
+        if self.vendor.grokModels().is_some() {
             state.grokCatalog = conn.grokCatalog.get().cloned();
             if let Some(catalog) = &state.grokCatalog {
                 catalog.project(&mut state.configOptions);
@@ -2454,11 +2457,13 @@ impl AcpHub {
                     .and_then(|o| o.current()).map(|choice| choice.value.clone());
                 if state.grokModel.is_none() {
                     self.revokeGrant(grant);
-                    return Err(AcpError::unavailable("GROK_MODELS_UNAVAILABLE", "Grok Build 未返回可用的 Coda 模型"));
+                    return Err(AcpError::unavailable("GROK_MODELS_UNAVAILABLE", "内核未返回可用的 Coda 模型"));
                 }
             }
-            state.configOptions.push(grok::planOption());
-            state.legacyModes = true;
+            if self.vendor.id() == AcpVendorId::Grok {
+                state.configOptions.push(grok::planOption());
+                state.legacyModes = true;
+            }
         }
         if self.vendor.id() == AcpVendorId::Dsh {
             state.modelPending = true;
@@ -2729,6 +2734,10 @@ impl AcpHub {
             entry.modelAlias = modelAlias;
             entry.preset = entry.keptPreset();
             entry.replaying = !useResume && !fromLog;
+            if self.vendor.id() == AcpVendorId::Claude {
+                entry.grokCatalog = conn.grokCatalog.get().cloned();
+                entry.grokModel.clone_from(&restoreModel);
+            }
             if self.vendor.id() == AcpVendorId::Grok {
                 // current_mode_update 可能先于载入应答，先给它一个可写的模式项。
                 entry.grokCatalog = conn.grokCatalog.get().cloned();
@@ -2753,6 +2762,9 @@ impl AcpHub {
             "cwd": dirStr,
             "mcpServers": mcpServers,
         });
+        if self.vendor.id() == AcpVendorId::Claude && let Some(catalog) = conn.grokCatalog.get() {
+            loadParams["modelKeys"] = json!(catalog.keys());
+        }
         if self.vendor.id() == AcpVendorId::Claude && let Some(state) = self.sessions.lock().get(sessionId) {
             for option in &state.configOptions {
                 if matches!(option.id.as_str(), "claudeChrome" | crate::parts::planOptionId | "reasoning_effort" | "model") {
@@ -2819,7 +2831,7 @@ impl AcpHub {
             let marked = grant.clone().filter(|_| entry.tainted && !tainted);
             entry.tainted |= tainted;
             let replaced = std::mem::replace(&mut entry.toolkitGrant, grant);
-            if self.vendor.id() == AcpVendorId::Grok {
+            if self.vendor.grokModels().is_some() {
                 entry.replaceConfigOptions(configOptions);
             } else if !configOptions.is_empty() {
                 entry.configOptions = configOptions;
@@ -3230,7 +3242,7 @@ impl AcpHub {
                         entry.replaceConfigOptions(returned);
                     }
                     if choosing && entry.confirmedGrokModel().is_none() {
-                        return Err(AcpError::bad("ACP_CONFIG_FAILED", "Grok Build 未选中指定的 Coda 模型"));
+                        return Err(AcpError::bad("ACP_CONFIG_FAILED", "内核未选中指定的 Coda 模型"));
                     }
                     entry.configOptions.clone()
                 }
@@ -3898,7 +3910,7 @@ impl AcpHub {
 
         let grokCoda = conn.grokCatalog.get().is_some();
         if grokCoda && let Some(models) = self.vendor.grokModels() {
-            let (row, selected) = {
+            let (mut row, selected) = {
                 let states = self.sessions.lock();
                 let state = states.get(sessionId).filter(|s| s.boundTo(&conn) && !conn.isClosed())
                     .ok_or_else(|| self.connectionReset())?;
@@ -3909,6 +3921,11 @@ impl AcpHub {
                     .ok_or_else(|| AcpError::conflict("GROK_MODELS_UNAVAILABLE", "原模型已不可用，请重新选择 Coda 模型"))?;
                 (state.summary(), selected.to_owned())
             };
+            if self.vendor.id() == AcpVendorId::Claude && row.title.is_empty()
+                && models.session(sessionId)?.is_none()
+            {
+                row.title = super::prompt::plainTitle(&userMessage.text).chars().take(120).collect();
+            }
             models.remember(row, Some(selected), true)?;
         }
 

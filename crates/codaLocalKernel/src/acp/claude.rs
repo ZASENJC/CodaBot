@@ -18,7 +18,16 @@ use std::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, error::TryRecvError};
 use uuid::Uuid;
 
-pub struct ClaudeVendor;
+pub struct ClaudeVendor {
+    bridge: super::grok::GrokModels,
+}
+impl ClaudeVendor {
+    pub fn new(root: &Path, host: std::sync::Arc<dyn super::grok::GrokModelHost>) -> Self {
+        Self {
+            bridge: super::grok::GrokModels::new(&root.join("claude"), host),
+        }
+    }
+}
 const launchArgs: [&str; 10] = [
     "-p",
     "--verbose",
@@ -133,6 +142,14 @@ impl AcpVendor for ClaudeVendor {
             })
         })
     }
+    fn grokModels(&self) -> Option<&super::grok::GrokModels> {
+        Some(&self.bridge)
+    }
+    fn released(&self, spec: &LaunchSpec) {
+        if let Some(ticket) = &spec.ticket {
+            self.bridge.host.revokeClaude(ticket);
+        }
+    }
     fn configuredPath<'a>(&self, settings: &'a AcpSettings) -> &'a str {
         &settings.path
     }
@@ -175,7 +192,7 @@ fn reply(out: &Output, id: &Value, result: Result<Value, &str>) {
     );
 }
 
-fn project(dir: &Path) -> Option<PathBuf> {
+fn project(dir: &Path, spec: &LaunchSpec) -> Option<PathBuf> {
     let slug: String = dir
         .to_str()?
         .encode_utf16()
@@ -187,17 +204,18 @@ fn project(dir: &Path) -> Option<PathBuf> {
             }
         })
         .collect();
-    let root = std::env::home_dir()?
-        .join(".claude")
-        .join("projects")
-        .join(slug);
+    let home = match spec.env.iter().find(|(k, _)| k == "CLAUDE_CONFIG_DIR") {
+        Some((_, dir)) => PathBuf::from(dir),
+        None => std::env::home_dir()?.join(".claude"),
+    };
+    let root = home.join("projects").join(slug);
     (!root.is_symlink()).then_some(root)
 }
-fn records(dir: &Path, sid: &str) -> Option<impl Iterator<Item = Value>> {
+fn records(dir: &Path, sid: &str, spec: &LaunchSpec) -> Option<impl Iterator<Item = Value>> {
     if Uuid::parse_str(sid).ok()?.to_string() != sid {
         return None;
     }
-    let path = project(dir)?.join(format!("{sid}.jsonl"));
+    let path = project(dir, spec)?.join(format!("{sid}.jsonl"));
     if path.is_symlink() || !path.is_file() {
         return None;
     }
@@ -219,9 +237,9 @@ fn records(dir: &Path, sid: &str) -> Option<impl Iterator<Item = Value>> {
             .filter(move |row| row["sessionId"] == id),
     )
 }
-fn history(dir: &Path) -> Value {
+fn history(dir: &Path, spec: &LaunchSpec) -> Value {
     let mut rows = Vec::new();
-    if let Some(files) = project(dir).and_then(|p| p.read_dir().ok()) {
+    if let Some(files) = project(dir, spec).and_then(|p| p.read_dir().ok()) {
         for file in files.flatten() {
             let path = file.path();
             let Some(sid) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -230,7 +248,7 @@ fn history(dir: &Path) -> Value {
             if path.extension().is_none_or(|e| e != "jsonl") {
                 continue;
             }
-            let Some(first) = records(dir, sid).and_then(|mut r| r.next()) else {
+            let Some(first) = records(dir, sid, spec).and_then(|mut r| r.next()) else {
                 continue;
             };
             let content = &first["message"]["content"];
@@ -316,17 +334,31 @@ fn message(out: &Output, sid: &str, row: &Value, streamed: bool, replay: bool) {
 #[derive(Default)]
 struct Session {
     model: String,
+    keys: Vec<String>,
+    servers: Value,
     effort: String,
     plan: bool,
     chrome: String,
     resume: bool,
     turn: Option<Turn>,
 }
+type Host = std::sync::Arc<dyn super::grok::GrokModelHost>;
+struct Lease {
+    host: Host,
+    token: zeroize::Zeroizing<String>,
+}
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.host.releaseClaude(&self.token);
+    }
+}
 struct Turn {
+    lease: Option<Lease>,
     child: ManagedAcpProcess,
     lines: UnboundedReceiver<String>,
     id: Value,
     streamed: bool,
+    waiting: Option<String>,
     permissions: HashMap<String, (Value, Value, Vec<crate::parts::QuestionMeta>)>,
 }
 const models: [&str; 4] = ["default", "sonnet", "opus", "haiku"];
@@ -334,8 +366,9 @@ const efforts: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
 impl Session {
     fn options(&self) -> Value {
         let select = |id: &str, name: &str, current: &str, choices: &[&str]| json!({"type":"select","id":id,"category":id,"name":name,"currentValue":if current.is_empty(){"default"}else{current},"options":choices.iter().map(|v|json!({"value":v,"name":if *v=="default"{"CLI 默认"}else{v}})).collect::<Vec<_>>()});
+        let keys = self.keys.iter().map(String::as_str).collect::<Vec<_>>();
         json!([
-            select("model", "模型", &self.model, &models),
+            select("model","模型",&self.model,if keys.is_empty(){&models}else{&keys}),
             select("reasoning_effort", "思考强度", &self.effort, &efforts),
             crate::parts::collaborationOption(self.plan.then_some("plan")),
             {
@@ -352,6 +385,7 @@ impl Session {
     fn start(
         &mut self,
         spec: &LaunchSpec,
+        host: Option<&Host>,
         dir: &Path,
         sid: &str,
         id: &Value,
@@ -375,7 +409,7 @@ impl Session {
             "off" => args.push("--no-chrome".into()),
             _ => {}
         }
-        let exists = records(dir, sid).is_some();
+        let exists = records(dir, sid, spec).is_some();
         if self.resume && !exists {
             return Err("未找到属于当前工程的 Claude Code 历史");
         }
@@ -398,15 +432,35 @@ impl Session {
                 _ => Err("Claude Code 不支持该附件"),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mut env = spec.env.clone();
+        let lease = if let Some(ticket) = spec.ticket.as_deref() {
+            let host = host.ok_or("Coda 模型桥不可用")?.clone();
+            let token = host
+                .issueClaude(ticket, &self.model)
+                .map_err(|_| "Coda 模型授权已失效")?;
+            env.push(("ANTHROPIC_AUTH_TOKEN".into(), token.to_string()));
+            Some(Lease { host, token })
+        } else {
+            None
+        };
         let (child, lines) =
-            ManagedAcpProcess::spawn(&spec.program, &args, &spec.env, Some(dir), spec.cleanEnv)
+            ManagedAcpProcess::spawn(&spec.program, &args, &env, Some(dir), spec.cleanEnv)
                 .map_err(|_| "无法启动 Claude Code")?;
-        child.sendLine(json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null,"session_id":sid}).to_string())?;
+        let prompt=json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null,"session_id":sid}).to_string();
+        let waiting = if self.servers.as_object().is_some_and(|m| !m.is_empty()) {
+            child.sendLine(json!({"type":"control_request","request_id":"servers","request":{"subtype":"mcp_set_servers","servers":self.servers}}).to_string())?;
+            Some(prompt)
+        } else {
+            child.sendLine(prompt)?;
+            None
+        };
         self.turn = Some(Turn {
+            lease,
             child,
             lines,
             id: id.clone(),
             streamed: false,
+            waiting,
             permissions: HashMap::new(),
         });
         Ok(())
@@ -434,6 +488,21 @@ impl Turn {
                 continue;
             };
             match row["type"].as_str() {
+                Some("control_response") if row["response"]["request_id"] == "servers" => {
+                    let response = &row["response"];
+                    if response["subtype"] != "success"
+                        || response["response"]["errors"]
+                            .as_object()
+                            .is_some_and(|errors| !errors.is_empty())
+                    {
+                        return Some(Err("Claude Code 未能加载 Coda 工具包"));
+                    }
+                    if let Some(prompt) = self.waiting.take()
+                        && self.child.sendLine(prompt).is_err()
+                    {
+                        return Some(Err("Claude Code 输入已关闭"));
+                    }
+                }
                 Some("control_request") => {
                     let r = &row["request"];
                     if r["subtype"] != "can_use_tool"
@@ -511,6 +580,7 @@ impl Turn {
 }
 
 struct Bridge {
+    host: Option<Host>,
     spec: LaunchSpec,
     dir: Option<PathBuf>,
     sessions: HashMap<String, Session>,
@@ -577,7 +647,7 @@ impl Bridge {
         }
         if method == "session/list" {
             let dir = Path::new(p["cwd"].as_str().ok_or("缺少工程目录")?);
-            return Ok(Some(history(dir)));
+            return Ok(Some(history(dir, &self.spec)));
         }
         let dir = self.dir.as_deref().ok_or("缺少工作区")?;
         let sid = p["sessionId"].as_str().unwrap_or_default();
@@ -590,7 +660,9 @@ impl Bridge {
                 if self.sessions.get(sid).is_some_and(|s| s.turn.is_some()) {
                     return Err("会话正在运行");
                 }
-                for row in records(dir, sid).ok_or("未找到当前工程的 Claude Code 会话")? {
+                for row in
+                    records(dir, sid, &self.spec).ok_or("未找到当前工程的 Claude Code 会话")?
+                {
                     message(&self.out, sid, &row, false, true)
                 }
                 sid.to_owned()
@@ -603,16 +675,45 @@ impl Bridge {
             if resume {
                 let previous = &p["previous"];
                 session.plan = previous[crate::parts::planOptionId] == "plan";
-                if let Some(value @ ("on" | "off" | "default")) = previous["claudeChrome"].as_str() {
+                if let Some(value @ ("on" | "off" | "default")) = previous["claudeChrome"].as_str()
+                {
                     session.chrome = value.into();
                 }
-                if let Some(value) = previous["reasoning_effort"].as_str().filter(|v| efforts.contains(v)) {
+                if let Some(value) = previous["reasoning_effort"]
+                    .as_str()
+                    .filter(|v| efforts.contains(v))
+                {
                     session.effort = value.into();
                 }
                 if let Some(value) = previous["model"].as_str().filter(|v| models.contains(v)) {
                     session.model = value.into();
                 }
             }
+            session.keys = p["modelKeys"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            if self.spec.ticket.is_some() {
+                session.model = session.keys.first().ok_or("Coda 模型目录为空")?.clone();
+            }
+            let mut servers = serde_json::Map::new();
+            for item in p["mcpServers"].as_array().into_iter().flatten() {
+                let name = item["name"].as_str().ok_or("工具包缺少名称")?;
+                let mut env = serde_json::Map::new();
+                for var in item["env"].as_array().into_iter().flatten() {
+                    env.insert(
+                        var["name"].as_str().ok_or("工具包环境无效")?.to_owned(),
+                        var["value"].clone(),
+                    );
+                }
+                servers.insert(
+                    name.to_owned(),
+                    json!({"type":"stdio","command":item["command"],"args":item["args"],"env":env}),
+                );
+            }
+            session.servers = Value::Object(servers);
             return Ok(Some(
                 json!({"sessionId":key,"configOptions":session.options()}),
             ));
@@ -624,11 +725,12 @@ impl Bridge {
         let s = self.sessions.get_mut(sid).ok_or("会话尚未载入")?;
         match method {
             "session/prompt" => {
-                s.start(&self.spec, dir, sid, id, p)?;
+                s.start(&self.spec, self.host.as_ref(), dir, sid, id, p)?;
                 Ok(None)
             }
             "session/cancel" => {
-                if let Some(turn) = s.turn.take() {
+                if let Some(mut turn) = s.turn.take() {
+                    turn.lease.take();
                     turn.child.shutdown();
                     reply(&self.out, &turn.id, Ok(json!({"stopReason":"cancelled"})));
                 }
@@ -637,7 +739,12 @@ impl Bridge {
             "session/set_config_option" => {
                 let v = p["value"].as_str().ok_or("无效选项")?;
                 match p["configId"].as_str() {
-                    Some("model") if models.contains(&v) => s.model = v.into(),
+                    Some("model")
+                        if (s.keys.is_empty() && models.contains(&v))
+                            || s.keys.iter().any(|key| key == v) =>
+                    {
+                        s.model = v.into()
+                    }
                     Some("reasoning_effort") if efforts.contains(&v) => s.effort = v.into(),
                     Some(crate::parts::planOptionId) if matches!(v, "default" | "plan") => {
                         s.plan = v == "plan";
@@ -653,8 +760,15 @@ impl Bridge {
         }
     }
 }
-pub(super) fn run(spec: LaunchSpec, dir: Option<PathBuf>, rx: Receiver<String>, out: Output) {
+pub(super) fn run(
+    spec: LaunchSpec,
+    host: Option<Host>,
+    dir: Option<PathBuf>,
+    rx: Receiver<String>,
+    out: Output,
+) {
     let mut bridge = Bridge {
+        host,
         spec,
         dir,
         sessions: HashMap::new(),
@@ -665,6 +779,7 @@ pub(super) fn run(spec: LaunchSpec, dir: Option<PathBuf>, rx: Receiver<String>, 
         for (sid, s) in &mut bridge.sessions {
             if let Some(turn) = s.turn.as_mut() {
                 if let Some(result) = turn.poll(&bridge.out, sid) {
+                    turn.lease.take();
                     turn.child.shutdown();
                     s.resume |= result.is_ok();
                     reply(&bridge.out, &turn.id, result);

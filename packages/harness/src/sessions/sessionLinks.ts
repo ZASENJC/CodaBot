@@ -22,7 +22,7 @@ const outdated = new Set<string>();
 
 export function sessionKernel(key: string): SessionPeer["kernel"] | undefined {
   const vendor = parseAcpFileKey(key)?.vendor;
-  return vendor === "claude" || vendor === "grok" || isGenericAcpVendor(vendor) ? undefined : vendor ?? parseTuiFileKey(key)?.adapter;
+  return vendor === "grok" || isGenericAcpVendor(vendor) ? undefined : vendor ?? parseTuiFileKey(key)?.adapter;
 }
 export const peerTitle = (peer: SessionPeer) => peer.title || "未命名对话";
 /** 内核与所在工程，远程会话写主机。 */

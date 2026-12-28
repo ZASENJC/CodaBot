@@ -30,7 +30,11 @@ use std::{
 use uuid::Uuid;
 
 const kernelPrefix: &str = "acp:";
-const vendors: [AcpVendorId; 3] = [AcpVendorId::Codex, AcpVendorId::Dsh, AcpVendorId::Agy];
+const vendors: [AcpVendorId; 4] = [AcpVendorId::Codex, AcpVendorId::Dsh, AcpVendorId::Agy, AcpVendorId::Claude];
+
+fn localVendor(key: &str) -> Option<AcpVendorId> {
+    vendors.into_iter().find(|vendor| vendor.asStr() == key)
+}
 /// 每个工程、每个内核最多列出多少个会话。
 const listLimit: usize = 60;
 /// 没有收到结束的消息时，隔这么久核对一次还在不在跑。
@@ -95,7 +99,7 @@ pub(super) fn kernelHub(control: &Control, vendor: AcpVendorId) -> &KernelHub {
 
 /// 会话键里的内核名 → 显示名。
 pub(super) fn kernelName(kernel: &str) -> &'static str {
-    match AcpVendorId::parse(kernel) {
+    match localVendor(kernel) {
         Some(vendor) => vendor.displayName(),
         None => Adapter::ClaudeCode.label(),
     }
@@ -167,6 +171,9 @@ pub(super) async fn list(control: &Control, directory: &str, project: &str) -> V
     let hidden = harnessArchive::listed(&table, directory);
     let mut lines = Vec::new();
     for vendor in vendors {
+        if vendor == AcpVendorId::Claude && harnessAcp::requireReviewed(control, directory).is_err() {
+            continue;
+        }
         let hub = kernelHub(control, vendor);
         if !hub.status(false).await.available {
             continue;
@@ -234,7 +241,7 @@ pub(super) async fn find(control: &Control, key: &str, hint: &str) -> Result<Fou
     let home = |directory: &str| projects.iter().find(|(known, _)| sameDir(known, directory));
     let found = match key.strip_prefix(kernelPrefix).and_then(|rest| rest.split_once(':')) {
         Some((vendor, id)) => {
-            let vendor = AcpVendorId::parse(vendor).ok_or_else(gone)?;
+            let vendor = localVendor(vendor).ok_or_else(gone)?;
             let hub = kernelHub(control, vendor);
             let peer = match hub.locate(id) {
                 Some((_, scope)) if scope.isScience() => return Err(gone()),
@@ -245,7 +252,7 @@ pub(super) async fn find(control: &Control, key: &str, hint: &str) -> Result<Fou
                 }
                 // 工作流的子会话不在列表里，工程由调用方给出。
                 None if hub.isStep(id) => home(hint).map(|(directory, project)| kernelPeer(vendor, id, "", (directory, project))),
-                None => unopened(hub, vendor, id, &projects).await,
+                None => unopened(control, hub, vendor, id, &projects).await,
             };
             let station = Station::Kernel { hub: hub.clone(), vendor, id: id.to_owned() };
             Found { peer: peer.ok_or_else(gone)?, station, run: None }
@@ -258,6 +265,9 @@ pub(super) async fn find(control: &Control, key: &str, hint: &str) -> Result<Fou
             terminal(&remote, session, (directory, project)).await.ok_or_else(gone)?
         }
     };
+    if found.peer.kernel == "claude" && harnessAcp::requireReviewed(control, &found.peer.directory).is_err() {
+        return Err("工程有未审阅的远端改动".to_owned());
+    }
     let table = harnessArchive::read(control).unwrap_or_default();
     if harnessArchive::listed(&table, &found.peer.directory).iter().any(|item| item == key) {
         return Err("这个会话已归档，请主人先恢复".to_owned());
@@ -272,8 +282,11 @@ pub(super) fn child(hub: &KernelHub, vendor: AcpVendorId, id: &str, title: &str,
 }
 
 /// 没有打开的会话不知道在哪个工程，逐个工程找。
-async fn unopened(hub: &KernelHub, vendor: AcpVendorId, id: &str, projects: &[(String, String)]) -> Option<Peer> {
+async fn unopened(control: &Control, hub: &KernelHub, vendor: AcpVendorId, id: &str, projects: &[(String, String)]) -> Option<Peer> {
     for (directory, project) in projects {
+        if vendor == AcpVendorId::Claude && harnessAcp::requireReviewed(control, directory).is_err() {
+            continue;
+        }
         let request = AcpListSessionsRequest { directory: directory.clone(), limit: None };
         let Ok(list) = hub.listSessions(request).await else {
             continue;
@@ -288,7 +301,7 @@ async fn unopened(hub: &KernelHub, vendor: AcpVendorId, id: &str, projects: &[(S
 /// 会话键里的本机内核与编号；远端终端的为空。
 fn kernelId(key: &str) -> Option<(AcpVendorId, &str)> {
     let (vendor, id) = key.strip_prefix(kernelPrefix)?.split_once(':')?;
-    Some((AcpVendorId::parse(vendor)?, id))
+    Some((localVendor(vendor)?, id))
 }
 
 /// 应用重启后这个会话换成哪个键，不变时为空。

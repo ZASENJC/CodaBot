@@ -16,11 +16,15 @@
 
 ## 本机 Claude Code
 
-在电脑安装官方 Claude Code CLI，在终端运行 `claude auth login`。Harness 选择「Claude Code（本机）」或指定可执行文件绝对路径。接力设备通过电脑执行，远程 SSH 入口仍用 `tui:claudeCode`。
+桌面和 iOS 接力可在新建时选择原生或 Coda 模型。Coda 通道无需 Claude 原生登录，按工程隔离 CLI 配置与历史，重新打开时恢复来源和模型。原模型不可用时须重新选择。宿主[转换 Messages 流](../crates/codaRuntime/src/modelBridge/codex/messages.rs)，复用账号快照、模型目录和工具映射。Claude Code 只接收回环地址、短期令牌和目录键。
 
-[专用 Rust 适配器](../crates/codaLocalKernel/src/acp/claude.rs)以 `acp:claude` 接入会话中枢。工程连接负责转换双向 stream-json，每轮启动受管进程，首次指定 UUID，后续用原生历史续接。仅加载默认配置目录下、工程目录和会话编号相符的主会话 JSONL。CLI 接管登录、模型访问与工具执行。登录状态不代表账号有可用额度。
+两个通道按设置注入远程、协作空间、受控浏览器、工程记忆和会话互通。收到其他会话的消息后需主人点击投递，不作为工作流步骤。Rust 经 stdin 的 `mcp_set_servers` 传入会话授权，确认后才发送提示词。受控浏览器默认关闭。工具包可用性取决于相应宿主模块。
 
-适配正文、思考、图片、文件引用、工具结果、逐次授权、提问、取消和用量。模型、思考强度（含 xhigh 和 max）、计划模式与 Claude in Chrome 在下轮生效。Chrome 默认跟随 CLI，也可在会话中明确开关。计划模式使用原生 `--permission-mode plan`。支持范围取决于 CLI、扩展和账号。工具结果中的文字与内嵌截图沿用 ACP 工具卡。暂不接入 Coda 模型桥、工具包、完全访问、联调、会话互通、Bot 或 Science。
+在电脑安装官方 Claude Code CLI，原生通道在终端运行 `claude auth login`。Harness 选择「Claude Code（本机）」或指定可执行文件绝对路径。接力设备通过电脑执行，远程 SSH 入口仍用 `tui:claudeCode`。
+
+[专用 Rust 适配器](../crates/codaLocalKernel/src/acp/claude.rs)以 `acp:claude` 接入会话中枢。工程连接负责转换双向 stream-json，每轮启动受管进程，首次指定 UUID，后续用原生历史续接。只加载所选通道内、工程目录和会话编号相符的主会话 JSONL。CLI 接管登录、模型访问与工具执行。登录状态不代表账号有可用额度。
+
+适配正文、思考、图片、文件引用、工具结果、逐次授权、提问、取消和用量。模型、思考强度（含 xhigh 和 max）、计划模式与 Claude in Chrome 在下轮生效。Chrome 默认跟随 CLI，也可在会话中明确开关。计划模式使用原生 `--permission-mode plan`。支持范围取决于 CLI、扩展和账号。工具结果中的文字与内嵌截图沿用 ACP 工具卡。暂不接入完全访问、联调、Bot 或 Science。
 
 ## 原生工具结果
 
