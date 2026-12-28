@@ -119,6 +119,7 @@ export function describeKernel(item: KernelInfo): string {
   }
   if (job?.phase === "failed") return job.error ?? "操作失败";
   if (job?.phase === "completed" && job.note) return job.note;
+  if (item.kernel === "claude") return item.error || (item.available ? "在终端运行 claude update 更新" : "请安装 Claude Code CLI");
   if (item.kernel === "grok") {
     return item.error || (item.available ? "由 Grok Build CLI 管理，可在终端运行 grok update" : "请安装 Grok Build CLI");
   }
@@ -133,7 +134,7 @@ export function describeKernel(item: KernelInfo): string {
 }
 
 export function installAction(item: KernelInfo): "安装" | "更新" | "" {
-  if (item.kernel === "grok") return "";
+  if (item.kernel === "grok" || item.kernel === "claude") return "";
   if (!item.path) return "安装";
   // dsh 总能改用 Coda 新装的一份，来源不明也可以处理。
   if (item.updateAvailable && (item.kernel === "dsh" || item.source?.kind !== "unknown")) return "更新";

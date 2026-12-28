@@ -1,5 +1,7 @@
 # 共享契约
 
+Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分开。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
+
 `@coda/contracts` 提供前后端共用的类型、工程清单解析和相关数据处理工具。
 
 ## 公开入口

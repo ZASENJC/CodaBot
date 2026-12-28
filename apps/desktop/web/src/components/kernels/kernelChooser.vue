@@ -33,7 +33,7 @@
             compactTouch
             @click="installing = row.info">{{ row.action }}</actionButton>
           <actionButton v-if="row.ready" variant="ink" size="medium" compactTouch @click="emit('pick', row.id)">使用</actionButton>
-          <actionButton v-else-if="row.id === 'grok'" variant="secondary" size="medium" compactTouch @click="emit('pick', row.id)">指定路径</actionButton>
+          <actionButton v-else-if="row.id === 'grok' || row.id === 'claude'" variant="secondary" size="medium" compactTouch @click="emit('pick', row.id)">指定路径</actionButton>
           <actionButton v-else-if="row.id === 'claudeCode'" variant="secondary" size="medium" compactTouch @click="emit('connect')">连接主机</actionButton>
         </template>
       </li>
@@ -82,6 +82,7 @@ const reach: Partial<Record<HarnessKernelFamily, string>> = {
   claudeCode: "在远程主机上使用",
   codex: "可用 Coda 模型或 ChatGPT 账号",
   dsh: "可用 Coda 模型或自己的密钥",
+  claude: "使用本机 Claude Code 登录和模型",
   grok: "使用 Grok 原生模型或 Coda 模型",
 };
 
@@ -99,7 +100,7 @@ const rows = computed(() => props.families.map(id => {
   let desc = host && !local ? `在 ${host} 上使用` : registered?.error || reach[id] || "本机 ACP";
   // 安装进度、失败原因与版本不支持优先；没装时说明装了能用什么。
   if (info && (isRunning(info) || isFailed(info))) desc = describeKernel(info);
-  else if (id === "grok" && info && !local) desc = describeKernel(info);
+  else if ((id === "grok" || id === "claude") && info && !local) desc = describeKernel(info);
   else if (info && !local && !host) desc = info.path ? describeKernel(info) : `未安装，${reach[id]}`;
   return {
     id,

@@ -14,6 +14,14 @@
 
 桌面 Bot 复用 Rust 连接适配，独立执行边界见[单聊本地内核](./botLocalKernelsDesign.md)。本文的工程会话、权限预设与顶栏行为只适用于 Harness，Science 单聊的界面与工具见[外部内核设计 §6](./externalKernelDesign.md#6-science)。
 
+## 本机 Claude Code
+
+在电脑安装官方 Claude Code CLI，在终端运行 `claude auth login`。Harness 选择「Claude Code（本机）」或指定可执行文件绝对路径。接力设备通过电脑执行，远程 SSH 入口仍用 `tui:claudeCode`。
+
+[专用 Rust 适配器](../crates/codaLocalKernel/src/acp/claude.rs)以 `acp:claude` 接入会话中枢。工程连接负责转换双向 stream-json，每轮启动受管进程，首次指定 UUID，后续用原生历史续接。仅加载默认配置目录下、工程目录和会话编号相符的主会话 JSONL。CLI 接管登录、模型访问与工具执行。登录状态不代表账号有可用额度。
+
+适配正文、思考、图片、文件引用、工具结果、逐次授权、提问、取消和用量。模型别名与思考强度在下一轮生效，支持范围取决于 CLI 和账号。暂不接入 Coda 模型桥、工具包、完全访问、联调、会话互通、Bot 或 Science。
+
 ## Grok Build
 
 [专用 Rust 适配器](../crates/codaLocalKernel/src/acp/grok.rs)使用内核标识 `acp:grok`。本机安装官方 Grok Build CLI 后，在 Harness 内核选择页选「Grok Build」。未检测到时选「指定路径」，填写 `grok` 可执行文件的绝对路径。更新由 CLI 的 `grok update` 负责。适用范围见[内核规则](./rules/harness.md#grok-build)。

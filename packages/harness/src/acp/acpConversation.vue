@@ -57,6 +57,7 @@
           </div>
 
           <p v-if="isGrok" class="acpCardDesc">也可以在终端运行 <code>grok login</code>，完成后刷新状态。</p>
+          <p v-else-if="isClaude" class="acpCardDesc">请在终端运行 <code>claude auth login</code>，完成后刷新状态。</p>
           <p v-else-if="isGeneric && !primaryOauthMethod" class="acpCardDesc">请在终端完成 {{ vendorLabel }} 登录，再刷新状态。</p>
           <div class="acpAuthPrimaryList">
             <actionButton
@@ -127,7 +128,7 @@
           @login="onAuthenticate('chatgpt')"
           @openSettings="onOpenSettings"
           @recheck="recheckModels" />
-        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked && !isGrok" class="acpPermissions">
+        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked && !isGrok && !isClaude" class="acpPermissions">
           <actionButton
             variant="ghost"
             size="small"
@@ -424,23 +425,23 @@
                       <dropdownItem v-if="!isGeneric" command="binaryPath" :icon="IconTerminal2">
                         <span class="harnessPlusItemLabel">设置 {{ binaryName }} 路径</span>
                       </dropdownItem>
-                      <dropdownItem v-if="!isGeneric" command="remoteToolkit" :icon="IconServer">
+                      <dropdownItem v-if="!isGeneric && !isClaude" command="remoteToolkit" :icon="IconServer">
                         <span class="harnessPlusItemLabel">远程 VPS 工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ status?.remoteToolkit ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem v-if="!isGeneric" command="workspaceToolkit" :icon="IconUsersGroup">
+                      <dropdownItem v-if="!isGeneric && !isClaude" command="workspaceToolkit" :icon="IconUsersGroup">
                         <span class="harnessPlusItemLabel">协作空间工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ status?.workspaceToolkit ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem v-if="!isGeneric" command="browserToolkit" :icon="IconBrowser">
+                      <dropdownItem v-if="!isGeneric && !isClaude" command="browserToolkit" :icon="IconBrowser">
                         <span class="harnessPlusItemLabel">受控浏览器工具包</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.browserToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem v-if="!isGeneric" command="memoryToolkit" :icon="IconBrain">
+                      <dropdownItem v-if="!isGeneric && !isClaude" command="memoryToolkit" :icon="IconBrain">
                         <span class="harnessPlusItemLabel">工程记忆</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.memoryToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem v-if="!isGeneric && !isGrok" command="sessionToolkit" :icon="IconMessages">
+                      <dropdownItem v-if="!isGeneric && !isGrok && !isClaude" command="sessionToolkit" :icon="IconMessages">
                         <span class="harnessPlusItemLabel">会话互通</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.sessionToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
@@ -687,7 +688,7 @@
                   <icon-shield-lock :size="18" aria-hidden="true" />
                 </span>
                 <popoverPanel
-                  v-else-if="!isGrok"
+                  v-else-if="!isGrok && !isClaude"
                   v-model:visible="modePopOpen"
                   trigger="click"
                   placement="top-end"
@@ -1055,6 +1056,7 @@ const stepAsks = useStepAsks();
 // 供应商的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
 const isGeneric = computed(() => props.store.vendor.startsWith("ext-"));
 const isAgy = computed(() => props.store.vendor === "agy");
+const isClaude = computed(() => props.store.vendor === "claude");
 const isGrok = computed(() => props.store.vendor === "grok");
 const isDsh = computed(() => props.store.vendor === "dsh");
 function switchRemote() {

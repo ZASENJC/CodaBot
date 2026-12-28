@@ -90,10 +90,10 @@ struct HarnessRelay {
 /// 工程会话的内核（HD-D4）：电脑上的本机内核，以及在远程主机终端里运行的 TUI（HD2）。
 /// `coda` 只用来列出以前的会话，能查看和整理，不能再选（externalKernelDesign §4.1）。
 enum HarnessKernel: String, CaseIterable {
-    case coda, agy, dsh, codex, grok, claudeCode, tuiCodex, tuiAgy
+    case coda, agy, dsh, codex, grok, claude, claudeCode, tuiCodex, tuiAgy
 
     static let science: [HarnessKernel] = [.agy, .dsh, .codex]
-    static let local = science + [.grok]
+    static let local = science + [.grok, .claude]
     static let remote: [HarnessKernel] = [.claudeCode, .tuiCodex, .tuiAgy]
     var isRemote: Bool { Self.remote.contains(self) }
     /// 接力请求里的 `vendor`：远程 TUI 统一为 `tui`。
@@ -115,7 +115,7 @@ enum HarnessKernel: String, CaseIterable {
         case .dsh: "DeepSeek Harness"
         case .grok: "Grok Build"
         case .codex, .tuiCodex: "Codex"
-        case .claudeCode: "Claude Code"
+        case .claude, .claudeCode: "Claude Code"
         }
     }
 
@@ -126,7 +126,7 @@ enum HarnessKernel: String, CaseIterable {
         case .dsh: "modelDeepseek"
         case .grok: "modelGrok"
         case .codex, .tuiCodex: "kernelCodex"
-        case .claudeCode: "kernelClaudeCode"
+        case .claude, .claudeCode: "kernelClaudeCode"
         }
     }
 
@@ -1043,7 +1043,7 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         case .coda:
             title = "移除历史对话"
             message = "确定要移除历史对话「\(row.text("title", "未命名对话"))」吗？此操作不可撤销。"
-        case .agy, .dsh, .codex, .grok:
+        case .agy, .dsh, .codex, .grok, .claude:
             title = "移除会话"
             message = "是否移除会话？"
         default:

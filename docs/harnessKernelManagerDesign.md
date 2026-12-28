@@ -1,7 +1,7 @@
 # Coda Harness 本机内核管理设计（KM0–KM4）
 
 > 状态：KM0–KM3 已实现（2026-12-25，Linux 实测）；KM4 的 macOS、Windows 实机验收待做。
-> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
+> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code) 与[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
 > 相关：[Codex](./harnessCodexDesign.md)、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[外部内核规则](./rules/harness.md)。
 
 ## 1. 目标

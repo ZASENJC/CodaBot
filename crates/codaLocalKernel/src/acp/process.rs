@@ -87,14 +87,39 @@ pub fn runQuickCommandEnv(
     captureCommand(binary, args, env, timeout, 64 * 1024)
 }
 
-/// 同 [`runQuickCommandEnv`]，标准输出最多收 `limit` 字节。
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+fn cleanEnvironment(cmd: &mut Command) {
+    cmd.env_clear();
+    for name in [
+        "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
+        "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DISPLAY",
+        "WAYLAND_DISPLAY", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+        "PROGRAMDATA", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+}
+
 pub fn captureCommand(
     binary: &Path,
     args: &[&str],
     env: &[(String, String)],
     timeout: Duration,
     limit: u64,
+) -> io::Result<QuickOutput> {
+    captureWithEnvironment(binary, args, env, timeout, limit, false)
+}
+
+/// 同 [`runQuickCommandEnv`]，标准输出最多收 `limit` 字节。
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub(super) fn captureWithEnvironment(
+    binary: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+    timeout: Duration,
+    limit: u64,
+    clean: bool,
 ) -> io::Result<QuickOutput> {
     if kernelHeld(binary) || args.first().is_some_and(|first| kernelHeld(Path::new(first))) {
         return Err(io::Error::new(io::ErrorKind::ResourceBusy, "内核正在更新，请稍后再试"));
@@ -103,6 +128,9 @@ pub fn captureCommand(
     let (errRead, errWrite) = io::pipe()?;
     let mut owned = {
         let mut cmd = Command::new(binary);
+        if clean {
+            cleanEnvironment(&mut cmd);
+        }
         cmd.args(args)
             .env("PATH", augmentedPathEnv())
             .envs(env.iter().map(|(key, value)| (key, value)))
@@ -163,12 +191,13 @@ pub fn captureCommand(
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-pub fn captureCommand(
+pub(super) fn captureWithEnvironment(
     _binary: &Path,
     _args: &[&str],
     _env: &[(String, String)],
     _timeout: Duration,
     _limit: u64,
+    _clean: bool,
 ) -> io::Result<QuickOutput> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -337,6 +366,24 @@ pub struct ManagedAcpProcess {
 }
 
 impl ManagedAcpProcess {
+    pub(super) fn adapter(
+        worker: impl FnOnce(std::sync::mpsc::Receiver<String>, mpsc::UnboundedSender<String>) + Send + 'static,
+    ) -> io::Result<(Self, mpsc::UnboundedReceiver<String>)> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (output, lines) = mpsc::unbounded_channel();
+        let thread = thread::Builder::new()
+            .name("claudeAdapter".into())
+            .spawn(move || worker(rx, output))?;
+        Ok((Self {
+            stdinTx: Mutex::new(Some(tx)),
+            stderrTail: Default::default(),
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            child: Mutex::new(None),
+            threads: Mutex::new(vec![thread]),
+            live: Mutex::new(None),
+        }, lines))
+    }
+
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub fn spawn(
         binary: &Path,
@@ -353,17 +400,7 @@ impl ManagedAcpProcess {
         let owned = {
             let mut cmd = Command::new(binary);
             if cleanEnv {
-                cmd.env_clear();
-                for name in [
-                    "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
-                    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DISPLAY",
-                    "WAYLAND_DISPLAY", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
-                    "PROGRAMDATA", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
-                ] {
-                    if let Some(value) = std::env::var_os(name) {
-                        cmd.env(name, value);
-                    }
-                }
+                cleanEnvironment(&mut cmd);
             }
             cmd.args(args)
                 .env("PATH", augmentedPathEnv())
@@ -371,9 +408,7 @@ impl ManagedAcpProcess {
                 .stdin(childIn)
                 .stdout(childOut)
                 .stderr(childErr);
-            if let Some(dir) = cwd
-                && dir.is_dir()
-            {
+            if let Some(dir) = cwd {
                 cmd.current_dir(dir);
             }
             OwnedChild::spawn(&mut cmd)?

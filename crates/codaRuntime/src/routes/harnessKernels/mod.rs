@@ -147,7 +147,7 @@ pub(super) async fn handle(
             // `check=1` 用缓存，`check=force` 重新查；不带时不联网。
             let check = query.split('&').find_map(|pair| pair.strip_prefix("check="));
             let hubs = AcpVendorId::BUILTINS.into_iter()
-                .filter(|id| *id != AcpVendorId::Grok || requireHarness(control).is_ok())
+                .filter(|id| !matches!(*id, AcpVendorId::Claude | AcpVendorId::Grok) || requireHarness(control).is_ok())
                 .map(|vendor| hub(control, vendor))
                 .collect::<Vec<_>>();
             Ok(Out::Data(manager.list(&hubs, &root, check).await))
@@ -188,7 +188,7 @@ pub(super) async fn handle(
         }
         Op::Restart => {
             let req: KernelRequest = jsonBody(parts, body, maxBodyBytes).await?;
-            if req.kernel == AcpVendorId::Grok {
+            if matches!(req.kernel, AcpVendorId::Claude | AcpVendorId::Grok) {
                 requireHarness(control).map_err(acpFail)?;
             }
             let hub = hub(control, req.kernel);

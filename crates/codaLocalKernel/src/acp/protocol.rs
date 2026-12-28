@@ -95,7 +95,13 @@ impl AcpConnection {
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
         let label = vendor.processLabel();
         let (process, mut stdoutRx) =
-            ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?;
+            if vendor == super::AcpVendorId::Claude {
+                let spec = spec.clone();
+                let dir = cwd.map(Path::to_owned);
+                ManagedAcpProcess::adapter(move |rx, tx| super::claude::run(spec, dir, rx, tx))?
+            } else {
+                ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?
+            };
         let process = Arc::new(process);
         let pending: PendingMap = Arc::new(Mutex::new(PendingState {
             closed: false,

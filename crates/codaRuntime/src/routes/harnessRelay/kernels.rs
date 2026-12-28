@@ -39,6 +39,7 @@ pub(super) async fn available(control: &Control) -> Result<Out, Fail> {
     let mut kernels = vec![json!({"vendor":"coda","available":false}), agy, dsh, codex];
     if super::super::workbench::relayHarnessAvailable(control) {
         kernels.push(probe(AcpVendorId::Grok).await);
+        kernels.push(probe(AcpVendorId::Claude).await);
     }
     let settings = Value::Object(control.settings.read().map_err(|_| unavailable())?);
     let prefs = &settings["settings"]["stores"][crate::routes::settings::harnessKernelKey];
@@ -160,7 +161,7 @@ fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
 /// 工程会话一览（HD-D3）。规则同桌面左栏：已打开、未运行且没有消息的会话（含刚预建的草稿）不列出。
 pub(super) async fn sessions(control: &Control, vendor: AcpVendorId, directory: &str) -> Vec<Value> {
     let hub = selected(control, vendor);
-    if vendor == AcpVendorId::Grok && requireReviewed(control, directory).is_err() {
+    if matches!(vendor, AcpVendorId::Claude | AcpVendorId::Grok) && requireReviewed(control, directory).is_err() {
         return vec![];
     }
     if !hub.status(false).await.available {
@@ -327,7 +328,7 @@ pub(super) async fn handle(
     let hub = selected(control, vendor);
     let directory = req.directory.clone();
     let id = &req.sessionId;
-    if vendor == AcpVendorId::Grok && matches!(req.action.as_str(), "list" | "create" | "open" | "rename" | "model" | "config") {
+    if matches!(vendor, AcpVendorId::Claude | AcpVendorId::Grok) && matches!(req.action.as_str(), "list" | "create" | "open" | "rename" | "model" | "config") {
         requireReviewed(control, &directory)?;
     }
     match req.action.as_str() {

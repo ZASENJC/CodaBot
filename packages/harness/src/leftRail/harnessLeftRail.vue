@@ -218,11 +218,11 @@
                             alt="Antigravity"
                             title="Antigravity (ACP)">
                           <launchIcon
-                            v-else-if="sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
+                            v-else-if="sess.kernel === 'acp:claude' || sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
                             class="kernelLogo"
                             :launch="sess.kernel.slice(4)"
                             :size="14"
-                            :title="sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
+                            :title="sess.kernel === 'acp:claude' ? 'Claude Code（本机）' : sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
                           <img
                             v-else-if="sess.kernel === 'acp:codex'"
                             class="kernelLogo monochrome"
@@ -439,11 +439,11 @@
                             alt="Antigravity"
                             title="Antigravity (ACP)">
                           <launchIcon
-                            v-else-if="sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
+                            v-else-if="sess.kernel === 'acp:claude' || sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
                             class="kernelLogo"
                             :launch="sess.kernel.slice(4)"
                             :size="14"
-                            :title="sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
+                            :title="sess.kernel === 'acp:claude' ? 'Claude Code（本机）' : sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
                           <img
                             v-else-if="sess.kernel === 'acp:codex'"
                             class="kernelLogo monochrome"

@@ -1273,7 +1273,7 @@ export function createAcpSessionStore(options: {
       loadedLimitByDirectory[directory] = limit;
       if (wasUnknown || status.value?.authState === "unknown") {
         justLoadedUnknownDirs.set(directory, Date.now());
-        if (vendor !== "grok" && status.value && status.value.authState === "unknown") {
+        if (vendor !== "grok" && vendor !== "claude" && status.value && status.value.authState === "unknown") {
           status.value = { ...status.value, authState: "authenticated", connected: true };
         }
         start();

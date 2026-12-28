@@ -1196,7 +1196,7 @@ const agySwitchTarget = computed<"acp:agy" | "tui:agy">(() =>
 );
 
 const kernelFamilyIds = computed<readonly HarnessKernelFamily[]>(() => [
-  "agy", "claudeCode", "codex", "dsh", "grok", ...registeredKernels.value.map(item => item.id),
+  "agy", "claudeCode", "codex", "dsh", "grok", "claude", ...registeredKernels.value.map(item => item.id),
 ]);
 
 function kernelLabel(family: HarnessKernelFamily) {
@@ -1243,7 +1243,7 @@ const kernelChoices = computed(() => kernelFamilyIds.value
   .filter(family => {
     if (family === "codex") return codexKernelVisible.value;
     if (!kernelShown(family)) return false;
-    if (family === "dsh" || family === "grok") {
+    if (family === "dsh" || family === "grok" || family === "claude") {
       return !isGuidePreview.value && (acpStores[family].detected.value || activeKernel.value === `acp:${family}`);
     }
     return true;
@@ -2210,6 +2210,7 @@ function kernelSwitchTitle(target: ExternalKernel): string {
   if (isGenericAcpVendor(family)) return `${kernelLabel(family)}（本机 ACP）`;
   const label = target === "tui:codex" ? "远程 Codex" : target === "acp:agy"
     ? "官方 Antigravity (本机 ACP)"
+    : target === "acp:claude" ? kernelLabels.claude
     : target === "acp:dsh" || target === "acp:grok"
       ? `${target === "acp:grok" ? kernelLabels.grok : kernelLabels.dsh}（本机）`
       : target === "acp:codex"

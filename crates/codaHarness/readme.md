@@ -2,7 +2,7 @@
 
 Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成员（详见 [`docs/productFamily.md`](../../docs/productFamily.md) 第 3.2、4.4、5、7.6 节及 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md)）。由 `crates/codaRuntime` 的 `harness` Cargo feature 按构建档可选链接：Coda Bot 与独立 `Coda Harness` App 链接本 crate，不包含 Harness 的独立桌面 App（如 `Coda for Work`、`Coda for Science`）通过 `--no-default-features` 不链接本 crate。
 
-本机外部内核（`agy`、`dsh`、Codex、Grok Build）的探测、进程、会话与额度在 [codaLocalKernel](../codaLocalKernel/readme.md)，本 crate 只用它的额度解析。
+本机外部内核（`agy`、`dsh`、Codex、Claude Code、Grok Build）的探测、进程、会话与额度在 [codaLocalKernel](../codaLocalKernel/readme.md)，本 crate 只用它的额度解析。
 
 手机接力时，远程终端在原有输入闸门中分开跟踪桌面序号和每次接管的设备序号。可信设备的路由、审批与签名验证在 [codaRuntime](../codaRuntime/readme.md)，详见[接管设计](../../docs/iosNativeDesign.md)。
 

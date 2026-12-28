@@ -242,7 +242,7 @@ pub(super) async fn ownerPrompt(
     if let (Some(file), Some((directory, _))) = (request.continueFrom.take(), hub.locate(sessionId)) {
         request.text = handover::attach(control, &directory, &file, &request.text).await?;
     }
-    if matches!(vendor, AcpVendorId::Generic | AcpVendorId::Grok) {
+    if matches!(vendor, AcpVendorId::Generic | AcpVendorId::Claude | AcpVendorId::Grok) {
         return hub.promptSession(sessionId, request).await.map_err(acpFail);
     }
     #[cfg(feature = "harness")]
@@ -288,8 +288,8 @@ pub(super) async fn handle(
     }
     let key = queryFlag(parts, "vendor").unwrap_or("agy");
     let builtin = AcpVendorId::parseHarness(key);
-    let grok = builtin == Some(AcpVendorId::Grok);
-    if grok {
+    let harnessOnly = matches!(builtin, Some(AcpVendorId::Grok | AcpVendorId::Claude));
+    if harnessOnly {
         super::harnessKernels::requireHarness(control).map_err(acpFail)?;
     }
     #[cfg(feature = "harness")]
@@ -332,7 +332,7 @@ pub(super) async fn handle(
         }
         Op::SessionsList => {
             let req: AcpListSessionsRequest = required(op, parts, body).await?;
-            if grok || builtin.is_none() {
+            if harnessOnly || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
             }
             data(&hub.listSessions(req).await.map_err(acpFail)?)
@@ -346,7 +346,7 @@ pub(super) async fn handle(
                 codaModels: bool,
             }
             let Create { request: req, codaModels } = required(op, parts, body).await?;
-            if grok || builtin.is_none() {
+            if harnessOnly || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
             }
             if codaModels {
@@ -357,7 +357,7 @@ pub(super) async fn handle(
         }
         Op::SessionsOpen => {
             let req: AcpOpenSessionRequest = required(op, parts, body).await?;
-            if grok || builtin.is_none() {
+            if harnessOnly || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
                 if !validSessionId(&req.sessionId) {
                     return Err(invalidBody());
@@ -389,7 +389,7 @@ pub(super) async fn handle(
         Op::SessionConfig => {
             let sid = sessionIdFromParts(parts)?;
             let req: AcpSetConfigRequest = required(op, parts, body).await?;
-            if grok {
+            if harnessOnly {
                 requireSessionReviewed(control, hub, &sid)?;
             }
             data(&hub.setConfigOption(&sid, req).await.map_err(acpFail)?)
@@ -423,7 +423,7 @@ pub(super) async fn handle(
         Op::SessionAction => {
             let sid = sessionIdFromParts(parts)?;
             let req: KernelAction = required(op, parts, body).await?;
-            if grok || req.startsWork() {
+            if harnessOnly || req.startsWork() {
                 requireSessionReviewed(control, hub, &sid)?;
             }
             data(&hub.action(&sid, req).await.map_err(acpFail)?)

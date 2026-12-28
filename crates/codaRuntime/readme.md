@@ -1,5 +1,7 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+Harness 注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
+
 原生移动入口 `mobile/native.rs` 按 C4 通道把请求送到当前设备或固定的电脑，`mobile/signing.rs` 绑定当前账号和目标设备。iOS 启动时通过 [history/ios.rs](./src/history/ios.rs) 核对容器路径别名与已登记角色，处理[覆盖安装后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复)。电脑的 `routes/harnessRelay/` 负责设备授权与单会话接管。详见[原生 iOS 设计](../../docs/iosNativeDesign.md)。
 
 桌面画布的账号音乐目录与任务选择在 [media/tasks.rs](./src/media/tasks.rs)，网关轮询和产物下载见[媒体兼容层](../../docs/mediaCompatibilityLayer.md)。
