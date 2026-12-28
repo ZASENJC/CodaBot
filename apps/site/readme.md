@@ -2,7 +2,7 @@
 
 `https://codabot.app` 的官网。页面是静态资源（Bun 打包，没有运行时依赖），部署为 Cloudflare Worker：Worker 处理首页语言分流与下载相关的两个路径，其余请求直接由 Assets 返回。视觉依据是 [设计规范](../../docs/designSystem.md) §11.9。
 
-网页入口暂未开放。中英文页面区分 Coda Cloud 的云端单会话和接力访问在线电脑的本机工程。
+中英文首页展示个人助手、四个桌面模块、内置工具权限与本机模型选项。网页入口暂未开放，iOS 与 iPadOS 仅提供源码链接。
 
 ```sh
 bun run dev        # 构建后用 wrangler 在 http://127.0.0.1:5191 预览，响应头与线上一致；R2 直接读线上桶（需要 wrangler 登录）
@@ -17,7 +17,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | --- | --- |
 | `src/index.html`、`src/en/index.html`、`src/404.html`、`src/en/404.html` | 中英文页面。所有文案都在这里和 `src/scripts/scenarios.ts`、`chat.ts`、`downloads.ts` |
 | `src/worker.ts` | 根路径语言分流（Cookie `codaLang` 优先，其次按 `Accept-Language` 将非中文访客 302 到 `/en/`，爬虫保持 `200` 中文页）与下载接口：`GET /api/latest` 返回各平台最新安装包，`GET /download/<平台>` 302 到 `dl.codabot.app` 上的最新安装包 |
-| `src/styles/` | `main.css` 引入 `@coda/tokens`；`tokens.css` 仅保留官网专用展示 token，其余按页面分区 |
+| `src/styles/` | `main.css` 引入 `@coda/tokens`；`tokens.css` 仅保留官网专用展示 token，其余按页面分区。模块预览用原生单选控件切换，浅色与深色截图直接复用 [README 资源](../../docs/assets/readme/) |
 | `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本并把访客的设备排在第一位，`chat.ts` Coda 对话演示，`canvas.ts` Work 画布，`main.ts` 复制按钮与页面脚本初始化，`motion.ts` 读取动效 token 与减弱动效判断，`notFound.ts` 404 页语言适配 |
 | `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`（首屏直接展示 `logoMark.svg`，要求白色剖影 + 黑色线条）。品牌换图时一并替换 |
 | `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/web/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |
@@ -43,6 +43,6 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 
 - 页面面向不懂技术的用户：用“积木”“工作区”这类日常说法，不写 MCP、底层协议和内部模块名。
 - 产品能力以 `docs/botMode.md` 与 `README.md` 为准，只写已实现的。平台状态不得写得比 README 更乐观，系统版本要求只写验证过的。
-- 下载区“第一次打开”的说明对应内测版现状：macOS 包为 ad-hoc 签名、未公证，Windows 安装包没有数字签名。做了 Developer ID 签名公证或 Windows 签名后，删掉对应说明和常见问题里的那一条。
+- 下载区提供各平台安装说明与发布校验文件入口。Android 版本独立于桌面版。
 - 工具行与授权卡的文案对齐 `botToolLabels.ts` 和 `packages/bot` 的 `reviewToolCall`，产品改了这边跟着改。
 - 改 token 时按规范 §15.1 / §15.5 修改 `@coda/tokens`，官网专有 token 改 `src/styles/tokens.css`。

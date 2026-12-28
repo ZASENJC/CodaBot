@@ -6,7 +6,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: end;
   gap: var(--uiSpace32);
-  min-height: 100svh;
+  min-height: min(90svh, 880px);
   padding: calc(64px + var(--uiSpace48)) max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2) 0;
   overflow: hidden;
   background: var(--uiBgCanvas);
@@ -16,10 +16,16 @@
     padding-block-end: var(--uiSpace48);
   }
 
+  .heroIntro {
+    margin-bottom: var(--uiSpace20);
+    font-weight: 600;
+    color: var(--uiTextSecondary);
+  }
+
   h1 {
     /* 第二行带句号约 6.5 个字宽且不换行，窄屏按视口宽度缩小，保证 320 宽也放得下 */
     font-family: var(--uiFontDisplayFamily);
-    font-size: min(var(--uiFontHero), 13vw);
+    font-size: min(var(--uiFontHero), 7.6vw, 100px);
     font-weight: 600;
     line-height: 1.06;
     letter-spacing: -0.035em;
@@ -35,6 +41,7 @@
 
   .heroLead {
     max-width: 30em;
+    text-wrap: pretty;
     margin-block-start: var(--uiSpace24);
     color: var(--uiTextSecondary);
     font-size: var(--uiFontHeading);
@@ -82,18 +89,19 @@
     .heroCopy > :nth-child(4) { animation-delay: 180ms; }
   }
 
-  /* 窄屏与触屏设备（手机、平板横屏）不展示右侧形象，文字在首屏居中。 */
-  @media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  /* 窄屏让品牌形象跟随内容，避免首屏空白。 */
+  @media (max-width: 900px) {
     grid-template-columns: minmax(0, 1fr);
-    align-content: center;
+    min-height: auto;
     align-items: center;
     gap: 0;
-    padding-block: calc(64px + var(--uiSpace24)) var(--uiSpace48);
+    padding-block: calc(64px + var(--uiSpace48)) 0;
 
     .heroCopy { padding-block-end: 0; }
+    h1 { font-size: min(var(--uiFontHero), 13vw); }
     h1:lang(en) { font-size: min(clamp(32px, 9.5vw, 68px), 9.5vw); }
     .heroLead { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
-    .heroFigure { display: none; }
+    .heroFigure { margin-top: var(--uiSpace24); width: min(74%, 320px); }
   }
 
   @media (max-width: 480px) {

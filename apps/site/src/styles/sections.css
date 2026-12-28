@@ -490,7 +490,6 @@
 
     &:hover { color: var(--uiTextPrimary); text-decoration: underline; }
     &:focus-visible { outline: none; background: var(--uiFocusPlate); color: var(--uiTextPrimary); }
-    &[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
   }
 }
 
@@ -511,5 +510,92 @@
     font-weight: 600;
     line-height: 1.12;
     letter-spacing: -0.02em;
+  }
+}
+
+.siteResources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uiSpace8) var(--uiSpace20);
+  margin-top: var(--uiSpace16);
+  font-weight: 500;
+
+  a {
+    padding-block: var(--uiSpace4);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: var(--uiTextTertiary);
+    &:hover { text-decoration-color: currentColor; }
+  }
+}
+
+.moduleGallery {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: var(--uiSpace32);
+  gap: var(--uiSpace8);
+  position: relative;
+
+  label {
+    cursor: pointer;
+    font-weight: 600;
+    padding: var(--uiSpace12) var(--uiSpace20);
+    background: var(--uiFillSubtle);
+    border-radius: var(--uiRadiusFull);
+    &:hover { background: var(--uiFillDefault); }
+  }
+
+  input:focus-visible + label { outline: 2px solid var(--uiBrand); outline-offset: 2px; }
+  input:checked + label { color: var(--uiTextOnInk); background: var(--uiInkFill); }
+  input:checked + label + .modulePanel { display: grid; }
+
+  .modulePanel {
+    order: 1;
+    display: none;
+    flex: 0 0 100%;
+    grid-template-columns: 1fr 2.4fr;
+    align-items: center;
+    gap: var(--uiSpace32);
+    margin-top: var(--uiSpace16);
+    padding: var(--uiSpace32);
+    border-radius: var(--uiRadiusLg);
+    background: var(--uiBgSurface);
+
+    h3 {
+      font-size: clamp(26px, 3vw, 42px);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+    }
+
+    p {
+      margin-top: var(--uiSpace16);
+      color: var(--uiTextSecondary);
+      font-size: var(--uiFontTitle);
+      line-height: 1.65;
+    }
+  }
+
+  .moduleImage {
+    aspect-ratio: 8 / 5;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    border-radius: var(--uiRadiusMd);
+    box-shadow: var(--uiShadowFloat);
+  }
+
+  @media (max-width: 840px) {
+    .modulePanel { grid-template-columns: 1fr; padding: var(--uiSpace16); gap: var(--uiSpace16); }
+  }
+
+  @media (max-width: 500px) {
+    label { flex: 1 1 42%; padding: var(--uiSpace12); text-align: center; }
+  }
+
+  .darkPreview { display: none; }
+
+  @media (prefers-color-scheme: dark) {
+    .darkPreview { display: block; }
+    .lightPreview { display: none; }
   }
 }
