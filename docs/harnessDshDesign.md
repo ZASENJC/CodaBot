@@ -181,7 +181,7 @@ flowchart LR
 - **设置**：`dsh` 的非机密设置存在 `dshSettings.json`：
   - `path`：缺省空，自动探测。
   - `preset`：记住的非完全访问权限预设，缺省空，即沿用 `dsh` 的默认。
-  - `remoteToolkit` / `workspaceToolkit` / `browserToolkit` / `memoryToolkit` / `sessionToolkit`：缺省开。
+  - `remoteToolkit` / `workspaceToolkit` / `memoryToolkit` / `sessionToolkit`：缺省开。Coda 浏览器工具包 `browserToolkit` 缺省关。
   - 完全访问不写进设置（§4.6、§12.1）。
 - **重构要求**：`agy` 的行为、合规红线 `C-1`～`C-6` 与现有接口不变，DS1 须做 `agy` 回归（§10）。
 

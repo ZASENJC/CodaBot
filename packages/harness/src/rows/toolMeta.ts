@@ -269,7 +269,7 @@ export function isBrowserToolCall(tool: AcpToolCall): boolean {
 }
 
 export function isCodaBrowserToolCall(tool: AcpToolCall): boolean {
-  const mcp = unwrapMcpToolCall(tool);
+  const mcp = mcpCallOf(tool);
   if (mcp) {
     const server = mcp.serverName.trim();
     const toolLeafName = canonicalToolLeaf(mcp.toolName).toLowerCase();
@@ -279,9 +279,8 @@ export function isCodaBrowserToolCall(tool: AcpToolCall): boolean {
     if (server) return false;
     if (toolLeafName !== "browser") return false;
     if (tool.output && tool.output.includes("browserSessionId")) return true;
-    if (typeof mcp.args?.browserSessionId === "string" && mcp.args.browserSessionId.trim()) return true;
-    const action = typeof mcp.args?.action === "string" ? mcp.args.action : "";
-    return codaBrowserActions.has(action);
+    const id = parseToolArgsObject(mcp.args)?.browserSessionId;
+    return typeof id === "string" && !!id.trim();
   }
   if (!isBrowserToolCall(tool)) return false;
   const names = `${tool.name} ${tool.title}`.toLowerCase();
@@ -289,8 +288,7 @@ export function isCodaBrowserToolCall(tool: AcpToolCall): boolean {
   if (tool.output && tool.output.includes("browserSessionId")) return true;
   const args = parseToolArgsObject(tool.args);
   if (typeof args?.browserSessionId === "string" && args.browserSessionId.trim()) return true;
-  const action = typeof args?.action === "string" ? args.action : "";
-  return codaBrowserActions.has(action);
+  return false;
 }
 
 function normalizeStepStatus(raw: unknown): AcpPlanEntry["status"] {
