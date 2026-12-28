@@ -191,7 +191,7 @@ pub(super) async fn sessions(control: &Control, vendor: AcpVendorId, directory: 
 /// 会话管理与内核登录（HD-D10、HD-D11），与桌面一致：
 /// 归档写进电脑设置里两端共用的表；移除即关闭会话；重命名与分叉要内核声明支持。
 /// 登录在电脑上打开浏览器，设备码流程把验证码和网址交给手机。
-async fn manage(control: &Control, hub: &KernelHub, vendor: AcpVendorId, req: &Command) -> Result<Out, Fail> {
+async fn manage(control: &Arc<Control>, hub: &KernelHub, vendor: AcpVendorId, req: &Command) -> Result<Out, Fail> {
     let id = &req.sessionId;
     let running = || hub.relayView(id).is_ok_and(|(detail, _)| detail.running);
     match req.action.as_str() {

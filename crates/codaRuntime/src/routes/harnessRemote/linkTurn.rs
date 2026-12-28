@@ -92,6 +92,9 @@ pub(super) async fn deliver(
         .kernels
         .hub(vendor, &control.data, control.model.as_ref(), &control.toolkits)
         .clone();
+    if kernel.isStep(&sessionId) {
+        return Err(conflict("LINK_SESSION_UNSUPPORTED", "这个会话由工作流安排，不接收联调来信，请在联调设置里改选会话"));
+    }
     let start = begin(remote.clone(), kernel, sessionId, directory, file, request.messageId);
     // 页面中途断开也要做完：丢在半路，会话会一直锁在「正在接收远端来信」。
     tokio::spawn(start).await.map_err(|_| unavailable())??;

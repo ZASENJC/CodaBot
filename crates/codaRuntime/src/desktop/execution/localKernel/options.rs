@@ -3,17 +3,11 @@ use super::{native::Session, *};
 use crate::kernelTurn::external;
 
 fn modelOption(options: &[AcpConfigOption]) -> Option<&AcpConfigOption> {
-    options.iter().find(|o| {
-        matches!(o.id.as_str(), "model" | "model_id")
-            && o.category.as_deref().is_none_or(|s| s == "model")
-    })
+    options.iter().find(|o| o.isModel())
 }
 
 fn effortOption(options: &[AcpConfigOption]) -> Option<&AcpConfigOption> {
-    options.iter().find(|o| {
-        matches!(o.id.as_str(), "reasoning_effort" | "thought_level")
-            && o.category.as_deref().is_none_or(|s| s == "thought_level")
-    })
+    options.iter().find(|o| o.isEffort())
 }
 
 fn valid(choice: &AcpConfigChoice) -> bool {

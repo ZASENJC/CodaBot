@@ -164,6 +164,56 @@
   }
 }
 
+// 不属于哪个过程块、单独占一行的（发出的消息、工作流的安排）：图标与文字对齐过程步骤那一列，悬停底板向外多出一点。
+@mixin loneRow {
+  @include row;
+  align-self: flex-start;
+  width: auto;
+  max-width: calc(100% + var(--uiSpace8));
+  margin-left: calc(-1 * var(--uiSpace8));
+  gap: var(--uiSpace10);
+
+  .rowState { flex-shrink: 0; }
+}
+
+// 行尾的展开箭头：整行都能点开，按钮留给键盘。
+@mixin rowToggle {
+  display: grid;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--uiRadiusXs);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+    background: var(--uiFocusPlate);
+  }
+}
+
+// 单独一行展开后与步骤展开相同：左侧细线在图标中线上，内容与文字对齐。
+@mixin loneDetail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiSpace6);
+  min-width: 0;
+  margin: var(--uiSpace4) 0 var(--uiSpace4) 7px;
+  padding-left: calc(var(--uiSpace10) + 7px);
+  border-left: 1px solid var(--uiBorderDefault);
+}
+
+// 展开的内容里每一段的小标题。
+@mixin loneCaption {
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace6);
+  color: var(--uiTextTertiary);
+  font-size: var(--uiFontCaption);
+  line-height: var(--uiLineCaption);
+}
+
 // 竖轨落在 14px 图标位的中线上：行内边距 8 + 图标半宽 7 - 线宽一半。
 @mixin rail {
   margin-left: calc(var(--uiSpace8) + 7px - 0.75px);

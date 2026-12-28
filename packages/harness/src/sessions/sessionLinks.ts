@@ -1,14 +1,15 @@
 import { computed, shallowRef, watch, type ComputedRef, type InjectionKey } from "vue";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
 import type { HarnessRemoteEvent } from "@coda/contracts/harnessRemote";
-import type { SessionLetter, SessionLetterStatus, SessionLinks, SessionPeer } from "@coda/contracts/harnessSessions";
-import { parseAcpFileKey } from "../acp/acpSession";
+import type { SessionFlow, SessionLetter, SessionLetterStatus, SessionLinks, SessionPeer } from "@coda/contracts/harnessSessions";
+import { parseAcpFileKey, type AcpSessionStore } from "../acp/acpSession";
 import { parseTuiFileKey } from "../cc/ccSession";
 import { tryUseHost } from "../host";
 import { useLinkStore } from "../remote/link/linkStore";
+import type { FlowCall } from "../rows/toolMeta";
 import { fetchLinks } from "./sessionsApi";
 
-// 会话之间的来往（设计 harnessSessionToolkitDesign §7）：只取页面上打开着的会话，远程事件流的 `sessions.changed` 提到它时重取。
+// 会话之间的来往与工作流（设计 harnessSessionToolkitDesign §7）：只取页面上打开着的会话，远程事件流的 `sessions.changed` 提到它时重取。
 // 分屏里可能同时开着几个 Harness 页面，所以按会话键存一份，各页面看自己那个。
 
 const links = shallowRef<Record<string, SessionLinks>>({});
@@ -40,6 +41,16 @@ export const isPending = ({ status }: SessionLetter) => status === "waiting" || 
 /** 有来往，或有消息、提醒等着：输入框上方才出现胶囊。 */
 export const hasLinks = (item: SessionLinks | undefined) => Boolean(item && (item.peers.length || item.letters.some(isPending)));
 
+const isOver = ({ status }: SessionFlow) => status === "done" || status === "stopped";
+/** 这个会话正在主持的工作流，结束了就没有：输入框上方据此显示步骤胶囊。 */
+export const ledFlow = (item: SessionLinks | undefined) => (item?.flow && item.flow.main.key === item.key && !isOver(item.flow) ? item.flow : undefined);
+
+/** 会话所属或主持的工作流。刚切到一个子会话、它自己的还没取到时，用主会话那边已有的。 */
+export function flowOf(key: string): SessionFlow | undefined {
+  const holds = (flow: SessionFlow | undefined) => flow?.steps.some(({ own, peer }) => own && peer?.key === key);
+  return links.value[key]?.flow ?? Object.values(links.value).findLast(({ flow }) => holds(flow))?.flow;
+}
+
 /** 刚变成要主人处理的消息，提醒一次；主人不一定开着这两个会话。 */
 function announce({ id, status, from, to, excerpt, reason }: SessionLetter) {
   const paused = status === "paused";
@@ -48,6 +59,25 @@ function announce({ id, status, from, to, excerpt, reason }: SessionLetter) {
     title: paused ? "会话来往已暂停" : "有一条会话消息等你投递",
     body: paused && from ? `「${peerTitle(from)}」和「${peerTitle(to)}」${reason ?? ""}` : `发给「${peerTitle(to)}」：${excerpt}`,
     dedupeKey: `sessions:${id}:${status}`,
+  });
+}
+
+/** 工作流要主人看一眼时提醒一次：暂停、结束，或主会话停下来没有决定下一步。 */
+function announceFlow({ id, title, status, reason, summary, round }: SessionFlow) {
+  const said: Partial<Record<SessionFlow["status"], [title: string, about?: string]>> = {
+    paused: ["工作流已暂停", reason],
+    reviewing: ["工作流在等下一步", "步骤都做完了，主会话没有接着安排"],
+    done: ["工作流已完成", summary],
+    stopped: ["工作流已停止", reason ?? summary],
+  };
+  const [head, about] = said[status] ?? [];
+  if (!head) return;
+  tryUseHost()?.notifyAttention?.({
+    kind: status === "paused" || status === "reviewing" ? "approval" : "done",
+    title: head,
+    body: about ? `「${title}」：${about}` : title,
+    // 同一轮里可能先后因为不同的原因暂停
+    dedupeKey: `flows:${id}:${status}:${round}:${reason ?? ""}`,
   });
 }
 
@@ -86,7 +116,8 @@ function reload() {
 /** 事件流入口，返回是否已消费。 */
 function handleEvent(event: HarnessRemoteEvent): boolean {
   if (event.type !== "sessions.changed") return false;
-  const { letter } = event;
+  const { letter, flow } = event;
+  if (flow) announceFlow(flow);
   if (letter && needsOwner(letter.status)) announce(letter);
   // 收件会话可能还没在本页打开过：和联调来信一样连上它那家内核的事件流，才收得到授权提醒
   else if (letter) useLinkStore().hooks.delivered?.(letter.to.directory, letter.to.key, letter.returns);
@@ -96,7 +127,7 @@ function handleEvent(event: HarnessRemoteEvent): boolean {
 
 export const sessionLinksStore = { handleEvent, reload };
 
-/** 当前会话的来往，由 Harness 页面提供给会话里的行与输入框上方的胶囊。 */
+/** 当前会话的来往与工作流，由 Harness 页面提供给会话里的行与输入框上方的胶囊。 */
 export interface SessionLinksSlot {
   links: ComputedRef<SessionLinks | undefined>;
   /** 到那个会话去。 */
@@ -107,6 +138,11 @@ export const sessionLinksKey: InjectionKey<SessionLinksSlot> = Symbol("sessionLi
 
 /** 按消息编号从已载入的会话记录里取对方回复的全文，没有时为空串。 */
 export const sessionReplyKey: InjectionKey<(letterId: string) => string> = Symbol("sessionReply");
+/** 按工作流编号从已载入的会话记录里取主会话先后做过的安排，旧到新。 */
+export const flowCallsKey: InjectionKey<(flowId: string) => FlowCall[]> = Symbol("flowCalls");
+/** 一步所在的会话：本机的给它那家内核的存储，远端的只知道是不是在等主人处理。 */
+export type StepSession = { store: AcpSessionStore; sessionId: string } | { waiting: boolean };
+export const stepSessionKey: InjectionKey<(peer: SessionPeer) => StepSession> = Symbol("stepSession");
 
 /** `current` 是页面上打开着的会话键；没在会话里、或是以前的 Coda 会话时不取。 */
 export function useSessionLinks(current: () => string | undefined, open: SessionLinksSlot["open"]): SessionLinksSlot {

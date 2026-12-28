@@ -109,6 +109,11 @@ impl RemoteHub {
         Ok(term.controlView())
     }
 
+    /// 终端是不是正由 `runId` 接管着，单次借用不算。
+    pub fn holdsControl(&self, terminalId: &str, runId: &str) -> bool {
+        self.terminals.get(terminalId).is_ok_and(|term| term.heldLease(runId).is_some())
+    }
+
     /// 主动交还（仅交还本回合持有的控制权）。
     pub async fn releaseControl(&self, terminalId: &str, runId: &str) -> Result<ControlView, RemoteError> {
         let term = self.terminals.get(terminalId)?;

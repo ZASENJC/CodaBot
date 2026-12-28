@@ -315,9 +315,9 @@
             :active="browserActive"
             :live="browserLive" />
 
-          <!-- 独立可见的工具卡（如生图占位动效） -->
+          <!-- 独立可见的工具卡（如生图占位动效）；旧宿主没有小块组件时，工作流也这样显示 -->
           <toolStep
-            v-else-if="block.kind === 'tool'"
+            v-else-if="block.kind === 'tool' || (block.kind === 'flowStart' && !trajectoryGraph)"
             :tool="block.tool"
             :directory="directory"
             :open="state.openBlocks[block.key]"
@@ -330,6 +330,16 @@
             :tool="block.tool"
             :open="state.openBlocks[block.key]"
             :live="turn === 'live'"
+            :directory="directory"
+            :remoteFiles="remoteFiles"
+            @toggle="toggle(state.openBlocks, block.key)" />
+
+          <!-- 开始工作流，与主会话之后的安排 -->
+          <flowCards v-else-if="block.kind === 'flowStart'" :tool="block.tool" :directory="directory" :remoteFiles="remoteFiles" />
+          <flowNextRow
+            v-else-if="block.kind === 'flowNext'"
+            :tool="block.tool"
+            :open="state.openBlocks[block.key]"
             :directory="directory"
             :remoteFiles="remoteFiles"
             @toggle="toggle(state.openBlocks, block.key)" />
@@ -376,6 +386,8 @@
 import { computed, inject } from "vue";
 import { IconAlertCircle, IconArrowBackUp, IconAtom, IconChevronRight, IconCircleCheck, IconCopy, IconCornerDownRight, IconExternalLink, IconGitFork, IconHistory, IconMail, IconPaperclip, IconPencil, IconTrash } from "@tabler/icons-vue";
 import { useHost } from "../host";
+import flowCards from "../sessions/flowCards.vue";
+import flowNextRow from "../sessions/flowNextRow.vue";
 import letterDivider from "../sessions/letterDivider.vue";
 import sendRow from "../sessions/sendRow.vue";
 import letterBody from "./letterBody.vue";

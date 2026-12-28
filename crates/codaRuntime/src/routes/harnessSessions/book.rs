@@ -47,6 +47,10 @@ pub(super) enum Kind {
     Message,
     Reply,
     Wake,
+    /// 工作流派给一步的任务。
+    Task,
+    /// 工作流交给主会话的进展。
+    Report,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,12 +85,24 @@ pub(super) struct Reply {
     pub error: Option<String>,
     /// 内容来自远端，或对方读过不可信内容。
     pub tainted: bool,
+    /// 这一轮用了多少，远端会话不知道时为零。
+    pub tokens: u64,
+    /// 没有开始：对方现在是这一档，比允许的高又降不下来。
+    pub raised: Option<AccessLevel>,
 }
 
 impl Reply {
     pub fn failed(error: String) -> Self {
         Self { error: Some(error), ..Default::default() }
     }
+}
+
+/// 这条消息是哪个工作流的。`step` 为空时是给主会话的进展。
+#[derive(Clone, Debug)]
+pub(super) struct Errand {
+    pub id: String,
+    pub step: Option<String>,
+    pub round: u32,
 }
 
 /// 只在内存里的部分。
@@ -151,13 +167,16 @@ pub(super) struct Letter {
     pub reason: Option<String>,
     /// 发起方开着完全访问，没有询问就发出。
     pub full: bool,
-    /// 回复对应的原消息。
+    /// 回复对应的原消息，或任务与进展所属的工作流。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
     #[serde(default)]
     pub replied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// 工作流的消息不进来往列表、不落盘，做完即去掉，状态由 `flows.rs` 管。
+    #[serde(skip)]
+    pub flow: Option<Errand>,
     #[serde(skip)]
     pub body: Body,
 }
@@ -166,7 +185,7 @@ pub(super) fn now() -> u64 {
     chrono::Utc::now().timestamp_millis().max(0) as u64
 }
 
-fn excerptOf(text: &str) -> String {
+pub(super) fn excerptOf(text: &str) -> String {
     let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut short: String = line.chars().take(excerptChars).collect();
     if line.chars().count() > excerptChars {
@@ -193,8 +212,18 @@ impl Letter {
             about: None,
             replied: false,
             error: None,
+            flow: None,
             body,
         }
+    }
+
+    /// 写在开头的编号，在会话记录里据此找到这一轮。
+    pub fn mark(&self) -> &str {
+        self.about.as_deref().unwrap_or(&self.id)
+    }
+
+    fn within(&self, flow: &str) -> bool {
+        self.flow.as_ref().is_some_and(|errand| errand.id == flow)
     }
 
     fn touches(&self, key: &str) -> bool {
@@ -205,9 +234,10 @@ impl Letter {
         self.from.as_ref().is_some_and(|peer| peer.key == key)
     }
 
-    /// 收件方正在跑的这一轮由它引起，做完会自动交回发起方。
+    /// 收件方正在跑的这一轮由它引起，做完会自动交回发起方或工作流。
     pub fn returns(&self) -> bool {
-        self.status == Status::Running && self.kind == Kind::Message && self.body.wantReply && !self.body.joined
+        let awaited = self.flow.is_some() || (self.kind == Kind::Message && self.body.wantReply && !self.body.joined);
+        self.status == Status::Running && awaited
     }
 
     fn end(&mut self, status: Status, error: Option<String>) {
@@ -237,7 +267,7 @@ impl Stored {
     /// 落盘的一份：会话键换成应用重启后仍找得到的。
     fn lasting(&self, lasting: &Lasting) -> Self {
         let rename = |key: &str| lasting(key).unwrap_or_else(|| key.to_owned());
-        let mut letters = self.letters.clone();
+        let mut letters: Vec<Letter> = self.letters.iter().filter(|letter| letter.flow.is_none()).cloned().collect();
         for peer in letters.iter_mut().flat_map(|letter| letter.from.iter_mut().chain([&mut letter.to])) {
             peer.key = rename(&peer.key);
         }
@@ -265,6 +295,11 @@ struct Inner {
 }
 
 impl Inner {
+    fn first(&self, key: &str) -> Option<Letter> {
+        let waits = |letter: &&Letter| letter.to.key == key && letter.status == Status::Waiting && !letter.body.early;
+        self.stored.letters.iter().find(waits).cloned()
+    }
+
     /// 与这个会话有关的来往重新数。
     fn recount(&mut self, key: &str) {
         self.rounds.remove(key);
@@ -284,7 +319,7 @@ pub(super) struct Book {
 type Announce = dyn Fn(Vec<String>, Option<&Letter>) + Send + Sync;
 
 /// 应用重启后会话换成哪个键，不变时为空。
-type Lasting = dyn Fn(&str) -> Option<String> + Send + Sync;
+pub(super) type Lasting = dyn Fn(&str) -> Option<String> + Send + Sync;
 
 /// 等回复期间登记，结束时撤掉。
 pub(super) struct Waiting<'a> {
@@ -337,7 +372,7 @@ impl Book {
             .unwrap_or_default();
         // 上次退出时没走完的不再继续，由主人或会话重新发起。
         for letter in stored.letters.iter_mut().filter(|letter| !letter.status.ended()) {
-            letter.end(Status::Cancelled, Some("Coda 退出时中断".to_owned()));
+            letter.end(Status::Cancelled, Some("Coda 应用程序退出时中断".to_owned()));
         }
         Self {
             path,
@@ -385,7 +420,7 @@ impl Book {
         let before = letter.status;
         let result = edit(letter)?;
         let keys = keysOf(letter);
-        if letter.status.ended() {
+        if letter.status.ended() && letter.flow.is_none() {
             self.saved(&inner, keys);
         } else {
             let asks = letter.status != before && matches!(letter.status, Status::NeedsOwner | Status::Paused);
@@ -429,15 +464,15 @@ impl Book {
         self.inner.lock().workers.insert(key.to_owned())
     }
 
-    /// 队首的消息；没有时同时放开队列，之后新来的由新的任务处理。
+    /// 队首的消息。
+    pub fn first(&self, key: &str) -> Option<Letter> {
+        self.inner.lock().first(key)
+    }
+
+    /// 同上；没有时同时放开队列，之后新来的由新的任务处理。
     pub fn next(&self, key: &str) -> Option<Letter> {
         let mut inner = self.inner.lock();
-        let next = inner
-            .stored
-            .letters
-            .iter()
-            .find(|letter| letter.to.key == key && letter.status == Status::Waiting && !letter.body.early)
-            .cloned();
+        let next = inner.first(key);
         if next.is_none() {
             inner.workers.remove(key);
         }
@@ -468,9 +503,9 @@ impl Book {
         };
         letter.status = Status::Running;
         letter.reason = None;
-        let (key, round, keys) = (letter.to.key.clone(), letter.body.round, keysOf(letter));
-        // 轮数没往上走，说明是主人另外引起的一串来往：它再往外发的也重新数。
-        if inner.rounds.insert(key.clone(), round).is_some_and(|before| round <= before) {
+        let (key, round, keys, flow) = (letter.to.key.clone(), letter.body.round, keysOf(letter), letter.flow.is_some());
+        // 工作流的轮数另外数。轮数没往上走，说明是主人另外引起的一串来往：它再往外发的也重新数。
+        if !flow && inner.rounds.insert(key.clone(), round).is_some_and(|before| round <= before) {
             inner.sent.retain(|(from, _), _| *from != key);
         }
         self.changed(keys, inner.stored.letters.iter().find(|letter| letter.id == id));
@@ -509,7 +544,7 @@ impl Book {
 
     /// 收件方做完了，返回更新后的消息。
     pub fn answer(&self, id: &str, reply: Reply) -> Option<Letter> {
-        self.edit(id, |letter| {
+        let answered = self.edit(id, |letter| {
             (!letter.status.ended()).then(|| {
                 let status = if reply.error.is_some() { Status::Failed } else { Status::Done };
                 letter.end(status, reply.error.clone());
@@ -517,7 +552,11 @@ impl Book {
                 letter.body.reply = Some(Arc::new(reply));
                 letter.clone()
             })
-        })
+        })?;
+        if answered.flow.is_some() {
+            self.inner.lock().stored.letters.retain(|letter| letter.id != id);
+        }
+        Some(answered)
     }
 
     /// 发起方已经直接拿到回复，算它又来往了一轮。
@@ -573,7 +612,39 @@ impl Book {
 
     /// 撤回还没送达的消息。
     pub fn cancel(&self, id: &str) -> bool {
-        self.edit(id, |letter| letter.status.pending().then(|| letter.end(Status::Cancelled, None))).is_some()
+        self.edit(id, |letter| (letter.flow.is_none() && letter.status.pending()).then(|| letter.end(Status::Cancelled, None))).is_some()
+    }
+
+    /// 撤回一个工作流还没送达的消息，返回它们各是哪一步的。
+    pub fn recall(&self, flow: &str) -> Vec<String> {
+        let mut steps = Vec::new();
+        self.inner.lock().stored.letters.retain(|letter| {
+            let drop = letter.within(flow) && letter.status.pending();
+            if drop {
+                steps.extend(letter.flow.as_ref().and_then(|errand| errand.step.clone()));
+            }
+            !drop
+        });
+        steps
+    }
+
+    /// 一个工作流正在跑的各步。
+    pub fn errands(&self, flow: &str) -> Vec<Letter> {
+        let inner = self.inner.lock();
+        let running = |letter: &&Letter| letter.within(flow) && letter.kind == Kind::Task && letter.status == Status::Running;
+        inner.stored.letters.iter().filter(running).cloned().collect()
+    }
+
+    /// 消息正在处理的步骤，所有工作流一起算。
+    pub fn working(&self) -> Vec<Errand> {
+        let inner = self.inner.lock();
+        inner.stored.letters.iter().filter(|letter| letter.status == Status::Running).filter_map(|letter| letter.flow.clone()).collect()
+    }
+
+    /// 给主会话的进展还没送到。
+    pub fn reporting(&self, flow: &str) -> bool {
+        let inner = self.inner.lock();
+        inner.stored.letters.iter().any(|letter| letter.within(flow) && letter.kind == Kind::Report && letter.status.pending())
     }
 
     /// 撤回一方发给另一方、还没送达的消息；正在处理的那条不再用回复叫醒发起方。
@@ -598,7 +669,8 @@ impl Book {
         let mut inner = self.inner.lock();
         let mut keys = Vec::new();
         let mut count = 0;
-        for letter in inner.stored.letters.iter_mut().filter(|letter| letter.status.pending() && matches(letter)) {
+        // 工作流的消息由工作流自己撤回。
+        for letter in inner.stored.letters.iter_mut().filter(|letter| letter.flow.is_none() && letter.status.pending() && matches(letter)) {
             letter.end(Status::Cancelled, error.map(str::to_owned));
             keys.extend(keysOf(letter));
             count += 1;
@@ -618,7 +690,7 @@ impl Book {
             .iter()
             .any(|letter| {
                 letter.status == Status::Running
-                    && letter.kind == Kind::Message
+                    && matches!(letter.kind, Kind::Message | Kind::Task)
                     && !letter.body.joined
                     && letter.isFrom(from)
                     && letter.to.key == to
@@ -724,7 +796,7 @@ impl Book {
             .chain(inner.stored.readable.iter().filter(|(reader, _)| reader == key).map(|(_, target)| target))
             .map(String::as_str)
             .collect();
-        let letters: Vec<&Letter> = inner.stored.letters.iter().filter(|letter| letter.touches(key)).collect();
+        let letters: Vec<&Letter> = inner.stored.letters.iter().filter(|letter| letter.flow.is_none() && letter.touches(key)).collect();
         let mut seen = HashSet::new();
         let mut peers = Vec::new();
         for letter in letters.iter().rev() {

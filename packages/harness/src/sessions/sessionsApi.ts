@@ -1,7 +1,7 @@
 import axios from "axios";
 import { harnessSessionsApiBase as base, type SessionLinks } from "@coda/contracts/harnessSessions";
 
-// 会话互通的页面接口（只给本机桌面窗口）：`key` 是当前会话，`peer` 是对方，都用左栏的会话键。
+// 会话互通与工作流的页面接口（只给本机桌面窗口）：`key` 是当前会话，`peer` 是对方，都用左栏的会话键。
 const headers = { "x-coda-desktop": "1", "x-coda-workspace": "1" };
 
 async function send(path: string, body: Record<string, string> = {}): Promise<void> {
@@ -26,3 +26,11 @@ export const stopPeer = (key: string, peer: string) => send("/stop", { key, peer
 export const revokePeer = (key: string, peer: string) => send("/revoke", { key, peer });
 export const deliverLetter = (id: string) => send(`/letters/${encodeURIComponent(id)}/deliver`);
 export const cancelLetter = (id: string) => send(`/letters/${encodeURIComponent(id)}/cancel`);
+
+const flowAction = (action: "pause" | "resume" | "stop") => (id: string) => send(`/flows/${encodeURIComponent(id)}/${action}`);
+/** 不再派新的步骤，在跑的做完为止。 */
+export const pauseFlow = flowAction("pause");
+/** 重新跑没做完的步骤，远端会话要接管时会先问主人。 */
+export const resumeFlow = flowAction("resume");
+/** 停下在跑的步骤并结束工作流，之后不能继续。 */
+export const stopFlow = flowAction("stop");

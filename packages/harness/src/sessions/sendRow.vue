@@ -99,54 +99,15 @@ const reply = computed(() => fullReply.value || letters.value.find(({ kind, abou
   min-width: 0;
 }
 
-// 图标与文字对齐过程步骤那一列，悬停底板向外多出一点。
 .sendHead {
-  @include row;
-  align-self: flex-start;
-  width: auto;
-  max-width: calc(100% + var(--uiSpace8));
-  margin-left: calc(-1 * var(--uiSpace8));
-  gap: var(--uiSpace10);
+  @include loneRow;
 
   .sendMark { @include dock.mark; }
-  .rowState { flex-shrink: 0; }
 }
 
-.sendToggle {
-  display: grid;
-  flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--uiRadiusXs);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: none;
-    background: var(--uiFocusPlate);
-  }
-}
-
-// 与步骤展开后相同：左侧细线在图标中线上，内容与文字对齐。
-.sendDetail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--uiSpace6);
-  min-width: 0;
-  margin: var(--uiSpace4) 0 var(--uiSpace4) 7px;
-  padding-left: calc(var(--uiSpace10) + 7px);
-  border-left: 1px solid var(--uiBorderDefault);
-}
-
-.sendReply {
-  display: flex;
-  align-items: center;
-  gap: var(--uiSpace6);
-  color: var(--uiTextTertiary);
-  font-size: var(--uiFontCaption);
-  line-height: var(--uiLineCaption);
-}
+.sendToggle { @include rowToggle; }
+.sendDetail { @include loneDetail; }
+.sendReply { @include loneCaption; }
 
 .sendProblem {
   margin: 0;

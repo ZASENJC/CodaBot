@@ -45,6 +45,7 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
   - `syncApi.rs` / `hubBrowse.rs` / `hubSync.rs`（H2a）：远端文件栏与工作树镜像同步的路由类型与 `RemoteHub` 方法。
   - `browseOps.rs` / `browseXfer.rs` / `stageCache.rs`（H2a）：远端文件栏的单步操作（路径归一、列目录、文本 / 图片预览、批量查询路径类型 `statPaths`（`files/stat`，各项并发、跟随符号链接，供远程终端的文件路径链接）、新建与删除，删除拒绝根目录与家目录及其上级）、批量上传下载（先写临时名再改名）与拖出暂存（`<data>/harness/dragCache/`，暂存标识只收 32 位十六进制）；`RemoteHub::validateDragPaths` 校验交给外壳的原生拖拽路径。`opCancel.rs` 按 `opId` / `uploadId` 登记传输的取消信号与排队（`files/cancel`），文件栏与终端上传共用：读写循环经 `Governor` 收到信号即停，随后清理临时文件与本次新建的空目录。
   - `execStream.rs`：长时流式 `exec` 通道（联调直接同步的批量传输，复用同一条 SSH 连接）。
+  - `check.rs`：工作流的检查命令。在会话所在的工作树里跑，带回退出码和末尾输出，超时或不要了就停掉整棵进程树。
   - `sync/`（H2a / H2b，同步引擎，对外只经 `RemoteHub` 的同步方法暴露）：
     - 存储与状态：`store.rs`（`syncBindings/index.json` 与绑定目录布局）、`db.rs`（`state.db` 三方基准索引）、`runtime.rs`（单绑定状态机、脏路径与 `sync.status` 节流）、`lifecycle.rs`（恢复、创建、暂停、更新与删除）、`preflight.rs`（开启前预检：建仓库检出 / 沿用同一仓库 / 无 Git 只供联调 / 不能开启）。
     - 按 Git 同步（平时唯一的同步方式）：`loops.rs`（后台只检测，5 秒看 `HEAD`、30 秒数未提交的改动）、`gitSync.rs`（检测、取入、推送、开启时的处理）、`gitSides.rs`（两端 `HEAD` 与未提交改动）、`gitLocal.rs`（本机 git 命令；检出用临时索引，会覆盖未提交改动时整体拒绝）、`history.rs`（`git bundle` 收发）、`gitTrust.rs`（信任门的本机 git 例外）、`worktree.rs` / `worktreeProject.rs`（工作树列表、切换与工作树工程）。

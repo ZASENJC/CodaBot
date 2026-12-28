@@ -2,8 +2,10 @@
   <popoverPanel v-if="item" v-model:visible="open" placement="top-start" :width="360" panelLabel="会话来往">
     <template #reference>
       <button type="button" class="linksPill" :class="{ quiet: !tone, open }" :aria-label="label" :title="label">
-        <span class="linkMark" :data-status="tone" aria-hidden="true"><component :is="item.peers.length ? IconMessages : IconAlarm" :size="14" /></span>
-        <span v-if="item.peers.length" class="pillCount">{{ item.peers.length }}</span>
+        <span class="pillTally">
+          <span class="linkMark" :data-status="tone" aria-hidden="true"><component :is="item.peers.length ? IconMessages : IconAlarm" :size="14" /></span>
+          <template v-if="item.peers.length">{{ item.peers.length }}</template>
+        </span>
         <span v-if="word" class="pillName">{{ word }}</span>
       </button>
     </template>

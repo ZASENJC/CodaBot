@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, shallowReactive } from "vue";
 import type {
   AcpGoal,
   AcpMessage,
@@ -363,8 +363,8 @@ export function createAcpSessionStore(options: {
 
   // 事件流每次（重）连上加一。本页缓存的会话记下最后一次与后端对齐时的值：相同说明此后它的事件一条不落，内容以本页为准。
   let streamEpoch = 0;
-  // 等事件流连上后要重读会话列表的工程。
-  const followed = new Set<string>();
+  // 事件流没连上时宿主投过消息的会话，各在哪个工程：连上后重新对齐。
+  const followed = new Map<string, string>();
   const syncedEpoch = new Map<string, number>();
   // 同一会话共用一份在途详情及事件记录，关闭时一起失效。
   const loads = new Map<string, { task: Promise<AcpSessionDetail | null>; watch: LoadWatch }>();
@@ -374,6 +374,8 @@ export function createAcpSessionStore(options: {
   const turnTraces = new Map<string, TurnTrace>();
   // 正在回答其他会话来信的会话：做完由那个会话接着办，不用提醒主人。
   const answering = new Set<string>();
+  /** 投过消息的会话在哪个工程：工作流的子会话不在列表里，没载入时只有这里知道。 */
+  const followedIn = shallowReactive(new Map<string, string>());
   // 已经为它重读过列表的陌生会话（`<开始|结束>:<会话>`）。
   const relisted = new Set<string>();
   let relistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -564,15 +566,16 @@ export function createAcpSessionStore(options: {
   }
 
   // 事件流连上（含首连前已有运行中会话或断线重连）：未连上或断开期间的事件可能漏收，正在运行的会话可能早已结束或
-  // 缺了几段回复，立即与后端对齐；其余缓存的同步标记已过期，打开时再对齐。
+  // 缺了几段回复，宿主投过消息的可能已经开始，立即与后端对齐；其余缓存的同步标记已过期，打开时再对齐。
   function resyncAfterReconnect() {
     const dirsToRefresh = new Set<string>();
-    for (const sessionId of busyIds.value) {
+    for (const sessionId of new Set([...busyIds.value, ...followed.keys()])) {
       if (syncedEpoch.get(sessionId) === streamEpoch) continue;
-      const detail = openSessions[sessionId];
-      if (detail?.directory) {
-        if (sessionId === activeSessionId.value) void openSession(detail.directory, sessionId, { force: true, quiet: true });
-        else void loadSession(detail.directory, sessionId, { force: true, quiet: true });
+      // 工作流的子会话不在列表里，没载入过也要单独载入，重读列表补不上。
+      const directory = openSessions[sessionId]?.directory || followedIn.get(sessionId);
+      if (directory) {
+        if (sessionId === activeSessionId.value) void openSession(directory, sessionId, { force: true, quiet: true });
+        else void loadSession(directory, sessionId, { force: true, quiet: true });
         continue;
       }
       for (const [dir, list] of Object.entries(sessionsByDirectory)) {
@@ -739,8 +742,8 @@ export function createAcpSessionStore(options: {
         streamOnline.value = true;
         backoff = 500;
         streamEpoch += 1;
-        if (busyIds.value.length > 0) resyncAfterReconnect();
-        for (const directory of followed) void loadDirectorySessions(directory, { allowUnknown: true });
+        if (busyIds.value.length > 0 || followed.size > 0) resyncAfterReconnect();
+        for (const directory of new Set(followed.values())) void loadDirectorySessions(directory, { allowUnknown: true });
         followed.clear();
         return;
       case "acp.status":
@@ -1049,13 +1052,14 @@ export function createAcpSessionStore(options: {
   }
 
   /**
-   * 宿主在这个工程的会话里开始了回合（联调来信、其他会话的消息）。事件流还没建立时会漏掉开头，连上后重读列表补上运行状态。
-   * `answerer` 是正在回答其他会话来信的会话，漏掉开头也认得出。
+   * 宿主在这个工程的会话里开始了回合（联调来信、其他会话的消息、工作流的任务）。事件流没连上时会漏掉开头，连上后重新对齐。
+   * `returns` 表示它在回答其他会话，漏掉开头也认得出。
    */
-  function follow(directory: string, answerer?: string) {
-    if (answerer) answering.add(answerer);
+  function follow(directory: string, sessionId: string, returns: boolean) {
+    followedIn.set(sessionId, directory);
+    if (returns) answering.add(sessionId);
     if (streamOnline.value) return;
-    followed.add(directory);
+    followed.set(sessionId, directory);
     start();
   }
 
@@ -1447,10 +1451,10 @@ export function createAcpSessionStore(options: {
     return task;
   }
 
-  /** 先在后台向后端载入，不切换显示（如点了别的工程里的会话，工程还在切换）；之后 openSession 合并到同一请求。 */
-  function prefetchSession(directory: string, sessionId: string) {
+  /** 先在后台向后端载入，不切换显示（如点了别的工程里的会话，工程还在切换）；之后 openSession 合并到同一请求。`quiet`：不是主人点开的，打不开时不提示。 */
+  function prefetchSession(directory: string, sessionId: string, opts: { quiet?: boolean } = {}) {
     start();
-    void loadSession(directory, sessionId);
+    void loadSession(directory, sessionId, opts);
   }
 
   // 打开会话：立即切过去（本页有缓存直接显示，没有则显示载入中），载入期间不能发送；只有最后一次选择生效。
@@ -1515,6 +1519,8 @@ export function createAcpSessionStore(options: {
     lastRuns.delete(sessionId);
     turnTraces.delete(sessionId);
     answering.delete(sessionId);
+    followed.delete(sessionId);
+    followedIn.delete(sessionId);
     // 关闭只撤销当时在途的请求。后续重开同一 ID 时，旧快照及其补载不能接管新会话。
     loads.delete(sessionId);
     noteListChange(sessionId, null);
@@ -1808,9 +1814,10 @@ export function createAcpSessionStore(options: {
   }
 
   function historyItemsForDirectory(directory: string): HarnessAgentHistory[] {
-    // 本页新建、还没发过消息的草稿会话，以及已载入但无可读历史且未运行的空会话，不进左栏。
+    // 本页新建、还没发过消息的草稿会话，以及已载入但无可读历史且未运行的空会话，不进左栏；工作流代开的子会话收在主会话下面，不单独占行。
     const list = (sessionsByDirectory[directory] ?? []).filter(item => {
       const detail = openSessions[item.sessionId];
+      if (detail?.step) return false;
       if (isDraft(item.sessionId) && !detail?.messages.length) return false;
       if (detail && !detail.running && !detail.background && !item.running && !item.background && detail.messages.length === 0) {
         return false;
@@ -1875,6 +1882,7 @@ export function createAcpSessionStore(options: {
     busyIds,
     unfinished,
     follow,
+    followedIn,
     stop,
     refreshStatus,
     saveSettings,

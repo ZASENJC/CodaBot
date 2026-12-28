@@ -850,7 +850,7 @@ pub(in crate::routes) fn archiveKey(session: &CcSession) -> Option<String> {
 
 /// 归档与删除（HD-D10），与桌面左栏一致：删除时终端还开着就一并结束远端会话，远端的会话记录保留。
 async fn manage(
-    control: &Control,
+    control: &Arc<Control>,
     hub: &Arc<RemoteHub>,
     req: &Command,
     session: CcSession,

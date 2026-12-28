@@ -131,6 +131,8 @@ export function createRemoteSession() {
     if (after.control.kind !== "harness" || !before || before.agent.state === after.agent.state) return;
     const became = after.agent.state;
     if (became !== "awaitingHuman" && !(became === "idle" && before.agent.state === "working")) return;
+    // 工作流的步骤做完由工作流往下走，不逐个提醒
+    if (became === "idle" && after.control.workflow) return;
     const message = became === "idle" ? `${after.title}：${agentName(after)} 已回到空闲` : `${after.title}：${agentName(after)} 正在等待你处理`;
     toast.info({ message, type: became === "idle" ? "info" : "warning", onClick: () => { selectTerminal(after.terminalId); requestFocus(after.terminalId); } });
   }

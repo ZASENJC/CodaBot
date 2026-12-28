@@ -1,9 +1,13 @@
-//! 会话互通（harnessSessionToolkitDesign §4、§5）：Harness 会话互相读取、发消息、等待和停止。
+//! 会话互通与工作流（harnessSessionToolkitDesign §4～§6）：Harness 会话互相读取、发消息、等待和停止，
+//! 以及由主会话安排、代开的子会话去做的多步工作。
 //! 工具的授权与说明在 `kernelToolkit/sessions.rs`，这里负责执行、授权卡、排队投递，以及页面接口
 //! `/api/harness/sessions/*`（仅本机桌面窗口）。
 
 mod book;
+mod drive;
+mod flows;
 mod peers;
+mod plan;
 mod post;
 mod rounds;
 mod tools;
@@ -20,6 +24,7 @@ use axum::{
     http::{Method, StatusCode, request::Parts},
 };
 use book::{Book, Letter, Status};
+use flows::{Flow, Flows};
 pub(super) use peers::kernelKey;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -36,11 +41,14 @@ pub(super) enum Op {
     Revoke,
     Deliver,
     Cancel,
+    FlowPause,
+    FlowResume,
+    FlowStop,
 }
 
-/// `/letters/<编号>/<操作>`。
-fn letterPath(path: &str) -> Option<(&str, &str)> {
-    path.strip_prefix("/api/harness/sessions/letters/")?.split_once('/')
+/// `/letters/<编号>/<操作>` 与 `/flows/<编号>/<操作>`。
+fn itemPath<'a>(path: &'a str, kind: &str) -> Option<(&'a str, &'a str)> {
+    path.strip_prefix("/api/harness/sessions/")?.strip_prefix(kind)?.strip_prefix('/')?.split_once('/')
 }
 
 impl Op {
@@ -51,9 +59,12 @@ impl Op {
             ("POST", "resume") => Self::Resume,
             ("POST", "stop") => Self::Stop,
             ("POST", "revoke") => Self::Revoke,
-            ("POST", _) => match letterPath(path)?.1 {
-                "deliver" => Self::Deliver,
-                "cancel" => Self::Cancel,
+            ("POST", _) => match (itemPath(path, "letters"), itemPath(path, "flows")) {
+                (Some((_, "deliver")), _) => Self::Deliver,
+                (Some((_, "cancel")), _) => Self::Cancel,
+                (_, Some((_, "pause"))) => Self::FlowPause,
+                (_, Some((_, "resume"))) => Self::FlowResume,
+                (_, Some((_, "stop"))) => Self::FlowStop,
                 _ => return None,
             },
             _ => return None,
@@ -61,28 +72,37 @@ impl Op {
     }
 }
 
-/// 会话来往的状态。首次用到时创建，停服时停下没做完的投递与提醒。
+/// 会话来往与工作流的状态。首次用到时创建，停服时停下没做完的投递与提醒。
 pub(super) struct Exchange {
     book: Book,
+    flows: Flows,
     closed: CancellationToken,
 }
 
 impl Exchange {
     fn open(control: &Control) -> Self {
-        let (host, kernels) = (Arc::downgrade(&control.desktopHost), control.kernels.clone());
-        let announce = move |keys: Vec<String>, letter: Option<&Letter>| {
+        let host = Arc::downgrade(&control.desktopHost);
+        let announce = Arc::new(move |keys: Vec<String>, letter: Option<Value>, flow: Option<Value>| {
             if let Some(Ok(Some(hub))) = host.upgrade().map(|host| host.harnessHubForGate()) {
-                let letter = letter.map(|letter| {
-                    let mut row = json!(letter);
-                    row["returns"] = json!(letter.returns());
-                    row
-                });
-                hub.announceSessions(keys, letter);
+                hub.announceSessions(keys, letter, flow);
             }
+        });
+        let lasting = || {
+            let kernels = control.kernels.clone();
+            move |key: &str| peers::lasting(&kernels, key)
         };
-        let path = control.data.join("harness").join("sessionLinks.json");
+        let (files, aboutFlow) = (control.data.join("harness"), announce.clone());
+        let aboutLetter = move |keys: Vec<String>, letter: Option<&Letter>| {
+            let letter = letter.map(|letter| {
+                let mut row = json!(letter);
+                row["returns"] = json!(letter.returns());
+                row
+            });
+            announce(keys, letter, None);
+        };
         Self {
-            book: Book::open(path, announce, move |key| peers::lasting(&kernels, key)),
+            book: Book::open(files.join("sessionLinks.json"), aboutLetter, lasting()),
+            flows: Flows::open(files.join("workflows.json"), move |keys, flow| aboutFlow(keys, None, flow.map(Flow::view)), lasting()),
             closed: CancellationToken::new(),
         }
     }
@@ -101,21 +121,29 @@ pub(super) fn ownerSpoke(control: &Control, key: &str) {
     }
 }
 
-/// 主人停止了会话：之后不再被回复和提醒叫醒。
-pub(super) fn ownerStopped(control: &Control, key: &str) {
+/// 主人停止了会话：之后不再被回复和提醒叫醒，它主持的工作流也停下来。
+pub(super) fn ownerStopped(control: &Arc<Control>, key: &str) {
     if let Some(links) = control.sessionLinks.get() {
         links.book.ownerStopped(key);
+        if let Some(flow) = links.flows.led(key) {
+            drive::mainStopped(control, &flow.id);
+        }
     }
 }
 
-/// 会话已移除：允许过的失效，没送达的撤回。
-pub(super) fn forget(control: &Control, key: &str) {
-    control.sessions().book.forget(key);
+/// 会话已移除：允许过的失效，没送达的撤回，它主持的工作流结束。
+pub(super) fn forget(control: &Arc<Control>, key: &str) {
+    let links = control.sessions();
+    links.book.forget(key);
+    if let Some(flow) = links.flows.led(key) {
+        drive::stop(control, &flow.id, Some("主会话已移除"));
+    }
 }
 
 pub(super) fn shutdown(control: &Control) {
     if let Some(links) = control.sessionLinks.get() {
         links.closed.cancel();
+        links.flows.keep();
     }
 }
 
@@ -150,8 +178,12 @@ fn ok() -> Result<Out, Fail> {
 pub(super) async fn handle(op: Op, control: &Arc<Control>, caller: &Caller, parts: &Parts, body: Body) -> Result<Out, Fail> {
     guard::strictLocal(caller)?;
     let book = &control.sessions().book;
-    let letterId = || letterPath(parts.uri.path().trim_end_matches('/')).map(|(id, _)| id).unwrap_or_default();
+    let itemId = |kind: &str| itemPath(parts.uri.path().trim_end_matches('/'), kind).map(|(id, _)| id).unwrap_or_default();
+    let (letterId, flowId) = (|| itemId("letters"), || itemId("flows"));
     let missed = || -> Fail { TurnError::new(StatusCode::CONFLICT, "这条消息已经送达或撤回").into() };
+    let moved = |done: bool| -> Result<(), Fail> {
+        if done { Ok(()) } else { Err(TurnError::new(StatusCode::CONFLICT, "工作流的状态已经变了").into()) }
+    };
     match op {
         Op::Links => {
             let key = queryMap(parts).get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -185,11 +217,40 @@ pub(super) async fn handle(op: Op, control: &Arc<Control>, caller: &Caller, part
                 return Err(missed());
             }
         }
+        Op::FlowPause => moved(drive::pause(control, flowId(), "你暂停了"))?,
+        Op::FlowResume => moved(drive::resume(control, flowId()))?,
+        Op::FlowStop => moved(drive::stop(control, flowId(), None))?,
     }
     ok()
 }
 
-/// 与一个会话有关的来往。
+/// 工作流现在的样子：会话改过名的显示新标题，还没开始的写明在等什么。
+async fn flowView(control: &Control, mut flow: Flow) -> Value {
+    for peer in flow.steps.iter_mut().map(|step| &mut step.peer).chain([&mut flow.main]) {
+        if let (Some(title), _) = peers::glance(control, &peer.key).await
+            && !title.is_empty()
+        {
+            peer.title = title;
+        }
+    }
+    let mut view = flow.view();
+    let (flows, book) = (&control.sessions().flows, &control.sessions().book);
+    let working = book.working();
+    for (row, step) in view["steps"].as_array_mut().into_iter().flatten().zip(&flow.steps) {
+        let letter = step.letter.as_ref().and_then(|id| book.get(id)).filter(|letter| letter.status.pending());
+        let reason = match letter {
+            Some(letter) => {
+                row["status"] = json!("queued");
+                letter.reason
+            }
+            None => flows.waits(&flow, step, &working).map(str::to_owned),
+        };
+        reason.into_iter().for_each(|reason| row["reason"] = json!(reason));
+    }
+    view
+}
+
+/// 与一个会话有关的来往和工作流。
 async fn links(control: &Arc<Control>, key: String) -> Result<Out, Fail> {
     let found = control.sessions().book.links(&key);
     let mut known = found.peers;
@@ -219,5 +280,9 @@ async fn links(control: &Arc<Control>, key: String) -> Result<Out, Fail> {
         row
     });
     let letters: Vec<Value> = letters.collect();
-    Ok(Out::Data(json!({ "key": key, "limit": book::maxRounds, "letters": letters, "peers": rows })))
+    let mut out = json!({ "key": key, "limit": book::maxRounds, "letters": letters, "peers": rows });
+    if let Some(flow) = control.sessions().flows.shown(&key) {
+        out["flow"] = flowView(control, flow).await;
+    }
+    Ok(Out::Data(out))
 }

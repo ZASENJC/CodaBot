@@ -6,7 +6,7 @@ use super::adapter::{Observation, observeScreen};
 use super::agentCtx::AgentCtx;
 use super::api::{
     Adapter, AgentState, AgentView, ControlView, Event, InputAck, InputEncoding, InputOrigin, Launch, OpenedBy,
-    Persistence, Subscribe, TerminalInput, TerminalStatus, TerminalView,
+    Persistence, Subscribe, TerminalInput, TerminalStatus, TerminalView, workflowRun,
 };
 use super::pty::{PtyControl, PtyEvent, PtyIo};
 use super::tmux::{TmuxBinding, TmuxTarget, leaveScrollKey, wheelUpKey};
@@ -221,7 +221,9 @@ pub(crate) fn reclaimedError() -> RemoteError {
 fn holderView(holder: &Holder) -> ControlView {
     match holder {
         Holder::Human => ControlView::Human,
-        Holder::Harness { goal, since, borrowed, .. } => ControlView::Harness { goal: goal.clone(), since: *since, borrowed: *borrowed },
+        Holder::Harness { runId, goal, since, borrowed } => {
+            ControlView::Harness { goal: goal.clone(), since: *since, borrowed: *borrowed, workflow: runId.starts_with(workflowRun) }
+        }
     }
 }
 
@@ -575,6 +577,16 @@ impl Terminal {
         let reclaimed = self.reclaim();
         let epoch = *self.controlEpoch.borrow();
         (ControlLease { term: self.clone(), epoch, codexThread: None }, reclaimed)
+    }
+
+    /// 主人在卡片上回答对话框时的凭据：工作流的步骤停在对话框等主人处理，作答不算收回；其余情况同 [`Self::humanLease`]。
+    /// 对话框已经不在时（双击的第二下、过时的卡片）由写入前的指纹核对拒绝，同样不收回。
+    pub(crate) fn answerLease(self: &Arc<Self>) -> (ControlLease, bool) {
+        let run = self.controllingRun().filter(|run| run.starts_with(workflowRun));
+        match run.and_then(|run| self.heldLease(&run)) {
+            Some(lease) => (lease, false),
+            None => self.humanLease(),
+        }
     }
 
     /// 真人收回控制权（点「收回」或在接管期间按键）：Harness 尚未执行的动作随凭据失效而取消。

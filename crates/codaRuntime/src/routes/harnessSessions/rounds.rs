@@ -115,7 +115,7 @@ pub(super) fn ofKernel(messages: &[AcpMessage]) -> Vec<Round> {
     rounds
 }
 
-/// 本机会话里由一条消息引起的一轮，`mark` 是消息自己的编号。`whole` 时途中有人补充也算同一轮，否则只到下一次提问。
+/// 本机会话里由一条消息引起的一轮，`mark` 是消息开头写的编号，同号的取最后一条。`whole` 时途中有人补充也算同一轮，否则只到下一次提问。
 pub(super) fn ofRun(messages: &[AcpMessage], mark: &str, whole: bool) -> Round {
     let mut round = Round::default();
     let sent = messages.iter().rposition(|message| asked(message) && message.text.contains(mark));
@@ -171,10 +171,10 @@ pub(super) fn ofTerminal(entries: &[ConvEntry]) -> Vec<Round> {
     fold(entries, None)
 }
 
-/// 一条消息之后的记录里，这一轮的内容；`mark` 是消息自己的编号。之后主人自己的提问不算。
+/// 一条消息之后的记录里，这一轮的内容；`mark` 是消息开头写的编号。之后主人自己的提问不算。
 pub(super) fn answerAfter(entries: &[ConvEntry], mark: &str) -> Round {
-    // 主人在送出的一刻收回终端时，记录会从消息之前读起。
-    let sent = entries.iter().position(|entry| matches!(&entry.body, ConvBody::User { text, .. } if text.contains(mark)));
+    // 主人在送出的一刻收回终端，或记录太长改从末尾读时，前面会有更早的内容，同一个工作流以前派的活开头也一样。
+    let sent = entries.iter().rposition(|entry| matches!(&entry.body, ConvBody::User { text, .. } if text.contains(mark)));
     let entries = &entries[sent.map_or(0, |at| at + 1)..];
     let end = entries.iter().position(|entry| matches!(entry.body, ConvBody::TurnEnd { .. }));
     let entries = &entries[..end.unwrap_or(entries.len())];
@@ -185,6 +185,6 @@ impl Round {
     /// 交回给发起方的结论。
     pub fn reply(self, stopped: bool, tainted: bool) -> Reply {
         let error = stopped.then(|| "这一轮中途被停止了".to_owned());
-        Reply { text: self.answer, files: self.files, error, tainted }
+        Reply { text: self.answer, files: self.files, error, tainted, ..Default::default() }
     }
 }

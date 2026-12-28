@@ -18,7 +18,7 @@ use coda_local_kernel::{
     AccessLevel,
     acp::{
         AcpError, AcpVendorId, KernelHub,
-        api::{AcpListSessionsRequest, AcpPromptRequest, AcpSessionDetail},
+        api::{AcpConfigOption, AcpListSessionsRequest, AcpPromptRequest, AcpSessionDetail},
     },
 };
 use serde_json::{Value, json};
@@ -49,6 +49,9 @@ const pagesMax: usize = 8;
 const modelChars: usize = 40;
 
 const working: &str = "正在忙";
+pub(super) const leftover: &str = "还有后台任务在跑";
+const reclaimed: &str = "主人收回了终端";
+pub(super) const missing: &str = "找不到这个会话";
 pub(super) const closedTerminal: &str = "对方的终端已经结束，请主人先在左栏续接这个会话";
 
 pub(super) enum Station {
@@ -65,6 +68,8 @@ fn engaged(state: AgentState) -> bool {
 pub(super) struct Found {
     pub peer: Peer,
     pub station: Station,
+    /// 工作流用它当步骤时，接管远端终端的名义。
+    pub run: Option<String>,
 }
 
 /// 消息没送成。
@@ -157,7 +162,7 @@ async fn terminal(hub: &Arc<RemoteHub>, session: CcSession, (directory, project)
         None => None,
     };
     let station = Station::Terminal { hub: hub.clone(), session: Box::new(session), terminal: view.map(Box::new) };
-    Some(Found { peer, station })
+    Some(Found { peer, station, run: None })
 }
 
 /// 一个工程里能来往的会话，最近活动的在前。
@@ -181,7 +186,7 @@ pub(super) async fn list(control: &Control, directory: &str, project: &str) -> V
             }
             let station = Station::Kernel { hub: hub.clone(), vendor, id: item.sessionId };
             let updated = chrono::DateTime::parse_from_rfc3339(&item.updatedAt).map_or(0, |at| at.timestamp_millis());
-            lines.push(Line { found: Found { peer, station }, updated });
+            lines.push(Line { found: Found { peer, station, run: None }, updated });
         }
     }
     let remote = control.harnessHub();
@@ -214,14 +219,20 @@ pub(super) fn caller(control: &Control, owner: &str) -> Result<Found, String> {
             .find(|(directory, _)| sameDir(directory, &detail.directory))
             .ok_or("这个会话所在的工程没有在 Harness 里打开")?;
         let peer = kernelPeer(vendor, &id, &detail.title, (&detail.directory, &project));
-        return Ok(Found { peer, station: Station::Kernel { hub: hub.clone(), vendor, id } });
+        return Ok(Found { peer, station: Station::Kernel { hub: hub.clone(), vendor, id }, run: None });
     }
     Err("找不到发起调用的会话，请重新打开这个会话再试".to_owned())
 }
 
+/// 模型说的内核：编号或显示名都认。
+pub(super) fn vendorNamed(name: &str) -> Option<AcpVendorId> {
+    let name = name.trim();
+    vendors.into_iter().find(|vendor| [vendor.asStr(), vendor.displayName()].iter().any(|known| known.eq_ignore_ascii_case(name)))
+}
+
 /// 按编号找会话。只认主人已打开的工程里、没有归档的会话；`hint` 是最可能的工程目录，先从那里找。
 pub(super) async fn find(control: &Control, key: &str, hint: &str) -> Result<Found, String> {
-    let gone = || "找不到这个会话，用 sessionList 重新查编号".to_owned();
+    let gone = || missing.to_owned();
     let mut projects = projects(control);
     projects.sort_by_key(|(directory, _)| !sameDir(directory, hint));
     let home = |directory: &str| projects.iter().find(|(known, _)| sameDir(known, directory));
@@ -236,10 +247,12 @@ pub(super) async fn find(control: &Control, key: &str, hint: &str) -> Result<Fou
                     let title = hub.relayView(id).map(|(detail, _)| detail.title).unwrap_or_default();
                     Some(kernelPeer(vendor, id, &title, (directory, project)))
                 }
+                // 工作流的子会话不在列表里，工程由调用方给出。
+                None if hub.isStep(id) => home(hint).map(|(directory, project)| kernelPeer(vendor, id, "", (directory, project))),
                 None => unopened(hub, vendor, id, &projects).await,
             };
             let station = Station::Kernel { hub: hub.clone(), vendor, id: id.to_owned() };
-            Found { peer: peer.ok_or_else(gone)?, station }
+            Found { peer: peer.ok_or_else(gone)?, station, run: None }
         }
         None => {
             let remote = control.harnessHub();
@@ -254,6 +267,12 @@ pub(super) async fn find(control: &Control, key: &str, hint: &str) -> Result<Fou
         return Err("这个会话已归档，请主人先恢复".to_owned());
     }
     Ok(found)
+}
+
+/// 工作流刚开好的子会话，和主会话在同一个工程。
+pub(super) fn child(hub: &KernelHub, vendor: AcpVendorId, id: &str, title: &str, main: &Peer) -> Found {
+    let peer = kernelPeer(vendor, id, title, (&main.directory, &main.project));
+    Found { peer, station: Station::Kernel { hub: hub.clone(), vendor, id: id.to_owned() }, run: None }
 }
 
 /// 没有打开的会话不知道在哪个工程，逐个工程找。
@@ -312,7 +331,7 @@ pub(super) async fn kernels(control: &Control, lines: &[Line]) -> Vec<Value> {
                 && *known == vendor
                 && let Ok((detail, _)) = hub.relayView(id)
             {
-                let option = detail.configOptions.into_iter().find(|option| isModel(&option.id, option.category.as_deref()));
+                let option = detail.configOptions.into_iter().find(AcpConfigOption::isModel);
                 for choice in option.map(|option| option.options).unwrap_or_default() {
                     if !models.contains(&choice.name) {
                         models.push(choice.name);
@@ -325,14 +344,11 @@ pub(super) async fn kernels(control: &Control, lines: &[Line]) -> Vec<Value> {
             "name": vendor.displayName(),
             "available": hub.status(false).await.available,
             "startsAlone": hub.features().sessions.autoStart,
+            "readOnlySteps": hub.features().sessions.readOnly,
             "models": models,
         }));
     }
     list
-}
-
-fn isModel(id: &str, category: Option<&str>) -> bool {
-    matches!(id, "model" | "model_id") && category.is_none_or(|category| category == "model")
 }
 
 /// 远端 CLI 的权限模式对应哪一档；认不出时为空。
@@ -475,15 +491,35 @@ impl Found {
         match &self.station {
             Station::Kernel { hub, id, .. } => {
                 let (detail, _) = hub.relayView(id).ok()?;
-                let option = detail.configOptions.into_iter().find(|option| isModel(&option.id, option.category.as_deref()))?;
-                let chosen = option.options.into_iter().find(|choice| choice.value == option.currentValue);
-                Some(chosen.map_or(option.currentValue, |choice| choice.name))
+                detail.configOptions.iter().find(|option| option.isModel()).map(AcpConfigOption::currentName)
             }
             // 来自远端的记录文件，只收像模型编号的，免得夹带指令。
             Station::Terminal { session, .. } => session.model.clone().filter(|model| {
                 model.len() <= modelChars && model.chars().all(|c| c.is_ascii_alphanumeric() || "-._[]".contains(c))
             }),
         }
+    }
+
+    /// 工作流代开的子会话。
+    pub fn step(&self) -> bool {
+        matches!(&self.station, Station::Kernel { hub, id, .. } if hub.isStep(id))
+    }
+
+    /// 在哪台机器的哪个目录里干活。
+    pub fn place(&self) -> String {
+        match &self.station {
+            Station::Kernel { .. } => format!("local:{}", self.peer.directory),
+            Station::Terminal { session, .. } => format!("{}:{}", session.hostId, session.cwd),
+        }
+    }
+
+    /// 同一个内核的会话现在选的权限模式。
+    pub fn mode(&self, vendor: AcpVendorId) -> Option<String> {
+        let Station::Kernel { hub, vendor: own, id } = &self.station else {
+            return None;
+        };
+        let (detail, _) = hub.relayView(id).ok().filter(|_| *own == vendor)?;
+        detail.configOptions.into_iter().find(|option| option.id == "mode").map(|option| option.currentValue)
     }
 
     /// 对方正被手机控制，或它的工程、终端现在不能动（§5.3）。
@@ -496,7 +532,8 @@ impl Found {
             }),
             Station::Terminal { terminal, .. } => {
                 let terminal = terminal.as_ref()?;
-                let borrowed = matches!(terminal.control, ControlView::Harness { .. });
+                // 自己接管着的不算；被别处接管时发送会报忙。
+                let borrowed = self.run.is_none() && matches!(terminal.control, ControlView::Harness { .. });
                 phone(&harnessRelay::terminalKey(&terminal.terminalId)).or(borrowed.then_some("的终端正由另一个会话接管"))
             }
         }
@@ -507,7 +544,7 @@ impl Found {
         self.blocked(control).or_else(|| match &self.station {
             Station::Kernel { hub, id, .. } => match hub.activity(id) {
                 (true, _) => Some(working),
-                (_, true) => Some("还有后台任务在跑"),
+                (_, true) => Some(leftover),
                 _ => None,
             },
             Station::Terminal { terminal, .. } => match terminal.as_ref()?.agent.state {
@@ -536,17 +573,22 @@ impl Found {
             Station::Kernel { hub, id, .. } => hub.cancelSession(id).await.map_err(|error| error.message)?,
             Station::Terminal { hub, terminal, .. } => {
                 let terminal = terminal.as_ref().ok_or(closedTerminal)?;
-                // 停下来等于替主人回绝了这个对话框。
-                if terminal.agent.state == AgentState::AwaitingHuman {
+                // 停在对话框时，停下来等于替主人回绝。工作流停止时这一轮本来就不要了，别的会话来停则留给主人。
+                if self.run.is_none() && terminal.agent.state == AgentState::AwaitingHuman {
                     return Err("对方的终端在等主人回答，要主人自己处理".to_owned());
                 }
                 let action = SendAction { key: Some("Escape".to_owned()), ..Default::default() };
-                let grant = SendGrant { borrowed: true, dialogApproved: None };
-                let sent = hub.agentSend(&terminal.terminalId, "sessionStop", vec![action], grant).await;
+                let (run, grant) = self.terms("sessionStop");
+                let sent = hub.agentSend(&terminal.terminalId, run, vec![action], grant).await;
                 sent.map_err(|error| error.message)?;
             }
         }
         Ok(true)
+    }
+
+    /// 以谁的名义往终端里发：工作流已经接管，其余每次临时借用。
+    fn terms<'a>(&'a self, own: &'a str) -> (&'a str, SendGrant) {
+        (self.run.as_deref().unwrap_or(own), SendGrant { borrowed: self.run.is_none(), dialogApproved: None })
     }
 
     /// 从 `before` 往前找符合条件的 `want` 轮，旧到新；第二项是继续往前找的位置，到头时为空。
@@ -622,7 +664,7 @@ impl Found {
                 if letter.body.tainted {
                     hub.taintSession(id);
                 }
-                (toKernel(hub, id, &letter.id, text).await, hold)
+                (toKernel(hub, id, letter.mark(), text).await, hold)
             }
             Station::Terminal { hub, session, terminal } => {
                 let Some(terminal) = terminal else {
@@ -633,21 +675,24 @@ impl Found {
                 if theirs > letter.body.level.max(letter.body.cleared) && !letter.body.delivered {
                     return (Err(Undelivered::Owner("对方的权限比发起方高，要你确认才投递".to_owned())), None);
                 }
-                (toTerminal(hub, &terminal.terminalId, session.adapter, &letter.id, text).await, None)
+                (toTerminal(hub, &terminal.terminalId, session.adapter, letter.mark(), self.terms(&letter.id), text).await, None)
             }
         }
     }
 
     /// 这一轮不能高于发起方：更高时先降下来（§5.2）。
     async fn lower(&self, hub: &KernelHub, id: &str, letter: &Letter) -> Result<Option<Uuid>, Undelivered> {
-        if hub.accessLevel(id).is_some_and(|level| level <= letter.body.level) {
+        // 认不出的按最高算。
+        let theirs = hub.accessLevel(id).unwrap_or(AccessLevel::Full);
+        if theirs <= letter.body.level {
             return Ok(None);
         }
+        let cleared = letter.flow.is_some() && theirs <= letter.body.cleared;
         match hub.holdAt(id, letter.body.level).await {
             Ok(hold) => Ok(Some(hold)),
             Err(error) if error.code == Some("ACP_TURN_RUNNING") => Err(Undelivered::Later(working)),
-            // 主人看着消息点了投递，就按对方现在的权限执行。
-            Err(_) if letter.body.delivered => Ok(None),
+            // 主人看着消息点了投递，或在工作流里同意过，就按对方现在的权限执行。
+            Err(_) if letter.body.delivered || cleared => Ok(None),
             Err(error) => {
                 tracing::info!(code = error.code, "收件会话没能临时降权，改由主人确认");
                 Err(Undelivered::Owner("对方的权限比发起方高，要你确认才投递".to_owned()))
@@ -670,7 +715,7 @@ impl Found {
         if letter.body.tainted {
             hub.taintSession(id);
         }
-        Run::start(hub, id, &letter.id, AcpPromptRequest { text, ..Default::default() }).await.ok()
+        Run::start(hub, id, letter.mark(), AcpPromptRequest { text, ..Default::default() }).await.ok()
     }
 }
 
@@ -678,27 +723,27 @@ impl Found {
 pub(super) struct Run {
     hub: KernelHub,
     id: String,
-    /// 消息的编号，据此在会话记录里找到这一轮。
+    /// 消息开头写的编号，据此在会话记录里找到这一轮。
     mark: String,
     events: Events,
 }
 
 impl Run {
-    async fn start(hub: &KernelHub, id: &str, letterId: &str, request: AcpPromptRequest) -> Result<Self, AcpError> {
+    async fn start(hub: &KernelHub, id: &str, mark: &str, request: AcpPromptRequest) -> Result<Self, AcpError> {
         // 发送前就订阅，免得漏掉很快结束的回合。
         let events = Events::open(hub, id);
         hub.promptSession(id, request).await?;
-        Ok(Self { hub: hub.clone(), id: id.to_owned(), mark: format!("#{letterId}"), events })
+        Ok(Self { hub: hub.clone(), id: id.to_owned(), mark: format!("#{mark}"), events })
     }
 
     /// 等这一轮结束，取它的结论。授权卡和提问卡由 Harness 页面上的主人回答，这里只等结果。
     pub async fn conclude(mut self) -> Reply {
         // 收到结束消息时记录里还没有下一轮，途中补充的话都算这一轮的。没收到时主人可能已经又问了别的，只取到下一次提问。
-        let (stopped, whole) = loop {
+        let (stopped, whole, tokens) = loop {
             match tokio::time::timeout(checkPoll, self.events.finished()).await {
-                Ok(Some(end)) => break (end.cancelled, true),
+                Ok(Some(end)) => break (end.cancelled, true, end.usage.map_or(0, |usage| usage.totalTokens)),
                 // 事件流断开，或会话已经移除：不会再收到结束的消息。
-                _ if !self.hub.activity(&self.id).0 => break (false, false),
+                _ if !self.hub.activity(&self.id).0 => break (false, false, 0),
                 Ok(None) => self.events = Events::open(&self.hub, &self.id),
                 Err(_) => {}
             }
@@ -707,7 +752,7 @@ impl Run {
             return Reply::failed("对方会话已经移除".to_owned());
         };
         let round = rounds::ofRun(&detail.messages, &self.mark, whole);
-        let mut reply = round.reply(stopped, self.hub.sessionTainted(&self.id));
+        let mut reply = Reply { tokens, ..round.reply(stopped, self.hub.sessionTainted(&self.id)) };
         if !stopped {
             reply.error = self.hub.turnError(&self.id);
         }
@@ -715,39 +760,45 @@ impl Run {
     }
 }
 
-async fn toKernel(hub: &KernelHub, id: &str, letterId: &str, text: String) -> Result<Reply, Undelivered> {
+async fn toKernel(hub: &KernelHub, id: &str, mark: &str, text: String) -> Result<Reply, Undelivered> {
     // 只开新回合：主人刚好先发了一条时放回队列，不并进主人的回合。
     let request = AcpPromptRequest { text, exclusive: true, ..Default::default() };
-    match Run::start(hub, id, letterId, request).await {
+    match Run::start(hub, id, mark, request).await {
         Ok(run) => Ok(run.conclude().await),
         Err(error) if error.code == Some("ACP_TURN_RUNNING") => Err(Undelivered::Later(working)),
         Err(error) => Err(Undelivered::Failed(error.message)),
     }
 }
 
-async fn toTerminal(hub: &Arc<RemoteHub>, terminalId: &str, adapter: Adapter, letterId: &str, text: String) -> Result<Reply, Undelivered> {
+async fn toTerminal(
+    hub: &Arc<RemoteHub>,
+    terminalId: &str,
+    adapter: Adapter,
+    mark: &str,
+    (run, grant): (&str, SendGrant),
+    text: String,
+) -> Result<Reply, Undelivered> {
     let action = SendAction { message: Some(text), ..Default::default() };
-    let grant = SendGrant { borrowed: true, dialogApproved: None };
-    let sent = hub.agentSend(terminalId, letterId, vec![action], grant).await.map_err(|error| match error.code {
+    let sent = hub.agentSend(terminalId, run, vec![action], grant).await.map_err(|error| match error.code {
         Some("AGENT_BUSY" | "CONTROL_BUSY" | "DIALOG_CHANGED") => Undelivered::Later(working),
         Some("PROMPT_NOT_EMPTY") => Undelivered::Later("的输入框里有还没发出的内容"),
+        Some("CONTROL_REQUIRED") => Undelivered::Failed(reclaimed.to_owned()),
         _ => Undelivered::Failed(error.message),
     })?;
     if sent.reclaimed && sent.applied == 0 {
-        return Err(Undelivered::Failed("主人收回了终端，消息没有发完".to_owned()));
+        return Err(Undelivered::Failed(reclaimed.to_owned()));
     }
     let mut idleSince: Option<Instant> = None;
     // 终端没有明确的结束信号：空闲下来，且会话记录里已经有这条消息的回答，才算做完。
     loop {
         let asked = Instant::now();
         let request = WaitRequest { waitFor: WaitFor::Idle, matchPattern: None, timeoutMs: Some(waitMaxMs) };
-        let waited = hub.agentWait(terminalId, letterId, request).await.map_err(|error| Undelivered::Failed(error.message))?;
+        let waited = hub.agentWait(terminalId, run, request).await.map_err(|error| Undelivered::Failed(error.message))?;
         match waited.reason {
             WaitReason::Matched => {}
             WaitReason::Timeout => continue,
-            WaitReason::Ended | WaitReason::ControlReclaimed => {
-                return Err(Undelivered::Failed("对方的终端结束了，没有拿到回答".to_owned()));
-            }
+            WaitReason::ControlReclaimed => return Err(Undelivered::Failed(reclaimed.to_owned())),
+            WaitReason::Ended => return Err(Undelivered::Failed("对方的终端结束了，没有拿到回答".to_owned())),
         }
         // 等了一阵才空闲：刚做完，从现在起算。
         if asked.elapsed() >= stillIdle {
@@ -758,7 +809,7 @@ async fn toTerminal(hub: &Arc<RemoteHub>, terminalId: &str, adapter: Adapter, le
             Some(offset) => hub.conversationAfter(terminalId, offset, Some(pageEntries)).await.ok(),
             None => None,
         };
-        let answer = page.map(|page| rounds::answerAfter(&page.entries, &format!("#{letterId}")));
+        let answer = page.map(|page| rounds::answerAfter(&page.entries, &format!("#{mark}")));
         match answer {
             Some(round) if late || round.interrupted || !round.answer.trim().is_empty() => {
                 let stopped = round.interrupted;

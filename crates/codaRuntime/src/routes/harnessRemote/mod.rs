@@ -42,6 +42,7 @@ use coda_harness::remote::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
+use std::sync::Arc;
 
 const routeBase: &str = "/api/harness/remote";
 /// 普通请求正文上限（主机档案含最长 16 KiB 的私钥正文）。
@@ -487,7 +488,7 @@ fn historyLookup(parts: &Parts) -> Result<Option<HistoryLookup>, Fail> {
 
 pub(super) async fn handle(
     op: Op,
-    control: &Control,
+    control: &Arc<Control>,
     caller: &Caller,
     parts: &Parts,
     body: Body,

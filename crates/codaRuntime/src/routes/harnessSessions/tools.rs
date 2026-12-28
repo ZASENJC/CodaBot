@@ -1,8 +1,8 @@
-//! 五个工具的执行与授权卡（harnessSessionToolkitDesign §4、§5.1）。
+//! 会话来往的五个工具与授权卡（harnessSessionToolkitDesign §4、§5.1）。工作流的两个在 `plan.rs`。
 use super::{
-    book::{Body, Kind, Letter, Status, maxRounds, now},
+    book::{Body, Kind, Letter, Peer, Status, maxRounds, now},
     peers::{self, Found},
-    post,
+    plan, post,
     rounds::Round,
 };
 use crate::{harnessAccess::secretHits, kernelToolkit::sessions::SessionCaller, routes::Control};
@@ -32,12 +32,12 @@ const cardChars: usize = 800;
 
 const allowOnce: &str = "允许这一次";
 const allowAlways: &str = "之后都允许";
-const refuse: &str = "拒绝";
-const refused: &str = "主人没有同意。不要换别的方式绕过，先问主人想怎么做。";
+pub(super) const refuse: &str = "拒绝";
+pub(super) const refused: &str = "主人没有同意。不要换别的方式绕过，先问主人想怎么做。";
 /// 消息停在主人那里时给模型的说明。
 const askOwner: &str = "要主人处理后才会继续：在输入框上方的会话来往里点「投递」或「继续」。告诉主人原因并结束这一轮";
 
-fn parse<T: DeserializeOwned>(input: Map<String, Value>) -> Result<T, String> {
+pub(super) fn parse<T: DeserializeOwned>(input: Map<String, Value>) -> Result<T, String> {
     serde_json::from_value(Value::Object(input)).map_err(|error| format!("参数错误：{error}"))
 }
 
@@ -53,16 +53,18 @@ pub(super) async fn run(control: &Arc<Control>, caller: SessionCaller, name: &st
         "sessionSend" => send(control, &me, parse(input)?).await,
         "sessionWait" => wait(control, &me, parse(input)?).await,
         "sessionStop" => stop(control, &me, parse(input)?).await,
+        "workflowStart" => plan::start(control, &me, input).await,
+        "workflowNext" => plan::next(control, &me, input).await,
         _ => Err(format!("没有这个工具：{name}")),
     }
 }
 
 /// 会话自己的档位，认不出按逐项确认。
-fn levelOf(me: &Found) -> AccessLevel {
+pub(super) fn levelOf(me: &Found) -> AccessLevel {
     me.levelNow().unwrap_or(AccessLevel::Ask)
 }
 
-fn levelName(level: Option<AccessLevel>) -> &'static str {
+pub(super) fn levelName(level: Option<AccessLevel>) -> &'static str {
     match level {
         Some(AccessLevel::Ask) => "逐项确认",
         Some(AccessLevel::Auto) => "工作区内自动",
@@ -71,20 +73,28 @@ fn levelName(level: Option<AccessLevel>) -> &'static str {
     }
 }
 
-fn describe(found: &Found) -> String {
-    format!("「{}」（{}）", post::titleOf(&found.peer), post::sourceOf(&found.peer))
+pub(super) fn describe(peer: &Peer) -> String {
+    format!("「{}」（{}）", post::titleOf(peer), post::sourceOf(peer))
 }
 
 // ---- 授权 ----
 
-enum Want<'a> {
+pub(super) enum Want<'a> {
     Read,
     Stop,
     Send(&'a str),
+    /// 工作流派给一步的任务：计划和接管时已经同意过，只在要发到远端的内容像密钥时再问。
+    Task(&'a str),
 }
 
 /// 按发起方的档位决定问不问主人（§5.1）。返回时已经得到允许。
-async fn consent(control: &Control, me: &Found, target: &Found, theirs: Option<AccessLevel>, want: Want<'_>) -> Result<(), String> {
+pub(super) async fn consent(
+    control: &Control,
+    me: &Found,
+    target: &Found,
+    theirs: Option<AccessLevel>,
+    want: Want<'_>,
+) -> Result<(), String> {
     let book = &control.sessions().book;
     let (mine, from, to) = (levelOf(me), &me.peer.key, &target.peer.key);
     // 对方权限更高又不能临时降下来：每条都由主人确认，不给「之后都允许」。
@@ -92,12 +102,13 @@ async fn consent(control: &Control, me: &Found, target: &Found, theirs: Option<A
     // 开头会写上这个会话的标题，一起查。
     let title = post::titleOf(&me.peer);
     let secrets = match want {
-        Want::Send(text) if target.remote() => secretHits([text, title.as_str()]),
+        Want::Send(text) | Want::Task(text) if target.remote() => secretHits([text, title.as_str()]),
         _ => Vec::new(),
     };
     let free = mine == AccessLevel::Full
         || match want {
             Want::Read => peers::sameDir(&me.peer.directory, &target.peer.directory) || book.readable(from, to),
+            Want::Task(_) => true,
             // 每条都要主人点「投递」的，不再另外问一次。
             Want::Send(_) if !target.autoStart() => true,
             _ => !raised && book.allowed(from, to),
@@ -105,11 +116,11 @@ async fn consent(control: &Control, me: &Found, target: &Found, theirs: Option<A
     if free && secrets.is_empty() {
         return Ok(());
     }
-    let other = describe(target);
+    let other = describe(&target.peer);
     let (heading, mut question) = match want {
         Want::Read => ("读取另一个会话", format!("读取{other}的对话内容？它属于另一个工程。")),
         Want::Stop => ("停止另一个会话", format!("停止{other}正在进行的这一轮？")),
-        Want::Send(text) => {
+        Want::Send(text) | Want::Task(text) => {
             let (shown, cut) = post::clip(text, cardChars);
             let more = if cut { "…\n（全文见「工具参数」）" } else { "" };
             ("发消息给另一个会话", format!("发给{other}，对方权限：{}。\n\n{shown}{more}", levelName(theirs)))
@@ -133,7 +144,7 @@ async fn consent(control: &Control, me: &Found, target: &Found, theirs: Option<A
         question,
         options: options.into_iter().flatten().map(str::to_owned).collect(),
         toolArgs: match want {
-            Want::Send(text) => json!(text),
+            Want::Send(text) | Want::Task(text) => json!(text),
             _ => json!({ "session": to }),
         },
     };
@@ -152,12 +163,22 @@ async fn consent(control: &Control, me: &Found, target: &Found, theirs: Option<A
     }
 }
 
-/// 查对方，不能是自己。
-async fn other(control: &Control, me: &Found, key: &str) -> Result<Found, String> {
+/// 按模型给的编号找会话。
+async fn seek(control: &Control, me: &Found, key: &str) -> Result<Found, String> {
+    let found = peers::find(control, key, &me.peer.directory).await;
+    found.map_err(|error| if error == peers::missing { format!("{error}，用 sessionList 重新查编号") } else { error })
+}
+
+/// 查对方，不能是自己，也不能是工作流的子会话。
+pub(super) async fn other(control: &Control, me: &Found, key: &str) -> Result<Found, String> {
     if key == me.peer.key {
         return Err("这是当前会话自己".to_owned());
     }
-    peers::find(control, key, &me.peer.directory).await
+    let found = seek(control, me, key).await?;
+    if found.step() {
+        return Err("这是工作流的子会话，由主会话用 workflowNext 安排".to_owned());
+    }
+    Ok(found)
 }
 
 // ---- sessionList ----
@@ -243,8 +264,15 @@ struct ReadInput {
 }
 
 async fn read(control: &Control, me: &Found, input: ReadInput) -> Result<Value, String> {
-    let target = peers::find(control, &input.session, &me.peer.directory).await?;
-    consent(control, me, &target, None, Want::Read).await?;
+    let target = seek(control, me, &input.session).await?;
+    if target.step() {
+        let main = control.sessions().flows.owner(&target.peer.key);
+        if main.is_none_or(|main| main.key != me.peer.key) {
+            return Err("这是别的会话的工作流子会话，不能读取".to_owned());
+        }
+    } else {
+        consent(control, me, &target, None, Want::Read).await?;
+    }
     let query = input.query.map(|text| text.to_lowercase());
     let path = input.path;
     let hit = {

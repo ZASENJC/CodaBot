@@ -75,8 +75,8 @@
               :pickingDirectory="pickingDirectory"
               :history="displayHistory"
               :activeSessionFile="displaySessionFile"
-              :parentFile="viewedParent"
-              :subAgents="viewedSubAgents"
+              :parentFile="railParent"
+              :subAgents="railChildren"
               :sessionRunning="sessionRunning"
               :sessionUnread="sessionUnread"
               :canRenameSession="canRenameSession"
@@ -151,8 +151,8 @@
                 :pickingDirectory="pickingDirectory"
                 :history="displayHistory"
                 :activeSessionFile="displaySessionFile"
-                :parentFile="viewedParent"
-                :subAgents="viewedSubAgents"
+                :parentFile="railParent"
+                :subAgents="railChildren"
                 :sessionRunning="sessionRunning"
                 :sessionUnread="sessionUnread"
                 :canRenameSession="canRenameSession"
@@ -202,12 +202,12 @@
             :class="{ reserveLeft: stageReserveLeft, reserveRight: stageReserveRight }">
             <div class="barLeft" :class="{ titled: Boolean(displaySessionName) }">
               <button
-                v-if="viewedParent"
+                v-if="railParent"
                 type="button"
                 class="barIconBtn"
-                aria-label="返回父 Agent"
-                title="返回父 Agent"
-                @click="!switchingDirectory && agentView?.backToParent?.()">
+                :aria-label="viewedParent ? '返回父 Agent' : '返回主会话'"
+                :title="viewedParent ? '返回父 Agent' : '返回主会话'"
+                @click="backToParent">
                 <icon-arrow-left :size="16" aria-hidden="true" />
               </button>
               <span
@@ -907,7 +907,7 @@ import harnessInspectorPanel, { type HarnessInspectorTab } from "./rightInspecto
 import accountQuotaPopover from "./quota/accountQuotaPopover.vue";
 import conversationLinks from "./rows/conversationLinks.vue";
 import selectionQuoteMenu from "./rows/selectionQuoteMenu.vue";
-import { sessionLinksKey, useSessionLinks } from "./sessions/sessionLinks";
+import { sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
 import gitBranchPicker from "./rightInspector/gitBranchPicker.vue";
 import type { GitSummary } from "./rightInspector/gitDiffInspector.vue";
 import { fetchGitStatus, isAbortError } from "./gitApi";
@@ -1470,7 +1470,7 @@ const {
   agentState, onAgentStateChange, loadingDirectories, failedDirectories, loadProjectSessions, refreshAllProjectSessions,
   displaySessionsByDirectory, displayHistory, displaySessionFile, displaySessionName, isAnySessionRunning,
   isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, parseAcpTarget, activeAcpStore,
-  viewingOld, viewedParent, viewedSubAgents,
+  viewingOld, viewedParent, viewedSubAgents, railParent, railChildren,
 } = projection;
 const activeAcpLabel = computed(() => acpVendorLabels[activeAcpStore.value?.vendor ?? "agy"]);
 
@@ -1740,12 +1740,7 @@ function findRunningCheckoutKernels(targetDir: string): string[] {
     return Boolean(repoRoot && isWithinPath(dir, repoRoot));
   };
   for (const store of allAcpStores) {
-    const hasRunning = store.busyIds.value.some(sessionId => {
-      const sessionDir = store.openSessions[sessionId]?.directory
-        || Object.entries(store.sessionsByDirectory).find(([, list]) => list.some(item => item.sessionId === sessionId))?.[0];
-      return matchesScope(sessionDir);
-    });
-    if (hasRunning) {
+    if (store.busyIds.value.some(sessionId => matchesScope(acpDirectoryOf(store, sessionId)))) {
       kernels.push(acpVendorLabels[store.vendor]);
     }
   }
@@ -1862,6 +1857,12 @@ provide(sessionLinksKey, useSessionLinks(
     else onSelectProjectSession(peer.directory, peer.key);
   },
 ));
+provide(stepSessionKey, ({ key }) => {
+  const acp = parseAcpTarget(key);
+  if (acp) return acp;
+  const session = ccStore.sessions.value.find(item => tuiFileKey(sessionAdapter(item), item.sessionId) === key);
+  return { waiting: Boolean(session && ccStore.terminalOf(session)?.agent.state === "awaitingHuman") };
+});
 
 const { onOpenSessionTerminal, onCloseSessionTerminal } = useSessionTerminals({
   ccStore, remoteSession, selectProjectSession, openCcTerminal,
@@ -1943,7 +1944,8 @@ syncStore.hooks.send = sendHook;
 // 远程联调（设计 harnessRemoteLinkDesign §9.2）：远端来信由宿主投到联调会话；开启弹窗读当前会话作默认联调会话。
 const linkStore = useLinkStore();
 const linkHooks: Parameters<typeof linkStore.registerHooks>[0] = {
-  currentSession: () => (currentDirectory.value && activeAcpStore.value
+  // 工作流的子会话不接收联调来信
+  currentSession: () => (currentDirectory.value && activeAcpStore.value && !railParent.value
     ? { directory: currentDirectory.value, file: displaySessionFile.value, title: displaySessionName.value }
     : null),
   // 与左栏点选同一条路：跨工程时等新工程的历史载完再选中
@@ -1952,7 +1954,7 @@ const linkHooks: Parameters<typeof linkStore.registerHooks>[0] = {
   // 会话可能还没在本页打开过：连上那家内核的事件流，左栏才标出它在运行，也才收得到授权提醒。会话互通的来信也走这里
   delivered: (directory, file, returns) => {
     const acp = parseAcpTarget(file);
-    acp?.store.follow(directory, returns ? acp.sessionId : undefined);
+    acp?.store.follow(directory, acp.sessionId, Boolean(returns));
   },
 };
 
@@ -2021,7 +2023,7 @@ for (const store of allAcpStores) {
 }
 
 const titleEditable = computed(() => Boolean(
-  currentDirectory.value && displaySessionFile.value && !viewedParent.value && canRenameSession(displaySessionFile.value),
+  currentDirectory.value && displaySessionFile.value && !railParent.value && canRenameSession(displaySessionFile.value),
 ));
 
 async function startTitleEdit() {
@@ -2210,6 +2212,12 @@ function onRefreshSessions() {
 
 function onSelectSession(file: string) {
   void selectProjectSession(currentDirectory.value, file);
+}
+
+function backToParent() {
+  if (switchingDirectory.value || !railParent.value) return;
+  if (viewedParent.value) agentView.value?.backToParent?.();
+  else onSelectSession(railParent.value);
 }
 
 async function selectSession(file: string, signal: AbortSignal): Promise<NavigationResult> {
@@ -2797,7 +2805,7 @@ function stepSession(offset: 1 | -1) {
     .filter(item => !item.archived)
     .sort((a, b) => (pinned.includes(a.file) ? pinned.indexOf(a.file) : pinned.length) - (pinned.includes(b.file) ? pinned.indexOf(b.file) : pinned.length));
   if (!list.length) return;
-  const activeFile = viewedParent.value || displaySessionFile.value;
+  const activeFile = railParent.value || displaySessionFile.value;
   const index = list.findIndex(item => item.file === activeFile);
   const next = list[index < 0 ? (offset > 0 ? 0 : list.length - 1) : (index + offset + list.length) % list.length];
   if (next && next.file !== activeFile) onSelectSession(next.file);

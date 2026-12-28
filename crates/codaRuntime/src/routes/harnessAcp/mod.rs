@@ -32,6 +32,7 @@ use coda_local_kernel::acp::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
+use std::sync::Arc;
 
 const routeBase: &str = "/api/harness/acp";
 const maxBodyBytes: usize = 64 * 1024;
@@ -278,7 +279,7 @@ fn vendorFromQuery(parts: &Parts) -> Result<AcpVendorId, Fail> {
 
 pub(super) async fn handle(
     op: Op,
-    control: &Control,
+    control: &Arc<Control>,
     caller: &Caller,
     parts: &Parts,
     body: Body,

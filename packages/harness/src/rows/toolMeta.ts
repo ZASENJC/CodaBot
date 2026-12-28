@@ -413,18 +413,20 @@ export function sessionCallOf(tool: AcpToolCall): { name: string; args: Record<s
   return { name: mcp.toolName, args: parseToolArgsObject(mcp.args) ?? {} };
 }
 
-/** 会话工具的结果对象（按 `letterId` 认）：有的内核原样给出 JSON，有的外面再包一层 `content` 或加几行说明；解析不了时只取编号。 */
-export function sessionResultOf(tool: AcpToolCall): Record<string, unknown> | null {
+const resultIds = { letterId: /letterId\\*"\s*:\s*\\*"([0-9a-f]{12})/, flowId: /flowId\\*"\s*:\s*\\*"([0-9a-f]{12})/ };
+
+/** 会话工具的结果对象（消息按 `letterId` 认，工作流按 `flowId`）：有的内核原样给出 JSON，有的外面再包一层 `content` 或加几行说明；解析不了时只取编号。 */
+export function sessionResultOf(tool: AcpToolCall, by: keyof typeof resultIds = "letterId"): Record<string, unknown> | null {
   const read = (raw: unknown, depth: number): Record<string, unknown> | null => {
     if (depth > 6 || !raw) return null;
     if (typeof raw === "string") {
-      const letterId = /letterId\\*"\s*:\s*\\*"([0-9a-f]{12})/.exec(raw)?.[1];
-      if (!letterId) return null;
-      return read(parseToolArgsObject(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)), depth + 1) ?? { letterId };
+      const id = resultIds[by].exec(raw)?.[1];
+      if (!id) return null;
+      return read(parseToolArgsObject(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)), depth + 1) ?? { [by]: id };
     }
     if (typeof raw !== "object") return null;
     const record = raw as Record<string, unknown>;
-    if (typeof record.letterId === "string") return record;
+    if (typeof record[by] === "string") return record;
     for (const value of Object.values(record)) {
       const found = read(value, depth + 1);
       if (found) return found;
@@ -432,6 +434,29 @@ export function sessionResultOf(tool: AcpToolCall): Record<string, unknown> | nu
     return null;
   };
   return read(tool.output, 0);
+}
+
+/** 主会话对工作流的一次安排。 */
+export type FlowCall = {
+  /** 工具调用的编号。 */
+  id: string;
+  /** `workflowStart` 交计划，`workflowNext` 退回、开始、加步骤或结束。 */
+  starts: boolean;
+  args: Record<string, unknown>;
+  /** 结果里的工作流编号，与那时各步的情况；还没有结果时为空。 */
+  result: Record<string, unknown> | null;
+  output?: string;
+};
+
+/** 工作流的一次安排；只是查进度、或参数还没到齐时为空。 */
+export function flowCallOf(tool: AcpToolCall): FlowCall | null {
+  const call = sessionCallOf(tool);
+  if (call?.name !== "workflowStart" && call?.name !== "workflowNext") return null;
+  const { steps, send, add, finish } = call.args;
+  const starts = call.name === "workflowStart";
+  const given = starts ? [steps] : [send, add, finish];
+  if (!given.some(value => (Array.isArray(value) ? value.length : typeof value === "string"))) return null;
+  return { id: tool.toolCallId, starts, args: call.args, result: sessionResultOf(tool, "flowId"), output: tool.output };
 }
 
 /** 行首名称：各内核的原生工具与 Coda 的工具包用中文名，第三方工具用它自己的名字，都没有就用工具类型的中文名。 */
@@ -757,6 +782,9 @@ export function formatHarnessMessageTime(value?: string | number, nowMs = Date.n
 export type AcpTrajectoryAgent = {
   name: string;
   type?: string;
+  /** 所用内核的标志与模型名，工作流的步骤才有：各步可能不在同一个内核上。 */
+  icon?: Component;
+  model?: string;
   status: "running" | "waiting" | "done" | "error" | "stopped";
   activity?: string;
   /** 结果首行；完整正文在 `output`。 */
@@ -868,8 +896,8 @@ export type AcpBlock =
   | { kind: "resourceLink"; key: string; link: AcpResourceLink }
   | { kind: "browser"; key: string }
   | { kind: "tool"; key: string; tool: AcpToolCall }
-  /** 发给另一个会话的消息。 */
-  | { kind: "send"; key: string; tool: AcpToolCall }
+  /** 发给另一个会话的消息，开始工作流，以及主会话之后对它的安排。 */
+  | { kind: "send" | "flowStart" | "flowNext"; key: string; tool: AcpToolCall }
   | { kind: "plan"; key: string; id: string; text: string }
   | { kind: "notice"; key: string; notice: RowNotice }
   | {
@@ -1062,9 +1090,19 @@ export type AcpBlockContext = {
   taskName?: TaskNameOf;
 };
 
+/** 单独成块的会话工具：发出的消息与工作流的安排。工作流没有做成的（被拒绝、写错了）留在步骤里，那里看得到原因。 */
+function sessionBlockOf(tool: AcpToolCall, turn: TurnPhase): "send" | "flowStart" | "flowNext" | null {
+  if (sessionCallOf(tool)?.name === "sessionSend") return "send";
+  const flow = flowCallOf(tool);
+  if (!flow) return null;
+  const state = toolState(tool.status);
+  const waits = turn === "live" && (state === "running" || state === "pending");
+  return flow.result || waits ? (flow.starts ? "flowStart" : "flowNext") : null;
+}
+
 /**
  * 把一条助手消息拆成显示块：连续的思考与工具调用合并成一个默认折叠的过程块（`process`），
- * 仅在正文、计划、过程提示、媒体、资源链接、浏览器预览、生图占位卡与发给其他会话的消息处切开。
+ * 仅在正文、计划、过程提示、媒体、资源链接、浏览器预览、生图占位卡、发给其他会话的消息与工作流处切开。
  */
 export function buildAcpBlocks(
   message: RowMessage,
@@ -1171,9 +1209,10 @@ export function buildAcpBlocks(
         blocks.push({ kind: "tool", key: part.tool.toolCallId, tool: part.tool });
         return;
       }
-      if (sessionCallOf(part.tool)?.name === "sessionSend") {
+      const session = sessionBlockOf(part.tool, turn);
+      if (session) {
         flushProcess(false);
-        blocks.push({ kind: "send", key: part.tool.toolCallId, tool: part.tool });
+        blocks.push({ kind: session, key: part.tool.toolCallId, tool: part.tool });
         return;
       }
       if (!processKeySeed) processKeySeed = part.tool.toolCallId;

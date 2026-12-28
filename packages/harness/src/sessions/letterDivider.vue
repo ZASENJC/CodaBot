@@ -12,20 +12,21 @@
         </button>
       </div>
     </div>
-    <letterBody v-if="foldable && open" :notice="{ detail: text }" :label="`${mark.label}全文`" :directory="directory" :remoteFiles="remoteFiles" :foreign="foreign" />
+    <letterBody v-if="foldable && open" :class="{ reportBody: head.kind === 'report' }" :notice="{ detail: text }" :label="`${mark.label}全文`" :directory="directory" :remoteFiles="remoteFiles" :foreign="foreign" />
   </div>
 </template>
 
 <script setup lang="ts">
-// 其他会话送来的消息、回复与到点的提醒：会话里的一条分界，写明来自哪个会话，点开看全文，不画成主人的气泡（harnessSessionToolkitDesign §7）。
+// 其他会话送来的消息、回复与到点的提醒，工作流派来的任务与交回主会话的进展：会话里的一条分界，写明来自哪个会话，
+// 点开看全文，不画成主人的气泡（harnessSessionToolkitDesign §7）。
 import { computed, inject, type Component } from "vue";
-import { IconAlarm, IconChevronRight, IconMail, IconMessageReply } from "@tabler/icons-vue";
+import { IconAlarm, IconChevronRight, IconGitBranch, IconMail, IconMessageReply } from "@tabler/icons-vue";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
 import type { SessionPeer } from "@coda/contracts/harnessSessions";
 import letterBody from "../rows/letterBody.vue";
 import type { SessionLetterHead } from "../rows/userText";
 import fullAccessMark from "./fullAccessMark.vue";
-import { isForeign, sessionLinksKey } from "./sessionLinks";
+import { flowCallsKey, isForeign, sessionLinksKey } from "./sessionLinks";
 import sessionTitle from "./sessionTitle.vue";
 
 const props = defineProps<{
@@ -37,11 +38,14 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ toggle: [] }>();
 const slot = inject(sessionLinksKey, null);
+const callsOf = inject(flowCallsKey, null);
 
 const marks: Record<SessionLetterHead["kind"], { icon: Component; label: string }> = {
   message: { icon: IconMail, label: "来信" },
   reply: { icon: IconMessageReply, label: "回复" },
   wake: { icon: IconAlarm, label: "提醒" },
+  task: { icon: IconGitBranch, label: "工作流任务" },
+  report: { icon: IconGitBranch, label: "工作流进展" },
 };
 const kernels = Object.keys(kernelLabels) as SessionPeer["kernel"][];
 
@@ -50,11 +54,28 @@ const mark = computed(() => marks[props.head.kind]);
 const kernel = computed(() => kernels.find(id => props.head.source?.startsWith(`${kernelLabels[id]} · `)));
 /** 回复写的是原消息的编号，对方是原消息的收件方。 */
 const letter = computed(() => slot?.links.value?.letters.find(({ id }) => id === props.head.id));
-const peer = computed(() => (props.head.kind === "reply" ? letter.value?.to : letter.value?.from));
-/** 提醒是会话写给自己的。 */
-const foreign = computed(() => props.head.kind !== "wake" && isForeign(peer.value));
-/** 以记录里现在的标题为准，开头里写的是送达时给模型看的名称；提醒没有对方，直接写它的第一行。 */
-const title = computed(() => peer.value?.title || props.head.title || (props.head.kind === "wake" ? props.text.split("\n", 1)[0] : ""));
+/** 任务与进展写的是工作流的编号，只查得到最近一个。 */
+const flow = computed(() => {
+  const latest = slot?.links.value?.flow;
+  return latest?.id === props.head.id ? latest : undefined;
+});
+const peer = computed(() => {
+  if (props.head.kind === "task") return flow.value?.main;
+  return props.head.kind === "reply" ? letter.value?.to : letter.value?.from;
+});
+/** 提醒是会话写给自己的；进展里是各步的结论，其中可能有远端会话写的。 */
+const foreign = computed(() => {
+  if (props.head.kind === "report") return !flow.value || flow.value.steps.some(step => isForeign(step.peer));
+  return props.head.kind !== "wake" && isForeign(peer.value);
+});
+/** 以记录里现在的标题为准，开头里写的是送达时给模型看的名称；进展写工作流的标题，提醒没有对方，直接写它的第一行。 */
+const title = computed(() => {
+  if (props.head.kind === "report") {
+    const planned = flow.value?.title ?? callsOf?.(props.head.id).find(({ starts }) => starts)?.args.title;
+    return typeof planned === "string" ? planned : "";
+  }
+  return peer.value?.title || props.head.title || (props.head.kind === "wake" ? props.text.split("\n", 1)[0] : "");
+});
 const foldable = computed(() => Boolean(props.text.trim()));
 </script>
 
@@ -111,19 +132,14 @@ const foldable = computed(() => Boolean(props.text.trim()));
   .dividerTitle { color: var(--uiTextSecondary); }
 }
 
-.dividerToggle {
-  display: grid;
-  flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--uiRadiusXs);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+.dividerToggle { @include rowToggle; }
 
-  &:focus-visible {
-    outline: none;
-    background: var(--uiFocusPlate);
-  }
+// 进展里每一步一个标题，结论里也可能有：都收小，不按整页文档显示。
+.reportBody :deep(:is(h1, h2, h3, h4, h5, h6)) {
+  margin-bottom: var(--uiSpace6);
+  font-size: var(--uiFontControl);
+  line-height: 1.5;
+
+  &:not(:first-child) { margin-top: var(--uiSpace16); }
 }
 </style>

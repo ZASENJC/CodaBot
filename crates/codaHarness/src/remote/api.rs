@@ -403,6 +403,9 @@ impl AgentView {
     }
 }
 
+/// 工作流接管终端时，`runId` 的开头。
+pub const workflowRun: &str = "workflow:";
+
 /// 控制权（设计 §5.5）：`human` 我控制（默认）；`harness` Harness 接管中（`borrowed` 为单次借用发送期间）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -413,6 +416,9 @@ pub enum ControlView {
         /// Unix 毫秒。
         since: u64,
         borrowed: bool,
+        /// 由工作流接管。
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        workflow: bool,
     },
 }
 
@@ -827,6 +833,9 @@ pub enum Event {
         /// 刚发出、刚开始处理，或刚变成要主人处理的那条消息（`SessionLetter`）。
         #[serde(skip_serializing_if = "Option::is_none")]
         letter: Option<serde_json::Value>,
+        /// 要主人看一眼的工作流（`SessionFlow`）：刚暂停、刚结束，或主会话没有决定下一步。
+        #[serde(skip_serializing_if = "Option::is_none")]
+        flow: Option<serde_json::Value>,
     },
     /// 远程联调状态变化（开启、停止、命令与卡片计数，设计 harnessRemoteLinkDesign §3）。
     #[serde(rename = "link.state")]

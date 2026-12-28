@@ -196,6 +196,8 @@ export const codaToolNames: Record<string, string> = {
   sessionSend: "发送消息",
   sessionWait: "等待会话",
   sessionStop: "停止会话",
+  workflowStart: "开始工作流",
+  workflowNext: "工作流进度",
   workspaceList: "协作空间",
   workspaceOverview: "协作空间概览",
   workspaceSearch: "搜索协作空间",
@@ -334,6 +336,7 @@ export function codaToolIcon(name: string): Component | undefined {
   if (name === "sessionList" || name === "sessionRead") return IconMessages;
   if (name === "sessionSend") return IconMessageForward;
   if (name === "sessionStop") return IconPlayerStop;
+  if (name.startsWith("workflow")) return IconGitBranch;
   if (name.startsWith("workspace")) return /Search$/.test(name) ? IconSearch : /Member/.test(name) ? IconUsers : IconFileText;
   if (name === "literatureSearch" || name === "literatureFeed" || name === "zoteroLibrary") return IconBook;
   return name in codaToolNames ? IconFlask : undefined;

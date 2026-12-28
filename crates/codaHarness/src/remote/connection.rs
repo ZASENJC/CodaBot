@@ -46,6 +46,8 @@ const watchStreamsMax: usize = 2;
 const bulkStreamsMax: usize = 2;
 /// 中栏会话记录跟读的流式通道配额（每主机）。
 const tailStreamsMax: usize = 4;
+/// 工作流检查命令的流式通道配额（每主机）：一条最长跑半小时，不能占着同步或跟读的名额。
+const checkStreamsMax: usize = 2;
 
 /// 连接池对内事件：终端层据此接回 tmux 会话或标记重连中，上传与转发层据此清扫、重建状态。
 #[derive(Clone, Debug)]
@@ -105,6 +107,7 @@ struct HostConn {
     watchSlots: Arc<Semaphore>,
     bulkSlots: Arc<Semaphore>,
     tailSlots: Arc<Semaphore>,
+    checkSlots: Arc<Semaphore>,
     /// 唤醒退避等待中的重连任务，立即进行下一次重试；正在拨号时记下一次，该次失败后马上再试。
     retryNow: Notify,
     /// 每次对外发布状态（含一次重连尝试失败）时变化，供 `verify` 等到结果。
@@ -217,7 +220,8 @@ fn activeNonPtyCount(conn: &HostConn, d: &ConnData) -> u32 {
     let watchInFlight = watchStreamsMax.saturating_sub(conn.watchSlots.available_permits());
     let bulkInFlight = bulkStreamsMax.saturating_sub(conn.bulkSlots.available_permits());
     let tailInFlight = tailStreamsMax.saturating_sub(conn.tailSlots.available_permits());
-    let streams = (shortInFlight + watchInFlight + bulkInFlight + tailInFlight).min(u32::MAX as usize) as u32;
+    let checkInFlight = checkStreamsMax.saturating_sub(conn.checkSlots.available_permits());
+    let streams = (shortInFlight + watchInFlight + bulkInFlight + tailInFlight + checkInFlight).min(u32::MAX as usize) as u32;
     d.aux.saturating_add(streams)
 }
 
@@ -231,7 +235,7 @@ impl ConnectionPool {
 
     fn conn(&self, hostId: &str) -> Arc<HostConn> {
         let mut conns = self.inner.conns.lock();
-        conns.entry(hostId.to_owned()).or_insert_with(|| Arc::new(HostConn { hostId: hostId.to_owned(), data: Mutex::new(ConnData::new()), shortCommands: Arc::new(Semaphore::new(shortCommandsMax)), watchSlots: Arc::new(Semaphore::new(watchStreamsMax)), bulkSlots: Arc::new(Semaphore::new(bulkStreamsMax)), tailSlots: Arc::new(Semaphore::new(tailStreamsMax)), retryNow: Notify::new(), changes: watch::channel(()).0 })).clone()
+        conns.entry(hostId.to_owned()).or_insert_with(|| Arc::new(HostConn { hostId: hostId.to_owned(), data: Mutex::new(ConnData::new()), shortCommands: Arc::new(Semaphore::new(shortCommandsMax)), watchSlots: Arc::new(Semaphore::new(watchStreamsMax)), bulkSlots: Arc::new(Semaphore::new(bulkStreamsMax)), tailSlots: Arc::new(Semaphore::new(tailStreamsMax)), checkSlots: Arc::new(Semaphore::new(checkStreamsMax)), retryNow: Notify::new(), changes: watch::channel(()).0 })).clone()
     }
 
     fn existing(&self, hostId: &str) -> Option<Arc<HostConn>> {
@@ -1055,17 +1059,18 @@ impl ConnectionPool {
     }
 
     /// 打开流式 `exec`：命令经 `/bin/sh -c` 执行，输出以事件流送出，丢弃返回值即取消。
-    /// 批量类最多等待 `wait`（配额被占满时），监听类不等待。
+    /// 配额被占满时最多等待 `wait`。
     pub(crate) async fn openStream(&self, hostId: &str, script: &str, class: StreamClass, wait: Duration) -> Result<ExecStream, RemoteError> {
         let conn = self.existing(hostId).ok_or_else(notConnected)?;
         let slots = match class {
             StreamClass::Watch => conn.watchSlots.clone(),
             StreamClass::Bulk => conn.bulkSlots.clone(),
             StreamClass::Tail => conn.tailSlots.clone(),
+            StreamClass::Check => conn.checkSlots.clone(),
         };
         let permit = match tokio::time::timeout(wait, slots.acquire_owned()).await {
             Ok(Ok(permit)) => permit,
-            _ => return Err(RemoteError::conflict("SESSION_LIMIT", "同步通道已用尽，稍后重试")),
+            _ => return Err(RemoteError::conflict("SESSION_LIMIT", "后台通道已用尽，稍后重试")),
         };
         let (handle, epoch) = Self::liveHandle(&conn)?;
         let channel = match tokio::time::timeout(channelOpenTimeout, handle.channel_open_session()).await {

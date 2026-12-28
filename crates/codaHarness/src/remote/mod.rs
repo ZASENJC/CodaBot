@@ -11,6 +11,7 @@ mod agentRead;
 mod agyTui;
 mod auth;
 mod ccSessions;
+mod check;
 mod claudeTui;
 mod codexTui;
 mod connection;

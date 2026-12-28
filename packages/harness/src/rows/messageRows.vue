@@ -43,10 +43,10 @@
 // 每条消息由 `messageRow` 各自渲染，这里只算跨消息的信息（最后一条、可分支的一条、各回合的状态、浏览器画面归属）并保管展开状态。
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref } from "vue";
 import { useHost } from "../host";
-import { sessionReplyKey } from "../sessions/sessionLinks";
+import { flowCallsKey, sessionReplyKey } from "../sessions/sessionLinks";
 import { browserToolsOf, readBrowserSessionHint, type BrowserPreviewTool } from "./browserTools";
 import messageRow, { type MessageRowCapabilities, type MessageRowState } from "./messageRow.vue";
-import { continuedTurns, sessionCallOf, sessionResultOf, turnPhases, type RowMessage, type TurnMarks } from "./toolMeta";
+import { continuedTurns, flowCallOf, sessionCallOf, sessionResultOf, turnPhases, type FlowCall, type RowMessage, type TurnMarks } from "./toolMeta";
 import { splitUserText } from "./userText";
 
 export type { MessageRowCapabilities } from "./messageRow.vue";
@@ -112,6 +112,13 @@ provide(sessionReplyKey, letterId => {
   }
   return "";
 });
+
+// 主会话对工作流先后做过的安排：各步的标题与要求只写在这里。回答逐字流出时没有变化，沿用原来的数组。
+const flowCalls = computed<FlowCall[]>(known => {
+  const calls = props.messages.flatMap(msg => msg.parts ?? []).flatMap(part => (part.type === "tool" ? flowCallOf(part.tool) ?? [] : []));
+  return known?.length === calls.length && calls.every(({ id, output }, at) => id === known[at]!.id && output === known[at]!.output) ? known : calls;
+});
+provide(flowCallsKey, flowId => flowCalls.value.filter(({ result }) => result?.flowId === flowId));
 
 const lastId = computed(() => props.messages.at(-1)?.id);
 const turns = computed(() => turnPhases(props.messages, props.busy, props.turnMarks));

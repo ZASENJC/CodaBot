@@ -116,7 +116,7 @@
           @login="onAuthenticate('chatgpt')"
           @openSettings="onOpenSettings"
           @recheck="recheckModels" />
-        <div v-else-if="session && isReady && !noUsableModels" class="acpPermissions">
+        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked" class="acpPermissions">
           <actionButton
             variant="ghost"
             size="small"
@@ -150,60 +150,14 @@
         </div>
 
         <!-- 待审批权限卡（C-6） -->
-        <div
-          v-for="{ perm, title, command, cwd, args } in permissionCards"
+        <acpPermissionCard
+          v-for="perm in session.pendingPermissions"
           :key="perm.requestId"
-          class="acpPermissionCard"
-          data-quote-skip="1"
-          role="region"
-          :aria-label="`${vendorLabel} 权限确认`">
-          <div class="acpPermHead">
-            <icon-shield-check class="acpPermIcon" :size="16" aria-hidden="true" />
-            <span>{{ perm.agent ? `子代理「${perm.agent}」需要你确认：` : "需要你确认：" }}<strong>{{ permissionLabel(perm) }}</strong></span>
-          </div>
-          <p v-if="perm.reason" class="acpCardDesc">{{ perm.reason }}</p>
-          <div v-if="title" class="acpPermTitle">{{ title }}</div>
-          <p v-if="perm.tainted" class="acpCardDesc acpTaintNote">
-            <icon-alert-triangle :size="14" aria-hidden="true" />
-            <span>本会话读过外部网页或远端主机的不可信内容，其中可能夹带指令；请核对参数后只批准这一次。</span>
-          </p>
-          <pre v-if="command" class="acpToolPre">{{ command }}</pre>
-          <p v-if="cwd" class="acpCardDesc">在 <code>{{ cwd }}</code> 里运行</p>
-          <pre v-if="args" class="acpToolPre">{{ args }}</pre>
-          <div v-for="(diff, dIdx) in permissionDiffs(perm)" :key="dIdx" class="acpDiffItem">
-            <div class="acpDiffPath">
-              <span class="acpDiffPathText" :title="diff.path">{{ shortPath(diff.path, directory) }}</span>
-              <span class="acpDiffCounts">
-                <span v-if="diff.added || !diff.removed" class="added">+{{ diff.added }}</span>
-                <span v-if="diff.removed" class="removed">-{{ diff.removed }}</span>
-              </span>
-            </div>
-            <div class="acpDiffBody">
-              <template v-for="(row, rowIndex) in diff.rows" :key="rowIndex">
-                <div v-if="row.kind === 'gap'" class="acpDiffGap">··· {{ row.hidden }} 行未改动</div>
-                <div v-else :class="['acpDiffLine', row.kind]">{{ row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ' }} {{ row.text }}</div>
-              </template>
-            </div>
-          </div>
-          <div class="acpPermActions">
-            <actionButton
-              v-for="opt in perm.options"
-              :key="opt.optionId"
-              class="acpPermOption"
-              :variant="opt === primaryPermissionOption(perm) ? 'ink' : 'secondary'"
-              size="small"
-              :title="opt.name"
-              @click="answerPermission(perm, opt.optionId)">
-              <span>{{ opt.name }}</span>
-            </actionButton>
-            <actionButton
-              v-if="isAgy || !perm.options.some(opt => opt.kind.startsWith('reject'))"
-              size="small"
-              @click="answerPermission(perm)">
-              取消
-            </actionButton>
-          </div>
-        </div>
+          :perm="perm"
+          :vendor="store.vendor"
+          :directory="directory"
+          :sessionDirectory="session.directory"
+          @answer="answerPermission(store, session!.sessionId, perm, $event)" />
 
         <!-- 待答复提问卡；供应商没有提问表单时不显示，等主人决定的计划在计划卡上答 -->
         <template v-if="features.elicit">
@@ -213,8 +167,11 @@
             data-quote-skip="1"
             :elicit="elicit"
             :vendorLabel="vendorLabel"
-            :reply="(action, content) => store.replyElicit(session!.sessionId, elicit.requestId, action, content)" />
+            :reply="(action, content) => answerQuestion(store, session!.sessionId, elicit.requestId, action, content)" />
         </template>
+
+        <!-- 主持的工作流里，各步等主人处理的授权与提问 -->
+        <flowAsks :asks="stepAsks" :answer="answerPermission" :reply="answerQuestion" />
 
         <!-- 会话里没有能选的模型：dsh 展示专用引导卡；codex 给出登录 ChatGPT / Coda / 自定义供应商入口 -->
         <dshNoModels v-if="isDsh && noUsableModels && !busy" inline :router="session.router" @openSettings="emit('openSettings', $event)" @recheck="recheckModels" />
@@ -223,7 +180,7 @@
     </div>
     <backToLatest
       :visible="Boolean(session?.messages.length) && !needsSetup && !following"
-      :pending="session?.pendingPermissions.length ? 'permission' : session?.pendingElicitations.length ? 'question' : undefined"
+      :pending="session?.pendingPermissions.length ? 'permission' : session?.pendingElicitations.length ? 'question' : stepAsks.length ? 'step' : undefined"
       @go="pinToBottom" />
 
     <!-- 内核自己的功能：审查、目标、回合、历史、插件等，由斜线命令与加号菜单打开 -->
@@ -723,8 +680,12 @@
                   </div>
                 </popoverPanel>
 
-                <!-- 权限：agy 会话模式 + 进程级的终端沙盒与完全访问（A-D12） -->
+                <!-- 权限：agy 会话模式 + 进程级的终端沙盒与完全访问（A-D12）；工作流的只读子会话锁住 -->
+                <span v-if="permissionLocked" class="acpActionIconBtn acpPermissionLock" role="img" aria-label="这个会话由工作流设为只读" title="这个会话由工作流设为只读">
+                  <icon-shield-lock :size="18" aria-hidden="true" />
+                </span>
                 <popoverPanel
+                  v-else
                   v-model:visible="modePopOpen"
                   trigger="click"
                   placement="top-end"
@@ -929,17 +890,14 @@ import type {
   AcpConfigChoice,
   AcpConfigOption,
   AcpNotice,
-  AcpPermissionOption,
   AcpPermissionRequest,
   AcpPromptAttachment,
   AcpSettingsUpdateRequest,
-  AcpToolCall,
   KernelAction,
   KernelActionName,
 } from "@coda/contracts/harnessAcp";
 import { thinkingLevelLabels, thinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import {
-  IconAlertTriangle,
   IconArrowUp,
   IconAt,
   IconBook,
@@ -977,6 +935,7 @@ import { useHost, type HarnessQuoteItem } from "../host";
 import { acpVendorLabels, type AcpSessionStore } from "./acpSession";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
 import acpModelMenu from "./acpModelMenu.vue";
+import acpPermissionCard from "./acpPermissionCard.vue";
 import kernelPanel from "./kernelPanel.vue";
 import { findKernelCommand, goalBrief, goalLabels, goalProgress, kernelCommands, type KernelCommand, type KernelPage } from "./kernelCommands";
 import acpPlanDock from "./acpPlanDock.vue";
@@ -997,11 +956,13 @@ import { hasMention, useFileMention } from "./fileMention";
 import harnessProgress from "../rows/harnessProgress.vue";
 import { classifyToolStatus, inspectCurrentTurn, type HarnessProgressStatus } from "../rows/harnessProgress";
 import { kernelRowSlotKey } from "../rows/kernelRowSlot";
+import flowAsks from "../sessions/flowAsks.vue";
+import { useStepAsks } from "../sessions/stepAsks";
 import messageRows, { type MessageRowCapabilities } from "../rows/messageRows.vue";
 import { subagentSlotKey } from "../rows/subagentSlot";
 import quoteTray from "../rows/quoteTray.vue";
 import { formatQuotedPrompt, maxAttachedQuotes, quoteDedupKey } from "../rows/quoteReply";
-import { diffView, extractThinkingSnippet, formatJson, formatTokens, hasArgs, parseToolArgsObject, shortPath, toolLabel, toolTargetInfo, type RowMessage } from "../rows/toolMeta";
+import { extractThinkingSnippet, formatTokens, toolTargetInfo, type RowMessage } from "../rows/toolMeta";
 
 const props = defineProps<{
   directory: string;
@@ -1085,6 +1046,7 @@ async function saveEditedDraftImage(payload: { blob: Blob; mimeType: string }) {
 
 const status = computed(() => props.store.status.value);
 const session = computed(() => props.store.activeSession.value);
+const stepAsks = useStepAsks();
 // 供应商（agy / dsh / codex）的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
 const isAgy = computed(() => props.store.vendor === "agy");
 const isDsh = computed(() => props.store.vendor === "dsh");
@@ -1435,7 +1397,7 @@ const allShortcuts = computed(() => {
   return [
     { name: "plan", title: planning.value ? "退出计划模式" : "计划模式", available: Boolean(planOption.value && !session.value?.running), run: () => { void setPlanMode(!planning.value); } },
     { name: "model", title: "切换模型", available: Boolean(modelOption.value), run: () => { modelPopOpen.value = true; } },
-    { name: "permissions", title: "调整权限", available: Boolean(modeOption.value), run: () => { modePopOpen.value = true; } },
+    { name: "permissions", title: "调整权限", available: Boolean(modeOption.value && !permissionLocked.value), run: () => { modePopOpen.value = true; } },
     { name: "status", title: "查看上下文用量", available: hasUsageInfo.value, run: () => { usagePopOpen.value = true; } },
     { name: "fork", title: "分叉当前对话", available: Boolean(!busy.value && session.value?.messages.length && features.value.fork), run: () => onPlusCommand("fork") },
   ];
@@ -1625,6 +1587,13 @@ provide(kernelRowSlotKey, {
   },
 });
 
+// 工作流的第一个模板（harnessSessionToolkitDesign §6.6）：填进输入框，接着写要做什么再发。会话工具包关着，或自己就是子会话时开不了工作流。
+const crossReviewShown = computed(() => (status.value?.sessionToolkit ?? true) && !session.value?.step);
+function fillCrossReview() {
+  const ask = "开工作流做交叉审查：一个会话写，另一个用不同模型的只读会话审查；你核对意见，有阻断问题就退回去改，改完再审，直到没有阻断问题。";
+  fillPrompt(inputText.value.trim() ? ask : `${ask}\n\n要做的事：`, { append: true });
+}
+
 /** 选中即执行的带 `run`，其余把命令填进输入框。 */
 type SlashOption = { key: string; name: string; description?: string; hint?: string; run?: () => void; desktop?: boolean };
 const slashListId = useId();
@@ -1649,6 +1618,7 @@ const matchingCommands = computed<SlashOption[]>(() => {
   const native = skill ? [] : [
     ...nativeCommands.value.map(item => ({ ...item, run: () => void runCommand(item) })),
     ...shortcuts.value.map(item => ({ ...item, aliases: undefined })),
+    ...(crossReviewShown.value ? [{ name: "cross-review", title: "交叉审查", aliases: undefined, run: fillCrossReview }] : []),
   ];
   // 同名时用界面自己的那个；`codex` 的技能以 $ 开头，不会撞名。
   const taken = new Set(isCodex.value ? [] : native.map(item => item.name));
@@ -1842,6 +1812,7 @@ const fullAccess = computed(() =>
 const dshPresetChoices = computed(() => modeOption.value?.options.filter(choice => choice.value !== dshFullAccessPreset) ?? []);
 const dshFullAccessChoice = computed(() => modeOption.value?.options.find(choice => choice.value === dshFullAccessPreset));
 const permissionWarn = computed(() => fullAccess.value || isBroadMode(modeOption.value?.currentValue ?? ""));
+const permissionLocked = computed(() => session.value?.step === "readOnly");
 const permissionSummary = computed(() => {
   const option = modeOption.value;
   const current = option?.options.find(choice => choice.value === option.currentValue);
@@ -2121,6 +2092,7 @@ watch(
     session.value?.messages.length,
     session.value?.pendingPermissions.length,
     session.value?.pendingElicitations.length,
+    stepAsks.value.length,
     busy.value,
   ] as const,
   () => {
@@ -2177,50 +2149,24 @@ async function applyPathSettings() {
   }
 }
 
-function permissionLabel(perm: AcpPermissionRequest): string {
-  return toolLabel({ name: perm.toolName, title: perm.title, kind: perm.kind } as AcpToolCall);
-}
-
-/** 授权卡要核对的内容：命令原样显示，不在会话目录里跑时写明目录；其余参数照列，改动另有差异视图。卡上别处已经写出来的不再列一遍。 */
-const permissionCards = computed(() => (session.value?.pendingPermissions ?? []).map(perm => {
-  const { reason = "", diffs = [] } = perm;
-  const { description, ...known } = parseToolArgsObject(perm.args) ?? {};
-  const word = (value: unknown) => (typeof value === "string" ? value : "");
-  const command = word(known.command).trim() && word(known.command);
-  const cwd = command && (word(known.cwd) || word(known.workdir));
-  const told = [perm.toolName, reason, command, ...diffs.map(diff => diff.path)].includes(perm.title);
-  const body = diffs.flatMap(({ path, oldText, newText }) => [path, oldText ?? "", newText]);
-  const shown = (value: unknown) => value === null
-    || (typeof value === "string" && (value === command || value === cwd || reason.includes(value) || body.some(text => text.includes(value))))
-    // 改动预览里已经有正文，只补列「全部替换」这类简单参数和改名。
-    || (diffs.length > 0 && typeof value === "object" && !(Array.isArray(value) && value.every(item => typeof item === "string")));
-  const args = command || diffs.length ? Object.fromEntries(Object.entries(known).filter(([, value]) => !shown(value))) : perm.args;
-  return {
-    perm,
-    // 没给理由的命令，用它自带的说明。
-    title: told ? (command && !reason && word(description)) : perm.title,
-    command,
-    cwd: cwd === session.value?.directory ? "" : cwd,
-    args: hasArgs(args) ? formatJson(args) : "",
-  };
-}));
-
 let answeredAt = 0;
-/** 不给选项就是取消。答完一张卡，下一张会移到同一位置：双击的第二下不算数。 */
-function answerPermission(perm: AcpPermissionRequest, optionId?: string) {
+/** 答完一张授权卡或提问卡，下一张会移到同一位置：双击的第二下不算数。工作流各步的卡接在后面，一起算。 */
+function repeated(): boolean {
   const now = Date.now();
-  if (!session.value || now - answeredAt < 500) return;
+  if (now - answeredAt < 500) return true;
   answeredAt = now;
-  void props.store.replyPermission(session.value.sessionId, perm.requestId, optionId, !optionId);
+  return false;
 }
 
-function permissionDiffs(perm: AcpPermissionRequest) {
-  return (perm.diffs ?? []).map(diffView);
+/** 不给选项就是取消。 */
+function answerPermission(store: AcpSessionStore, sessionId: string, perm: AcpPermissionRequest, optionId?: string) {
+  if (repeated()) return;
+  void store.replyPermission(sessionId, perm.requestId, optionId, !optionId);
 }
 
-// 每张卡最多一个主按钮：第一个「允许」类选项。
-function primaryPermissionOption(perm: AcpPermissionRequest): AcpPermissionOption | undefined {
-  return perm.options.find(opt => opt.kind.startsWith("allow"));
+async function answerQuestion(store: AcpSessionStore, sessionId: string, requestId: string, action: "accept" | "decline", content?: Record<string, unknown>) {
+  if (repeated()) return;
+  await store.replyElicit(sessionId, requestId, action, content);
 }
 
 function applySlashCommand(cmd: SlashOption) {
@@ -2735,11 +2681,6 @@ defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBott
     line-height: var(--uiLineBodySm);
     color: var(--uiTextSecondary);
     overflow-wrap: anywhere;
-
-    code {
-      font-family: var(--uiFontMono);
-      font-size: 12px;
-    }
   }
 
   // 进程的报错可能有多行、很长。
@@ -2801,159 +2742,17 @@ defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBott
     margin: 0 auto;
   }
 
-  .acpToolPre {
-    margin: 0;
-    max-height: 220px;
-    padding: var(--uiSpace10) var(--uiSpace12);
-    overflow: auto;
-    overscroll-behavior: contain;
-    border-radius: var(--uiRadiusSm);
-    background: var(--uiFillSubtle);
-    color: var(--uiTextPrimary);
-    font-family: var(--uiFontMono);
-    font-size: var(--uiFontLabel);
-    line-height: var(--uiLineLabel);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  // 权限卡里的改动预览：与工具步骤的 Diff 块同一套色（§11.11）。
-  .acpDiffItem {
-    min-width: 0;
-    overflow: hidden;
-    border-radius: var(--uiRadiusSm);
-    background: var(--uiFillSubtle);
-  }
-
-  .acpDiffPath {
-    display: flex;
-    align-items: center;
-    gap: var(--uiSpace8);
-    padding: var(--uiSpace6) var(--uiSpace12);
-    background: var(--uiFillSubtle);
-    font-family: var(--uiFontMono);
-    font-size: var(--uiFontLabel);
-    color: var(--uiTextPrimary);
-
-    // 要核对的是文件名，放不下就换行，不截断。
-    .acpDiffPathText {
-      flex: 1;
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .acpDiffCounts {
-      display: inline-flex;
-      flex-shrink: 0;
-      gap: var(--uiSpace4);
-      font-size: var(--uiFontCaption);
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-
-      .added { color: var(--uiDiffAddText); }
-      .removed { color: var(--uiDiffDelText); }
-    }
-  }
-
-  .acpDiffBody {
-    max-height: 240px;
-    padding: var(--uiSpace6) 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-    font-family: var(--uiFontMono);
-    font-size: var(--uiFontLabel);
-    line-height: var(--uiLineLabel);
-    font-variant-numeric: tabular-nums slashed-zero;
-  }
-
-  .acpDiffLine {
-    min-width: max-content;
-    padding: 1px var(--uiSpace12);
-    color: var(--uiTextSecondary);
-    white-space: pre;
-
-    &.add { background: var(--uiDiffAddTint); color: var(--uiDiffAddText); }
-    &.del { background: var(--uiDiffDelTint); color: var(--uiDiffDelText); }
-  }
-
-  .acpDiffGap {
-    padding: var(--uiSpace2) var(--uiSpace12);
-    color: var(--uiTextTertiary);
-    font-family: var(--uiFontSans);
-    font-size: var(--uiFontCaption);
-  }
-
-  // 内嵌授权卡与内置内核的 permissionCard 同形：fillSubtle 底板、md 圆角、无描边，一张卡最多一个主按钮。
-  .acpPermissionCard {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace8);
-    min-width: 0;
-    padding: var(--uiSpace12);
-    border-radius: var(--uiRadiusMd);
-    background: var(--uiFillSubtle);
-
-    .acpPermHead {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--uiSpace8);
-      color: var(--uiTextPrimary);
-      font-size: var(--uiFontBodySm);
-      line-height: var(--uiLineBodySm);
-      overflow-wrap: anywhere;
-
-      .acpPermIcon {
-        flex-shrink: 0;
-        margin-top: 2px;
-        color: var(--uiTextSecondary);
-      }
-
-      strong { font-weight: 600; }
-    }
-
-    .acpPermTitle {
-      color: var(--uiTextSecondary);
-      font-family: var(--uiFontMono);
-      font-size: var(--uiFontLabel);
-      line-height: var(--uiLineLabel);
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .acpPermActions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--uiSpace8);
-    }
-
-    // 选项里可能带着整条命令：放不下时截断，悬停看全。
-    .acpPermOption {
-      max-width: 100%;
-
-      > span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-
-    .acpTaintNote {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-      margin: 0;
-
-      svg {
-        flex-shrink: 0;
-        margin-top: 2px;
-      }
-    }
-  }
-
   // 底部浮岛输入区：展开/收起、底部呼吸辉光与工具栏密度。
   .acpComposer.harnessSurface {
     @include composer.surface("acp");
 
+    // 与旁边的按钮同样大小，但不能点。
+    .acpPermissionLock {
+      display: grid;
+      place-items: center;
+
+      > svg { color: var(--uiTextTertiary); }
+    }
 
     .acpFloatingPopup {
       position: absolute;

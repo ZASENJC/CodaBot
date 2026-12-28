@@ -168,7 +168,7 @@ impl RemoteHub {
 }
 
 /// `~`、`~/x` 依赖远端 `$HOME` 展开，其余整体加引号。
-fn cdTarget(cwd: &str) -> String {
+pub(super) fn cdTarget(cwd: &str) -> String {
     match cwd {
         "~" => "\"$HOME\"".to_owned(),
         c if c.starts_with("~/") => format!("\"$HOME\"/{}", shellQuote(&c[2..])),

@@ -2,7 +2,7 @@
 // H1a-1 覆盖主机档案、连接认证、普通 PTY 终端与单条多路复用事件流；H1a-2 追加 tmux 持久会话、单跳跳板、
 // 文件与截图上传、本机端口转发与远端痕迹；后续阶段只追加字段与路由（见 docs/harnessRemoteDesign.md）。
 
-import type { SessionLetter } from "./harnessSessions";
+import type { SessionFlow, SessionLetter } from "./harnessSessions";
 
 export const harnessRemoteApiBase = "/api/harness/remote";
 
@@ -236,7 +236,7 @@ export interface HarnessRemoteAgent {
  */
 export type HarnessRemoteControl =
   | { kind: "human" }
-  | { kind: "harness"; goal: string; /** Unix 毫秒。 */ since: number; borrowed: boolean };
+  | { kind: "harness"; goal: string; /** Unix 毫秒。 */ since: number; borrowed: boolean; /** 由工作流接管。 */ workflow?: boolean };
 
 /** 终端由谁打开：`harness` 为本地 Harness 经授权开的新会话（侧边栏不抢焦点并加标记）。 */
 export type HarnessRemoteOpenedBy = "human" | "harness";
@@ -1164,8 +1164,11 @@ export type HarnessRemoteEvent =
   | { type: "link.audit"; bindingId: string; entry: HarnessLinkAuditEntry }
   /** 远端来信新增或状态变化：页面据此请宿主投递（`linkDeliver`，§9.2）。 */
   | { type: "link.message"; message: HarnessLinkMessage }
-  /** 会话互通：`keys` 里的会话有来往变化，页面据此重取 `/api/harness/sessions/links`（见 `harnessSessions.ts`）；`letter` 是刚发出、刚开始处理，或刚变成要主人处理的那条，`returns` 表示收件会话正在跑的这一轮由它引起、做完会自动交回发起方。 */
-  | { type: "sessions.changed"; keys: string[]; letter?: SessionLetter & { returns: boolean } };
+  /**
+   * 会话互通：`keys` 里的会话有来往或工作流变化，页面据此重取 `/api/harness/sessions/links`（见 `harnessSessions.ts`）；`letter` 是刚发出、刚开始处理，或刚变成要主人处理的那条，`returns` 表示收件会话正在跑的这一轮由它引起、做完会自动交回发起方。
+   * `flow` 是要主人看一眼的工作流：刚暂停、刚结束，或主会话没有决定下一步；只用来提醒，显示以重取的为准。
+   */
+  | { type: "sessions.changed"; keys: string[]; letter?: SessionLetter & { returns: boolean }; flow?: SessionFlow };
 
 /** 远程联调设置（设计 harnessRemoteLinkDesign §3）：联调会话、持续接管与追加排除。 */
 /** 本机命令的授权模式（`L-D13`，设计 §16）：逐条确认、智能允许（规则 + 判断模型）、完全访问。 */

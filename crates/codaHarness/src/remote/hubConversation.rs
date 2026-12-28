@@ -169,9 +169,9 @@ impl RemoteHub {
         footerMode(term.agentView().adapter, &term.screenNow().contents)
     }
 
-    /// 通知页面这些会话的来往有变化；`letter` 是刚发出、刚开始处理，或刚变成要主人处理的那条。
-    pub fn announceSessions(&self, keys: Vec<String>, letter: Option<serde_json::Value>) {
-        self.streams.broadcast(super::api::Event::SessionsChanged { keys, letter });
+    /// 通知页面这些会话的来往或工作流有变化；`letter` 是刚发出、刚开始处理，或刚变成要主人处理的那条，`flow` 是要主人看一眼的工作流。
+    pub fn announceSessions(&self, keys: Vec<String>, letter: Option<serde_json::Value>, flow: Option<serde_json::Value>) {
+        self.streams.broadcast(super::api::Event::SessionsChanged { keys, letter, flow });
     }
 
     /// `GET /terminals/:terminalId/conversation[?before=&limit=]`：`before` 之前（缺省为文件末尾）最近的一页条目。
