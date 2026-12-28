@@ -357,8 +357,8 @@
                       trigger="click"
                       placement="top-start"
                       :offset="10"
-                      :width="268"
-                      :popperStyle="{ padding: 'var(--uiSpace6)' }"
+                      :width="296"
+                      :popperStyle="{ padding: 'var(--uiSpace8)' }"
                       :panelLabel="`选择 ${brandName} 模型`">
                       <template #reference>
                         <button
@@ -375,24 +375,12 @@
                           <icon-chevron-down v-else :size="13" class="ccModelChevron" aria-hidden="true" />
                         </button>
                       </template>
-                      <div class="ccOptionMenu" role="radiogroup" :aria-label="`${brandName} 模型列表`">
-                        <button
-                          v-for="choice in models"
-                          :key="choice.value"
-                          type="button"
-                          role="radio"
-                          class="ccOptionRow"
-                          :aria-checked="choice.value === currentModel"
-                          @click="pickModelChoice(choice.value)">
-                          <modelIcon v-if="modelIcon" :model="modelIconName(choice.value)" :size="15" class="ccOptionLeadIcon" />
-                          <span class="ccOptionText">
-                            <strong>{{ choice.label }}</strong>
-                            <span v-if="choice.description">{{ choice.description }}</span>
-                          </span>
-                          <icon-check v-if="choice.value === currentModel" class="ccOptionCheck" :size="15" aria-hidden="true" />
-                        </button>
-                        <p class="ccOptionFoot">{{ modelFoot }}</p>
-                      </div>
+                      <kernelModelList
+                        :option="terminalModelOption"
+                        :iconFor="modelIconName"
+                        :ariaLabel="`${brandName} 模型列表`"
+                        @pick="pickModelChoice" />
+                      <p class="ccOptionFoot">{{ modelFoot }}</p>
                     </popoverPanel>
                   </div>
                 </div>
@@ -641,7 +629,7 @@ const emit = defineEmits<{
 
 const {
   toast,
-  components: { spinnerIcon, glowField, dropdownMenu, dropdownItem, actionButton, popoverPanel, thinkingSlider, modelIcon },
+  components: { spinnerIcon, glowField, dropdownMenu, dropdownItem, actionButton, popoverPanel, thinkingSlider, modelIcon, kernelModelList },
 } = useHost();
 const remote = useRemoteSession();
 const syncStore = useSyncStore();
@@ -1172,6 +1160,12 @@ function findModel(target: string | undefined) {
 
 const liveModelRaw = computed(() => conv.value?.live?.model || meta.value.model);
 const currentModel = computed(() => (liveSession.value ? findModel(liveModelRaw.value) : findModel(launch.model))?.value ?? "");
+const terminalModelOption = computed(() => ({
+  id: "model",
+  name: "模型",
+  currentValue: currentModel.value,
+  options: models.value.map(({ value, label, description }) => ({ value, name: label, description })),
+}));
 const modelName = computed(() => {
   if (liveSession.value) return modelLabel(liveModelRaw.value, effectiveAdapter.value) || modelLabel(session.value?.model, effectiveAdapter.value) || "模型";
   const choice = findModel(launch.model);

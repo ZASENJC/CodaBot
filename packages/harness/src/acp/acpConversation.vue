@@ -484,6 +484,8 @@
                         </button>
                       </template>
                       <kernelModelList
+                        :key="session?.sessionId"
+                        :showSource="canCreateGrokCoda"
                         :option="modelOption"
                         :router="session?.router"
                         :vendor="store.vendor"
@@ -493,14 +495,15 @@
                         @pick="pickConfigOption(modelOption.id, $event, 'model')"
                         @openSettings="onOpenSettings"
                         @login="onCodexQuickLogin" />
-                      <actionButton
+                      <button
                         v-if="canCreateGrokCoda"
-                        variant="secondary"
-                        size="small"
+                        type="button"
+                        class="grokModelSource"
                         :disabled="store.loadingSession.value"
                         @click="newGrokSession(!isGrokCoda)">
-                        {{ isGrokCoda ? "用 Grok 原生模型新建对话" : "用 Coda 模型新建对话" }}
-                      </actionButton>
+                        <span>{{ isGrokCoda ? "用 Grok 原生模型新建对话" : "用 Coda 账号或自定义模型新建对话" }}</span>
+                        <icon-chevron-right :size="15" aria-hidden="true" />
+                      </button>
                     </popoverPanel>
                   </div>
                 </div>
@@ -905,6 +908,7 @@ import {
   IconBrowser,
   IconCheck,
   IconChevronDown,
+  IconChevronRight,
   IconGitFork,
   IconHistory,
   IconListCheck,
@@ -1092,7 +1096,9 @@ async function newGrokSession(codaModels: boolean) {
     && props.store.isDraft(item.sessionId) && !item.messages.length && !item.running,
   );
   if (draft) props.store.selectSession(draft.sessionId);
-  else await props.store.createSession(props.directory, codaModels);
+  const target = draft ?? await props.store.createSession(props.directory, codaModels);
+  await nextTick();
+  if (target && session.value?.sessionId === target.sessionId && modelOption.value) modelPopOpen.value = true;
 }
 
 async function retryLogin() {
@@ -2541,6 +2547,26 @@ defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBott
 <style lang="scss" scoped>
 @use "../rows/rowStyle" as *;
 @use "../rows/composerStyle" as composer;
+
+.grokModelSource {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: var(--uiSpace4);
+  padding: var(--uiSpace8);
+  border: 0;
+  border-radius: var(--uiRadiusMd);
+  background: transparent;
+  color: var(--uiBrandText);
+  font: inherit;
+  font-size: var(--uiFontBodySm);
+  cursor: pointer;
+
+  &:hover { background: var(--uiFillSubtle); }
+  &:focus-visible { background: var(--uiFocusPlate); }
+  &:disabled { color: var(--uiTextDisabled); cursor: default; }
+}
 
 .acpConversation {
   display: flex;
