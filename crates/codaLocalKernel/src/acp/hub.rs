@@ -2604,6 +2604,10 @@ impl AcpHub {
             }
         };
         self.revokeGrant(oldGrant);
+        // 回合外也可能有待答卡片，换绑前撤回，不能等旧进程退出。
+        if !stale.is_empty() || (!alreadyBound && matches!(self.vendor.id(), AcpVendorId::Generic | AcpVendorId::Grok)) {
+            self.cancelPendingForSession(sessionId);
+        }
         // 换了权限的 `agy` 会话改到另一个进程：旧进程还活着，先让它放下这个会话，避免两边同时持有。
         if let Some(oldConn) = oldConn {
             let _ = oldConn
@@ -2615,7 +2619,6 @@ impl AcpHub {
                 .await;
         }
         if !stale.is_empty() {
-            self.cancelPendingForSession(sessionId);
             self.finishLive(&[sessionId.to_owned()]);
             for event in stale {
                 self.broadcast(event);
@@ -2728,13 +2731,17 @@ impl AcpHub {
         let res = match res {
             Ok(v) => v,
             Err(err) => {
-                if let Some(entry) = self.sessions.lock().get_mut(sessionId)
-                    && entry.boundTo(conn)
                 {
-                    entry.replaying = false;
-                    entry.loaded = false;
-                    if !alreadyBound {
-                        entry.conn = None;
+                    let _order = self.liveOrder.lock();
+                    let mut sessions = self.sessions.lock();
+                    if let Some(entry) = sessions.get_mut(sessionId).filter(|entry| entry.boundTo(conn)) {
+                        entry.replaying = false;
+                        entry.loaded = false;
+                        if !alreadyBound {
+                            entry.conn = None;
+                            drop(sessions);
+                            self.cancelPendingForSession(sessionId);
+                        }
                     }
                 }
                 self.revokeGrant(grant);
@@ -2892,10 +2899,14 @@ impl AcpHub {
         }
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
-        self.cancelPendingForSession(sessionId);
         // 摘掉以后内核再报回合结束就认不出了，先替它报一次：等结束的一方（联调来信、手机接力）才知道已经停了。
         self.conclude(sessionId, |state| state.running().then(|| state.closeTurn(TurnEnd::Stopped("cancelled".to_owned()))));
-        let removed = self.sessions.lock().remove(sessionId);
+        let removed = {
+            let _order = self.liveOrder.lock();
+            let removed = self.sessions.lock().remove(sessionId);
+            self.cancelPendingForSession(sessionId);
+            removed
+        };
         self.earlyUpdates.lock().remove(sessionId);
         let grant = removed.as_ref().and_then(|s| s.toolkitGrant.clone());
         let boundConn = removed.as_ref().and_then(|s| s.conn.clone());
@@ -4491,9 +4502,12 @@ impl AcpHub {
         params: &Value,
     ) {
         let grok = self.vendor.id() == AcpVendorId::Grok;
-        if grok && !params["sessionId"].as_str().is_some_and(|sid| {
+        // 归属检查到发卡之间不能让会话换绑，否则旧进程的请求会落到新连接上。
+        let scoped = grok || self.vendor.id() == AcpVendorId::Generic;
+        let _order = scoped.then(|| self.liveOrder.lock());
+        if scoped && (conn.isClosed() || !params["sessionId"].as_str().is_some_and(|sid| {
             self.sessions.lock().get(sid).is_some_and(|state| state.boundTo(conn))
-        }) {
+        })) {
             let _ = conn.respondError(id, -32602, "会话已关闭或不属于当前进程");
             return;
         }
