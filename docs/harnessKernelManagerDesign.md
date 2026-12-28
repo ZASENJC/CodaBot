@@ -1,7 +1,7 @@
 # Coda Harness 本机内核管理设计（KM0–KM4）
 
 > 状态：KM0–KM3 已实现（2026-12-25，Linux 实测）；KM4 的 macOS、Windows 实机验收待做。
-> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。桌面 Harness 还支持[通用 ACP 内核](#通用-acp-内核)。三个专用适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
+> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
 > 相关：[Codex](./harnessCodexDesign.md)、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[外部内核规则](./rules/harness.md)。
 
 ## 1. 目标
@@ -128,7 +128,7 @@
 
 ### 通用 ACP 内核
 
-桌面 Harness 在打开页面、关闭设置和安装完成后从宿主读取内核。`agy`、`dsh`、`codex` 使用框架内的专用适配器。每个登记项由同一个 Rust `GenericVendor` 实现连接，每个 ID 各有自己的 `AcpHub`、连接池、会话索引、事件流和前端存储。程序作为子进程运行，使用标准输入输出协商 ACP v1。
+桌面 Harness 在打开页面、关闭设置和安装完成后从宿主读取内核。`agy`、`dsh`、`codex`、`grok` 使用框架内的专用适配器。每个登记项由同一个 Rust `GenericVendor` 实现连接，每个 ID 各有自己的 `AcpHub`、连接池、会话索引、事件流和前端存储。程序作为子进程运行，使用标准输入输出协商 ACP v1。
 
 在「设置 → 设备与工具 → 本机内核」的「Harness · 通用 ACP」里选择来源。
 
@@ -177,7 +177,7 @@
 | `GET /api/harness/acp/registry` | 桌面 Harness 的内核标识、名称、登记版本和来源 |
 | `GET /api/harness/kernels/registry` | 本机清单候选，加 `?source=official` 查询官方目录 |
 | `POST /api/harness/kernels/registry` | 按标识、操作和版本指纹登记、更新或移除 |
-| `GET /api/harness/kernels` | 三个专用内核的状态、来源、可用更新与任务进度；`check=1` 重新探测并按缓存查新版，`check=force` 强制查 |
+| `GET /api/harness/kernels` | 专用内核的状态、来源、可用更新与任务进度；`check=1` 重新探测并按缓存查新版，`check=force` 强制查 |
 | `POST /api/harness/kernels/install` | 安装或更新，`target` 为 `official`、`update`、`managed` 或 `existing` |
 | `POST /api/harness/kernels/cancel` | 取消 |
 | `POST /api/harness/kernels/select` | 切换 `dsh` 来源或版本 |

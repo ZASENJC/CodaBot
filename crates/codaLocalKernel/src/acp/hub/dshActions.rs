@@ -17,11 +17,8 @@ const historyShown: usize = 50;
 const roundLimit: u64 = 1000;
 
 impl AcpHub {
-    pub async fn action(self: &Arc<Self>, sessionId: &str, action: KernelAction) -> Result<KernelActionResult, AcpError> {
+    pub(super) async fn dshAction(self: &Arc<Self>, sessionId: &str, action: KernelAction) -> Result<KernelActionResult, AcpError> {
         use KernelAction as A;
-        if self.vendor.id() != AcpVendorId::Dsh {
-            return Err(self.unsupported("这个操作"));
-        }
         match &action {
             A::Threads { list: ThreadList::History, query, .. } => return self.dshHistory(sessionId, query.as_deref()).await,
             A::AgentMessages { id } => return self.dshAgentMessages(sessionId, id).await,

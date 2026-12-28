@@ -925,7 +925,7 @@ async fn handleRemove(control: &Arc<Control>, kind: BundleKind) -> Result<Value,
     drop(_removeGuard);
     #[cfg(feature = "harness")]
     if kind == BundleKind::Harness && !harnessInstalled(control) {
-        control.kernels.registry.shutdown().await;
+        control.kernels.shutdownHarness().await;
     }
     result?;
     if kind.reconcileMcp()

@@ -45,8 +45,8 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 | 产品 | 可选内核 |
 | --- | --- |
-| Harness 桌面 | 本机 Codex、Antigravity、DeepSeek Harness、已登记的标准 ACP 程序，以及远程 Claude Code、Codex、Antigravity |
-| Harness 手机接力 | 电脑上的三个专用内核与远程 TUI |
+| Harness 桌面 | 本机 Codex、Antigravity、DeepSeek Harness、[Grok Build](./harnessAcpDesign.md#grok-build)、已登记的标准 ACP 程序，以及远程 Claude Code、Codex、Antigravity |
+| Harness 手机接力 | 电脑上的四个专用内核与远程 TUI |
 | Science | 本机 Codex、Antigravity、DeepSeek Harness |
 
 打开工程、新建对话或打开研讨时，按下面的顺序取第一个能用的：
@@ -112,7 +112,7 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 ### 4.5 各内核的差别
 
-移除后，这些能力取决于所选内核：
+[Grok Build](./harnessAcpDesign.md#grok-build) 在 Harness 使用自己的模型和登录，支持计划、提问、改名和回放。与 Science 共用的三种内核能力如下。
 
 | 能力 | Codex | Antigravity | DeepSeek Harness |
 | --- | --- | --- | --- |

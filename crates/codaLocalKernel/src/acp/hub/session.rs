@@ -1,13 +1,13 @@
 //! 单个 ACP 会话的状态和事件投影。连接配对、会话锁、广播和收尾计时由 Hub 负责。
 use crate::acp::{
     api::{
-        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessagePart,
+        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessagePart, AcpNotice,
         AcpPlanEntry, AcpRetry, AcpSessionSummary, AcpSlashCommand, AcpStreamEvent, AcpTask, AcpTaskStatus,
         AcpTierInfo, AcpToolCall, AcpUsage,
     },
     dshHost::DshConfirm,
     dshRouter::{fullAccessPreset, presetModeOption},
-    dshView,
+    dshView, grok,
     live::{LiveState, LiveStep},
     mapper::{
         acpToolLane, extractContentText, extractFocusFromTool, extractRichContentPart,
@@ -699,6 +699,15 @@ impl SessionState {
             .unwrap_or_else(|| if self.replaying { 0 } else { nowMs() });
         let mut settle = false;
         match kind {
+            "model_auto_switched" => {
+                if let Some(notice) = grok::modelNotice(update) {
+                    let part = AcpMessagePart::Notice(notice);
+                    placePart(&mut self.messages, part.clone());
+                    if !self.replaying {
+                        events.push(AcpStreamEvent::TurnPart { sessionId: self.sessionId.clone(), part });
+                    }
+                }
+            }
             "user_message_chunk" if self.replaying => {
                 if let Some(text) = update.get("content").and_then(extractContentText) {
                     self.pushUserChunk(&text, time);
@@ -1050,6 +1059,7 @@ pub(super) struct EarlySessionUpdates {
     pub(super) updatedAt: Instant,
     configOptions: Option<Vec<AcpConfigOption>>,
     currentModeId: Option<String>,
+    modelNotice: Option<AcpNotice>,
     commands: Option<Vec<AcpSlashCommand>>,
     contextUsage: Option<AcpContextUsage>,
     plan: Option<Vec<AcpPlanEntry>>,
@@ -1063,6 +1073,7 @@ impl EarlySessionUpdates {
             updatedAt: Instant::now(),
             configOptions: None,
             currentModeId: None,
+            modelNotice: None,
             commands: None,
             contextUsage: None,
             plan: None,
@@ -1071,6 +1082,10 @@ impl EarlySessionUpdates {
     }
 
     pub(super) fn record(&mut self, kind: &str, update: &Map<String, Value>) {
+        if kind == "model_auto_switched" {
+            self.modelNotice = grok::modelNotice(update);
+            return;
+        }
         let Some(change) = Metadata::parse(kind, update) else {
             return;
         };
@@ -1105,6 +1120,9 @@ impl EarlySessionUpdates {
             && let Some(option) = state.configOptions.iter_mut().find(|o| isModeOption(o))
         {
             option.currentValue = modeId;
+        }
+        if let Some(notice) = self.modelNotice {
+            placePart(&mut state.messages, AcpMessagePart::Notice(notice));
         }
         if let Some(commands) = self.commands {
             state.commands = commands;

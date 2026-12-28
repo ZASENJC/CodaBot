@@ -464,7 +464,7 @@ async fn saveSettings(
     let (nodeMenu, savedMemoryConfig) = nodeMenu;
     #[cfg(feature = "harness")]
     if !crate::productState::isHarnessEnabled(&control.data) {
-        control.kernels.registry.shutdown().await;
+        control.kernels.shutdownHarness().await;
     }
     #[cfg(feature = "harness")]
     if !super::harnessRelay::paired(control) {

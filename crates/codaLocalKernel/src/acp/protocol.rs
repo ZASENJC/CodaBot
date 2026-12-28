@@ -90,8 +90,9 @@ impl AcpConnection {
     pub fn spawn(
         spec: &LaunchSpec,
         cwd: Option<&Path>,
-        label: &'static str,
+        vendor: super::AcpVendorId,
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
+        let label = vendor.processLabel();
         let (process, mut stdoutRx) =
             ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?;
         let process = Arc::new(process);
@@ -170,7 +171,12 @@ impl AcpConnection {
             }
 
             connRef.closed.store(true, Ordering::SeqCst);
-            let stderr = process.stderrSummary();
+            // Grok 的诊断输出可能包含浏览器登录地址和外部 MCP 配置。
+            let stderr = if vendor == super::AcpVendorId::Grok {
+                String::new()
+            } else {
+                process.stderrSummary()
+            };
             let waiters: Vec<_> = {
                 let mut state = pending.lock();
                 state.closed = true;

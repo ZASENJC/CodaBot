@@ -56,7 +56,8 @@
             </button>
           </div>
 
-          <p v-if="isGeneric && !primaryOauthMethod" class="acpCardDesc">请在终端完成 {{ vendorLabel }} 登录，再刷新状态。</p>
+          <p v-if="isGrok" class="acpCardDesc">也可以在终端运行 <code>grok login</code>，完成后刷新状态。</p>
+          <p v-else-if="isGeneric && !primaryOauthMethod" class="acpCardDesc">请在终端完成 {{ vendorLabel }} 登录，再刷新状态。</p>
           <div class="acpAuthPrimaryList">
             <actionButton
               v-if="primaryOauthMethod"
@@ -117,7 +118,7 @@
           @login="onAuthenticate('chatgpt')"
           @openSettings="onOpenSettings"
           @recheck="recheckModels" />
-        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked" class="acpPermissions">
+        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked && !isGrok" class="acpPermissions">
           <actionButton
             variant="ghost"
             size="small"
@@ -430,7 +431,7 @@
                         <span class="harnessPlusItemLabel">工程记忆</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.memoryToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
-                      <dropdownItem v-if="!isGeneric" command="sessionToolkit" :icon="IconMessages">
+                      <dropdownItem v-if="!isGeneric && !isGrok" command="sessionToolkit" :icon="IconMessages">
                         <span class="harnessPlusItemLabel">会话互通</span>
                         <span class="harnessPlusShortcut acpToolkitState">{{ (status?.sessionToolkit ?? true) ? "开" : "关" }}</span>
                       </dropdownItem>
@@ -666,7 +667,7 @@
                   <icon-shield-lock :size="18" aria-hidden="true" />
                 </span>
                 <popoverPanel
-                  v-else
+                  v-else-if="!isGrok"
                   v-model:visible="modePopOpen"
                   trigger="click"
                   placement="top-end"
@@ -836,7 +837,7 @@
       <div class="acpPathDialogBody">
         <div class="acpPathCurrent">
           <span class="acpPathLabel">当前生效路径</span>
-          <code class="acpPathVal">{{ (isDsh || isCodex ? status?.binaryPath : status?.agyPath) || "自动探测" }}</code>
+          <code class="acpPathVal">{{ (status?.binaryPath || status?.agyPath) || "自动探测" }}</code>
         </div>
         <textInput
           v-model="pathDraft"
@@ -1029,9 +1030,10 @@ async function saveEditedDraftImage(payload: { blob: Blob; mimeType: string }) {
 const status = computed(() => props.store.status.value);
 const session = computed(() => props.store.activeSession.value);
 const stepAsks = useStepAsks();
-// 供应商（agy / dsh / codex）的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
+// 供应商的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
 const isGeneric = computed(() => props.store.vendor.startsWith("ext-"));
 const isAgy = computed(() => props.store.vendor === "agy");
+const isGrok = computed(() => props.store.vendor === "grok");
 const isDsh = computed(() => props.store.vendor === "dsh");
 function switchRemote() {
   if (isCodex.value) emit("switchToRemoteCodex");
@@ -1191,8 +1193,8 @@ const canAttachAudio = computed(() => {
   const caps = status.value?.promptCapabilities;
   return caps?.audio && (!isCodex.value || caps.audioModels?.includes(modelOption.value?.currentValue ?? ""));
 });
-const thinkingOption = computed(() => configOptions.value.find(opt => opt.id === "thought_level" || opt.category === "thought_level" || (isGeneric.value && isEffortOption(opt))));
-const modeOption = computed(() => configOptions.value.find(opt => opt.id === "mode" || opt.category === "mode"));
+const thinkingOption = computed(() => configOptions.value.find(isEffortOption));
+const modeOption = computed(() => configOptions.value.find(opt => opt.id === "mode" || (opt.category === "mode" && opt.id !== "collaborationMode")));
 // `dsh` / `codex` 的计划模式开关；`agy` 的「规划」在权限菜单里。
 const planOption = computed(() => configOptions.value.find(opt => opt.id === "collaborationMode"));
 const planning = computed(() => planOption.value?.currentValue === "plan");
@@ -1338,7 +1340,7 @@ async function onCommitThinkingLevel(level: string) {
 
 const primaryAuthMethods = computed(() => {
   const list = status.value?.authMethods ?? [];
-  if (list.length || isGeneric.value) return list;
+  if (list.length || !isAgy.value) return list;
   return [
     { id: "oauth-personal", name: "Log in with Google", description: "" },
     { id: "oauth-business", name: "Log in with Gemini Enterprise", description: "" },
@@ -2113,6 +2115,7 @@ watch(
 );
 
 function authMethodLabel(id: string, fallback: string): string {
+  if (id === "grok.com") return "登录 Grok Build";
   if (id === "oauth-personal") return "使用 Google 登录";
   if (id === "oauth-business") return "使用 Gemini Enterprise 登录";
   if (id === "terminal-login") return "终端贴码登录";
@@ -2153,7 +2156,7 @@ async function onLogout() {
 
 async function applyPathSettings() {
   const path = pathDraft.value.trim();
-  await props.store.saveSettings(isDsh.value || isCodex.value ? { path } : { agyPath: path });
+  await props.store.saveSettings(isAgy.value ? { agyPath: path } : { path });
   pathDialogOpen.value = false;
   if (props.directory && status.value?.available && status.value.authState === "authenticated") {
     void props.store.loadDirectorySessions(props.directory);

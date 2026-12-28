@@ -54,7 +54,7 @@ fn failed(err: impl std::fmt::Display) -> AcpError {
     AcpError::unavailable("KERNEL_REGISTRY_FAILED", err.to_string())
 }
 
-fn requireHarness(control: &Control) -> Result<ManagedRoot, AcpError> {
+pub(in crate::routes) fn requireHarness(control: &Control) -> Result<ManagedRoot, AcpError> {
     #[cfg(feature = "harness")]
     if !control.desktopHost.isMobile() && super::super::workbench::relayHarnessAvailable(control) {
         return Ok(jobs::managedRoot(&control.data));

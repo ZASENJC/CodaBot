@@ -217,14 +217,12 @@
                             height="14"
                             alt="Antigravity"
                             title="Antigravity (ACP)">
-                          <img
-                            v-else-if="sess.kernel === 'acp:dsh'"
+                          <launchIcon
+                            v-else-if="sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
                             class="kernelLogo"
-                            :src="deepseekLogo"
-                            width="14"
-                            height="14"
-                            alt="DeepSeek Harness"
-                            title="DeepSeek Harness（本机）">
+                            :launch="sess.kernel.slice(4)"
+                            :size="14"
+                            :title="sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
                           <img
                             v-else-if="sess.kernel === 'acp:codex'"
                             class="kernelLogo monochrome"
@@ -440,14 +438,12 @@
                             height="14"
                             alt="Antigravity"
                             title="Antigravity (ACP)">
-                          <img
-                            v-else-if="sess.kernel === 'acp:dsh'"
+                          <launchIcon
+                            v-else-if="sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
                             class="kernelLogo"
-                            :src="deepseekLogo"
-                            width="14"
-                            height="14"
-                            alt="DeepSeek Harness"
-                            title="DeepSeek Harness（本机）">
+                            :launch="sess.kernel.slice(4)"
+                            :size="14"
+                            :title="sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
                           <img
                             v-else-if="sess.kernel === 'acp:codex'"
                             class="kernelLogo monochrome"
@@ -681,7 +677,7 @@ import { formatShortTime } from "../format";
 import { useHost, type HarnessAgentHistory, type HarnessProject } from "../host";
 import antigravityLogo from "../acp/antigravityLogo.svg";
 import codexLogo from "../acp/codexLogo.svg";
-import deepseekLogo from "../acp/deepseekLogo.svg";
+import launchIcon from "../remote/launchIcon.vue";
 import { isAcpKernel } from "../acp/acpSession";
 import claudeCodeLogo from "../cc/claudeCodeLogo.svg";
 

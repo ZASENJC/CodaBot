@@ -255,6 +255,7 @@ fn resolveBinary(vendor: AcpVendorId, configured: &str) -> Result<PathBuf, AcpEr
         AcpVendorId::Agy => resolveAgyBinary(configured),
         AcpVendorId::Dsh => resolveDshBinary(configured),
         AcpVendorId::Codex => resolveCodexBinary(configured),
+        AcpVendorId::Grok => coda_local_kernel::acp::grok::resolveBinary(configured),
         AcpVendorId::Generic => Err(AcpError::unsupported("请从 ACP 目录管理通用内核")),
     }
 }
@@ -486,6 +487,9 @@ impl Manager {
         target: Target,
         mirror: bool,
     ) -> Result<(), AcpError> {
+        if vendor == AcpVendorId::Grok {
+            return Err(AcpError::unsupported("请用官方 Grok Build CLI 安装或更新"));
+        }
         let isDsh = vendor == AcpVendorId::Dsh;
         let valid = match target {
             Target::Official => !isDsh,
@@ -843,7 +847,7 @@ async fn installOfficial(job: &Arc<Job>, vendor: AcpVendorId) -> Result<(), JobE
         (AcpVendorId::Codex, true) => "https://chatgpt.com/codex/install.ps1",
         (AcpVendorId::Agy, false) => "https://antigravity.google/cli/install.sh",
         (AcpVendorId::Agy, true) => "https://antigravity.google/cli/install.ps1",
-        (AcpVendorId::Dsh | AcpVendorId::Generic, _) => return Err("该内核没有官方安装脚本".into()),
+        (AcpVendorId::Dsh | AcpVendorId::Grok | AcpVendorId::Generic, _) => return Err("该内核没有官方安装脚本".into()),
     };
     job.step("下载官方安装脚本");
     let dir = tempfile::Builder::new().prefix("coda-kernel-").tempdir().map_err(|err| err.to_string())?;
@@ -1223,6 +1227,7 @@ async fn latestVersion(vendor: AcpVendorId) -> Result<String, String> {
             format!("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{system}_{arch}.json")
         }
         AcpVendorId::Dsh => return Ok(supportedDshVersions[0].to_owned()),
+        AcpVendorId::Grok => return Err("请用 grok update 检查更新".to_owned()),
         AcpVendorId::Generic => return Err("请从 ACP 目录检查更新".to_owned()),
     };
     let dir = tempfile::tempdir().map_err(|err| err.to_string())?;

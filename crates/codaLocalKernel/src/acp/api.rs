@@ -38,7 +38,7 @@ pub struct AcpSettings {
     /// 空串表示沿用 agy 自己的默认（`A-D12`）。
     #[serde(default)]
     pub mode: String,
-    /// 通用可执行文件路径（`dsh` 用；`agy` 继续读写 `agyPath`）。空串表示自动探测。
+    /// 通用可执行文件路径（`dsh`、`grok` 和 Codex 用；`agy` 继续读写 `agyPath`）。空串表示自动探测。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub path: String,
     /// `dsh` 记住的非完全访问权限预设；空串表示沿用 `dsh` 自己的默认。
@@ -388,7 +388,7 @@ pub struct AcpStatusResponse {
 pub struct AcpSettingsUpdateRequest {
     #[serde(default)]
     pub agyPath: Option<String>,
-    /// 通用可执行路径（`dsh` 用）。
+    /// 通用可执行路径（`dsh`、`grok` 和 Codex 用）。
     #[serde(default)]
     pub path: Option<String>,
     /// `dsh` 记住的非完全访问权限预设。

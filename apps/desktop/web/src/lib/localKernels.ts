@@ -119,6 +119,9 @@ export function describeKernel(item: KernelInfo): string {
   }
   if (job?.phase === "failed") return job.error ?? "操作失败";
   if (job?.phase === "completed" && job.note) return job.note;
+  if (item.kernel === "grok") {
+    return item.error || (item.available ? "由 Grok Build CLI 管理，可在终端运行 grok update" : "请安装 Grok Build CLI");
+  }
   if (!item.path) return "未安装";
   const source = sourceLabel(item.source);
   if (item.errorCode === "DSH_VERSION_UNSUPPORTED") return `${source}，Coda 暂不支持这个版本`;
@@ -130,6 +133,7 @@ export function describeKernel(item: KernelInfo): string {
 }
 
 export function installAction(item: KernelInfo): "安装" | "更新" | "" {
+  if (item.kernel === "grok") return "";
   if (!item.path) return "安装";
   // dsh 总能改用 Coda 新装的一份，来源不明也可以处理。
   if (item.updateAvailable && (item.kernel === "dsh" || item.source?.kind !== "unknown")) return "更新";

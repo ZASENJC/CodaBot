@@ -31,7 +31,7 @@
 | 对话 | 使用的内核 |
 | --- | --- |
 | Bot、Work、团队、News、手机本机 | codacli |
-| Harness 与 Science 单聊 | 用户选定的外部内核：官方 `agy acp`、本机 DeepSeek Harness `dsh --profile acp`、本机 Codex CLI `codex app-server --stdio`。仅桌面 Harness 另可选择主人[登记的标准 ACP 内核](./harness.md#访问范围) |
+| Harness 与 Science 单聊 | 用户选定的外部内核：官方 `agy acp`、本机 DeepSeek Harness `dsh --profile acp`、本机 Codex CLI `codex app-server --stdio`。Harness 还可选择本机 [Grok Build](./harness.md#grok-build)，桌面 Harness 另可选择主人[登记的标准 ACP 内核](./harness.md#访问范围) |
 | [桌面主人与主工作机可信接力的 Bot 单聊](./bot.md#单聊本地内核) | 默认 codacli，可改选 Codex 或 agy |
 
 ### codacli

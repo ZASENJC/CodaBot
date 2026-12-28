@@ -31,7 +31,7 @@
 | --- | --- |
 | 内置内核 | 进程内直接调用 |
 | Bot 单聊的本机 Codex、agy | 经[回合授权](../botLocalKernelsDesign.md#模块调用)，约束见[单聊本地内核](./bot.md#单聊本地内核) |
-| Harness 与 Science 的本机内核会话 | 经随会话授权的工具包，约束见[外部内核规则](./harness.md#三个内核共同遵守) |
+| Harness 与 Science 的本机内核会话 | 经随会话授权的工具包，约束见[外部内核规则](./harness.md#专用内核共同遵守) |
 | 对外 MCP 客户端 | 宿主（`crates/codaRuntime/src/mcpServer` 与 `desktop/mcpSource.rs` 的 `NativeMcpSource`）从同一份注册包装，遵守现有开关、Bearer 凭证、Host / Origin 与工作区边界 |
 
 用户接入的外部 MCP 服务由宿主作为客户端接入（`crates/codaRuntime/src/mcpClient` 的 `McpClients`），Coda 与 Work 共用。

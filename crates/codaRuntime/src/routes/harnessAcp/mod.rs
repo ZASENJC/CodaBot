@@ -215,6 +215,19 @@ pub(super) fn requireSessionReviewed(control: &Control, hub: &KernelHub, session
     }
 }
 
+/// 恢复的 Grok 计划可以从答复直接开始执行或修改。复核当前绑定的工程，拒绝时保留待答卡片。
+pub(super) fn ownerElicit(
+    control: &Control,
+    hub: &KernelHub,
+    sessionId: &str,
+    request: AcpElicitReplyRequest,
+) -> Result<(), Fail> {
+    if hub.vendorId() == AcpVendorId::Grok && request.action == "accept" {
+        requireSessionReviewed(control, hub, sessionId)?;
+    }
+    hub.replyElicit(sessionId, request).map_err(acpFail)
+}
+
 /// 主人发出一条消息：先过镜像审阅，接着旧 Coda 会话聊的补上旧对话，联调会话还要登记这一轮。
 #[cfg_attr(not(feature = "harness"), allow(unused_mut, unused_variables))]
 pub(super) async fn ownerPrompt(
@@ -229,7 +242,7 @@ pub(super) async fn ownerPrompt(
     if let (Some(file), Some((directory, _))) = (request.continueFrom.take(), hub.locate(sessionId)) {
         request.text = handover::attach(control, &directory, &file, &request.text).await?;
     }
-    if vendor == AcpVendorId::Generic {
+    if matches!(vendor, AcpVendorId::Generic | AcpVendorId::Grok) {
         return hub.promptSession(sessionId, request).await.map_err(acpFail);
     }
     #[cfg(feature = "harness")]
@@ -274,7 +287,11 @@ pub(super) async fn handle(
         return control.kernels.registry.list(control).map(Out::Data).map_err(acpFail);
     }
     let key = queryFlag(parts, "vendor").unwrap_or("agy");
-    let builtin = AcpVendorId::parse(key);
+    let builtin = AcpVendorId::parseHarness(key);
+    let grok = builtin == Some(AcpVendorId::Grok);
+    if grok {
+        super::harnessKernels::requireHarness(control).map_err(acpFail)?;
+    }
     #[cfg(feature = "harness")]
     if let Some(id) = builtin
         && matches!(op, Op::SessionPrompt | Op::SessionConfig | Op::SessionCancel | Op::SessionPermission | Op::SessionElicit | Op::SessionFork | Op::SessionAction | Op::SessionModelsRefresh)
@@ -315,21 +332,21 @@ pub(super) async fn handle(
         }
         Op::SessionsList => {
             let req: AcpListSessionsRequest = required(op, parts, body).await?;
-            if builtin.is_none() {
+            if grok || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
             }
             data(&hub.listSessions(req).await.map_err(acpFail)?)
         }
         Op::SessionsCreate => {
             let req: AcpCreateSessionRequest = required(op, parts, body).await?;
-            if builtin.is_none() {
+            if grok || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
             }
             data(&hub.createDesktopDraft(req).await.map_err(acpFail)?)
         }
         Op::SessionsOpen => {
             let req: AcpOpenSessionRequest = required(op, parts, body).await?;
-            if builtin.is_none() {
+            if grok || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
                 if !validSessionId(&req.sessionId) {
                     return Err(invalidBody());
@@ -361,6 +378,9 @@ pub(super) async fn handle(
         Op::SessionConfig => {
             let sid = sessionIdFromParts(parts)?;
             let req: AcpSetConfigRequest = required(op, parts, body).await?;
+            if grok {
+                requireSessionReviewed(control, hub, &sid)?;
+            }
             data(&hub.setConfigOption(&sid, req).await.map_err(acpFail)?)
         }
         Op::SessionPrompt => {
@@ -386,13 +406,13 @@ pub(super) async fn handle(
         Op::SessionElicit => {
             let sid = sessionIdFromParts(parts)?;
             let req: AcpElicitReplyRequest = required(op, parts, body).await?;
-            hub.replyElicit(&sid, req).map_err(acpFail)?;
+            ownerElicit(control, hub, &sid, req)?;
             ok()
         }
         Op::SessionAction => {
             let sid = sessionIdFromParts(parts)?;
             let req: KernelAction = required(op, parts, body).await?;
-            if req.startsWork() {
+            if grok || req.startsWork() {
                 requireSessionReviewed(control, hub, &sid)?;
             }
             data(&hub.action(&sid, req).await.map_err(acpFail)?)

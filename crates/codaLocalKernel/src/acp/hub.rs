@@ -1,4 +1,4 @@
-//! 应用级 `AcpHub`：每个供应商（`AcpVendor`）一个中枢，按工程目录隔离托管该供应商的 ACP 连接（官方 `agy acp`、`dsh acp`，
+//! 应用级 `AcpHub`：每个供应商（`AcpVendor`）一个中枢，按工程目录隔离托管该供应商的 ACP 连接（官方 `agy acp`、`dsh acp`、`grok agent stdio`，
 //! 子进程 `cwd` 绑定为各自工程目录），管理会话状态、历史回放、权限/提问挂起回执与单条多路复用事件流。
 
 mod dshActions;
@@ -10,6 +10,7 @@ use super::AcpError;
 use super::inject::{InjectOptions, LetterGuard, McpInjector};
 use super::stream::{AcpEventStream, EventStreams};
 use super::vendor::{AcpVendor, AcpVendorId, LaunchSpec, VendorFeatures, VendorProbe, clientName};
+use crate::action::{KernelAction, KernelActionResult};
 use crate::quota::AccountQuota;
 use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope, StepAccess, agyAskMode, elsewhere};
 use crate::steps::StepSessions;
@@ -26,7 +27,7 @@ use super::api::{
 use super::api::AcpLiveKind;
 use super::dsh::mcpReplyWithin;
 use super::dshHost::{DshConfirm, DshLiveEvent, DshLiveKind, DshPluginEvent};
-use super::{agyLog, dshLog};
+use super::{agyLog, dshLog, grok};
 use super::timestamp::nowMs;
 use super::dshRouter::{Change, RouterEntry, RouterView, fullAccessPreset, readOnlyPreset, workspacePreset};
 use super::mapper::{
@@ -537,6 +538,11 @@ impl AcpHub {
                 sessionToolkit: false,
                 ..Default::default()
             },
+            None if vendor.id() == AcpVendorId::Grok => AcpSettings {
+                sessionToolkit: false,
+                fullAccess: false,
+                ..loadSettings(&harnessDir, prefix)
+            },
             None => loadSettings(&harnessDir, prefix),
         };
         let sessionDirs = loadSessionDirs(&harnessDir, prefix);
@@ -644,7 +650,7 @@ impl AcpHub {
     }
 
     fn attachSessionMeta(&self, params: &mut Value, mcpServers: &[Value]) {
-        if self.meta.lock().supportsSystemPromptAppend
+        if (self.vendor.id() == AcpVendorId::Grok || self.meta.lock().supportsSystemPromptAppend)
             && let Some(meta) = self.vendor.sessionMeta(mcpServers)
         {
             params["_meta"] = meta;
@@ -656,7 +662,7 @@ impl AcpHub {
         let agy = self.vendor.id() == AcpVendorId::Agy;
         let limit = match self.vendor.id() {
             AcpVendorId::Agy if self.supportsProcessPerSession() => maxWarmSessionsPerWorkspace,
-            AcpVendorId::Dsh if !self.bot => maxWarmSessions,
+            AcpVendorId::Dsh | AcpVendorId::Grok if !self.bot => maxWarmSessions,
             _ => return,
         };
         let key = workspaceKey(directory);
@@ -923,10 +929,24 @@ impl AcpHub {
         }
     }
 
-    /// 探测本机官方 `agy` 并按需建立 ACP 握手与认证态检查。
+    /// 探测本机内核并按需建立 ACP 握手与认证态检查。
     /// `probeConnect = false` 仅做轻量二进制探测（不常驻子进程），供前端决定是否显示切换入口。
     pub async fn status(self: &Arc<Self>, probeConnect: bool) -> AcpStatusResponse {
         if probeConnect {
+            // Grok 终端重新登录后，空闲工程和管理进程都要重新握手。只摘下本次取得的旧连接。
+            if self.vendor.id() == AcpVendorId::Grok
+                && self.meta.lock().authState == AcpAuthState::AuthRequired
+                && self.requireIdle().is_ok()
+            {
+                let mut pool = self.conns.lock();
+                if pool.controlUsers == 0 && !matches!(pool.control, Some(ConnSlot::Connecting(_)))
+                    && pool.workspaces.values().all(|slot| matches!(slot, ConnSlot::Ready(_)))
+                {
+                    for conn in pool.takeAll() {
+                        spawnShutdown(conn);
+                    }
+                }
+            }
             match self.ensureAnyConnected(None).await {
                 Ok((conn, _ctrlGuard)) => {
                     self.refreshAuthState(&conn).await;
@@ -1002,10 +1022,10 @@ impl AcpHub {
             if let Some(memoryToolkit) = patch.memoryToolkit {
                 cur.memoryToolkit = memoryToolkit;
             }
-            if let Some(sessionToolkit) = patch.sessionToolkit {
+            if let Some(sessionToolkit) = patch.sessionToolkit && self.vendor.id() != AcpVendorId::Grok {
                 cur.sessionToolkit = sessionToolkit;
             }
-            if let Some(fullAccess) = patch.fullAccess {
+            if let Some(fullAccess) = patch.fullAccess && self.vendor.id() != AcpVendorId::Grok {
                 cur.fullAccess = fullAccess;
             }
             if *cur != before {
@@ -1235,7 +1255,7 @@ impl AcpHub {
         if let Some(ticket) = &spec.ticket {
             self.routers.lock().insert(ticket.clone(), RouterEntry::new());
         }
-        let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), label).map_err(|err| {
+        let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id()).map_err(|err| {
             AcpError::unavailable(
                 "ACP_SPAWN_FAILED",
                 format!("启动 {label} 进程失败：{err}"),
@@ -1275,25 +1295,40 @@ impl AcpHub {
             .await
             .map_err(|err| self.rpcError("ACP_INIT_FAILED", err))?;
 
-        if self.vendor.id() == AcpVendorId::Generic && initRes["protocolVersion"].as_u64() != Some(1) {
+        let grok = self.vendor.id() == AcpVendorId::Grok;
+        if (grok || self.vendor.id() == AcpVendorId::Generic) && initRes["protocolVersion"].as_u64() != Some(1) {
             return Err(AcpError::badGateway("ACP_INIT_FAILED", "该程序没有协商到 ACP v1"));
+        }
+        let mut parsed = parseInitializeResult(&initRes);
+        let auth = if grok {
+            Some(grok::initialize(&conn, &initRes, &mut parsed).await?)
+        } else {
+            None
+        };
+        if cwd.is_some() && auth == Some(AcpAuthState::AuthRequired) {
+            let mut meta = self.meta.lock();
+            meta.authMethods = parsed.authMethods;
+            meta.authState = AcpAuthState::AuthRequired;
+            return Err(AcpError::authRequired("请先登录 Grok Build"));
         }
         // 进程已就绪，解除守卫并删除临时文件（覆盖层等）。
         if let Some(doneSpec) = guard.disarm() {
             removeCleanupFiles(&doneSpec);
         }
 
-        let parsed = parseInitializeResult(&initRes);
         {
             let mut meta = self.meta.lock();
             meta.probe = Some(probe);
             meta.agentName = parsed.agentName;
             meta.agentVersion = parsed.agentVersion;
+            if let Some(state) = auth {
+                meta.authState = state;
+            }
             meta.authMethods = parsed.authMethods;
             meta.promptCapabilities = parsed.promptCapabilities;
             meta.capabilities = parsed.capabilities;
             meta.supportsResume = parsed.supportsResume;
-            if self.vendor.id() == AcpVendorId::Generic {
+            if grok || self.vendor.id() == AcpVendorId::Generic {
                 meta.supportsLoad = parsed.supportsLoad;
                 meta.supportsList = parsed.supportsList;
             }
@@ -1339,6 +1374,7 @@ impl AcpHub {
             AcpVendorId::Agy => ("AGY_PROBE_FAILED", "agy"),
             AcpVendorId::Dsh => ("DSH_PROBE_FAILED", "dsh"),
             AcpVendorId::Codex => ("CODEX_PROBE_FAILED", "codex"),
+            AcpVendorId::Grok => ("GROK_PROBE_FAILED", "grok"),
             AcpVendorId::Generic => ("ACP_PROBE_FAILED", "ACP"),
         };
         AcpError::unavailable(code, format!("探测 {name} 任务被中断"))
@@ -1788,6 +1824,10 @@ impl AcpHub {
     }
 
     async fn refreshAuthState(&self, conn: &Arc<AcpConnection>) {
+        if self.vendor.id() == AcpVendorId::Grok {
+            // 握手时已完成当前进程的认证。
+            return;
+        }
         // 标准 ACP 允许省略 session/list。授权是否必要以 session/new 的应答为准。
         if self.vendor.id() == AcpVendorId::Generic {
             let mut meta = self.meta.lock();
@@ -1840,7 +1880,10 @@ impl AcpHub {
         }
         let (conn, _ctrlGuard) = self.ensureAnyConnected(None).await?;
         let allowedMethods = self.meta.lock().authMethods.clone();
-        if (self.vendor.id() == AcpVendorId::Generic || !allowedMethods.is_empty()) && !allowedMethods.iter().any(|m| m.id == methodId) {
+        let grok = self.vendor.id() == AcpVendorId::Grok;
+        if (grok || self.vendor.id() == AcpVendorId::Generic || !allowedMethods.is_empty())
+            && !allowedMethods.iter().any(|m| m.id == methodId)
+        {
             return Err(AcpError::bad(
                 "ACP_AUTH_METHOD_UNSUPPORTED",
                 format!("当前内核不支持认证方式：{methodId}"),
@@ -1849,13 +1892,17 @@ impl AcpHub {
 
         conn.request(
             "authenticate",
-            json!({ "methodId": methodId }),
+            if grok {
+                json!({ "methodId": methodId, "_meta": { "headless": true, "use_oauth": true } })
+            } else {
+                json!({ "methodId": methodId })
+            },
             Some(authTimeout),
         )
         .await
         .map_err(|err| self.rpcError("ACP_AUTH_FAILED", err))?;
 
-        if self.vendor.id() == AcpVendorId::Generic {
+        if grok || self.vendor.id() == AcpVendorId::Generic {
             self.meta.lock().authState = AcpAuthState::Authenticated;
         }
         self.refreshAuthState(&conn).await;
@@ -1940,6 +1987,14 @@ impl AcpHub {
         }
     }
 
+    fn requireGrokLogin(&self) -> Result<(), AcpError> {
+        if self.meta.lock().authState == AcpAuthState::Authenticated {
+            Ok(())
+        } else {
+            Err(AcpError::authRequired("请先登录 Grok Build"))
+        }
+    }
+
     pub async fn listSessions(
         self: &Arc<Self>,
         request: AcpListSessionsRequest,
@@ -1947,7 +2002,13 @@ impl AcpHub {
         let dir = validateCodingDirectory(&request.directory).map_err(mapDirError)?;
         let dirStr = dir.to_string_lossy().into_owned();
         if self.vendor.id() == AcpVendorId::Generic {
-            return self.genericHistory(&dirStr, request.limit).await;
+            let conn = self.findLiveSessionConn(None, Some(&dirStr), SessionScope::default());
+            return self.pagedHistory(&dirStr, request.limit, conn.as_ref()).await;
+        }
+        if self.vendor.id() == AcpVendorId::Grok {
+            let (conn, _ctrlGuard) = self.ensureAnyConnected(Some(&dirStr)).await?;
+            self.requireGrokLogin()?;
+            return self.pagedHistory(&dirStr, request.limit, Some(&conn)).await;
         }
         if self.features.historyLog {
             return self.listSessionsFromLog(request.limit, dirStr).await;
@@ -1970,11 +2031,50 @@ impl AcpHub {
         Ok(self.selectHistory(&dirStr, candidates, request.limit).await)
     }
 
-    /// 通用程序只在明确连接后查询历史。未声明回放时，仅列出本次运行仍能继续的会话。
-    async fn genericHistory(
+    async fn historyPage(
+        &self,
+        conn: &AcpConnection,
+        directory: &str,
+        cursor: &mut Option<String>,
+    ) -> Result<Vec<AcpSessionSummary>, AcpError> {
+        let mut params = json!({ "cwd": directory });
+        if let Some(next) = cursor.take() {
+            params["cursor"] = Value::String(next);
+        }
+        let response = conn.request("session/list", params, Some(rpcTimeout)).await
+            .map_err(|err| {
+                if self.authError(&err) {
+                    self.meta.lock().authState = AcpAuthState::AuthRequired;
+                }
+                self.rpcError("ACP_LIST_FAILED", err)
+            })?;
+        *cursor = response.get("nextCursor").and_then(Value::as_str)
+            .filter(|next| !next.is_empty()).map(str::to_owned);
+        Ok(self.historyCandidates(&response, directory))
+    }
+
+    async fn requireGrokSession(self: &Arc<Self>, directory: &str, id: &str) -> Result<(), AcpError> {
+        let (conn, _borrow) = self.ensureAnyConnected(Some(directory)).await?;
+        self.requireGrokLogin()?;
+        let mut cursor = None;
+        for _ in 0..maxListPages {
+            let page = self.historyPage(&conn, directory, &mut cursor).await?;
+            if page.iter().any(|row| row.sessionId == id && pathsEqual(&row.cwd, directory)) {
+                return Ok(());
+            }
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Err(AcpError::bad("ACP_SESSION_INVALID", "未在当前工程找到这个 Grok Build 会话"))
+    }
+
+    /// 分页取工程历史。通用程序只借已有的工程连接，Grok 也可借管理连接。
+    async fn pagedHistory(
         self: &Arc<Self>,
         directory: &str,
         limit: Option<usize>,
+        conn: Option<&Arc<AcpConnection>>,
     ) -> Result<AcpListSessionsResponse, AcpError> {
         let (list, load) = {
             let meta = self.meta.lock();
@@ -1984,23 +2084,10 @@ impl AcpHub {
         let mut sessions = Vec::new();
         let mut seen = HashSet::new();
         let mut cursor = None;
-        // 只向主人已在该工程打开的进程查询。侧栏刷新其他工程时只读本机索引。
-        if list && load
-            && let Some(conn) = self.findLiveSessionConn(None, Some(directory), SessionScope::default())
-        {
+        if list && load && let Some(conn) = conn {
             for _ in 0..maxListPages {
-                let mut params = json!({ "cwd": directory });
-                if let Some(next) = cursor.take() {
-                    params["cursor"] = Value::String(next);
-                }
-                let response = conn.request("session/list", params, Some(rpcTimeout)).await
-                    .map_err(|err| {
-                        if self.authError(&err) {
-                            self.meta.lock().authState = AcpAuthState::AuthRequired;
-                        }
-                        self.rpcError("ACP_LIST_FAILED", err)
-                    })?;
-                for mut item in self.historyCandidates(&response, directory) {
+                let page = self.historyPage(conn, directory, &mut cursor).await?;
+                for mut item in page {
                     if !super::generic::validSessionId(&item.sessionId) || !seen.insert(item.sessionId.clone()) {
                         continue;
                     }
@@ -2008,8 +2095,6 @@ impl AcpHub {
                         sessions.push(item);
                     }
                 }
-                cursor = response.get("nextCursor").and_then(Value::as_str)
-                    .filter(|next| !next.is_empty()).map(str::to_owned);
                 if cursor.is_none() || sessions.len() >= cap {
                     break;
                 }
@@ -2209,7 +2294,8 @@ impl AcpHub {
                 format!("{} 未返回 sessionId", self.vendor.id().asStr()),
             ));
         };
-        if self.vendor.id() == AcpVendorId::Generic && !super::generic::validSessionId(&sessionId) {
+        if matches!(self.vendor.id(), AcpVendorId::Generic | AcpVendorId::Grok) && !super::generic::validSessionId(&sessionId) {
+            self.revokeGrant(grant);
             return Err(AcpError::badGateway("ACP_BAD_RESPONSE", "内核返回的会话编号不受支持"));
         }
         if let Some(access) = scope.step
@@ -2248,6 +2334,10 @@ impl AcpHub {
         state.conn = Some(conn.clone());
         state.configOptions = configOptions;
         state.legacyModes = legacyModes;
+        if self.vendor.id() == AcpVendorId::Grok {
+            state.configOptions.push(grok::planOption());
+            state.legacyModes = true;
+        }
         if self.vendor.id() == AcpVendorId::Dsh {
             state.modelPending = true;
             state.dsh = Some(DshState::default());
@@ -2261,9 +2351,11 @@ impl AcpHub {
             if let Some(early) = self.earlyUpdates.lock().remove(&sessionId) {
                 early.apply(&mut state);
             }
-            if self.vendor.id() == AcpVendorId::Generic && guard.get(&sessionId).is_some_and(|old| {
+            if matches!(self.vendor.id(), AcpVendorId::Generic | AcpVendorId::Grok) && guard.get(&sessionId).is_some_and(|old| {
                 old.loaded || old.running() || old.background || !old.messages.is_empty() || old.directory != dirStr
             }) {
+                drop(guard);
+                self.revokeGrant(state.toolkitGrant);
                 return Err(AcpError::conflict("ACP_SESSION_INVALID", "内核返回了重复的会话编号"));
             }
             let replaced = guard
@@ -2301,6 +2393,13 @@ impl AcpHub {
         let sameDirectory = knownDir.as_ref().is_some_and(|dir| pathsEqual(dir, &dirStr));
         if self.vendor.id() != AcpVendorId::Dsh && knownDir.is_some() && !sameDirectory {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "该会话不属于当前工程"));
+        }
+        if self.vendor.id() == AcpVendorId::Grok && !super::generic::validSessionId(&sessionId) {
+            return Err(AcpError::bad("ACP_SESSION_INVALID", "Grok Build 会话编号无效"));
+        }
+        // 注入本工程授权前，外部历史先用 Grok 的目录列表核实归属。
+        if self.vendor.id() == AcpVendorId::Grok && knownDir.is_none() {
+            self.requireGrokSession(&dirStr, &sessionId).await?;
         }
         let scope = request.scope.restored(self.stepAccess(&sessionId))?;
         // Science 会话换了权限：先记下，进程内能切换的内核在下面对齐预设，`agy` 则换到另一个进程重新载入。
@@ -2379,6 +2478,12 @@ impl AcpHub {
         useResume: bool,
         refreshHistory: bool,
     ) -> Result<(), AcpError> {
+        if self.vendor.id() == AcpVendorId::Grok {
+            let meta = self.meta.lock();
+            if (useResume && !meta.supportsResume) || (!useResume && !meta.supportsLoad) {
+                return Err(self.unsupported("恢复历史会话，请新建对话"));
+            }
+        }
         if self.vendor.id() == AcpVendorId::Generic && (useResume || !self.meta.lock().supportsLoad) {
             return Err(self.unsupported("恢复历史会话，请新建对话"));
         }
@@ -2433,7 +2538,7 @@ impl AcpHub {
 
         // `dsh` 对进程里已经活动的会话再 `session/resume` 会报 `session is already active`：本中枢认为它还绑在
         // 这条存活连接上（工具包开关变化后需要换注入的情形），先关掉再续接。
-        if fromLog && alreadyBound && !conn.isClosed() {
+        if (fromLog || self.vendor.id() == AcpVendorId::Grok) && alreadyBound && !conn.isClosed() {
             let _ = conn
                 .request(
                     "session/close",
@@ -2487,6 +2592,11 @@ impl AcpHub {
             entry.modelAlias = modelAlias;
             entry.preset = entry.keptPreset();
             entry.replaying = !useResume && !fromLog;
+            if self.vendor.id() == AcpVendorId::Grok {
+                // current_mode_update 可能先于载入应答，先给它一个可写的模式项。
+                entry.configOptions = vec![grok::planOption()];
+                entry.legacyModes = true;
+            }
             if entry.replaying {
                 entry.messages.clear();
                 entry.plan.clear();
@@ -2559,7 +2669,9 @@ impl AcpHub {
             let marked = grant.clone().filter(|_| entry.tainted && !tainted);
             entry.tainted |= tainted;
             let replaced = std::mem::replace(&mut entry.toolkitGrant, grant);
-            if !configOptions.is_empty() {
+            if self.vendor.id() == AcpVendorId::Grok {
+                entry.replaceConfigOptions(configOptions);
+            } else if !configOptions.is_empty() {
                 entry.configOptions = configOptions;
                 entry.legacyModes = legacyModes;
                 // 换了进程，旧进程合成的权限项作废，下面按新进程的上报重新合成。
@@ -2692,6 +2804,22 @@ impl AcpHub {
         Ok(())
     }
 
+    pub async fn action(self: &Arc<Self>, sessionId: &str, action: KernelAction) -> Result<KernelActionResult, AcpError> {
+        match (self.vendor.id(), action) {
+            (AcpVendorId::Dsh, action) => self.dshAction(sessionId, action).await,
+            (AcpVendorId::Grok, KernelAction::Rename { name }) => {
+                let loadLock = self.sessionLoadLocks.get(sessionId);
+                let _loadGuard = loadLock.lock().await;
+                let conn = self.sessionConnection(sessionId).await?;
+                let (cwd, _) = self.locate(sessionId).ok_or_else(|| self.connectionReset())?;
+                let change = grok::rename(&conn, sessionId, &cwd, &name).await?;
+                self.handleSessionUpdate(&conn, &change);
+                Ok(KernelActionResult::default())
+            }
+            _ => Err(self.unsupported("这个操作")),
+        }
+    }
+
     pub async fn setConfigOption(
         self: &Arc<Self>,
         sessionId: &str,
@@ -2714,6 +2842,12 @@ impl AcpHub {
                 Some(state) => {
                     let option = state.configOptions.iter().find(|o| o.id == request.configId);
                     let isMode = option.is_some_and(isModeOption);
+                    if self.vendor.id() == AcpVendorId::Grok && !option.is_some_and(|item| {
+                        matches!(item.id.as_str(), "model" | "reasoning_effort" | crate::parts::planOptionId)
+                            && item.options.iter().any(|choice| choice.value == request.value)
+                    }) {
+                        return Err(self.unsupported("切换该配置"));
+                    }
                     if self.vendor.id() == AcpVendorId::Generic && !option.is_some_and(|item| {
                         let supported = isModelOption(item) || matches!(item.id.as_str(), "thought_level" | "reasoning_effort")
                             || item.category.as_deref() == Some("thought_level");
@@ -3104,7 +3238,7 @@ impl AcpHub {
         let aligned = match self.vendor.id() {
             AcpVendorId::Agy => self.alignMode(conn, sessionId, fixed).await,
             AcpVendorId::Dsh => self.alignPreset(conn, sessionId, fixed).await,
-            AcpVendorId::Codex | AcpVendorId::Generic => Ok(()),
+            AcpVendorId::Codex | AcpVendorId::Grok | AcpVendorId::Generic => Ok(()),
         };
         aligned.map_err(|error| AcpError {
             message: format!("没能设置会话权限：{}", error.message),
@@ -3462,9 +3596,21 @@ impl AcpHub {
 
     /// 只处理当前批次的回执。旧回执和仍有在途追加输入的批次不清理卡片与实时片段。
     fn finishPrompt(self: &Arc<Self>, sid: &str, turnId: Uuid, response: Result<Value, JsonRpcError>) {
-        let usage = response.as_ref().ok().and_then(|val| val.get("usage")).and_then(parseUsage);
+        let usage = response.as_ref().ok().and_then(|val| match self.vendor.id() {
+            AcpVendorId::Grok => grok::usage(val),
+            _ => val.get("usage").and_then(parseUsage),
+        });
         let authNeeded = response.as_ref().is_err_and(|error| self.authError(error));
         let end = match response {
+            Ok(val) if self.vendor.id() == AcpVendorId::Grok && grok::bareEnd(&val)
+                && self.sessions.lock().get(sid).and_then(|state| state.messages.last())
+                    .is_some_and(|last| last.role == "user" && last.id == turnId.to_string()) =>
+            {
+                TurnEnd::Failed {
+                    code: Some("GROK_MODEL_UNAVAILABLE".to_owned()),
+                    message: "Grok Build 未接收本轮请求，请检查可用模型或新建会话".to_owned(),
+                }
+            }
             Ok(val) => TurnEnd::Stopped(val.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn").to_owned()),
             Err(err) => TurnEnd::Failed {
                 code: if authNeeded {
@@ -3504,6 +3650,9 @@ impl AcpHub {
             (state.directory.clone(), state.scope.isScience())
         };
 
+        if self.vendor.id() == AcpVendorId::Grok && grok::bypassCommand(&request.text) {
+            return Err(self.unsupported("跳过工具授权"));
+        }
         let isDsh = self.vendor.id() == AcpVendorId::Dsh;
         let (promptBlocks, displayAttachments) =
             buildPromptBlocks(&directory, &request.text, &request.attachments, isDsh)?;
@@ -3742,20 +3891,19 @@ impl AcpHub {
             (guard.remove(&request.requestId).expect("verified entry"), answers)
         };
 
-        if let (PendingElicit { reply: ElicitReply::Rpc(rpcId), conn, .. }, _) = pending {
-            let result = if action == "accept" {
-                json!({
-                    "action": "accept",
-                    "content": request.content.unwrap_or_else(|| json!({})),
-                })
-            } else {
-                json!({ "action": action })
-            };
-            conn.respondResult(rpcId, result)
-                .map_err(|err| self.rpcError("ACP_REPLY_FAILED", err))?;
-        } else {
-            let (asked, answers) = pending;
-            self.deliverAnswer(asked.conn, sessionId, &request.requestId, answers);
+        let (asked, answers) = pending;
+        let send = |rpcId, value| asked.conn.respondResult(rpcId, value)
+            .map_err(|err| self.rpcError("ACP_REPLY_FAILED", err));
+        match asked.reply {
+            ElicitReply::Rpc(id) => {
+                let mut result = json!({ "action": action });
+                if action == "accept" {
+                    result["content"] = request.content.unwrap_or_else(|| json!({}));
+                }
+                send(id, result)?;
+            }
+            ElicitReply::Grok(id, question) => send(id, answers.unwrap_or_else(|| question.dismissed()))?,
+            _ => self.deliverAnswer(asked.conn, sessionId, &request.requestId, answers),
         }
 
         self.touchActivity(sessionId);
@@ -3981,8 +4129,10 @@ impl AcpHub {
         for id in elicitIds {
             if let Some(e) = self.pendingElicitations.lock().remove(&id) {
                 // 插件转来的提问随回合一起撤回，不用答复。
-                if let ElicitReply::Rpc(rpcId) = e.reply {
-                    let _ = e.conn.respondResult(rpcId, json!({ "action": "cancel" }));
+                match e.reply {
+                    ElicitReply::Rpc(id) => { let _ = e.conn.respondResult(id, json!({ "action": "cancel" })); }
+                    ElicitReply::Grok(id, question) => { let _ = e.conn.respondResult(id, question.dismissed()); }
+                    _ => {}
                 }
                 self.broadcast(AcpStreamEvent::ElicitResolved {
                     sessionId: sessionId.to_owned(),
@@ -4123,8 +4273,14 @@ impl AcpHub {
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
                 match msg {
-                    InboundMessage::Notification { method, params } => {
-                        if method == "session/update" {
+                    InboundMessage::Notification { method, mut params } => {
+                        let grok = hub.vendor.id() == AcpVendorId::Grok;
+                        let modelChange = grok && method == "_x.ai/session_notification"
+                            && params["update"]["sessionUpdate"] == "model_auto_switched";
+                        if method == "session/update" || modelChange {
+                            if grok {
+                                grok::normalizeUpdate(&mut params);
+                            }
                             hub.handleSessionUpdate(&conn, &params);
                         }
                     }
@@ -4174,6 +4330,13 @@ impl AcpHub {
         method: &str,
         params: &Value,
     ) {
+        let grok = self.vendor.id() == AcpVendorId::Grok;
+        if grok && !params["sessionId"].as_str().is_some_and(|sid| {
+            self.sessions.lock().get(sid).is_some_and(|state| state.boundTo(conn))
+        }) {
+            let _ = conn.respondError(id, -32602, "会话已关闭或不属于当前进程");
+            return;
+        }
         match method {
             "session/request_permission" => {
                 let requestId = Uuid::new_v4().to_string();
@@ -4234,33 +4397,39 @@ impl AcpHub {
                 }
                 self.noteActivity(&sessionId);
             }
+            "_x.ai/ask_user_question" | "_x.ai/exit_plan_mode" if grok => {
+                let plan = method == "_x.ai/exit_plan_mode";
+                let Some((request, question)) = grok::question(Uuid::new_v4().to_string(), params, plan) else {
+                    let _ = conn.respondError(id, -32602, "Grok Build 的提问格式无效");
+                    return;
+                };
+                self.ask(conn, request, ElicitReply::Grok(id, question));
+            }
             "elicitation/create" | "session/elicit" if self.features.elicit => {
-                // 只声明了表单模式：其他模式（如 url）按规范回 -32602；不写 mode 的旧构建按表单处理。
                 if params.get("mode").and_then(Value::as_str).is_some_and(|mode| mode != "form") {
                     let _ = conn.respondError(id, -32602, "Coda 只支持表单提问");
                     return;
                 }
-                let requestId = Uuid::new_v4().to_string();
-                let Some(elicit) = parseElicitRequest(requestId.clone(), params) else {
+                let Some(elicit) = parseElicitRequest(Uuid::new_v4().to_string(), params) else {
                     let _ = conn.respondResult(id, json!({ "action": "cancel" }));
                     return;
                 };
-                self.pendingElicitations.lock().insert(
-                    requestId,
-                    PendingElicit {
-                        request: elicit.clone(),
-                        reply: ElicitReply::Rpc(id),
-                        conn: conn.clone(),
-                    },
-                );
-                let sessionId = elicit.sessionId.clone();
-                self.broadcast(AcpStreamEvent::ElicitRequested { elicit });
-                self.noteActivity(&sessionId);
+                self.ask(conn, elicit, ElicitReply::Rpc(id));
             }
             _ => {
                 let _ = conn.respondError(id, -32601, &format!("未实现的客户端方法：{method}"));
             }
         }
+    }
+
+    fn ask(self: &Arc<Self>, conn: &Arc<AcpConnection>, elicit: AcpElicitRequest, reply: ElicitReply) {
+        let sessionId = elicit.sessionId.clone();
+        self.pendingElicitations.lock().insert(
+            elicit.requestId.clone(),
+            PendingElicit { request: elicit.clone(), reply, conn: conn.clone() },
+        );
+        self.broadcast(AcpStreamEvent::ElicitRequested { elicit });
+        self.noteActivity(&sessionId);
     }
 
     /// 回合外 agy 发来卡片：同样算它自己接着在做事。
@@ -4289,6 +4458,7 @@ impl AcpHub {
                 | "plan_update"
                 | "plan_removed"
                 | "session_info_update"
+                | "model_auto_switched"
         ) {
             return;
         }
@@ -4333,6 +4503,9 @@ impl AcpHub {
             return;
         };
 
+        if kind == "model_auto_switched" && self.vendor.id() != AcpVendorId::Grok {
+            return;
+        }
         // 只读历史探测期间的回放通知只记是否读到实际内容，不写入内存会话表，也不向外广播。
         {
             let mut probing = self.probingSessions.lock();
@@ -4401,7 +4574,7 @@ fn backgroundEvent(sessionId: String, active: bool) -> AcpStreamEvent {
 fn isProbeFailureCode(code: &str) -> bool {
     code.ends_with("_NOT_FOUND")
         || code.ends_with("_PROBE_FAILED")
-        || matches!(code, "AGY_ACP_UNSUPPORTED" | "AGY_PATH_INVALID")
+        || matches!(code, "AGY_ACP_UNSUPPORTED" | "AGY_PATH_INVALID" | "GROK_PATH_INVALID")
 }
 
 /// 删除启动描述里列出的临时文件；已不存在或删除失败都不影响会话。

@@ -35,6 +35,7 @@ const ownTitles: Record<AcpVendor, string> = {
   agy: "Antigravity 自带",
   dsh: "DeepSeek Harness 自带",
   codex: "Codex 自带",
+  grok: "Grok Build 自带",
 };
 export const codaMergedTitle = "Coda 模型";
 

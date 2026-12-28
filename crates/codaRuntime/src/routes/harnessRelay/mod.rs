@@ -145,7 +145,7 @@ impl Command {
             "coda" => Ok(coda::key(Path::new(&self.directory), &self.sessionId)),
             "terminal" => Ok(terminal::key(&self.sessionId)),
             vendor => Ok(kernels::key(
-                AcpVendorId::parse(vendor).ok_or_else(bad)?,
+                AcpVendorId::parseHarness(vendor).ok_or_else(bad)?,
                 &self.sessionId,
             )),
         }
@@ -445,15 +445,16 @@ async fn sessions(routes: &ControlRoutes, caller: &Caller, req: &Command) -> Res
     use std::hash::{Hash, Hasher};
     let control = &routes.control;
     let dir = req.directory.as_str();
-    let (coda, agy, dsh, codex, remote) = tokio::join!(
+    let (coda, agy, dsh, codex, grok, remote) = tokio::join!(
         coda::sessions(routes, caller, dir),
         kernels::sessions(control, AcpVendorId::Agy, dir),
         kernels::sessions(control, AcpVendorId::Dsh, dir),
         kernels::sessions(control, AcpVendorId::Codex, dir),
+        kernels::sessions(control, AcpVendorId::Grok, dir),
         tui::sessions(control, dir),
     );
     let mut all = coda?;
-    all.extend(agy.into_iter().chain(dsh).chain(codex).chain(remote));
+    all.extend(agy.into_iter().chain(dsh).chain(codex).chain(grok).chain(remote));
     // 外部会话的归档表与桌面共用（HD-D10）；Coda 会话自带归档标记。
     let table = super::settings::harnessArchive::read(control)?;
     let archived = super::settings::harnessArchive::listed(&table, dir);
@@ -461,7 +462,7 @@ async fn sessions(routes: &ControlRoutes, caller: &Caller, req: &Command) -> Res
         let id = row["sessionId"].as_str().unwrap_or_default();
         let key = match row["kernel"].as_str().unwrap_or_default() {
             "coda" => continue,
-            kernel @ ("agy" | "dsh" | "codex") => format!("acp:{kernel}:{id}"),
+            kernel @ ("agy" | "dsh" | "codex" | "grok") => format!("acp:{kernel}:{id}"),
             "claudeCode" => format!("tui:claudeCode:{id}"),
             "tuiCodex" => format!("tui:codex:{id}"),
             "tuiAgy" => format!("tui:agy:{id}"),
@@ -577,7 +578,7 @@ async fn dispatch(
                 kernels::handle(
                     routes,
                     client,
-                    AcpVendorId::parse(vendor).ok_or_else(bad)?,
+                    AcpVendorId::parseHarness(vendor).ok_or_else(bad)?,
                     &req,
                 )
                 .await

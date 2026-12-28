@@ -296,7 +296,7 @@ watch(() => harnessAvailable.value && props.visible !== false, active => {
 
 const isShown = (id: HarnessKernelFamily) => !kernelPrefs.value.hidden.includes(id);
 const shownFamilies = computed(() => [
-  ...kernelFamilies,
+  ...kernelFamilies.filter(item => item.id !== "grok" || harnessAvailable.value),
   ...registered.value.map(item => ({ id: item.kernel, label: item.label })),
 ].filter(item => isShown(item.id)));
 const hiddenNote = (id: HarnessKernelFamily) => (isShown(id) ? "" : "，已在切换条隐藏");

@@ -1,9 +1,11 @@
 <template>
-  <icon-terminal2 v-if="!logos[kernel]" :size="size" class="kernelMark" aria-hidden="true" />
+  <modelIcon v-if="kernel === 'grok'" model="grok" :size="size" class="kernelMark" aria-hidden="true" />
+  <icon-terminal2 v-else-if="!logos[kernel]" :size="size" class="kernelMark" aria-hidden="true" />
   <img v-else class="kernelMark" :class="{ invert: kernel === 'codex' && darkTheme }" :src="logos[kernel]" :width="size" :height="size" alt="" draggable="false" />
 </template>
 
 <script setup lang="ts">
+import { modelIcon } from "@coda/model-icons";
 import { IconTerminal2 } from "@tabler/icons-vue";
 import type { HarnessKernelFamily } from "@coda/contracts/harnessKernels";
 import antigravityLogo from "@/assets/kernelLogos/antigravityLogo.svg";

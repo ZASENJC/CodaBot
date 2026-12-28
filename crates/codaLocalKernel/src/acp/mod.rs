@@ -17,6 +17,7 @@ pub mod dshHost;
 pub mod dshLog;
 mod dshRouter;
 mod dshView;
+pub mod grok;
 pub mod hub;
 pub mod inject;
 mod live;
@@ -42,7 +43,7 @@ use crate::{
     scope::{AccessLevel, Confirm, SessionScope, StepAccess},
 };
 
-/// 统一的外部内核中枢枚举：供 `coda-runtime` 路由、停服清理与脉搏汇总透明分派至 `AcpHub`（`agy` / `dsh` / 通用 ACP）或 `CodexHub`（`codex`）。
+/// 统一的外部内核中枢枚举：供 `coda-runtime` 路由、停服清理与脉搏汇总透明分派至 `AcpHub`（`agy` / `dsh` / `grok` / 通用 ACP）或 `CodexHub`（`codex`）。
 #[derive(Clone)]
 pub enum KernelHub {
     Acp(std::sync::Arc<AcpHub>),

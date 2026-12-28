@@ -2,7 +2,7 @@
 use super::super::toolkits::Toolkits;
 use crate::{model::ModelAuthority, modelBridge::ModelBridge};
 use coda_local_kernel::{
-    acp::{AcpHub, AcpVendor, AcpVendorId, KernelHub, agy::AgyVendor, dsh::DshVendor},
+    acp::{AcpHub, AcpVendor, AcpVendorId, KernelHub, agy::AgyVendor, dsh::DshVendor, grok::GrokVendor},
     codex::CodexHub,
 };
 use std::{
@@ -44,6 +44,7 @@ impl Kernels {
             };
             let vendor: Arc<dyn AcpVendor> = match vendor {
                 AcpVendorId::Agy => Arc::new(AgyVendor),
+                AcpVendorId::Grok => Arc::new(GrokVendor::new(&root)),
                 AcpVendorId::Dsh => {
                     let vendor = DshVendor::new(root.clone());
                     vendor.setModelHost(bridge());
@@ -73,6 +74,14 @@ impl Kernels {
         AcpVendorId::BUILTINS
             .into_iter()
             .filter_map(|id| self.builtins.get()?.get(&id)?.get())
+    }
+
+    #[cfg(feature = "harness")]
+    pub(in crate::routes) async fn shutdownHarness(&self) {
+        if let Some(hub) = self.known(AcpVendorId::Grok) {
+            hub.shutdown().await;
+        }
+        self.registry.shutdown().await;
     }
 
     pub(in crate::routes) async fn shutdown(&self) {

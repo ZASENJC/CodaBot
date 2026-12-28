@@ -3,7 +3,7 @@ import type { PaneContext } from "@coda/contracts/pane";
 import type { PrimaryEntryId } from "@coda/contracts/productModules";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
-import type { HarnessKernelId } from "@coda/contracts/harnessAcp";
+import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
 
 // Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/web）实现并在加载前安装，
@@ -204,7 +204,7 @@ export type HarnessPulseTarget = {
   approvalId?: string;
   requestId?: string;
   /** ACP 条目所属的供应商；缺省按 `agy`（旧宿主不带）。 */
-  vendor?: "agy" | "dsh" | "codex";
+  vendor?: AcpVendor;
 };
 
 export type HarnessNewsDraft = {

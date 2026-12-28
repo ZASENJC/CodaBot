@@ -87,12 +87,13 @@ struct HarnessRelay {
     }
 }
 
-/// 工程会话的内核（HD-D4）：本机三个内核，以及在远程主机终端里运行的 TUI（HD2）。
+/// 工程会话的内核（HD-D4）：电脑上的本机内核，以及在远程主机终端里运行的 TUI（HD2）。
 /// `coda` 只用来列出以前的会话，能查看和整理，不能再选（externalKernelDesign §4.1）。
 enum HarnessKernel: String, CaseIterable {
-    case coda, agy, dsh, codex, claudeCode, tuiCodex, tuiAgy
+    case coda, agy, dsh, codex, grok, claudeCode, tuiCodex, tuiAgy
 
-    static let local: [HarnessKernel] = [.agy, .dsh, .codex]
+    static let science: [HarnessKernel] = [.agy, .dsh, .codex]
+    static let local = science + [.grok]
     static let remote: [HarnessKernel] = [.claudeCode, .tuiCodex, .tuiAgy]
     var isRemote: Bool { Self.remote.contains(self) }
     /// 接力请求里的 `vendor`：远程 TUI 统一为 `tui`。
@@ -112,6 +113,7 @@ enum HarnessKernel: String, CaseIterable {
         case .coda: "Coda"
         case .agy, .tuiAgy: "Antigravity"
         case .dsh: "DeepSeek Harness"
+        case .grok: "Grok Build"
         case .codex, .tuiCodex: "Codex"
         case .claudeCode: "Claude Code"
         }
@@ -122,12 +124,19 @@ enum HarnessKernel: String, CaseIterable {
         case .coda: "moduleBot"
         case .agy, .tuiAgy: "modelAntigravity"
         case .dsh: "modelDeepseek"
+        case .grok: "modelGrok"
         case .codex, .tuiCodex: "kernelCodex"
         case .claudeCode: "kernelClaudeCode"
         }
     }
 
-    var shortName: String { self == .dsh ? "DeepSeek" : name }
+    var shortName: String {
+        switch self {
+        case .dsh: "DeepSeek"
+        case .grok: "Grok"
+        default: name
+        }
+    }
 }
 
 /// 电脑上的内核状态与默认选择，Harness 新建窗口与 Science 单聊共用。
@@ -141,12 +150,16 @@ struct KernelList {
     let science: HarnessKernel?
 
     @MainActor
-    static func load(_ relay: HarnessRelay) async throws -> KernelList {
-        KernelList(try await relay.call(.global, .kernels))
+    static func load(_ relay: HarnessRelay, forScience: Bool = false) async throws -> KernelList {
+        KernelList(try await relay.call(.global, .kernels), forScience: forScience)
     }
 
-    private init(_ reply: Record) {
-        rows = Dictionary(reply.rows("kernels").map { ($0.text("vendor"), $0) }, uniquingKeysWith: { a, _ in a })
+    private init(_ reply: Record, forScience: Bool) {
+        let items = reply.rows("kernels").filter { row in
+            guard forScience else { return true }
+            return HarnessKernel.science.contains { $0.rawValue == row.text("vendor") }
+        }
+        rows = Dictionary(items.map { ($0.text("vendor"), $0) }, uniquingKeysWith: { a, _ in a })
         harness = HarnessKernel(rawValue: reply.text("default"))
         science = HarnessKernel(rawValue: reply.text("science"))
     }
@@ -400,7 +413,7 @@ struct AcpOption {
     }
     var isModel: Bool { id == "model" || category == "model" }
     var isEffort: Bool { id == "thought_level" || id == "reasoning_effort" || category == "thought_level" }
-    var isMode: Bool { id == "mode" || category == "mode" }
+    var isMode: Bool { id == "mode" || (category == "mode" && id != "collaborationMode") }
     var currentName: String {
         let selected = choices.first { $0.value == current }
         guard isModel else { return selected?.name ?? "" }
@@ -1029,7 +1042,7 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         case .coda:
             title = "移除历史对话"
             message = "确定要移除历史对话「\(row.text("title", "未命名对话"))」吗？此操作不可撤销。"
-        case .agy, .dsh, .codex:
+        case .agy, .dsh, .codex, .grok:
             title = "移除会话"
             message = "是否移除会话？"
         default:
@@ -1409,6 +1422,10 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
                 else { try await prepareDraft(item, token) }
             } catch {
                 if token == generation {
+                    if item == .grok, let list = try? await KernelList.load(relay), token == generation {
+                        kernels = list
+                    }
+                    guard token == generation else { return }
                     prepareFailed = true
                     refresh()
                 }
@@ -1622,7 +1639,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             self?.configure(input)
         }
         permissionRow.isHidden = permission.isEmpty
-        let mode = options.first(where: \.isMode)
+        let mode = options.first(where: \.isMode) ?? options.first { $0.id == KernelDesk.planOption }
         let full = settings.flag("fullAccess") || mode?.current == AcpOption.fullAccess
         setChoice(permissionButton, full ? "完全访问" : mode?.currentName.nilIfEmpty ?? "默认",
                   image: icon(full ? "exclamationmark.shield" : "checkmark.shield"))
@@ -1723,7 +1740,7 @@ private final class CodingPage: ConversationPage {
     /// 内核操作、目标与任务。
     private lazy var desk = KernelDesk(control, kernel, page: self)
     private var deciding = false
-    /// 旧版电脑上的 dsh 回合中不能追加输入：消息先排队，回合结束后按顺序发出；发送失败或手动停止时暂停。
+    /// 内核回合中不能追加输入时，消息先排队，回合结束后按顺序发出；发送失败或手动停止时暂停。
     private var queue: [Queued] = [] { didSet { Self.queues[control.scope.sessionId] = queue.isEmpty ? nil : queue } }
     /// 离开对话页后仍保留未发出的消息，重新打开时先暂停，由用户决定是否继续。
     private static var queues: [String: [Queued]] = [:]
@@ -2116,7 +2133,7 @@ private final class CodingPage: ConversationPage {
     }
 
     private func drain() {
-        guard kernel == .dsh, !busy, !waiting, canWrite, !queuePaused, !queue.isEmpty else { return }
+        guard !desk.steering, !busy, !waiting, canWrite, !queuePaused, !queue.isEmpty else { return }
         deliver(queue.removeFirst())
     }
 
@@ -2192,7 +2209,7 @@ private final class CodingPage: ConversationPage {
             return
         }
         let item = Queued(text: field.text ?? "", files: input.files)
-        if kernel == .dsh && !desk.steering && (busy || !queue.isEmpty) {
+        if !desk.steering && (busy || !queue.isEmpty) {
             queue.append(item)
             field.text = ""
             textViewDidChange(field)

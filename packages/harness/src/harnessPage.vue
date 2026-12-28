@@ -365,8 +365,8 @@
                   :title="kernelSwitchTitle(kernel.target)"
                   @click="selectKernel(kernel.target)">
                   <span class="kernelMark" aria-hidden="true">
-                    <icon-plug-connected v-if="!kernel.logo" class="kernelLogo" :size="17" aria-hidden="true" />
-                    <img v-else :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.family === 'codex' }" alt="" />
+                    <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
+                    <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                     <span v-if="kernel.warning" class="kernelWarnDot" :title="kernel.warning" />
                   </span>
                 </button>
@@ -389,8 +389,8 @@
                     :aria-label="currentKernel ? `会话内核：${currentKernel.label}` : undefined"
                     :title="currentKernel ? kernelSwitchTitle(currentKernel.target) : '用选中的内核开新对话'">
                     <span v-if="currentKernel" class="kernelMark" aria-hidden="true">
-                      <icon-plug-connected v-if="!currentKernel.logo" class="kernelLogo" :size="17" aria-hidden="true" />
-                      <img v-else :src="currentKernel.logo" class="kernelLogo" :class="{ monochrome: currentKernel.family === 'codex' }" alt="" />
+                      <icon-plug-connected v-if="isGenericAcpVendor(currentKernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
+                      <launchIcon v-else :launch="currentKernel.family" class="kernelLogo" />
                       <span v-if="currentKernel.warning" class="kernelWarnDot" :title="currentKernel.warning" />
                     </span>
                     <template v-else>选择内核</template>
@@ -404,8 +404,8 @@
                       :selected="kernel.active"
                       :title="kernelSwitchTitle(kernel.target)">
                       <span class="kernelMark" aria-hidden="true">
-                        <icon-plug-connected v-if="!kernel.logo" class="kernelLogo" :size="17" aria-hidden="true" />
-                        <img v-else :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.family === 'codex' }" alt="" />
+                        <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
+                        <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                         <span v-if="kernel.warning" class="kernelWarnDot" />
                       </span>
                       {{ kernel.label }}
@@ -480,8 +480,8 @@
                       :title="`用 ${kernel.label} 开新对话，第一条消息附上这段对话的记录`"
                       @click="continueOld(kernel.vendor)">
                       <span class="kernelMark" aria-hidden="true">
-                        <icon-plug-connected v-if="!kernel.logo" class="kernelLogo" :size="17" aria-hidden="true" />
-                        <img v-else :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.vendor === 'codex' }" alt="" />
+                        <icon-plug-connected v-if="isGenericAcpVendor(kernel.vendor)" class="kernelLogo" :size="17" aria-hidden="true" />
+                        <launchIcon v-else :launch="kernel.vendor" class="kernelLogo" />
                       </span>
                       {{ kernel.label }}
                     </actionButton>
@@ -886,12 +886,9 @@ import {
   isAcpKernel,
   type AcpSessionStore,
 } from "./acp/acpSession";
-import antigravityLogo from "./acp/antigravityLogo.svg";
-import codexLogo from "./acp/codexLogo.svg";
-import deepseekLogo from "./acp/deepseekLogo.svg";
+import launchIcon from "./remote/launchIcon.vue";
 import ccConversation from "./cc/ccConversation.vue";
 import { parseTuiFileKey, sessionAdapter, tuiFileKey } from "./cc/ccSession";
-import claudeCodeLogo from "./cc/claudeCodeLogo.svg";
 import harnessLeftRail from "./leftRail/harnessLeftRail.vue";
 import harnessSearchModal from "./harnessSearchModal.vue";
 import { availableSlashActions, type HarnessCommandId } from "./slashActions";
@@ -913,7 +910,7 @@ import harnessInspectorPanel, { type HarnessInspectorTab } from "./rightInspecto
 import accountQuotaPopover from "./quota/accountQuotaPopover.vue";
 import conversationLinks from "./rows/conversationLinks.vue";
 import selectionQuoteMenu from "./rows/selectionQuoteMenu.vue";
-import { checkingDirectories, sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
+import { checkingDirectories, sessionKernel, sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
 import gitBranchPicker from "./rightInspector/gitBranchPicker.vue";
 import type { GitSummary } from "./rightInspector/gitDiffInspector.vue";
 import { fetchGitStatus, isAbortError } from "./gitApi";
@@ -1104,12 +1101,6 @@ function onInspectorQuote(quote: HarnessQuoteItem, done?: (accepted: boolean) =>
     done?.(accepted);
   });
 }
-const kernelLogos: Partial<Record<HarnessKernelFamily, string>> = {
-  agy: antigravityLogo,
-  claudeCode: claudeCodeLogo,
-  codex: codexLogo,
-  dsh: deepseekLogo,
-};
 const kernelSwitchRef = ref<HTMLElement>();
 const kernelMenuRef = ref<{ handleClose(): void }>();
 const kernelThumbLeft = ref(0);
@@ -1185,9 +1176,7 @@ const registeredKernels = computed(() => allAcpStores.filter(store => isGenericA
 })));
 
 // Codex 本机轻量探测与远端主机各自决定可用性。
-const dshKernelVisible = computed(() =>
-  !isGuidePreview.value && kernelShown("dsh") && (dshStore.detected.value || activeKernel.value === "acp:dsh"),
-);
+
 const codexKernelVisible = computed(() =>
   !isGuidePreview.value && kernelShown("codex") && (codexActive.value || codexStore.detected.value || remoteSession.hosts.value.length > 0),
 );
@@ -1207,7 +1196,7 @@ const agySwitchTarget = computed<"acp:agy" | "tui:agy">(() =>
 );
 
 const kernelFamilyIds = computed<readonly HarnessKernelFamily[]>(() => [
-  "agy", "claudeCode", "codex", "dsh", ...registeredKernels.value.map(item => item.id),
+  "agy", "claudeCode", "codex", "dsh", "grok", ...registeredKernels.value.map(item => item.id),
 ]);
 
 function kernelLabel(family: HarnessKernelFamily) {
@@ -1243,16 +1232,25 @@ function kernelWarning(family: HarnessKernelFamily): string {
   if (family === "codex" && codexAuthRequired.value && kernelTarget(family) === "acp:codex") {
     return "尚未登录本机 Codex 账号（也可使用 Coda 模型）";
   }
+  if (family === "grok" && acpStores.grok.status.value?.authState === "authRequired") {
+    return "尚未登录 Grok Build";
+  }
   return family === "dsh" && dshStore.versionBlocked.value ? "本机 DeepSeek Harness 的版本暂未经 Coda 验证" : "";
 }
 
-// 顶栏切换条与窄屏菜单共用。本机与远程的同一家只占一项；Codex 与 DeepSeek 要探测到（或已配远程主机）才出现。
+// 顶栏切换条与窄屏菜单共用。本机与远程的同一家只占一项。
 const kernelChoices = computed(() => kernelFamilyIds.value
-  .filter(family => family === "codex" ? codexKernelVisible.value : family === "dsh" ? dshKernelVisible.value : kernelShown(family))
+  .filter(family => {
+    if (family === "codex") return codexKernelVisible.value;
+    if (!kernelShown(family)) return false;
+    if (family === "dsh" || family === "grok") {
+      return !isGuidePreview.value && (acpStores[family].detected.value || activeKernel.value === `acp:${family}`);
+    }
+    return true;
+  })
   .map(family => ({
     family,
     label: kernelLabel(family),
-    logo: kernelLogos[family],
     target: kernelTarget(family),
     active: kernelFamily(activeKernel.value) === family,
     warning: kernelWarning(family),
@@ -1572,7 +1570,7 @@ watch(
 // 旧会话换内核继续：能接着聊的本机内核。
 const continueKernels = computed(() => allAcpStores
   .filter(store => kernelReady(store.vendor) && store.status.value?.available && chooserFamilies.value.includes(store.vendor))
-  .map(({ vendor, label }) => ({ vendor, label, logo: kernelLogos[vendor] })));
+  .map(({ vendor, label }) => ({ vendor, label })));
 
 function continueOld(vendor: LocalAcpVendor) {
   const file = agentState.sessionFile;
@@ -2024,9 +2022,11 @@ syncStore.hooks.send = sendHook;
 const linkStore = useLinkStore();
 const linkHooks: Parameters<typeof linkStore.registerHooks>[0] = {
   // 工作流的子会话不接收联调来信
-  currentSession: () => (currentDirectory.value && activeAcpStore.value && !railParent.value
-    ? { directory: currentDirectory.value, file: displaySessionFile.value, title: displaySessionName.value }
-    : null),
+  currentSession: () => {
+    const file = displaySessionFile.value;
+    if (!currentDirectory.value || !activeAcpStore.value || railParent.value || !file || !sessionKernel(file)) return null;
+    return { directory: currentDirectory.value, file, title: displaySessionName.value };
+  },
   // 与左栏点选同一条路：跨工程时等新工程的历史载完再选中
   openSession: openSessionHook,
   openReview: openMirrorReview,
@@ -2200,8 +2200,8 @@ function kernelSwitchTitle(target: ExternalKernel): string {
   if (isGenericAcpVendor(family)) return `${kernelLabel(family)}（本机 ACP）`;
   const label = target === "tui:codex" ? "远程 Codex" : target === "acp:agy"
     ? "官方 Antigravity (本机 ACP)"
-    : target === "acp:dsh"
-      ? "DeepSeek Harness（本机）"
+    : target === "acp:dsh" || target === "acp:grok"
+      ? `${target === "acp:grok" ? kernelLabels.grok : kernelLabels.dsh}（本机）`
       : target === "acp:codex"
         ? "Codex（本机）"
         : target === "tui:agy"

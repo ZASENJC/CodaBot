@@ -1,6 +1,6 @@
 # Coda Bot Web (`@coda/web`)
 
-桌面 Harness 通过[本机内核设置](./src/components/settings/panels/kernels.vue)管理[通用 ACP 内核](../../../docs/harnessKernelManagerDesign.md#通用-acp-内核)。设置页向宿主提交动作、内核 ID 和已展示的版本指纹，选择页通过 `kernelChooser` 接收可用状态。
+桌面 Harness 可选择本机 [Grok Build](../../../docs/harnessAcpDesign.md#grok-build)，并通过[本机内核设置](./src/components/settings/panels/kernels.vue)管理[通用 ACP 内核](../../../docs/harnessKernelManagerDesign.md#通用-acp-内核)。设置页向宿主提交动作、内核 ID 和已展示的版本指纹，选择页通过 `kernelChooser` 接收可用状态。
 
 原生 iOS 使用独立的 [UIKit 界面](../../ios/readme.md)。本目录的 `components/harnessRelay.vue` 在电脑本机提供设备审批、撤销与会话收回。跨端调用使用 [C4 生成的入口](../../../packages/contracts/readme.md)，Bot 等待动效使用 [共享像素状态](../../../packages/tokens/readme.md)。
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::routes::{harnessAcp::{acpFail, ownerPrompt, requireReviewed}, harnessSessions};
+use crate::routes::{harnessAcp::{acpFail, ownerElicit, ownerPrompt, requireReviewed}, harnessSessions};
 use coda_local_kernel::action::KernelAction;
 use coda_local_kernel::acp::{
     KernelHub,
@@ -36,6 +36,10 @@ pub(super) async fn available(control: &Control) -> Result<Out, Fail> {
         probe(AcpVendorId::Dsh),
         probe(AcpVendorId::Codex)
     );
+    let mut kernels = vec![json!({"vendor":"coda","available":false}), agy, dsh, codex];
+    if super::super::workbench::relayHarnessAvailable(control) {
+        kernels.push(probe(AcpVendorId::Grok).await);
+    }
     let settings = Value::Object(control.settings.read().map_err(|_| unavailable())?);
     let prefs = &settings["settings"]["stores"][crate::routes::settings::harnessKernelKey];
     let picked = |keys: &[&str]| {
@@ -43,9 +47,9 @@ pub(super) async fn available(control: &Control) -> Result<Out, Fail> {
     };
     // 手机没选过内核时跟随电脑：默认优先，其次上次用的。
     Ok(Out::Data(json!({
-        "kernels":[{"vendor":"coda","available":false},agy,dsh,codex],
+        "kernels":kernels,
         "default":picked(&["default", "last"]),
-        "science":picked(&["science", "default", "last"]).filter(|id| id != "claudeCode"),
+        "science":picked(&["science", "default", "last"]).filter(|id| AcpVendorId::parse(id).is_some()),
     })))
 }
 
@@ -156,6 +160,9 @@ fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
 /// 工程会话一览（HD-D3）。规则同桌面左栏：已打开、未运行且没有消息的会话（含刚预建的草稿）不列出。
 pub(super) async fn sessions(control: &Control, vendor: AcpVendorId, directory: &str) -> Vec<Value> {
     let hub = selected(control, vendor);
+    if vendor == AcpVendorId::Grok && requireReviewed(control, directory).is_err() {
+        return vec![];
+    }
     if !hub.status(false).await.available {
         return vec![];
     }
@@ -320,6 +327,9 @@ pub(super) async fn handle(
     let hub = selected(control, vendor);
     let directory = req.directory.clone();
     let id = &req.sessionId;
+    if vendor == AcpVendorId::Grok && matches!(req.action.as_str(), "list" | "create" | "open" | "rename" | "model" | "config") {
+        requireReviewed(control, &directory)?;
+    }
     match req.action.as_str() {
         "list" => {
             let response = hub
@@ -530,7 +540,7 @@ pub(super) async fn handle(
             {
                 return Err(denied());
             }
-            hub.replyElicit(id, reply).map_err(acpFail)?;
+            ownerElicit(control, hub, id, reply)?;
             json!({"ok":true})
         }
         _ => return Err(bad()),

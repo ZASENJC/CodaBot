@@ -6,13 +6,21 @@
 >
 > 2026-12-26 起 Harness 与 Science 单聊只用外部内核，Coda 内核不再是选项，内核代码从 `coda-harness` 移到 [`crates/codaLocalKernel`](../crates/codaLocalKernel/readme.md)。怎么选内核、旧会话、待审改动与 Science 单聊以[外部内核设计](./externalKernelDesign.md)为准。
 >
-> 多供应商：同一组 `/api/harness/acp/*` 路由经 `KernelHub` 以 `vendor` 区分，缺省 `agy`。桌面 Harness 从 `GET /api/harness/acp/registry` 发现三个专用内核与[通用 ACP 登记项](./harnessKernelManagerDesign.md#通用-acp-内核)，每个供应商各自独立维护中枢、连接池、会话、设置与持久化文件（`agy` 用 `acp*.json`，`dsh` 用 `dsh*.json`，`codex` 用 `codexSettings.json` / `codexHiddenSessions.json`）。其中 `agy` 与 `dsh` 共用 `crates/codaLocalKernel/src/acp/`（`dsh` 适配、模型路由插件与本机模型桥以 [`harnessDshDesign.md`](./harnessDshDesign.md) 为准），本机 Codex CLI（`codex app-server --stdio`）由 `crates/codaLocalKernel/src/codex/`（`CodexHub`）与 `crates/codaRuntime/src/modelBridge/codex.rs`（OpenAI Responses `/codex/v1/responses`）承载，详见 [`crates/codaLocalKernel/readme.md`](../crates/codaLocalKernel/readme.md) 与 [`crates/codaRuntime/readme.md`](../crates/codaRuntime/readme.md)；本文的 `agy` 合规红线 `C-1`～`C-6` 与「不接入模型代理」不变。
+> 多供应商：同一组 `/api/harness/acp/*` 路由经 `KernelHub` 以 `vendor` 区分，缺省 `agy`。桌面 Harness 从 `GET /api/harness/acp/registry` 发现四个专用内核与[通用 ACP 登记项](./harnessKernelManagerDesign.md#通用-acp-内核)，每个供应商各自独立维护中枢、连接池、会话、设置与持久化文件（`agy` 用 `acp*.json`，`dsh` 用 `dsh*.json`，`grok` 用 `grok*.json`，`codex` 用 `codexSettings.json` / `codexHiddenSessions.json`）。其中 `agy`、`dsh` 与 [Grok Build](#grok-build) 共用 `crates/codaLocalKernel/src/acp/`（`dsh` 适配、模型路由插件与本机模型桥以 [`harnessDshDesign.md`](./harnessDshDesign.md) 为准），本机 Codex CLI（`codex app-server --stdio`）由 `crates/codaLocalKernel/src/codex/`（`CodexHub`）与 `crates/codaRuntime/src/modelBridge/codex.rs`（OpenAI Responses `/codex/v1/responses`）承载，详见 [`crates/codaLocalKernel/readme.md`](../crates/codaLocalKernel/readme.md) 与 [`crates/codaRuntime/readme.md`](../crates/codaRuntime/readme.md)；本文的 `agy` 合规红线 `C-1`～`C-6` 与「不接入模型代理」不变。
 > 本机 Codex 的进程与模型通道、恢复顺序、性能边界及分期验收见[本机 Codex CLI 接入与会话性能优化](./harnessCodexDesign.md)。
 > 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主、凭据隔离、锁语义与跨语言契约服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，产品系列归属与双安装形态规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节，前端视觉与交互服从 [`docs/designSystem.md`](./designSystem.md)，远程 VPS 与工作树镜像边界参考 [`docs/harnessRemoteDesign.md`](./harnessRemoteDesign.md)。本文档是 **Coda Harness 会话面板接入外部 ACP（Agent Client Protocol）内核** 的唯一设计文档：通用 ACP 客户端核心与官方 Antigravity CLI（`agy acp`）供应商写在这里，`dsh` 供应商见上。
 
 ---
 
 桌面 Bot 复用 Rust 连接适配，独立执行边界见[单聊本地内核](./botLocalKernelsDesign.md)。本文的工程会话、权限预设与顶栏行为只适用于 Harness，Science 单聊的界面与工具见[外部内核设计 §6](./externalKernelDesign.md#6-science)。
+
+## Grok Build
+
+[专用 Rust 适配器](../crates/codaLocalKernel/src/acp/grok.rs)使用内核标识 `acp:grok`。本机安装官方 Grok Build CLI 后，在 Harness 内核选择页选「Grok Build」。未检测到时选「指定路径」，填写 `grok` 可执行文件的绝对路径。更新由 CLI 的 `grok update` 负责。适用范围见[内核规则](./rules/harness.md#grok-build)。
+
+- **连接与登录**　探测 `--version` 和 stdio 帮助。宿主按工程启动 `grok --no-auto-update agent --no-leader stdio`。每个进程单独握手，按 CLI 通告的现有登录方式调用 `authenticate`。登录卡可发起电脑浏览器登录，也可以在终端运行 `grok login` 再刷新。未登录的 CLI 也能列出会话，登录态由握手与认证回执决定。终端重新登录后刷新时，空闲的工程与管理连接重新握手。
+- **会话**　按工程分页读取 `session/list`，查验外部历史的目录归属后用 `session/load` 回放。模型和思考强度来自会话的 `configOptions`，计划开关走 `session/set_mode`，改名走 Grok 会话扩展。CLI 在恢复历史时更换模型会显示原模型与新模型。若本轮只收到 `end_turn`，没有回合元数据、用量或任何输出，宿主将其视为请求未被接收。开始回合后再发送的消息先排队。停止、归档、工具授权、文件和图片沿用共用中枢。
+- **Grok 事件**　从通知的 `_meta` 取事件时间、从工具的 `x.ai/tool` 取名称。整轮用量取 `_meta.usage`。原生提问映射为单选、多选和补充文字，按题目原文回传选择和备注。退出计划模式前请主人确认，计划正文缺失时仍会提问。执行或继续规划都先复核镜像，跳过会放弃计划。接力沿用同一套表单和控制权检查。
 
 ## 1. 产品定位与已定立项决策
 
@@ -128,7 +136,7 @@ flowchart TB
 ### 4.1 `crates/codaLocalKernel/src/acp/` 文件布局（全部小驼峰）
 
 - `mod.rs`：公开 `AcpHub`、`AcpError` 与注入接口 `McpInjector` / `InjectedServer`。
-- `vendor.rs`：供应商接口 `AcpVendor`（探测、启动描述 `LaunchSpec`、能力声明 `VendorFeatures`、设置路径、需重启的设置项与额度查询）与 `AcpVendorId`（`agy` / `dsh` / `codex` 和内部类型 `Generic`）。`generic.rs` 通过 `key()` 区分各个登记项，路由按内核类型限定操作。`dsh` 专属文件（`dsh.rs`、`dshHost.rs`、`dshRouter.rs`、`dshLog.rs`、`live.rs`）见 [`harnessDshDesign.md`](./harnessDshDesign.md) §3。
+- `vendor.rs`：供应商接口 `AcpVendor`（探测、启动描述 `LaunchSpec`、能力声明 `VendorFeatures`、设置路径、需重启的设置项与额度查询）与 `AcpVendorId`（`agy` / `dsh` / `codex` / `grok` 和内部类型 `Generic`）。`generic.rs` 通过 `key()` 区分各个登记项，路由按内核类型限定操作。`dsh` 专属文件（`dsh.rs`、`dshHost.rs`、`dshRouter.rs`、`dshLog.rs`、`live.rs`）见 [`harnessDshDesign.md`](./harnessDshDesign.md) §3。
 - `api.rs`：HTTP DTO 与事件流帧序列化结构，与 `packages/contracts/src/harnessAcp.ts` 逐字段对齐。
 - `agy.rs`：
   - 探测顺序：`acpSettings.json` 里用户指定的绝对路径 `agyPath` → 系统 `PATH`（补上平台常见安装目录：macOS 常见包管理器路径、Windows 常见用户安装目录），不硬编码特定机器路径。

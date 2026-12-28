@@ -23,7 +23,7 @@ export const kernelRegistry = {
 
 /** 与 Harness 顶栏切换条同序。 */
 export const kernelFamilies: readonly { id: HarnessKernelFamily; label: string }[] =
-  (["agy", "claudeCode", "codex", "dsh"] as const).map(id => ({ id, label: kernelLabels[id] }));
+  (["agy", "claudeCode", "codex", "dsh", "grok"] as const).map(id => ({ id, label: kernelLabels[id] }));
 
 function familyOf(value: unknown): HarnessKernelFamily | "" {
   if (isGenericAcpVendor(value)) return value;
@@ -42,7 +42,7 @@ function clean(value: unknown): HarnessKernelPrefs {
     hidden,
     default: preferred && !hidden.includes(preferred) ? preferred : "",
     last: familyOf(raw.last),
-    science: science === "claudeCode" || isGenericAcpVendor(science) ? "" : science,
+    science: science === "claudeCode" || science === "grok" || isGenericAcpVendor(science) ? "" : science,
   };
 }
 
