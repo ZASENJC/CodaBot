@@ -104,6 +104,14 @@ impl KernelHub {
         }
     }
 
+    /// 正在跑的那一轮是什么时候开始的，用来分清是不是同一轮；没有在跑时为空。
+    pub fn turnStarted(&self, sessionId: &str) -> Option<i64> {
+        match self {
+            Self::Acp(h) => h.turnStarted(sessionId),
+            Self::Codex(h) => h.turnStarted(sessionId),
+        }
+    }
+
     /// 远程工具包在这个会话里的租约键；没有注入时为空。
     pub fn remoteLease(&self, sessionId: &str) -> Option<String> {
         match self {

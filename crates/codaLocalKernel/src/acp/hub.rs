@@ -764,6 +764,10 @@ impl AcpHub {
         sessions.get(sessionId).map(|s| (s.running(), s.background)).unwrap_or_default()
     }
 
+    pub(super) fn turnStarted(&self, sessionId: &str) -> Option<i64> {
+        self.sessions.lock().get(sessionId)?.startedAtMs()
+    }
+
     pub(super) fn vendorId(&self) -> AcpVendorId {
         self.vendor.id()
     }
@@ -2699,9 +2703,12 @@ impl AcpHub {
                 return Err(AcpError::conflict("ACP_TURN_RUNNING", "请等待当前回合结束"));
             }
             let previous = hold.previous.clone();
-            // 连接已断的会话下次载入时重新对齐。
+            // 连接已断的会话下次载入时重新对齐。先把档位记回原来的，不然会把锁定时的当成它自己的。
             let Some(conn) = state.conn.clone().filter(|conn| state.loaded && !conn.isClosed()) else {
                 state.held = None;
+                if let Some(mode) = state.configOptions.iter_mut().find(|option| isModeOption(option)) {
+                    mode.currentValue = previous;
+                }
                 return Ok(());
             };
             (conn, previous)

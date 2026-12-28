@@ -440,7 +440,8 @@ pub(super) fn presetLevel(preset: &str) -> AccessLevel {
 /// 宿主定死或临时锁定权限时用的预设。
 pub(super) fn heldPreset(confirm: Confirm) -> &'static str {
     match confirm {
-        Confirm::Peer(AccessLevel::Auto) => autoPreset,
+        // 不用 `autoPreset`：它从不询问，要授权的 MCP 工具和越界的命令会直接被拒。
+        Confirm::Peer(AccessLevel::Auto) => defaultPreset,
         Confirm::ReadOnly => stepPreset,
         _ => askPreset,
     }

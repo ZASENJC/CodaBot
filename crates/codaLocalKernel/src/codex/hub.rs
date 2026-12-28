@@ -63,6 +63,9 @@ const rpcTimeout: Duration = Duration::from_secs(30);
 /// 刚接下的回合还没真正开始时，Codex 会拒绝中断：在这段时间里隔一会儿再试。
 const interruptPatience: Duration = Duration::from_secs(5);
 const interruptGap: Duration = Duration::from_millis(100);
+const preparing: &str = "Codex 还在准备这一回合，请稍后再停";
+/// 只读子会话用的权限档名称，只写在载入线程的参数里，不进主人的配置文件。
+const stepProfile: &str = "codaStep";
 const usageCacheTtl: Duration = Duration::from_secs(30);
 const maxFileAttachmentBytes: u64 = 512 * 1024;
 const maxImageAttachmentBase64Bytes: usize = 22 * 1024 * 1024;
@@ -1583,19 +1586,11 @@ impl CodexHub {
         let held = held.filter(|hold| hold.arriving && hold.confirm != Confirm::Letter);
         let held = held.map(|hold| AskHold { previous: preset.clone(), ..hold });
         let preset = held.as_ref().map_or(preset, |hold| heldPreset(hold.confirm).to_owned());
-        let (sandbox, approvalPolicy, _) = presetToCodexPolicy(&preset);
-        let mut resumeParams = json!({
-            "threadId": threadId,
-            "cwd": dirStr,
-            "sandbox": sandbox,
-            "approvalPolicy": approvalPolicy,
-        });
+        let resumeParams = self.threadParams(&targetConn, &dirStr, scope, &preset, &mcpServers).await;
+        let mut resumeParams = resumeParams.inspect_err(|_| self.revokeGrant(grantId.as_deref()))?;
+        resumeParams["threadId"] = json!(threadId);
         if self.botLane.is_some() {
             resumeParams["excludeTurns"] = json!(true);
-        }
-        let config = threadConfig(&targetConn, &dirStr, scope, &mcpServers).await;
-        if let Some(config) = config.inspect_err(|_| self.revokeGrant(grantId.as_deref()))? {
-            resumeParams["config"] = config;
         }
 
         let opening = Opening::start(self, &threadId);
@@ -2165,6 +2160,39 @@ impl CodexHub {
         self.startTurn(sessionId, req, None).await
     }
 
+    /// 新建与接回线程共用的参数：目录、权限和注入的工具包。只读的子会话没有工具包。
+    async fn threadParams(
+        &self,
+        conn: &AcpConnection,
+        directory: &str,
+        scope: SessionScope,
+        preset: &str,
+        toolkits: &[Value],
+    ) -> Result<Value, AcpError> {
+        let (sandbox, approvalPolicy, _) = presetToCodexPolicy(preset);
+        let mut params = json!({ "cwd": directory, "approvalPolicy": approvalPolicy });
+        if !scope.readOnly() {
+            params["sandbox"] = json!(sandbox);
+            if let Some(servers) = buildMcpServersConfig(toolkits) {
+                params["config"] = json!({ "mcp_servers": servers });
+            }
+            return Ok(params);
+        }
+        let mut config = stepConfig(conn, directory).await?;
+        // 主人点过「以后都允许」的命令，Codex 会跳过沙箱直接执行；权限档里有拒读项时才不跳过。
+        // 拒读的是 Coda 自己目录下一个不存在的路径，不影响读工程。同时给 `sandbox` 会把这一项冲掉。
+        // Windows 的非管理员沙箱遇到拒读项会拒绝执行所有命令，那边仍用原来的只读沙箱。
+        if cfg!(windows) {
+            params["sandbox"] = json!(sandbox);
+        } else {
+            let denied = self.harnessDir.join("stepDenied").to_string_lossy().into_owned();
+            config["default_permissions"] = json!(stepProfile);
+            config["permissions"] = json!({ stepProfile: { "filesystem": { ":root": "read", denied: "deny" } } });
+        }
+        params["config"] = config;
+        Ok(params)
+    }
+
     /// 备好会话的线程并返回它的 ID。旧进程已退出或重置的，在新进程上重签工具包并 `thread/resume`；
     /// 还没有线程的草稿按所选模型通道 `thread/start` 并注入工具包。调用方持有会话的载入锁。
     async fn bindThread(
@@ -2195,16 +2223,8 @@ impl CodexHub {
                 self.revokeGrant(grantId.as_deref());
             }
         };
-        let (sandbox, approvalPolicy, _) = presetToCodexPolicy(&preset);
-        let mut params = json!({
-            "cwd": directory,
-            "sandbox": sandbox,
-            "approvalPolicy": approvalPolicy,
-        });
-        let config = threadConfig(conn, &directory, scope, &mcpServers).await;
-        if let Some(config) = config.inspect_err(|_| discard())? {
-            params["config"] = config;
-        }
+        let params = self.threadParams(conn, &directory, scope, &preset, &mcpServers).await;
+        let mut params = params.inspect_err(|_| discard())?;
         let mut opening = None;
         let threadId = if let Some(threadId) = &existing {
             params["threadId"] = json!(threadId);
@@ -2575,7 +2595,7 @@ impl CodexHub {
                 .get_mut(sessionId)
                 .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "未找到该 Codex 会话"))?;
             sess.stoppedTurn = sess.activeTurnId.clone().or_else(|| sess.lastTurnId.clone());
-            !sess.running
+            !(sess.running || sess.starting)
         };
         self.cancelPending(|owner, _| owner == sessionId);
         let stopped = self.interruptTurn(sessionId).await;
@@ -2587,8 +2607,15 @@ impl CodexHub {
     }
 
     async fn interruptTurn(&self, sessionId: &str) -> Result<(), AcpError> {
-        let started = self.sessions.lock().get(sessionId).and_then(|sess| sess.startedAtMs);
         let deadline = Instant::now() + interruptPatience;
+        // 这一轮还在启动进程或线程时没有可停的，放过去它照样会跑起来：等它开始再停。
+        while self.sessions.lock().get(sessionId).is_some_and(|sess| sess.starting && !sess.running) {
+            if Instant::now() >= deadline {
+                return Err(AcpError::badGateway("ACP_CANCEL_FAILED", preparing));
+            }
+            tokio::time::sleep(interruptGap).await;
+        }
+        let started = self.sessions.lock().get(sessionId).and_then(|sess| sess.startedAtMs);
         loop {
             let (conn, threadId, turnId) = {
                 let mut sessions = self.sessions.lock();
@@ -2611,7 +2638,7 @@ impl CodexHub {
                         Err(err) => mapRpcError("ACP_CANCEL_FAILED", err),
                     }
                 }
-                None => AcpError::badGateway("ACP_CANCEL_FAILED", "Codex 还在准备这一回合，请稍后再停"),
+                None => AcpError::badGateway("ACP_CANCEL_FAILED", preparing),
             };
             if Instant::now() >= deadline {
                 return Err(failure);
@@ -2940,6 +2967,10 @@ impl CodexHub {
     pub(crate) fn activity(&self, sessionId: &str) -> (bool, bool) {
         let sessions = self.sessions.lock();
         sessions.get(sessionId).map(|s| (s.running || s.starting, s.agentsOpen())).unwrap_or_default()
+    }
+
+    pub(crate) fn turnStarted(&self, sessionId: &str) -> Option<i64> {
+        self.sessions.lock().get(sessionId).filter(|sess| sess.running)?.startedAtMs
     }
 
     pub(crate) fn features(&self) -> VendorFeatures {
@@ -3777,17 +3808,9 @@ fn mapDirError(err: WorkspaceDirError) -> AcpError {
     }
 }
 
-/// 载入线程时带的配置：注入的工具包。只读的子会话没有工具包，反过来停掉主人自己接的 MCP、插件和应用：
-/// 其中标为只读的、主人设成总是允许的，Codex 不来问就直接执行，沙箱也管不到。
-async fn threadConfig(
-    conn: &AcpConnection,
-    directory: &str,
-    scope: SessionScope,
-    toolkits: &[Value],
-) -> Result<Option<Value>, AcpError> {
-    if !scope.readOnly() {
-        return Ok(buildMcpServersConfig(toolkits).map(|servers| json!({ "mcp_servers": servers })));
-    }
+/// 只读的子会话要停掉主人自己接的 MCP、插件和应用：其中标为只读的、主人设成总是允许的，
+/// Codex 不来问就直接执行，沙箱也管不到。
+async fn stepConfig(conn: &AcpConnection, directory: &str) -> Result<Value, AcpError> {
     let found = conn.request("config/read", json!({ "cwd": directory }), Some(rpcTimeout)).await;
     let found = found.map_err(|err| mapRpcError("ACP_OPEN_FAILED", err))?;
     let Some(config) = found["config"].as_object() else {
@@ -3796,7 +3819,7 @@ async fn threadConfig(
     let names = config.get("mcp_servers").and_then(Value::as_object).into_iter().flat_map(|servers| servers.keys());
     let servers: serde_json::Map<_, _> = names.map(|name| (name.clone(), json!({ "enabled": false }))).collect();
     // 功能开关逐个写：给整张 `features` 表会冲掉启动参数里的开关，模型就不能向主人提问了。
-    Ok(Some(json!({ "mcp_servers": servers, "features.plugins": false, "features.apps": false })))
+    Ok(json!({ "mcp_servers": servers, "features.plugins": false, "features.apps": false }))
 }
 
 fn mapRpcError(code: &'static str, err: JsonRpcError) -> AcpError {
