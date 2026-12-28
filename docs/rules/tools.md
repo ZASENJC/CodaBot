@@ -21,7 +21,7 @@
 ### 例外
 
 - **例外①**：Harness 远程 VPS 工具组 `harnessRemote`。全局 MCP 令牌的会话看不到，对外只经作用域授权开放，范围与只给真人的操作见 [Harness 规则](./harness.md#远程工具组-harnessremote)。
-- **例外②**：会话内控制与编排原语，即由宿主注入、离开当前对话回合就没有意义的工具（如 `todoPlan`、`subAgent` / `report`、`updateGoal`、权限连接器的会话内授予 `permissionConnector`）。只在 Coda 对话与内置 Agent 回合内开放，不经对外 MCP 暴露，但仍须在 `reviewToolCall()` 登记风险类别。Harness 的[会话互通](./harness.md#会话互通)也属此类，它只随本机内核会话注入、不进 Coda 对话，由自己的执行器询问主人，不经 `reviewToolCall()`。
+- **例外②**：会话内控制与编排原语，即由宿主注入、离开当前对话回合就没有意义的工具（如 `todoPlan`、`subAgent` / `report`、`updateGoal`、权限连接器的会话内授予 `permissionConnector`）。只在 Coda 对话与内置 Agent 回合内开放，不经对外 MCP 暴露，但仍须在 `reviewToolCall()` 登记风险类别。Harness 的[会话互通](./harness.md#会话互通)与[会话工作流](./harness.md#会话工作流)也属此类，它们只随本机内核会话注入、不进 Coda 对话，由自己的执行器询问主人，不经 `reviewToolCall()`。
 - Bot 单聊本地内核的回忆接口与主人专属切换操作，按[单聊本地内核](./bot.md#单聊本地内核)隔离。
 - 纯人机或系统设施（远程桌面、设备接力、账号与设置管理等）不是模型工具，不适用本节。以后要做成 Agent 可调用工具（如远程桌面 RD5），须像 `harnessRemote` 一样先在这里单独登记。
 
