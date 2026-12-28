@@ -87,7 +87,7 @@ import { computed, inject, nextTick, onScopeDispose, reactive, ref, shallowRef, 
 import { IconMovie, IconPhoto, IconUpload, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { ElMessage, ElSelect, ElOption, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";
 import {
-  getTargetValues, isNodeOutput, nodeSkeleton, useNode, useNodeInputs, uploadNodeFile,
+  getTargetValues, isNodeOutput, nodeSkeleton, resolveModelChoice, useNode, useNodeInputs, uploadNodeFile,
   type NodeHandle, type NodeMediaValue, type WorkspaceFiles, type NodeAiModel, type BrowserFfmpegFactory,
 } from "@coda/nodes-scaffold/runtime";
 import { analyzeVideo, type AnalysisResult } from "./videoAnalysis";
@@ -170,9 +170,11 @@ const reportVisible = ref(false);
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const modelError = ref("");
-const selectedModel = computed(() => models.value.find(item => item.modelId === readNodeModelId(settings.aiModel)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(settings.aiModel), models.value));
+// 请求和报告里都用原来的编号，不用列表换算后的：那个不带分组。
+const requestModel = computed(() => selectedModel.value && { ...selectedModel.value, modelId: readNodeModelId(settings.aiModel) });
 const retryOverview = computed(() => !!lastResult.value?.ai?.overviewError
-  && lastResult.value.ai.modelId === selectedModel.value?.modelId
+  && lastResult.value.ai.modelId === requestModel.value?.modelId
   && (lastResult.value.ai.focus ?? "") === settings.focus.trim());
 const resultNodes = useResultNodes();
 resultNodes.removeOutputEdges();
@@ -351,7 +353,7 @@ async function enhanceResult(result: AnalysisResult, workspace: WorkspaceFiles, 
 
 async function processAi() {
   const result = lastResult.value!;
-  const model = selectedModel.value!;
+  const model = requestModel.value!;
   const focus = settings.focus;
   const current = controller = new AbortController();
   processing.value = true;
@@ -380,7 +382,7 @@ async function processAi() {
 async function processVideo() {
   const video = source.value!;
   const options = { ...settings };
-  const model = selectedModel.value;
+  const model = requestModel.value;
   if (options.aiEnabled && (!model || (!options.frames && !options.clips))) {
     errorMessage.value = !model ? "请选择支持图片理解的模型" : "AI 辅助拉片需要开启分镜或动态";
     return;

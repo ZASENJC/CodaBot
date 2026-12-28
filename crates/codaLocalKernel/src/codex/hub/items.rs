@@ -319,12 +319,13 @@ impl CodexHub {
     /// 来信引出的回合里，关键词发给搜索服务也是外发，要主人点头；平时直接放行。
     pub(super) async fn allowSearch(&self, threadId: &str, query: String) -> Result<(), String> {
         let sessionId = self.resolveSessionId(threadId).or_else(|| self.agentOwner(threadId));
+        let letter = |sess: &SessionState| sess.held.as_ref().is_some_and(|hold| hold.confirm == Confirm::Letter);
         let held = {
             let sessions = self.sessions.lock();
             match &sessionId {
-                Some(id) => sessions.get(id).is_some_and(|sess| sess.held.is_some()),
+                Some(id) => sessions.get(id).is_some_and(letter),
                 // 认不出是哪个会话时，只要有来信在处理就不放行。
-                None => sessions.values().any(|sess| sess.held.is_some()),
+                None => sessions.values().any(letter),
             }
         };
         if !held {

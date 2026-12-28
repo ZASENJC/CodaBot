@@ -451,21 +451,12 @@
     <div v-else-if="activeTab === 'report'" class="reportPanel">
       <div class="reportControlsCard">
         <div class="reportControlLeft">
-          <dropdownMenu placement="bottom-start" menuLabel="选择分析模型" @command="onSelectModel">
-            <button type="button" class="modelPickerPill" :disabled="!modelChoices.length">
-              <span class="modelPickerText">{{ selectedModelLabel }}</span>
-              <icon-chevron-down :size="13" aria-hidden="true" />
-            </button>
-            <template #dropdown>
-              <dropdownItem
-                v-for="m in modelChoices"
-                :key="m.modelId"
-                :command="m.modelId"
-                :selected="selectedModelId === m.modelId">
-                {{ m.label }}（{{ m.providerLabel }}）
-              </dropdownItem>
-            </template>
-          </dropdownMenu>
+          <modelSelect
+            v-model="selectedModelId"
+            class="modelPicker"
+            :placeholder="modelChoices.length ? '选择分析模型' : '请先配置模型供应商'"
+            ariaLabel="选择分析模型"
+            :disabled="!modelChoices.length" />
 
           <actionButton
             variant="brand"
@@ -612,6 +603,7 @@ import {
   IconTable,
   IconTrash,
 } from "@tabler/icons-vue";
+import { offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { useHost } from "../host";
 import collabModal from "./collabModal.vue";
 import {
@@ -655,7 +647,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ openDoc: [docId: string] }>();
 
-const { ai, confirmDialog, isDesktop, modelChoices, saveFile, toast, writeClipboardText, components: { actionButton, dropdownItem, dropdownMenu } } = useHost();
+const { ai, confirmDialog, isDesktop, modelChoices, saveFile, toast, writeClipboardText, components: { actionButton, dropdownItem, dropdownMenu, modelSelect } } = useHost();
 
 const surveys = ref<WorkspaceSurvey[]>([]);
 const selectedSurveyId = ref("");
@@ -721,7 +713,6 @@ function onSelectDraftSpace(cmd: unknown) { if (typeof cmd === "string") draft.s
 function onSelectContactKind(field: SurveyFieldSchema, cmd: unknown) {
   if (cmd === "any" || cmd === "email" || cmd === "phone") field.contactKind = cmd;
 }
-function onSelectModel(cmd: unknown) { if (typeof cmd === "string") selectedModelId.value = cmd; }
 
 function spaceNameById(id: string): string {
   return props.spaces.find(s => s.id === id)?.name || props.spaces[0]?.name || "综合空间";
@@ -732,12 +723,6 @@ function contactKindLabel(kind?: string): string {
   if (kind === "phone") return "仅手机号";
   return "邮箱或手机号";
 }
-
-const selectedModelLabel = computed(() => {
-  if (!modelChoices.value.length) return "请先配置模型供应商";
-  const matched = modelChoices.value.find(m => m.modelId === selectedModelId.value);
-  return matched ? `${matched.label}（${matched.providerLabel}）` : "选择分析模型";
-});
 
 const introPreview = ref(false);
 const savingSurvey = ref(false);
@@ -1314,9 +1299,9 @@ async function submitExportXlsx() {
 
 async function generateAiReport() {
   if (!activeSurvey.value || aiBusy.value) return;
-  const model = modelChoices.value.find(m => m.modelId === selectedModelId.value) ?? modelChoices.value[0];
+  const model = resolveModelChoice(selectedModelId.value, modelChoices.value);
   if (!model) {
-    toast.warning("请先在设置中配置可用 AI 模型");
+    toast.warning(modelChoices.value.length ? offlineModelHint : "请先在设置中配置可用 AI 模型");
     return;
   }
   aiBusy.value = true;
@@ -1350,7 +1335,7 @@ async function generateAiReport() {
     const result = await ai.run(
       {
         model: {
-          modelId: model.modelId,
+          modelId: selectedModelId.value,
           label: model.label,
           providerLabel: model.providerLabel,
           protocol: "openai-completions",
@@ -1467,8 +1452,9 @@ onBeforeUnmount(() => {
   letter-spacing: -0.018em;
 }
 
-.surveyPickerPill,
-.modelPickerPill {
+.modelPicker { width: 240px; }
+
+.surveyPickerPill {
   display: inline-flex;
   align-items: center;
   gap: var(--uiSpace6);
@@ -1500,8 +1486,7 @@ onBeforeUnmount(() => {
   &.open { background: var(--uiSuccessIcon); }
 }
 
-.surveyPickerTitle,
-.modelPickerText {
+.surveyPickerTitle {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

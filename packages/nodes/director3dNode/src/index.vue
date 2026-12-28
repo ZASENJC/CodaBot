@@ -25,7 +25,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import { IconCube3dSphere } from "@tabler/icons-vue";
 import { ElLoading, ElMessage } from "element-plus";
-import { nodeSkeleton, useNode, useNodeFiles, z, type NodeHandle, type NodeData, type NodeAiModel } from "@coda/nodes-scaffold/runtime";
+import { nodeSkeleton, resolveModelChoice, useNode, useNodeFiles, z, type NodeHandle, type NodeData, type NodeAiModel } from "@coda/nodes-scaffold/runtime";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import promptInput from "@coda/node-shared/promptInput";
@@ -86,7 +86,7 @@ const editing = ref(false);
 const tasks = ref<DirectorGeneration[]>([]);
 const modelsLoading = ref(false);
 const models = ref<NodeAiModel[]>([]);
-const selectedModel = computed(() => models.value.find(item => item.modelId === readNodeModelId(model.value)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(model.value), models.value));
 const preview = ref("");
 let previewVersion = 0;
 const modelLoading = ref(true);
@@ -368,7 +368,7 @@ async function generate() {
     if (disposed) return;
     await ai.generate({
       references: mediaReferences,
-      modelId: choice.modelId,
+      modelId: readNodeModelId(model.value),
       systemPrompt: directorPrompt,
       prompt: JSON.stringify({ instruction: requirement, references, selectedPlanId: basePlanId, document: draft.summary() }),
       directory,

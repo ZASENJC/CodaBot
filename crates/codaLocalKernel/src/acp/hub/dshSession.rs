@@ -776,8 +776,8 @@ impl AcpHub {
     ) -> Result<(), AcpError> {
         let name = commandName(line).ok_or_else(|| AcpError::bad("KERNEL_ACTION_INVALID", "命令要以 / 开头"))?.to_owned();
         let started = self.changeDsh(conn, sessionId, |state, out| {
-            if state.held.as_ref().is_some_and(|hold| hold.arriving) {
-                return Err(letterBusy());
+            if let Some(hold) = state.held.as_ref().filter(|hold| hold.arriving) {
+                return Err(hold.busy());
             }
             if state.running() {
                 return Err(AcpError::conflict("ACP_TURN_RUNNING", "请等待当前回合结束"));

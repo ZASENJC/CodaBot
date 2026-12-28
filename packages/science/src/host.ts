@@ -15,9 +15,6 @@ export type ScienceModelOption = {
   category?: string;
   categoryOrder?: number;
   group?: string;
-  groups?: readonly string[];
-  groupRatio?: number;
-  originalGroupRatio?: number;
   customProviderId?: string;
   isPrimary?: boolean;
   upstreamModelId?: string;
@@ -100,6 +97,9 @@ export type ScienceHostComponents = {
   selectBox: Component;
   selectGroup: Component;
   selectOption: Component;
+  // 表单里选 Coda 模型，与各处设置同一份：`v-model` 是模型 ID，props `size`、`placeholder`、`ariaLabel`、`disabled`、
+  // `emptyLabel`（允许不选时空值怎么写）、`vision`（能看图的排前并标明）。
+  modelSelect: Component;
   textInput: Component;
   // 设计规范 §9.4：输入框的弧光与倒影、思考光点。
   glowField: Component;

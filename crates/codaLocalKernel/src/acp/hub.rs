@@ -5,13 +5,14 @@ mod dshActions;
 mod dshSession;
 mod session;
 use dshSession::ElicitReply;
-use session::{DshState, EarlySessionUpdates, SessionState, TurnEnd, turnEvent};
+use session::{DshState, EarlySessionUpdates, ModelAlias, SessionState, TurnEnd, turnEvent};
 use super::AcpError;
 use super::inject::{InjectOptions, LetterGuard, McpInjector};
 use super::stream::{AcpEventStream, EventStreams};
 use super::vendor::{AcpVendor, AcpVendorId, LaunchSpec, VendorFeatures, VendorProbe, clientName};
 use crate::quota::AccountQuota;
-use crate::scope::{AskHold, Confirm, KernelSurface, SessionScope, agyAskMode, letterBusy};
+use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope, StepAccess, agyAskMode, elsewhere};
+use crate::steps::StepSessions;
 use super::api::{
     AcpAgentCapabilities, AcpAuthMethod, AcpAuthRequest, AcpAuthResponse, AcpAuthState,
     AcpCloseSessionRequest, AcpConfigOption, AcpCreateSessionRequest,
@@ -466,6 +467,8 @@ pub struct AcpHub {
     sessionDirs: Mutex<HashMap<String, String>>,
     /// 用户主动从左栏移除的 ACP 会话 ID（仅非机密索引，防止外部会话在下次刷新时重新出现）。
     hiddenSessions: Mutex<HashSet<String>>,
+    /// 工作流代开的子会话。
+    steps: StepSessions,
     /// 只读历史可读性探测缓存：`sessionId -> (updatedAt, hasReadableHistory)`。
     historyProbes: Mutex<HashMap<String, (String, bool)>>,
     /// 当前正在执行只读历史探测的会话；期间其 `session/update` 通知不写入 `sessions`、不向外广播。
@@ -526,6 +529,7 @@ impl AcpHub {
         };
         let sessionDirs = loadSessionDirs(&harnessDir, prefix);
         let hiddenSessions = loadHiddenSessions(&harnessDir, prefix);
+        let steps = StepSessions::load(&harnessDir, prefix);
         let launchArgs = vendor.previewArgs(&settings);
         let meta = RuntimeMeta {
             launchArgs,
@@ -545,6 +549,7 @@ impl AcpHub {
             liveOrder: Mutex::new(()),
             sessionDirs: Mutex::new(sessionDirs),
             hiddenSessions: Mutex::new(hiddenSessions),
+            steps,
             historyProbes: Mutex::new(HashMap::new()),
             probingSessions: Mutex::new(HashMap::new()),
             pendingPermissions: Mutex::new(HashMap::new()),
@@ -676,7 +681,7 @@ impl AcpHub {
 
     /// 为即将建立或载入的会话签发注入条目；设置关闭或宿主不可用时为空。
     fn injectFor(&self, cwd: &str, scope: SessionScope, tainted: bool) -> (Vec<Value>, Option<String>) {
-        let options = InjectOptions::new(&self.settings.lock(), scope, tainted);
+        let options = InjectOptions::new(&self.settings.lock(), self.features.sessions, scope, tainted);
         if options.isEmpty() {
             return (Vec::new(), None);
         }
@@ -710,8 +715,8 @@ impl AcpHub {
         Some(grant)
     }
 
-    /// 本会话是否读过远端不可信内容：收到过联调来信，或注入的工具包读过。
-    fn sessionTainted(&self, sessionId: &str) -> bool {
+    /// 本会话是否读过不可信内容：收到过联调来信，收下过这类会话的消息，或注入的工具包读过。
+    pub(super) fn sessionTainted(&self, sessionId: &str) -> bool {
         let Some((tainted, grant)) = self
             .sessions
             .lock()
@@ -722,6 +727,25 @@ impl AcpHub {
         };
         let injector = self.injector.lock().clone();
         tainted || matches!((grant, injector), (Some(grant), Some(injector)) if injector.tainted(&grant))
+    }
+
+    pub(super) fn taintSession(&self, sessionId: &str) {
+        let grant = self.sessions.lock().get_mut(sessionId).and_then(|state| {
+            state.tainted = true;
+            state.toolkitGrant.clone()
+        });
+        self.taintGrant(grant.as_deref());
+    }
+
+    fn taintGrant(&self, grantId: Option<&str>) {
+        if let (Some(grantId), Some(injector)) = (grantId, self.injector.lock().clone()) {
+            injector.taint(grantId);
+        }
+    }
+
+    pub(super) fn sessionByGrant(&self, grantId: &str) -> Option<String> {
+        let sessions = self.sessions.lock();
+        sessions.values().find(|state| state.toolkitGrant.as_deref() == Some(grantId)).map(|state| state.sessionId.clone())
     }
 
     pub(super) fn guardLetter(&self, sessionId: &str, guard: Weak<dyn LetterGuard>) -> Option<String> {
@@ -740,12 +764,43 @@ impl AcpHub {
         sessions.get(sessionId).map(|s| (s.running(), s.background)).unwrap_or_default()
     }
 
+    pub(super) fn turnStarted(&self, sessionId: &str) -> Option<i64> {
+        self.sessions.lock().get(sessionId)?.startedAtMs()
+    }
+
+    pub(super) fn vendorId(&self) -> AcpVendorId {
+        self.vendor.id()
+    }
+
     pub(super) fn features(&self) -> VendorFeatures {
         self.features
     }
 
+    pub(super) fn held(&self, sessionId: &str) -> bool {
+        self.sessions.lock().get(sessionId).is_some_and(|state| state.held.is_some())
+    }
+
+    pub(super) fn accessLevel(&self, sessionId: &str) -> Option<AccessLevel> {
+        let scope = self.sessions.lock().get(sessionId)?.scope;
+        if self.launchFull(scope) {
+            return Some(AccessLevel::Full);
+        }
+        let sessions = self.sessions.lock();
+        self.vendor.modeLevel(sessions.get(sessionId)?.nextMode())
+    }
+
+    /// 子会话能做什么，不是子会话时为空。
+    pub(super) fn stepAccess(&self, sessionId: &str) -> Option<StepAccess> {
+        let open = self.sessions.lock().get(sessionId).and_then(|state| state.scope.step);
+        open.or_else(|| self.steps.get(sessionId))
+    }
+
     pub(super) fn locate(&self, sessionId: &str) -> Option<(String, SessionScope)> {
         self.sessions.lock().get(sessionId).map(|s| (s.directory.clone(), s.scope))
+    }
+
+    pub(super) fn title(&self, sessionId: &str) -> Option<String> {
+        self.sessions.lock().get(sessionId).map(|s| s.title.clone())
     }
 
     pub(super) fn remoteLease(&self, sessionId: &str) -> Option<String> {
@@ -835,6 +890,7 @@ impl AcpHub {
             workspaceToolkit: settings.workspaceToolkit,
             browserToolkit: settings.browserToolkit,
             memoryToolkit: settings.memoryToolkit,
+            sessionToolkit: settings.sessionToolkit,
             fullAccess: settings.fullAccess,
             configuredPath: self.vendor.configuredPath(&settings).to_owned(),
             preset: (vendorId == AcpVendorId::Dsh && !settings.preset.is_empty())
@@ -931,6 +987,9 @@ impl AcpHub {
             if let Some(memoryToolkit) = patch.memoryToolkit {
                 cur.memoryToolkit = memoryToolkit;
             }
+            if let Some(sessionToolkit) = patch.sessionToolkit {
+                cur.sessionToolkit = sessionToolkit;
+            }
             if let Some(fullAccess) = patch.fullAccess {
                 cur.fullAccess = fullAccess;
             }
@@ -942,7 +1001,8 @@ impl AcpHub {
             let toolkitChanged = cur.remoteToolkit != before.remoteToolkit
                 || cur.workspaceToolkit != before.workspaceToolkit
                 || cur.browserToolkit != before.browserToolkit
-                || cur.memoryToolkit != before.memoryToolkit;
+                || cur.memoryToolkit != before.memoryToolkit
+                || cur.sessionToolkit != before.sessionToolkit;
             (restart, toolkitChanged)
         };
 
@@ -1869,10 +1929,8 @@ impl AcpHub {
 
     fn historyCandidates(&self, response: &Value, directory: &str) -> Vec<AcpSessionSummary> {
         let mut candidates = parseSessionList(response);
-        {
-            let hidden = self.hiddenSessions.lock();
-            candidates.retain(|item| !hidden.contains(&item.sessionId));
-        }
+        let hidden = self.unlisted();
+        candidates.retain(|item| !hidden.contains(&item.sessionId));
         let mut belongs = directoryMatcher(directory);
         candidates.retain(|item| {
             // 已登记的工程优先于 CLI 上报的 cwd。文件系统查询放在锁外。
@@ -1971,7 +2029,7 @@ impl AcpHub {
         }
         drop(ctrlGuard);
 
-        let hidden = self.hiddenSessions.lock().clone();
+        let hidden = self.unlisted();
         listed.retain(|id| !hidden.contains(id));
         // 仅锁内快照会话摘要，不复制消息，不在持锁时读取日志或规范化路径。
         let mut active: Vec<_> = self
@@ -2038,6 +2096,15 @@ impl AcpHub {
                 format!("{} 未返回 sessionId", self.vendor.id().asStr()),
             ));
         };
+        if let Some(access) = scope.step
+            && let Err(error) = self.steps.add(&sessionId, access)
+        {
+            self.revokeGrant(grant);
+            let _ = conn
+                .request("session/close", json!({ "sessionId": sessionId }), Some(Duration::from_secs(10)))
+                .await;
+            return Err(error);
+        }
         let (configOptions, legacyModes) = self.sessionOptions(&res);
         let tier = parseTierInfo(&res);
         let tierChanged = if tier.is_some() {
@@ -2068,6 +2135,8 @@ impl AcpHub {
         if self.vendor.id() == AcpVendorId::Dsh {
             state.modelPending = true;
             state.dsh = Some(DshState::default());
+            state.modelAlias = self.modelAlias(&conn);
+            state.alignModelValue();
         }
         state.tier = tier;
         state.toolkitGrant = grant;
@@ -2112,17 +2181,12 @@ impl AcpHub {
         if self.vendor.id() == AcpVendorId::Agy && knownDir.is_some() && !sameDirectory {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "该会话不属于当前工程"));
         }
-        let scope = request.scope;
+        let scope = request.scope.restored(self.stepAccess(&sessionId))?;
         // Science 会话换了权限：先记下，进程内能切换的内核在下面对齐预设，`agy` 则换到另一个进程重新载入。
         let rescoped = {
             let mut sessions = self.sessions.lock();
             match sessions.get_mut(&sessionId) {
-                Some(entry) if !entry.scope.sameSession(scope) => {
-                    return Err(AcpError::conflict(
-                        "ACP_SESSION_INVALID",
-                        "这个会话正在另一个产品里使用，请新建会话",
-                    ));
-                }
+                Some(entry) if !entry.scope.sameSession(scope) => return Err(elsewhere()),
                 Some(entry) if entry.scope != scope && !entry.running() => {
                     entry.scope = scope;
                     true
@@ -2272,6 +2336,7 @@ impl AcpHub {
             None
         };
 
+        let modelAlias = self.modelAlias(conn);
         // 准备接收 `session/load` 回放的历史通知（回放期间不向外广播增量）。
         // 重放前先记下内存里已有的非零消息时间，供 transcript 缺失或无法定位时回退补齐。
         let previousTurns = {
@@ -2295,6 +2360,7 @@ impl AcpHub {
             entry.background = false;
             entry.live.reset();
             entry.dsh = (self.vendor.id() == AcpVendorId::Dsh).then(DshState::default);
+            entry.modelAlias = modelAlias;
             entry.preset = entry.keptPreset();
             entry.replaying = !useResume && !fromLog;
             if entry.replaying {
@@ -2342,7 +2408,7 @@ impl AcpHub {
 
         let (configOptions, legacyModes) = self.sessionOptions(&res);
         let tier = parseTierInfo(&res);
-        let (replaced, needAgyTimes) = {
+        let (replaced, marked, needAgyTimes) = {
             let mut guard = self.sessions.lock();
             // 载入期间若已断连，迟到的成功回执也不能把会话重新标记为已就绪。
             let Some(entry) = guard.get_mut(sessionId).filter(|entry| entry.boundTo(conn)) else {
@@ -2365,21 +2431,24 @@ impl AcpHub {
             }
             let needAgyTimes = !self.bot && self.vendor.id() == AcpVendorId::Agy
                 && entry.messages.iter().any(|m| m.createdAt == 0);
-            // 重新载入后 agy 改用新注入的条目，旧授权吊销。
-            entry.tainted = tainted;
+            // 重新载入后 agy 改用新注入的条目，旧授权吊销。载入期间才被标记的，新授权也要补上。
+            let marked = grant.clone().filter(|_| entry.tainted && !tainted);
+            entry.tainted |= tainted;
             let replaced = std::mem::replace(&mut entry.toolkitGrant, grant);
             if !configOptions.is_empty() {
                 entry.configOptions = configOptions;
                 entry.legacyModes = legacyModes;
                 // 换了进程，旧进程合成的权限项作废，下面按新进程的上报重新合成。
                 entry.presetMode = false;
+                entry.alignModelValue();
             }
             entry.confirm = DshConfirm::Off;
             if tier.is_some() {
                 entry.tier = tier.clone();
             }
-            (replaced, needAgyTimes)
+            (replaced, marked, needAgyTimes)
         };
+        self.taintGrant(marked.as_deref());
         let metaChanged = {
             let mut meta = self.meta.lock();
             let changed = meta.authState != AcpAuthState::Authenticated;
@@ -2526,8 +2595,7 @@ impl AcpHub {
                         state.modelPending = false;
                     }
                     if isMode {
-                        let working = state.running() || state.background;
-                        state.scope.requireOwnerChoice(AskHold::engaged(state.held.as_ref(), working))?;
+                        state.scope.requireOwnerChoice(state.engaged())?;
                     }
                     (isMode, state.presetMode, state.held.is_some())
                 }
@@ -2556,9 +2624,28 @@ impl AcpHub {
         Ok(AcpSetConfigResponse { configOptions: state.configOptions.clone() })
     }
 
-    /// 投递远端来信前切到逐项确认并锁定，返回这封来信的凭据，结束后交给 [`Self::releaseAsk`]。不写进记住的模式。
-    /// 会话正忙、`agy` 开着完全访问（进程启动参数，改不了单个回合）或切不过去时报错，来信不投递。
-    pub(super) async fn holdAsk(self: &Arc<Self>, sessionId: &str) -> Result<Uuid, AcpError> {
+    /// 新开的子会话直接用这一档，不写进记住的预设。
+    pub(super) async fn setAccess(self: &Arc<Self>, sessionId: &str, level: AccessLevel) -> Result<(), AcpError> {
+        if self.vendor.id() != AcpVendorId::Dsh {
+            return Err(self.unsupported("指定权限档位"));
+        }
+        let loadLock = self.sessionLoadLocks.get(sessionId);
+        let _loadGuard = loadLock.lock().await;
+        let conn = self.sessionConnection(sessionId).await?;
+        if let Some(state) = self.sessions.lock().get(sessionId) {
+            state.scope.requireOwnerChoice(state.engaged())?;
+        }
+        let preset = match level {
+            AccessLevel::Ask => readOnlyPreset,
+            AccessLevel::Auto => workspacePreset,
+            AccessLevel::Full => fullAccessPreset,
+        };
+        self.applyPreset(&conn, sessionId, preset, DshConfirm::Off).await
+    }
+
+    /// 投递远端来信或其他会话的消息前，把权限降到 `confirm` 并锁定，返回这一封的凭据，结束后交给 [`Self::releaseAsk`]。
+    /// 不写进记住的模式。会话正忙、`agy` 开着完全访问（进程启动参数，改不了单个回合）或切不过去时报错，不投递。
+    pub(super) async fn hold(self: &Arc<Self>, sessionId: &str, confirm: Confirm) -> Result<Uuid, AcpError> {
         // 发送也要这把锁：切换期间主人发不出消息，来信不会撞上主人的回合。
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
@@ -2571,13 +2658,19 @@ impl AcpHub {
                 .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "会话不存在"))?;
             // 同一封来信可能投两次：前一次的回合还没开始时，后一次不能接过它的锁定。
             let arriving = state.held.as_ref().is_some_and(|hold| hold.arriving);
-            if arriving || state.running() || state.background {
+            if arriving || state.working() {
                 return Err(AcpError::conflict("ACP_TURN_RUNNING", "请等待当前回合结束"));
             }
             let Some(mode) = state.configOptions.iter().find(|o| isModeOption(o)) else {
-                return Err(AcpError::unavailable("ACP_CONFIG_FAILED", "这个会话暂时不能切到逐项确认，来信没有投递"));
+                return Err(AcpError::unavailable("ACP_CONFIG_FAILED", match confirm {
+                    Confirm::Letter => "这个会话暂时不能切到逐项确认，来信没有投递",
+                    _ => "这个会话暂时不能降低权限",
+                }));
             };
-            let hold = AskHold::next(state.held.as_ref(), &mode.currentValue);
+            let hold = AskHold::next(state.held.as_ref(), &mode.currentValue, confirm);
+            if confirm != Confirm::Letter && !self.restorable(&conn, &hold.previous) {
+                return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话用着自定义权限，临时降低后恢复不了"));
+            }
             (hold.clone(), state.held.replace(hold))
         };
         if let Err(error) = self.alignPermission(&conn, sessionId).await {
@@ -2593,7 +2686,7 @@ impl AcpHub {
         Ok(hold.letter)
     }
 
-    /// 来信引出的活动都停下后恢复原来的权限。还没停下或没恢复成功时报错，权限保持逐项确认，由调用方过会儿再试。
+    /// 来信或消息引出的活动都停下后恢复原来的权限。还没停下或没恢复成功时报错，权限保持锁定，由调用方过会儿再试。
     pub(super) async fn releaseAsk(self: &Arc<Self>, sessionId: &str, letter: Uuid) -> Result<(), AcpError> {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
@@ -2602,7 +2695,7 @@ impl AcpHub {
             let Some(state) = guard.get_mut(sessionId) else {
                 return Ok(());
             };
-            let working = state.running() || state.background;
+            let working = state.working();
             let Some(hold) = state.held.as_mut() else {
                 return Ok(());
             };
@@ -2610,9 +2703,12 @@ impl AcpHub {
                 return Err(AcpError::conflict("ACP_TURN_RUNNING", "请等待当前回合结束"));
             }
             let previous = hold.previous.clone();
-            // 连接已断的会话下次载入时重新对齐。
+            // 连接已断的会话下次载入时重新对齐。先把档位记回原来的，不然会把锁定时的当成它自己的。
             let Some(conn) = state.conn.clone().filter(|conn| state.loaded && !conn.isClosed()) else {
                 state.held = None;
+                if let Some(mode) = state.configOptions.iter_mut().find(|option| isModeOption(option)) {
+                    mode.currentValue = previous;
+                }
                 return Ok(());
             };
             (conn, previous)
@@ -2837,9 +2933,11 @@ impl AcpHub {
         let wanted = match fixed {
             // 完全访问由进程的启动参数决定。
             Some(Confirm::Full) => return Ok(()),
+            // 逐项确认时主人同意了还是能改文件，不能当只读用。
+            Some(Confirm::ReadOnly) => return Err(self.unsupported("只读会话")),
             Some(confirm) => {
                 // 投递时查过，主人可能刚刚才打开。
-                if confirm == Confirm::Letter {
+                if confirm != Confirm::Ask {
                     self.requireAsking()?;
                 }
                 agyAskMode.to_owned()
@@ -3044,6 +3142,12 @@ impl AcpHub {
             .map(|(ticket, _)| ticket.clone())
     }
 
+    /// 这个进程的会话怎么把旧的模型编号对回现在的条目；没有模型桥时为空。
+    fn modelAlias(&self, conn: &Arc<AcpConnection>) -> Option<ModelAlias> {
+        let (ticket, host) = (self.ticketForConn(conn)?, self.vendor.modelHost()?);
+        Some(Arc::new(move |route, modelId| host.currentModel(&ticket, route, modelId)))
+    }
+
     /// 记下某会话刚切到的预设并推给页面（插件的 `SessionPreset` 上报与这里的结果通常先后到达，重复的不再广播）。
     fn recordSessionPreset(&self, ticket: &str, sessionId: &str, preset: &str) {
         let view = {
@@ -3055,6 +3159,13 @@ impl AcpHub {
             entry.view()
         };
         self.pushRouterUpdates(&view, Some(sessionId), false);
+    }
+
+    /// 这个权限以后还切得回去。主人在 `dsh` 里直接改过沙箱时，插件报的名字不在预设表里。
+    fn restorable(&self, conn: &Arc<AcpConnection>, preset: &str) -> bool {
+        let routers = self.routers.lock();
+        let bound = routers.values().find(|entry| entry.conn.as_ref().is_some_and(|known| Arc::ptr_eq(known, conn)));
+        bound.and_then(|entry| entry.presets.as_ref()).is_none_or(|table| table.iter().any(|name| name == preset))
     }
 
     /// 等插件连上并报出预设表与本会话的当前预设。插件没加载 / 没有登记时立刻返回 `None`；超时则返回已有的快照。
@@ -3094,6 +3205,9 @@ impl AcpHub {
         let fixed = fixed.map(|confirm| match confirm {
             Confirm::Ask => (readOnlyPreset, DshConfirm::Commands),
             Confirm::Letter => (readOnlyPreset, DshConfirm::Every),
+            // 临时降权只做逐项确认这一档：更严，不会高于发起方。
+            Confirm::Peer(_) => (readOnlyPreset, DshConfirm::Held),
+            Confirm::ReadOnly => (readOnlyPreset, DshConfirm::ReadOnly),
             Confirm::Full => (fullAccessPreset, DshConfirm::Off),
         });
         if let Some((preset, confirm)) = fixed
@@ -3274,7 +3388,7 @@ impl AcpHub {
             Some(state) => {
                 if let Some(hold) = state.held.as_mut().filter(|hold| hold.arriving) {
                     if !request.exclusive {
-                        return Err(letterBusy());
+                        return Err(hold.busy());
                     }
                     hold.arriving = false;
                 }
@@ -3800,6 +3914,7 @@ impl AcpHub {
             tasks: state.tasks.clone(),
             goal: state.goal.clone(),
             retry: state.retry.clone(),
+            step: state.scope.step,
         })
     }
 
@@ -3824,6 +3939,13 @@ impl AcpHub {
             guard.clone()
         };
         let _ = saveSessionDirs(&self.harnessDir, self.vendor.id().filePrefix(), &snapshot);
+    }
+
+    /// 不列进左栏的会话：主人移除的，和工作流代开的。
+    fn unlisted(&self) -> HashSet<String> {
+        let mut ids = self.hiddenSessions.lock().clone();
+        ids.extend(self.steps.ids());
+        ids
     }
 
     fn hideSession(&self, sessionId: &str) {
@@ -3928,6 +4050,16 @@ impl AcpHub {
                     let _ = conn.respondResult(id, json!({ "outcome": { "outcome": "cancelled" } }));
                     return;
                 };
+                // 只读的子会话不问主人。选「拒绝」而不是取消，回合才能接着跑。
+                if self.stepAccess(&perm.sessionId) == Some(StepAccess::ReadOnly) {
+                    let refusal = perm.options.iter().find(|option| option.kind.starts_with("reject"));
+                    let outcome = refusal.map_or_else(
+                        || json!({ "outcome": "cancelled" }),
+                        |option| json!({ "outcome": "selected", "optionId": option.optionId }),
+                    );
+                    let _ = conn.respondResult(id, json!({ "outcome": outcome }));
+                    return;
+                }
                 // `dsh` 的授权请求只带 `toolCallId`，工具名与参数在先到的 `tool_call` 通知里：从会话里已有的工具调用补全。
                 if perm.title.is_empty()
                     && perm.toolName.is_empty()

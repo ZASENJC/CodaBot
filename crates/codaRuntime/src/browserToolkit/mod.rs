@@ -240,6 +240,14 @@ fn errorResult(text: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(text.into())])
 }
 
+pub(crate) fn browserTool() -> Tool {
+    let schema = match browserParameters() {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    Tool::new("browser", browserToolDescription, Arc::new(schema))
+}
+
 struct BrowserMcpSource {
     toolkit: Arc<BrowserToolkit>,
     grant: Arc<BrowserGrant>,
@@ -257,13 +265,8 @@ impl ToolSource for BrowserMcpSource {
             if !self.toolkit.isAvailable() {
                 return Ok(ListToolsResult::default());
             }
-            let schema = match browserParameters() {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
-            let tool = Tool::new("browser", browserToolDescription, Arc::new(schema));
             Ok(ListToolsResult {
-                tools: vec![tool],
+                tools: vec![browserTool()],
                 ..Default::default()
             })
         })

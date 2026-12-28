@@ -1,14 +1,23 @@
 <template>
   <article
     class="convMsg"
-    :class="msg.role"
-    :data-quote-role="msg.note ? undefined : msg.role"
+    :class="user.session ? undefined : msg.role"
+    :data-quote-role="msg.note || user.session ? undefined : msg.role"
     :data-quote-message-id="msg.note ? undefined : msg.id"
     :data-quote-skip="msg.note ? '1' : undefined">
     <!-- 分界、提示、打断（CC 会话记录） -->
     <div v-if="msg.note" class="convNote" :class="[msg.note.kind, msg.note.level]" role="note">
       <span class="convNoteText">{{ msg.note.text }}</span>
     </div>
+    <!-- 其他会话送来的消息、回复与提醒 -->
+    <letterDivider
+      v-else-if="user.session"
+      :head="user.session"
+      :text="user.text"
+      :open="state.openBlocks[msg.id]"
+      :directory="directory"
+      :remoteFiles="remoteFiles"
+      @toggle="toggle(state.openBlocks, msg.id)" />
     <template v-else-if="msg.role === 'user'">
       <div class="convUserBubble" :class="{ command: msg.command }">
         <div v-if="user.letter || user.continued || msg.attachments?.length" class="convAttachTags" data-quote-skip="1">
@@ -306,14 +315,34 @@
             :active="browserActive"
             :live="browserLive" />
 
-          <!-- 独立可见的工具卡（如生图占位动效） -->
+          <!-- 独立可见的工具卡（如生图占位动效）；旧宿主没有小块组件时，工作流也这样显示 -->
           <toolStep
-            v-else-if="block.kind === 'tool'"
+            v-else-if="block.kind === 'tool' || (block.kind === 'flowStart' && !trajectoryGraph)"
             :tool="block.tool"
             :directory="directory"
             :open="state.openBlocks[block.key]"
             @toggle="toggle(state.openBlocks, block.key)"
             @openImage="emit('openImage', $event)" />
+
+          <!-- 发给另一个会话的消息 -->
+          <sendRow
+            v-else-if="block.kind === 'send'"
+            :tool="block.tool"
+            :open="state.openBlocks[block.key]"
+            :live="turn === 'live'"
+            :directory="directory"
+            :remoteFiles="remoteFiles"
+            @toggle="toggle(state.openBlocks, block.key)" />
+
+          <!-- 开始工作流，与主会话之后的安排 -->
+          <flowCards v-else-if="block.kind === 'flowStart'" :tool="block.tool" :directory="directory" :remoteFiles="remoteFiles" />
+          <flowNextRow
+            v-else-if="block.kind === 'flowNext'"
+            :tool="block.tool"
+            :open="state.openBlocks[block.key]"
+            :directory="directory"
+            :remoteFiles="remoteFiles"
+            @toggle="toggle(state.openBlocks, block.key)" />
         </template>
       </div>
       <div v-if="hasAssistantActions" class="convMsgActions" data-quote-skip="1">
@@ -357,6 +386,10 @@
 import { computed, inject } from "vue";
 import { IconAlertCircle, IconArrowBackUp, IconAtom, IconChevronRight, IconCircleCheck, IconCopy, IconCornerDownRight, IconExternalLink, IconGitFork, IconHistory, IconMail, IconPaperclip, IconPencil, IconTrash } from "@tabler/icons-vue";
 import { useHost } from "../host";
+import flowCards from "../sessions/flowCards.vue";
+import flowNextRow from "../sessions/flowNextRow.vue";
+import letterDivider from "../sessions/letterDivider.vue";
+import sendRow from "../sessions/sendRow.vue";
 import letterBody from "./letterBody.vue";
 import noticeRow from "./noticeRow.vue";
 import planCard from "./planCard.vue";

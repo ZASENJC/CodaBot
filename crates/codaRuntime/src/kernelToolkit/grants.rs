@@ -1,5 +1,5 @@
 //! 随内核会话签发的内存态授权：令牌只经 stdio 桥的环境变量交付、不落盘，吊销或停服即失效。
-//! 工程记忆与论文工具包共用。
+//! 工程记忆、论文与会话工具包共用。
 use crate::{
     grantToken::{hashToken, newToken, sameHash},
     mcpServer::StdioEntry,
@@ -77,6 +77,11 @@ impl<T> Grants<T> {
             .values()
             .find(|grant| !grant.revoked.is_cancelled() && sameHash(&grant.tokenHash, &digest))
             .cloned()
+    }
+
+    #[cfg(feature = "harness")]
+    pub fn get(&self, id: &str) -> Option<Arc<Grant<T>>> {
+        self.items.lock().get(id).cloned()
     }
 
     pub fn revoke(&self, id: &str) {

@@ -41,8 +41,8 @@
           v-if="ocrMode === 'vision'"
           v-model="selectedVisionModel"
           class="visionSelect"
-          visionFirst
-          showVisionTag
+          size="small"
+          vision
           placeholder="选择视觉模型"
           ariaLabel="选择多模态 OCR 视觉模型" />
       </div>
@@ -302,7 +302,6 @@ import {
 } from "../../api";
 import { useScienceHost } from "../../host";
 import { literatureSourceOptions, type LiteratureSource } from "../../presets";
-import modelSelect from "../modelSelect.vue";
 
 const {
   availableModels,
@@ -310,7 +309,7 @@ const {
   selectDirectory,
   selectPdfFile,
   toast,
-  components: { actionButton, modalDialog, selectBox, selectOption, textInput },
+  components: { actionButton, modalDialog, modelSelect, selectBox, selectOption, textInput },
 } = useScienceHost();
 
 const visible = defineModel<boolean>({ default: false });

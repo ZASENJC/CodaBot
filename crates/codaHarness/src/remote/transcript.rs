@@ -800,7 +800,8 @@ pub(crate) async fn readSessionTitle(hub: &RemoteHub, hostId: &str, tr: &Transcr
         }
         Format::Claude => readClaudeTitle(hub, hostId, &tr.path).await,
         Format::Codex => {
-            let (_, _, data) = readTail(hub, hostId, &tr.path, 256 * 1024).await.ok()?;
+            // 标题是首条用户消息，从文件开头读：读末尾会随记录变长换成后面的消息
+            let (_, data) = readRaw(hub, hostId, &tr.path, 0, 256 * 1024).await.ok()?;
             let (entries, _) = super::transcriptView::mapChunkFor(Format::Codex, &data, 0, super::transcriptView::Limits::view, &mut super::convApi::ConvMeta::default());
             super::transcriptView::provisionalUserTitle(&entries)
         }

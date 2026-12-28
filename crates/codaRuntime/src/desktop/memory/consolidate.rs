@@ -123,18 +123,8 @@ async fn resolveConsolidationModelId(
     {
         return Ok(Some(lastId.to_owned()));
     }
-    if let Some(authority) = host.model()
-        && let Ok(res) = authority.account().listGatewayModels(None, false).await
-    {
-        let found = res
-            .modelIds
-            .into_iter()
-            .find(|id| !crate::model::isEmbedding(id));
-        if found.is_some() {
-            return Ok(found);
-        }
-    }
-    Ok(None)
+    // 账号目录里也有图片、视频和音乐模型，这里只取能对话的。
+    Ok(host.defaultOnlineAccountModelId().await.ok())
 }
 
 async fn openConsolidationModel(

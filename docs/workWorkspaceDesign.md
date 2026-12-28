@@ -46,7 +46,7 @@ W1 已对 Work 路由完成一次性破坏性更新，使产品概念、前端�
 | 画布工作台 | `/workspace` | **`/workbench`** | 原有本地媒体与节点画布工程（`.coda.json` + 单端独占租约 `Leases` + 文件面板 + Coda Bot 浮窗） |
 | 协作空间 | （新增） | **`/workspace` 及 `/workspace/:id?`** | 新增团队协作空间（TODO 文档便签、在线文档、运维知识库与审稿箱、用户调研文档/表格） |
 
-迁移时 `@coda/contracts/desktop` 的 `workbenchHostVersion` 由 `5` 升至 `6`（此后随宿主接口变化继续递增，现为 `9`），阻止旧签名包错配加载；`@coda/workbench` 不导入 `apps/*` 或其他模块包（见 [`packages/workbench/readme.md`](../packages/workbench/readme.md)），`/work` 首页唤起 Coda Bot 部署引导经 `WorkbenchHost.startCfDeployGuide` 由宿主转接。
+迁移时 `@coda/contracts/desktop` 的 `workbenchHostVersion` 由 `5` 升至 `6`（此后随宿主接口变化继续递增，现为 `10`），阻止旧签名包错配加载；`@coda/workbench` 不导入 `apps/*` 或其他模块包（见 [`packages/workbench/readme.md`](../packages/workbench/readme.md)），`/work` 首页唤起 Coda Bot 部署引导经 `WorkbenchHost.startCfDeployGuide` 由宿主转接。
 
 ### 2.2 与既有产品、线上 Web（M7）及三租户 SSO 的边界
 
@@ -121,7 +121,7 @@ flowchart TB
   - `crates/codaWork` 运行时依赖严格保持单向，仅允许依赖下层 `coda-contracts` 与 `coda-core`（构建期 `[build-dependencies]` 可依赖 `coda-bundler`），**严禁反向依赖 `coda-runtime`、`coda-host` 或 `coda-plugin-host`**；全部原生 HTTP 路由与 `ToolCatalog` 装配在 `crates/codaRuntime` 的 `work` Cargo feature 下组合挂载。
   - `crates/codaWork/build.rs` 及所有客户端 crate **严禁调用 `Command::new("bun")` 或任何外部 JS 运行时**。
   - 桌面端一键部署所需的**预编译单文件 `apps/workspace` Worker Bundle**，在构建期由纯 Rust **`crates/codaBundler`（基于 `oxc`）** 在内存直接转译打包 `apps/workspace/src/*.ts` 与内联静态公开页资源，保证在无 Bun、无 Node 环境下执行纯 Rust `cargo check / clippy / build --workspace --locked` 一次通过。
-  - `workbench` 签名包构建（`kind: "workbench"`、`workbenchHostVersion = 9`）与 C4 路由清单校验当前由 `apps/desktop/shell/scripts/packWorkbench.ts`（共用 `packModule.ts`）与 `packages/contracts/scripts/validateApiInventory.ts` 执行，R4 后收归 `crates/codaTask`（`cargo xtask pack-module` / `cargo xtask contracts`），不新增任何 Bun 构建脚本。
+  - `workbench` 签名包构建（`kind: "workbench"`、`workbenchHostVersion = 10`）与 C4 路由清单校验当前由 `apps/desktop/shell/scripts/packWorkbench.ts`（共用 `packModule.ts`）与 `packages/contracts/scripts/validateApiInventory.ts` 执行，R4 后收归 `crates/codaTask`（`cargo xtask pack-module` / `cargo xtask contracts`），不新增任何 Bun 构建脚本。
 
 ### 3.3 离线本地模式磁盘布局（`W-D1`、`W-D6`）
 

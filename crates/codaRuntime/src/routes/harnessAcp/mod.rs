@@ -32,6 +32,7 @@ use coda_local_kernel::acp::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
+use std::sync::Arc;
 
 const routeBase: &str = "/api/harness/acp";
 const maxBodyBytes: usize = 64 * 1024;
@@ -238,8 +239,11 @@ pub(super) async fn ownerPrompt(
     let turn = super::harnessRemote::ownerTurn(control, hub, vendor, sessionId);
     let response = hub.promptSession(sessionId, request).await.map_err(acpFail)?;
     #[cfg(feature = "harness")]
-    if let Some(turn) = turn {
-        turn.follow();
+    {
+        super::harnessSessions::ownerSpoke(control, &super::harnessSessions::kernelKey(vendor, sessionId));
+        if let Some(turn) = turn {
+            turn.follow();
+        }
     }
     Ok(response)
 }
@@ -275,7 +279,7 @@ fn vendorFromQuery(parts: &Parts) -> Result<AcpVendorId, Fail> {
 
 pub(super) async fn handle(
     op: Op,
-    control: &Control,
+    control: &Arc<Control>,
     caller: &Caller,
     parts: &Parts,
     body: Body,
@@ -333,8 +337,14 @@ pub(super) async fn handle(
         Op::SessionsClose => {
             let req: AcpCloseSessionRequest = required(op, parts, body).await?;
             #[cfg(feature = "harness")]
-            control.harnessRelay.reclaim(&super::harnessRelay::kernelKey(vendorFromQuery(parts)?, &req.sessionId));
+            let vendor = vendorFromQuery(parts)?;
+            #[cfg(feature = "harness")]
+            let key = super::harnessSessions::kernelKey(vendor, &req.sessionId);
+            #[cfg(feature = "harness")]
+            control.harnessRelay.reclaim(&super::harnessRelay::kernelKey(vendor, &req.sessionId));
             hub.closeSession(req).await.map_err(acpFail)?;
+            #[cfg(feature = "harness")]
+            super::harnessSessions::forget(control, &key);
             ok()
         }
         Op::SessionConfig => {
@@ -349,6 +359,8 @@ pub(super) async fn handle(
         }
         Op::SessionCancel => {
             let sid = sessionIdFromParts(parts)?;
+            #[cfg(feature = "harness")]
+            super::harnessSessions::ownerStopped(control, &super::harnessSessions::kernelKey(vendorFromQuery(parts)?, &sid));
             hub.cancelSession(&sid).await.map_err(acpFail)?;
             ok()
         }

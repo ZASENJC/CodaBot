@@ -1,7 +1,9 @@
+import { splitModelId } from "./customModel";
 import type { AcpConfigChoice, AcpConfigOption, AcpRouterRoute, AcpRouterStatus, AcpVendor } from "./harnessAcp";
+import { createModelNamer, offlineModelHint, type CatalogEntry, type ModelName } from "./modelCatalog";
 
-// 外部内核模型列表的纯逻辑，Harness 与 Science 共用：把后端展平的模型选项按来源分区、判断 Coda 分区能不能用，
-// 取真实模型 ID 给图标。
+// 外部内核模型列表的纯逻辑，Harness 与 Science 共用：把后端展平的模型选项按来源和分组分区、判断 Coda 分区能不能用，
+// 取真实模型 ID 给图标，以及选中后怎么写。分组与命名的规则在 `modelCatalog.ts`。
 
 /** `dsh` 的模型选项值是 JSON 编码的 `["路由","模型"]`：显示与取图标时才拆开，发回后端一律用原值。 */
 export function parseModelValue(value: string): { route: string; model: string } | null {
@@ -17,10 +19,9 @@ export function parseModelValue(value: string): { route: string; model: string }
   return null;
 }
 
-/** 给 `modelIcon` 用的真实模型 ID：去掉路由，自定义模型 `custom:<供应商>:<模型>` 也去掉前缀。 */
+/** 给 `modelIcon` 用的真实模型 ID：去掉路由、自定义供应商前缀和分组后缀。 */
 export function modelIconName(value: string): string {
-  const model = parseModelValue(value)?.model ?? value;
-  return /^custom:[^:]+:(.+)$/.exec(model)?.[1] ?? model;
+  return splitModelId(parseModelValue(value)?.model ?? value).modelId;
 }
 
 export const isModelOption = (option: AcpConfigOption) => option.id === "model" || option.category === "model";
@@ -50,8 +51,9 @@ export type ModelRow = {
 };
 export type ModelSection = {
   key: string;
+  /** 来源：Coda 账号模型、Coda 自定义模型、内核自带。同一来源的几个分区共用一个标题。 */
   title: string;
-  /** 自带模型：`dsh` 给的分组名。 */
+  /** 来源下面的分组：站点分组、自定义供应商或内核自己的分组。没有分组信息时为空。 */
   caption?: string;
   /** Coda 分区不可用时的原因；分区置灰。 */
   block?: ModelBlock;
@@ -85,9 +87,18 @@ export function routeBlock(route: AcpRouterRoute | undefined): ModelBlock | null
 // 新会话据此换默认模型，规则在宿主的 `mapper.rs`（`usableModel`），两处保持一致。
 const unverifiedOwnGroup = "deepseek-official";
 
+const isCodaRoute = (group: string | undefined): group is keyof typeof codaRouteTitles => group === "coda" || group === "coda-custom";
+/** 网关没给分组信息时后端填的占位名，不当分组显示。 */
+const unnamedGroup = "站点模型";
+/** 选项所在的分组。Coda 的两条路由把站点分组或供应商名放在 `description`，内核自带的用自己的分组名。 */
+export function choiceGroup({ group, groupName, description }: AcpConfigChoice): string {
+  if (!isCodaRoute(group)) return groupName || group || "";
+  return description === unnamedGroup ? "" : description ?? "";
+}
+
 /**
- * 按来源分区：注册成功的 `coda` / `coda-custom` 路由归「Coda 账号模型」「Coda 自定义模型」（不可用时置灰并写原因），
- * 其余（含撞名后用户自己的同名路由）归「DeepSeek Harness 自带」，按 `dsh` 给的分组名再分。
+ * 按来源分区，来源里再按分组分：注册成功的 `coda` / `coda-custom` 路由归「Coda 账号模型」「Coda 自定义模型」（不可用时置灰并写原因），
+ * 其余（含撞名后用户自己的同名路由）归「DeepSeek Harness 自带」。
  * 没有路由插件状态（`router` 为空）时只有自带分区。
  */
 export function groupModelChoices(
@@ -109,14 +120,17 @@ export function groupModelChoices(
       const choices = usable ? option.options.filter(choice => choice.group === id) : [];
       // 目录里没有、但保留的所选模型：选项数比路由上报的模型数多，多出来的就是它。
       const hasExtra = usable && route ? choices.length > route.models : false;
-      for (const choice of choices) claimed.add(choice);
-      if (!block && !choices.length) continue;
-      sections.push({
-        key: id,
-        title: codaRouteTitles[id],
-        block: block ?? undefined,
-        rows: choices.map(choice => ({ choice, stale: hasExtra && choice.value === option.currentValue })),
-      });
+      const title = codaRouteTitles[id];
+      const parts = new Map<string, ModelSection>();
+      for (const choice of choices) {
+        claimed.add(choice);
+        const caption = choiceGroup(choice);
+        const part = parts.get(caption) ?? { key: `${id}:${caption}`, title, caption: caption || undefined, block: block ?? undefined, rows: [] };
+        part.rows.push({ choice, stale: hasExtra && choice.value === option.currentValue });
+        parts.set(caption, part);
+      }
+      if (parts.size) sections.push(...parts.values());
+      else if (block) sections.push({ key: id, title, block, rows: [] });
     }
   }
   const own = new Map<string, ModelSection>();
@@ -125,7 +139,9 @@ export function groupModelChoices(
     const group = choice.group ?? "";
     let section = own.get(group);
     if (!section) {
-      section = { key: `own:${group}`, title: ownTitle, caption: choice.groupName || choice.group || undefined, rows: [] };
+      const caption = choiceGroup(choice);
+      // 分组名就是内核名时，来源标题已经写了。
+      section = { key: `own:${group}`, title: ownTitle, caption: ownTitle === `${caption} 自带` ? undefined : caption || undefined, rows: [] };
       own.set(group, section);
     }
     section.rows.push({ choice, stale: false });
@@ -151,6 +167,44 @@ export function groupModelChoices(
   }
   sections.push(...own.values());
   return sections;
+}
+
+/** 所选模型为什么不能用：`gone` 是已不在目录里，否则是它的来源暂时用不了（没登录、取不到目录）。能用时为空。 */
+export function chosenModelIssue({ currentValue }: Pick<AcpConfigOption, "currentValue">, sections: readonly ModelSection[]) {
+  const section = sections.find(({ rows }) => rows.some(({ choice, stale }) => stale && choice.value === currentValue));
+  return section && { gone: !section.block, reason: section.block?.reason ?? offlineModelHint };
+}
+
+/** 选中后怎么写模型名：列表里有同名的才补分组。`value` 不在列表里时按编号推出名称。 */
+export function createChoiceNamer({ options }: Pick<AcpConfigOption, "options">): (value: string) => ModelName {
+  const codaGroups = new Set(options.filter(({ group }) => isCodaRoute(group)).map(choiceGroup));
+  const entries = options.map((choice): CatalogEntry => {
+    const own = !isCodaRoute(choice.group);
+    const group = choiceGroup(choice);
+    return {
+      id: choice.value,
+      label: choice.name,
+      upstreamModelId: modelIconName(choice.value),
+      // 内核自带的分组可能和站点分组重名（如都叫 Codex），注明是自带的。
+      category: own && codaGroups.has(group) ? `${group}（自带）` : group || (isCodaRoute(choice.group) ? codaRouteTitles[choice.group] : undefined),
+      customProviderId: choice.group === "coda-custom" ? group || choice.group : undefined,
+    };
+  });
+  const known = new Set(options.map(({ value }) => value));
+  const nameOf = createModelNamer(entries);
+  return value => nameOf(known.has(value) ? value : parseModelValue(value)?.model ?? value);
+}
+export const choiceName = (option: Pick<AcpConfigOption, "options">, value: string) => createChoiceNamer(option)(value);
+
+/** 记住的选项值对回列表里现在的那一项：用户在站点换了默认分组后，同一条模型的编号会变，按模型和分组找。 */
+export function findModelChoice({ options }: Pick<AcpConfigOption, "options">, value: string): AcpConfigChoice | undefined {
+  const exact = options.find(choice => choice.value === value);
+  const saved = parseModelValue(value);
+  if (exact || saved?.route !== "coda") return exact;
+  const { modelId, group } = splitModelId(saved.model);
+  if (modelId === saved.model) return undefined;
+  const primary = options.find(choice => choice.group === "coda" && parseModelValue(choice.value)?.model === modelId);
+  return primary && (!group || choiceGroup(primary) === group) ? primary : undefined;
 }
 
 /** 有没有能选的模型：自带分区的模型，或可用 Coda 分区里不算「已不在目录」的模型（只因当前所选被塞进来的不算）。 */

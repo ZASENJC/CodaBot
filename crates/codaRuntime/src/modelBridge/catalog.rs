@@ -3,6 +3,7 @@
 
 use super::{failure::Failure, inputs::cloudSite};
 use crate::model::{ModelAuthority, isEmbedding};
+use coda_core::modelId::{ModelEntry, resolveModelEntry};
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -51,11 +52,17 @@ impl Computed {
         if self.summary.iter().any(unread) {
             return Failure { cause: Some("CATALOG_UNAVAILABLE".to_owned()), ..Failure::account() };
         }
-        Failure { cause: Some("CATALOG_ABSENT".to_owned()), ..Failure::unsupported("所选模型不在当前 Coda 模型目录里，请重新选择") }
+        Failure { cause: Some("CATALOG_ABSENT".to_owned()), ..Failure::unsupported("模型已下线，请重选") }
     }
 
     fn models(&self, route: &str) -> Vec<Value> {
         self.routes[route]["models"].as_array().cloned().unwrap_or_default()
+    }
+
+    /// 这个编号现在对应目录里的哪一条：用户在站点换了默认分组后，会话里记着的旧编号要对回来。不在目录里时为空。
+    pub fn currentId(&self, route: &str, modelId: &str) -> Option<&str> {
+        let models = self.routes[route]["models"].as_array()?;
+        resolveModelEntry(modelId, models, |item| ModelEntry::of(item["id"].as_str().unwrap_or_default(), item))?["id"].as_str()
     }
 }
 
@@ -122,6 +129,12 @@ fn modelJson(item: &Value, id: &str, custom: bool) -> Value {
     }
     if let Some(label) = item["providerLabel"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         model["description"] = json!(label);
+    }
+    // 只用来对回旧编号，内核不看。
+    for key in ["upstreamModelId", "group", "isPrimary"] {
+        if !item[key].is_null() {
+            model[key] = item[key].clone();
+        }
     }
     model
 }

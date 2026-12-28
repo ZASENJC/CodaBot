@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from "vue";
-import { findEffortOption, findModelOption, groupModelChoices, hasUsableModel } from "@coda/contracts/acpModels";
+import { findEffortOption, findModelChoice, findModelOption, groupModelChoices, hasUsableModel } from "@coda/contracts/acpModels";
 import type { AcpConfigOption, AcpVendor } from "@coda/contracts/harnessAcp";
 import { scienceApi, scienceErrorCode, scienceErrorMessage, type ScienceChatKernel } from "../../api";
 import { useScienceHost } from "../../host";
@@ -163,9 +163,10 @@ export function useChatKernel(source: {
   async function applyRemembered(current: ScienceChatKernel, turn: number) {
     if (!current.fresh) return current;
     const remembered = readChoice(source.directory(), current.kernel);
-    for (const [find, value] of [[findModelOption, remembered.model], [findEffortOption, remembered.effort]] as const) {
+    for (const [find, saved] of [[findModelOption, remembered.model], [findEffortOption, remembered.effort]] as const) {
       const option = find(current.options);
-      if (!option || value === undefined || value === option.currentValue || !option.options.some(choice => choice.value === value)) continue;
+      const value = option && saved ? findModelChoice(option, saved)?.value : undefined;
+      if (!option || value === undefined || value === option.currentValue) continue;
       const next = await scienceApi.setChatOption({ ...target(current.kernel), optionId: option.id, value }).catch(() => undefined);
       if (turn !== seq) return current;
       if (next) current = next;

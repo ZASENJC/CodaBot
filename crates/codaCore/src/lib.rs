@@ -17,6 +17,7 @@ pub(crate) mod lanTls {
 pub mod lease;
 #[cfg(feature = "model")]
 pub mod model;
+pub mod modelId;
 #[cfg(any(feature = "offlineProviders", feature = "desktopAccount"))]
 pub mod modelProxy;
 #[cfg(feature = "offlineProviders")]

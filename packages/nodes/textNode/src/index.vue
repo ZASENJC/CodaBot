@@ -54,7 +54,7 @@
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { ElAlert, ElButton, ElCard, ElDialog, ElMessage, ElMessageBox } from "element-plus";
 import { IconEdit, IconFileText, IconSparkles, IconArrowUp } from "@tabler/icons-vue";
-import { nodeSkeleton, nodeTools, useNode, z, type NodeAiModel, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeAiModel, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
@@ -96,7 +96,7 @@ const model = computed({ get: () => data.value.model ?? "", set: (value: string)
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const generating = ref(false);
-const selectedModel = computed(() => models.value.find(item => item.modelId === readNodeModelId(model.value)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(model.value), models.value));
 const textReady = ref(false);
 const textReloading = ref(false);
 const textPath = `assets/${node.id}/content.md`;
@@ -230,7 +230,7 @@ async function generateText() {
     const references = refList.value
       .filter(item => item.value !== undefined && (item.dataType === "STRING" || item.dataType === "IMAGE" || item.dataType === "VIDEO" || item.dataType === "FILE"))
       .map(item => item.dataType === "STRING" ? { dataType: item.dataType, value: item.value } : { dataType: item.dataType, value: { ...item.value } });
-    const input = { modelId: choice.modelId, prompt: prompt.value.trim(), references };
+    const input = { modelId: readNodeModelId(model.value), prompt: prompt.value.trim(), references };
     const directory = references.some(item => item.dataType !== "STRING") ? (await textFiles.list()).directory : undefined;
     const result = await ai.generate({
       ...input,

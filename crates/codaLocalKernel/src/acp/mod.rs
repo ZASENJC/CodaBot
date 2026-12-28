@@ -32,13 +32,13 @@ pub use hub::{AcpHub, AcpPulseSnapshot};
 pub use inject::{BrowserActivitySink, InjectOptions, InjectedServer, LetterGuard, McpInjector};
 pub use stream::AcpEventStream;
 pub use vendor::{
-    AcpVendor, AcpVendorId, BoxFuture, LaunchSpec, VendorFeatures, VendorProbe, clientName,
-    setClientName,
+    AcpVendor, AcpVendorId, BoxFuture, LaunchSpec, SessionFeatures, VendorFeatures, VendorProbe,
+    clientName, setClientName,
 };
 
 use crate::{
     action::{KernelAction, KernelActionResult},
-    scope::SessionScope,
+    scope::{AccessLevel, Confirm, SessionScope, StepAccess},
 };
 
 /// 统一的外部内核中枢枚举：供 `coda-runtime` 路由、停服清理与脉搏汇总透明分派至 `AcpHub`（`agy` / `dsh`）或 `CodexHub`（`codex`）。
@@ -65,6 +65,29 @@ impl KernelHub {
         }
     }
 
+    /// 已打开会话现在的标题；没有打开时为空。
+    pub fn title(&self, sessionId: &str) -> Option<String> {
+        match self {
+            Self::Acp(h) => h.title(sessionId),
+            Self::Codex(h) => h.title(sessionId),
+        }
+    }
+
+    /// 应用重启后要用哪个编号找回这个会话，和现在一样时为空。Codex 新建的会话在本次启动里用草稿编号，之后只认线程 ID。
+    pub fn lastingId(&self, sessionId: &str) -> Option<String> {
+        match self {
+            Self::Acp(_) => None,
+            Self::Codex(h) => h.lastingId(sessionId),
+        }
+    }
+
+    pub fn vendorId(&self) -> AcpVendorId {
+        match self {
+            Self::Acp(h) => h.vendorId(),
+            Self::Codex(_) => AcpVendorId::Codex,
+        }
+    }
+
     /// 这个内核做得到什么；不探测、不启动内核。
     pub fn features(&self) -> VendorFeatures {
         match self {
@@ -78,6 +101,14 @@ impl KernelHub {
         match self {
             Self::Acp(h) => h.activity(sessionId),
             Self::Codex(h) => h.activity(sessionId),
+        }
+    }
+
+    /// 正在跑的那一轮是什么时候开始的，用来分清是不是同一轮；没有在跑时为空。
+    pub fn turnStarted(&self, sessionId: &str) -> Option<i64> {
+        match self {
+            Self::Acp(h) => h.turnStarted(sessionId),
+            Self::Codex(h) => h.turnStarted(sessionId),
         }
     }
 
@@ -98,19 +129,104 @@ impl KernelHub {
         }
     }
 
-    /// 投递远端来信前切到逐项确认并锁定，返回这封来信的凭据，之后用 [`Self::releaseAsk`] 恢复。会话正忙或切不过去就报错。
-    pub async fn holdAsk(&self, sessionId: &str) -> Result<uuid::Uuid, AcpError> {
+    /// 组合授权属于哪个会话。
+    pub fn sessionByGrant(&self, grantId: &str) -> Option<String> {
         match self {
-            Self::Acp(h) => h.holdAsk(sessionId).await,
-            Self::Codex(h) => h.holdAsk(sessionId).await,
+            Self::Acp(h) => h.sessionByGrant(grantId),
+            Self::Codex(h) => h.sessionByGrant(grantId),
         }
     }
 
-    /// 恢复来信之前的权限。来信引出的活动还没停下，或没恢复成功时报错，权限保持逐项确认，过会儿再调用。
+    /// 会话读过不可信内容：收到过远端来信，收下过这类会话的消息，或用工具包读过。
+    pub fn sessionTainted(&self, sessionId: &str) -> bool {
+        match self {
+            Self::Acp(h) => h.sessionTainted(sessionId),
+            Self::Codex(h) => h.sessionTainted(sessionId),
+        }
+    }
+
+    /// 把会话和它的工具包授权标记为读过不可信内容，换了授权也保留。
+    pub fn taintSession(&self, sessionId: &str) {
+        match self {
+            Self::Acp(h) => h.taintSession(sessionId),
+            Self::Codex(h) => h.taintSession(sessionId),
+        }
+    }
+
+    /// 会话现在实际生效的权限档位，处理来信或其他会话的消息期间是降低后的那一档。那一轮已经结束、只等恢复时按恢复后的算：
+    /// 接着开始的回合不能指望它还没恢复。会话没打开，或用着认不出的自定义权限时为空：作为发起方按逐项确认，作为收件方要先降权。
+    pub fn accessLevel(&self, sessionId: &str) -> Option<AccessLevel> {
+        match self {
+            Self::Acp(h) => h.accessLevel(sessionId),
+            Self::Codex(h) => h.accessLevel(sessionId),
+        }
+    }
+
+    /// 会话正锁着权限处理远端来信或其他会话的消息，或刚处理完、权限还没恢复。
+    pub fn held(&self, sessionId: &str) -> bool {
+        match self {
+            Self::Acp(h) => h.held(sessionId),
+            Self::Codex(h) => h.held(sessionId),
+        }
+    }
+
+    /// 投递远端来信前切到逐项确认并锁定，返回这封来信的凭据，之后用 [`Self::releaseAsk`] 恢复。会话正忙或切不过去就报错。
+    pub async fn holdAsk(&self, sessionId: &str) -> Result<uuid::Uuid, AcpError> {
+        self.hold(sessionId, Confirm::Letter).await
+    }
+
+    /// 处理其他会话的消息前，把会话降到不高于 `level` 的最高一档并锁定，返回凭据，之后用 [`Self::releaseAsk`] 恢复。
+    /// 会话正忙时报 `ACP_TURN_RUNNING`；内核不能临时降权、现在降不下来或切不过去时报其他错误，会话保持原样。
+    pub async fn holdAt(&self, sessionId: &str, level: AccessLevel) -> Result<uuid::Uuid, AcpError> {
+        // 没有比完全访问更高的档位，不用降，也就没有要恢复的。
+        if level == AccessLevel::Full {
+            return Ok(uuid::Uuid::new_v4());
+        }
+        if !self.features().sessions.lower {
+            let name = self.vendorId().displayName();
+            return Err(AcpError::conflict("ACP_PERMISSION_FIXED", format!("{name} 不能临时降低权限")));
+        }
+        self.hold(sessionId, Confirm::Peer(level)).await
+    }
+
+    async fn hold(&self, sessionId: &str, confirm: Confirm) -> Result<uuid::Uuid, AcpError> {
+        // 只读的子会话换成逐项确认反而是放宽，也就处理不了要逐项确认的消息。
+        if self.stepAccess(sessionId) == Some(StepAccess::ReadOnly) {
+            return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话由工作流设为只读"));
+        }
+        match self {
+            Self::Acp(h) => h.hold(sessionId, confirm).await,
+            Self::Codex(h) => h.hold(sessionId, confirm).await,
+        }
+    }
+
+    /// 恢复锁定之前的权限。来信或消息引出的活动还没停下，或没恢复成功时报错，权限保持锁定的那一档，过会儿再调用。
     pub async fn releaseAsk(&self, sessionId: &str, letter: uuid::Uuid) -> Result<(), AcpError> {
         match self {
             Self::Acp(h) => h.releaseAsk(sessionId, letter).await,
             Self::Codex(h) => h.releaseAsk(sessionId, letter).await,
+        }
+    }
+
+    /// 新开的子会话直接用 `level` 这一档，不改主人记住的选择。还没开始回合时调用。
+    /// `like` 是同一内核的主会话现在的模式：主人能选、又正好属于这一档时照用，否则用这一档的默认模式。
+    pub async fn setAccess(&self, sessionId: &str, level: AccessLevel, like: Option<&str>) -> Result<(), AcpError> {
+        match self {
+            // `dsh` 每一档只有一个认得出的模式，照用和默认是同一个。
+            Self::Acp(h) => h.setAccess(sessionId, level).await,
+            Self::Codex(h) => h.setAccess(sessionId, level, like).await,
+        }
+    }
+
+    /// 这个会话是工作流代开的。会话没打开时也认得。
+    pub fn isStep(&self, sessionId: &str) -> bool {
+        self.stepAccess(sessionId).is_some()
+    }
+
+    fn stepAccess(&self, sessionId: &str) -> Option<StepAccess> {
+        match self {
+            Self::Acp(h) => h.stepAccess(sessionId),
+            Self::Codex(h) => h.stepAccess(sessionId),
         }
     }
 

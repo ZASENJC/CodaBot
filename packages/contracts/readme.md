@@ -23,16 +23,18 @@
 | `@coda/contracts/clientPolicy` | [src/clientPolicy.ts](./src/clientPolicy.ts) | 多端共用数据类型与可信接力操作权限分级 |
 | `@coda/contracts/clientApi` | [src/clientApi.ts](./src/clientApi.ts) | 从 C4 的 client 登记生成的接口清单，和 Swift、Rust 一同输出 |
 | `@coda/contracts/harnessRelay` | [src/harnessRelay.ts](./src/harnessRelay.ts) | 可信设备申请、批准、撤销与会话收回的管理视图及接力事件。仅限原生设备，详见[立项设计](../../docs/iosNativeDesign.md) |
-| `@coda/contracts/harnessAcp` | [src/harnessAcp.ts](./src/harnessAcp.ts) | 本机外部内核（`/api/harness/acp/*`，按供应商 `agy` / `dsh` / `codex`，请求带查询参数 `vendor`，含 `dsh` 与 Codex 共用的内核操作 `KernelAction`、目标 / 任务 / 重试事件、计划与提示片段、Codex 写入占用标记 `codexWriterBusy`、桌面权限范围 `forNewSessions` 与 Harness 内核标识）前后端共用契约，模型、思考强度与模型桥状态的类型也供 Science 单聊使用 |
-| `@coda/contracts/acpModels` | [src/acpModels.ts](./src/acpModels.ts) | 外部内核模型列表的纯函数：按来源分区、判断 Coda 分区能不能用、找出模型与思考强度选项，Harness 与 Science 共用 |
+| `@coda/contracts/harnessAcp` | [src/harnessAcp.ts](./src/harnessAcp.ts) | 本机外部内核（`/api/harness/acp/*`，按供应商 `agy` / `dsh` / `codex`，请求带查询参数 `vendor`，含 `dsh` 与 Codex 共用的内核操作 `KernelAction`、目标 / 任务 / 重试事件、计划与提示片段、Codex 写入占用标记 `codexWriterBusy`、桌面权限范围 `forNewSessions`、工作流子会话标记 `step` 与 Harness 内核标识）前后端共用契约，模型、思考强度与模型桥状态的类型也供 Science 单聊使用 |
+| `@coda/contracts/acpModels` | [src/acpModels.ts](./src/acpModels.ts) | 外部内核模型列表的纯函数：按来源分区、判断分区和所选模型能不能用、找出模型与思考强度选项、把记住的选择对回现在的条目，Harness 与 Science 共用 |
 | `@coda/contracts/harnessKernels` | [src/harnessKernels.ts](./src/harnessKernels.ts) | 本机内核管理（`/api/harness/kernels*`）前后端共用契约、内核名称 `kernelLabels` 与显示、默认、上次使用的偏好 `HarnessKernelPrefs` |
-| `@coda/contracts/harnessRemote` | [src/harnessRemote.ts](./src/harnessRemote.ts) | Coda Harness 远程 VPS（`/api/harness/remote/*`）前后端共用契约，含远程工具包外部授权卡（`toolkit.approval` / `toolkit.approvalResolved` 事件、`/toolkit/approvals`）与对外 MCP 授权（`/toolkit/grants`） |
+| `@coda/contracts/harnessRemote` | [src/harnessRemote.ts](./src/harnessRemote.ts) | Coda Harness 远程 VPS（`/api/harness/remote/*`）前后端共用契约，含远程工具包外部授权卡（`toolkit.approval` / `toolkit.approvalResolved` 事件、`/toolkit/approvals`）与对外 MCP 授权（`/toolkit/grants`），会话来往与工作流的变化也经它的事件流通知（`sessions.changed`） |
+| `@coda/contracts/harnessSessions` | [src/harnessSessions.ts](./src/harnessSessions.ts) | Harness 会话互通（`/api/harness/sessions/*`，工具包 `coda-sessions`）前后端共用契约：来往的双方、消息与状态，工作流与它的步骤 |
 | `@coda/contracts/news` | [src/news.ts](./src/news.ts) | Coda News（`/api/news/*`）前后端共用契约：频道/早晚报/快讯条目/正文清洗/三口吻流式锐评/OPML 与 4 源 Agent 脉搏快照 |
 | `@coda/contracts/projectManifest` | [src/projectManifest.ts](./src/projectManifest.ts) | 工程清单类型、严格解析和素材路径生成 |
 | `@coda/contracts/nodeMenu` | [src/nodeMenu.ts](./src/nodeMenu.ts) | 节点菜单的归一化、解析、过滤和序列化 |
 | `@coda/contracts/modelReasoning` | [src/modelReasoning.ts](./src/modelReasoning.ts) | 模型思考等级、类型与中文档位名 `thinkingLevelLabels` |
 | `@coda/contracts/modelData` | [src/modelData.ts](./src/modelData.ts) | 内置聊天模型元数据表 `modelGroups`（真相源位于 [data/models.json](./data/models.json)，TS 与 `crates/codaRuntime/build.rs` 双端共读） |
-| `@coda/contracts/customModel` | [src/customModel.ts](./src/customModel.ts) | 自定义供应商模型标识的生成、解析与展示 |
+| `@coda/contracts/customModel` | [src/customModel.ts](./src/customModel.ts) | 模型条目编号的生成与拆解：自定义供应商前缀、网关的分组后缀、旧版 UUID 后缀，以及目录里查不到名称时的写法 |
+| `@coda/contracts/modelCatalog` | [src/modelCatalog.ts](./src/modelCatalog.ts) | 模型目录的分组、命名、旧编号对回条目与倍率文字，所有选择模型的地方共用，规则见[设计规范](../../docs/designSystem.md#1114-模型选择d75) |
 | `@coda/contracts/documentFormats` | [src/documentFormats.ts](./src/documentFormats.ts) | 文档和文本格式、MIME 类型识别与文本解码 |
 | `@coda/contracts/agent/toolCalls` | [src/agent/toolCalls.ts](./src/agent/toolCalls.ts) | 工作台调用、提问卡片、工具调用状态与工具执行结果的共享类型 |
 | `@coda/contracts/canvas` | [src/canvas.ts](./src/canvas.ts) | 工作台画布上下文、节点工具接口与画布操作 Zod Schema（`canvasSchemas`、`canvasOperations`） |

@@ -172,6 +172,9 @@ export type WorkbenchHost = {
     categoryOrder?: number;
     group?: string;
     vendor?: string;
+    customProviderId?: string;
+    isPrimary?: boolean;
+    upstreamModelId?: string;
   }[]>>;
   effectiveCloudSite: NodeAiHost["siteId"];
   prepareCloudProject(directory: string): Promise<{ siteId: ReturnType<NodeAiHost["siteId"]>; manifest: ProjectManifest }>;
@@ -243,6 +246,8 @@ export type WorkbenchHost = {
     actionButton: Component;
     dropdownMenu: Component;
     dropdownItem: Component;
+    // 表单里选 Coda 模型，与各处设置同一份：`v-model` 是模型 ID，props `placeholder`、`ariaLabel`、`disabled`。
+    modelSelect: Component;
     // 沉浸式图片编辑浮层（描述修改、局部重绘、标记、打光、多角度、裁切与切分）。
     imageEditor?: Component;
     // 设计规范 §11.4：8 辐条加载转圈。

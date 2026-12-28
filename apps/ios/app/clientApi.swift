@@ -389,6 +389,9 @@ struct ClientModel: Codable {
     var label: String
     var providerLabel: String
     var customProviderId: String? = nil
+    var group: String? = nil
+    var isPrimary: Bool? = nil
+    var upstreamModelId: String? = nil
     var reasoningLevels: [String]? = nil
     var toolCalls: Bool? = nil
 }

@@ -29,6 +29,14 @@ pub(crate) trait ToolkitEndpoint: Send + Sync {
     fn hub(&self) -> Arc<coda_harness::remote::RemoteHub>;
     #[cfg(feature = "harness")]
     fn hubForGate(&self) -> Option<Arc<coda_harness::remote::RemoteHub>>;
+    /// 执行会话工具包的一个工具，丢弃返回的 future 即放弃。
+    #[cfg(feature = "harness")]
+    fn sessionTool(
+        &self,
+        caller: crate::kernelToolkit::sessions::SessionCaller,
+        name: String,
+        arguments: rmcp::model::JsonObject,
+    ) -> BoxFuture<'_, Result<Value, String>>;
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     fn browser(&self) -> Option<Arc<crate::executors::browser::NativeBrowserBridge>>;
 }

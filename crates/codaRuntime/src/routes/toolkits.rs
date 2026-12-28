@@ -10,6 +10,8 @@ use crate::browserToolkit::BrowserToolkit;
 use crate::harnessToolkit::Toolkit;
 #[cfg(feature = "localKernel")]
 use crate::kernelToolkit::{Injector, memory::MemoryToolkit};
+#[cfg(feature = "harness")]
+use crate::kernelToolkit::sessions::SessionsToolkit;
 #[cfg(feature = "science")]
 use crate::kernelToolkit::science::ScienceToolkit;
 #[cfg(feature = "work")]
@@ -25,6 +27,8 @@ pub(super) struct Toolkits {
     host: Weak<DesktopHost>,
     #[cfg(feature = "harness")]
     harness: OnceLock<Arc<Toolkit>>,
+    #[cfg(feature = "harness")]
+    sessions: OnceLock<Arc<SessionsToolkit>>,
     #[cfg(all(
         feature = "localKernel",
         any(target_os = "linux", target_os = "macos", windows)
@@ -45,6 +49,8 @@ impl Toolkits {
             host: Arc::downgrade(host),
             #[cfg(feature = "harness")]
             harness: OnceLock::new(),
+            #[cfg(feature = "harness")]
+            sessions: OnceLock::new(),
             #[cfg(all(
                 feature = "localKernel",
                 any(target_os = "linux", target_os = "macos", windows)
@@ -76,6 +82,12 @@ impl Toolkits {
                 self.port(),
             )
         })
+    }
+
+    #[cfg(feature = "harness")]
+    fn sessions(&self) -> &Arc<SessionsToolkit> {
+        self.sessions
+            .get_or_init(|| SessionsToolkit::new(self.host.clone(), self.port()))
     }
 
     #[cfg(all(
@@ -138,6 +150,8 @@ impl Toolkits {
         Injector::new(
             #[cfg(feature = "harness")]
             self.harness().clone(),
+            #[cfg(feature = "harness")]
+            self.sessions().clone(),
             #[cfg(feature = "work")]
             self.workspace().clone(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -154,7 +168,10 @@ impl Toolkits {
             access.addGrantAuthority(crate::desktop::recall::prefix, host.recall.clone());
         }
         #[cfg(feature = "harness")]
-        access.addGrantAuthority(crate::harnessAccess::tokenPrefix, self.harness().clone());
+        {
+            access.addGrantAuthority(crate::harnessAccess::tokenPrefix, self.harness().clone());
+            access.addGrantAuthority(crate::kernelToolkit::sessions::tokenPrefix, self.sessions().clone());
+        }
         #[cfg(all(
             feature = "localKernel",
             any(target_os = "linux", target_os = "macos", windows)
@@ -193,6 +210,10 @@ impl Toolkits {
     pub(super) fn shutdown(&self) {
         #[cfg(feature = "harness")]
         if let Some(toolkit) = self.harness.get() {
+            toolkit.shutdown();
+        }
+        #[cfg(feature = "harness")]
+        if let Some(toolkit) = self.sessions.get() {
             toolkit.shutdown();
         }
         #[cfg(all(

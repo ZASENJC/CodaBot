@@ -40,7 +40,7 @@
           <button
             type="button"
             class="agentCard"
-            :class="{ open: openKeys.has(item.step.key), single: !agentNote(item.step.agent!) }"
+            :class="{ open: openKeys.has(item.step.key), single: !item.step.agent!.model && !agentNote(item.step.agent!) }"
             :data-status="item.step.agent!.status"
             data-quote-skip="1"
             :title="agentHint(item.step.agent!)"
@@ -53,7 +53,12 @@
             </span>
             <span class="agentName">{{ item.step.agent!.name }}</span>
             <span v-if="agentUsage(item.step.agent!)" class="agentTime tabularNums">{{ agentUsage(item.step.agent!) }}</span>
-            <span v-if="agentNote(item.step.agent!)" class="agentNote" :class="{ shimmer: item.step.agent!.status === 'running' }">{{ agentNote(item.step.agent!) }}</span>
+            <span v-if="item.step.agent!.model" class="agentNote withModel">
+              <component :is="item.step.agent!.icon" v-if="item.step.agent!.icon" :size="13" aria-hidden="true" />
+              <span class="agentModel">{{ item.step.agent!.model }}</span>
+              <span v-if="agentWord(item.step.agent!)" class="agentWord" :class="{ shimmer: item.step.agent!.status === 'running' }">{{ agentWord(item.step.agent!) }}</span>
+            </span>
+            <span v-else-if="agentNote(item.step.agent!)" class="agentNote" :class="{ shimmer: item.step.agent!.status === 'running' }">{{ agentNote(item.step.agent!) }}</span>
           </button>
           <div v-if="openKeys.has(item.step.key)" class="agentDetail">
             <slot name="stepDetail" :step="item.step" :index="item.index" />
@@ -219,10 +224,8 @@ function toggleAgent(group: readonly StepRef[], key: string) {
   notifyLayout();
 }
 
-function agentNote(agent: TrajectoryAgent): string {
-  if (agent.status === "running" || agent.status === "waiting") return agent.activity || agent.type || "";
-  return agent.result || agent.type || "";
-}
+const agentWord = ({ status, activity, result }: TrajectoryAgent) => (status === "running" || status === "waiting" ? activity : result) || "";
+const agentNote = (agent: TrajectoryAgent) => agentWord(agent) || agent.type || "";
 
 const agentUsage = (agent: TrajectoryAgent) => [agent.tokens, agent.elapsed].filter(Boolean).join(" · ");
 
@@ -632,6 +635,29 @@ watch(() => props.steps.map(step => `${step.key}:${step.status}`).join("|"), not
     line-height: var(--uiLineCaption);
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    // 内核标志、模型名与来源，后面跟当前动作或结果；放不下时先省略结果，留四个字宽，再省略模型。
+    &.withModel {
+      display: flex;
+      align-items: center;
+      gap: var(--uiSpace6);
+
+      .agentModel,
+      .agentWord {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .agentModel {
+        min-width: 0;
+        color: var(--uiTextSecondary);
+      }
+
+      .agentWord {
+        flex: 1 1 0;
+        min-width: 4em;
+      }
+    }
   }
 }
 

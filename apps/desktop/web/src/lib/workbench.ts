@@ -7,6 +7,7 @@ import workMark from "@/components/bot/workMark.vue";
 import settingsPanel from "@/components/settings/index.vue";
 import agent from "@/components/agent/index.vue";
 import mentionThumbnail from "@/components/agent/mentionThumbnail.vue";
+import modelSelect from "@/components/modelSelect.vue";
 import workspacePicker from "@/components/workspacePicker.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import imageEditor from "@/components/ui/imageEditor/index.vue";
@@ -74,7 +75,7 @@ function createWorkbenchHost(): WorkbenchHost {
     registerCollabLeaveGuard,
     components: {
       qrCode, userMenu, settings: settingsPanel, agent, mentionThumbnail, workspacePicker, workMark,
-      actionButton, dropdownMenu, dropdownItem, imageEditor, spinnerIcon,
+      actionButton, dropdownMenu, dropdownItem, modelSelect, imageEditor, spinnerIcon,
     },
   };
 }

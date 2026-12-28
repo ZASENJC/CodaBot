@@ -492,7 +492,7 @@ private final class DiscussionPage: ConversationPage {
                 var summary: [String] = []
                 for seat in participants {
                     let text = seat.text("content", seat.text("error"))
-                    view.append(Line(text, name: seat.text("roleName"), note: seat.text("modelLabel", seat.text("modelId"))))
+                    view.append(Line(text, name: seat.text("roleName"), note: seat.text("modelLabel", ModelCatalog.display(seat.text("modelId")))))
                     if !seat.text("reviewContent").isEmpty { view.append(Line(seat.text("reviewContent"), name: "交叉评议")) }
                     if !text.isEmpty { summary.append(seat.text("roleName") + "\n" + text) }
                 }
@@ -520,9 +520,10 @@ private final class DiscussionPage: ConversationPage {
         guard round else { return try await kernelActions() }
         catalog = try await api.models()
         guard catalog.count >= 2 else { throw ServiceError("圆桌至少需要两个模型") }
-        let choices = catalog.map { Item($0.label, $0.providerLabel, id: $0.modelId) }
-        let available = Set(catalog.map(\.modelId))
-        let selected = seats.map { $0.text("modelId") }.filter { available.contains($0) }
+        let choices = ModelCatalog.groups(catalog.map(ModelEntry.init)).map { group in
+            (title: group.title, rows: group.entries.map { Item($0.label, ModelCatalog.hint($0, in: group.entries) ?? "", id: $0.id) })
+        }
+        let selected = seats.compactMap { ModelCatalog.resolve($0.text("modelId"), in: catalog)?.modelId }
         return ModelMenu.multiple(choices, selected: selected, title: "选择 2–4 个席位 · 首个兼任综合") { [weak self] ids in
             guard let self, canWrite, !busy else { return }
             guard (2...4).contains(ids.count) else { showError(ServiceError("请选 2–4 个模型")); return }

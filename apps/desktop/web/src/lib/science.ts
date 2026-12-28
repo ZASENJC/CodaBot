@@ -14,6 +14,7 @@ import kernelEffort from "@/components/kernels/kernelEffort.vue";
 import kernelMark from "@/components/kernels/kernelMark.vue";
 import kernelSetup from "@/components/kernels/kernelSetup.vue";
 import kernelSwitcher from "@/components/kernels/kernelSwitcher.vue";
+import modelSelect from "@/components/modelSelect.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import composerLight from "@/components/ui/composerLight.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
@@ -27,7 +28,7 @@ import selectOption from "@/components/ui/selectOption.vue";
 import textInput from "@/components/ui/textInput.vue";
 import { toast } from "@/components/ui/toast";
 import { confirmDialog } from "@/components/ui/confirmDialog";
-import { changeTheme, darkTheme, ensureAiModelsLoaded, modelChoices, resolveModelChoice, saveSettings, settings, type ResolvedAiModel } from "@/stores/settings";
+import { changeTheme, darkTheme, ensureAiModelsLoaded, modelChoices, resolveModelChoice, saveSettings, settings, supportsVision } from "@/stores/settings";
 import { hostCapabilities, isWeb } from "@/lib/host";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { isDesktop, isRemoteConnection } from "@/lib/platform";
@@ -87,26 +88,20 @@ async function openInHarness(directory: string) {
 // Coda for Science（@coda/science）只经这里接入：宿主在加载前注入 ScienceHost，路由只经 loadScience() 取用其公开入口。
 function createScienceHost(): ScienceHost {
   const availableModels = computed<ScienceModelOption[]>(() =>
-    modelChoices.value.map(model => {
-      const extended = model as ResolvedAiModel & { vision?: boolean; supportsVision?: boolean };
-      return {
-        id: model.modelId,
-        label: model.label,
-        vendor: model.vendor,
-        providerLabel: model.providerLabel,
-        category: model.category,
-        categoryOrder: model.categoryOrder,
-        group: model.group,
-        groups: model.groups,
-        groupRatio: model.pricing?.groupRatio,
-        originalGroupRatio: model.pricing?.originalGroupRatio,
-        customProviderId: model.customProviderId,
-        isPrimary: model.isPrimary,
-        upstreamModelId: model.upstreamModelId,
-        supportsVision: extended.supportsVision ?? extended.vision ?? !model.customProviderId,
-        thinkingLevels: model.reasoningLevels,
-      };
-    }),
+    modelChoices.value.map(model => ({
+      id: model.modelId,
+      label: model.label,
+      vendor: model.vendor,
+      providerLabel: model.providerLabel,
+      category: model.category,
+      categoryOrder: model.categoryOrder,
+      group: model.group,
+      customProviderId: model.customProviderId,
+      isPrimary: model.isPrimary,
+      upstreamModelId: model.upstreamModelId,
+      supportsVision: supportsVision(model),
+      thinkingLevels: model.reasoningLevels,
+    })),
   );
   const defaultModelId = computed(() => {
     const last = botLastModel.value?.modelId;
@@ -167,6 +162,7 @@ function createScienceHost(): ScienceHost {
       selectBox,
       selectGroup,
       selectOption,
+      modelSelect,
       textInput,
       glowField: composerLight,
       thinkingOrb,

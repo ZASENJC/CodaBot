@@ -32,9 +32,13 @@ pub enum DshConfirm {
     Off,
     /// 运行命令和插件不认识的工具先问（Science 默认）。
     Commands,
-    /// 只有读工作区里的文件和不碰本机的工具不问（联调来信）。
+    /// 临时降权处理其他会话的消息：要问的与 `Commands` 相同，另外不能新建以后才做的事，否则等它醒来时权限已经恢复了。
+    Held,
+    /// 只有读工作区里的文件和不碰本机的工具不问（联调来信），也不能新建以后才做的事。
     Every,
-    /// 来信处理完，回到 `Off`。来信引出的后台任务还没停下时插件会拒绝，原来的确认继续有效。
+    /// 工作流的只读步骤：命令在只读沙箱里照跑，其他会改东西的一律拒绝，不问主人。
+    ReadOnly,
+    /// 来信或消息处理完，回到 `Off`。它们引出的后台任务还没停下时插件会拒绝，原来的确认继续有效。
     Settle,
 }
 
@@ -43,7 +47,9 @@ impl DshConfirm {
         match self {
             Self::Off => "off",
             Self::Commands => "commands",
+            Self::Held => "held",
             Self::Every => "every",
+            Self::ReadOnly => "readonly",
             Self::Settle => "settle",
         }
     }
@@ -129,4 +135,6 @@ pub trait DshModelHost: Send + Sync {
     ) -> BoxFuture<'_, Result<Value, String>>;
     /// 要求重算目录（打开模型弹层、页面聚焦、发提示词前）；有变化才推送。
     fn refreshCatalog(&self, ticketId: &str);
+    /// 会话记着的模型编号现在对应目录里的哪一条；不在目录里时为空。
+    fn currentModel(&self, ticketId: &str, route: &str, modelId: &str) -> Option<String>;
 }

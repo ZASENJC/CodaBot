@@ -139,6 +139,11 @@ impl RemoteHub {
         Ok(SendPlan { terminal: self.terminalSummary(terminalId).await?, needsBorrow: !holds, dialog })
     }
 
+    /// 输入框里有没有还没发出的内容。只看屏幕，不接管也不写入；认不出输入框时算没有。
+    pub fn promptDrafted(&self, terminalId: &str) -> bool {
+        self.terminals.find(terminalId).and_then(|term| freshObs(&term).prompt).is_some_and(|prompt| !prompt.empty)
+    }
+
     /// `vpsTerminalSend`：按 §5.4 流水线执行动作；真人中途收回时返回 `reclaimed: true` 与已执行数。
     pub async fn agentSend(&self, terminalId: &str, runId: &str, actions: Vec<SendAction>, grant: SendGrant) -> Result<SendOutcome, RemoteError> {
         let acts = parseAll(&actions)?;
@@ -361,7 +366,7 @@ fn matchModel(options: &[String], target: &str) -> Option<usize> {
 
 impl RemoteHub {
     /// `POST /terminals/:terminalId/compose`：中栏输入，按真人输入写入终端（设计 harnessTermViewDesign §6.4）。
-    /// Harness 接管中先收回；工作中发送消息按 CC 自己的排队（回车即排队）；终端输入框已有半句时返回 `PROMPT_NOT_EMPTY`，
+    /// Harness 接管中先收回，替工作流的步骤回答对话框时除外；工作中发送消息按 CC 自己的排队（回车即排队）；终端输入框已有半句时返回 `PROMPT_NOT_EMPTY`，
     /// 带 `clearPrompt` 则先清空再发；回答对话框（确认类按键）须带屏幕给出的指纹，画面变了返回 `DIALOG_CHANGED`。
     pub async fn compose(self: &Arc<Self>, terminalId: &str, req: ComposeRequest) -> Result<ComposeOutcome, RemoteError> {
         let act = parseCompose(&req)?;
@@ -394,7 +399,8 @@ impl RemoteHub {
             }
             Some(expected.or(actual).ok_or_else(|| RemoteError::conflict("AGENT_BUSY", "等待 Codex 线程号，请在右栏确认终端状态"))?)
         } else { None };
-        let (mut lease, tookControl) = term.humanLease();
+        let answers = req.dialogFingerprint.is_some() && matches!(act, ComposeAct::Key(_) | ComposeAct::Digit(_) | ComposeAct::Input(_));
+        let (mut lease, tookControl) = if answers { term.answerLease() } else { term.humanLease() };
         lease.codexThread = codexThread;
         let grant = SendGrant { borrowed: false, dialogApproved: req.dialogFingerprint.clone() };
         let mut flow = Flow { hub: self, term: &term, lease: &lease, grant: &grant, offset: None, applied: 0, human: true };

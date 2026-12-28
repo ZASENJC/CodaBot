@@ -11,6 +11,7 @@
 //   2. 把 dsh 的生成请求按 JSON 转给模型桥，把桥回的 NDJSON 分片原样交还 dsh；
 //   3. 执行 Coda 下发的调用（`call`）并回报结果：会话权限预设在这里，其余会话能力在 codaSession.mjs；
 //   4. Coda 要求逐项确认的会话，在工具执行前先请主人确认（预设只管文件沙箱，管不到命令、联网和其他工具）；
+//      工作流的只读步骤不问，越权的直接拒绝；
 //   5. 把 dsh 进程内的实时生成分片（`agent/assistant-stream`）批量转述给模型桥：dsh 的 ACP 只在一步定稿后
 //      整段发出思考与正文，Coda 靠这份转述逐字显示（只是预览，定稿仍以 ACP 为准）。
 //
@@ -41,15 +42,22 @@ const quietTools = new Set([
   'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models', 'job_list', 'job_output', 'job_kill',
   'schedule_list', 'schedule_view', 'list_mcp_resources', 'list_mcp_resource_templates',
 ])
-const codaTools = /^mcp__coda-(remote|workspace|browser|memory|science)__/
+const codaTools = /^mcp__coda-(remote|workspace|browser|memory|science|sessions)__/
 // 读文件的工具与它们的路径参数：'every' 时只有工作区以内不问。
 const readTools = new Map([['read', 'file_path'], ['read_image', 'file_path'], ['glob', 'path'], ['grep', 'path'], ['working_directory', 'cd']])
-// 会让会话以后自己接着干的工具：'every' 时不能用，否则等它醒来时，来信期间的限制已经撤了。
+// 临时加的限制，处理完就撤：'every' 处理远端来信；'held' 处理其他会话的消息，要问的与 'commands' 相同。
+const heldLevels = new Set(['every', 'held'])
+// 会让会话以后自己接着干的工具：临时限制期间不能用，否则等它醒来时，限制已经撤了。
 const laterTools = new Set(['create_goal', 'update_goal', 'schedule_create', 'schedule_edit'])
 // 每种沙箱模式可以申请的更宽模式。
 const widerModes = { 'read-only': ['workspace-write', 'danger-full-access'], 'workspace-write': ['danger-full-access'] }
 // 只在 'every' 时先问。
 const outwardTools = new Set(['web_fetch', 'web_search', 'skill', 'subagent', 'subagent_fork', 'send_message', 'read_mcp_resource'])
+// 'readonly' 时能用的，另外还有命令。主人自己接的 MCP 不受沙箱约束，一律不用；以后才做的事也不留。
+const readOnlyTools = new Set(
+  [...quietTools, ...readTools.keys(), ...outwardTools].filter((tool) => !laterTools.has(tool) && !tool.includes('_mcp_')),
+)
+const shellTools = new Set(['bash', 'pwsh'])
 
 const reconnectBaseMs = 200
 const reconnectMaxMs = 5000
@@ -160,7 +168,35 @@ function cleanModel(raw) {
     maxTokens: Number.isSafeInteger(raw.maxTokens) && raw.maxTokens > 0 ? raw.maxTokens : undefined,
     efforts,
     defaultEffort: seen.has(raw.defaultReasoning) ? raw.defaultReasoning : undefined,
+    // 只用来对回旧编号
+    upstream: typeof raw.upstreamModelId === 'string' ? raw.upstreamModelId : undefined,
+    group: typeof raw.group === 'string' ? raw.group.trim() : undefined,
+    isPrimary: raw.isPrimary === true,
   }
+}
+
+/** 编号里的分组名是 URL 编码的，还原不了就照原样。 */
+function decodeGroup(text) {
+  try {
+    return decodeURIComponent(text).trim()
+  } catch {
+    return text
+  }
+}
+
+/**
+ * 会话记着的编号现在对应目录里的哪一条：用户在站点换了默认分组后，`<模型>@<分组>` 会并到裸模型 ID 的主条目。
+ * 规则同宿主的 `resolveModelEntry`（crates/codaCore/src/modelId.rs），改动时两边一起改。
+ */
+function currentEntry(models, id) {
+  const exact = models.find((item) => item.id === id)
+  const at = id.lastIndexOf('@')
+  const suffix = id.slice(at + 1)
+  if (exact || id.startsWith('custom:') || at <= 0 || /^\d*$/.test(suffix)) return exact
+  const base = id.slice(0, at)
+  const group = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(suffix) ? undefined : decodeGroup(suffix)
+  const primary = models.find((item) => item.isPrimary && (item.id === base || item.upstream === base) && (group === undefined || item.group === group))
+  return primary ?? (group === undefined ? models.find((item) => item.id === base) : undefined)
 }
 
 /** 从没见过的模型：只为续接兜底，名字用模型 ID，思考档位全开（实际能否生成由模型桥决定）。 */
@@ -629,11 +665,12 @@ export function apply(ctx, config) {
         inputModalities: [...model.inputModalities],
       }))
     },
-    // 目录里没有的模型：见过的按记住的元数据回答（tombstone）；从没见过的（例如续接一个模型已下架的旧会话）宽松返回，
-    // 并声明全部思考档位，免得 dsh 因会话里记着的强度拒绝续接。请求照样由模型桥以 403 拒绝，主人重选即可。
+    // 换过默认分组的旧编号按现在的条目回答能力，编号不改。目录里没有的模型：见过的按记住的元数据回答（tombstone）；
+    // 从没见过的（例如续接一个模型已下架的旧会话）宽松返回，并声明全部思考档位，免得 dsh 因会话里记着的强度拒绝续接。
+    // 请求照样由模型桥以 403 拒绝，主人重选即可。
     async resolveModel(provider, model) {
-      const found = (catalog[provider] ?? []).find((item) => item.id === model) ?? remembered.get(`${provider}\0${model}`)
-      return found ? resolvedModel(provider, found) : unknownModel(provider, model)
+      const found = currentEntry(catalog[provider] ?? [], model) ?? remembered.get(`${provider}\0${model}`)
+      return found ? { ...resolvedModel(provider, found), id: model } : unknownModel(provider, model)
     },
     async prepareCall(provider, model, _signal) {
       return { model: await adapter.resolveModel(provider, model), stream: (options) => generate(options) }
@@ -690,8 +727,8 @@ export function apply(ctx, config) {
   }
 
   // ---------- 逐项确认 ----------
-  const confirms = new Map() // 会话 id -> 'commands' | 'every'；不用确认的不记
-  const jobsBefore = new Map() // 'every' 的会话 id -> 开始时就在跑的后台任务
+  const confirms = new Map() // 会话 id -> 'commands' | 'held' | 'every' | 'readonly'；不用确认的不记
+  const jobsBefore = new Map() // 有临时限制的会话 id -> 开始时就在跑的后台任务
   const roots = new Map() // 子代理会话 id -> 最上层会话 id
 
   // 所属的最上层会话。续用子代理时 dsh 只恢复它自己，登记里会缺中间几级，归属以 dsh 核对过的为准。
@@ -724,7 +761,7 @@ export function apply(ctx, config) {
         .filter((job) => job.owner === member && (job.status === 'running' || job.status === 'stopping'))
         .map((job) => String(job.id)),
     )
-  // 来信引出的事还没停下：会话或子代理在干活，或来信之后起的后台任务还在跑（跑完会叫醒会话）。
+  // 来信或消息引出的事还没停下：会话或子代理在干活，或那之后起的后台任务还在跑（跑完会叫醒会话）。
   const unsettled = (id) =>
     membersOf(id).some((member) => service('agents')?.get(member)?.status === 'running') ||
     liveJobs(id).some((job) => !jobsBefore.get(id)?.has(job))
@@ -762,6 +799,14 @@ export function apply(ctx, config) {
     return level === 'every' || !outwardTools.has(exec.name)
   }
 
+  // 工作流的只读步骤能不能用这个工具。命令要关在只读沙箱里：没有沙箱、换了主机或申请更宽的都不行。
+  function worksReadOnly(exec) {
+    followRoot(exec.agent)
+    if (!shellTools.has(exec.name)) return readOnlyTools.has(exec.name)
+    const mode = service('shell')?.sandboxMode && service('sandboxPolicy')?.resolve({ session: exec.agent.session })?.mode
+    return mode === 'read-only' && exec.host === undefined && [undefined, mode].includes(exec.arguments?.sandbox_permissions)
+  }
+
   // 切换权限预设，`confirm` 同时决定哪些操作要逐项确认。
   function setPreset(id, { preset, confirm }) {
     const session = service('sessions')?.get(id)
@@ -769,12 +814,16 @@ export function apply(ctx, config) {
     const presets = service('permissionPresets')
     if (!presets) throw new Error('权限预设服务不可用')
     if (typeof preset !== 'string' || !presets.names.includes(preset)) throw new Error(`未知的权限预设：${String(preset)}`)
-    if (confirm === 'settle' && unsettled(id)) throw new Error('远端来信启动的后台任务还在运行，停下后才能调整权限')
+    if (confirm === 'settle' && unsettled(id)) {
+      const from = confirms.get(id) === 'held' ? '其他会话的消息' : '远端来信'
+      throw new Error(`${from}启动的后台任务还在运行，停下后才能调整权限`)
+    }
     presets.set(session, preset)
-    if (confirm !== 'every') jobsBefore.delete(id)
+    const held = heldLevels.has(confirm)
+    if (!held) jobsBefore.delete(id)
     else if (!jobsBefore.has(id)) jobsBefore.set(id, new Set(liveJobs(id)))
-    if (confirm === 'commands' || confirm === 'every') confirms.set(id, confirm)
-    else confirms.delete(id)
+    if (confirm === 'off' || confirm === 'settle') confirms.delete(id)
+    else confirms.set(id, confirm)
     syncSession(session) // 先报当前预设再报结果，调用方拿到结果时状态已是新的
     return true
   }
@@ -1012,9 +1061,15 @@ export function apply(ctx, config) {
   // 判断不了就先问。这里注册失败要让插件整体停用：Coda 得不到预设回执，就不会按「逐项确认」放行回合。
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
+    if (exec.agent && levelOf(exec.agent) === 'readonly' && ['allow', 'ask'].includes(decision.kind)) {
+      if (decision.kind === 'allow' && worksReadOnly(exec)) return decision
+      return { kind: 'deny', reason: `this workflow step is read-only and nobody will be asked to approve "${exec.name}" or wider access; report what should change instead` }
+    }
     if (decision.kind !== 'allow') return decision
-    if (laterTools.has(exec.name) && exec.agent && levelOf(exec.agent) === 'every') {
-      return { kind: 'deny', reason: 'goals and schedules cannot be set while handling a message from the remote terminal' }
+    const level = laterTools.has(exec.name) && exec.agent ? levelOf(exec.agent) : undefined
+    if (heldLevels.has(level)) {
+      const from = level === 'every' ? 'the remote terminal' : 'another session'
+      return { kind: 'deny', reason: `goals and schedules cannot be set while handling a message from ${from}` }
     }
     if (!(await needsOwner(exec).catch(() => true))) return decision
     return { kind: 'ask', reason: `tool "${exec.name}" needs the owner's approval in this session` }

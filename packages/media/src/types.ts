@@ -176,6 +176,8 @@ export interface MediaModel {
   vendor?: string;
   endpointStyle?: "auto" | "unified" | "official";
   pricing?: MediaModelPricing;
+  customProviderId?: string;
+  isPrimary?: boolean;
   upstreamModelId?: string;
 }
 

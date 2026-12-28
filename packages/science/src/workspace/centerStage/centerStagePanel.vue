@@ -559,6 +559,7 @@ import {
 import { modelIcon } from "@coda/model-icons";
 import type { AcpVendor } from "@coda/contracts/harnessAcp";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
+import { createModelNamer } from "@coda/contracts/modelCatalog";
 import {
   answerScienceChatApproval,
   isAbortError,
@@ -580,7 +581,6 @@ import {
   type ScienceSessionSummary,
   type ScienceToolCall,
 } from "../../api";
-import { createModelLabeler } from "../../format";
 import { useScienceHost } from "../../host";
 import { thinkingLevelLabels } from "../../presets";
 import {
@@ -873,11 +873,8 @@ function scrollToBottom() {
   });
 }
 
-const modelLabeler = computed(() => createModelLabeler(availableModels.value));
-
-function modelLabelFor(modelId: string): string {
-  return modelLabeler.value.labelOf(modelId);
-}
+const modelNamer = computed(() => createModelNamer(availableModels.value));
+const modelLabelFor = (modelId: string) => modelNamer.value(modelId).text;
 
 function replyLabel(msg: ScienceChatMessage): string {
   if (msg.modelLabel) return msg.modelLabel;
@@ -2177,7 +2174,7 @@ function sendQuickSinglePrompt(prompt: string): boolean {
 function sendQuickRoundtablePrompt(prompt: string): boolean {
   const ok = composerRef.value?.sendQuickRoundtable(prompt) ?? false;
   if (!ok) {
-    toast.info(streaming.value ? "当前回合仍在运行，已把挑刺请求填入输入框" : "请先配置至少 2 个圆桌席位，已把挑刺请求填入输入框");
+    toast.info(streaming.value ? "当前回合仍在运行，已把挑刺请求填入输入框" : `${composerRef.value?.roundtableBlock() || "圆桌还没准备好"}，已把挑刺请求填入输入框`);
   }
   return ok;
 }

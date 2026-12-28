@@ -1,6 +1,6 @@
 //! 本机内核会话的工具注入（仅 `localKernel` feature）：一个会话一个组合授权 ID，按开关签发各工具包，
-//! 吊销与污点查询统一分派给已签发的各方。远程工具包只随 `harness` 编译，协作空间只随 `work` 编译，受控浏览器只在桌面。
-//! 工程记忆与论文工具包在本目录。
+//! 吊销与污点查询统一分派给已签发的各方。远程与会话工具包只随 `harness` 编译，协作空间只随 `work` 编译，受控浏览器只在桌面。
+//! 工程记忆、会话与论文工具包在本目录。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 pub(crate) mod grants;
@@ -9,6 +9,8 @@ pub(crate) mod letter;
 pub(crate) mod memory;
 #[cfg(feature = "science")]
 pub(crate) mod science;
+#[cfg(feature = "harness")]
+pub(crate) mod sessions;
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::browserToolkit::BrowserToolkit;
@@ -41,6 +43,8 @@ struct Issued {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     browser: Option<String>,
     memory: Option<String>,
+    #[cfg(feature = "harness")]
+    sessions: Option<String>,
     #[cfg(feature = "science")]
     science: Vec<String>,
 }
@@ -48,6 +52,8 @@ struct Issued {
 pub(crate) struct Injector {
     #[cfg(feature = "harness")]
     remote: Arc<Toolkit>,
+    #[cfg(feature = "harness")]
+    sessions: Arc<sessions::SessionsToolkit>,
     #[cfg(feature = "work")]
     workspace: Arc<WorkspaceToolkit>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -65,6 +71,7 @@ pub(crate) struct Injector {
 impl Injector {
     pub(crate) fn new(
         #[cfg(feature = "harness")] remote: Arc<Toolkit>,
+        #[cfg(feature = "harness")] sessions: Arc<sessions::SessionsToolkit>,
         #[cfg(feature = "work")] workspace: Arc<WorkspaceToolkit>,
         #[cfg(any(target_os = "linux", target_os = "macos", windows))] browser: Arc<BrowserToolkit>,
         memory: Arc<MemoryToolkit>,
@@ -73,6 +80,8 @@ impl Injector {
         Arc::new_cyclic(|me| Self {
             #[cfg(feature = "harness")]
             remote,
+            #[cfg(feature = "harness")]
+            sessions,
             #[cfg(feature = "work")]
             workspace,
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -85,6 +94,25 @@ impl Injector {
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             browserOwners: Default::default(),
         })
+    }
+
+    /// 已签发的各工具包一共列出多少字节的工具说明。
+    #[cfg(feature = "harness")]
+    fn listedBytes(&self, issued: &Issued) -> usize {
+        let mut tools = Vec::new();
+        if let Some(grant) = issued.remote.as_ref().and_then(|id| self.remote.grants().get(id)) {
+            tools.extend(crate::harnessToolkit::grantTools(&grant));
+        }
+        #[cfg(feature = "work")]
+        if let Some(grant) = issued.workspace.as_ref().and_then(|id| self.workspace.grants().get(id)) {
+            tools.extend(crate::workspaceToolkit::grantTools(&grant));
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        if issued.browser.is_some() {
+            tools.push(crate::browserToolkit::browserTool());
+        }
+        tools.extend(issued.memory.as_ref().and_then(|id| self.memory.grantTool(id)));
+        sessions::toolBytes(&tools)
     }
 }
 
@@ -127,6 +155,15 @@ impl McpInjector for Injector {
                 issued.memory = Some(id);
             }
         }
+        // 放在最后：内核装不下全部工具说明时，会话工具包让着其他几个。
+        #[cfg(feature = "harness")]
+        if options.sessionToolkit {
+            let room = options.toolBytes.map(|limit| (limit as usize).saturating_sub(self.listedBytes(&issued)));
+            if let Some((id, entry)) = self.sessions.issue(&grantId, room) {
+                entries.push(entry);
+                issued.sessions = Some(id);
+            }
+        }
         if entries.is_empty() {
             return None;
         }
@@ -157,6 +194,10 @@ impl McpInjector for Injector {
         }
         if let Some(id) = issued.memory {
             self.memory.revoke(&id);
+        }
+        #[cfg(feature = "harness")]
+        if let Some(id) = issued.sessions {
+            self.sessions.revoke(&id);
         }
         #[cfg(feature = "science")]
         issued.science.iter().for_each(|id| self.science.revoke(id));
@@ -196,6 +237,9 @@ impl McpInjector for Injector {
         if let Some(grant) = issued.remote.and_then(|id| self.remote.grants().get(&id)) {
             grant.letter.set(guard.clone());
         }
+        if let Some(id) = issued.sessions {
+            self.sessions.guardLetter(&id, guard.clone());
+        }
         #[cfg(feature = "work")]
         if let Some(grant) = issued.workspace.and_then(|id| self.workspace.grants().get(&id)) {
             grant.letter.set(guard.clone());
@@ -203,6 +247,12 @@ impl McpInjector for Injector {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if let Some(id) = issued.browser {
             self.browser.guardLetter(&id, guard);
+        }
+    }
+
+    fn taint(&self, grantId: &str) {
+        if let Some(issued) = self.issued.lock().get_mut(grantId) {
+            issued.tainted = true;
         }
     }
 

@@ -9,10 +9,12 @@ use crate::acp::api::{
     AcpRouterRouteId, AcpRouterState, AcpRouterStatus, AcpSlashCommand, AcpTierInfo, AcpToolCall,
     AcpUsage, AcpTask, AcpTaskKind, AcpTaskStatus,
 };
-use crate::acp::vendor::VendorFeatures;
+use crate::acp::vendor::{SessionFeatures, VendorFeatures};
 use crate::parts::{QuestionMeta, compactNotice, errorNotice, goalAgain, headline, questionForm, readAnswers, settleNotices};
 use crate::quota::{AccountQuota, QuotaBucket, QuotaGroup, nowMs as quotaNowMs};
+use crate::scope::{AccessLevel, Confirm};
 use crate::titleText;
+use coda_core::modelId::displayModelId;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
@@ -22,9 +24,13 @@ pub const codexOwnRouteId: &str = "codex";
 
 pub const defaultPreset: &str = "workspace-write";
 pub const fullAccessPreset: &str = "danger-full-access";
+/// 工作区内直接执行、不逐次询问。
+pub const autoPreset: &str = "workspace-auto";
 /// 宿主定死的逐项确认，来信回合和 Science 默认使用：只有 Codex 认定的只读查看命令不问。
 /// 不在权限菜单里，主人不能选，也不记住。
 pub const askPreset: &str = "ask";
+/// 工作流的只读步骤：命令在只读沙箱里照跑，越权的申请由 Codex 直接拒绝。同样不在菜单里，也不记住。
+pub const stepPreset: &str = "step-read-only";
 /// 工具包里的调用要等主人答卡，也可能要跑很久。Codex 默认只等 60 秒，这里与 stdio 桥的上限一致。
 const toolTimeoutSecs: u64 = 30 * 60;
 
@@ -45,6 +51,7 @@ pub fn codexFeatures() -> VendorFeatures {
             "skills", "setSkill", "plugins", "installPlugin", "removePlugin", "addMarketplace", "removeMarketplace",
             "updateMarketplace", "hooks", "setHook", "mcp", "reloadMcp", "mcpLogin", "overrule",
         ],
+        sessions: SessionFeatures { autoStart: true, lower: true, readOnly: true, toolBytes: None },
     }
 }
 
@@ -398,7 +405,7 @@ pub fn presetChoices() -> Vec<AcpConfigChoice> {
             groupName: None,
         },
         AcpConfigChoice {
-            value: "workspace-auto".to_owned(),
+            value: autoPreset.to_owned(),
             name: "工作区自动放行".to_owned(),
             description: Some("工作区内读写与命令直接执行，不再逐次询问，仍受工作区沙箱约束".to_owned()),
             group: None,
@@ -417,8 +424,27 @@ pub fn presetChoices() -> Vec<AcpConfigChoice> {
 pub fn isValidPreset(preset: &str) -> bool {
     matches!(
         preset,
-        "read-only" | "workspace-write" | "workspace-auto" | "danger-full-access"
+        "read-only" | "workspace-write" | autoPreset | "danger-full-access"
     )
+}
+
+/// 权限预设属于哪一档。
+pub(super) fn presetLevel(preset: &str) -> AccessLevel {
+    match preset {
+        fullAccessPreset => AccessLevel::Full,
+        autoPreset | defaultPreset => AccessLevel::Auto,
+        _ => AccessLevel::Ask,
+    }
+}
+
+/// 宿主定死或临时锁定权限时用的预设。
+pub(super) fn heldPreset(confirm: Confirm) -> &'static str {
+    match confirm {
+        // 不用 `autoPreset`：它从不询问，要授权的 MCP 工具和越界的命令会直接被拒。
+        Confirm::Peer(AccessLevel::Auto) => defaultPreset,
+        Confirm::ReadOnly => stepPreset,
+        _ => askPreset,
+    }
 }
 
 /// 映射权限预设到 Codex 的 `(thread.sandbox, approvalPolicy, turn.sandboxPolicy)`。
@@ -426,7 +452,8 @@ pub fn presetToCodexPolicy(preset: &str) -> (&'static str, &'static str, Value) 
     match preset {
         "read-only" => ("read-only", "on-request", json!({ "type": "readOnly" })),
         askPreset => ("read-only", "untrusted", json!({ "type": "readOnly" })),
-        "workspace-auto" => (
+        stepPreset => ("read-only", "never", json!({ "type": "readOnly" })),
+        autoPreset => (
             "workspace-write",
             "never",
             json!({ "type": "workspaceWrite" }),
@@ -453,6 +480,11 @@ pub fn buildConfigOptions(
     currentEffortValue: &str,
     currentPreset: &str,
 ) -> Vec<AcpConfigOption> {
+    // 会话记着的是旧编号时，选中现在的那一条。
+    let shown = decodeModelValue(currentModelValue)
+        .and_then(|(route, id)| codaCatalog.find(&route, &id))
+        .map(|model| encodeModelValue(&model.route, &model.id));
+    let currentModelValue = shown.as_deref().unwrap_or(currentModelValue);
     let mut modelChoices = Vec::new();
     let mut seenValues = HashSet::new();
 
@@ -494,21 +526,21 @@ pub fn buildConfigOptions(
         }
     }
 
-    // 保留已选中但当前不在目录里的模型，供前端标注「不可用，请重选」。
+    // 保留已选中但当前不在目录里的模型，供前端标注「已下线」。
     if !currentModelValue.is_empty()
         && !seenValues.contains(currentModelValue)
         && let Some((route, modelId)) = decodeModelValue(currentModelValue)
     {
-        let groupName = match route.as_str() {
-            codaRouteId => "Coda 账号模型",
-            codaCustomRouteId => "Coda 自定义模型",
-            _ => nativeProviderLabel,
+        let (groupName, name) = match route.as_str() {
+            codaRouteId => ("Coda 账号模型", displayModelId(&modelId)),
+            codaCustomRouteId => ("Coda 自定义模型", displayModelId(&modelId)),
+            _ => (nativeProviderLabel, modelId),
         };
         modelChoices.insert(
             0,
             AcpConfigChoice {
                 value: currentModelValue.to_owned(),
-                name: modelId,
+                name,
                 description: None,
                 group: Some(route),
                 groupName: Some(groupName.to_owned()),
@@ -544,11 +576,16 @@ pub fn buildConfigOptions(
     }
 
     let mut presets = presetChoices();
-    if currentPreset == askPreset {
+    let fixed = match currentPreset {
+        askPreset => Some(("逐项确认", "改文件和跑命令都先问，只有查看文件的命令直接执行")),
+        stepPreset => Some(("只读", "由工作流设定，改不了文件，也不会来问你")),
+        _ => None,
+    };
+    if let Some((name, description)) = fixed {
         presets.push(AcpConfigChoice {
-            value: askPreset.to_owned(),
-            name: "逐项确认".to_owned(),
-            description: Some("改文件和跑命令都先问，只有查看文件的命令直接执行".to_owned()),
+            value: currentPreset.to_owned(),
+            name: name.to_owned(),
+            description: Some(description.to_owned()),
             group: None,
             groupName: None,
         });
@@ -574,11 +611,7 @@ pub fn effortChoicesForModel(
         return Vec::new();
     };
     if isCodaRoute(&route) {
-        if let Some(m) = codaCatalog
-            .models
-            .iter()
-            .find(|m| m.route == route && m.id == modelId)
-        {
+        if let Some(m) = codaCatalog.find(&route, &modelId) {
             return m
                 .reasoningLevels
                 .iter()
@@ -619,11 +652,7 @@ pub fn defaultEffortForModel(
 ) -> Option<String> {
     let (route, modelId) = decodeModelValue(modelValue)?;
     if isCodaRoute(&route) {
-        return codaCatalog
-            .models
-            .iter()
-            .find(|m| m.route == route && m.id == modelId)
-            .and_then(|m| m.defaultReasoning.clone());
+        return codaCatalog.find(&route, &modelId).and_then(|m| m.defaultReasoning.clone());
     }
     nativeModels
         .iter()
@@ -1779,6 +1808,7 @@ pub(super) fn serverLabel(server: &str) -> &str {
         _ if known("coda-workspace") => "协作空间",
         _ if known("coda-memory") => "工程记忆",
         _ if known("coda-science") => "科研工具",
+        _ if known("coda-sessions") => "会话工具",
         _ => server,
     }
 }

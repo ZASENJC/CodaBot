@@ -42,8 +42,8 @@ export type LinkHooks = {
   currentSession?: () => LinkSessionRef | null;
   openSession?: (directory: string, file: string) => Promise<boolean>;
   openReview?: (bindingId: string) => void;
-  /** 来信刚投进这个会话：页面确保收得到它的回合事件。 */
-  delivered?: (directory: string, file: string) => void;
+  /** 远端来信或其他会话的消息投给了这个会话：页面确保收得到它的回合事件。`returns` 表示这一轮做完会自动交回发起方。 */
+  delivered?: (directory: string, file: string, returns?: boolean) => void;
 };
 
 // Harness 页面挂载时接入：读取当前会话、切到联调会话、打开待审改动。分屏里可能同时挂着多个 Harness 页面，

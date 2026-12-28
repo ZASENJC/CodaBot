@@ -206,7 +206,7 @@ const settingOutputs: [&str; 7] =
     ["Set model to ", "Kept model as ", "Set effort level to ", "Effort level ", "Fast mode ", "Set output style to ", "Theme set to "];
 
 /// 去掉被 `/rewind` 回退的一段：后一条消息与它同一上级，从它到后一条之间都已不在对话里。
-fn kept(entries: &[ConvEntry]) -> Vec<&ConvEntry> {
+pub(in crate::routes) fn kept(entries: &[ConvEntry]) -> Vec<&ConvEntry> {
     let mut seen: std::collections::HashMap<&str, usize> = Default::default();
     let mut out: Vec<&ConvEntry> = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -529,8 +529,12 @@ impl Conv {
     /// 终端换到了另一个会话（`/clear`、`/new`、`/resume`）。
     fn follow(&mut self, hub: &RemoteHub) {
         let Some((id, _)) = &self.terminal else { return };
-        self.moved = hub
-            .ccSessionOfTerminal(id)
+        let current = hub.ccSessionOfTerminal(id);
+        // 标题会变：与发送等应答取同一处，不然手机上新旧标题来回换
+        if let Some(s) = current.as_ref().filter(|s| s.sessionId == self.session.sessionId) {
+            self.session.title.clone_from(&s.title);
+        }
+        self.moved = current
             .filter(|s| s.sessionId != self.session.sessionId && s.project == self.session.project)
             .map(|s| s.sessionId);
     }
@@ -654,7 +658,7 @@ pub(super) async fn handle(
     }
     if req.action == "rename" {
         let name = req.input["name"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.chars().count() <= 200).ok_or_else(bad)?;
-        hub.ccPatch(&session.sessionId, CcPatch { title: Some(name.to_owned()), ..Default::default() }).map_err(remoteFail)?;
+        hub.ccRename(&session.sessionId, name).map_err(remoteFail)?;
         return Ok(Out::Data(json!({"ok":true})));
     }
     if req.action == "open" && req.input["resume"].as_bool() == Some(true) {
@@ -838,7 +842,7 @@ pub(super) async fn handle(
 
 /// 新建（HD-D5）：在所选主机与目录开受管终端，模型和强度作为启动参数；第一条消息在对话页里发。
 /// 桌面左栏的会话键（`tui:<adapter>:<id>`），与归档表一致。
-pub(super) fn archiveKey(session: &CcSession) -> Option<String> {
+pub(in crate::routes) fn archiveKey(session: &CcSession) -> Option<String> {
     let adapter = match session.adapter {
         Adapter::ClaudeCode => "claudeCode",
         Adapter::Codex => "codex",
@@ -850,7 +854,7 @@ pub(super) fn archiveKey(session: &CcSession) -> Option<String> {
 
 /// 归档与删除（HD-D10），与桌面左栏一致：删除时终端还开着就一并结束远端会话，远端的会话记录保留。
 async fn manage(
-    control: &Control,
+    control: &Arc<Control>,
     hub: &Arc<RemoteHub>,
     req: &Command,
     session: CcSession,
@@ -872,6 +876,7 @@ async fn manage(
         hub.ccDelete(&session.sessionId, mode)
             .await
             .map_err(remoteFail)?;
+        super::super::harnessSessions::forget(control, &key);
         super::super::settings::harnessArchive::set(control, &req.directory, vec![key], false)
             .await?;
     }

@@ -1,5 +1,5 @@
 <template>
-  <div v-if="plan?.length || tasks.length || extra" class="taskDock" :class="{ isWide: Boolean(expanded) }" role="region" aria-label="任务清单、子代理与后台任务">
+  <div v-if="plan?.length || tasks.length || extra || leads || hasLinks(links)" class="taskDock" :class="{ isWide: Boolean(expanded) }" role="region" aria-label="任务清单、子代理、后台任务、工作流与会话来往">
     <!-- 任务清单：每一步一段进度，点开看全部步骤 -->
     <popoverPanel v-if="plan?.length" v-model:visible="planOpen" placement="top-start" :width="340" panelLabel="任务清单">
       <template #reference>
@@ -35,7 +35,7 @@
       @click="open(item)">
       <span class="taskMark" :data-status="item.status" aria-hidden="true"><component :is="item.icon" :size="14" /></span>
       <span class="pillName">{{ item.title }}</span>
-      <span v-if="item.elapsed" class="pillCount">{{ item.elapsed }}</span>
+      <span v-if="item.elapsed && !leads" class="pillCount">{{ item.elapsed }}</span>
     </button>
     <button v-if="extra" type="button" class="dockPill" :title="`${extra}，较早启动，在终端里查看`" :aria-label="`${extra}，去终端查看`" @click="emit('openTerminal')">
       <span class="taskMark" data-status="running" aria-hidden="true"><icon-terminal-2 :size="14" /></span>
@@ -50,10 +50,12 @@
       :aria-label="`全部子代理与后台任务，共 ${tasks.length} 项`"
       :title="restHint"
       @click="open()">
-      <span v-for="group in restGroups" :key="group.key" class="restGroup" :class="{ failed: group.failed }">
+      <span v-for="group in restGroups" :key="group.key" class="pillTally" :class="{ failed: group.failed }">
         <component :is="group.icon" :size="14" aria-hidden="true" />{{ group.count }}
       </span>
     </button>
+    <flowPill v-if="leads" class="flowSlot" :crowded="Boolean(plan?.length || tasks.length || extra)" />
+    <linksPill v-if="hasLinks(links)" class="restSlot" />
 
     <modalDialog
       v-model="dialogOpen"
@@ -103,12 +105,15 @@
 </template>
 
 <script setup lang="ts">
-// 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚，点开在同一弹窗看全部任务与详情。
+// 输入框上方的一行：任务清单、进行中的子代理与后台任务各占一枚胶囊，其余收成带数量的一枚，点开在同一弹窗看全部任务与详情。末尾是主持的工作流和与其他会话的来往。
 // 本机外部内核与远程 TUI 共用，详情内容由使用方放进 `detail` 插槽，标题栏上的按钮放进 `actions`。
-import { computed, ref, shallowRef, watch, type Component } from "vue";
+import { computed, inject, ref, shallowRef, watch, type Component } from "vue";
 import { IconAlertCircle, IconCheck, IconCircle, IconCircleCheckFilled, IconCircleDot, IconCircleMinus, IconTerminal2 } from "@tabler/icons-vue";
 import type { AcpPlanEntry } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
+import flowPill from "../sessions/flowPill.vue";
+import linksPill from "../sessions/linksPill.vue";
+import { hasLinks, ledFlow, sessionLinksKey } from "../sessions/sessionLinks";
 
 export type DockTask = {
   key: string;
@@ -130,8 +135,10 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ openTerminal: [] }>();
 const { components: { modalDialog, popoverPanel } } = useHost();
+const links = inject(sessionLinksKey, null)?.links;
 
-const shownMax = 2;
+/** 主持着工作流：这一行更挤，子代理与后台任务只露一项，也不写用时。 */
+const leads = computed(() => Boolean(ledFlow(links?.value)));
 const planOpen = ref(false);
 const dialogOpen = ref(false);
 const listRef = ref<HTMLElement>();
@@ -156,7 +163,7 @@ const planCurrent = computed(() => planSteps.value.find(item => stepTone(item) =
 const planLabel = computed(() => [`任务清单 ${planDoneCount.value}/${planSteps.value.length}`, planCurrent.value?.title].filter(Boolean).join(" · "));
 
 const active = computed(() => props.tasks.filter(item => item.status === "running" || item.status === "waiting"));
-const shown = computed(() => active.value.slice(0, shownMax));
+const shown = computed(() => active.value.slice(0, leads.value ? 1 : 2));
 const rest = computed(() => props.tasks.filter(item => !shown.value.includes(item)));
 const restGroups = computed(() => {
   const groups = new Map<Component, { key: string; icon: Component; count: number; failed: boolean }>();
@@ -212,6 +219,8 @@ export function closeTaskDetail() {
 </script>
 
 <style lang="scss" scoped>
+@use "./dockStyle" as *;
+
 .taskDock {
   position: relative;
   z-index: 4;
@@ -232,65 +241,22 @@ export function closeTaskDetail() {
   > :deep(.popoverTrigger) {
     display: flex;
     min-width: 0;
+
+    &.restSlot { flex-shrink: 0; }
+
+    // 至少放得下一个步骤图标与轮次。
+    &.flowSlot { min-width: 88px; }
   }
 }
 
 .dockPill {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--uiSpace6);
-  min-width: 0;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 var(--uiSpace10) 0 var(--uiSpace8);
-  border: 0;
-  border-radius: var(--uiRadiusFull);
-  background: var(--uiFillSubtle);
-  color: var(--uiTextPrimary);
-  font: inherit;
-  font-size: var(--uiFontLabel);
-  line-height: var(--uiLineLabel);
-  cursor: pointer;
-  user-select: none;
-  transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+  @include pill;
 
-  &:hover,
-  &.open { background: var(--uiFillDefault); }
-
-  &:focus-visible {
-    outline: none;
-    background: var(--uiFocusPlate);
-  }
-
-  &.quiet { color: var(--uiTextSecondary); }
   &.restSlot { flex-shrink: 0; }
-
-  .pillName {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .pillCount {
-    flex-shrink: 0;
-    color: var(--uiTextTertiary);
-    font-size: var(--uiFontCaption);
-    font-variant-numeric: tabular-nums;
-  }
 
   .pillDone { color: var(--uiSuccessIcon); }
 
-  .restGroup {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--uiSpace4);
-    font-variant-numeric: tabular-nums;
-
-    > svg { color: var(--uiTextTertiary); }
-    &.failed > svg { color: var(--uiDangerIcon); }
-  }
+  .pillTally.failed > svg { color: var(--uiDangerIcon); }
 }
 
 .planTrack {
@@ -320,17 +286,12 @@ export function closeTaskDetail() {
   }
 }
 
-.planList,
+.planList { @include list; }
+
 .taskList {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.planList {
-  max-height: min(44vh, 320px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .planItem {
@@ -422,20 +383,7 @@ export function closeTaskDetail() {
   }
 }
 
-.taskMark {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  color: var(--uiTextTertiary);
-
-  &[data-status="running"] {
-    color: var(--uiBrand);
-    animation: dockPulse var(--uiDurationPulse) var(--uiEaseInOut) infinite;
-  }
-
-  &[data-status="waiting"] { color: var(--uiWarningIcon); }
-  &[data-status="error"] { color: var(--uiDangerIcon); }
-}
+.taskMark { @include mark; }
 
 .taskDetail {
   display: flex;
@@ -456,13 +404,8 @@ export function closeTaskDetail() {
   }
 }
 
-@keyframes dockPulse {
-  50% { opacity: 0.55; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .taskDock { transition: none; }
-  .planTrack > i,
-  .taskMark { animation: none !important; }
+  .planTrack > i { animation: none !important; }
 }
 </style>

@@ -136,11 +136,10 @@
           <div class="cellPick cellModel">
             <modelSelect
               :modelValue="seat.modelId"
-              class="modelPick"
-              placeholder="选择模型"
+              size="small"
               ariaLabel="选择席位模型"
               :disabled="disabled"
-              @change="updateSeatModel(idx, $event)" />
+              @update:modelValue="updateSeatModel(idx, $event)" />
           </div>
           <div class="cellPick cellThinking">
             <selectBox
@@ -179,11 +178,11 @@
           <div class="cellPick cellModel">
             <modelSelect
               :modelValue="moderator.modelId"
-              class="modelPick"
+              size="small"
               placeholder="选择主持模型"
               ariaLabel="选择主持模型"
               :disabled="disabled"
-              @change="updateModeratorModel($event)" />
+              @update:modelValue="updateModeratorModel($event)" />
           </div>
           <div class="cellPick cellThinking">
             <selectBox
@@ -357,6 +356,7 @@ import {
   IconRotateClockwise,
   IconX,
 } from "@tabler/icons-vue";
+import { resolveModelChoice } from "@coda/contracts/modelCatalog";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import {
   scienceErrorMessage,
@@ -366,9 +366,9 @@ import {
   type RoundtableWorkflowConfig,
 } from "../../api";
 import { useScienceHost } from "../../host";
-import modelSelect from "../modelSelect.vue";
 import {
   deleteCustomRoundtablePreset,
+  hasRepeatedModels,
   hideBuiltInRoundtablePreset,
   loadCustomRoundtablePresets,
   loadHiddenBuiltInRoundtablePresets,
@@ -386,6 +386,7 @@ import {
   saveCustomRoundtablePreset,
   saveLastRoundtablePresetId,
   thinkingLevelLabels,
+  unusedModels,
   visibleBuiltInRoundtablePresets,
   type CustomRoundtablePreset,
   type RoundtablePreset,
@@ -398,7 +399,7 @@ const {
   defaultThinkingLevel,
   toast,
   confirmDialog,
-  components: { selectBox, selectOption },
+  components: { modelSelect, selectBox, selectOption },
 } = useScienceHost();
 
 defineProps<{ disabled?: boolean }>();
@@ -499,13 +500,10 @@ watch(
   { immediate: true },
 );
 
-const hasDuplicateModels = computed(() => {
-  const chosen = seats.value.map(s => s.modelId).filter(Boolean);
-  return chosen.length > 1 && new Set(chosen).size < chosen.length;
-});
+const hasDuplicateModels = computed(() => hasRepeatedModels(seats.value.map(seat => seat.modelId), availableModels.value));
 
 function findModel(modelId: string) {
-  return availableModels.value.find(item => item.id === modelId);
+  return resolveModelChoice(modelId, availableModels.value);
 }
 
 function thinkingOptionsFor(modelId: string) {
@@ -760,8 +758,7 @@ async function removeCustomPreset(preset: CustomRoundtablePreset) {
 
 function addSeat() {
   if (seats.value.length >= 4) return;
-  const used = new Set(seats.value.map(s => s.modelId));
-  const nextModel = availableModels.value.find(m => !used.has(m.id)) ?? availableModels.value[0];
+  const nextModel = unusedModels(seats.value.map(seat => seat.modelId), availableModels.value)[0];
   seats.value = [
     ...seats.value,
     {
@@ -1069,7 +1066,6 @@ function removeSeat(index: number) {
         min-width: 0;
 
         :deep(.selectTrigger),
-        :deep(.modelPick),
         :deep(.thinkingPick) {
           width: 100%;
         }

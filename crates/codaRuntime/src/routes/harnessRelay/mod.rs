@@ -10,6 +10,7 @@ mod terminal;
 mod tui;
 pub(super) use kernels::key as kernelKey;
 pub(super) use terminal::key as terminalKey;
+pub(super) use tui::{archiveKey as tuiKey, kept};
 
 use super::{Caller, Control, ControlRoutes, Fail, Out, guard, unavailable};
 use crate::{request::RequestSource, turn::TurnError};

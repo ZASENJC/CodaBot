@@ -92,6 +92,9 @@ pub(super) async fn deliver(
         .kernels
         .hub(vendor, &control.data, control.model.as_ref(), &control.toolkits)
         .clone();
+    if kernel.isStep(&sessionId) {
+        return Err(conflict("LINK_SESSION_UNSUPPORTED", "这个会话由工作流安排，不接收联调来信，请在联调设置里改选会话"));
+    }
     let start = begin(remote.clone(), kernel, sessionId, directory, file, request.messageId);
     // 页面中途断开也要做完：丢在半路，会话会一直锁在「正在接收远端来信」。
     tokio::spawn(start).await.map_err(|_| unavailable())??;
@@ -107,7 +110,9 @@ async fn begin(
     messageId: String,
 ) -> Result<(), Fail> {
     let _serial = delivering.lock().await;
-    ensureOpen(&kernel, &directory, &sessionId).await?;
+    if !ensureOpen(&kernel, &directory, &sessionId).await? {
+        return Err(conflict("ACP_SESSION_INVALID", "联调会话不属于这个工程，请在联调设置里改选"));
+    }
     let hold = kernel.holdAsk(&sessionId).await.map_err(harnessAcp::acpFail)?;
     let runId = kernel.remoteLease(&sessionId).unwrap_or_else(|| Uuid::new_v4().to_string());
     let start = match remote.linkTurnStarted(&runId, &directory, &file, Some(&messageId)) {
@@ -138,17 +143,16 @@ async fn begin(
 }
 
 /// 等来信引出的活动都停下，再恢复原来的权限。
-async fn settle(kernel: &KernelHub, sessionId: &str, hold: Uuid) {
+pub(in crate::routes) async fn settle(kernel: &KernelHub, sessionId: &str, hold: Uuid) {
     while kernel.activity(sessionId) != (false, false) || kernel.releaseAsk(sessionId, hold).await.is_err() {
         tokio::time::sleep(settlePoll).await;
     }
 }
 
-/// 联调会话可能还没打开（刚启动、在别的工程里）；打开后核对它确实属于设置里的那个工程。
-async fn ensureOpen(kernel: &KernelHub, directory: &str, sessionId: &str) -> Result<(), Fail> {
-    let wrong = || conflict("ACP_SESSION_INVALID", "联调会话不属于这个工程，请在联调设置里改选");
+/// 会话可能还没打开（刚启动、在别的工程里），先打开；返回它是不是确实属于这个工程。
+pub(in crate::routes) async fn ensureOpen(kernel: &KernelHub, directory: &str, sessionId: &str) -> Result<bool, Fail> {
     let root = validateCodingDirectory(directory)
-        .map_err(|_| conflict("ACP_SESSION_INVALID", "联调会话所在的工程目录已不可用"))?;
+        .map_err(|_| conflict("ACP_SESSION_INVALID", "会话所在的工程目录已不可用"))?;
     if kernel.locate(sessionId).is_none() {
         kernel
             .openSession(AcpOpenSessionRequest {
@@ -160,11 +164,8 @@ async fn ensureOpen(kernel: &KernelHub, directory: &str, sessionId: &str) -> Res
             .await
             .map_err(harnessAcp::acpFail)?;
     }
-    let (home, scope) = kernel.locate(sessionId).ok_or_else(wrong)?;
-    if scope.isScience() || Path::new(&home) != root {
-        return Err(wrong());
-    }
-    Ok(())
+    let home = kernel.locate(sessionId);
+    Ok(home.is_some_and(|(home, scope)| !scope.isScience() && Path::new(&home) == root))
 }
 
 /// 已在中枢登记的联调回合。中途出错返回时也要收尾：来信按「没有正常结束」回传，接管交还联调。
@@ -295,7 +296,7 @@ fn clipLine(text: &str) -> String {
     if text.chars().count() > recordChars { format!("{line}…") } else { line }
 }
 
-fn toolLabel(name: &str, title: &str, args: &Value) -> String {
+pub(in crate::routes) fn toolLabel(name: &str, title: &str, args: &Value) -> String {
     let text = commandLine(args).unwrap_or_else(|| {
         let title = if title.trim().is_empty() { name } else { title };
         // `dsh` 的标题就是工具名，补上它读的是什么。
@@ -431,7 +432,7 @@ pub(in crate::routes) struct OwnerTurn {
 impl OwnerTurn {
     /// 跟到回合结束，把接管交还联调。
     pub(in crate::routes) fn follow(self) {
-        let Self { mut run, events } = self;
+        let Self { mut run, mut events } = self;
         tokio::spawn(async move {
             events.finished().await;
             run.finish(None);

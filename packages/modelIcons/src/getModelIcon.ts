@@ -1,5 +1,5 @@
 import aliases from "./modelAliases.json";
-import { displayModelId } from "@coda/contracts/customModel";
+import { splitModelId } from "@coda/contracts/customModel";
 
 const iconFiles = import.meta.glob<string>([
   "../node_modules/@lobehub/icons-static-svg/icons/*.svg",
@@ -33,7 +33,7 @@ modelNames.sort((left, right) => right.prefix.length - left.prefix.length);
 
 export function getModelIcon(model: string) {
   // ACT: 无法凭任意名称可靠识别品牌；优先模型路径末段，未匹配再尝试服务商，最终由组件显示默认图标。
-  const segments = displayModelId(model.trim()).toLowerCase().replace(/[_.\s]+/g, "-").split("/").reverse();
+  const segments = splitModelId(model.trim()).modelId.toLowerCase().replace(/[_.\s]+/g, "-").split("/").reverse();
   for (const name of segments) {
     const match = modelNames.find(({ prefix }) => name.startsWith(prefix)
       && (!name[prefix.length] || /[-:@0-9]/.test(name[prefix.length]!)));

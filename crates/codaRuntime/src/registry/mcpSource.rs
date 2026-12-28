@@ -241,7 +241,7 @@ fn runTeamMcpDescriptor(teams: &[Value]) -> Value {
                     "description": "Multiple team tasks to run in parallel; use either this or top-level team/task",
                     "items": taskItem
                 },
-                "modelId": { "type": "string", "minLength": 1, "description": "Text model ID for local teams; defaults to the current conversation model" },
+                "modelId": { "type": "string", "minLength": 1, "description": "Text model ID for local teams; omit to use the model last chosen in Coda Bot" },
                 "thinkingLevel": {
                     "type": "string",
                     "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "ultra"],

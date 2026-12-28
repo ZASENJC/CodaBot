@@ -367,6 +367,10 @@ impl CodexHub {
             A::Review { target } => Some((NativeTurn::Review(reviewTarget(target)?), "代码审查".to_owned())),
             A::Compact => Some((NativeTurn::Compact, "压缩上下文".to_owned())),
             A::Shell { command } => {
+                // 这样跑的命令不进沙箱。
+                if self.stepAccess(sid) == Some(StepAccess::ReadOnly) {
+                    return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话由工作流设为只读，不能直接运行命令"));
+                }
                 let command = text(command, proseLimit)?;
                 if self.sessions.lock().get(sid).is_some_and(|sess| sess.running && sess.activeTurnId.is_some()) {
                     let (conn, id) = self.liveThread(sid)?;
@@ -733,6 +737,7 @@ impl CodexHub {
                 }
                 let result = request(conn, "thread/list", filter).await?;
                 let mut rows = workspaceThreads(&result, dir);
+                rows.retain(|row| row.id.as_ref().is_none_or(|id| self.steps.get(id).is_none()));
                 if archived {
                     for row in &mut rows {
                         let Some(id) = row.id.clone() else { continue };

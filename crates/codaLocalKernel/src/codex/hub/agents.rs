@@ -27,8 +27,8 @@ impl AgentThread {
     /// 已驻留的 v2 子代理可能仍用分派时的沙盒，收紧权限后不能让它按旧权限继续做事。
     pub(super) fn exceeds(&self, preset: &str) -> bool {
         self.managed && self.inherited != preset && match preset {
-            askPreset => true,
-            "read-only" => self.inherited != askPreset,
+            askPreset | stepPreset => true,
+            "read-only" => !matches!(self.inherited.as_str(), askPreset | stepPreset),
             defaultPreset => matches!(self.inherited.as_str(), "workspace-auto" | fullAccessPreset),
             "workspace-auto" => self.inherited == fullAccessPreset,
             _ => false,

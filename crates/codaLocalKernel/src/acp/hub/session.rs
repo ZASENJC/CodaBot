@@ -11,7 +11,7 @@ use crate::acp::{
     live::{LiveState, LiveStep},
     mapper::{
         acpToolLane, extractContentText, extractFocusFromTool, extractRichContentPart,
-        extractStepsFromTool, isModeOption, parseCommands, parseConfigOptions, parseContextUsage,
+        extractStepsFromTool, isModeOption, isModelOption, parseCommands, parseConfigOptions, parseContextUsage,
         parsePlanUpdate, parseToolCall,
     },
     protocol::AcpConnection,
@@ -98,6 +98,9 @@ pub(super) struct DshState {
     pub(super) commands: HashSet<String>,
 }
 
+/// （路由, 会话记着的模型编号）→ 目录里现在的编号。
+pub(super) type ModelAlias = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
+
 pub(super) struct SessionState {
     pub(super) sessionId: String,
     pub(super) directory: String,
@@ -119,10 +122,12 @@ pub(super) struct SessionState {
     pub(super) preset: Option<String>,
     /// 插件在当前进程里为这个会话生效的逐项确认程度（`dsh`）；重新载入后从头设置。
     pub(super) confirm: DshConfirm,
-    /// 正在处理远端来信，权限固定为逐项确认。
+    /// 正在处理远端来信或其他会话的消息，权限锁在较低的一档。
     pub(super) held: Option<AskHold>,
     /// 新建的 `dsh` 会话还没选过模型、也没发过消息：默认模型不能用时由 `alignModel` 换掉。
     pub(super) modelPending: bool,
+    /// 只有 `dsh` 会话才有，见 [`Self::alignModelValue`]。
+    pub(super) modelAlias: Option<ModelAlias>,
     pub(super) commands: Vec<AcpSlashCommand>,
     pub(super) tier: Option<AcpTierInfo>,
     pub(super) messages: Vec<AcpMessage>,
@@ -133,7 +138,7 @@ pub(super) struct SessionState {
     pub(super) stopReason: Option<String>,
     /// 本会话注入的远程工具包授权（`A-D11`）；会话关闭、重新载入或 agy 断开时吊销。
     pub(super) toolkitGrant: Option<String>,
-    /// 收到过远端来信：之后的授权卡按读过不可信内容处理。
+    /// 收到过远端来信，或收下过读过不可信内容的会话的消息：之后的授权卡按读过不可信内容处理。
     pub(super) tainted: bool,
     /// 实时收到、还没跑完的非守护命令（`execute` 类工具调用）；回合结束时它们还在跑就是后台任务。
     openCommands: HashSet<String>,
@@ -177,6 +182,7 @@ impl SessionState {
             confirm: DshConfirm::Off,
             held: None,
             modelPending: false,
+            modelAlias: None,
             commands: Vec::new(),
             tier: None,
             messages: Vec::new(),
@@ -203,7 +209,25 @@ impl SessionState {
 
     /// 由宿主定死的权限；平时为空。
     pub(super) fn fixed(&self) -> Option<Confirm> {
-        self.scope.fixed(self.held.is_some())
+        self.scope.fixed(self.held.as_ref())
+    }
+
+    /// 回合或后台活动还没停下，这时不能锁定或恢复权限。
+    pub(super) fn working(&self) -> bool {
+        self.running() || self.background
+    }
+
+    /// 还没处理完的那次锁定。
+    pub(super) fn engaged(&self) -> Option<&AskHold> {
+        AskHold::engaged(self.held.as_ref(), self.working())
+    }
+
+    /// 接着开始的回合会按哪个模式跑：锁定的那一轮已经结束时，算恢复后的。
+    pub(super) fn nextMode(&self) -> Option<&str> {
+        if let Some(hold) = self.held.as_ref().filter(|_| self.engaged().is_none()) {
+            return Some(&hold.previous);
+        }
+        self.configOptions.iter().find(|option| isModeOption(option)).map(|option| option.currentValue.as_str())
     }
 
     pub(super) fn boundTo(&self, conn: &Arc<AcpConnection>) -> bool {
@@ -429,6 +453,21 @@ impl SessionState {
             options.push(collaborationOption(active.then_some("plan")));
         }
         self.configOptions = options;
+        self.alignModelValue();
+    }
+
+    /// 用户在站点换了默认分组后，同一条模型的编号会变。内核照旧记着旧编号，请求由模型桥换算；
+    /// 它把目录里没有的当前模型另列一行，这里去掉那一行，选中现在的条目，不当成已下线。
+    pub(super) fn alignModelValue(&mut self) {
+        let Some(alias) = &self.modelAlias else { return };
+        let Some(option) = self.configOptions.iter_mut().find(|option| isModelOption(option)) else { return };
+        let parse = |value: &str| serde_json::from_str::<(String, String)>(value).ok();
+        let Some((route, saved)) = parse(&option.currentValue) else { return };
+        let Some(id) = alias(&route, &saved).filter(|id| *id != saved) else { return };
+        let wanted = Some((route, id));
+        let Some(value) = option.options.iter().find(|choice| parse(&choice.value) == wanted).map(|choice| choice.value.clone()) else { return };
+        option.options.retain(|choice| choice.value != option.currentValue);
+        option.currentValue = value;
     }
 
     /// 计划模式也由插件上报，合成「模式」开关。返回配置项是否有变化。

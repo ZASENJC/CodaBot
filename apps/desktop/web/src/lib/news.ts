@@ -9,6 +9,7 @@ import { openHarness } from "@/components/bot/openHarness";
 import { openScience } from "@/components/bot/openScience";
 import { botLastModel } from "@/components/bot/botState";
 import messageMarkdown from "@/components/messageMarkdown.vue";
+import modelSelect from "@/components/modelSelect.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import dropdownItem from "@/components/ui/dropdownItem.vue";
 import dropdownMenu from "@/components/ui/dropdownMenu.vue";
@@ -23,7 +24,7 @@ import thinkingOrb from "@/components/ui/thinkingOrb.vue";
 import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import { toast } from "@/components/ui/toast";
 import { confirmDialog } from "@/components/ui/confirmDialog";
-import { ensureAiModelsLoaded, modelChoices, resolveModelChoice, saveSettings, settings } from "@/stores/settings";
+import { ensureAiModelsLoaded, modelChoices, saveSettings, settings, usableModelId } from "@/stores/settings";
 import { useHarnessWorkspaceStore } from "@/stores/harnessWorkspace";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { appShortcutHintFor } from "@/lib/appShortcuts";
@@ -210,21 +211,14 @@ const newsMessageMarkdown = defineComponent({
 function createNewsHost(): NewsHost {
   const harnessWorkspace = useHarnessWorkspaceStore();
   const availableModels = computed<NewsModelOption[]>(() =>
-    modelChoices.value.map(model => ({
-      id: model.modelId,
-      label: model.label,
-      vendor: model.vendor,
-      providerLabel: model.providerLabel,
-      category: model.category,
-      customProviderId: model.customProviderId,
-    })),
+    modelChoices.value.map(model => ({ id: model.modelId, customProviderId: model.customProviderId })),
   );
   const defaultModelId = computed(() => {
     const last = botLastModel.value?.modelId;
     if (last) {
       if (!modelChoices.value.length) return last;
-      const resolved = resolveModelChoice(last, modelChoices.value);
-      if (resolved) return resolved.modelId;
+      const usable = usableModelId(last);
+      if (usable) return usable;
     }
     return modelChoices.value[0]?.modelId ?? "";
   });
@@ -287,6 +281,7 @@ function createNewsHost(): NewsHost {
       dropdownItem,
       selectBox,
       selectOption,
+      modelSelect,
       textInput,
       toggleSwitch,
       spinnerIcon,

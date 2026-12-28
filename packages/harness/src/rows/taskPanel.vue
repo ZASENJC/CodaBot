@@ -19,10 +19,13 @@
         <button v-if="copyable" type="button" class="panelIconBtn" :aria-label="copied ? '已复制' : '复制'" :title="copied ? '已复制' : '复制'" @click="copy">
           <component :is="copied ? IconCheck : IconCopy" :size="14" aria-hidden="true" />
         </button>
+        <button v-if="openLabel" type="button" class="panelIconBtn" :aria-label="openLabel" :title="openLabel" @click="emit('open')">
+          <icon-arrow-up-right :size="14" aria-hidden="true" />
+        </button>
       </div>
       <component :is="subagents!.view" v-if="current === 'process'" class="panelScroll" :agentId="agentId!" :running="running" :hidePrompt="Boolean(prompt)" />
-      <div v-else-if="copyable" class="panelScroll panelProse" :class="{ plain: !messageMarkdown }" tabindex="0">
-        <component :is="messageMarkdown" v-if="messageMarkdown" :content="copyable" :streaming="false" :directory="directory" :remoteImages="false" :localFiles="!remoteFiles" />
+      <div v-else-if="copyable" class="panelScroll panelProse" :class="{ plain: !messageMarkdown }" :data-foreign-files="elsewhere || undefined" tabindex="0">
+        <component :is="messageMarkdown" v-if="messageMarkdown" :content="copyable" :streaming="false" :directory="directory" :remoteImages="false" :localFiles="!remoteFiles && !elsewhere" />
         <template v-else>{{ copyable }}</template>
       </div>
       <p v-else class="panelEmpty">{{ running ? "正在执行…" : "没有返回内容" }}</p>
@@ -47,10 +50,10 @@
 </template>
 
 <script setup lang="ts">
-// 子代理或后台任务的详情，消息流里点开的子代理与任务弹窗共用：子代理分「结果 / 过程 / 指令」，运行中先看过程、完成后先看结果；
+// 子代理或后台任务的详情，消息流里点开的子代理、工作流的步骤与任务弹窗共用：子代理分「结果 / 过程 / 指令」，运行中先看过程、完成后先看结果；
 // 后台任务是命令加终端输出。
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { IconCheck, IconCopy } from "@tabler/icons-vue";
+import { IconArrowUpRight, IconCheck, IconCopy } from "@tabler/icons-vue";
 import { useHost } from "../host";
 import { subagentSlotKey } from "./subagentSlot";
 
@@ -67,10 +70,15 @@ const props = defineProps<{
   directory?: string;
   /** 会话在远端主机上：正文里的路径不当成本机文件。 */
   remoteFiles?: boolean;
+  /** 结果来自别的主机：里面的路径只显示文字。 */
+  foreign?: boolean;
   /** 结果只有开头：`loadFull` 取回全文，会话已结束时取不到就不传。 */
   truncated?: boolean;
   loadFull?: () => Promise<string>;
+  /** 有单独的会话可以过去看时，按钮的说明。 */
+  openLabel?: string;
 }>();
+const emit = defineEmits<{ open: [] }>();
 
 type PanelTab = "result" | "process" | "prompt";
 
@@ -94,6 +102,7 @@ const current = computed<PanelTab>(() => {
   if (props.kind === "background") return "result";
   return tabs.value.find(tab => tab.key === picked.value)?.key ?? tabs.value[0]?.key ?? "result";
 });
+const elsewhere = computed(() => props.foreign && current.value === "result");
 const copyable = computed(() => {
   if (current.value === "result") return fullText.value || props.result || "";
   return current.value === "prompt" ? props.prompt ?? "" : "";

@@ -230,7 +230,7 @@ final class ProviderEditor: UITableViewController, UITextFieldDelegate, UIAdapti
                 return ids.map { id in touchAction(.selection, title: id) { [weak self] _ in self?.test(.test, model: id) } }
             }
             let rows = catalog.map { Item($0.text("label", $0.text("id")), $0.text("id"), id: $0.text("id")) }
-            return ModelMenu.multiple(rows, selected: ids, title: "选择文本模型") { [weak self] selected in
+            return ModelMenu.multiple([(title: "", rows: rows)], selected: ids, title: "选择文本模型") { [weak self] selected in
                 guard let self else { return }
                 models.text = selected.joined(separator: ", ")
                 changed(models)

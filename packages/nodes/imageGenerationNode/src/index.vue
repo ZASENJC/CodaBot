@@ -106,7 +106,7 @@
 import { computed, inject, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElButton, ElCard, ElLoading, ElImageViewer } from "element-plus";
 import { IconCheck, IconPhotoAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
-import { nodeSkeleton, nodeTools, useNode, z, type NodeMediaModel, type NodeImageRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeImageRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
@@ -189,7 +189,7 @@ const generationState = useNodeGeneration(outputs, stopGeneration);
 const { generating } = generationState;
 let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
-const selectedModel = computed(() => models.value.find((item) => item.modelId === readNodeModelId(data.value.model)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(data.value.model), models.value));
 const sizeOptions = computed(() => selectedModel.value?.imageSizes ?? []);
 const ratioOptions = computed(() => {
   const ratios = selectedModel.value?.imageRatios ?? [];
@@ -488,7 +488,7 @@ nodeTools.register({
     signal?.throwIfAborted();
     if (generating.value || deleting.value) throw new Error("节点正在生成或删除，请稍后修改配置");
     const choice = args.modelId === undefined ? selectedModel.value
-      : models.value.find((item) => item.modelId === args.modelId);
+      : resolveModelChoice(args.modelId, models.value);
     if (!choice) throw new Error("请选择 getConfig 返回的有效图片模型");
     const sizes = choice.imageSizes ?? [];
     const ratios = choice.imageRatios ?? [];

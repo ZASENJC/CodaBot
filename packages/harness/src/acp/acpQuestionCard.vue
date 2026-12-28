@@ -1,5 +1,6 @@
 <template>
   <div class="acpQuestionCard" role="region" :aria-label="heading">
+    <slot name="source" />
     <div class="questionHead">
       <icon-message-question class="questionIcon" :size="16" aria-hidden="true" />
       <span>{{ heading }}</span>

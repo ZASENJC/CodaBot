@@ -3865,13 +3865,11 @@ impl QqOfficialBackground {
                 "QQ 官方机器人配置的模型 {configured} 当前不可用或不支持工具调用，已回退跟随 Coda 会话模型"
             );
         }
-        let eligibleIds: HashSet<String> = eligible
-            .iter()
-            .filter_map(|item| item["modelId"].as_str().map(str::to_owned))
-            .collect();
+        let eligible = Arc::new(eligible);
+        let candidates = eligible.clone();
         let settings = self.settings.clone();
         let recorded = tokio::task::spawn_blocking(move || {
-            model::recordedModels(models, &eligibleIds, || {
+            model::recordedModels(models, &candidates, || {
                 settings
                     .read()
                     .map(|root| model::botLastModel(&root))

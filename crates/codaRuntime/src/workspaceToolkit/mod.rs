@@ -215,6 +215,22 @@ fn errorResult(text: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(text.into())])
 }
 
+/// 一份授权列出的工具。
+pub(crate) fn grantTools(grant: &Grant) -> Vec<Tool> {
+    workspaceToolSpecs()
+        .iter()
+        .filter(|spec| grant.allows(spec.name))
+        .map(|spec| {
+            let descriptor = spec.descriptor();
+            let schema = match serde_json::to_value(&descriptor.parameters) {
+                Ok(Value::Object(map)) => map,
+                _ => Map::new(),
+            };
+            Tool::new(spec.name, descriptor.description.clone(), Arc::new(schema))
+        })
+        .collect()
+}
+
 impl WorkspaceMcpSource {
     /// 本次调用的结束令牌：ACP 授权随 agy 会话（授权吊销即结束）；对外 MCP 授权随 MCP 会话。
     fn ended(&self, context: &CallContext) -> CancellationToken {
@@ -235,19 +251,7 @@ impl ToolSource for WorkspaceMcpSource {
             if self.toolkit.hub().is_none() {
                 return Ok(ListToolsResult::default());
             }
-            let tools = workspaceToolSpecs()
-                .iter()
-                .filter(|spec| self.grant.allows(spec.name))
-                .map(|spec| {
-                    let descriptor = spec.descriptor();
-                    let schema = match serde_json::to_value(&descriptor.parameters) {
-                        Ok(Value::Object(map)) => map,
-                        _ => Map::new(),
-                    };
-                    Tool::new(spec.name, descriptor.description.clone(), Arc::new(schema))
-                })
-                .collect();
-            Ok(ListToolsResult { tools, ..Default::default() })
+            Ok(ListToolsResult { tools: grantTools(&self.grant), ..Default::default() })
         })
     }
 

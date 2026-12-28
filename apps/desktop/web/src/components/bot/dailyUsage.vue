@@ -89,6 +89,7 @@ import actionButton from "@/components/ui/actionButton.vue";
 import { toast } from "@/components/ui/toast";
 import saveFile from "@/lib/saveFile";
 import { reducedMotion } from "@/lib/reducedMotion";
+import { modelChoices } from "@/stores/settings";
 import { botRequest, errorMessage } from "./botState";
 import { buildReceiptView, isPrintTodayCommand, printTodayCommand } from "./receiptView";
 import { playFeedSound, playTearSound, prepareReceiptSound } from "./receiptSound";
@@ -113,8 +114,8 @@ const yesterday = ref(dateKey(new Date(Date.now() - 86400000)));
 const usage = shallowRef<DailyUsage>();
 const printedAt = ref(new Date());
 // 正在打印或展示的那一张：胶囊打昨天的，口令打今天的；内容在打印时定格，之后再查到的数据不改它。
-const receipt = shallowRef<{ usage: DailyUsage; title: string }>();
-const view = computed(() => receipt.value && buildReceiptView(receipt.value.usage, printedAt.value, receipt.value.title));
+const receipt = shallowRef<{ usage: DailyUsage; title: string; catalog: typeof modelChoices.value }>();
+const view = computed(() => receipt.value && buildReceiptView(receipt.value.usage, printedAt.value, receipt.value.title, receipt.value.catalog));
 const paperAttached = ref(false);
 const fed = ref(false);
 const centered = ref(false);
@@ -212,7 +213,7 @@ defineExpose({ runCommand, closeOverlay });
 
 function startPrint(data: DailyUsage, title: string) {
   prepareReceiptSound();
-  receipt.value = { usage: data, title };
+  receipt.value = { usage: data, title, catalog: modelChoices.value };
   printedAt.value = new Date();
   fed.value = false;
   paperAttached.value = true;

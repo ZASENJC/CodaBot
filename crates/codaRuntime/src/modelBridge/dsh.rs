@@ -392,17 +392,14 @@ impl Dsh {
     }
 
     /// 模型必须在当前目录里；不在时先重算一次再判（刚加的供应商或刚登录的账号）。
+    /// 只判断在不在：这份目录可能旧，换算后的编号不能拿去打开模型，否则会落到别的分组。
     async fn inCatalog(&self, reg: &Arc<Registration>, wire: &Wire) -> bool {
-        let has = |reg: &Registration| {
-            reg.state.lock().computed.routes[&wire.provider]["models"]
-                .as_array()
-                .is_some_and(|models| models.iter().any(|model| model["id"] == wire.model))
-        };
-        if has(reg) {
+        let has = || reg.state.lock().computed.currentId(&wire.provider, &wire.model).is_some();
+        if has() {
             return true;
         }
         self.refresh(reg).await;
-        has(reg)
+        has()
     }
 
     // ---------- 路由 ----------
@@ -722,6 +719,11 @@ impl DshModelHost for ModelBridge {
     }
     fn refreshCatalog(&self, ticketId: &str) {
         self.dsh.refreshCatalog(ticketId);
+    }
+    fn currentModel(&self, ticketId: &str, route: &str, modelId: &str) -> Option<String> {
+        let reg = self.dsh.lookup(ticketId)?;
+        let state = reg.state.lock();
+        state.computed.currentId(route, modelId).map(str::to_owned)
     }
 }
 

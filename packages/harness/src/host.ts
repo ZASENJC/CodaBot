@@ -6,7 +6,7 @@ import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import type { HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
 
-// Coda Harness 对宿主的全部依赖（harnessHostVersion = 8）：宿主（apps/desktop/web）实现并在加载前安装，
+// Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/web）实现并在加载前安装，
 // 包内只经 useHost() 取用，不导入宿主或工作台源码。
 
 export type HarnessProject = {
@@ -299,6 +299,9 @@ export type HarnessHost = {
     harnessMark?: Component;
     thinkingSlider?: Component;
     modelIcon?: Component;
+    // 外部内核的模型列表（与 Science 单聊同一份）：props `option`、`vendor`、`router`、`codexLoginNeeded`、`loading`、`ariaLabel`，
+    // 事件 `pick`（选项值）、`login`（登录内核自己的账号）、`openSettings`（`account` / `providers`）。
+    kernelModelList: Component;
     // 设计规范 §9.4：输入框的弧光与倒影。
     glowField?: Component;
     // 会话图片生成占位动效（六边形色散点阵波纹卡片）。

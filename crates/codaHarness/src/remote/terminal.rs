@@ -6,7 +6,7 @@ use super::adapter::{Observation, observeScreen};
 use super::agentCtx::AgentCtx;
 use super::api::{
     Adapter, AgentState, AgentView, ControlView, Event, InputAck, InputEncoding, InputOrigin, Launch, OpenedBy,
-    Persistence, Subscribe, TerminalInput, TerminalStatus, TerminalView,
+    Persistence, Subscribe, TerminalInput, TerminalStatus, TerminalView, workflowRun,
 };
 use super::pty::{PtyControl, PtyEvent, PtyIo};
 use super::tmux::{TmuxBinding, TmuxTarget, leaveScrollKey, wheelUpKey};
@@ -156,18 +156,9 @@ pub struct Terminal {
     ctx: AgentCtx,
 }
 
-fn adapterLabel(adapter: Adapter) -> &'static str {
-    match adapter {
-        Adapter::Generic => "终端",
-        Adapter::ClaudeCode => "Claude Code",
-        Adapter::Codex => "Codex",
-        Adapter::Agy => "Antigravity",
-    }
-}
-
 /// 生成的标题：适配器名 + 终端 id 前 4 位（同名终端可区分）。
 fn defaultTitle(adapter: Adapter, terminalId: &str) -> String {
-    format!("{} {}", adapterLabel(adapter), &terminalId[..4])
+    format!("{} {}", adapter.label(), &terminalId[..4])
 }
 
 /// 判断标题是否只是未同步会话标题前的程序默认占位名（`Claude Code 044c`、`Antigravity 3e64`、`终端 abcd` 等）。
@@ -230,7 +221,9 @@ pub(crate) fn reclaimedError() -> RemoteError {
 fn holderView(holder: &Holder) -> ControlView {
     match holder {
         Holder::Human => ControlView::Human,
-        Holder::Harness { goal, since, borrowed, .. } => ControlView::Harness { goal: goal.clone(), since: *since, borrowed: *borrowed },
+        Holder::Harness { runId, goal, since, borrowed } => {
+            ControlView::Harness { goal: goal.clone(), since: *since, borrowed: *borrowed, workflow: runId.starts_with(workflowRun) }
+        }
     }
 }
 
@@ -466,7 +459,7 @@ impl Terminal {
         let cleaned: String = title
             .chars()
             .filter(|c| !c.is_control() && !super::keys::isBidi(*c) && !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200D}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
-            .take(80)
+            .take(super::ccSessions::titleMax)
             .collect::<String>()
             .trim()
             .to_owned();
@@ -584,6 +577,16 @@ impl Terminal {
         let reclaimed = self.reclaim();
         let epoch = *self.controlEpoch.borrow();
         (ControlLease { term: self.clone(), epoch, codexThread: None }, reclaimed)
+    }
+
+    /// 主人在卡片上回答对话框时的凭据：工作流的步骤停在对话框等主人处理，作答不算收回；其余情况同 [`Self::humanLease`]。
+    /// 对话框已经不在时（双击的第二下、过时的卡片）由写入前的指纹核对拒绝，同样不收回。
+    pub(crate) fn answerLease(self: &Arc<Self>) -> (ControlLease, bool) {
+        let run = self.controllingRun().filter(|run| run.starts_with(workflowRun));
+        match run.and_then(|run| self.heldLease(&run)) {
+            Some(lease) => (lease, false),
+            None => self.humanLease(),
+        }
     }
 
     /// 真人收回控制权（点「收回」或在接管期间按键）：Harness 尚未执行的动作随凭据失效而取消。

@@ -184,14 +184,15 @@ impl Events {
         }
     }
 
-    /// 跟到这一轮结束或连接断开，不答卡、不看内容。
+    /// 跟到这一轮结束，不答卡、不看内容。事件流断开时返回空。可以随时放弃再重新等。
     #[cfg(feature = "harness")]
-    pub(crate) async fn finished(mut self) {
+    pub(crate) async fn finished(&mut self) -> Option<TurnEnd> {
         while let Ok(event) = self.next().await {
             if matches!(event["type"].as_str(), Some("acp.turn.done" | "acp.turn.error")) {
-                return;
+                return Some(ended(&event));
             }
         }
+        None
     }
 
     async fn receive(&mut self) -> Result<Value> {
@@ -243,15 +244,17 @@ impl Turn<'_> {
     }
 
     pub async fn run(&self, prompt: AcpPromptRequest, sink: &mut dyn Sink) -> Result<TurnEnd> {
-        let result = self.drive(prompt, sink).await;
-        // 调用方处理事件失败时，内核不知情还在继续，不能留它在后台改文件。
-        if result.is_err() && self.busy() {
+        let mut occupied = false;
+        let result = self.drive(prompt, sink, &mut occupied).await;
+        // 调用方处理事件失败时，内核不知情还在继续，不能留它在后台改文件。被别人的一轮占着没接下时，不去停那一轮。
+        if result.is_err() && !occupied && self.busy() {
             let _ = self.hub.cancelSession(self.sessionId).await;
         }
         result
     }
 
-    async fn drive(&self, prompt: AcpPromptRequest, sink: &mut dyn Sink) -> Result<TurnEnd> {
+    /// 会话正在跑别人的一轮、没有接下时，`occupied` 置真。
+    async fn drive(&self, prompt: AcpPromptRequest, sink: &mut dyn Sink, occupied: &mut bool) -> Result<TurnEnd> {
         // 准备期间就停止了：不必再把提问交给内核。
         if self.cancel.is_cancelled() {
             return Ok(TurnEnd { cancelled: true, ..Default::default() });
@@ -259,11 +262,9 @@ impl Turn<'_> {
         let mut events = Events::open(self.hub, self.sessionId);
         // 只开新回合：主人刚好先发了一条时报错，不把这一轮的内容并进主人的回合。
         let prompt = AcpPromptRequest { exclusive: true, ..prompt };
-        let accepted = self
-            .hub
-            .promptSession(self.sessionId, prompt)
-            .await
-            .map_err(external)?;
+        let accepted = self.hub.promptSession(self.sessionId, prompt).await;
+        *occupied = accepted.as_ref().is_err_and(|error| error.code == Some("ACP_TURN_RUNNING"));
+        let accepted = accepted.map_err(external)?;
         ensure!(accepted.accepted && !accepted.steered, "外部内核未接收新回合");
         sink.accepted().await?;
         let mut drafts = Drafts::default();

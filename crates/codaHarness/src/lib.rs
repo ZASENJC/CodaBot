@@ -9,7 +9,7 @@ use coda_core::update::ModuleSpec;
 /// Coda Harness 前端模块包规格（与 `@coda/contracts/desktop` 的 `harnessHostVersion` 同步）。
 pub const harnessSpec: ModuleSpec<'static> = ModuleSpec {
     kind: "harness",
-    expectedHostVersion: 8,
+    expectedHostVersion: 9,
     jsName: "harness.js",
     cssName: "harness.css",
 };

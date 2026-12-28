@@ -20,20 +20,7 @@
           </div>
 
           <div class="headControls">
-            <component
-              :is="selectBox"
-              v-if="modelOptions.length > 0"
-              v-model="selectedModel"
-              size="small"
-              ariaLabel="选择伴读模型"
-              class="modelSelect">
-              <component
-                :is="selectOption"
-                v-for="model in modelOptions"
-                :key="model.id"
-                :value="model.id"
-                :label="model.label" />
-            </component>
+            <component :is="modelSelect" v-if="hasModels" v-model="selectedModel" size="small" ariaLabel="选择伴读模型" />
             <span v-else class="offlineModelBadge">离线模式</span>
 
             <component
@@ -100,8 +87,7 @@ const store = useNewsStore();
 const actionButton = host.components.actionButton;
 const glowField = host.components.glowField;
 const messageMarkdown = host.components.messageMarkdown;
-const selectBox = host.components.selectBox;
-const selectOption = host.components.selectOption;
+const modelSelect = host.components.modelSelect;
 const spinnerIcon = host.components.spinnerIcon;
 const thinkingOrb = host.components.thinkingOrb;
 
@@ -113,7 +99,7 @@ const toneOptions: Array<{ id: NewsTone; label: string; idleHint: string; stream
 
 const activeTone = computed(() => store.state.selectedTone);
 const activeToneMeta = computed(() => toneOptions.find(t => t.id === activeTone.value) ?? toneOptions[0]);
-const modelOptions = computed(() => host.availableModels.value);
+const hasModels = computed(() => host.availableModels.value.length > 0);
 
 const selectedModel = computed({
   get: () => store.state.selectedModelId || host.defaultModelId.value || "",
@@ -252,7 +238,7 @@ watch(
   }
 
   .modelSelect {
-    width: 150px;
+    width: 180px;
   }
 
   .offlineModelBadge {

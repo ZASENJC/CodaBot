@@ -154,7 +154,7 @@
 - **工具 Schema 体积控制**：`agy` 对注入的 Eager MCP 工具 Schema 总量有约 ~45 KiB 的预算上限，超限时按单工具体积从大到小静默裁剪（且不进 Lazy 列表）；24 个 `vps*` 工具的描述与参数说明已保持紧凑，共性规则统一放进 MCP `instructions`，为跨重启重载或后续同注其他工具包留出充足余量。
 - `dsh` 的会话另加 `--reply-within 45`：它等一次工具调用最多 60 秒，要主人处理授权卡或跑得久的调用先答复编号，模型再用 `waitForResult` 接着取（[外部内核设计 §4.5](./externalKernelDesign.md#45-各内核的差别)）。
 - 只在 Harness 模块启用且 ACP 设置 `remoteToolkit` 未关闭（默认开启）时注入；本机路径范围为会话 `cwd`。改这个开关不重启 `agy`、不断开已打开的会话：各会话的已载入标记清零，下次切回时按新开关重新 `session/load` 并吊销旧授权；正在运行的回合到下次打开才换注入。
-- 同一会话可另注入协作空间（`coda-workspace`）、受控浏览器（`coda-browser`）与工程记忆（`coda-memory`）工具包；`agy` 支持 `--process-per-session` 时每条会话各持一份 stdio 桥实例，见 [`harnessAcpDesign.md`](./harnessAcpDesign.md)。
+- 同一会话可另注入协作空间（`coda-workspace`）、受控浏览器（`coda-browser`）、工程记忆（`coda-memory`）与[会话互通](./harnessSessionToolkitDesign.md)（`coda-sessions`）工具包；`agy` 支持 `--process-per-session` 时每条会话各持一份 stdio 桥实例，见 [`harnessAcpDesign.md`](./harnessAcpDesign.md)。
 - **合规**：`mcpServers` 是 ACP v1 公开字段，所有 ACP Agent 都须支持 stdio MCP；不改 `agy` 启动参数、不读其凭据、不把 `agy` 暴露给别处，`C-1`～`C-6` 不受影响。实机已确认 `agy 1.5.0` 加载注入的服务器，会话里能列出并调用全部 24 个 `vps*`（§11 第 1 项）。
 - **污点联动**（`T-D10`）：ACP 会话的授权在调用污点源工具后置位 `tainted`；之后该会话的 `session/request_permission` 授权卡标出提示，并隐藏 `allow_always` 类选项。
 

@@ -187,16 +187,13 @@ impl Codex {
         tracing::info!(registration = %id, "codex 模型桥吊销");
     }
 
+    /// 只判断在不在，理由同 `dsh` 的 `inCatalog`。
     async fn inCatalog(&self, reg: &Arc<CodexReg>, modelId: &str) -> bool {
-        let has = |reg: &CodexReg| {
+        let has = || {
             let computed = reg.computed.lock();
-            [codaRoute, customRoute].into_iter().any(|route| {
-                computed.routes[route]["models"]
-                    .as_array()
-                    .is_some_and(|models| models.iter().any(|m| m["id"].as_str() == Some(modelId)))
-            })
+            [codaRoute, customRoute].into_iter().any(|route| computed.currentId(route, modelId).is_some())
         };
-        if has(reg) {
+        if has() {
             return true;
         }
         if let Some(model) = &self.model {
@@ -205,7 +202,7 @@ impl Codex {
                 *reg.computed.lock() = next;
             }
         }
-        has(reg)
+        has()
     }
 
     async fn bind(
@@ -329,11 +326,8 @@ fn toCodexCatalog(computed: &Computed) -> CodexCodaCatalog {
                 .filter(|s| !s.is_empty())
                 .unwrap_or(id)
                 .to_owned();
-            let description = item["description"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
+            let text = |key: &str| item[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+            let description = text("description");
             let vision = item["inputModalities"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|v| v == "image"));
@@ -360,6 +354,9 @@ fn toCodexCatalog(computed: &Computed) -> CodexCodaCatalog {
                 maxTokens,
                 reasoningLevels,
                 defaultReasoning,
+                upstream: text("upstreamModelId"),
+                group: text("group"),
+                isPrimary: item["isPrimary"] == true,
             });
         }
     }

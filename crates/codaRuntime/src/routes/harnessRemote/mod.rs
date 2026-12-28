@@ -9,7 +9,7 @@ mod secrets;
 mod toolkit;
 
 pub(super) use link::RuntimeLinkHost;
-pub(super) use linkTurn::ownerTurn;
+pub(super) use linkTurn::{ensureOpen, ownerTurn, settle, toolLabel};
 pub(super) use secrets::VaultSecrets;
 
 use super::{Caller, Control, Fail, Out, guard};
@@ -42,6 +42,7 @@ use coda_harness::remote::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
+use std::sync::Arc;
 
 const routeBase: &str = "/api/harness/remote";
 /// 普通请求正文上限（主机档案含最长 16 KiB 的私钥正文）。
@@ -487,7 +488,7 @@ fn historyLookup(parts: &Parts) -> Result<Option<HistoryLookup>, Fail> {
 
 pub(super) async fn handle(
     op: Op,
-    control: &Control,
+    control: &Arc<Control>,
     caller: &Caller,
     parts: &Parts,
     body: Body,
@@ -607,8 +608,13 @@ pub(super) async fn handle(
             data(&hub.ccPatch(&idAt(parts, 2)?, patch).map_err(remoteFail)?)
         }
         Op::CcDelete => {
-            let mode = closeMode(parts)?;
-            hub.ccDelete(&idAt(parts, 2)?, mode).await.map_err(remoteFail)?;
+            let (id, mode) = (idAt(parts, 2)?, closeMode(parts)?);
+            let known = hub.ccSessions().map(|list| list.sessions).unwrap_or_default();
+            hub.ccDelete(&id, mode).await.map_err(remoteFail)?;
+            let gone = known.iter().find(|session| session.sessionId == id);
+            if let Some(key) = gone.and_then(super::harnessRelay::tuiKey) {
+                super::harnessSessions::forget(control, &key);
+            }
             ok()
         }
         Op::CcAttach => {

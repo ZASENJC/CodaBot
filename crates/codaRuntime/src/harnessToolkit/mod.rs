@@ -182,23 +182,38 @@ impl Drop for CancelOnDrop {
     }
 }
 
-impl ToolkitMcpSource {
-    fn listed(&self) -> Vec<(String, String, Value)> {
-        toolkitSpecs()
-            .into_iter()
-            .filter(|spec| self.grant.allows(&spec.descriptor.name))
-            .map(|spec| {
-                let schema = serde_json::to_value(&spec.descriptor.parameters).unwrap_or_else(|_| json!({ "type": "object" }));
-                let mut description = spec.descriptor.description.clone();
-                for line in &spec.guidelines {
-                    description.push(' ');
-                    description.push_str(line);
-                }
-                (spec.descriptor.name.to_string(), description, schema)
-            })
-            .collect()
-    }
+/// 一份授权列出的工具：名称、说明与参数。
+fn listed(grant: &Grant) -> Vec<(String, String, Value)> {
+    toolkitSpecs()
+        .into_iter()
+        .filter(|spec| grant.allows(&spec.descriptor.name))
+        .map(|spec| {
+            let schema = serde_json::to_value(&spec.descriptor.parameters).unwrap_or_else(|_| json!({ "type": "object" }));
+            let mut description = spec.descriptor.description.clone();
+            for line in &spec.guidelines {
+                description.push(' ');
+                description.push_str(line);
+            }
+            (spec.descriptor.name.to_string(), description, schema)
+        })
+        .collect()
+}
 
+pub(crate) fn grantTools(grant: &Grant) -> Vec<Tool> {
+    listed(grant)
+        .into_iter()
+        .map(|(name, description, schema)| {
+            let mut schema = match schema {
+                Value::Object(map) => map,
+                _ => Map::new(),
+            };
+            schema.insert("type".into(), json!("object"));
+            Tool::new(name, description, Arc::new(schema))
+        })
+        .collect()
+}
+
+impl ToolkitMcpSource {
     /// 租约键与结束令牌（§3.1）：ACP 授权随 agy 会话（授权吊销即结束）；对外 MCP 授权随 MCP 会话。
     fn lease(&self, context: &CallContext) -> (String, CancellationToken) {
         match self.grant.kind {
@@ -218,26 +233,12 @@ impl ToolSource for ToolkitMcpSource {
     }
 
     fn listTools(&self, _context: CallContext) -> SourceFuture<'_, ListToolsResult> {
-        Box::pin(async move {
-            let tools = self
-                .listed()
-                .into_iter()
-                .map(|(name, description, schema)| {
-                    let mut schema = match schema {
-                        Value::Object(map) => map,
-                        _ => Map::new(),
-                    };
-                    schema.insert("type".into(), json!("object"));
-                    Tool::new(name, description, Arc::new(schema))
-                })
-                .collect();
-            Ok(ListToolsResult { tools, ..Default::default() })
-        })
+        Box::pin(async move { Ok(ListToolsResult { tools: grantTools(&self.grant), ..Default::default() }) })
     }
 
     fn callTool(&self, name: String, arguments: JsonObject, context: CallContext) -> SourceFuture<'_, CallToolResult> {
         Box::pin(async move {
-            let Some((_, _, schema)) = self.listed().into_iter().find(|(n, _, _)| *n == name) else {
+            let Some((_, _, schema)) = listed(&self.grant).into_iter().find(|(n, _, _)| *n == name) else {
                 return Err(ErrorData::invalid_params(format!("工具不存在或不在本次授权内：{name}"), None));
             };
             let args = Value::Object(arguments.clone());

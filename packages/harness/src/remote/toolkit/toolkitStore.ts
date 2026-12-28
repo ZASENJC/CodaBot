@@ -25,7 +25,7 @@ function handleEvent(event: HarnessRemoteEvent) {
       approvals.value = [...approvals.value, event.approval].sort((a, b) => a.createdAt - b.createdAt);
       tryUseHost()?.notifyAttention?.({
         kind: "approval",
-        title: "远程工具包请求授权",
+        title: `${event.approval.source} 请求授权`,
         body: event.approval.title,
         dedupeKey: `remote:${event.approval.approvalId}`,
       });

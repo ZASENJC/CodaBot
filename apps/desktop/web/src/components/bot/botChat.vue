@@ -108,7 +108,7 @@ import { parseBotIntro } from "@coda/bot";
 import { locale } from "@coda/i18n/vue";
 import { readAgentEvents } from "@/components/agent/replyStream";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { magpieDefaultModel, modelChoices, resolveModelChoice } from "@/stores/settings";
+import { magpieDefaultModel, modelChoices, usableModelId } from "@/stores/settings";
 import { hostCapabilities } from "@/lib/host";
 import { isMobile, isRemoteConnection } from "@/lib/platform";
 import { isSpeechSupported } from "@/lib/speechInput";
@@ -203,18 +203,16 @@ const intro = computed<AgentIntro | undefined>(() => {
     : introDirty.value ? undefined : bot.intro;
   return isMobile && bot.isDefault && value ? { ...value, suggestions: [] } : value;
 });
-// ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的，都没有时取第一个可用模型；以后可改为跟随输入框的选择。
+// ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的；从没选过才取第一个可用模型，选过的用不了时不替主人换。以后可改为跟随输入框的选择。
 const activeSessionModelId = computed(() => {
   const id = session.value?.modelId;
   if (!id) return undefined;
-  if (modelChoices.value.length > 0) {
-    return resolveModelChoice(id, modelChoices.value)?.modelId;
-  }
+  if (modelChoices.value.length > 0) return usableModelId(id);
   return parseCustomModelKey(id)?.providerId === "magpie" && !magpieDefaultModel.value ? undefined : id;
 });
 const modelId = computed(() => activeSessionModelId.value
-  || (botLastModel.value?.modelId ? resolveModelChoice(botLastModel.value.modelId, modelChoices.value)?.modelId : undefined)
-  || modelChoices.value[0]?.modelId);
+  || usableModelId(botLastModel.value?.modelId)
+  || (session.value?.modelId || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
 let seenModified = bot.modified;
 let refreshing = false;
 

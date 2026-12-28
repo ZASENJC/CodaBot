@@ -4,6 +4,8 @@ import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessAgentHistory, HarnessAgentState, HarnessProject } from "./host";
 import { parseAcpFileKey, acpVendorOfKernel, type AcpSessionStore } from "./acp/acpSession";
 import { parseTuiFileKey, tuiFileKey, sessionAdapter, type CcStore } from "./cc/ccSession";
+import { railRows } from "./sessions/flowSteps";
+import { flowOf } from "./sessions/sessionLinks";
 
 export function acpDirectoryOf(store: AcpSessionStore, sessionId: string): string | undefined {
   const openDir = store.openSessions[sessionId]?.directory;
@@ -11,7 +13,7 @@ export function acpDirectoryOf(store: AcpSessionStore, sessionId: string): strin
   for (const [dir, list] of Object.entries(store.sessionsByDirectory)) {
     if (list.some(item => item.sessionId === sessionId)) return dir;
   }
-  return undefined;
+  return store.followedIn.get(sessionId);
 }
 
 export const isRemoteTuiKernel = (kernel: HarnessKernelId | null) => kernel === "tui:claudeCode" || kernel === "tui:agy" || kernel === "tui:codex";
@@ -225,6 +227,18 @@ export function useSessionProjection(options: ProjectionOptions) {
     }
     return viewingOld.value ? agentState.sessionFile : undefined;
   });
+  // 打开着主会话或它的某个子会话时，那个工作流代开的全部子会话（harnessSessionToolkitDesign §7）。借来当步骤的会话照常占一行，不算。
+  const flowFamily = computed(() => {
+    const file = displaySessionFile.value;
+    const flow = file ? flowOf(file) : undefined;
+    if (!flow) return undefined;
+    const rows = railRows(flow);
+    const acp = parseAcpTarget(file);
+    const detail = acp?.store.openSessions[acp.sessionId];
+    // 是不是子会话看它自己的标记；还没载入时先按主会话那边的步骤认，左栏不闪。
+    const isStep = detail ? Boolean(detail.step) : rows.some(row => row.file === file);
+    return isStep || flow.main.key === file ? { rows, main: isStep ? flow.main.key : undefined } : undefined;
+  });
   const displaySessionName = computed(() => {
     if (!currentDirectory.value) return isGuidePreview.value ? (previewHistory[0]?.name ?? "示例对话") : "";
     const acp = activeAcpStore.value;
@@ -232,7 +246,7 @@ export function useSessionProjection(options: ProjectionOptions) {
       const sessionId = acp.activeSessionId.value;
       // 会话还在载入，或内核没给标题时，与左栏同一条会话同名。
       const listed = sessionId ? acp.sessionsByDirectory[currentDirectory.value]?.find(item => item.sessionId === sessionId)?.title : "";
-      return acp.activeSession.value?.title || listed || "新对话";
+      return acp.activeSession.value?.title || listed || flowFamily.value?.rows.find(row => row.file === displaySessionFile.value)?.name || "新对话";
     }
     if (isRemoteTuiKernel(activeKernel.value)) {
       const session = ccStore.activeSession.value;
@@ -253,6 +267,9 @@ export function useSessionProjection(options: ProjectionOptions) {
   // 旧会话的子代理会话与它的父会话。
   const viewedParent = computed(() => (viewingOld.value ? agentState.parentFile : undefined));
   const viewedSubAgents = computed(() => (viewingOld.value ? agentState.subAgents : []));
+  // 左栏收在哪个会话下面，与收着的各行：旧会话的子代理，或工作流的子会话。
+  const railParent = computed(() => viewedParent.value ?? flowFamily.value?.main);
+  const railChildren = computed(() => (viewingOld.value ? agentState.subAgents : flowFamily.value?.rows ?? []));
 
   const isAnySessionRunning = computed(() => allAcpStores.some(store => store.busyIds.value.length > 0) || ccStore.runningFileKeys.value.length > 0);
 
@@ -526,6 +543,6 @@ export function useSessionProjection(options: ProjectionOptions) {
   return {
     agentState, onAgentStateChange, beginAgentHistoryRead, beginSessionChange, loadingDirectories, failedDirectories, loadProjectSessions, refreshAllProjectSessions, forgetDirectory,
     displaySessionsByDirectory, displayHistory, displaySessionFile, displaySessionName, isAnySessionRunning,
-    activeAcpStore, viewingOld, viewedParent, viewedSubAgents, isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, clearUnreadSession, parseAcpTarget,
+    activeAcpStore, viewingOld, viewedParent, viewedSubAgents, railParent, railChildren, isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, clearUnreadSession, parseAcpTarget,
   };
 }

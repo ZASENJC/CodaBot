@@ -42,7 +42,7 @@
 </template>
 
 <script setup lang="ts">
-import { nodeSpinner } from "@coda/nodes-scaffold/runtime";
+import { nodeSpinner, resolveModelChoice } from "@coda/nodes-scaffold/runtime";
 import { computed } from "vue";
 import { ElButton } from "element-plus";
 import { IconSparkles, IconMovie, IconCheck, IconAlertCircle, IconArrowBackUp } from "@tabler/icons-vue";
@@ -56,7 +56,7 @@ const props = defineProps<{ result?: DirectorPlan; referenceCount: number; initi
 const emit = defineEmits<{ editInstruction: [value: string]; selectPlan: [id: string]; send: []; loadModels: [] }>();
 const prompt = defineModel<string>("prompt", { default: "" });
 const model = defineModel<string>("model", { default: "" });
-const selectedModel = computed(() => props.models.find(item => item.modelId === readNodeModelId(model.value)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(model.value), props.models));
 function sendInstruction() {
   if (props.initializing || !prompt.value.trim() || !selectedModel.value) return;
   emit("send");

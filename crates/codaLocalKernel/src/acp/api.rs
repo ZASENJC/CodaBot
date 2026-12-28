@@ -1,9 +1,11 @@
 //! `/api/harness/acp/*` 路由与 NDJSON 事件流的序列化契约（与 `packages/contracts/src/harnessAcp.ts` 逐字段对应）。
 
 use super::vendor::{AcpVendorId, VendorFeatures};
-use crate::scope::SessionScope;
+use crate::scope::{SessionScope, StepAccess};
+use coda_core::modelId::{displayModelId, splitModelId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 /// 磁盘持久化设置（仅非机密项，存于 `<data>/harness/` 下按供应商分开的文件：`agy` 为 `acpSettings.json`、`dsh` 为
 /// `dshSettings.json`，严禁保存任何凭据）。
@@ -26,6 +28,9 @@ pub struct AcpSettings {
     /// 是否向会话注入当前工程的记忆工具（`coda-memory`，默认开启；记忆功能关闭时不注入）。
     #[serde(default = "enabledByDefault")]
     pub memoryToolkit: bool,
+    /// 是否向会话注入会话工具包（`coda-sessions`，与其他会话来往，默认开启）。
+    #[serde(default = "enabledByDefault")]
+    pub sessionToolkit: bool,
     /// 完全放行（`A-D12`）：主人在权限菜单里明确开启并确认后，才给 `agy acp` 附 `--dangerously-skip-permissions`；默认关闭。
     #[serde(default)]
     pub fullAccess: bool,
@@ -54,6 +59,7 @@ impl Default for AcpSettings {
             workspaceToolkit: true,
             browserToolkit: true,
             memoryToolkit: true,
+            sessionToolkit: true,
             fullAccess: false,
             mode: String::new(),
             path: String::new(),
@@ -80,6 +86,11 @@ pub struct AcpAuthMethod {
     pub description: String,
 }
 
+/// 选项编号里的模型 ID：`dsh` 与 Codex 的编号是 `["路由","模型"]`，其余就是编号自己。
+pub(crate) fn modelOfValue(value: &str) -> Cow<'_, str> {
+    serde_json::from_str::<(String, String)>(value).map_or(Cow::Borrowed(value), |(_, model)| Cow::Owned(model))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpConfigChoice {
@@ -95,6 +106,21 @@ pub struct AcpConfigChoice {
     pub groupName: Option<String>,
 }
 
+impl AcpConfigChoice {
+    /// 模型从哪来：菜单里的来源与分组。Coda 账号模型带上所在的站点分组，同名模型在几个分组里各是一个；
+    /// 自定义模型写供应商的名字，注明是自定义的，免得和内核自带的同名。
+    pub fn source(&self) -> Option<String> {
+        let part = self.description.as_deref().map(str::trim).filter(|part| !part.is_empty());
+        let title = self.groupName.as_deref();
+        match (self.group.as_deref(), part) {
+            (Some("coda-custom"), Some(supplier)) => Some(format!("{supplier}（自定义）")),
+            // 「站点模型」是网关没给分组信息时的占位名。
+            (Some("coda"), Some(group)) if group != "站点模型" => title.map(|title| format!("{title} · {group}")),
+            _ => title.map(str::to_owned),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpConfigOption {
@@ -104,6 +130,47 @@ pub struct AcpConfigOption {
     pub category: Option<String>,
     pub currentValue: String,
     pub options: Vec<AcpConfigChoice>,
+}
+
+impl AcpConfigOption {
+    fn within(&self, category: &str) -> bool {
+        self.category.as_deref().is_none_or(|known| known == category)
+    }
+
+    /// 选模型的那一项。
+    pub fn isModel(&self) -> bool {
+        matches!(self.id.as_str(), "model" | "model_id") && self.within("model")
+    }
+
+    /// 选思考强度的那一项。
+    pub fn isEffort(&self) -> bool {
+        matches!(self.id.as_str(), "reasoning_effort" | "thought_level") && self.within("thought_level")
+    }
+
+    /// 记下的选项值对回列表里现在的那一项：用户在站点换了默认分组后，同一条模型的编号会变，按模型和分组找。
+    /// 规则同前端 `findModelChoice`。
+    pub fn choice(&self, value: &str) -> Option<&AcpConfigChoice> {
+        if let Some(exact) = self.options.iter().find(|choice| choice.value == value) {
+            return Some(exact);
+        }
+        let (route, saved) = serde_json::from_str::<(String, String)>(value).ok()?;
+        let (base, group) = splitModelId(&saved);
+        if route != "coda" || base == saved {
+            return None;
+        }
+        let named = |choice: &AcpConfigChoice| group.as_deref().is_none_or(|group| choice.description.as_deref().map(str::trim) == Some(group));
+        self.options.iter().find(|choice| choice.group.as_deref() == Some("coda") && modelOfValue(&choice.value) == base && named(choice))
+    }
+
+    /// 现在选中的那个，不在列表里时为空。
+    pub fn current(&self) -> Option<&AcpConfigChoice> {
+        self.options.iter().find(|choice| choice.value == self.currentValue)
+    }
+
+    /// 现在选中的那个的显示名，不在列表里时按编号推出。
+    pub fn currentName(&self) -> String {
+        self.current().map_or_else(|| displayModelId(&modelOfValue(&self.currentValue)), |choice| choice.name.clone())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -303,6 +370,8 @@ pub struct AcpStatusResponse {
     pub browserToolkit: bool,
     /// 新建与载入的会话是否注入工程记忆工具。
     pub memoryToolkit: bool,
+    /// 新建与载入的会话是否注入会话工具包。
+    pub sessionToolkit: bool,
     /// 是否已开启完全放行（`--dangerously-skip-permissions`）。
     pub fullAccess: bool,
     pub configuredPath: String,
@@ -335,6 +404,8 @@ pub struct AcpSettingsUpdateRequest {
     pub browserToolkit: Option<bool>,
     #[serde(default)]
     pub memoryToolkit: Option<bool>,
+    #[serde(default)]
+    pub sessionToolkit: Option<bool>,
     #[serde(default)]
     pub fullAccess: Option<bool>,
 }
@@ -898,6 +969,9 @@ pub struct AcpSessionDetail {
     pub goal: Option<AcpGoal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry: Option<AcpRetry>,
+    /// 工作流代开的子会话能做什么。页面据此不把它列进左栏、锁住权限菜单、显示「返回主会话」。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<StepAccess>,
 }
 
 /// 实时块的种类。

@@ -3,6 +3,7 @@
 //! 也不接触任何上游模型凭据。
 
 use crate::acp::api::AcpRetry;
+use coda_core::modelId::{ModelEntry, resolveModelEntry};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::pin::Pin;
@@ -26,6 +27,10 @@ pub struct CodexCodaModel {
     /// `(档位 ID, 中文显示名)`，空表示该模型不可调节思考强度。
     pub reasoningLevels: Vec<(String, String)>,
     pub defaultReasoning: Option<String>,
+    /// 以下三项只用来对回旧编号。
+    pub upstream: Option<String>,
+    pub group: Option<String>,
+    pub isPrimary: bool,
 }
 
 /// 某工程目录下 Coda 可提供给 Codex 的模型目录与路由可用性摘要。
@@ -34,6 +39,20 @@ pub struct CodexCodaCatalog {
     pub models: Vec<CodexCodaModel>,
     /// `(路由 ID, 可用模型数, 不可用原因: notLoggedIn | noProviders | unavailable)`。
     pub routes: Vec<(String, usize, Option<String>)>,
+}
+
+impl CodexCodaCatalog {
+    /// 会话记着的模型现在对应哪一条：用户在站点换了默认分组后，同一条模型的编号会变。会话里留着原编号，
+    /// 只在显示和查能力时对回，请求照传原编号。
+    pub fn find(&self, route: &str, modelId: &str) -> Option<&CodexCodaModel> {
+        resolveModelEntry(modelId, &self.models, |model| ModelEntry {
+            id: &model.id,
+            upstream: model.upstream.as_deref(),
+            group: model.group.as_deref(),
+            isPrimary: model.isPrimary,
+        })
+        .filter(|model| model.route == route)
+    }
 }
 
 /// 为单个 `coda` 通道的 `codex app-server` 进程签发的模型桥凭据。

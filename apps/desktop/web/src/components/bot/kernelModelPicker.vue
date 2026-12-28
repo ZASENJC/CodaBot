@@ -34,12 +34,10 @@
         <div v-else-if="error" class="catalogNotice" role="alert">{{ error }}</div>
         <selectGroup :label="kernelLabels[kernel] + ' 原生模型'">
           <selectOption v-for="item in visibleModels" :key="item.key" :value="item.key" :label="item.name">
-            <span class="modelOptionRow" :title="item.name">
-              <modelIcon :model="item.name" :size="16" />
-              <span class="modelOptionName">{{ item.name }}</span>
+            <modelRow :model="{ modelId: item.name, label: item.name }">
               <icon-photo v-if="item.image" :size="15" role="img" aria-label="支持图片" />
               <icon-wave-sine v-if="item.audio" :size="16" role="img" aria-label="支持音频" />
-            </span>
+            </modelRow>
           </selectOption>
         </selectGroup>
         <selectGroup label="选择方式">
@@ -54,7 +52,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import { IconCpu, IconPhoto, IconSearch, IconWaveSine } from "@tabler/icons-vue";
+import { offlineModelHint } from "@coda/contracts/modelCatalog";
 import { modelIcon } from "@coda/model-icons";
+import modelRow from "@/components/modelRow.vue";
 import selectBox, { type SelectValue } from "@/components/ui/selectBox.vue";
 import selectGroup from "@/components/ui/selectGroup.vue";
 import selectOption from "@/components/ui/selectOption.vue";
@@ -88,7 +88,7 @@ const displayModel = computed(() => {
 const modelName = computed(() => {
   if (!model.value) return "沿用内核当前模型";
   if (model.value === "ask") return "发送前选择";
-  return selected.value?.name ?? "模型已不可用，请重选";
+  return selected.value?.name ?? offlineModelHint;
 });
 const tooltip = computed(() =>
   !model.value && displayModel.value ? `${modelName.value}（${displayModel.value.name}）` : modelName.value,

@@ -217,8 +217,8 @@ async function executeClientTool(event: Extract<SingleAgentEvent, { type: "clien
 async function send(content = draft.value) {
   const prompt = content.trim();
   if (busy.value || !visible.value || !prompt) return;
-  const model = resolveModelChoice(readNodeModelId(selectedModel.value), modelChoices.value);
-  if (!model) { reportError(new Error("请选择当前站点开放的文本模型")); return; }
+  const modelId = readNodeModelId(selectedModel.value);
+  if (!resolveModelChoice(modelId, modelChoices.value)) { reportError(new Error("请选择当前站点开放的文本模型")); return; }
   busy.value = true;
   formError.value = "";
   const owner = lifecycle;
@@ -243,7 +243,7 @@ async function send(content = draft.value) {
     signal.throwIfAborted();
     const response = await fetch("/api/singleAgent/run", {
       method: "POST", headers: { ...requestHeaders, "Content-Type": "application/json" }, signal,
-      body: JSON.stringify({ sessionId: id, runId: reply.id, prompt, modelId: model.modelId, thinkingLevel: thinkingLevel.value }),
+      body: JSON.stringify({ sessionId: id, runId: reply.id, prompt, modelId, thinkingLevel: thinkingLevel.value }),
     });
     for await (const event of readAgentEvents<SingleAgentEvent>(response, signal)) {
       if (lifecycle !== owner) break;

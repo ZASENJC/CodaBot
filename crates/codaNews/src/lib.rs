@@ -15,10 +15,10 @@ pub use outbound::NewsOutbound;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Coda News 前端模块包规格（与 `@coda/contracts/desktop` 的 `newsHostVersion = 1` 同步；N1 内置加载）。
+/// Coda News 前端模块包规格（与 `@coda/contracts/desktop` 的 `newsHostVersion` 同步；N1 内置加载）。
 pub const newsSpec: coda_core::update::ModuleSpec<'static> = coda_core::update::ModuleSpec {
     kind: "news",
-    expectedHostVersion: 2,
+    expectedHostVersion: 3,
     jsName: "news.js",
     cssName: "news.css",
 };

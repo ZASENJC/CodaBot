@@ -77,6 +77,13 @@ impl MemoryToolkit {
         self.grants.revoke(id);
     }
 
+    /// 这份授权列出的工具。
+    #[cfg(feature = "harness")]
+    pub(super) fn grantTool(&self, id: &str) -> Option<Tool> {
+        let grant = self.grants.get(id)?;
+        memoryTool(&MemorySource { host: self.host.clone(), grant }.context())
+    }
+
     pub(crate) fn shutdown(&self) {
         self.grants.clear();
     }

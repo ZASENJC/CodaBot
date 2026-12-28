@@ -170,6 +170,7 @@ import {
   IconFileDiff,
   IconFileText,
 } from "@tabler/icons-vue";
+import { displayModelId } from "@coda/contracts/customModel";
 import type { AcpLocation, AcpToolCall } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
 import {
@@ -286,7 +287,7 @@ const subagentMeta = computed(() => {
   const meta = subagentSlot?.metaOf(props.tool.toolCallId);
   if (meta?.length) return meta;
   const info = subagentInfo.value;
-  return [info?.typeName, info?.model, info?.workspace].filter((item): item is string => Boolean(item));
+  return [info?.typeName, info?.model && displayModelId(info.model), info?.workspace].filter((item): item is string => Boolean(item));
 });
 </script>
 

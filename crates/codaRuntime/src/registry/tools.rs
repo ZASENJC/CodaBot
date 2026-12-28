@@ -485,14 +485,14 @@ pub fn mcpIndependentDescriptors(workbench: Workbench) -> Vec<Value> {
             "type": "object",
             "properties": {
                 "prompt": { "type": "string", "minLength": 1 },
-                "modelId": { "type": "string", "minLength": 1 },
+                "modelId": { "type": "string", "minLength": 1, "description": "Text model ID; omit to keep the model of the continued session, or the one last chosen in Coda Bot for a new session" },
                 "sessionFile": { "type": "string", "pattern": "^[\\w-]+\\.jsonl$" },
                 "thinkingLevel": {
                     "type": "string",
                     "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "ultra"]
                 }
             },
-            "required": ["prompt", "modelId"],
+            "required": ["prompt"],
             "additionalProperties": false
         }
     }));

@@ -449,7 +449,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             let level = menu.levels.first { $0.key == menu.effort }?.name
             // 未另选模型时显示电脑上这段对话最近用的原生模型。
             let inherited = menu.model.isEmpty ? inheritedModel[currentFile].map { id in
-                menu.catalog?.models.first { $0.key == id }?.name ?? id
+                menu.catalog?.models.first { $0.key == id }?.name ?? ModelCatalog.display(id)
             } : nil
             title = (inherited ?? menu.title) + (level.map { " · " + $0 } ?? "")
             image = ModelIcon.image(for: menu.model.isEmpty ? inheritedModel[currentFile] ?? "" : menu.model)
@@ -1303,7 +1303,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         catalog = models
         fitLocalEffort()
         var menu: [UIMenuElement] = []
-        let levels = modelId.isEmpty ? [] : HarnessEffort.levels(models.first { $0.modelId == modelId }?.reasoningLevels)
+        let levels = modelId.isEmpty ? [] : HarnessEffort.levels(ModelCatalog.resolve(modelId, in: models)?.reasoningLevels)
         if !levels.isEmpty {
             menu.append(UIMenu(title: "思考强度", subtitle: HarnessEffort.label(localEffort), image: icon("brain"),
                                options: .singleSelection,
@@ -1321,12 +1321,12 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
     }
 
     private func fitLocalEffort() {
-        let levels = HarnessEffort.levels(catalog.first { $0.modelId == modelId }?.reasoningLevels)
+        let levels = HarnessEffort.levels(ModelCatalog.resolve(modelId, in: catalog)?.reasoningLevels)
         if !localEffort.isEmpty && !levels.contains(localEffort) { localEffort = "" }
     }
 
     override func selectModel(_ id: String) async throws {
-        guard !writingKernel, catalog.contains(where: { $0.modelId == id }) else { return }
+        guard !writingKernel, ModelCatalog.resolve(id, in: catalog) != nil else { return }
         let file = currentFile, context = modelContext
         let bridge = kernel == "codex"
         if bridge && root?.continuity.signedChannel(for: api) != true { throw ServiceError("主工作机未连接") }
@@ -1366,7 +1366,8 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             }
             let models = try await api.models()
             guard context == modelContext, canWrite, !busy else { return }
-            guard let id = wanted.first(where: { id in models.contains { $0.modelId == id } }) else {
+            // 存回电脑的是原来的编号：换算后的不带分组。
+            guard let id = wanted.first(where: { ModelCatalog.resolve($0, in: models) != nil }) else {
                 missing = true
                 return
             }
@@ -1686,7 +1687,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
 
     /// 所选模型能调用工具。不能时文档只能取出文字发送。
     var callsTools: Bool {
-        catalog.first { $0.modelId == modelId }?.toolCalls != false
+        ModelCatalog.resolve(modelId, in: catalog)?.toolCalls != false
     }
 
     private var supportsAudio: Bool {

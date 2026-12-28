@@ -99,7 +99,7 @@
 | `DS-D7` | 模型选择 | 模型与思考强度走 ACP 标准 `session/set_config_option`（`model`、`reasoning_effort`）。选项由 `dsh` 从实时模型目录给出，Coda 模型与 `dsh` 自带模型同列；中栏按来源分组 | §5.3、§6.2 |
 | `DS-D8` | 目录刷新 | Coda 模型目录一变就推给插件，插件原子替换路由。`dsh` 随即向该进程的全部会话推送 `config_option_update`。不重启 `dsh`，不打断回合 | §5.4 |
 | `DS-D9` | 历史展示 | ACP 的 `session/resume` 不回放历史。打开旧会话时，Coda 只读 `dsh` 自己的会话日志生成展示，不另存内容 | §4.5 |
-| `DS-D10` | 工具 | `dsh` 用自己的原生工具。Coda 只经 ACP `mcpServers` 注入远程、协作空间、受控浏览器与工程记忆工具包，规则同 `A-D11`、`A-D13`、`A-D14` | §4.7 |
+| `DS-D10` | 工具 | `dsh` 用自己的原生工具。Coda 只经 ACP `mcpServers` 注入远程、协作空间、受控浏览器、工程记忆与[会话互通](./harnessSessionToolkitDesign.md)工具包，前三个的规则同 `A-D11`、`A-D13`、`A-D14` | §4.7 |
 | `DS-D11` | 权限 | 用 `dsh` 自己的权限预设：插件上报预设表与会话当前预设，按 Coda 指令按会话切换。后端把预设合成为会话模式类配置项，盾牌菜单与 `agy` 共用。完全访问即 `dsh` 的 `danger-full-access` 预设，须主人确认 | §4.6、§5.7 |
 | `DS-D12` | 与本机 CC 共用模型桥 | 同一个回环监听与令牌表。公共核心已由本立项实现（`crates/codaRuntime/src/modelBridge/`），本机 CC 立项落地时复用并只加自己的入口 | §5.10 |
 | `DS-D13` | 开放方式 | 不设预览开关，入口随 DS3 开放 | §10 |
@@ -109,7 +109,7 @@
 | 能力 | 现有实现 | 本立项怎么用 |
 | --- | --- | --- |
 | ACP 客户端核心 | `crates/codaLocalKernel/src/acp/`：<br>`protocol.rs`：ACP v1 JSON-RPC。<br>`process.rs`：`supervisor::processGroup` 托管。<br>`hub.rs`：按工程目录的 `ConnPool`、会话表、权限回执、单条事件流。<br>`mapper.rs`：`session/update` 映射。 | 原样复用，抽出供应商接口；`agy.rs` 变成供应商实现之一 |
-| 工具包注入 | `acp/inject.rs` 的 `McpInjector`，由运行时的 `kernelToolkit::Injector` 实现（`coda-remote`、`coda-workspace`、`coda-browser`、`coda-memory`） | 原样复用；`dsh` 支持 stdio MCP，`session/resume` 会重连 MCP |
+| 工具包注入 | `acp/inject.rs` 的 `McpInjector`，由运行时的 `kernelToolkit::Injector` 实现（`coda-remote`、`coda-workspace`、`coda-browser`、`coda-memory`、`coda-sessions`） | 原样复用；`dsh` 支持 stdio MCP，`session/resume` 会重连 MCP |
 | 宿主路由 | `crates/codaRuntime/src/routes/harnessAcp/`，`/api/harness/acp/*`，`strictLocal` + `relayLocalOnly` + `pairedLocalOnly` | 不新增路由族，以查询参数 `vendor` 区分供应商；权限预设走现有 `sessions/:id/config`；`models/refresh` 分别转给 `dsh` 与本机 `codex`（见 §7） |
 | 前端 ACP 视图 | `packages/harness/src/acp/`（`acpConversation.vue`、`acpSession.ts`、`acpApi.ts`、授权卡、计划停靠卡、提问卡），公共行组件 `src/rows/` | 复用；按供应商能力隐藏 `dsh` 没有的部件（§4.4） |
 | 顶栏切换与左栏合流 | `harnessPage.vue` 的内核切换条、`leftRail/harnessLeftRail.vue` | 加 DeepSeek 段与 `acp:dsh` 会话徽章 |
@@ -181,7 +181,7 @@ flowchart LR
 - **设置**：`dsh` 的非机密设置存在 `dshSettings.json`：
   - `path`：缺省空，自动探测。
   - `preset`：记住的非完全访问权限预设，缺省空，即沿用 `dsh` 的默认。
-  - `remoteToolkit` / `workspaceToolkit` / `browserToolkit` / `memoryToolkit`：缺省开。
+  - `remoteToolkit` / `workspaceToolkit` / `browserToolkit` / `memoryToolkit` / `sessionToolkit`：缺省开。
   - 完全访问不写进设置（§4.6、§12.1）。
 - **重构要求**：`agy` 的行为、合规红线 `C-1`～`C-6` 与现有接口不变，DS1 须做 `agy` 回归（§10）。
 
@@ -299,7 +299,7 @@ flowchart LR
 
 ### 4.7 工具包注入
 
-- **复用 `McpInjector`**：`session/new` 与 `session/resume` 的 `mcpServers` 注入 `coda-remote`、`coda-workspace`、`coda-browser` 与 `coda-memory`，签发、吊销、污点与开关语义同 `A-D11`、`A-D13`、`A-D14`，工程记忆见[外部内核设计 §4.4](./externalKernelDesign.md#44-工程记忆)。
+- **复用 `McpInjector`**：`session/new` 与 `session/resume` 的 `mcpServers` 注入 `coda-remote`、`coda-workspace`、`coda-browser`、`coda-memory` 与 `coda-sessions`，签发、吊销、污点与开关语义同 `A-D11`、`A-D13`、`A-D14`，工程记忆见[外部内核设计 §4.4](./externalKernelDesign.md#44-工程记忆)，会话互通见[会话工具包](./harnessSessionToolkitDesign.md)。
 - **stdio 可用**（DS0 实测）：`initialize` 的 `mcpCapabilities` 只声明 `http`，但 stdio 条目照常连接，Coda 不能按该字段判断。要求与行为：
   - `command` 必须是绝对路径；子进程 `cwd` 固定为会话工作目录。
   - 令牌放在条目的 `env` 里原样交付；`dsh` 会从父环境里丢掉凭据形状的变量（如 `*_TOKEN`），所以不能指望继承。
@@ -389,7 +389,7 @@ flowchart LR
   - `registerAdapter` 对一次传入的路由全有或全无，所以插件每条路由单独注册并各自 try/catch：撞名只丢那一条，其余照常；注册结果（成功 / 撞名）上报给模型桥，中栏写明原因。Coda 不改用户配置。
   - 不推迟注册：推迟到应用就绪会让首个 `session/new` 缺 Coda 组。
 - **中栏分组**：ACP 选项的分组 id 是路由 id，分组名取 `providerInfo().name`（用户路由取其 `displayName`，DeepSeek 官方为「DeepSeek」）。模型弹层按插件上报的注册结果判断哪一组是 Coda 的，不能只看路由 id（撞名时用户的 `coda` 路由也叫 `coda`）：
-  - 注册成功的 `coda` 归「Coda 账号模型」，`coda-custom` 归「Coda 自定义模型」。
+  - 注册成功的 `coda` 归「Coda 账号模型」，`coda-custom` 归「Coda 自定义模型」，来源里再按账号分组或供应商分开列，规则见[设计规范 §11.14](./designSystem.md#1114-模型选择d75)。
   - 其余归「DeepSeek Harness 自带」，显示 `dsh` 给出的分组名。
   - 未登录 DeepSeek 时 `deepseek-official` 组为空、不显示。
 - **用户自己的供应商**：`dsh` 的 ACP 只读 `acp` profile 与 home 级的配置层，用户在 `dsh web`「设置 → 模型」里配的供应商写在 Web profile，ACP 会话里看不到。引导卡与帮助说明这一点（§6.1）；Coda 不替用户写配置。
@@ -411,7 +411,7 @@ flowchart LR
   DS0 实测约 19 ms 送达；回合进行中推送不影响该回合。不重启 `dsh`；进行中的请求仍由模型桥逐次复核。
 - **去重与时序**：SSE 每次连上的首份目录也会触发一次推送，重推同一目录也会再推一次；插件按修订号去重。`config_option_update` 可能先于 `session/new` 的结果帧到达（帧里的会话 id 客户端还不认识），Rust 侧先缓存、拿到结果后合并。
 - **自愈**：`dsh` 的 ACP 层在 `session/new`、`session/resume` 与 `set_config_option` 时都会现查 `listModels()`，漏掉一次推送也会在下次交互时纠正。
-- **所选模型消失**（例如换号后没有这个模型）：ACP 里没有「不可用」标记，`dsh` 保留选择并把它排在分组最前，名字退化为模型 ID。中栏对照 Coda 目录标出「不可用，请重选」；此时发出的请求被模型桥以 `403` 拒绝，不会误用别的模型。插件按上文记住旧模型的元数据，强度选项与续接都不受影响。
+- **所选模型消失**（例如换号后没有这个模型）：ACP 里没有「不可用」标记，`dsh` 保留选择并把它排在分组最前，名字退化为模型 ID，带分组的编号在 Rust 侧还原成「模型 · 分组」。中栏对照 Coda 目录标出「已下线」；此时发出的请求被模型桥以 `403` 拒绝，不会误用别的模型。插件按上文记住旧模型的元数据，强度选项与续接都不受影响。
 - **正确性不靠目录**：目录只决定列表显示什么。是否放行由模型桥在每次生成前经 `BoundModel` 复核，账号快照变化立即生效。
 
 ### 5.5 控制通道与授权
@@ -545,16 +545,16 @@ flowchart LR
   - 上下文进度环与 `messageMarkdown` 渲染。
   - 右栏 Git 联动。
 - **模型弹层**：
-  - 三组：「Coda 账号模型」「Coda 自定义模型」「DeepSeek Harness 自带」（§5.3）。图标按真实模型 ID 由 `modelIcon` 渲染。
+  - 三个来源：「Coda 账号模型」「Coda 自定义模型」「DeepSeek Harness 自带」（§5.3），来源里再按分组列。列表是宿主的 `kernels/kernelModelList.vue`，与 Science 共用。图标按真实模型 ID 由 `modelIcon` 渲染。
   - Coda 模型不可用（未登录、余额不足、插件未加载、路由撞名）时，该组置灰并写原因。
   - 三组同时出现放不下通用选项菜单的 `320px` 上限：分组模型菜单单独放到 `min(60vh, 440px)`，分区在内部滚动，页脚固定可见；分区标题（`12px`、`600`、次要文字色）与 `dsh` 自己的分组名（`11px`、三级文字色）分两级。
   - 收到 `config_option_update` 即时刷新；打开弹层时顺带触发一次目录重算（§5.4）。
   - 所选模型与强度按工程目录记住（`coda.harness.dsh.model:<目录>`）。新会话建好后，Coda 立即用 `set_config_option` 切到记住的模型，再发首条提示词，不改 `dsh` 的 `acp` 默认配置。
-- **发送禁用**：没有可用模型（含插件还在连接）或所选模型已不在目录时，发送钮禁用，输入框占位写明原因（「还没有可用的模型」「正在连接 Coda 模型路由…」「所选模型已不可用，请重新选择模型」），有草稿时按回车弹同一句提示；`403 MODEL_UNSUPPORTED` 只作后端兜底。
+- **发送禁用**：没有可用模型（含插件还在连接）、所选模型已不在目录或它的来源暂时用不了（没登录、取不到目录）时，发送钮禁用，输入框占位写明原因（「还没有可用的模型」「正在连接 Coda 模型路由…」「模型已下线，请重选」「未登录 Coda 账号」等），有草稿时按回车弹同一句提示；`403 MODEL_UNSUPPORTED` 只作后端兜底。
 - **思考强度**：空值项（真实 `dsh` 的 `Provider default`）显示为「默认」，对应滑块的默认位，选中时原样发回空值；滑块认不全档位而退到弹层时，英文档位名（`off`、`low`、`xhigh` 等）换成滑块用的中文档位名（`thinkingLevelLabels`，`@coda/contracts/modelReasoning`）。
 - **回合中发送**：直接追加进这一轮（§12.7）。
 - **盾牌菜单**：列出插件上报的 `dsh` 权限预设（§4.6），完全访问单独放在下方，须确认；确认文案按短句与要点列出。没有权限预设时只留一行说明，不画分隔线。
-- **「+」菜单**：添加图片（模型支持时）、引用工程文件、会话目标、斜线命令、分叉、工具包开关（远程、协作空间、受控浏览器、工程记忆）、自定义 `dsh` 路径。没有退出登录。
+- **「+」菜单**：添加图片（模型支持时）、引用工程文件、会话目标、斜线命令、分叉、工具包开关（远程、协作空间、受控浏览器、工程记忆、会话互通）、自定义 `dsh` 路径。没有退出登录。
 
 ### 6.3 左栏与右栏
 
@@ -686,7 +686,8 @@ flowchart LR
 
   变化最迟约 20 秒加账号模型 30 秒缓存后可见。目录有变化才升修订号推送；只有「没有模型的原因」变化时只通知中枢，不升修订号。
 - **用量来源**：经 `BoundModel` 记入用量账本，但账本没有来源字段，暂显示供应商名，不是 §5.8 的「Harness · DeepSeek Harness」。
-- **模型已下架的旧会话**：插件对目录里从没见过的 Coda 路由模型按模型 ID 显示并声明全部思考档位，设过强度的会话也能续接；之后的请求由模型桥以 `403 MODEL_UNSUPPORTED` 拒绝，中栏标出「不可用，请重选」并禁用发送。
+- **换过默认分组的旧会话**：用户在合作站点换默认分组后，同一条模型的编号会变。会话仍记旧编号，请求照传，打开模型时按[统一规则](./designSystem.md#1114-模型选择d75)在现取的目录里对回。插件按现在的条目回答能力（看图、上下文、档位），中枢把页面上的选中项也换成它。Codex 会话同理。
+- **模型已下架的旧会话**：插件对目录里从没见过的 Coda 路由模型按模型 ID 显示并声明全部思考档位，设过强度的会话也能续接；之后的请求由模型桥以 `403 MODEL_UNSUPPORTED` 拒绝，中栏写「模型已下线，请重选」并禁用发送。
 
 ### 12.3 中栏前端
 

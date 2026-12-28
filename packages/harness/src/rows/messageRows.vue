@@ -41,11 +41,13 @@
 // 会话消息列表（设计 harnessTermViewDesign §6.4）：用户气泡、正文、思考、工具与执行时间线同一种行，`agy` 与 CC 内核共用；
 // CC 会话记录另有分界、提示与打断（`note`）、排队送达（`queued`）、图片数（`images`）与斜杠命令（`command`）。
 // 每条消息由 `messageRow` 各自渲染，这里只算跨消息的信息（最后一条、可分支的一条、各回合的状态、浏览器画面归属）并保管展开状态。
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref } from "vue";
 import { useHost } from "../host";
+import { flowCallsKey, sessionReplyKey } from "../sessions/sessionLinks";
 import { browserToolsOf, readBrowserSessionHint, type BrowserPreviewTool } from "./browserTools";
 import messageRow, { type MessageRowCapabilities, type MessageRowState } from "./messageRow.vue";
-import { continuedTurns, turnPhases, type RowMessage, type TurnMarks } from "./toolMeta";
+import { continuedTurns, flowCallOf, sessionCallOf, sessionResultOf, turnPhases, type FlowCall, type RowMessage, type TurnMarks } from "./toolMeta";
+import { splitUserText } from "./userText";
 
 export type { MessageRowCapabilities } from "./messageRow.vue";
 
@@ -94,6 +96,29 @@ const previewImage = ref<{ open: boolean; src: string; title: string } | null>(n
 function openImagePreview(payload: { src: string; title: string }) {
   if (imageEditor) previewImage.value = { open: true, ...payload };
 }
+
+// 发给其他会话的消息得到的回复：对方做完后送回来的那条，或 `sessionWait` 直接等到的。
+provide(sessionReplyKey, letterId => {
+  for (const msg of props.messages) {
+    if (msg.role === "user") {
+      const { session, text } = splitUserText(msg.text ?? "");
+      if (session?.kind === "reply" && session.id === letterId) return text;
+    }
+    for (const part of msg.parts ?? []) {
+      if (part.type !== "tool" || sessionCallOf(part.tool)?.name !== "sessionWait") continue;
+      const result = sessionResultOf(part.tool);
+      if (result?.letterId === letterId && typeof result.reply === "string") return result.reply;
+    }
+  }
+  return "";
+});
+
+// 主会话对工作流先后做过的安排：各步的标题与要求只写在这里。回答逐字流出时没有变化，沿用原来的数组。
+const flowCalls = computed<FlowCall[]>(known => {
+  const calls = props.messages.flatMap(msg => msg.parts ?? []).flatMap(part => (part.type === "tool" ? flowCallOf(part.tool) ?? [] : []));
+  return known?.length === calls.length && calls.every(({ id, output }, at) => id === known[at]!.id && output === known[at]!.output) ? known : calls;
+});
+provide(flowCallsKey, flowId => flowCalls.value.filter(({ result }) => result?.flowId === flowId));
 
 const lastId = computed(() => props.messages.at(-1)?.id);
 const turns = computed(() => turnPhases(props.messages, props.busy, props.turnMarks));

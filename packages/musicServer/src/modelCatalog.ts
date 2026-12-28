@@ -25,6 +25,11 @@ export function parseLegacyUuidModelId(entryId: string): string | undefined {
   return entryId.slice(0, idx);
 }
 
+/** 条目 ID 里的分组名经过 URL 编码，还原后才能和 `group` 比。 */
+function decodeGroup(value: string) {
+  try { return decodeURIComponent(value).trim(); } catch { return value.trim(); }
+}
+
 /**
  * 通用内存回退解析：
  * 1) 精确命中原 ID 优先；
@@ -51,7 +56,7 @@ export function resolveOnlineModelId(
     const idx = requested.lastIndexOf("@");
     if (idx > 0 && idx + 1 < requested.length) {
       const requestedBase = requested.slice(0, idx);
-      const requestedGroup = requested.slice(idx + 1).trim();
+      const requestedGroup = decodeGroup(requested.slice(idx + 1));
       if (requestedGroup) {
         return modelIds.find(id => {
           const meta = metadata?.[id];

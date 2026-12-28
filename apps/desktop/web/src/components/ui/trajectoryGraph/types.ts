@@ -11,6 +11,9 @@ export type TrajectoryAgent = {
   name: string;
   /** 子代理类型（如 `Explore`），放在悬停提示里。 */
   type?: string;
+  /** 各块不在同一个内核上时：内核标志、模型名与来源，写在第二行开头。 */
+  icon?: Component;
+  model?: string;
   status: "running" | "waiting" | "done" | "error" | "stopped";
   /** 运行中的当前动作。 */
   activity?: string;

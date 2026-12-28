@@ -143,7 +143,7 @@
             v-for="seat in seatBadges"
             :key="`${seat.roleName}:${seat.modelId}`"
             class="provTag">
-            {{ seat.roleName }} · {{ seat.modelId }}
+            {{ seat.roleName }} · {{ modelNamer(seat.modelId).text }}
           </span>
           <button
             v-for="paperSlug in citedPapers"
@@ -206,6 +206,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { createModelNamer } from "@coda/contracts/modelCatalog";
 import { IconAlertCircle, IconBook, IconClock, IconDeviceFloppy, IconDownload, IconGavel, IconNotes, IconPin, IconScan } from "@tabler/icons-vue";
 import {
   isAbortError,
@@ -224,9 +225,11 @@ import { hasUnsupportedRichMarkdown } from "./editor/markdownSupport";
 import manuscriptEditor from "./editor/manuscriptEditor.vue";
 
 const {
+  availableModels,
   toast,
   components: { actionButton },
 } = useScienceHost();
+const modelNamer = computed(() => createModelNamer(availableModels.value));
 
 const props = defineProps<{
   directory: string;

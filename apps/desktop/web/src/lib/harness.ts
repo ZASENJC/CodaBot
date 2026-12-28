@@ -24,6 +24,7 @@ import { modelIcon } from "@coda/model-icons";
 import settingsPanel from "@/components/settings/index.vue";
 import agent from "@/components/agent/index.vue";
 import kernelChooser from "@/components/kernels/kernelChooser.vue";
+import kernelModelList from "@/components/kernels/kernelModelList.vue";
 import { agentScopeKey } from "@/components/agent/scope";
 import workspacePicker from "@/components/workspacePicker.vue";
 import memoryPanel from "@/components/memory/memoryPanel.vue";
@@ -217,6 +218,7 @@ function createHarnessHost(): HarnessHost {
     components: {
       agent,
       kernelChooser,
+      kernelModelList,
       settings: settingsPanel,
       workspacePicker,
       actionButton,

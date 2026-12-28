@@ -22,22 +22,16 @@
         <div class="settingRowDesc">{{ extractorHint }}</div>
       </div>
       <div class="settingRowControl">
-        <selectBox
+        <modelSelect
           :modelValue="extractorSelection"
-          class="modelSelect"
-          placeholder="不启用旁路提取（默认，沿用主模型工具 + 压缩提取）"
+          :models="statusData.consolidationModels"
+          :ready="modelsReady"
+          emptyLabel="不启用旁路提取（默认，沿用主模型工具 + 压缩提取）"
           :loading="statusLoading"
           :disabled="!!savingKey || !memoryEnabled"
-          aria-label="日常记忆提取模型"
-          @visibleChange="(open: boolean) => open && loadStatus()"
-          @change="value => updateMemoryPref({ extractorModelId: String(value) }, 'extractorModel')">
-          <selectOption label="不启用旁路提取（默认，沿用主模型工具 + 压缩提取）" value="" />
-          <selectOption
-            v-for="model in extractorOptions"
-            :key="model.modelId"
-            :label="`${model.label} · ${model.providerLabel}`"
-            :value="model.modelId" />
-        </selectBox>
+          ariaLabel="日常记忆提取模型"
+          @visibleChange="open => open && loadStatus()"
+          @update:modelValue="value => updateMemoryPref({ extractorModelId: value }, 'extractorModel')" />
       </div>
     </div>
 
@@ -47,22 +41,16 @@
         <div class="settingRowDesc">用于周期性去重合并高熵记忆、生成会话 L0 摘要与沉淀流程技能。</div>
       </div>
       <div class="settingRowControl">
-        <selectBox
+        <modelSelect
           :modelValue="consolidationSelection"
-          class="modelSelect"
-          placeholder="跟随当前会话模型（默认）"
+          :models="statusData.consolidationModels"
+          :ready="modelsReady"
+          emptyLabel="跟随当前会话模型（默认）"
           :loading="statusLoading"
           :disabled="!!savingKey || !memoryEnabled"
-          aria-label="专用记忆整理模型"
-          @visibleChange="(open: boolean) => open && loadStatus()"
-          @change="value => updateMemoryPref({ consolidationModelId: String(value) }, 'consolidationModel')">
-          <selectOption label="跟随当前会话模型（默认）" value="" />
-          <selectOption
-            v-for="model in consolidationOptions"
-            :key="model.modelId"
-            :label="`${model.label} · ${model.providerLabel}`"
-            :value="model.modelId" />
-        </selectBox>
+          ariaLabel="专用记忆整理模型"
+          @visibleChange="open => open && loadStatus()"
+          @update:modelValue="value => updateMemoryPref({ consolidationModelId: value }, 'consolidationModel')" />
       </div>
     </div>
 
@@ -72,22 +60,16 @@
         <div class="settingRowDesc">{{ embeddingHint }}</div>
       </div>
       <div class="settingRowControl">
-        <selectBox
+        <modelSelect
           :modelValue="embeddingSelection"
-          class="modelSelect"
-          placeholder="不使用，只按关键词"
+          :models="statusData.embeddingModels"
+          :ready="statusReady"
+          emptyLabel="不使用，只按关键词"
           :loading="statusLoading"
           :disabled="!!savingKey || !memoryEnabled"
-          aria-label="专用向量检索模型"
-          @visibleChange="(open: boolean) => open && loadStatus()"
-          @change="value => updateMemoryPref({ embeddingModelId: String(value) }, 'embeddingModel')">
-          <selectOption label="不使用，只按关键词" value="" />
-          <selectOption
-            v-for="model in embeddingOptions"
-            :key="model.modelId"
-            :label="`${model.label} · ${model.providerLabel}`"
-            :value="model.modelId" />
-        </selectBox>
+          ariaLabel="专用向量检索模型"
+          @visibleChange="open => open && loadStatus()"
+          @update:modelValue="value => updateMemoryPref({ embeddingModelId: value }, 'embeddingModel')" />
       </div>
     </div>
 
@@ -193,8 +175,10 @@ import { msg, translate } from "@coda/i18n/vue";
 import axios from "axios";
 import { computed, onActivated, reactive, ref, watch } from "vue";
 import { IconDeviceFloppy, IconRefresh, IconSparkles } from "@tabler/icons-vue";
-import { displayModelId, parseCustomModelKey } from "@coda/contracts/customModel";
-import { resolveModelChoice, saveSettings, settings } from "@/stores/settings";
+import { parseCustomModelKey } from "@coda/contracts/customModel";
+import type { CatalogEntry } from "@coda/contracts/modelCatalog";
+import { saveSettings, settings, type ResolvedAiModel } from "@/stores/settings";
+import modelSelect from "@/components/modelSelect.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";
 import selectBox from "@/components/ui/selectBox.vue";
@@ -204,7 +188,7 @@ import { toast } from "@/components/ui/toast";
 import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import { clientId } from "@/lib/projectLease";
 
-type ModelItem = { modelId: string; label: string; providerLabel: string; isPrimary?: boolean; upstreamModelId?: string };
+type ModelItem = CatalogEntry & Pick<ResolvedAiModel, "modelId" | "pricing">;
 type MemoryStatusPayload = {
   config: {
     enabled: boolean;
@@ -255,6 +239,9 @@ const intervalOptions = [
 ];
 
 const statusLoading = ref(false);
+/** 模型列表读到过。账号模型另看 `gatewayError`：读取失败时列表不全，不能据此说所选模型已下线。 */
+const statusReady = ref(false);
+const modelsReady = computed(() => statusReady.value && !statusData.gatewayError);
 const savingKey = ref("");
 const consolidatingNow = ref(false);
 const statusData = reactive<MemoryStatusPayload>({
@@ -308,20 +295,10 @@ const memoryEnabled = computed(() => {
   if (typeof memoryRecord.value.enabled === "boolean") return memoryRecord.value.enabled;
   return legacyRecord.value.memoryEnabled !== false;
 });
-const extractorSelection = computed(() => {
-  const id = memoryRecord.value.extractorModelId;
-  if (typeof id !== "string" || !id) return "";
-  return resolveModelChoice(id, statusData.consolidationModels)?.modelId ?? id;
-});
-const consolidationSelection = computed(() => {
-  const id = memoryRecord.value.consolidationModelId;
-  if (typeof id !== "string" || !id) return "";
-  return resolveModelChoice(id, statusData.consolidationModels)?.modelId ?? id;
-});
-const embeddingSelection = computed(() => {
-  const id = memoryRecord.value.embeddingModelId ?? legacyRecord.value.embeddingModelId;
-  return typeof id === "string" ? id : "";
-});
+const modelIdOf = (value: unknown) => (typeof value === "string" ? value : "");
+const extractorSelection = computed(() => modelIdOf(memoryRecord.value.extractorModelId));
+const consolidationSelection = computed(() => modelIdOf(memoryRecord.value.consolidationModelId));
+const embeddingSelection = computed(() => modelIdOf(memoryRecord.value.embeddingModelId ?? legacyRecord.value.embeddingModelId));
 const intervalSelection = computed(() => {
   const raw = memoryRecord.value.consolidationInterval;
   return typeof raw === "string" && intervalOptions.some(o => o.value === raw) ? raw : "weekly";
@@ -329,28 +306,6 @@ const intervalSelection = computed(() => {
 const retentionSelection = computed(() => {
   const raw = Number(memoryRecord.value.ephemeralRetentionDays);
   return raw === 14 || raw === 90 ? raw : 30;
-});
-
-const extractorOptions = computed(() => {
-  const list = statusData.consolidationModels;
-  const selected = extractorSelection.value;
-  return !selected || list.some(m => m.modelId === selected)
-    ? list
-    : [...list, { modelId: selected, label: displayModelId(selected), providerLabel: "模型已下线，请重选" }];
-});
-const consolidationOptions = computed(() => {
-  const list = statusData.consolidationModels;
-  const selected = consolidationSelection.value;
-  return !selected || list.some(m => m.modelId === selected)
-    ? list
-    : [...list, { modelId: selected, label: displayModelId(selected), providerLabel: "模型已下线，请重选" }];
-});
-const embeddingOptions = computed(() => {
-  const list = statusData.embeddingModels;
-  const selected = embeddingSelection.value;
-  if (!selected || list.some(m => m.modelId === selected)) return list;
-  const providerLabel = parseCustomModelKey(selected) ? "模型已下线，请重选" : "线上暂未开放，已回退关键词检索";
-  return [...list, { modelId: selected, label: displayModelId(selected), providerLabel }];
 });
 
 const extractorHint = computed(() => {
@@ -432,6 +387,7 @@ async function loadStatus() {
     Object.assign(statusData, data.data);
     if (!data.data.embeddingStats) delete statusData.embeddingStats;
     if (!data.data.gatewayError) delete statusData.gatewayError;
+    statusReady.value = true;
     statusData.sidecar = data.data.sidecar
       ? {
           lastIssue: data.data.sidecar.lastIssue ?? null,

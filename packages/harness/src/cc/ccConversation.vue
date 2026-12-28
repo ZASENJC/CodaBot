@@ -193,9 +193,9 @@
     </div>
     <backToLatest :visible="Boolean(session) && !stickToBottom" :pending="pendingBelow" @go="pinToBottom" />
 
-    <!-- 输入框上方一行：进行中的子代理与后台任务，完成通知的正文收在这里，不塞进消息流 -->
+    <!-- 输入框上方一行：进行中的子代理与后台任务、与其他会话的来往，完成通知的正文收在这里，不塞进消息流 -->
     <ccTaskBar
-      v-if="session && (tasks.length || (!ended && liveBackground.length))"
+      v-if="session && (tasks.length || (!ended && liveBackground.length) || hasLinks(sessionLinks))"
       :tasks="tasks"
       :liveBackground="liveBackground"
       :ended="ended"
@@ -520,7 +520,7 @@
 // 中栏 Claude Code 内核视图（设计 harnessTermViewDesign §6）：会话来自远端终端里原版 CC 的会话记录（结构层）与屏幕（实时层），
 // 输入按真人输入经 `compose` 写进终端；工作中回车即走 CC 原生排队，停止发 `Escape`，对话框到终端作答。
 // 输入浮岛与 agy 同一套结构与样式：新建与续接时选模型与思考强度作启动参数，会话中直接切换（只改本会话）。
-import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowReactive, useId, watch } from "vue";
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowReactive, useId, watch } from "vue";
 import {
   IconAlertTriangle,
   IconArrowBarToRight,
@@ -585,6 +585,7 @@ import quoteTray from "../rows/quoteTray.vue";
 import { formatQuotedPrompt, maxAttachedQuotes, quoteDedupKey } from "../rows/quoteReply";
 import { subagentSlotKey } from "../rows/subagentSlot";
 import { toolOutputSlotKey } from "../rows/toolOutputSlot";
+import { hasLinks, sessionLinksKey } from "../sessions/sessionLinks";
 import { isSlashDraft, matchCcCommands } from "./ccCommands";
 import { useChatDrop } from "./chatDrop";
 import ccSubagent from "./ccSubagent.vue";
@@ -645,6 +646,7 @@ const {
 const remote = useRemoteSession();
 const syncStore = useSyncStore();
 const connector = useConnectFlow(remote);
+const sessionLinks = inject(sessionLinksKey, null)?.links;
 
 const rootRef = ref<HTMLElement>();
 const scrollRef = ref<HTMLElement>();

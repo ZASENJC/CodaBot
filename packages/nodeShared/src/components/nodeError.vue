@@ -28,8 +28,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ElButton, ElNotification, ElRadio, ElRadioGroup } from "element-plus";
-import { useNodeAi, type NodeAiModel } from "@coda/nodes-scaffold/nodeAi";
-import { groupNodeModels, readNodeModelId } from "../groupNodeModels";
+import { createModelNamer, groupModels, useNodeAi, type NodeAiModel } from "@coda/nodes-scaffold/nodeAi";
 
 const props = defineProps<{ message: string; context: string; signal: AbortSignal }>();
 const ai = useNodeAi();
@@ -39,8 +38,9 @@ const explanationError = ref("");
 const modelLabel = ref("");
 const models = ref<NodeAiModel[]>([]);
 const modelValue = ref("");
-const selectedModel = computed(() => models.value.find(item => item.modelId === readNodeModelId(modelValue.value)));
-const modelGroups = computed(() => groupNodeModels(models.value));
+const selectedModel = computed(() => models.value.find(item => item.modelId === modelValue.value));
+const modelGroups = computed(() => groupModels(models.value));
+const modelNamer = computed(() => createModelNamer(models.value));
 
 watch([models, explanation, explanationError, explaining], () => ElNotification.updateOffsets(), { flush: "post" });
 
@@ -58,7 +58,7 @@ async function explainError() {
       modelValue.value = "";
       return;
     }
-    modelLabel.value = `${model.providerLabel} / ${model.label}`;
+    modelLabel.value = modelNamer.value(model.modelId).text;
     const result = await ai.generate({
       modelId: model.modelId,
       signal,

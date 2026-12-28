@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use coda_contracts::RunOptionsThinkingLevel;
 use coda_core::{
     desktopAccount::GatewayModelsResult,
+    modelId::{ModelEntry, resolveModelEntry},
     offlineProviders::{OfflineModelType, OfflineProviderProtocol},
     storage::ScopedFiles,
 };
@@ -61,6 +62,11 @@ pub(crate) fn official(upstream: &str) -> CatalogDefaults {
 pub(crate) struct CatalogError {
     pub status: StatusCode,
     pub message: String,
+}
+
+/// 在文本目录里找已保存的模型。换过默认分组的旧编号按共用规则对回现在的条目，不能只比编号。
+pub(crate) fn findTextModel<'a>(catalog: &'a [Value], requested: &str) -> Option<&'a Value> {
+    resolveModelEntry(requested, catalog, |item| ModelEntry::of(item["modelId"].as_str().unwrap_or_default(), item))
 }
 
 pub(crate) struct TextCatalog {
@@ -249,10 +255,7 @@ fn online(result: GatewayModelsResult) -> Result<Vec<Value>, CatalogError> {
         } else {
             supported[0]
         };
-        let label = ["category", "group", "vendor"]
-            .iter()
-            .find_map(|key| meta[*key].as_str().map(str::trim).filter(|s| !s.is_empty()))
-            .unwrap_or("站点模型");
+        let label = coda_core::desktopAccount::gatewayGroupTitle(Some(meta));
         let mut model = json!({"modelId":id,"providerLabel":label,"label":spec["label"].as_str().unwrap_or(&id),"protocolMode":"auto","protocol":wire,"preferredProtocol":preferred,"streaming":spec["streaming"]==true,"toolCalls":spec["toolCalls"]==true,"reasoningLevels":spec["reasoningLevels"].as_array().filter(|a|!a.is_empty()).cloned().unwrap_or_else(||defaults.reasoningLevels.iter().map(|v|json!(v)).collect()),"contextWindow":spec["contextWindow"].as_u64().or(defaults.contextWindow.map(|v|v as u64)).unwrap_or(262144),"maxOutputTokens":defaults.maxOutputTokens.map(|v|v as u64).or(spec["maxOutputTokens"].as_u64()).unwrap_or(32768)});
         for k in [
             "category",

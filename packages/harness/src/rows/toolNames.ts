@@ -11,8 +11,10 @@ import {
   IconFolder,
   IconGitBranch,
   IconMessageForward,
+  IconMessages,
   IconPencil,
   IconPhoto,
+  IconPlayerStop,
   IconSearch,
   IconServer,
   IconSparkles,
@@ -160,7 +162,7 @@ export const nativeToolNames: Record<string, string> = {
   sleep: "等待",
 };
 
-/** Coda 交给外部内核的工具包（远程、协作空间、记忆、浏览器与科研）。 */
+/** Coda 交给外部内核的工具包（远程、会话互通、协作空间、记忆、浏览器与科研）。 */
 export const codaToolNames: Record<string, string> = {
   waitForResult: "等待结果",
   browser: "浏览器",
@@ -189,6 +191,13 @@ export const codaToolNames: Record<string, string> = {
   vpsFilesDelete: "删除远程文件",
   vpsWorktreeOpen: "打开工作树",
   vpsWorktreeArchive: "归档工作树",
+  sessionList: "会话列表",
+  sessionRead: "读取会话",
+  sessionSend: "发送消息",
+  sessionWait: "等待会话",
+  sessionStop: "停止会话",
+  workflowStart: "开始工作流",
+  workflowNext: "工作流进度",
   workspaceList: "协作空间",
   workspaceOverview: "协作空间概览",
   workspaceSearch: "搜索协作空间",
@@ -316,7 +325,7 @@ export const nativeToolIcons: Record<string, Component> = {
 
 /** Coda 工具包按用途给图标。 */
 export function codaToolIcon(name: string): Component | undefined {
-  if (name === "waitForResult") return IconClock;
+  if (name === "waitForResult" || name === "sessionWait") return IconClock;
   if (name === "memory") return IconBrain;
   if (/^vps(?:Exec|Terminal)/.test(name)) return IconTerminal2;
   if (name === "vpsFileRead") return IconFileText;
@@ -324,6 +333,10 @@ export function codaToolIcon(name: string): Component | undefined {
   if (/^vps(?:Git|Worktree)/.test(name)) return IconGitBranch;
   if (/^vpsSync/.test(name)) return IconArrowsExchange;
   if (name.startsWith("vps")) return IconServer;
+  if (name === "sessionList" || name === "sessionRead") return IconMessages;
+  if (name === "sessionSend") return IconMessageForward;
+  if (name === "sessionStop") return IconPlayerStop;
+  if (name.startsWith("workflow")) return IconGitBranch;
   if (name.startsWith("workspace")) return /Search$/.test(name) ? IconSearch : /Member/.test(name) ? IconUsers : IconFileText;
   if (name === "literatureSearch" || name === "literatureFeed" || name === "zoteroLibrary") return IconBook;
   return name in codaToolNames ? IconFlask : undefined;

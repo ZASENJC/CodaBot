@@ -108,8 +108,8 @@
 
             <div class="seatModelMeta">
               <modelIcon :model="seat.modelId" :size="13" />
-              <span class="modelName" :title="modelLabelFor(seat.modelId)">{{ modelNameFor(seat.modelId, seat.modelLabel) }}</span>
-              <span v-if="modelGroupFor(seat.modelId)" class="modelGroup" :title="modelGroupFor(seat.modelId)">{{ modelGroupFor(seat.modelId) }}</span>
+              <span class="modelName" :title="modelOf(seat).text">{{ modelOf(seat).name }}</span>
+              <span v-if="modelOf(seat).group" class="modelGroup" :title="modelOf(seat).group">{{ modelOf(seat).group }}</span>
               <span class="thinkingBadge">{{ thinkingLevelLabels[seat.thinkingLevel] }}</span>
             </div>
 
@@ -311,8 +311,8 @@
           <div class="modIdentity">
             <span class="stageIndex brand">{{ stage3IndexLabel }}</span>
             <modelIcon :model="turn.moderator.modelId" :size="14" />
-            <span class="modName" :title="modelLabelFor(turn.moderator.modelId)">{{ modelNameFor(turn.moderator.modelId, turn.moderator.modelLabel) }}</span>
-            <span v-if="modelGroupFor(turn.moderator.modelId)" class="modelGroup" :title="modelGroupFor(turn.moderator.modelId)">{{ modelGroupFor(turn.moderator.modelId) }}</span>
+            <span class="modName" :title="modelOf(turn.moderator).text">{{ modelOf(turn.moderator).name }}</span>
+            <span v-if="modelOf(turn.moderator).group" class="modelGroup" :title="modelOf(turn.moderator).group">{{ modelOf(turn.moderator).group }}</span>
             <span class="thinkingBadge">{{ thinkingLevelLabels[turn.moderator.thinkingLevel] }}</span>
           </div>
           <h4 class="synthesisTitle">主持结构化收束</h4>
@@ -382,8 +382,8 @@
         <div class="followUpHead">
           <span class="followUpTag" :style="seatBadgeStyleById(fu.targetSeatId)">@{{ fu.targetSeatName }} 定向续答</span>
           <modelIcon :model="fu.modelId" :size="13" />
-          <span class="modelName" :title="modelLabelFor(fu.modelId)">{{ modelNameFor(fu.modelId) }}</span>
-          <span v-if="modelGroupFor(fu.modelId)" class="modelGroup" :title="modelGroupFor(fu.modelId)">{{ modelGroupFor(fu.modelId) }}</span>
+          <span class="modelName" :title="modelOf(fu).text">{{ modelOf(fu).name }}</span>
+          <span v-if="modelOf(fu).group" class="modelGroup" :title="modelOf(fu).group">{{ modelOf(fu).group }}</span>
           <span class="thinkingBadge">{{ thinkingLevelLabels[fu.thinkingLevel] }}</span>
           <actionButton
             v-if="fu.content && fu.status === 'done'"
@@ -723,6 +723,7 @@ import {
   IconMessageForward,
   IconX,
 } from "@tabler/icons-vue";
+import { createModelNamer } from "@coda/contracts/modelCatalog";
 import { modelIcon } from "@coda/model-icons";
 import type {
   RoundtableIterationTurn,
@@ -732,7 +733,6 @@ import type {
   RoundtableTurnData,
   RoundtableVote,
 } from "../../api";
-import { createModelLabeler } from "../../format";
 import { useScienceHost } from "../../host";
 import { roundtableSeatColorIndex, thinkingLevelLabels } from "../../presets";
 import {
@@ -755,17 +755,12 @@ const props = defineProps<{
   quotes?: readonly ScienceQuote[];
 }>();
 
-// 历史轮次没有保存模型显示名，按当前模型列表补；同一模型在不同分组时另显示分组标签，名称过长截断时分组仍可见。
-const modelLabeler = computed(() => createModelLabeler(availableModels.value));
-function modelLabelFor(modelId: string) {
-  return modelLabeler.value.labelOf(modelId);
-}
-function modelNameFor(modelId: string, savedLabel?: string) {
-  const info = modelLabeler.value.describe(modelId);
-  return info.known ? info.name : savedLabel || info.name;
-}
-function modelGroupFor(modelId: string) {
-  return modelLabeler.value.describe(modelId).group;
+// 名称按当前模型列表写，同名的另显示分组标签，名称过长截断时分组仍可见。列表里没有这个模型时用当时存下的名称（已带分组），
+// 没存过或存的只是编号就按编号推出。
+const modelNamer = computed(() => createModelNamer(availableModels.value));
+function modelOf({ modelId, modelLabel }: { modelId: string; modelLabel?: string }) {
+  const info = modelNamer.value(modelId);
+  return info.model || !modelLabel || modelLabel === modelId ? info : { name: modelLabel, group: "", text: modelLabel };
 }
 
 const emit = defineEmits<{
@@ -955,15 +950,13 @@ const modalModelId = computed(() => {
 const modalMetaLabel = computed(() => {
   if (!modalTarget.value) return "";
   if ((modalTarget.value.kind === "seat" || modalTarget.value.kind === "review") && activeModalSeat.value) {
-    const label = activeModalSeat.value.modelLabel || modelLabelFor(activeModalSeat.value.modelId);
-    return `${label} · 思考:${thinkingLevelLabels[activeModalSeat.value.thinkingLevel]}`;
+    return `${modelOf(activeModalSeat.value).text} · 思考:${thinkingLevelLabels[activeModalSeat.value.thinkingLevel]}`;
   }
   if (modalTarget.value.kind === "synthesis") {
-    const label = props.turn.moderator.modelLabel || modelLabelFor(props.turn.moderator.modelId);
-    return `${label} · 思考:${thinkingLevelLabels[props.turn.moderator.thinkingLevel]}`;
+    return `${modelOf(props.turn.moderator).text} · 思考:${thinkingLevelLabels[props.turn.moderator.thinkingLevel]}`;
   }
   if (modalTarget.value.kind === "followUp" && activeModalFollowUp.value) {
-    return `${modelLabelFor(activeModalFollowUp.value.modelId)} · 思考:${thinkingLevelLabels[activeModalFollowUp.value.thinkingLevel]}`;
+    return `${modelOf(activeModalFollowUp.value).text} · 思考:${thinkingLevelLabels[activeModalFollowUp.value.thinkingLevel]}`;
   }
   return "";
 });

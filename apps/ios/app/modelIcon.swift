@@ -11,10 +11,7 @@ enum ModelIcon {
     }()
 
     static func image(for model: String) -> UIImage? {
-        var id = model.trimmed
-        if id.hasPrefix("custom:") {
-            id = id.split(separator: ":", maxSplits: 2).last.map(String.init) ?? ""
-        }
+        let id = ModelCatalog.split(model.trimmed).model
         let parts = id.lowercased().replacingOccurrences(of: #"[_.\s]+"#, with: "-", options: .regularExpression)
         for part in parts.split(separator: "/").reversed() {
             let alias = prefixes.first { item in

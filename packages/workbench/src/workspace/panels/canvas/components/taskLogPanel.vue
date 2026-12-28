@@ -167,8 +167,8 @@
                 <span class="taskStateTag" :data-state="task.state">{{ taskStateLabels[task.state] }}</span>
               </div>
               <div class="taskMeta">
-                <span class="taskModel" :title="displayModelId(task.modelId) || '未知模型'">
-                  模型：{{ displayModelId(task.modelId) || "未知模型" }}
+                <span class="taskModel" :title="modelText(task.modelId)">
+                  模型：{{ modelText(task.modelId) }}
                 </span>
                 <span v-if="task.cloudRequestId" class="taskRequestId" :title="task.cloudRequestId">
                   任务ID：{{ task.cloudRequestId }}
@@ -212,7 +212,7 @@ import {
 } from "@tabler/icons-vue";
 import { useCanvasTasks, useNodeAi, type CanvasTaskItem, type CanvasTaskState, type NodeMediaModel } from "@coda/nodes-scaffold/nodeAi";
 import { modelIcon } from "@coda/model-icons";
-import { displayModelId } from "@coda/contracts/customModel";
+import { createModelNamer } from "@coda/contracts/modelCatalog";
 import { useHost } from "../../../../host";
 
 const { modelChoices, settingsStorage, pane } = useHost();
@@ -633,24 +633,17 @@ const runningTaskCount = computed(() =>
 const nodeAi = useNodeAi();
 const mediaModels = ref<NodeMediaModel[]>([]);
 
+const modelNamer = computed(() => createModelNamer([...modelChoices.value, ...mediaModels.value]));
+const modelText = (modelId: string) => (modelId ? modelNamer.value(modelId).text : "未知模型");
+
 const modelOptions = computed(() => {
-  const models = new Map<string, string>();
-  for (const task of mergedTasks.value) {
-    if (task.modelId) models.set(task.modelId, displayModelId(task.modelId));
-  }
-  for (const model of modelChoices.value) {
-    if (model.modelId && (!selectedType.value || selectedType.value === "text")) {
-      models.set(model.modelId, model.label && model.label !== displayModelId(model.modelId) ? `${model.label} (${displayModelId(model.modelId)})` : displayModelId(model.modelId));
-    }
-  }
-  for (const model of mediaModels.value) {
-    if (model.modelId && (!selectedType.value || selectedType.value === model.type)) {
-      models.set(model.modelId, model.label && model.label !== displayModelId(model.modelId) ? `${model.label} (${displayModelId(model.modelId)})` : displayModelId(model.modelId));
-    }
-  }
-  return [...models.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([value, label]) => ({ value, label }));
+  const ids = new Set<string>();
+  for (const task of mergedTasks.value) if (task.modelId) ids.add(task.modelId);
+  if (!selectedType.value || selectedType.value === "text") for (const model of modelChoices.value) ids.add(model.modelId);
+  for (const model of mediaModels.value) if (!selectedType.value || selectedType.value === model.type) ids.add(model.modelId);
+  return [...ids]
+    .sort((left, right) => left.localeCompare(right))
+    .map(value => ({ value, label: modelText(value) }));
 });
 
 const filteredTasks = computed(() => {
@@ -676,6 +669,7 @@ const filteredTasks = computed(() => {
         task.typeLabel,
         task.mediaType,
         task.modelId,
+        modelText(task.modelId),
         task.prompt,
         task.cloudRequestId ?? "",
         taskStateLabels[task.state],
@@ -775,12 +769,13 @@ watch(
 );
 
 watch([visible, () => props.polling], ([active, polling]) => {
-  if (active) {
-    void loadCloudTasks();
+  if (active) void loadCloudTasks();
+  // 小弹层和完整面板都要写模型名，媒体模型只在这份目录里。
+  if (active || polling) {
     void nodeAi.getMediaModels().then(models => {
       mediaModels.value = models;
     }).catch(() => {});
-  } else if (!polling) {
+  } else {
     clearTimeout(cloudTasksTimer);
   }
 });
@@ -798,6 +793,7 @@ defineExpose({
   tasksLoading,
   hasFinishedLocalTasks,
   taskStateLabels,
+  modelText,
   loadCloudTasks,
   clearFinishedTasks,
   focusTaskNode,

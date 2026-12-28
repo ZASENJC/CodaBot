@@ -16,8 +16,8 @@ import { useHost } from "./host";
 
 const props = defineProps<{
   visible: boolean;
-  /** 下方有等主人处理的卡片：授权或提问。 */
-  pending?: "permission" | "question";
+  /** 下方有等主人处理的卡片：授权、提问，或工作流里某一步的。 */
+  pending?: "permission" | "question" | "step";
 }>();
 const emit = defineEmits<{ go: [] }>();
 
@@ -26,6 +26,7 @@ const { components: { actionButton } } = useHost();
 const label = computed(() => {
   if (props.pending === "permission") return "有待处理的授权，点击查看";
   if (props.pending === "question") return "有待回答的提问，点击查看";
+  if (props.pending === "step") return "有步骤在等你处理，点击查看";
   return "回到最新消息";
 });
 </script>

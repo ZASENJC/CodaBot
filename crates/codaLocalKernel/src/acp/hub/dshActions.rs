@@ -36,6 +36,10 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
         let conn = self.sessionConnection(sessionId).await?;
+        // 命令和目标也会让内核开工，只读没生效就不能开始。
+        if self.stepAccess(sessionId) == Some(StepAccess::ReadOnly) {
+            self.alignPermission(&conn, sessionId).await?;
+        }
         let ask = async |method, params| self.callDsh(&conn, sessionId, method, params, askTimeout).await.map_err(dshFailure);
         let goal = async |params| -> Result<KernelActionResult, AcpError> {
             let found = ask("goal", params).await?;
@@ -116,8 +120,8 @@ impl AcpHub {
     /// 来信的回合还没开始时，主人不能抢着让内核开工。
     fn refuseLetter(&self, sessionId: &str) -> Result<(), AcpError> {
         let sessions = self.sessions.lock();
-        let arriving = sessions.get(sessionId).and_then(|state| state.held.as_ref()).is_some_and(|hold| hold.arriving);
-        if arriving { Err(letterBusy()) } else { Ok(()) }
+        let arriving = sessions.get(sessionId).and_then(|state| state.held.as_ref()).filter(|hold| hold.arriving);
+        arriving.map_or(Ok(()), |hold| Err(hold.busy()))
     }
 
     fn keepGoal(&self, conn: &Arc<AcpConnection>, sessionId: &str, goal: &Value) -> Option<AcpGoal> {
@@ -206,10 +210,17 @@ impl AcpHub {
     /// 从已经结束的一轮分出新会话；不指定时取最近一轮。
     pub(super) async fn forkDsh(self: &Arc<Self>, sessionId: &str, at: Option<u64>) -> Result<AcpSessionDetail, AcpError> {
         let conn = self.ensureSessionReady(sessionId).await?;
-        let (directory, scope, title, preset) = {
+        let (directory, origin, title, kept) = {
             let sessions = self.sessions.lock();
             let state = sessions.get(sessionId).ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "会话已关闭"))?;
             (state.directory.clone(), state.scope, state.title.clone(), state.keptPreset())
+        };
+        // 从子会话分出来的是主人自己的会话，权限按主人记住的来，没记过就用默认的工作区可写。
+        let (scope, preset) = if origin.step.is_some() {
+            let remembered = Some(self.settings.lock().preset.clone()).filter(|preset| !preset.is_empty());
+            (SessionScope { step: None, ..origin }, remembered.or_else(|| Some(workspacePreset.to_owned())))
+        } else {
+            (origin, kept)
         };
         let made = self.callDsh(&conn, sessionId, "fork", json!({ "at": at }), askTimeout).await;
         let made = made.map_err(|reason| AcpError::badGateway("ACP_FORK_FAILED", reason))?;

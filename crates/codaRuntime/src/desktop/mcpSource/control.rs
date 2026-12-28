@@ -157,7 +157,7 @@ impl NativeMcpSource {
                 .runAgentFromMcp(&workspace, call.args, call.cancel)
                 .await
         }
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::turnError::plainText)?;
         Ok(redactSecrets(&result))
     }
 }

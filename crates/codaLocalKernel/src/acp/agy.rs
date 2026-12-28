@@ -5,9 +5,10 @@ use super::api::{AcpSettings, AcpSettingsUpdateRequest};
 use serde_json::{Value, json};
 use super::process::runQuickCommand;
 use super::vendor::{
-    AcpVendor, AcpVendorId, BoxFuture, LaunchSpec, VendorFeatures, VendorProbe, isExecutableFile,
+    AcpVendor, AcpVendorId, BoxFuture, LaunchSpec, SessionFeatures, VendorFeatures, VendorProbe, isExecutableFile,
 };
 use crate::quota::{AccountQuota, classifyAgyUsageError, parseAgyUsageJson};
+use crate::scope::AccessLevel;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -239,6 +240,9 @@ pub fn fetchAgyUsage(binary: &Path, tier: Option<String>) -> Result<AccountQuota
     })
 }
 
+/// 一个会话的工具说明合计超过约 45 KiB 时，`agy` 会悄悄丢掉最大的工具。
+const toolBytesLimit: u32 = 45 * 1024;
+
 /// 官方 Antigravity CLI 供应商：探测、白名单参数与额度查询沿用本文件的函数，ACP 协议与会话管理由中枢统一处理。
 pub struct AgyVendor;
 
@@ -264,7 +268,14 @@ impl AcpVendor for AgyVendor {
             usage: true,
             auth: true,
             historyLog: false,
+            // 无人值守的请求不做，完全访问又是进程启动参数，改不了单个回合。
+            sessions: SessionFeatures { autoStart: false, lower: false, readOnly: false, toolBytes: Some(toolBytesLimit) },
         }
+    }
+
+    fn modeLevel(&self, mode: Option<&str>) -> Option<AccessLevel> {
+        // 没有模式项的 `agy` 本来就逐项确认；完全访问看设置，不在模式里。
+        Some(if matches!(mode, Some("auto" | "accept-edits")) { AccessLevel::Auto } else { AccessLevel::Ask })
     }
 
     fn probe(&self, settings: &AcpSettings) -> Result<VendorProbe, AcpError> {

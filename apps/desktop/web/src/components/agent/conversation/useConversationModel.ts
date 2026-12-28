@@ -1,9 +1,9 @@
 import { clientApi } from "@coda/contracts/clientApi";
 import { computed, ref, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
-import { readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
+import { offlineModelHint, readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
 import type { AgentContext } from "@coda/contracts/agent/types";
-import { modelChoices, resolveModelChoice } from "@/stores/settings";
+import { isChoiceOffline, modelChoices, resolveModelChoice } from "@/stores/settings";
 import { mobileConnection } from "@/lib/mobile";
 import { botRequest, errorMessage, rememberBotModel, type BotModelPick } from "@/components/bot/botState";
 import { useAgentScope } from "../scope";
@@ -21,6 +21,12 @@ export default function useConversationModel(
   const contextLimit = ref(props.initialSession?.contextWindow);
   const outputLimit = ref(props.initialSession?.maxOutputTokens);
   const selectedModelChoice = computed(() => resolveModelChoice(readNodeModelId(selectedModel.value), modelChoices.value));
+  /** 没有能用的模型时怎么告诉主人：还没选、所选的已下线，或列表里暂时没有它（没登录、没读到）。 */
+  const modelNotice = computed(() => {
+    const picked = readNodeModelId(selectedModel.value);
+    if (!picked) return "请先选择模型";
+    return isChoiceOffline(picked) ? offlineModelHint : "所选模型暂时用不了，请稍后再试或换一个模型";
+  });
   const contextWindow = computed(() => contextLimit.value ?? selectedModelChoice.value?.contextWindow ?? contextUsage.value?.contextWindow ?? 262144);
   const modelSaving = ref(false);
   let saved: BotModelPick = {
@@ -61,5 +67,5 @@ export default function useConversationModel(
     });
   }
 
-  return { selectedModel, reasoningEffort, contextLimit, outputLimit, selectedModelChoice, contextWindow, modelSaving, saveModel };
+  return { selectedModel, reasoningEffort, contextLimit, outputLimit, selectedModelChoice, modelNotice, contextWindow, modelSaving, saveModel };
 }
