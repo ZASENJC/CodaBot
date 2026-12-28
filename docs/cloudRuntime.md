@@ -241,7 +241,7 @@ MVP 阶段新任务提交返回 501，以下规则用于历史任务的查询、
 
 ## 文本会话与轻量网页
 
-文本对话不再读取 `accountText` 或单独配置的文本 Origin/模型列表。每次调用都按当前登录会话刷新权益（网关 `/v1/models` 条目经 `dedupAndSortGatewayModels` 按 `isPrimary` 去重排序，并校验每个条目的 `modelSpec`），并以登录会话 Access Token 请求在线模型网关 `/v1`（`CODA_GATEWAY_ORIGIN`）。已保存的旧 `<模型 ID>@<UUID>`，以及所在分组已成为默认分组的 `<模型 ID>@<分组>`，只在内存经 `resolveOnlineModelId` 回退到主条目，找不到时返回 400 `model_not_found`「模型已下线，请重选」。凭据不进入页面、响应、日志、localStorage 或普通设置；旧手工 `credentials` 表已由 `user_version=6` 删除。退出登录会先中止该会话的在途请求。
+文本对话不再读取 `accountText` 或单独配置的文本 Origin/模型列表。每次调用都按当前登录会话刷新权益（网关 `/v1/models` 条目经 `dedupAndSortGatewayModels` 按 `isPrimary` 去重排序，并校验每个条目的 `modelSpec`），并以登录会话 Access Token 请求在线模型网关 `/v1`（`CODA_GATEWAY_ORIGIN`）。已保存的旧编号只在内存经 `resolveOnlineModelId` [对回现在的条目](./designSystem.md#1114-模型选择d75)，找不到时返回 400 `model_not_found`「模型已下线，请重选」。凭据不进入页面、响应、日志、localStorage 或普通设置；旧手工 `credentials` 表已由 `user_version=6` 删除。退出登录会先中止该会话的在途请求。
 
 `POST /chat/send` 接收 `{ projectId, requestId, modelId, prompt }`，返回已持久化记录；`GET /chat/status` 按 projectId、requestId 查询。原请求、回复与 `sessionId` 使用服务端密钥加密，按用户和项目隔离。相同用户、requestId 和 requestHash 返回原记录，内容冲突返回 409；后台先验证提交者、工程归属和模型权益，再按条目声明的协议（OpenAI 系列、`anthropic-messages` 或 `google-generative-ai`）发送一次纯文本、非流式请求。网关明确 4xx 拒绝或带 `X-Coda-No-Charge` 时记为 `failed`，保存经 `mapGatewayErrorMessage` 映射的错误文案（免扣费时附「本次未扣费，可重试」）；其余跨过模型调用边界后的网络异常或进程中断保持 unknown，不自动重发，当前不会自动查询或找回未知文本结果。
 

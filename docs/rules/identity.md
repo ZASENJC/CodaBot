@@ -19,7 +19,7 @@
 - 所有在线模型调用只能携带 `aud="codaGateway"` 的访问令牌请求在线模型网关（`/v1`、`/v1beta`）。桌面、Harness、Work、Science 与线上 Web 均不持有上游站点 Key、不直连上游站点。
 - 所有出站与下载禁止重定向并阻断私网 / loopback SSRF。
 - 桌面端代理原样保留网关按协议封装的错误体、`X-Coda-No-Charge` 与 `Retry-After`，区分 `upstream_error`、`upstream_rate_limited`、`upstream_invalid_request`。`502 upstream_error` 不触发重登或刷新模型列表，免扣费标记 `noCharge` 透传至回合错误事件。
-- 展示模型目录按 `isPrimary` 去重并优先主条目。已保存的旧 `<模型 ID>@<UUID>` 计费分组条目仅在内存按主条目（`isPrimary` 或裸模型 ID）回退解析，不擅自批量改写用户文件，找不到时提示「模型已下线，请重选」。
+- 展示模型目录按 `isPrimary` 去重并优先主条目。已保存的旧编号仅在内存对回主条目，不擅自批量改写用户文件，找不到时提示「模型已下线，请重选」：旧 `<模型 ID>@<UUID>` 计费分组条目归到 `isPrimary` 或裸模型 ID 条目，所在分组已成为主分组的 `<模型 ID>@<分组>` 归到该分组的 `isPrimary` 条目。
 - 只支持 Anthropic / Gemini 的条目按声明协议选路。
 - 客户端任何生成、展示或注入 Claude Code 连接 Coda 网关的配置，须同时设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` 并优先使用主分组裸模型 ID。
 - 桌面画布音乐生成按当前账号的网关目录与操作权限开放，见[媒体兼容层](../mediaCompatibilityLayer.md)。
