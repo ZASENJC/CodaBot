@@ -54,7 +54,6 @@ export function parseVisionMusicResponse(text: string): VisionMusicAnalysis {
 
 export function applyVisionToMusicDraft(draft: MusicDraft, analysis: VisionMusicAnalysis, model: MusicModelCapabilities, durationSeconds?: number): MusicDraft {
   draft.op = "generate";
-  draft.modelId = model.modelId;
   const custom = model.customOnly || model.simpleMode === false || draft.mode === "custom" || (model.sources.max > 0 && draft.mode !== "simple");
   draft.mode = custom ? "custom" : "simple";
   const instrumental = model.instrumentalOnly ? true : (draft.instrumental ?? false);

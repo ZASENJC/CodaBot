@@ -1581,8 +1581,10 @@ export function createAcpSessionStore(options: {
     const detail = openSessions[sessionId];
     const model = detail && findModelOption(detail.configOptions);
     if (!detail || !model) return;
+    // 记住的旧编号对回来就是现在这个时保留它：换算后的不带分组，默认分组再变会变成别的分组。
+    const known = readRememberedChoice(detail.directory, vendor)?.model;
     writeRememberedChoice(detail.directory, {
-      model: model.currentValue,
+      model: known && findModelChoice(model, known)?.value === model.currentValue ? known : model.currentValue,
       effort: findEffortOption(detail.configOptions)?.currentValue || undefined,
     }, vendor);
   }

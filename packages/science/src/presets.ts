@@ -710,7 +710,8 @@ export function resolveCustomRoundtablePreset(
     return {
       seatId: `seat-${idx + 1}`,
       roleName: saved.roleName.trim() || `席位${idx + 1}`,
-      modelId: chosen?.id ?? defaultModelId ?? "",
+      // 还能用就保留原来的编号：列表里换算后的不带分组，存回去会丢掉选过的分组。
+      modelId: exact ? saved.modelId : chosen?.id ?? defaultModelId ?? "",
       thinkingLevel: resolveActiveThinkingLevel(chosen, saved.thinkingLevel, defaultThinking),
     };
   });
@@ -723,7 +724,7 @@ export function resolveCustomRoundtablePreset(
   return {
     seats,
     moderator: {
-      modelId: modChosen?.id ?? seats[0]?.modelId ?? defaultModelId ?? "",
+      modelId: exactMod ? preset.moderator.modelId : modChosen?.id ?? seats[0]?.modelId ?? defaultModelId ?? "",
       thinkingLevel: resolveActiveThinkingLevel(modChosen, preset.moderator.thinkingLevel, defaultThinking),
     },
     openingMode: workflow.openingMode,
