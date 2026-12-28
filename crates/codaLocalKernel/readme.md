@@ -16,7 +16,7 @@
 | 入口 | 用途 |
 | --- | --- |
 | `acp::KernelHub` | 按内核分派到 `AcpHub`（`agy`、`dsh`、`grok`、通用 ACP）或 `CodexHub`。会话的新建、打开、发送、停止、答复、分叉与关闭都从这里走 |
-| [`GrokVendor`](./src/acp/grok.rs) | 本机 Grok Build 的探测、登录、[Coda 模型与历史](./src/acp/grok/models.rs)、会话模式、工具事件、提问与计划审批，供桌面 Harness 与可信接力使用 |
+| [`GrokVendor`](./src/acp/grok.rs) | 本机 Grok Build 的探测、登录、[原生历史重开](./src/acp/hub.rs)、[Coda 模型与历史](./src/acp/grok/models.rs)、会话模式、工具事件、提问与计划审批，供桌面 Harness 与可信接力使用 |
 | [`GenericVendor`](./src/acp/generic.rs) | 桌面 Harness 通过宿主登记的可执行程序和参数连接标准 ACP，按内核独立管理连接与回放能力。范围见[通用 ACP 内核](../../docs/harnessKernelManagerDesign.md#通用-acp-内核) |
 | `KernelHub::openStream` / `openSessionStream` | 前者给 Harness 页面，看不到 Science 的会话；后者只收一个会话的事件，Science 单聊与联调来信用它跟到回合结束 |
 | `KernelHub::holdAsk` / `holdAt` / `releaseAsk` / `held` | 临时降低会话的权限并锁定，引出的活动都停下后恢复。`holdAsk` 切到逐项确认，联调来信使用；`holdAt` 降到不高于发起会话的一档，处理其他会话的消息时使用。`held` 查是不是正锁着、还没恢复 |

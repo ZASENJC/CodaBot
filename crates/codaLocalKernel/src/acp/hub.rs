@@ -2074,7 +2074,7 @@ impl AcpHub {
             })?;
 
         self.meta.lock().authState = AcpAuthState::Authenticated;
-        let candidates = self.historyCandidates(&res, &dirStr);
+        let candidates = self.historyCandidates(parseSessionList(&res), &dirStr);
         Ok(self.selectHistory(&dirStr, candidates, request.limit).await)
     }
 
@@ -2097,7 +2097,7 @@ impl AcpHub {
             })?;
         *cursor = response.get("nextCursor").and_then(Value::as_str)
             .filter(|next| !next.is_empty()).map(str::to_owned);
-        Ok(self.historyCandidates(&response, directory))
+        Ok(parseSessionList(&response))
     }
 
     async fn requireGrokSession(self: &Arc<Self>, directory: &str, id: &str) -> Result<(), AcpError> {
@@ -2106,7 +2106,10 @@ impl AcpHub {
         let mut cursor = None;
         for _ in 0..maxListPages {
             let page = self.historyPage(&conn, directory, &mut cursor).await?;
-            if page.iter().any(|row| row.sessionId == id && pathsEqual(&row.cwd, directory)) {
+            // 主人主动重开时，左栏的隐藏记录不影响归属。只认 CLI 返回的同一工程和会话。
+            if page.iter().any(|row| row.sessionId == id && !row.cwd.is_empty() && pathsEqual(&row.cwd, directory))
+                && self.steps.get(id).is_none()
+            {
                 return Ok(());
             }
             if cursor.is_none() {
@@ -2146,7 +2149,7 @@ impl AcpHub {
         if list && load && let Some(conn) = conn {
             for _ in 0..maxListPages {
                 let page = self.historyPage(conn, directory, &mut cursor).await?;
-                for mut item in page {
+                for mut item in self.historyCandidates(page, directory) {
                     if !super::generic::validSessionId(&item.sessionId) || !seen.insert(item.sessionId.clone()) {
                         continue;
                     }
@@ -2192,8 +2195,7 @@ impl AcpHub {
         Ok(AcpListSessionsResponse { sessions, hasMore })
     }
 
-    fn historyCandidates(&self, response: &Value, directory: &str) -> Vec<AcpSessionSummary> {
-        let mut candidates = parseSessionList(response);
+    fn historyCandidates(&self, mut candidates: Vec<AcpSessionSummary>, directory: &str) -> Vec<AcpSessionSummary> {
         let hidden = self.unlisted();
         candidates.retain(|item| !hidden.contains(&item.sessionId));
         let mut belongs = directoryMatcher(directory);
@@ -2531,21 +2533,19 @@ impl AcpHub {
             if rescoped {
                 self.tryAlign(&conn, &sessionId).await;
             }
-            return self.buildSessionDetail(&sessionId);
-        }
-
-        let useResume = request
-            .mode
-            .as_deref()
-            .is_some_and(|m| m.eq_ignore_ascii_case("resume"));
-        self.streams.setScope(&sessionId, scope);
-        if scope.isScience() {
-            self.hideSession(&sessionId);
         } else {
+            let useResume = request.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("resume"));
+            self.streams.setScope(&sessionId, scope);
+            if scope.isScience() {
+                self.hideSession(&sessionId);
+            }
+            self.loadSessionOnConn(&conn, &sessionId, &dirStr, scope, useResume, true).await?;
+        }
+        let detail = self.buildSessionDetail(&sessionId)?;
+        if !scope.isScience() {
             self.unhideSession(&sessionId);
         }
-        self.loadSessionOnConn(&conn, &sessionId, &dirStr, scope, useResume, true).await?;
-        self.buildSessionDetail(&sessionId)
+        Ok(detail)
     }
 
     // 只在读取日志之后短暂锁定会话。优先用转录时间，再用重放前的内存快照补缺。
