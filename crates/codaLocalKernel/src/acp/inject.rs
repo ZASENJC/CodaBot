@@ -43,7 +43,8 @@ pub struct InjectOptions {
 
 impl InjectOptions {
     pub(crate) fn new(settings: &AcpSettings, sessions: SessionFeatures, scope: SessionScope, tainted: bool) -> Self {
-        let harness = !scope.isScience();
+        // 工作流的只读步骤什么工具包都不带。
+        let harness = !scope.isScience() && !scope.readOnly();
         Self {
             surface: scope.surface,
             owner: scope.owner,
@@ -52,7 +53,8 @@ impl InjectOptions {
             // 论文工具包自带浏览器与工作区记忆。再加一份会重名，`dsh` 因此拒绝建会话。
             browserToolkit: harness && settings.browserToolkit,
             memoryToolkit: harness && settings.memoryToolkit,
-            sessionToolkit: harness && settings.sessionToolkit,
+            // 子会话由主会话指挥，自己不再指挥别人。
+            sessionToolkit: harness && scope.step.is_none() && settings.sessionToolkit,
             toolBytes: sessions.toolBytes,
             tainted,
         }

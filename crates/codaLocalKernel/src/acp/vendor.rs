@@ -128,6 +128,8 @@ pub struct SessionFeatures {
     pub autoStart: bool,
     /// 能让某一轮按更低的权限档位执行。
     pub lower: bool,
+    /// 做得了只读的子会话：有自己的只读沙箱，越权的申请能直接拒绝。
+    pub readOnly: bool,
     /// 能接受的工具说明总量（字节），空为不限制。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toolBytes: Option<u32>,

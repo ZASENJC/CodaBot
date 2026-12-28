@@ -9,8 +9,9 @@ pub mod kernels;
 mod parts;
 pub mod quota;
 pub mod scope;
+mod steps;
 
-pub use scope::AccessLevel;
+pub use scope::{AccessLevel, SessionScope, StepAccess};
 use std::path::{Path, PathBuf};
 
 /// 旧会话换内核继续时，宿主附在首条消息末尾的旧对话的开头（externalKernelDesign §4.1）。

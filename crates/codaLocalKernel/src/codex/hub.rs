@@ -18,7 +18,7 @@ use super::mapper::{
     buildUserInputReply, capToolOutput, codexAuthMethods, codexFeatures, decodeModelValue,
     defaultEffortForModel, defaultPreset, effortChoicesForModel, fullAccessPreset, heldPreset, isCodaRoute,
     isValidPreset, mapItemToToolCall, normalizeEffortForCodex, parseAccountInfo, serverLabel, standing,
-    parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills, presetLevel,
+    parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills, presetLevel, stepPreset,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
     attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, presetToCodexPolicy, readableError, lastStop, replayAgents, replayTurns,
     ThreadUsage, historyTitle, messageTitle, skillInputs, threadName, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
@@ -44,7 +44,8 @@ use crate::acp::{
 };
 use crate::parts::{QuestionMeta, collaborationOption, ensureAssistantMessage};
 use crate::quota::AccountQuota;
-use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope};
+use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope, StepAccess, elsewhere};
+use crate::steps::StepSessions;
 use crate::{WorkspaceDirError, validateCodingDirectory};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -453,6 +454,7 @@ impl SessionState {
             tasks: self.tasks.clone(),
             goal: self.goal.clone(),
             retry: self.retry.clone(),
+            step: self.scope.step,
         }
     }
 }
@@ -477,6 +479,8 @@ pub struct CodexHub {
     /// 主人给过「本会话允许」的线程，Codex 之后不再为同样的操作来问。移除会话后线程可能还在内核里，所以应用运行期间一直记着。
     standing: Mutex<HashSet<String>>,
     hiddenSessions: Mutex<HashSet<String>>,
+    /// 工作流代开的子会话。还没开始的记草稿编号，之后换成线程 ID。
+    steps: StepSessions,
     pendingPermissions: Mutex<HashMap<String, PendingApproval>>,
     pendingElicitations: Mutex<HashMap<String, PendingElicit>>,
     /// 正在接回的线程：接回的回执之后立即到的用量与目标先记在这里，会话就位后再处理。
@@ -513,6 +517,7 @@ impl CodexHub {
             let _ = std::fs::remove_dir_all(harnessDir.join(catalog::dirName));
             (loadSettings(&harnessDir), loadHiddenSessions(&harnessDir))
         };
+        let steps = StepSessions::load(&harnessDir, AcpVendorId::Codex.filePrefix());
         Arc::new(Self {
             harnessDir,
             clientVersion,
@@ -530,6 +535,7 @@ impl CodexHub {
             threadToSession: Mutex::new(HashMap::new()),
             standing: Mutex::default(),
             hiddenSessions: Mutex::new(hiddenSessions),
+            steps,
             pendingPermissions: Mutex::new(HashMap::new()),
             pendingElicitations: Mutex::new(HashMap::new()),
             opening: Mutex::new(HashMap::new()),
@@ -673,7 +679,7 @@ impl CodexHub {
     fn initialPreset(&self, scope: SessionScope) -> String {
         match scope.fixed(None) {
             Some(Confirm::Full) => return fullAccessPreset.to_owned(),
-            Some(_) => return askPreset.to_owned(),
+            Some(confirm) => return heldPreset(confirm).to_owned(),
             None => {}
         }
         let remembered = self.settings.lock().preset.clone();
@@ -685,11 +691,18 @@ impl CodexHub {
     }
 
     fn draftPreset(&self, scope: SessionScope, directory: &str) -> String {
-        if !scope.isScience() && self.botLane.is_none() && self.fullAccessDirectories.lock().contains(directory) {
+        if scope == SessionScope::default() && self.botLane.is_none() && self.fullAccessDirectories.lock().contains(directory) {
             fullAccessPreset.to_owned()
         } else {
             self.initialPreset(scope)
         }
+    }
+
+    /// 不列进左栏的会话：主人移除的、Science 的，和工作流代开的。
+    fn unlisted(&self) -> HashSet<String> {
+        let mut ids = self.hiddenSessions.lock().clone();
+        ids.extend(self.steps.ids());
+        ids
     }
 
     /// Harness 与 Science 共用 Codex 自己的历史：Science 的线程不列进 Harness 左栏；Harness 打开的重新列出。
@@ -1309,7 +1322,7 @@ impl CodexHub {
             Err(err) => return Err(mapRpcError("ACP_LIST_FAILED", err)),
         };
 
-        let hidden = self.hiddenSessions.lock().clone();
+        let hidden = self.unlisted();
         let aliases = self.threadToSession.lock().clone();
         // 列表只快照当前工程的可读摘要，避免复制其他工程、完整回放、工具输出与图片。
         let mut byId: HashMap<String, AcpSessionSummary> = self
@@ -1451,6 +1464,9 @@ impl CodexHub {
             ..SessionState::new(sessionId.clone(), dirStr, scope, preset)
         };
 
+        if let Some(access) = scope.step {
+            self.steps.add(&sessionId, access)?;
+        }
         let detail = state.toDetail(&meta, self.hasModelHost(), Vec::new(), Vec::new());
         self.streams.setScope(&sessionId, scope);
         self.sessions.lock().insert(sessionId, state);
@@ -1478,6 +1494,7 @@ impl CodexHub {
 
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
+        let scope = scope.restored(self.stepAccess(sessionId))?;
         // Science 会话换了权限：活跃线程当场切换预设，其余情况在下面续接时带上。
         let known = self
             .sessions
@@ -1485,12 +1502,7 @@ impl CodexHub {
             .get(sessionId)
             .map(|s| (s.scope, s.running || s.starting));
         match known {
-            Some((current, _)) if !current.sameSession(scope) => {
-                return Err(AcpError::conflict(
-                    "ACP_SESSION_INVALID",
-                    "这个会话正在另一个产品里使用，请新建会话",
-                ));
-            }
+            Some((current, _)) if !current.sameSession(scope) => return Err(elsewhere()),
             Some((current, false)) if current != scope => {
                 let preset = self.initialPreset(scope);
                 self.syncPreset(sessionId, &preset, preset == askPreset).await?;
@@ -1562,7 +1574,7 @@ impl CodexHub {
         // 开着的会话因内核进程退出或换新而重新载入：用它自己的权限，不套用之后在别的会话里选的。
         let (kept, held) = {
             let sessions = self.sessions.lock();
-            let own = sessions.get(sessionId).filter(|_| !scope.isScience());
+            let own = sessions.get(sessionId).filter(|_| scope.fixed(None).is_none());
             (own.and_then(SessionState::keptPreset), own.and_then(|sess| sess.held.clone()))
         };
         let preset = kept.unwrap_or_else(|| self.initialPreset(scope));
@@ -1580,8 +1592,9 @@ impl CodexHub {
         if self.botLane.is_some() {
             resumeParams["excludeTurns"] = json!(true);
         }
-        if let Some(mcpVal) = buildMcpServersConfig(&mcpServers) {
-            resumeParams["config"] = json!({ "mcp_servers": mcpVal });
+        let config = threadConfig(&targetConn, &dirStr, scope, &mcpServers).await;
+        if let Some(config) = config.inspect_err(|_| self.revokeGrant(grantId.as_deref()))? {
+            resumeParams["config"] = config;
         }
 
         let opening = Opening::start(self, &threadId);
@@ -1739,8 +1752,10 @@ impl CodexHub {
         } else {
             self.pauseGoal(sessionId, "user").await?;
         }
-        // 退订后线程还会在内核里留一会儿，先收紧权限：很快又打开时不能沿用宽松的旧权限。
-        let _ = self.syncPreset(sessionId, askPreset, false).await;
+        // 退订后线程还会在内核里留一会儿，先收紧权限：很快又打开时不能沿用宽松的旧权限。只读的子会话已经最紧。
+        if self.stepAccess(sessionId) != Some(StepAccess::ReadOnly) {
+            let _ = self.syncPreset(sessionId, askPreset, false).await;
+        }
         self.abandonTurn(sessionId);
         let removed = self.sessions.lock().remove(sessionId);
         let persistedTid = removed.as_ref().and_then(|s| s.threadId.clone());
@@ -1774,6 +1789,9 @@ impl CodexHub {
                 h.clone()
             };
             let _ = saveHiddenSessions(&self.harnessDir, &hidden);
+        } else {
+            // 没开始过的草稿不会再打开。
+            self.steps.remove(sessionId);
         }
         Ok(())
     }
@@ -1876,7 +1894,7 @@ impl CodexHub {
                 // 主人自己选过，就不再恢复来信之前的权限。
                 sess.held = None;
                 sess.preset = value.to_owned();
-                if req.forNewSessions && self.botLane.is_none() && !sess.scope.isScience() {
+                if req.forNewSessions && self.botLane.is_none() && sess.scope == SessionScope::default() {
                     let mut directories = self.fullAccessDirectories.lock();
                     if value == fullAccessPreset {
                         directories.insert(sess.directory.clone());
@@ -1949,7 +1967,22 @@ impl CodexHub {
         })
     }
 
-    /// 临时降权与恢复时切换权限预设并告诉页面。调用方持有该会话的加载锁。
+    /// 新开的子会话直接用这一档，不写进记住的预设。`like` 见 [`crate::acp::KernelHub::setAccess`]。
+    pub(crate) async fn setAccess(self: &Arc<Self>, sessionId: &str, level: AccessLevel, like: Option<&str>) -> Result<(), AcpError> {
+        let loadLock = self.sessionLoadLocks.get(sessionId);
+        let _guard = loadLock.lock().await;
+        if let Some(sess) = self.sessions.lock().get(sessionId) {
+            sess.scope.requireOwnerChoice(sess.engaged())?;
+        }
+        let preset = like.filter(|preset| isValidPreset(preset) && presetLevel(preset) == level).unwrap_or(match level {
+            AccessLevel::Ask => "read-only",
+            AccessLevel::Auto => defaultPreset,
+            AccessLevel::Full => fullAccessPreset,
+        });
+        self.switchPreset(sessionId, preset).await.map(drop)
+    }
+
+    /// 切换权限预设并告诉页面，有线程收不紧就不切。调用方持有该会话的加载锁。
     async fn switchPreset(self: &Arc<Self>, sessionId: &str, preset: &str) -> Result<Vec<AcpConfigOption>, AcpError> {
         self.syncPreset(sessionId, preset, true).await?;
         if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
@@ -2010,7 +2043,7 @@ impl CodexHub {
         sessionId: &str,
         at: Option<&str>,
     ) -> Result<AcpSessionDetail, AcpError> {
-        let (threadId, dirStr, scope, lane, modelValue, effortValue, preset, skills, collaborationMode) = {
+        let (threadId, dirStr, origin, lane, modelValue, effortValue, preset, skills, collaborationMode) = {
             let sessions = self.sessions.lock();
             let sess = sessions
                 .get(sessionId)
@@ -2034,8 +2067,10 @@ impl CodexHub {
             )
         };
 
+        // 从子会话分出来的是主人自己的会话，权限按主人记住的来。
+        let scope = SessionScope { step: None, ..origin };
         // 分叉会话不继承「完全访问」，退回记住的非完全访问预设。
-        let forkPreset = if preset == fullAccessPreset {
+        let forkPreset = if preset == fullAccessPreset || origin.step.is_some() {
             self.initialPreset(scope)
         } else {
             preset
@@ -2165,8 +2200,9 @@ impl CodexHub {
             "sandbox": sandbox,
             "approvalPolicy": approvalPolicy,
         });
-        if let Some(servers) = buildMcpServersConfig(&mcpServers) {
-            params["config"] = json!({ "mcp_servers": servers });
+        let config = threadConfig(conn, &directory, scope, &mcpServers).await;
+        if let Some(config) = config.inspect_err(|_| discard())? {
+            params["config"] = config;
         }
         let mut opening = None;
         let threadId = if let Some(threadId) = &existing {
@@ -2194,6 +2230,14 @@ impl CodexHub {
                 discard();
                 return Err(AcpError::badGateway("ACP_BAD_RESPONSE", "Codex thread/start 未返回线程 ID"));
             };
+            // 名单还是草稿编号的话，重启后就认不出这是子会话，不能开始。
+            if scope.step.is_some() && let Err(err) = self.steps.rename(sessionId, threadId) {
+                discard();
+                let _ = conn
+                    .request("thread/unsubscribe", json!({ "threadId": threadId }), Some(Duration::from_secs(5)))
+                    .await;
+                return Err(err);
+            }
             threadId.to_owned()
         };
         let mut rename = None;
@@ -2901,6 +2945,12 @@ impl CodexHub {
         codexFeatures()
     }
 
+    /// 子会话能做什么，不是子会话时为空。本次启动里新建的一直用草稿编号，名单里可能已经换成线程 ID，所以先看会话。
+    pub(crate) fn stepAccess(&self, sessionId: &str) -> Option<StepAccess> {
+        let open = self.sessions.lock().get(sessionId).and_then(|sess| sess.scope.step);
+        open.or_else(|| self.steps.get(sessionId))
+    }
+
     pub(crate) fn locate(&self, sessionId: &str) -> Option<(String, SessionScope)> {
         self.sessions.lock().get(sessionId).map(|s| (s.directory.clone(), s.scope))
     }
@@ -3522,6 +3572,8 @@ impl CodexHub {
             agent: self.agentName(&sessionId, threadId),
         };
         let threadId = threadId.to_owned();
+        // 只读的子会话不问主人，越权的申请和用户自己接的 MCP 一律拒绝；选拒绝而不是取消，回合才能接着跑。
+        let readOnly = self.stepAccess(&sessionId) == Some(StepAccess::ReadOnly);
         // 主人已经按了停止，迟到的请求直接撤掉。
         match method {
             "mcpServer/elicitation/request" if self.reviewedByCoda(&sessionId, params) => {
@@ -3553,6 +3605,10 @@ impl CodexHub {
                     let _ = conn.respondError(id, -32602, "无法解析审批请求");
                     return;
                 };
+                if readOnly {
+                    let _ = conn.respondResult(id, buildApprovalReply(&kind, None, false));
+                    return;
+                }
                 self.pendingPermissions.lock().insert(
                     requestId,
                     PendingApproval {
@@ -3583,6 +3639,9 @@ impl CodexHub {
                     },
                 );
                 self.broadcast(AcpStreamEvent::ElicitRequested { elicit: elicitReq });
+            }
+            "mcpServer/elicitation/request" if readOnly => {
+                let _ = conn.respondResult(id, buildApprovalReply(&CodexApprovalKind::McpTool, None, false));
             }
             "mcpServer/elicitation/request" => {
                 // 第三方服务可能借表单要账号或令牌，要写明是谁在问。
@@ -3715,6 +3774,28 @@ fn mapDirError(err: WorkspaceDirError) -> AcpError {
         WorkspaceDirError::NotFound => AcpError::notFound("PATH_NOT_FOUND", "工作区目录不存在"),
         WorkspaceDirError::NotDirectory => AcpError::bad("PATH_INVALID", "指定路径不是目录"),
     }
+}
+
+/// 载入线程时带的配置：注入的工具包。只读的子会话没有工具包，反过来停掉主人自己接的 MCP、插件和应用：
+/// 其中标为只读的、主人设成总是允许的，Codex 不来问就直接执行，沙箱也管不到。
+async fn threadConfig(
+    conn: &AcpConnection,
+    directory: &str,
+    scope: SessionScope,
+    toolkits: &[Value],
+) -> Result<Option<Value>, AcpError> {
+    if !scope.readOnly() {
+        return Ok(buildMcpServersConfig(toolkits).map(|servers| json!({ "mcp_servers": servers })));
+    }
+    let found = conn.request("config/read", json!({ "cwd": directory }), Some(rpcTimeout)).await;
+    let found = found.map_err(|err| mapRpcError("ACP_OPEN_FAILED", err))?;
+    let Some(config) = found["config"].as_object() else {
+        return Err(AcpError::badGateway("ACP_BAD_RESPONSE", "没能读到 Codex 的设置，只读会话不能开始"));
+    };
+    let names = config.get("mcp_servers").and_then(Value::as_object).into_iter().flat_map(|servers| servers.keys());
+    let servers: serde_json::Map<_, _> = names.map(|name| (name.clone(), json!({ "enabled": false }))).collect();
+    // 功能开关逐个写：给整张 `features` 表会冲掉启动参数里的开关，模型就不能向主人提问了。
+    Ok(Some(json!({ "mcp_servers": servers, "features.plugins": false, "features.apps": false })))
 }
 
 fn mapRpcError(code: &'static str, err: JsonRpcError) -> AcpError {
@@ -3972,7 +4053,7 @@ fn loadSettings(harnessDir: &Path) -> AcpSettings {
         .unwrap_or_default()
 }
 
-fn writeJsonAtomic(harnessDir: &Path, fileName: &str, bytes: &[u8]) -> Result<(), AcpError> {
+pub(crate) fn writeJsonAtomic(harnessDir: &Path, fileName: &str, bytes: &[u8]) -> Result<(), AcpError> {
     std::fs::create_dir_all(harnessDir).map_err(|err| {
         AcpError::unavailable("SETTINGS_WRITE_FAILED", format!("创建目录失败：{err}"))
     })?;

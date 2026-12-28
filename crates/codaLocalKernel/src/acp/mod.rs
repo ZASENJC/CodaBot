@@ -38,7 +38,7 @@ pub use vendor::{
 
 use crate::{
     action::{KernelAction, KernelActionResult},
-    scope::{AccessLevel, Confirm, SessionScope},
+    scope::{AccessLevel, Confirm, SessionScope, StepAccess},
 };
 
 /// 统一的外部内核中枢枚举：供 `coda-runtime` 路由、停服清理与脉搏汇总透明分派至 `AcpHub`（`agy` / `dsh`）或 `CodexHub`（`codex`）。
@@ -182,6 +182,10 @@ impl KernelHub {
     }
 
     async fn hold(&self, sessionId: &str, confirm: Confirm) -> Result<uuid::Uuid, AcpError> {
+        // 只读的子会话换成逐项确认反而是放宽，也就处理不了要逐项确认的消息。
+        if self.stepAccess(sessionId) == Some(StepAccess::ReadOnly) {
+            return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话由工作流设为只读"));
+        }
         match self {
             Self::Acp(h) => h.hold(sessionId, confirm).await,
             Self::Codex(h) => h.hold(sessionId, confirm).await,
@@ -193,6 +197,28 @@ impl KernelHub {
         match self {
             Self::Acp(h) => h.releaseAsk(sessionId, letter).await,
             Self::Codex(h) => h.releaseAsk(sessionId, letter).await,
+        }
+    }
+
+    /// 新开的子会话直接用 `level` 这一档，不改主人记住的选择。还没开始回合时调用。
+    /// `like` 是同一内核的主会话现在的模式：主人能选、又正好属于这一档时照用，否则用这一档的默认模式。
+    pub async fn setAccess(&self, sessionId: &str, level: AccessLevel, like: Option<&str>) -> Result<(), AcpError> {
+        match self {
+            // `dsh` 每一档只有一个认得出的模式，照用和默认是同一个。
+            Self::Acp(h) => h.setAccess(sessionId, level).await,
+            Self::Codex(h) => h.setAccess(sessionId, level, like).await,
+        }
+    }
+
+    /// 这个会话是工作流代开的。会话没打开时也认得。
+    pub fn isStep(&self, sessionId: &str) -> bool {
+        self.stepAccess(sessionId).is_some()
+    }
+
+    fn stepAccess(&self, sessionId: &str) -> Option<StepAccess> {
+        match self {
+            Self::Acp(h) => h.stepAccess(sessionId),
+            Self::Codex(h) => h.stepAccess(sessionId),
         }
     }
 

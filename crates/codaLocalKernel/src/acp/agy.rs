@@ -269,7 +269,7 @@ impl AcpVendor for AgyVendor {
             auth: true,
             historyLog: false,
             // 无人值守的请求不做，完全访问又是进程启动参数，改不了单个回合。
-            sessions: SessionFeatures { autoStart: false, lower: false, toolBytes: Some(toolBytesLimit) },
+            sessions: SessionFeatures { autoStart: false, lower: false, readOnly: false, toolBytes: Some(toolBytesLimit) },
         }
     }
 

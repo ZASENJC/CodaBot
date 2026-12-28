@@ -11,6 +11,7 @@
 //   2. 把 dsh 的生成请求按 JSON 转给模型桥，把桥回的 NDJSON 分片原样交还 dsh；
 //   3. 执行 Coda 下发的调用（`call`）并回报结果：会话权限预设在这里，其余会话能力在 codaSession.mjs；
 //   4. Coda 要求逐项确认的会话，在工具执行前先请主人确认（预设只管文件沙箱，管不到命令、联网和其他工具）；
+//      工作流的只读步骤不问，越权的直接拒绝；
 //   5. 把 dsh 进程内的实时生成分片（`agent/assistant-stream`）批量转述给模型桥：dsh 的 ACP 只在一步定稿后
 //      整段发出思考与正文，Coda 靠这份转述逐字显示（只是预览，定稿仍以 ACP 为准）。
 //
@@ -52,6 +53,11 @@ const laterTools = new Set(['create_goal', 'update_goal', 'schedule_create', 'sc
 const widerModes = { 'read-only': ['workspace-write', 'danger-full-access'], 'workspace-write': ['danger-full-access'] }
 // 只在 'every' 时先问。
 const outwardTools = new Set(['web_fetch', 'web_search', 'skill', 'subagent', 'subagent_fork', 'send_message', 'read_mcp_resource'])
+// 'readonly' 时能用的，另外还有命令。主人自己接的 MCP 不受沙箱约束，一律不用；以后才做的事也不留。
+const readOnlyTools = new Set(
+  [...quietTools, ...readTools.keys(), ...outwardTools].filter((tool) => !laterTools.has(tool) && !tool.includes('_mcp_')),
+)
+const shellTools = new Set(['bash', 'pwsh'])
 
 const reconnectBaseMs = 200
 const reconnectMaxMs = 5000
@@ -692,7 +698,7 @@ export function apply(ctx, config) {
   }
 
   // ---------- 逐项确认 ----------
-  const confirms = new Map() // 会话 id -> 'commands' | 'held' | 'every'；不用确认的不记
+  const confirms = new Map() // 会话 id -> 'commands' | 'held' | 'every' | 'readonly'；不用确认的不记
   const jobsBefore = new Map() // 有临时限制的会话 id -> 开始时就在跑的后台任务
   const roots = new Map() // 子代理会话 id -> 最上层会话 id
 
@@ -764,6 +770,14 @@ export function apply(ctx, config) {
     return level === 'every' || !outwardTools.has(exec.name)
   }
 
+  // 工作流的只读步骤能不能用这个工具。命令要关在只读沙箱里：没有沙箱、换了主机或申请更宽的都不行。
+  function worksReadOnly(exec) {
+    followRoot(exec.agent)
+    if (!shellTools.has(exec.name)) return readOnlyTools.has(exec.name)
+    const mode = service('shell')?.sandboxMode && service('sandboxPolicy')?.resolve({ session: exec.agent.session })?.mode
+    return mode === 'read-only' && exec.host === undefined && [undefined, mode].includes(exec.arguments?.sandbox_permissions)
+  }
+
   // 切换权限预设，`confirm` 同时决定哪些操作要逐项确认。
   function setPreset(id, { preset, confirm }) {
     const session = service('sessions')?.get(id)
@@ -779,8 +793,8 @@ export function apply(ctx, config) {
     const held = heldLevels.has(confirm)
     if (!held) jobsBefore.delete(id)
     else if (!jobsBefore.has(id)) jobsBefore.set(id, new Set(liveJobs(id)))
-    if (held || confirm === 'commands') confirms.set(id, confirm)
-    else confirms.delete(id)
+    if (confirm === 'off' || confirm === 'settle') confirms.delete(id)
+    else confirms.set(id, confirm)
     syncSession(session) // 先报当前预设再报结果，调用方拿到结果时状态已是新的
     return true
   }
@@ -1018,6 +1032,10 @@ export function apply(ctx, config) {
   // 判断不了就先问。这里注册失败要让插件整体停用：Coda 得不到预设回执，就不会按「逐项确认」放行回合。
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
+    if (exec.agent && levelOf(exec.agent) === 'readonly' && ['allow', 'ask'].includes(decision.kind)) {
+      if (decision.kind === 'allow' && worksReadOnly(exec)) return decision
+      return { kind: 'deny', reason: `this workflow step is read-only and nobody will be asked to approve "${exec.name}" or wider access; report what should change instead` }
+    }
     if (decision.kind !== 'allow') return decision
     const level = laterTools.has(exec.name) && exec.agent ? levelOf(exec.agent) : undefined
     if (heldLevels.has(level)) {

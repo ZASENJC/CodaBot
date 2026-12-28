@@ -25,6 +25,16 @@ pub enum KernelSurface {
     Science,
 }
 
+/// 工作流代开的子会话能做什么。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepAccess {
+    /// 只能读：越权的申请直接拒绝，不问主人。
+    ReadOnly,
+    /// 按主人的权限档位改文件、跑命令。
+    Write,
+}
+
 /// 新建或打开会话时由宿主给出，页面请求不能设置。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SessionScope {
@@ -33,6 +43,8 @@ pub struct SessionScope {
     pub owner: Option<Uuid>,
     /// Science 会话是否由主人开启了完全访问。Harness 会话沿用各内核自己的设置，不看这一项。
     pub full: bool,
+    /// 工作流代开的子会话能做什么，其他会话为空。
+    pub step: Option<StepAccess>,
 }
 
 impl SessionScope {
@@ -41,7 +53,12 @@ impl SessionScope {
             surface: KernelSurface::Science,
             owner: Some(owner),
             full,
+            step: None,
         }
+    }
+
+    pub fn step(access: StepAccess) -> Self {
+        Self { step: Some(access), ..Self::default() }
     }
 
     /// 同一个内核会话只能归同一个产品界面，Science 里还要是同一个研讨会话。
@@ -53,8 +70,25 @@ impl SessionScope {
         self.surface == KernelSurface::Science
     }
 
+    /// 工作流设为只读的子会话。
+    pub(crate) fn readOnly(self) -> bool {
+        self.step == Some(StepAccess::ReadOnly)
+    }
+
+    /// 打开会话时按名单补回子会话的标记：页面、手机和来信都只知道默认归属。
+    pub(crate) fn restored(self, step: Option<StepAccess>) -> Result<Self, AcpError> {
+        if step.is_some() && self.isScience() {
+            return Err(elsewhere());
+        }
+        Ok(Self { step: step.or(self.step), ..self })
+    }
+
     /// 由宿主定死的权限；Harness 会话平时为空，由各内核按主人记住的选择处理。
     pub(crate) fn fixed(self, held: Option<&AskHold>) -> Option<Confirm> {
+        // 换成逐项确认反而是放宽，所以先于临时锁定判断。
+        if self.readOnly() {
+            return Some(Confirm::ReadOnly);
+        }
         match (held, self.surface, self.full) {
             (Some(hold), ..) => Some(hold.confirm),
             (_, KernelSurface::Harness, _) => None,
@@ -69,10 +103,16 @@ impl SessionScope {
             None => return Ok(()),
             Some(Confirm::Letter) => "正在处理远端来信，结束后才能调整权限",
             Some(Confirm::Peer(_)) => "正在处理其他会话发来的消息，结束后才能调整权限",
+            Some(Confirm::ReadOnly) => "这个会话由工作流设为只读",
             Some(_) => "这个会话的权限在 Science 里调整",
         };
         Err(AcpError::conflict("ACP_PERMISSION_FIXED", reason))
     }
+}
+
+/// 会话归另一个产品界面，这边不能打开。
+pub(crate) fn elsewhere() -> AcpError {
+    AcpError::conflict("ACP_SESSION_INVALID", "这个会话正在另一个产品里使用，请新建会话")
 }
 
 /// 宿主定死的会话权限。没有生效就不能开始回合。
@@ -84,6 +124,8 @@ pub(crate) enum Confirm {
     Letter,
     /// 处理其他会话发来的消息：不高于发起方的这一档。
     Peer(AccessLevel),
+    /// 工作流的只读步骤：越权的申请直接拒绝。
+    ReadOnly,
     /// 主人在 Science 里开了完全访问。
     Full,
 }

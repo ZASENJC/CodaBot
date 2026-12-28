@@ -525,7 +525,7 @@ impl AcpVendor for DshVendor {
                 "compact", "command", "plan", "goal", "setGoal", "changeGoal", "clearGoal", "turns", "branch", "rename", "threads",
                 "agentMessages", "jobs", "jobOutput", "stopJob", "skills",
             ],
-            sessions: SessionFeatures { autoStart: true, lower: true, toolBytes: None },
+            sessions: SessionFeatures { autoStart: true, lower: true, readOnly: true, toolBytes: None },
         }
     }
 

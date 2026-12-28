@@ -36,6 +36,8 @@ pub enum DshConfirm {
     Held,
     /// 只有读工作区里的文件和不碰本机的工具不问（联调来信），也不能新建以后才做的事。
     Every,
+    /// 工作流的只读步骤：命令在只读沙箱里照跑，其他会改东西的一律拒绝，不问主人。
+    ReadOnly,
     /// 来信或消息处理完，回到 `Off`。它们引出的后台任务还没停下时插件会拒绝，原来的确认继续有效。
     Settle,
 }
@@ -47,6 +49,7 @@ impl DshConfirm {
             Self::Commands => "commands",
             Self::Held => "held",
             Self::Every => "every",
+            Self::ReadOnly => "readonly",
             Self::Settle => "settle",
         }
     }

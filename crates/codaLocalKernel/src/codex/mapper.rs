@@ -28,6 +28,8 @@ pub const autoPreset: &str = "workspace-auto";
 /// 宿主定死的逐项确认，来信回合和 Science 默认使用：只有 Codex 认定的只读查看命令不问。
 /// 不在权限菜单里，主人不能选，也不记住。
 pub const askPreset: &str = "ask";
+/// 工作流的只读步骤：命令在只读沙箱里照跑，越权的申请由 Codex 直接拒绝。同样不在菜单里，也不记住。
+pub const stepPreset: &str = "step-read-only";
 /// 工具包里的调用要等主人答卡，也可能要跑很久。Codex 默认只等 60 秒，这里与 stdio 桥的上限一致。
 const toolTimeoutSecs: u64 = 30 * 60;
 
@@ -48,7 +50,7 @@ pub fn codexFeatures() -> VendorFeatures {
             "skills", "setSkill", "plugins", "installPlugin", "removePlugin", "addMarketplace", "removeMarketplace",
             "updateMarketplace", "hooks", "setHook", "mcp", "reloadMcp", "mcpLogin", "overrule",
         ],
-        sessions: SessionFeatures { autoStart: true, lower: true, toolBytes: None },
+        sessions: SessionFeatures { autoStart: true, lower: true, readOnly: true, toolBytes: None },
     }
 }
 
@@ -434,9 +436,13 @@ pub(super) fn presetLevel(preset: &str) -> AccessLevel {
     }
 }
 
-/// 处理来信或其他会话的消息期间锁定的预设。
+/// 宿主定死或临时锁定权限时用的预设。
 pub(super) fn heldPreset(confirm: Confirm) -> &'static str {
-    if confirm == Confirm::Peer(AccessLevel::Auto) { autoPreset } else { askPreset }
+    match confirm {
+        Confirm::Peer(AccessLevel::Auto) => autoPreset,
+        Confirm::ReadOnly => stepPreset,
+        _ => askPreset,
+    }
 }
 
 /// 映射权限预设到 Codex 的 `(thread.sandbox, approvalPolicy, turn.sandboxPolicy)`。
@@ -444,6 +450,7 @@ pub fn presetToCodexPolicy(preset: &str) -> (&'static str, &'static str, Value) 
     match preset {
         "read-only" => ("read-only", "on-request", json!({ "type": "readOnly" })),
         askPreset => ("read-only", "untrusted", json!({ "type": "readOnly" })),
+        stepPreset => ("read-only", "never", json!({ "type": "readOnly" })),
         autoPreset => (
             "workspace-write",
             "never",
@@ -562,11 +569,16 @@ pub fn buildConfigOptions(
     }
 
     let mut presets = presetChoices();
-    if currentPreset == askPreset {
+    let fixed = match currentPreset {
+        askPreset => Some(("逐项确认", "改文件和跑命令都先问，只有查看文件的命令直接执行")),
+        stepPreset => Some(("只读", "由工作流设定，改不了文件，也不会来问你")),
+        _ => None,
+    };
+    if let Some((name, description)) = fixed {
         presets.push(AcpConfigChoice {
-            value: askPreset.to_owned(),
-            name: "逐项确认".to_owned(),
-            description: Some("改文件和跑命令都先问，只有查看文件的命令直接执行".to_owned()),
+            value: currentPreset.to_owned(),
+            name: name.to_owned(),
+            description: Some(description.to_owned()),
             group: None,
             groupName: None,
         });

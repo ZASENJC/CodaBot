@@ -1,7 +1,7 @@
 //! `/api/harness/acp/*` 路由与 NDJSON 事件流的序列化契约（与 `packages/contracts/src/harnessAcp.ts` 逐字段对应）。
 
 use super::vendor::{AcpVendorId, VendorFeatures};
-use crate::scope::SessionScope;
+use crate::scope::{SessionScope, StepAccess};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -108,6 +108,28 @@ pub struct AcpConfigOption {
     pub category: Option<String>,
     pub currentValue: String,
     pub options: Vec<AcpConfigChoice>,
+}
+
+impl AcpConfigOption {
+    fn within(&self, category: &str) -> bool {
+        self.category.as_deref().is_none_or(|known| known == category)
+    }
+
+    /// 选模型的那一项。
+    pub fn isModel(&self) -> bool {
+        matches!(self.id.as_str(), "model" | "model_id") && self.within("model")
+    }
+
+    /// 选思考强度的那一项。
+    pub fn isEffort(&self) -> bool {
+        matches!(self.id.as_str(), "reasoning_effort" | "thought_level") && self.within("thought_level")
+    }
+
+    /// 现在选中的那个的显示名。
+    pub fn currentName(&self) -> String {
+        let current = self.options.iter().find(|choice| choice.value == self.currentValue);
+        current.map_or(&self.currentValue, |choice| &choice.name).clone()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -906,6 +928,9 @@ pub struct AcpSessionDetail {
     pub goal: Option<AcpGoal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry: Option<AcpRetry>,
+    /// 工作流代开的子会话能做什么。页面据此不把它列进左栏、锁住权限菜单、显示「返回主会话」。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<StepAccess>,
 }
 
 /// 实时块的种类。
