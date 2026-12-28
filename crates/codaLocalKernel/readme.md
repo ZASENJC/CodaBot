@@ -1,6 +1,6 @@
 # `coda-local-kernel`（`crates/codaLocalKernel`）
 
-专用适配器 `src/acp/claude.rs` 在 Rust 中转换官方 CLI 的双向 stream-json。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
+专用适配器 `src/acp/claude.rs` 在 Rust 中转换官方 CLI 的双向 stream-json，按会话传入计划模式和 Chrome 选项。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 本机外部内核接入：官方 Antigravity（`agy acp`）、DeepSeek Harness（`dsh --profile acp`）与 Codex（`codex app-server --stdio`）的探测、安装、进程、会话、额度与事件流。另有 Harness 专用的 [Grok Build](../../docs/harnessAcpDesign.md#grok-build)。各产品按[内核范围](../../docs/rules/products.md#内核)复用适配器。由 `crates/codaRuntime` 的 `localKernel` Cargo feature 链接，`harness` 与 `science` 都会打开它，独立 Science App 因此不带 SSH 和同步代码。
 

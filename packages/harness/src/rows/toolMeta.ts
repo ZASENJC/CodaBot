@@ -6,6 +6,7 @@ import {
   IconAtom,
   IconBrowser,
   IconCompass,
+  IconDeviceDesktop,
   IconPencil,
   IconFileText,
   IconListCheck,
@@ -246,6 +247,18 @@ function isCodaBrowserServerName(name: string): boolean {
   return codaBrowserServerPattern.test(name.trim());
 }
 
+// 只影响工具行。原生操作没有 Coda 浏览器的会话句柄，不能进入画面接管。
+export function nativeSurface(tool: AcpToolCall): string {
+  const mcp = mcpCallOf(tool);
+  if (mcp?.serverName === "cua_repl") {
+    if (tool.title.startsWith("浏览器 · ")) return "浏览器";
+    if (tool.title.startsWith("电脑操作 · ")) return "电脑操作";
+    return "浏览器与电脑";
+  }
+  if (mcp?.serverName === "claude-in-chrome") return "Chrome";
+  return "";
+}
+
 export function isBrowserToolCall(tool: AcpToolCall): boolean {
   const mcp = unwrapMcpToolCall(tool);
   if (mcp) {
@@ -381,7 +394,9 @@ export function firstLine(raw: string): string {
 export function toolIcon(tool: AcpToolCall): Component {
   if (questionItems(tool).length) return IconMessageQuestion;
   if (isPlanTool(tool)) return IconListCheck;
-  if (isBrowserToolCall(tool)) return IconBrowser;
+  const surface = nativeSurface(tool);
+  if (surface === "电脑操作" || surface === "浏览器与电脑") return IconDeviceDesktop;
+  if (surface || isBrowserToolCall(tool)) return IconBrowser;
   const mcp = mcpCallOf(tool);
   if (mcp) return codaToolIcon(mcp.toolName) ?? IconTool;
   const leaf = toolLeaf(tool.name);
@@ -460,6 +475,8 @@ export function flowCallOf(tool: AcpToolCall): FlowCall | null {
 /** 行首名称：各内核的原生工具与 Coda 的工具包用中文名，第三方工具用它自己的名字，都没有就用工具类型的中文名。 */
 export function toolLabel(tool: AcpToolCall): string {
   if (questionItems(tool).length) return "提问";
+  const surface = nativeSurface(tool);
+  if (surface) return surface;
   if (isBrowserToolCall(tool)) return "浏览器";
   const mcp = mcpCallOf(tool);
   if (mcp) return codaToolNames[mcp.toolName] ?? (mcp.toolName || "MCP 工具");
@@ -575,6 +592,10 @@ export function toolTargetInfo(tool: AcpToolCall, directory?: string, taskName?:
     if (action) return codaBrowserActions.has(action) ? prose(codaBrowserActions.get(action)!) : code(action);
   }
   const mcp = mcpCallOf(tool);
+  if (mcp && nativeSurface(tool)) {
+    const title = readString(mcp.args, ["title"]);
+    return prose(title || mcp.toolName.replaceAll("_", " "));
+  }
   if (mcp) return mcpTarget(mcp, directory);
   if (agentToolPattern.test(leaf)) {
     const target = agentTarget(tool, taskName);
