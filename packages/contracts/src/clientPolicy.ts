@@ -57,6 +57,19 @@ const clientBotSync = z.strictObject({
   changed: z.int(), pending: z.int(), total: z.int(), conflicts: z.int(),
   changedKeys: z.array(z.string()), pendingKeys: z.array(z.string()), missingAttachments: z.int().optional(),
 }).meta({ id: "ClientBotSync" });
+const acpRegistryEntry = z.strictObject({
+  kernel: z.string(), label: z.string(), source: z.string(),
+  program: z.string(), args: z.array(z.string()), version: z.string(), revision: z.string(),
+}).meta({ id: "AcpRegistryEntry" });
+const acpRegistry = z.strictObject({
+  kernels: z.array(acpRegistryEntry),
+}).meta({ id: "AcpRegistry" });
+const acpCandidates = z.strictObject({
+  candidates: z.array(acpRegistryEntry), manifest: z.string(),
+}).meta({ id: "AcpCandidates" });
+const acpRegistryChange = z.strictObject({
+  action: z.string(), kernel: z.string(), revision: z.string(), previous: z.string().optional(),
+}).meta({ id: "AcpRegistryChange" });
 const clientKernelAccess = z.strictObject({
   kernel: z.string(), detected: z.boolean(), remembered: z.boolean(), devices: z.int(), revision: z.string(),
 }).meta({ id: "ClientKernelAccess" });
@@ -120,6 +133,7 @@ const newsCompanion = z.strictObject({
 }).meta({ id: "NewsCompanion" });
 
 export const clientSchemas = {
+  acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog,
   providerProbe, providerTestResult, clientReleaseNotes, harnessDevice, harnessPairRequest, harnessHandback, harnessRelayState, harnessPairInput,
   harnessTerminalInput, harnessTerminalSize, harnessSessionAddress, workspaceDocumentSave, scienceSeat, newsCompanion,
@@ -149,6 +163,10 @@ export type ClientModel = z.infer<typeof clientModel>;
 export type ClientLoginProgress = z.infer<typeof clientLoginProgress>;
 export type ClientBotRevision = z.infer<typeof clientBotRevision>;
 export type ClientBotSync = z.infer<typeof clientBotSync>;
+export type AcpRegistryEntry = z.infer<typeof acpRegistryEntry>;
+export type AcpRegistry = z.infer<typeof acpRegistry>;
+export type AcpCandidates = z.infer<typeof acpCandidates>;
+export type AcpRegistryChange = z.infer<typeof acpRegistryChange>;
 export type ClientKernelAccess = z.infer<typeof clientKernelAccess>;
 export type ClientKernelQuery = z.infer<typeof clientKernelQuery>;
 export type ClientKernelChoice = z.infer<typeof clientKernelChoice>;

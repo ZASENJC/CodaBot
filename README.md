@@ -60,7 +60,7 @@
         <img alt="Harness 工作台：左边是多个内核的会话，中间是步骤与代码改动，右边是远程主机终端" src="./docs/assets/readme/harnessLight.webp" />
       </picture>
       <p><strong>Harness · 编程工作台</strong></p>
-      <p>内核由你选：本机用 Codex、Antigravity 或 DeepSeek Harness，远程主机上还能用 Claude Code。会话、代码改动和 Git 都在一个窗口里。会话之间可以互相发消息，也能让一个会话把活分给不同的内核和模型去写、去审。用 SSH 连上服务器，右侧就是真终端，也能同步代码和转发端口。</p>
+      <p>内核由你选：本机用 Codex、Antigravity、DeepSeek Harness 或 [Grok Build](./docs/harnessAcpDesign.md#grok-build)，远程主机上还能用 Claude Code。会话、代码改动和 Git 都在一个窗口里。会话之间可以互相发消息，也能让一个会话把活分给不同的内核和模型去写、去审。用 SSH 连上服务器，右侧就是真终端，也能同步代码和转发端口。</p>
     </td>
   </tr>
   <tr>
@@ -100,7 +100,7 @@ Work、Harness 和 Science 在「设置 → 模块」里按需下载，可以关
 
 - **三档权限**：上图是默认的「自动」档。想更谨慎选「每次询问」，想少被打扰选「完全访问」，在输入框里切换。「自动」档下，你的原话已经明确要求的事，一般不再重复问。
 - **定时任务**：运行时你不在场。需要授权、任务里又没写明的操作不会执行，先记下来，等你批准后再补跑。
-- **外部内核**：Codex、Antigravity 和 DeepSeek Harness 自带的工具不走上面的审查，按它们自己的权限设置执行。它们要授权时，卡片会显示在 Coda 里。
+- **外部内核**：Codex、Antigravity、DeepSeek Harness 和 Grok Build 自带的工具不走上面的审查，按它们自己的权限设置执行。它们要授权时，卡片会显示在 Coda 里。
 - **数据**：对话和文件默认在 `~/.coda`（Windows 在安装目录的 `data\coda`），是没有加密的普通文件。账号令牌和模型 API Key 放在系统钥匙串，取不到钥匙串时会直接报错，不会改存成明文。
 - **匿名统计**：默认开启，记录使用时长、版本、系统和功能使用次数，不含对话、文件和账号。可以在「设置 → 通用 → 隐私」关闭。
 

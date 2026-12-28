@@ -5,6 +5,8 @@
 //! 程序、参数与下载地址全部由后端决定。每次安装、更新都由主人点击确认后发起，没有自动更新。
 
 mod jobs;
+mod registry;
+pub(in crate::routes) use registry::{Registry, requireHarness, validKey};
 pub(super) use jobs::{Manager, critical};
 
 use super::{
@@ -25,6 +27,8 @@ const maxBodyBytes: usize = 16 * 1024;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
     List,
+    Candidates,
+    Register,
     Install,
     Cancel,
     Select,
@@ -40,6 +44,8 @@ impl Op {
         let rest = path.strip_prefix("/api/harness/kernels")?;
         Some(match (method.as_str(), rest) {
             ("GET", "") => Self::List,
+            ("GET", "/registry") => Self::Candidates,
+            ("POST", "/registry") => Self::Register,
             ("POST", "/install") => Self::Install,
             ("POST", "/cancel") => Self::Cancel,
             ("POST", "/select") => Self::Select,
@@ -127,7 +133,7 @@ fn ok() -> Result<Out, Fail> {
 
 pub(super) async fn handle(
     op: Op,
-    control: &Control,
+    control: &std::sync::Arc<Control>,
     caller: &Caller,
     parts: &Parts,
     body: Body,
@@ -140,8 +146,19 @@ pub(super) async fn handle(
             let query = parts.uri.query().unwrap_or("");
             // `check=1` 用缓存，`check=force` 重新查；不带时不联网。
             let check = query.split('&').find_map(|pair| pair.strip_prefix("check="));
-            let hubs = [AcpVendorId::Codex, AcpVendorId::Agy, AcpVendorId::Dsh].map(|vendor| hub(control, vendor));
+            let hubs = AcpVendorId::BUILTINS.into_iter()
+                .filter(|id| *id != AcpVendorId::Grok || requireHarness(control).is_ok())
+                .map(|vendor| hub(control, vendor))
+                .collect::<Vec<_>>();
             Ok(Out::Data(manager.list(&hubs, &root, check).await))
+        }
+        Op::Candidates => {
+            let official = parts.uri.query() == Some("source=official");
+            registry::candidates(control, official).await.map(Out::Data).map_err(acpFail)
+        }
+        Op::Register => {
+            let change = jsonBody(parts, body, maxBodyBytes).await?;
+            manager.changeRegistry(control.clone(), change).await.map(Out::Data).map_err(acpFail)
         }
         Op::Install => {
             let req: InstallRequest = jsonBody(parts, body, maxBodyBytes).await?;
@@ -171,6 +188,9 @@ pub(super) async fn handle(
         }
         Op::Restart => {
             let req: KernelRequest = jsonBody(parts, body, maxBodyBytes).await?;
+            if req.kernel == AcpVendorId::Grok {
+                requireHarness(control).map_err(acpFail)?;
+            }
             let hub = hub(control, req.kernel);
             hub.releaseIdle().await.map_err(acpFail)?;
             hub.reprobe().await;

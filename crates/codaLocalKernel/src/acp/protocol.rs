@@ -78,6 +78,7 @@ impl Drop for PendingGuard<'_> {
 }
 
 pub struct AcpConnection {
+    pub(super) grokCatalog: std::sync::OnceLock<Arc<super::grok::Catalog>>,
     process: Arc<ManagedAcpProcess>,
     /// 错误消息里指代该进程的称呼（如 `agy acp`）。
     label: &'static str,
@@ -90,16 +91,18 @@ impl AcpConnection {
     pub fn spawn(
         spec: &LaunchSpec,
         cwd: Option<&Path>,
-        label: &'static str,
+        vendor: super::AcpVendorId,
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
+        let label = vendor.processLabel();
         let (process, mut stdoutRx) =
-            ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()))?;
+            ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?;
         let process = Arc::new(process);
         let pending: PendingMap = Arc::new(Mutex::new(PendingState {
             closed: false,
             waiters: HashMap::new(),
         }));
         let conn = Arc::new(Self {
+            grokCatalog: Default::default(),
             process: process.clone(),
             label,
             nextId: AtomicU64::new(1),
@@ -170,7 +173,12 @@ impl AcpConnection {
             }
 
             connRef.closed.store(true, Ordering::SeqCst);
-            let stderr = process.stderrSummary();
+            // Grok 的诊断输出可能包含浏览器登录地址和外部 MCP 配置。
+            let stderr = if vendor == super::AcpVendorId::Grok {
+                String::new()
+            } else {
+                process.stderrSummary()
+            };
             let waiters: Vec<_> = {
                 let mut state = pending.lock();
                 state.closed = true;

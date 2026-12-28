@@ -761,7 +761,7 @@ impl CodexHub {
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned());
         AcpStatusResponse {
-            vendor: AcpVendorId::Codex,
+            vendor: AcpVendorId::Codex.asStr().to_owned(),
             vendorFeatures: codexFeatures(),
             available,
             binaryPath: binaryPathStr,
@@ -795,6 +795,7 @@ impl CodexHub {
                 embeddedContext: true,
             },
             capabilities: AcpAgentCapabilities {
+                grokCodaModels: false,
                 fork: true,
                 additionalDirectories: false,
                 logout: meta.nativeAuthenticated,
@@ -914,7 +915,7 @@ impl CodexHub {
         };
 
         let cwdPath = directory.map(Path::new);
-        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, "codex app-server") {
+        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex) {
             Ok(pair) => pair,
             Err(err) => {
                 if let Some(ticket) = &spec.ticket

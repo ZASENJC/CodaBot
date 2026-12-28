@@ -365,7 +365,8 @@
                   :title="kernelSwitchTitle(kernel.target)"
                   @click="selectKernel(kernel.target)">
                   <span class="kernelMark" aria-hidden="true">
-                    <img :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.family === 'codex' }" alt="" />
+                    <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
+                    <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                     <span v-if="kernel.warning" class="kernelWarnDot" :title="kernel.warning" />
                   </span>
                 </button>
@@ -388,7 +389,8 @@
                     :aria-label="currentKernel ? `会话内核：${currentKernel.label}` : undefined"
                     :title="currentKernel ? kernelSwitchTitle(currentKernel.target) : '用选中的内核开新对话'">
                     <span v-if="currentKernel" class="kernelMark" aria-hidden="true">
-                      <img :src="currentKernel.logo" class="kernelLogo" :class="{ monochrome: currentKernel.family === 'codex' }" alt="" />
+                      <icon-plug-connected v-if="isGenericAcpVendor(currentKernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
+                      <launchIcon v-else :launch="currentKernel.family" class="kernelLogo" />
                       <span v-if="currentKernel.warning" class="kernelWarnDot" :title="currentKernel.warning" />
                     </span>
                     <template v-else>选择内核</template>
@@ -402,7 +404,8 @@
                       :selected="kernel.active"
                       :title="kernelSwitchTitle(kernel.target)">
                       <span class="kernelMark" aria-hidden="true">
-                        <img :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.family === 'codex' }" alt="" />
+                        <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
+                        <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                         <span v-if="kernel.warning" class="kernelWarnDot" />
                       </span>
                       {{ kernel.label }}
@@ -477,7 +480,8 @@
                       :title="`用 ${kernel.label} 开新对话，第一条消息附上这段对话的记录`"
                       @click="continueOld(kernel.vendor)">
                       <span class="kernelMark" aria-hidden="true">
-                        <img :src="kernel.logo" class="kernelLogo" :class="{ monochrome: kernel.vendor === 'codex' }" alt="" />
+                        <icon-plug-connected v-if="isGenericAcpVendor(kernel.vendor)" class="kernelLogo" :size="17" aria-hidden="true" />
+                        <launchIcon v-else :launch="kernel.vendor" class="kernelLogo" />
                       </span>
                       {{ kernel.label }}
                     </actionButton>
@@ -490,6 +494,7 @@
                 <kernelChooser
                   v-else
                   :families="chooserFamilies"
+                  :registered="registeredKernels"
                   :remote="chooserHosts"
                   @pick="pickKernel"
                   @changed="refreshKernels"
@@ -828,7 +833,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, toRef, watch, type Component } from "vue";
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowReactive, toRef, watch, type Component } from "vue";
 import { onBeforeRouteLeave, useRoute } from "vue-router";
 import { useSessionActions, useSessionPreferences } from "./useSessionActions";
 import {
@@ -869,24 +874,21 @@ import {
 } from "./host";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import { findModelOption, parseModelValue } from "@coda/contracts/acpModels";
-import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
-import type { HarnessKernelFamily } from "@coda/contracts/harnessKernels";
+import { builtinAcpVendors, isGenericAcpVendor, type LocalAcpVendor, type HarnessKernelId } from "@coda/contracts/harnessAcp";
+import { kernelLabels, type AcpRegistry, type HarnessKernelFamily } from "@coda/contracts/harnessKernels";
+import type { QuotaKernel } from "./quota/quotaFormat";
 import type { HarnessSyncStatus } from "@coda/contracts/harnessRemote";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
 import acpConversation from "./acp/acpConversation.vue";
 import {
-  acpVendorLabels,
   createAcpSessionStore,
   isAcpFileKey,
   isAcpKernel,
   type AcpSessionStore,
 } from "./acp/acpSession";
-import antigravityLogo from "./acp/antigravityLogo.svg";
-import codexLogo from "./acp/codexLogo.svg";
-import deepseekLogo from "./acp/deepseekLogo.svg";
+import launchIcon from "./remote/launchIcon.vue";
 import ccConversation from "./cc/ccConversation.vue";
 import { parseTuiFileKey, sessionAdapter, tuiFileKey } from "./cc/ccSession";
-import claudeCodeLogo from "./cc/claudeCodeLogo.svg";
 import harnessLeftRail from "./leftRail/harnessLeftRail.vue";
 import harnessSearchModal from "./harnessSearchModal.vue";
 import { availableSlashActions, type HarnessCommandId } from "./slashActions";
@@ -908,7 +910,7 @@ import harnessInspectorPanel, { type HarnessInspectorTab } from "./rightInspecto
 import accountQuotaPopover from "./quota/accountQuotaPopover.vue";
 import conversationLinks from "./rows/conversationLinks.vue";
 import selectionQuoteMenu from "./rows/selectionQuoteMenu.vue";
-import { checkingDirectories, sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
+import { checkingDirectories, sessionKernel, sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
 import gitBranchPicker from "./rightInspector/gitBranchPicker.vue";
 import type { GitSummary } from "./rightInspector/gitDiffInspector.vue";
 import { fetchGitStatus, isAbortError } from "./gitApi";
@@ -922,6 +924,7 @@ const {
   hasInsetTitlebar,
   hostCapabilities,
   kernelPrefs,
+  kernelRegistry,
   rememberKernel,
   isStandaloneApp = false,
   pane,
@@ -1098,13 +1101,6 @@ function onInspectorQuote(quote: HarnessQuoteItem, done?: (accepted: boolean) =>
     done?.(accepted);
   });
 }
-const kernelLabels: Record<HarnessKernelFamily, string> = { claudeCode: "Claude Code", ...acpVendorLabels };
-const kernelLogos: Record<HarnessKernelFamily, string> = {
-  agy: antigravityLogo,
-  claudeCode: claudeCodeLogo,
-  codex: codexLogo,
-  dsh: deepseekLogo,
-};
 const kernelSwitchRef = ref<HTMLElement>();
 const kernelMenuRef = ref<{ handleClose(): void }>();
 const kernelThumbLeft = ref(0);
@@ -1161,16 +1157,26 @@ const onReviewRequired = async () => {
   if (!mirrorPendingCount.value) await syncStore.load();
   openMirrorReview();
 };
-const acpStore = createAcpSessionStore({ vendor: "agy", onTurnSettled: id => onAcpTurnSettled(acpStore, id), onReviewRequired });
-const dshStore = createAcpSessionStore({ vendor: "dsh", onTurnSettled: id => onAcpTurnSettled(dshStore, id), onReviewRequired });
-const codexStore = createAcpSessionStore({ vendor: "codex", onTurnSettled: id => onAcpTurnSettled(codexStore, id), onReviewRequired });
-const acpStores: Record<AcpVendor, AcpSessionStore> = { agy: acpStore, dsh: dshStore, codex: codexStore };
-const allAcpStores = Object.values(acpStores);
+function createStore(vendor: LocalAcpVendor, label: string, revision = "") {
+  const store: AcpSessionStore = createAcpSessionStore({
+    vendor, label, revision, onTurnSettled: id => onAcpTurnSettled(store, id), onReviewRequired,
+  });
+  return store;
+}
+
+const acpStores = shallowReactive(Object.fromEntries(
+  builtinAcpVendors.map(id => [id, createStore(id, kernelLabels[id])]),
+) as Record<LocalAcpVendor, AcpSessionStore>);
+const { agy: acpStore, dsh: dshStore, codex: codexStore } = acpStores;
+// 右栏、会话投影和展开历史共用同一份可变列表。
+const allAcpStores = shallowReactive<AcpSessionStore[]>(Object.values(acpStores));
+const registeredKernels = computed(() => allAcpStores.filter(store => isGenericAcpVendor(store.vendor)).map(store => ({
+  id: store.vendor, label: store.label, available: Boolean(store.status.value?.available),
+  version: store.status.value?.binaryVersion, error: store.status.value?.error || store.startError.value,
+})));
 
 // Codex 本机轻量探测与远端主机各自决定可用性。
-const dshKernelVisible = computed(() =>
-  !isGuidePreview.value && kernelShown("dsh") && (dshStore.detected.value || activeKernel.value === "acp:dsh"),
-);
+
 const codexKernelVisible = computed(() =>
   !isGuidePreview.value && kernelShown("codex") && (codexActive.value || codexStore.detected.value || remoteSession.hosts.value.length > 0),
 );
@@ -1189,7 +1195,13 @@ const agySwitchTarget = computed<"acp:agy" | "tui:agy">(() =>
   preferredAgyKernel.value ?? (acpKernelAvailable.value ? "acp:agy" : "tui:agy"),
 );
 
-const kernelFamilyIds: readonly HarnessKernelFamily[] = ["agy", "claudeCode", "codex", "dsh"];
+const kernelFamilyIds = computed<readonly HarnessKernelFamily[]>(() => [
+  "agy", "claudeCode", "codex", "dsh", "grok", ...registeredKernels.value.map(item => item.id),
+]);
+
+function kernelLabel(family: HarnessKernelFamily) {
+  return isGenericAcpVendor(family) ? acpStores[family]?.label ?? family : kernelLabels[family];
+}
 
 // 旧 Coda 会话与还没选内核时为空。
 function kernelFamily(kernel: HarnessKernelId | null): HarnessKernelFamily | null {
@@ -1198,7 +1210,7 @@ function kernelFamily(kernel: HarnessKernelId | null): HarnessKernelFamily | nul
 
 // 正在使用的内核总是显示，免得从左栏打开旧会话后切换条上没有选中项。
 function kernelShown(family: HarnessKernelFamily): boolean {
-  return !kernelPrefs?.value.hidden.includes(family) || kernelFamily(activeKernel.value) === family;
+  return chooserFamilies.value.includes(family) || kernelFamily(activeKernel.value) === family;
 }
 
 // 切到某家内核时用的位置：正在用的就是当前位置，其他按上次的选择或本机是否可用。
@@ -1208,7 +1220,7 @@ function kernelTarget(family: HarnessKernelFamily): ExternalKernel {
     case "agy": return agySwitchTarget.value;
     case "claudeCode": return "tui:claudeCode";
     case "codex": return codexSwitchTarget.value;
-    case "dsh": return "acp:dsh";
+    default: return `acp:${family}`;
   }
 }
 
@@ -1220,16 +1232,25 @@ function kernelWarning(family: HarnessKernelFamily): string {
   if (family === "codex" && codexAuthRequired.value && kernelTarget(family) === "acp:codex") {
     return "尚未登录本机 Codex 账号（也可使用 Coda 模型）";
   }
+  if (family === "grok" && acpStores.grok.status.value?.authState === "authRequired") {
+    return acpStores.grok.activeSession.value?.router ? "" : "尚未登录 Grok Build（也可使用 Coda 模型）";
+  }
   return family === "dsh" && dshStore.versionBlocked.value ? "本机 DeepSeek Harness 的版本暂未经 Coda 验证" : "";
 }
 
-// 顶栏切换条与窄屏菜单共用。本机与远程的同一家只占一项；Codex 与 DeepSeek 要探测到（或已配远程主机）才出现。
-const kernelChoices = computed(() => kernelFamilyIds
-  .filter(family => family === "codex" ? codexKernelVisible.value : family === "dsh" ? dshKernelVisible.value : kernelShown(family))
+// 顶栏切换条与窄屏菜单共用。本机与远程的同一家只占一项。
+const kernelChoices = computed(() => kernelFamilyIds.value
+  .filter(family => {
+    if (family === "codex") return codexKernelVisible.value;
+    if (!kernelShown(family)) return false;
+    if (family === "dsh" || family === "grok") {
+      return !isGuidePreview.value && (acpStores[family].detected.value || activeKernel.value === `acp:${family}`);
+    }
+    return true;
+  })
   .map(family => ({
     family,
-    label: kernelLabels[family],
-    logo: kernelLogos[family],
+    label: kernelLabel(family),
     target: kernelTarget(family),
     active: kernelFamily(activeKernel.value) === family,
     warning: kernelWarning(family),
@@ -1246,6 +1267,7 @@ function kernelReady(family: HarnessKernelFamily): boolean {
     case "claudeCode": return hasHost;
     case "codex": return codexStore.detected.value || hasHost;
     case "dsh": return dshStore.detected.value && !dshStore.versionBlocked.value;
+    default: return Boolean(acpStores[family]?.status.value?.available);
   }
 }
 
@@ -1253,7 +1275,7 @@ function kernelReady(family: HarnessKernelFamily): boolean {
 function freshKernel(): ExternalKernel | null {
   const prefs = kernelPrefs?.value;
   const active = kernelFamily(activeKernel.value);
-  const usable = kernelFamilyIds.filter(id => !prefs?.hidden.includes(id) && (id === active || kernelReady(id)));
+  const usable = chooserFamilies.value.filter(id => id === active || kernelReady(id));
   const family = [prefs?.default, active, prefs?.last].find(id => id && usable.includes(id))
     || (usable.length === 1 ? usable[0] : undefined);
   return family ? kernelTarget(family) : null;
@@ -1262,7 +1284,7 @@ function freshKernel(): ExternalKernel | null {
 // 要在本机执行的请求用的内核：默认、上次用的，再是第一个能用的本机内核；一个都没有为空。
 function freshLocalKernel(): ExternalKernel | null {
   const prefs = kernelPrefs?.value;
-  const usable = kernelFamilyIds.filter(id => !prefs?.hidden.includes(id) && id !== "claudeCode" && acpStores[id].status.value?.available
+  const usable = chooserFamilies.value.filter(id => id !== "claudeCode" && acpStores[id].status.value?.available
     && (id !== "dsh" || !dshStore.versionBlocked.value));
   const family = [prefs?.default, prefs?.last].find(id => id && usable.includes(id)) || usable[0];
   return family && family !== "claudeCode" ? `acp:${family}` : null;
@@ -1273,13 +1295,59 @@ const probing = ref(!isGuidePreview.value);
 const choosing = ref(false);
 
 // 只做轻量探测（`connect=0`，不拉起进程）。
-const refreshKernels = () => Promise.allSettled(allAcpStores.map(store => store.refreshStatus(false)));
+let refreshSequence = 0;
+const pendingRegistry = new Set<AcpSessionStore>();
+if (kernelRegistry) {
+  const unregister = kernelRegistry.registerQueueCheck(id =>
+    id !== "claudeCode" && Boolean(acpStores[id]?.unfinished.value.queued));
+  onBeforeUnmount(unregister);
+  watch(kernelRegistry.revision, () => { if (!isGuidePreview.value) void refreshKernels(); });
+}
+watch(() => allAcpStores.map(store => store.unfinished.value.queued), () => {
+  if ([...pendingRegistry].some(store => !store.unfinished.value.queued)) void refreshKernels();
+});
+async function refreshKernels() {
+  const seq = ++refreshSequence;
+  try {
+    const { kernels } = await useHost().acp.request<AcpRegistry>("GET", "/registry");
+    if (seq !== refreshSequence) return;
+    const registered = new Map(kernels.map(item => [item.kernel, item]));
+    for (const store of allAcpStores) {
+      if (!isGenericAcpVendor(store.vendor)) continue;
+      if (!pendingRegistry.has(store) && registered.get(store.vendor)?.revision === store.revision) continue;
+      if (store.unfinished.value.queued) {
+        // 下载期间新排入的消息仍可在旧会话撤回。清空队列后再处理已到达的登记变更。
+        if (!pendingRegistry.has(store)) toast.warning(`${store.label} 登记已变更，请先取回待发消息`);
+        store.dispose();
+        pendingRegistry.add(store);
+        continue;
+      }
+      pendingRegistry.delete(store);
+      if (activeKernel.value === store.kernel) chooseKernel();
+      store.dispose();
+      delete acpStores[store.vendor];
+    }
+    for (const { kernel, label, revision } of kernels) {
+      if (isGenericAcpVendor(kernel) && !acpStores[kernel]) {
+        acpStores[kernel] = createStore(kernel, label, revision);
+      }
+    }
+    allAcpStores.splice(0, allAcpStores.length, ...Object.values(acpStores));
+  } catch (error) {
+    if (seq !== refreshSequence) return;
+    const { status } = error as { status?: number };
+    if (status !== 404 && status !== 403) toast.warning(error instanceof Error ? error.message : "读取内核登记表失败");
+  }
+  await Promise.allSettled(allAcpStores.filter(store => !pendingRegistry.has(store)).map(store =>
+    store.refreshStatus(store === activeAcpStore.value && store.status.value?.authState === "authRequired"),
+  ));
+}
 
 // 还没选定内核时自动定一个：默认或上次用的一探测到就用，其余等全部探测完，免得先进了别的。
 function settleKernel() {
   if (activeKernel.value || choosing.value || !currentDirectory.value || switchingDirectory.value) return;
   const preferred = kernelPrefs?.value.default || kernelPrefs?.value.last;
-  if (probing.value && !(preferred && (preferred === "claudeCode" || acpStores[preferred].status.value) && kernelReady(preferred))) return;
+  if (probing.value && !(preferred && (preferred === "claudeCode" || acpStores[preferred]?.status.value) && kernelReady(preferred))) return;
   const kernel = freshKernel();
   if (kernel) selectKernel(kernel);
 }
@@ -1290,7 +1358,10 @@ function chooseKernel() {
   activeKernel.value = null;
 }
 
-const chooserFamilies = computed(() => kernelFamilyIds.filter(id => !kernelPrefs?.value.hidden.includes(id)));
+const chooserFamilies = computed(() => {
+  const shown = kernelFamilyIds.value.filter(id => !kernelPrefs?.value.hidden.includes(id));
+  return shown.length ? shown : kernelFamilyIds.value;
+});
 // 能在远程主机上用的内核标出会用哪台：先看镜像所在主机，再看右栏选中的。
 const chooserHosts = computed(() => {
   const hosts = remoteSession.hosts.value;
@@ -1305,15 +1376,18 @@ async function pickKernel(family: HarnessKernelFamily) {
   if (store && !store.status.value?.available) await store.refreshStatus(false);
   if (activeKernel.value) return;
   // 与选择页写的一致：本机的用不了就用远程主机上的，哪怕上次用的是本机。
-  const remote = family !== "dsh" && !store?.status.value?.available && chooserHosts.value[family];
-  selectKernel(remote ? `tui:${family}` : kernelTarget(family));
+  if ((family === "agy" || family === "codex" || family === "claudeCode") && !store?.status.value?.available && chooserHosts.value[family]) {
+    selectKernel(`tui:${family}`);
+  } else if (!isGenericAcpVendor(family) || store?.status.value?.available) {
+    selectKernel(kernelTarget(family));
+  }
 }
 
 const ccDraftHostId = ref("");
 // 仅本机 Antigravity / Codex、远程 Antigravity / Claude Code 支持账号额度；本机还需检查 usage 能力。
-const activeQuotaKernel = computed<Exclude<HarnessKernelId, "codacli" | "acp:dsh" | "tui:codex"> | null>(() => {
+const activeQuotaKernel = computed<QuotaKernel | null>(() => {
   const kernel = activeKernel.value;
-  if (!kernel || kernel === "codacli" || kernel === "acp:dsh" || kernel === "tui:codex") return null;
+  if (kernel !== "acp:agy" && kernel !== "acp:codex" && kernel !== "tui:agy" && kernel !== "tui:claudeCode") return null;
   if (kernel === "acp:agy" && acpStore.features.value.usage === false) return null;
   if (kernel === "acp:codex" && codexStore.features.value.usage === false) return null;
   return kernel;
@@ -1391,7 +1465,7 @@ watch(settingsVisible, visible => {
   settingsPanel.value = undefined;
   if (isGuidePreview.value) return;
   // 设置里可能装了、换了内核，也可能登录了 Coda 账号、加了供应商：停在登录卡上的内核要连一次才知道能用了。
-  for (const store of allAcpStores) void store.refreshStatus(store === activeAcpStore.value && store.status.value?.authState === "authRequired");
+  void refreshKernels();
 });
 const activeRecentDirectory = ref<string | null>(null);
 const subAgentsVisible = ref(false);
@@ -1464,7 +1538,7 @@ const pageVisible = computed(() => pane?.isVisible() ?? appMode.value === "harne
 const gitTabVisible = computed(() => rightSidebarOpen.value && inspectorTab.value === "git");
 
 const projection = useSessionProjection({
-  currentDirectory, displayProjects, activeKernel, acpStores, ccStore, archivedExternalSessions, isGuidePreview,
+  currentDirectory, displayProjects, activeKernel, acpStores, allAcpStores, ccStore, archivedExternalSessions, isGuidePreview,
   previewDirectory: previewProjects[0]!.directory,
   viewed: computed(() => pageVisible.value && !centerDockHidden.value),
 });
@@ -1474,10 +1548,10 @@ const {
   isCurrentSessionDraft, hasListedUnread, sessionRunning, sessionUnread, parseAcpTarget, activeAcpStore,
   viewingOld, viewedParent, viewedSubAgents, railParent, railChildren,
 } = projection;
-const activeAcpLabel = computed(() => acpVendorLabels[activeAcpStore.value?.vendor ?? "agy"]);
+const activeAcpLabel = computed(() => activeAcpStore.value?.label ?? kernelLabels.agy);
 
 watch(
-  [probing, choosing, currentDirectory, switchingDirectory, activeKernel, () => kernelFamilyIds.filter(kernelReady).join()],
+  [probing, choosing, currentDirectory, switchingDirectory, activeKernel, () => kernelFamilyIds.value.filter(kernelReady).join()],
   settleKernel,
 );
 watch(activeKernel, kernel => {
@@ -1495,10 +1569,10 @@ watch(
 
 // 旧会话换内核继续：能接着聊的本机内核。
 const continueKernels = computed(() => allAcpStores
-  .filter(store => kernelReady(store.vendor) && store.status.value?.available && !kernelPrefs?.value.hidden.includes(store.vendor))
-  .map(({ vendor }) => ({ vendor, label: kernelLabels[vendor], logo: kernelLogos[vendor] })));
+  .filter(store => kernelReady(store.vendor) && store.status.value?.available && chooserFamilies.value.includes(store.vendor))
+  .map(({ vendor, label }) => ({ vendor, label })));
 
-function continueOld(vendor: AcpVendor) {
+function continueOld(vendor: LocalAcpVendor) {
   const file = agentState.sessionFile;
   if (!file || switchingDirectory.value) return;
   const target: AcpDraftTarget = { vendor, directory: currentDirectory.value, sessionId: "", fresh: true };
@@ -1743,7 +1817,7 @@ function findRunningCheckoutKernels(targetDir: string): string[] {
   };
   for (const store of allAcpStores) {
     if (store.busyIds.value.some(sessionId => matchesScope(acpDirectoryOf(store, sessionId)))) {
-      kernels.push(acpVendorLabels[store.vendor]);
+      kernels.push(store.label);
     }
   }
   if (checkingDirectories().some(matchesScope)) kernels.push("工作流的检查命令");
@@ -1948,9 +2022,11 @@ syncStore.hooks.send = sendHook;
 const linkStore = useLinkStore();
 const linkHooks: Parameters<typeof linkStore.registerHooks>[0] = {
   // 工作流的子会话不接收联调来信
-  currentSession: () => (currentDirectory.value && activeAcpStore.value && !railParent.value
-    ? { directory: currentDirectory.value, file: displaySessionFile.value, title: displaySessionName.value }
-    : null),
+  currentSession: () => {
+    const file = displaySessionFile.value;
+    if (!currentDirectory.value || !activeAcpStore.value || railParent.value || !file || !sessionKernel(file)) return null;
+    return { directory: currentDirectory.value, file, title: displaySessionName.value };
+  },
   // 与左栏点选同一条路：跨工程时等新工程的历史载完再选中
   openSession: openSessionHook,
   openReview: openMirrorReview,
@@ -2009,21 +2085,27 @@ watch(() => displayProjects.value.map(item => item.directory), directories => {
 const { hasMoreSessionsByDirectory, loadingMoreSessionsByDirectory, onExpandProjectMore, syncAllBoundRemoteHistory } =
   useRemoteHistory({ displayProjects, currentDirectory, isGuidePreview, remoteSession, ccStore, allAcpStores });
 
-// 各供应商就绪（已探测到且已认证）后读取各工程的历史会话；若当前正停在该内核的空态则自动补建草稿。
-for (const store of allAcpStores) {
-  watch(
-    () => store.status.value?.available && store.status.value.authState === "authenticated",
-    authenticated => {
-      if (!authenticated || (isGuidePreview.value && !currentDirectory.value)) return;
-      for (const project of displayProjects.value) {
-        void store.loadDirectorySessions(project.directory);
+// Grok 未登录时可读 Coda 历史，原生登录成功后重新合并列表。
+watch(
+  () => allAcpStores.flatMap(store => {
+    const status = store.status.value;
+    return status?.available && (status.authState === "authenticated"
+      || (status.authState === "authRequired" && status.capabilities?.grokCodaModels))
+      ? [{ store, auth: status.authState }] : [];
+  }),
+  (ready, previous) => {
+    if (isGuidePreview.value && !currentDirectory.value) return;
+    for (const { store, auth } of ready) {
+      if (previous.some(item => item.store === store && item.auth === auth)) continue;
+      if (!isGenericAcpVendor(store.vendor)) {
+        for (const project of displayProjects.value) void store.loadDirectorySessions(project.directory);
       }
-      if (activeKernel.value === store.kernel && currentDirectory.value && !store.activeSessionId.value && pendingProjectAction.value?.kind !== "select") {
+      if (auth === "authenticated" && activeKernel.value === store.kernel && currentDirectory.value && !store.activeSessionId.value && pendingProjectAction.value?.kind !== "select") {
         void prepareAcpDraft(currentDirectory.value, store);
       }
-    },
-  );
-}
+    }
+  },
+);
 
 const titleEditable = computed(() => Boolean(
   currentDirectory.value && displaySessionFile.value && !railParent.value && canRenameSession(displaySessionFile.value),
@@ -2071,31 +2153,39 @@ function forkSourceTitle(item: AgentSubAgent): string {
 const pendingAcpDrafts = new WeakMap<AcpSessionStore, { directory: string; promise: Promise<void> }>();
 
 async function prepareAcpDraft(directory: string, store: AcpSessionStore | null = activeAcpStore.value) {
-  if (!directory || !store) return;
-  const reusable = Object.values(store.openSessions).find(
-    item => samePath(item.directory, directory)
-      && store.isDraft(item.sessionId)
-      && item.messages.length === 0
-      && !item.running,
-  );
-  if (reusable) {
-    if (store.vendor === "codex") await store.openSession(directory, reusable.sessionId, { draft: true });
-    else store.selectSession(reusable.sessionId);
-    return;
-  }
+  if (!directory || !store || store.disposed.value) return;
   const inflight = pendingAcpDrafts.get(store);
   if (inflight && samePath(inflight.directory, directory)) {
     await inflight.promise;
     return;
   }
   const task = (async () => {
+    const candidates = Object.values(store.openSessions);
+    const selected = store.activeSession.value;
+    if (store.vendor === "grok" && selected) candidates.unshift(selected);
+    // 登录卡完成原生登录时没有选中会话，不能把未发送的 Coda 草稿接到原生入口。
+    const nativeOnly = store.vendor === "grok" && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
+    const reusable = candidates.find(item =>
+      (!nativeOnly || !item.router) && samePath(item.directory, directory) && store.isDraft(item.sessionId)
+      && !item.messages.length && !item.running,
+    );
+    if (reusable) {
+      if (isGenericAcpVendor(store.vendor)) {
+        await store.openSession(directory, reusable.sessionId, { draft: true });
+        if (store.openSessions[reusable.sessionId] || activeAcpStore.value !== store || !samePath(currentDirectory.value, directory)) return;
+      } else {
+        if (store.vendor === "codex") await store.openSession(directory, reusable.sessionId, { draft: true });
+        else store.selectSession(reusable.sessionId);
+        return;
+      }
+    }
     store.clearActiveDraft();
     // 版本不在支持表内的 dsh 不启动，中栏停在版本引导卡。
     if (store.versionBlocked.value) return;
     const status = (!store.status.value || !store.status.value.connected)
       ? await store.refreshStatus(true)
       : store.status.value;
-    if (!samePath(currentDirectory.value, directory) || activeKernel.value !== store.kernel) return;
+    if (!samePath(currentDirectory.value, directory) || activeAcpStore.value !== store) return;
     if (status?.available && status.authState === "authenticated" && !store.versionBlocked.value) {
       await store.createSession(directory);
     }
@@ -2116,10 +2206,12 @@ function kernelSwitchTitle(target: ExternalKernel): string {
   if (target === "acp:codex" && codexAuthRequired.value) {
     return "本机已检测到 codex，尚未登录 Codex 账号（点击查看登录引导或启用 Coda 模型）";
   }
+  const family = kernelFamily(target);
+  if (isGenericAcpVendor(family)) return `${kernelLabel(family)}（本机 ACP）`;
   const label = target === "tui:codex" ? "远程 Codex" : target === "acp:agy"
     ? "官方 Antigravity (本机 ACP)"
-    : target === "acp:dsh"
-      ? "DeepSeek Harness（本机）"
+    : target === "acp:dsh" || target === "acp:grok"
+      ? `${target === "acp:grok" ? kernelLabels.grok : kernelLabels.dsh}（本机）`
       : target === "acp:codex"
         ? "Codex（本机）"
         : target === "tui:agy"
@@ -2409,7 +2501,7 @@ async function confirmLeave(updating: boolean): Promise<boolean> {
   const dirty = Boolean(rightInspectorRef.value?.isDirty());
   const drafts = ccStore.unsent.size || ccStore.drafts.size || ccStore.sendingKeys.size || ccViewRef.value?.hasDraft();
   const kernelsWith = (match: (store: AcpSessionStore) => unknown) =>
-    allAcpStores.filter(match).map(store => acpVendorLabels[store.vendor]).join("、");
+    allAcpStores.filter(match).map(store => store.label).join("、");
   const acpRunning = kernelsWith(store => store.unfinished.value.running || store.unfinished.value.background);
   const acpQueued = kernelsWith(store => store.unfinished.value.queued);
   const acpDrafts = kernelsWith(store => store.unfinished.value.drafts || (store === activeAcpStore.value && acpViewRef.value?.hasDraft()));
@@ -2722,7 +2814,7 @@ watch(
     if (!kernel) return;
     const stillCurrent = () => pendingNewsDraft?.value === draft && !switchingDirectory.value && activeKernel.value === kernel && currentDirectory.value === dir;
     if (isAcpKernel(kernel)) {
-      if (!acpAvail || acpAuth === "authRequired" || acpLoading || !acpView) return;
+      if (!acpAvail || (acpAuth === "authRequired" && !(kernel === "acp:grok" && acpStores.grok.activeSession.value?.router)) || acpLoading || !acpView) return;
       if (applyingNewsDraftKey === draftKey) return;
       applyingNewsDraftKey = draftKey;
       try {
@@ -2867,7 +2959,8 @@ onBeforeUnmount(() => {
   if (syncStore.hooks.send === sendHook) syncStore.hooks.send = undefined;
   unregisterLinkHooks();
   disposeRemotePanel();
-  for (const store of allAcpStores) store.stop();
+  refreshSequence += 1;
+  for (const store of allAcpStores) store.dispose();
   disposeScrollReveal?.();
   disposeScrollReveal = undefined;
   kernelSwitchObserver?.disconnect();

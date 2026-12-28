@@ -10,10 +10,11 @@ use std::path::Path;
 
 /// 每个工程最多记多少条，超出时丢掉最早归档的。
 const listLimit: usize = 2000;
-const prefixes: [&str; 6] = [
+const prefixes: [&str; 7] = [
     "acp:agy:",
     "acp:dsh:",
     "acp:codex:",
+    "acp:grok:",
     "tui:claudeCode:",
     "tui:agy:",
     "tui:codex:",
@@ -21,6 +22,12 @@ const prefixes: [&str; 6] = [
 
 /// 会话键与桌面一致：`acp:<vendor>:<id>` 或 `tui:<adapter>:<id>`。
 pub(crate) fn validKey(key: &str) -> bool {
+    #[cfg(feature = "localKernel")]
+    if let Some((kernel, id)) = key.strip_prefix("acp:").and_then(|rest| rest.split_once(':'))
+        && super::super::harnessKernels::validKey(kernel)
+    {
+        return coda_local_kernel::acp::generic::validSessionId(id);
+    }
     prefixes.iter().any(|prefix| {
         key.strip_prefix(prefix)
             .is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.contains(char::is_control))

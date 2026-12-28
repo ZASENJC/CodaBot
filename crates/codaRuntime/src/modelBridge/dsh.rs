@@ -675,6 +675,7 @@ impl Entrance for Dsh {
 pub struct ModelBridge {
     dsh: Arc<Dsh>,
     codex: Arc<Codex>,
+    grok: Arc<Codex>,
 }
 
 impl ModelBridge {
@@ -683,18 +684,20 @@ impl ModelBridge {
         let server = Arc::new(Server::default());
         Arc::new(Self {
             dsh: Dsh::new(model.clone(), data.to_owned(), server.clone()),
-            codex: Codex::new(model, data.to_owned(), server),
+            codex: Codex::new(Kind::Codex, model.clone(), data.to_owned(), server.clone()),
+            grok: Codex::new(Kind::Grok, model, data.to_owned(), server),
         })
     }
 
     fn entrances(&self) -> Vec<Arc<dyn Entrance>> {
-        vec![self.dsh.clone(), self.codex.clone()]
+        vec![self.dsh.clone(), self.codex.clone(), self.grok.clone()]
     }
 
     /// 停监听、吊销全部令牌并取消在途生成。
     pub fn shutdown(&self) {
         self.dsh.shutdown();
         self.codex.shutdown();
+        self.grok.shutdown();
     }
 }
 
@@ -724,6 +727,18 @@ impl DshModelHost for ModelBridge {
         let reg = self.dsh.lookup(ticketId)?;
         let state = reg.state.lock();
         state.computed.currentId(route, modelId).map(str::to_owned)
+    }
+}
+
+impl coda_local_kernel::acp::grok::GrokModelHost for ModelBridge {
+    fn registerGrok(&self, directory: String) -> CodexHostFuture<'_, Result<CodexBridgeTicket, String>> {
+        let grok = self.grok.clone();
+        let entrances = self.entrances();
+        Box::pin(async move { grok.register(directory, entrances).await })
+    }
+
+    fn revokeGrok(&self, ticketId: &str) {
+        self.grok.revoke(ticketId);
     }
 }
 

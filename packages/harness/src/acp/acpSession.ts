@@ -10,13 +10,13 @@ import type {
   AcpStatusResponse,
   AcpStreamEvent,
   AcpToolCall,
-  AcpVendor,
+  LocalAcpVendor,
   AcpVendorFeatures,
   HarnessKernelId,
   KernelAction,
 } from "@coda/contracts/harnessAcp";
 import { findEffortOption, findModelChoice, findModelOption, isEffortOption, isModelOption } from "@coda/contracts/acpModels";
-import { kernelLabels } from "@coda/contracts/harnessKernels";
+import { isGenericAcpVendor, isLocalAcpVendor } from "@coda/contracts/harnessAcp";
 import { tryUseHost, useHost, type HarnessAgentHistory } from "../host";
 import { createLiveTpsMeter, estimateJsonTokens, estimateTokens, type LiveTpsMeter } from "../rows/liveTps";
 import { focusFromTool, planEntriesFromTool, toolState } from "../rows/toolMeta";
@@ -30,51 +30,45 @@ import { readRememberedChoice, writeRememberedChoice } from "./acpModelMemory";
 export const acpDefaultHistoryLimit = 10;
 export const acpExpandedHistoryLimit = 100;
 
-export const acpVendors: readonly AcpVendor[] = ["agy", "dsh", "codex"];
-/** 供应商在界面文案里的名字。 */
-export const acpVendorLabels: Readonly<Record<AcpVendor, string>> = kernelLabels;
-
-export type AcpKernelId = Extract<HarnessKernelId, `acp:${AcpVendor}`>;
+export type AcpKernelId = Extract<HarnessKernelId, `acp:${LocalAcpVendor}`>;
 
 /** 供应商对应的中栏内核标识（`acp:<供应商>`）。 */
-export function acpKernelOf(vendor: AcpVendor): AcpKernelId {
+export function acpKernelOf(vendor: LocalAcpVendor): AcpKernelId {
   return `acp:${vendor}`;
 }
 
-/** 是否本机外部 ACP 内核（`acp:agy` / `acp:dsh` / `acp:codex`）。 */
+/** 是否为本机外部 ACP 内核。 */
 export function isAcpKernel(kernel: HarnessKernelId | null | undefined): kernel is AcpKernelId {
-  return acpVendors.some(vendor => kernel === acpKernelOf(vendor));
+  return acpVendorOfKernel(kernel) !== null;
 }
 
 // ACP 会话的文件键 `acp:<供应商>:<sessionId>`：左栏、历史、置顶与归档都以它为准，前缀同时区分供应商（两个供应商的 sessionId 互不相干）。
-function acpSessionPrefix(vendor: AcpVendor): string {
+function acpSessionPrefix(vendor: LocalAcpVendor): string {
   return `${acpKernelOf(vendor)}:`;
 }
 
-export function acpFileKey(vendor: AcpVendor, sessionId: string): string {
+export function acpFileKey(vendor: LocalAcpVendor, sessionId: string): string {
   return `${acpSessionPrefix(vendor)}${sessionId}`;
 }
 
-export type AcpFileKey = { vendor: AcpVendor; sessionId: string };
+export type AcpFileKey = { vendor: LocalAcpVendor; sessionId: string };
 
 export function parseAcpFileKey(file: string | undefined): AcpFileKey | null {
-  if (!file) return null;
-  for (const vendor of acpVendors) {
-    const prefix = acpSessionPrefix(vendor);
-    if (!file.startsWith(prefix)) continue;
-    const sessionId = file.slice(prefix.length);
-    return sessionId.length > 0 ? { vendor, sessionId } : null;
-  }
-  return null;
+  if (!file?.startsWith("acp:")) return null;
+  const separator = file.indexOf(":", 4);
+  if (separator < 0 || separator === file.length - 1) return null;
+  const vendor = file.slice(4, separator);
+  return isLocalAcpVendor(vendor) ? { vendor, sessionId: file.slice(separator + 1) } : null;
 }
 
 /** 内核标识对应的供应商；不是本机外部 ACP 内核时为 null。 */
-export function acpVendorOfKernel(kernel: HarnessKernelId | null | undefined): AcpVendor | null {
-  return acpVendors.find(vendor => kernel === acpKernelOf(vendor)) ?? null;
+export function acpVendorOfKernel(kernel: HarnessKernelId | null | undefined): LocalAcpVendor | null {
+  const vendor = kernel?.startsWith("acp:") ? kernel.slice(4) : undefined;
+  return isLocalAcpVendor(vendor) ? vendor : null;
 }
 
 /** 是否 ACP 会话的文件键；带 `vendor` 时只认该供应商的键。 */
-export function isAcpFileKey(file: string | undefined, vendor?: AcpVendor): boolean {
+export function isAcpFileKey(file: string | undefined, vendor?: LocalAcpVendor): boolean {
   const key = parseAcpFileKey(file);
   return key !== null && (vendor === undefined || key.vendor === vendor);
 }
@@ -285,15 +279,16 @@ function sessionOf(event: AcpStreamEvent): string | undefined {
 
 // 每个供应商一个会话存储，自己的事件流、会话表与左栏历史。请求都带 vendor。
 export function createAcpSessionStore(options: {
-  vendor: AcpVendor;
+  vendor: LocalAcpVendor;
+  label: string;
+  revision: string;
   onTurnSettled?: (sessionId: string) => void;
   /** 镜像里有远端改过、还没审阅的可执行配置或 Agent 指令文件，消息没有发出：页面据此打开审阅。 */
   onReviewRequired?: () => void;
 }) {
-  const { vendor } = options;
+  const { vendor, label, revision } = options;
   const { toast } = useHost();
   const api = createAcpApi(vendor);
-  const label = acpVendorLabels[vendor];
   const kernel = acpKernelOf(vendor);
   const fileKey = (sessionId: string) => acpFileKey(vendor, sessionId);
   const status = ref<AcpStatusResponse | null>(null);
@@ -1044,8 +1039,9 @@ export function createAcpSessionStore(options: {
     }
   }
 
+  const disposed = ref(false);
   function start() {
-    if (started) return;
+    if (started || disposed.value) return;
     started = true;
     controller = new AbortController();
     void runStreamLoop(controller.signal);
@@ -1071,6 +1067,13 @@ export function createAcpSessionStore(options: {
     started = false;
     stopAfterClose = false;
     streamOnline.value = false;
+  }
+
+  function dispose() {
+    disposed.value = true;
+    for (const load of directoryLoads.values()) load.controller.abort();
+    directoryLoads.clear();
+    stop();
   }
 
   function hasActiveSessions(): boolean {
@@ -1238,8 +1241,9 @@ export function createAcpSessionStore(options: {
     options: { limit?: number; expand?: boolean; force?: boolean; allowUnknown?: boolean } = {},
   ) {
     if (!directory) return;
-    if (!status.value?.available || versionBlocked.value || status.value.authState === "authRequired") return;
-    if (status.value.authState !== "authenticated" && !options.allowUnknown) return;
+    if (disposed.value || !status.value?.available || versionBlocked.value) return;
+    if (status.value.authState === "authRequired" && !status.value.capabilities?.grokCodaModels) return;
+    if (status.value.authState === "unknown" && (!options.allowUnknown || isGenericAcpVendor(vendor))) return;
     if (options.allowUnknown) {
       justLoadedUnknownDirs.delete(directory);
     } else {
@@ -1269,7 +1273,7 @@ export function createAcpSessionStore(options: {
       loadedLimitByDirectory[directory] = limit;
       if (wasUnknown || status.value?.authState === "unknown") {
         justLoadedUnknownDirs.set(directory, Date.now());
-        if (status.value && status.value.authState === "unknown") {
+        if (vendor !== "grok" && status.value && status.value.authState === "unknown") {
           status.value = { ...status.value, authState: "authenticated", connected: true };
         }
         start();
@@ -1298,15 +1302,15 @@ export function createAcpSessionStore(options: {
     return Boolean(hasMoreByDirectory[directory]);
   }
 
-  async function createSession(directory: string): Promise<AcpSessionDetail | null> {
+  async function createSession(directory: string, codaModels = false): Promise<AcpSessionDetail | null> {
     // 刚建连失败时界面已停在失败卡，不再拉起一次。
-    if (startError.value) return null;
+    if (disposed.value || startError.value) return null;
     start();
     pendingCreations++;
     const mine = ++selection;
     loadingSession.value = true;
     try {
-      const detail = await api.createAcpSession(directory);
+      const detail = await api.createAcpSession(codaModels ? { directory, codaModels } : { directory });
       openSessions[detail.sessionId] = detail;
       if (streamOnline.value) syncedEpoch.set(detail.sessionId, streamEpoch);
       markDraft(detail.sessionId, true);
@@ -1314,6 +1318,7 @@ export function createAcpSessionStore(options: {
       if (!status.value?.connected) void refreshStatus(false);
       // 新会话建好后先切到本工程上次选的模型与强度，再让主人发首条提示词。
       await applyRememberedChoice(detail.sessionId);
+      if (isGenericAcpVendor(vendor)) void loadDirectorySessions(directory);
       return detail;
     } catch (error) {
       const err = error as { code?: string; message?: string };
@@ -1404,6 +1409,7 @@ export function createAcpSessionStore(options: {
     sessionId: string,
     opts: { force?: boolean; quiet?: boolean; draft?: boolean } = {},
   ): Promise<AcpSessionDetail | null> {
+    if (disposed.value) return Promise.resolve(openSessions[sessionId] ?? null);
     const pending = loads.get(sessionId);
     // 新建复用草稿时必须重新读取工程权限，不能合并到先前的普通载入。
     if (pending && !opts.draft) {
@@ -1433,6 +1439,12 @@ export function createAcpSessionStore(options: {
       } catch (error) {
         if (!current()) return null;
         const err = error as { code?: string; message?: string };
+        if (opts.draft && isGenericAcpVendor(vendor) && err?.code === "ACP_UNSUPPORTED"
+          && isDraft(sessionId) && !openSessions[sessionId]?.messages.length && !queues[sessionId]?.length) {
+          // 进程已经退出且无法回放，空草稿的输入仍按内核和工程保留。
+          forgetSession(sessionId);
+          return null;
+        }
         if (err?.code === "ACP_AUTH_REQUIRED") {
           await refreshStatus(true);
         } else if (!noteStartFailure(error) && !(await handleVersionRejected(error)) && current() && !opts.quiet) {
@@ -1581,8 +1593,10 @@ export function createAcpSessionStore(options: {
     const detail = openSessions[sessionId];
     const model = detail && findModelOption(detail.configOptions);
     if (!detail || !model) return;
+    // 记住的旧编号对回来就是现在这个时保留它：换算后的不带分组，默认分组再变会变成别的分组。
+    const known = readRememberedChoice(detail.directory, vendor)?.model;
     writeRememberedChoice(detail.directory, {
-      model: model.currentValue,
+      model: known && findModelChoice(model, known)?.value === model.currentValue ? known : model.currentValue,
       effort: findEffortOption(detail.configOptions)?.currentValue || undefined,
     }, vendor);
   }
@@ -1660,6 +1674,7 @@ export function createAcpSessionStore(options: {
   }
 
   async function dispatchPrompt(sessionId: string, text: string, attachments: AcpPromptAttachment[], continueFrom?: string) {
+    if (disposed.value) return false;
     const promptId = crypto.randomUUID();
     pendingPrompts.set(promptId, { sessionId, prompt: { text, attachments, continueFrom } });
     try {
@@ -1744,7 +1759,7 @@ export function createAcpSessionStore(options: {
 
   async function drainQueue(sessionId: string) {
     const next = queues[sessionId]?.[0];
-    if (!next || queuePauses[sessionId] || runningIds.value.has(sessionId) || draining.has(sessionId)) return;
+    if (disposed.value || !next || queuePauses[sessionId] || runningIds.value.has(sessionId) || draining.has(sessionId)) return;
     draining.add(sessionId);
     // 先记下「这是排队自动发出的回合」：回合可能在请求返回前就报错，那时队列也要据此暂停。
     autoSent.add(sessionId);
@@ -1849,7 +1864,7 @@ export function createAcpSessionStore(options: {
       dropMeter(current.sessionId);
       markDraft(current.sessionId, false);
       selectSession("");
-      await createSession(current.directory || directory);
+      await createSession(current.directory || directory, vendor === "grok" && Boolean(current.router));
       return;
     }
     await openSession(current.directory || directory, current.sessionId);
@@ -1857,6 +1872,8 @@ export function createAcpSessionStore(options: {
 
   return {
     vendor,
+    label,
+    revision,
     kernel,
     fileKey,
     status,
@@ -1884,7 +1901,8 @@ export function createAcpSessionStore(options: {
     unfinished,
     follow,
     followedIn,
-    stop,
+    dispose,
+    disposed,
     refreshStatus,
     saveSettings,
     authenticate,

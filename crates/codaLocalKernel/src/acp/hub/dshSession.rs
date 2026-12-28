@@ -31,6 +31,8 @@ const reasonLimit: usize = 64;
 pub(super) enum ElicitReply {
     /// ACP 的表单，按协议回这个请求。
     Rpc(Value),
+    /// Grok 的原生提问与计划审批使用独立的回执格式。
+    Grok(Value, grok::Question),
     /// 插件转来的提问，答案经插件交回。
     Questions(Vec<QuestionMeta>),
     /// 计划确认：题目编号，以及「同意」「继续规划」两个选项的原文。
@@ -50,6 +52,7 @@ impl ElicitReply {
         };
         Ok(match self {
             Self::Rpc(_) => None,
+            Self::Grok(_, question) => Some(question.answer(content)?),
             Self::Questions(metas) => {
                 let answers = readAnswers(metas, content).into_iter();
                 Some(answers.map(|a| answer(a.questionId, &a.selected, a.written.as_deref())).collect())

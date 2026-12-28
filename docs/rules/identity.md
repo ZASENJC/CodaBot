@@ -27,7 +27,7 @@
 
 ### 本机模型桥
 
-- `crates/codaRuntime/src/modelBridge/` 只服务 Coda 自己启动的本机内核子进程（`dsh` 模型路由插件与本机 `codex app-server`），不是 WebView 入口、不挂任何 `/api` 路由。
+- `crates/codaRuntime/src/modelBridge/` 只服务 Coda 自己启动的本机内核子进程（`dsh` 模型路由插件、本机 `codex app-server` 与 Harness 的 [Grok Build](./harness.md#grok-build) Coda 模型通道），不是 WebView 入口、不挂任何 `/api` 路由。
 - 只监听回环、校验 `Host` 并拒绝带 `Origin` 的请求。令牌每进程随机、随进程吊销。
 - 上游凭据与协议转换仍只在宿主模型路由内。
 

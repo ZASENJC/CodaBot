@@ -7,6 +7,7 @@
           :key="perm.requestId"
           :perm="perm"
           :vendor="local.store.vendor"
+          :vendorLabel="local.store.label"
           :directory="local.detail.directory"
           :sessionDirectory="local.detail.directory"
           @answer="answer(local.store, local.detail.sessionId, perm, $event)">
@@ -17,7 +18,7 @@
           :key="elicit.requestId"
           data-quote-skip="1"
           :elicit="elicit"
-          :vendorLabel="acpVendorLabels[local.store.vendor]"
+          :vendorLabel="local.store.label"
           :reply="(action, content) => reply(local.store, local.detail.sessionId, elicit.requestId, action, content)">
           <template #source><stepSource :step="step" :peer="peer" /></template>
         </acpQuestionCard>
@@ -39,7 +40,7 @@ import { IconArrowUpRight } from "@tabler/icons-vue";
 import type { AcpPermissionRequest } from "@coda/contracts/harnessAcp";
 import acpPermissionCard from "../acp/acpPermissionCard.vue";
 import acpQuestionCard from "../acp/acpQuestionCard.vue";
-import { acpVendorLabels, type AcpSessionStore } from "../acp/acpSession";
+import type { AcpSessionStore } from "../acp/acpSession";
 import { sessionLinksKey } from "./sessionLinks";
 import type { StepAsk } from "./stepAsks";
 import stepSource from "./stepSource.vue";

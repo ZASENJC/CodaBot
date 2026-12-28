@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
+import type { AcpVendor } from "@coda/contracts/harnessAcp";
 import {
   isPrimaryEntryId,
   productModuleList,
@@ -173,8 +174,8 @@ export type PendingHarnessPulseTarget = {
   terminalId?: string;
   approvalId?: string;
   requestId?: string;
-  /** ACP 条目所属的供应商（`agy` / `dsh` / `codex`）。 */
-  vendor?: "agy" | "dsh" | "codex";
+  /** ACP 条目所属的专用内核。 */
+  vendor?: AcpVendor;
 };
 
 // Science 或其他模块请求在 Coda Harness 中直接打开的目标目录；Harness 页面取走后清空。

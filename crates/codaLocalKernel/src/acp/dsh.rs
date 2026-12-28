@@ -236,7 +236,7 @@ pub async fn verifyAcp(binary: &Path, home: &Path) -> Result<(), String> {
         ("DSH_TELEMETRY_DISABLED".to_owned(), "1".to_owned()),
         ("DSH_HOME".to_owned(), home.to_string_lossy().into_owned()),
     ];
-    let (process, mut lines) = super::process::ManagedAcpProcess::spawn(&program, &args, &env, Some(home))
+    let (process, mut lines) = super::process::ManagedAcpProcess::spawn(&program, &args, &env, Some(home), false)
         .map_err(|err| format!("无法启动 dsh：{err}"))?;
     let hello = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -601,6 +601,7 @@ impl AcpVendor for DshVendor {
                 None
             };
             Ok(LaunchSpec {
+                cleanEnv: false,
                 program: launcher.program,
                 args,
                 env,

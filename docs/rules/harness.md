@@ -71,7 +71,8 @@
 
 - 原始 ACP 路由 `/api/harness/acp/*`（含 GET 与事件流）全部列入 `relayLocalOnly` 与 `pairedLocalOnly` 并过 `guard::strictLocal`，不进对外 `/mcp`，仅限桌面端 Harness 与 Science 的页面使用。
 - 可信设备仅经[可信接力](#可信接力)的接口访问。Bot 仅复用 Rust 适配，独立授权见 [Bot 单聊](./bot.md#单聊本地内核)。
-- 三个内核的会话、设置与持久化文件互不相通。两个产品共用同一内核的中枢、设置与登录状态，会话按产品分开，互不可见。
+- 各内核的会话、设置与持久化文件互不相通。Harness 与 Science 共用 `agy`、`dsh`、Codex 各自的中枢、设置与登录状态，会话按产品分开，互不可见。
+- [通用 ACP 内核](../harnessKernelManagerDesign.md#通用-acp-内核)仅供启用了 Harness 的本机桌面主人交互使用。登记与变更沿用[本机内核管理](#本机内核管理)的逐次确认，启动参数由宿主从固定本机清单或 ACP 官方目录核定。沿用镜像审阅和授权回执，使用内核自身登录。手机接力、Science、Bot、模型桥、工具包注入、联调与会话互通均限原有专用适配范围。
 
 ### 可信接力
 
@@ -89,10 +90,10 @@
 - Science 单聊复用这份批准。打开内核、改选项、发送与作答由获批设备逐次签名，撤销设备、关闭接力或切换账号即停止进行中的回合，完全访问只能在电脑上开启。
 - 原始 ACP、VPS、MCP 接口不放宽，未经账号验证的配对设备不可用。
 
-### 三个内核共同遵守
+### 专用内核共同遵守
 
 - 都用自身原生工具，Coda 只注入随会话授权、令牌只在内存的工具包，不桥接其他内部工具。例外是联网搜索：`dsh` 与使用 Coda 模型的 Codex 按主人选的搜索服务代搜，联调来信引出的搜索逐次由主人确认。
-- Harness 会话按开关注入五种工具包：远程（`A-D11`）、协作空间（[工具包设计 §6](../workWorkspaceToolkitDesign.md)）、受控浏览器（`A-D14`）、工程记忆与[会话互通](#会话互通)。
+- Harness 会话按开关注入远程（`A-D11`）、协作空间（[工具包设计 §6](../workWorkspaceToolkitDesign.md)）、受控浏览器（`A-D14`）与工程记忆工具包。`agy`、`dsh`、Codex 还可注入[会话互通](#会话互通)工具包。
 - Science 研讨只注入 `coda-science`、`coda-memory` 与 `coda-browser`，绑定当前论文工作区，没有进行中的回合一律拒绝，每次调用都经 `reviewToolCall()`。
 - `coda-science`（当前论文工作区的科研工具）与 `coda-memory`（当前工程或论文工作区的记忆）和 Coda 对话共用同一份实现，只认该会话的令牌。Harness 会话的工程记忆按记忆库规则执行。
 - 会话经这些工具包读过远端或网页内容、收过联调来信，或拿到带污点会话的内容，即带污点：内核的授权卡去掉「总是允许」，改写工程记忆须主人在授权卡上确认。内核自带的网页工具不在此列。
@@ -153,13 +154,18 @@
 - 工具包经该会话线程的 `config.mcp_servers` 注入。
 - 完全访问预设（`danger-full-access`）不持久化。默认只作用于当前会话。主人在电脑上确认沿用后，本次运行中在电脑上为同一工程新建的 Harness 对话也使用完全访问。在电脑上切回普通权限后停止沿用。打开历史、分叉、手机接力新建和其他产品不继承这项选择。
 
+### Grok Build
+
+- [Grok Build](../harnessAcpDesign.md#grok-build) 只在启用 Harness 的电脑上执行，供主人和获批的 Harness 接力设备交互使用。联调来信、会话互通与工作流仍限原有内核。
+- 由 Rust 通过本机官方 `grok agent stdio` 接入。原生会话使用 CLI 自身的登录与模型，Grok 凭据留在 CLI。主人也可新建使用[本机模型桥](./identity.md#本机模型桥)的会话，按工程隔离配置和进程，不改写用户 CLI 配置。两个通道都沿用镜像审阅和逐次授权回执。
+
 ### 本机内核管理
 
 代码在 `crates/codaLocalKernel/src/kernels/` 与 `crates/codaRuntime/src/routes/harnessKernels/`，设计见[内核管理](../harnessKernelManagerDesign.md)。
 
 - 安装、更新、切换与插件变更都由主人在本机桌面窗口逐次点击确认，不自动更新、不提权、不修改内核程序、不碰凭据。
 - `/api/harness/kernels*` 列入 `relayLocalOnly` 与 `pairedLocalOnly` 并过 `guard::strictLocal`，不经接力、模型工具或对外 `/mcp` 开放。
-- 页面只能传内核、动作、支持表内的版本与插件名，程序、参数和下载地址由后端决定。
+- 页面只能传内核、动作、已展示的登记版本指纹、支持表内的版本与插件名，程序、参数和下载地址由后端决定。
 - 来源只有官方安装脚本、npm 官方源（可选 npmmirror）、Homebrew 与固定 SHA-256 的 Node.js。
 - 已有程序按原安装方式更新，判断不出来源或目录不可写时不动。
 - 有回合在运行时不替换原位置的程序。替换期间占住程序、不启动新进程，退出应用时等替换完成。

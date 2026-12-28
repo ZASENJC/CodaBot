@@ -141,7 +141,10 @@ impl RemoteHub {
 
     /// 输入框里有没有还没发出的内容。只看屏幕，不接管也不写入；认不出输入框时算没有。
     pub fn promptDrafted(&self, terminalId: &str) -> bool {
-        self.terminals.find(terminalId).and_then(|term| freshObs(&term).prompt).is_some_and(|prompt| !prompt.empty)
+        let Some(term) = self.terminals.find(terminalId) else { return false };
+        // 主人往上翻时屏幕上是历史，看翻之前最后一次的实时画面。
+        let seen = if term.inTmuxScrollback() { term.ctx().observation() } else { Some(freshObs(&term)) };
+        seen.and_then(|obs| obs.prompt).is_some_and(|prompt| !prompt.empty)
     }
 
     /// `vpsTerminalSend`：按 §5.4 流水线执行动作；真人中途收回时返回 `reclaimed: true` 与已执行数。

@@ -1,4 +1,4 @@
-// Coda Harness 外部内核（`/api/harness/acp/*`，按供应商接入：官方 `agy acp`、DeepSeek Harness `dsh` 与本机 Codex `codex app-server`）前后端共用契约，
+// Coda Harness 外部内核（`/api/harness/acp/*`，按供应商接入：官方 `agy acp`、DeepSeek Harness `dsh`、Grok Build `grok agent stdio` 与本机 Codex `codex app-server`）前后端共用契约，
 // 与 `crates/codaLocalKernel/src/acp/api.rs` 逐字段对应。
 import type { TrajectoryLane } from "./agent/toolCalls";
 
@@ -7,10 +7,21 @@ export type { TrajectoryLane };
 export const harnessAcpApiBase = "/api/harness/acp";
 
 /** 外部内核供应商：每个供应商一个后端中枢、一条事件流；所有 `/api/harness/acp/*` 请求用查询参数 `vendor` 选中枢，缺省 `agy`。 */
-export type AcpVendor = "agy" | "dsh" | "codex";
+export const builtinAcpVendors = ["agy", "dsh", "codex", "grok"] as const;
+export type AcpVendor = typeof builtinAcpVendors[number];
+export type GenericAcpVendor = `ext-${"local" | "acp"}-${string}`;
+export type LocalAcpVendor = AcpVendor | GenericAcpVendor;
 
-/** 中栏内核：内置 Coda、本机外部内核（`agy` / `dsh` / `codex`，内核标识为 `acp:<供应商>`）、远程 Claude Code / Antigravity 原版 TUI（`tui:claudeCode` / `tui:agy`，设计 harnessTermViewDesign §6.1）。 */
-export type HarnessKernelId = "codacli" | "acp:agy" | "acp:dsh" | "acp:codex" | "tui:claudeCode" | "tui:agy" | "tui:codex";
+export function isGenericAcpVendor(id: unknown): id is GenericAcpVendor {
+  return typeof id === "string" && /^ext-(?:local|acp)-[a-z][a-z0-9-]{0,47}$/.test(id);
+}
+
+export function isLocalAcpVendor(id: unknown): id is LocalAcpVendor {
+  return builtinAcpVendors.some(vendor => vendor === id) || isGenericAcpVendor(id);
+}
+
+/** 中栏内核：内置 Coda、本机外部内核（`agy` / `dsh` / `codex` / `grok`，内核标识为 `acp:<供应商>`）、远程 Claude Code / Antigravity 原版 TUI（`tui:claudeCode` / `tui:agy`，设计 harnessTermViewDesign §6.1）。 */
+export type HarnessKernelId = "codacli" | `acp:${LocalAcpVendor}` | "tui:claudeCode" | "tui:agy" | "tui:codex";
 
 /** 供应商能力：中栏据此显示或隐藏部件（回放、回合中追加输入、模式菜单、计划、提问表单、分叉、额度、认证）。 */
 export type AcpVendorFeatures = {
@@ -113,6 +124,7 @@ export type AcpPromptCapabilities = {
 };
 
 export type AcpAgentCapabilities = {
+  grokCodaModels?: boolean;
   fork: boolean;
   additionalDirectories: boolean;
   logout: boolean;
@@ -155,7 +167,7 @@ export type AcpResourceLink = {
 
 export type AcpStatusResponse = {
   /** 本状态所属的供应商（同一供应商的事件流与状态一一对应）。 */
-  vendor: AcpVendor;
+  vendor: LocalAcpVendor;
   vendorFeatures: AcpVendorFeatures;
   available: boolean;
   /** 供应商可执行文件的路径与版本（两种供应商都填；`agy` 同时保留 `agyPath` / `agyVersion`）。 */
@@ -189,7 +201,7 @@ export type AcpStatusResponse = {
   fullAccess: boolean;
   /** `dsh` 记住的非完全访问权限预设；缺省沿用 `dsh` 的默认。 */
   preset?: string;
-  /** 设置里手填的可执行文件路径（`agy` 为 `agyPath`，`dsh` 为 `path`）。 */
+  /** 设置里手填的可执行文件路径（`agy` 为 `agyPath`，`dsh`、`grok`、Codex 为 `path`）。 */
   configuredPath: string;
   promptCapabilities: AcpPromptCapabilities;
   capabilities?: AcpAgentCapabilities;
@@ -197,7 +209,7 @@ export type AcpStatusResponse = {
 
 export type AcpSettingsUpdateRequest = {
   agyPath?: string;
-  /** 通用可执行文件路径（`dsh` 用；`agy` 继续用 `agyPath`）。 */
+  /** 通用可执行文件路径（`dsh`、`grok`、Codex 用；`agy` 继续用 `agyPath`）。 */
   path?: string;
   /** `dsh` 记住的非完全访问权限预设；空字符串表示沿用 `dsh` 默认。 */
   preset?: string;
@@ -229,6 +241,12 @@ export type AcpSessionSummary = {
   running: boolean;
   /** 没有进行中的回合，但 agy 还有后台命令在跑或自己在接着输出。 */
   background: boolean;
+};
+
+export type AcpCreateSessionRequest = {
+  directory: string;
+  /** 仅 Grok Build 新会话可选，打开历史沿用原通道。 */
+  codaModels?: boolean;
 };
 
 export type AcpListSessionsRequest = {

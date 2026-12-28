@@ -1,6 +1,6 @@
 //! `/api/harness/acp/*` 路由与 NDJSON 事件流的序列化契约（与 `packages/contracts/src/harnessAcp.ts` 逐字段对应）。
 
-use super::vendor::{AcpVendorId, VendorFeatures};
+use super::vendor::VendorFeatures;
 use crate::scope::{SessionScope, StepAccess};
 use coda_core::modelId::{displayModelId, splitModelId};
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ pub struct AcpSettings {
     /// 空串表示沿用 agy 自己的默认（`A-D12`）。
     #[serde(default)]
     pub mode: String,
-    /// 通用可执行文件路径（`dsh` 用；`agy` 继续读写 `agyPath`）。空串表示自动探测。
+    /// 通用可执行文件路径（`dsh`、`grok` 和 Codex 用；`agy` 继续读写 `agyPath`）。空串表示自动探测。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub path: String,
     /// `dsh` 记住的非完全访问权限预设；空串表示沿用 `dsh` 自己的默认。
@@ -205,6 +205,8 @@ pub struct AcpPromptCapabilities {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpAgentCapabilities {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grokCodaModels: bool,
     #[serde(default)]
     pub fork: bool,
     #[serde(default)]
@@ -331,7 +333,7 @@ pub struct AcpRouterStatus {
 #[serde(rename_all = "camelCase")]
 pub struct AcpStatusResponse {
     /// 本中枢对应的供应商。
-    pub vendor: AcpVendorId,
+    pub vendor: String,
     /// 供应商能力声明，前端据此裁剪界面。
     pub vendorFeatures: VendorFeatures,
     pub available: bool,
@@ -388,7 +390,7 @@ pub struct AcpStatusResponse {
 pub struct AcpSettingsUpdateRequest {
     #[serde(default)]
     pub agyPath: Option<String>,
-    /// 通用可执行路径（`dsh` 用）。
+    /// 通用可执行路径（`dsh`、`grok` 和 Codex 用）。
     #[serde(default)]
     pub path: Option<String>,
     /// `dsh` 记住的非完全访问权限预设。

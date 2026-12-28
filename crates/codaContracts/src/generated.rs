@@ -117,6 +117,41 @@ impl<'de> ::serde::Deserialize<'de> for AbortRunSessionId {
             })
     }
 }
+#[doc = "`AcpCandidates`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AcpCandidates {
+    pub candidates: ::std::vec::Vec<AcpRegistryEntry>,
+    pub manifest: ::std::string::String,
+}
+#[doc = "`AcpRegistry`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AcpRegistry {
+    pub kernels: ::std::vec::Vec<AcpRegistryEntry>,
+}
+#[doc = "`AcpRegistryChange`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AcpRegistryChange {
+    pub action: ::std::string::String,
+    pub kernel: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub previous: ::std::option::Option<::std::string::String>,
+    pub revision: ::std::string::String,
+}
+#[doc = "`AcpRegistryEntry`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AcpRegistryEntry {
+    pub args: ::std::vec::Vec<::std::string::String>,
+    pub kernel: ::std::string::String,
+    pub label: ::std::string::String,
+    pub program: ::std::string::String,
+    pub revision: ::std::string::String,
+    pub source: ::std::string::String,
+    pub version: ::std::string::String,
+}
 #[doc = "`ApiInventory`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -507,6 +542,14 @@ pub struct ClientCapabilities {
 pub struct ClientContracts {
     #[serde(rename = "abortRun")]
     pub abort_run: AbortRun,
+    #[serde(rename = "acpCandidates")]
+    pub acp_candidates: AcpCandidates,
+    #[serde(rename = "acpRegistry")]
+    pub acp_registry: AcpRegistry,
+    #[serde(rename = "acpRegistryChange")]
+    pub acp_registry_change: AcpRegistryChange,
+    #[serde(rename = "acpRegistryEntry")]
+    pub acp_registry_entry: AcpRegistryEntry,
     #[serde(rename = "apiInventory")]
     pub api_inventory: ApiInventory,
     #[serde(rename = "clientBotRevision")]

@@ -1,5 +1,6 @@
 import { splitModelId } from "./customModel";
-import type { AcpConfigChoice, AcpConfigOption, AcpRouterRoute, AcpRouterStatus, AcpVendor } from "./harnessAcp";
+import { isGenericAcpVendor } from "./harnessAcp";
+import type { AcpConfigChoice, AcpConfigOption, AcpRouterRoute, AcpRouterStatus, AcpVendor, LocalAcpVendor } from "./harnessAcp";
 import { createModelNamer, offlineModelHint, type CatalogEntry, type ModelName } from "./modelCatalog";
 
 // 外部内核模型列表的纯逻辑，Harness 与 Science 共用：把后端展平的模型选项按来源和分组分区、判断 Coda 分区能不能用，
@@ -34,6 +35,7 @@ const ownTitles: Record<AcpVendor, string> = {
   agy: "Antigravity 自带",
   dsh: "DeepSeek Harness 自带",
   codex: "Codex 自带",
+  grok: "Grok Build 自带",
 };
 export const codaMergedTitle = "Coda 模型";
 
@@ -104,10 +106,10 @@ export function choiceGroup({ group, groupName, description }: AcpConfigChoice):
 export function groupModelChoices(
   option: AcpConfigOption,
   router: AcpRouterStatus | undefined,
-  vendor: AcpVendor = "dsh",
+  vendor: LocalAcpVendor = "dsh",
   codexLoginNeeded = false,
 ): ModelSection[] {
-  const ownTitle = ownTitles[vendor];
+  const ownTitle = isGenericAcpVendor(vendor) ? "内核自带" : ownTitles[vendor];
   const sections: ModelSection[] = [];
   const claimed = new Set<AcpConfigChoice>();
   if (router && router.state !== "connected") {

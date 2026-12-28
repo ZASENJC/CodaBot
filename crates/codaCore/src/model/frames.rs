@@ -23,13 +23,42 @@ pub struct ToolDelta {
     pub function: Option<FunctionDelta>,
 }
 #[derive(Default, Deserialize)]
+#[serde(try_from = "WireDelta")]
 pub struct Delta {
     pub content: Option<String>,
-    #[serde(rename = "reasoning_content", alias = "reasoning")]
     pub reasoning: Option<String>,
-    #[serde(rename = "tool_calls", default, deserialize_with = "toolDeltas")]
     pub calls: Vec<ToolDelta>,
 }
+
+// 部分兼容端同时发出新旧两个字段，连空值也会保留。合并后只走一次回显检查。
+#[derive(Deserialize)]
+struct WireDelta {
+    content: Option<String>,
+    #[serde(rename = "reasoning_content")]
+    reasoningContent: Option<String>,
+    reasoning: Option<String>,
+    #[serde(rename = "tool_calls", default, deserialize_with = "toolDeltas")]
+    calls: Vec<ToolDelta>,
+}
+
+impl TryFrom<WireDelta> for Delta {
+    type Error = &'static str;
+
+    fn try_from(value: WireDelta) -> Result<Self, Self::Error> {
+        let current = value.reasoningContent.filter(|text| !text.is_empty());
+        let old = value.reasoning.filter(|text| !text.is_empty());
+        let reasoning = match (current, old) {
+            (Some(current), Some(old)) if current != old => return Err("推理内容字段冲突"),
+            (current, old) => current.or(old),
+        };
+        Ok(Self {
+            content: value.content,
+            reasoning,
+            calls: value.calls,
+        })
+    }
+}
+
 fn toolDeltas<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ToolDelta>, D::Error> {
     Ok(Option::<Vec<ToolDelta>>::deserialize(d)?.unwrap_or_default())
 }

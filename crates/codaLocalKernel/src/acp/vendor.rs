@@ -1,6 +1,6 @@
 //! ACP 供应商抽象：一个供应商一个 `AcpHub`（`AcpHub::new(.., vendor)`），连接池、会话表、权限回执与事件流各自独立。
 //! 供应商只负责探测、启动参数与专属能力（认证 / 额度等）；ACP 协议与会话管理仍由中枢统一处理。
-//! 设计见 `docs/harnessDshDesign.md` §4.1，现有供应商：官方 `agy`（`agy.rs`）与 DeepSeek Harness `dsh`（`dsh.rs`）。
+//! ACP 适配器见 `agy.rs`、`dsh.rs`、`grok.rs` 与 `generic.rs`，Codex 单独使用 app-server。
 
 use super::AcpError;
 use super::api::{AcpSettings, AcpSettingsUpdateRequest};
@@ -31,25 +31,38 @@ pub fn setClientName(name: &'static str) {
     let _ = productName.set(name);
 }
 
-/// 供应商标识，序列化为 `"agy"` / `"dsh"` / `"codex"`；内核标识为 `acp:<供应商>`。
+/// 供应商标识；内核标识为 `acp:<供应商>`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AcpVendorId {
     Agy,
     Dsh,
     Codex,
+    Grok,
+    /// 仅供宿主创建，具体标识由本机登记表解析。专用内核的入口无法反序列化它。
+    #[serde(skip)]
+    Generic,
 }
 
 impl AcpVendorId {
+    pub const BUILTINS: [Self; 4] = [Self::Codex, Self::Agy, Self::Dsh, Self::Grok];
+
     pub fn asStr(self) -> &'static str {
         match self {
             Self::Agy => "agy",
             Self::Dsh => "dsh",
             Self::Codex => "codex",
+            Self::Grok => "grok",
+            Self::Generic => "generic",
         }
     }
 
-    /// 解析查询参数 `vendor`；大小写敏感，只认 `agy` / `dsh` / `codex`。
+    /// Harness 主人会话和可信接力可选的专用内核。
+    pub fn parseHarness(text: &str) -> Option<Self> {
+        Self::BUILTINS.into_iter().find(|vendor| vendor.asStr() == text)
+    }
+
+    /// Science、会话互通和联调各自只接入已有的三种内核。
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "agy" => Some(Self::Agy),
@@ -64,6 +77,8 @@ impl AcpVendorId {
             Self::Agy => "acp:agy",
             Self::Dsh => "acp:dsh",
             Self::Codex => "acp:codex",
+            Self::Grok => "acp:grok",
+            Self::Generic => "acp:generic",
         }
     }
 
@@ -73,6 +88,8 @@ impl AcpVendorId {
             Self::Agy => "acp",
             Self::Dsh => "dsh",
             Self::Codex => "codex",
+            Self::Grok => "grok",
+            Self::Generic => "generic",
         }
     }
 
@@ -82,6 +99,8 @@ impl AcpVendorId {
             Self::Agy => "agy acp",
             Self::Dsh => "dsh acp",
             Self::Codex => "codex app-server",
+            Self::Grok => "grok agent stdio",
+            Self::Generic => "ACP",
         }
     }
 
@@ -91,6 +110,8 @@ impl AcpVendorId {
             Self::Agy => "Antigravity",
             Self::Dsh => "DeepSeek Harness",
             Self::Codex => "Codex",
+            Self::Grok => "Grok Build",
+            Self::Generic => "ACP",
         }
     }
 }
@@ -157,6 +178,8 @@ pub struct LaunchSpec {
     pub args: Vec<String>,
     /// 只追加给这个子进程的环境变量。
     pub env: Vec<(String, String)>,
+    /// 第三方登记项仅保留基本系统环境和已声明的变量。
+    pub cleanEnv: bool,
     /// 状态里展示的启动参数（不含令牌与临时文件路径）。
     pub displayArgs: Vec<String>,
     /// 进程就绪（`initialize` 完成）后即可删除的临时文件。
@@ -169,6 +192,10 @@ pub struct LaunchSpec {
 
 pub trait AcpVendor: Send + Sync {
     fn id(&self) -> AcpVendorId;
+
+    fn key(&self) -> &str {
+        self.id().asStr()
+    }
 
     fn features(&self) -> VendorFeatures;
 
@@ -200,10 +227,14 @@ pub trait AcpVendor: Send + Sync {
         None
     }
 
+    fn grokModels(&self) -> Option<&super::grok::GrokModels> {
+        None
+    }
+
     /// 只修改该供应商拥有的字段。通用开关、持久化与重启由 Hub 负责。
     fn applyVendorSettings(&self, settings: &mut AcpSettings, patch: &AcpSettingsUpdateRequest);
 
-    /// 只在对端已经声明支持系统指令追加时调用。默认不附加任何供应商元数据。
+    /// 官方会话扩展。agy 仅在对端声明支持追加系统指令时调用，Grok 显式关闭免授权模式。
     fn sessionMeta(&self, _mcpServers: &[Value]) -> Option<Value> {
         None
     }

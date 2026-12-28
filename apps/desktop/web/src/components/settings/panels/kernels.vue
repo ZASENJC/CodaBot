@@ -93,6 +93,51 @@
       </div>
     </div>
 
+    <template v-if="harnessAvailable">
+      <div class="settingSubTitle kernelsHead">
+        <span>Harness · 通用 ACP</span>
+        <div class="registryActions">
+          <actionButton size="small" compactTouch :disabled="Boolean(registryBusy)" @click="discover('local')">本机清单</actionButton>
+          <actionButton size="small" compactTouch :disabled="Boolean(registryBusy)" @click="discover('official')">ACP 官方目录</actionButton>
+        </div>
+      </div>
+      <inlineAlert v-if="registryError" :title="registryError" type="error" showIcon />
+      <div v-for="item in registered" :key="item.kernel" class="settingRow">
+        <div class="settingRowText">
+          <span class="settingRowTitle">{{ item.label }}<span class="kernelVersion">{{ item.version }}</span></span>
+          <span class="settingRowDesc registryProgram">{{ describeEntry(item) }}{{ hiddenNote(item.kernel) }}</span>
+        </div>
+        <div class="settingRowControl">
+          <actionButton
+            v-if="updates.has(item.kernel)"
+            size="small"
+            variant="secondary"
+            :disabled="Boolean(registryBusy)"
+            @click="updateEntry(item)">更新</actionButton>
+          <actionButton size="small" iconOnly :disabled="Boolean(registryBusy)" :aria-label="`移除 ${item.label}`" @click="changeEntry(item, 'remove')">
+            <icon-trash :size="16" aria-hidden="true" />
+          </actionButton>
+          <toggleSwitch v-bind="shownSwitch(item.kernel, item.label)" @change="value => setKernelShown(item.kernel, value)" />
+        </div>
+      </div>
+      <div v-if="registryBusy" class="settingRowDesc" role="status">{{ registryBusy }}</div>
+      <div v-if="manifest" class="settingRowText">
+        <span class="settingRowDesc registryProgram">{{ manifest }}</span>
+        <span class="settingRowDesc">清单为 JSON 数组，每项含 id、name 和 program 绝对路径。id 以小写字母开头，可含数字和短横线。可选的 args 数组最多两项，支持 acp、--acp、--stdio、--experimental-acp、--acp-server。保存后再次点击「本机清单」。</span>
+      </div>
+      <div v-for="item in additions" :key="item.kernel" class="settingRow">
+        <div class="settingRowText">
+          <span class="settingRowTitle">{{ item.label }}</span>
+          <span class="settingRowDesc registryProgram">{{ describeEntry(item) }}</span>
+        </div>
+        <div class="settingRowControl">
+          <actionButton size="small" variant="secondary" :disabled="Boolean(registryBusy)" @click="changeEntry(item, 'register')">
+            {{ item.source === "npm" ? "安装" : "登记" }}
+          </actionButton>
+        </div>
+      </div>
+    </template>
+
     <template v-if="dshReady && shownPlugins.length">
       <div class="settingSubTitle">DeepSeek Harness 插件</div>
       <div v-for="plugin in shownPlugins" :key="`${plugin.profile}/${plugin.name}`" class="settingRow">
@@ -123,7 +168,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { IconDots, IconTrash } from "@tabler/icons-vue";
-import type { HarnessKernelFamily, KernelInfo, KernelPlugin, KernelPluginRequest } from "@coda/contracts/harnessKernels";
+import { isGenericAcpVendor, type GenericAcpVendor } from "@coda/contracts/harnessAcp";
+import type {
+  AcpCandidates, AcpRegistry, AcpRegistryChange, AcpRegistryEntry,
+  HarnessKernelFamily, KernelInfo, KernelPlugin, KernelPluginRequest,
+} from "@coda/contracts/harnessKernels";
 import kernelInstallDialog from "@/components/kernels/kernelInstallDialog.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import { confirmDialog } from "@/components/ui/confirmDialog";
@@ -137,7 +186,9 @@ import selectOption from "@/components/ui/selectOption.vue";
 import { toast } from "@/components/ui/toast";
 import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import { appProduct } from "@/lib/appProduct";
-import { kernelFamilies, kernelPrefs, setDefaultKernel, setKernelShown } from "@/lib/kernelPrefs";
+import { harnessAvailable } from "@/lib/appMode";
+import { kernelRequest } from "@/lib/kernelAcp";
+import { forgetRegisteredKernel, kernelFamilies, kernelPrefs, kernelRegistry, setDefaultKernel, setKernelShown } from "@/lib/kernelPrefs";
 import { describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
 
 const props = defineProps<{ visible?: boolean }>();
@@ -148,8 +199,106 @@ const plugins = ref<KernelPlugin[]>([]);
 const loading = ref(false);
 const { kernels, checking, error, disposed, request, load, post } = useLocalKernels(() => props.visible !== false, loadPlugins);
 
+type Registered = AcpRegistryEntry & { kernel: GenericAcpVendor };
+const registered = ref<Registered[]>([]);
+const candidates = ref<Registered[]>([]);
+const registryBusy = ref("");
+const registryError = ref("");
+const manifest = ref("");
+let readSequence = 0;
+const updates = computed(() => new Map(candidates.value.filter(item =>
+  registered.value.some(current => current.kernel === item.kernel && current.revision !== item.revision),
+).map(item => [item.kernel, item])));
+const additions = computed(() => candidates.value.filter(item => !registered.value.some(current => current.kernel === item.kernel)));
+
+function generic(item: AcpRegistryEntry): item is Registered {
+  return isGenericAcpVendor(item.kernel);
+}
+
+function describeEntry(item: Registered) {
+  const program = item.source === "npm" ? `${item.program}@${item.version}` : item.program;
+  return [program, ...item.args].join(" ");
+}
+
+async function readRegistry() {
+  const sequence = ++readSequence;
+  const data = await kernelRequest<AcpRegistry>("GET", "/registry");
+  if (sequence === readSequence && !disposed()) registered.value = data.kernels.filter(generic);
+}
+
+async function discover(source: "official" | "local") {
+  if (registryBusy.value) return;
+  registryBusy.value = source === "local" ? "正在读取清单…" : "正在读取 ACP 官方目录…";
+  registryError.value = "";
+  manifest.value = "";
+  candidates.value = [];
+  try {
+    await readRegistry();
+    const result = await request<AcpCandidates>(source === "local" ? "/registry" : "/registry?source=official");
+    if (source === "local") manifest.value = result.manifest;
+    candidates.value = result.candidates.filter(generic);
+    if (!updates.value.size && !additions.value.length && source === "official") toast.info("目录中暂无可安装的其他版本");
+  } catch (cause) {
+    registryError.value = (cause as Error).message;
+  } finally {
+    registryBusy.value = "";
+  }
+}
+
+function updateEntry(item: Registered) {
+  const update = updates.value.get(item.kernel);
+  if (update) void changeEntry(update, "register");
+}
+
+async function changeEntry(item: Registered, action: "register" | "remove") {
+  if (registryBusy.value) return;
+  const current = registered.value.find(entry => entry.kernel === item.kernel);
+  const removing = action === "remove";
+  const verb = removing ? "移除" : current ? "更新" : item.source === "npm" ? "安装" : "登记";
+  const details = removing
+    ? "移除登记会断开该内核的空闲连接，已安装的文件和会话索引会保留。"
+    : "这是第三方程序，使用时会以你的系统权限运行并访问所选工程。请核对来源和启动参数。";
+  const message = [current && !removing ? `原程序 ${describeEntry(current)}` : "", describeEntry(item), details].filter(Boolean).join("\n");
+  if (!(await confirmed(message, `${verb} ${item.label}`, verb))) return;
+  if (current && kernelRegistry.hasQueue(item.kernel)) {
+    registryError.value = `${item.label} 还有待发消息，请先发送或撤回后再${verb}`;
+    return;
+  }
+  registryBusy.value = `正在${verb} ${item.label}…`;
+  registryError.value = "";
+  try {
+    await request("/registry", {
+      kernel: item.kernel, revision: item.revision, previous: current?.revision, action,
+    } satisfies AcpRegistryChange);
+    if (removing) forgetRegisteredKernel(item.kernel, !shownFamilies.value.some(family => family.id !== item.kernel));
+    kernelRegistry.revision.value++;
+    if (disposed()) return;
+    await readRegistry();
+    toast.success(`已${verb} ${item.label}`);
+  } catch (cause) {
+    registryError.value = (cause as Error).message;
+    if (disposed()) toast.error(registryError.value);
+  } finally {
+    registryBusy.value = "";
+  }
+}
+
+watch(() => harnessAvailable.value && props.visible !== false, active => {
+  if (active) void readRegistry().catch((cause: Error) => { registryError.value = cause.message; });
+  else {
+    readSequence++;
+    registered.value = [];
+    candidates.value = [];
+    manifest.value = "";
+    registryError.value = "";
+  }
+}, { immediate: true });
+
 const isShown = (id: HarnessKernelFamily) => !kernelPrefs.value.hidden.includes(id);
-const shownFamilies = computed(() => kernelFamilies.filter(item => isShown(item.id)));
+const shownFamilies = computed(() => [
+  ...kernelFamilies.filter(item => item.id !== "grok" || harnessAvailable.value),
+  ...registered.value.map(item => ({ id: item.kernel, label: item.label })),
+].filter(item => isShown(item.id)));
 const hiddenNote = (id: HarnessKernelFamily) => (isShown(id) ? "" : "，已在切换条隐藏");
 
 function shownSwitch(id: HarnessKernelFamily, label: string) {
@@ -249,6 +398,18 @@ watch(() => props.visible, async visible => {
 
   .kernelsHead {
     justify-content: space-between;
+  }
+
+  .registryActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--uiSpace8);
+  }
+
+  .registryProgram {
+    overflow-wrap: anywhere;
+    user-select: text;
+    font-family: var(--uiFontMono);
   }
 
   .defaultKernelSelect {

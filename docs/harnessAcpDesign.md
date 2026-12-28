@@ -6,13 +6,24 @@
 >
 > 2026-12-26 起 Harness 与 Science 单聊只用外部内核，Coda 内核不再是选项，内核代码从 `coda-harness` 移到 [`crates/codaLocalKernel`](../crates/codaLocalKernel/readme.md)。怎么选内核、旧会话、待审改动与 Science 单聊以[外部内核设计](./externalKernelDesign.md)为准。
 >
-> 多供应商：同一组 `/api/harness/acp/*` 路由经 `KernelHub` 以 `?vendor=agy|dsh|codex` 区分（缺省 `agy`），每个供应商各自独立维护中枢、连接池、会话、设置与持久化文件（`agy` 用 `acp*.json`，`dsh` 用 `dsh*.json`，`codex` 用 `codexSettings.json` / `codexHiddenSessions.json`）。其中 `agy` 与 `dsh` 共用 `crates/codaLocalKernel/src/acp/`（`dsh` 适配、模型路由插件与本机模型桥以 [`harnessDshDesign.md`](./harnessDshDesign.md) 为准），本机 Codex CLI（`codex app-server --stdio`）由 `crates/codaLocalKernel/src/codex/`（`CodexHub`）与 `crates/codaRuntime/src/modelBridge/codex.rs`（OpenAI Responses `/codex/v1/responses`）承载，详见 [`crates/codaLocalKernel/readme.md`](../crates/codaLocalKernel/readme.md) 与 [`crates/codaRuntime/readme.md`](../crates/codaRuntime/readme.md)；本文的 `agy` 合规红线 `C-1`～`C-6` 与「不接入模型代理」不变。
+> 多供应商：同一组 `/api/harness/acp/*` 路由经 `KernelHub` 以 `vendor` 区分，缺省 `agy`。桌面 Harness 从 `GET /api/harness/acp/registry` 发现四个专用内核与[通用 ACP 登记项](./harnessKernelManagerDesign.md#通用-acp-内核)，每个供应商各自独立维护中枢、连接池、会话、设置与持久化文件（`agy` 用 `acp*.json`，`dsh` 用 `dsh*.json`，`grok` 用 `grok*.json`，`codex` 用 `codexSettings.json` / `codexHiddenSessions.json`）。其中 `agy`、`dsh` 与 [Grok Build](#grok-build) 共用 `crates/codaLocalKernel/src/acp/`（`dsh` 适配、模型路由插件与本机模型桥以 [`harnessDshDesign.md`](./harnessDshDesign.md) 为准），本机 Codex CLI（`codex app-server --stdio`）由 `crates/codaLocalKernel/src/codex/`（`CodexHub`）与 `crates/codaRuntime/src/modelBridge/codex.rs`（OpenAI Responses `/codex/v1/responses`）承载，详见 [`crates/codaLocalKernel/readme.md`](../crates/codaLocalKernel/readme.md) 与 [`crates/codaRuntime/readme.md`](../crates/codaRuntime/readme.md)；本文的 `agy` 合规红线 `C-1`～`C-6` 与「不接入模型代理」不变。
 > 本机 Codex 的进程与模型通道、恢复顺序、性能边界及分期验收见[本机 Codex CLI 接入与会话性能优化](./harnessCodexDesign.md)。
 > 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主、凭据隔离、锁语义与跨语言契约服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，产品系列归属与双安装形态规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节，前端视觉与交互服从 [`docs/designSystem.md`](./designSystem.md)，远程 VPS 与工作树镜像边界参考 [`docs/harnessRemoteDesign.md`](./harnessRemoteDesign.md)。本文档是 **Coda Harness 会话面板接入外部 ACP（Agent Client Protocol）内核** 的唯一设计文档：通用 ACP 客户端核心与官方 Antigravity CLI（`agy acp`）供应商写在这里，`dsh` 供应商见上。
 
 ---
 
 桌面 Bot 复用 Rust 连接适配，独立执行边界见[单聊本地内核](./botLocalKernelsDesign.md)。本文的工程会话、权限预设与顶栏行为只适用于 Harness，Science 单聊的界面与工具见[外部内核设计 §6](./externalKernelDesign.md#6-science)。
+
+## Grok Build
+
+[专用 Rust 适配器](../crates/codaLocalKernel/src/acp/grok.rs)使用内核标识 `acp:grok`。本机安装官方 Grok Build CLI 后，在 Harness 内核选择页选「Grok Build」。未检测到时选「指定路径」，填写 `grok` 可执行文件的绝对路径。更新由 CLI 的 `grok update` 负责。适用范围见[内核规则](./rules/harness.md#grok-build)。
+
+- **连接与登录**　探测 `--version` 和 stdio 帮助。宿主按工程启动 `grok --no-auto-update agent --no-leader stdio`。每个进程单独握手，按 CLI 通告的现有登录方式调用 `authenticate`。登录卡可发起电脑浏览器登录，也可以在终端运行 `grok login` 再刷新。未登录的 CLI 也能列出会话，登录态由握手与认证回执决定。终端重新登录后刷新时，空闲的工程与管理连接重新握手。
+- **Coda 模型**　未登录 Grok 时在登录卡选「使用 Coda 模型」。已登录时从模型菜单选「用 Coda 模型新建对话」。手机新建窗口选 Grok Build 后可在「Grok 原生模型」和「Coda 模型」之间切换。一次会话固定一个通道，两种通道分别保留未发送的草稿。Coda 会话内可切换支持流式工具调用的账号模型和自定义模型。电脑通过 `grokCodaModels` 声明能力，新建时传 `codaModels: true`。原生认证态独立保留。
+- **进程与目录**　[适配器](../crates/codaLocalKernel/src/acp/grok/models.rs)在宿主数据目录按工程分配独立 `GROK_HOME`，按官方[自定义模型配置](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/11-custom-models.md)生成启动目录。只将运行令牌传入子进程环境，使用 `env_key` 引用，在子 shell 中排除该变量，注入的工具包显式清空它。Coda 通道限制 MCP 到宿主程序，并禁用非受管钩子。CLI 看到的模型键与[本机桥](../crates/codaRuntime/src/modelBridge/codex.rs)的登记表一一对应。`/grok/v1/responses` 与 Codex 共用协议转换，路径、令牌和取消信号独立。每个流式事件带递增的 `sequence_number`，创建与终态的 `response.created_at` 使用同一 Unix 秒值，首帧前失败也遵循这一格式。Coda 模型目录随进程启动加载，账号模型绑定登记时的登录会话。账号或目录变更后，重启宿主可重新加载。
+- **历史**　首次发送前记录 Coda 通道会话的工程、标题和所选模型，原生列表与本机索引合并展示，打开历史按原工程与通道回放。旧账号分组编号按当前目录对回。原模型无法恢复或旧索引缺少所选模型时，须先重新选择模型才能发送。未登录 Grok 时只列 Coda 通道的会话。
+- **会话**　原生通道按工程分页读取 `session/list`，查验外部历史的目录归属后用 `session/load` 回放。从左栏移除会关闭会话并隐藏条目。按编号重开原生会话时，从 CLI 的工程列表核对会话编号与非空工程目录，成功载入后才恢复显示。模型和思考强度来自会话的 `configOptions`，计划开关走 `session/set_mode`，改名走 Grok 会话扩展。原生通道中，CLI 恢复历史时更换模型会显示原模型与新模型。若本轮只收到 `end_turn`，没有回合元数据、用量或任何输出，宿主将其视为请求未被接收。开始回合后再发送的消息先排队。停止、归档、工具授权、文件和图片沿用共用中枢。
+- **Grok 事件**　从通知的 `_meta` 取事件时间、从工具的 `x.ai/tool` 取名称。整轮用量取 `_meta.usage`。原生提问映射为单选、多选和补充文字，按题目原文回传选择和备注。退出计划模式前请主人确认，计划正文缺失时仍会提问。执行或继续规划都先复核镜像，跳过会放弃计划。接力沿用同一套表单和控制权检查。
 
 ## 1. 产品定位与已定立项决策
 
@@ -32,7 +43,7 @@ Coda Harness 是三栏编程工作台（左栏多工程与历史会话、中栏�
 | `A-D1` | 适用范围与产品边界 | 桌面端 **Coda Harness** 与 **Coda for Science** 单聊（Coda Bot 内置模块与独立 App 都可用，Science 自 2026-12-26 起）；不进入 Work、Android 与线上 Web，Coda Bot 单聊另有独立授权（[单聊本地内核](./botLocalKernelsDesign.md)）；不接入对外 `/mcp` | §2、§3、§5 |
 | `A-D2` | Rust 分层与依赖策略 | 后端落在 `crates/codaLocalKernel/src/acp/`（`localKernel` Cargo feature，由 `harness` 与 `science` 打开），分为「通用 ACP v1 客户端核心 + `agy` 官方供应商适配」两层；复用 workspace 既有 `tokio`、`serde_json` 与 `coda_core::supervisor`，不引入重型第三方 ACP SDK | §3、§4 |
 | `A-D3` | 子进程托管与清理 | 托管本机官方 `agy acp` 子进程（支持可选 `--sandbox` 与按工程目录隔离连接池），统一纳入 `coda_core::supervisor` 跨平台进程组 / Windows Job Object，`Control::shutdownHarness()` 停服时确保无残留进程。按规范化工程目录隔离托管各自的 `agy acp` 子进程且启动 `cwd` 绑定为对应工程目录，避免单进程累积跨工程 Active Workspaces 或将宿主启动目录混入工作区与规则；无目录探测/认证/列举优先复用已有连接，必要时使用临时控制连接并在建立工程连接后自动退休；支持时启用 `--process-per-session`，同工程空闲会话 worker 超过 4 个时回收最久未访问的；连接级空闲超时尚未接入（§4.1） | §4.1 |
-| `A-D4` | 会话级内核绑定与顶栏切换 | **单会话固定绑定单内核**（`acp:agy`、`acp:dsh`、`acp:codex`、`tui:claudeCode`、`tui:agy` 或 `tui:codex`）。**中栏顶栏 `stageTopBar` 右侧分支选择旁**常驻同高无边框滑块胶囊 `[ Antigravity 标志 \| Claude Code 标志 \| Codex 标志 \| DeepSeek 标志 ]`（远程 TUI 段见 `harnessTermViewDesign.md` `TV-D10`，DeepSeek 由本机轻量探测决定，Codex 的本机和远程共用图标，探测到本机 CLI 或有已配置的远端主机时可见）：草稿态点击即时无损切换内核；已有历史会话点击另一侧直接以目标内核开启新对话，不混写各内核会话历史 | §6.1 |
+| `A-D4` | 会话级内核绑定与顶栏切换 | **单会话固定绑定单内核**（`acp:agy`、`acp:dsh`、`acp:codex`、`acp:ext-*`、`tui:claudeCode`、`tui:agy` 或 `tui:codex`）。**中栏顶栏 `stageTopBar` 右侧分支选择旁**常驻同高无边框滑块胶囊 `[ Antigravity 标志 \| Claude Code 标志 \| Codex 标志 \| DeepSeek 标志 ]`（远程 TUI 段见 `harnessTermViewDesign.md` `TV-D10`，DeepSeek 由本机轻量探测决定，Codex 的本机和远程共用图标，探测到本机 CLI 或有已配置的远端主机时可见）：草稿态点击即时无损切换内核；已有历史会话点击另一侧直接以目标内核开启新对话，不混写各内核会话历史 | §6.1 |
 | `A-D5` | 左栏会话列表合流 | 同一工程下合并展示本机 `agy` / `dsh` / `codex`、已连接远程主机 `tui:claudeCode` / `tui:agy` / `tui:codex` 与以前的 Coda 会话（C3 v2 JSONL，只能查看）的可读历史会话，以轻量内核徽章区分；置顶的在最前，其后进行中的在前，其余按最近活动倒序（一轮开始或结束即算活动，不等下次读取列表）；仅展示能读取到历史信息的会话，自动过滤无历史信息的空对话；外部 CLI 未安装或未登录时不影响既有功能 | §6.1 |
 | `A-D6` | 探测与官方登录引导 | 切换至 `Antigravity` 时探测本机 `agy`（支持 `PATH` 自动探测与设置页指定绝对路径）并校验 `agy acp` 可用性；未登录收到 ACP `-32000` 时在会话面板直接展示官方登录引导卡，调用 ACP 官方认证方法（`oauth-personal` / `oauth-business` / `terminal-login`） | §2、§4.2、§6.2 |
 | `A-D7` | 回环事件流复用 | 遵循 `crates/codaCore/src/gateway.rs` HTTP/1.1 边界（同 `harnessRemote` 的 `H-D11`），提供单条多路复用 NDJSON 事件流 `GET /api/harness/acp/events`（含空行心跳），承载所有 ACP 会话的流式输出、状态与待决交互 | §4.3、§5.1 |
@@ -128,7 +139,7 @@ flowchart TB
 ### 4.1 `crates/codaLocalKernel/src/acp/` 文件布局（全部小驼峰）
 
 - `mod.rs`：公开 `AcpHub`、`AcpError` 与注入接口 `McpInjector` / `InjectedServer`。
-- `vendor.rs`：供应商接口 `AcpVendor`（探测、启动描述 `LaunchSpec`、能力声明 `VendorFeatures`、设置路径、需重启的设置项与额度查询）与 `AcpVendorId`（`agy` / `dsh` / `codex`）；中枢里所有供应商专属行为都经它判断，不支持的操作返回 `404 ACP_UNSUPPORTED`。`dsh` 专属文件（`dsh.rs`、`dshHost.rs`、`dshRouter.rs`、`dshLog.rs`、`live.rs`）见 [`harnessDshDesign.md`](./harnessDshDesign.md) §3。
+- `vendor.rs`：供应商接口 `AcpVendor`（探测、启动描述 `LaunchSpec`、能力声明 `VendorFeatures`、设置路径、需重启的设置项与额度查询）与 `AcpVendorId`（`agy` / `dsh` / `codex` / `grok` 和内部类型 `Generic`）。`generic.rs` 通过 `key()` 区分各个登记项，路由按内核类型限定操作。`dsh` 专属文件（`dsh.rs`、`dshHost.rs`、`dshRouter.rs`、`dshLog.rs`、`live.rs`）见 [`harnessDshDesign.md`](./harnessDshDesign.md) §3。
 - `api.rs`：HTTP DTO 与事件流帧序列化结构，与 `packages/contracts/src/harnessAcp.ts` 逐字段对齐。
 - `agy.rs`：
   - 探测顺序：`acpSettings.json` 里用户指定的绝对路径 `agyPath` → 系统 `PATH`（补上平台常见安装目录：macOS 常见包管理器路径、Windows 常见用户安装目录），不硬编码特定机器路径。

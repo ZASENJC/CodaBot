@@ -1,5 +1,6 @@
 // 本机内核管理（`/api/harness/kernels*`，Harness 与 Science 共用）前后端契约，与 `crates/codaRuntime/src/routes/harnessKernels` 对应。
-import type { AcpVendor } from "./harnessAcp";
+import type { AcpVendor, LocalAcpVendor } from "./harnessAcp";
+export type { AcpRegistry, AcpRegistryChange, AcpCandidates, AcpRegistryEntry } from "./clientPolicy";
 
 export const harnessKernelsApi = "/api/harness/kernels";
 
@@ -72,13 +73,14 @@ export type KernelPluginRequest = {
 };
 
 /** 切换条上的一个内核；同一内核的本机与远程共用一个图标。 */
-export type HarnessKernelFamily = "agy" | "claudeCode" | "codex" | "dsh";
+export type HarnessKernelFamily = LocalAcpVendor | "claudeCode";
 
-export const kernelLabels: Readonly<Record<HarnessKernelFamily, string>> = {
+export const kernelLabels: Readonly<Record<AcpVendor | "claudeCode", string>> = {
   agy: "Antigravity",
   claudeCode: "Claude Code",
   codex: "Codex",
   dsh: "DeepSeek Harness",
+  grok: "Grok Build",
 };
 
 /** 界面偏好：切换条隐藏哪些内核、打开工程和新建对话时用哪个（空串为沿用上次使用的）。 */

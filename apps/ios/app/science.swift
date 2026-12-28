@@ -337,7 +337,7 @@ private final class DiscussionPage: ConversationPage {
             let host: ClientCapabilities = try await api.typed(.clientCapabilities)
             guard (host.harnessRelay ?? 0) >= 3 else { throw outdated }
         } catch let error as ServiceError where error.status == 404 { throw outdated }
-        let list = try await KernelList.load(try await pair())
+        let list = try await KernelList.load(try await pair(), forScience: true)
         kernels = list
         guard let next = list.pick([kernel, used, HarnessMemory.kernel(api, memory), list.science]) else {
             kernel = nil
@@ -445,9 +445,9 @@ private final class DiscussionPage: ConversationPage {
         guard let relay = lease.relay else {
             return [touchAction(title: "连接电脑", image: icon("desktopcomputer")) { [weak self] _ in self?.connect() }]
         }
-        let list = try await KernelList.load(relay)
+        let list = try await KernelList.load(relay, forScience: true)
         kernels = list
-        let rows = HarnessKernel.local.map { item in
+        let rows = HarnessKernel.science.map { item in
             let problem = list.problem(item)
             let action = touchAction(.selection, title: item.name, image: fittedImage(UIImage(named: item.logoName), 18),
                                      attributes: problem == nil ? [] : .disabled, state: item == kernel ? .on : .off) { [weak self] _ in

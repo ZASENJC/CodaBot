@@ -3,7 +3,7 @@ import type { PaneContext } from "@coda/contracts/pane";
 import type { PrimaryEntryId } from "@coda/contracts/productModules";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
-import type { HarnessKernelId } from "@coda/contracts/harnessAcp";
+import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
 
 // Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/web）实现并在加载前安装，
@@ -106,7 +106,7 @@ export type HarnessAgentHistory = {
   modified: string;
   messageCount: number;
   archived?: boolean;
-  /** 所属内核标识；缺省为以前的 Coda 会话（`codacli`，只能查看），本机内核为 `"acp:agy"`、`"acp:dsh"` 或 `"acp:codex"`，远程 TUI 会话为 `"tui:claudeCode"`、`"tui:agy"` 或 `"tui:codex"`。 */
+  /** 所属内核标识；缺省为以前的 Coda 会话（`codacli`，只能查看），本机内核为 `"acp:<供应商或登记标识>"`，远程 TUI 会话为 `"tui:claudeCode"`、`"tui:agy"` 或 `"tui:codex"`。 */
   kernel?: HarnessKernelId;
   /** 远程 TUI 会话是否在线已连接（所属主机已连接且远端终端处于运行态）。 */
   remoteConnected?: boolean;
@@ -204,7 +204,7 @@ export type HarnessPulseTarget = {
   approvalId?: string;
   requestId?: string;
   /** ACP 条目所属的供应商；缺省按 `agy`（旧宿主不带）。 */
-  vendor?: "agy" | "dsh" | "codex";
+  vendor?: AcpVendor;
 };
 
 export type HarnessNewsDraft = {
@@ -255,6 +255,10 @@ export type HarnessHost = {
   };
   /** 切换条显示哪些内核、默认内核与上次使用的内核；旧宿主没有，按全部显示处理。 */
   kernelPrefs?: Readonly<Ref<HarnessKernelPrefs>>;
+  kernelRegistry?: {
+    readonly revision: Readonly<Ref<number>>;
+    registerQueueCheck(check: (family: HarnessKernelFamily) => boolean): () => void;
+  };
   /** 换到某个内核时记下，下次打开沿用。 */
   rememberKernel?(family: HarnessKernelFamily): void;
   hasInsetTitlebar: boolean;

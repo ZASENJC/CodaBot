@@ -1,5 +1,5 @@
 <template>
-  <div class="acpPermissionCard" data-quote-skip="1" role="region" :aria-label="`${acpVendorLabels[vendor]} 权限确认`">
+  <div class="acpPermissionCard" data-quote-skip="1" role="region" :aria-label="`${vendorLabel} 权限确认`">
     <slot name="source" />
     <div class="acpPermHead">
       <icon-shield-check class="acpPermIcon" :size="16" aria-hidden="true" />
@@ -51,14 +51,14 @@
 // 本机内核的授权卡：会话自己的授权，与主会话里工作流各步的授权共用。防连点由列出卡片的一方管，答完一张，下一张会移到同一位置。
 import { computed } from "vue";
 import { IconAlertTriangle, IconShieldCheck } from "@tabler/icons-vue";
-import type { AcpPermissionRequest, AcpToolCall, AcpVendor } from "@coda/contracts/harnessAcp";
+import type { AcpPermissionRequest, AcpToolCall, LocalAcpVendor } from "@coda/contracts/harnessAcp";
 import { useHost } from "../host";
 import { diffView, formatJson, hasArgs, parseToolArgsObject, shortPath, toolLabel } from "../rows/toolMeta";
-import { acpVendorLabels } from "./acpSession";
 
 const props = defineProps<{
   perm: AcpPermissionRequest;
-  vendor: AcpVendor;
+  vendor: LocalAcpVendor;
+  vendorLabel: string;
   /** 工程目录：改动的文件按它显示相对路径。 */
   directory: string;
   /** 会话自己的目录：命令在这里跑时不用写明。 */

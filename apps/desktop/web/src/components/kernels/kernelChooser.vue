@@ -33,6 +33,7 @@
             compactTouch
             @click="installing = row.info">{{ row.action }}</actionButton>
           <actionButton v-if="row.ready" variant="ink" size="medium" compactTouch @click="emit('pick', row.id)">使用</actionButton>
+          <actionButton v-else-if="row.id === 'grok'" variant="secondary" size="medium" compactTouch @click="emit('pick', row.id)">指定路径</actionButton>
           <actionButton v-else-if="row.id === 'claudeCode'" variant="secondary" size="medium" compactTouch @click="emit('connect')">连接主机</actionButton>
         </template>
       </li>
@@ -61,6 +62,13 @@ const props = defineProps<{
   families: readonly HarnessKernelFamily[];
   /** 能在远程主机上使用的内核与主机名；只有 Harness 有。 */
   remote?: Partial<Record<HarnessKernelFamily, string>>;
+  registered?: readonly {
+    id: HarnessKernelFamily;
+    label: string;
+    available: boolean;
+    version?: string;
+    error?: string;
+  }[];
 }>();
 const emit = defineEmits<{
   pick: [family: HarnessKernelFamily];
@@ -69,11 +77,12 @@ const emit = defineEmits<{
   connect: [];
 }>();
 
-const reach: Record<HarnessKernelFamily, string> = {
+const reach: Partial<Record<HarnessKernelFamily, string>> = {
   agy: "用 Google 账号的模型",
   claudeCode: "在远程主机上使用",
   codex: "可用 Coda 模型或 ChatGPT 账号",
   dsh: "可用 Coda 模型或自己的密钥",
+  grok: "使用 Grok 原生模型或 Coda 模型",
 };
 
 // 云端接力网页，或本机窗口连着另一台设备：内核接口只认电脑本机。
@@ -85,20 +94,22 @@ const installing = ref<KernelInfo>();
 const rows = computed(() => props.families.map(id => {
   const info = kernels.value.find(item => item.kernel === id);
   const host = props.remote?.[id];
-  const local = Boolean(info?.available);
-  let desc = host && !local ? `在 ${host} 上使用` : reach[id];
+  const registered = props.registered?.find(item => item.id === id);
+  const local = Boolean(info?.available || registered?.available);
+  let desc = host && !local ? `在 ${host} 上使用` : registered?.error || reach[id] || "本机 ACP";
   // 安装进度、失败原因与版本不支持优先；没装时说明装了能用什么。
   if (info && (isRunning(info) || isFailed(info))) desc = describeKernel(info);
+  else if (id === "grok" && info && !local) desc = describeKernel(info);
   else if (info && !local && !host) desc = info.path ? describeKernel(info) : `未安装，${reach[id]}`;
   return {
     id,
     info,
     desc,
-    label: kernelFamilies.find(item => item.id === id)?.label ?? id,
-    version: info?.version ?? "",
+    label: registered?.label ?? kernelFamilies.find(item => item.id === id)?.label ?? id,
+    version: registered?.version ?? info?.version ?? "",
     ready: local || Boolean(host),
-    failed: Boolean(info && isFailed(info)),
-    action: info && !local ? installAction(info) || (info.path ? "" : "安装") : "",
+    failed: Boolean(registered?.error || (info && isFailed(info))),
+    action: info && !local ? installAction(info) : "",
   };
 }));
 const anyReady = computed(() => rows.value.some(row => row.ready));

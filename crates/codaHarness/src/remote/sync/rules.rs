@@ -49,7 +49,7 @@ const execPatterns: [&str; 31] = [
 ];
 
 /// Agent 指令文件清单。
-const agentPatterns: [&str; 6] = ["AGENTS.md", "CLAUDE.md", "/.claude/", "/.cursor/", ".cursorrules", "SKILL.md"];
+const agentPatterns: [&str; 9] = ["AGENTS.md", "GROK.md", ".grok/", ".mcp.json", "CLAUDE.md", "/.claude/", "/.cursor/", ".cursorrules", "SKILL.md"];
 
 /// 信任门清单匹配器。
 pub(crate) struct TrustGate {

@@ -1,6 +1,6 @@
 import type { HarnessAccountQuota, HarnessKernelId, HarnessQuotaBucket, HarnessQuotaGroup } from "@coda/contracts/harnessAcp";
 
-export type QuotaKernel = Exclude<HarnessKernelId, "codacli" | "acp:dsh" | "tui:codex">;
+export type QuotaKernel = Extract<HarnessKernelId, "acp:agy" | "acp:codex" | "tui:agy" | "tui:claudeCode">;
 export type QuotaTone = "normal" | "warning" | "danger" | "muted";
 
 /** 弹层里的一行额度，`percent` 为空表示没读到或未启用。 */

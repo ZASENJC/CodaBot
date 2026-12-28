@@ -1,7 +1,7 @@
 # Coda Harness 本机内核管理设计（KM0–KM4）
 
 > 状态：KM0–KM3 已实现（2026-12-25，Linux 实测）；KM4 的 macOS、Windows 实机验收待做。
-> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
+> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
 > 相关：[Codex](./harnessCodexDesign.md)、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[外部内核规则](./rules/harness.md)。
 
 ## 1. 目标
@@ -26,7 +26,7 @@
 - 不读取、不搬运内核的凭据，登录仍走各内核的官方流程。
 - 不管理远程主机上的内核，不经手机接力或对外 `/mcp` 开放安装。
 - 不卸载用户自己装的内核，只能删除 Coda 装的 `dsh`。
-- 首批不含本机 Claude Code，等该内核合入后再接入。
+- 目录中的第三方 ACP 包按标准协议接入，本机登记和远程 Claude Code TUI 各有自己的会话。
 
 ## 2. 现状
 
@@ -126,6 +126,17 @@
 - 更新原有 `dsh` 前核对用户的 Node.js 版本，不够时不动原版本。
 - 占用检查只覆盖当前应用里的 Harness、Science 与 Bot。另一个 Coda 应用或终端里正在运行的内核查不到。
 
+### 通用 ACP 内核
+
+桌面 Harness 在打开页面、关闭设置和安装完成后从宿主读取内核。`agy`、`dsh`、`codex`、`grok` 使用框架内的专用适配器。每个登记项由同一个 Rust `GenericVendor` 实现连接，每个 ID 各有自己的 `AcpHub`、连接池、会话索引、事件流和前端存储。程序作为子进程运行，使用标准输入输出协商 ACP v1。
+
+在「设置 → 设备与工具 → 本机内核」的「Harness · 通用 ACP」里选择来源。
+
+- **本机清单**显示当前数据目录下 `harness/kernels/custom.json` 的位置。文件为 JSON 数组。每项的 `id` 以小写字母开头，后续可用小写字母、数字和短横线，总长 1 至 48。`name` 为显示名，`program` 为本机可执行文件绝对路径，Windows 使用 `.exe`。可选 `args` 为最多两个字符串组成的数组，可填 `acp`、`--acp`、`--stdio`、`--experimental-acp`、`--acp-server`。清单保存后重新读取并确认登记。标识为 `ext-local-<id>`。
+- **ACP 官方目录**按需读取 [ACP Registry](https://agentclientprotocol.com/get-started/registry)。宿主筛选 `distribution.npx` 中固定稳定版本、使用受支持参数且无需额外环境变量的候选。确认后由受管 Node.js 的 npm 从官方源安装到独立临时目录，关闭安装脚本，核对包名、版本及包内 JS 入口后挂接。标识为 `ext-acp-<id>`。实际协议兼容性在首次连接时判定。
+- 再次读取来源会显示变更。确认时宿主重新解析来源，核对本次内容指纹和上一份登记的指纹。安装目录按内核 ID 和指纹分开。有待发消息时页面提示先发送或撤回。仍有回合、后台命令或待答复请求时宿主拒绝切换。登记表经 `WriteQueue` 在写锁内复核、原子替换，成功后才退出原进程。移除只撤销登记，程序文件和历史索引保留。关闭或删除 Harness 模块时宿主收回通用内核的连接。
+- 登记表为 `harness/kernels/registry.json`，最多 64 项。轻量探测只查程序文件。选中后连接，按内核声明处理认证、模型和思考强度、对话流、权限、提问与取消。在线列表只在对应工程的已有进程上分页查询，运行状态来自宿主会话表。历史优先使用 `session/list` 和 `session/load`，只声明 `loadSession` 时使用该内核的本机目录索引。缺少回放能力时只列当前仍可用的会话。使用范围见[访问规则](./rules/harness.md#访问范围)。
+
 ## 5. dsh 插件
 
 ### 5.1 为什么需要导入
@@ -163,7 +174,10 @@
 
 | 路由 | 用途 |
 | --- | --- |
-| `GET /api/harness/kernels` | 全部内核的状态、来源、可用更新与任务进度；`check=1` 重新探测并按缓存查新版，`check=force` 强制查 |
+| `GET /api/harness/acp/registry` | 桌面 Harness 的内核标识、名称、登记版本和来源 |
+| `GET /api/harness/kernels/registry` | 本机清单候选，加 `?source=official` 查询官方目录 |
+| `POST /api/harness/kernels/registry` | 按标识、操作和版本指纹登记、更新或移除 |
+| `GET /api/harness/kernels` | 专用内核的状态、来源、可用更新与任务进度；`check=1` 重新探测并按缓存查新版，`check=force` 强制查 |
 | `POST /api/harness/kernels/install` | 安装或更新，`target` 为 `official`、`update`、`managed` 或 `existing` |
 | `POST /api/harness/kernels/cancel` | 取消 |
 | `POST /api/harness/kernels/select` | 切换 `dsh` 来源或版本 |

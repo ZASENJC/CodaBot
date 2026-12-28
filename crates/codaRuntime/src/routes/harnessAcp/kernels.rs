@@ -2,19 +2,19 @@
 use super::super::toolkits::Toolkits;
 use crate::{model::ModelAuthority, modelBridge::ModelBridge};
 use coda_local_kernel::{
-    acp::{AcpHub, AcpVendor, AcpVendorId, KernelHub, agy::AgyVendor, dsh::DshVendor},
+    acp::{AcpHub, AcpVendor, AcpVendorId, KernelHub, agy::AgyVendor, dsh::DshVendor, grok::GrokVendor},
     codex::CodexHub,
 };
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{Arc, OnceLock},
 };
 
 #[derive(Default)]
 pub(in crate::routes) struct Kernels {
-    agy: OnceLock<KernelHub>,
-    dsh: OnceLock<KernelHub>,
-    codex: OnceLock<KernelHub>,
+    builtins: OnceLock<HashMap<AcpVendorId, OnceLock<KernelHub>>>,
+    pub(in crate::routes) registry: super::super::harnessKernels::Registry,
     modelBridge: OnceLock<Arc<ModelBridge>>,
 }
 
@@ -26,15 +26,17 @@ impl Kernels {
         model: Option<&ModelAuthority>,
         toolkits: &Toolkits,
     ) -> &KernelHub {
-        let slot = match vendor {
-            AcpVendorId::Agy => &self.agy,
-            AcpVendorId::Dsh => &self.dsh,
-            AcpVendorId::Codex => &self.codex,
-        };
+        let slots = self.builtins.get_or_init(|| {
+            AcpVendorId::BUILTINS
+                .into_iter()
+                .map(|id| (id, OnceLock::new()))
+                .collect()
+        });
+        let slot = &slots[&vendor];
         slot.get_or_init(|| {
             let root = data.join("harness");
             let version = env!("CARGO_PKG_VERSION");
-            // dsh 和 codex 共用本机模型桥。agy 无需启动它。
+            // dsh、Grok Build 和 Codex 共用本机模型桥。agy 无需启动它。
             let bridge = || {
                 self.modelBridge
                     .get_or_init(|| ModelBridge::new(model.cloned(), data))
@@ -42,11 +44,13 @@ impl Kernels {
             };
             let vendor: Arc<dyn AcpVendor> = match vendor {
                 AcpVendorId::Agy => Arc::new(AgyVendor),
+                AcpVendorId::Grok => Arc::new(GrokVendor::new(&root, bridge())),
                 AcpVendorId::Dsh => {
                     let vendor = DshVendor::new(root.clone());
                     vendor.setModelHost(bridge());
                     Arc::new(vendor)
                 }
+                AcpVendorId::Generic => unreachable!("登记程序由 registry 解析"),
                 AcpVendorId::Codex => {
                     let hub = CodexHub::new(root, version);
                     hub.setModelHost(bridge());
@@ -63,20 +67,25 @@ impl Kernels {
     /// 用过的内核；还没用过时为空，不会因此创建。
     #[cfg(feature = "harness")]
     pub(in crate::routes) fn known(&self, vendor: AcpVendorId) -> Option<&KernelHub> {
-        match vendor {
-            AcpVendorId::Agy => self.agy.get(),
-            AcpVendorId::Dsh => self.dsh.get(),
-            AcpVendorId::Codex => self.codex.get(),
-        }
+        self.builtins.get()?.get(&vendor)?.get()
     }
 
     pub(in crate::routes) fn started(&self) -> impl Iterator<Item = &KernelHub> {
-        [self.agy.get(), self.dsh.get(), self.codex.get()]
+        AcpVendorId::BUILTINS
             .into_iter()
-            .flatten()
+            .filter_map(|id| self.builtins.get()?.get(&id)?.get())
+    }
+
+    #[cfg(feature = "harness")]
+    pub(in crate::routes) async fn shutdownHarness(&self) {
+        if let Some(hub) = self.known(AcpVendorId::Grok) {
+            hub.shutdown().await;
+        }
+        self.registry.shutdown().await;
     }
 
     pub(in crate::routes) async fn shutdown(&self) {
+        self.registry.shutdown().await;
         for hub in self.started() {
             hub.shutdown().await;
         }

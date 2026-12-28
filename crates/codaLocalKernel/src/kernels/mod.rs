@@ -32,7 +32,7 @@ pub fn npmPackage(vendor: AcpVendorId) -> Option<&'static str> {
     match vendor {
         AcpVendorId::Codex => Some("@openai/codex"),
         AcpVendorId::Dsh => Some("@deepseek-ai/dsh"),
-        AcpVendorId::Agy => None,
+        AcpVendorId::Agy | AcpVendorId::Grok | AcpVendorId::Generic => None,
     }
 }
 
@@ -80,7 +80,7 @@ pub fn detectSource(vendor: AcpVendorId, binary: &Path, managedRoot: &Path) -> I
         AcpVendorId::Agy => !real.extension().is_some_and(|ext| {
             ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("js")
         }),
-        AcpVendorId::Dsh => false,
+        AcpVendorId::Dsh | AcpVendorId::Grok | AcpVendorId::Generic => false,
     };
     if official { InstallSource::Official } else { InstallSource::Unknown }
 }

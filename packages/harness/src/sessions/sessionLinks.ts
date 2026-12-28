@@ -1,4 +1,5 @@
 import { computed, shallowRef, watch, type ComputedRef, type InjectionKey } from "vue";
+import { isGenericAcpVendor } from "@coda/contracts/harnessAcp";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
 import type { HarnessRemoteEvent } from "@coda/contracts/harnessRemote";
 import type { SessionFlow, SessionLetter, SessionLetterStatus, SessionLinks, SessionPeer } from "@coda/contracts/harnessSessions";
@@ -19,7 +20,10 @@ const loading = new Map<string, Promise<void>>();
 /** 正在取的时候又有变化：取完再取一次。 */
 const outdated = new Set<string>();
 
-export const sessionKernel = (key: string): SessionPeer["kernel"] | undefined => parseAcpFileKey(key)?.vendor ?? parseTuiFileKey(key)?.adapter;
+export function sessionKernel(key: string): SessionPeer["kernel"] | undefined {
+  const vendor = parseAcpFileKey(key)?.vendor;
+  return vendor === "grok" || isGenericAcpVendor(vendor) ? undefined : vendor ?? parseTuiFileKey(key)?.adapter;
+}
 export const peerTitle = (peer: SessionPeer) => peer.title || "未命名对话";
 /** 内核与所在工程，远程会话写主机。 */
 export const peerSource = (peer: SessionPeer) => `${kernelLabels[peer.kernel]} · ${peer.host ?? peer.project}`;

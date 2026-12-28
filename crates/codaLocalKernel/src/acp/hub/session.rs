@@ -1,13 +1,13 @@
 //! 单个 ACP 会话的状态和事件投影。连接配对、会话锁、广播和收尾计时由 Hub 负责。
 use crate::acp::{
     api::{
-        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessagePart,
+        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessagePart, AcpNotice,
         AcpPlanEntry, AcpRetry, AcpSessionSummary, AcpSlashCommand, AcpStreamEvent, AcpTask, AcpTaskStatus,
         AcpTierInfo, AcpToolCall, AcpUsage,
     },
     dshHost::DshConfirm,
     dshRouter::{fullAccessPreset, presetModeOption},
-    dshView,
+    dshView, grok,
     live::{LiveState, LiveStep},
     mapper::{
         acpToolLane, extractContentText, extractFocusFromTool, extractRichContentPart,
@@ -113,6 +113,9 @@ pub(super) struct SessionState {
     pub(super) loaded: bool,
     /// 该会话当前绑定的工程专属 `agy acp` 连接；用于精确路由与单工程断线隔离。
     pub(super) conn: Option<Arc<AcpConnection>>,
+    pub(super) grokCatalog: Option<Arc<grok::Catalog>>,
+    /// 新建时确认的模型或用户最近一次选择，不能被 CLI 自动换模覆盖。
+    pub(super) grokModel: Option<String>,
     pub(super) configOptions: Vec<AcpConfigOption>,
     /// 会话模式来自旧版 ACP `modes`（agy 的 `configOptions` 里没有模式项）：切换走 `session/set_mode`。
     pub(super) legacyModes: bool,
@@ -175,6 +178,8 @@ impl SessionState {
             replaying: false,
             loaded: false,
             conn: None,
+            grokCatalog: None,
+            grokModel: None,
             configOptions: Vec::new(),
             legacyModes: false,
             presetMode: false,
@@ -452,6 +457,14 @@ impl SessionState {
         if let Some(active) = self.dsh.as_ref().and_then(|dsh| dsh.plan) {
             options.push(collaborationOption(active.then_some("plan")));
         }
+        if let Some(catalog) = &self.grokCatalog {
+            catalog.project(&mut options);
+            if let Some(model) = options.iter_mut().find(|o| o.isModel())
+                && self.grokModel.as_deref() != Some(model.currentValue.as_str())
+            {
+                model.currentValue.clear();
+            }
+        }
         self.configOptions = options;
         self.alignModelValue();
     }
@@ -677,6 +690,12 @@ impl SessionState {
         }
     }
 
+    pub(super) fn confirmedGrokModel(&self) -> Option<&str> {
+        let selected = self.grokModel.as_deref()?;
+        let model = self.configOptions.iter().find(|o| o.isModel())?.current()?;
+        (model.value == selected).then_some(selected)
+    }
+
     pub(super) fn summary(&self) -> AcpSessionSummary {
         AcpSessionSummary {
             sessionId: self.sessionId.clone(),
@@ -699,6 +718,19 @@ impl SessionState {
             .unwrap_or_else(|| if self.replaying { 0 } else { nowMs() });
         let mut settle = false;
         match kind {
+            "model_auto_switched" => {
+                if self.grokCatalog.is_some() {
+                    if let Some(model) = self.configOptions.iter_mut().find(|o| o.isModel()) {
+                        model.currentValue.clear();
+                    }
+                } else if let Some(notice) = grok::modelNotice(update) {
+                    let part = AcpMessagePart::Notice(notice);
+                    placePart(&mut self.messages, part.clone());
+                    if !self.replaying {
+                        events.push(AcpStreamEvent::TurnPart { sessionId: self.sessionId.clone(), part });
+                    }
+                }
+            }
             "user_message_chunk" if self.replaying => {
                 if let Some(text) = update.get("content").and_then(extractContentText) {
                     self.pushUserChunk(&text, time);
@@ -1050,6 +1082,7 @@ pub(super) struct EarlySessionUpdates {
     pub(super) updatedAt: Instant,
     configOptions: Option<Vec<AcpConfigOption>>,
     currentModeId: Option<String>,
+    modelNotice: Option<AcpNotice>,
     commands: Option<Vec<AcpSlashCommand>>,
     contextUsage: Option<AcpContextUsage>,
     plan: Option<Vec<AcpPlanEntry>>,
@@ -1063,6 +1096,7 @@ impl EarlySessionUpdates {
             updatedAt: Instant::now(),
             configOptions: None,
             currentModeId: None,
+            modelNotice: None,
             commands: None,
             contextUsage: None,
             plan: None,
@@ -1071,6 +1105,10 @@ impl EarlySessionUpdates {
     }
 
     pub(super) fn record(&mut self, kind: &str, update: &Map<String, Value>) {
+        if kind == "model_auto_switched" {
+            self.modelNotice = grok::modelNotice(update);
+            return;
+        }
         let Some(change) = Metadata::parse(kind, update) else {
             return;
         };
@@ -1105,6 +1143,9 @@ impl EarlySessionUpdates {
             && let Some(option) = state.configOptions.iter_mut().find(|o| isModeOption(o))
         {
             option.currentValue = modeId;
+        }
+        if let Some(notice) = self.modelNotice {
+            placePart(&mut state.messages, AcpMessagePart::Notice(notice));
         }
         if let Some(commands) = self.commands {
             state.commands = commands;

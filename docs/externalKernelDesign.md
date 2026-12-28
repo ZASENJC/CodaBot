@@ -10,7 +10,7 @@
 - Science 直接用 Harness 的内核接入，安装、登录、权限、模型和进程都是同一套。
 - 已有会话不丢，能看，也能换一个内核接着聊。
 
-Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模型桥调用它们。没有 OpenAI 或其他外部账号的用户，装好其中一个就能继续用 Coda 额度。`agy` 只能用它自己的模型。
+Coda 账号模型和自定义模型仍然可用：Codex、`dsh` 与 Harness 的 Grok Build 经本机模型桥调用它们。没有 OpenAI 或其他外部账号的用户，装好其中一个就能继续用 Coda 额度。`agy` 只能用它自己的模型。
 
 ### 1.1 用户已定
 
@@ -24,7 +24,7 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 - 不删除 `crates/codaKernel`。Bot、Work、团队、News 和手机本机对话继续用它。
 - 不动 `crates/codaCore`。它是账号、存储、更新等公共底座，和 Coda 内核无关。
-- 不新增内核。本机 Claude Code 仍按自己的立项推进，合入后再加进列表。
+- 桌面 Harness 的通用接入见[本机内核管理](./harnessKernelManagerDesign.md#通用-acp-内核)。
 - 不删除、不改写任何已有会话文件。
 
 ## 2. 移除前的情况
@@ -45,7 +45,8 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 | 产品 | 可选内核 |
 | --- | --- |
-| Harness | 本机 Codex、Antigravity、DeepSeek Harness；远程 Claude Code、Codex、Antigravity |
+| Harness 桌面 | 本机 Codex、Antigravity、DeepSeek Harness、[Grok Build](./harnessAcpDesign.md#grok-build)、已登记的标准 ACP 程序，以及远程 Claude Code、Codex、Antigravity |
+| Harness 手机接力 | 电脑上的四个专用内核与远程 TUI |
 | Science | 本机 Codex、Antigravity、DeepSeek Harness |
 
 打开工程、新建对话或打开研讨时，按下面的顺序取第一个能用的：
@@ -111,7 +112,7 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 ### 4.5 各内核的差别
 
-移除后，这些能力取决于所选内核：
+[Grok Build](./harnessAcpDesign.md#grok-build) 在 Harness 可选原生登录和模型，也可新建使用 Coda 模型的会话，支持计划、提问、改名和回放。与 Science 共用的三种内核能力如下。
 
 | 能力 | Codex | Antigravity | DeepSeek Harness |
 | --- | --- | --- | --- |

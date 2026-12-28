@@ -301,6 +301,7 @@ impl AcpVendor for AgyVendor {
             // 无目录控制连接（status / authenticate / listSessions / 历史回退探测）保持轻量单进程。
             let args = buildWorkspaceArgs(settings, cwd.is_some() && probe.supportsProcessPerSession);
             Ok(LaunchSpec {
+                cleanEnv: false,
                 program: probe.binary.clone(),
                 displayArgs: args.clone(),
                 args,

@@ -1,5 +1,6 @@
 import type {
   AcpAuthResponse,
+  AcpCreateSessionRequest,
   AcpListSessionsResponse,
   AcpPromptAttachment,
   AcpPromptResponse,
@@ -8,7 +9,7 @@ import type {
   AcpSetConfigResponse,
   AcpSettingsUpdateRequest,
   AcpStatusResponse,
-  AcpVendor,
+  LocalAcpVendor,
   HarnessAccountQuota,
   KernelAction,
   KernelActionResult,
@@ -16,8 +17,8 @@ import type {
 import { useHost } from "../host";
 
 // 外部 ACP 内核路由封装：路径相对 `/api/harness/acp`，请求头与信封由宿主 `acp` 桥处理。
-// 每个供应商（`agy` / `dsh` / `codex`）一套：所有请求（含事件流）都带查询参数 `vendor`，由后端选对应的中枢；路径已有查询参数时用 `&` 接上。
-export function createAcpApi(vendor: AcpVendor) {
+// 每个专用内核和通用登记项各一套：所有请求（含事件流）都带查询参数 `vendor`，由后端选对应的中枢；路径已有查询参数时用 `&` 接上。
+export function createAcpApi(vendor: LocalAcpVendor) {
   const withVendor = (path: string) => `${path}${path.includes("?") ? "&" : "?"}vendor=${vendor}`;
   const req = <T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown, signal?: AbortSignal) =>
     useHost().acp.request<T>(method, withVendor(path), body, signal);
@@ -47,8 +48,8 @@ export function createAcpApi(vendor: AcpVendor) {
         signal,
       ),
 
-    createAcpSession: (directory: string) =>
-      req<AcpSessionDetail>("POST", "/sessions/create", { directory }),
+    createAcpSession: (request: AcpCreateSessionRequest) =>
+      req<AcpSessionDetail>("POST", "/sessions/create", request),
 
     openAcpSession: (directory: string, sessionId: string, mode: "load" | "resume" | "draft" = "load") =>
       req<AcpSessionDetail>("POST", "/sessions/open", { directory, sessionId, mode }),

@@ -463,6 +463,10 @@ async fn saveSettings(
         .map_err(storeFail)?;
     let (nodeMenu, savedMemoryConfig) = nodeMenu;
     #[cfg(feature = "harness")]
+    if !crate::productState::isHarnessEnabled(&control.data) {
+        control.kernels.shutdownHarness().await;
+    }
+    #[cfg(feature = "harness")]
     if !super::harnessRelay::paired(control) {
         control.harnessRelay.reset();
     }
