@@ -288,19 +288,24 @@ fn message(out: &Output, sid: &str, row: &Value, streamed: bool, replay: bool) {
                 json!({"sessionUpdate":"tool_call","toolCallId":b["id"],"name":b["name"],"title":b["name"],"rawInput":b["input"],"status":"in_progress"}),
             ),
             Some("tool_result") => {
-                let text = b["content"].as_str().map(str::to_owned).unwrap_or_else(|| {
-                    b["content"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|c| c["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
+                let blocks = match &b["content"] {
+                    Value::String(text) => vec![json!({"type":"text","text":text})],
+                    Value::Array(items) => items.iter().filter_map(|item| {
+                        let source = &item["source"];
+                        match item["type"].as_str()? {
+                            "text" => Some(json!({"type":"text","text":item["text"]})),
+                            "image" if source["type"] == "base64" => Some(json!({
+                                "type":"image","mimeType":source["media_type"],"data":source["data"]
+                            })),
+                            _ => None,
+                        }
+                    }).collect(),
+                    _ => Vec::new(),
+                };
                 update(
                     out,
                     sid,
-                    json!({"sessionUpdate":"tool_call_update","toolCallId":b["tool_use_id"],"status":if b["is_error"]==true{"failed"}else{"completed"},"content":[{"type":"content","content":{"type":"text","text":text}}]}),
+                    json!({"sessionUpdate":"tool_call_update","toolCallId":b["tool_use_id"],"status":if b["is_error"]==true{"failed"}else{"completed"},"content":blocks}),
                 )
             }
             _ => {}
@@ -312,6 +317,8 @@ fn message(out: &Output, sid: &str, row: &Value, streamed: bool, replay: bool) {
 struct Session {
     model: String,
     effort: String,
+    plan: bool,
+    chrome: String,
     resume: bool,
     turn: Option<Turn>,
 }
@@ -323,13 +330,23 @@ struct Turn {
     permissions: HashMap<String, (Value, Value, Vec<crate::parts::QuestionMeta>)>,
 }
 const models: [&str; 4] = ["default", "sonnet", "opus", "haiku"];
-const efforts: [&str; 4] = ["default", "low", "medium", "high"];
+const efforts: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
 impl Session {
     fn options(&self) -> Value {
         let select = |id: &str, name: &str, current: &str, choices: &[&str]| json!({"type":"select","id":id,"category":id,"name":name,"currentValue":if current.is_empty(){"default"}else{current},"options":choices.iter().map(|v|json!({"value":v,"name":if *v=="default"{"CLI 默认"}else{v}})).collect::<Vec<_>>()});
         json!([
             select("model", "模型", &self.model, &models),
-            select("reasoning_effort", "思考强度", &self.effort, &efforts)
+            select("reasoning_effort", "思考强度", &self.effort, &efforts),
+            crate::parts::collaborationOption(self.plan.then_some("plan")),
+            {
+                "type":"select", "id":"claudeChrome", "name":"Claude in Chrome",
+                "currentValue":if self.chrome.is_empty() { "default" } else { &self.chrome },
+                "options":[
+                    {"value":"default","name":"Chrome 跟随 CLI"},
+                    {"value":"on","name":"启用 Chrome"},
+                    {"value":"off","name":"停用 Chrome"}
+                ]
+            }
         ])
     }
     fn start(
@@ -353,6 +370,11 @@ impl Session {
                 args.extend([flag.into(), value.clone()]);
             }
         }
+        match self.chrome.as_str() {
+            "on" => args.push("--chrome".into()),
+            "off" => args.push("--no-chrome".into()),
+            _ => {}
+        }
         let exists = records(dir, sid).is_some();
         if self.resume && !exists {
             return Err("未找到属于当前工程的 Claude Code 历史");
@@ -361,7 +383,7 @@ impl Session {
             if exists { "--resume" } else { "--session-id" }.into(),
             sid.into(),
             "--permission-mode".into(),
-            "default".into(),
+            if self.plan { "plan" } else { "default" }.into(),
         ]);
         let content = p["prompt"]
             .as_array()
@@ -577,6 +599,20 @@ impl Bridge {
             };
             let session = self.sessions.entry(key.clone()).or_default();
             session.resume = resume;
+            // 工程连接重建时从中枢恢复同一会话的选项，不采信日志里的启动参数。
+            if resume {
+                let previous = &p["previous"];
+                session.plan = previous[crate::parts::planOptionId] == "plan";
+                if let Some(value @ ("on" | "off" | "default")) = previous["claudeChrome"].as_str() {
+                    session.chrome = value.into();
+                }
+                if let Some(value) = previous["reasoning_effort"].as_str().filter(|v| efforts.contains(v)) {
+                    session.effort = value.into();
+                }
+                if let Some(value) = previous["model"].as_str().filter(|v| models.contains(v)) {
+                    session.model = value.into();
+                }
+            }
             return Ok(Some(
                 json!({"sessionId":key,"configOptions":session.options()}),
             ));
@@ -603,6 +639,12 @@ impl Bridge {
                 match p["configId"].as_str() {
                     Some("model") if models.contains(&v) => s.model = v.into(),
                     Some("reasoning_effort") if efforts.contains(&v) => s.effort = v.into(),
+                    Some(crate::parts::planOptionId) if matches!(v, "default" | "plan") => {
+                        s.plan = v == "plan";
+                    }
+                    Some("claudeChrome") if matches!(v, "default" | "on" | "off") => {
+                        s.chrome = v.into();
+                    }
                     _ => return Err("不支持的 Claude Code 配置"),
                 }
                 Ok(Some(json!({"configOptions":s.options()})))

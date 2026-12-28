@@ -20,7 +20,7 @@
 
 [专用 Rust 适配器](../crates/codaLocalKernel/src/acp/claude.rs)以 `acp:claude` 接入会话中枢。工程连接负责转换双向 stream-json，每轮启动受管进程，首次指定 UUID，后续用原生历史续接。仅加载默认配置目录下、工程目录和会话编号相符的主会话 JSONL。CLI 接管登录、模型访问与工具执行。登录状态不代表账号有可用额度。
 
-适配正文、思考、图片、文件引用、工具结果、逐次授权、提问、取消和用量。模型别名与思考强度在下一轮生效，支持范围取决于 CLI 和账号。暂不接入 Coda 模型桥、工具包、完全访问、联调、会话互通、Bot 或 Science。
+适配正文、思考、图片、文件引用、工具结果、逐次授权、提问、取消和用量。模型、思考强度（含 xhigh 和 max）、计划模式与 Claude in Chrome 在下轮生效。Chrome 默认跟随 CLI，也可在会话中明确开关。计划模式使用原生 `--permission-mode plan`。支持范围取决于 CLI、扩展和账号。工具结果中的文字与内嵌截图沿用 ACP 工具卡。暂不接入 Coda 模型桥、工具包、完全访问、联调、会话互通、Bot 或 Science。
 
 ## Grok Build
 

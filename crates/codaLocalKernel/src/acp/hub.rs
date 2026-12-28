@@ -2753,6 +2753,13 @@ impl AcpHub {
             "cwd": dirStr,
             "mcpServers": mcpServers,
         });
+        if self.vendor.id() == AcpVendorId::Claude && let Some(state) = self.sessions.lock().get(sessionId) {
+            for option in &state.configOptions {
+                if matches!(option.id.as_str(), "claudeChrome" | crate::parts::planOptionId | "reasoning_effort" | "model") {
+                    loadParams["previous"][&option.id] = json!(option.currentValue);
+                }
+            }
+        }
         self.attachSessionMeta(&mut loadParams, &mcpServers, conn);
         let res = conn
             .request(method, loadParams, Some(rpcTimeout))
