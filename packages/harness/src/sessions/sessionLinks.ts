@@ -51,6 +51,11 @@ export function flowOf(key: string): SessionFlow | undefined {
   return links.value[key]?.flow ?? Object.values(links.value).findLast(({ flow }) => holds(flow))?.flow;
 }
 
+/** 开着的工作流里，正在这台电脑上跑检查命令的目录。命令由 Coda 应用程序直接跑，从内核那边看不出在忙。 */
+export const checkingDirectories = (): string[] => [...watched.keys()]
+  .flatMap(key => links.value[key]?.flow?.steps ?? [])
+  .flatMap(({ status, peer }) => (status === "checking" && peer && !peer.host ? [peer.directory] : []));
+
 /** 刚变成要主人处理的消息，提醒一次；主人不一定开着这两个会话。 */
 function announce({ id, status, from, to, excerpt, reason }: SessionLetter) {
   const paused = status === "paused";

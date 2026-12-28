@@ -350,16 +350,17 @@ async fn send(control: &Arc<Control>, me: &Found, input: SendInput) -> Result<Va
         return Err(peers::closedTerminal.to_owned());
     }
     target.open().await?;
-    let (asked, theirs) = (levelOf(me), target.level().await);
-    consent(control, me, &target, theirs, Want::Send(&input.message)).await?;
     let book = &control.sessions().book;
+    let held = || book.held(&me.peer.key).unwrap_or(AccessLevel::Full);
+    let (asked, back, theirs) = (levelOf(me), held(), target.level().await);
+    consent(control, me, &target, theirs, Want::Send(&input.message)).await?;
     // 等主人点卡片时档位可能变了，按低的一档。
     let mine = asked.min(levelOf(me));
     let body = Body {
         text: input.message,
         level: mine,
         cleared: theirs.unwrap_or(AccessLevel::Full),
-        back: book.held(&me.peer.key).unwrap_or(AccessLevel::Full),
+        back: back.min(held()),
         tainted: me.tainted(),
         round: book.nextRound(&me.peer.key, &target.peer.key),
         wantReply: input.wantReply.unwrap_or(true),
@@ -510,6 +511,7 @@ async fn waitReply(control: &Arc<Control>, me: &Found, id: &str, wake: bool, tim
     let _waiting = book
         .waiting(&me.peer.key, &letter.to.key)
         .ok_or("对方也在等你的回复，这样会一直等下去。先结束这一轮，收到回复时会叫醒你")?;
+    let turn = me.turn();
     let mut changes = book.watch();
     let ended = async {
         loop {
@@ -527,6 +529,10 @@ async fn waitReply(control: &Arc<Control>, me: &Found, id: &str, wake: bool, tim
     };
     let letter = ended.ok_or_else(missing)?;
     let mut out = progress(&letter);
+    // 内核可能先答复了「还没有完成」，模型随后结束了这一轮：这次等待没人看了，不取走，留着叫醒它。
+    if letter.body.reply.is_some() && me.turn() != turn {
+        return Ok(out);
+    }
     if let Some(reply) = &letter.body.reply {
         book.take(id);
         if reply.tainted {

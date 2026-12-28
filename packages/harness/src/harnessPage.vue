@@ -908,7 +908,7 @@ import harnessInspectorPanel, { type HarnessInspectorTab } from "./rightInspecto
 import accountQuotaPopover from "./quota/accountQuotaPopover.vue";
 import conversationLinks from "./rows/conversationLinks.vue";
 import selectionQuoteMenu from "./rows/selectionQuoteMenu.vue";
-import { sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
+import { checkingDirectories, sessionLinksKey, stepSessionKey, useSessionLinks } from "./sessions/sessionLinks";
 import gitBranchPicker from "./rightInspector/gitBranchPicker.vue";
 import type { GitSummary } from "./rightInspector/gitDiffInspector.vue";
 import { fetchGitStatus, isAbortError } from "./gitApi";
@@ -1746,6 +1746,7 @@ function findRunningCheckoutKernels(targetDir: string): string[] {
       kernels.push(acpVendorLabels[store.vendor]);
     }
   }
+  if (checkingDirectories().some(matchesScope)) kernels.push("工作流的检查命令");
   return kernels;
 }
 

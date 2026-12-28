@@ -50,6 +50,7 @@ const modelChars: usize = 40;
 
 const working: &str = "正在忙";
 pub(super) const leftover: &str = "还有后台任务在跑";
+const drafted: &str = "的输入框里有还没发出的内容";
 const reclaimed: &str = "主人收回了终端";
 pub(super) const missing: &str = "找不到这个会话";
 pub(super) const closedTerminal: &str = "对方的终端已经结束，请主人先在左栏续接这个会话";
@@ -154,13 +155,8 @@ async fn terminal(hub: &Arc<RemoteHub>, session: CcSession, (directory, project)
         host: Some(hub.hostAlias(&session.hostId).await),
         alias: Some(alias),
     };
-    let view = match &session.terminalId {
-        Some(id) => {
-            let mut terminals = hub.listTerminals().await.terminals.into_iter();
-            terminals.find(|term| &term.terminalId == id && term.status != TerminalStatus::Ended)
-        }
-        None => None,
-    };
+    // 终端里已经换成别的 CLI 或别的会话时，按没有终端处理：消息、停止都不能打进那个程序。
+    let view = hub.ccTerminal(&session);
     let station = Station::Terminal { hub: hub.clone(), session: Box::new(session), terminal: view.map(Box::new) };
     Some(Found { peer, station, run: None })
 }
@@ -482,6 +478,14 @@ impl Found {
         }
     }
 
+    /// 本机会话正在跑的是哪一轮；没有在跑时为空。
+    pub fn turn(&self) -> Option<i64> {
+        match &self.station {
+            Station::Kernel { hub, id, .. } => hub.turnStarted(id),
+            Station::Terminal { .. } => None,
+        }
+    }
+
     /// 等到它空闲。终端结束、会话移除也算等到。
     pub async fn settled(self) {
         loop {
@@ -587,8 +591,10 @@ impl Found {
                 (_, true) => Some(leftover),
                 _ => None,
             },
-            Station::Terminal { terminal, .. } => match terminal.as_ref()?.agent.state {
-                AgentState::Idle | AgentState::Ended => None,
+            Station::Terminal { hub, terminal, .. } => match terminal.as_ref()?.agent.state {
+                // 先只看屏幕：等接管了再发现有草稿，会每秒把主人的画面拉回底部一次。
+                AgentState::Idle => hub.promptDrafted(&terminal.as_ref()?.terminalId).then_some(drafted),
+                AgentState::Ended => None,
                 AgentState::AwaitingHuman => Some("在等主人回答"),
                 AgentState::Working => Some(working),
                 AgentState::Starting | AgentState::Unknown => Some("的终端还没就绪"),
@@ -821,7 +827,7 @@ async fn toTerminal(
     let action = SendAction { message: Some(text), ..Default::default() };
     let sent = hub.agentSend(terminalId, run, vec![action], grant).await.map_err(|error| match error.code {
         Some("AGENT_BUSY" | "CONTROL_BUSY" | "DIALOG_CHANGED") => Undelivered::Later(working),
-        Some("PROMPT_NOT_EMPTY") => Undelivered::Later("的输入框里有还没发出的内容"),
+        Some("PROMPT_NOT_EMPTY") => Undelivered::Later(drafted),
         Some("CONTROL_REQUIRED") => Undelivered::Failed(reclaimed.to_owned()),
         _ => Undelivered::Failed(error.message),
     })?;

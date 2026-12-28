@@ -503,10 +503,16 @@ impl Book {
         };
         letter.status = Status::Running;
         letter.reason = None;
-        let (key, round, keys, flow) = (letter.to.key.clone(), letter.body.round, keysOf(letter), letter.flow.is_some());
-        // 工作流的轮数另外数。轮数没往上走，说明是主人另外引起的一串来往：它再往外发的也重新数。
-        if !flow && inner.rounds.insert(key.clone(), round).is_some_and(|before| round <= before) {
-            inner.sent.retain(|(from, _), _| *from != key);
+        let (key, round, keys) = (letter.to.key.clone(), letter.body.round, keysOf(letter));
+        // 工作流的轮数另外数。
+        if letter.flow.is_none() {
+            // 第 1 轮的消息只有主人刚说过话的会话才发得出，是另外引起的一串来往：它再往外发的重新数。
+            // 不能按轮数有没有往上走判断：同时和几个会话来往时，回复的轮数本来就会重复，会一直清零、停不下来。
+            let fresh = letter.kind == Kind::Message && round <= 1;
+            inner.rounds.insert(key.clone(), round);
+            if fresh {
+                inner.sent.retain(|(from, _), _| *from != key);
+            }
         }
         self.changed(keys, inner.stored.letters.iter().find(|letter| letter.id == id));
         true

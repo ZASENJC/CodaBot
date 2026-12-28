@@ -71,8 +71,8 @@ fn ended(data: &[u8]) -> Option<(usize, i32)> {
     Some((at, code.parse().ok()?))
 }
 
-/// `home` 是会话启动时的目录，`now` 是它最近所在的目录：在同一个工作树里就用前者（它可能只是进了子目录），
-/// 换了工作树则用那边的根目录。
+/// `home` 是会话启动时的目录，`now` 是它最近所在的目录：一般用前者（它可能只是进了子目录），
+/// 换到同一个仓库的另一个工作树时用那边的根目录。进了子模块或嵌套的别的仓库不算换。
 ///
 /// 命令经登录且交互式的 shell 启动，才有和 CLI 里一样的 `PATH`（同 `usage.rs`）。标准输入关闭即表示不要了：
 /// 后台那一段把命令引出的整棵进程树停掉，2 秒后还在的强制结束。`ps` 只用 BusyBox 与 macOS 也有的写法。
@@ -82,8 +82,10 @@ fn checkScript(home: &str, now: &str, command: &str) -> String {
         r#"D={home}
 W={now}
 top() {{ git -C "$1" rev-parse --show-toplevel 2>/dev/null; }}
+repo() {{ (cd -- "$1" && G=$(git rev-parse --git-common-dir) && cd -- "$G" && pwd -P) 2>/dev/null; }}
 T=$(top "$W")
-[ "$T" = "$(top "$D")" ] || D=${{T:-$W}}
+R=$(repo "$W")
+[ -n "$T" ] && [ -n "$R" ] && [ "$T" != "$(top "$D")" ] && [ "$R" = "$(repo "$D")" ] && D=$T
 cd -- "$D" || exit 126
 export CODA_CHECK_DIR="$PWD" CODA_CHECK={inner}
 exec 3<&0

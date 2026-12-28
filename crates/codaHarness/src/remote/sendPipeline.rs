@@ -139,6 +139,11 @@ impl RemoteHub {
         Ok(SendPlan { terminal: self.terminalSummary(terminalId).await?, needsBorrow: !holds, dialog })
     }
 
+    /// 输入框里有没有还没发出的内容。只看屏幕，不接管也不写入；认不出输入框时算没有。
+    pub fn promptDrafted(&self, terminalId: &str) -> bool {
+        self.terminals.find(terminalId).and_then(|term| freshObs(&term).prompt).is_some_and(|prompt| !prompt.empty)
+    }
+
     /// `vpsTerminalSend`：按 §5.4 流水线执行动作；真人中途收回时返回 `reclaimed: true` 与已执行数。
     pub async fn agentSend(&self, terminalId: &str, runId: &str, actions: Vec<SendAction>, grant: SendGrant) -> Result<SendOutcome, RemoteError> {
         let acts = parseAll(&actions)?;

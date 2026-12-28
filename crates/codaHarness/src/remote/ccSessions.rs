@@ -2,7 +2,7 @@
 //! （会话 id、主机、远端目录、受管 tmux 会话名、标题、所属工程），不存会话内容。
 //! 新建 = 在远端开受管 tmux 终端运行原版 CC TUI（`--session-id`，不用 `claude -p`）；Coda 重启后终端按 tmux 会话名接回并认领。
 
-use super::api::{Adapter, CloseMode, Launch, OpenTerminal, OpenedBy, Persistence, TerminalStatus};
+use super::api::{Adapter, CloseMode, Launch, OpenTerminal, OpenedBy, Persistence, TerminalStatus, TerminalView};
 use super::convApi::{
     CcAttach, CcCreate, CcHistory, CcHistoryBatch, CcHistoryBatchGroup, CcHistoryBatchRequest,
     CcHistoryItem, CcPatch, CcSession, CcSessionList,
@@ -973,6 +973,12 @@ impl RemoteHub {
         let mut sessions = self.ccIndex.cached()?.clone();
         self.claimTerminals(&mut sessions);
         Ok(CcSessionList { sessions })
+    }
+
+    /// 会话现在开着的终端。终端结束了，或里面换成了别的 CLI、别的会话（索引还没跟上）时没有。
+    pub fn ccTerminal(&self, session: &CcSession) -> Option<TerminalView> {
+        let term = self.terminals.find(session.terminalId.as_deref()?)?;
+        (term.status() != TerminalStatus::Ended && showsSession(&term, session)).then(|| term.view())
     }
 
     /// 按受管 tmux 会话名反查索引里的 CC 会话（Coda 重启自动接回时直接透传已知 `sessionId` 与 `cwd`，省去 4 轮进程探测）。
