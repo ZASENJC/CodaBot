@@ -31,7 +31,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -1025,8 +1025,33 @@ struct OpenBlock {
     text: String,
 }
 
+// Grok 按 Responses 类型逐帧解码。同一次响应的创建时间固定，事件序号从零递增。
+struct ResponseStream {
+    createdAt: u64,
+    sequence: u64,
+}
+
+impl ResponseStream {
+    fn new() -> Self {
+        Self {
+            createdAt: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs(),
+            sequence: 0,
+        }
+    }
+
+    fn event(&mut self, mut payload: Value) -> Value {
+        payload["sequence_number"] = json!(self.sequence);
+        self.sequence += 1;
+        if let Some(response) = payload.get_mut("response") {
+            response["created_at"] = json!(self.createdAt);
+        }
+        payload
+    }
+}
+
 struct SseWriter {
     tx: mpsc::UnboundedSender<StreamItem>,
+    stream: ResponseStream,
     responseId: String,
     modelName: String,
     customTools: HashSet<String>,
@@ -1046,6 +1071,7 @@ impl SseWriter {
     ) -> Self {
         Self {
             tx,
+            stream: ResponseStream::new(),
             responseId: format!("resp_{}", Uuid::new_v4().simple()),
             modelName,
             customTools,
@@ -1062,7 +1088,7 @@ impl SseWriter {
         frame.extend_from_slice(b"event: ");
         frame.extend_from_slice(event.as_bytes());
         frame.extend_from_slice(b"\ndata: ");
-        serde_json::to_writer(&mut frame, &payload)?;
+        serde_json::to_writer(&mut frame, &self.stream.event(payload))?;
         frame.extend_from_slice(b"\n\n");
         self.tx
             .send(StreamItem::Frame(Bytes::from(frame)))
@@ -1501,10 +1527,11 @@ fn refusal(model: &str, failure: &Failure) -> Bytes {
         "model": model,
         "output": []
     });
-    let created = json!({ "type": "response.created", "response": response });
+    let mut stream = ResponseStream::new();
+    let created = stream.event(json!({ "type": "response.created", "response": response }));
     response["status"] = json!("failed");
     response["error"] = json!({ "code": code, "message": failure.message });
-    let failed = json!({ "type": "response.failed", "response": response });
+    let failed = stream.event(json!({ "type": "response.failed", "response": response }));
     Bytes::from(format!("event: response.created\ndata: {created}\n\nevent: response.failed\ndata: {failed}\n\n"))
 }
 
