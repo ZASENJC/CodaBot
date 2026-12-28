@@ -19,7 +19,7 @@ use crate::{
     tools::RunTarget,
     turn::TurnSignals,
 };
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path, sync::Arc};
 use tokio::sync::mpsc;
@@ -204,8 +204,7 @@ impl DesktopHost {
         let cwd = workspace.directory.as_path();
         let prompt = args["prompt"].as_str().map(str::trim).filter(|s| !s.is_empty())
             .context("prompt 不能为空")?.to_owned();
-        let modelId = args["modelId"].as_str().filter(|s| !s.is_empty())
-            .context("modelId 不能为空")?;
+        let requested = args["modelId"].as_str().filter(|s| !s.is_empty());
         let sessionFile = args["sessionFile"].as_str();
         let thinkingLevel = args["thinkingLevel"].as_str();
         if let Some(file) = sessionFile {
@@ -218,10 +217,19 @@ impl DesktopHost {
         let file = sessionFile
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{}.jsonl", Uuid::new_v4()));
-        let history = if sessionFile.is_some() {
-            dir.take(&file, Selection::Last)?
-        } else {
-            dir.create(&file, None, &[])?
+        let resumed = match sessionFile {
+            Some(_) => Some(dir.take(&file, Selection::Last)?),
+            None => None,
+        };
+        // 没指定模型时，接着聊的用这段对话上次的，新对话用主人在 Coda 里上次选的。
+        let last = resumed.as_ref().filter(|_| requested.is_none()).and_then(|history| history.work().ok()?.lastSelection(history.leaf()).ok()?.0);
+        let modelId = match requested.map(str::to_owned).or(last) {
+            Some(id) => id,
+            None => self.fallbackMcpModel().await.context("请提供 modelId，或先在 Coda 里选一个模型")?,
+        };
+        let history = match resumed {
+            Some(history) => history,
+            None => dir.create(&file, None, &[])?,
         };
         let exec = Execution::new(self.clone(), cwd.to_path_buf(), file.clone());
         *exec.mcpCanvas.lock() = self.buildMcpCanvas(
@@ -239,7 +247,7 @@ impl DesktopHost {
             signals,
             history,
             tx,
-            DriveOptions::prompt(modelId, thinkingLevel, &prompt),
+            DriveOptions::prompt(&modelId, thinkingLevel, &prompt),
         );
         tokio::pin!(future);
         let outcome = loop {
@@ -288,14 +296,9 @@ impl DesktopHost {
         let needsLocalModel = tasks
             .iter()
             .any(|t| t["team"].as_str().is_none_or(|n| !remoteSet.contains(n)));
-        let modelId = args["modelId"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .or_else(|| self.fallbackMcpModel());
-        let resolvedModelId = match modelId {
-            Some(id) => id,
-            None if needsLocalModel => bail!("请提供 modelId 指定本地团队使用的文本模型"),
+        let resolvedModelId = match args["modelId"].as_str().filter(|s| !s.is_empty()) {
+            Some(id) => id.to_owned(),
+            None if needsLocalModel => self.fallbackMcpModel().await.context("请提供 modelId 指定本地团队使用的文本模型")?,
             None => String::new(),
         };
         let thinking = args["thinkingLevel"].as_str().map(str::to_owned);
@@ -356,14 +359,19 @@ impl DesktopHost {
         out
     }
 
-    fn fallbackMcpModel(&self) -> Option<String> {
-        let conf = self.settings().ok()?;
-        let preferred = conf
-            .pointer("/settings/agent/defaultModelId")
-            .or_else(|| conf.pointer("/settings/defaultModelId"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty());
-        preferred.map(str::to_owned)
+    /// 外部 Agent 没指定模型时先用设置里的默认模型，没有就用主人在 Coda 里上次选的。
+    async fn fallbackMcpModel(&self) -> Option<String> {
+        let preferred = self.settings().ok().and_then(|conf| {
+            conf.pointer("/settings/agent/defaultModelId")
+                .or_else(|| conf.pointer("/settings/defaultModelId"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        });
+        match preferred {
+            Some(id) => Some(id),
+            None => self.defaultBotModelId().await.ok(),
+        }
     }
 
     /// 供原生 `/a2a/:name` 服务端启动一次内存团队运行实例（支持 `inputRequired` 续跑）。

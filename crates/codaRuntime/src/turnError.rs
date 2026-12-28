@@ -325,6 +325,15 @@ pub(crate) fn turnError(error: impl Into<anyhow::Error>) -> TurnError {
     }
 }
 
+/// 给人看的错误说明：内核错误本身只有英文代号，换成对应的中文，其余照原文。
+pub(crate) fn plainText(error: anyhow::Error) -> String {
+    if error.downcast_ref::<KernelError>().is_some() {
+        turnError(error).message
+    } else {
+        error.to_string()
+    }
+}
+
 pub fn historyError(err: KernelError) -> TurnError {
     let (status, message) = match err.0 {
         "ENOENT" => (404, "会话不存在"),

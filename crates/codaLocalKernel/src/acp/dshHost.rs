@@ -135,4 +135,6 @@ pub trait DshModelHost: Send + Sync {
     ) -> BoxFuture<'_, Result<Value, String>>;
     /// 要求重算目录（打开模型弹层、页面聚焦、发提示词前）；有变化才推送。
     fn refreshCatalog(&self, ticketId: &str);
+    /// 会话记着的模型编号现在对应目录里的哪一条；不在目录里时为空。
+    fn currentModel(&self, ticketId: &str, route: &str, modelId: &str) -> Option<String>;
 }

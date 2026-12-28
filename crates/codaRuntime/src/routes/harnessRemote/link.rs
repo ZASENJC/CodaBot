@@ -149,7 +149,7 @@ fn openError(error: anyhow::Error) -> String {
     match error.downcast_ref::<ModelError>() {
         Some(ModelError::Denied) => "判断模型未开放或无权使用，请在设置里重新选择".to_owned(),
         Some(ModelError::Invalid) => "判断模型标识无效，请在设置里重新选择".to_owned(),
-        _ => format!("判断模型暂时不可用：{error}"),
+        _ => format!("判断模型暂时不可用：{}", crate::turnError::plainText(error)),
     }
 }
 

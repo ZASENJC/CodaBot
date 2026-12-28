@@ -84,8 +84,7 @@ import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import type { AgentConversation } from "@/components/agent/types";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
 import modelSelect from "@/components/modelSelect.vue";
-import { isModelOffline } from "@coda/contracts/modelCatalog";
-import { aiModelsReady, magpieDefaultModel, modelChoices, resolveModelChoice } from "@/stores/settings";
+import { isChoiceOffline, magpieDefaultModel, modelChoices, resolveModelChoice } from "@/stores/settings";
 import { botLastModel, botRequest, describeTimer, errorMessage, loadBots, type BotSchedule, type BotSummary, type BotTimer } from "./botState";
 
 const { bot } = defineProps<{ bot: BotSummary }>();
@@ -102,7 +101,7 @@ const activeSessionModelId = computed(() => {
 });
 const modelId = computed(() => activeSessionModelId.value
   || (botLastModel.value?.modelId ? resolveModelChoice(botLastModel.value.modelId, modelChoices.value)?.modelId : undefined)
-  || modelChoices.value[0]?.modelId);
+  || (sessionModel.value || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
 type Draft = { id?: string; title: string; prompt: string; modelId: string; enabled: boolean; kind: BotSchedule["kind"]; time: string; at: Date; minutes: number };
 const scheduleKindOptions: readonly SegmentedRadioOption<BotSchedule["kind"]>[] = [
   { value: "daily", label: "每天定时" },
@@ -110,7 +109,7 @@ const scheduleKindOptions: readonly SegmentedRadioOption<BotSchedule["kind"]>[] 
   { value: "interval", label: "持续监控" },
 ];
 const draft = ref<Draft>();
-const draftModelOffline = computed(() => aiModelsReady.value && isModelOffline(draft.value?.modelId ?? "", modelChoices.value));
+const draftModelOffline = computed(() => isChoiceOffline(draft.value?.modelId ?? ""));
 const saving = ref(false);
 const busyId = ref<string>();
 const canSave = computed(() => Boolean(draft.value?.title.trim() && draft.value.prompt.trim() && (Boolean(bot.members) || (draft.value.modelId && !draftModelOffline.value))) && !saving.value);

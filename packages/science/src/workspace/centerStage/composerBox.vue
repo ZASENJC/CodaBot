@@ -167,10 +167,10 @@
             v-else
             type="button"
             class="roundtableTriggerBtn"
-            :class="{ open: roundtableConfigOpen, warn: hasDuplicateRoundtableModels }"
+            :class="{ open: roundtableConfigOpen, warn: roundtableNotice }"
             :disabled="streaming"
             :aria-expanded="roundtableConfigOpen"
-            :title="hasDuplicateRoundtableModels ? '存在重复模型，点击展开调整圆桌席位' : '展开或收起圆桌席位配置'"
+            :title="roundtableNotice || '展开或收起圆桌席位配置'"
             @click="roundtableConfigOpen = !roundtableConfigOpen">
             <span class="triggerDots" aria-hidden="true">
               <span
@@ -181,7 +181,7 @@
             </span>
             <span class="triggerLabel">{{ roundtablePresetLabel }}</span>
             <span class="triggerCount tabularNums">{{ roundtableTriggerSummary }}</span>
-            <icon-alert-triangle v-if="hasDuplicateRoundtableModels" :size="12" class="triggerWarnIcon" aria-hidden="true" />
+            <icon-alert-triangle v-if="roundtableNotice" :size="12" class="triggerWarnIcon" aria-hidden="true" />
             <icon-chevron-down :size="13" class="triggerChevron" :class="{ open: roundtableConfigOpen }" aria-hidden="true" />
           </button>
 
@@ -222,6 +222,7 @@
             size="small"
             compactTouch
             :disabled="!canSend"
+            :title="mode === 'roundtable' && !streaming ? roundtableBlock || undefined : undefined"
             @click="submit">
             <icon-arrow-up :size="14" aria-hidden="true" />
             <span>{{ streaming ? "插话" : detectedTargetSeat ? "续答" : mode === "roundtable" ? "发起圆桌" : "发送" }}</span>
@@ -234,7 +235,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from "vue";
-import { createModelNamer } from "@coda/contracts/modelCatalog";
+import { createModelNamer, isModelOffline } from "@coda/contracts/modelCatalog";
 import {
   IconAlertTriangle,
   IconArrowUp,
@@ -259,6 +260,7 @@ import {
 } from "../../quote";
 import { useScienceHost, type ScienceModelOption } from "../../host";
 import {
+  hasRepeatedModels,
   loadCustomRoundtablePresets,
   loadLastRoundtablePresetId,
   pickDistinctModelsForPreset,
@@ -437,9 +439,27 @@ const roundtableConfigOpen = ref(true);
 const roundtablePresetId = ref(initialPreset.id);
 const roundtablePresetLabel = ref(initialPreset.label);
 const roundtablePresetSignature = ref(initialPreset.signature);
-const hasDuplicateRoundtableModels = computed(() => {
-  const chosen = roundtableSeats.value.map(s => s.modelId).filter(Boolean);
-  return chosen.length > 1 && new Set(chosen).size < chosen.length;
+// 圆桌要用的模型：各席位，加上要综合时的主持。
+const roundtableModelIds = computed(() => [
+  ...roundtableSeats.value.map(seat => seat.modelId),
+  ...(enableSynthesis.value ? [roundtableModerator.value.modelId] : []),
+]);
+/** 模型用不了的那一席，都能用时为空。 */
+const brokenSeat = computed(() => {
+  const gone = (modelId: string) => availableModels.value.length > 0 && isModelOffline(modelId, availableModels.value);
+  const seat = roundtableSeats.value.find(item => gone(item.modelId));
+  if (seat) return seat.roleName.trim() || "未命名席位";
+  return enableSynthesis.value && gone(roundtableModerator.value.modelId) ? "主持" : "";
+});
+/** 圆桌现在为什么不能发起，能发起时为空。 */
+const roundtableBlock = computed(() => {
+  if (roundtableSeats.value.length < 2) return "请先配置至少 2 个圆桌席位";
+  if (!roundtableModelIds.value.every(Boolean)) return "请先给席位和主持选好模型";
+  return brokenSeat.value ? `「${brokenSeat.value}」的模型用不了，重选后才能发起圆桌` : "";
+});
+const roundtableNotice = computed(() => {
+  if (brokenSeat.value) return roundtableBlock.value;
+  return hasRepeatedModels(roundtableSeats.value.map(seat => seat.modelId), availableModels.value) ? "存在重复模型，点击展开调整圆桌席位" : "";
 });
 const roundtableTriggerSummary = computed(() => {
   const parts: string[] = [`${roundtableSeats.value.length}席`];
@@ -469,10 +489,13 @@ function wakeKernel() {
   if (mode.value === "single") void props.chat.open();
 }
 
+// 目录比页面晚到时，先前配出来的席位只有默认模型，到了再按预设配一次。之后席位归用户，模型下线只提示，不整套重来。
+let presetSeeded = availableModels.value.length > 0;
 watch(
   [availableModels, defaultModelId, defaultThinkingLevel],
   ([models, defId, defThinking]) => {
-    if (models.length && roundtableSeats.value.every(s => !s.modelId || !models.some(m => m.id === s.modelId))) {
+    if (!presetSeeded && models.length) {
+      presetSeeded = true;
       const nextPreset = resolveDefaultRoundtablePreset(
         models,
         defId,
@@ -542,16 +565,13 @@ const inputPlaceholder = computed(() => {
   if (props.canSteer) return "输入追加条件（全局插话），或 @席位名 定向插话… (Enter 发送)";
   if (props.streaming) return "可以先写好下一条，这轮结束后发送";
   if (mode.value === "roundtable") {
+    if (brokenSeat.value) return roundtableBlock.value;
     return "输入研究问题发起 2–4 席位异构圆桌；收束后可输入 @席位名 定向追问… (Enter 发送，Shift+Enter 换行)";
   }
   return "输入学术问题、文献研读或绘图分析需求… (Enter 发送，Shift+Enter 换行)";
 });
 
-const roundtableReady = computed(() =>
-  roundtableSeats.value.length >= 2
-  && roundtableSeats.value.every(s => Boolean(s.modelId))
-  && (!enableSynthesis.value || Boolean(roundtableModerator.value.modelId)),
-);
+const roundtableReady = computed(() => !roundtableBlock.value);
 
 // 内核还没启动也能发，发送时会先把它打开。
 const singleReady = computed(() =>
@@ -732,7 +752,10 @@ function keepDraft() {
 }
 
 function submit() {
-  if (!canSend.value) return;
+  if (!canSend.value) {
+    if (draft.value.trim() && !props.streaming && mode.value === "roundtable") toast.warning(roundtableBlock.value);
+    return;
+  }
   const prompt = draft.value.trim();
   const quotes = attachedQuotes.value.map(item => ({
     ...item,
@@ -905,6 +928,7 @@ defineExpose({
   sendQuickQuote,
   sendQuickSingle,
   sendQuickRoundtable,
+  roundtableBlock: () => roundtableBlock.value,
 });
 </script>
 

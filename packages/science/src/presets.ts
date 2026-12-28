@@ -1,3 +1,4 @@
+import { splitModelId } from "@coda/contracts/customModel";
 import { resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { modelThinkingLevels, thinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { RoundtableOpeningMode, RoundtableWorkflowConfig } from "./api";
@@ -164,35 +165,58 @@ function scoreModelForTier(model: ScienceModelOption, tier: "flagship" | "critiq
   return (isReasoning ? 10 : 0) + (!isFast ? 4 : 0);
 }
 
+/** 同一个模型在几个分组或供应商里都有时算同一个：只换分组不会带来不同的意见。 */
+export function modelIdentity(modelId: string, models: readonly ScienceModelOption[]): string {
+  const model = resolveModelChoice(modelId, models);
+  return model?.upstreamModelId || splitModelId(model?.id ?? modelId).modelId;
+}
+
+export function hasRepeatedModels(modelIds: readonly string[], models: readonly ScienceModelOption[]): boolean {
+  const chosen = modelIds.filter(Boolean).map(id => modelIdentity(id, models));
+  return new Set(chosen).size < chosen.length;
+}
+
+/**
+ * 席位还能选谁：先给没用过的模型；不同的模型不够时，给没用过的条目（同一模型的别的分组或供应商）；都用完才重复。
+ * 宿主不收编号完全相同的席位。
+ */
+export function unusedModels(used: readonly string[], models: readonly ScienceModelOption[]): readonly ScienceModelOption[] {
+  const chosen = used.filter(Boolean);
+  const identities = new Set(chosen.map(id => modelIdentity(id, models)));
+  const fresh = models.filter(model => !identities.has(modelIdentity(model.id, models)));
+  if (fresh.length) return fresh;
+  const entries = new Set(chosen.map(id => resolveModelChoice(id, models)?.id ?? id));
+  const others = models.filter(model => !entries.has(model.id));
+  return others.length ? others : models;
+}
+
 export function pickDistinctModelsForPreset(
   preset: RoundtablePreset,
   models: readonly ScienceModelOption[],
   defaultModelId?: string,
   defaultThinking?: string,
 ) {
-  const used = new Set<string>();
+  const used: string[] = [];
   const usedVendors = new Set<string>();
 
   const pickModel = (tier: "flagship" | "critique" | "fast", preferDefault = false): ScienceModelOption | undefined => {
     if (!models.length) return undefined;
     if (preferDefault && defaultModelId) {
-      const found = models.find(item => item.id === defaultModelId && !used.has(item.id));
+      const found = unusedModels(used, models).find(item => item.id === defaultModelId);
       if (found) {
-        used.add(found.id);
+        used.push(found.id);
         if (found.vendor) usedVendors.add(found.vendor);
         return found;
       }
     }
-    const candidates = models.filter(item => !used.has(item.id));
-    const pool = candidates.length ? candidates : models;
-    const ranked = [...pool].sort((a, b) => {
+    const ranked = [...unusedModels(used, models)].sort((a, b) => {
       const vendorBonusA = a.vendor && !usedVendors.has(a.vendor) ? 6 : 0;
       const vendorBonusB = b.vendor && !usedVendors.has(b.vendor) ? 6 : 0;
       return (scoreModelForTier(b, tier) + vendorBonusB) - (scoreModelForTier(a, tier) + vendorBonusA);
     });
     const picked = ranked[0];
     if (picked) {
-      used.add(picked.id);
+      used.push(picked.id);
       if (picked.vendor) usedVendors.add(picked.vendor);
     }
     return picked;
@@ -209,9 +233,7 @@ export function pickDistinctModelsForPreset(
   });
 
   // 主持席位优先复用可用列表的首选旗舰/快速模型（主持允许与席位同模型或异构，这里尽量独立或回退）。
-  const moderatorPool = models.filter(item => !seats.some(seat => seat.modelId === item.id));
-  const moderatorModel = (moderatorPool.length ? moderatorPool : models)
-    .slice()
+  const moderatorModel = [...unusedModels(used, models)]
     .sort((a, b) => scoreModelForTier(b, preset.moderator.tier) - scoreModelForTier(a, preset.moderator.tier))[0];
 
   return {
@@ -226,7 +248,7 @@ export function pickDistinctModelsForPreset(
     maxIterations: defaultRoundtableWorkflow.maxIterations,
     stopOnConsensus: defaultRoundtableWorkflow.stopOnConsensus,
     workflowInstructions: "",
-    hasDuplicateModels: new Set(seats.map(s => s.modelId).filter(Boolean)).size < seats.filter(s => s.modelId).length,
+    hasDuplicateModels: hasRepeatedModels(seats.map(seat => seat.modelId), models),
   };
 }
 
@@ -676,17 +698,15 @@ export function resolveCustomRoundtablePreset(
   defaultThinking?: string,
 ) {
   let hasFallbackModels = false;
-  const used = new Set<string>();
-  const pickFallback = () =>
-    models.find(m => !used.has(m.id)) ??
-    (defaultModelId ? models.find(m => m.id === defaultModelId) : undefined) ??
-    models[0];
+  // 先占住还能用的，替补时才不会和后面的席位撞上。
+  const exacts = preset.seats.map(saved => resolveModelChoice(saved.modelId, models));
+  const used = exacts.flatMap(model => (model ? [model.id] : []));
 
   const seats = preset.seats.map((saved, idx) => {
-    const exact = resolveModelChoice(saved.modelId, models);
-    const chosen = exact ?? pickFallback();
+    const exact = exacts[idx];
+    const chosen = exact ?? unusedModels(used, models)[0];
     if (!exact && models.length) hasFallbackModels = true;
-    if (chosen) used.add(chosen.id);
+    if (!exact && chosen) used.push(chosen.id);
     return {
       seatId: `seat-${idx + 1}`,
       roleName: saved.roleName.trim() || `席位${idx + 1}`,
@@ -712,7 +732,7 @@ export function resolveCustomRoundtablePreset(
     maxIterations: workflow.maxIterations,
     stopOnConsensus: workflow.stopOnConsensus,
     workflowInstructions: workflow.workflowInstructions ?? "",
-    hasDuplicateModels: new Set(seats.map(s => s.modelId).filter(Boolean)).size < seats.filter(s => s.modelId).length,
+    hasDuplicateModels: hasRepeatedModels(seats.map(seat => seat.modelId), models),
     hasFallbackModels,
   };
 }

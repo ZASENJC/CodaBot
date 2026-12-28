@@ -11,7 +11,7 @@
         <div class="directoryField"><textInput v-model="directory" dir="ltr" placeholder="选择允许团队操作的工作区" :disabled="loading || saving" /><workspacePicker v-model="directory" :disabled="loading || saving" /></div>
       </formField>
       <formField label="文本模型">
-        <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" :active="visible" :disabled="loading || saving" />
+        <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" keep :active="visible" :disabled="loading || saving" />
       </formField>
       <formField v-if="url" label="服务地址"><textInput :modelValue="url" dir="ltr" readonly :disabled="loading || saving" /></formField>
       <formField v-if="token" label="访问令牌">
@@ -104,10 +104,12 @@ async function submit(rotateToken = false) {
   else saving.value = true;
   error.value = "";
   try {
-    const model = resolveModelChoice(readNodeModelId(selectedModel.value), modelChoices.value);
-    if (enabled.value && !model) throw new Error("请选择可用的文本模型");
+    const picked = readNodeModelId(selectedModel.value);
+    const model = resolveModelChoice(picked, modelChoices.value);
+    // 只换令牌时不因模型用不了拦住。
+    if (enabled.value && !rotateToken && !model) throw new Error("请选择可用的文本模型");
     const { data } = await axios.put("/api/agents/a2a/save", {
-      enabled: enabled.value, directory: directory.value.trim(), modelId: model?.modelId ?? "",
+      enabled: enabled.value, directory: directory.value.trim(), modelId: model?.modelId ?? picked,
       ...(thinkingLevel.value ? { thinkingLevel: thinkingLevel.value } : {}),
       ...(rotateToken ? { rotateToken: true } : {}),
     }, { headers });

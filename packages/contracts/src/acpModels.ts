@@ -196,6 +196,17 @@ export function createChoiceNamer({ options }: Pick<AcpConfigOption, "options">)
 }
 export const choiceName = (option: Pick<AcpConfigOption, "options">, value: string) => createChoiceNamer(option)(value);
 
+/** 记住的选项值对回列表里现在的那一项：用户在站点换了默认分组后，同一条模型的编号会变，按模型和分组找。 */
+export function findModelChoice({ options }: Pick<AcpConfigOption, "options">, value: string): AcpConfigChoice | undefined {
+  const exact = options.find(choice => choice.value === value);
+  const saved = parseModelValue(value);
+  if (exact || saved?.route !== "coda") return exact;
+  const { modelId, group } = splitModelId(saved.model);
+  if (modelId === saved.model) return undefined;
+  const primary = options.find(choice => choice.group === "coda" && parseModelValue(choice.value)?.model === modelId);
+  return primary && (!group || choiceGroup(primary) === group) ? primary : undefined;
+}
+
 /** 有没有能选的模型：自带分区的模型，或可用 Coda 分区里不算「已不在目录」的模型（只因当前所选被塞进来的不算）。 */
 export function hasUsableModel(sections: readonly ModelSection[]): boolean {
   return sections.some(section => !section.block && section.rows.some(row => !row.stale && !row.unverified));

@@ -603,6 +603,7 @@ import {
   IconTable,
   IconTrash,
 } from "@tabler/icons-vue";
+import { offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { useHost } from "../host";
 import collabModal from "./collabModal.vue";
 import {
@@ -1298,9 +1299,9 @@ async function submitExportXlsx() {
 
 async function generateAiReport() {
   if (!activeSurvey.value || aiBusy.value) return;
-  const model = modelChoices.value.find(m => m.modelId === selectedModelId.value) ?? modelChoices.value[0];
+  const model = resolveModelChoice(selectedModelId.value, modelChoices.value);
   if (!model) {
-    toast.warning("请先在设置中配置可用 AI 模型");
+    toast.warning(modelChoices.value.length ? offlineModelHint : "请先在设置中配置可用 AI 模型");
     return;
   }
   aiBusy.value = true;

@@ -520,6 +520,7 @@ import {
   type ThreePassSeatConfig,
 } from "../../api";
 import { useScienceHost } from "../../host";
+import { unusedModels } from "../../presets";
 
 const {
   availableModels,
@@ -671,9 +672,9 @@ function updateSeatModel(index: number, id: string) {
 function seedDefaultSeatsIfEmpty() {
   const models = availableModels.value;
   if (!models.length) return;
-  threePassSeats.value.forEach((seat, idx) => {
+  threePassSeats.value.forEach(seat => {
     if (!seat.modelId) {
-      const pick = models[idx % models.length] ?? models[0]!;
+      const pick = unusedModels(threePassSeats.value.map(item => item.modelId), models)[0]!;
       seat.modelId = pick.id;
       seat.customProviderId = pick.customProviderId;
     }

@@ -203,7 +203,7 @@ const intro = computed<AgentIntro | undefined>(() => {
     : introDirty.value ? undefined : bot.intro;
   return isMobile && bot.isDefault && value ? { ...value, suggestions: [] } : value;
 });
-// ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的，都没有时取第一个可用模型；以后可改为跟随输入框的选择。
+// ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的；从没选过才取第一个可用模型，选过的用不了时不替主人换。以后可改为跟随输入框的选择。
 const activeSessionModelId = computed(() => {
   const id = session.value?.modelId;
   if (!id) return undefined;
@@ -214,7 +214,7 @@ const activeSessionModelId = computed(() => {
 });
 const modelId = computed(() => activeSessionModelId.value
   || (botLastModel.value?.modelId ? resolveModelChoice(botLastModel.value.modelId, modelChoices.value)?.modelId : undefined)
-  || modelChoices.value[0]?.modelId);
+  || (session.value?.modelId || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
 let seenModified = bot.modified;
 let refreshing = false;
 

@@ -479,6 +479,11 @@ pub fn buildConfigOptions(
     currentEffortValue: &str,
     currentPreset: &str,
 ) -> Vec<AcpConfigOption> {
+    // 会话记着的是旧编号时，选中现在的那一条。
+    let shown = decodeModelValue(currentModelValue)
+        .and_then(|(route, id)| codaCatalog.find(&route, &id))
+        .map(|model| encodeModelValue(&model.route, &model.id));
+    let currentModelValue = shown.as_deref().unwrap_or(currentModelValue);
     let mut modelChoices = Vec::new();
     let mut seenValues = HashSet::new();
 
@@ -605,11 +610,7 @@ pub fn effortChoicesForModel(
         return Vec::new();
     };
     if isCodaRoute(&route) {
-        if let Some(m) = codaCatalog
-            .models
-            .iter()
-            .find(|m| m.route == route && m.id == modelId)
-        {
+        if let Some(m) = codaCatalog.find(&route, &modelId) {
             return m
                 .reasoningLevels
                 .iter()
@@ -650,11 +651,7 @@ pub fn defaultEffortForModel(
 ) -> Option<String> {
     let (route, modelId) = decodeModelValue(modelValue)?;
     if isCodaRoute(&route) {
-        return codaCatalog
-            .models
-            .iter()
-            .find(|m| m.route == route && m.id == modelId)
-            .and_then(|m| m.defaultReasoning.clone());
+        return codaCatalog.find(&route, &modelId).and_then(|m| m.defaultReasoning.clone());
     }
     nativeModels
         .iter()

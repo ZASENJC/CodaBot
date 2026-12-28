@@ -868,6 +868,7 @@ import {
   type WorkspacePickerHandle,
 } from "./host";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
+import { findModelOption, parseModelValue } from "@coda/contracts/acpModels";
 import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessKernelFamily } from "@coda/contracts/harnessKernels";
 import type { HarnessSyncStatus } from "@coda/contracts/harnessRemote";
@@ -1355,8 +1356,9 @@ const activeQuotaModel = computed(() => {
     return opt?.currentValue ?? "";
   }
   if (activeKernel.value === "acp:codex") {
-    const opt = codexStore.activeSession.value?.configOptions.find(item => item.category === "model" || item.id === "model");
-    return opt?.currentValue ?? "";
+    // 选项值是 JSON 编码的来源加模型 ID；用 Coda 模型时不占 ChatGPT 额度，按默认的一组显示。
+    const model = parseModelValue(findModelOption(codexStore.activeSession.value?.configOptions ?? [])?.currentValue ?? "");
+    return model?.route === "codex" ? model.model : "";
   }
   if (isRemoteTuiKernel(activeKernel.value)) {
     const conv = ccStore.activeConversation.value;

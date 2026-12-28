@@ -10,7 +10,7 @@ pub mod relayAgent;
 
 use crate::{
     credentials::{CredentialHandle, Vault, VaultError},
-    modelId::splitModelId,
+    modelId::{ModelEntry, resolveModelEntry},
     oidc::{Tenant, jwt},
 };
 use migration::{
@@ -4828,41 +4828,11 @@ pub fn resolveOnlineModelEntryId<'a>(
     modelIds: &'a [String],
     modelMetadata: &HashMap<String, serde_json::Value>,
 ) -> Option<&'a str> {
-    resolveModelEntry(requested, modelIds, String::as_str, |id| modelMetadata.get(id)).map(String::as_str)
-}
-
-/// 已保存的模型编号对回现在的条目（仅内存解析，不改写用户文件）：
-/// 1. 精确命中原条目 ID；
-/// 2. 若原 ID 为旧 `<模型>@<UUID>` 形态，按裸模型 ID 匹配新列表里的主条目（`isPrimary` 优先，其次裸模型 ID 条目）；
-/// 3. `<模型>@<分组>` 所在的分组成了主分组（主条目改用裸模型 ID，不再另列这一条），归到那条主条目。
-pub fn resolveModelEntry<'a, 'm, T>(
-    requested: &str,
-    entries: &'a [T],
-    idOf: impl Fn(&T) -> &str,
-    metaOf: impl Fn(&'a T) -> Option<&'m serde_json::Value>,
-) -> Option<&'a T> {
-    if let Some(exact) = entries.iter().find(|entry| idOf(entry) == requested) {
-        return Some(exact);
-    }
-    let (base, group) = splitModelId(requested);
-    if base == requested || requested.starts_with("custom:") {
-        return None;
-    }
-    if let Some(primary) = entries.iter().find(|entry| {
-        let Some(meta) = metaOf(entry) else {
-            return false;
-        };
-        let text = |key: &str| meta.get(key).and_then(serde_json::Value::as_str).map(str::trim);
-        meta.get("isPrimary").and_then(serde_json::Value::as_bool) == Some(true)
-            && (idOf(entry) == base || text("upstreamModelId") == Some(base))
-            && (group.is_none() || text("group") == group.as_deref())
-    }) {
-        return Some(primary);
-    }
-    if group.is_some() {
-        return None;
-    }
-    entries.iter().find(|entry| idOf(entry) == base && !base.contains('@'))
+    resolveModelEntry(requested, modelIds, |id| match modelMetadata.get(id) {
+        Some(meta) => ModelEntry::of(id, meta),
+        None => ModelEntry { id, ..ModelEntry::default() },
+    })
+    .map(String::as_str)
 }
 
 /// 模型所在分组的标题：Coda 账号用网关给的分类名，合作站点的分组键就是它的正式名称。规则同前端 `modelGroupTitle`。

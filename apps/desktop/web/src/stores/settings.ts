@@ -5,7 +5,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { invalidateNodeModels, type NodeModelPricing } from "@coda/nodes-scaffold/nodeAi";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@coda/contracts/canvasShortcuts";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { createModelNamer, groupModels } from "@coda/contracts/modelCatalog";
+import { createModelNamer, groupModels, isModelOffline } from "@coda/contracts/modelCatalog";
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@coda/contracts/nodeMenu";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { toast } from "@/components/ui/toast";
@@ -301,6 +301,18 @@ export const modelChoices = computed(() => availableModels.value.map(model => ({
 export const aiModelGroups = computed(() => groupModels(availableModels.value.map(model => ({ ...model, id: model.modelId }))));
 /** 选中后、消息旁这些离开分组标题的地方怎么写模型名。 */
 export const modelNamer = computed(() => createModelNamer(availableModels.value));
+
+/** 模型的来源这会儿不在：Magpie 没连上，或手机与接力页面看不到电脑上的自定义供应商。这不算下线。 */
+export function modelSourceAway(modelId: string): boolean {
+  const provider = parseCustomModelKey(modelId.trim())?.providerId;
+  if (!provider) return false;
+  if (provider === "magpie") return !availableModels.value.some(isMagpieCatalogModel);
+  return !canRetainCustomModels() || (hostCapabilities.remoteConnection && !availableModels.value.some(isCustomCatalogModel));
+}
+/** 所选模型是不是下线了：目录读完整了、来源也在，还是找不到它。 */
+export function isChoiceOffline(modelId: string): boolean {
+  return aiModelsReady.value && !modelSourceAway(modelId) && isModelOffline(modelId, modelChoices.value);
+}
 
 function applyAiModels(models: ResolvedAiModel[]) {
   availableModels.value = models;

@@ -3,7 +3,8 @@ use super::{CatalogDefaults, MagpieBridge, ModelAuthority, ModelProtocol, Tenant
 use axum::http::StatusCode;
 use coda_contracts::RunOptionsThinkingLevel;
 use coda_core::{
-    desktopAccount::{GatewayModelsResult, resolveModelEntry},
+    desktopAccount::GatewayModelsResult,
+    modelId::{ModelEntry, resolveModelEntry},
     offlineProviders::{OfflineModelType, OfflineProviderProtocol},
     storage::ScopedFiles,
 };
@@ -65,12 +66,7 @@ pub(crate) struct CatalogError {
 
 /// 在文本目录里找已保存的模型。换过默认分组的旧编号按共用规则对回现在的条目，不能只比编号。
 pub(crate) fn findTextModel<'a>(catalog: &'a [Value], requested: &str) -> Option<&'a Value> {
-    resolveModelEntry(
-        requested,
-        catalog,
-        |entry| entry["modelId"].as_str().unwrap_or_default(),
-        Some,
-    )
+    resolveModelEntry(requested, catalog, |item| ModelEntry::of(item["modelId"].as_str().unwrap_or_default(), item))
 }
 
 pub(crate) struct TextCatalog {

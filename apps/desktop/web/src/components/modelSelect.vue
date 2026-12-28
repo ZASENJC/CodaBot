@@ -53,7 +53,7 @@ import selectGroup from "@/components/ui/selectGroup.vue";
 import selectOption from "@/components/ui/selectOption.vue";
 import type { FloatingPlacement } from "@/lib/floating";
 import { filterAndRankModels, type SearchableModel } from "@/lib/modelSearch";
-import { aiModelsReady, ensureAiModelsLoaded, modelChoices, supportsVision, type ResolvedAiModel } from "@/stores/settings";
+import { aiModelsReady, ensureAiModelsLoaded, modelChoices, modelSourceAway, supportsVision, type ResolvedAiModel } from "@/stores/settings";
 import modelRow from "./modelRow.vue";
 
 type ModelItem = CatalogEntry & SearchableModel & Pick<ResolvedAiModel, "pricing">;
@@ -109,7 +109,8 @@ const ranked = computed(() => filterAndRankModels(groups.value, query.value));
 const nameOf = computed(() => createModelNamer(list.value));
 const name = computed(() => nameOf.value(modelId.value));
 const chosen = computed(() => name.value.model);
-const offline = computed(() => (props.models ? props.ready ?? props.models.length > 0 : aiModelsReady.value) && isModelOffline(modelId.value, list.value));
+const offline = computed(() => (props.models ? props.ready ?? props.models.length > 0 : aiModelsReady.value)
+  && !modelSourceAway(modelId.value) && isModelOffline(modelId.value, list.value));
 const labelText = computed(() => {
   if (open.value) return "搜索模型…";
   if (!modelId.value) return props.emptyLabel ?? props.placeholder;

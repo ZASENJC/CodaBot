@@ -69,7 +69,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import axios from "axios";
 import { IconArrowUp, IconMessageCircle, IconMovie, IconMusic, IconPhoto } from "@tabler/icons-vue";
-import type { CatalogEntry } from "@coda/contracts/modelCatalog";
+import { resolveModelChoice, type CatalogEntry } from "@coda/contracts/modelCatalog";
 import { resolveMusicVersionTier } from "@coda/music";
 import actionButton from "@/components/ui/actionButton.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
@@ -139,7 +139,11 @@ const modelChoices = computed<TextModel[]>(() => mode.value === "chat" ? textMod
   : mediaModels.value
     .filter(model => mode.value === "music" ? model.protocol === "newApiMusicAsync" && model.music?.operations.includes("generate") : model.type === mode.value)
     .map(model => mode.value === "music" ? { ...model, label: formatMusicModelLabel(model) } : model));
-watch(modelChoices, list => { if (!list.some(model => model.modelId === modelId.value)) modelId.value = list[0]?.modelId ?? ""; }, { immediate: true });
+// 换了用途才取第一个；同一用途里选过的模型不见了就留着，由用户重选。
+watch([mode, modelChoices], ([nextMode, list], [previousMode]) => {
+  const current = resolveModelChoice(modelId.value, list)?.modelId ?? (nextMode === previousMode ? modelId.value : "");
+  modelId.value = current || (list[0]?.modelId ?? "");
+}, { immediate: true });
 
 function failure(cause: unknown, fallback: string) {
   return axios.isAxiosError<{ message?: string }>(cause) ? cause.response?.data?.message || fallback : cause instanceof Error ? cause.message : fallback;

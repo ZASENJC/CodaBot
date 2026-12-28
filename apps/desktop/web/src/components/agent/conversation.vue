@@ -164,6 +164,7 @@ import { prepareCloudProject } from "@/lib/cloudClient";
 import { writeClipboardText } from "@/lib/clipboard";
 import anonymousData from "@/lib/anonymousData";
 import useConversationModel from "./conversation/useConversationModel";
+import { readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
 import useSessionGoal, { type GoalTurnRequest } from "./conversation/useSessionGoal";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { AgentAttachment, AgentConversation, AgentIntro, AgentMessage, AgentMessagePart, LiveSubAgent } from "./types";
@@ -285,7 +286,7 @@ let controller: AbortController | undefined;
 let stopRequested: "user" | "detach" | undefined;
 const appendControllers = new Set<AbortController>();
 let appendQueue = Promise.resolve();
-const { selectedModel, reasoningEffort, contextLimit, outputLimit, selectedModelChoice, contextWindow, modelSaving, saveModel }
+const { selectedModel, reasoningEffort, contextLimit, outputLimit, selectedModelChoice, modelNotice, contextWindow, modelSaving, saveModel }
   = useConversationModel(props, contextUsage, modelId => emit("modelSaved", modelId));
 function applyEvent(event: AgentEvent) {
   switch (event.type) {
@@ -496,7 +497,7 @@ const {
   remoteRunning,
   locked: computed(() => interactionLocked.value || modelSaving.value),
   editingId,
-  hasSelectedModel: computed(() => Boolean(selectedModelChoice.value)),
+  modelNotice: () => (selectedModelChoice.value ? "" : modelNotice.value),
   readDraftPrompt: () => input.value?.getDraft().prompt,
   onStartOrResume: goalRequest => {
     void sendMessage(undefined, undefined, goalRequest);
@@ -835,7 +836,7 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
   }
   const model = selectedModelChoice.value;
   if (!directory) return toast.warning("请先打开项目");
-  if (!model && (!localKernel || localKernel === "codexCoda")) return toast.warning("请先选择模型");
+  if (!model && (!localKernel || localKernel === "codexCoda")) return toast.warning(modelNotice.value);
 
   const savedDraft = !source && !resend && hasUserBubble ? instance.snapshotDraft() : undefined;
   const requestController = new AbortController();
@@ -1171,8 +1172,9 @@ async function appendMessage() {
   const prompt = draft?.prompt.trim() ?? "";
   if (!instance || !draft || !appendable.value || !prompt) return;
   if (draft.attachments.length || draft.mentionedIds.length) return toast.warning("回复进行中只能追加文字，附件请等当前回复结束后发送");
-  const model = selectedModelChoice.value;
-  if (!model) return toast.warning("请先选择模型");
+  // 追加排进正在进行的回复，不看页面选的模型：它刚下线也能追加。
+  const modelId = selectedModelChoice.value?.modelId ?? readNodeModelId(selectedModel.value);
+  if (!modelId) return toast.warning(modelNotice.value);
   const userMessage = reactive<AgentMessage>({ id: crypto.randomUUID(), role: "user", content: prompt, at: new Date().toISOString() });
   messages.value.push(userMessage);
   const requestController = new AbortController();
@@ -1188,7 +1190,7 @@ async function appendMessage() {
       const response = await fetch(clientApi.bot.path, {
         method: "POST",
         headers: { "Accept-Language": locale.value, "Content-Type": "application/json", "x-coda-workspace": "1", "x-coda-lease": clientId() },
-        body: JSON.stringify({ prompt, clientRequestId, modelId: model.modelId, thinkingLevel: reasoningEffort.value || undefined, sessionFile: props.sessionFile, append: true }),
+        body: JSON.stringify({ prompt, clientRequestId, modelId, thinkingLevel: reasoningEffort.value || undefined, sessionFile: props.sessionFile, append: true }),
         signal: requestController.signal,
       });
       // 追加只排进当前回复，服务端不为追加另起一轮：回复已结束时页面改为发新消息，正等答卡等其他拒绝时文字退回输入框。

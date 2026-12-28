@@ -15,7 +15,7 @@ import type {
   HarnessKernelId,
   KernelAction,
 } from "@coda/contracts/harnessAcp";
-import { findEffortOption, findModelOption, isEffortOption, isModelOption } from "@coda/contracts/acpModels";
+import { findEffortOption, findModelChoice, findModelOption, isEffortOption, isModelOption } from "@coda/contracts/acpModels";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
 import { tryUseHost, useHost, type HarnessAgentHistory } from "../host";
 import { createLiveTpsMeter, estimateJsonTokens, estimateTokens, type LiveTpsMeter } from "../rows/liveTps";
@@ -1596,8 +1596,9 @@ export function createAcpSessionStore(options: {
     memoryApplying.add(sessionId);
     try {
       const model = findModelOption(detail.configOptions);
-      if (saved.model && model && model.currentValue !== saved.model && model.options.some(item => item.value === saved.model)) {
-        if (!(await setConfig(sessionId, model.id, saved.model, { remember: false, quiet: true }))) return;
+      const wanted = saved.model && model ? findModelChoice(model, saved.model)?.value : undefined;
+      if (wanted && model && model.currentValue !== wanted) {
+        if (!(await setConfig(sessionId, model.id, wanted, { remember: false, quiet: true }))) return;
       }
       // 套用途中主人自己选过（手选会标记已套用）：不再拿记住的强度覆盖。
       if (memoryApplied.has(sessionId)) return;
@@ -1606,7 +1607,7 @@ export function createAcpSessionStore(options: {
         await setConfig(sessionId, effort.id, saved.effort, { remember: false, quiet: true });
       }
       const applied = findModelOption(openSessions[sessionId]?.configOptions ?? []);
-      if (!saved.model || applied?.currentValue === saved.model) memoryApplied.add(sessionId);
+      if (!saved.model || (wanted && applied?.currentValue === wanted)) memoryApplied.add(sessionId);
     } finally {
       memoryApplying.delete(sessionId);
     }

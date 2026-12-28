@@ -527,7 +527,7 @@ async fn bindMemberModelWithRelayFallback(
                 let info = RoomModelFallback {
                     configuredModelId: configuredModelId.to_owned(),
                     effectiveModelId: defaultModel,
-                    reason: format!("原配置模型暂不可用（{firstErr}），已临时回退默认模型"),
+                    reason: format!("原配置模型暂不可用（{}），已临时回退默认模型", crate::turnError::plainText(firstErr)),
                 };
                 return Ok((bound, Some(info)));
             }

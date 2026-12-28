@@ -412,7 +412,7 @@ async fn choose(
             .filter(|choice| source.is_none() || peers::sourceOf(vendor, choice).as_deref() == source)
             .collect();
         let byId = |same: fn(&str, &str) -> bool| choices.iter().find(|choice| same(&choice.value, wanted));
-        let exact = byId(|a, b| a == b).or_else(|| byId(str::eq_ignore_ascii_case));
+        let exact = option.and_then(|option| option.choice(wanted)).or_else(|| byId(str::eq_ignore_ascii_case));
         if exact.is_none() && named.len() > 1 {
             return Err(several(vendor, wanted, &named));
         }

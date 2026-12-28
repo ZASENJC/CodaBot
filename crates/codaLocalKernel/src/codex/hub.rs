@@ -47,6 +47,7 @@ use crate::quota::AccountQuota;
 use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope, StepAccess, elsewhere};
 use crate::steps::StepSessions;
 use crate::{WorkspaceDirError, validateCodingDirectory};
+use coda_core::modelId::splitModelId;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -562,9 +563,7 @@ impl CodexHub {
         let (route, id) = decodeModelValue(value)?;
         let meta = self.meta.lock();
         if isCodaRoute(&route) {
-            return meta.codaCatalog.models.iter()
-                .find(|m| m.route == route && m.id == id)
-                .map(|m| (m.vision, false));
+            return meta.codaCatalog.find(&route, &id).map(|m| (m.vision, false));
         }
         if route != super::mapper::codexOwnRouteId || !meta.nativeAuthenticated {
             return None;
@@ -1009,10 +1008,12 @@ impl CodexHub {
         modelId: &str,
     ) -> Result<Arc<AcpConnection>, AcpError> {
         if lane == Lane::Coda {
+            // 换过默认分组的旧编号不在进程的目录里，裸模型 ID 在就够了：Codex 按最长前缀取模型参数，换进程也不会更全。
+            let bare = if modelId.starts_with("custom:") { modelId } else { splitModelId(modelId).0 };
             let key = (lane, workspaceKey(directory));
             let stale = {
                 let mut conns = self.conns.lock();
-                let entry = conns.get(&key).filter(|entry| !entry.models.is_empty() && !entry.models.contains(modelId));
+                let entry = conns.get(&key).filter(|entry| !entry.models.is_empty() && !entry.models.contains(modelId) && !entry.models.contains(bare));
                 let busy = entry.is_some_and(|entry| {
                     self.sessions.lock().values().any(|sess| {
                         // 别的会话正在启动，可能还没记下连接。

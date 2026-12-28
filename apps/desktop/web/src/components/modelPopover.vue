@@ -12,6 +12,7 @@
         @pointerdown.prevent
         @click="openMobileSheet">
         <modelIcon v-if="displayModelId" :model="displayModelId" :size="20" />
+        <icon-alert-triangle v-else-if="isOfflineModel" class="offlineModelIcon" :size="20" aria-hidden="true" />
         <icon-sparkles v-else :size="20" aria-hidden="true" />
       </button>
       <button
@@ -22,6 +23,7 @@
         :aria-expanded="mobileSheetOpen"
         @click="openMobileSheet">
         <modelIcon v-if="displayModelId" :model="displayModelId" :size="18" />
+        <icon-alert-triangle v-else-if="isOfflineModel" class="offlineModelIcon" :size="18" aria-hidden="true" />
         <icon-sparkles v-else :size="18" aria-hidden="true" />
         <span class="mobileModelFieldName">{{ selectedText }}</span>
         <span
@@ -121,7 +123,8 @@
           <template #prefix>
             <modelIcon v-if="isSearching && topRankedModel" :model="topRankedModel.model.id" :size="compact ? 16 : 15" />
             <icon-search v-else-if="modelOpen" :size="compact ? 16 : 15" aria-hidden="true" />
-            <modelIcon v-else-if="selectedModelChoice" :model="selectedModelChoice.modelId" :size="compact ? 16 : 15" />
+            <modelIcon v-else-if="displayModelId" :model="displayModelId" :size="compact ? 16 : 15" />
+            <icon-alert-triangle v-else-if="isOfflineModel" class="offlineModelIcon" :size="compact ? 16 : 15" aria-hidden="true" />
             <icon-sparkles v-else-if="compact" :size="16" aria-hidden="true" />
           </template>
           <template #label>
@@ -200,13 +203,12 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from "vue";
-import { IconChevronDown, IconSearch, IconSparkles, IconX } from "@tabler/icons-vue";
+import { IconAlertTriangle, IconChevronDown, IconSearch, IconSparkles, IconX } from "@tabler/icons-vue";
 import { modelIcon } from "@coda/model-icons";
 import { modelThinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { buildModelPricingRows, readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
-import { parseLegacyUuidModelId } from "@coda/contracts/customModel";
-import { isModelOffline, modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
-import { aiModelGroups, aiModelsReady, ensureAiModelsLoaded, modelChoices, modelNamer, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
+import { modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
+import { aiModelGroups, ensureAiModelsLoaded, isChoiceOffline, modelChoices, modelNamer, modelSourceAway, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
 import { acquireOverlayZIndex, registerEscDismiss } from "@/lib/floating";
 import { filterAndRankModels, suggestModelCompletion } from "@/lib/modelSearch";
 import { isMobile } from "@/lib/platform";
@@ -227,8 +229,8 @@ const outputLimit = defineModel<number | undefined>("outputLimit");
 type ModelPick = { modelId: string; thinkingLevel: string; contextWindow?: number; maxOutputTokens?: number };
 const emit = defineEmits<{ picked: [pick: ModelPick] }>();
 // compact：平时只露出模型图标，指向或聚焦时向右展开显示当前模型，点击打开选择弹层。
-// fallback：当前模型不可用时优先换成的模型与思考强度，不算主人亲手选。
-const props = withDefaults(defineProps<{ active?: boolean; disabled?: boolean; compact?: boolean; circle?: boolean; limits?: boolean; hideEffortBadge?: boolean; fallback?: { modelId: string; thinkingLevel: string } }>(), { active: true, disabled: false, compact: false, circle: false, limits: false, hideEffortBadge: false, fallback: undefined });
+// fallback：还没选过时默认用的模型与思考强度，不算主人亲手选。keep：设置表单用，来源暂时不在也保留原来的选择。
+const props = withDefaults(defineProps<{ active?: boolean; disabled?: boolean; compact?: boolean; circle?: boolean; limits?: boolean; hideEffortBadge?: boolean; keep?: boolean; fallback?: { modelId: string; thinkingLevel: string } }>(), { active: true, disabled: false, compact: false, circle: false, limits: false, hideEffortBadge: false, keep: false, fallback: undefined });
 // 侧边详情与下拉弹层用唯一类名配对，便于 isInsidePopper 判断弹层内交互。
 const popperId = `codaModelPopper${useId().replace(/[^\w-]/g, "")}`;
 const tokenStep = 1024;
@@ -249,7 +251,7 @@ const topRankedModel = computed(() => rankedModels.value[0]);
 const showGroupHint = computed(() => modelGroups.value.length > 1);
 const selectedModelChoice = computed(() => resolveModelChoice(readNodeModelId(selectedModel.value), modelChoices.value));
 const effectiveSelectedId = computed(() => selectedModelChoice.value?.modelId || readNodeModelId(selectedModel.value));
-const isOfflineModel = computed(() => aiModelsReady.value && isModelOffline(readNodeModelId(selectedModel.value), modelChoices.value));
+const isOfflineModel = computed(() => isChoiceOffline(readNodeModelId(selectedModel.value)));
 const selectedText = computed(() => {
   if (isOfflineModel.value) return offlineModelHint;
   const current = readNodeModelId(selectedModel.value);
@@ -389,41 +391,31 @@ function unpinDetail(event: PointerEvent) {
   if (!detailPanelRef.value?.contains(event.target as Node)) scheduleHideDetail();
 }
 
-// 列表可能只是暂时不全（网关未就绪、登录未恢复）：记下被换掉的模型，它回到列表时换回，主人亲手选过就作废。
+// 来源这会儿不在而让位的模型：它回到列表时换回，主人亲手选过就作废。
 let displaced: { wanted: string; effort: string; shown: string } | undefined;
 
-// 旧值 ["providerId","modelId"] 规范为模型 ID；不在当前列表里才替换，优先调用方给的 fallback，其次第一个模型。
+// 旧值 ["providerId","modelId"] 规范为模型 ID。选过的模型不在列表里也不替主人换：下线了由主人重选，列表暂时不全就等它回来。
+// 还没选过，或模型的来源这会儿不在（见 `modelSourceAway`）时用 fallback，它也用不了才取第一个模型。
 // 绑定 v-model 时，defineModel 的写入只通知父组件，同一轮里读回的仍是旧值，所以先算出结果，只写一次。
 function normalizeSelectedModel(items: readonly ResolvedAiModel[]) {
   const current = readNodeModelId(selectedModel.value);
-  const resolved = (modelId: string) => resolveModelChoice(modelId, items);
-  if (displaced?.shown === current && resolved(displaced.wanted)) {
+  const away = (modelId: string) => modelSourceAway(modelId) && !resolveModelChoice(modelId, items);
+  if (displaced?.shown === current && resolveModelChoice(displaced.wanted, items)) {
     selectedModel.value = displaced.wanted;
     reasoningEffort.value = displaced.effort;
     displaced = undefined;
     return;
   }
-  if (!items.length || resolved(current)) {
+  const yields = !props.keep && away(current);
+  if (!items.length || (current && !yields)) {
     if (current && current !== selectedModel.value) selectedModel.value = current;
     return;
   }
-  // 旧版 `<modelId>@<UUID>` 在新列表中找不到主条目时保留原值并提示「模型已下线，请重选」，不擅自改写。
-  if (current && parseLegacyUuidModelId(current)) {
-    if (current !== selectedModel.value) selectedModel.value = current;
-    return;
-  }
-  const fallbackChoice = props.fallback ? resolved(props.fallback.modelId) : undefined;
-  const fallback = props.fallback && fallbackChoice ? { ...props.fallback, modelId: fallbackChoice.modelId } : undefined;
-  const next = fallback?.modelId ?? items[0]!.modelId;
-  const nextChoice = modelChoices.value.find(item => item.modelId === next);
-  const nextLevels = nextChoice ? modelThinkingLevels(nextChoice.reasoningLevels) : [];
-  const nextEffort = fallback?.thinkingLevel && nextLevels.includes(fallback.thinkingLevel as ThinkingLevel)
-    ? fallback.thinkingLevel
-    : "";
-  const wanted = current || props.fallback?.modelId;
-  displaced = wanted ? { wanted, effort: current ? reasoningEffort.value : props.fallback?.thinkingLevel ?? "", shown: next } : undefined;
+  const usual = props.fallback && !away(props.fallback.modelId) ? props.fallback : undefined;
+  const next = usual ? resolveModelChoice(usual.modelId, items)?.modelId ?? usual.modelId : items[0]!.modelId;
+  displaced = yields ? { wanted: current, effort: reasoningEffort.value, shown: next } : undefined;
   selectedModel.value = next;
-  reasoningEffort.value = nextEffort;
+  reasoningEffort.value = usual?.thinkingLevel ?? "";
   contextLimit.value = undefined;
   outputLimit.value = undefined;
 }
@@ -681,6 +673,8 @@ onBeforeUnmount(() => {
   width: 236px;
   min-width: 0;
   max-width: 100%;
+
+  .offlineModelIcon { color: var(--uiWarningText); }
 
   .modelSelectHost {
     flex: 1;

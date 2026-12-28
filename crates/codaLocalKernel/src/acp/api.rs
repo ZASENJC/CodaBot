@@ -2,7 +2,7 @@
 
 use super::vendor::{AcpVendorId, VendorFeatures};
 use crate::scope::{SessionScope, StepAccess};
-use coda_core::modelId::displayModelId;
+use coda_core::modelId::{displayModelId, splitModelId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -145,6 +145,21 @@ impl AcpConfigOption {
     /// 选思考强度的那一项。
     pub fn isEffort(&self) -> bool {
         matches!(self.id.as_str(), "reasoning_effort" | "thought_level") && self.within("thought_level")
+    }
+
+    /// 记下的选项值对回列表里现在的那一项：用户在站点换了默认分组后，同一条模型的编号会变，按模型和分组找。
+    /// 规则同前端 `findModelChoice`。
+    pub fn choice(&self, value: &str) -> Option<&AcpConfigChoice> {
+        if let Some(exact) = self.options.iter().find(|choice| choice.value == value) {
+            return Some(exact);
+        }
+        let (route, saved) = serde_json::from_str::<(String, String)>(value).ok()?;
+        let (base, group) = splitModelId(&saved);
+        if route != "coda" || base == saved {
+            return None;
+        }
+        let named = |choice: &AcpConfigChoice| group.as_deref().is_none_or(|group| choice.description.as_deref().map(str::trim) == Some(group));
+        self.options.iter().find(|choice| choice.group.as_deref() == Some("coda") && modelOfValue(&choice.value) == base && named(choice))
     }
 
     /// 现在选中的那个，不在列表里时为空。

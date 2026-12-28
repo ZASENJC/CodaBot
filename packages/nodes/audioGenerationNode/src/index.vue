@@ -119,7 +119,7 @@ import { ElButton, ElCard, ElLoading } from "element-plus";
 import { IconArrowUp, IconMusicBolt, IconPlayerStop, IconTransfer, IconTextRecognition, IconWaveSine } from "@tabler/icons-vue";
 import { getTargetValues, isTypeCompatible, nodeSkeleton, nodeTools, useNode, z, type NodeAiHost, type NodeAiModel, type NodeAudioRequest, type NodeHandle, type NodeInputValue, type NodeMediaModel, type NodeMediaValue, type NodeMusicAction, type NodeMusicUpload, type NodeOutput } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
-import { invalidateNodeModels, modelGroupTitle, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
+import { invalidateNodeModels, modelGroupTitle, offlineModelHint, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
@@ -333,6 +333,8 @@ watch(() => [data.value.sifengDraft.enabled, data.value.musicDraft.sources?.leng
   const generate = sifengGenerateModel.value;
   const generateMusic = generate?.music;
   draft.op = count ? "cover" : "generate";
+  // 选过的模型不在目录里时不替用户换。
+  if (draft.modelId && !resolveModelChoice(draft.modelId, models.value)) return;
   if (count && generate && generateMusic && (!currentMusic || !pairMusicModels(generateMusic, currentMusic))) {
     const cover = findSifengPair(generate, music => pairMusicModels(generateMusic, music));
     if (cover) draft.modelId = cover.modelId;
@@ -637,7 +639,8 @@ async function loadVisionModels() {
     const items = await ai.getModels();
     if (disposed || revision !== visionModelsRevision || site !== nodeAiHost?.siteId()) return;
     visionModels.value = items.filter(item => isGeminiFamilyModel(item.modelId));
-    data.value.visionModel = selectVisionModelId(items, resolveModelChoice(readNodeModelId(data.value.visionModel), items)?.modelId);
+    // 只给空配置选默认模型，选过的暂时不在目录里也不动。
+    if (!readNodeModelId(data.value.visionModel)) data.value.visionModel = selectVisionModelId(items);
   } catch (error) {
     if (!disposed && revision === visionModelsRevision) showNodeError(error, "视觉模型读取失败");
   } finally {
@@ -659,8 +662,9 @@ async function analyzeVisualForMusic(signal?: AbortSignal, fromStartMusic = fals
     if (!visual?.value || !model?.music || !model.music.operations.includes("generate")) throw new Error("请选择支持生成的音乐模型并连接视觉素材");
     if (!visionModels.value.length) await loadVisionModels();
     signal?.throwIfAborted();
-    const modelId = readNodeModelId(data.value.visionModel);
-    if (!visionModels.value.some(item => item.modelId === modelId)) throw new Error("请选择视觉理解模型");
+    const picked = readNodeModelId(data.value.visionModel);
+    const modelId = resolveModelChoice(picked, visionModels.value)?.modelId;
+    if (!modelId) throw new Error(picked && visionModels.value.length ? `视觉理解${offlineModelHint}` : "请选择视觉理解模型");
     const key = currentVisionKey.value;
     workspace = files.getWorkspaceFiles();
     const sourceDirectory = currentWorkspaceDirectory();

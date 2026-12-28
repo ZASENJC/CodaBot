@@ -2174,7 +2174,7 @@ function sendQuickSinglePrompt(prompt: string): boolean {
 function sendQuickRoundtablePrompt(prompt: string): boolean {
   const ok = composerRef.value?.sendQuickRoundtable(prompt) ?? false;
   if (!ok) {
-    toast.info(streaming.value ? "当前回合仍在运行，已把挑刺请求填入输入框" : "请先配置至少 2 个圆桌席位，已把挑刺请求填入输入框");
+    toast.info(streaming.value ? "当前回合仍在运行，已把挑刺请求填入输入框" : `${composerRef.value?.roundtableBlock() || "圆桌还没准备好"}，已把挑刺请求填入输入框`);
   }
   return ok;
 }

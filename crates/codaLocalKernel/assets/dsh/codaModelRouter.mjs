@@ -168,7 +168,35 @@ function cleanModel(raw) {
     maxTokens: Number.isSafeInteger(raw.maxTokens) && raw.maxTokens > 0 ? raw.maxTokens : undefined,
     efforts,
     defaultEffort: seen.has(raw.defaultReasoning) ? raw.defaultReasoning : undefined,
+    // 只用来对回旧编号
+    upstream: typeof raw.upstreamModelId === 'string' ? raw.upstreamModelId : undefined,
+    group: typeof raw.group === 'string' ? raw.group.trim() : undefined,
+    isPrimary: raw.isPrimary === true,
   }
+}
+
+/** 编号里的分组名是 URL 编码的，还原不了就照原样。 */
+function decodeGroup(text) {
+  try {
+    return decodeURIComponent(text).trim()
+  } catch {
+    return text
+  }
+}
+
+/**
+ * 会话记着的编号现在对应目录里的哪一条：用户在站点换了默认分组后，`<模型>@<分组>` 会并到裸模型 ID 的主条目。
+ * 规则同宿主的 `resolveModelEntry`（crates/codaCore/src/modelId.rs），改动时两边一起改。
+ */
+function currentEntry(models, id) {
+  const exact = models.find((item) => item.id === id)
+  const at = id.lastIndexOf('@')
+  const suffix = id.slice(at + 1)
+  if (exact || id.startsWith('custom:') || at <= 0 || /^\d*$/.test(suffix)) return exact
+  const base = id.slice(0, at)
+  const group = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(suffix) ? undefined : decodeGroup(suffix)
+  const primary = models.find((item) => item.isPrimary && (item.id === base || item.upstream === base) && (group === undefined || item.group === group))
+  return primary ?? (group === undefined ? models.find((item) => item.id === base) : undefined)
 }
 
 /** 从没见过的模型：只为续接兜底，名字用模型 ID，思考档位全开（实际能否生成由模型桥决定）。 */
@@ -637,11 +665,12 @@ export function apply(ctx, config) {
         inputModalities: [...model.inputModalities],
       }))
     },
-    // 目录里没有的模型：见过的按记住的元数据回答（tombstone）；从没见过的（例如续接一个模型已下架的旧会话）宽松返回，
-    // 并声明全部思考档位，免得 dsh 因会话里记着的强度拒绝续接。请求照样由模型桥以 403 拒绝，主人重选即可。
+    // 换过默认分组的旧编号按现在的条目回答能力，编号不改。目录里没有的模型：见过的按记住的元数据回答（tombstone）；
+    // 从没见过的（例如续接一个模型已下架的旧会话）宽松返回，并声明全部思考档位，免得 dsh 因会话里记着的强度拒绝续接。
+    // 请求照样由模型桥以 403 拒绝，主人重选即可。
     async resolveModel(provider, model) {
-      const found = (catalog[provider] ?? []).find((item) => item.id === model) ?? remembered.get(`${provider}\0${model}`)
-      return found ? resolvedModel(provider, found) : unknownModel(provider, model)
+      const found = currentEntry(catalog[provider] ?? [], model) ?? remembered.get(`${provider}\0${model}`)
+      return found ? { ...resolvedModel(provider, found), id: model } : unknownModel(provider, model)
     },
     async prepareCall(provider, model, _signal) {
       return { model: await adapter.resolveModel(provider, model), stream: (options) => generate(options) }

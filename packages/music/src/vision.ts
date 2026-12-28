@@ -10,10 +10,9 @@ export function isGeminiFamilyModel(modelId: string): boolean {
 
 export const defaultVisionModelId = "gemini-3.8-flash-high";
 
-// 视觉理解只使用 Gemini 家族模型；保留仍可用的原选择，否则优先默认模型。
-export function selectVisionModelId(models: readonly { modelId: string }[], preferredModelId?: string): string {
+// 还没选过时用哪个视觉理解模型：只用 Gemini 家族，优先默认的那个。
+export function selectVisionModelId(models: readonly { modelId: string }[]): string {
   const gemini = models.filter(item => isGeminiFamilyModel(item.modelId));
-  if (preferredModelId && gemini.some(item => item.modelId === preferredModelId)) return preferredModelId;
   return gemini.find(item => item.modelId === defaultVisionModelId)?.modelId ?? gemini[0]?.modelId ?? "";
 }
 

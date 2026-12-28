@@ -368,6 +368,7 @@ import {
 import { useScienceHost } from "../../host";
 import {
   deleteCustomRoundtablePreset,
+  hasRepeatedModels,
   hideBuiltInRoundtablePreset,
   loadCustomRoundtablePresets,
   loadHiddenBuiltInRoundtablePresets,
@@ -385,6 +386,7 @@ import {
   saveCustomRoundtablePreset,
   saveLastRoundtablePresetId,
   thinkingLevelLabels,
+  unusedModels,
   visibleBuiltInRoundtablePresets,
   type CustomRoundtablePreset,
   type RoundtablePreset,
@@ -498,10 +500,7 @@ watch(
   { immediate: true },
 );
 
-const hasDuplicateModels = computed(() => {
-  const chosen = seats.value.map(s => s.modelId).filter(Boolean);
-  return chosen.length > 1 && new Set(chosen).size < chosen.length;
-});
+const hasDuplicateModels = computed(() => hasRepeatedModels(seats.value.map(seat => seat.modelId), availableModels.value));
 
 function findModel(modelId: string) {
   return resolveModelChoice(modelId, availableModels.value);
@@ -759,8 +758,7 @@ async function removeCustomPreset(preset: CustomRoundtablePreset) {
 
 function addSeat() {
   if (seats.value.length >= 4) return;
-  const used = new Set(seats.value.map(s => s.modelId));
-  const nextModel = availableModels.value.find(m => !used.has(m.id)) ?? availableModels.value[0];
+  const nextModel = unusedModels(seats.value.map(seat => seat.modelId), availableModels.value)[0];
   seats.value = [
     ...seats.value,
     {

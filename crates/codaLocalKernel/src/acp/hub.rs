@@ -5,7 +5,7 @@ mod dshActions;
 mod dshSession;
 mod session;
 use dshSession::ElicitReply;
-use session::{DshState, EarlySessionUpdates, SessionState, TurnEnd, turnEvent};
+use session::{DshState, EarlySessionUpdates, ModelAlias, SessionState, TurnEnd, turnEvent};
 use super::AcpError;
 use super::inject::{InjectOptions, LetterGuard, McpInjector};
 use super::stream::{AcpEventStream, EventStreams};
@@ -2131,6 +2131,8 @@ impl AcpHub {
         if self.vendor.id() == AcpVendorId::Dsh {
             state.modelPending = true;
             state.dsh = Some(DshState::default());
+            state.modelAlias = self.modelAlias(&conn);
+            state.alignModelValue();
         }
         state.tier = tier;
         state.toolkitGrant = grant;
@@ -2330,6 +2332,7 @@ impl AcpHub {
             None
         };
 
+        let modelAlias = self.modelAlias(conn);
         // 准备接收 `session/load` 回放的历史通知（回放期间不向外广播增量）。
         // 重放前先记下内存里已有的非零消息时间，供 transcript 缺失或无法定位时回退补齐。
         let previousTurns = {
@@ -2353,6 +2356,7 @@ impl AcpHub {
             entry.background = false;
             entry.live.reset();
             entry.dsh = (self.vendor.id() == AcpVendorId::Dsh).then(DshState::default);
+            entry.modelAlias = modelAlias;
             entry.preset = entry.keptPreset();
             entry.replaying = !useResume && !fromLog;
             if entry.replaying {
@@ -2432,6 +2436,7 @@ impl AcpHub {
                 entry.legacyModes = legacyModes;
                 // 换了进程，旧进程合成的权限项作废，下面按新进程的上报重新合成。
                 entry.presetMode = false;
+                entry.alignModelValue();
             }
             entry.confirm = DshConfirm::Off;
             if tier.is_some() {
@@ -3128,6 +3133,12 @@ impl AcpHub {
             .iter()
             .find(|(_, entry)| entry.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, conn)))
             .map(|(ticket, _)| ticket.clone())
+    }
+
+    /// 这个进程的会话怎么把旧的模型编号对回现在的条目；没有模型桥时为空。
+    fn modelAlias(&self, conn: &Arc<AcpConnection>) -> Option<ModelAlias> {
+        let (ticket, host) = (self.ticketForConn(conn)?, self.vendor.modelHost()?);
+        Some(Arc::new(move |route, modelId| host.currentModel(&ticket, route, modelId)))
     }
 
     /// 记下某会话刚切到的预设并推给页面（插件的 `SessionPreset` 上报与这里的结果通常先后到达，重复的不再广播）。

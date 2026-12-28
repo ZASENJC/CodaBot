@@ -75,7 +75,8 @@ export interface SessionGoalDeps {
   remoteRunning: Ref<boolean>;
   locked: ComputedRef<boolean>;
   editingId: Ref<string | undefined>;
-  hasSelectedModel: ComputedRef<boolean>;
+  /** 没有能用的模型时的提示，能用时为空。 */
+  modelNotice: () => string;
   readDraftPrompt: () => string | undefined;
   onStartOrResume: (goalRequest: GoalTurnRequest) => void;
   onSettled: () => void;
@@ -258,8 +259,9 @@ export default function useSessionGoal(deps: SessionGoalDeps) {
       toast.warning("请先打开项目");
       return;
     }
-    if (!deps.hasSelectedModel.value) {
-      toast.warning("请先选择模型");
+    const modelNotice = deps.modelNotice();
+    if (modelNotice) {
+      toast.warning(modelNotice);
       return;
     }
     goalConfirmObjective.value = prompt;

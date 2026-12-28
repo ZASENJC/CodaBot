@@ -394,7 +394,7 @@ onMounted(() => {
 watch(
   visionModels,
   list => {
-    if (visionModelId.value && list.some(item => item.id === visionModelId.value)) return;
+    if (visionModelId.value) return;
     const preferred = list.find(item => item.supportsVision) ?? list.find(item => item.id === defaultModelId.value) ?? list[0];
     visionModelId.value = preferred?.id ?? "";
   },
