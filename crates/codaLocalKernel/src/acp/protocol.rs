@@ -78,6 +78,7 @@ impl Drop for PendingGuard<'_> {
 }
 
 pub struct AcpConnection {
+    pub(super) grokCatalog: std::sync::OnceLock<Arc<super::grok::Catalog>>,
     process: Arc<ManagedAcpProcess>,
     /// 错误消息里指代该进程的称呼（如 `agy acp`）。
     label: &'static str,
@@ -101,6 +102,7 @@ impl AcpConnection {
             waiters: HashMap::new(),
         }));
         let conn = Arc::new(Self {
+            grokCatalog: Default::default(),
             process: process.clone(),
             label,
             nextId: AtomicU64::new(1),

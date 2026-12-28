@@ -100,6 +100,7 @@ pub fn parseInitializeResult(result: &Value) -> ParsedInitialize {
         .and_then(|c| c.get("_meta"))
         .and_then(|m| m.get("antigravity"));
     let capabilities = AcpAgentCapabilities {
+        grokCodaModels: false,
         fork: sessionCaps.and_then(|s| s.get("fork")).is_some_and(|v| !v.is_null() && *v != Value::Bool(false)),
         additionalDirectories: sessionCaps
             .and_then(|s| s.get("additionalDirectories"))

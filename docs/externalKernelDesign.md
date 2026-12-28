@@ -10,7 +10,7 @@
 - Science 直接用 Harness 的内核接入，安装、登录、权限、模型和进程都是同一套。
 - 已有会话不丢，能看，也能换一个内核接着聊。
 
-Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模型桥调用它们。没有 OpenAI 或其他外部账号的用户，装好其中一个就能继续用 Coda 额度。`agy` 只能用它自己的模型。
+Coda 账号模型和自定义模型仍然可用：Codex、`dsh` 与 Harness 的 Grok Build 经本机模型桥调用它们。没有 OpenAI 或其他外部账号的用户，装好其中一个就能继续用 Coda 额度。`agy` 只能用它自己的模型。
 
 ### 1.1 用户已定
 
@@ -112,7 +112,7 @@ Coda 账号模型和自定义模型仍然可用：Codex 与 `dsh` 经本机模�
 
 ### 4.5 各内核的差别
 
-[Grok Build](./harnessAcpDesign.md#grok-build) 在 Harness 使用自己的模型和登录，支持计划、提问、改名和回放。与 Science 共用的三种内核能力如下。
+[Grok Build](./harnessAcpDesign.md#grok-build) 在 Harness 可选原生登录和模型，也可新建使用 Coda 模型的会话，支持计划、提问、改名和回放。与 Science 共用的三种内核能力如下。
 
 | 能力 | Codex | Antigravity | DeepSeek Harness |
 | --- | --- | --- | --- |

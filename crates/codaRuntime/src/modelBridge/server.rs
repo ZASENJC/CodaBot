@@ -51,13 +51,15 @@ const queueWait: Duration = Duration::from_secs(120);
 pub(super) enum Kind {
     Dsh,
     Codex,
+    Grok,
 }
 
 impl Kind {
-    fn prefix(self) -> &'static str {
+    pub(super) fn prefix(self) -> &'static str {
         match self {
             Self::Dsh => "/dsh/v1/",
             Self::Codex => "/codex/v1/",
+            Self::Grok => "/grok/v1/",
         }
     }
 }

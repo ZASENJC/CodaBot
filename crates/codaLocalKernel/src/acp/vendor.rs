@@ -227,6 +227,10 @@ pub trait AcpVendor: Send + Sync {
         None
     }
 
+    fn grokModels(&self) -> Option<&super::grok::GrokModels> {
+        None
+    }
+
     /// 只修改该供应商拥有的字段。通用开关、持久化与重启由 Hub 负责。
     fn applyVendorSettings(&self, settings: &mut AcpSettings, patch: &AcpSettingsUpdateRequest);
 

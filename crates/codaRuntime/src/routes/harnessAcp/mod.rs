@@ -338,9 +338,20 @@ pub(super) async fn handle(
             data(&hub.listSessions(req).await.map_err(acpFail)?)
         }
         Op::SessionsCreate => {
-            let req: AcpCreateSessionRequest = required(op, parts, body).await?;
+            #[derive(serde::Deserialize)]
+            struct Create {
+                #[serde(flatten)]
+                request: AcpCreateSessionRequest,
+                #[serde(default)]
+                codaModels: bool,
+            }
+            let Create { request: req, codaModels } = required(op, parts, body).await?;
             if grok || builtin.is_none() {
                 requireReviewed(control, &req.directory)?;
+            }
+            if codaModels {
+                let KernelHub::Acp(acp) = hub else { return Err(invalidBody()) };
+                return data(&acp.createOnLane(req, true).await.map_err(acpFail)?);
             }
             data(&hub.createDesktopDraft(req).await.map_err(acpFail)?)
         }

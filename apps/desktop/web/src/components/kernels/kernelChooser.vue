@@ -82,7 +82,7 @@ const reach: Partial<Record<HarnessKernelFamily, string>> = {
   claudeCode: "在远程主机上使用",
   codex: "可用 Coda 模型或 ChatGPT 账号",
   dsh: "可用 Coda 模型或自己的密钥",
-  grok: "使用本机 Grok Build CLI 的账号和模型",
+  grok: "使用 Grok 原生模型或 Coda 模型",
 };
 
 // 云端接力网页，或本机窗口连着另一台设备：内核接口只认电脑本机。

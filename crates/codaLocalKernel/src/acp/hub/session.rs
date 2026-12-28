@@ -113,6 +113,9 @@ pub(super) struct SessionState {
     pub(super) loaded: bool,
     /// 该会话当前绑定的工程专属 `agy acp` 连接；用于精确路由与单工程断线隔离。
     pub(super) conn: Option<Arc<AcpConnection>>,
+    pub(super) grokCatalog: Option<Arc<grok::Catalog>>,
+    /// 新建时确认的模型或用户最近一次选择，不能被 CLI 自动换模覆盖。
+    pub(super) grokModel: Option<String>,
     pub(super) configOptions: Vec<AcpConfigOption>,
     /// 会话模式来自旧版 ACP `modes`（agy 的 `configOptions` 里没有模式项）：切换走 `session/set_mode`。
     pub(super) legacyModes: bool,
@@ -175,6 +178,8 @@ impl SessionState {
             replaying: false,
             loaded: false,
             conn: None,
+            grokCatalog: None,
+            grokModel: None,
             configOptions: Vec::new(),
             legacyModes: false,
             presetMode: false,
@@ -452,6 +457,14 @@ impl SessionState {
         if let Some(active) = self.dsh.as_ref().and_then(|dsh| dsh.plan) {
             options.push(collaborationOption(active.then_some("plan")));
         }
+        if let Some(catalog) = &self.grokCatalog {
+            catalog.project(&mut options);
+            if let Some(model) = options.iter_mut().find(|o| o.isModel())
+                && self.grokModel.as_deref() != Some(model.currentValue.as_str())
+            {
+                model.currentValue.clear();
+            }
+        }
         self.configOptions = options;
         self.alignModelValue();
     }
@@ -677,6 +690,12 @@ impl SessionState {
         }
     }
 
+    pub(super) fn confirmedGrokModel(&self) -> Option<&str> {
+        let selected = self.grokModel.as_deref()?;
+        let model = self.configOptions.iter().find(|o| o.isModel())?.current()?;
+        (model.value == selected).then_some(selected)
+    }
+
     pub(super) fn summary(&self) -> AcpSessionSummary {
         AcpSessionSummary {
             sessionId: self.sessionId.clone(),
@@ -700,7 +719,11 @@ impl SessionState {
         let mut settle = false;
         match kind {
             "model_auto_switched" => {
-                if let Some(notice) = grok::modelNotice(update) {
+                if self.grokCatalog.is_some() {
+                    if let Some(model) = self.configOptions.iter_mut().find(|o| o.isModel()) {
+                        model.currentValue.clear();
+                    }
+                } else if let Some(notice) = grok::modelNotice(update) {
                     let part = AcpMessagePart::Notice(notice);
                     placePart(&mut self.messages, part.clone());
                     if !self.replaying {

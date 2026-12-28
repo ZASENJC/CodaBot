@@ -10,15 +10,16 @@ export type AcpDraft = {
   /** 接着哪段以前的 Coda 会话聊：第一条消息发出时由后端附上整理过的旧对话。 */
   continueFrom?: { file: string; title: string };
 };
-export type AcpDraftTarget = { vendor: LocalAcpVendor; directory: string; sessionId: string; fresh: boolean };
+export type AcpDraftTarget = { vendor: LocalAcpVendor; directory: string; sessionId: string; fresh: boolean; grokCoda?: boolean };
 
-// ACP 内核（agy / dsh）输入框里没发出的草稿，按「供应商 + 工程 + 会话」记在模块里（两个供应商的草稿互不串）：
+// ACP 输入框里没发出的草稿按供应商、工程、会话保存，Grok 的两种来源分开记。
 // 切换会话时存下当前会话的、换上目标会话的；切换内核、离开 Harness 页面卸载输入框时也存下，回来取出填回。
 // 还没发过消息的新对话按工程记一份（重新进入页面后草稿会话会换新 id）。只在本次运行内保留，不写盘。
 const drafts = shallowReactive(new Map<string, AcpDraft>());
 
 function keyOf(target: AcpDraftTarget) {
-  return target.fresh ? `new\n${target.vendor}\n${normalizePath(target.directory)}` : `session\n${target.vendor}\n${target.sessionId}`;
+  if (!target.fresh) return `session\n${target.vendor}\n${target.sessionId}`;
+  return `new\n${target.vendor}\n${normalizePath(target.directory)}${target.grokCoda ? "\ncoda" : ""}`;
 }
 
 const hasContent = (draft: AcpDraft) => Boolean(draft.text.trim() || draft.attachments.length || draft.quotes?.length);
@@ -61,5 +62,5 @@ export function acpDraftSessions(vendor: LocalAcpVendor): string[] {
 // 输入框照旧，期间新打的字不被搬走。都还没有会话时按工程区分；供应商不同一定不是同一会话。
 export function sameDraftSession(a: AcpDraftTarget, b: AcpDraftTarget) {
   if (a.vendor !== b.vendor) return false;
-  return a.sessionId || b.sessionId ? a.sessionId === b.sessionId : a.directory === b.directory;
+  return a.sessionId || b.sessionId ? a.sessionId === b.sessionId : a.directory === b.directory && Boolean(a.grokCoda) === Boolean(b.grokCoda);
 }

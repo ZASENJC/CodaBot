@@ -1233,7 +1233,7 @@ function kernelWarning(family: HarnessKernelFamily): string {
     return "尚未登录本机 Codex 账号（也可使用 Coda 模型）";
   }
   if (family === "grok" && acpStores.grok.status.value?.authState === "authRequired") {
-    return "尚未登录 Grok Build";
+    return acpStores.grok.activeSession.value?.router ? "" : "尚未登录 Grok Build（也可使用 Coda 模型）";
   }
   return family === "dsh" && dshStore.versionBlocked.value ? "本机 DeepSeek Harness 的版本暂未经 Coda 验证" : "";
 }
@@ -2085,17 +2085,22 @@ watch(() => displayProjects.value.map(item => item.directory), directories => {
 const { hasMoreSessionsByDirectory, loadingMoreSessionsByDirectory, onExpandProjectMore, syncAllBoundRemoteHistory } =
   useRemoteHistory({ displayProjects, currentDirectory, isGuidePreview, remoteSession, ccStore, allAcpStores });
 
-// 各供应商就绪（已探测到且已认证）后读取各工程的历史会话；若当前正停在该内核的空态则自动补建草稿。
+// Grok 未登录时可读 Coda 历史，原生登录成功后重新合并列表。
 watch(
-  () => allAcpStores.filter(store => store.status.value?.available && store.status.value.authState === "authenticated"),
+  () => allAcpStores.flatMap(store => {
+    const status = store.status.value;
+    return status?.available && (status.authState === "authenticated"
+      || (status.authState === "authRequired" && status.capabilities?.grokCodaModels))
+      ? [{ store, auth: status.authState }] : [];
+  }),
   (ready, previous) => {
     if (isGuidePreview.value && !currentDirectory.value) return;
-    for (const store of ready) {
-      if (previous.includes(store)) continue;
+    for (const { store, auth } of ready) {
+      if (previous.some(item => item.store === store && item.auth === auth)) continue;
       if (!isGenericAcpVendor(store.vendor)) {
         for (const project of displayProjects.value) void store.loadDirectorySessions(project.directory);
       }
-      if (activeKernel.value === store.kernel && currentDirectory.value && !store.activeSessionId.value && pendingProjectAction.value?.kind !== "select") {
+      if (auth === "authenticated" && activeKernel.value === store.kernel && currentDirectory.value && !store.activeSessionId.value && pendingProjectAction.value?.kind !== "select") {
         void prepareAcpDraft(currentDirectory.value, store);
       }
     }
@@ -2155,8 +2160,13 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
     return;
   }
   const task = (async () => {
-    const reusable = Object.values(store.openSessions).find(item =>
-      samePath(item.directory, directory) && store.isDraft(item.sessionId)
+    const candidates = Object.values(store.openSessions);
+    const selected = store.activeSession.value;
+    if (store.vendor === "grok" && selected) candidates.unshift(selected);
+    // 登录卡完成原生登录时没有选中会话，不能把未发送的 Coda 草稿接到原生入口。
+    const nativeOnly = store.vendor === "grok" && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
+    const reusable = candidates.find(item =>
+      (!nativeOnly || !item.router) && samePath(item.directory, directory) && store.isDraft(item.sessionId)
       && !item.messages.length && !item.running,
     );
     if (reusable) {
@@ -2804,7 +2814,7 @@ watch(
     if (!kernel) return;
     const stillCurrent = () => pendingNewsDraft?.value === draft && !switchingDirectory.value && activeKernel.value === kernel && currentDirectory.value === dir;
     if (isAcpKernel(kernel)) {
-      if (!acpAvail || acpAuth === "authRequired" || acpLoading || !acpView) return;
+      if (!acpAvail || (acpAuth === "authRequired" && !(kernel === "acp:grok" && acpStores.grok.activeSession.value?.router)) || acpLoading || !acpView) return;
       if (applyingNewsDraftKey === draftKey) return;
       applyingNewsDraftKey = draftKey;
       try {

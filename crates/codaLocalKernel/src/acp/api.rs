@@ -205,6 +205,8 @@ pub struct AcpPromptCapabilities {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpAgentCapabilities {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grokCodaModels: bool,
     #[serde(default)]
     pub fork: bool,
     #[serde(default)]

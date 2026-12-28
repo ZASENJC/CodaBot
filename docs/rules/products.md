@@ -48,7 +48,7 @@
 
 - 只开放给上表后两行。Harness 与 Science 由用户选定内核，没有可用的就引导安装或登录，不回退到 codacli。
 - 在 Harness 与 Science 里只限本机桌面主人的交互会话（含按[可信接力](./harness.md#可信接力)逐台批准的原生设备），不得用于后台任务。例外只有两项，都只在 Coda 开着时运行，Codex 与 `dsh` 可自动处理，`agy` 须主人逐条点击：主人开启[远程联调](./harness.md#远程联调)后的来信，以及主人的 Harness 会话之间的[会话互通](./harness.md#会话互通)与[会话工作流](./harness.md#会话工作流)。
-- `agy` 不接任何模型代理。`dsh` 与 Codex 可经宿主本机模型桥使用 Coda 账号模型与自定义模型，凭据与协议转换只在 Rust，Codex 同时保留自身原生登录与模型。
+- `agy` 不接任何模型代理。`dsh`、Codex 与 Harness 中的 [Grok Build](./harness.md#grok-build) 可经[本机模型桥](./identity.md#本机模型桥)使用 Coda 账号模型与自定义模型。凭据与协议转换只在 Rust，Codex 和 Grok Build 同时保留自身原生登录与模型。
 - Science 的圆桌、OCR 与向量检索仍直接调模型。
 - 旧 DSH 兼容层不恢复。
 

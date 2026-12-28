@@ -157,7 +157,7 @@
 ### Grok Build
 
 - [Grok Build](../harnessAcpDesign.md#grok-build) 只在启用 Harness 的电脑上执行，供主人和获批的 Harness 接力设备交互使用。联调来信、会话互通与工作流仍限原有内核。
-- 由 Rust 通过本机官方 `grok agent stdio` 接入，使用 CLI 自身的登录与模型。沿用镜像审阅和逐次授权回执，凭据留在 CLI。
+- 由 Rust 通过本机官方 `grok agent stdio` 接入。原生会话使用 CLI 自身的登录与模型，Grok 凭据留在 CLI。主人也可新建使用[本机模型桥](./identity.md#本机模型桥)的会话，按工程隔离配置和进程，不改写用户 CLI 配置。两个通道都沿用镜像审阅和逐次授权回执。
 
 ### 本机内核管理
 

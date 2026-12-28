@@ -124,6 +124,7 @@ export type AcpPromptCapabilities = {
 };
 
 export type AcpAgentCapabilities = {
+  grokCodaModels?: boolean;
   fork: boolean;
   additionalDirectories: boolean;
   logout: boolean;
@@ -240,6 +241,12 @@ export type AcpSessionSummary = {
   running: boolean;
   /** 没有进行中的回合，但 agy 还有后台命令在跑或自己在接着输出。 */
   background: boolean;
+};
+
+export type AcpCreateSessionRequest = {
+  directory: string;
+  /** 仅 Grok Build 新会话可选，打开历史沿用原通道。 */
+  codaModels?: boolean;
 };
 
 export type AcpListSessionsRequest = {

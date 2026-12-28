@@ -795,6 +795,7 @@ impl CodexHub {
                 embeddedContext: true,
             },
             capabilities: AcpAgentCapabilities {
+                grokCodaModels: false,
                 fork: true,
                 additionalDirectories: false,
                 logout: meta.nativeAuthenticated,

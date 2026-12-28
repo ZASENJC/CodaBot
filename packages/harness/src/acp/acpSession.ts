@@ -1241,8 +1241,9 @@ export function createAcpSessionStore(options: {
     options: { limit?: number; expand?: boolean; force?: boolean; allowUnknown?: boolean } = {},
   ) {
     if (!directory) return;
-    if (disposed.value || !status.value?.available || versionBlocked.value || status.value.authState === "authRequired") return;
-    if (status.value.authState !== "authenticated" && (!options.allowUnknown || isGenericAcpVendor(vendor))) return;
+    if (disposed.value || !status.value?.available || versionBlocked.value) return;
+    if (status.value.authState === "authRequired" && !status.value.capabilities?.grokCodaModels) return;
+    if (status.value.authState === "unknown" && (!options.allowUnknown || isGenericAcpVendor(vendor))) return;
     if (options.allowUnknown) {
       justLoadedUnknownDirs.delete(directory);
     } else {
@@ -1272,7 +1273,7 @@ export function createAcpSessionStore(options: {
       loadedLimitByDirectory[directory] = limit;
       if (wasUnknown || status.value?.authState === "unknown") {
         justLoadedUnknownDirs.set(directory, Date.now());
-        if (status.value && status.value.authState === "unknown") {
+        if (vendor !== "grok" && status.value && status.value.authState === "unknown") {
           status.value = { ...status.value, authState: "authenticated", connected: true };
         }
         start();
@@ -1301,7 +1302,7 @@ export function createAcpSessionStore(options: {
     return Boolean(hasMoreByDirectory[directory]);
   }
 
-  async function createSession(directory: string): Promise<AcpSessionDetail | null> {
+  async function createSession(directory: string, codaModels = false): Promise<AcpSessionDetail | null> {
     // 刚建连失败时界面已停在失败卡，不再拉起一次。
     if (disposed.value || startError.value) return null;
     start();
@@ -1309,7 +1310,7 @@ export function createAcpSessionStore(options: {
     const mine = ++selection;
     loadingSession.value = true;
     try {
-      const detail = await api.createAcpSession(directory);
+      const detail = await api.createAcpSession(codaModels ? { directory, codaModels } : { directory });
       openSessions[detail.sessionId] = detail;
       if (streamOnline.value) syncedEpoch.set(detail.sessionId, streamEpoch);
       markDraft(detail.sessionId, true);
@@ -1861,7 +1862,7 @@ export function createAcpSessionStore(options: {
       dropMeter(current.sessionId);
       markDraft(current.sessionId, false);
       selectSession("");
-      await createSession(current.directory || directory);
+      await createSession(current.directory || directory, vendor === "grok" && Boolean(current.router));
       return;
     }
     await openSession(current.directory || directory, current.sessionId);

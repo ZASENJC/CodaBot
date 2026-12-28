@@ -1,6 +1,5 @@
-//! 本机 Codex（`codex app-server`）模型桥入口：提供回环 `POST /codex/v1/responses`（OpenAI Responses SSE），
-//! 把 Codex 的生成请求转换为 Coda 内核 `ModelRequest`，经 `BoundModel`（账号模型与自定义供应商模型）发往上游并流式回写 Responses SSE。
-//! 凭据与协议转换始终留在 Rust，子进程只拿到每进程随机令牌（经环境变量注入，并由 `shell_environment_policy.set` 在子 shell 里置空）。
+//! Codex 与 Grok Build 各有独立的回环入口和进程令牌，共用 Responses SSE 转换。
+//! 账号模型与自定义供应商模型均通过宿主 BoundModel 绑定，上游凭据留在 Rust。
 
 use super::{
     catalog::{self, Computed, codaRoute, customRoute},
@@ -16,7 +15,7 @@ use axum::{
 };
 use bytes::Bytes;
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
-use coda_core::model::ModelProtocol;
+use coda_core::{desktopAccount::DesktopAccountSnapshot, model::ModelProtocol};
 use coda_local_kernel::codex::host::{CodexBridgeTicket, CodexCodaCatalog, CodexCodaModel, RetrySink, SearchGate};
 use coda_kernel::{
     KernelError,
@@ -64,11 +63,14 @@ pub(super) struct CodexReg {
     directory: PathBuf,
     detachedId: String,
     grant: Grant,
+    grokModels: HashMap<String, String>,
+    grokAccount: Option<DesktopAccountSnapshot>,
     computed: Mutex<Computed>,
     bound: Mutex<Vec<Cached>>,
 }
 
 pub(super) struct Codex {
+    kind: Kind,
     model: Option<ModelAuthority>,
     /// 数据目录：联网搜索按这里的设置选服务。
     data: PathBuf,
@@ -79,8 +81,9 @@ pub(super) struct Codex {
 }
 
 impl Codex {
-    pub fn new(model: Option<ModelAuthority>, data: PathBuf, server: Arc<Server>) -> Arc<Self> {
+    pub fn new(kind: Kind, model: Option<ModelAuthority>, data: PathBuf, server: Arc<Server>) -> Arc<Self> {
         Arc::new(Self {
+            kind,
             model,
             data,
             server,
@@ -144,21 +147,46 @@ impl Codex {
             return Err("工程目录无效".to_owned());
         }
         if self.regs.lock().len() >= maxRegistrations {
-            return Err("同时运行的 Codex 进程过多".to_owned());
+            return Err("同时运行的模型桥进程过多".to_owned());
         }
+        // 取目录前固定登录会话。无清单的本机工程也不能借旧令牌换账号续发。
+        let grokAccount = if self.kind == Kind::Grok {
+            model.account().currentAccount().await.ok().and_then(|view| view.snapshot)
+        } else {
+            None
+        };
         let computed = catalog::compute(model, &path, None)
             .await
             .unwrap_or_else(Computed::unavailable);
+        let mut codexCatalog = toCodexCatalog(&computed);
+        if self.kind == Kind::Grok {
+            // 模型权威保留 custom: 前缀给本机供应商。冲突的账号条目不能进入启动配置或令牌的允许列表。
+            codexCatalog.models.retain(|model| match model.route.as_str() {
+                codaRoute => grokAccount.is_some() && !model.id.starts_with("custom:"),
+                customRoute => model.id.starts_with("custom:"),
+                _ => false,
+            });
+            for (route, count, _) in &mut codexCatalog.routes {
+                *count = codexCatalog.models.iter().filter(|m| m.route == *route).count();
+            }
+        }
         let port = self.server.listen(entrances).await?;
         let id = Uuid::new_v4().simple().to_string();
-        let grant = Grant::new(Kind::Codex, id.clone());
+        let grant = Grant::new(self.kind, id.clone());
         let token = self.server.issue(&grant)?;
-        let codexCatalog = toCodexCatalog(&computed);
         let reg = Arc::new(CodexReg {
             id: id.clone(),
             directory: path,
             detachedId: Uuid::new_v4().to_string(),
             grant,
+            grokAccount,
+            grokModels: if self.kind == Kind::Grok {
+                codexCatalog.models.iter().map(|model| {
+                    (coda_local_kernel::acp::grok::modelKey(model), model.id.clone())
+                }).collect()
+            } else {
+                HashMap::new()
+            },
             computed: Mutex::new(computed),
             bound: Mutex::new(Vec::new()),
         });
@@ -166,14 +194,14 @@ impl Codex {
             let mut regs = self.regs.lock();
             if regs.len() >= maxRegistrations {
                 self.server.revoke(&id);
-                return Err("同时运行的 Codex 进程过多".to_owned());
+                return Err("同时运行的模型桥进程过多".to_owned());
             }
             regs.insert(id.clone(), reg);
         }
-        tracing::info!(registration = %id, "codex 模型桥登记");
+        tracing::info!(kernel = ?self.kind, registration = %id, "模型桥登记");
         Ok(CodexBridgeTicket {
             id,
-            baseUrl: format!("http://127.0.0.1:{port}/codex/v1"),
+            baseUrl: format!("http://127.0.0.1:{port}{}", self.kind.prefix().trim_end_matches('/')),
             token,
             catalog: codexCatalog,
         })
@@ -184,7 +212,7 @@ impl Codex {
             return;
         };
         self.release(&reg);
-        tracing::info!(registration = %id, "codex 模型桥吊销");
+        tracing::info!(kernel = ?self.kind, registration = %id, "模型桥吊销");
     }
 
     /// 只判断在不在，理由同 `dsh` 的 `inCatalog`。
@@ -215,6 +243,11 @@ impl Codex {
         let Some(model) = &self.model else {
             return Err(Failure::server("模型服务不可用"));
         };
+        let account = reg.grokAccount.as_ref().filter(|_| !modelId.starts_with("custom:"));
+        let changed = || Failure::unsupported("Coda 登录账号已变化，请重启宿主后重新选择模型");
+        if let Some(snapshot) = account {
+            model.account().assertAccountSnapshot(snapshot).await.map_err(|_| changed())?;
+        }
         if !self.inCatalog(reg, modelId).await {
             let route = if modelId.starts_with("custom:") { customRoute } else { codaRoute };
             return Err(reg.computed.lock().absent(route));
@@ -250,6 +283,9 @@ impl Codex {
             detachedId: reg.detachedId.clone(),
         });
         let bound = Arc::new(model.open(inputs, "", cancel).await?);
+        if let Some(snapshot) = account {
+            model.account().assertAccountSnapshot(snapshot).await.map_err(|_| changed())?;
+        }
         let mut cache = reg.bound.lock();
         cache.retain(|e| !(e.session == session && e.modelId == modelId));
         if cache.len() >= maxBound
@@ -277,12 +313,12 @@ impl Codex {
             body,
             grant,
         } = call;
-        match (method, path.as_str(), grant) {
-            (Method::POST, "/codex/v1/responses", Some(grant)) => match self.lookup(&grant.owner) {
+        match (method, path.strip_prefix(self.kind.prefix()), grant) {
+            (Method::POST, Some("responses"), Some(grant)) => match self.lookup(&grant.owner) {
                 Some(reg) => handleResponses(self, reg, grant, body).await,
                 None => errorResponse(StatusCode::UNAUTHORIZED, "AUTH", "令牌无效或已吊销", None),
             },
-            (_, "/codex/v1/responses", _) => {
+            (_, Some("responses"), _) => {
                 errorResponse(StatusCode::METHOD_NOT_ALLOWED, "NOT_FOUND", "请求方法不被允许", None)
             }
             _ => errorResponse(StatusCode::NOT_FOUND, "NOT_FOUND", "没有这个接口", None),
@@ -292,7 +328,7 @@ impl Codex {
 
 impl Entrance for Codex {
     fn kind(&self) -> Kind {
-        Kind::Codex
+        self.kind
     }
     fn isOpen(&self, _method: &Method, _path: &str) -> bool {
         false
@@ -1517,10 +1553,19 @@ async fn handleResponses(
         return refuse("", &Failure::invalid("请求缺少 model 字段"));
     }
 
+    let model = modelId.clone();
+    // Grok 只认识启动时下发的目录键。正文与 SSE 保留同一个键，只有模型绑定使用真实编号。
+    let modelId = if codex.kind == Kind::Grok {
+        let Some(id) = reg.grokModels.get(&modelId) else {
+            return refuse("", &Failure::invalid("所选模型不在当前 Grok Build 目录中"));
+        };
+        id.clone()
+    } else {
+        modelId
+    };
     let cancel = grant.cancel.child_token();
     let guard = DropCancel(cancel.clone());
     let (tx, rx) = mpsc::unbounded_channel();
-    let model = modelId.clone();
     tokio::spawn(runResponses(codex, reg, parsed, modelId, tx, cancel, permit));
 
     struct Out {
@@ -1576,7 +1621,8 @@ async fn runResponses(
                 code = failure.code,
                 cause = failure.cause.as_deref().unwrap_or_default(),
                 ms = started.elapsed().as_millis() as u64,
-                "codex 模型桥授权失败"
+                kernel = ?codex.kind,
+                "模型桥授权失败"
             );
             let failure = modelFailure(failure, "绑定模型", modelId.starts_with("custom:"), None);
             let _ = tx.send(StreamItem::Failed(failure));
@@ -1593,9 +1639,13 @@ async fn runResponses(
     };
     // 解析完成即释放原始 JSON（可能包含大图与长历史），无需让它跨越整次流式生成。
     drop(body);
+    if codex.kind == Kind::Grok && built.search.is_some() {
+        let _ = tx.send(StreamItem::Failed(Failure::unsupported("Grok Build 请使用内核自身的搜索工具")));
+        return;
+    }
     if !bound.description().toolCalls && !built.request.tools.is_empty() {
         let _ = tx.send(StreamItem::Failed(Failure::unsupported(
-            "所选模型不支持工具调用，不能用于 Codex 会话",
+            "所选模型不支持工具调用，不能用于当前内核会话",
         )));
         return;
     }
@@ -1626,7 +1676,8 @@ async fn runResponses(
                     code = failure.code,
                     cause = failure.cause.as_deref().unwrap_or_default(),
                     ms = started.elapsed().as_millis() as u64,
-                    "codex 模型桥生成失败"
+                    kernel = ?codex.kind,
+                    "模型桥生成失败"
                 );
                 writer.lock().fail(describe(failure, "生成回复"));
                 return;
@@ -1666,7 +1717,7 @@ async fn runResponses(
         request.messages.extend(results);
     };
     if let Err(err) = writer.lock().complete(&reply) {
-        tracing::debug!(model = %modelId, error = %err, "codex 模型桥写出完成帧失败");
+        tracing::debug!(kernel = ?codex.kind, model = %modelId, error = %err, "模型桥写出完成帧失败");
         return;
     }
     let usage = reply.usage.unwrap_or_default();
@@ -1679,6 +1730,7 @@ async fn runResponses(
         cacheRead = usage.cache_read,
         cacheWrite = usage.cache_write,
         searchRounds = rounds,
-        "codex 模型桥生成完成"
+        kernel = ?codex.kind,
+        "模型桥生成完成"
     );
 }

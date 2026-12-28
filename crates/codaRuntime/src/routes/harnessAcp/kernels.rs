@@ -36,7 +36,7 @@ impl Kernels {
         slot.get_or_init(|| {
             let root = data.join("harness");
             let version = env!("CARGO_PKG_VERSION");
-            // dsh 和 codex 共用本机模型桥。agy 无需启动它。
+            // dsh、Grok Build 和 Codex 共用本机模型桥。agy 无需启动它。
             let bridge = || {
                 self.modelBridge
                     .get_or_init(|| ModelBridge::new(model.cloned(), data))
@@ -44,7 +44,7 @@ impl Kernels {
             };
             let vendor: Arc<dyn AcpVendor> = match vendor {
                 AcpVendorId::Agy => Arc::new(AgyVendor),
-                AcpVendorId::Grok => Arc::new(GrokVendor::new(&root)),
+                AcpVendorId::Grok => Arc::new(GrokVendor::new(&root, bridge())),
                 AcpVendorId::Dsh => {
                     let vendor = DshVendor::new(root.clone());
                     vendor.setModelHost(bridge());

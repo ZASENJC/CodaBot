@@ -60,6 +60,15 @@
           <p v-else-if="isGeneric && !primaryOauthMethod" class="acpCardDesc">请在终端完成 {{ vendorLabel }} 登录，再刷新状态。</p>
           <div class="acpAuthPrimaryList">
             <actionButton
+              v-if="canCreateGrokCoda"
+              class="acpAuthMethodBtn"
+              variant="secondary"
+              size="medium"
+              :disabled="store.loadingSession.value || store.authenticating.value"
+              @click="newGrokSession(true)">
+              使用 Coda 模型
+            </actionButton>
+            <actionButton
               v-if="primaryOauthMethod"
               class="acpAuthMethodBtn"
               variant="ink"
@@ -484,6 +493,14 @@
                         @pick="pickConfigOption(modelOption.id, $event, 'model')"
                         @openSettings="onOpenSettings"
                         @login="onCodexQuickLogin" />
+                      <actionButton
+                        v-if="canCreateGrokCoda"
+                        variant="secondary"
+                        size="small"
+                        :disabled="store.loadingSession.value"
+                        @click="newGrokSession(!isGrokCoda)">
+                        {{ isGrokCoda ? "用 Grok 原生模型新建对话" : "用 Coda 模型新建对话" }}
+                      </actionButton>
                     </popoverPanel>
                   </div>
                 </div>
@@ -915,6 +932,7 @@ import {
 } from "@tabler/icons-vue";
 import { useHost, type HarnessQuoteItem } from "../host";
 import type { AcpSessionStore } from "./acpSession";
+import { samePath } from "../remote/sync/syncFormat";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
 import acpPermissionCard from "./acpPermissionCard.vue";
 import kernelPanel from "./kernelPanel.vue";
@@ -1040,14 +1058,16 @@ function switchRemote() {
   else emit("switchToRemoteAgy");
 }
 const isCodex = computed(() => props.store.vendor === "codex");
-const isGroupedModels = computed(() => isCodex.value || isDsh.value);
+const isGrokCoda = computed(() => isGrok.value && Boolean(session.value?.router));
+const canCreateGrokCoda = computed(() => isGrok.value && status.value?.capabilities?.grokCodaModels);
+const isGroupedModels = computed(() => isCodex.value || isDsh.value || isGrokCoda.value);
 const isPresetPermissions = computed(() => !isAgy.value);
 const vendorLabel = computed(() => props.store.label);
 const binaryName = computed(() => props.store.vendor);
 // 供应商能力（缺省当 agy 全有）：没有的部件（计划、提问表单、分叉、登录与退出登录等）不显示。
 const features = computed(() => props.store.features.value);
 const can = (name: KernelActionName) => features.value.actions.includes(name);
-const needsLogin = computed(() => features.value.auth && status.value?.authState === "authRequired");
+const needsLogin = computed(() => !isGrokCoda.value && features.value.auth && status.value?.authState === "authRequired");
 // 会话里已有内容时失败原因只在输入框上方提示，不把可读的对话换成整页卡片；再发消息会重新启动内核。
 const startBlocked = computed(() => Boolean(props.store.startError.value && !session.value?.messages.length));
 const needsSetup = computed(() => {
@@ -1059,6 +1079,21 @@ const setupTitle = computed(() => status.value && !status.value.available
   ? `无法运行 ${binaryName.value}，请检查安装路径`
   : `无法连接 ${vendorLabel.value}`);
 const setupReason = computed(() => (status.value && !status.value.available ? status.value.error : props.store.startError.value) ?? "");
+
+async function newGrokSession(codaModels: boolean) {
+  modelPopOpen.value = false;
+  if (!props.directory || props.store.loadingSession.value || !canCreateGrokCoda.value) return;
+  if (!codaModels && status.value?.authState === "authRequired") {
+    props.store.clearActiveDraft();
+    return;
+  }
+  const draft = Object.values(props.store.openSessions).find(item =>
+    samePath(item.directory, props.directory) && Boolean(item.router) === codaModels
+    && props.store.isDraft(item.sessionId) && !item.messages.length && !item.running,
+  );
+  if (draft) props.store.selectSession(draft.sessionId);
+  else await props.store.createSession(props.directory, codaModels);
+}
 
 async function retryLogin() {
   if (!props.directory || props.store.loadingSession.value) return;
@@ -1098,7 +1133,7 @@ const liveTps = computed(() => (busy.value ? props.store.liveTps(session.value?.
 const isReady = computed(() => Boolean(
   status.value?.available
   && !startBlocked.value
-  && !(features.value.auth && status.value.authState === "authRequired")
+  && !needsLogin.value
   && !props.store.versionBlocked.value,
 ));
 const turnProgress = computed(() => {
@@ -1223,7 +1258,10 @@ const noUsableModels = computed(() =>
   && !hasUsableModel(modelSections.value),
 );
 const modelNamer = computed(() => modelOption.value && createChoiceNamer(modelOption.value));
-const currentModelText = computed(() => (currentModelIssue.value?.gone ? offlineModelHint : modelNamer.value?.(modelOption.value!.currentValue).text ?? ""));
+const currentModelText = computed(() => {
+  if (isGrokCoda.value && !modelOption.value?.currentValue) return "重新选择模型";
+  return currentModelIssue.value?.gone ? offlineModelHint : modelNamer.value?.(modelOption.value!.currentValue).text ?? "";
+});
 /** 子代理用的模型只有编号，不带来源：先对回模型列表，找不到按编号写。 */
 const modelName = (id: string) => {
   const choices = modelOption.value?.options ?? [];
@@ -1672,6 +1710,7 @@ const sendBlock = computed(() => {
   if (session.value?.codexWriterBusy) return "只读历史，重新连接后可发送消息";
   if (!isGroupedModels.value || !isReady.value || !session.value || props.store.loadingSession.value) return "";
   if (noUsableModels.value) return session.value.router?.state === "pending" ? "正在连接 Coda 模型路由…" : "还没有可用的模型";
+  if (isGrokCoda.value && !modelOption.value?.currentValue) return "原模型已不可用，请重新选择 Coda 模型";
   if (currentModelIssue.value) return currentModelIssue.value.reason;
   return "";
 });
@@ -1726,6 +1765,7 @@ const draftTarget = computed<AcpDraftTarget>(() => {
     vendor: props.store.vendor,
     directory: current?.directory || props.directory,
     sessionId,
+    grokCoda: isGrokCoda.value,
     fresh: !sessionId || (props.store.isDraft(sessionId) && !current?.messages.length),
   };
 });
@@ -2432,6 +2472,7 @@ async function submitDraft(typed: boolean): Promise<boolean> {
     vendor: props.store.vendor,
     directory: session.value?.directory || props.directory,
     sessionId: targetSessionId,
+    grokCoda: isGrok.value && Boolean(props.store.openSessions[targetSessionId]?.router),
     fresh: props.store.isDraft(targetSessionId) && !session.value?.messages.length,
   };
 
@@ -2457,7 +2498,7 @@ async function submitDraft(typed: boolean): Promise<boolean> {
 /** 没用上的文字放回原来那个会话的输入框；等待时可能已经切到别的会话，不能盖掉那边的草稿。 */
 function returnText(target: AcpDraftTarget, text: string) {
   // 第一次执行会先建会话：还停在这个新会话上就仍是原来那个输入框。
-  const here = !unmounted && (sameDraftSession(draftTarget.value, target) || (!target.sessionId && draftTarget.value.directory === target.directory && draftTarget.value.fresh));
+  const here = !unmounted && (sameDraftSession(draftTarget.value, target) || (!target.sessionId && draftTarget.value.directory === target.directory && draftTarget.value.fresh && Boolean(target.grokCoda) === Boolean(draftTarget.value.grokCoda)));
   if (here) inputText.value ||= text;
   else keepAcpDraftIfEmpty(target, { text, attachments: [], quotes: [] });
 }

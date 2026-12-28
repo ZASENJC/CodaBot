@@ -104,7 +104,7 @@ Bot 专属目录的生成与校验共用 `botIdentity.rs`，保留旧文件名�
 
 工程清单绑定由 `model/project.rs` 统一解析。回合和本机模型桥都按原目录句柄读取最新 `.coda.json` 并执行现有清单契约；没有清单的普通文件夹按不在工程内处理，回合在开始时判定一次，模型桥每次请求重新判定。
 
-[Codex 模型桥](./src/modelBridge/codex.rs)为模型绑定、请求预检和生成错误补充阶段、模型来源和已知协议，复用[错误映射](./src/modelBridge/failure.rs)的固定提示。[联网搜索](./src/modelBridge/codex/search.rs)按主人选的搜索服务代 Codex 搜索，见[设计](../../docs/harnessCodexDesign.md#25-联网搜索)。
+[Responses 模型桥](./src/modelBridge/codex.rs)供 Codex 和 [Grok Build](../../docs/harnessAcpDesign.md#grok-build) 按内核分别登记。Grok Build 账号模型复核登记时的账号快照，保留 `custom:` 前缀给自定义供应商。模型桥为模型绑定、请求预检和生成错误补充阶段、模型来源和已知协议，复用[错误映射](./src/modelBridge/failure.rs)的固定提示。[联网搜索](./src/modelBridge/codex/search.rs)按主人选的搜索服务代 Codex 搜索，见[设计](../../docs/harnessCodexDesign.md#25-联网搜索)。
 超限目录在[工具分组](./src/modelBridge/codex/toolGroups.rs)中转换，历史和返回调用使用同一份请求内映射。限制和调用边界见[本机模型桥](../../docs/harnessCodexDesign.md#21-本机模型桥)。
 
 科研工具直接使用页面控制和当前请求提供的目录解析器。`registry::tools::ResolveDirectory` 保留兼容导出。

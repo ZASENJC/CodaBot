@@ -1,4 +1,7 @@
-//! 官方 Grok Build CLI 的 ACP v1 适配。登录、模型和工具执行均由本机 grok 负责。
+//! 官方 Grok Build CLI 的 ACP v1 适配。原生登录和工具执行由本机 grok 负责。
+mod models;
+pub use models::{GrokModelHost, GrokModels, modelKey};
+pub(super) use models::Catalog;
 use super::{
     AcpError, AcpVendor, AcpVendorId, LaunchSpec, SessionFeatures, VendorFeatures, VendorProbe,
     agy::augmentedPathEnv,
@@ -24,12 +27,14 @@ const launchArgs: [&str; 4] = ["--no-auto-update", "agent", "--no-leader", "stdi
 
 pub struct GrokVendor {
     controlDir: PathBuf,
+    models: GrokModels,
 }
 
 impl GrokVendor {
-    pub fn new(root: &Path) -> Self {
+    pub fn new(root: &Path, host: std::sync::Arc<dyn GrokModelHost>) -> Self {
         Self {
             controlDir: root.join("grok").join("control"),
+            models: GrokModels::new(root, host),
         }
     }
 }
@@ -152,6 +157,16 @@ impl AcpVendor for GrokVendor {
         })
     }
 
+    fn grokModels(&self) -> Option<&GrokModels> {
+        Some(&self.models)
+    }
+
+    fn released(&self, spec: &LaunchSpec) {
+        if let Some(ticket) = &spec.ticket {
+            self.models.host.revokeGrok(ticket);
+        }
+    }
+
     fn sessionMeta(&self, _: &[Value]) -> Option<Value> {
         Some(json!({ "yoloMode": false }))
     }
@@ -208,6 +223,12 @@ pub(super) async fn initialize(
     parsed
         .authMethods
         .retain(|method| matches!(method.id.as_str(), "grok.com" | "oidc"));
+    let preferred = if conn.grokCatalog.get().is_some() {
+        // 自定义端点只用本次进程的 env_key，不接续 Grok 账号。
+        preferred.filter(|id| *id == "xai.api_key")
+    } else {
+        preferred
+    };
     let Some(method) = preferred else {
         return Ok(AcpAuthState::AuthRequired);
     };

@@ -173,11 +173,13 @@ impl ConnPool {
     }
 
     fn anyAliveWorkspace(&self) -> Option<Arc<AcpConnection>> {
-        self.workspaces.values().find_map(|s| s.aliveConn().cloned())
+        // 列原生历史与浏览器登录都不能借用 Coda 模型进程。
+        self.workspaces.values().filter_map(ConnSlot::aliveConn)
+            .find(|conn| conn.grokCatalog.get().is_none()).cloned()
     }
 
     fn hasAliveWorkspace(&self) -> bool {
-        self.workspaces.values().any(|s| s.aliveConn().is_some())
+        self.anyAliveWorkspace().is_some()
     }
 
     fn takeReadyControl(&mut self) -> Option<Arc<AcpConnection>> {
@@ -649,7 +651,18 @@ impl AcpHub {
                 .is_some_and(|p| p.supportsProcessPerSession)
     }
 
-    fn attachSessionMeta(&self, params: &mut Value, mcpServers: &[Value]) {
+    fn attachSessionMeta(&self, params: &mut Value, mcpServers: &[Value], conn: &AcpConnection) {
+        if conn.grokCatalog.get().is_some() && let Some(servers) = params["mcpServers"].as_array_mut() {
+            // stdio 子进程默认继承环境。工具包只使用各自的授权。
+            for server in servers.iter_mut().filter(|server| server["command"].is_string()) {
+                let clear = json!({ "name": "CODA_GROK_BRIDGE_TOKEN", "value": "" });
+                if let Some(env) = server["env"].as_array_mut() {
+                    env.push(clear);
+                } else {
+                    server["env"] = Value::Array(vec![clear]);
+                }
+            }
+        }
         if (self.vendor.id() == AcpVendorId::Grok || self.meta.lock().supportsSystemPromptAppend)
             && let Some(meta) = self.vendor.sessionMeta(mcpServers)
         {
@@ -923,6 +936,7 @@ impl AcpHub {
                 meta.promptCapabilities.clone()
             },
             capabilities: AcpAgentCapabilities {
+                grokCodaModels: self.vendor.grokModels().is_some(),
                 fork: self.features.fork && (vendorId == AcpVendorId::Dsh || meta.capabilities.fork),
                 ..meta.capabilities.clone()
             },
@@ -942,9 +956,16 @@ impl AcpHub {
                 if pool.controlUsers == 0 && !matches!(pool.control, Some(ConnSlot::Connecting(_)))
                     && pool.workspaces.values().all(|slot| matches!(slot, ConnSlot::Ready(_)))
                 {
-                    for conn in pool.takeAll() {
+                    if let Some(conn) = pool.takeReadyControl() {
                         spawnShutdown(conn);
                     }
+                    pool.workspaces.retain(|_, slot| {
+                        if let ConnSlot::Ready(conn) = slot && conn.grokCatalog.get().is_none() {
+                            spawnShutdown(conn.clone());
+                            return false;
+                        }
+                        true
+                    });
                 }
             }
             match self.ensureAnyConnected(None).await {
@@ -1224,6 +1245,7 @@ impl AcpHub {
         self: &Arc<Self>,
         cwd: Option<&str>,
         scope: SessionScope,
+        grokCoda: bool,
     ) -> Result<Arc<AcpConnection>, AcpError> {
         let mut settings = self.settings.lock().clone();
         if self.vendor.id() == AcpVendorId::Agy {
@@ -1249,10 +1271,19 @@ impl AcpHub {
         }
 
         let label = self.vendor.id().processLabel();
-        let spec = self.vendor.launch(&probe, &settings, cwd).await?;
+        let mut spec = self.vendor.launch(&probe, &settings, cwd).await?;
+        let catalog = if grokCoda {
+            let models = self.vendor.grokModels().ok_or_else(|| self.unsupported("Coda 模型"))?;
+            Some(models.prepare(cwd.ok_or_else(|| self.connectionReset())?, &mut spec).await?)
+        } else {
+            None
+        };
+        // 令牌只留给 spawn，不让清理守卫和入站循环长期持有。
+        let env = std::mem::take(&mut spec.env);
         let mut guard = SpawnGuard::new(self.clone(), spec.clone());
+        spec.env = env;
         // 带模型路由插件的进程先登记状态（插件事件可能在 `initialize` 前就到）；连接建好后补上。
-        if let Some(ticket) = &spec.ticket {
+        if !grokCoda && let Some(ticket) = &spec.ticket {
             self.routers.lock().insert(ticket.clone(), RouterEntry::new());
         }
         let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id()).map_err(|err| {
@@ -1262,6 +1293,10 @@ impl AcpHub {
             )
         })?;
         guard.setConn(conn.clone());
+        if let Some(catalog) = catalog {
+            let _ = conn.grokCatalog.set(catalog);
+            spec.env.clear();
+        }
 
         if let Some(ticket) = &spec.ticket
             && let Some(entry) = self.routers.lock().get_mut(ticket)
@@ -1305,6 +1340,9 @@ impl AcpHub {
         } else {
             None
         };
+        if grokCoda && auth != Some(AcpAuthState::Authenticated) {
+            return Err(AcpError::unavailable("GROK_MODELS_UNAVAILABLE", "Grok Build 未接受 Coda 模型配置，请检查 CLI 版本和模型策略"));
+        }
         if cwd.is_some() && auth == Some(AcpAuthState::AuthRequired) {
             let mut meta = self.meta.lock();
             meta.authMethods = parsed.authMethods;
@@ -1321,10 +1359,12 @@ impl AcpHub {
             meta.probe = Some(probe);
             meta.agentName = parsed.agentName;
             meta.agentVersion = parsed.agentVersion;
-            if let Some(state) = auth {
-                meta.authState = state;
+            if !grokCoda {
+                if let Some(state) = auth {
+                    meta.authState = state;
+                }
+                meta.authMethods = parsed.authMethods;
             }
-            meta.authMethods = parsed.authMethods;
             meta.promptCapabilities = parsed.promptCapabilities;
             meta.capabilities = parsed.capabilities;
             meta.supportsResume = parsed.supportsResume;
@@ -1396,8 +1436,12 @@ impl AcpHub {
         self: &Arc<Self>,
         directory: &str,
         scope: SessionScope,
+        grokCoda: bool,
     ) -> Result<Arc<AcpConnection>, AcpError> {
-        let key = self.poolKey(directory, scope);
+        let mut key = self.poolKey(directory, scope);
+        if grokCoda {
+            key.push_str("\0grokCoda");
+        }
         let guard = loop {
             let waiter = {
                 let mut pool = self.conns.lock();
@@ -1419,7 +1463,7 @@ impl AcpHub {
             }
         };
 
-        let conn = self.spawnConnected(Some(directory), scope).await?;
+        let conn = self.spawnConnected(Some(directory), scope, grokCoda).await?;
 
         let (committed, retiredCtrl) = {
             let mut pool = self.conns.lock();
@@ -1433,7 +1477,7 @@ impl AcpHub {
                 pool.workspaces
                     .insert(key.clone(), ConnSlot::Ready(conn.clone()));
                 // 已有工程连接且无在途管理请求借用 `control` 时顺手退休它，避免多挂一个闲置进程。
-                let retired = if pool.controlUsers == 0 {
+                let retired = if !grokCoda && pool.controlUsers == 0 {
                     pool.takeReadyControl()
                 } else {
                     None
@@ -1522,7 +1566,7 @@ impl AcpHub {
             }
         };
 
-        let conn = self.spawnConnected(None, SessionScope::default()).await?;
+        let conn = self.spawnConnected(None, SessionScope::default(), false).await?;
 
         let result = {
             let mut pool = self.conns.lock();
@@ -1597,7 +1641,7 @@ impl AcpHub {
             }
         };
 
-        let conn = self.spawnConnected(None, SessionScope::default()).await?;
+        let conn = self.spawnConnected(None, SessionScope::default(), false).await?;
 
         let result = {
             let mut pool = self.conns.lock();
@@ -2007,7 +2051,10 @@ impl AcpHub {
         }
         if self.vendor.id() == AcpVendorId::Grok {
             let (conn, _ctrlGuard) = self.ensureAnyConnected(Some(&dirStr)).await?;
-            self.requireGrokLogin()?;
+            // 未登录时仅列本机登记的 Coda 会话。
+            if self.requireGrokLogin().is_err() {
+                return self.pagedHistory(&dirStr, request.limit, None).await;
+            }
             return self.pagedHistory(&dirStr, request.limit, Some(&conn)).await;
         }
         if self.features.historyLog {
@@ -2081,8 +2128,20 @@ impl AcpHub {
             (meta.supportsList, meta.supportsLoad)
         };
         let cap = limit.unwrap_or(100).clamp(1, 200);
-        let mut sessions = Vec::new();
-        let mut seen = HashSet::new();
+        let hidden = self.unlisted();
+        let mut sessions = match self.vendor.grokModels() {
+            Some(models) => match models.list(directory) {
+                Ok(rows) => rows,
+                Err(_) if conn.is_some() => {
+                    tracing::warn!("Grok Build 的 Coda 会话索引暂不可读，仅列原生会话");
+                    Vec::new()
+                }
+                Err(err) => return Err(err),
+            },
+            None => Vec::new(),
+        };
+        sessions.retain(|item| !hidden.contains(&item.sessionId));
+        let mut seen: HashSet<_> = sessions.iter().map(|item| item.sessionId.clone()).collect();
         let mut cursor = None;
         if list && load && let Some(conn) = conn {
             for _ in 0..maxListPages {
@@ -2100,11 +2159,18 @@ impl AcpHub {
                 }
             }
         }
-        let hidden = self.unlisted();
         let dirs = self.sessionDirs.lock().clone();
         let states = self.sessions.lock();
+        for item in &mut sessions {
+            if let Some(live) = states.get(&item.sessionId) && live.grokCatalog.is_some() {
+                item.running = live.running();
+                item.background = live.background;
+                if !live.title.is_empty() { item.title.clone_from(&live.title); }
+            }
+        }
         for (id, dir) in dirs {
-            if dir != directory || hidden.contains(&id) || !seen.insert(id.clone()) {
+            if (self.vendor.id() == AcpVendorId::Grok && conn.is_none())
+                || dir != directory || hidden.contains(&id) || !seen.insert(id.clone()) {
                 continue;
             }
             if let Some(live) = states.get(&id) {
@@ -2119,7 +2185,8 @@ impl AcpHub {
             }
         }
         drop(states);
-        sessions.sort_by_key(|item| !(item.running || item.background));
+        sessions.sort_by(|a, b| (b.running || b.background).cmp(&(a.running || a.background))
+            .then_with(|| b.updatedAt.cmp(&a.updatedAt)));
         let hasMore = cursor.is_some() || sessions.len() > cap;
         sessions.truncate(cap);
         Ok(AcpListSessionsResponse { sessions, hasMore })
@@ -2256,10 +2323,21 @@ impl AcpHub {
         self: &Arc<Self>,
         request: AcpCreateSessionRequest,
     ) -> Result<AcpSessionDetail, AcpError> {
+        self.createOnLane(request, false).await
+    }
+
+    pub async fn createOnLane(
+        self: &Arc<Self>,
+        request: AcpCreateSessionRequest,
+        grokCoda: bool,
+    ) -> Result<AcpSessionDetail, AcpError> {
+        if grokCoda && (self.vendor.id() != AcpVendorId::Grok || request.scope != SessionScope::default() || self.bot) {
+            return Err(self.unsupported("使用 Grok Build 的 Coda 模型通道"));
+        }
         let dir = validateCodingDirectory(&request.directory).map_err(mapDirError)?;
         let dirStr = dir.to_string_lossy().into_owned();
         let scope = request.scope;
-        let conn = self.ensureWorkspaceConnected(&dirStr, scope).await?;
+        let conn = self.ensureWorkspaceConnected(&dirStr, scope, grokCoda).await?;
         let createGuard = PendingCreationGuard::new(self.clone(), &conn);
 
         let (mcpServers, grant) = self.injectFor(&dirStr, scope, false);
@@ -2267,13 +2345,13 @@ impl AcpHub {
             "cwd": dirStr,
             "mcpServers": mcpServers,
         });
-        self.attachSessionMeta(&mut createParams, &mcpServers);
+        self.attachSessionMeta(&mut createParams, &mcpServers, &conn);
         let res = conn
             .request("session/new", createParams, Some(rpcTimeout))
             .await
             .inspect_err(|_| self.revokeGrant(grant.clone()))
             .map_err(|err| {
-                if self.authError(&err) {
+                if !grokCoda && self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
                     AcpError::authRequired("请先登录当前内核")
                 } else {
@@ -2281,7 +2359,9 @@ impl AcpHub {
                 }
             })?;
 
-        let metaChanged = {
+        let metaChanged = if conn.grokCatalog.get().is_some() {
+            false
+        } else {
             let mut meta = self.meta.lock();
             let changed = meta.authState != AcpAuthState::Authenticated;
             meta.authState = AcpAuthState::Authenticated;
@@ -2335,6 +2415,16 @@ impl AcpHub {
         state.configOptions = configOptions;
         state.legacyModes = legacyModes;
         if self.vendor.id() == AcpVendorId::Grok {
+            state.grokCatalog = conn.grokCatalog.get().cloned();
+            if let Some(catalog) = &state.grokCatalog {
+                catalog.project(&mut state.configOptions);
+                state.grokModel = state.configOptions.iter().find(|o| o.isModel())
+                    .and_then(|o| o.current()).map(|choice| choice.value.clone());
+                if state.grokModel.is_none() {
+                    self.revokeGrant(grant);
+                    return Err(AcpError::unavailable("GROK_MODELS_UNAVAILABLE", "Grok Build 未返回可用的 Coda 模型"));
+                }
+            }
             state.configOptions.push(grok::planOption());
             state.legacyModes = true;
         }
@@ -2388,8 +2478,12 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(&sessionId);
         let _loadGuard = loadLock.lock().await;
         // 在启动工程进程之前核对已知归属，目录规范化不占用会话锁。
-        let knownDir = self.sessions.lock().get(&sessionId).map(|s| s.directory.clone());
-        let knownDir = knownDir.or_else(|| self.sessionDirs.lock().get(&sessionId).cloned());
+        // 索引不通时，未知 ID 仍须通过原生 session/list 归属校验。
+        let saved = self.vendor.grokModels().and_then(|models| models.session(&sessionId).ok().flatten());
+        let live = self.sessions.lock().get(&sessionId).map(|s| (s.directory.clone(), s.grokCatalog.is_some()));
+        let grokCoda = live.as_ref().map_or(saved.is_some(), |(_, coda)| *coda);
+        let knownDir = live.map(|(dir, _)| dir).or_else(|| saved.map(|item| item.summary.cwd))
+            .or_else(|| self.sessionDirs.lock().get(&sessionId).cloned());
         let sameDirectory = knownDir.as_ref().is_some_and(|dir| pathsEqual(dir, &dirStr));
         if self.vendor.id() != AcpVendorId::Dsh && knownDir.is_some() && !sameDirectory {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "该会话不属于当前工程"));
@@ -2414,7 +2508,7 @@ impl AcpHub {
                 _ => false,
             }
         };
-        let conn = self.ensureWorkspaceConnected(&dirStr, scope).await?;
+        let conn = self.ensureWorkspaceConnected(&dirStr, scope, grokCoda).await?;
 
         // 复用已载入的会话，不重复注入工具包。只取补时间所需的状态，不预先克隆整段历史。
         let cached = {
@@ -2566,6 +2660,16 @@ impl AcpHub {
         };
 
         let modelAlias = self.modelAlias(conn);
+        let mut restoreModel = None;
+        if let Some(catalog) = conn.grokCatalog.get() {
+            let live = self.sessions.lock().get(sessionId).and_then(|s| s.grokModel.clone());
+            let selected = match live {
+                Some(value) => Some(value),
+                None => self.vendor.grokModels().ok_or_else(|| self.connectionReset())?
+                    .session(sessionId)?.map(|row| row.model),
+            };
+            restoreModel = selected.as_deref().and_then(|value| catalog.resolve(value));
+        }
         // 准备接收 `session/load` 回放的历史通知（回放期间不向外广播增量）。
         // 重放前先记下内存里已有的非零消息时间，供 transcript 缺失或无法定位时回退补齐。
         let previousTurns = {
@@ -2594,6 +2698,8 @@ impl AcpHub {
             entry.replaying = !useResume && !fromLog;
             if self.vendor.id() == AcpVendorId::Grok {
                 // current_mode_update 可能先于载入应答，先给它一个可写的模式项。
+                entry.grokCatalog = conn.grokCatalog.get().cloned();
+                entry.grokModel.clone_from(&restoreModel);
                 entry.configOptions = vec![grok::planOption()];
                 entry.legacyModes = true;
             }
@@ -2614,7 +2720,7 @@ impl AcpHub {
             "cwd": dirStr,
             "mcpServers": mcpServers,
         });
-        self.attachSessionMeta(&mut loadParams, &mcpServers);
+        self.attachSessionMeta(&mut loadParams, &mcpServers, conn);
         let res = conn
             .request(method, loadParams, Some(rpcTimeout))
             .await;
@@ -2632,7 +2738,7 @@ impl AcpHub {
                     }
                 }
                 self.revokeGrant(grant);
-                if self.authError(&err) {
+                if conn.grokCatalog.get().is_none() && self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
                     return Err(AcpError::authRequired("请先登录当前内核"));
                 }
@@ -2685,7 +2791,9 @@ impl AcpHub {
             (replaced, marked, needAgyTimes)
         };
         self.taintGrant(marked.as_deref());
-        let metaChanged = {
+        let metaChanged = if conn.grokCatalog.get().is_some() {
+            false
+        } else {
             let mut meta = self.meta.lock();
             let changed = meta.authState != AcpAuthState::Authenticated;
             meta.authState = AcpAuthState::Authenticated;
@@ -2710,6 +2818,13 @@ impl AcpHub {
             self.fillReplayTimes(sessionId, previousTurns).await;
         }
         self.revokeGrant(replaced);
+        // 历史里的旧分组编号可对回当前主条目。无法对回时保持未选中，等待用户确认。
+        if let Some(value) = restoreModel && self.sessions.lock().get(sessionId).is_some_and(|state| {
+            state.confirmedGrokModel().is_none() && state.configOptions.iter().any(|o|
+                o.isModel() && o.options.iter().any(|choice| choice.value == value))
+        }) {
+            self.applyConfig(conn, sessionId, "model", &value).await?;
+        }
         self.tryAlign(conn, sessionId).await;
         self.syncDsh(conn, sessionId).await;
         self.evictIdleSessions(dirStr, sessionId);
@@ -2733,7 +2848,7 @@ impl AcpHub {
         self: &Arc<Self>,
         sessionId: &str,
     ) -> Result<Arc<AcpConnection>, AcpError> {
-        let (directory, scope, boundConn, ready) = {
+        let (directory, scope, boundConn, ready, grokCoda) = {
             let guard = self.sessions.lock();
             let Some(state) = guard.get(sessionId) else {
                 return Err(AcpError::notFound(
@@ -2746,7 +2861,7 @@ impl AcpHub {
             };
             let alive = state.conn.as_ref().is_some_and(|c| !c.isClosed());
             let ready = alive && (state.running() || (state.loaded && !state.replaying));
-            (state.directory.clone(), state.scope, state.conn.clone(), ready)
+            (state.directory.clone(), state.scope, state.conn.clone(), ready, state.grokCatalog.is_some())
         };
         if ready
             && let Some(conn) = boundConn
@@ -2755,7 +2870,7 @@ impl AcpHub {
             return Ok(conn);
         }
 
-        let conn = self.ensureWorkspaceConnected(&directory, scope).await?;
+        let conn = self.ensureWorkspaceConnected(&directory, scope, grokCoda).await?;
         let alreadyLoaded = self.sessions.lock().get(sessionId).is_some_and(|s| {
             s.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn))
                 && (s.running() || (s.loaded && !s.replaying))
@@ -2874,6 +2989,12 @@ impl AcpHub {
             self.applyPreset(&conn, sessionId, &request.value, confirm).await?;
         } else {
             self.applyConfig(&conn, sessionId, &request.configId, &request.value).await?;
+            if request.configId == "model" && conn.grokCatalog.get().is_some()
+                && let Some(models) = self.vendor.grokModels()
+            {
+                let row = self.sessions.lock().get(sessionId).map(SessionState::summary).ok_or_else(|| self.connectionReset())?;
+                models.remember(row, Some(request.value.clone()), false)?;
+            }
             if isMode && self.vendor.id() == AcpVendorId::Agy {
                 self.rememberMode(&request.value);
             }
@@ -3015,6 +3136,11 @@ impl AcpHub {
         let legacyMode = self.sessions.lock().get(sessionId).is_some_and(|state| {
             state.legacyModes && state.configOptions.iter().any(|o| o.id == configId && isModeOption(o))
         });
+        let wireValue = if configId == "model" && let Some(catalog) = conn.grokCatalog.get() {
+            catalog.key(value)?
+        } else {
+            value
+        };
         let returned = if legacyMode {
             conn.request(
                 "session/set_mode",
@@ -3031,7 +3157,7 @@ impl AcpHub {
                     json!({
                         "sessionId": sessionId,
                         "configId": configId,
-                        "value": value,
+                        "value": wireValue,
                     }),
                     Some(rpcTimeout),
                 )
@@ -3044,12 +3170,19 @@ impl AcpHub {
             let mut guard = self.sessions.lock();
             match guard.get_mut(sessionId) {
                 Some(entry) => {
+                    let choosing = configId == "model" && conn.grokCatalog.get().is_some();
+                    if choosing {
+                        entry.grokModel = Some(value.to_owned());
+                    }
                     if returned.is_empty() {
                         if let Some(option) = entry.configOptions.iter_mut().find(|o| o.id == configId) {
                             option.currentValue = value.to_owned();
                         }
                     } else {
                         entry.replaceConfigOptions(returned);
+                    }
+                    if choosing && entry.confirmedGrokModel().is_none() {
+                        return Err(AcpError::bad("ACP_CONFIG_FAILED", "Grok Build 未选中指定的 Coda 模型"));
                     }
                     entry.configOptions.clone()
                 }
@@ -3110,7 +3243,7 @@ impl AcpHub {
             "cwd": directory,
             "mcpServers": mcpServers,
         });
-        self.attachSessionMeta(&mut forkParams, &mcpServers);
+        self.attachSessionMeta(&mut forkParams, &mcpServers, &conn);
         let res = conn
             .request("session/fork", forkParams, Some(rpcTimeout))
             .await
@@ -3381,6 +3514,9 @@ impl AcpHub {
 
     /// 会话所在进程的插件状态；只有 `dsh` 会话才有。连接上没有登记（宿主没有模型桥、登记失败）算 `disabled`。
     fn routerOf(&self, state: &SessionState) -> Option<AcpRouterStatus> {
+        if let Some(catalog) = &state.grokCatalog {
+            return Some(catalog.router.clone());
+        }
         if self.vendor.id() != AcpVendorId::Dsh {
             return None;
         }
@@ -3600,7 +3736,8 @@ impl AcpHub {
             AcpVendorId::Grok => grok::usage(val),
             _ => val.get("usage").and_then(parseUsage),
         });
-        let authNeeded = response.as_ref().is_err_and(|error| self.authError(error));
+        let authNeeded = response.as_ref().is_err_and(|error| self.authError(error))
+            && !self.sessions.lock().get(sid).is_some_and(|state| state.grokCatalog.is_some());
         let end = match response {
             Ok(val) if self.vendor.id() == AcpVendorId::Grok && grok::bareEnd(&val)
                 && self.sessions.lock().get(sid).and_then(|state| state.messages.last())
@@ -3711,6 +3848,22 @@ impl AcpHub {
             }
         }
 
+        let grokCoda = conn.grokCatalog.get().is_some();
+        if grokCoda && let Some(models) = self.vendor.grokModels() {
+            let (row, selected) = {
+                let states = self.sessions.lock();
+                let state = states.get(sessionId).filter(|s| s.boundTo(&conn) && !conn.isClosed())
+                    .ok_or_else(|| self.connectionReset())?;
+                if state.running() {
+                    return Err(AcpError::conflict("ACP_TURN_RUNNING", "上一回合仍在进行，请等它结束后再发送"));
+                }
+                let selected = state.confirmedGrokModel()
+                    .ok_or_else(|| AcpError::conflict("GROK_MODELS_UNAVAILABLE", "原模型已不可用，请重新选择 Coda 模型"))?;
+                (state.summary(), selected.to_owned())
+            };
+            models.remember(row, Some(selected), true)?;
+        }
+
         // 与断连共用排序锁，避免先发结束、后发迟到的开始。索引写盘和模型桥通知在锁外。
         let order = self.liveOrder.lock();
         let (turnId, steered) = {
@@ -3720,6 +3873,9 @@ impl AcpHub {
             };
             if !state.boundTo(&conn) || conn.isClosed() {
                 return Err(self.connectionReset());
+            }
+            if grokCoda && state.confirmedGrokModel().is_none() {
+                return Err(AcpError::conflict("GROK_MODELS_UNAVAILABLE", "请重新选择可用的 Coda 模型"));
             }
             let wasRunning = state.running();
             // `dsh` 的追加走插件，到这里说明插件没有连上。
@@ -3743,7 +3899,11 @@ impl AcpHub {
 
         // 发提示词前让模型桥重算一次目录（不等结果，有变化才推送）。
         self.refreshCatalogFor(&conn);
-        self.recordPrompt(sessionId, &directory, science);
+        if grokCoda {
+            self.unhideSession(sessionId);
+        } else {
+            self.recordPrompt(sessionId, &directory, science);
+        }
 
         // 先写出提问再返回：主人紧接着点的停止要排在它后面，否则内核当作没有回合，停止就丢了。
         let params = json!({ "sessionId": sessionId, "prompt": promptBlocks });
@@ -4536,6 +4696,14 @@ impl AcpHub {
             self.broadcast(event);
         }
         drop(order);
+        if kind == "session_info_update" && conn.grokCatalog.get().is_some()
+            && let Some(models) = self.vendor.grokModels()
+        {
+            let row = self.sessions.lock().get(sessionId).filter(|s| s.boundTo(conn) && !s.replaying).map(SessionState::summary);
+            if let Some(row) = row && let Err(error) = models.remember(row, None, false) {
+                tracing::warn!(code = ?error.code, "更新 Grok Build 会话标题失败");
+            }
+        }
         if modelPending {
             let (hub, conn, id) = (self.clone(), conn.clone(), sessionId.to_owned());
             tokio::spawn(async move { hub.alignModel(&conn, &id).await });

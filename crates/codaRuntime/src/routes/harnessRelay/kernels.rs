@@ -29,7 +29,7 @@ pub(super) async fn available(control: &Control) -> Result<Out, Fail> {
         let status = selected(control, vendor).status(false).await;
         json!({"vendor":vendor.asStr(),"available":status.available,"auth":status.authState,
             "authMethods":status.authMethods,"fork":status.vendorFeatures.fork,
-            "quota":status.vendorFeatures.usage})
+            "quota":status.vendorFeatures.usage,"grokCodaModels":status.capabilities.grokCodaModels})
     };
     let (agy, dsh, codex) = tokio::join!(
         probe(AcpVendorId::Agy),
@@ -342,10 +342,13 @@ pub(super) async fn handle(
             return Ok(Out::Data(json!(response)));
         }
         "create" => {
-            let detail = hub
-                .createSession(AcpCreateSessionRequest { directory, scope: Default::default() })
-                .await
-                .map_err(acpFail)?;
+            let create = AcpCreateSessionRequest { directory, scope: Default::default() };
+            let detail = if req.input["codaModels"] == true {
+                let KernelHub::Acp(acp) = hub else { return Err(bad()) };
+                acp.createOnLane(create, true).await
+            } else {
+                hub.createSession(create).await
+            }.map_err(acpFail)?;
             control
                 .harnessRelay
                 .rememberDraft(client, key(vendor, &detail.sessionId));

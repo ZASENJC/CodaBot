@@ -1,5 +1,6 @@
 import type {
   AcpAuthResponse,
+  AcpCreateSessionRequest,
   AcpListSessionsResponse,
   AcpPromptAttachment,
   AcpPromptResponse,
@@ -47,8 +48,8 @@ export function createAcpApi(vendor: LocalAcpVendor) {
         signal,
       ),
 
-    createAcpSession: (directory: string) =>
-      req<AcpSessionDetail>("POST", "/sessions/create", { directory }),
+    createAcpSession: (request: AcpCreateSessionRequest) =>
+      req<AcpSessionDetail>("POST", "/sessions/create", request),
 
     openAcpSession: (directory: string, sessionId: string, mode: "load" | "resume" | "draft" = "load") =>
       req<AcpSessionDetail>("POST", "/sessions/open", { directory, sessionId, mode }),
