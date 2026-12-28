@@ -36,7 +36,11 @@ function readChoice(directory: string, vendor: AcpVendor): Choice {
 }
 
 function saveChoice(directory: string, vendor: AcpVendor, options: readonly AcpConfigOption[]) {
-  const choice: Choice = { model: findModelOption(options)?.currentValue, effort: findEffortOption(options)?.currentValue };
+  const option = findModelOption(options);
+  // 记住的旧编号对回来就是现在这个时保留它：换算后的不带分组，默认分组再变会变成别的分组。
+  const known = readChoice(directory, vendor).model;
+  const kept = option && known && findModelChoice(option, known)?.value === option.currentValue;
+  const choice: Choice = { model: kept ? known : option?.currentValue, effort: findEffortOption(options)?.currentValue };
   try {
     localStorage.setItem(memoryKey(directory, vendor), JSON.stringify(choice));
   } catch {

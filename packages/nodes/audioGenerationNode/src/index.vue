@@ -1205,7 +1205,8 @@ nodeTools.register({
     const supplied = Object.keys(draft).filter(key => (draft as Record<string, unknown>)[key] !== undefined);
     if (supplied.some(key => !(key in input))) throw new Error("草稿包含操作或模型不支持的字段");
     setAudioTab(hasVisualReference.value ? "vision" : "music");
-    data.value.musicDraft = input;
+    // 存原来的编号，提交时再按最新目录换算。
+    data.value.musicDraft = { ...input, modelId: String(draft.modelId) };
     if (visionModel) data.value.visionModel = visionModel;
     return input;
   },
