@@ -119,7 +119,7 @@ import { ElButton, ElCard, ElLoading } from "element-plus";
 import { IconArrowUp, IconMusicBolt, IconPlayerStop, IconTransfer, IconTextRecognition, IconWaveSine } from "@tabler/icons-vue";
 import { getTargetValues, isTypeCompatible, nodeSkeleton, nodeTools, useNode, z, type NodeAiHost, type NodeAiModel, type NodeAudioRequest, type NodeHandle, type NodeInputValue, type NodeMediaModel, type NodeMediaValue, type NodeMusicAction, type NodeMusicUpload, type NodeOutput } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
-import { invalidateNodeModels } from "@coda/nodes-scaffold/nodeAi";
+import { invalidateNodeModels, modelGroupTitle, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
@@ -133,7 +133,7 @@ import referenceItem from "@coda/node-shared/referenceItem";
 import mediaPrice from "@coda/node-shared/mediaPrice";
 import generationSettings from "./components/generationSettings.vue";
 import { formatOptions } from "./audioSettings";
-import { applyVisionToMusicDraft, buildMusicInput, buildVisionMusicPrompt, clampMusicDuration, isGeminiFamilyModel, isV6MusicModel, musicOperations, pairMusicModels, parseVisionMusicResponse, selectVisionModelId, type MusicDraft, type MusicSource } from "@coda/music";
+import { applyVisionToMusicDraft, buildMusicInput, buildVisionMusicPrompt, clampMusicDuration, isGeminiFamilyModel, isV6MusicModel, musicOperations, pairMusicModels, parseVisionMusicResponse, selectVisionModelId, type MusicDraft, type MusicModelCapabilities, type MusicSource } from "@coda/music";
 import musicSources from "@coda/node-shared/musicSources";
 import type { MusicTaskPayload } from "@coda/media/types";
 import musicComposer from "./components/musicComposer.vue";
@@ -221,7 +221,7 @@ watch(hasVisualReference, connected => {
   else if (!connected && audioTab.value === "vision") setAudioTab("music");
 }, { flush: "sync" });
 const currentVisionKey = computed(() => JSON.stringify([refList.value.filter(item => item.dataType === "VIDEO" || item.dataType === "IMAGE"), data.value.visionModel, data.value.musicDraft.modelId, data.value.musicDraft.mode, data.value.musicDraft.instrumental, currentWorkspaceDirectory(), nodeAiHost?.siteId()]));
-const selectedMusicModel = computed(() => models.value.find(item => item.modelId === data.value.musicDraft.modelId));
+const selectedMusicModel = computed(() => resolveModelChoice(data.value.musicDraft.modelId, models.value));
 // 配乐时长按视频预填并跟随视频变化；用户在高级参数里改过（与上次预填值不同）后不再覆盖。
 watch([effectiveVideoDuration, selectedMusicModel, () => data.value.musicDraft], ([duration, model]) => {
   if (!duration || !Number.isInteger(duration)) return;
@@ -309,24 +309,32 @@ const musicContext = ref("");
 const musicSourcesValue = computed<MusicSource[]>({ get: () => data.value.musicDraft.sources ?? [], set: value => { data.value.musicDraft.sources = value; } });
 const sifengGenerateModelId = ref("");
 const sifengModels = computed(() => models.value.filter(item => isV6MusicModel(item.modelId)));
+const sifengGenerateModel = computed(() => sifengModels.value.find(item => item.modelId === sifengGenerateModelId.value));
+// 创作与翻唱配对时先取同一分组的，免得悄悄换到倍率不同的分组。
+function findSifengPair(model: NodeMediaModel, matches: (music: MusicModelCapabilities) => boolean) {
+  const paired = sifengModels.value.filter(item => item.music && matches(item.music));
+  return paired.find(item => modelGroupTitle(item) === modelGroupTitle(model)) ?? paired[0];
+}
 const sourceCapabilities = computed(() => {
-  const selected = models.value.find(item => item.modelId === data.value.musicDraft.modelId)?.music;
+  const selected = selectedMusicModel.value?.music;
   if (!data.value.sifengDraft.enabled || data.value.musicDraft.sources?.length) return selected;
-  const generate = sifengModels.value.find(item => item.modelId === sifengGenerateModelId.value)?.music;
-  return generate ? sifengModels.value.find(item => item.music && pairMusicModels(generate, item.music))?.music : selected;
+  const generate = sifengGenerateModel.value;
+  return generate?.music ? findSifengPair(generate, music => pairMusicModels(generate.music!, music))?.music : selected;
 });
 watch(() => [data.value.sifengDraft.enabled, data.value.musicDraft.sources?.length ?? 0, data.value.musicDraft.modelId, models.value] as const, ([enabled, count]) => {
   if (!enabled) { sifengGenerateModelId.value = ""; return; }
   const draft = data.value.musicDraft;
-  const current = sifengModels.value.find(item => item.modelId === draft.modelId)?.music;
-  if (!sifengModels.value.some(item => item.modelId === sifengGenerateModelId.value)) sifengGenerateModelId.value = "";
-  if (current?.operations.includes("generate")) sifengGenerateModelId.value = current.modelId;
-  if (!sifengGenerateModelId.value && current?.operations.includes("cover")) sifengGenerateModelId.value = sifengModels.value.find(item => item.music && pairMusicModels(item.music, current))?.modelId ?? "";
+  const current = resolveModelChoice(draft.modelId, sifengModels.value);
+  const currentMusic = current?.music;
+  if (!sifengGenerateModel.value) sifengGenerateModelId.value = "";
+  if (current && currentMusic?.operations.includes("generate")) sifengGenerateModelId.value = current.modelId;
+  if (!sifengGenerateModelId.value && current && currentMusic?.operations.includes("cover")) sifengGenerateModelId.value = findSifengPair(current, music => pairMusicModels(music, currentMusic))?.modelId ?? "";
   if (!sifengGenerateModelId.value) sifengGenerateModelId.value = sifengModels.value.find(item => item.music?.operations.includes("generate"))?.modelId ?? "";
-  const generate = sifengModels.value.find(item => item.modelId === sifengGenerateModelId.value)?.music;
+  const generate = sifengGenerateModel.value;
+  const generateMusic = generate?.music;
   draft.op = count ? "cover" : "generate";
-  if (count && generate && (!current || !pairMusicModels(generate, current))) {
-    const cover = sifengModels.value.find(item => item.music && pairMusicModels(generate, item.music));
+  if (count && generate && generateMusic && (!currentMusic || !pairMusicModels(generateMusic, currentMusic))) {
+    const cover = findSifengPair(generate, music => pairMusicModels(generateMusic, music));
     if (cover) draft.modelId = cover.modelId;
   } else if (!count && generate) draft.modelId = generate.modelId;
 }, { flush: "sync", immediate: true });
@@ -342,7 +350,7 @@ const { generating } = generationState;
 const busy = computed(() => musicStarting.value || analyzingVision.value || generating.value || uploading.value || deleting.value || transcribing.value || !!actions.value?.processing);
 watch(busy, value => { if (!value && modelsRefreshPending) void refreshProviderModels(); });
 const speechModels = computed(() => models.value.filter(item => !item.music));
-const selectedModel = computed(() => speechModels.value.find(item => item.modelId === readNodeModelId(data.value.model)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(data.value.model), speechModels.value));
 watch(selectedModel, choice => {
   if (!choice) return;
   delete data.value.language;
@@ -629,7 +637,7 @@ async function loadVisionModels() {
     const items = await ai.getModels();
     if (disposed || revision !== visionModelsRevision || site !== nodeAiHost?.siteId()) return;
     visionModels.value = items.filter(item => isGeminiFamilyModel(item.modelId));
-    data.value.visionModel = selectVisionModelId(items, readNodeModelId(data.value.visionModel));
+    data.value.visionModel = selectVisionModelId(items, resolveModelChoice(readNodeModelId(data.value.visionModel), items)?.modelId);
   } catch (error) {
     if (!disposed && revision === visionModelsRevision) showNodeError(error, "视觉模型读取失败");
   } finally {
@@ -850,15 +858,15 @@ async function startMusic() {
   musicStarting.value = true;
   try {
     const draft = data.value.musicDraft;
-    const model = models.value.find(item => item.modelId === draft.modelId && item.music?.operations.includes(draft.op));
-    if (!model?.music) throw new Error("请选择当前目录支持此操作的模型");
+    const model = selectedMusicModel.value;
+    if (!model?.music?.operations.includes(draft.op)) throw new Error("请选择当前目录支持此操作的模型");
     if (data.value.sifengDraft.enabled && !isV6MusicModel(model.modelId)) throw new Error("司凤化仅支持 V6 系列模型");
     const category = musicOperations.find(item => item.op === draft.op)?.category;
     const needsAudio = audioTab.value !== "template" && (category === "remix" || category === "stem");
     const sourceAudio = needsAudio ? connectedAudio.value : undefined;
     if (needsAudio && !sourceAudio) throw new Error(`请先将音频上传到工作区，并连线到此卡片后再使用「${category === "stem" ? "人声与分轨" : "改编与续写"}」`);
     if (data.value.sifengDraft.enabled && draft.sources?.length) {
-      const base = models.value.find(item => item.modelId === sifengGenerateModelId.value)?.music;
+      const base = sifengGenerateModel.value?.music;
       if (!base || !pairMusicModels(base, model.music)) throw new Error("没有同家族的司凤翻唱模型，请选择匹配模型");
     }
     refreshMusicIdentity();
@@ -872,7 +880,7 @@ async function startMusic() {
     if (hasVisualReference.value && draft.op === "generate" && (currentVisionKey.value !== data.value.lastVisionKey || missing)) await analyzeVisualForMusic(undefined, true);
     if (!await musicIdentityCurrent(identityRevision)) throw new Error("账号或工程已变化，请重新操作");
     const submitted = sourceAudio ? { ...draft, sources: [await uploadConnectedAudio(sourceAudio, identityRevision, draft.op), ...(draft.op === "mashup" || draft.op === "inspire" ? draft.sources ?? [] : [])] } : draft;
-    const input = buildMusicInput(submitted, model.music);
+    const input = buildMusicInput({ ...submitted, modelId: model.modelId }, model.music);
     const { directory } = await files.getWorkspaceFiles().list();
     if (!await musicIdentityCurrent(identityRevision)) throw new Error("账号或工程已变化，请重新操作");
     const requestId = crypto.randomUUID();
@@ -1186,9 +1194,9 @@ nodeTools.register({
       await loadVisionModels();
       if (!visionModels.value.some(item => item.modelId === visionModel)) throw new Error("请选择有效的视觉模型");
     }
-    const model = models.value.find(item => item.modelId === draft.modelId && item.music);
+    const model = typeof draft.modelId === "string" ? resolveModelChoice(draft.modelId, models.value) : undefined;
     if (!model?.music) throw new Error("模型不在当前音乐目录中");
-    const input = buildMusicInput(draft as MusicDraft, model.music);
+    const input = buildMusicInput({ ...draft, modelId: model.modelId } as MusicDraft, model.music);
     const supplied = Object.keys(draft).filter(key => (draft as Record<string, unknown>)[key] !== undefined);
     if (supplied.some(key => !(key in input))) throw new Error("草稿包含操作或模型不支持的字段");
     setAudioTab(hasVisualReference.value ? "vision" : "music");
@@ -1230,7 +1238,7 @@ nodeTools.register({
     await loadModels();
     signal?.throwIfAborted();
     if (busy.value || disposed) throw new Error("音频正在处理或节点已关闭，请稍后修改配置");
-    const choice = args.modelId === undefined ? selectedModel.value : speechModels.value.find(item => item.modelId === args.modelId);
+    const choice = args.modelId === undefined ? selectedModel.value : resolveModelChoice(args.modelId, speechModels.value);
     if (!choice) throw new Error("请选择 getConfig 返回的有效音频模型");
     if (args.language !== undefined || args.sampleRate !== undefined) throw new Error("当前音频协议不支持语种或采样率设置，请移除这些参数");
     if (args.format !== undefined && !formatOptions.includes(args.format)) throw new Error("请选择 getConfig 返回的有效输出格式");

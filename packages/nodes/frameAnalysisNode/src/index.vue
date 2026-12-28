@@ -87,7 +87,7 @@ import { computed, inject, nextTick, onScopeDispose, reactive, ref, shallowRef, 
 import { IconMovie, IconPhoto, IconUpload, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { ElMessage, ElSelect, ElOption, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";
 import {
-  getTargetValues, isNodeOutput, nodeSkeleton, useNode, useNodeInputs, uploadNodeFile,
+  getTargetValues, isNodeOutput, nodeSkeleton, resolveModelChoice, useNode, useNodeInputs, uploadNodeFile,
   type NodeHandle, type NodeMediaValue, type WorkspaceFiles, type NodeAiModel, type BrowserFfmpegFactory,
 } from "@coda/nodes-scaffold/runtime";
 import { analyzeVideo, type AnalysisResult } from "./videoAnalysis";
@@ -170,7 +170,7 @@ const reportVisible = ref(false);
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const modelError = ref("");
-const selectedModel = computed(() => models.value.find(item => item.modelId === readNodeModelId(settings.aiModel)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(settings.aiModel), models.value));
 const retryOverview = computed(() => !!lastResult.value?.ai?.overviewError
   && lastResult.value.ai.modelId === selectedModel.value?.modelId
   && (lastResult.value.ai.focus ?? "") === settings.focus.trim());

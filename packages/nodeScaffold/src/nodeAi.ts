@@ -3,11 +3,14 @@ import { useNodeId, useVueFlow } from "@vue-flow/core";
 import { buildModelPricingRows, estimateMediaPrice, type MediaGenerationRequest, type MediaModel, type MediaModelPricing } from "@coda/media/types";
 import { createMediaClient, createWorkspaceMediaTransport, createMusicClient, createWorkspaceMusicTransport } from "@coda/media/client";
 import type { MusicGenerationRequest } from "@coda/media/types";
+import { resolveModelChoice } from "@coda/contracts/modelCatalog";
 import type { NodeOutput } from "./values";
 import type { WorkspaceFiles } from "./workspaceFiles";
 
 export type NodeModelPricing = MediaModelPricing;
 export { buildModelPricingRows };
+// 模型怎么分组、怎么命名、旧编号怎么对回条目，与宿主各处同一份；节点只经这里取用。
+export { createModelNamer, groupModels, isModelOffline, modelGroupTitle, modelRatio, offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
 export type NodeAiModel = {
   providerLabel: string;
   modelId: string;
@@ -24,6 +27,9 @@ export type NodeAiModel = {
   groups?: string[];
   vendor?: string;
   pricing?: MediaModelPricing;
+  customProviderId?: string;
+  isPrimary?: boolean;
+  upstreamModelId?: string;
 };
 export type NodeMediaModel = Omit<MediaModel, "mode"> & {
   mode?: (string | string[])[];
@@ -547,7 +553,7 @@ export function useNodeAi() {
       const definitions = input.tools ?? [];
       if (new Set(definitions.map(tool => tool.name)).size !== definitions.length) throw new Error("工具名称不能重复");
       const target = await prepare(input.directory);
-      const selected = (await getModels(callSignal, target.siteId)).find(model => model.modelId === modelId);
+      const selected = resolveModelChoice(modelId, await getModels(callSignal, target.siteId));
       if (!selected) throw new Error("所选模型不存在，请重新选择");
       return currentHost().run({
         prompt: input.prompt, systemPrompt: input.systemPrompt, references: input.references,

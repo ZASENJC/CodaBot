@@ -447,61 +447,40 @@
                     </template>
                   </dropdownMenu>
 
-                  <!-- 动态模型选择器（替代原生 select，视觉对齐 modelPopover） -->
+                  <!-- 模型选择：列表由宿主提供，与 Science 单聊同一份 -->
                   <div v-if="modelOption" class="acpModelSlot">
                     <popoverPanel
                       v-model:visible="modelPopOpen"
                       trigger="click"
                       placement="top-start"
                       :offset="10"
-                      :width="268"
-                      :popperStyle="{ padding: 'var(--uiSpace6)' }"
+                      :width="296"
+                      :popperStyle="{ padding: 'var(--uiSpace8)' }"
                       :panelLabel="`选择 ${vendorLabel} 模型`">
                       <template #reference>
                         <button
                           type="button"
                           class="acpModelTrigger"
-                          :class="{ isOpen: modelPopOpen }"
+                          :class="{ isOpen: modelPopOpen, isStale: currentModelIssue }"
                           :disabled="store.loadingSession.value"
-                          :title="isGroupedModels ? (currentModelStale ? '所选模型已不可用，请重选' : `选择模型：Coda 账号模型、自定义模型与 ${vendorLabel} 自带模型`) : '依 Antigravity 官方 ACP 规范，显示当前账号可用模型'"
-                          :aria-label="`当前模型：${currentOptionLabel(modelOption)}${currentModelStale ? '（已不可用，请重选）' : ''}`">
-                          <modelIcon v-if="modelIcon" :model="modelIconId(modelOption.currentValue)" :size="15" class="acpModelIcon" />
+                          :title="[modelNamer?.(modelOption.currentValue).text, currentModelIssue?.reason].filter(Boolean).join(' · ')"
+                          :aria-label="`当前模型：${currentModelText}`">
+                          <modelIcon v-if="modelIcon" :model="modelIconName(modelOption.currentValue)" :size="15" class="acpModelIcon" />
                           <icon-sparkles v-else :size="15" class="acpModelIcon" aria-hidden="true" />
-                          <span class="acpModelName">{{ currentOptionLabel(modelOption) }}</span>
-                          <span v-if="currentModelStale" class="acpModelStaleTag">不可用</span>
+                          <span class="acpModelName">{{ currentModelText }}</span>
                           <icon-chevron-down :size="13" class="acpModelChevron" aria-hidden="true" />
                         </button>
                       </template>
-                      <acpModelMenu
-                        v-if="isGroupedModels"
+                      <kernelModelList
                         :option="modelOption"
                         :router="session?.router"
                         :vendor="store.vendor"
-                        :codexLoginNeeded="isCodex && !status?.capabilities?.logout"
-                        :refreshing="store.refreshingCatalog.value"
+                        :codexLoginNeeded="codexLoginNeeded"
+                        :loading="store.refreshingCatalog.value"
                         :ariaLabel="`${vendorLabel} 模型列表`"
-                        footText="Coda 模型随登录与供应商变化，会自动更新"
                         @pick="pickConfigOption(modelOption.id, $event, 'model')"
                         @openSettings="onOpenSettings"
-                        @loginCodex="onCodexQuickLogin" />
-                      <div v-else class="acpOptionMenu" role="radiogroup" aria-label="Antigravity 模型列表">
-                        <button
-                          v-for="choice in modelOption.options"
-                          :key="choice.value"
-                          type="button"
-                          role="radio"
-                          class="acpOptionRow"
-                          :aria-checked="choice.value === modelOption.currentValue"
-                          @click="pickConfigOption(modelOption.id, choice.value, 'model')">
-                          <modelIcon v-if="modelIcon" :model="choice.value" :size="15" class="acpOptionLeadIcon" />
-                          <span class="acpOptionText">
-                            <strong>{{ choice.name }}</strong>
-                            <span v-if="choice.description">{{ choice.description }}</span>
-                          </span>
-                          <icon-check v-if="choice.value === modelOption.currentValue" class="acpOptionCheck" :size="15" aria-hidden="true" />
-                        </button>
-                        <p class="acpOptionFoot">官方 ACP 提供当前账号可用的模型</p>
-                      </div>
+                        @login="onCodexQuickLogin" />
                     </popoverPanel>
                   </div>
                 </div>
@@ -934,7 +913,6 @@ import {
 import { useHost, type HarnessQuoteItem } from "../host";
 import { acpVendorLabels, type AcpSessionStore } from "./acpSession";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
-import acpModelMenu from "./acpModelMenu.vue";
 import acpPermissionCard from "./acpPermissionCard.vue";
 import kernelPanel from "./kernelPanel.vue";
 import { findKernelCommand, goalBrief, goalLabels, goalProgress, kernelCommands, type KernelCommand, type KernelPage } from "./kernelCommands";
@@ -947,7 +925,9 @@ import sessionStart from "../sessionStart.vue";
 import codexModelSetup from "./codexModelSetup.vue";
 import dshGuide from "./dshGuide.vue";
 import dshNoModels from "./dshNoModels.vue";
-import { groupModelChoices, hasUsableModel, modelIconName } from "@coda/contracts/acpModels";
+import { chosenModelIssue, createChoiceNamer, groupModelChoices, hasUsableModel, modelIconName, parseModelValue } from "@coda/contracts/acpModels";
+import { displayModelId } from "@coda/contracts/customModel";
+import { offlineModelHint } from "@coda/contracts/modelCatalog";
 import acpQuestionCard from "./acpQuestionCard.vue";
 import { insertTextareaText, replaceTextareaText, useAutoGrowTextarea, useComposerExpand } from "../rows/composerExpand";
 import { useBottomFollow } from "../rows/useBottomFollow";
@@ -983,7 +963,7 @@ const emit = defineEmits<{
 const {
   toast,
   confirmDialog,
-  components: { spinnerIcon, actionButton, dropdownMenu, dropdownItem, modalDialog, textInput, popoverPanel, thinkingSlider, modelIcon, glowField, imageEditor },
+  components: { spinnerIcon, actionButton, dropdownMenu, dropdownItem, modalDialog, textInput, popoverPanel, thinkingSlider, modelIcon, kernelModelList, glowField, imageEditor },
 } = useHost();
 
 const scrollRef = ref<HTMLElement>();
@@ -1208,6 +1188,7 @@ const extraConfigOptions = computed(() =>
   configOptions.value.filter(opt => ![modelOption.value, thinkingOption.value, modeOption.value, planOption.value].includes(opt)),
 );
 
+const codexLoginNeeded = computed(() => isCodex.value && !status.value?.capabilities?.logout);
 // 模型弹层分区：用来判断所选模型是否已不在 Coda 目录、会话里还有没有能选的模型（`dsh` / `codex`）。
 const modelSections = computed(() =>
   isGroupedModels.value && modelOption.value
@@ -1215,11 +1196,11 @@ const modelSections = computed(() =>
         modelOption.value,
         session.value?.router,
         props.store.vendor,
-        isCodex.value && !status.value?.capabilities?.logout,
+        codexLoginNeeded.value,
       )
     : [],
 );
-const currentModelStale = computed(() => modelSections.value.some(section => section.rows.some(row => row.stale)));
+const currentModelIssue = computed(() => modelOption.value && chosenModelIssue(modelOption.value, modelSections.value));
 const noUsableModels = computed(() =>
   isGroupedModels.value
   && isReady.value
@@ -1227,10 +1208,14 @@ const noUsableModels = computed(() =>
   && !props.store.loadingSession.value
   && !hasUsableModel(modelSections.value),
 );
-// `dsh` / `codex` 的模型选项值是 JSON 编码的 ["路由","模型"]：图标按真实模型 ID 取，发回后端仍用原值。
-const modelIconId = (value: string) => (isGroupedModels.value ? modelIconName(value) : value);
-/** 子代理用的模型编号换成模型菜单里的名字。 */
-const modelName = (id: string) => modelOption.value?.options.find(item => modelIconId(item.value) === id)?.name ?? id;
+const modelNamer = computed(() => modelOption.value && createChoiceNamer(modelOption.value));
+const currentModelText = computed(() => (currentModelIssue.value?.gone ? offlineModelHint : modelNamer.value?.(modelOption.value!.currentValue).text ?? ""));
+/** 子代理用的模型只有编号，不带来源：先对回模型列表，找不到按编号写。 */
+const modelName = (id: string) => {
+  const choices = modelOption.value?.options ?? [];
+  const choice = choices.find(({ value }) => parseModelValue(value)?.model === id) ?? choices.find(({ value }) => modelIconName(value) === id);
+  return choice ? modelNamer.value!(choice.value).text : displayModelId(id);
+};
 
 function recheckModels() {
   if (session.value) void props.store.refreshCatalog(session.value.sessionId);
@@ -1659,7 +1644,7 @@ const sendBlock = computed(() => {
   if (session.value?.codexWriterBusy) return "只读历史，重新连接后可发送消息";
   if (!isGroupedModels.value || !isReady.value || !session.value || props.store.loadingSession.value) return "";
   if (noUsableModels.value) return session.value.router?.state === "pending" ? "正在连接 Coda 模型路由…" : "还没有可用的模型";
-  if (currentModelStale.value) return "所选模型已不可用，请重新选择模型";
+  if (currentModelIssue.value) return currentModelIssue.value.reason;
   return "";
 });
 const canSend = computed(() =>
@@ -2835,12 +2820,6 @@ defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBott
 
   .acpSpin {
     animation: acpSpinAnim 1s linear infinite;
-  }
-
-  .acpModelStaleTag {
-    flex-shrink: 0;
-    font-size: var(--uiFontCaption);
-    color: var(--uiWarningText);
   }
 
   .acpStopNote {

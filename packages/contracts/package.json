@@ -29,6 +29,7 @@
     "./nodeMenu": "./src/nodeMenu.ts",
     "./modelReasoning": "./src/modelReasoning.ts",
     "./customModel": "./src/customModel.ts",
+    "./modelCatalog": "./src/modelCatalog.ts",
     "./documentFormats": "./src/documentFormats.ts",
     "./agent/toolCalls": "./src/agent/toolCalls.ts",
     "./pluginManifest": "./src/pluginManifest.ts",

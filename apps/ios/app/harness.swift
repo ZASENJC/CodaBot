@@ -375,6 +375,12 @@ struct AcpOption {
         let name: String
         let detail: String
         let group: String
+        /// 模型从哪条路来：`coda`、`coda-custom`，其余是内核自带。
+        let route: String
+
+        var isCoda: Bool { route == "coda" || route == "coda-custom" }
+        /// 所在分组。Coda 的模型把站点分组或供应商名放在说明里，内核自带的用它自己的分组名。
+        var part: String { isCoda ? (detail == ModelCatalog.unnamedGroup ? "" : detail) : group }
     }
     let id: String
     let name: String
@@ -389,13 +395,27 @@ struct AcpOption {
         current = record.text("currentValue")
         choices = record.rows("options").map {
             Choice(value: $0.text("value"), name: $0.text("name", $0.text("value")), detail: $0.text("description"),
-                   group: $0.text("groupName", $0.text("group")))
+                   group: $0.text("groupName", $0.text("group")), route: $0.text("group"))
         }
     }
     var isModel: Bool { id == "model" || category == "model" }
     var isEffort: Bool { id == "thought_level" || id == "reasoning_effort" || category == "thought_level" }
     var isMode: Bool { id == "mode" || category == "mode" }
-    var currentName: String { choices.first { $0.value == current }?.name ?? "" }
+    var currentName: String {
+        let selected = choices.first { $0.value == current }
+        guard isModel else { return selected?.name ?? "" }
+        guard let model = selected else { return ModelCatalog.display(Self.modelId(current)) }
+        // 内核自带的分组可能和站点分组重名（如都叫 Codex），注明是自带的。
+        let coda = Set(choices.filter(\.isCoda).map(\.part))
+        func entry(_ choice: Choice) -> ModelEntry {
+            let part = choice.part.nilIfEmpty ?? choice.group
+            return ModelEntry(id: choice.value, label: choice.name,
+                              group: !choice.isCoda && coda.contains(part) ? part + "（自带）" : part,
+                              upstream: ModelCatalog.split(Self.modelId(choice.value)).model,
+                              provider: choice.route == "coda-custom" ? part : nil)
+        }
+        return ModelCatalog.name(entry(model), among: choices.map(entry))
+    }
 
     /// `dsh` 的模型值是 JSON 编码的 `["路由","模型"]`，图标按真实模型取。
     static func modelId(_ value: String) -> String {
@@ -413,18 +433,28 @@ struct AcpOption {
                                    state: choice.value == option.current ? .on : .off) { _ in
                 if choice.value != option.current { choose(option.id, choice.value) }
             }
-            item.subtitle = choice.detail.nilIfEmpty
+            item.subtitle = choice.isCoda ? nil : choice.detail.nilIfEmpty
             return item
         }
-        let groups = Dictionary(grouping: choices, by: \.group)
-        if choices.count <= 12 || groups.count < 2 { return choices.map(action) }
-        var seen = Set<String>()
-        return choices.compactMap { choice in
-            guard seen.insert(choice.group).inserted, let list = groups[choice.group] else { return nil }
-            return UIMenu(title: choice.group.nilIfEmpty ?? option.name,
-                          image: list.contains { $0.value == option.current } ? icon("checkmark") : nil,
-                          options: .singleSelection, children: list.map(action))
+        guard isModel else { return choices.map(action) }
+        // 先分来源，来源里再分组；只有一个来源时不写来源。
+        let sources = Set(choices.map(\.group))
+        var found: [String: Int] = [:]
+        var parts: [[Choice]] = []
+        for choice in choices {
+            let key = choice.group + "\n" + choice.part
+            if let index = found[key] {
+                parts[index].append(choice)
+            } else {
+                found[key] = parts.count
+                parts.append([choice])
+            }
         }
+        return ModelMenu.grouped(parts.map { list in
+            let first = list[0], coda = first.isCoda && !first.part.isEmpty
+            return ModelMenu.Group(title: coda ? first.part : first.group, source: coda && sources.count > 1 ? first.group : "",
+                                   selected: list.contains { $0.value == option.current }, rows: list.map(action))
+        })
     }
 }
 

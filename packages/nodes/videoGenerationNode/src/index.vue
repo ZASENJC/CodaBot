@@ -95,7 +95,7 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElButton, ElCard, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
-import { nodeSkeleton, nodeTools, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
@@ -146,7 +146,7 @@ const generationState = useNodeGeneration(outputs, stopGeneration);
 const { generating } = generationState;
 let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
-const selectedModel = computed(() => models.value.find((item) => item.modelId === readNodeModelId(data.value.model)));
+const selectedModel = computed(() => resolveModelChoice(readNodeModelId(data.value.model), models.value));
 const selectedMode = computed(() => selectedModel.value?.mode?.find((item) => JSON.stringify(item) === data.value.mode) as NodeVideoRequest["mode"]);
 const frameMode = computed(() => ["startEndRequired", "endFrameOptional", "startFrameOptional"].includes(String(selectedMode.value)));
 const mediaCounts = computed(() => ({
@@ -421,7 +421,7 @@ nodeTools.register({
     signal?.throwIfAborted();
     if (generating.value || deleting.value) throw new Error("节点正在生成或删除，请稍后修改配置");
     const choice = args.modelId === undefined ? selectedModel.value
-      : models.value.find((item) => item.modelId === args.modelId);
+      : resolveModelChoice(args.modelId, models.value);
     if (!choice) throw new Error("请选择 getConfig 返回的有效视频模型");
     if (args.ratio !== undefined) throw new Error("当前视频协议不支持比例设置，请移除 ratio 参数");
     if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");

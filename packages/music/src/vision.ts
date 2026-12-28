@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { upstreamModelIdOf } from "./operations";
 import type { MusicDraft, MusicModelCapabilities } from "./types";
 
 export type VisionMusicAnalysis = { title: string; style: string; prompt: string; lyrics?: string; soundTempo?: number };
 
 export function isGeminiFamilyModel(modelId: string): boolean {
-  return modelId.trim().toLowerCase().includes("gemini");
+  return upstreamModelIdOf(modelId.trim()).toLowerCase().includes("gemini");
 }
 
 export const defaultVisionModelId = "gemini-3.8-flash-high";

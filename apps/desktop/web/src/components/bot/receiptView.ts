@@ -1,4 +1,6 @@
+import { splitModelId } from "@coda/contracts/customModel";
 import type { DailyUsage, DailyUsageModel } from "@coda/contracts/desktop";
+import { groupTitleOf, type CatalogEntry } from "@coda/contracts/modelCatalog";
 
 // 小票的内容与数字格式：页面上的小票（usageReceipt.vue）与分享图（receiptImage.ts）共用这一份，两边印出来一样。
 export type ReceiptPair = [label: string, value: string];
@@ -43,9 +45,15 @@ function breakdown(model: DailyUsageModel) {
     + unpricedPart(model.tokens, model.unpricedTokens);
 }
 
-export function buildReceiptView(usage: DailyUsage, printedAt: Date, title = "昨日用量小票"): ReceiptView {
+/** `catalog` 是当前的模型目录，只用来写分组名。 */
+export function buildReceiptView(usage: DailyUsage, printedAt: Date, title: string, catalog: readonly CatalogEntry[]): ReceiptView {
   const [year, month, day] = usage.date.split("-").map(Number);
-  const modelCount = usage.vendors.reduce((sum, vendor) => sum + vendor.models.length, 0);
+  const models = usage.vendors.flatMap(vendor => vendor.models);
+  // 同一模型用了几个分组时各记一行，重名的写上分组；主分组的编号里没有分组，只写名称。
+  const nameOf = ({ label, modelId }: DailyUsageModel) => {
+    const { group } = splitModelId(modelId);
+    return group && models.some(other => other.label === label && other.modelId !== modelId) ? `${label} · ${groupTitleOf(group, catalog)}` : label;
+  };
   const { unpricedTokens } = usage.totals;
   return {
     date: usage.date,
@@ -62,7 +70,7 @@ export function buildReceiptView(usage: DailyUsage, printedAt: Date, title = "�
         name: `【${vendor.vendor}】`,
         items: vendor.models.map(model => ({
           key: model.modelId,
-          name: model.label,
+          name: nameOf(model),
           quantity: `${model.requests} 次 × ${formatTokens(model.tokens)}`,
           amount: receiptCost(model).amount,
           detail: breakdown(model),
@@ -74,7 +82,7 @@ export function buildReceiptView(usage: DailyUsage, printedAt: Date, title = "�
       };
     }),
     totals: [
-      ["品项", `${modelCount} 个模型`],
+      ["品项", `${models.length} 个模型`],
       ["请求", `${usage.totals.requests} 次`],
       ["合计", `${formatTokens(usage.totals.tokens)} Token`],
     ],

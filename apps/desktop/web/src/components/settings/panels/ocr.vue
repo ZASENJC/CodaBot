@@ -75,36 +75,15 @@
         <span v-else class="settingRowDesc">留空表示暂不绑定，可在发起 OCR 工作流时临时选择。</span>
       </div>
       <div class="settingRowControl">
-        <selectBox
+        <modelSelect
           id="ocrVisionModel"
           :modelValue="draft.visionModelId || ''"
-          class="modelSelect"
-          filterable
-          defaultFirstOption
-          placeholder="未配置（仅系统 OCR 并提醒）"
-          noDataText="当前站点没有可用模型"
-          noMatchText="没有匹配的模型"
+          class="visionModel"
+          vision
+          emptyLabel="未配置（仅系统 OCR 并提醒）"
           :disabled="!canConfigure || saving"
           ariaLabel="选择多模态审校模型"
-          @update:modelValue="onSelectVisionModel"
-          @visibleChange="visible => visible && ensureAiModelsLoaded()">
-          <template v-if="draft.visionModelId" #prefix>
-            <modelIcon :model="draft.visionModelId" :size="14" />
-          </template>
-          <selectOption value="" label="未配置（暂不使用多模态审校）" />
-          <selectGroup v-for="group in aiModelGroups" :key="group.id" :label="group.label">
-            <selectOption
-              v-for="model in group.models"
-              :key="model.modelId"
-              :value="model.modelId"
-              :label="model.label">
-              <div class="ocrModelOptionRow">
-                <modelIcon :model="model.modelId" :size="15" />
-                <span class="ocrModelOptionName">{{ model.label }}</span>
-              </div>
-            </selectOption>
-          </selectGroup>
-        </selectBox>
+          @update:modelValue="onSelectVisionModel" />
       </div>
     </div>
 
@@ -135,35 +114,13 @@
     <div class="seatsGrid">
       <div v-for="(seat, idx) in draft.threePassSeats" :key="seat.seatId" class="seatRow">
         <span class="seatRole">{{ seat.role }}</span>
-        <selectBox
+        <modelSelect
           :modelValue="seat.modelId"
           class="seatSelect"
-          filterable
-          defaultFirstOption
-          placeholder="选择大模型"
-          noDataText="当前站点没有可用模型"
-          noMatchText="没有匹配的模型"
+          emptyLabel="未配置"
           :disabled="!canConfigure || saving"
           :ariaLabel="`选择${seat.role}模型`"
-          @update:modelValue="value => onSelectSeatModel(idx, value)"
-          @visibleChange="visible => visible && ensureAiModelsLoaded()">
-          <template v-if="seat.modelId" #prefix>
-            <modelIcon :model="seat.modelId" :size="14" />
-          </template>
-          <selectOption value="" label="未配置" />
-          <selectGroup v-for="group in aiModelGroups" :key="group.id" :label="group.label">
-            <selectOption
-              v-for="model in group.models"
-              :key="model.modelId"
-              :value="model.modelId"
-              :label="model.label">
-              <div class="ocrModelOptionRow">
-                <modelIcon :model="model.modelId" :size="15" />
-                <span class="ocrModelOptionName">{{ model.label }}</span>
-              </div>
-            </selectOption>
-          </selectGroup>
-        </selectBox>
+          @update:modelValue="value => onSelectSeatModel(idx, value)" />
       </div>
     </div>
 
@@ -187,14 +144,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import axios from "axios";
 import { IconAlertTriangle, IconCircleCheck } from "@tabler/icons-vue";
-import { modelIcon } from "@coda/model-icons";
+import modelSelect from "@/components/modelSelect.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";
 import selectBox from "@/components/ui/selectBox.vue";
-import selectGroup from "@/components/ui/selectGroup.vue";
 import selectOption from "@/components/ui/selectOption.vue";
 import toggleSwitch from "@/components/ui/toggleSwitch.vue";
-import { aiModelGroups, ensureAiModelsLoaded, modelChoices } from "@/stores/settings";
+import { ensureAiModelsLoaded, modelChoices } from "@/stores/settings";
 
 const props = withDefaults(defineProps<{ visible?: boolean }>(), { visible: true });
 
@@ -285,17 +241,15 @@ function normalizeForCompare(cfg: OcrConfig) {
   };
 }
 
-function onSelectVisionModel(value: unknown) {
-  const id = typeof value === "string" ? value.trim() : "";
+function onSelectVisionModel(id: string) {
   draft.value.visionModelId = id;
   const matched = modelChoices.value.find(m => m.modelId === id);
   draft.value.visionCustomProviderId = matched?.customProviderId || undefined;
 }
 
-function onSelectSeatModel(index: number, value: unknown) {
+function onSelectSeatModel(index: number, id: string) {
   const seat = draft.value.threePassSeats[index];
   if (!seat) return;
-  const id = typeof value === "string" ? value.trim() : "";
   seat.modelId = id;
   const matched = modelChoices.value.find(m => m.modelId === id);
   seat.customProviderId = matched?.customProviderId || undefined;
@@ -413,7 +367,7 @@ onUnmounted(() => lifetime.abort());
   }
 
   .langSelect,
-  .modelSelect {
+  .visionModel {
     width: min(230px, 100%);
   }
 
@@ -470,27 +424,6 @@ onUnmounted(() => lifetime.abort());
         width: 100%;
       }
     }
-  }
-}
-
-.ocrModelOptionRow {
-  display: flex;
-  align-items: center;
-  gap: var(--uiSpace8);
-  width: 100%;
-  min-width: 0;
-
-  > :deep(svg),
-  > :deep(.modelIcon) {
-    flex-shrink: 0;
-  }
-
-  .ocrModelOptionName {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }
 </style>

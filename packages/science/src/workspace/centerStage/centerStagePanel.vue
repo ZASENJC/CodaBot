@@ -559,6 +559,7 @@ import {
 import { modelIcon } from "@coda/model-icons";
 import type { AcpVendor } from "@coda/contracts/harnessAcp";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
+import { createModelNamer } from "@coda/contracts/modelCatalog";
 import {
   answerScienceChatApproval,
   isAbortError,
@@ -580,7 +581,6 @@ import {
   type ScienceSessionSummary,
   type ScienceToolCall,
 } from "../../api";
-import { createModelLabeler } from "../../format";
 import { useScienceHost } from "../../host";
 import { thinkingLevelLabels } from "../../presets";
 import {
@@ -873,11 +873,8 @@ function scrollToBottom() {
   });
 }
 
-const modelLabeler = computed(() => createModelLabeler(availableModels.value));
-
-function modelLabelFor(modelId: string): string {
-  return modelLabeler.value.labelOf(modelId);
-}
+const modelNamer = computed(() => createModelNamer(availableModels.value));
+const modelLabelFor = (modelId: string) => modelNamer.value(modelId).text;
 
 function replyLabel(msg: ScienceChatMessage): string {
   if (msg.modelLabel) return msg.modelLabel;

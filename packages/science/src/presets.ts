@@ -1,3 +1,4 @@
+import { resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { modelThinkingLevels, thinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { RoundtableOpeningMode, RoundtableWorkflowConfig } from "./api";
 import { tryUseScienceHost, useScienceHost, type ScienceModelOption } from "./host";
@@ -682,7 +683,7 @@ export function resolveCustomRoundtablePreset(
     models[0];
 
   const seats = preset.seats.map((saved, idx) => {
-    const exact = models.find(m => m.id === saved.modelId);
+    const exact = resolveModelChoice(saved.modelId, models);
     const chosen = exact ?? pickFallback();
     if (!exact && models.length) hasFallbackModels = true;
     if (chosen) used.add(chosen.id);
@@ -695,9 +696,7 @@ export function resolveCustomRoundtablePreset(
   });
 
   const workflow = normalizeRoundtableWorkflow(preset);
-  const exactMod = preset.moderator.modelId
-    ? models.find(m => m.id === preset.moderator.modelId)
-    : undefined;
+  const exactMod = resolveModelChoice(preset.moderator.modelId, models);
   const modChosen = exactMod ?? models.find(m => m.id === defaultModelId) ?? models[0];
   if (workflow.enableSynthesis && !exactMod && models.length) hasFallbackModels = true;
 

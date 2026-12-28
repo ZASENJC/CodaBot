@@ -1419,9 +1419,7 @@ pub(crate) async fn verifyStreamingModel(
         .as_ref()
         .ok_or_else(|| TurnError::new(StatusCode::SERVICE_UNAVAILABLE, "模型网关未就绪"))?;
     let catalog = authority.listTextCatalog(localOwner, None, false).await?;
-    let matched = catalog
-        .iter()
-        .find(|m| m["modelId"].as_str() == Some(modelId));
+    let matched = crate::model::findTextModel(&catalog, modelId);
     if !matched.is_some_and(|m| m["streaming"].as_bool() == Some(true)) {
         return Err(TurnError::bad(
             "例行任务模型未开放流式生成，请选择当前可用的模型",

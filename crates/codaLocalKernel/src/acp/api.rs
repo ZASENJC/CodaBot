@@ -2,8 +2,10 @@
 
 use super::vendor::{AcpVendorId, VendorFeatures};
 use crate::scope::{SessionScope, StepAccess};
+use coda_core::modelId::displayModelId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 /// 磁盘持久化设置（仅非机密项，存于 `<data>/harness/` 下按供应商分开的文件：`agy` 为 `acpSettings.json`、`dsh` 为
 /// `dshSettings.json`，严禁保存任何凭据）。
@@ -84,6 +86,11 @@ pub struct AcpAuthMethod {
     pub description: String,
 }
 
+/// 选项编号里的模型 ID：`dsh` 与 Codex 的编号是 `["路由","模型"]`，其余就是编号自己。
+pub(crate) fn modelOfValue(value: &str) -> Cow<'_, str> {
+    serde_json::from_str::<(String, String)>(value).map_or(Cow::Borrowed(value), |(_, model)| Cow::Owned(model))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpConfigChoice {
@@ -100,10 +107,17 @@ pub struct AcpConfigChoice {
 }
 
 impl AcpConfigChoice {
-    /// 模型从哪来：菜单里的分组名。Coda 自定义模型写供应商的名字，注明是自定义的，免得和内核自带的同名。
+    /// 模型从哪来：菜单里的来源与分组。Coda 账号模型带上所在的站点分组，同名模型在几个分组里各是一个；
+    /// 自定义模型写供应商的名字，注明是自定义的，免得和内核自带的同名。
     pub fn source(&self) -> Option<String> {
-        let supplier = self.description.as_ref().filter(|_| self.group.as_deref() == Some("coda-custom"));
-        supplier.map(|name| format!("{name}（自定义）")).or_else(|| self.groupName.clone())
+        let part = self.description.as_deref().map(str::trim).filter(|part| !part.is_empty());
+        let title = self.groupName.as_deref();
+        match (self.group.as_deref(), part) {
+            (Some("coda-custom"), Some(supplier)) => Some(format!("{supplier}（自定义）")),
+            // 「站点模型」是网关没给分组信息时的占位名。
+            (Some("coda"), Some(group)) if group != "站点模型" => title.map(|title| format!("{title} · {group}")),
+            _ => title.map(str::to_owned),
+        }
     }
 }
 
@@ -138,9 +152,9 @@ impl AcpConfigOption {
         self.options.iter().find(|choice| choice.value == self.currentValue)
     }
 
-    /// 现在选中的那个的显示名。
+    /// 现在选中的那个的显示名，不在列表里时按编号推出。
     pub fn currentName(&self) -> String {
-        self.current().map_or(&self.currentValue, |choice| &choice.name).clone()
+        self.current().map_or_else(|| displayModelId(&modelOfValue(&self.currentValue)), |choice| choice.name.clone())
     }
 }
 

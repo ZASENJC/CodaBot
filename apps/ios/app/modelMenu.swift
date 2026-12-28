@@ -64,45 +64,61 @@ enum ModelMenu {
         }
     }
 
-    static func choices(_ models: [ClientModel], selected: String = "",
-                        choose: @escaping (String) -> Void) -> [UIMenuElement] {
-        let groups = Dictionary(grouping: models, by: \.providerLabel)
-        func action(_ model: ClientModel, subtitle: Bool) -> UIAction {
-            let item = touchAction(.selection, title: model.label.nilIfEmpty ?? model.modelId,
-                                image: ModelIcon.image(for: model.modelId) ?? ModelIcon.image(for: model.label),
-                                state: model.modelId == selected ? .on : .off) { _ in choose(model.modelId) }
-            if subtitle { item.subtitle = model.providerLabel.nilIfEmpty }
-            return item
+    /// 菜单里的一个分组。`source` 是分组的来源，只在同时列出几个来源时写。
+    struct Group {
+        let title: String
+        var source = ""
+        let selected: Bool
+        let rows: [UIAction]
+    }
+
+    /// 所有模型菜单都按分组列，行里只写模型名。模型不多时直接列在分组标题下，多了每组一个子菜单。
+    static func grouped(_ groups: [Group]) -> [UIMenuElement] {
+        if groups.count < 2 || groups.reduce(0, { $0 + $1.rows.count }) <= 12 {
+            return groups.map { group in
+                UIMenu(title: [group.source, group.title].filter { !$0.isEmpty }.joined(separator: " · "),
+                       options: [.displayInline, .singleSelection], children: group.rows)
+            }
         }
-        if models.count <= 12 || groups.count < 2 {
-            return models.map { action($0, subtitle: true) }
-        }
-        var seen = Set<String>()
-        return models.compactMap { model in
-            let key = model.providerLabel
-            guard seen.insert(key).inserted, let group = groups[key] else { return nil }
-            return UIMenu(title: key.nilIfEmpty ?? "其他模型", image: group.contains { $0.modelId == selected } ? icon("checkmark") : nil,
-                          options: .singleSelection, children: group.map { action($0, subtitle: false) })
+        return groups.map { group in
+            UIMenu(title: group.title.nilIfEmpty ?? group.source, subtitle: group.title.isEmpty ? nil : group.source.nilIfEmpty,
+                   image: group.selected ? icon("checkmark") : nil, options: .singleSelection, children: group.rows)
         }
     }
 
+    static func choices(_ models: [ClientModel], selected: String = "",
+                        choose: @escaping (String) -> Void) -> [UIMenuElement] {
+        let current = ModelCatalog.resolve(selected, in: models)?.modelId
+        return grouped(ModelCatalog.groups(models.map(ModelEntry.init)).map { group in
+            Group(title: group.title, selected: group.entries.contains { $0.id == current }, rows: group.entries.map { entry in
+                let item = touchAction(.selection, title: entry.label,
+                                       image: ModelIcon.image(for: entry.upstream) ?? ModelIcon.image(for: entry.label),
+                                       state: entry.id == current ? .on : .off) { _ in choose(entry.id) }
+                item.subtitle = ModelCatalog.hint(entry, in: group.entries)
+                return item
+            })
+        })
+    }
+
     /// 勾选只修改本次菜单的草稿。点外部取消，点完成后才交给各页面保存。
-    static func multiple(_ rows: [Item], selected: [String], title: String,
+    static func multiple(_ groups: [(title: String, rows: [Item])], selected: [String], title: String,
                          apply: @escaping ([String]) -> Void) -> [UIMenuElement] {
         var picked = selected
-        let items = rows.map { row in
-            let action = touchAction(.selection, title: row.title, attributes: .keepsMenuPresented,
-                                  state: selected.contains(row.id) ? .on : .off) { item in
-                if picked.contains(row.id) {
-                    picked.removeAll { $0 == row.id }
-                    item.state = .off
-                } else {
-                    picked.append(row.id)
-                    item.state = .on
+        let items = groups.map { group in
+            UIMenu(title: group.title, options: .displayInline, children: group.rows.map { row in
+                let action = touchAction(.selection, title: row.title, attributes: .keepsMenuPresented,
+                                      state: selected.contains(row.id) ? .on : .off) { item in
+                    if picked.contains(row.id) {
+                        picked.removeAll { $0 == row.id }
+                        item.state = .off
+                    } else {
+                        picked.append(row.id)
+                        item.state = .on
+                    }
                 }
-            }
-            if row.detail != row.title { action.subtitle = row.detail.nilIfEmpty }
-            return action
+                if row.detail != row.title { action.subtitle = row.detail.nilIfEmpty }
+                return action
+            })
         }
         let done = touchAction(.press, title: "完成", image: icon("checkmark")) { _ in apply(picked) }
         return [UIMenu(title: title, options: .displayInline, children: items), done]

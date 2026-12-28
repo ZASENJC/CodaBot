@@ -1,6 +1,6 @@
 //! QQ 入站模型选择。可直接使用配置时不读取任何会话，回退按需消费接收者、设置和其他会话。
+use crate::model::findTextModel;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
 
 pub(super) struct ResolvedInboundModel {
     pub(super) modelId: String,
@@ -33,14 +33,12 @@ pub(super) fn selectConfigured(
                 autoNegotiatedThinking: false,
             });
         }
-        if let Some(entry) = catalog
-            .iter()
-            .find(|item| item["modelId"].as_str() == Some(configured))
+        if let Some(entry) = findTextModel(&catalog, configured)
             && (!requireToolCalls || entry["toolCalls"].as_bool() != Some(false))
         {
             let (thinkingLevel, autoNegotiatedThinking) = resolvePreferredQqThinking(entry, None);
             return ModelSelection::Configured(ResolvedInboundModel {
-                modelId: configured.to_owned(),
+                modelId: entry["modelId"].as_str().unwrap_or(configured).to_owned(),
                 thinkingLevel,
                 autoNegotiatedThinking,
             });
@@ -78,7 +76,7 @@ pub(super) fn botLastModel(root: &Map<String, Value>) -> (Option<String>, Option
 
 pub(super) fn recordedModels(
     mut models: impl Iterator<Item = (Option<String>, Option<String>)>,
-    eligibleIds: &HashSet<String>,
+    eligible: &[Value],
     readBotLastModel: impl FnOnce() -> (Option<String>, Option<String>),
 ) -> RecordedModels {
     // 依次跟随接收 Coda、设置里的最近模型、其他单聊会话。命中时不调用后续读取。
@@ -95,7 +93,12 @@ pub(super) fn recordedModels(
         if recorded.first.is_none() {
             recorded.first = Some((id.clone(), thinking.clone()));
         }
-        if eligibleIds.is_empty() || eligibleIds.contains(&id) {
+        let current = if eligible.is_empty() {
+            Some(id)
+        } else {
+            findTextModel(eligible, &id).and_then(|entry| entry["modelId"].as_str().map(str::to_owned))
+        };
+        if let Some(id) = current {
             recorded.matched = Some((id, thinking));
             break;
         }

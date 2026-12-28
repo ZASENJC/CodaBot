@@ -1,4 +1,4 @@
-import { parseCustomModelKey } from "@coda/contracts/customModel";
+import { splitModelId } from "@coda/contracts/customModel";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 
 export interface SearchableModel {
@@ -35,9 +35,7 @@ const aliasKeywords = new Map<string, readonly string[]>([
 const thinkingQueryTerms = new Set(["思考", "推理", "深度思考", "thinking", "reason", "reasoning"]);
 const toolQueryTerms = new Set(["工具", "函数", "tool", "tools"]);
 
-function stripModelIdPrefix(modelId: string): string {
-  return parseCustomModelKey(modelId)?.modelId ?? modelId;
-}
+const stripModelIdPrefix = (modelId: string) => splitModelId(modelId).modelId;
 
 function compactTerm(value: string): string {
   return value.toLowerCase().replace(/[\s\-_./:()[\]]+/g, "");
@@ -79,7 +77,8 @@ function scoreSingleToken(model: SearchableModel, groupLabel: string, token: str
   const lowerLabel = model.label.toLowerCase();
   const bareId = stripModelIdPrefix(model.modelId);
   const lowerBareId = bareId.toLowerCase();
-  const lowerFullId = model.modelId.toLowerCase();
+  // 分组按名称匹配（见 `metaFields`），编号里编码过的后缀不参与，免得搜「e5」命中一片。
+  const lowerFullId = splitModelId(model.modelId).group ? lowerBareId : model.modelId.toLowerCase();
 
   if (lowerLabel === token) return 120;
   if (lowerBareId === token || lowerFullId === token) return 115;

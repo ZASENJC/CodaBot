@@ -9,6 +9,7 @@ import { openHarness } from "@/components/bot/openHarness";
 import { openScience } from "@/components/bot/openScience";
 import { botLastModel } from "@/components/bot/botState";
 import messageMarkdown from "@/components/messageMarkdown.vue";
+import modelSelect from "@/components/modelSelect.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import dropdownItem from "@/components/ui/dropdownItem.vue";
 import dropdownMenu from "@/components/ui/dropdownMenu.vue";
@@ -210,14 +211,7 @@ const newsMessageMarkdown = defineComponent({
 function createNewsHost(): NewsHost {
   const harnessWorkspace = useHarnessWorkspaceStore();
   const availableModels = computed<NewsModelOption[]>(() =>
-    modelChoices.value.map(model => ({
-      id: model.modelId,
-      label: model.label,
-      vendor: model.vendor,
-      providerLabel: model.providerLabel,
-      category: model.category,
-      customProviderId: model.customProviderId,
-    })),
+    modelChoices.value.map(model => ({ id: model.modelId, customProviderId: model.customProviderId })),
   );
   const defaultModelId = computed(() => {
     const last = botLastModel.value?.modelId;
@@ -287,6 +281,7 @@ function createNewsHost(): NewsHost {
       dropdownItem,
       selectBox,
       selectOption,
+      modelSelect,
       textInput,
       toggleSwitch,
       spinnerIcon,

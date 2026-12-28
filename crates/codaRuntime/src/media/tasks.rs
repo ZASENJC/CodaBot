@@ -30,7 +30,10 @@ use super::{
 };
 use crate::turnError::TurnError;
 use coda_core::{
-    desktopAccount::{DesktopAccountAuthority, DesktopAccountSnapshot, GatewayModelsResult},
+    desktopAccount::{
+        DesktopAccountAuthority, DesktopAccountSnapshot, GatewayModelsResult,
+        dedupAndSortGatewayModels, gatewayGroupTitle,
+    },
     offlineProviders::{OfflineModelType, OfflineProviderProtocol, OfflineProviderStore},
     oidc::Tenant,
     storage::{LockKind, PathKey, WriteQueue},
@@ -335,19 +338,6 @@ pub fn readProjectManifestAllowOffline(directory: &Path) -> Result<DesktopProjec
     })
 }
 
-fn formatProviderLabel(meta: Option<&Value>) -> String {
-    ["category", "group", "vendor"]
-        .iter()
-        .find_map(|key| {
-            meta.and_then(|m| m.get(*key))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or("站点模型")
-        .to_owned()
-}
-
 pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Value>, MediaFailure> {
     let mut seen = HashSet::new();
     let mut items: Vec<(String, Value)> = Vec::new();
@@ -376,7 +366,7 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
             .and_then(Value::as_str)
             .unwrap_or_default();
         let mut entry = Map::new();
-        entry.insert("providerLabel".into(), json!(formatProviderLabel(Some(meta))));
+        entry.insert("providerLabel".into(), json!(gatewayGroupTitle(Some(meta))));
         entry.insert("modelId".into(), json!(id));
         entry.insert(
             "label".into(),
@@ -396,6 +386,7 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
             "groups",
             "vendor",
             "pricing",
+            "isPrimary",
             "upstreamModelId",
         ] {
             if let Some(val) = meta.get(key)
@@ -997,11 +988,14 @@ impl MediaTaskEngine {
         Some((p.id, upstream, entry))
     }
 
+    /// `listing` 为给人或 Agent 挑选用的列表：主条目之外，同一分组的 `模型@分组` 副本不再列一遍。
+    /// 按编号取用时要全部条目，旧草稿里存的可能就是副本。
     async fn gatewayMusicModels(
         &self,
         project: Option<&DesktopProjectInfo>,
         siteId: Option<Tenant>,
         fresh: bool,
+        listing: bool,
     ) -> Result<(Vec<Value>, DesktopAccountSnapshot), MediaFailure> {
         let bound = project.filter(|p| p.origin == "cloud");
         if bound.is_some_and(|p| p.boundSiteId.is_none() || p.userId.is_none()) {
@@ -1009,7 +1003,7 @@ impl MediaTaskEngine {
         }
         let authority = self.account.as_ref().ok_or_else(|| MediaFailure::new(401, "尚未登录账号"))?;
         let tenant = bound.map(|p| p.siteId).or(siteId);
-        let result = authority.listGatewayModels(tenant, fresh).await.map_err(|err| {
+        let mut result = authority.listGatewayModels(tenant, fresh).await.map_err(|err| {
             MediaFailure::new(err.status(), if err.status() >= 500 {
                 "服务暂时不可用，请稍后再试"
             } else {
@@ -1026,6 +1020,9 @@ impl MediaTaskEngine {
         }
         if bound.is_some_and(|p| p.userId.as_ref() != Some(&snapshot.userId)) {
             return Err(MediaFailure::conflict("工程绑定的账号已切换，请切回原账号"));
+        }
+        if listing {
+            result.modelIds = dedupAndSortGatewayModels(&result.modelIds, &result.modelMetadata);
         }
         let mut models = projectGatewayMediaModels(result)?;
         models.retain(|m| {
@@ -1045,7 +1042,30 @@ impl MediaTaskEngine {
         allowCustom: bool,
         fresh: bool,
     ) -> Vec<Value> {
-        let mut models = self.gatewayMusicModels(project, siteId, fresh).await
+        self.mediaModels(project, siteId, allowCustom, fresh, true).await
+    }
+
+    /// 按编号找模型，只认当前目录里的。
+    pub async fn findMediaModel(
+        &self,
+        project: Option<&DesktopProjectInfo>,
+        siteId: Option<Tenant>,
+        allowCustom: bool,
+        modelId: &str,
+    ) -> Option<Value> {
+        let models = self.mediaModels(project, siteId, allowCustom, false, false).await;
+        models.into_iter().find(|model| model["modelId"] == modelId)
+    }
+
+    async fn mediaModels(
+        &self,
+        project: Option<&DesktopProjectInfo>,
+        siteId: Option<Tenant>,
+        allowCustom: bool,
+        fresh: bool,
+        listing: bool,
+    ) -> Vec<Value> {
+        let mut models = self.gatewayMusicModels(project, siteId, fresh, listing).await
             .map(|(models, _)| models).unwrap_or_default();
         if allowCustom {
             models.extend(self.listCustomMediaModels().await);
@@ -1070,13 +1090,11 @@ impl MediaTaskEngine {
         {
             targetSite = bound;
         }
-        let models = self
-            .listMediaModels(None, Some(targetSite), allowCustom, false)
-            .await;
         let modelId = req.get("modelId").and_then(Value::as_str).unwrap_or_default();
-        let model = models
-            .iter()
-            .find(|item| item["modelId"].as_str() == Some(modelId) && item["type"].as_str() == Some(mediaType));
+        let model = self
+            .findMediaModel(None, Some(targetSite), allowCustom, modelId)
+            .await
+            .filter(|item| item["type"] == mediaType);
         let (duration, resolution) = if mediaType == "video" {
             (
                 req.get("duration").and_then(Value::as_f64),
@@ -1085,7 +1103,7 @@ impl MediaTaskEngine {
         } else {
             (None, None)
         };
-        estimateMediaPrice(model.and_then(|m| m.get("pricing")), duration, resolution)
+        estimateMediaPrice(model.as_ref().and_then(|m| m.get("pricing")), duration, resolution)
     }
 
     async fn projectSession(
@@ -1157,7 +1175,7 @@ impl MediaTaskEngine {
                 "当前线上账号暂未开放图片、视频与语音生成，可前往「设置 → 模型供应商」添加离线自定义供应商使用",
             ));
         }
-        let (models, snapshot) = self.gatewayMusicModels(Some(project), None, false).await?;
+        let (models, snapshot) = self.gatewayMusicModels(Some(project), None, false, false).await?;
         let model = models.into_iter().find(|m| m["modelId"] == modelId)
             .ok_or_else(|| MediaFailure::bad("当前账号没有可用的所选音乐模型，请刷新模型列表"))?;
         Ok((model, None, Some(snapshot)))

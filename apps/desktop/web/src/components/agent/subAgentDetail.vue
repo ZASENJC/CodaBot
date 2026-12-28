@@ -33,6 +33,7 @@
 import { computed, ref } from "vue";
 import { IconArrowUpRight, IconCopy } from "@tabler/icons-vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
+import { modelNamer } from "@/stores/settings";
 import type { SubAgentTask } from "./harnessToolMeta";
 import type { LiveSubAgent } from "./types";
 
@@ -48,7 +49,7 @@ const current = computed(() => tabs.value.find(tab => tab.key === picked.value) 
 const meta = computed(() => [
   props.task.team && `团队 ${props.task.team}`,
   props.task.fork && "分叉",
-  props.agent?.modelId,
+  props.agent?.modelId && modelNamer.value(props.agent.modelId).text,
 ].filter(Boolean).join(" · "));
 </script>
 

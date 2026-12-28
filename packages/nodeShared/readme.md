@@ -12,13 +12,13 @@
 | `@coda/node-shared/referenceItem` | `src/components/referenceItem.vue` | 节点输入参考列表（内部组合 `src/components/referenceCard.vue`），支持拖拽与 `Alt+方向键` 排序、预览、视频时长回传与移除连线 |
 | `@coda/node-shared/mediaHistory` | `src/components/mediaHistory.vue` | 图片与视频节点的历史生成结果分页浏览、预览与切换当前输出弹窗 |
 | `@coda/node-shared/mediaPrice` | `src/components/mediaPrice.vue` | 防抖调用 `useNodeAi().getMediaPrice` 查询并展示当前模型与参数组合的预估价格提示 |
-| `@coda/node-shared/modelSelect` | `src/components/modelSelect.vue` | 按分组展示的模型下拉选择器，集成 `@coda/model-icons` 并在悬停时显示模型能力标签、规格与定价详情 |
+| `@coda/node-shared/modelSelect` | `src/components/modelSelect.vue` | 按分组列出名称与倍率的模型选择框，规则见[设计规范](../../docs/designSystem.md#1114-模型选择d75)。悬停时显示能力标签、规格与定价详情 |
 | `@coda/node-shared/showNodeError` | `src/showNodeError.ts` | 使用 `ElNotification` 渲染 `src/components/nodeError.vue` 错误通知，自动忽略 `AbortError` |
 | `@coda/node-shared/useNodeReferences` | `src/useNodeReferences.ts` | 监听节点输入句柄事件，维护参考顺序、`{{ref N}}` 提及项、预览图、视频时长与连线删除 |
 | `@coda/node-shared/useNodeGeneration` | `src/useNodeGeneration.ts` | 管理节点生成状态（`idle` / `running` / `succeeded` / `failed`），并向 `nodeTools` 注册 `getGenerationStatus` 与 `cancelGeneration` |
 | `@coda/node-shared/usePendingMediaTask` | `src/usePendingMediaTask.ts` | 在节点 `data.pendingTask` 中保存进行中的媒体请求标识，支持重开节点后只查恢复及显式停止取消 |
 | `@coda/node-shared/useAudioTranscription` | `src/useAudioTranscription.ts` | 调用 `useNodeAsr().transcribe` 识别音频文本，并在画布右侧自动创建 `remote-textNode` 文本节点 |
-| `@coda/node-shared/groupNodeModels` | `src/groupNodeModels.ts` | 提供 `groupNodeModels`、`resolveModelCategoryLabel`、`buildModelTooltipDetail` 并重导出 `readNodeModelId` |
+| `@coda/node-shared/groupNodeModels` | `src/groupNodeModels.ts` | 提供 `buildModelTooltipDetail` 并重导出 `readNodeModelId` |
 | `@coda/node-shared/audioWorkbench` | `src/components/audioWorkbench.vue` | 基于 Web Audio API 实时预览与宿主 FFmpeg 导出的统一 Vue 音频工作台，支持波形选区裁剪/分割、淡化、增益、标准化、拼接、变速变调、批量格式转换、频谱分析与 ZIP 打包 |
 | `@coda/node-shared/musicSifengPanel` | `src/components/musicSifengPanel.vue` | 音乐创作“司凤化”面板，提供曲风预设、同音/拼音替换、整理歌词与影响度调节 |
 | `@coda/node-shared/musicSources` | `src/components/musicSources.vue` | 音乐参考来源组件，支持上传音频、选择本人作品及解析提取 B 站视频音频 |

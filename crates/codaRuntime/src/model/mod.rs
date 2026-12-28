@@ -8,7 +8,7 @@ mod project;
 mod retries;
 mod routes;
 pub(crate) use project::project;
-pub(crate) use catalog::{CatalogError, official};
+pub(crate) use catalog::{CatalogError, findTextModel, official};
 pub(crate) use embedding::CustomEmbedder;
 #[cfg(feature = "localKernel")]
 pub(crate) use retries::notifyingRetries;

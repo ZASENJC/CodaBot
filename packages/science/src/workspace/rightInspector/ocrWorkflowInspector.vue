@@ -191,10 +191,9 @@
                 <modelSelect
                   v-model="visionModelId"
                   class="compactSelect"
-                  visionFirst
-                  showVisionTag
-                  emptyOptionLabel="未配置（测试提醒 / 仅保留底本）"
-                  placeholder="未配置（将弹出提醒）"
+                  size="small"
+                  vision
+                  emptyLabel="未配置（仅保留底本并提醒）"
                   ariaLabel="选择多模态审校模型"
                   :disabled="running" />
               </div>
@@ -236,10 +235,10 @@
                   <modelSelect
                     :modelValue="seat.modelId"
                     class="seatModelSelect"
-                    placeholder="选择大模型"
+                    size="small"
                     :ariaLabel="`选择${seat.role}模型`"
                     :disabled="running"
-                    @update:modelValue="val => updateSeatModel(idx, val)" />
+                    @update:modelValue="updateSeatModel(idx, $event)" />
                 </div>
               </div>
             </div>
@@ -521,13 +520,12 @@ import {
   type ThreePassSeatConfig,
 } from "../../api";
 import { useScienceHost } from "../../host";
-import modelSelect from "../modelSelect.vue";
 
 const {
   availableModels,
   defaultModelId,
   toast,
-  components: { actionButton, selectBox, selectOption, textInput },
+  components: { actionButton, modelSelect, selectBox, selectOption, textInput },
 } = useScienceHost();
 
 const props = defineProps<{
@@ -662,10 +660,9 @@ function setSourceKind(kind: "paper" | "markdown" | "text") {
   }
 }
 
-function updateSeatModel(index: number, value: unknown) {
+function updateSeatModel(index: number, id: string) {
   const seat = threePassSeats.value[index];
   if (!seat) return;
-  const id = typeof value === "string" ? value.trim() : "";
   seat.modelId = id;
   const matched = availableModels.value.find(m => m.id === id);
   seat.customProviderId = matched?.customProviderId;

@@ -843,6 +843,13 @@ pub struct ClientModel {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub custom_provider_id: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub group: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "isPrimary",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub is_primary: ::std::option::Option<bool>,
     pub label: ::std::string::String,
     #[serde(rename = "modelId")]
     pub model_id: ::std::string::String,
@@ -859,6 +866,11 @@ pub struct ClientModel {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub tool_calls: ::std::option::Option<bool>,
+    #[serde(
+        rename = "upstreamModelId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub upstream_model_id: ::std::option::Option<::std::string::String>,
 }
 #[doc = "`ClientModule`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

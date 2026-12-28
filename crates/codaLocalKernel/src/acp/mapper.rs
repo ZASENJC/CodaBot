@@ -5,9 +5,11 @@ use super::api::{
     AcpDiffBlock, AcpElicitRequest, AcpLocation, AcpMediaBlock, AcpMessagePart,
     AcpPermissionOption, AcpPermissionRequest, AcpPlanEntry, AcpPromptCapabilities,
     AcpResourceLink, AcpSessionSummary, AcpSlashCommand, AcpTierInfo, AcpToolCall, AcpUsage,
+    modelOfValue,
 };
 use super::protocol::JsonRpcError;
 use crate::titleText;
+use coda_core::modelId::displayModelId;
 use serde_json::{Value, json};
 
 /// 单条媒体块（图片/音频 base64）最大保留长度，避免极端大载荷撑爆内存与事件流。
@@ -205,11 +207,15 @@ fn parseChoice(
     groupName: Option<String>,
 ) -> Option<AcpConfigChoice> {
     let val = o.get("value")?.as_str()?.to_owned();
-    let name = o
+    let mut name = o
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or(&val)
         .to_owned();
+    // 目录里已经没有、只因是当前所选才留着的 Coda 模型没有名称，内核写的是编号。
+    if matches!(group.as_deref(), Some("coda" | "coda-custom")) && name == modelOfValue(&val) {
+        name = displayModelId(&name);
+    }
     let description = o
         .get("description")
         .and_then(Value::as_str)

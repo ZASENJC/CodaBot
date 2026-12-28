@@ -51,12 +51,16 @@ export const musicVersionTiers = {
 
 export type MusicVersionTier = typeof musicVersionTiers[keyof typeof musicVersionTiers];
 
+// 上游模型 ID：自定义供应商模型去掉 `custom:<供应商 ID>:`，账号模型去掉 `@<分组>`（与 @coda/contracts/customModel 的 splitModelId 同一格式，此处不依赖 contracts 以免循环依赖）。
+export function upstreamModelIdOf(modelId: string) {
+  return /^custom:[^:\s]+:(.+)$/.exec(modelId)?.[1] ?? modelId.split("@")[0]!;
+}
+
 export function resolveMusicVersionTier(modelIdOrVersion?: string): MusicVersionTier | undefined {
   if (!modelIdOrVersion) return undefined;
   const raw = modelIdOrVersion.trim();
   if (raw === "V6" || raw === "V6_MINI" || raw === "V6_WILD") return musicVersionTiers[raw];
-  const upstream = /^custom:[^:\s]+:(.+)$/.exec(raw)?.[1] ?? raw;
-  const match = /^(?:music|suno)-v6(mini|-mini|wild|-wild)?(?:-|$)/i.exec(upstream);
+  const match = /^(?:music|suno)-v6(mini|-mini|wild|-wild)?(?:-|$)/i.exec(upstreamModelIdOf(raw));
   if (!match) return undefined;
   const variant = match[1]?.toLowerCase();
   if (variant === "mini" || variant === "-mini") return musicVersionTiers.V6_MINI;

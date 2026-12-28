@@ -1,8 +1,9 @@
 <template>
   <el-select
     ref="selectRef"
-    v-model="selectedModel"
+    v-model="selectValue"
     class="modelSelect"
+    :class="{ isOffline }"
     fitInputWidth
     :size="size"
     :loading="loading"
@@ -19,24 +20,31 @@
       <modelIcon v-if="selectedModel" :model="iconModel || selectedModel" :size="15" />
       <slot v-else name="prefix" />
     </template>
-    <template #label="{ label }">
+    <template #label>
       <span class="modelSelectLabel">
-        <span ref="selectedTextRef" class="modelScrollText">{{ label }}</span>
+        <span ref="selectedTextRef" class="modelScrollText">{{ selectedText }}</span>
       </span>
     </template>
     <el-option-group v-for="group in modelGroups" :key="group.id" :label="group.label">
       <el-option
-        v-for="item in group.models"
-        :key="item.modelId"
-        :label="item.label"
-        :value="item.modelId">
+        v-for="{ model, id, ratio } in group.rows"
+        :key="model.modelId"
+        :label="model.label"
+        :value="model.modelId">
         <div
           class="modelOptionRow"
-          @mouseenter="showDetail(item, $event)"
+          @mouseenter="showDetail(model, $event)"
           @mouseleave="scheduleHideDetail">
-          <modelIcon :model="iconModel || item.modelId" :size="16" />
-          <span class="modelOptionName">
-            <span class="modelScrollText">{{ item.label }}</span>
+          <modelIcon :model="iconModel || model.modelId" :size="16" />
+          <span class="modelOptionText">
+            <span class="modelOptionName">
+              <span class="modelScrollText">{{ model.label }}</span>
+            </span>
+            <span v-if="id" class="modelOptionId" :title="id">{{ id }}</span>
+          </span>
+          <span v-if="ratio" class="modelOptionRatio" :aria-label="ratio.aria">
+            <s v-if="ratio.original" aria-hidden="true">{{ ratio.original }}</s>
+            <span :class="{ isDiscounted: ratio.original }" aria-hidden="true">{{ ratio.current }}</span>
           </span>
         </div>
       </el-option>
@@ -83,7 +91,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElOption, ElOptionGroup, ElSelect } from "element-plus";
 import { modelIcon } from "@coda/model-icons";
-import { buildModelTooltipDetail, groupNodeModels, readNodeModelId, type SelectableModelItem } from "../groupNodeModels";
+import { createModelNamer, groupModels, isModelOffline, modelRatio, offlineModelHint, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
+import { buildModelTooltipDetail, readNodeModelId, type SelectableModelItem } from "../groupNodeModels";
 
 const props = withDefaults(defineProps<{
   models: readonly SelectableModelItem[];
@@ -111,7 +120,21 @@ const selectRef = ref<InstanceType<typeof ElSelect>>();
 const selectedTextRef = ref<HTMLElement>();
 const detailPanelRef = ref<HTMLElement>();
 const selectPopperOptions = { strategy: "fixed" as const };
-const modelGroups = computed(() => groupNodeModels(props.models));
+const modelNamer = computed(() => createModelNamer(props.models));
+const modelGroups = computed(() => groupModels(props.models).map(({ id, label, models }) => ({
+  id,
+  label,
+  // 同组重名的在名称下面一行补模型 ID。
+  rows: models.map(model => ({ model, id: modelNamer.value(model.modelId).id, ratio: modelRatio(model.pricing) })),
+})));
+const selectedChoice = computed(() => resolveModelChoice(readNodeModelId(selectedModel.value), props.models));
+// 旧编号在列表里对到新条目时选中那一条，节点里存的编号等重新选择才改。
+const selectValue = computed({
+  get: () => selectedChoice.value?.modelId ?? selectedModel.value,
+  set: value => { selectedModel.value = value; },
+});
+const isOffline = computed(() => !props.loading && props.models.length > 0 && isModelOffline(readNodeModelId(selectedModel.value), props.models));
+const selectedText = computed(() => isOffline.value ? offlineModelHint : modelNamer.value(readNodeModelId(selectedModel.value)).text);
 const hoveredModel = ref<SelectableModelItem>();
 const detailVisible = ref(false);
 const detailPosition = ref({ left: 0, top: 0 });
@@ -270,6 +293,9 @@ onBeforeUnmount(() => {
 .modelSelect {
   min-width: 0;
   max-width: 100%;
+
+  &.isOffline .modelSelectLabel { color: var(--uiWarningText); }
+
   .el-select__wrapper { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; }
   .el-select__selection {
     flex: 1;
@@ -350,6 +376,23 @@ onBeforeUnmount(() => {
         flex-shrink: 0;
       }
 
+      .modelOptionText {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .modelOptionId {
+        overflow: hidden;
+        color: var(--uiTextTertiary);
+        font-size: var(--uiFontCaption);
+        font-weight: 400;
+        line-height: var(--uiLineCaption);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
       .modelOptionName {
         flex: 1;
         min-width: 0;
@@ -364,6 +407,21 @@ onBeforeUnmount(() => {
           &.isOverflowing {
             animation: modelNameAutoScroll var(--scrollDuration, 5s) ease-in-out infinite;
           }
+        }
+      }
+
+      .modelOptionRatio {
+        display: inline-flex;
+        flex-shrink: 0;
+        gap: var(--uiSpace4);
+        color: var(--uiTextTertiary);
+        font-size: var(--uiFontCaption);
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+
+        .isDiscounted {
+          color: var(--uiSuccessText);
+          font-weight: 500;
         }
       }
     }

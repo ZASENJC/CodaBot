@@ -137,8 +137,8 @@
               <modelSelect
                 v-model="visionModelId"
                 class="visionModelSelect"
-                visionFirst
-                showVisionTag
+                size="small"
+                vision
                 placeholder="选择视觉模型"
                 ariaLabel="选择多模态 OCR 模型"
                 :disabled="ocrRunning || !hasPdf" />
@@ -300,13 +300,12 @@ import {
 } from "../../api";
 import { parsePaperPages } from "../../format";
 import { useScienceHost } from "../../host";
-import modelSelect from "../modelSelect.vue";
 
 const {
   availableModels,
   defaultModelId,
   toast,
-  components: { spinnerIcon, actionButton, messageMarkdown },
+  components: { spinnerIcon, actionButton, messageMarkdown, modelSelect },
 } = useScienceHost();
 
 const props = defineProps<{

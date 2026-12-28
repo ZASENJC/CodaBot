@@ -46,7 +46,7 @@
             @mouseenter="mentionHighlightIndex = idx"
             @mousedown.prevent="applyMentionCandidate(seat.roleName)">
             <span class="mentionRole">@{{ seat.roleName }}</span>
-            <span class="mentionModel">{{ modelLabeler.labelOf(seat.modelId) }}</span>
+            <span class="mentionModel">{{ modelNamer(seat.modelId).text }}</span>
           </button>
         </div>
       </transition>
@@ -234,6 +234,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from "vue";
+import { createModelNamer } from "@coda/contracts/modelCatalog";
 import {
   IconAlertTriangle,
   IconArrowUp,
@@ -256,7 +257,6 @@ import {
   quoteSourceLabel,
   type ScienceQuote,
 } from "../../quote";
-import { createModelLabeler } from "../../format";
 import { useScienceHost, type ScienceModelOption } from "../../host";
 import {
   loadCustomRoundtablePresets,
@@ -453,7 +453,7 @@ const mentionMenuOpen = ref(false);
 const mentionQuery = ref("");
 const mentionHighlightIndex = ref(0);
 
-const modelLabeler = computed(() => createModelLabeler(availableModels.value));
+const modelNamer = computed(() => createModelNamer(availableModels.value));
 // 窄宽时内核胶囊只留标志，保证底栏单行排布（与 Harness 一致）。
 const compactKernel = computed(() => {
   if (composerBottomWidth.value <= 0) return false;

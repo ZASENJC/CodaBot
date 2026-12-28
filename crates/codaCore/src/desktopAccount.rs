@@ -10,6 +10,7 @@ pub mod relayAgent;
 
 use crate::{
     credentials::{CredentialHandle, Vault, VaultError},
+    modelId::splitModelId,
     oidc::{Tenant, jwt},
 };
 use migration::{
@@ -4821,65 +4822,56 @@ fn isEmbeddingModelId(id: &str) -> bool {
             }))
 }
 
-/// 识别旧版 coda 计费分组条目 `<模型 ID>@<UUID>`，返回 `@` 前的裸模型 ID；非该形态返回 `None`。
-pub fn parseLegacyUuidModelId(entryId: &str) -> Option<&str> {
-    if entryId.starts_with("custom:") {
-        return None;
-    }
-    let idx = entryId.rfind('@')?;
-    if idx == 0 || idx + 1 >= entryId.len() {
-        return None;
-    }
-    let base = &entryId[..idx];
-    let suffix = &entryId[idx + 1..];
-    if suffix.len() != 36 {
-        return None;
-    }
-    let b = suffix.as_bytes();
-    if b[8] != b'-' || b[13] != b'-' || b[18] != b'-' || b[23] != b'-' {
-        return None;
-    }
-    if uuid::Uuid::parse_str(suffix).is_err() {
-        return None;
-    }
-    Some(base)
-}
-
-pub fn isLegacyUuidModelId(entryId: &str) -> bool {
-    parseLegacyUuidModelId(entryId).is_some()
-}
-
-/// 按通用规则在网关模型列表中解析在线条目 ID（仅内存解析，不改写用户文件）：
-/// 1. 精确命中原条目 ID；
-/// 2. 若原 ID 为旧 `<模型>@<UUID>` 形态，按裸模型 ID 匹配新列表里的主条目（`isPrimary` 优先，其次裸模型 ID 条目）。
+/// 按通用规则在网关模型列表中解析在线条目 ID，规则见 [`resolveModelEntry`]。
 pub fn resolveOnlineModelEntryId<'a>(
     requested: &str,
     modelIds: &'a [String],
     modelMetadata: &HashMap<String, serde_json::Value>,
 ) -> Option<&'a str> {
-    if let Some(exact) = modelIds.iter().find(|id| id.as_str() == requested) {
-        return Some(exact.as_str());
+    resolveModelEntry(requested, modelIds, String::as_str, |id| modelMetadata.get(id)).map(String::as_str)
+}
+
+/// 已保存的模型编号对回现在的条目（仅内存解析，不改写用户文件）：
+/// 1. 精确命中原条目 ID；
+/// 2. 若原 ID 为旧 `<模型>@<UUID>` 形态，按裸模型 ID 匹配新列表里的主条目（`isPrimary` 优先，其次裸模型 ID 条目）；
+/// 3. `<模型>@<分组>` 所在的分组成了主分组（主条目改用裸模型 ID，不再另列这一条），归到那条主条目。
+pub fn resolveModelEntry<'a, 'm, T>(
+    requested: &str,
+    entries: &'a [T],
+    idOf: impl Fn(&T) -> &str,
+    metaOf: impl Fn(&'a T) -> Option<&'m serde_json::Value>,
+) -> Option<&'a T> {
+    if let Some(exact) = entries.iter().find(|entry| idOf(entry) == requested) {
+        return Some(exact);
     }
-    let base = parseLegacyUuidModelId(requested)?;
-    if let Some(primary) = modelIds.iter().find(|id| {
-        let Some(meta) = modelMetadata.get(id.as_str()) else {
+    let (base, group) = splitModelId(requested);
+    if base == requested || requested.starts_with("custom:") {
+        return None;
+    }
+    if let Some(primary) = entries.iter().find(|entry| {
+        let Some(meta) = metaOf(entry) else {
             return false;
         };
-        if meta.get("isPrimary").and_then(serde_json::Value::as_bool) != Some(true) {
-            return false;
-        }
-        id.as_str() == base
-            || meta
-                .get("upstreamModelId")
-                .and_then(serde_json::Value::as_str)
-                == Some(base)
+        let text = |key: &str| meta.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+        meta.get("isPrimary").and_then(serde_json::Value::as_bool) == Some(true)
+            && (idOf(entry) == base || text("upstreamModelId") == Some(base))
+            && (group.is_none() || text("group") == group.as_deref())
     }) {
-        return Some(primary.as_str());
+        return Some(primary);
     }
-    modelIds
+    if group.is_some() {
+        return None;
+    }
+    entries.iter().find(|entry| idOf(entry) == base && !base.contains('@'))
+}
+
+/// 模型所在分组的标题：Coda 账号用网关给的分类名，合作站点的分组键就是它的正式名称。规则同前端 `modelGroupTitle`。
+pub fn gatewayGroupTitle(meta: Option<&serde_json::Value>) -> &str {
+    ["category", "group", "vendor"]
         .iter()
-        .find(|id| id.as_str() == base && !id.contains('@'))
-        .map(String::as_str)
+        .filter_map(|key| meta?.get(*key)?.as_str().map(str::trim))
+        .find(|title| !title.is_empty())
+        .unwrap_or("站点模型")
 }
 
 /// 展示用模型列表去重与排序：

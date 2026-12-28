@@ -449,7 +449,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             let level = menu.levels.first { $0.key == menu.effort }?.name
             // 未另选模型时显示电脑上这段对话最近用的原生模型。
             let inherited = menu.model.isEmpty ? inheritedModel[currentFile].map { id in
-                menu.catalog?.models.first { $0.key == id }?.name ?? id
+                menu.catalog?.models.first { $0.key == id }?.name ?? ModelCatalog.display(id)
             } : nil
             title = (inherited ?? menu.title) + (level.map { " · " + $0 } ?? "")
             image = ModelIcon.image(for: menu.model.isEmpty ? inheritedModel[currentFile] ?? "" : menu.model)
@@ -1303,7 +1303,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         catalog = models
         fitLocalEffort()
         var menu: [UIMenuElement] = []
-        let levels = modelId.isEmpty ? [] : HarnessEffort.levels(models.first { $0.modelId == modelId }?.reasoningLevels)
+        let levels = modelId.isEmpty ? [] : HarnessEffort.levels(ModelCatalog.resolve(modelId, in: models)?.reasoningLevels)
         if !levels.isEmpty {
             menu.append(UIMenu(title: "思考强度", subtitle: HarnessEffort.label(localEffort), image: icon("brain"),
                                options: .singleSelection,
@@ -1321,7 +1321,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
     }
 
     private func fitLocalEffort() {
-        let levels = HarnessEffort.levels(catalog.first { $0.modelId == modelId }?.reasoningLevels)
+        let levels = HarnessEffort.levels(ModelCatalog.resolve(modelId, in: catalog)?.reasoningLevels)
         if !localEffort.isEmpty && !levels.contains(localEffort) { localEffort = "" }
     }
 
@@ -1366,7 +1366,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             }
             let models = try await api.models()
             guard context == modelContext, canWrite, !busy else { return }
-            guard let id = wanted.first(where: { id in models.contains { $0.modelId == id } }) else {
+            guard let id = wanted.lazy.compactMap({ ModelCatalog.resolve($0, in: models)?.modelId }).first else {
                 missing = true
                 return
             }
@@ -1686,7 +1686,7 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
 
     /// 所选模型能调用工具。不能时文档只能取出文字发送。
     var callsTools: Bool {
-        catalog.first { $0.modelId == modelId }?.toolCalls != false
+        ModelCatalog.resolve(modelId, in: catalog)?.toolCalls != false
     }
 
     private var supportsAudio: Bool {

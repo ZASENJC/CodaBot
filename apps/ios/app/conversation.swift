@@ -1916,11 +1916,7 @@ class ConversationPage: UIViewController, UITableViewDelegate, UITableViewDataSo
     }
     /// `message` 是引用这个文件的消息全文，用来判断文件在哪一端。
     func fileData(_ path: String, message: String) async -> Data? { nil }
-    func modelName(_ id: String) -> String {
-        if let model = catalog.first(where: { $0.modelId == id }) { return model.label }
-        if id.hasPrefix("custom:") { return id.split(separator: ":", maxSplits: 2).last.map(String.init) ?? "选择模型" }
-        return id
-    }
+    func modelName(_ id: String) -> String { ModelCatalog.name(id, in: catalog) }
 
     func selectModel(_ id: String) async throws {
         modelId = id

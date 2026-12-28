@@ -14,6 +14,7 @@ use crate::parts::{QuestionMeta, compactNotice, errorNotice, goalAgain, headline
 use crate::quota::{AccountQuota, QuotaBucket, QuotaGroup, nowMs as quotaNowMs};
 use crate::scope::{AccessLevel, Confirm};
 use crate::titleText;
+use coda_core::modelId::displayModelId;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
@@ -519,21 +520,21 @@ pub fn buildConfigOptions(
         }
     }
 
-    // 保留已选中但当前不在目录里的模型，供前端标注「不可用，请重选」。
+    // 保留已选中但当前不在目录里的模型，供前端标注「已下线」。
     if !currentModelValue.is_empty()
         && !seenValues.contains(currentModelValue)
         && let Some((route, modelId)) = decodeModelValue(currentModelValue)
     {
-        let groupName = match route.as_str() {
-            codaRouteId => "Coda 账号模型",
-            codaCustomRouteId => "Coda 自定义模型",
-            _ => nativeProviderLabel,
+        let (groupName, name) = match route.as_str() {
+            codaRouteId => ("Coda 账号模型", displayModelId(&modelId)),
+            codaCustomRouteId => ("Coda 自定义模型", displayModelId(&modelId)),
+            _ => (nativeProviderLabel, modelId),
         };
         modelChoices.insert(
             0,
             AcpConfigChoice {
                 value: currentModelValue.to_owned(),
-                name: modelId,
+                name,
                 description: None,
                 group: Some(route),
                 groupName: Some(groupName.to_owned()),

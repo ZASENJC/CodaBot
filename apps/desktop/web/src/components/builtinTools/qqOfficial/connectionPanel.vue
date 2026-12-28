@@ -86,31 +86,16 @@
       </formField>
 
       <formField label="在 QQ 内使用的模型">
-        <selectBox
-          class="modelSelect"
+        <modelSelect
           :modelValue="draft.modelId"
-          fitInputWidth
-          filterable
+          :models="chatModels"
+          :ready="aiModelsReady"
+          :noteOf="model => (model.toolCalls === false ? '仅纯聊天' : '')"
+          emptyLabel="跟随接收 Coda 的会话模型"
           :loading="modelsLoading"
           :disabled="disabled || busy"
-          placeholder="跟随接收 Coda 的会话模型"
-          noDataText="暂无可用模型"
-          noMatchText="无匹配模型"
           ariaLabel="在 QQ 内使用的模型"
-          @update:modelValue="setModelId($event)">
-          <selectOption label="跟随接收 Coda 的会话模型" value="" />
-          <selectOption
-            v-if="missingConfiguredModel"
-            :label="`${draft.modelId}（当前不可用，将自动回退跟随接收 Coda 的会话模型）`"
-            :value="draft.modelId" />
-          <selectGroup v-for="group in modelGroups" :key="group.label" :label="group.label">
-            <selectOption
-              v-for="item in group.models"
-              :key="item.modelId"
-              :label="formatModelOptionLabel(item)"
-              :value="item.modelId" />
-          </selectGroup>
-        </selectBox>
+          @update:modelValue="setField('modelId', $event)" />
         <p v-if="modelsHint" class="modelHint">{{ modelsHint }}</p>
       </formField>
 
@@ -201,17 +186,18 @@ import { clientApi } from "@coda/contracts/clientApi";
 import axios from "axios";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { IconX } from "@tabler/icons-vue";
+import modelSelect from "@/components/modelSelect.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import formField from "@/components/ui/formField.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";
 import numberInput from "@/components/ui/numberInput.vue";
 import segmentedRadio, { type SegmentedRadioOption } from "@/components/ui/segmentedRadio.vue";
 import selectBox from "@/components/ui/selectBox.vue";
-import selectGroup from "@/components/ui/selectGroup.vue";
 import selectOption from "@/components/ui/selectOption.vue";
 import textInput from "@/components/ui/textInput.vue";
 import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import { botRequest, type BotSummary } from "@/components/bot/botState";
+import { aiModelsReady, modelChoices, refreshAiModels, resolveModelChoice } from "@/stores/settings";
 import chatMemorySection from "./chatMemorySection.vue";
 import { normalizeChatMemory, type QqOfficialConfig, type QqOfficialConnectionStatus, type StickerReplyRule } from "./officialTypes";
 
@@ -220,18 +206,6 @@ const authModeOptions: readonly SegmentedRadioOption<QqOfficialConfig["authMode"
   { value: "credentials", label: "填写 AppID + AppSecret" },
 ];
 const whitelistInput = ref("");
-
-type CatalogModelItem = {
-  modelId: string;
-  label: string;
-  providerLabel?: string;
-  category?: string;
-  categoryOrder?: number;
-  group?: string;
-  vendor?: string;
-  streaming?: boolean;
-  toolCalls?: boolean;
-};
 
 const props = defineProps<{
   modelValue: Record<string, unknown>;
@@ -268,7 +242,6 @@ const draft = computed(() => {
 const status = ref<QqOfficialConnectionStatus>();
 const busy = ref(false);
 const error = ref("");
-const availableModels = ref<CatalogModelItem[]>([]);
 const modelsLoading = ref(false);
 const modelsError = ref("");
 const singleCodas = ref<BotSummary[]>([]);
@@ -331,38 +304,15 @@ function setField(field: keyof QqOfficialConfig, value: unknown) {
   emit("update:modelValue", { ...draft.value, [field]: value });
 }
 
-function setModelId(value: unknown) {
-  setField("modelId", typeof value === "string" ? value.trim() : "");
-}
-
-const modelGroups = computed(() => {
-  const buckets = new Map<string, { label: string; order: number; firstIndex: number; models: CatalogModelItem[] }>();
-  availableModels.value.forEach((model, index) => {
-    const label = model.category?.trim() || model.providerLabel?.trim() || model.group?.trim() || model.vendor?.trim() || "可用模型";
-    const order = typeof model.categoryOrder === "number" && Number.isFinite(model.categoryOrder) ? model.categoryOrder : Infinity;
-    const existing = buckets.get(label);
-    if (!existing) {
-      buckets.set(label, { label, order, firstIndex: index, models: [model] });
-    } else {
-      if (order < existing.order) existing.order = order;
-      existing.models.push(model);
-    }
-  });
-  return [...buckets.values()].sort((left, right) => left.order - right.order || left.firstIndex - right.firstIndex);
-});
-
-const missingConfiguredModel = computed(() => {
-  const configured = draft.value.modelId.trim();
-  return Boolean(configured && !availableModels.value.some(item => item.modelId === configured));
-});
-
-const selectedModel = computed(() => availableModels.value.find(item => item.modelId === draft.value.modelId.trim()));
+const chatModels = computed(() => modelChoices.value.filter(item => item.streaming !== false));
+const selectedModel = computed(() => resolveModelChoice(draft.value.modelId, chatModels.value));
 
 const modelsHint = computed(() => {
   if (modelsError.value) return modelsError.value;
-  if (selectedModel.value && selectedModel.value.toolCalls === false && draft.value.ownerOpenid.trim()) {
+  if (selectedModel.value?.toolCalls === false && draft.value.ownerOpenid.trim()) {
     return "该模型不支持工具调用：非主人聊天正常使用，主人触发对话时将自动回退跟随接收 Coda 的会话模型。";
   }
+  if (draft.value.modelId && !selectedModel.value && aiModelsReady.value) return "所选模型现在用不了，暂时跟随接收 Coda 的会话模型。";
   return "留空时跟随接收 Coda 的会话模型；单独指定后不影响 Coda 会话自身的模型选择。";
 });
 
@@ -387,26 +337,13 @@ async function loadCodas() {
   }
 }
 
-function formatModelOptionLabel(item: CatalogModelItem) {
-  const base = item.label && item.label !== item.modelId ? `${item.label}（${item.modelId}）` : item.modelId;
-  return item.toolCalls === false ? `${base} · 仅纯聊天` : base;
-}
-
 async function loadModels() {
   modelsLoading.value = true;
   modelsError.value = "";
   try {
-    const { data } = await axios.get<{ code: number; data: CatalogModelItem[]; message?: string }>(clientApi.aiModels.path, {
-      headers: { "Cache-Control": "no-cache", "x-coda-desktop": "1", "x-coda-workspace": "1" },
-    });
-    if (data.code !== 200 || !Array.isArray(data.data)) {
-      throw new Error(data.message || "读取可用模型列表失败");
-    }
-    availableModels.value = data.data.filter(item => item.streaming !== false);
-  } catch (e) {
-    modelsError.value = axios.isAxiosError<{ message?: string }>(e)
-      ? e.response?.data?.message || "暂未读取到模型列表，仍可保持跟随当前 Coda 会话模型"
-      : e instanceof Error ? e.message : "暂未读取到模型列表";
+    await refreshAiModels();
+  } catch {
+    modelsError.value = "暂未读取到模型列表，仍可保持跟随接收 Coda 的会话模型";
   } finally {
     modelsLoading.value = false;
   }

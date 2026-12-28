@@ -835,9 +835,10 @@ impl ChatHost {
                 .filter_map(|model| model["modelId"].as_str())
                 .filter(|id| !crate::model::isEmbedding(id))
         };
-        let preferred = self.desktop.defaultBotModelId().await.ok();
+        let saved = self.desktop.defaultBotModelId().await.ok();
+        let preferred = saved.and_then(|id| crate::model::findTextModel(&models, &id)?["modelId"].as_str());
         usable()
-            .find(|id| Some(*id) == preferred.as_deref())
+            .find(|id| Some(*id) == preferred)
             .or_else(|| usable().next())
             .map(str::to_owned)
     }

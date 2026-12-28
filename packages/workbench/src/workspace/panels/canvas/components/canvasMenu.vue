@@ -98,7 +98,7 @@
                         <span class="taskStateTag" :data-state="task.state">{{ taskStateLabels[task.state] }}</span>
                       </div>
                       <div class="taskMeta">
-                        <span class="taskModel" :title="[task.typeLabel, displayModelId(task.modelId)].filter(Boolean).join(' · ')">{{ [task.typeLabel, displayModelId(task.modelId)].filter(Boolean).join(" · ") }}</span>
+                        <span class="taskModel" :title="taskMeta(task)">{{ taskMeta(task) }}</span>
                         <time class="taskTime">{{ formatTaskTime(task.createdAt) }}</time>
                       </div>
                       <p v-if="task.error" class="taskError" role="alert">{{ task.error }}</p>
@@ -148,7 +148,6 @@ import { Panel, useVueFlow, type FlowExportObject } from "@vue-flow/core";
 import { ElMessage, ElMessageBox, type DropdownInstance, type FilterNodeMethodFunction, type InputInstance, type LoadFunction, type TreeInstance } from "element-plus";
 import { IconVector, IconCheck, IconChevronDown, IconChevronUp, IconChevronRight, IconDots, IconExternalLink, IconFolder, IconFolderOpen, IconFolderPlus, IconLibraryPhoto, IconListCheck, IconPlus, IconRefresh, IconSearch, IconTrash } from "@tabler/icons-vue";
 import type { CanvasTaskState } from "@coda/nodes-scaffold/nodeAi";
-import { displayModelId } from "@coda/contracts/customModel";
 import { getCanvasAssetDirectories, isCanvasFile } from "../../../canvasFile";
 import taskLogPanel from "./taskLogPanel.vue";
 import { useHost, type TextSnapshot } from "../../../../host";
@@ -179,6 +178,8 @@ const taskStateLabels: Record<CanvasTaskState, string> = {
   cancelled: "已取消",
   unknown: "待确认",
 };
+const taskMeta = (task: { typeLabel: string; modelId: string }) =>
+  [task.typeLabel, task.modelId && taskLogPanelRef.value?.modelText(task.modelId)].filter(Boolean).join(" · ");
 function formatTaskTime(timestamp: number) {
   return new Date(timestamp).toLocaleTimeString(locale.value, { hour12: false });
 }

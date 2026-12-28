@@ -5631,6 +5631,15 @@
         "customProviderId": {
           "type": "string"
         },
+        "group": {
+          "type": "string"
+        },
+        "isPrimary": {
+          "type": "boolean"
+        },
+        "upstreamModelId": {
+          "type": "string"
+        },
         "reasoningLevels": {
           "type": "array",
           "items": {

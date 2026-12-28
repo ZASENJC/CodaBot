@@ -367,7 +367,7 @@ pub(super) async fn embeddingModels(control: &Control, caller: &Caller) -> Reply
                 if model.modelType == OfflineModelType::Embedding {
                     custom.push(json!({
                         "modelId": format!("custom:{}:{}", provider.id, model.id),
-                        "label": model.label,
+                        "label": if model.label.is_empty() { &model.id } else { &model.label },
                         "providerLabel": provider.name,
                     }));
                 }

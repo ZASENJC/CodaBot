@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { invalidateNodeModels, type NodeModelPricing } from "@coda/nodes-scaffold/nodeAi";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@coda/contracts/canvasShortcuts";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
+import { createModelNamer, groupModels } from "@coda/contracts/modelCatalog";
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@coda/contracts/nodeMenu";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { toast } from "@/components/ui/toast";
@@ -279,69 +280,27 @@ export type ResolvedAiModel = {
   contextWindow?: number; maxOutputTokens?: number; reasoningLevels: ThinkingLevel[];
   category?: string; categoryOrder?: number; group?: string; groups?: string[]; vendor?: string;
   isPrimary?: boolean; upstreamModelId?: string;
+  vision?: boolean; supportsVision?: boolean;
   pricing?: ModelPricing;
 };
 
-const legacyUuidSuffixPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export { resolveModelChoice } from "@coda/contracts/modelCatalog";
 
-/** 解析旧版 `<modelId>@<UUID>` 计费分组条目 ID，命中时返回基础模型 ID；离线自定义模型不匹配。 */
-export function parseLegacyUuidModelId(entryId: string): string | undefined {
-  const trimmed = entryId.trim();
-  if (!trimmed || parseCustomModelKey(trimmed)) return undefined;
-  const at = trimmed.lastIndexOf("@");
-  if (at <= 0 || at === trimmed.length - 1) return undefined;
-  const base = trimmed.slice(0, at);
-  const suffix = trimmed.slice(at + 1);
-  return legacyUuidSuffixPattern.test(suffix) ? base : undefined;
-}
+/** 能不能看图：供应商里标过的按标的算，没标的账号模型都算能。 */
+export const supportsVision = (model: ResolvedAiModel) => model.supportsVision ?? model.vision ?? !model.customProviderId;
 
-/**
- * 内存态解析已保存的模型条目 ID：
- * 1) 精确命中直接返回；
- * 2) 若为旧版 `<modelId>@<UUID>`，回退到新列表中对应基础模型的主条目（`isPrimary` 或裸模型 ID），不改写磁盘文件；
- * 3) 仍未命中返回 `undefined`（由调用方提示「模型已下线，请重选」）。
- */
-export function resolveModelChoice<T extends { modelId: string; isPrimary?: boolean; upstreamModelId?: string }>(
-  requested: string,
-  list: readonly T[],
-): T | undefined {
-  const trimmed = requested.trim();
-  if (!trimmed || !list.length) return undefined;
-  const exact = list.find(item => item.modelId === trimmed);
-  if (exact) return exact;
-  const base = parseLegacyUuidModelId(trimmed);
-  if (!base) return undefined;
-  return list.find(item =>
-    !parseCustomModelKey(item.modelId)
-    && item.isPrimary === true
-    && (item.upstreamModelId === base || item.modelId === base),
-  ) ?? list.find(item => !parseCustomModelKey(item.modelId) && item.modelId === base);
-}
 const availableModels = ref<ResolvedAiModel[]>([]);
+/** 账号模型目录读到了没有。没读到时列表不全，不能据此说哪个模型已下线。 */
+export const aiModelsReady = ref(false);
 export const magpieDefaultModel = ref("");
 let lastMagpieGeneration = "";
 export const modelChoices = computed(() => availableModels.value.map(model => ({
   ...model,
   value: model.modelId,
 })));
-export const aiModelGroups = computed(() => {
-  const groups = new Map<string, { id: string; label: string; order: number; firstIndex: number; models: (ResolvedAiModel & { id: string })[] }>();
-  availableModels.value.forEach((model, index) => {
-    const label = model.category?.trim() || model.providerLabel?.trim() || model.group?.trim() || model.vendor?.trim() || "站点模型";
-    const order = typeof model.categoryOrder === "number" && Number.isFinite(model.categoryOrder) ? model.categoryOrder : Infinity;
-    let bucket = groups.get(label);
-    if (!bucket) {
-      bucket = { id: label, label, order, firstIndex: index, models: [] };
-      groups.set(label, bucket);
-    } else if (order < bucket.order) {
-      bucket.order = order;
-    }
-    bucket.models.push({ ...model, id: model.modelId });
-  });
-  return [...groups.values()]
-    .sort((left, right) => left.order - right.order || left.firstIndex - right.firstIndex)
-    .map(({ id, label, models }) => ({ id, label, models }));
-});
+export const aiModelGroups = computed(() => groupModels(availableModels.value.map(model => ({ ...model, id: model.modelId }))));
+/** 选中后、消息旁这些离开分组标题的地方怎么写模型名。 */
+export const modelNamer = computed(() => createModelNamer(availableModels.value));
 
 function applyAiModels(models: ResolvedAiModel[]) {
   availableModels.value = models;
@@ -439,6 +398,7 @@ async function fetchLocalMagpieProbe(): Promise<MagpieProbePayload | null> {
 function clearGatewayModelsFromCache() {
   aiModelGeneration += 1;
   aiModelCatalogScope = "";
+  aiModelsReady.value = false;
   const customOnly = canRetainCustomModels() ? availableModels.value.filter(isCustomCatalogModel) : [];
   if (customOnly.length !== availableModels.value.length) {
     availableModels.value = customOnly;
@@ -480,6 +440,7 @@ export async function refreshAiModels() {
       aiModelCatalogScope = scope;
     } else {
       aiModelCatalogScope = "";
+      aiModelsReady.value = false;
       const retained = canRetainCustomModels() ? availableModels.value.filter(isCustomCatalogModel) : [];
       if (retained.length !== availableModels.value.length) {
         availableModels.value = retained;
@@ -500,7 +461,9 @@ export async function refreshAiModels() {
       if (aiModelCatalogScope && isSameScopeHydrationUpgrade(aiModelCatalogScope, latestScope)) {
         aiModelCatalogScope = latestScope;
       }
-      if (response.headers["x-coda-gateway-models"] === "unavailable") {
+      const unavailable = response.headers["x-coda-gateway-models"] === "unavailable";
+      aiModelsReady.value = !unavailable;
+      if (unavailable) {
         const incomingGateway = data.data.filter(model => !isCustomCatalogModel(model));
         const incomingCustom = canRetainCustomModels() ? data.data.filter(isCustomCatalogModel) : [];
         if (incomingGateway.length > 0) {
@@ -518,6 +481,7 @@ export async function refreshAiModels() {
       applyAiModels(data.data);
     } catch (error) {
       if (generation === aiModelGeneration) {
+        aiModelsReady.value = false;
         if (axios.isAxiosError(error)) {
           const status = error.response?.status;
           if (status === 401 || status === 403) {

@@ -225,7 +225,7 @@
 import { computed, useId, watch } from "vue";
 import { musicCategories, musicOperations, musicOperationDescriptions, resolveMusicVersionTier, stemNames, stemLabels, type MusicCategory, type MusicDraft, type MusicOperation } from "@coda/music";
 import { estimateMediaPrice } from "@coda/media/types";
-import type { NodeMediaModel } from "@coda/nodes-scaffold/runtime";
+import { resolveModelChoice, type NodeMediaModel } from "@coda/nodes-scaffold/runtime";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { musicFields } from "../audioSettings";
 
@@ -250,7 +250,7 @@ const categoryOperations = computed(() => {
   return supported.length ? supported : all;
 });
 const available = computed(() => props.models.filter(model => model.music?.operations.includes(draft.value.op)));
-const selected = computed(() => available.value.find(model => model.modelId === draft.value.modelId));
+const selected = computed(() => resolveModelChoice(draft.value.modelId, available.value));
 const versionTier = computed(() => resolveMusicVersionTier(selected.value?.modelId));
 const price = computed(() => estimateMediaPrice(selected.value?.pricing));
 const modeDescription = computed(() => {
@@ -424,10 +424,9 @@ function selectOperation(value: string) {
   const spec = musicOperations.find(item => item.op === value);
   const op = spec?.op as MusicOperation | undefined;
   if (!op || op === draft.value.op) return;
-  const currentModel = draft.value.modelId;
   draft.value.op = op;
   if (op === "speech") draft.value.mode = "custom";
-  if (!props.models.some(model => model.modelId === currentModel && model.music?.operations.includes(op))) {
+  if (!resolveModelChoice(draft.value.modelId, props.models)?.music?.operations.includes(op)) {
     draft.value.modelId = props.models.find(model => model.music?.operations.includes(op))?.modelId ?? "";
   }
 }
@@ -438,7 +437,7 @@ function selectCategory(category: MusicCategory) {
 // 当前模型存在但不支持此功能时改选支持的模型；模型暂未出现在目录中时保留原选择。
 watch(available, models => {
   const current = draft.value.modelId;
-  if (models.length && (!current || (props.models.some(model => model.modelId === current) && !models.some(model => model.modelId === current)))) draft.value.modelId = models[0]!.modelId;
+  if (models.length && (!current || (resolveModelChoice(current, props.models) && !resolveModelChoice(current, models)))) draft.value.modelId = models[0]!.modelId;
 }, { immediate: true });
 watch(() => [draft.value.modelId, selected.value?.music] as const, ([, capabilities]) => {
   if (!capabilities) return;

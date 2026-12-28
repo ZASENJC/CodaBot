@@ -7,7 +7,7 @@
         class="mobileModelCircleBtn"
         :class="{ isActive: mobileSheetOpen }"
         :disabled="disabled"
-        :aria-label="selectedModelChoice ? `当前模型：${selectedModelChoice.label}，点击切换模型与思考强度` : (isOfflineModel ? '当前模型已下线，点击重新选择模型' : '选择模型')"
+        :aria-label="selectedModelChoice ? `当前模型：${selectedText}，点击切换模型与思考强度` : selectedText"
         :aria-expanded="mobileSheetOpen"
         @pointerdown.prevent
         @click="openMobileSheet">
@@ -23,7 +23,7 @@
         @click="openMobileSheet">
         <modelIcon v-if="displayModelId" :model="displayModelId" :size="18" />
         <icon-sparkles v-else :size="18" aria-hidden="true" />
-        <span class="mobileModelFieldName">{{ selectedModelChoice?.label || (isOfflineModel ? "模型已下线，请重选" : "选择模型") }}</span>
+        <span class="mobileModelFieldName">{{ selectedText }}</span>
         <span
           v-if="activeThinkingBadge"
           class="mobileModelEffortTag"
@@ -69,17 +69,7 @@
                     :class="{ isSelected: effectiveSelectedId === entry.model.modelId }"
                     :aria-selected="effectiveSelectedId === entry.model.modelId"
                     @click="pickMobileModel(entry.model)">
-                    <modelIcon :model="entry.model.id" :size="16" />
-                    <span class="mobileModelItemName">
-                      <template v-for="(part, partIndex) in highlightModelText(entry.model.label, mobileSearchQuery)" :key="partIndex">
-                        <span :class="{ modelMatchMark: part.matched }">{{ part.text }}</span>
-                      </template>
-                    </span>
-                    <span v-if="showGroupHint" class="modelGroupHint">{{ entry.groupLabel }}</span>
-                    <span v-if="ratioLabels.get(entry.model.modelId)" class="mobileModelRatio" :aria-label="ratioLabels.get(entry.model.modelId)!.aria">
-                      <s v-if="ratioLabels.get(entry.model.modelId)!.original" aria-hidden="true">{{ ratioLabels.get(entry.model.modelId)!.original }}</s>
-                      <span :class="{ isDiscounted: ratioLabels.get(entry.model.modelId)!.original }" aria-hidden="true">{{ ratioLabels.get(entry.model.modelId)!.current }}</span>
-                    </span>
+                    <modelRow :model="entry.model" :query="mobileSearchQuery" :hint="hintOf(entry.model, showGroupHint ? entry.groupLabel : '')" />
                   </button>
                 </template>
                 <template v-else>
@@ -94,12 +84,7 @@
                       :class="{ isSelected: effectiveSelectedId === model.modelId }"
                       :aria-selected="effectiveSelectedId === model.modelId"
                       @click="pickMobileModel(model)">
-                      <modelIcon :model="model.id" :size="16" />
-                      <span class="mobileModelItemName">{{ model.label }}</span>
-                      <span v-if="ratioLabels.get(model.modelId)" class="mobileModelRatio" :aria-label="ratioLabels.get(model.modelId)!.aria">
-                        <s v-if="ratioLabels.get(model.modelId)!.original" aria-hidden="true">{{ ratioLabels.get(model.modelId)!.original }}</s>
-                        <span :class="{ isDiscounted: ratioLabels.get(model.modelId)!.original }" aria-hidden="true">{{ ratioLabels.get(model.modelId)!.current }}</span>
-                      </span>
+                      <modelRow :model="model" :hint="hintOf(model)" />
                     </button>
                   </div>
                 </template>
@@ -124,7 +109,7 @@
           :filterMethod="handleFilter"
           fitInputWidth
           :disabled="disabled"
-          :placeholder="modelOpen ? '搜索模型…' : (isOfflineModel ? '模型已下线，请重选' : '选择模型')"
+          :placeholder="modelOpen ? '搜索模型…' : '选择模型'"
           ariaLabel="选择模型"
           :noDataText="isSearching ? '没有匹配的模型' : '当前站点没有可用模型'"
           noMatchText="没有匹配的模型"
@@ -139,11 +124,11 @@
             <modelIcon v-else-if="selectedModelChoice" :model="selectedModelChoice.modelId" :size="compact ? 16 : 15" />
             <icon-sparkles v-else-if="compact" :size="16" aria-hidden="true" />
           </template>
-          <template #label="{ label }">
+          <template #label>
             <span class="modelSelectLabel">
               <span v-if="modelOpen">{{ "搜索模型…" }}</span>
               <span v-else class="modelLabelMain">
-                <span class="modelLabelViewport"><span ref="selectedTextRef" class="modelScrollText">{{ isOfflineModel ? "模型已下线，请重选" : label }}</span></span>
+                <span class="modelLabelViewport"><span ref="selectedTextRef" class="modelScrollText">{{ selectedText }}</span></span>
                 <span
                   v-if="activeThinkingBadge && !hideEffortBadge"
                   class="modelEffortBadge"
@@ -160,24 +145,12 @@
               :key="entry.model.id"
               :label="entry.model.label"
               :value="entry.model.id">
-              <div
-                class="modelOptionRow"
+              <modelRow
+                :model="entry.model"
+                :query="searchQuery"
+                :hint="hintOf(entry.model, showGroupHint ? entry.groupLabel : '')"
                 @mouseenter="showDetail(entry.model, $event)"
-                @mouseleave="scheduleHideDetail">
-                <modelIcon :model="entry.model.id" :size="16" />
-                <span class="modelOptionName">
-                  <span class="modelScrollText">
-                    <template v-for="(part, partIndex) in highlightModelText(entry.model.label, searchQuery)" :key="partIndex">
-                      <span :class="{ modelMatchMark: part.matched }">{{ part.text }}</span>
-                    </template>
-                  </span>
-                </span>
-                <span v-if="showGroupHint" class="modelGroupHint">{{ entry.groupLabel }}</span>
-                <span v-if="ratioLabels.get(entry.model.modelId)" class="modelGroupRatio" :aria-label="ratioLabels.get(entry.model.modelId)!.aria">
-                  <s v-if="ratioLabels.get(entry.model.modelId)!.original" aria-hidden="true">{{ ratioLabels.get(entry.model.modelId)!.original }}</s>
-                  <span :class="{ isDiscounted: ratioLabels.get(entry.model.modelId)!.original }" aria-hidden="true">{{ ratioLabels.get(entry.model.modelId)!.current }}</span>
-                </span>
-              </div>
+                @mouseleave="scheduleHideDetail" />
             </selectOption>
           </template>
           <template v-else>
@@ -187,19 +160,11 @@
                 :key="model.id"
                 :label="model.label"
                 :value="model.id">
-                <div
-                  class="modelOptionRow"
+                <modelRow
+                  :model="model"
+                  :hint="hintOf(model)"
                   @mouseenter="showDetail(model, $event)"
-                  @mouseleave="scheduleHideDetail">
-                  <modelIcon :model="model.id" :size="16" />
-                  <span class="modelOptionName">
-                    <span class="modelScrollText">{{ model.label }}</span>
-                  </span>
-                  <span v-if="ratioLabels.get(model.modelId)" class="modelGroupRatio" :aria-label="ratioLabels.get(model.modelId)!.aria">
-                    <s v-if="ratioLabels.get(model.modelId)!.original" aria-hidden="true">{{ ratioLabels.get(model.modelId)!.original }}</s>
-                    <span :class="{ isDiscounted: ratioLabels.get(model.modelId)!.original }" aria-hidden="true">{{ ratioLabels.get(model.modelId)!.current }}</span>
-                  </span>
-                </div>
+                  @mouseleave="scheduleHideDetail" />
               </selectOption>
             </selectGroup>
           </template>
@@ -239,9 +204,11 @@ import { IconChevronDown, IconSearch, IconSparkles, IconX } from "@tabler/icons-
 import { modelIcon } from "@coda/model-icons";
 import { modelThinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { buildModelPricingRows, readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
-import { aiModelGroups, ensureAiModelsLoaded, modelChoices, parseLegacyUuidModelId, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
+import { parseLegacyUuidModelId } from "@coda/contracts/customModel";
+import { isModelOffline, modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
+import { aiModelGroups, aiModelsReady, ensureAiModelsLoaded, modelChoices, modelNamer, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
 import { acquireOverlayZIndex, registerEscDismiss } from "@/lib/floating";
-import { filterAndRankModels, highlightModelText, suggestModelCompletion } from "@/lib/modelSearch";
+import { filterAndRankModels, suggestModelCompletion } from "@/lib/modelSearch";
 import { isMobile } from "@/lib/platform";
 import { reasoningLabels, resolveThinkingBadge, supportsThinkingAdjustment } from "@/lib/thinkingLevel";
 import popoverPanel from "@/components/ui/popoverPanel.vue";
@@ -249,6 +216,7 @@ import selectBox, { type SelectValue } from "@/components/ui/selectBox.vue";
 import selectGroup from "@/components/ui/selectGroup.vue";
 import selectOption from "@/components/ui/selectOption.vue";
 import modelDetails from "./modelDetails.vue";
+import modelRow from "./modelRow.vue";
 
 const selectedModel = defineModel<string>({ default: "" });
 const reasoningEffort = defineModel<string>("reasoningEffort", { default: "" });
@@ -281,10 +249,14 @@ const topRankedModel = computed(() => rankedModels.value[0]);
 const showGroupHint = computed(() => modelGroups.value.length > 1);
 const selectedModelChoice = computed(() => resolveModelChoice(readNodeModelId(selectedModel.value), modelChoices.value));
 const effectiveSelectedId = computed(() => selectedModelChoice.value?.modelId || readNodeModelId(selectedModel.value));
-const isOfflineModel = computed(() => {
+const isOfflineModel = computed(() => aiModelsReady.value && isModelOffline(readNodeModelId(selectedModel.value), modelChoices.value));
+const selectedText = computed(() => {
+  if (isOfflineModel.value) return offlineModelHint;
   const current = readNodeModelId(selectedModel.value);
-  return Boolean(current) && modelChoices.value.length > 0 && !selectedModelChoice.value;
+  return current ? modelNamer.value(current).text : "选择模型";
 });
+// 行尾的灰字：搜索结果写所在分组，同组重名的写模型 ID。
+const hintOf = (model: ResolvedAiModel, group = "") => [group, modelNamer.value(model.modelId).id].filter(Boolean).join(" · ");
 const displayModelId = computed(() => selectedModelChoice.value?.modelId || (isOfflineModel.value ? "" : readNodeModelId(selectedModel.value)));
 // 目录里给出档位（手动声明、上游或官方目录）用它，都没有时用通用档位。
 const reasoningLevels = computed(() => selectedModelChoice.value ? modelThinkingLevels(selectedModelChoice.value.reasoningLevels) : []);
@@ -309,26 +281,6 @@ let hideTimer: ReturnType<typeof setTimeout> | undefined;
 let overflowFrame = 0;
 let resizeObserver: ResizeObserver | undefined;
 
-// 模型所属分组的倍率显示在列表行右侧，详情卡里不再重复；价格已按倍率算好。
-// 分组打折时 SSO 另给折扣前倍率：原倍率划线在前、折后倍率在后。打折时按 6 位有效数字显示（折扣基点最细 0.01%，
-// 两者必能区分、正值不会显示成 0），不用科学计数法。
-const discountRatioFormat = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, useGrouping: false });
-function groupRatioLabel(model: ResolvedAiModel) {
-  const ratio = model.pricing?.groupRatio;
-  if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) return undefined;
-  const rawOriginal = model.pricing?.originalGroupRatio;
-  const originalRatio = typeof rawOriginal === "number" && Number.isFinite(rawOriginal) && rawOriginal > ratio ? rawOriginal : undefined;
-  const format = (value: number) => `${originalRatio === undefined ? Number(value.toFixed(2)) : discountRatioFormat.format(value)}x`;
-  const current = format(ratio);
-  const original = originalRatio === undefined ? "" : format(originalRatio);
-  return { current, original, aria: original ? `分组倍率 ${current}，原倍率 ${original}` : `分组倍率 ${current}` };
-}
-const ratioLabels = computed(() => new Map(modelChoices.value.flatMap(model => {
-  const label = groupRatioLabel(model);
-  return label ? [[model.modelId, label] as const] : [];
-})));
-
-
 const hoveredDetail = computed(() => {
   const model = hoveredModel.value;
   if (!model) return undefined;
@@ -337,10 +289,8 @@ const hoveredDetail = computed(() => {
   if (model.toolCalls) badges.push("工具调用");
   if (model.reasoningLevels?.some(level => level !== "off")) badges.push("深度思考");
 
-  // 分类并进副标题；上下文与最大输出由下方的上限行显示，不再单独列一遍。
-  const specs: { label: string; value: string }[] = [];
-  const groupText = model.groups?.length ? model.groups.join("、") : model.group;
-  if (groupText) specs.push({ label: "可用分组", value: groupText });
+  // 上下文与最大输出由下方的上限行显示，倍率在列表行里，不再单独列一遍。
+  const specs = [{ label: model.customProviderId ? "供应商" : "分组", value: modelGroupTitle(model) }];
 
   const current = effectiveSelectedId.value === model.modelId;
   const sliders = [
@@ -356,11 +306,10 @@ const hoveredDetail = computed(() => {
         : model.protocol === "openai-completions"
           ? "OpenAI Compatible"
           : "";
-  const category = model.category || model.vendor || model.providerLabel;
 
   return {
     label: model.label,
-    subtitle: [protocol, category].filter(Boolean).join(" · "),
+    subtitle: [protocol, model.vendor].filter(Boolean).join(" · "),
     reasoningOptions: levelOptions(modelThinkingLevels(model.reasoningLevels)),
     // 指向的不是当前模型时，选它会回到默认档位，所以圆点落在“默认”。
     effort: current ? reasoningEffort.value : "",
@@ -942,69 +891,16 @@ onBeforeUnmount(() => {
       text-overflow: clip;
     }
 
-    .modelOptionRow {
-      display: flex;
-      align-items: center;
-      gap: var(--uiSpace8);
-      width: 100%;
-      min-width: 0;
-      height: 100%;
+    // 名称放不下时来回滚动；其他地方的模型行照常截断。
+    .modelScrollText {
+      display: inline-block;
+      white-space: nowrap;
 
-      > svg,
-      > .modelIcon {
-        flex-shrink: 0;
-      }
-
-      .modelGroupRatio {
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: baseline;
-        gap: var(--uiSpace4);
-        color: var(--uiTextTertiary);
-        font-size: var(--uiFontCaption);
-        line-height: var(--uiLineCaption);
-        font-variant-numeric: tabular-nums;
-
-        .isDiscounted {
-          color: var(--uiSuccessText);
-          font-weight: 500;
-        }
-      }
-
-      .modelGroupHint {
-        flex-shrink: 0;
-        max-width: 76px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--uiTextTertiary);
-        font-size: var(--uiFontCaption);
-        line-height: var(--uiLineCaption);
-      }
-
-      .modelOptionName {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: clip;
-
-        .modelScrollText {
-          display: inline-block;
-          white-space: nowrap;
-
-          &.isOverflowing {
-            animation: modelNameAutoScroll var(--scrollDuration, 5s) ease-in-out infinite;
-          }
-        }
+      &.isOverflowing {
+        animation: modelNameAutoScroll var(--scrollDuration, 5s) ease-in-out infinite;
       }
     }
   }
-}
-
-.modelMatchMark {
-  color: var(--uiBrandText);
-  font-weight: 600;
 }
 
 // 详情挂在 body 上跟随模型行定位，避免被带 backdrop-filter 与 overflow-y 的选择弹层裁切。
@@ -1247,6 +1143,30 @@ onBeforeUnmount(() => {
       }
     }
 
+    // 左栏窄：名称独占一行，分组、模型 ID 和倍率放第二行；手机没有悬停提示，放不下就换行。
+    .mobileModelItem .modelRow {
+      position: relative;
+      flex-wrap: wrap;
+      row-gap: 0;
+      padding-inline-start: 24px;
+
+      > .modelIcon {
+        position: absolute;
+        inset-block-start: 2px;
+        inset-inline-start: 0;
+      }
+
+      .modelRowText { display: contents; }
+      .modelRowName { flex: 1 0 100%; }
+
+      .modelRowHint {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+    }
+
     .mobileModelItem {
       display: flex;
       align-items: center;
@@ -1264,43 +1184,6 @@ onBeforeUnmount(() => {
       text-align: start;
       cursor: pointer;
       transition: background-color var(--uiDurationFast) var(--uiEaseStandard), transform var(--uiDurationInstant) var(--uiEaseStandard);
-
-      > svg, > .modelIcon { flex-shrink: 0; }
-
-      .mobileModelItemName {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .modelGroupHint {
-        flex-shrink: 0;
-        max-width: 68px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--uiTextTertiary);
-        font-size: var(--uiFontCaption);
-        line-height: var(--uiLineCaption);
-      }
-
-      .mobileModelRatio {
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: baseline;
-        gap: var(--uiSpace4);
-        color: var(--uiTextTertiary);
-        font-size: var(--uiFontCaption);
-        line-height: var(--uiLineCaption);
-        font-variant-numeric: tabular-nums;
-
-        .isDiscounted {
-          color: var(--uiSuccessText);
-          font-weight: 500;
-        }
-      }
 
       &.isSelected {
         background: var(--uiFillSubtle);

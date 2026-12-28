@@ -43,9 +43,7 @@
         </button>
       </div>
       <div class="inputBar">
-        <selectBox v-model="modelId" class="modelSelect" filterable defaultFirstOption :filterMethod="onModelFilter" placeholder="搜索模型" aria-label="模型" :disabled="sending || !modelChoices.length" :noDataText="modelQuery.trim() ? '没有匹配的模型' : '暂无可用模型'" noMatchText="没有匹配的模型" :teleported="false" @keydown.esc.capture="modelQuery = ''" @visibleChange="onModelVisibleChange">
-          <selectOption v-for="model in filteredModelChoices" :key="model.modelId" :label="model.label" :value="model.modelId" />
-        </selectBox>
+        <modelSelect v-model="modelId" :models="modelChoices" ariaLabel="模型" :disabled="sending || !modelChoices.length" :teleported="false" />
         <textarea
           ref="input"
           v-model="prompt"
@@ -71,15 +69,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import axios from "axios";
 import { IconArrowUp, IconMessageCircle, IconMovie, IconMusic, IconPhoto } from "@tabler/icons-vue";
+import type { CatalogEntry } from "@coda/contracts/modelCatalog";
 import { resolveMusicVersionTier } from "@coda/music";
 import actionButton from "@/components/ui/actionButton.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
+import modelSelect from "@/components/modelSelect.vue";
 import { toast } from "@/components/ui/toast";
 import { paneContext } from "@/lib/paneContext";
 import { isMobile } from "@/lib/platform";
-import { filterAndRankModels } from "@/lib/modelSearch";
 import { keyboardOpen, touchInput } from "@/lib/viewport";
 import botAvatar from "./botAvatar.vue";
 import chatImage from "./chatImage.vue";
@@ -89,7 +86,7 @@ import chatImage from "./chatImage.vue";
 type Mode = "chat" | "image" | "video" | "music";
 type State = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
 type Item = { kind: "chat" | "task"; requestId: string; prompt: string; state: State; createdAt: number; mediaType?: "image" | "video" | "audio"; reply?: string; message?: string; assets: GeneratedMedia[] };
-type TextModel = { modelId: string; label: string };
+type TextModel = CatalogEntry & { modelId: string };
 // 只取用到的字段；完整结构见 @coda/media/types（前端未依赖该包）。
 type GeneratedMedia = { path: string; mimeType: string; mediaType: "image" | "video" | "audio" };
 type MediaModel = TextModel & { type: "image" | "video" | "audio"; protocol?: string; music?: { operations: string[]; simpleMode?: boolean; customOnly?: boolean; sources?: { max?: number } } };
@@ -109,7 +106,6 @@ const textModels = ref<TextModel[]>([]);
 const mediaModels = ref<MediaModel[]>([]);
 const mode = ref<Mode>("chat");
 const modelId = ref("");
-const modelQuery = ref("");
 const prompt = ref("");
 const loading = ref(false);
 const sending = ref(false);
@@ -143,12 +139,6 @@ const modelChoices = computed<TextModel[]>(() => mode.value === "chat" ? textMod
   : mediaModels.value
     .filter(model => mode.value === "music" ? model.protocol === "newApiMusicAsync" && model.music?.operations.includes("generate") : model.type === mode.value)
     .map(model => mode.value === "music" ? { ...model, label: formatMusicModelLabel(model) } : model));
-const filteredModelChoices = computed<TextModel[]>(() => {
-  if (!modelQuery.value.trim()) return modelChoices.value;
-  return filterAndRankModels([{ id: "cloud", label: "", models: modelChoices.value }], modelQuery.value).map(entry => entry.model);
-});
-function onModelFilter(query: string) { modelQuery.value = query; }
-function onModelVisibleChange(visible: boolean) { if (!visible) modelQuery.value = ""; }
 watch(modelChoices, list => { if (!list.some(model => model.modelId === modelId.value)) modelId.value = list[0]?.modelId ?? ""; }, { immediate: true });
 
 function failure(cause: unknown, fallback: string) {

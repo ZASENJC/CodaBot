@@ -1,12 +1,11 @@
+import type { CatalogEntry } from "@coda/contracts/modelCatalog";
 import { effectiveCloudSite } from "@/stores/settings";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { buildInpaintPrompt } from "./editorPresets";
 
-export type EditorMediaModel = {
+export type EditorMediaModel = CatalogEntry & {
   modelId: string;
-  label: string;
   type: "image" | "video" | "audio";
-  vendor?: string;
   imageSizes?: string[];
   imageRatios?: string[];
 };

@@ -1,6 +1,6 @@
 //! 只投影当前原生会话实际提供的模型和推理档位。切换时不探测 CLI，不传账号、配置值或权限预设。
 use super::{native::Session, *};
-use crate::kernelTurn::external;
+use crate::{kernelTurn::external, model::findTextModel};
 
 fn modelOption(options: &[AcpConfigOption]) -> Option<&AcpConfigOption> {
     options.iter().find(|o| o.isModel())
@@ -245,15 +245,27 @@ impl LocalTurn<'_> {
                 .modelId
                 .as_deref()
                 .context("请选择 Coda 模型")?;
-            let route = if id.starts_with("custom:") {
-                mapper::codaCustomRouteId
-            } else {
-                mapper::codaRouteId
+            let encode = |id: &str| {
+                let route = if id.starts_with("custom:") {
+                    mapper::codaCustomRouteId
+                } else {
+                    mapper::codaRouteId
+                };
+                mapper::encodeModelValue(route, id)
             };
-            let value = mapper::encodeModelValue(route, id);
+            let listed = |value: &str| model.is_some_and(|o| o.options.iter().any(|choice| choice.value == value));
+            let mut value = encode(id);
+            // 内核列表里只有现在的编号，换过默认分组的旧编号要先对回来。
+            if !listed(&value)
+                && let Some(authority) = self.exec.host.model()
+                && let Ok(catalog) = authority.listTextCatalog(true, None, false).await
+                && let Some(current) = findTextModel(&catalog, id).and_then(|entry| entry["modelId"].as_str())
+            {
+                value = encode(current);
+            }
             ensure!(
                 matches!(session.hub,KernelHub::Codex(hub) if hub.botInputCapabilities(&value).is_some())
-                    && model.is_some_and(|o| o.options.iter().any(|choice| choice.value == value)),
+                    && listed(&value),
                 "此模型不支持 Codex，请选择支持流式工具调用的 Coda 模型"
             );
             Some(value)

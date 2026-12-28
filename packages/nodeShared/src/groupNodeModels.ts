@@ -1,5 +1,5 @@
 import { getMusicOperationMeta, resolveMusicVersionTier, type MusicModelCapabilities } from "@coda/music";
-import { buildModelPricingRows, readNodeModelId, type NodeModelPricing } from "@coda/nodes-scaffold/nodeAi";
+import { buildModelPricingRows, modelGroupTitle, readNodeModelId, type NodeModelPricing } from "@coda/nodes-scaffold/nodeAi";
 
 export { readNodeModelId, type NodeModelPricing };
 
@@ -26,9 +26,11 @@ export type SelectableModelItem = {
   category?: string;
   categoryOrder?: number;
   group?: string;
-  groups?: readonly string[];
   vendor?: string;
   pricing?: NodeModelPricing;
+  customProviderId?: string;
+  isPrimary?: boolean;
+  upstreamModelId?: string;
 };
 
 export type ModelTooltipDetail = {
@@ -158,10 +160,7 @@ export function buildModelTooltipDetail(model: SelectableModelItem): ModelToolti
     if (model.voices?.length) specs.push({ label: "可选音色", value: model.voices.map(item => item.title).join("、") });
   }
 
-  const category = model.category || model.vendor;
-  if (category) specs.unshift({ label: "分类", value: category });
-  const groupText = model.groups?.length ? model.groups.join("、") : model.group;
-  if (groupText) specs.push({ label: "可用分组", value: groupText });
+  specs.unshift({ label: model.customProviderId ? "供应商" : "分组", value: modelGroupTitle(model) });
 
   const pricingRows = buildModelPricingRows(model.pricing);
 
@@ -174,27 +173,4 @@ export function buildModelTooltipDetail(model: SelectableModelItem): ModelToolti
     summary: buildModelCapabilityLines(model),
     pricingRows,
   };
-}
-
-export function resolveModelCategoryLabel(model: { category?: string; providerLabel?: string; group?: string; vendor?: string }) {
-  return model.category?.trim() || model.providerLabel?.trim() || model.group?.trim() || model.vendor?.trim() || "站点模型";
-}
-
-export function groupNodeModels<T extends { providerLabel: string; category?: string; categoryOrder?: number; group?: string; vendor?: string }>(models: readonly T[]) {
-  const buckets = new Map<string, { id: string; label: string; order: number; firstIndex: number; models: T[] }>();
-  models.forEach((item, index) => {
-    const label = resolveModelCategoryLabel(item);
-    const order = typeof item.categoryOrder === "number" && Number.isFinite(item.categoryOrder) ? item.categoryOrder : Infinity;
-    let bucket = buckets.get(label);
-    if (!bucket) {
-      bucket = { id: label, label, order, firstIndex: index, models: [] };
-      buckets.set(label, bucket);
-    } else if (order < bucket.order) {
-      bucket.order = order;
-    }
-    bucket.models.push(item);
-  });
-  return [...buckets.values()]
-    .sort((left, right) => left.order - right.order || left.firstIndex - right.firstIndex)
-    .map(({ id, label, models: items }) => ({ id, label, models: items }));
 }

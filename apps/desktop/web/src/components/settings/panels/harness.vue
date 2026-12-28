@@ -7,22 +7,13 @@
         <span class="settingRowDesc">联调选「智能允许」时，规则没有拦下的本机命令交给这个模型判断能否直接执行；拿不准、出错或超时都改为弹卡请你确认。不选就不能用智能允许。</span>
       </div>
       <div class="settingRowControl">
-        <selectBox
+        <modelSelect
           id="harnessLinkReviewModel"
           :modelValue="modelId"
-          class="modelSelect"
-          filterable
-          placeholder="未选择（智能允许不可用）"
+          emptyLabel="未选择（智能允许不可用）"
           :disabled="loading || saving || unavailable"
           ariaLabel="选择智能允许的判断模型"
-          @update:modelValue="save">
-          <selectOption value="" label="未选择（智能允许不可用）" />
-          <selectOption
-            v-for="model in choices"
-            :key="model.modelId"
-            :value="model.modelId"
-            :label="model.label" />
-        </selectBox>
+          @update:modelValue="save" />
       </div>
     </div>
     <inlineAlert v-if="error" :title="error" type="error" showIcon />
@@ -30,11 +21,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
+import modelSelect from "@/components/modelSelect.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import { ensureAiModelsLoaded, modelChoices } from "@/stores/settings";
+import { ensureAiModelsLoaded } from "@/stores/settings";
 
 // Harness 模块设置（设计 harnessRemoteLinkDesign §16.4）：远程联调「智能允许」用的判断模型，存在本机运行时的 `<data>/harness/linkConfig.json`。
 type LinkConfig = { reviewModelId: string | null };
@@ -47,13 +37,6 @@ const saving = ref(false);
 const unavailable = ref(false);
 const error = ref("");
 const lifetime = new AbortController();
-
-// 已选的模型不在当前列表里（供应商被移除、账号变了）时仍列出来，免得看起来像没选。
-const choices = computed(() => {
-  const list = modelChoices.value.map(model => ({ modelId: model.modelId, label: model.label }));
-  if (modelId.value && !list.some(model => model.modelId === modelId.value)) list.unshift({ modelId: modelId.value, label: `${modelId.value}（当前不可用）` });
-  return list;
-});
 
 async function request(method: "GET" | "POST", body?: LinkConfig): Promise<LinkConfig> {
   const response = await fetch(endpoint, {
@@ -84,8 +67,7 @@ async function load() {
   }
 }
 
-async function save(value: unknown) {
-  const next = String(value ?? "").trim();
+async function save(next: string) {
   if (saving.value || next === modelId.value) return;
   const previous = modelId.value;
   modelId.value = next;

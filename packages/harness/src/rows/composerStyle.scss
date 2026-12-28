@@ -258,6 +258,11 @@
               cursor: not-allowed;
             }
 
+            // 所选模型已下线，要用户重选。
+            &.isStale {
+              color: var(--uiWarningText);
+            }
+
             .#{$p}ModelIcon {
               flex-shrink: 0;
               color: var(--uiTextSecondary);

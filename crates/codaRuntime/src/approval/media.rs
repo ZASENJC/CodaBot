@@ -3,6 +3,7 @@
 // - packages/providers/src/compat/endpoints.ts 的 resolveModelVendor（只判断是否为 seedAudio）
 // 目录字段按 MediaModel 类型读取：数组字段不是数组时按未声明处理（TS 会抛 TypeError）。
 use anyhow::{Result, anyhow};
+use coda_core::modelId::splitModelId;
 use serde_json::{Map, Value, json};
 
 use crate::context::jsJson;
@@ -189,11 +190,7 @@ fn musicOpSupported(model: &Value, op: &str) -> bool {
 }
 
 fn musicVersionTierShort(modelId: &str) -> Option<&'static str> {
-    let upstream = modelId
-        .strip_prefix("custom:")
-        .and_then(|rest| rest.split_once(':').map(|(_, tail)| tail))
-        .unwrap_or(modelId);
-    let lower = upstream.to_ascii_lowercase();
+    let lower = splitModelId(modelId).0.to_ascii_lowercase();
     let rest = lower
         .strip_prefix("music-v6")
         .or_else(|| lower.strip_prefix("suno-v6"))?;
@@ -926,7 +923,7 @@ impl MediaChoices {
             })
             .collect();
         candidates.sort_by_key(|model| !isRequested(model));
-        // 选项只写模型名（音乐 V6 系列补充档位简标）；重名时补供应商，再重名补模型 ID（回答按名称对回模型，必须唯一）。
+        // 选项只写模型名（音乐 V6 系列补充档位简标）；重名时补分组或供应商，再重名补模型 ID（回答按名称对回模型，必须唯一）。
         let baseLabels: Vec<String> = candidates
             .iter()
             .map(|model| {
@@ -957,7 +954,10 @@ impl MediaChoices {
                 };
                 let modelId = jsString(model.get("modelId"));
                 if labels.contains(&label) {
-                    label = format!("{label}（{modelId}）");
+                    label = format!("{label} · {}", splitModelId(&modelId).0);
+                }
+                if labels.contains(&label) {
+                    label = format!("{base} · {modelId}");
                 }
                 labels.push(label.clone());
                 ModelOption {

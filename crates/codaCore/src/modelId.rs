@@ -1,0 +1,33 @@
+//! 模型条目编号怎么拆、查不到名称时怎么写。规则同前端 `@coda/contracts/customModel`。
+#![allow(non_snake_case, non_upper_case_globals)]
+
+fn isUuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(at, byte)| {
+            if matches!(at, 8 | 13 | 18 | 23) { byte == b'-' } else { byte.is_ascii_hexdigit() }
+        })
+}
+
+/// 拆出模型 ID 与分组。网关把主分组之外的条目编成 `<模型>@<URL 编码的分组>`；旧版 `@<UUID>` 认不出分组，
+/// 后缀全是数字的（如 `@20240620`）是模型名的一部分，自定义供应商的 `custom:<供应商>:<模型>` 原样取模型。
+pub fn splitModelId(id: &str) -> (&str, Option<String>) {
+    if let Some(rest) = id.strip_prefix("custom:") {
+        return (rest.split_once(':').map_or(id, |(_, model)| model), None);
+    }
+    match id.rsplit_once('@') {
+        Some((model, suffix)) if !model.is_empty() && !suffix.bytes().all(|byte| byte.is_ascii_digit()) => {
+            // 编码过的分组名里没有裸的 `+`、`&`、`=`，按表单规则解码就是原文。
+            let group = url::form_urlencoded::parse(suffix.as_bytes()).next().map(|(name, _)| name.trim().to_owned());
+            (model, group.filter(|_| !isUuid(suffix)))
+        }
+        _ => (id, None),
+    }
+}
+
+/// 目录里查不到名称时怎么写：只写模型 ID，带分组的写成「模型 · 分组」。
+pub fn displayModelId(id: &str) -> String {
+    match splitModelId(id) {
+        (model, Some(group)) => format!("{model} · {group}"),
+        (model, None) => model.to_owned(),
+    }
+}

@@ -114,9 +114,7 @@ async fn resolveRunnableIntroModel(
         if !localOwner && isCustomModel(id) {
             return false;
         }
-        catalog
-            .iter()
-            .any(|m| m["modelId"].as_str() == Some(id) && m["streaming"].as_bool() == Some(true))
+        crate::model::findTextModel(&catalog, id).is_some_and(|m| m["streaming"].as_bool() == Some(true))
     };
     if isValid(requested) {
         return Ok(requested.to_owned());

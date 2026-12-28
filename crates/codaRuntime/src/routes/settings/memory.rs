@@ -13,7 +13,10 @@ use crate::{
     turn::TurnError,
 };
 use axum::http::StatusCode;
-use coda_core::offlineProviders::{OfflineModelType, OfflineProviderProtocol};
+use coda_core::{
+    desktopAccount::gatewayGroupTitle,
+    offlineProviders::{OfflineModelType, OfflineProviderProtocol},
+};
 use serde_json::{Map, Value, json};
 use std::{collections::HashSet, path::Path, sync::Arc};
 
@@ -175,14 +178,14 @@ pub(super) async fn status(control: &Control, caller: &Caller) -> Reply {
                     if provider.protocol != OfflineProviderProtocol::Anthropic {
                         customEmbedding.push(json!({
                             "modelId": id,
-                            "label": model.label,
+                            "label": if model.label.is_empty() { &model.id } else { &model.label },
                             "providerLabel": provider.name,
                         }));
                     }
                 } else if model.modelType == OfflineModelType::Text {
                     customText.push(json!({
                         "modelId": id,
-                        "label": model.label,
+                        "label": if model.label.is_empty() { &model.id } else { &model.label },
                         "providerLabel": provider.name,
                     }));
                 }
@@ -252,17 +255,11 @@ pub(super) async fn status(control: &Control, caller: &Caller) -> Reply {
                     let mut item = serde_json::Map::new();
                     item.insert("modelId".into(), json!(id));
                     item.insert("label".into(), json!(label));
-                    item.insert("providerLabel".into(), json!("账号模型"));
-                    if let Some(isPrimary) = meta.and_then(|m| m.get("isPrimary")).and_then(Value::as_bool) {
-                        item.insert("isPrimary".into(), json!(isPrimary));
-                    }
-                    if let Some(upstream) = meta
-                        .and_then(|m| m.get("upstreamModelId"))
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                    {
-                        item.insert("upstreamModelId".into(), json!(upstream));
+                    item.insert("providerLabel".into(), json!(gatewayGroupTitle(meta)));
+                    for key in ["category", "categoryOrder", "group", "vendor", "pricing", "isPrimary", "upstreamModelId"] {
+                        if let Some(value) = meta.and_then(|m| m.get(key)).filter(|value| !value.is_null()) {
+                            item.insert(key.into(), value.clone());
+                        }
                     }
                     consolidationModels.push(Value::Object(item));
                 }

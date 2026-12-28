@@ -249,14 +249,12 @@ impl NativeMediaTasks {
                             hostFail(503, "SERVICE_UNAVAILABLE", "服务暂时不可用，请稍后再试")
                         })?
                         .map_err(|e| mapMediaError(e, None))?;
-                let models = self
-                    .engine
-                    .listMediaModels(Some(&project), None, allowCustom, false)
-                    .await;
                 let modelId = inputVal["modelId"].as_str().unwrap_or_default();
-                let model = models
-                    .iter()
-                    .find(|m| m["modelId"].as_str() == Some(modelId) && m["music"].is_object())
+                let model = self
+                    .engine
+                    .findMediaModel(Some(&project), None, allowCustom, modelId)
+                    .await
+                    .filter(|m| m["music"].is_object())
                     .ok_or_else(|| hostFail(400, "INVALID_INPUT", "音乐模型不在当前目录中"))?;
                 validateMusicInputForModel(&model["music"], &inputVal)
                     .map_err(|msg| hostFail(400, "INVALID_INPUT", msg))?;

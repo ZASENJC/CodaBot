@@ -7,10 +7,6 @@ export { newsHostVersion } from "@coda/contracts/desktop";
 
 export type NewsModelOption = {
   id: string;
-  label: string;
-  vendor?: string;
-  providerLabel?: string;
-  category?: string;
   customProviderId?: string;
 };
 
@@ -71,6 +67,8 @@ export type NewsHostComponents = {
   dropdownItem: Component;
   selectBox: Component;
   selectOption: Component;
+  // 选 Coda 模型，与各处设置同一份：`v-model` 是模型 ID，props `size`、`ariaLabel`、`disabled`。
+  modelSelect: Component;
   textInput: Component;
   toggleSwitch: Component;
   spinnerIcon: Component;

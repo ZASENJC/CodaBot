@@ -1,4 +1,4 @@
-import { musicOperations } from "./operations";
+import { musicOperations, upstreamModelIdOf } from "./operations";
 import { musicModelCapabilitiesSchema } from "./validation";
 import type { MusicModelCapabilities, MusicOperation } from "./types";
 
@@ -106,10 +106,9 @@ for (const [id, profile] of Object.entries(musicProfiles)) {
   if (version) musicBoundVersions[alias] = version;
 }
 
-// 司凤化只允许 V6 系列（V6、V6_MINI、V6_WILD）的固定版本模型；桌面自定义供应商模型按 custom:<供应商 ID>:<上游模型 ID> 取上游模型 ID（与 @coda/contracts/customModel 同一格式，此处不依赖 contracts 以免循环依赖）。
+// 司凤化只允许 V6 系列（V6、V6_MINI、V6_WILD）的固定版本模型。
 export function isV6MusicModel(modelId: string) {
-  const upstream = /^custom:[^:\s]+:(.+)$/.exec(modelId)?.[1] ?? modelId;
-  return musicBoundVersions[upstream]?.startsWith("V6") === true;
+  return musicBoundVersions[upstreamModelIdOf(modelId)]?.startsWith("V6") === true;
 }
 
 export function resolveDirectMusicUpload(

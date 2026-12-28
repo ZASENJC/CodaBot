@@ -441,16 +441,12 @@
 
             <div class="panelSection">
               <span class="sectionLabel">生成模型</span>
-              <select
+              <modelSelect
                 v-if="imageModels.length"
                 v-model="selectedModelId"
-                class="glassSelect"
-                aria-label="选择图片模型"
-                :disabled="generating">
-                <option v-for="model in imageModels" :key="model.modelId" :value="model.modelId">
-                  {{ model.label }}
-                </option>
-              </select>
+                :models="imageModels"
+                ariaLabel="选择图片模型"
+                :disabled="generating" />
               <p v-else class="modelEmptyHint">{{ modelsError || (modelsLoading ? "正在读取图片模型…" : "线上账号暂未开放图片生成，可在「设置 → 模型供应商」添加离线模型") }}</p>
             </div>
 
@@ -548,16 +544,12 @@
 
             <div class="panelSection">
               <span class="sectionLabel">生成模型</span>
-              <select
+              <modelSelect
                 v-if="imageModels.length"
                 v-model="selectedModelId"
-                class="glassSelect"
-                aria-label="选择图片模型"
-                :disabled="generating">
-                <option v-for="model in imageModels" :key="model.modelId" :value="model.modelId">
-                  {{ model.label }}
-                </option>
-              </select>
+                :models="imageModels"
+                ariaLabel="选择图片模型"
+                :disabled="generating" />
               <p v-else class="modelEmptyHint">{{ modelsError || (modelsLoading ? "正在读取图片模型…" : "线上账号暂未开放图片生成，可在「设置 → 模型供应商」添加离线模型") }}</p>
             </div>
 
@@ -796,15 +788,13 @@
         v-else-if="showBottomPrompt"
         class="bottomPromptDock">
         <div class="promptMetaRow">
-          <select
+          <modelSelect
             v-if="imageModels.length"
             v-model="selectedModelId"
-            class="metaPillSelect"
-            aria-label="选择图片模型">
-            <option v-for="model in imageModels" :key="model.modelId" :value="model.modelId">
-              {{ model.label }}
-            </option>
-          </select>
+            :models="imageModels"
+            size="small"
+            placement="top-start"
+            ariaLabel="选择图片模型" />
           <span v-else class="metaPillNotice">
             {{ modelsError || (modelsLoading ? "读取图片模型…" : "线上账号暂未开放图片生成，可在「设置 → 模型供应商」添加离线模型") }}
           </span>
@@ -882,6 +872,7 @@ import {
 } from "@tabler/icons-vue";
 import { toast } from "@/components/ui/toast";
 import { writeClipboardImage } from "@/lib/clipboard";
+import modelSelect from "@/components/modelSelect.vue";
 import { acquireOverlayZIndex, registerEscDismiss } from "@/lib/floating";
 import { isWeb } from "@/lib/host";
 import saveFile from "@/lib/saveFile";
@@ -2337,6 +2328,16 @@ onBeforeUnmount(() => {
     background: transparent;
   }
 
+  // 编辑器始终是深色玻璃：模型选择框的取色跟着换，弹层挂在 body 上仍随主题。
+  .modelSelect {
+    --uiFillDefault: rgba(20, 22, 26, 0.62);
+    --uiFillStrong: rgba(40, 43, 50, 0.72);
+    --uiInputFocusBg: rgba(20, 22, 26, 0.86);
+    --uiTextPrimary: rgba(255, 255, 255, 0.94);
+    --uiTextSecondary: rgba(255, 255, 255, 0.74);
+    --uiTextTertiary: rgba(255, 255, 255, 0.6);
+  }
+
   .ambientBackdrop {
     position: absolute;
     inset: -44px;
@@ -3214,8 +3215,7 @@ onBeforeUnmount(() => {
         }
       }
 
-      .glassTextarea,
-      .glassSelect {
+      .glassTextarea {
         width: 100%;
         box-sizing: border-box;
         padding: 8px 10px;
@@ -3498,6 +3498,17 @@ onBeforeUnmount(() => {
       align-items: center;
       justify-content: center;
       gap: 6px;
+
+      .modelSelect {
+        width: 220px;
+
+        :deep(.selectTrigger) {
+          border-radius: var(--uiRadiusFull);
+          font-size: var(--uiFontCaption);
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
+        }
+      }
 
       .metaPillSelect {
         height: 28px;
