@@ -60,7 +60,7 @@
         <img alt="Harness 工作台：左边是多个内核的会话，中间是步骤与代码改动，右边是远程主机终端" src="./docs/assets/readme/harnessLight.webp" />
       </picture>
       <p><strong>Harness · 编程工作台</strong></p>
-      <p>内核由你选：本机用 Codex、Antigravity 或 DeepSeek Harness，远程主机上还能用 Claude Code。会话、代码改动和 Git 都在一个窗口里。用 SSH 连上服务器，右侧就是真终端，也能同步代码和转发端口。</p>
+      <p>内核由你选：本机用 Codex、Antigravity 或 DeepSeek Harness，远程主机上还能用 Claude Code。会话、代码改动和 Git 都在一个窗口里。会话之间可以互相发消息，也能让一个会话把活分给不同的内核和模型去写、去审。用 SSH 连上服务器，右侧就是真终端，也能同步代码和转发端口。</p>
     </td>
   </tr>
   <tr>
