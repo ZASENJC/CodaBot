@@ -28,7 +28,7 @@ use tokio::task::JoinSet;
 const fileName: &str = "ccSessions.json";
 /// 索引条目上限（超出时丢掉最久未更新的）。
 const sessionsMax: usize = 200;
-const titleMax: usize = 120;
+pub(super) const titleMax: usize = 120;
 /// 单目录历史接口缺省条数（草稿态历史选择器用）。
 const historyDefault: usize = 30;
 /// 按工作区批量扫描缺省条数（连上远程主机默认只读前 10 条主会话）。
@@ -834,6 +834,12 @@ fn cleanTitle(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(titleMax).collect::<String>().trim().to_owned()
 }
 
+/// 终端里开着的就是这个会话：换了 CLI 或换了会话、索引还没跟上时不是，标题不能互相套用。
+fn showsSession(term: &Terminal, item: &CcSession) -> bool {
+    term.agentView().adapter == item.adapter
+        && term.agentSession().is_none_or(|sid| sid == item.lastSessionId.as_deref().unwrap_or(&item.sessionId))
+}
+
 pub(crate) fn validCwd(cwd: &str) -> bool {
     cwd.starts_with('/') && cwd.len() < 1024 && !cwd.chars().any(char::is_control)
 }
@@ -889,8 +895,11 @@ impl RemoteHub {
                     item.terminalId.as_deref().and_then(|id| self.terminals.find(id))
                 }
             };
+            // 索引里的标题只给还没有标题的终端（如刚接回）垫上。终端已有标题时不推：那会把旧标题广播出去，
+            // 前端又当成新标题写回，界面上来回闪。
             if let Some(term) = term
-                && !item.title.is_empty()
+                && !term.hasSessionTitle()
+                && showsSession(&term, item)
             {
                 term.setSessionTitle(&item.title);
             }
@@ -1179,17 +1188,29 @@ impl RemoteHub {
         }
     }
 
-    /// `PATCH /cc/sessions/:sessionId`：改标题（前端跟随会话记录的 `ai-title` 回写，或用户重命名）。
+    /// 主人改名（手机）：开着的终端与索引一起换成新名字。
+    pub fn ccRename(&self, sessionId: &str, name: &str) -> Result<CcSession, RemoteError> {
+        let item = self.ccPatch(sessionId, CcPatch { title: Some(name.to_owned()), ..CcPatch::default() })?;
+        if let Some(term) = item.terminalId.as_deref().and_then(|id| self.terminals.find(id))
+            && showsSession(&term, &item)
+        {
+            term.setSessionTitle(&item.title);
+        }
+        Ok(item)
+    }
+
+    /// `PATCH /cc/sessions/:sessionId`：前端回写标题与历史状态。回写的标题到得晚，只记进索引，不改终端已有的标题。
     pub fn ccPatch(&self, sessionId: &str, patch: CcPatch) -> Result<CcSession, RemoteError> {
-        let updated = self
-            .ccIndex
+        self.ccIndex
             .with(|list| {
-                self.claimTerminals(list);
-                let item = list.iter_mut().find(|s| s.sessionId == sessionId)?;
-                if let Some(title) = patch.title.as_deref().map(cleanTitle).filter(|t| *t != item.title) {
+                if let Some(title) = patch.title.as_deref().map(cleanTitle)
+                    && let Some(item) = list.iter_mut().find(|s| s.sessionId == sessionId && s.title != title)
+                {
                     item.title = title;
                     item.updatedAt = nowMs();
                 }
+                self.claimTerminals(list);
+                let item = list.iter_mut().find(|s| s.sessionId == sessionId)?;
                 if let Some(id) = patch.lastSessionId.as_deref().filter(|id| validSessionId(id)) {
                     item.lastSessionId = (id != item.sessionId).then(|| id.to_owned());
                 }
@@ -1201,14 +1222,7 @@ impl RemoteHub {
                 }
                 Some(item.clone())
             })?
-            .ok_or_else(notFound)?;
-        if !updated.title.is_empty()
-            && let Some(tid) = updated.terminalId.as_deref()
-            && let Some(term) = self.terminals.find(tid)
-        {
-            term.setSessionTitle(&updated.title);
-        }
-        Ok(updated)
+            .ok_or_else(notFound)
     }
 
     /// `DELETE /cc/sessions/:sessionId[?mode=kill|detach]`：从历史里删掉；`kill` 同时结束远端会话，缺省只断开终端（tmux 会话保留）。

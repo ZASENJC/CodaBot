@@ -428,7 +428,8 @@ async fn run(hub: &Arc<RemoteHub>, terminalId: &str) {
             agyTitleTries: 0,
             claudeAuthTitle: None,
             claudeProvisionalTitle: None,
-            claudeTitleDue: (tr.format == Format::Claude).then(|| Instant::now() + Duration::from_secs(3)),
+            // 切回来的会话先核对一次：没人跟读的这段时间标题可能已经变了
+            claudeTitleDue: (tr.format == Format::Claude).then(|| Instant::now() + Duration::from_secs(if term.hasSessionTitle() { 0 } else { 3 })),
             claudeTitleTries: 0,
         }
         .run(switched, &mut wanted)
@@ -644,6 +645,8 @@ impl Follow<'_> {
             } else if matches!(self.tr.format, Format::Claude | Format::Codex)
                 && self.claudeAuthTitle.is_none()
                 && self.claudeProvisionalTitle.is_none()
+                // 重新跟读的旧会话：终端已有标题，刚发的这条不是首条消息
+                && !self.term.hasSessionTitle()
                 && let Some(fallback) = provisionalUserTitle(&entries)
             {
                 self.claudeProvisionalTitle = Some(fallback.clone());

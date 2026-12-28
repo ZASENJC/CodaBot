@@ -141,29 +141,21 @@ fn bindCodex(hub: &RemoteHub, term: &Terminal, sid: &str) {
     }
 }
 
-/// 将 Claude Code 输入框顶分隔线上观察到的会话名同步到终端标签；仅在确实看到输入框时更新，避免 `/usage` 等全屏浮层误判为标题消失。
+/// 跟踪 Claude Code 输入框顶分隔线上的会话名；仅在确实看到输入框时更新，避免 `/usage` 等全屏浮层误判为标题消失。
+/// 名字变了可能是 `/rename`，也可能是 `/clear`、`/resume` 换了会话：核对会话后再按会话记录取标题。屏幕上的名字不盖掉已有的会话记录标题，
+/// 不然新会话的名字会先记到原会话名下；读不到会话记录的终端只有这一个来源，照常跟着变。
 fn applyScreenTitle(hub: &Arc<RemoteHub>, term: &Arc<Terminal>, hasBox: bool, screenTitle: Option<&str>) {
     if term.agentView().adapter != Adapter::ClaudeCode || !hasBox {
         return;
     }
-    let changed = term.ctx().updateScreenTitle(screenTitle);
-    if let Some(label) = screenTitle {
+    let renamed = term.ctx().updateScreenTitle(screenTitle) && !screenTitle.is_some_and(|label| term.titleMatches(label));
+    if let Some(label) = screenTitle
+        && (renamed || !term.hasSessionTitle())
+    {
         let truncated = label.ends_with('…') || label.ends_with("...");
-        if changed {
-            if !term.titleMatches(label) {
-                let source = if truncated { TitleSource::ScreenTruncated } else { TitleSource::Fallback };
-                if !truncated {
-                    term.resetSessionTitle();
-                }
-                term.setSessionTitleWith(label, source);
-                refreshWorkDir(hub, term, true);
-            }
-        } else if !term.hasSessionTitle() {
-            let source = if truncated { TitleSource::ScreenTruncated } else { TitleSource::Fallback };
-            term.setSessionTitleWith(label, source);
-        }
-    } else if changed {
-        // 顶分隔线会话名消失（如执行了 `/clear`）：重查进程会话与标题
+        term.setSessionTitleWith(label, if truncated { TitleSource::ScreenTruncated } else { TitleSource::Fallback });
+    }
+    if renamed {
         refreshWorkDir(hub, term, true);
     }
 }

@@ -529,8 +529,12 @@ impl Conv {
     /// 终端换到了另一个会话（`/clear`、`/new`、`/resume`）。
     fn follow(&mut self, hub: &RemoteHub) {
         let Some((id, _)) = &self.terminal else { return };
-        self.moved = hub
-            .ccSessionOfTerminal(id)
+        let current = hub.ccSessionOfTerminal(id);
+        // 标题会变：与发送等应答取同一处，不然手机上新旧标题来回换
+        if let Some(s) = current.as_ref().filter(|s| s.sessionId == self.session.sessionId) {
+            self.session.title.clone_from(&s.title);
+        }
+        self.moved = current
             .filter(|s| s.sessionId != self.session.sessionId && s.project == self.session.project)
             .map(|s| s.sessionId);
     }
@@ -654,7 +658,7 @@ pub(super) async fn handle(
     }
     if req.action == "rename" {
         let name = req.input["name"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.chars().count() <= 200).ok_or_else(bad)?;
-        hub.ccPatch(&session.sessionId, CcPatch { title: Some(name.to_owned()), ..Default::default() }).map_err(remoteFail)?;
+        hub.ccRename(&session.sessionId, name).map_err(remoteFail)?;
         return Ok(Out::Data(json!({"ok":true})));
     }
     if req.action == "open" && req.input["resume"].as_bool() == Some(true) {

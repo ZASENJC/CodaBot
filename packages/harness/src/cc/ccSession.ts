@@ -989,6 +989,23 @@ export function createCcStore(remote: RemoteSession) {
     return `${name} · ${time}`;
   }
 
+  /**
+   * 终端的标题是不是这个会话的：终端里的 CLI 已换到别的会话、索引还没重读时不是。还没核对出是哪个会话时（如在同一个 shell 里重开 CLI）
+   * 屏幕上的名字可能属于别的会话，只给还没有标题的条目用。
+   */
+  function ownsTitle(session: HarnessCcSession, terminal: HarnessRemoteTerminal | undefined): boolean {
+    if (!terminal?.agentSessionId) return isPlaceholderTitle(session.title);
+    return terminal.agentSessionId === (session.lastSessionId ?? session.sessionId);
+  }
+
+  /** 终端开着时它已知的这个会话的标题（会话记录与屏幕上的名字都汇到终端）；还没有或被窄屏截断时为空。 */
+  function terminalTitle(session: HarnessCcSession): string {
+    const terminal = terminalOf(session);
+    if (!terminal || terminal.status === "ended" || !ownsTitle(session, terminal)) return "";
+    const text = terminal.title.trim();
+    return isPlaceholderTitle(text) || text.endsWith("…") || text.endsWith("...") ? "" : text;
+  }
+
   const historyAdapters: readonly HarnessCcAdapter[] = ["claudeCode", "agy", "codex"];
 
   function rebuildProjectRemoteHistory(project: string) {
@@ -1630,13 +1647,14 @@ export function createCcStore(remote: RemoteSession) {
     { immediate: true },
   );
 
-  // 标题跟随会话记录与远端标题索引（`ai-title` / `custom-title` / `agy` `conversation_summaries.db`，只回写本机索引，§6.2）
+  // 标题跟随会话记录与远端标题索引（`ai-title` / `custom-title` / `agy` `conversation_summaries.db`，只回写本机索引，§6.2）；
+  // 终端已有标题时由下一个监听按终端的来，两处各写各的会互相改
   watch(
     () => [activeSessionId.value, activeConversation.value?.meta.title] as const,
     ([sessionId, metaTitle]) => {
       const session = sessionById(sessionId);
       const next = metaTitle?.trim();
-      if (!session || !next || isPlaceholderTitle(next) || next === session.title) return;
+      if (!session || !next || isPlaceholderTitle(next) || next === session.title || terminalTitle(session)) return;
       session.title = next;
       if (isIndexed(session.sessionId)) {
         void api.patchCcSession(session.sessionId, { title: next }).catch(() => undefined);
@@ -1645,14 +1663,14 @@ export function createCcStore(remote: RemoteSession) {
     { immediate: true },
   );
 
-  // 终端跟踪器在后台同步到真实会话标题（屏幕顶分隔线或 JSONL）时，及时回写本机索引，使中栏顶栏、左栏与终端栏保持一致
+  // 终端跟踪器在后台同步到真实会话标题（屏幕顶分隔线或 JSONL）时，及时回写本机索引，使中栏顶栏、左栏与终端栏保持一致。
+  // 终端有标题时也看条目自己的标题：晚到的列表会带回旧标题，在显示之前换回终端的，不然界面上会闪回去
   watch(
-    () => sessions.value.map(item => `${item.sessionId}:${item.lastSessionId ?? ""}:${terminalOf(item)?.agentSessionId ?? ""}:${terminalOf(item)?.title ?? ""}`).join("\n"),
+    () => sessions.value.map(item => `${item.sessionId}:${item.lastSessionId ?? ""}:${terminalOf(item)?.agentSessionId ?? ""}:${terminalOf(item)?.title ?? ""}:${terminalTitle(item) && item.title}`).join("\n"),
     () => {
       for (const item of sessions.value) {
         const terminal = terminalOf(item);
-        // 终端里的 CLI 已换到别的会话、索引还没重读：这个标题属于新会话，不写进原条目
-        if (terminal?.agentSessionId && terminal.agentSessionId !== (item.lastSessionId ?? item.sessionId)) continue;
+        if (!ownsTitle(item, terminal)) continue;
         const next = terminal?.title?.trim();
         if (!next || isPlaceholderTitle(next) || next === item.title) continue;
         if (item.title && !isPlaceholderTitle(item.title) && (next.endsWith("…") || next.endsWith("..."))) continue;

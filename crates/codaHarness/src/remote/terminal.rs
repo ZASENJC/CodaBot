@@ -459,7 +459,7 @@ impl Terminal {
         let cleaned: String = title
             .chars()
             .filter(|c| !c.is_control() && !super::keys::isBidi(*c) && !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200D}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
-            .take(80)
+            .take(super::ccSessions::titleMax)
             .collect::<String>()
             .trim()
             .to_owned();
