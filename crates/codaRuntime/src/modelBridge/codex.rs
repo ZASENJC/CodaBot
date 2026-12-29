@@ -1571,8 +1571,13 @@ fn refusal(model: &str, failure: &Failure) -> Bytes {
     Bytes::from(format!("event: response.created\ndata: {created}\n\nevent: response.failed\ndata: {failed}\n\n"))
 }
 
-fn refuse(model: &str, failure: &Failure) -> Response {
-    streamResponse(eventStream, stream::iter([Ok(refusal(model, failure))]))
+fn refuse(claude: bool, failure: &Failure) -> Response {
+    let body = if claude {
+        messages::error(&failure.message)
+    } else {
+        refusal("", failure)
+    };
+    streamResponse(eventStream, stream::iter([Ok(body)]))
 }
 
 // Codex 可能只展示错误消息。用固定的阶段、来源和协议定位问题，避免回显自定义模型标识和地址。
@@ -1602,16 +1607,16 @@ async fn handleResponses(
     grant: Grant,
     body: Bytes,
 ) -> Response {
+    let claude = codex.kind == Kind::Claude;
     let permit = match grant.acquire().await {
         Ok(permit) => permit,
-        Err(failure) => return refuse("", &failure),
+        Err(failure) => return refuse(claude, &failure),
     };
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
-        Err(_) => return refuse("", &Failure::invalid("Responses 请求正文不是有效的 JSON")),
+        Err(_) => return refuse(claude, &Failure::invalid("模型请求正文不是有效的 JSON")),
     };
     drop(body);
-    let claude = codex.kind == Kind::Claude;
     let parsed = if claude {
         match messages::convert(&parsed) {
             Ok(body) => body,
@@ -1620,7 +1625,7 @@ async fn handleResponses(
     } else { parsed };
     let modelId = parsed["model"].as_str().map(str::trim).unwrap_or("").to_owned();
     if modelId.is_empty() {
-        return refuse("", &Failure::invalid("请求缺少 model 字段"));
+        return refuse(claude, &Failure::invalid("请求缺少 model 字段"));
     }
 
     if claude && grant.model.as_deref() != Some(modelId.as_str()) {
@@ -1630,7 +1635,7 @@ async fn handleResponses(
     // Grok 只认识启动时下发的目录键。正文与 SSE 保留同一个键，只有模型绑定使用真实编号。
     let modelId = if matches!(codex.kind, Kind::Grok | Kind::Claude) {
         let Some(id) = reg.grokModels.get(&modelId) else {
-            return refuse("", &Failure::invalid("所选模型不在当前内核目录中"));
+            return refuse(claude, &Failure::invalid("所选模型不在当前内核目录中"));
         };
         id.clone()
     } else {
