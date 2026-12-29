@@ -4,12 +4,26 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   align-items: end;
   gap: var(--uiSpace32);
   min-height: min(90svh, 880px);
   padding: calc(64px + var(--uiSpace48)) max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2) 0;
   overflow: hidden;
   background: var(--uiBgCanvas);
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    content: "";
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 72% 42%, color-mix(in srgb, var(--uiBrandFill) 16%, transparent), transparent 24%),
+      radial-gradient(circle at 18% 18%, color-mix(in srgb, var(--uiInfoTint) 60%, transparent), transparent 30%);
+    opacity: 0.7;
+  }
+
   /* 首屏保留原有字符潮汐设计。canvas 由 Glyph Tide 插入首位，内容盖在字符背景之上。 */
   --tide-glow: var(--uiInfoIcon);
   --tide-figure: var(--uiTextPrimary);
@@ -97,6 +111,77 @@
     -webkit-user-drag: none;
   }
 
+  .heroRail {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    margin-block: var(--uiSpace16) var(--uiSpace32);
+    border: 1px solid var(--uiBorderSubtle);
+    border-radius: var(--uiRadiusLg);
+    background: var(--uiBorderSubtle);
+    overflow: hidden;
+    box-shadow: var(--uiShadowFloat);
+  }
+
+  .heroSignal {
+    position: relative;
+    display: grid;
+    grid-template-columns: 10px auto;
+    align-content: center;
+    column-gap: var(--uiSpace8);
+    row-gap: var(--uiSpace4);
+    min-height: 72px;
+    padding: var(--uiSpace16) var(--uiSpace20);
+    background: color-mix(in srgb, var(--uiBgElevated) 88%, transparent);
+
+    strong {
+      font-size: var(--uiFontBodySm);
+      font-weight: 600;
+      line-height: var(--uiLineBodySm);
+    }
+
+    > span:last-child {
+      grid-column: 2;
+      color: var(--uiTextTertiary);
+      font-size: var(--uiFontLabel);
+      line-height: var(--uiLineLabel);
+    }
+  }
+
+  .signalDot {
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--uiRadiusFull);
+    background: var(--uiBrandFill);
+    box-shadow: 0 0 0 4px var(--uiBrandTint);
+  }
+
+  .scrollCue {
+    position: absolute;
+    right: max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2);
+    bottom: var(--uiSpace32);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--uiSpace8);
+    color: var(--uiTextTertiary);
+    font-size: var(--uiFontLabel);
+    transition: color var(--uiDurationFast) var(--uiEaseStandard), transform var(--uiDurationFast) var(--uiEaseStandard);
+
+    i {
+      width: 8px;
+      height: 8px;
+      border-inline-end: 1.5px solid currentColor;
+      border-block-end: 1.5px solid currentColor;
+      transform: translateY(-2px) rotate(45deg);
+    }
+
+    &:hover { color: var(--uiTextPrimary); transform: translateY(3px); }
+    &:focus-visible { outline: none; color: var(--uiBrandText); }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .heroCopy > * { animation: revealRise var(--uiDurationSpringGentle) var(--uiEaseOutExpo) both; }
     .heroCopy > :nth-child(2) { animation-delay: 60ms; }
@@ -110,7 +195,8 @@
     min-height: auto;
     align-items: center;
     gap: 0;
-    padding-block: calc(64px + var(--uiSpace48)) 0;
+    padding-block: calc(64px + var(--uiSpace48)) var(--uiSpace32);
+    grid-template-rows: auto auto;
 
     .heroCopy { padding-block-end: 0; }
     color: var(--uiTextPrimary);
@@ -120,9 +206,30 @@
     .heroLead { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
     /* 触屏与窄屏沿用原设计，只显示字符潮汐背景，不重复展示线稿形象。 */
     .heroFigure { display: none; }
+    .heroRail { grid-template-columns: 1fr; margin-block: var(--uiSpace32) 0; }
+    .heroSignal { min-height: 58px; padding-block: var(--uiSpace12); }
+    .scrollCue { display: none; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .heroRail { animation: railReveal 700ms var(--uiEaseOutExpo) 420ms both; }
+    .signalDot { animation: signalBreath 2.8s ease-in-out infinite; }
+    .scrollCue { animation: cueFloat 2.4s ease-in-out infinite; }
   }
 
   @media (max-width: 480px) {
     .heroCta { flex: 1 1 100%; }
   }
+}
+
+@keyframes railReveal {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+@keyframes signalBreath {
+  50% { opacity: 0.45; transform: scale(0.78); }
+}
+
+@keyframes cueFloat {
+  50% { transform: translateY(4px); }
 }

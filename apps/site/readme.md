@@ -18,7 +18,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | `src/index.html`、`src/en/index.html`、`src/404.html`、`src/en/404.html` | 中英文页面。所有文案都在这里和 `src/scripts/scenarios.ts`、`chat.ts`、`downloads.ts` |
 | `src/worker.ts` | 根路径语言分流（Cookie `codaLang` 优先，其次按 `Accept-Language` 将非中文访客 302 到 `/en/`，爬虫保持 `200` 中文页）与下载接口：`GET /api/latest` 返回各平台最新安装包，`GET /download/<平台>` 302 到 `dl.codabot.app` 上的最新安装包 |
 | `src/styles/` | `main.css` 引入 `@coda/tokens`；`tokens.css` 仅保留官网专用展示 token，其余按页面分区。模块预览用原生单选控件切换，浅色与深色截图直接复用 [README 资源](../../docs/assets/readme/) |
-| `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本并把访客的设备排在第一位，`chat.ts` Coda 对话演示，`canvas.ts` Work 画布，`main.ts` 首屏字符潮汐、复制按钮与页面脚本初始化，`motion.ts` 读取动效 token 与减弱动效判断，`notFound.ts` 404 页语言适配 |
+| `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本并把访客的设备排在第一位，`chat.ts` Coda 对话演示，`canvas.ts` Work 画布，`main.ts` 首屏字符潮汐、分区进入动画、复制按钮与页面脚本初始化，`motion.ts` 读取动效 token 与减弱动效判断，`notFound.ts` 404 页语言适配 |
 | `src/vendor/glyphTide.js`、`glyphTide.d.ts` | 首屏字符潮汐，从 `logoMark.svg` 采样字符轮廓并支持指针波纹；WebGL2 不可用时回退为原图，触屏设备沿用移动端布局 |
 | `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`（首屏直接展示 `logoMark.svg`，要求白色剖影 + 黑色线条）。品牌换图时一并替换 |
 | `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/web/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |

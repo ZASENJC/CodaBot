@@ -602,3 +602,47 @@
     .lightPreview { display: none; }
   }
 }
+
+
+/* 页面分区进入视口时的轻量上浮，只改变透明度和位移。 */
+.revealTarget {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity var(--uiDurationSlow) var(--uiEaseOutExpo), transform var(--uiDurationSlow) var(--uiEaseOutExpo);
+  transition-delay: var(--revealDelay, 0ms);
+}
+
+.revealTarget.isVisible {
+  opacity: 1;
+  transform: none;
+}
+
+.modulePanel {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--uiBorderSubtle);
+  box-shadow: var(--uiShadowFloat);
+  transition: background-color var(--uiDurationBase) var(--uiEaseStandard), transform var(--uiDurationBase) var(--uiEaseStandard);
+
+  &::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    content: "";
+    background: linear-gradient(90deg, var(--uiBrandFill), color-mix(in srgb, var(--uiBrandFill) 20%, transparent));
+    opacity: 0.8;
+  }
+
+  &:hover { transform: translateY(-3px); }
+}
+
+.modulePanel .moduleImage {
+  transition: transform var(--uiDurationSlow) var(--uiEaseOutExpo);
+}
+
+.modulePanel:hover .moduleImage { transform: scale(1.012); }
+
+@media (prefers-reduced-motion: reduce) {
+  .revealTarget { opacity: 1; transform: none; transition: none; }
+  .modulePanel, .modulePanel .moduleImage { transition: none; }
+}

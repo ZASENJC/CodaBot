@@ -35,6 +35,29 @@ function initTide(): void {
   });
 }
 
+// 分区进入视口时轻轻上浮，减弱动效时直接显示，避免内容依赖脚本才能看到。
+function initReveal(): void {
+  const targets = document.querySelectorAll<HTMLElement>(".modeSection, #modules, #trust, #download, #faq, #community");
+  if (!targets.length) return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  targets.forEach((target, index) => {
+    target.classList.add("revealTarget");
+    target.style.setProperty("--revealDelay", `${Math.min(index, 5) * 55}ms`);
+  });
+  if (reduced || !("IntersectionObserver" in window)) {
+    targets.forEach(target => target.classList.add("isVisible"));
+    return;
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add("isVisible");
+      observer.unobserve(entry.target);
+    }
+  }, { rootMargin: "0px 0px -12%" });
+  targets.forEach(target => observer.observe(target));
+}
+
 // 复制按钮：成功后按钮文字短暂改成“已复制”，失败时提示手动复制，不吞掉错误。
 function initCopy(): void {
   const feedback = copyFeedback[currentLocale];
@@ -58,6 +81,7 @@ function initCopy(): void {
 
 initLangSwitch();
 initTide();
+initReveal();
 initCopy();
 initDownloads();
 initChat();
