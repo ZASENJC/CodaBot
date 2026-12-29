@@ -218,6 +218,7 @@ export function isPlanTool(tool: AcpToolCall): boolean {
 }
 
 const codaBrowserActions = new Map([
+  ["task", "浏览器任务"],
   ["open", "打开"], ["navigate", "前往网页"], ["snapshot", "查看页面"], ["read", "读取页面"], ["click", "点击"], ["hover", "悬停"],
   ["type", "输入"], ["pressKey", "按键"], ["scroll", "滚动"], ["screenshot", "截图"], ["tabs", "标签页"], ["newTab", "新标签页"],
   ["selectTab", "切换标签页"], ["closeTab", "关闭标签页"], ["close", "关闭"],

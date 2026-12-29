@@ -5,7 +5,7 @@ use crate::scope::{SessionScope, StepAccess};
 use coda_core::modelId::{displayModelId, splitModelId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::borrow::Cow;
+use std::{borrow::Cow, path::Path};
 
 /// 磁盘持久化设置（仅非机密项，存于 `<data>/harness/` 下按供应商分开的文件：`agy` 为 `acpSettings.json`、`dsh` 为
 /// `dshSettings.json`，严禁保存任何凭据）。
@@ -22,9 +22,8 @@ pub struct AcpSettings {
     /// 是否向会话注入 Coda for Work 协作空间工具包（workWorkspaceToolkitDesign §6，默认开启；Work 模块未下载时不注入）。
     #[serde(default = "enabledByDefault")]
     pub workspaceToolkit: bool,
-    /// 是否向会话注入 Coda 受控浏览器工具包（`coda-browser`，仅手动开启，浏览器不可用时不注入）。
-    // 旧字段也会写入默认的 true，不能据此推断主人主动启用过。
-    #[serde(default, rename = "codaBrowserOptIn")]
+    /// 默认提供受控浏览器，首次调用 open 才启动浏览器。兼容两代已保存的选择。
+    #[serde(default = "enabledByDefault", rename = "codaBrowserOptIn", alias = "browserToolkit")]
     pub browserToolkit: bool,
     /// 是否向会话注入当前工程的记忆工具（`coda-memory`，默认开启；记忆功能关闭时不注入）。
     #[serde(default = "enabledByDefault")]
@@ -58,7 +57,7 @@ impl Default for AcpSettings {
             sandbox: false,
             remoteToolkit: true,
             workspaceToolkit: true,
-            browserToolkit: false,
+            browserToolkit: true,
             memoryToolkit: true,
             sessionToolkit: true,
             fullAccess: false,
@@ -66,6 +65,18 @@ impl Default for AcpSettings {
             path: String::new(),
             preset: String::new(),
         }
+    }
+}
+
+impl AcpSettings {
+    /// 首次使用沿用默认值。已有设置读取失败时保守处理，避免覆盖主人关闭浏览器的选择。
+    pub(crate) fn load(path: &Path) -> Self {
+        let saved = match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => None,
+        };
+        saved.unwrap_or_else(|| Self { browserToolkit: false, ..Self::default() })
     }
 }
 

@@ -9,8 +9,10 @@ mod askUser;
 mod biliEyes;
 mod browser;
 mod browserAgent;
-#[cfg(feature = "science")]
-pub(crate) use browser::{BrowserTurnCall, callBrowser};
+#[cfg(feature = "localKernel")]
+pub(crate) use browser::BrowserTurnCall;
+#[cfg(feature = "localKernel")]
+pub(crate) use browserAgent::{BrowserModel, browserGuide, callKernelBrowser};
 mod canvas;
 pub(crate) use canvas::canvasOperations;
 #[cfg(feature = "docsSession")]

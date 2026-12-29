@@ -531,7 +531,7 @@ impl AcpHub {
     ) -> Arc<Self> {
         let prefix = vendor.id().filePrefix();
         let settings = match botFullAccess {
-            Some(fullAccess) => AcpSettings { fullAccess, ..Default::default() },
+            Some(fullAccess) => AcpSettings { fullAccess, browserToolkit: false, ..Default::default() },
             None if vendor.id() == AcpVendorId::Generic => AcpSettings {
                 remoteToolkit: false,
                 workspaceToolkit: false,
@@ -609,6 +609,26 @@ impl AcpHub {
             }
         }));
         *self.injector.lock() = Some(injector);
+    }
+
+    /// 只采纳模型桥确认的路由，原生内核的模型名不能用来选择 Coda 供应商。
+    pub fn browserModel(&self, grantId: &str) -> Option<(String, Option<String>)> {
+        let sessions = self.sessions.lock();
+        let session = sessions.values().find(|s| s.toolkitGrant.as_deref() == Some(grantId))?;
+        let value = session.turnModel()?;
+        let id = crate::codex::mapper::registeredCodaModelId(value, &self.routerOf(session)?)?;
+        match self.vendor.id() {
+            AcpVendorId::Grok | AcpVendorId::Claude => {
+                let ticket = session.conn.as_ref()?.modelTicket.clone()?;
+                Some((id, Some(ticket)))
+            }
+            AcpVendorId::Dsh => {
+                let (route, _) = crate::codex::mapper::decodeModelValue(value)?;
+                let current = session.modelAlias.as_ref()?(&route, &id)?;
+                (current == id).then_some((id, None))
+            }
+            _ => None,
+        }
     }
 
     /// 受控浏览器工具包上报该授权关联的浏览器会话变化（含子代理调用 `coda-browser`）。
@@ -717,7 +737,10 @@ impl AcpHub {
 
     /// 为即将建立或载入的会话签发注入条目；设置关闭或宿主不可用时为空。
     fn injectFor(&self, cwd: &str, scope: SessionScope, tainted: bool) -> (Vec<Value>, Option<String>) {
-        let options = InjectOptions::new(&self.settings.lock(), self.features.sessions, scope, tainted);
+        let mut options = InjectOptions::new(&self.settings.lock(), self.features.sessions, scope, tainted);
+        if self.vendor.id() == AcpVendorId::Agy {
+            options.browserDelegation = Some(super::agy::agyBrowserDelegationAppend);
+        }
         if options.isEmpty() {
             return (Vec::new(), None);
         }
@@ -4887,11 +4910,7 @@ fn mapRpcError(code: &'static str, err: JsonRpcError) -> AcpError {
 }
 
 fn loadSettings(harnessDir: &Path, prefix: &str) -> AcpSettings {
-    let path = harnessDir.join(format!("{prefix}Settings.json"));
-    let Ok(bytes) = std::fs::read(path) else {
-        return AcpSettings::default();
-    };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    AcpSettings::load(&harnessDir.join(format!("{prefix}Settings.json")))
 }
 
 fn saveSettings(harnessDir: &Path, prefix: &str, settings: &AcpSettings) -> Result<(), AcpError> {

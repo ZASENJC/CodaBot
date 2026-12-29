@@ -209,6 +209,15 @@ impl Codex {
         })
     }
 
+    pub(super) fn browserModel(&self, ticket: &str, id: String) -> Option<crate::builtinTools::BrowserModel> {
+        let reg = self.lookup(ticket)?;
+        if reg.grant.cancel.is_cancelled() || !reg.grokModels.values().any(|model| model == &id) {
+            return None;
+        }
+        let account = if id.starts_with("custom:") { None } else { Some(reg.grokAccount.clone()?) };
+        Some(crate::builtinTools::BrowserModel { id, account })
+    }
+
     pub fn issueClaude(&self, id: &str, model: &str) -> Result<zeroize::Zeroizing<String>, String> {
         let regs = self.regs.lock();
         let reg = regs.get(id).filter(|reg| self.kind == Kind::Claude && reg.grokModels.contains_key(model))

@@ -6,9 +6,9 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 
 use crate::{
-    browserProtocol::{
-        browserParameters, browserPrompt, browserToolDescription, normalizeHostResult, parseBrowserArgs,
-    },
+    browserProtocol::{browserPrompt, browserTool},
+    builtinTools::{self, BrowserTurnCall, callKernelBrowser, hostFailure},
+    desktop::DesktopHost,
     executors::browser::{BrowserOwner, NativeBrowserBridge},
     mcpServer::{
         CallContext, SourceFuture, ToolSource,
@@ -16,18 +16,18 @@ use crate::{
     },
     grantToken::{hashToken, newToken, sameHash},
 };
-use coda_contracts::HostBrowserInputAction;
+use coda_contracts::{HostBrowserInput, HostBrowserInputAction, HostFailure};
 use coda_local_kernel::acp::BrowserActivitySink;
-use coda_host::{BrowserBridge, BrowserContext};
+use coda_host::{BoxFuture, BrowserBridge, BrowserContext};
 use parking_lot::Mutex;
 use rmcp::{
     ErrorData,
     model::{
         CallToolResult, ContentBlock, JsonObject, ListResourcesResult, ListToolsResult,
-        ReadResourceResult, Tool,
+        ReadResourceResult,
     },
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
@@ -46,7 +46,14 @@ const serverName: &str = "coda-browser";
 /// 内存态 ACP 授权上限，避免异常重试导致无限增长。空闲时从内核卸下的会话也留着授权，要按打开过的会话数留足。
 const maxGrants: usize = 512;
 
+pub(crate) type BrowserModelLookup = Arc<dyn Fn(&str) -> Option<builtinTools::BrowserModel> + Send + Sync>;
+
 struct BrowserGrant {
+    guide: &'static str,
+    parentGrant: String,
+    sessionModel: BrowserModelLookup,
+    // 同一授权下多步任务与单步调用顺序执行。人工接管仍直接走宿主。
+    actions: tokio::sync::Mutex<()>,
     grantId: String,
     owner: BrowserOwner,
     tokenHash: String,
@@ -68,24 +75,16 @@ impl BrowserGrant {
 }
 
 pub(crate) struct BrowserToolkit {
-    resolveBridge: Box<dyn Fn() -> Option<Arc<NativeBrowserBridge>> + Send + Sync>,
-    enabled: Box<dyn Fn() -> bool + Send + Sync>,
-    gatewayPort: Box<dyn Fn() -> Option<u16> + Send + Sync>,
+    host: Weak<DesktopHost>,
     grants: Mutex<HashMap<String, Arc<BrowserGrant>>>,
     activitySinks: Mutex<Vec<BrowserActivitySink>>,
     me: Weak<BrowserToolkit>,
 }
 
 impl BrowserToolkit {
-    pub(crate) fn new(
-        resolveBridge: impl Fn() -> Option<Arc<NativeBrowserBridge>> + Send + Sync + 'static,
-        enabled: impl Fn() -> bool + Send + Sync + 'static,
-        gatewayPort: impl Fn() -> Option<u16> + Send + Sync + 'static,
-    ) -> Arc<Self> {
+    pub(crate) fn new(host: Weak<DesktopHost>) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
-            resolveBridge: Box::new(resolveBridge),
-            enabled: Box::new(enabled),
-            gatewayPort: Box::new(gatewayPort),
+            host,
             grants: Mutex::new(HashMap::new()),
             activitySinks: Mutex::new(Vec::new()),
             me: me.clone(),
@@ -105,27 +104,42 @@ impl BrowserToolkit {
         }
     }
 
-    /// 新操作检查本机来源、实时开关和执行器。停用后仍要允许撤销旧会话并清理进程。
-    pub(crate) fn isAvailable(&self) -> bool {
-        (self.enabled)() && (self.resolveBridge)().is_some()
+    fn bridge(&self) -> Option<Arc<NativeBrowserBridge>> {
+        self.host.upgrade()?.activeToolkit().ok()?.target.browser()
     }
 
-    /// 为 agy 会话签发 `coda-browser` 注入条目：返回 `(grantId, mcpServers 条目)`；浏览器不可用或入口未就绪时为 `None`。
-    pub(crate) fn issueAcp(&self, cwd: &str) -> Option<(String, Value)> {
+    /// 新操作检查本机来源、实时开关和执行器。停用后仍要允许撤销旧会话并清理进程。
+    pub(crate) fn isAvailable(&self) -> bool {
+        self.host.upgrade().is_some_and(|host| {
+            !host.isMobile() && builtinTools::isEnabled(host.dataDir(), "browser")
+        }) && self.bridge().is_some()
+    }
+
+    /// 为本机内核会话签发 `coda-browser` 注入条目：返回 `(grantId, mcpServers 条目)`；浏览器不可用或入口未就绪时为 `None`。
+    pub(crate) fn issueAcp(
+        &self,
+        cwd: &str,
+        parentGrant: &str,
+        sessionModel: BrowserModelLookup,
+        delegation: Option<&'static str>,
+    ) -> Option<(String, Value)> {
         if !self.isAvailable() {
             return None;
         }
-        let port = (self.gatewayPort)()?;
+        let host = self.host.upgrade()?;
+        let port = host.activeToolkit().ok()?.target.port()?;
         let entry = crate::mcpServer::StdioEntry::currentExe()?;
         let token = newToken(tokenPrefix)?;
         let grantId = format!("brt_{}", uuid::Uuid::new_v4().simple());
-        let workspaceDir = coda_local_kernel::validateCodingDirectory(cwd)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| cwd.to_owned());
+        let workspaceDir = coda_local_kernel::validateCodingDirectory(cwd).ok()?;
         let grant = Arc::new(BrowserGrant {
+            guide: builtinTools::browserGuide(&host, delegation),
+            parentGrant: parentGrant.to_owned(),
+            sessionModel,
+            actions: tokio::sync::Mutex::new(()),
             grantId: grantId.clone(),
             owner: BrowserOwner {
-                workspaceId: Some(workspaceDir),
+                workspaceId: Some(workspaceDir.to_str()?.to_owned()),
                 ownerSessionId: format!("acp-browser:{grantId}"),
             },
             tokenHash: hashToken(&token),
@@ -163,7 +177,7 @@ impl BrowserToolkit {
         };
         grant.revoked.cancel();
         self.emitActivity(grantId, None);
-        if let Some(bridge) = (self.resolveBridge)()
+        if let Some(bridge) = self.bridge()
             && let Ok(handle) = tokio::runtime::Handle::try_current()
         {
             let owner = grant.owner.clone();
@@ -171,6 +185,12 @@ impl BrowserToolkit {
                 bridge.closeOwner(&owner).await;
             });
         }
+    }
+
+    #[cfg(feature = "harness")]
+    pub(crate) fn tool(&self, grantId: &str) -> Option<rmcp::model::Tool> {
+        let guide = self.grants.lock().get(grantId)?.guide;
+        Some(browserTool(guide))
     }
 
     pub(crate) fn grantTainted(&self, grantId: &str) -> bool {
@@ -228,24 +248,8 @@ impl GrantAuthority for BrowserToolkit {
     }
 }
 
-struct CancelOnDrop(CancellationToken);
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
-}
-
 fn errorResult(text: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(text.into())])
-}
-
-pub(crate) fn browserTool() -> Tool {
-    let schema = match browserParameters() {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-    Tool::new("browser", browserToolDescription, Arc::new(schema))
 }
 
 struct BrowserMcpSource {
@@ -253,11 +257,94 @@ struct BrowserMcpSource {
     grant: Arc<BrowserGrant>,
 }
 
+impl BrowserMcpSource {
+    #[cfg(feature = "harness")]
+    async fn review(&self, args: &JsonObject) -> Result<(), HostFailure> {
+        if !self.grant.letter.review("网页", args, &self.grant.revoked).await {
+            return Err(builtinTools::forbidden(crate::kernelToolkit::letter::deniedText));
+        }
+        Ok(())
+    }
+
+    async fn execute(
+        &self,
+        arguments: JsonObject,
+        cancel: &CancellationToken,
+    ) -> Result<coda_contracts::KernelToolResult, HostFailure> {
+        let task = arguments.get("action").and_then(Value::as_str) == Some("task");
+        let model = task.then(|| (self.grant.sessionModel)(&self.grant.parentGrant)).flatten();
+        let _turn = self.grant.actions.lock().await;
+        let host = self.toolkit.host.upgrade().filter(|_| self.toolkit.isAvailable())
+            .ok_or_else(|| builtinTools::forbidden("受控浏览器工具已在设置中禁用或当前不可用"))?;
+        let context = BrowserContext {
+            instanceId: "browser".to_owned(),
+            pluginId: "browser".to_owned(),
+            callId: uuid::Uuid::new_v4().to_string(),
+            workspaceId: self.grant.owner.workspaceId.clone(),
+            ownerSessionId: self.grant.owner.ownerSessionId.clone(),
+            isOwner: true,
+            restricted: false,
+            mobile: false,
+        };
+        #[cfg(feature = "harness")]
+        if task {
+            self.review(&arguments).await?;
+        }
+        let call = BrowserTurnCall {
+            bridge: self,
+            context: &context,
+            turnGuard: None,
+            asker: None,
+            cancel,
+        };
+        let output = callKernelBrowser(&host, model.as_ref(), call, arguments).await?;
+        Ok(crate::approval::redactResult(output.result))
+    }
+}
+
+/// 主调用和控制器的每一步都在授权内执行。只有宿主实际返回的会话能驱动预览。
+impl BrowserBridge for BrowserMcpSource {
+    fn call<'a>(
+        &'a self,
+        context: &'a BrowserContext,
+        input: HostBrowserInput,
+    ) -> BoxFuture<'a, Result<Value, HostFailure>> {
+        Box::pin(async move {
+            #[cfg(feature = "harness")]
+            {
+                let mut args: JsonObject = input.args.iter()
+                    .map(|(key, value)| (key.clone(), value.0.clone())).collect();
+                args.insert("action".into(), json!(input.action));
+                if let Some(id) = &input.session {
+                    args.insert("browserSessionId".into(), json!(id));
+                }
+                self.review(&args).await?;
+            }
+            if self.grant.revoked.is_cancelled() || !self.toolkit.isAvailable() {
+                return Err(builtinTools::forbidden("受控浏览器授权已结束或工具已停用"));
+            }
+            let bridge = self.toolkit.bridge()
+                .ok_or_else(|| hostFailure(503, "SERVICE_UNAVAILABLE", "本机受控浏览器尚未就绪"))?;
+            if input.action != HostBrowserInputAction::Close {
+                self.grant.markTainted();
+            }
+            let raw = bridge.call(context, input).await?;
+            if self.grant.revoked.is_cancelled() {
+                return Err(builtinTools::cancelledFailure());
+            }
+            if extractRawBrowserStatus(&raw).as_deref() == Some("closed") {
+                self.toolkit.emitActivity(&self.grant.grantId, None);
+            } else if let Some(id) = extractRawBrowserSessionId(&raw) {
+                self.toolkit.emitActivity(&self.grant.grantId, Some(id));
+            }
+            Ok(raw)
+        })
+    }
+}
+
 impl ToolSource for BrowserMcpSource {
     fn instructions(&self) -> Option<String> {
-        Some(format!(
-            "{browserPrompt}\n\nFor multi-step web browsing or page interaction in Antigravity: if you are the main agent, prefer delegating the browser task via `invoke_subagent` with `TypeName: \"self\"`, `Role: \"Browser Operator\"`, and `Model: \"flash\"` (runs on `gemini-4-hydrogen`) so the main conversation stays fast and concise; if you are already running as that browser subagent, call `browser` directly and do not invoke another subagent."
-        ))
+        Some(format!("{}\n\n{browserPrompt}", self.grant.guide))
     }
 
     fn listTools(&self, _context: CallContext) -> SourceFuture<'_, ListToolsResult> {
@@ -266,7 +353,7 @@ impl ToolSource for BrowserMcpSource {
                 return Ok(ListToolsResult::default());
             }
             Ok(ListToolsResult {
-                tools: vec![browserTool()],
+                tools: vec![browserTool(self.grant.guide)],
                 ..Default::default()
             })
         })
@@ -285,82 +372,25 @@ impl ToolSource for BrowserMcpSource {
                     None,
                 ));
             }
-            if !self.toolkit.isAvailable() {
-                return Ok(errorResult("受控浏览器工具已在设置中禁用或当前不可用"));
-            }
-            let Some(bridge) = (self.toolkit.resolveBridge)() else {
-                return Ok(errorResult("本机受控浏览器尚未就绪"));
-            };
-            #[cfg(feature = "harness")]
-            if !self.grant.letter.review("网页", &arguments, &self.grant.revoked).await {
-                return Ok(errorResult(crate::kernelToolkit::letter::deniedText));
-            }
-            let input = match parseBrowserArgs(arguments) {
-                Ok(parsed) => parsed,
-                Err(failure) => {
-                    return Ok(errorResult(format!(
-                        "{} ({})",
-                        failure.message,
-                        failure.code.as_str()
-                    )));
-                }
-            };
-            // B1 网页内容即污点：除纯关闭会话外，调用浏览器后即标记该 ACP 会话污点。
-            if input.action != HostBrowserInputAction::Close {
-                self.grant.markTainted();
-            }
             let cancel = self.grant.revoked.child_token();
-            let _cancelOnDrop = CancelOnDrop(cancel.clone());
-            let browserCtx = BrowserContext {
-                instanceId: "browser".to_owned(),
-                pluginId: "browser".to_owned(),
-                callId: uuid::Uuid::new_v4().to_string(),
-                workspaceId: self.grant.owner.workspaceId.clone(),
-                ownerSessionId: self.grant.owner.ownerSessionId.clone(),
-                isOwner: true,
-                restricted: false,
-                mobile: false,
-            };
-            let requestedSession = input.session.as_ref().map(|id| id.as_str().to_owned());
-            let action = input.action;
-            let raw = tokio::select! {
+            let _guard = cancel.clone().drop_guard();
+            let result = tokio::select! {
                 biased;
-                _ = cancel.cancelled() => {
-                    return Ok(errorResult("浏览器操作已取消 (CANCELLED)"));
-                }
-                _ = context.ended.cancelled() => {
-                    return Ok(errorResult("浏览器操作已取消 (CANCELLED)"));
-                }
-                res = bridge.call(&browserCtx, input) => res,
+                _ = cancel.cancelled() => return Ok(errorResult("浏览器操作已取消 (CANCELLED)")),
+                _ = context.ended.cancelled() => return Ok(errorResult("浏览器会话已结束 (CANCELLED)")),
+                result = tokio::time::timeout(
+                    crate::browserProtocol::browserTimeout,
+                    self.execute(arguments, &cancel),
+                ) => result,
             };
-            let raw = match raw {
-                Ok(value) => value,
-                Err(failure) => {
-                    return Ok(errorResult(format!(
-                        "{} ({})",
-                        failure.message,
-                        failure.code.as_str()
-                    )));
-                }
+            let output = match result {
+                Ok(Ok(result)) => result,
+                Ok(Err(failure)) => return Ok(errorResult(format!(
+                    "{} ({})", failure.message, failure.code.as_str()
+                ))),
+                Err(_) => return Ok(errorResult("浏览器操作超时，请先核实页面状态 (TIMEOUT)")),
             };
-            if action == HostBrowserInputAction::Close
-                || extractRawBrowserStatus(&raw).as_deref() == Some("closed")
-            {
-                self.toolkit.emitActivity(&self.grant.grantId, None);
-            } else if let Some(sid) = extractRawBrowserSessionId(&raw).or(requestedSession) {
-                self.toolkit.emitActivity(&self.grant.grantId, Some(sid));
-            }
-            let output = match normalizeHostResult(raw) {
-                Ok(output) => output,
-                Err(failure) => {
-                    return Ok(errorResult(format!(
-                        "{} ({})",
-                        failure.message,
-                        failure.code.as_str()
-                    )));
-                }
-            };
-            let value = serde_json::to_value(crate::approval::redactResult(output))
+            let value = serde_json::to_value(output)
                 .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
             Ok(crate::mcpServer::toMcpCallToolResult(value))
         })

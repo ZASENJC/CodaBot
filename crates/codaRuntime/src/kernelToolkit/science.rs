@@ -6,7 +6,7 @@ use super::{
     memory::memoryTool,
 };
 use crate::{
-    browserProtocol::{browserParameters, browserPrompt, browserToolDescription},
+    browserProtocol::{browserPrompt, browserTool},
     desktop::DesktopHost,
     mcpServer::{
         CallContext, SourceFuture, ToolSource,
@@ -66,6 +66,7 @@ impl Service {
 struct Session {
     owner: Uuid,
     service: Service,
+    delegation: &'static str,
 }
 
 /// 登记序号与本轮工具：序号用来分辨是不是同一轮，旧回合收尾时不会误删新回合。
@@ -97,12 +98,18 @@ impl ScienceToolkit {
     }
 
     /// 返回本会话三个服务的授权 ID 与注入条目。论文工具签发不了时整组不注入。
-    pub(super) fn issue(&self, owner: Uuid) -> Option<(Vec<String>, Vec<Value>)> {
+    pub(super) fn issue(
+        &self,
+        owner: Uuid,
+        native: Option<&'static str>,
+    ) -> Option<(Vec<String>, Vec<Value>)> {
+        let host = self.host.upgrade()?;
+        let delegation = crate::builtinTools::browserGuide(&host, native);
         let port = (self.port)()?;
         let mut ids = Vec::new();
         let mut entries = Vec::new();
         for service in [Service::Science, Service::Memory, Service::Browser] {
-            let Some((id, entry)) = self.grants.issue(service.name(), port, Session { owner, service }) else {
+            let Some((id, entry)) = self.grants.issue(service.name(), port, Session { owner, service, delegation }) else {
                 ids.iter().for_each(|id: &String| self.grants.revoke(id));
                 return None;
             };
@@ -137,8 +144,8 @@ impl ScienceToolkit {
         self.turns.lock().get(&owner).map(|(_, tools)| tools.clone())
     }
 
-    fn tools(&self, service: Service) -> Vec<Tool> {
-        match service {
+    fn tools(&self, scope: &Session) -> Vec<Tool> {
+        match scope.service {
             Service::Science => scienceTools(),
             Service::Memory => self
                 .host
@@ -148,12 +155,7 @@ impl ScienceToolkit {
                 .and_then(|_| memoryTool(&MemoryContext::forScienceWorkspace("", Path::new(""))))
                 .into_iter()
                 .collect(),
-            Service::Browser if (self.browser)() => {
-                let Value::Object(schema) = browserParameters() else {
-                    return Vec::new();
-                };
-                vec![Tool::new("browser", browserToolDescription, Arc::new(schema))]
-            }
+            Service::Browser if (self.browser)() => vec![browserTool(scope.delegation)],
             Service::Browser => Vec::new(),
         }
     }
@@ -223,14 +225,14 @@ impl ToolSource for ScienceSource {
         match self.grant.scope.service {
             Service::Science => Some(guide.to_owned()),
             Service::Memory => None,
-            Service::Browser => Some(format!("{browserGuide}\n\n{browserPrompt}")),
+            Service::Browser => Some(format!("{browserGuide}\n\n{}\n\n{browserPrompt}", self.grant.scope.delegation)),
         }
     }
 
     fn listTools(&self, _: CallContext) -> SourceFuture<'_, ListToolsResult> {
         Box::pin(async move {
             Ok(ListToolsResult {
-                tools: self.toolkit.tools(self.grant.scope.service),
+                tools: self.toolkit.tools(&self.grant.scope),
                 ..Default::default()
             })
         })
@@ -238,8 +240,8 @@ impl ToolSource for ScienceSource {
 
     fn callTool(&self, name: String, arguments: JsonObject, context: CallContext) -> SourceFuture<'_, CallToolResult> {
         Box::pin(async move {
-            let Session { owner, service } = self.grant.scope;
-            if !self.toolkit.tools(service).iter().any(|tool| tool.name == name) {
+            let Session { owner, .. } = self.grant.scope;
+            if !self.toolkit.tools(&self.grant.scope).iter().any(|tool| tool.name == name) {
                 return Err(ErrorData::invalid_params(
                     format!("工具不存在或不在本次授权内：{name}"),
                     None,

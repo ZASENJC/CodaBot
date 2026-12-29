@@ -20,6 +20,9 @@ pub(super) struct Toolbox {
     pub local: bool,
     pub memory: Option<ScienceWorkspaceMemory>,
     pub browser: Option<Arc<dyn BrowserBridge>>,
+    pub desktop: Arc<crate::desktop::DesktopHost>,
+    pub browserModel: Option<crate::builtinTools::BrowserModel>,
+    pub browserActions: tokio::sync::Mutex<()>,
     pub asker: Option<Arc<dyn Asker>>,
     pub approval: TurnApproval,
     pub records: mpsc::UnboundedSender<Record>,
@@ -57,7 +60,31 @@ fn toolResultText(result: &KernelToolResult) -> String {
         .join("\n")
 }
 
+/// 排队和等待主人授权期间都可能停用浏览器，每个实际动作之前重新核对。
+impl BrowserBridge for Toolbox {
+    fn call<'a>(
+        &'a self,
+        context: &'a BrowserContext,
+        input: coda_contracts::HostBrowserInput,
+    ) -> coda_host::BoxFuture<'a, Result<Value, coda_contracts::HostFailure>> {
+        Box::pin(async move {
+            let bridge = self.activeBrowser()?;
+            bridge.call(context, input).await
+        })
+    }
+}
+
 impl Toolbox {
+    fn activeBrowser(&self) -> Result<&dyn BrowserBridge, coda_contracts::HostFailure> {
+        if self.cancel.is_cancelled() {
+            return Err(crate::builtinTools::cancelledFailure());
+        }
+        self.browser.as_deref().filter(|_| {
+            self.local && !self.desktop.isMobile()
+                && crate::builtinTools::isEnabled(self.desktop.dataDir(), "browser")
+        }).ok_or_else(|| crate::builtinTools::forbidden("受控浏览器当前不可用"))
+    }
+
     async fn memory(&self, approved: &ApprovedCall) -> anyhow::Result<KernelToolResult> {
         let Some((store, context, _)) = &self.memory else {
             return textToolResult(Err("当前论文工作区记忆未启用".into()));
@@ -89,9 +116,10 @@ impl Toolbox {
         approved: &ApprovedCall,
         cancel: &CancellationToken,
     ) -> anyhow::Result<KernelToolResult> {
-        let Some(bridge) = &self.browser else {
-            return textToolResult(Err("受控浏览器当前不可用".to_owned()));
-        };
+        let _action = self.browserActions.lock().await;
+        if let Err(failure) = self.activeBrowser() {
+            return hostFailureToResult(&failure);
+        }
         // 与 Coda 按工作区、会话隔离。停止或断页时优先取消进行中的操作。
         let context = BrowserContext {
             instanceId: "browser".to_owned(),
@@ -105,9 +133,11 @@ impl Toolbox {
         };
         let guard = approved.turnGuard();
         let args = approved.params().as_object().cloned().unwrap_or_default();
-        let pending = callBrowser(
+        let pending = callKernelBrowser(
+            &self.desktop,
+            self.browserModel.as_ref(),
             BrowserTurnCall {
-                bridge: bridge.as_ref(),
+                bridge: self,
                 context: &context,
                 turnGuard: Some(&guard),
                 asker: self.asker.as_ref(),
@@ -118,9 +148,10 @@ impl Toolbox {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => textToolResult(Err("浏览器操作已取消".to_owned())),
-            res = pending => match res {
-                Ok(output) => Ok(output.result),
-                Err(failure) => hostFailureToResult(&failure),
+            res = tokio::time::timeout(crate::browserProtocol::browserTimeout, pending) => match res {
+                Ok(Ok(output)) => Ok(output.result),
+                Ok(Err(failure)) => hostFailureToResult(&failure),
+                Err(_) => textToolResult(Err("浏览器操作超时，请先核实页面状态 (TIMEOUT)".to_owned())),
             },
         }
     }

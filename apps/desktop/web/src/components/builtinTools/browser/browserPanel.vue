@@ -317,7 +317,8 @@ const directoryBasename = computed(() => {
 
 // 首次调用 `open` 尚未返回 `browserSessionId`（或上游包装结果未携带 ID）时，从当前运行会话里匹配同工作区/同来源会话。
 const inferredLiveSession = computed(() => {
-  if (props.live === false || toolSession.value?.browserSessionId) return undefined;
+  // Harness 的多个内核可能同时打开同一目录，等待本会话的活动回执，不能借用其他线程的画面。
+  if (hasSidebarHost.value || props.live === false || toolSession.value?.browserSessionId) return undefined;
   const running = browserSessions.value.filter(item => item.status === "running");
   if (!running.length) return undefined;
   if (directoryBasename.value) {
@@ -332,7 +333,7 @@ const inferredLiveSession = computed(() => {
       .sort((a, b) => b.updatedAt - a.updatedAt);
     if (matched.length === 1) return matched[0];
   }
-  if (running.length === 1 && (latestTool.value?.status === "running" || hasSidebarHost.value)) {
+  if (running.length === 1 && latestTool.value?.status === "running") {
     return running[0];
   }
   return undefined;
@@ -493,6 +494,7 @@ const showSensitivePrompt = computed(() => (
 const displayError = computed(() => inputError.value || (showSensitivePrompt.value ? "" : toolError.value));
 
 const runningActionLabels: Record<string, string> = {
+  task: "正在执行浏览器任务",
   open: "正在打开网页",
   navigate: "正在访问网页",
   snapshot: "正在读取页面结构",
@@ -511,6 +513,7 @@ const runningActionLabels: Record<string, string> = {
 };
 
 const doneActionLabels: Record<string, string> = {
+  task: "浏览器任务",
   open: "已打开网页",
   navigate: "已访问网页",
   snapshot: "已读取页面",
@@ -621,6 +624,9 @@ watch(
           break;
         }
       }
+    }
+    if (!next && tool.status === "running" && tool.args?.action === "task" && props.fallbackSessionId) {
+      next = { browserSessionId: props.fallbackSessionId };
     }
     if (!next && (current[0] !== previous?.[0] || !toolSession.value)) {
       for (let index = props.tools.length - 2; index >= 0; index--) {

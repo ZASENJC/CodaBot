@@ -435,7 +435,7 @@
                       </dropdownItem>
                       <dropdownItem v-if="!isGeneric" command="browserToolkit" :icon="IconBrowser">
                         <span class="harnessPlusItemLabel">Coda 浏览器工具包</span>
-                        <span class="harnessPlusShortcut acpToolkitState">{{ status?.browserToolkit ? "开" : "关" }}</span>
+                        <span class="harnessPlusShortcut acpToolkitState">{{ browserToolkitEnabled ? "自动" : "关" }}</span>
                       </dropdownItem>
                       <dropdownItem v-if="!isGeneric" command="memoryToolkit" :icon="IconBrain">
                         <span class="harnessPlusItemLabel">工程记忆</span>
@@ -1054,6 +1054,7 @@ async function saveEditedDraftImage(payload: { blob: Blob; mimeType: string }) {
 }
 
 const status = computed(() => props.store.status.value);
+const browserToolkitEnabled = computed(() => status.value?.browserToolkit ?? true);
 const session = computed(() => props.store.activeSession.value);
 const stepAsks = useStepAsks();
 // 供应商的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
@@ -2050,7 +2051,7 @@ function toggleSessionToolkit() {
 // 受控浏览器工具包注入（`coda-browser`）：只影响之后新建或载入的会话；调用后自动触发会话污点护栏，
 // 会话内嵌小窗展示实时画面、点击可在右侧边栏打开「浏览器」栏。
 function toggleBrowserToolkit() {
-  return props.store.saveSettings({ browserToolkit: !status.value?.browserToolkit });
+  return props.store.saveSettings({ browserToolkit: !browserToolkitEnabled.value });
 }
 
 // Coda for Work 协作空间工具包注入（workWorkspaceToolkitDesign §6）：同样只影响之后新建或载入的会话；

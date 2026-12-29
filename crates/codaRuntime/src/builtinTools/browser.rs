@@ -59,6 +59,7 @@ const browserReadme: &str = r#"# 网页浏览器（`browser`）
 ## 运行环境与边界
 
 - 仅在桌面后端运行，调用宿主 `NativeBrowserBridge`；需本机安装 Chrome 或 Edge。
+- Harness 专用内核会话默认按需使用 `coda-browser`，首次打开网页时启动浏览器。可在「+」菜单关闭，之后新建或重新载入的会话生效。使用原生账号且没有指定浏览器执行模型时，由内核提供子代理或直接使用单步动作。
 - 每个对话使用独立临时浏览器配置目录，不读取个人浏览器的登录资料；在操作执行期间停止对话会关闭当前浏览器会话，应用退出时清理启动的浏览器进程。
 - **回合污点与外传闸门（B1）**：
   - 网页内容即污点：调用 `browser` 读取网页后本回合带污点，随后的本机高风险操作（如 `bash`、写文件）须主人逐次确认；浏览器自身动作（不含未来 `upload`）在污点回合内不重复弹卡，由外传闸门兜底。
@@ -73,6 +74,7 @@ const browserReadme: &str = r#"# 网页浏览器（`browser`）
 "#;
 
 /// 一次受控浏览器工具调用的宿主输入；Coda 对话回合与 Science 研讨会话各自装配，执行走同一份 `callBrowser`。
+#[derive(Clone, Copy)]
 pub(crate) struct BrowserTurnCall<'a> {
     pub bridge: &'a dyn BrowserBridge,
     /// 浏览器归属与调用身份；`callId` 同时是外传确认卡所挂的工具调用 ID。
@@ -207,7 +209,7 @@ impl BuiltinToolPlugin for BrowserPlugin {
                 "title": "浏览器执行模型",
                 "value": browserAgent::defaultControlModel,
                 "props": { "placeholder": "auto（默认优先 gemini-4-hydrogen）/ inherit / 指定模型 ID" },
-                "info": "多步浏览任务默认由 gemini-4-hydrogen 独立执行，既提速又不破坏主对话前缀缓存；填 inherit 则始终沿用当前对话模型。"
+                "info": "auto 在当前 Coda 模型来源内优先选轻量模型，inherit 沿用当前 Coda 模型。Codex 原生账号可用自己的子代理。填写具体模型 ID 后，浏览器任务和网页内容会交给指定模型处理。"
             }),
         ]
     }
@@ -269,7 +271,7 @@ impl BuiltinToolPlugin for BrowserPlugin {
         let descriptor: ToolDescriptor = serde_json::from_value(json!({
             "name": "browser",
             "description": browserPluginToolDescription,
-            "parameters": browserPluginParameters(browserAgent::maxAllowedSteps)
+            "parameters": browserPluginParameters()
         }))
         .expect("static browser descriptor");
         vec![BuiltinToolSpec {
@@ -282,7 +284,7 @@ impl BuiltinToolPlugin for BrowserPlugin {
 
     fn executionTimeout(&self, _toolName: &str) -> Duration {
         // 为外传闸门主人授权卡与多步浏览器委派任务预留充足时间；底层单步动作仍受执行器超时约束。
-        Duration::from_secs(600)
+        crate::browserProtocol::browserTimeout
     }
 
     fn execute<'a>(
@@ -306,20 +308,8 @@ impl BuiltinToolPlugin for BrowserPlugin {
                 mobile: ctx.trusted.mobile,
             };
             if args.get("action").and_then(Value::as_str) == Some("task") {
-                let request = parseBrowserTask(
-                    &args,
-                    browserAgent::defaultMaxSteps,
-                    browserAgent::maxAllowedSteps,
-                )?;
-                return browserAgent::runBrowserTask(
-                    &ctx,
-                    &browserCtx,
-                    &request.task,
-                    request.initialUrl.as_deref(),
-                    request.initialSessionId.as_deref(),
-                    request.maxSteps,
-                )
-                .await;
+                let request = parseBrowserTask(&args)?;
+                return browserAgent::runBrowserTask(&ctx, &browserCtx, request).await;
             }
             let asker = exfilCard::pageAsker(&ctx);
             callBrowser(

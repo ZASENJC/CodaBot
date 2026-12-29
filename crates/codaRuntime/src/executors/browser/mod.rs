@@ -389,6 +389,15 @@ impl NativeBrowserBridge {
             })
     }
 
+    #[cfg(feature = "localKernel")]
+    pub(crate) async fn requireSession(
+        &self,
+        owner: &BrowserOwner,
+        id: &str,
+    ) -> Result<(), HostFailure> {
+        self.existing(owner, id).await.map(drop)
+    }
+
     /// 按 `browserSessionId` 查找仍在运行的会话归属（供工作区 HTTP 路由校验后构造 `BrowserViewer`）。
     pub async fn ownerOf(&self, browserSessionId: &str) -> Option<BrowserOwner> {
         let pairs: Vec<(BrowserOwner, Slot)> = self

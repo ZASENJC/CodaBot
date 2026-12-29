@@ -691,6 +691,20 @@ impl ModelBridge {
         })
     }
 
+    pub(crate) fn browserModel(
+        &self,
+        vendor: coda_local_kernel::acp::AcpVendorId,
+        ticket: &str,
+        id: String,
+    ) -> Option<crate::builtinTools::BrowserModel> {
+        use coda_local_kernel::acp::AcpVendorId;
+        match vendor {
+            AcpVendorId::Claude => self.claude.browserModel(ticket, id),
+            AcpVendorId::Grok => self.grok.browserModel(ticket, id),
+            _ => None,
+        }
+    }
+
     fn entrances(&self) -> Vec<Arc<dyn Entrance>> {
         vec![self.dsh.clone(), self.codex.clone(), self.grok.clone(), self.claude.clone()]
     }

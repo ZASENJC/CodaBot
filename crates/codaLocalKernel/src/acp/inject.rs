@@ -33,6 +33,8 @@ pub struct InjectOptions {
     pub remoteToolkit: bool,
     pub workspaceToolkit: bool,
     pub browserToolkit: bool,
+    /// 随内核模型通道选择的静态委派指引，只给本次注入的浏览器工具。
+    pub browserDelegation: Option<&'static str>,
     pub memoryToolkit: bool,
     pub sessionToolkit: bool,
     /// 内核能接受的工具说明总量（字节），空为不限制。
@@ -52,6 +54,7 @@ impl InjectOptions {
             workspaceToolkit: harness && settings.workspaceToolkit,
             // 论文工具包自带浏览器与工作区记忆。再加一份会重名，`dsh` 因此拒绝建会话。
             browserToolkit: harness && settings.browserToolkit,
+            browserDelegation: None,
             memoryToolkit: harness && settings.memoryToolkit,
             // 子会话由主会话指挥，自己不再指挥别人。
             sessionToolkit: harness && scope.step.is_none() && settings.sessionToolkit,

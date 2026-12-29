@@ -191,7 +191,7 @@ export type AcpStatusResponse = {
   remoteToolkit: boolean;
   /** 新建与载入的会话是否注入 Coda for Work 协作空间工具包（workWorkspaceToolkitDesign §6，默认开启）。 */
   workspaceToolkit: boolean;
-  /** 新建与载入的会话是否注入 Coda 受控浏览器工具包（`coda-browser`，默认关闭）。 */
+  /** 新建与载入的会话是否注入 Coda 受控浏览器工具包（`coda-browser`，默认自动按需使用）。 */
   browserToolkit?: boolean;
   /** 新建与载入的会话是否注入当前工程的记忆（`coda-memory`，默认开启）。 */
   memoryToolkit?: boolean;

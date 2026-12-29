@@ -1,7 +1,6 @@
-//! 内置受控浏览器子控制器（默认优先 `gemini-4-hydrogen`）：
-//! 供 `BrowserPlugin` 的 `action: "task"` 使用，把多步网页导航、快照读取与点击交互封装在独立轻模型子循环内，
-//! 既不打断主对话模型的前缀缓存、避免大段 DOM 快照污染主上下文，又完整复用父回合的 `BrowserContext`、
-//! `TurnGuard`（外传闸门 B-D3）与主人提问通道，并经 `emitUpdate` 实时同步画面给 `browserPanel.vue`。
+//! 内置工具与受控浏览器 MCP 共用的子控制器（默认优先 `gemini-4-hydrogen`）：
+//! 把多步网页导航、快照读取与点击交互封装在独立轻模型子循环内，
+//! 内置工具和研讨回合沿用父回合护栏，Harness 通过授权浏览器桥逐步审查并联动实时画面。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 use super::{
@@ -10,12 +9,12 @@ use super::{
     exfilCard, hostFailure,
 };
 use crate::{
-    approval::{Asker, TurnGuard},
+    browserProtocol::BrowserTask,
     driver::toolResult,
     model::BoundModel,
 };
 use coda_contracts::{HostFailure, KernelContent, RunOptionsThinkingLevel};
-use coda_host::{BrowserBridge, BrowserContext};
+use coda_host::BrowserContext;
 use coda_kernel::embedded::{
     Block, CancellationToken, Content, Message, ModelDelta, ModelRequest, ModelSettings,
     ModelTransport, RequestPurpose, ToolDefinition, ToolResult,
@@ -25,8 +24,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub(crate) const defaultControlModel: &str = "auto";
-pub(crate) const defaultMaxSteps: usize = 16;
-pub(crate) const maxAllowedSteps: usize = 30;
 const defaultPreferredModelId: &str = "gemini-4-hydrogen";
 const maxToolTextChars: usize = 48_000;
 
@@ -140,16 +137,8 @@ impl TrackedBrowserSession {
 }
 
 fn normalizedModelTail(modelId: &str) -> String {
-    let trimmed = modelId.trim().to_ascii_lowercase();
-    let withoutCustom = trimmed
-        .strip_prefix("custom:")
-        .and_then(|rest| rest.split_once(':').map(|(_, id)| id))
-        .unwrap_or(&trimmed);
-    withoutCustom
-        .rsplit('/')
-        .next()
-        .unwrap_or(withoutCustom)
-        .to_owned()
+    let (name, _) = coda_core::modelId::splitModelId(modelId.trim());
+    name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase()
 }
 
 fn customProviderOf(modelId: &str) -> Option<&str> {
@@ -194,6 +183,12 @@ fn candidateTier(modelId: &str) -> Option<u8> {
     }
 }
 
+fn inheritsModel(mode: &str) -> bool {
+    mode.eq_ignore_ascii_case("inherit")
+        || mode.eq_ignore_ascii_case("off")
+        || mode.eq_ignore_ascii_case("none")
+}
+
 /// 根据 `controlModel` 配置、当前会话模型与可用目录生成按优先级排序的浏览器执行模型候选列表。
 /// 返回空列表表示沿用当前会话模型（例如已处于 `gemini-4-hydrogen` 或显式配置 `inherit`）。
 pub(crate) fn pickBrowserControlCandidates(
@@ -203,10 +198,7 @@ pub(crate) fn pickBrowserControlCandidates(
     catalogModels: &[Value],
 ) -> Vec<String> {
     let mode = configuredModel.trim();
-    if mode.eq_ignore_ascii_case("inherit")
-        || mode.eq_ignore_ascii_case("off")
-        || mode.eq_ignore_ascii_case("none")
-    {
+    if inheritsModel(mode) {
         return Vec::new();
     }
     if !mode.is_empty() && !mode.eq_ignore_ascii_case("auto") {
@@ -282,9 +274,8 @@ async fn resolveControllerModel(
     cancel: &CancellationToken,
 ) -> Arc<BoundModel> {
     let mode = configuredModel.trim();
-    if mode.eq_ignore_ascii_case("inherit")
-        || mode.eq_ignore_ascii_case("off")
-        || mode.eq_ignore_ascii_case("none")
+    if inheritsModel(mode)
+        || (mode.eq_ignore_ascii_case(defaultControlModel) && isHydrogenModelId(&baseModel.description().modelId))
     {
         return baseModel.clone();
     }
@@ -484,6 +475,24 @@ fn buildInitialUserMessage(
     lines.join("\n\n")
 }
 
+#[derive(Clone, Copy)]
+enum BrowserTaskTarget<'a> {
+    Builtin(&'a (dyn Fn(Value) + Send + Sync)),
+    #[cfg(feature = "localKernel")]
+    Mcp,
+}
+
+impl BrowserTaskTarget<'_> {
+    fn progress(self, tracked: &TrackedBrowserSession, model: &str) {
+        match self {
+            Self::Builtin(emit) => emit(tracked.toDetails(model)),
+            // MCP 预览直接订阅已授权浏览器的活动。
+            #[cfg(feature = "localKernel")]
+            Self::Mcp => {}
+        }
+    }
+}
+
 struct SubLoopConfig<'a> {
     transport: &'a dyn ModelTransport,
     selectedModel: coda_kernel::embedded::Model,
@@ -492,12 +501,8 @@ struct SubLoopConfig<'a> {
     contextWindow: usize,
     maxOutputTokens: usize,
     thinkingLevel: Option<String>,
-    bridge: &'a dyn BrowserBridge,
-    browserCtx: &'a BrowserContext,
-    turnGuard: Option<&'a TurnGuard>,
-    asker: Option<&'a Arc<dyn Asker>>,
-    onProgress: Option<&'a (dyn Fn(Value) + Send + Sync)>,
-    cancel: &'a CancellationToken,
+    browser: BrowserTurnCall<'a>,
+    target: BrowserTaskTarget<'a>,
 }
 
 async fn runSubLoop(
@@ -538,7 +543,7 @@ async fn runSubLoop(
 
     // 另限模型轮数，避免只调用未知工具时空转。
     'rounds: for _ in 0..maxSteps {
-        if cfg.cancel.is_cancelled() {
+        if cfg.browser.cancel.is_cancelled() {
             return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
         }
         trimObservations(&mut request.messages, latestSnapshot, cfg.contextWindow);
@@ -548,11 +553,11 @@ async fn runSubLoop(
 
         let reply = cfg
             .transport
-            .complete(&request, &noopEmit, cfg.cancel.clone())
+            .complete(&request, &noopEmit, cfg.browser.cancel.clone())
             .await
             .map_err(|e| {
                 let msg = e.to_string();
-                if cfg.cancel.is_cancelled() || msg.contains("CANCELLED") || msg.contains("已取消") {
+                if cfg.browser.cancel.is_cancelled() || msg.contains("CANCELLED") || msg.contains("已取消") {
                     hostFailure(499, "CANCELLED", "浏览器操作已取消")
                 } else {
                     hostFailure(502, "UPSTREAM_ERROR", format!("浏览器控制模型调用失败：{msg}"))
@@ -579,7 +584,7 @@ async fn runSubLoop(
         });
 
         for call in calls {
-            if cfg.cancel.is_cancelled() {
+            if cfg.browser.cancel.is_cancelled() {
                 return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
             }
             if call.name != "browser" {
@@ -614,25 +619,12 @@ async fn runSubLoop(
             tracked.lastAction = Some(actionName);
             tracked.stepsAttempted += 1;
 
-            match callBrowser(
-                BrowserTurnCall {
-                    bridge: cfg.bridge,
-                    context: cfg.browserCtx,
-                    turnGuard: cfg.turnGuard,
-                    asker: cfg.asker,
-                    cancel: cfg.cancel,
-                },
-                args,
-            )
-            .await
-            {
+            match callBrowser(cfg.browser, args).await {
                 Ok(output) => {
                     lastFailure = None;
                     tracked.stepsExecuted += 1;
                     tracked.absorb(&output.result.details.0);
-                    if let Some(cb) = cfg.onProgress {
-                        cb(tracked.toDetails(&cfg.modelId));
-                    }
+                    cfg.target.progress(&tracked, &cfg.modelId);
                     let embeddedContent =
                         kernelContentToEmbedded(&output.result.content, cfg.vision);
                     if tracked.lastAction.as_deref() == Some("snapshot") {
@@ -667,9 +659,7 @@ async fn runSubLoop(
                         ));
                     }
                     if handoffNotice.is_some() {
-                        if let Some(cb) = cfg.onProgress {
-                            cb(tracked.toDetails(&cfg.modelId));
-                        }
+                        cfg.target.progress(&tracked, &cfg.modelId);
                         break 'rounds;
                     }
                     let reason = format!("{} ({})", failure.message, code);
@@ -720,20 +710,32 @@ async fn runSubLoop(
         message.push_str("\n请先核实当前页面状态再继续，避免重复执行已生效的操作。");
         (status, message, true)
     };
-    if let Some(id) = &tracked.browserSessionId {
-        summaryText.push_str(&format!("\nbrowserSessionId: {id}"));
-    }
-    if let Some(url) = &tracked.url {
-        summaryText.push_str(&format!("\nurl: {url}"));
-    }
-    if taskStatus != "answered"
-        && let Some(title) = &tracked.title
-    {
-        summaryText.push_str(&format!("\ntitle: {title}"));
-    }
-
     let mut details = tracked.toDetails(&cfg.modelId);
     details["taskStatus"] = json!(taskStatus);
+    match cfg.target {
+        BrowserTaskTarget::Builtin(_) => {
+            if let Some(id) = &tracked.browserSessionId {
+                summaryText.push_str(&format!("\nbrowserSessionId: {id}"));
+            }
+            if let Some(url) = &tracked.url {
+                summaryText.push_str(&format!("\nurl: {url}"));
+            }
+            if taskStatus != "answered" && let Some(title) = &tracked.title {
+                summaryText.push_str(&format!("\ntitle: {title}"));
+            }
+        }
+        #[cfg(feature = "localKernel")]
+        BrowserTaskTarget::Mcp => {
+            // MCP 只发 content。将会话状态放在摘要之前，前端可直接复用单步结果的解析和回放。
+            let mut body = details.clone();
+            if let Some(fields) = body.as_object_mut() {
+                fields.remove("controlModel");
+            }
+            let field = if isError { "error" } else { "summary" };
+            body[field] = Value::String(summaryText);
+            summaryText = body.to_string();
+        }
+    }
     let result = toolResult(json!({
         "content": [{ "type": "text", "text": summaryText }],
         "details": details,
@@ -747,10 +749,7 @@ async fn runSubLoop(
 pub(crate) async fn runBrowserTask(
     ctx: &BuiltinCallContext<'_>,
     browserCtx: &BrowserContext,
-    task: &str,
-    initialUrl: Option<&str>,
-    initialSessionId: Option<&str>,
-    maxSteps: usize,
+    request: BrowserTask,
 ) -> Result<BuiltinToolOutput, HostFailure> {
     let Some(baseModel) = ctx.model else {
         return Err(hostFailure(
@@ -766,18 +765,6 @@ pub(crate) async fn runBrowserTask(
         .and_then(Value::as_str)
         .unwrap_or(defaultControlModel);
     let controller = resolveControllerModel(baseModel, configuredModel, &ctx.cancel).await;
-    if ctx.cancel.is_cancelled() {
-        return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
-    }
-    let desc = controller.description();
-    if !desc.toolCalls {
-        return Err(hostFailure(
-            400,
-            "MODEL_TOOLS_UNSUPPORTED",
-            "浏览器控制模型不支持工具调用",
-        ));
-    }
-
     let asker = exfilCard::pageAsker(ctx);
     let onProgress = |details: Value| {
         let label = details
@@ -794,26 +781,176 @@ pub(crate) async fn runBrowserTask(
         }
     };
 
+    runController(
+        &controller,
+        request,
+        BrowserTurnCall {
+            bridge: ctx.services.browser.as_ref(),
+            context: browserCtx,
+            turnGuard: ctx.turnGuard.as_ref(),
+            asker: asker.as_ref(),
+            cancel: &ctx.cancel,
+        },
+        BrowserTaskTarget::Builtin(&onProgress),
+    )
+    .await
+}
+
+#[cfg(feature = "localKernel")]
+fn controllerMode(settings: &Value) -> &str {
+    settings.pointer("/toolConfigs/browser/controlModel")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or(defaultControlModel)
+}
+
+#[cfg(feature = "localKernel")]
+fn explicitModel(mode: &str) -> bool {
+    !mode.eq_ignore_ascii_case(defaultControlModel) && !inheritsModel(mode)
+}
+
+/// 原生内核可用自己的子代理。主人显式指定了执行模型时，优先交给宿主控制器。
+#[cfg(feature = "localKernel")]
+pub(crate) fn browserGuide(
+    host: &crate::desktop::DesktopHost,
+    native: Option<&'static str>,
+) -> &'static str {
+    if let Some(guide) = native
+        && !host.settings().is_ok_and(|settings| explicitModel(controllerMode(&settings)))
+    {
+        return guide;
+    }
+    crate::browserProtocol::browserTaskGuide
+}
+
+/// 仅在宿主内传递，带账号登记的模型桥还需核对启动时的登录会话。
+#[cfg(feature = "localKernel")]
+pub(crate) struct BrowserModel {
+    pub id: String,
+    pub account: Option<coda_core::desktopAccount::DesktopAccountSnapshot>,
+}
+
+#[cfg(feature = "localKernel")]
+impl BrowserModel {
+    pub(crate) fn selected(id: String) -> Self {
+        Self { id, account: None }
+    }
+}
+
+/// 外部内核只交付任务。模型来源由会话授权和主人设置决定，不能由 MCP 参数指定。
+#[cfg(feature = "localKernel")]
+pub(crate) async fn callKernelBrowser(
+    host: &crate::desktop::DesktopHost,
+    sessionModel: Option<&BrowserModel>,
+    browser: BrowserTurnCall<'_>,
+    args: Map<String, Value>,
+) -> Result<BuiltinToolOutput, HostFailure> {
+    if args.get("action").and_then(Value::as_str) != Some("task") {
+        return callBrowser(browser, args).await;
+    }
+    let request = crate::browserProtocol::parseBrowserTask(&args)?;
+    let context = browser.context;
+    if !context.isOwner || context.mobile || context.restricted || host.isMobile() {
+        return Err(super::forbidden("当前环境不允许委派浏览器任务"));
+    }
+    let directory = context.workspaceId.as_deref().filter(|path| !path.is_empty())
+        .ok_or_else(|| super::badRequest("浏览器任务缺少工程目录"))?;
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    if let Some(id) = &request.initialSessionId {
+        let bridge = host.browserBridge().ok_or_else(|| super::forbidden("浏览器不可用"))?;
+        let owner = crate::executors::browser::BrowserOwner {
+            workspaceId: context.workspaceId.clone(),
+            ownerSessionId: context.ownerSessionId.clone(),
+        };
+        bridge.requireSession(&owner, id).await?;
+    }
+    let controller = kernelController(host, directory, sessionModel, browser.cancel).await?;
+    runController(&controller, request, browser, BrowserTaskTarget::Mcp)
+        .await
+        .map_err(|failure| {
+            if failure.code.as_str() == "UPSTREAM_ERROR" {
+                hostFailure(failure.status, "UPSTREAM_ERROR", "浏览器执行模型请求失败，请先核实当前页面状态")
+            } else {
+                failure
+            }
+        })
+}
+
+#[cfg(feature = "localKernel")]
+async fn kernelController(
+    host: &crate::desktop::DesktopHost,
+    directory: &str,
+    sessionModel: Option<&BrowserModel>,
+    cancel: &CancellationToken,
+) -> Result<Arc<BoundModel>, HostFailure> {
+    let settings = host.settings()
+        .map_err(|_| hostFailure(503, "MODEL_UNAVAILABLE", "无法读取浏览器执行模型设置"))?;
+    let mode = controllerMode(&settings);
+    let model = if explicitModel(mode) {
+        mode
+    } else {
+        sessionModel.map(|selection| selection.id.as_str()).ok_or_else(|| hostFailure(
+            400, "MODEL_UNAVAILABLE",
+            "无法确认唯一的浏览器执行模型来源，尚未执行网页动作。请直接使用单步动作，或由主人在网页浏览器设置中指定执行模型",
+        ))?
+    };
+    let local = crate::request::RequestContext::local(None, Arc::new(crate::request::Language));
+    let base = host.bindModelWithAccess(
+        &local, std::path::Path::new(directory), model, None, false, cancel,
+    ).await.map_err(|_| {
+        if cancel.is_cancelled() {
+            super::cancelledFailure()
+        } else {
+            hostFailure(503, "MODEL_UNAVAILABLE", "浏览器执行模型不可用，请检查当前工程的模型授权。尚未执行网页动作")
+        }
+    })?;
+    if !explicitModel(mode)
+        && let Some(account) = sessionModel.and_then(|selection| selection.account.as_ref())
+        && !base.matchesAccount(account)
+    {
+        return Err(hostFailure(403, "MODEL_GRANT_CHANGED", "Coda 登录账号已变化，请重新建立内核会话"));
+    }
+    if mode.eq_ignore_ascii_case(defaultControlModel) {
+        return Ok(resolveControllerModel(&base, mode, cancel).await);
+    }
+    Ok(base)
+}
+
+async fn runController(
+    controller: &BoundModel,
+    request: BrowserTask,
+    browser: BrowserTurnCall<'_>,
+    target: BrowserTaskTarget<'_>,
+) -> Result<BuiltinToolOutput, HostFailure> {
+    if browser.cancel.is_cancelled() {
+        return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
+    }
+    let desc = controller.description();
+    if !desc.toolCalls {
+        return Err(hostFailure(
+            400,
+            "MODEL_TOOLS_UNSUPPORTED",
+            "浏览器控制模型不支持工具调用",
+        ));
+    }
+
     runSubLoop(
         SubLoopConfig {
-            transport: controller.as_ref(),
+            transport: controller,
             selectedModel: controller.selectedModel(),
             modelId: desc.modelId.clone(),
             vision: desc.vision,
             contextWindow: desc.contextWindow,
             maxOutputTokens: desc.maxOutputTokens,
             thinkingLevel: selectBrowserThinkingLevel(&desc.reasoningLevels),
-            bridge: ctx.services.browser.as_ref(),
-            browserCtx,
-            turnGuard: ctx.turnGuard.as_ref(),
-            asker: asker.as_ref(),
-            onProgress: Some(&onProgress),
-            cancel: &ctx.cancel,
+            browser,
+            target,
         },
-        task,
-        initialUrl,
-        initialSessionId,
-        maxSteps.clamp(1, maxAllowedSteps),
+        &request.task,
+        request.initialUrl.as_deref(),
+        request.initialSessionId.as_deref(),
+        request.maxSteps,
     )
     .await
 }

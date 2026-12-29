@@ -243,6 +243,11 @@ pub struct BoundModel {
 }
 
 impl BoundModel {
+    #[cfg(feature = "localKernel")]
+    pub(crate) fn matchesAccount(&self, expected: &DesktopAccountSnapshot) -> bool {
+        matches!(&self.identity, Identity::Account { snapshot, .. } if snapshot == expected)
+    }
+
     pub fn selectedModel(&self) -> coda_kernel::embedded::Model {
         coda_kernel::embedded::Model {
             id: self.description.modelId.clone(),

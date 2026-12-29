@@ -349,6 +349,24 @@ pub fn isCodaRoute(route: &str) -> bool {
     route == codaRouteId || route == codaCustomRouteId
 }
 
+/// 从宿主选中的模型值取出可交给 Coda 模型权威复核的编号。
+pub fn codaModelId(value: &str) -> Option<String> {
+    let (route, id) = decodeModelValue(value)?;
+    (isCodaRoute(&route)
+        && !id.trim().is_empty()
+        && (route == codaCustomRouteId) == id.starts_with("custom:"))
+        .then_some(id)
+}
+
+/// dsh 允许用户注册同名路由，仅凭模型选项里的路由名不能判定归属。
+pub fn registeredCodaModelId(value: &str, router: &AcpRouterStatus) -> Option<String> {
+    let id = codaModelId(value)?;
+    let route = if id.starts_with("custom:") { AcpRouterRouteId::CodaCustom } else { AcpRouterRouteId::Coda };
+    (router.state == AcpRouterState::Connected
+        && router.routes.iter().any(|r| r.id == route && r.registered && !r.collision))
+        .then_some(id)
+}
+
 pub fn buildRouterStatus(codaCatalog: &CodexCodaCatalog, hasModelHost: bool) -> AcpRouterStatus {
     if !hasModelHost {
         return AcpRouterStatus {
