@@ -1,6 +1,6 @@
 # 受控浏览器（Browser Use）安全与能力加固设计
 
-> 状态：B1、B2、B4（`B-D12`）与轻量控制模型（`B-D13`）均已合入 `dev` 并默认开启，B3 按 §8 第 8 项推迟。已验证：Windows x64 桌面编译与实机（Edge 与 Chrome 均验证 `--remote-debugging-pipe` 零监听调试端口、Job 进程树回收、本机过滤代理、回环始终阻断、页内 `fetch` / WebSocket / Worker 回环阻断、`SENSITIVE_INPUT` 含跨源 OOPIF、`CONTROL_RECLAIMED` 与交还 `STALE_REF`、内嵌策略核验），合入后的修复（网址外传闸门子串比对、Linux GNOME / KDE 系统代理检测与超时退让、按浏览器主进程退出结束会话）过了 Linux x64 `coda-runtime` 编译检查。**待验收**：macOS 编译检查，macOS 与 Linux 管道与过滤代理实机核实，桌面与接力 UI 交互实测，§5 的 B4 关键验收，以及 `B-D13` `action: "task"` 子循环的实机验证。B4 经现有账号接力即可跨网使用，不依赖 WebRTC 与 TURN，状态同步为按需轮询。
+> 状态：B1、B2、B4（`B-D12`）与浏览器任务委派（`B-D13`）均已合入 `dev` 并默认开启，B3 按 §8 第 8 项推迟。已验证：Windows x64 桌面编译与实机（Edge 与 Chrome 均验证 `--remote-debugging-pipe` 零监听调试端口、Job 进程树回收、本机过滤代理、回环始终阻断、页内 `fetch` / WebSocket / Worker 回环阻断、`SENSITIVE_INPUT` 含跨源 OOPIF、`CONTROL_RECLAIMED` 与交还 `STALE_REF`、内嵌策略核验），合入后的修复（网址外传闸门子串比对、Linux GNOME / KDE 系统代理检测与超时退让、按浏览器主进程退出结束会话）过了 Linux x64 `coda-runtime` 编译检查。**待验收**：macOS 编译检查，macOS 与 Linux 管道与过滤代理实机核实，桌面与接力 UI 交互实测，§5 的 B4 关键验收，以及 `B-D13` `action: "task"` 子循环的实机验证。B4 经现有账号接力即可跨网使用，不依赖 WebRTC 与 TURN，状态同步为按需轮询。
 > 权威边界：全仓通用红线与立项分支流程服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主与原生内置工具服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md) 与 [`docs/nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，回合污点与外传闸门的现行实现沿用 [`docs/harnessRemoteDesign.md`](./harnessRemoteDesign.md) §8.2、§9，人机控制权语义沿用其 §5.5（`H-D18`），前端视觉服从 [`docs/designSystem.md`](./designSystem.md)。外部同类产品只作参考，本文只写本仓库自己的设计决策。
 
 ---
@@ -78,23 +78,23 @@
 
 手动新建、切换或关闭标签页时，画面流可能先于操作响应发来新的 `tabId`。此时查看器清空旧画面和待发输入，释放旧标签页的键鼠，等待已发出的标签页请求结束后再开放导航。切页前请求的迟到响应不会覆盖新状态。收起面板、切换会话或卸载查看器时仍取消在途输入。
 
-### 3.7 轻量控制模型与高层浏览器任务委派
+### 3.7 会话模型与高层浏览器任务委派
 
 | 编号 | 议题 | 决定 |
 | --- | --- | --- |
-| `B-D13` | 内置 `browser` 默认使用 `gemini-4-hydrogen` 执行多步网页操作 | ① 内置 `browser` 工具新增配置项 `controlModel`（默认 `"auto"`）：`"auto"` 只在当前会话同一来源内挑选（账号会话用账号目录，自定义模型会话只用同一自定义供应商，跨来源须显式填写模型 ID），按可用模型目录优先匹配 `gemini-4-hydrogen` → `gemini-4-hydrogen-*` → `gemini-3.8-flash` ～ `gemini-3.5-flash` → `gemini-3-flash-preview` / `gemini-flash-latest` → 其他非 lite 的 Gemini Flash，不可用时回退主对话模型；设为 `"inherit"` 沿用主对话模型；亦可填写显式模型 ID（接力受限环境仍自动跳过自定义供应商模型）。② 新增高层动作 `action: "task"`（实现于 `crates/codaRuntime/src/builtinTools/browserAgent.rs`），由主模型提交网页目标与可选起始网址后，经 `BoundModel::rebind`（保持相同账号/工程授权上下文）运行独立的浏览器原语子循环完成导航、快照与交互，向主对话返回摘要或停止原因、可用的当前网址与 `browserSessionId`——既避免把大量无障碍树快照塞进主对话上下文破坏前缀缓存，又降低重型主模型的推理延迟与成本。③ 子循环复用父回合的 `TurnGuard` 与 `BrowserContext`：`B-D1` 网页污点、`B-D3` 本机内容外传闸门（弹卡仍直达主人提问通道）、`B-D6` `SENSITIVE_INPUT` 立即停下交由主人输入、`B-D7` `CONTROL_RECLAIMED` 立即停下交还与 `B-D12` 每步 `emitUpdate` 实时画面预览全部 100% 沿用。④ 外部 `agy acp` 会话通过静态 `_meta.antigravity.systemPrompt.append` 与 `BrowserMcpSource` 说明引导重型主模型委派 `invoke_subagent(..., Model="flash")`（实测运行于 `gemini-4-hydrogen-*`）操作 `coda-browser`，并经 `BrowserActivitySink` 广播 `browserSessionId` 联动内嵌画面与右侧边栏（见 `harnessAcpDesign.md` `A-D14`） |
+| `B-D13` | 高层任务沿用会话模型 | `controlModel` 默认 `inherit`。留空和旧设置 `auto` 同样沿用会话模型，不查询轻量模型目录。只有显式填写的模型 ID 会触发单独授权。浏览器控制器拥有独立的上下文，保留父回合的权限审查、外传检查、实时预览和人工接管。 |
 
 Harness 的专用本机内核在新建、恢复和分叉会话时默认注入 `coda-browser`。模型根据任务自行判断何时需要实时页面、截图或交互。首次执行 `open` 时才启动浏览器。用户可在「+」菜单关闭该内核的 Coda 浏览器工具包，开关作用于之后新建或重新载入的会话。通用 ACP、只读工作流步骤、已停用或卸载的浏览器工具不注入。Bot 单聊沿用回合级模块授权。
 
 Harness 的 `coda-browser` 与 Science 研讨回合的同名服务都接受 `{"action":"task","task":"…"}`，可附 `url`、`browserSessionId` 和 `maxSteps`。宿主复用内置控制器，子循环只向模型提供单步动作。MCP 文本结果用一个 JSON 对象返回 `taskStatus`、动作计数、可用的会话和页面状态，以及 `summary` 或 `error`。页面快照和截图留在子循环内。
 
-- Coda 模型通道按回合开始时的选择和当前工程重新核验授权。回合中改选模型只影响下一回合。`dsh` 仅继承已连接、注册成功且无同名冲突的路由，Claude Code 与 Grok Build 的账号模型还需匹配进程登记时的登录会话。`auto` 同源选轻量模型，`inherit` 沿用所选模型。指定执行模型时按设置中的 ID 单独绑定。
-- 原生账号没有可继承的 Coda 模型时，Codex 通过 MCP 说明引导主模型在权限和工具允许时委派一次轻量子代理，Antigravity 引导委派 Flash。子代理直接执行单步动作。此时直接请求 `task` 会在操作前返回 `MODEL_UNAVAILABLE`，主人也可在网页浏览器设置中指定可用的执行模型。
+- Coda 模型通道按回合开始时的选择和当前工程重新核验授权。回合中改选模型只影响下一回合。`dsh` 仅继承已连接、注册成功且无同名冲突的路由，Claude Code 与 Grok Build 的账号模型还需匹配进程登记时的登录会话。指定执行模型时按设置中的 ID 单独绑定。
+- 原生账号没有可继承的 Coda 模型时，Codex 和 Antigravity 仅在权限允许且子代理能继承当前模型时委派一次，其他情况直接使用单步动作。子代理直接执行单步动作。此时直接请求 `task` 会在操作前返回 `MODEL_UNAVAILABLE`，主人也可在网页浏览器设置中指定可用的执行模型。
 - Harness 同一授权的调用串行。任务参数和每步动作都经过现有来信审查，网页动作沿用会话污点规则。每步按宿主返回的会话号联动预览。Science 保留研讨回合的外传检查和授权卡，排队结束及每一步操作前都复核工具开关。遇到人工接管或敏感输入，任务以 `needsHuman` 结束，交还后用原会话号继续。
 
 `task` 的 `maxSteps` 限制浏览器动作尝试次数，默认 16，范围 1–30。每次调用 `browser` 都算一次尝试，同轮多项动作逐次计入，包括失败和交还主人。达到上限即停止，剩余动作不执行，也不向模型回放未配齐结果的批次。模型请求轮数另以同一值封顶，防止反复请求未知工具。结果 `details.stepsAttempted` 记录尝试次数，`stepsExecuted` 只计成功次数。
 
-每个 `task` 单独创建模型会话和运行标识，续轮复用同一请求对象，传输层仍逐次生成独立请求标识和幂等键。自动选择模型时，取消任务可中断目录等待。已在执行的浏览器动作仍按原有规则收尾。
+每个 `task` 单独创建模型会话和运行标识，续轮复用同一请求对象，传输层仍逐次生成独立请求标识和幂等键。已在执行的浏览器动作仍按原有规则收尾。
 
 子循环保留任务目标、调用与回执的对应关系。单条工具文本超过 48,000 字符时取摘录并保留分页字段。工具文本按从新到旧的顺序计入软阈值，取模型半窗估算量和 48,000 个 UTF-16 单元中的较小值。超过阈值时将已看过且大于 1,200 个单元的旧长回执缩为 400 字符摘录，新一批回执、最近一页快照和错误提示不参与这次缩减。新批次截图优先保留较新的，合计最多 20 MiB，没有新截图时保留最近一张。被省略的图片替换为文字提示。实际发送仍须通过模型窗口与请求体预检。
 
@@ -117,7 +117,7 @@ Harness 的 `coda-browser` 与 Science 研讨回合的同名服务都接受 `{"a
 | 污点与闸门 | `crates/codaRuntime/src/approval/guard.rs`、`approval/mod.rs`、`builtinTools/browser.rs`、`builtinTools/harnessRemoteCards.rs` | `B-D1` 登记 `browser`；`B-D3` 网址解码与高精度子集比对，`exfilCard` 抽到公共位置 |
 | 启动与连接 | `executors/browser/launch.rs`、`cdp.rs`、`executors/process.rs` | `B-D4` 管道连接与 Windows 句柄继承 |
 | 网络 | `executors/browser/policy.rs`、`executors/browser/proxy.rs` | `B-D5` 过滤代理与启动标志 |
-| 动作 | `executors/browser/actions.rs`、`browserProtocol.rs`、`builtinTools/browser.rs`、`builtinTools/browserAgent.rs`、`packages/contracts/data/models.json` | `B-D6` 敏感输入判定（`type` 与 `pressKey`）；`B-D12` 敏感标记维护与人工标签页动作；`B-D13` `controlModel` 配置、`action: "task"` 轻量控制子循环（默认优先 `gemini-4-hydrogen`）与 `gemini-4-hydrogen*` / `gemini-4-neon` 目录登记；`B-D8` 上传、`B-D9` 下载（如实施） |
+| 动作 | `executors/browser/actions.rs`、`browserProtocol.rs`、`builtinTools/browser.rs`、`builtinTools/browserAgent.rs` | `B-D6` 敏感输入判定（`type` 与 `pressKey`）；`B-D12` 敏感标记维护与人工标签页动作；`B-D13` `controlModel` 配置、`action: "task"` 独立操作子循环；`B-D8` 上传、`B-D9` 下载（如实施） |
 | 会话与路由 | `executors/browser/{mod,session}.rs`、`routes/browser.rs` | `B-D7` 控制权状态、人工输入即抢占、交还清 `ref`、交还路由；`B-D12` `GET /api/browser/sessions`、`POST /api/browser/close`、`tabs` / `attention` 同步与主人免作用域接入 |
 | 审查与契约 | `packages/bot/src/index.ts`、`packages/contracts/frontendApi.json` | `isTaintSafe` 加入 `browser`（`upload` 除外）、`taintedReason` 改写；`upload` 登记为「对外发送或上传」并在提前放行前判定；重编 `crates/codaPluginHost` 内嵌策略；登记 `/api/browser/{sessions,close}` |
 | 前端 | `apps/desktop/web/src/components/builtinTools/browser/`（`browserPanel.vue`、`browserSidebarPane.vue`、`browserStatusDock.vue`、`browserState.ts`、`browserClient.ts`、`browserTypes.ts`）、`apps/desktop/web/src/App.vue`、`apps/desktop/web/src/components/agent/conversation/messageList.vue`、`packages/harness/src/rightInspector/harnessInspectorPanel.vue` | 控制权标识与「交还」按钮、敏感输入提示、触屏交互、会话内嵌小窗、Harness 右侧边栏动态「浏览器」栏（零重复流共享帧同步）、全局常驻状态胶囊与多会话多标签远程接管弹窗 |

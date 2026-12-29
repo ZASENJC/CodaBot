@@ -1,5 +1,5 @@
-//! 内置工具与受控浏览器 MCP 共用的子控制器（默认优先 `gemini-4-hydrogen`）：
-//! 把多步网页导航、快照读取与点击交互封装在独立轻模型子循环内，
+//! 内置工具与受控浏览器 MCP 共用的子控制器（默认沿用会话模型）：
+//! 把多步网页导航、快照读取与点击交互封装在隔离的会话模型子循环内，
 //! 内置工具和研讨回合沿用父回合护栏，Harness 通过授权浏览器桥逐步审查并联动实时画面。
 #![allow(non_snake_case, non_upper_case_globals)]
 
@@ -23,8 +23,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub(crate) const defaultControlModel: &str = "auto";
-const defaultPreferredModelId: &str = "gemini-4-hydrogen";
+pub(crate) const defaultControlModel: &str = "inherit";
 const maxToolTextChars: usize = 48_000;
 
 const browserSubAgentSystemPrompt: &str = "You are a fast, focused Browser Operator sub-controller executing a web browsing task on behalf of the main assistant.
@@ -136,126 +135,10 @@ impl TrackedBrowserSession {
     }
 }
 
-fn normalizedModelTail(modelId: &str) -> String {
-    let (name, _) = coda_core::modelId::splitModelId(modelId.trim());
-    name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase()
-}
-
-fn customProviderOf(modelId: &str) -> Option<&str> {
-    modelId
-        .strip_prefix("custom:")
-        .and_then(|rest| rest.split_once(':').map(|(provider, _)| provider))
-        .filter(|s| !s.is_empty())
-}
-
-pub(crate) fn isHydrogenModelId(modelId: &str) -> bool {
-    let tail = normalizedModelTail(modelId);
-    tail == defaultPreferredModelId || tail.starts_with("gemini-4-hydrogen-")
-}
-
-fn candidateTier(modelId: &str) -> Option<u8> {
-    let tail = normalizedModelTail(modelId);
-    if tail == "gemini-4-hydrogen" {
-        return Some(0);
-    }
-    if tail == "gemini-4-hydrogen-medium" {
-        return Some(1);
-    }
-    if tail == "gemini-4-hydrogen-high" {
-        return Some(2);
-    }
-    if tail == "gemini-4-hydrogen-low" {
-        return Some(3);
-    }
-    if tail.starts_with("gemini-4-hydrogen") {
-        return Some(4);
-    }
-    match tail.as_str() {
-        "gemini-3.8-flash" => Some(10),
-        "gemini-3.7-flash" => Some(11),
-        "gemini-3.6-flash" => Some(12),
-        "gemini-3.5-flash" => Some(13),
-        "gemini-3-flash-preview" | "gemini-flash-latest" => Some(14),
-        _ if tail.starts_with("gemini-") && tail.contains("flash") && !tail.contains("lite") => {
-            Some(15)
-        }
-        _ => None,
-    }
-}
-
-fn inheritsModel(mode: &str) -> bool {
-    mode.eq_ignore_ascii_case("inherit")
-        || mode.eq_ignore_ascii_case("off")
-        || mode.eq_ignore_ascii_case("none")
-}
-
-/// 根据 `controlModel` 配置、当前会话模型与可用目录生成按优先级排序的浏览器执行模型候选列表。
-/// 返回空列表表示沿用当前会话模型（例如已处于 `gemini-4-hydrogen` 或显式配置 `inherit`）。
-pub(crate) fn pickBrowserControlCandidates(
-    configuredModel: &str,
-    currentModelId: &str,
-    localOwner: bool,
-    catalogModels: &[Value],
-) -> Vec<String> {
-    let mode = configuredModel.trim();
-    if inheritsModel(mode) {
-        return Vec::new();
-    }
-    if !mode.is_empty() && !mode.eq_ignore_ascii_case("auto") {
-        if mode.starts_with("custom:") && !localOwner {
-            return Vec::new();
-        }
-        if mode == currentModelId {
-            return Vec::new();
-        }
-        return vec![mode.to_owned()];
-    }
-
-    if isHydrogenModelId(currentModelId) {
-        return Vec::new();
-    }
-
-    let currentProvider = customProviderOf(currentModelId);
-    let currentIsCustom = currentModelId.starts_with("custom:");
-
-    let mut ranked: Vec<(u8, usize, String)> = Vec::new();
-    for (idx, item) in catalogModels.iter().enumerate() {
-        let Some(id) = item.get("modelId").and_then(Value::as_str).map(str::trim) else {
-            continue;
-        };
-        if id.is_empty() || id == currentModelId {
-            continue;
-        }
-        if item.get("toolCalls").and_then(Value::as_bool) == Some(false) {
-            continue;
-        }
-        let isCustom = id.starts_with("custom:");
-        if isCustom && !localOwner {
-            continue;
-        }
-        // auto 只在同一来源里挑：账号会话只用账号目录，自定义模型会话只用同一自定义供应商。
-        // 跨来源会把任务文本与页面快照发给主人没选的渠道并另行计费，只在主人明确配置 controlModel 时才允许。
-        if isCustom != currentIsCustom || (isCustom && customProviderOf(id) != currentProvider) {
-            continue;
-        }
-        let Some(tier) = candidateTier(id) else {
-            continue;
-        };
-        ranked.push((tier, idx, id.to_owned()));
-    }
-    ranked.sort_by_key(|(tier, idx, _)| (*tier, *idx));
-
-    let mut out = Vec::new();
-    for (_, _, id) in ranked {
-        if !out.contains(&id) {
-            out.push(id);
-        }
-    }
-    // 若账号目录暂缺缓存条目，线上账号会话仍尝试直接重绑 `gemini-4-hydrogen`（失败再平滑回退）。
-    if !currentIsCustom && !out.iter().any(|id| id == defaultPreferredModelId) {
-        out.insert(0, defaultPreferredModelId.to_owned());
-    }
-    out
+/// 旧设置曾自动写入 auto，保留兼容但不再搜索或试绑其他模型。
+pub(crate) fn explicitModel(mode: &str) -> bool {
+    !["", defaultControlModel, "auto", "off", "none"]
+        .iter().any(|value| mode.trim().eq_ignore_ascii_case(value))
 }
 
 fn selectBrowserThinkingLevel(levels: &[RunOptionsThinkingLevel]) -> Option<String> {
@@ -266,69 +149,6 @@ fn selectBrowserThinkingLevel(levels: &[RunOptionsThinkingLevel]) -> Option<Stri
         }
     }
     None
-}
-
-async fn resolveControllerModel(
-    baseModel: &Arc<BoundModel>,
-    configuredModel: &str,
-    cancel: &CancellationToken,
-) -> Arc<BoundModel> {
-    let mode = configuredModel.trim();
-    if inheritsModel(mode)
-        || (mode.eq_ignore_ascii_case(defaultControlModel) && isHydrogenModelId(&baseModel.description().modelId))
-    {
-        return baseModel.clone();
-    }
-
-    let catalog = if mode.is_empty() || mode.eq_ignore_ascii_case("auto") {
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return baseModel.clone(),
-            result = baseModel.authority().listTextCatalog(
-                baseModel.isLocalOwner(), baseModel.relayTenant(), false,
-            ) => result.unwrap_or_default(),
-        }
-    } else {
-        Vec::new()
-    };
-
-    let candidates = pickBrowserControlCandidates(
-        configuredModel,
-        &baseModel.description().modelId,
-        baseModel.isLocalOwner(),
-        &catalog,
-    );
-
-    for candidate in candidates {
-        if cancel.is_cancelled() {
-            return baseModel.clone();
-        }
-        match baseModel.rebind(&candidate, cancel).await {
-            Ok(rebound) if rebound.description().toolCalls => {
-                tracing::debug!(
-                    from = baseModel.description().modelId.as_str(),
-                    to = rebound.description().modelId.as_str(),
-                    "浏览器子控制器已切换到轻模型"
-                );
-                return Arc::new(rebound);
-            }
-            Ok(_) => {
-                tracing::debug!(
-                    candidate = candidate.as_str(),
-                    "候选浏览器控制模型未声明工具调用能力，跳过"
-                );
-            }
-            Err(err) => {
-                tracing::debug!(
-                    candidate = candidate.as_str(),
-                    error = %err,
-                    "浏览器控制模型重绑未命中，尝试下一候选或回退主模型"
-                );
-            }
-        }
-    }
-
-    baseModel.clone()
 }
 
 fn browserToolDefinition() -> ToolDefinition {
@@ -745,7 +565,7 @@ async fn runSubLoop(
     Ok(BuiltinToolOutput::from(result))
 }
 
-/// 执行内置 `browser` 工具的 `action: "task"`：自动切换至配置的浏览器控制模型（默认 `gemini-4-hydrogen`）运行隔离操作循环。
+/// 执行内置 `browser` 工具的 `action: "task"`：默认复用已授权的会话模型，独立运行网页操作循环。
 pub(crate) async fn runBrowserTask(
     ctx: &BuiltinCallContext<'_>,
     browserCtx: &BrowserContext,
@@ -764,7 +584,18 @@ pub(crate) async fn runBrowserTask(
         .get("controlModel")
         .and_then(Value::as_str)
         .unwrap_or(defaultControlModel);
-    let controller = resolveControllerModel(baseModel, configuredModel, &ctx.cancel).await;
+    let modelId = configuredModel.trim();
+    let controller = if explicitModel(modelId) && modelId != baseModel.description().modelId
+        && (!modelId.starts_with("custom:") || baseModel.isLocalOwner())
+    {
+        match baseModel.rebind(modelId, &ctx.cancel).await {
+            Ok(model) if model.description().toolCalls => Arc::new(model),
+            _ if ctx.cancel.is_cancelled() => return Err(super::cancelledFailure()),
+            _ => baseModel.clone(),
+        }
+    } else {
+        baseModel.clone()
+    };
     let asker = exfilCard::pageAsker(ctx);
     let onProgress = |details: Value| {
         let label = details
@@ -803,11 +634,6 @@ fn controllerMode(settings: &Value) -> &str {
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .unwrap_or(defaultControlModel)
-}
-
-#[cfg(feature = "localKernel")]
-fn explicitModel(mode: &str) -> bool {
-    !mode.eq_ignore_ascii_case(defaultControlModel) && !inheritsModel(mode)
 }
 
 /// 原生内核可用自己的子代理。主人显式指定了执行模型时，优先交给宿主控制器。
@@ -910,9 +736,6 @@ async fn kernelController(
         && !base.matchesAccount(account)
     {
         return Err(hostFailure(403, "MODEL_GRANT_CHANGED", "Coda 登录账号已变化，请重新建立内核会话"));
-    }
-    if mode.eq_ignore_ascii_case(defaultControlModel) {
-        return Ok(resolveControllerModel(&base, mode, cancel).await);
     }
     Ok(base)
 }

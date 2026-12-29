@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 /// 浏览器工具包会话活动通知：`grantId`（对应会话的 `toolkitGrant`）+ 当前活跃的受控浏览器会话 ID（关闭时为 `None`）。
-/// 即便 `agy` 把 `coda-browser` 委派给 Flash 子代理执行，父 ACP 会话也能借此立即联动内嵌画面与右侧边栏浏览器标签页。
+/// 即便 `agy` 把 `coda-browser` 委派给子代理执行，父 ACP 会话也能借此立即联动内嵌画面与右侧边栏浏览器标签页。
 pub type BrowserActivitySink = Arc<dyn Fn(&str, Option<String>) + Send + Sync>;
 
 /// 一次已签发的注入：`grantId` 用于之后吊销与查询污点（一个会话一个），`entries` 原样放进 `mcpServers`

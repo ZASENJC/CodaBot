@@ -246,9 +246,8 @@ const toolBytesLimit: u32 = 45 * 1024;
 pub struct AgyVendor;
 
 /// 注入 `coda-browser` 时经 ACP `_meta.antigravity.systemPrompt.append` 附加的静态策略（零动态字段，不破坏前缀缓存）：
-/// 引导主会话把网页浏览/多步交互委派给 `Model: "flash"` 子代理（`gemini-4-hydrogen`）执行，避免重型主模型直接吞入大段 DOM 快照与截图；
-/// 子代理自身直接调用 `coda-browser` 而不递归。
-pub(super) const agyBrowserDelegationAppend: &str = r#"For multi-step browsing via coda-browser, follow the browser tool's delegation instructions. If the tool directs the main agent to call action="task", call it once. Otherwise delegate once with invoke_subagent, TypeName: "self", Role: "Browser Operator", Model: "flash". Pass the goal, URL and existing browserSessionId. A delegated Browser Operator must use only single browser actions and return concise findings and the browserSessionId. Never delegate again or call action="task" as a browser operator. Leave the browser open unless asked to close it. For a single step use the browser tool directly."#;
+/// 原生通道只在能沿用当前模型时委派。指定执行模型时遵循浏览器工具的 task 指引。
+pub(super) const agyBrowserDelegationAppend: &str = r#"Follow coda-browser's task instructions if a controller is configured. Otherwise use the current session model: for multi-step browsing delegate once via invoke_subagent only if it can inherit this model. Pass just the goal, URL and browserSessionId. Operators use primitives only, never delegate, and return findings and session ID. For single steps or unavailable delegation use primitives directly. Leave the browser open unless asked to close it."#;
 
 impl AcpVendor for AgyVendor {
     fn id(&self) -> AcpVendorId {
