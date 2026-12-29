@@ -860,6 +860,17 @@ fn dynamicMedia(block: &Value) -> Option<AcpMediaBlock> {
     Some(AcpMediaBlock { kind: kind.into(), mimeType: mime.into(), data: data.into() })
 }
 
+fn nativeToolError(error: &str) -> String {
+    let lower = error.to_ascii_lowercase();
+    if lower.contains("browser access host is unavailable") {
+        return "浏览器主机不可用。Codex 的原生 Browser Use 需要由 Codex Desktop 当前回合提供浏览器访问管道，独立启动的 Coda App Server 无法取得这项临时授权。请在 Codex Desktop 中启用浏览器访问，或改用 Coda 浏览器工具包。".to_owned();
+    }
+    if lower.contains("native pipe closed") {
+        return "电脑操作或浏览器访问管道已关闭。请重新打开 Codex Desktop 的 Computer Use / Browser Use 后再试。".to_owned();
+    }
+    format!("错误：{error}")
+}
+
 fn toolResult(mut tool: AcpToolCall, blocks: &Value, item: &Value) -> AcpToolCall {
     let mut texts = Vec::new();
     for block in blocks.as_array().into_iter().flatten() {
@@ -874,7 +885,7 @@ fn toolResult(mut tool: AcpToolCall, blocks: &Value, item: &Value) -> AcpToolCal
     }
     let result = &item["result"];
     tool.output = if let Some(err) = item["error"]["message"].as_str().or_else(|| item["error"].as_str()) {
-        Some(format!("错误：{err}"))
+        Some(nativeToolError(err))
     } else if !texts.is_empty() {
         Some(texts.join("\n"))
     } else if !result["structuredContent"].is_null() {
