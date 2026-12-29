@@ -2,6 +2,8 @@
 
 Coda for Science 的原生 Rust 科研核心 crate，负责论文独立工作区账本、本地派生混合索引、四大公开合规学术信源、Zotero 本地快照只读桥接、受监管多模态分页 OCR、异构多模型圆桌编排与科研绘图不可变版本留痕。设计规格与全仓约束见 [`docs/scienceDesign.md`](../../docs/scienceDesign.md) 与 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md)。
 
+Linux 审校的 [PDF 提取](./src/ocrWorkflow.rs)按选页判断扫描内容。缺失全文时的回写只允许创建文件，已有底本读取失败会保留原件并返回错误。
+
 ## 模块结构与公开入口
 
 | 模块 | 职责与公开接口 |

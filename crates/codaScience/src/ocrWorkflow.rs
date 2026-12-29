@@ -869,6 +869,7 @@ fn maybeWritePaperFulltext(
     writeFulltext: bool,
     record: &OcrWorkflowRecord,
     ocrMode: &str,
+    mode: WriteMode,
 ) -> ScienceResult<()> {
     if writeFulltext
         && let Some(slug) = record.paperSlug.as_deref()
@@ -876,7 +877,7 @@ fn maybeWritePaperFulltext(
     {
         let fulltextMd = format!("# {}\n\n{}\n", meta.title, record.baseText.trim());
         let rel = format!("literature/{slug}/fulltext.md");
-        writeWorkspaceText(root, clientId, &rel, &fulltextMd, WriteMode::Atomic, None)?;
+        writeWorkspaceText(root, clientId, &rel, &fulltextMd, mode, None)?;
         meta.ocrMode = ocrMode.to_owned();
         meta.status = "ready".to_owned();
         meta.updatedAt = nowIsoUtc();
@@ -952,19 +953,12 @@ async fn extractPdfBaseWithoutSystemOcr(
         .iter()
         .map(|(_, text)| text.chars().filter(|c| !c.is_whitespace()).count())
         .sum();
-    let nonEmptyPages = selectedPages
-        .iter()
-        .filter(|(_, text)| text.chars().filter(|c| !c.is_whitespace()).count() >= 10)
-        .count();
-    let selectedPagesNeedingOcr = inspection
-        .pagesNeedingOcr
-        .iter()
-        .filter(|&&p| p >= start && p <= end)
-        .count();
     let hasAlmostNoText = readableChars < 5 || (inspection.isScanned && readableChars < 20);
-    let isMostlyScanned = hasAlmostNoText
-        || (selectedPagesNeedingOcr * 2 >= selectedPageCount
-            && nonEmptyPages * 2 < selectedPageCount);
+    let needsOcr = hasAlmostNoText || inspection.pagesNeedingOcr.iter().any(|page| {
+        (start..=end).contains(page) && !selectedPages.iter().any(|(number, text)| {
+            number == page && text.chars().filter(|c| !c.is_whitespace()).take(10).count() == 10
+        })
+    });
 
     let visionModelId = ctx
         .req
@@ -973,7 +967,7 @@ async fn extractPdfBaseWithoutSystemOcr(
         .map(str::trim)
         .filter(|s| ctx.req.runMultimodalProofread && !s.is_empty());
 
-    if isMostlyScanned {
+    if needsOcr {
         if let (Some(modelId), Some(vision)) = (visionModelId, ctx.services.vision) {
             emit(
                 ctx.onEvent,
@@ -1072,6 +1066,7 @@ async fn extractPdfBaseWithoutSystemOcr(
                 ctx.req.writePaperFulltext,
                 record,
                 "vision",
+                WriteMode::Exclusive,
             )?;
             saveWorkflowRecord(ctx.root, ctx.clientId, record)?;
             emit(
@@ -1142,6 +1137,7 @@ async fn extractPdfBaseWithoutSystemOcr(
         ctx.req.writePaperFulltext,
         record,
         "textLayer",
+        WriteMode::Exclusive,
     )?;
     saveWorkflowRecord(ctx.root, ctx.clientId, record)?;
     emit(
@@ -1347,7 +1343,7 @@ pub async fn runOcrWorkflow(
         record.proofreadText = record.baseText.clone();
         record.updatedAt = nowIsoUtc();
 
-        maybeWritePaperFulltext(&root, clientId, req.writePaperFulltext, &record, "system")?;
+        maybeWritePaperFulltext(&root, clientId, req.writePaperFulltext, &record, "system", WriteMode::Atomic)?;
 
         saveWorkflowRecord(&root, clientId, &record)?;
         emit(
@@ -1400,9 +1396,14 @@ pub async fn runOcrWorkflow(
                 record.paperSlug = Some(slug.clone());
                 let rel = format!("literature/{slug}/fulltext.md");
                 #[cfg(target_os = "linux")]
-                if let Ok(content) = readWorkspaceText(&root, &rel, maxWorkspaceReadBytes)
-                    && !content.trim().is_empty()
-                {
+                if let Some(content) = match readWorkspaceText(&root, &rel, maxWorkspaceReadBytes) {
+                    Ok(content) if content.trim().is_empty() => {
+                        return Err(ScienceError::conflict("MISSING_BASE_TEXT", "已有全文底本为空，请检查后再审校"));
+                    }
+                    Ok(content) => Some(content),
+                    Err(err) if err.status == 404 => None,
+                    Err(err) => return Err(err),
+                } {
                     record.baseText = content;
                 } else {
                     let pdfRel = format!("literature/{slug}/source.pdf");
