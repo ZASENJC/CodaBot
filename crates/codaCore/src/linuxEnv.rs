@@ -24,27 +24,10 @@ pub fn applyIsolatedWorkerEnv(cmd: &mut Command) {
             }
         }
     }
+    // 与 Flatpak 启动器使用同一固定目录，避免从宿主继承动态库搜索路径。
     #[cfg(target_os = "linux")]
-    {
-        // Flatpak 启动器可能依赖 `/app/lib` 才能重新加载当前应用。只复制这个
-        // 固定前缀下的目录，拒绝父进程可控的 HOME、XDG 与任意动态库路径，避免
-        // 文档解析和插件编译子进程重新获得用户配置、凭据或恶意库加载能力。
-        let inFlatpak = std::env::var_os("FLATPAK_ID").is_some_and(|v| !v.is_empty());
-        if inFlatpak {
-            if let Some(raw) = std::env::var_os("LD_LIBRARY_PATH") {
-                let safe: Vec<PathBuf> = std::env::split_paths(&raw)
-                    .filter(|path| {
-                        path == Path::new("/app/lib")
-                            || path.starts_with(Path::new("/app/lib"))
-                    })
-                    .collect();
-                if let Ok(joined) = std::env::join_paths(safe)
-                    && !joined.is_empty()
-                {
-                    cmd.env("LD_LIBRARY_PATH", joined);
-                }
-            }
-        }
+    if Path::new("/.flatpak-info").is_file() {
+        cmd.env("LD_LIBRARY_PATH", "/app/lib");
     }
 }
 

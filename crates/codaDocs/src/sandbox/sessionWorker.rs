@@ -1,7 +1,7 @@
 //! 桌面文档会话子进程（`--coda-doc-session-worker`）实现与宿主 IPC 客户端。
 //!
 //! 隔离约束与 `--coda-doc-extract-worker` 一致：
-//! - 按平台最小白名单隔离环境变量（保留 `RAYON_NUM_THREADS=2` 与运行必需的系统/字体目录变量）；
+//! - 清空环境后设置 `RAYON_NUM_THREADS=2`，Windows 保留系统根目录，Flatpak 指定随包动态库目录；
 //! - `BoundedWorkerAlloc` 512 MiB 堆总量硬上限（超限直接 `_exit(74)` / `ExitProcess(74)`）；
 //! - `coda_core::supervisor::processGroup` 独占进程组 / Job Object，退出或超时整组回收；
 //! - 长度前缀帧协议（`CDS1` + JSON 头 + 可选二进制负载），支持取消帧、2 秒心跳与 30 秒看门狗；

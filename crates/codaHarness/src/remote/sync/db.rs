@@ -115,7 +115,7 @@ impl Db {
                     "同步状态库无法切换到安全的 SQLite 日志模式",
                 ));
             }
-            conn.execute_batch(&format!(
+            conn.execute_batch(
                 "PRAGMA synchronous=NORMAL;
                  CREATE TABLE IF NOT EXISTS files(
                    relPath TEXT PRIMARY KEY, kind TEXT NOT NULL, baseSha TEXT, size INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 420,
@@ -124,7 +124,7 @@ impl Db {
                    conflictState TEXT NOT NULL DEFAULT 'none', conflictAt INTEGER, conflictLocalSize INTEGER, conflictRemoteSize INTEGER,
                    pushState TEXT NOT NULL DEFAULT 'none', pushAt INTEGER, hold INTEGER NOT NULL DEFAULT 0);
                  CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-            ))
+            )
             .map_err(dbError)?;
             Ok(Self { conn: Mutex::new(conn) })
         }
