@@ -33,11 +33,13 @@ flowchart TB
     docs["文档会话与子进程"]
     external["本机内核层：Codex / agy / dsh"]
     broker["宿主工具与审查"]
+    musicSources["Rust 音乐来源服务"]
     localBot["手机内置内核"]
     media["远控管理器与媒体进程"]
   end
   subgraph cloud["线上服务"]
     browserRelay["浏览器接力登录服务"]
+    sso["SSO 身份服务"]
     relay["接力中继"]
     model["在线模型网关"]
     sync["协作空间 / News"]
@@ -58,12 +60,18 @@ flowchart TB
   domains -->|Harness 与 Science 单聊| external
   external -->|授权后查询与操作| broker
   broker --> domains
+  broker -->|对话与 MCP| musicSources
+  routes -->|画布音乐来源| musicSources
+  musicSources -->|解析分 P 与读取公开音频| bilibili["B 站"]
+  musicSources -->|上传音源与查询结果| model
   turn -->|文档工具| docs
   domains --> docs
   domains --> media
   domains -->|按产品同步| sync
   domains -->|"Harness 远程，经 SSH"| vps["远程 VPS：终端、文件与 Git"]
   kernel -->|在线请求| model
+  browserRelay -->|登录与会话核验| sso
+  relay -->|App 令牌核验| sso
   browserRelay -->|选机| relay
   relay -->|浏览器票据续签| browserRelay
 ```
@@ -192,6 +200,7 @@ sequenceDiagram
 | 场景 | 页面和服务 | 状态归属 |
 | --- | --- | --- |
 | Work 画布与协作 | [workbench](../packages/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
+| B 站音源 | [媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/operations.rs)与[画布入口](../crates/codaRuntime/src/routes/music/mod.rs)共用[音乐来源服务](../crates/codaRuntime/src/routes/music/service.rs) | Rust 宿主在内存中提取音频，模型网关接收上传，工程保存[来源收据](./mediaCompatibilityLayer.md#b-站音源) |
 | 原生 Office / PDF | [docEditors](../packages/docEditors/readme.md) · [codaDocs](../crates/codaDocs/readme.md) | 页面请求和模型工具可共享同一文档会话。排查写回时核对版本、预览引用和文件冲突 |
 | Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
 | Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |

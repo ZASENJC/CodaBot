@@ -24,4 +24,4 @@ Web 模式通过 [webSession.ts](../apps/desktop/web/src/lib/webSession.ts) 在�
 
 `/api/relay/devices` 和 `/api/relay/toggle` 经当前账号向中继查询或切换设备。`/api/relay/open` 在设备在线且已开启时签发进入票据。中继的 `WORKBENCH_ORIGIN` 指向本服务，`POST /api/relay/renew` 负责一次性兑换和后续实时核验。浏览器退出由中继 `/api/cloud/relay/exit` 清除接力 Cookie。票据期限、接力授权与工程边界见[跨端交接](./crossDeviceHandoff.md#4-跨端接力)。
 
-服务使用独立的 SQLite 库，首次使用需要重新登录。旧会话、聊天、任务、素材库和对象存储均与该库隔离。B 站音源走[媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)。
+服务使用[独立的 SQLite 库](../apps/relay/browser/src/database.ts)，首次使用需要重新登录。接力库从版本 1 升至版本 2 时，原设置缺少租户信息，服务将其保留在 `unscopedSettings` 表，新设置按完整身份单独保存。旧聊天、任务、素材库和对象存储均与接力库隔离。[B 站音源](./mediaCompatibilityLayer.md#b-站音源)由客户端媒体插件处理。

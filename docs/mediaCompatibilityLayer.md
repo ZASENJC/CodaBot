@@ -34,7 +34,13 @@ Magpie 也能反过来把 Coda Bot 当作自己的 Agent（Magpie 插件 `@magpi
 
 状态统一为 `queued | running | succeeded | failed | cancelled`，未知或无法解析的上游状态不得猜成成功；同步响应可由兼容层归一为已完成任务，具体任务保存由宿主负责。URL 的下载、来源授权、大小和 MIME 校验由宿主执行；日志和对外错误不得泄露密钥或完整签名 URL。上游成功但所需媒体或文本缺失时不得返回完整成功。
 
-[B 站来源](../crates/codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)由 `mediaGeneration` 在 Rust 宿主解析 BV、av、视频页与短链。插件、MCP 和画布复用音乐路由及账号校验。提取仅访问公开分 P，下载的单轨 AAC 在内存中重封装为 M4A，限制 600 秒、20 MiB。提取前核对当前账号的音乐来源上传权益。C1 插件请求由当前回合按实际参数重新审批，复用已绑定的媒体工具和工程租约。提取并上传按音乐来源上传审批，向 `/v1/music/sources` 提交。工程下的 `.coda/musicUploads` 收据绑定请求、工程、账号、租户和视频分 P。同一标识再次调用只查网关，音源变更时拒绝复用。
+### B 站音源
+
+[原生媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/operations.rs)通过 `resolveMusicBilibili` 解析 BV 号、av 号、视频页和短链，返回视频标识、分 P、标题与时长。`extractMusicBilibili` 按选定的公开分 P [提取音频](../crates/codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)，在内存中把单轨 AAC 重封装为 M4A，限制为 600 秒、20 MiB。
+
+对话、MCP 和画布共用[音乐来源服务](../crates/codaRuntime/src/routes/music/service.rs)。C1 插件调用由[当前回合](../crates/codaRuntime/src/plugins/services/turn.rs)按实际动作和参数重新审批，提取时传递工程租约。新请求通过[账号模型目录](../crates/codaRuntime/src/media/tasks.rs)核对上传权益，目录过期时返回 503。
+
+[上传服务](../crates/codaRuntime/src/routes/music/upload.rs)先在工程的 `.coda/musicUploads` 写入收据，再向 `/v1/music/sources` 提交。收据绑定请求标识、工程、账号、租户和视频分 P。已有收据的同一请求只查网关，音源变更时拒绝复用标识。
 
 ## 3. 默认内置厂商与官方端口映射
 

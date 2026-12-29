@@ -41,9 +41,10 @@
 | News | [资讯设计](./newsDesign.md)、[官方推送](./newsOfficialFeedDesign.md)、[前端](../packages/news/readme.md)、[后端](../crates/codaNews/readme.md)、[云端](../apps/news/readme.md) |
 | Harness | [前端](../packages/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[本机内核](../crates/codaLocalKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[ACP 与 Grok Build](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理与通用 ACP 登记](./harnessKernelManagerDesign.md)、[改用外部内核](./externalKernelDesign.md)、[会话工具包](./harnessSessionToolkitDesign.md)、[Codex 会话、目标与计划模式](./harnessCodexDesign.md) |
 | Harness 远程 | [VPS](./harnessRemoteDesign.md)、[工具包](./harnessRemoteToolkitDesign.md)、[联调](./harnessRemoteLinkDesign.md)、[终端会话](./harnessTermViewDesign.md)（含远程 Codex，涉及内核补读 ACP） |
-| 线上 Web、接力、账号 | 模块边界、[跨端交接](./crossDeviceHandoff.md)、[浏览器接力](./cloudRuntime.md)、[OIDC](../packages/identity/readme.md) |
+| 线上 Web、接力、账号 | [模块边界](./moduleBoundaries.md)、[跨端交接](./crossDeviceHandoff.md)、[浏览器接力](./cloudRuntime.md)、[登录与票据服务](../apps/relay/browser/readme.md)、[中继 Worker](../apps/relay/readme.md)、[OIDC](../packages/identity/readme.md) |
 | 远控 | 跨端交接、[远控进程](../crates/codaRemoteDesktop/readme.md)、[自建中转](../deploy/selfHostedTurn/readme.md)、[桌面控制](./remoteDesktopDesign.md)、[媒体与多屏](./remoteDesktopMediaDesign.md)、[设备屏幕](./deviceScreenDesign.md)（UU 远程适配） |
 | 生成、自定义供应商、Magpie | [媒体兼容](./mediaCompatibilityLayer.md)（自定义见第 1、4 节）、[供应商](../packages/providers/readme.md)、[音乐](../packages/music/readme.md) |
+| B 站音源解析、提取与上传 | [B 站音源](./mediaCompatibilityLayer.md#b-站音源)、[原生媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration.rs)、[音乐来源收据](../crates/codaRuntime/src/routes/music/upload.rs) |
 | 稳定性 | [Core](../crates/codaCore/readme.md)、Bot 问题反馈、[诊断日志](./diagnosticLogDesign.md)、[Windows 退出](./windowsQuitLingeringDesign.md)与[桌面壳](../apps/desktop/shell/readme.md)、[连续性与用量](./productReliabilityPlan.md) |
 | 整合、性能 | [0.2.9 整合](./integration029.md)、[宿主解耦](./codaDecouplingPlan.md)与[累计性能](./codaDecouplingPlan.md#累计性能实测)，Runtime 模块互引用 `bun run map --deps` 查 |
 | 构建、安装、发布 | [贡献指南](../CONTRIBUTING.md)、[开发指南](./development.md)、[Windows 快捷方式](./windowsStartMenuShortcutDesign.md)、Harness Linux [验收](./harnessLinuxTestSpec.md)与[空表](./harnessLinuxTestRecord.md)（实测记录留仓外） |
