@@ -324,6 +324,8 @@ export interface DocHost {
 
 ### 8.2 字体发现与回退
 
+Linux 的候选断行和最终渲染共用 `shapeVisualLine`，确保双向分段、字体回退和标点挤压一致。
+
 | 平台 | 系统字体目录 |
 | --- | --- |
 | Windows | `%WINDIR%\Fonts`、`%LOCALAPPDATA%\Microsoft\Windows\Fonts` |

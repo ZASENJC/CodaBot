@@ -2,6 +2,8 @@
 
 Coda 通用原生文档引擎的基础能力层独立 crate，隶属于客户端根 Cargo workspace（详见 [`docs/codaDocsDesign.md`](../../docs/codaDocsDesign.md)、[`docs/codaDocsCoreDesign.md`](../../docs/codaDocsCoreDesign.md) 与 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md)）。本 crate 只依赖 `coda-core`，不依赖任何产品 crate，按 Cargo feature 供 `coda-work`、`coda-science`、`coda-runtime` 与 `apps/desktop/shell` 复用。
 
+Linux [段落排版](./src/text/layout.rs)的断行测宽与绘制共用视觉行整形，混排时按实际回退字体和标点压缩计算宽度。
+
 ## Cargo Features
 
 | Feature | 默认 | 依赖与职责 |
