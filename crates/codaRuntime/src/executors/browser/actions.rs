@@ -953,6 +953,12 @@ pub(super) async fn manual(
             if !free && (x < 0.0 || y < 0.0 || x >= width || y >= height) {
                 return Err(invalid("输入坐标超出浏览器画面"));
             }
+            // 观看端已把落点还原到 CSS 视口。滚轮直接在落点分发，避免先移动鼠标触发悬浮菜单。
+            if kind == "wheel" {
+                let dx = coordinate(input, "deltaX", -10_000.0, 10_000.0)?;
+                let dy = coordinate(input, "deltaY", -10_000.0, 10_000.0)?;
+                return mouse(session, tab, json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": mask})).await;
+            }
             let metrics = session
                 .send(tab, "Page.getLayoutMetrics", json!({}))
                 .await?;
@@ -965,11 +971,6 @@ pub(super) async fn manual(
                 json!({"type": "mouseMoved", "x": x, "y": y, "modifiers": mask}),
             )
             .await?;
-            if kind == "wheel" {
-                let dx = coordinate(input, "deltaX", -10_000.0, 10_000.0)?;
-                let dy = coordinate(input, "deltaY", -10_000.0, 10_000.0)?;
-                return mouse(session, tab, json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": mask})).await;
-            }
             let button = match input["button"].as_str().unwrap_or("left") {
                 name @ ("left" | "right" | "middle") => name,
                 _ => return Err(invalid("button 无效")),

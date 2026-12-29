@@ -144,6 +144,22 @@ export type BrowserViewerStatus = "waiting" | "connecting" | "live" | "paused" |
 export type BrowserViewerScope = { directory: string } | { toolSessionId: string };
 export type BrowserInputTarget = { sessionId: string; tabId?: string; directory?: string; toolSessionId?: string };
 
+type WheelInput = Extract<BrowserInput, { type: "wheel" }>;
+
+function wheelDelta(value: number) {
+  return Math.max(-10000, Math.min(10000, value));
+}
+
+// 只合并同一落点、同一视口、相同修饰键的相邻滚动，不跨过按键、点击和切页。
+function mergeWheel(previous: WheelInput, next: WheelInput): boolean {
+  if (previous.x !== next.x || previous.y !== next.y
+      || previous.frameWidth !== next.frameWidth || previous.frameHeight !== next.frameHeight
+      || previous.modifiers?.join() !== next.modifiers?.join()) return false;
+  previous.deltaX = wheelDelta(previous.deltaX + next.deltaX);
+  previous.deltaY = wheelDelta(previous.deltaY + next.deltaY);
+  return true;
+}
+
 type TouchSession = {
   id: number;
   moved: boolean;
@@ -194,8 +210,8 @@ export function createBrowserViewer(options: {
   let ignoreSyntheticMouseUntil = 0;
   let moveTimer: ReturnType<typeof setTimeout> | undefined;
   let pendingMove: BrowserInput | undefined;
-  let wheelTimer: ReturnType<typeof setTimeout> | undefined;
-  let pendingWheel: Extract<BrowserInput, { type: "wheel" }> | undefined;
+  let wheelFrame: number | undefined;
+  let pendingWheel: WheelInput | undefined;
 
   const canInteract = computed(() => options.isInteractive() && options.isActive() && status.value === "live");
   const isHumanControl = computed(() => liveSession.value?.control === "human");
@@ -217,8 +233,8 @@ export function createBrowserViewer(options: {
     clearTimeout(moveTimer);
     moveTimer = undefined;
     pendingMove = undefined;
-    clearTimeout(wheelTimer);
-    wheelTimer = undefined;
+    if (wheelFrame !== undefined) cancelAnimationFrame(wheelFrame);
+    wheelFrame = undefined;
     pendingWheel = undefined;
     pressedButtons.clear();
     activeTouch = undefined;
@@ -475,7 +491,26 @@ export function createBrowserViewer(options: {
     inputTarget = target;
     const queued = { input, target, controller: inputController, tabAction };
     // ACT: HTTP 慢于指针移动时只保留尚未发送的最新位置；按下、抬起和键盘事件仍严格排序。
+    const hover = inputQueue.at(-1)?.input;
+    if (input.type === "wheel" && !pressedButtons.size && hover?.type === "mouse" && hover.event === "move") {
+      inputQueue.pop();
+    }
     const previous = inputQueue.at(-1);
+    if (input.type === "wheel" && previous?.input.type === "wheel"
+        && previous.controller === inputController && previous.target.sessionId === target.sessionId
+        && previous.target.tabId === target.tabId) {
+      if (mergeWheel(previous.input, input)) {
+        // 切换控制权本身就是一次输入。即使正反位移抵消，也要送达宿主。
+        if (isHumanControl.value && !previous.input.deltaX && !previous.input.deltaY) inputQueue.pop();
+        return;
+      }
+      // ACT: 接力延迟大且指针在移动时，仅保留连续滚动的首个落点和最新落点，
+      // 不把不同控件上的位移相加，也不越过任何按键或点击。
+      if (inputQueue.at(-2)?.input.type === "wheel") {
+        inputQueue[inputQueue.length - 1] = queued;
+        return;
+      }
+    }
     if (input.type === "mouse" && input.event === "move" && previous?.input.type === "mouse" && previous.input.event === "move") {
       inputQueue[inputQueue.length - 1] = queued;
     } else {
@@ -688,16 +723,22 @@ export function createBrowserViewer(options: {
   }
 
   function flushWheel() {
-    clearTimeout(wheelTimer);
-    wheelTimer = undefined;
-    if (pendingWheel) {
-      sendInput({
-        ...pendingWheel,
-        deltaX: Math.max(-10000, Math.min(10000, pendingWheel.deltaX)),
-        deltaY: Math.max(-10000, Math.min(10000, pendingWheel.deltaY)),
-      });
-    }
+    if (wheelFrame !== undefined) cancelAnimationFrame(wheelFrame);
+    wheelFrame = undefined;
+    const wheel = pendingWheel;
     pendingWheel = undefined;
+    if (wheel && (!isHumanControl.value || wheel.deltaX || wheel.deltaY)) sendInput(wheel);
+  }
+
+  function queueWheel(input: WheelInput) {
+    if (!Number.isFinite(input.deltaX) || !Number.isFinite(input.deltaY)
+        || (!input.deltaX && !input.deltaY)) return;
+    if (pendingWheel) {
+      if (mergeWheel(pendingWheel, input)) return;
+      flushWheel();
+    }
+    pendingWheel = { ...input, deltaX: wheelDelta(input.deltaX), deltaY: wheelDelta(input.deltaY) };
+    wheelFrame = requestAnimationFrame(flushWheel);
   }
 
   function capturePointer(event: PointerEvent) {
@@ -714,8 +755,8 @@ export function createBrowserViewer(options: {
         moved: false,
         startX: event.clientX,
         startY: event.clientY,
-        lastX: event.clientX,
-        lastY: event.clientY,
+        lastX: point.x,
+        lastY: point.y,
         originPoint: point,
       };
       const element = event.currentTarget as HTMLElement;
@@ -745,22 +786,24 @@ export function createBrowserViewer(options: {
     if (!canInteract.value) return;
     if (event.pointerType === "touch") {
       if (!activeTouch || activeTouch.id !== event.pointerId) return;
-      const dx = event.clientX - activeTouch.lastX;
-      const dy = event.clientY - activeTouch.lastY;
-      activeTouch.lastX = event.clientX;
-      activeTouch.lastY = event.clientY;
+      // 用同一画面坐标系计算滑动距离，缩放或留边时仍跟手。
+      const position = screenPoint(event, true);
+      if (!position) return;
+      const dx = position.x - activeTouch.lastX;
+      const dy = position.y - activeTouch.lastY;
+      activeTouch.lastX = position.x;
+      activeTouch.lastY = position.y;
       if (!activeTouch.moved && Math.hypot(event.clientX - activeTouch.startX, event.clientY - activeTouch.startY) > 6) {
         activeTouch.moved = true;
       }
       if (activeTouch.moved && activeTouch.originPoint) {
-        pendingWheel = {
+        queueWheel({
           type: "wheel",
           ...activeTouch.originPoint,
           modifiers: [],
-          deltaX: (pendingWheel?.deltaX || 0) - dx * 2,
-          deltaY: (pendingWheel?.deltaY || 0) - dy * 2,
-        };
-        if (!wheelTimer) wheelTimer = setTimeout(flushWheel, 48);
+          deltaX: -dx,
+          deltaY: -dy,
+        });
       }
       return;
     }
@@ -803,6 +846,7 @@ export function createBrowserViewer(options: {
 
   function leaveScreen(event: PointerEvent) {
     if (event.pointerType === "touch" || pressedButtons.size) return;
+    flushWheel();
     flushMove();
     sendInput({ type: "mouse", event: "move", x: -1, y: -1, modifiers: inputModifiers(event) });
   }
@@ -810,20 +854,25 @@ export function createBrowserViewer(options: {
   function wheelScreen(event: WheelEvent) {
     const point = screenPoint(event);
     if (!point) return;
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frameViewport.value.height : 1;
-    pendingWheel = {
+    // WheelEvent 像素量已是 CSS 像素，不能再乘高清采集倍率。
+    const unit = (size: number) => event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size : 1;
+    if (!pressedButtons.size) {
+      clearTimeout(moveTimer);
+      moveTimer = undefined;
+      pendingMove = undefined;
+    }
+    queueWheel({
       type: "wheel",
       ...point,
       modifiers: inputModifiers(event),
-      deltaX: (pendingWheel?.deltaX || 0) + event.deltaX * unit,
-      deltaY: (pendingWheel?.deltaY || 0) + event.deltaY * unit,
-    };
-    if (wheelTimer) return;
-    wheelTimer = setTimeout(flushWheel, 80);
+      deltaX: event.deltaX * unit(point.frameWidth),
+      deltaY: event.deltaY * unit(point.frameHeight),
+    });
   }
 
   function keyScreen(event: KeyboardEvent) {
     if (!canInteract.value) return;
+    flushWheel();
     const code = event.code || event.key;
     if (event.type === "keyup") {
       const key = pressedKeys.get(code);

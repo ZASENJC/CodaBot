@@ -77,7 +77,7 @@
 
 ## 受控浏览器
 
-[浏览器卡片](./src/components/builtinTools/browser/browserPanel.vue) 按任务回执展示控制器请求次数与 Token 明细。侧栏打开同一会话时，卡片只保留状态与用量，收起后恢复画面。状态胶囊、接管面板与侧栏共用 [browserClient.ts](./src/components/builtinTools/browser/browserClient.ts) 管理画面流和输入队列。[Harness 浏览器侧栏](./src/components/builtinTools/browser/browserSidebarPane.vue) 支持手动打开空白页，按可用宽高和屏幕倍率订阅高清画面，宿主负责网页重排。视口归属、切换标签页时的输入清理与响应顺序见[受控浏览器设计 §3.6](../../../docs/browserUseDesign.md#36-常驻远程状态与接管面板b4)。
+[浏览器卡片](./src/components/builtinTools/browser/browserPanel.vue) 按任务回执展示控制器请求次数与 Token 明细。侧栏打开同一会话时，卡片只保留状态与用量，收起后恢复画面。状态胶囊、接管面板与侧栏共用 [browserClient.ts](./src/components/builtinTools/browser/browserClient.ts) 管理画面流和输入队列，滚动按帧合并。[Harness 浏览器侧栏](./src/components/builtinTools/browser/browserSidebarPane.vue) 支持手动打开空白页，按可用宽高和屏幕倍率订阅高清画面，宿主负责网页重排。视口归属、切换标签页时的输入清理与响应顺序见[受控浏览器设计 §3.6](../../../docs/browserUseDesign.md#36-常驻远程状态与接管面板b4)。
 
 ## 远程桌面
 

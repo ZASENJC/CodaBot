@@ -168,10 +168,6 @@
       <span>检测到密码、支付卡或验证码输入框，已交由你亲自输入，完成后点击上方「交还」。若经跨端接力访问，建议在电脑本机输入。</span>
     </div>
 
-    <div v-if="controlHint && !bannerErrorText" class="sidebarNotice infoNotice" role="status" aria-live="polite">
-      <span>{{ controlHint }}</span>
-    </div>
-
     <div v-if="bannerErrorText" class="sidebarNotice errorNotice" role="alert">
       <icon-alert-circle :size="14" aria-hidden="true" />
       <span>{{ bannerErrorText }}</span>
@@ -228,7 +224,7 @@
     </div>
 
     <footer class="sidebarFooter">
-      <span class="footerHint">{{ footerStatusText }}</span>
+      <span class="footerHint" role="status">{{ footerStatusText }}</span>
       <span v-if="resolution && displayFrame" class="footerSize tabularNums" :title="`网页视口 ${frameViewport.width} × ${frameViewport.height} CSS px`">{{ resolution }}</span>
     </footer>
   </section>
@@ -471,6 +467,7 @@ const placeholderText = computed(() => {
 
 const footerStatusText = computed(() => {
   if (status.value === "ended") return "该浏览器会话已结束";
+  if (controlHint.value && !bannerErrorText.value) return controlHint.value;
   if (status.value === "live") {
     if (displaySession.value?.manual) return "手动浏览";
     return isHumanControl.value
@@ -926,11 +923,6 @@ onBeforeUnmount(() => {
     &.warningNotice {
       background: var(--uiWarningTint);
       color: var(--uiWarningText);
-    }
-
-    &.infoNotice {
-      background: var(--uiBrandTint);
-      color: var(--uiBrandText);
     }
 
     &.errorNotice {

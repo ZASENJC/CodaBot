@@ -636,6 +636,10 @@ impl NativeBrowserBridge {
             session.releaseInput(tabId).await;
             return Err(error);
         }
+        // 滚轮与悬停不逐次查询导航历史，页面变化仍由浏览器事件流发布。
+        if kind == "wheel" || (kind == "mouse" && input["event"] == "move") {
+            return Ok(session.published.borrow().clone());
+        }
         Ok(session.refresh().await)
     }
 
