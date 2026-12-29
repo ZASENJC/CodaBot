@@ -25,7 +25,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/web/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |
 | `src/images/qqGroupQr.svg` | QQ 交流群二维码，内容是加群链接 `https://qm.qq.com/q/mMk1tXZAcw`（从产品里的 `qqCommunity.png` 解码后重新生成，不带旧品牌）。群号 1131025199 |
 | `src/images/sample*.webp` | 画布示例图，AI 生成的示意，不是产品产物 |
-| `public/` | 原样复制到站点根目录：`_headers`、`robots.txt`、`sitemap.xml`、`favicon.ico` 与 `ogImage.png`（复制自 `brand/logo/web/`）、`thirdPartyNotices.txt` |
+| `public/` | 原样复制到站点根目录：`_headers`、`robots.txt`、`sitemap.xml`、`favicon.ico` 与 `ogImage.png`（复制自 `brand/logo/web/`）、`thirdPartyNotices.txt`（UTF-8 带 BOM，`_headers` 为该路径声明字符集） |
 
 `www.codabot.app` 与根域名提供相同内容，页面声明根域名为 canonical。
 
