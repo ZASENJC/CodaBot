@@ -11,7 +11,7 @@
 | 按任务找必读规范和设计文档 | [文档地图](./docMap.md)，规范、设计和立项文档都在那里登记 |
 | 按功能、接口或文件找源码 | [功能架构地图](./featureMap.md)，在仓库根目录运行 `bun run map 文档保存` |
 | 看执行设备和跨层关系 | [项目地图](./projectMap.md) |
-| 讨论目录调整与桌面、Web 的职责 | [工程目录与平台入口](./platformLayoutDesign.md) |
+| 讨论桌面与移动端的共享范围及目录迁移 | [工程目录与平台共享](./platformLayoutDesign.md) |
 | 源码运行、扩展、打包与发布 | [开发与扩展指南](./development.md)、[贡献指南](../CONTRIBUTING.md) |
 | 看应用、crate 或包的职责 | [apps](../apps/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[brand](../brand/readme.md) |
 
