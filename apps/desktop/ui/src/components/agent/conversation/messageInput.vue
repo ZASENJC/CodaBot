@@ -74,7 +74,7 @@
                 :disabled="thinkingDisabled"
                 @commit="commitThinkingEffort" />
               <slot />
-              <contextUsagePopover v-if="!nativeModel" v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
+              <contextUsagePopover v-if="!nativeModel" :touchInput="touchInput" v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
               <permissionMode v-if="compact" :disabled="disabled || voiceActive" />
               <tooltipHint
                 v-if="showGoalToggle"
@@ -124,19 +124,19 @@ import { modelChoices, resolveModelChoice } from "@/stores/settings";
 import { supportsThinkingAdjustment } from "@/lib/thinkingLevel";
 import modelPopover from "@/components/modelPopover.vue";
 import thinkingSlider from "@/components/thinkingSlider.vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import composerLight from "@/components/ui/composerLight.vue";
-import tooltipHint from "@/components/ui/tooltipHint.vue";
+import actionButton from "@coda/ui/actionButton";
+import composerLight from "@coda/bot-ui/composerLight";
+import tooltipHint from "@coda/ui/tooltipHint";
 import skillMenu from "../skillMenu.vue";
 import mentionMenu from "../mentionMenu.vue";
 import mentionContent from "../mentionContent.vue";
 import mentionThumbnail from "../mentionThumbnail.vue";
-import { mentionName, mentionParts, mentionThumbnailProps } from "../mentionText";
+import { mentionName, mentionParts, mentionThumbnailProps } from "@coda/bot-ui/mentionText";
 import attachmentList from "../attachmentList.vue";
 import { checkDraftAttachment, createPastedTextFile, readTextAttachment } from "../textAttachments";
 import type { AgentAttachment, AgentMessage } from "../types";
 import { useAgentScope } from "../scope";
-import contextUsagePopover from "./contextUsage.vue";
+import contextUsagePopover from "@coda/bot-ui/contextUsage";
 import permissionMode from "@/components/bot/permissionMode.vue";
 import groupMentionMenu from "@/components/bot/groupMentionMenu.vue";
 import { botLastModel, type BotModelPick } from "@/components/bot/botState";

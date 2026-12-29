@@ -62,8 +62,8 @@ import { computed, ref } from "vue";
 import { IconCheck, IconPhoto, IconRefresh, IconUpload } from "@tabler/icons-vue";
 import { toast } from "@/components/ui/toast";
 import { allBotAvatarIds, getBotPreset, isBuiltinBotAvatarId, isCustomBotAvatar, type BuiltinBotAvatarId } from "@coda/bot";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
 import botAvatar from "./botAvatar.vue";
 import { errorMessage, updateBotAvatar, type BotSummary } from "./botState";
 

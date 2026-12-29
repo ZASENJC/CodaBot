@@ -122,13 +122,14 @@
 </template>
 
 <script setup lang="ts">
+import textInput from "@coda/ui/textInput";
 import axios from "axios";
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { IconBox, IconFolder, IconFolderOpen, IconFolderMinus, IconRestore, IconChevronRight, IconEdit, IconEye, IconEyeOff, IconPlus, IconDragDrop, IconFileDescription, IconFileText, IconPhoto, IconVideo, IconMusic, IconMusicBolt, IconCube3dSphere, IconPhotoAi, IconCameraAi } from "@tabler/icons-vue";
 import { normalizeNodeMenu, resolveNodeMenu, serializeNodeMenu, type NodeMenuItem } from "@coda/contracts/nodeMenu";
 import { generalSettings, updateGeneralSettings } from "@/stores/settings";
-import actionButton from "@/components/ui/actionButton.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
+import actionButton from "@coda/ui/actionButton";
+import popoverPanel from "@coda/ui/popoverPanel";
 import { toast } from "@/components/ui/toast";
 
 const { hideTitle = false } = defineProps<{ hideTitle?: boolean }>();

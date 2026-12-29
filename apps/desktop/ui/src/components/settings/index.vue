@@ -119,8 +119,8 @@ import { appMode } from "@/lib/appMode";
 import { hasInsetTitlebar, isDesktop, isRemoteConnection } from "@/lib/platform";
 import { takeSettingsReveal } from "@/lib/settingsReveal";
 import { openBrowserModal, priorityBrowserSession } from "@/components/builtinTools/browser/browserState";
-import dotBadge from "@/components/ui/dotBadge.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import dotBadge from "@coda/ui/dotBadge";
+import modalDialog from "@coda/ui/modalDialog";
 import {
   IconAdjustments,
   IconBlocks,

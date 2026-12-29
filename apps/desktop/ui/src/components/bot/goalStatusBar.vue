@@ -82,8 +82,8 @@ import {
   IconX,
 } from "@tabler/icons-vue";
 import type { SessionGoalSnapshot } from "@/components/agent/types";
-import actionButton from "@/components/ui/actionButton.vue";
-import thinkingOrb from "@/components/ui/thinkingOrb.vue";
+import actionButton from "@coda/ui/actionButton";
+import thinkingOrb from "@coda/ui/thinkingOrb";
 import { goalStatusLabel, isGoalTerminal } from "./goalDisplay";
 import goalDetailDialog from "./goalDetailDialog.vue";
 

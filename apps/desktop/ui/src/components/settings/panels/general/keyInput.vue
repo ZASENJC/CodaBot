@@ -62,14 +62,15 @@
 </template>
 
 <script setup lang="ts">
+import textInput from "@coda/ui/textInput";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { IconX, IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import { getShortcutBindings, isModifierShortcut, shortcutFromEvent, shortcutLabel } from "@coda/contracts/canvasShortcuts";
 import { appShortcutFromEvent } from "@coda/contracts/appShortcuts";
-import { registerEscDismiss } from "@/lib/floating";
-import actionButton from "@/components/ui/actionButton.vue";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
+import { registerEscDismiss } from "@coda/ui/floating";
+import actionButton from "@coda/ui/actionButton";
+import dropdownMenu from "@coda/ui/dropdownMenu";
+import dropdownItem from "@coda/ui/dropdownItem";
 
 // layoutKeys：应用快捷键按所印字符录制（与 lib/appShortcuts.ts 的识别一致），画布快捷键按物理键位。
 const { code, mode, label, hold = false, disabled = false, allowNone = false, layoutKeys = false } = defineProps<{

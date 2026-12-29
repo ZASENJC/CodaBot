@@ -50,7 +50,7 @@ import messageMarkdown from "@/components/messageMarkdown.vue";
 import { toast } from "@/components/ui/toast";
 import { fileDataset, openDialogFile, resolveDialogFile } from "@/lib/codaFiles";
 import botAvatar from "./botAvatar.vue";
-import { splitBotReplyBubbles } from "./botReplyBubbles";
+import { splitBotReplyBubbles } from "@coda/bot-ui/botReplyBubbles";
 import { findBotByRef } from "./botState";
 import { formatElapsed, latestToolOutputLine, toolActionFromArgs, toolLabel } from "./botToolLabels";
 

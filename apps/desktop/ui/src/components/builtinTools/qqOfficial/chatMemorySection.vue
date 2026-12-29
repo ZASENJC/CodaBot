@@ -105,17 +105,17 @@
 import axios from "axios";
 import { computed, onMounted, ref } from "vue";
 import { IconBrain, IconDots, IconPencil, IconPlayerPause, IconPlayerPlay, IconRefresh, IconTrash } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import confirmDialog from "@/components/ui/confirmDialog";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import segmentedRadio, { type SegmentedRadioOption } from "@/components/ui/segmentedRadio.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import dropdownItem from "@coda/ui/dropdownItem";
+import dropdownMenu from "@coda/ui/dropdownMenu";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import segmentedRadio, { type SegmentedRadioOption } from "@coda/ui/segmentedRadio";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import memoryPanel, { type MemoryPanelTarget } from "@/components/memory/memoryPanel.vue";
 import {
   type ChatMemoryConfig,

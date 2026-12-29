@@ -133,7 +133,7 @@
 
 <script setup lang="ts">
 import { clientApi } from "@coda/contracts/clientApi";
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
+import spinnerIcon from "@coda/ui/spinnerIcon";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { IconArrowUp, IconCamera, IconFileImport, IconFolder } from "@tabler/icons-vue";
 import { toast } from "@/components/ui/toast";

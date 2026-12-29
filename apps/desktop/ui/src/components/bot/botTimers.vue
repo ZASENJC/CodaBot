@@ -70,17 +70,18 @@
 </template>
 
 <script setup lang="ts">
+import textInput from "@coda/ui/textInput";
 import { clientApi } from "@coda/contracts/clientApi";
 import { computed, ref, watch } from "vue";
 import { IconClock, IconPencil, IconPlus, IconRadar, IconTrash } from "@tabler/icons-vue";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { useAgentScope } from "@/components/agent/scope";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import numberInput from "@/components/ui/numberInput.vue";
-import segmentedRadio, { type SegmentedRadioOption } from "@/components/ui/segmentedRadio.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import numberInput from "@coda/ui/numberInput";
+import segmentedRadio, { type SegmentedRadioOption } from "@coda/ui/segmentedRadio";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import type { AgentConversation } from "@/components/agent/types";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
 import modelSelect from "@/components/modelSelect.vue";

@@ -34,9 +34,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { IconTarget } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import numberInput from "@/components/ui/numberInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import numberInput from "@coda/ui/numberInput";
 import { clampGoalRounds, defaultMaxGoalRequests, defaultMaxGoalRounds } from "./goalDisplay";
 
 const visible = defineModel<boolean>({ required: true });

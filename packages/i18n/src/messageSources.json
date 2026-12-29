@@ -378,7 +378,6 @@
     "apps/desktop/ui/src/components/builtinTools/browser/browserSidebarPane.vue",
     "apps/desktop/ui/src/components/builtinTools/browser/browserStatusDock.vue",
     "apps/desktop/ui/src/components/ui/confirmDialogView.vue",
-    "apps/desktop/ui/src/components/ui/popConfirm.vue",
     "apps/desktop/ui/src/components/ui/imageEditor/index.vue",
     "apps/desktop/ui/src/components/settings/panels/developer/index.vue",
     "apps/desktop/ui/src/components/settings/panels/developer/systemPromptDialog.vue",
@@ -416,7 +415,8 @@
     "apps/desktop/ui/src/components/setupGuide/guideModules.vue",
     "apps/desktop/ui/src/lib/desktopProtocol.ts",
     "apps/desktop/ui/src/lib/i18n.ts",
-    "apps/desktop/ui/src/lib/projectLease.ts"
+    "apps/desktop/ui/src/lib/projectLease.ts",
+    "packages/ui/src/popConfirm.vue"
   ],
   "正在打开安全检查卡…": [
     "apps/desktop/ui/src/components/builtinTools/workspace/cfDeployCard.vue"
@@ -871,7 +871,6 @@
   ],
   "关闭": [
     "apps/desktop/ui/src/components/builtinTools/browser/browserPanel.vue",
-    "apps/desktop/ui/src/components/ui/modalDialog.vue",
     "apps/desktop/ui/src/components/ui/toastView.vue",
     "apps/desktop/ui/src/components/settings/panels/pluginMarket/index.vue",
     "apps/desktop/ui/src/components/settings/panels/pluginMarket/a2aSettingsDialog.vue",
@@ -886,7 +885,8 @@
     "apps/desktop/ui/src/components/desktopUpdateDialog.vue",
     "apps/desktop/ui/src/components/bot/goalStatusBar.vue",
     "apps/desktop/ui/src/components/bot/goalDetailDialog.vue",
-    "apps/desktop/ui/src/lib/notifications.ts"
+    "apps/desktop/ui/src/lib/notifications.ts",
+    "packages/ui/src/modalDialog.vue"
   ],
   "网页导航": [
     "apps/desktop/ui/src/components/builtinTools/browser/browserPanel.vue"
@@ -1130,8 +1130,8 @@
   ],
   "收起": [
     "apps/desktop/ui/src/components/builtinTools/browser/browserStatusDock.vue",
-    "apps/desktop/ui/src/components/agent/conversation/messageList.vue",
-    "apps/desktop/ui/src/components/bot/usageReceipt.vue"
+    "apps/desktop/ui/src/components/bot/usageReceipt.vue",
+    "packages/botUi/src/quoteList.vue"
   ],
   "运行中的浏览器": [
     "apps/desktop/ui/src/components/builtinTools/browser/browserStatusDock.vue"
@@ -1442,7 +1442,7 @@
   "移除 {0}": [
     "apps/desktop/ui/src/components/builtinTools/qqOfficial/connectionPanel.vue",
     "apps/desktop/ui/src/components/settings/panels/kernels.vue",
-    "apps/desktop/ui/src/components/agent/attachmentPreview.vue"
+    "packages/botUi/src/attachmentTile.vue"
   ],
   "出站敏感信息脱敏": [
     "apps/desktop/ui/src/components/builtinTools/qqOfficial/connectionPanel.vue"
@@ -1516,24 +1516,13 @@
   ],
   "确定": [
     "apps/desktop/ui/src/components/ui/confirmDialogView.vue",
-    "apps/desktop/ui/src/components/ui/popConfirm.vue"
+    "packages/ui/src/popConfirm.vue"
   ],
   "输入内容无效": [
     "apps/desktop/ui/src/components/ui/confirmDialogView.vue"
   ],
   "输入内容格式不正确": [
     "apps/desktop/ui/src/components/ui/confirmDialogView.vue"
-  ],
-  "清空": [
-    "apps/desktop/ui/src/components/ui/textInput.vue",
-    "apps/desktop/ui/src/components/settings/panels/memory/explorer.vue",
-    "apps/desktop/ui/src/components/settings/panels/privacy.vue"
-  ],
-  "隐藏密码": [
-    "apps/desktop/ui/src/components/ui/textInput.vue"
-  ],
-  "显示密码": [
-    "apps/desktop/ui/src/components/ui/textInput.vue"
   ],
   "归档": [
     "apps/desktop/ui/src/components/ui/archiveToast.vue"
@@ -1551,12 +1540,6 @@
   ],
   "已撤销": [
     "apps/desktop/ui/src/components/ui/archiveToast.vue"
-  ],
-  "正在生成图片": [
-    "apps/desktop/ui/src/components/ui/imageGenCard.vue"
-  ],
-  "关闭提示": [
-    "apps/desktop/ui/src/components/ui/inlineAlert.vue"
   ],
   "图片加载失败": [
     "apps/desktop/ui/src/components/ui/imagePreview.vue",
@@ -1606,15 +1589,6 @@
     "apps/desktop/ui/src/components/ui/trajectoryGraph/layout.ts",
     "apps/desktop/ui/src/components/settings/panels/general/canvasShortcuts.vue",
     "apps/desktop/ui/src/components/agent/conversation/messageList.vue"
-  ],
-  "加载中": [
-    "apps/desktop/ui/src/components/ui/loadingMask.vue"
-  ],
-  "减少": [
-    "apps/desktop/ui/src/components/ui/numberInput.vue"
-  ],
-  "增加": [
-    "apps/desktop/ui/src/components/ui/numberInput.vue"
   ],
   "关闭图片编辑": [
     "apps/desktop/ui/src/components/ui/imageEditor/index.vue"
@@ -2404,6 +2378,11 @@
   ],
   "临时低熵池": [
     "apps/desktop/ui/src/components/settings/panels/memory/explorer.vue"
+  ],
+  "清空": [
+    "apps/desktop/ui/src/components/settings/panels/memory/explorer.vue",
+    "apps/desktop/ui/src/components/settings/panels/privacy.vue",
+    "packages/ui/src/textInput.vue"
   ],
   "启用长期记忆": [
     "apps/desktop/ui/src/components/settings/panels/memory/config.vue"
@@ -6211,27 +6190,14 @@
   "调用失败": [
     "apps/desktop/ui/src/components/agent/toolMessage.vue"
   ],
-  "预览 {0}": [
-    "apps/desktop/ui/src/components/agent/attachmentPreview.vue",
-    "apps/desktop/ui/src/components/agent/mentionContent.vue",
-    "apps/desktop/ui/src/components/agent/conversation/messageInput.vue",
-    "apps/desktop/ui/src/components/bot/botDocPreviewDrawer.vue"
-  ],
-  "还原到输入框": [
-    "apps/desktop/ui/src/components/agent/attachmentPreview.vue"
-  ],
-  "打开并编辑 {0}": [
-    "apps/desktop/ui/src/components/agent/attachmentPreview.vue"
-  ],
-  "播放 {0}": [
-    "apps/desktop/ui/src/components/agent/attachmentPreview.vue"
-  ],
-  "移除附件": [
-    "apps/desktop/ui/src/components/agent/attachmentPreview.vue",
-    "apps/desktop/ui/src/components/bot/groupRoomChat.vue"
-  ],
   "无法读取文本附件，请重试": [
     "apps/desktop/ui/src/components/agent/attachmentPreview.vue"
+  ],
+  "预览 {0}": [
+    "apps/desktop/ui/src/components/agent/mentionContent.vue",
+    "apps/desktop/ui/src/components/agent/conversation/messageInput.vue",
+    "apps/desktop/ui/src/components/bot/botDocPreviewDrawer.vue",
+    "packages/botUi/src/attachmentTile.vue"
   ],
   "提及内容": [
     "apps/desktop/ui/src/components/agent/mentionContent.vue"
@@ -6618,42 +6584,6 @@
   "消息": [
     "apps/desktop/ui/src/components/agent/conversation/messageInput.vue"
   ],
-  "查看上下文用量，暂无数据": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "查看上下文用量，已使用 {0}%": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "查看上下文用量": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "上下文用量": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "估算": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "等待下一次回复更新用量": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "尚无用量数据": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "对话累计用量": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "输入": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "输出": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "缓存命中": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
-  "生成速度": [
-    "apps/desktop/ui/src/components/agent/conversation/contextUsage.vue"
-  ],
   "开始对话": [
     "apps/desktop/ui/src/components/agent/conversation/messageList.vue"
   ],
@@ -6720,12 +6650,6 @@
     "apps/desktop/ui/src/components/agent/conversation/messageList.vue"
   ],
   "{0} 秒": [
-    "apps/desktop/ui/src/components/agent/conversation/messageList.vue"
-  ],
-  "引用回复": [
-    "apps/desktop/ui/src/components/agent/conversation/messageList.vue"
-  ],
-  "展开": [
     "apps/desktop/ui/src/components/agent/conversation/messageList.vue"
   ],
   "已停止生成": [
@@ -7414,6 +7338,10 @@
   ],
   "停止全部": [
     "apps/desktop/ui/src/components/bot/groupRoomChat.vue"
+  ],
+  "移除附件": [
+    "apps/desktop/ui/src/components/bot/groupRoomChat.vue",
+    "packages/botUi/src/attachmentTile.vue"
   ],
   "添加图片或文件附件": [
     "apps/desktop/ui/src/components/bot/groupRoomChat.vue"
@@ -8309,9 +8237,6 @@
   ],
   "检查可保留记忆失败，请重试后再删除": [
     "apps/desktop/ui/src/components/bot/botRemoveDialog.vue"
-  ],
-  "{0}进度": [
-    "apps/desktop/ui/src/components/bot/botTodoCard.vue"
   ],
   "昨日用量": [
     "apps/desktop/ui/src/components/bot/dailyUsage.vue"
@@ -9282,6 +9207,81 @@
   ],
   "登录确认失败": [
     "apps/relay/browser/ui/src/webSession.ts"
+  ],
+  "隐藏密码": [
+    "packages/ui/src/textInput.vue"
+  ],
+  "显示密码": [
+    "packages/ui/src/textInput.vue"
+  ],
+  "关闭提示": [
+    "packages/ui/src/inlineAlert.vue"
+  ],
+  "加载中": [
+    "packages/ui/src/loadingMask.vue"
+  ],
+  "减少": [
+    "packages/ui/src/numberInput.vue"
+  ],
+  "增加": [
+    "packages/ui/src/numberInput.vue"
+  ],
+  "查看上下文用量，暂无数据": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "查看上下文用量，已使用 {0}%": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "查看上下文用量": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "上下文用量": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "估算": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "等待下一次回复更新用量": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "尚无用量数据": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "对话累计用量": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "输入": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "输出": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "缓存命中": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "生成速度": [
+    "packages/botUi/src/contextUsage.vue"
+  ],
+  "还原到输入框": [
+    "packages/botUi/src/attachmentTile.vue"
+  ],
+  "打开并编辑 {0}": [
+    "packages/botUi/src/attachmentTile.vue"
+  ],
+  "播放 {0}": [
+    "packages/botUi/src/attachmentTile.vue"
+  ],
+  "正在生成图片": [
+    "packages/botUi/src/imageGenCard.vue"
+  ],
+  "{0}进度": [
+    "packages/botUi/src/botTodoCard.vue"
+  ],
+  "引用回复": [
+    "packages/botUi/src/quoteList.vue"
+  ],
+  "展开": [
+    "packages/botUi/src/quoteList.vue"
   ],
   "工作区": [
     "packages/workbench/src/workspace/panels/document/index.vue"

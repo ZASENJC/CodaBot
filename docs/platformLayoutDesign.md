@@ -1,6 +1,6 @@
 # 工程目录与平台共享
 
-> **第二阶段已实施，实机接力待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，后续目标见第 2 节。
+> **第三阶段已接入，真实设备接力待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，后续目标见第 2 节。
 
 ## 1. 先确定交付对象
 
@@ -37,13 +37,13 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 
 优先复用完整的通用交互，包括控件、消息展示、输入与附件预览。应用负责路由、会话来源、权限反馈和系统动作。组件接收展示数据，向调用方发出操作意图。应用之间通过包名及公开导出复用代码。
 
-| 候选位置 | 迁移起点 | 留给调用方的行为 |
+| 共享位置 | 已接入的能力 | 留给调用方的行为 |
 | --- | --- | --- |
-| `packages/ui` | [按钮](../apps/desktop/ui/src/components/ui/actionButton.vue)、加载图标、菜单和弹窗。沿用 `@coda/tokens`、键盘导航、焦点和减弱动效 | 窗口操作、系统快捷键注册和应用级通知 |
-| `packages/botUi` | 对话气泡、输入区、消息列表、工具卡片展示。用现有 Bot 和模块对话的复用需求确定导出粒度 | 选择执行设备、发送与取消、审批请求、读取附件及持久化 |
+| [`@coda/ui`](../packages/ui/readme.md) | [按钮](../packages/ui/src/actionButton.vue)、加载图标、菜单和弹窗。沿用 `@coda/tokens`、键盘导航、焦点和减弱动效 | 窗口操作、系统快捷键注册和应用级通知 |
+| [`@coda/bot-ui`](../packages/botUi/readme.md) | 气泡切分、引用展开、输入动效、用量、附件、任务卡、生成进度与列表滚动 | 选择执行设备、发送与取消、审批请求、读取附件及持久化 |
 | `packages/contracts`、`packages/bot` | 现有数据类型、能力描述及宿主无关策略 | Rust 宿主执行业务和授权，界面消费结果 |
 
-例如[消息 Markdown](../apps/desktop/ui/src/components/messageMarkdown.vue)目前依赖工程文件、媒体预览、对话作用域和链接打开逻辑。先让渲染层接收文件引用与打开动作，再迁移可复用部分。桌面通过宿主解析路径，接力页面使用执行电脑允许的接口。组件包按子路径导出，避免导入按钮时连带加载编辑器、Markdown 和平台监听器。
+[桌面 Markdown 适配](../apps/desktop/ui/src/components/messageMarkdown.vue)保留工作区文件、媒体预览与链接策略。[对话正文](../packages/botUi/src/messageMarkdown.vue)按块增量渲染，按需创建引用定义解析器，作用域或预览策略改变时重新渲染。接力选机页只导入按钮与提示，节点加载指示器复用同一份 SVG 控件。
 
 ### 3.2 iOS 与未来 Android 共用移动业务
 
@@ -51,7 +51,7 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 
 - **共享接口**从 [C4 清单和 Schema](../packages/contracts/readme.md) 生成，沿用现有 Rust、TypeScript 和 Swift 输出。Android 实施时从同一份定义生成绑定，设备权限与可用操作以执行端返回值为准。
 - **原生适配**由平台接入系统安全存储、手势、导航、键盘、相册、文件选择、系统权限与前后台通知。iOS 现有 [Swift 传输层](../apps/ios/app/transport.swift)和 [Rust 桥](../apps/ios/src/lib.rs)负责通道与资源生命周期。
-- **拆分依据**先盘点移动宿主里限定 iOS 的历史恢复、内置工具装配和设备身份。平台差异留在适配处，已有共用逻辑留在 `codaRuntime/mobile`。出现独立编译或实测体积收益后再评估拆 crate。
+- **移动宿主**在 [transport.rs](../crates/codaRuntime/src/mobile/transport.rs) 统一校验请求和管理有界响应通道，在 [platform.rs](../crates/codaRuntime/src/mobile/platform.rs) 隔离 iOS 容器恢复、内置工具装配及默认设备名称。
 
 例如发送一条带照片的消息，系统选图与预览属于原生界面，目标设备、会话、传输、取消与回执归移动宿主。界面切后台或关闭时，平台将生命周期变化传给宿主，恢复后按原会话取得状态。[移动端设计](./iosNativeDesign.md) · [跨端交接](./crossDeviceHandoff.md#4-跨端接力)
 
@@ -85,7 +85,7 @@ apps/desktop/ui/src/
 
 1. **平台占位与入口核对。** 登记维护平台和两处预留目录，核对独立 Web 产品、浏览器接力、官网、桌面 WebView 四类引用。迁移前记录性能基线。
 2. **接力与桌面入口。** 选机页由 `apps/relay/browser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
-3. **共享组件与移动适配。** 先迁移低依赖控件，再按实际页面拆出对话展示。逐项核对键盘、读屏、主题、输入法与附件。移动端沿现有 iOS 路径核对本机与接力会话、取消和后台恢复。
+3. **共享组件与移动适配。** 桌面、接力页与节点已接入通用包。桌面通过原宿主接口向各模块提供控件与对话组件。移动端沿 iOS 现有接口接入共用分块传输。模拟器已核对启动与前后台切换，真机接力、输入法、读屏与长会话性能待验。
 4. **独立服务与产品模块。** 按单个服务或产品包迁移，同步工作区、[包目录查询](./featureMap.ts)、路由生成、构建根目录、监听路径和资源定位。协作空间核对 [Rust 构建脚本](../crates/codaWork/build.rs)实际嵌入的 Worker。桌面核对开发加载、按需安装、News 内置与独立 App 裁剪。
 5. **插件与工具。** 按插件类型和构建调用方整理，分别验证插件发现、打包、资源定位和更新服务。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。
 

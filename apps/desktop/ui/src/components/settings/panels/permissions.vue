@@ -72,7 +72,7 @@ import { bots, loadBots, errorMessage } from "@/components/bot/botState";
 import { permissionAction, type ConnectorState } from "@/components/builtinTools/permissionConnector/grantTypes";
 import grantPanel from "@/components/builtinTools/permissionConnector/configPanel.vue";
 import guidePermission from "@/components/setupGuide/guidePermission.vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import pluginConfigForm from "./pluginMarket/pluginConfigForm.vue";
 import type { Plugin } from "./pluginMarket/types";

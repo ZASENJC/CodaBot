@@ -14,7 +14,7 @@
 
 | 机制 | 现行实现 | 适用场景 | 缺口 |
 | --- | --- | --- | --- |
-| **回合内规划（`todoPlan`）** | `crates/codaRuntime/src/registry/collab/manage.rs` + `apps/desktop/ui/src/components/bot/botTodoCard.vue` | 单个回合内展示步骤与进度 | 模型输出阶段性文字或单轮触及 `DriverConfig.maxRequests = 64` 即结束回合，剩余步骤需要主人再发消息 |
+| **回合内规划（`todoPlan`）** | `crates/codaRuntime/src/registry/collab/manage.rs` + `packages/botUi/src/botTodoCard.vue` | 单个回合内展示步骤与进度 | 模型输出阶段性文字或单轮触及 `DriverConfig.maxRequests = 64` 即结束回合，剩余步骤需要主人再发消息 |
 | **例行任务（`routine`）** | `crates/codaRuntime/src/routes/bot/scheduler.rs`（`BotScheduler`）+ `bots.json` | 按时钟触发的提醒与监控 | 面向定时调度，不是单个长任务的连续推进；只限 Bot |
 | **持久化会话目标（`sessionGoal`，本立项）** | `crates/codaRuntime/src/goal/` + C3 v2 自定义行 | 主人在界面上为当前会话设一个目标并确认后，宿主在同一回合内连续跑有限个续跑轮次，直到模型报告完成或阻断、预算用尽、主人停止 | 填补「单轮易早停」与「定时调度不连续」之间的空档 |
 

@@ -306,10 +306,10 @@ import {
   IconRobot as iconRobot,
   IconX as iconX,
 } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import spinnerIcon from "@coda/ui/spinnerIcon";
+import textInput from "@coda/ui/textInput";
 import { toast } from "@/components/ui/toast";
 import { createBrowserViewer } from "./browserClient";
 import {

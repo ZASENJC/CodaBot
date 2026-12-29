@@ -120,9 +120,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { IconX } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import disclosureSection from "@/components/ui/disclosureSection.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
+import actionButton from "@coda/ui/actionButton";
+import disclosureSection from "@coda/ui/disclosureSection";
+import inlineAlert from "@coda/ui/inlineAlert";
 import pendingItem from "./pendingItem.vue";
 import { formatTime, riskCodeLabel, type CallAction, type ConnectorState, type GrantView, type OwnerGroupView, type PendingView, type ResolveChoice } from "./grantTypes";
 

@@ -55,10 +55,10 @@ import { msg, translate } from "@coda/i18n/vue";
 import { onActivated, reactive, watch } from "vue";
 import axios from "axios";
 import { IconDeviceFloppy, IconRefresh } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import textInput from "@/components/ui/textInput.vue";
+import inlineAlert from "@coda/ui/inlineAlert";
+import textInput from "@coda/ui/textInput";
 import { toast } from "@/components/ui/toast";
 
 type DocumentContent = { content: string; revision: string };

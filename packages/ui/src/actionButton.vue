@@ -37,7 +37,7 @@ const sizeClass = computed(() => (props.size && props.size !== "compact" ? props
 @use "./interaction" as *;
 
 // 设计规范 §11.1（D44、D68）：五档尺寸 xs 28 / sm 32 / md 36 / lg 44 / xl 56；
-// 按下 90ms 下沉 0.5px 并缩放、顶部出现内阴影，松开走 Press 弹簧回弹；状态层见 _interaction.scss。
+// 按下 90ms 下沉 0.5px 并缩放、顶部出现内阴影，松开走 Press 弹簧回弹；状态层见 interaction.scss。
 .actionButton {
   --pressScale: 0.96;
   --pressDuration: var(--uiDurationSpringPress);

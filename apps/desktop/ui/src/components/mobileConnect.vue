@@ -255,14 +255,14 @@ import {
 import { clearBrokenAccountAvatar, useAccountAvatar } from "@/lib/accountAvatar";
 import { hostCapabilities } from "@/lib/host";
 import { isDesktop } from "@/lib/platform";
-import actionButton from "@/components/ui/actionButton.vue";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import loadingMask from "@/components/ui/loadingMask.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import segmentedRadio from "@/components/ui/segmentedRadio.vue";
-import statusTag from "@/components/ui/statusTag.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import loadingMask from "@coda/ui/loadingMask";
+import modalDialog from "@coda/ui/modalDialog";
+import segmentedRadio from "@coda/ui/segmentedRadio";
+import statusTag from "@coda/ui/statusTag";
+import textInput from "@coda/ui/textInput";
 
 type Candidate = { name: string; url: string; qrCode: string; shortFingerprint?: string; appVersion?: string };
 

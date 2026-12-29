@@ -197,43 +197,16 @@
                   </template>
                   <attachmentList v-if="item.attachments?.length" :attachments="item.attachments" :directory="directory" data-quote-skip="1" />
                   <div v-if="item.role === 'user'" class="messageText" :class="{ relayPrompt: item.relay?.kind === 'timer' }">
-                    <template v-if="userQuoteParts(item)">
-                      <div class="userQuoteList" aria-label="引用回复">
-                        <div
-                          v-for="(quoteItem, qIndex) in userQuoteParts(item)!.quotes"
-                          :key="qIndex"
-                          class="userQuoteCard">
-                          <div class="userQuoteSource">
-                            <span v-if="userQuoteParts(item)!.quotes.length > 1" class="userQuoteIndex tabularNums">#{{ qIndex + 1 }}</span>
-                            <div class="userQuoteBody">
-                              <p
-                                class="userQuoteText"
-                                :class="{ expanded: expandedUserQuotes.has(`${item.id}:${qIndex}`) }">
-                                {{ quoteItem.text }}
-                              </p>
-                              <button
-                                v-if="isLongQuoteText(quoteItem.text)"
-                                type="button"
-                                class="userQuoteToggle"
-                                data-quote-skip="1"
-                                :aria-expanded="expandedUserQuotes.has(`${item.id}:${qIndex}`)"
-                                @click="toggleUserQuote(`${item.id}:${qIndex}`, $event)">
-                                {{ expandedUserQuotes.has(`${item.id}:${qIndex}`) ? "收起" : "展开" }}
-                              </button>
-                            </div>
-                          </div>
-                          <div v-if="quoteItem.reply" class="userQuoteReply">
-                            <icon-corner-down-right :size="13" class="userQuoteReplyIcon" aria-hidden="true" />
-                            <span class="userQuoteReplyText">{{ quoteItem.reply }}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <mentionContent
-                        v-if="userQuoteParts(item)!.body"
-                        :content="userQuoteParts(item)!.body"
-                        :mentions="item.mentions"
-                        :directory="directory" />
-                    </template>
+                    <quoteList
+                      v-if="scope.surface === 'harness' && !item.relay && !item.link"
+                      v-slot="{ body }"
+                      :messageId="item.id"
+                      :content="item.content"
+                      :allowEmptyBody="Boolean(item.attachments?.length)"
+                      :expanded="expandedUserQuotes"
+                      @toggle="toggleUserQuote">
+                      <mentionContent :content="body" :mentions="item.mentions" :directory="directory" />
+                    </quoteList>
                     <mentionContent v-else :content="item.content" :mentions="item.mentions" :directory="directory" />
                   </div>
                   <div v-if="item.error" class="messageError" role="alert">{{ item.error }}</div>
@@ -290,22 +263,22 @@ const motionLimitMs = 3000;
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, watch, type ComponentPublicInstance } from "vue";
 import { defaultRangeExtractor, measureElement, observeElementRect, useVirtualizer, type VirtualItem } from "@tanstack/vue-virtual";
-import { IconArrowDown, IconArrowUpRight, IconAt, IconAtom, IconChevronDown, IconChevronRight, IconChevronUp, IconClock, IconCopy, IconCornerDownRight, IconMessageForward, IconMovie, IconPencil, IconPhoto, IconPlugConnected, IconRefresh, IconRepeat, IconTrash, IconUsersGroup, IconVector, IconWorld, IconX } from "@tabler/icons-vue";
+import { IconArrowDown, IconArrowUpRight, IconAt, IconAtom, IconChevronDown, IconChevronRight, IconChevronUp, IconClock, IconCopy, IconMessageForward, IconMovie, IconPencil, IconPhoto, IconPlugConnected, IconRefresh, IconRepeat, IconTrash, IconUsersGroup, IconVector, IconWorld, IconX } from "@tabler/icons-vue";
 import { botTools, harnessTools, readToolTodoPlan, type TodoPlanPayload } from "@coda/bot";
 import { isBrowserTool, parseBrowserToolSession } from "@/components/builtinTools/browser/browserClient";
 import { mentionAssetType } from "@coda/contracts/agent/mentionSources";
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import messageMarkdown from "@/components/messageMarkdown.vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import { isActiveImageGenTool } from "@/components/ui/imageGenMeta";
-import thinkingOrb from "@/components/ui/thinkingOrb.vue";
+import actionButton from "@coda/ui/actionButton";
+import { isActiveImageGenTool } from "@coda/bot-ui/imageGenMeta";
+import thinkingOrb from "@coda/ui/thinkingOrb";
 import trajectoryGraph from "@/components/ui/trajectoryGraph/trajectoryGraph.vue";
 import { resolveToolLane } from "@/components/ui/trajectoryGraph/classify";
 import { formatDuration } from "@/components/ui/trajectoryGraph/layout";
 import type { TrajectoryAgent, TrajectoryStep, TrajectorySummary } from "@/components/ui/trajectoryGraph/types";
 import attachmentList from "../attachmentList.vue";
 import mentionContent from "../mentionContent.vue";
-import { mentionPlainText } from "../mentionText";
+import { mentionPlainText } from "@coda/bot-ui/mentionText";
 import toolMessage from "../toolMessage.vue";
 import subAgentDetail from "../subAgentDetail.vue";
 import codaSearchCard from "@/components/builtinTools/webSearch/codaSearchCard.vue";
@@ -318,11 +291,11 @@ import botAvatar from "@/components/bot/botAvatar.vue";
 import chatLocator, { type LocatorItem } from "@/components/bot/chatLocator.vue";
 import { narrowScreen, touchInput } from "@/lib/viewport";
 import { findBot, findBotByRef, formatBotTime } from "@/components/bot/botState";
-import { splitBotReplyBubbles } from "@/components/bot/botReplyBubbles";
+import { splitBotReplyBubbles } from "@coda/bot-ui/botReplyBubbles";
 import { toolActionFromArgs, toolLabel } from "@/components/bot/botToolLabels";
-import { useMessageMotion } from "./messageMotion";
+import { useMessageMotion } from "@coda/bot-ui/messageMotion";
 import { extractDiffCounts, extractThinkingSnippet, formatDurationMs, formatHarnessMessageTime, formatToolStepTarget, readSubAgentTasks, type SubAgentTask } from "../harnessToolMeta";
-import { isLongQuoteText, splitLeadingQuotes } from "./quoteReply";
+import quoteList from "@coda/bot-ui/quoteList";
 
 const browserPanel = defineAsyncComponent(() => import("@/components/builtinTools/browser/browserPanel.vue"));
 
@@ -527,13 +500,6 @@ function settleAllPoppingBubbles() {
 const centeredNoticeCollapseLimit = 3;
 const expandedNoticeGroups = reactive(new Set<string>());
 const expandedUserQuotes = reactive(new Set<string>());
-
-function userQuoteParts(message: AgentMessage) {
-  if (scope.surface !== "harness" || message.role !== "user" || message.relay || message.link) return null;
-  const parsed = splitLeadingQuotes(message.content, Boolean(message.attachments?.length));
-  if (!parsed || parsed.quotes.some(quote => quote.text.includes("{{mention:") || Boolean(quote.reply?.includes("{{mention:")))) return null;
-  return parsed;
-}
 
 function toggleUserQuote(key: string, event: MouseEvent) {
   if (expandedUserQuotes.has(key)) expandedUserQuotes.delete(key);
@@ -2056,124 +2022,6 @@ const welcomeSuggestions = [
         white-space: pre-wrap;
         font-size: var(--uiFontBodySm);
         line-height: var(--uiLineBodySm);
-
-        .userQuoteList {
-          display: flex;
-          flex-direction: column;
-          gap: var(--uiSpace6);
-          margin-bottom: var(--uiSpace6);
-
-          &:last-child {
-            margin-bottom: 0;
-          }
-        }
-
-        .userQuoteCard {
-          display: flex;
-          flex-direction: column;
-          gap: var(--uiSpace4);
-          padding: var(--uiSpace6) var(--uiSpace8);
-          border-radius: var(--uiRadiusSm);
-          background: var(--uiFillSubtle);
-        }
-
-        .userQuoteSource {
-          display: flex;
-          align-items: flex-start;
-          gap: var(--uiSpace6);
-          min-width: 0;
-          padding-left: var(--uiSpace8);
-          border-left: 2px solid var(--uiBorderControl);
-        }
-
-        .userQuoteIndex {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          min-width: 20px;
-          height: 18px;
-          padding: 0 var(--uiSpace4);
-          border-radius: var(--uiRadiusFull);
-          background: var(--uiBrandTint);
-          color: var(--uiBrandText);
-          font-size: var(--uiFontCaption);
-          font-weight: 600;
-        }
-
-        .userQuoteBody {
-          display: flex;
-          flex: 1;
-          flex-direction: column;
-          align-items: flex-start;
-          gap: var(--uiSpace2);
-          min-width: 0;
-        }
-
-        .userQuoteText {
-          display: -webkit-box;
-          margin: 0;
-          overflow: hidden;
-          color: var(--uiTextSecondary);
-          font-size: var(--uiFontCaption);
-          line-height: var(--uiLineCaption);
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 3;
-
-          &.expanded {
-            display: block;
-            -webkit-line-clamp: unset;
-          }
-        }
-
-        .userQuoteToggle {
-          padding: 0 var(--uiSpace4);
-          border: 0;
-          border-radius: var(--uiRadiusSm);
-          background: transparent;
-          color: var(--uiTextTertiary);
-          font: inherit;
-          font-size: var(--uiFontCaption);
-          line-height: var(--uiLineCaption);
-          cursor: pointer;
-          user-select: none;
-
-          &:hover {
-            color: var(--uiTextPrimary);
-          }
-
-          &:focus-visible {
-            outline: none;
-            background: var(--uiFocusPlate);
-            color: var(--uiTextPrimary);
-          }
-        }
-
-        .userQuoteReply {
-          display: flex;
-          align-items: flex-start;
-          gap: var(--uiSpace6);
-          padding-top: var(--uiSpace4);
-          border-top: 1px solid var(--uiBorderSubtle);
-          color: var(--uiTextPrimary);
-          font-size: var(--uiFontBodySm);
-          line-height: var(--uiLineBodySm);
-        }
-
-        .userQuoteReplyIcon {
-          flex-shrink: 0;
-          margin-top: 3px;
-          color: var(--uiBrandText);
-        }
-
-        .userQuoteReplyText {
-          flex: 1;
-          min-width: 0;
-          white-space: pre-wrap;
-          word-break: break-word;
-        }
       }
 
       .messageStatus {

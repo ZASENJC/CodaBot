@@ -79,13 +79,13 @@ flowchart TB
 
 ## 从页面到执行设备
 
-先看 [ui/src/main.ts](../apps/desktop/ui/src/main.ts) 与 [接力页面身份](../apps/desktop/ui/src/lib/relaySession.ts)、[选机页会话](../apps/relay/browser/ui/src/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
+桌面和模块共用[通用控件](../packages/ui/readme.md)与[对话展示](../packages/botUi/readme.md)。排查页面请求先看 [ui/src/main.ts](../apps/desktop/ui/src/main.ts) 与 [接力页面身份](../apps/desktop/ui/src/lib/relaySession.ts)、[选机页会话](../apps/relay/browser/ui/src/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
 
 | 入口 | 请求落点 | 接着查 |
 | --- | --- | --- |
 | 桌面本机 | WebView 经回环网关访问进程内路由，开发时页面可由 Vite 提供 | [网关](../crates/codaCore/src/gateway.rs)、[宿主装配](../apps/desktop/shell/src/native.rs) |
 | 桌面连接另一台电脑 | 本机网关按执行设备转发，远端持有工程与会话 | [连接路由](../crates/codaRuntime/src/routes/connection)、[跨设备交接](./crossDeviceHandoff.md) |
-| iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
+| iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [移动传输](../crates/codaRuntime/src/mobile/transport.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
 | iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
 | Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |
 | 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../apps/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |

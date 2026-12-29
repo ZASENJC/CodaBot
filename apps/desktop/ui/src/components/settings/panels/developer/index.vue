@@ -206,12 +206,12 @@ import { isDesktop, isRemoteConnection } from "@/lib/platform";
 import { installPluginFile } from "../../installPluginFile";
 import axios from "axios";
 import { IconCode, IconTerminal2, IconFileUpload, IconFileText, IconDownload, IconRefresh, IconEdit, IconTrash } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import popConfirm from "@/components/ui/popConfirm.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import popConfirm from "@coda/ui/popConfirm";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import { toast } from "@/components/ui/toast";
 
 const developerStore = useDeveloperStore();

@@ -54,12 +54,12 @@
 import axios from "axios";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { IconFileCode, IconPackage, IconFolderOpen } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import numberInput from "@/components/ui/numberInput.vue";
-import textInput from "@/components/ui/textInput.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import numberInput from "@coda/ui/numberInput";
+import textInput from "@coda/ui/textInput";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 
 type DxtField = {
   key: string;

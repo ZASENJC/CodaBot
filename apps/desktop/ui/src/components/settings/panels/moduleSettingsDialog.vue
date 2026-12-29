@@ -61,8 +61,8 @@ export function hasModuleSettings(id: ManagedModuleId): boolean {
 <script setup lang="ts">
 import { computed } from "vue";
 import { IconSettings } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
 
 const props = defineProps<{
   moduleId?: ManagedModuleId;

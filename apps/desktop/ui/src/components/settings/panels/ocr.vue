@@ -145,11 +145,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import axios from "axios";
 import { IconAlertTriangle, IconCircleCheck } from "@tabler/icons-vue";
 import modelSelect from "@/components/modelSelect.vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import { ensureAiModelsLoaded, modelChoices } from "@/stores/settings";
 
 const props = withDefaults(defineProps<{ visible?: boolean }>(), { visible: true });

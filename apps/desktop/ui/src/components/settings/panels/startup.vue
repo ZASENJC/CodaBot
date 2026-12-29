@@ -41,9 +41,9 @@ import axios from "axios";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { isDesktop, isRemoteConnection } from "@/lib/platform";
 import { patchLocalSettings } from "@/stores/settings";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
+import inlineAlert from "@coda/ui/inlineAlert";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 
 type ApiResponse<T> = { code: number; data?: T; message?: string };
 type StartupStatus = {

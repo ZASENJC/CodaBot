@@ -38,8 +38,8 @@
 import { computed, ref } from "vue";
 import { isNavigationFailure, NavigationFailureType } from "vue-router";
 import { IconAppWindow, IconArrowsExchange, IconArrowsMaximize, IconArrowsMinimize, IconDots, IconX } from "@tabler/icons-vue";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
+import dropdownItem from "@coda/ui/dropdownItem";
+import dropdownMenu from "@coda/ui/dropdownMenu";
 import { toast } from "@/components/ui/toast";
 import { closePane, modeLabel } from "@/lib/modeRoute";
 import { beginModuleDrag, consumeDragClick } from "@/lib/moduleDrag";

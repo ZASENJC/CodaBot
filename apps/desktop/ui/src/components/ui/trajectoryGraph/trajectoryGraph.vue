@@ -120,7 +120,7 @@
 // 执行过程：结束后收成一行图标与数量，点开是单列步骤；运行中只露出最近几行，更早的计入上方数量；子代理始终在原位显示成小块。
 import { computed, nextTick, reactive, ref, watch, type Component, type ComponentPublicInstance } from "vue";
 import { IconAlertCircle, IconCheck, IconChevronRight, IconClock, IconPlayerStop } from "@tabler/icons-vue";
-import { reducedMotion } from "@/lib/reducedMotion";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 import { buildSegments, buildTally, tailRowCount, totalDuration, type StepEntry, type StepRef, type StepRow } from "./layout";
 import type { TrajectoryAgent, TrajectoryStep, TrajectorySummary } from "./types";
 

@@ -103,7 +103,7 @@ import { IconExternalLink, IconFileDescription, IconLayoutColumns, IconLayoutDas
 import type { ExcelCellDetail } from "@coda/doc-editors";
 import router from "@/router";
 import docQuestion from "./docQuestion.vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import { workbenchAvailable } from "@/lib/appMode";
 import { openDialogFile, type ResolvedDialogFile } from "@/lib/codaFiles";

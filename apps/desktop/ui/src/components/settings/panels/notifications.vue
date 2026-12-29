@@ -105,13 +105,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { IconVolume } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
-import tooltipHint from "@/components/ui/tooltipHint.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
+import tooltipHint from "@coda/ui/tooltipHint";
 import {
   notificationDeliveryOptions,
   notificationSoundOptions,

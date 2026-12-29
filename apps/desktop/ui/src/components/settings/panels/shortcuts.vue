@@ -54,9 +54,9 @@ import { productModuleList } from "@coda/contracts/productModules";
 import { appShortcutBindings, appShortcutConflict, isAppShortcutAvailable, resetAppShortcuts, setAppShortcut } from "@/lib/appShortcuts";
 import { isModuleAvailable, primaryEntries, workbenchAvailable } from "@/lib/appMode";
 import { isDesktop, isMacWindow } from "@/lib/platform";
-import actionButton from "@/components/ui/actionButton.vue";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
+import actionButton from "@coda/ui/actionButton";
+import dropdownMenu from "@coda/ui/dropdownMenu";
+import dropdownItem from "@coda/ui/dropdownItem";
 import canvasShortcuts from "./general/canvasShortcuts.vue";
 import keyInput from "./general/keyInput.vue";
 

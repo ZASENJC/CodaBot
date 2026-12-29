@@ -28,10 +28,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { IconChevronDown, IconChevronUp, IconSearch, IconX } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
 import type { AgentMessage } from "@/components/agent/types";
 import { kernelLabels } from "./kernelMenu";
 

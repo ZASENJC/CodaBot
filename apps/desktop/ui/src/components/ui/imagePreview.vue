@@ -70,7 +70,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useAttrs, watch, type StyleValue } from "vue";
 import { IconChevronLeft, IconChevronRight, IconPhotoOff, IconX } from "@tabler/icons-vue";
-import { acquireOverlayZIndex, registerEscDismiss } from "@/lib/floating";
+import { acquireOverlayZIndex, registerEscDismiss } from "@coda/ui/floating";
 
 defineOptions({ inheritAttrs: false });
 

@@ -8,7 +8,7 @@ packages/nodeScaffold/
   src/runtime.ts           浏览器组件、组合式函数、类型和工具的统一入口
   src/useNode.ts           当前节点状态、端口、输出、事件和文件能力
   src/nodeSkeleton.vue     共用标题栏、内容 Card、左右连接点与上下浮层
-  src/nodeSpinner.vue      骨架与节点共用的加载图标
+  src/nodeSpinner.vue      节点加载图标，复用 @coda/ui/spinnerIcon 并保留 nodeSpinner 类名
   src/values.ts            固定输出结构与类型校验
   src/nodeInputs.ts        按目标节点、输入端口读取上游值
   src/nodeEvent.ts         节点输入、输出、删除、保存、复制与连接校验事件

@@ -213,7 +213,7 @@
 </template>
 
 <script setup lang="ts">
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
+import spinnerIcon from "@coda/ui/spinnerIcon";
 import axios from "axios";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { toast } from "@/components/ui/toast";
@@ -228,19 +228,19 @@ import {
   IconPlus,
   IconTrash,
 } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import disclosureSection from "@/components/ui/disclosureSection.vue";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import loadingMask from "@/components/ui/loadingMask.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import popConfirm from "@/components/ui/popConfirm.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
-import segmentedRadio from "@/components/ui/segmentedRadio.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import disclosureSection from "@coda/ui/disclosureSection";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import loadingMask from "@coda/ui/loadingMask";
+import modalDialog from "@coda/ui/modalDialog";
+import popConfirm from "@coda/ui/popConfirm";
+import popoverPanel from "@coda/ui/popoverPanel";
+import segmentedRadio from "@coda/ui/segmentedRadio";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import mcpImportForm from "./mcpImportForm.vue";
 
 type McpServerConfig = {

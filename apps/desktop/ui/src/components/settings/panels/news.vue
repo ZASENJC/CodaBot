@@ -11,6 +11,6 @@
 </template>
 
 <script setup lang="ts">
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import { newsDrawerEnabled } from "@/lib/newsDrawerPreferences";
 </script>

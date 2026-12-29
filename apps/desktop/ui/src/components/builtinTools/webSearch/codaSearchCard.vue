@@ -14,7 +14,7 @@
 import { computed, onMounted, ref } from "vue";
 import { IconWorldSearch } from "@tabler/icons-vue";
 import type { CodaSearchStatus } from "@coda/contracts/webSearch";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import { errorMessage } from "@/components/bot/botState";
 import { codaSearchHint, loadCodaSearch, switchToCodaSearch } from "./codaSearch";

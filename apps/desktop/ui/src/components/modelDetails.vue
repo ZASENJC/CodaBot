@@ -70,8 +70,8 @@
 import { useId } from "vue";
 import { IconHelpCircle } from "@tabler/icons-vue";
 import type { buildModelPricingRows } from "@coda/nodes-scaffold/nodeAi";
-import rangeSlider from "@/components/ui/rangeSlider.vue";
-import tooltipHint from "@/components/ui/tooltipHint.vue";
+import rangeSlider from "@coda/ui/rangeSlider";
+import tooltipHint from "@coda/ui/tooltipHint";
 
 defineProps<{
   detail: {

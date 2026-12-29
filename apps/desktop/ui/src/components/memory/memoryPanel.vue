@@ -300,12 +300,12 @@ import {
   IconStarFilled,
   IconTrash,
 } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import disclosureSection from "@/components/ui/disclosureSection.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import statusTag from "@/components/ui/statusTag.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import disclosureSection from "@coda/ui/disclosureSection";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import statusTag from "@coda/ui/statusTag";
+import textInput from "@coda/ui/textInput";
 import { toast } from "@/components/ui/toast";
 import { clientId } from "@/lib/projectLease";
 

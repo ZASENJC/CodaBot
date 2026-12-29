@@ -39,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+import textInput from "@coda/ui/textInput";
 import { translate } from "@coda/i18n/vue";
 
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type CSSProperties } from "vue";
@@ -47,7 +48,7 @@ import { IconAt, IconBox, IconCheck, IconChevronLeft, IconChevronRight, IconFile
 import type { AgentMention } from "@coda/contracts/agent/types";
 import { vClickOutside } from "@/lib/clickOutside";
 import { useMentionSources, type MentionNode, type MentionOutput } from "./mentionSources";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import mentionThumbnail from "./mentionThumbnail.vue";
 
 const props = defineProps<{ directory?: string; active: boolean; disabled: boolean; query?: string; editor?: HTMLElement; currentCanvasId?: string }>();

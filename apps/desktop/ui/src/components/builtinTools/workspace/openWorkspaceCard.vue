@@ -24,7 +24,7 @@ import { computed, ref, watch } from "vue";
 import { IconExternalLink, IconLayoutGrid } from "@tabler/icons-vue";
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import { workbenchAvailable } from "@/lib/appMode";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { openWorkspacePage } from "@/components/bot/openWorkspace";
 
 const props = defineProps<{ tool: AgentToolCall; directory?: string; toolSessionId?: string }>();

@@ -65,11 +65,11 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import axios from "axios";
 import type { AudioTranscriptionConfig, AudioTranscriptionStatus } from "@coda/contracts/desktop";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
 
 const props = withDefaults(defineProps<{ visible?: boolean }>(), { visible: true });
 const headers = { "x-coda-workspace": "1" };

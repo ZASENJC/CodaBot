@@ -1,5 +1,5 @@
 import { isMacWindow } from "@/lib/platform";
-import { reducedMotion } from "@/lib/reducedMotion";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 
 // 时长、曲线与层级读取全局 token（规范 §8、§9），不在 JS 里硬编码。
 const token = (name: string, fallback = "") => {

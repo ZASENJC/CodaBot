@@ -2,9 +2,9 @@
   <main class="relayPage">
     <header class="topBar">
       <div class="brand"><img :src="logo" width="30" height="30" alt="" />Coda Bot</div>
-      <button type="button" :aria-expanded="settingsOpen" aria-controls="preferences" @click="settingsOpen = !settingsOpen">
+      <actionButton size="large" variant="secondary" :aria-expanded="settingsOpen" aria-controls="preferences" @click="settingsOpen = !settingsOpen">
         <icon-settings aria-hidden="true" />设置
-      </button>
+      </actionButton>
     </header>
     <section v-show="settingsOpen" id="preferences" class="preferences" aria-label="入口设置">
       <label>主题
@@ -29,18 +29,18 @@
     <section class="panel" aria-labelledby="title">
       <div class="heading">
         <h1 id="title">连接我的电脑</h1>
-        <button v-if="user" type="button" :disabled="busy || loading" @click="refresh">
-          <icon-refresh aria-hidden="true" />刷新
-        </button>
+        <actionButton size="large" variant="secondary" v-if="user" :disabled="busy" :loading="loading" @click="refresh">
+          <icon-refresh v-if="!loading" aria-hidden="true" />刷新
+        </actionButton>
       </div>
-      <p v-if="notice" role="alert" class="error">{{ notice }}</p>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <inlineAlert v-if="notice" type="error" :title="notice" />
+      <inlineAlert v-if="error" type="error" :title="error" />
       <p v-if="transitioning" role="status">账号正在其他标签页操作，完成后再试</p>
       <p v-if="starting" role="status">正在读取账号…</p>
       <template v-else-if="!user">
         <p>登录与电脑相同的 Coda Bot 账号以使用接力。</p>
         <div class="actions">
-          <button type="button" class="primary" :disabled="busy" @click="login(false)">登录</button>
+          <actionButton size="large" variant="ink" :disabled="busy" @click="login(false)">登录</actionButton>
           <a href="https://codabot.app/#download" target="_blank" rel="noopener noreferrer">下载桌面版</a>
         </div>
       </template>
@@ -55,12 +55,12 @@
               <p v-if="device.primaryDirectory" dir="ltr">主工作区目录：{{ device.primaryDirectory }}</p>
             </div>
             <div class="actions">
-              <button v-if="!device.primary" type="button" :disabled="!device.online || busy || loading"
+              <actionButton size="large" variant="secondary" v-if="!device.primary" :disabled="!device.online || busy || loading"
                 :aria-label="(device.enabled ? '关闭接力 ' : '开启接力 ') + device.name" @click="toggle(device)">
                 {{ device.enabled ? "关闭接力" : "开启接力" }}
-              </button>
-              <button class="primary" type="button" :disabled="busy || !device.online || !device.enabled"
-                :aria-label="'进入 ' + device.name" @click="enter(device)">进入</button>
+              </actionButton>
+              <actionButton size="large" variant="ink" :disabled="busy || !device.online || !device.enabled"
+                :aria-label="'进入 ' + device.name" @click="enter(device)">进入</actionButton>
             </div>
           </li>
         </ul>
@@ -73,8 +73,8 @@
             <p>{{ tenantLabels[user.tenant ?? "coda"] }} · {{ user.username }}</p>
           </div>
           <div class="actions">
-            <button type="button" :disabled="busy" @click="login(true)">切换账号</button>
-            <button type="button" :disabled="busy" @click="signOut">退出登录</button>
+            <actionButton size="large" variant="secondary" :disabled="busy" @click="login(true)">切换账号</actionButton>
+            <actionButton size="large" variant="secondary" :disabled="busy" @click="signOut">退出登录</actionButton>
           </div>
         </footer>
       </template>
@@ -83,6 +83,8 @@
 </template>
 
 <script setup lang="ts">
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import { IconDeviceDesktop, IconRefresh, IconSettings } from "@tabler/icons-vue";
 import { detectLocale, locale, normalizeLocale, setLocale, supportedLocales } from "@coda/i18n/vue";
@@ -129,6 +131,7 @@ watchEffect(() => {
   const root = document.documentElement;
   root.dataset.theme = theme === "system" ? (systemDark.value ? "dark" : "light") : theme;
   root.style.fontSize = fontScale + "%";
+  root.style.setProperty("--uiFontScale", String(fontScale / 100));
   root.lang = language === "system" ? systemLanguage.value : language;
   setLocale(language === "system" ? systemLanguage.value : language);
 });
@@ -288,7 +291,7 @@ onBeforeUnmount(() => {
 <style scoped>
 :global(body) { margin: 0; background: var(--uiBgApp); color: var(--uiTextPrimary); font-family: system-ui, sans-serif; }
 .relayPage { max-width: 46rem; margin: auto; padding: max(1rem, env(safe-area-inset-top)) 1rem 2rem; }
-.topBar, .brand, .heading, .actions, .devices li, footer, .preferences, label, button { display: flex; align-items: center; gap: .75rem; }
+.topBar, .brand, .heading, .actions, .devices li, footer, .preferences, label { display: flex; align-items: center; gap: .75rem; }
 .topBar, .heading, footer { justify-content: space-between; }
 .brand { font-size: 1.1rem; font-weight: 650; }
 .preferences, .actions, footer, .devices li { flex-wrap: wrap; }
@@ -304,15 +307,12 @@ footer { padding-bottom: 0; margin-top: 1.25rem; }
 .info { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 small { margin-left: .5rem; }
 .computer { color: var(--uiTextSecondary); flex: none; }
-button, select, a { font: inherit; font-size: .9rem; }
-button, select { min-height: 2.75rem; color: inherit; background: var(--uiFillDefault); padding: .5rem .875rem; border: 0; border-radius: var(--uiRadiusSm); cursor: pointer; }
-button svg { width: 1.125rem; height: 1.125rem; }
-button:hover:enabled { background: var(--uiFillStrong); }
-button.primary { background: var(--uiInkFill); color: var(--uiTextOnInk); }
-button.primary:hover:enabled { background: var(--uiInkFillPressed); }
+select, a { font: inherit; font-size: .9rem; }
+select { min-height: 2.75rem; color: inherit; background: var(--uiFillDefault); padding: .5rem .875rem; border: 0; border-radius: var(--uiRadiusSm); cursor: pointer; }
+.actionButton svg { width: 1.125rem; height: 1.125rem; }
 :disabled { opacity: .55; cursor: default; }
 a { color: var(--uiBrandText); }
 :focus-visible { outline: 2px solid var(--uiBrandText); outline-offset: 3px; }
-.error { color: var(--uiDangerText); }
+.inlineAlert { margin-top: 1rem; }
 .online { color: var(--uiSuccessText); }
 </style>

@@ -3,7 +3,7 @@ import { bootRelaySession } from "@/lib/relaySession";
 import "@/lib/streamMux";
 import { clientApi } from "@coda/contracts/clientApi";
 import { refreshRelayCapabilities } from "@/lib/appMode";
-import "@/lib/viewport";
+import "@/lib/floating";
 import "@/lib/imeEnter";
 import { createApp, h, nextTick, ref, watch } from "vue";
 import { IconAlertTriangle } from "@tabler/icons-vue";
@@ -33,7 +33,7 @@ import { refreshNewsState } from "@/lib/newsState";
 import { refreshScienceState } from "@/lib/scienceState";
 import { refreshWorkbenchState } from "@/lib/workbenchState";
 import windowControls from "@/components/windowControls.vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 
 document.title = appProductName;
 if (isLinux) document.documentElement.dataset.linux = "1";

@@ -259,6 +259,7 @@
 </template>
 
 <script setup lang="ts">
+import textInput from "@coda/ui/textInput";
 import { translate } from "@coda/i18n/vue";
 import axios from "axios";
 import { computed, defineAsyncComponent, markRaw, onMounted, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
@@ -282,11 +283,11 @@ import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import saveFile from "@/lib/saveFile";
 import { writeClipboardText } from "@/lib/clipboard";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import popConfirm from "@/components/ui/popConfirm.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import popConfirm from "@coda/ui/popConfirm";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import type pluginConfigFormComponent from "./pluginConfigForm.vue";
 import skillEditorDialog from "./skillEditorDialog.vue";
 import agentEditorDialog from "./agentEditorDialog.vue";

@@ -199,7 +199,7 @@ flowchart TB
 | Coda for Science | `packages/science`（前端包）、`crates/codaScience`（后端，D14） | 宿主侧常驻接入：`crates/codaRuntime/src/routes/science/`（含单聊 `chat/`）、`lib/science.ts`、`lib/scienceState.ts`、`openScience.ts`、`crates/codaRuntime/src/routes/workbench.rs`（通用模块包分发）与 `@coda/bot` `"science"` 工具组 |
 | Coda News | `packages/news`（前端包）、`crates/codaNews`（本机引擎）、`apps/news`（CF Worker 公开只读聚合） | 宿主侧常驻接入：`lib/news*.ts`、`components/news/newsDrawerHost.vue`、`components/bot/newsMark.vue`、`crates/codaRuntime/src/routes/news/`（17 条 `/api/news/*` 与只读 `agentPulse`）、`packages/contracts/src/news.ts` |
 | codacli 内核 | [Waitforw1nd/codacli](https://github.com/Waitforw1nd/codacli) | 本仓库的接入面：`packages/agentKernel`、`@coda/contracts` 的 `kernelEvent` 与 `sessionFile`、`crates/codaKernel`（codacli `Engine` 嵌入适配层）、`crates/codaRuntime/src/history/legacy.rs`（旧 pi 格式转换） |
-| 系列共用基础 | `packages/{contracts,docEditors,serverKit,file,providers,media,music,musicServer,asr,ffmpeg,modelIcons,i18n,identity,tokens}` | 契约、通用文档编辑器共享包（仅桌面）、文件、模型与媒体协议、通用身份与 OIDC、多语言与设计 Token |
+| 系列共用基础 | [通用控件](../packages/ui/readme.md)、[对话展示](../packages/botUi/readme.md)、`packages/{contracts,docEditors,serverKit,file,providers,media,music,musicServer,asr,ffmpeg,modelIcons,i18n,identity,tokens}` | 契约、通用文档编辑器共享包（仅桌面）、文件、模型与媒体协议、通用身份与 OIDC、多语言与设计 Token |
 | 系列共用服务端 | `apps/{relay,site,telemetry,feedback,news}` | 不属于任何单一产品（`apps/news` 为公开只读科技/AI 聚合服务） |
 
 新增代码先按上表判断归属。跨产品共用的放进“系列共用基础”或宿主，不放进某个模块包。内核能力在 codacli 仓库实现，本仓库只写适配，不在两处各写一份。新增后端按 3.3 优先写在 Rust。
@@ -222,7 +222,7 @@ flowchart TB
 | 阶段 | 内容 | 开工条件 | 状态 |
 | --- | --- | --- | --- |
 | M0 | 本文：产品分类、代码归属、路线与决策 | — | 已完成（第三版） |
-| 工程目录 | [桌面与移动端共享、服务与模块目录](./platformLayoutDesign.md) | 明确维护平台与预留范围 | 第二阶段入口已拆分，实机接力待验收 |
+| 工程目录 | [桌面与移动端共享、服务与模块目录](./platformLayoutDesign.md) | 明确维护平台与预留范围 | 第三阶段共享控件、对话展示与移动传输已接入，真实设备接力待验收 |
 | M1 | 产品模块注册表、一级入口、去掉首次分屏、设置「模块」页、旧标识改名 | M0 | 已完成（7.1） |
 | M2 | Harness 前端拆包与签名包；移除 DSH 兼容 | M1 | 已完成（7.2） |
 | M3 | codacli 融合接入 | 本仓库 pi 收口与 codacli 嵌入接口、跨平台完成 | 已完成（7.3） |

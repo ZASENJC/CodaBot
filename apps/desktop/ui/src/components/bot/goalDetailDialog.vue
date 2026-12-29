@@ -102,9 +102,9 @@ import {
   IconTarget,
 } from "@tabler/icons-vue";
 import type { SessionGoalSnapshot } from "@/components/agent/types";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import numberInput from "@/components/ui/numberInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import numberInput from "@coda/ui/numberInput";
 import {
   clampGoalRounds,
   goalPauseDescriptions,

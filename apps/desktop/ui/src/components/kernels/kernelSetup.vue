@@ -37,7 +37,7 @@
 import { computed, onUnmounted, ref, watch } from "vue";
 import { noModelHints } from "@coda/contracts/acpModels";
 import type { AcpAuthMethod, AcpAuthResponse, AcpRouterStatus, AcpStatusResponse, AcpVendor } from "@coda/contracts/harnessAcp";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import { writeClipboardText } from "@/lib/clipboard";
 import { openExternalUrl } from "@/lib/externalLinks";

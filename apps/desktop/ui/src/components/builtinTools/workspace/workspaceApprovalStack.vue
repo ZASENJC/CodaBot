@@ -41,7 +41,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { IconChevronRight, IconShieldCheck } from "@tabler/icons-vue";
 import type { WorkspaceToolkitApproval, WorkspaceToolkitEvent } from "@coda/contracts/workspace";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { notifyAttention } from "@/lib/notifications";
 
 // 协作空间外部授权收件箱（设计 workWorkspaceToolkitDesign §4）：本机 MCP、外部 Agent 授权与 agy 会话调用

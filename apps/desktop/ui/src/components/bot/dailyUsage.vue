@@ -85,10 +85,10 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
 import { IconReceipt, IconShare, IconX } from "@tabler/icons-vue";
 import type { DailyUsage } from "@coda/contracts/desktop";
 import { paneContext } from "@/lib/paneContext";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import saveFile from "@/lib/saveFile";
-import { reducedMotion } from "@/lib/reducedMotion";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 import { modelChoices } from "@/stores/settings";
 import { botRequest, errorMessage } from "./botState";
 import { buildReceiptView, isPrintTodayCommand, printTodayCommand } from "./receiptView";

@@ -130,13 +130,13 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import numberInput from "@/components/ui/numberInput.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import numberInput from "@coda/ui/numberInput";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
 import type { CodaSearchStatus } from "@coda/contracts/webSearch";
 import { codaSearchHint, loadCodaSearch } from "./codaSearch";
 

@@ -8,6 +8,8 @@ Bot 可调用的桌面模块工具由 [Rust 宿主](./botLocalKernelsDesign.md#�
 
 ## 当前共享边界
 
+桌面通过[通用控件](../packages/ui/readme.md)和[对话展示](../packages/botUi/readme.md)的公开入口装配界面。产品模块继续从宿主取得组件，复用同一 Vue 实例和浮层顺序。文件地址、附件生命周期和权限由各调用方处理。
+
 | 模块 | 公开入口 | 职责 |
 | --- | --- | --- |
 | 媒体协议 | `@coda/media/types` | 纯 `modelId` 生成请求、引用素材、生成结果及存储接口，不包含供应商选择、工作台和绝对工作目录 |

@@ -38,12 +38,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { AgentContext, AgentStats } from "@coda/contracts/agent/types";
-import { touchInput } from "@/lib/viewport";
-import actionButton from "@/components/ui/actionButton.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
-import progressBar from "@/components/ui/progressBar.vue";
+import actionButton from "@coda/ui/actionButton";
+import popoverPanel from "@coda/ui/popoverPanel";
+import progressBar from "@coda/ui/progressBar";
 
-const props = defineProps<{ usage?: AgentContext; stats?: AgentStats; contextWindow: number; disabled: boolean }>();
+const props = defineProps<{ usage?: AgentContext; stats?: AgentStats; contextWindow: number; disabled: boolean; touchInput: boolean }>();
 const visible = defineModel<boolean>("visible", { default: false });
 const popoverRef = ref<InstanceType<typeof popoverPanel>>();
 function syncPopper() {

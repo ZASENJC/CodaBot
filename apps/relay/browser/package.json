@@ -16,6 +16,7 @@
     "@coda/file": "workspace:*",
     "@coda/i18n": "workspace:*",
     "@coda/tokens": "workspace:*",
+    "@coda/ui": "workspace:*",
     "@tabler/icons-vue": "^3.46.0",
     "vue": "^3.5.42",
     "@coda/identity": "workspace:*",
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@vitejs/plugin-vue": "^6.0.8",
+    "sass": "^1.104.0",
     "typescript": "~6.0.3",
     "vite": "^8.2.4",
     "vue-tsc": "^3.3.11"

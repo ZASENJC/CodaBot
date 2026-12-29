@@ -25,7 +25,7 @@
 import { onBeforeUnmount, watch } from "vue";
 import { IconX } from "@tabler/icons-vue";
 import codaAvatar from "@/assets/codaAvatar.svg";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { dismissFeedbackNotice, feedbackNotice, openFeedback } from "@/lib/feedback";
 
 // 页面右上角的报错通知：12 秒后自动收起，指针停留或键盘聚焦时暂停计时。自动收起不计入“关掉”的次数。

@@ -49,13 +49,13 @@ let menuIdSeq = 0;
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, provide, ref, watch } from "vue";
 import {
   acquireOverlayZIndex,
+  floatingBehavior,
   computeFloatingPosition,
   observeFloating,
   registerEscDismiss,
   type FloatingAnchor,
   type FloatingPlacement,
-} from "@/lib/floating";
-import { isLinux } from "@/lib/platform";
+} from "./floating";
 
 defineOptions({ inheritAttrs: false });
 
@@ -201,7 +201,7 @@ function isInsideMenu(target: Node): boolean {
 
 function isOwnTriggerPointer(event: PointerEvent): boolean {
   if (props.trigger === "click") return event.button === 0;
-  return event.button === 2 || (!isLinux && event.ctrlKey && event.button === 0);
+  return event.button === 2 || (floatingBehavior.ctrlClickOpensMenu && event.ctrlKey && event.button === 0);
 }
 
 function handleOutsidePointerDown(event: PointerEvent) {

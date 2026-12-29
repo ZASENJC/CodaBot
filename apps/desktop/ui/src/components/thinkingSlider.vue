@@ -113,10 +113,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
-import type { FloatingPlacement } from "@/lib/floating";
-import { reducedMotion } from "@/lib/reducedMotion";
+import type { FloatingPlacement } from "@coda/ui/floating";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 import { buildThinkingOptions, fallbackThinkingIndex, type ThinkingSliderOption } from "@/lib/thinkingLevel";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
+import popoverPanel from "@coda/ui/popoverPanel";
 
 const props = withDefaults(defineProps<{
   levels?: readonly ThinkingLevel[];

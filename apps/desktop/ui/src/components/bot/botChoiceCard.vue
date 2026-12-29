@@ -53,7 +53,7 @@ import { computed, ref, watch } from "vue";
 import { IconCheck, IconUsers } from "@tabler/icons-vue";
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import { useAgentScope } from "@/components/agent/scope";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import { stopPropagationUnlessAppShortcut } from "@/lib/appShortcuts";
 import botAvatar from "./botAvatar.vue";

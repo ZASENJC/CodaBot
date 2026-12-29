@@ -17,7 +17,7 @@ import { computed, ref, watch } from "vue";
 import { IconExternalLink } from "@tabler/icons-vue";
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import { scienceAvailable } from "@/lib/appMode";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { openScience } from "./openScience";
 import scienceMark from "./scienceMark.vue";
 

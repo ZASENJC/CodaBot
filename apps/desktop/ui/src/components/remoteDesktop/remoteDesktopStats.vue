@@ -101,7 +101,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { IconActivity, IconX } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { formatMediaPathLabel, formatRelayBytesLabel, type MediaPath, type VideoPolicy } from "./remoteDesktopApi";
 
 export type RemoteDesktopStatsData = {

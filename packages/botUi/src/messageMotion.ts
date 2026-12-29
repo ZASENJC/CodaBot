@@ -1,6 +1,15 @@
 import { shallowRef, watch, type ComputedRef, type Ref } from "vue";
 import type { Virtualizer } from "@tanstack/vue-virtual";
-import type { AgentMessage } from "../types";
+// 列表动画只依赖行标识和可见状态。会话内容、工具和接力目标由宿主持有。
+type MotionMessage = {
+  id: string;
+  role: "user" | "assistant";
+  entryId?: string;
+  streaming?: boolean;
+  relay?: object;
+  link?: object;
+  goalRound?: object;
+};
 
 // 离底部这么近仍算“停在最新消息”，内容增长时继续贴底。
 const followGap = 48;
@@ -36,7 +45,7 @@ export function useMessageMotion(options: {
   list: Ref<HTMLDivElement | undefined>;
   track: Ref<HTMLDivElement | undefined>;
   virtualizer: Ref<Virtualizer<HTMLDivElement, HTMLDivElement>>;
-  messages: ComputedRef<AgentMessage[]>;
+  messages: ComputedRef<readonly MotionMessage[]>;
   atLatestMessage: Ref<boolean>;
   active: () => boolean;
   animated: () => boolean;

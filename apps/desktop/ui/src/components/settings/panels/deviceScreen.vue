@@ -128,19 +128,19 @@ import { IconPencil, IconPlus, IconTrash } from "@tabler/icons-vue";
 import { changeDriver, runDeviceScreen, saveDeviceScreen, useDeviceScreen, type Device, type DeviceKind, type DeviceScreenAction, type DeviceScreenPatch } from "@/components/deviceScreen/deviceScreenApi";
 import { devicePresets } from "@/components/deviceScreen/devicePresets";
 import { openRemoteDesktopPrivacy } from "@/components/remoteDesktop/remoteDesktopApi";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import numberInput from "@/components/ui/numberInput.vue";
-import segmentedRadio from "@/components/ui/segmentedRadio.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectGroup from "@/components/ui/selectGroup.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import numberInput from "@coda/ui/numberInput";
+import segmentedRadio from "@coda/ui/segmentedRadio";
+import selectBox from "@coda/ui/selectBox";
+import selectGroup from "@coda/ui/selectGroup";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 
 const kinds: { value: DeviceKind; label: string }[] = [
   { value: "phone", label: "手机" },

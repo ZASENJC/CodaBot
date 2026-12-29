@@ -13,7 +13,7 @@ import { computed, markRaw, ref, shallowRef, toRaw, watch, type Component } from
 import { loadFormCreate, type Api, type FormCreate, type Options } from "../../formCreate";
 import { hasBuiltinToolConfigComponent, loadBuiltinToolConfigComponent } from "@/components/builtinTools/registry";
 import { toast } from "@/components/ui/toast";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
+import inlineAlert from "@coda/ui/inlineAlert";
 import type { Plugin } from "./types";
 
 type ConfigComponentExpose = { prepareClose?: () => Promise<void> };

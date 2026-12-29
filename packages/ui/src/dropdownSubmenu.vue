@@ -50,12 +50,12 @@ import { computed, inject, nextTick, onBeforeUnmount, provide, ref, watch, type 
 import { IconChevronRight } from "@tabler/icons-vue";
 import {
   acquireOverlayZIndex,
+  floatingBehavior,
   computeFloatingPosition,
   observeFloating,
   registerEscDismiss,
   type FloatingAnchor,
-} from "@/lib/floating";
-import { touchInput } from "@/lib/viewport";
+} from "./floating";
 import { dropdownContextKey } from "./dropdownMenu.vue";
 
 // 下拉菜单右侧悬停子菜单（规范 §11.3：水平重叠 -6px、悬停 120ms 展开、Esc 逐级关闭、右侧不足自动翻转至左侧）。
@@ -268,7 +268,7 @@ function onTriggerPointerEnter(event: PointerEvent) {
     return;
   }
   parent?.setActiveFromPointer(itemId, event);
-  if (touchInput.value || event.pointerType === "touch") return;
+  if (floatingBehavior.touchInput() || event.pointerType === "touch") return;
   scheduleOpen();
 }
 
@@ -281,7 +281,7 @@ function onTriggerPointerMove(event: PointerEvent) {
 }
 
 function onTriggerPointerLeave(event: PointerEvent) {
-  if (touchInput.value || event.pointerType === "touch") return;
+  if (floatingBehavior.touchInput() || event.pointerType === "touch") return;
   scheduleClose();
 }
 
@@ -302,7 +302,7 @@ function onTriggerKeydown(event: KeyboardEvent) {
 function onTriggerClick(event: MouseEvent) {
   if (props.disabled) return;
   event.stopPropagation();
-  if (touchInput.value && subOpen.value) {
+  if (floatingBehavior.touchInput() && subOpen.value) {
     closeSubmenu(false);
     return;
   }
@@ -310,7 +310,7 @@ function onTriggerClick(event: MouseEvent) {
 }
 
 function onSubmenuPointerEnter(event: PointerEvent) {
-  if (touchInput.value || event.pointerType === "touch") return;
+  if (floatingBehavior.touchInput() || event.pointerType === "touch") return;
   clearCloseTimer();
 }
 
@@ -319,7 +319,7 @@ function onSubmenuPointerLeave(event: PointerEvent) {
     subActiveId.value = null;
     subActiveSource = null;
   }
-  if (touchInput.value || event.pointerType === "touch") return;
+  if (floatingBehavior.touchInput() || event.pointerType === "touch") return;
   scheduleClose();
 }
 

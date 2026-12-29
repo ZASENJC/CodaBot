@@ -29,6 +29,7 @@
       "dependencies": {
         "@coda/asr": "workspace:*",
         "@coda/bot": "workspace:*",
+        "@coda/bot-ui": "workspace:*",
         "@coda/contracts": "workspace:*",
         "@coda/doc-editors": "workspace:*",
         "@coda/harness": "workspace:*",
@@ -42,9 +43,9 @@
         "@coda/science": "workspace:*",
         "@coda/tokens": "workspace:*",
         "@coda/tools-scaffold": "workspace:*",
+        "@coda/ui": "workspace:*",
         "@coda/workbench": "workspace:*",
         "@form-create/element-ui": "^3",
-        "@markmend/ast": "1.1.0",
         "@tabler/icons-vue": "^3.46.0",
         "@tanstack/vue-virtual": "3.13.39",
         "artplayer": "5.4.0",
@@ -94,6 +95,7 @@
         "@coda/identity": "workspace:*",
         "@coda/server-kit": "workspace:*",
         "@coda/tokens": "workspace:*",
+        "@coda/ui": "workspace:*",
         "@tabler/icons-vue": "^3.46.0",
         "express": "^5.2.1",
         "vue": "^3.5.42",
@@ -102,6 +104,7 @@
       "devDependencies": {
         "@types/express": "^5.0.6",
         "@vitejs/plugin-vue": "^6.0.8",
+        "sass": "^1.104.0",
         "typescript": "~6.0.3",
         "vite": "^8.2.4",
         "vue-tsc": "^3.3.11",
@@ -131,6 +134,31 @@
         "@coda/contracts": "workspace:*",
         "@coda/tools-scaffold": "workspace:*",
         "zod": "^4.6.6",
+      },
+    },
+    "packages/botUi": {
+      "name": "@coda/bot-ui",
+      "version": "0.0.0",
+      "dependencies": {
+        "@coda/bot": "workspace:*",
+        "@coda/contracts": "workspace:*",
+        "@coda/i18n": "workspace:*",
+        "@coda/tokens": "workspace:*",
+        "@coda/ui": "workspace:*",
+        "@markmend/ast": "1.1.0",
+        "@tabler/icons-vue": "^3.46.0",
+        "@tanstack/vue-virtual": "3.13.39",
+        "katex": "^0.18.2",
+        "vue-stream-markdown": "1.1.0",
+      },
+      "devDependencies": {
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.42",
       },
     },
     "packages/contracts": {
@@ -511,6 +539,7 @@
         "@coda/ffmpeg": "workspace:*",
         "@coda/file": "workspace:*",
         "@coda/media": "workspace:*",
+        "@coda/ui": "workspace:*",
         "@tabler/icons-vue": "^3.46.0",
         "@vitejs/plugin-vue": "^6.0.8",
         "sass": "^1.104.0",
@@ -888,6 +917,23 @@
         "vue": "^3.5.42",
       },
     },
+    "packages/ui": {
+      "name": "@coda/ui",
+      "version": "0.0.0",
+      "dependencies": {
+        "@coda/i18n": "workspace:*",
+        "@coda/tokens": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.42",
+      },
+    },
     "packages/workbench": {
       "name": "@coda/workbench",
       "version": "0.0.0",
@@ -986,6 +1032,8 @@
 
     "@coda/bot": ["@coda/bot@workspace:packages/bot"],
 
+    "@coda/bot-ui": ["@coda/bot-ui@workspace:packages/botUi"],
+
     "@coda/contracts": ["@coda/contracts@workspace:packages/contracts"],
 
     "@coda/desktop": ["@coda/desktop@workspace:apps/desktop/shell"],
@@ -1077,6 +1125,8 @@
     "@coda/tokens": ["@coda/tokens@workspace:packages/tokens"],
 
     "@coda/tools-scaffold": ["@coda/tools-scaffold@workspace:packages/toolScaffold"],
+
+    "@coda/ui": ["@coda/ui@workspace:packages/ui"],
 
     "@coda/updateServer": ["@coda/updateServer@workspace:apps/desktop/updateServer"],
 
@@ -2322,6 +2372,8 @@
 
     "zwitch": ["zwitch@2.0.4", "https://registry.npmmirror.com/zwitch/-/zwitch-2.0.4.tgz", {}, "sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A=="],
 
+    "@coda/bot-ui/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
     "@coda/desktop-ui/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@coda/doc-editors/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
@@ -2379,6 +2431,8 @@
     "@coda/relay-browser/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@coda/science/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
+    "@coda/ui/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@coda/workbench/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 

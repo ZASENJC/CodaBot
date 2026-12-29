@@ -137,9 +137,9 @@ import {
   IconStar,
   IconUserCircle,
 } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import popoverPanel from "@coda/ui/popoverPanel";
 import { toast } from "@/components/ui/toast";
 import qqCommunityQr from "@/assets/qqCommunity.png";
 import { writeClipboardText } from "@/lib/clipboard";

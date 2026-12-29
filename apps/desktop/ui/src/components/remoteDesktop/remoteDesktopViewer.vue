@@ -499,12 +499,12 @@ import {
   IconShieldLock,
   IconShieldX,
 } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import textInput from "@/components/ui/textInput.vue";
-import tooltipHint from "@/components/ui/tooltipHint.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import textInput from "@coda/ui/textInput";
+import tooltipHint from "@coda/ui/tooltipHint";
 import { toast } from "@/components/ui/toast";
-import { acquireOverlayZIndex } from "@/lib/floating";
+import { acquireOverlayZIndex } from "@coda/ui/floating";
 import { isLinuxDesktop } from "@/lib/platform";
 import { computeUnattendedPinProof, isValidUnattendedPin } from "./pinCrypto";
 import { createRemoteCursor } from "./remoteCursor";

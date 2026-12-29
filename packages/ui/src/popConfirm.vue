@@ -31,14 +31,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import { IconAlertTriangle } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "./actionButton.vue";
 import {
   acquireOverlayZIndex,
   computeFloatingPosition,
   observeFloating,
   registerEscDismiss,
   type FloatingPlacement,
-} from "@/lib/floating";
+} from "./floating";
 
 const props = withDefaults(
   defineProps<{

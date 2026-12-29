@@ -54,10 +54,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type { HarnessKernelFamily, KernelInfo } from "@coda/contracts/harnessKernels";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import progressBar from "@/components/ui/progressBar.vue";
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import progressBar from "@coda/ui/progressBar";
+import spinnerIcon from "@coda/ui/spinnerIcon";
 import { kernelFamilies } from "@/lib/kernelPrefs";
 import { describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
 import { isCloudRelay, isRemoteConnection } from "@/lib/platform";

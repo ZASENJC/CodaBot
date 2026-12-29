@@ -14,8 +14,8 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { IconMovie } from "@tabler/icons-vue";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { settings } from "@/stores/settings";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
 import ffmpeg from "./panels/pluginMarket/ffmpeg.vue";
 
 type FfmpegToolEntry = { version?: string | null };

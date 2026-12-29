@@ -68,11 +68,11 @@
 import axios from "axios";
 import { onBeforeUnmount, ref } from "vue";
 import { IconFolder, IconFolderPlus, IconFile, IconChevronDown, IconChevronUp, IconArrowLeft } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import loadingMask from "@/components/ui/loadingMask.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import inlineAlert from "@coda/ui/inlineAlert";
+import loadingMask from "@coda/ui/loadingMask";
+import modalDialog from "@coda/ui/modalDialog";
 import { toast } from "@/components/ui/toast";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { isDesktop, isRemoteConnection } from "@/lib/platform";

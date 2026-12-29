@@ -184,17 +184,17 @@ import type {
   HarnessKernelFamily, KernelInfo, KernelPlugin, KernelPluginRequest,
 } from "@coda/contracts/harnessKernels";
 import kernelInstallDialog from "@/components/kernels/kernelInstallDialog.vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import progressBar from "@/components/ui/progressBar.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
+import dropdownItem from "@coda/ui/dropdownItem";
+import dropdownMenu from "@coda/ui/dropdownMenu";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import progressBar from "@coda/ui/progressBar";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import { appProduct } from "@/lib/appProduct";
 import { harnessAvailable } from "@/lib/appMode";
 import { kernelRequest } from "@/lib/kernelAcp";

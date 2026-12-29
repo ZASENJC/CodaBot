@@ -109,10 +109,10 @@ import { modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog"
 import { aiModelGroups, ensureAiModelsLoaded, isChoiceOffline, modelChoices, modelNamer, modelSourceAway, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
 import { filterAndRankModels, suggestModelCompletion } from "@/lib/modelSearch";
 import { reasoningLabels, resolveThinkingBadge, supportsThinkingAdjustment } from "@/lib/thinkingLevel";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
-import selectBox, { type SelectValue } from "@/components/ui/selectBox.vue";
-import selectGroup from "@/components/ui/selectGroup.vue";
-import selectOption from "@/components/ui/selectOption.vue";
+import popoverPanel from "@coda/ui/popoverPanel";
+import selectBox, { type SelectValue } from "@coda/ui/selectBox";
+import selectGroup from "@coda/ui/selectGroup";
+import selectOption from "@coda/ui/selectOption";
 import modelDetails from "./modelDetails.vue";
 import modelRow from "./modelRow.vue";
 

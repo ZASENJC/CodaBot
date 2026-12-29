@@ -35,7 +35,7 @@ import {
   observeFloating,
   registerEscDismiss,
   type FloatingPlacement,
-} from "@/lib/floating";
+} from "./floating";
 
 const props = withDefaults(
   defineProps<{

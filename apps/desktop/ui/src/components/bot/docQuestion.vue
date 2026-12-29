@@ -62,8 +62,8 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import { IconMessagePlus, IconPlus, IconX } from "@tabler/icons-vue";
 import type { ExcelCellDetail } from "@coda/doc-editors";
-import actionButton from "@/components/ui/actionButton.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import textInput from "@coda/ui/textInput";
 import type { ResolvedDialogFile } from "@/lib/codaFiles";
 import { canPropose, cellReference, documentPrompt, referenceName, sameReference, selectionReference, type DocReference } from "./docQuestion";
 

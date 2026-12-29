@@ -72,7 +72,7 @@ function unlockBodyScroll() {
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs, useId, useSlots, watch, type StyleValue } from "vue";
 import { IconX } from "@tabler/icons-vue";
-import { acquireOverlayZIndex, registerEscDismiss } from "@/lib/floating";
+import { acquireOverlayZIndex, registerEscDismiss } from "./floating";
 
 defineOptions({ inheritAttrs: false });
 

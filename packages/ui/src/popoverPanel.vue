@@ -45,7 +45,7 @@ import {
   registerEscDismiss,
   type FloatingAnchor,
   type FloatingPlacement,
-} from "@/lib/floating";
+} from "./floating";
 
 defineOptions({ inheritAttrs: false });
 

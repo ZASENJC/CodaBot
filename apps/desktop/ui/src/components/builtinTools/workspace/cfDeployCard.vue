@@ -270,7 +270,7 @@
 </template>
 
 <script setup lang="ts">
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
+import spinnerIcon from "@coda/ui/spinnerIcon";
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import axios from "axios";
 import {
@@ -286,7 +286,7 @@ import {
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import { workbenchAvailable } from "@/lib/appMode";
 import { stopPropagationUnlessAppShortcut } from "@/lib/appShortcuts";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { openWorkspacePage } from "@/components/bot/openWorkspace";
 
 interface CfPreflightResult {

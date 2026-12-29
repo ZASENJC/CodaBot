@@ -65,10 +65,10 @@
 import { computed, onMounted, reactive, watch } from "vue";
 import { IconDownload, IconTrash } from "@tabler/icons-vue";
 import { productModuleList, type ProductModuleId } from "@coda/contracts/productModules";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import harnessMark from "@/components/bot/harnessMark.vue";
 import scienceMark from "@/components/bot/scienceMark.vue";
 import workMark from "@/components/bot/workMark.vue";

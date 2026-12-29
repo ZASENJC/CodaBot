@@ -63,10 +63,10 @@ import { computed, onMounted, ref } from "vue";
 import axios from "axios";
 import { t, translate } from "@coda/i18n/vue";
 
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import { isRemoteConnection, isTauriShell } from "@/lib/platform";
 import saveFile from "@/lib/saveFile";
 import { privacySettings, settings } from "@/stores/settings";

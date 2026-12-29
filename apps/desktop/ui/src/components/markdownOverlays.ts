@@ -1,6 +1,6 @@
 import { Teleport, Transition, defineComponent, h, ref, watch, type Component, type PropType } from "vue";
 import { UI } from "vue-stream-markdown";
-import { acquireOverlayZIndex } from "@/lib/floating";
+import { acquireOverlayZIndex } from "@coda/ui/floating";
 import { darkTheme } from "@/stores/settings";
 
 const openLayers = new Map<symbol, number>();

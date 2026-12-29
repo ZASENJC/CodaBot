@@ -128,9 +128,9 @@ import { hostCapabilities } from "@/lib/host";
 import { setWorkCanvasVisible, setWorkCollabVisible } from "@/lib/modeRoute";
 import { isRemoteConnection } from "@/lib/platform";
 import { toast } from "@/components/ui/toast";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import nodeMenuSettings from "./nodeMenuSettings.vue";
 
 type FoldSectionKey = "nodeMenu";

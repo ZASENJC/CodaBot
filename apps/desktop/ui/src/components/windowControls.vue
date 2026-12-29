@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from "vue";
-import { currentOverlayZIndex } from "@/lib/floating";
+import { currentOverlayZIndex } from "@coda/ui/floating";
 
 const maximized = ref(false);
 const focused = ref(typeof document !== "undefined" ? document.hasFocus() : true);

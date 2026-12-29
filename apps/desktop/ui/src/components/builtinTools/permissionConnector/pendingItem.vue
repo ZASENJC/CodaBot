@@ -29,7 +29,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { connectorName, formatTime, resolveChoices, statusText, type PendingView, type ResolveChoice } from "./grantTypes";
 
 const { item, busy, disabled } = defineProps<{ item: PendingView; busy?: string; disabled?: boolean }>();

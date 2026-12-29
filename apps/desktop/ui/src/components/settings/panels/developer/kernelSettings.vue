@@ -24,7 +24,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import axios from "axios";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 
 type Conversion = { workspace: string; file: string; status: "converted" | "current" | "readonly" | "conflict" | "failed"; reason?: string };
 type KernelStatus = { available: boolean; reason?: string };

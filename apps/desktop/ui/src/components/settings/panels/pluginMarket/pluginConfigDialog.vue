@@ -15,8 +15,8 @@
 <script setup lang="ts">
 import { defineAsyncComponent, useTemplateRef } from "vue";
 import { IconSettings } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
 import type pluginConfigFormComponent from "./pluginConfigForm.vue";
 import type { Plugin } from "./types";
 

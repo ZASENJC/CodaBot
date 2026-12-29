@@ -50,9 +50,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from "vue";
 import { IconArrowRight, IconSparkles, IconX } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import statusTag from "@/components/ui/statusTag.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import statusTag from "@coda/ui/statusTag";
 import { getVersionStageLabel } from "@/lib/versionStage";
 import updateNotes from "./updateBox.md?raw";
 

@@ -67,10 +67,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { IconBook, IconFilePlus } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import textInput from "@coda/ui/textInput";
 import skillTreeNode, { type SkillTreeDropType, type SkillTreeNodeData } from "./skillTreeNode.vue";
 import type { Plugin } from "./types";
 

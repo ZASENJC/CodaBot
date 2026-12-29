@@ -1,4 +1,4 @@
-import { reducedMotion } from "@/lib/reducedMotion";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 
 const followEase = 0.2;
 

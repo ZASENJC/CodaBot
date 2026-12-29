@@ -66,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
+import spinnerIcon from "@coda/ui/spinnerIcon";
 import { computed, ref, useId, watch } from "vue";
 import {
   IconChevronDown,
@@ -79,7 +79,7 @@ import {
 } from "@tabler/icons-vue";
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import { readToolTodoPlan, type TodoPlanPayload, type TodoPlanStatus } from "@coda/bot";
-import { playGlowBloom } from "@/components/ui/glowBloom";
+import { playGlowBloom } from "@coda/ui/glowBloom";
 
 const props = defineProps<{
   tool: AgentToolCall;

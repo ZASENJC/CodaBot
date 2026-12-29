@@ -236,10 +236,10 @@
 </template>
 
 <script setup lang="ts">
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import spinnerIcon from "@coda/ui/spinnerIcon";
+import textInput from "@coda/ui/textInput";
 import { useAgentScope } from "@/components/agent/scope";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import {

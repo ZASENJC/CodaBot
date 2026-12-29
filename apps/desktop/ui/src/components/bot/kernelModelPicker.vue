@@ -55,9 +55,9 @@ import { IconCpu, IconPhoto, IconSearch, IconWaveSine } from "@tabler/icons-vue"
 import { offlineModelHint } from "@coda/contracts/modelCatalog";
 import { modelIcon } from "@coda/model-icons";
 import modelRow from "@/components/modelRow.vue";
-import selectBox, { type SelectValue } from "@/components/ui/selectBox.vue";
-import selectGroup from "@/components/ui/selectGroup.vue";
-import selectOption from "@/components/ui/selectOption.vue";
+import selectBox, { type SelectValue } from "@coda/ui/selectBox";
+import selectGroup from "@coda/ui/selectGroup";
+import selectOption from "@coda/ui/selectOption";
 import { effectiveModelForSelection, kernelLabels, type NativeSelection } from "./kernelMenu";
 
 const props = defineProps<{

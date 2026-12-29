@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { reducedMotion } from "@/lib/reducedMotion";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 
 import { pixelFrameMs, pixelPalettes, pixelCells, staticPhaseMs, type PixelStatusKind } from "@coda/tokens/pixelStatus";
 export type { PixelStatusKind } from "@coda/tokens/pixelStatus";

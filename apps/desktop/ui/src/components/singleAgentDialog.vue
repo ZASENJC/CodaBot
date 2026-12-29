@@ -76,6 +76,7 @@ export type SingleAgentDialogResult = SingleAgentResult & { messages: AgentMessa
 </script>
 
 <script setup lang="ts">
+import textInput from "@coda/ui/textInput";
 import axios from "axios";
 import { translate } from "@coda/i18n/vue";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useSlots, watch } from "vue";
@@ -84,8 +85,8 @@ import { IconArrowUp, IconChevronRight, IconPlayerPause, IconPlayerPlay, IconPla
 import type { SingleAgentEvent } from "@coda/contracts/singleAgent/types";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { ToolCall } from "@coda/tools-scaffold/runtime";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
 import modelPopover from "@/components/modelPopover.vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import toolMessage from "./agent/toolMessage.vue";

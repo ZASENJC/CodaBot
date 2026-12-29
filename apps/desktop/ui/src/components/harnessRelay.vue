@@ -62,8 +62,8 @@ import {
   type HarnessRelayDecision,
   type HarnessRelayState,
 } from "@coda/contracts/harnessRelay";
-import actionButton from "@/components/ui/actionButton.vue";
-import statusTag from "@/components/ui/statusTag.vue";
+import actionButton from "@coda/ui/actionButton";
+import statusTag from "@coda/ui/statusTag";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { peekDesktopAccount } from "@/lib/cloudClient";

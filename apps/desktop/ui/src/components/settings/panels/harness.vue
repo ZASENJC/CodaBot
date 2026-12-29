@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
 import modelSelect from "@/components/modelSelect.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
+import inlineAlert from "@coda/ui/inlineAlert";
 import { ensureAiModelsLoaded } from "@/stores/settings";
 
 // Harness 模块设置（设计 harnessRemoteLinkDesign §16.4）：远程联调「智能允许」用的判断模型，存在本机运行时的 `<data>/harness/linkConfig.json`。

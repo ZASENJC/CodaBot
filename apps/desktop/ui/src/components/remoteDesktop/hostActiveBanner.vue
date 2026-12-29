@@ -49,7 +49,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { IconEye, IconPlayerPause, IconPlayerPlay, IconPlugConnectedX } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { toast } from "@/components/ui/toast";
 import {
   disconnectHostSession,

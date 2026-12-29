@@ -23,9 +23,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { IconChecks, IconFolder, IconFolderMinus, IconFolderPlus, IconFolderShare, IconTrash, IconX } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import dropdownItem from "@/components/ui/dropdownItem.vue";
-import dropdownMenu from "@/components/ui/dropdownMenu.vue";
+import actionButton from "@coda/ui/actionButton";
+import dropdownItem from "@coda/ui/dropdownItem";
+import dropdownMenu from "@coda/ui/dropdownMenu";
 import { toast } from "@/components/ui/toast";
 import { bots, errorMessage, folderOf, folders, isDefaultBot, runFolderCommand, selectedCards } from "./botState";
 

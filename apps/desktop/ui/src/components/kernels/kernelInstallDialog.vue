@@ -17,10 +17,10 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import type { KernelInfo, KernelInstallTarget } from "@coda/contracts/harnessKernels";
-import actionButton from "@/components/ui/actionButton.vue";
-import checkBox from "@/components/ui/checkBox.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import segmentedRadio from "@/components/ui/segmentedRadio.vue";
+import actionButton from "@coda/ui/actionButton";
+import checkBox from "@coda/ui/checkBox";
+import modalDialog from "@coda/ui/modalDialog";
+import segmentedRadio from "@coda/ui/segmentedRadio";
 import { sourceLabel, type KernelInstallRequest } from "@/lib/localKernels";
 
 // 安装或更新一个本机内核前的确认：版本、来源与装到哪里。设置页与内核选择页共用。

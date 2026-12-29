@@ -80,8 +80,8 @@ import {
   IconRefresh, IconShieldLock,
 } from "@tabler/icons-vue";
 import type { BotKernel } from "@coda/contracts/agent/types";
-import actionButton from "@/components/ui/actionButton.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
+import actionButton from "@coda/ui/actionButton";
+import popoverPanel from "@coda/ui/popoverPanel";
 import { patchLocalSettings } from "@/stores/settings";
 import { toast } from "@/components/ui/toast";
 import { confirmDialog } from "@/components/ui/confirmDialog";

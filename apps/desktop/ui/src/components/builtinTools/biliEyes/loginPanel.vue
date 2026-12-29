@@ -45,11 +45,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import qrCode from "@coda/node-shared/qrCode";
-import actionButton from "@/components/ui/actionButton.vue";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import numberInput from "@/components/ui/numberInput.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import numberInput from "@coda/ui/numberInput";
+import textInput from "@coda/ui/textInput";
 import type { BiliEyesConfig, BiliLoginStatus } from "./biliTypes";
 
 const props = defineProps<{ modelValue: Record<string, unknown>; disabled: boolean; callAction: (action: string, input?: Record<string, unknown>) => Promise<unknown> }>();

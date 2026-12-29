@@ -873,7 +873,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { writeClipboardImage } from "@/lib/clipboard";
 import modelSelect from "@/components/modelSelect.vue";
-import { acquireOverlayZIndex, registerEscDismiss } from "@/lib/floating";
+import { acquireOverlayZIndex, registerEscDismiss } from "@coda/ui/floating";
 import { isLinux } from "@/lib/platform";
 import saveFile from "@/lib/saveFile";
 import { narrowScreen } from "@/lib/viewport";

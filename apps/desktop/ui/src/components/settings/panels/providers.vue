@@ -450,14 +450,14 @@ import {
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { invalidateNodeModels } from "@coda/nodes-scaffold/nodeAi";
 import { refreshAiModels } from "@/stores/settings";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import popConfirm from "@/components/ui/popConfirm.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
-import textInput from "@/components/ui/textInput.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import popConfirm from "@coda/ui/popConfirm";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import textInput from "@coda/ui/textInput";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 
 type ModelType = "text" | "image" | "video" | "audio" | "embedding";
 type ProviderProtocol = "openai" | "openaiCompletions" | "openaiResponses" | "anthropic";

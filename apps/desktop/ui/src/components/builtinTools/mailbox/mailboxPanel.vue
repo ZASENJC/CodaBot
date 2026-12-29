@@ -44,8 +44,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
 import type { MailState, Provider } from "./mailTypes";
 
 type Status = { address?: string; detached?: boolean; expired?: boolean; rule?: MailState["rule"]; pending: boolean; providers: Provider[]; error?: string };

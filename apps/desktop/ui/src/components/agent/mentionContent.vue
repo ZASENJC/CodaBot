@@ -38,12 +38,12 @@ import { computed, ref, watch } from "vue";
 import axios from "axios";
 import { IconAt, IconFile, IconTrash } from "@tabler/icons-vue";
 import type { AgentMention } from "@coda/contracts/agent/types";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import chatImage from "@/components/bot/chatImage.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import tooltipHint from "@/components/ui/tooltipHint.vue";
+import modalDialog from "@coda/ui/modalDialog";
+import tooltipHint from "@coda/ui/tooltipHint";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import { mentionName, mentionParts, mentionThumbnailProps } from "./mentionText";
+import { mentionName, mentionParts, mentionThumbnailProps } from "@coda/bot-ui/mentionText";
 import mentionThumbnail from "./mentionThumbnail.vue";
 
 const props = defineProps<{ content?: string; mentions?: AgentMention[]; directory?: string; removable?: boolean }>();

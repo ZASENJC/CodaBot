@@ -121,8 +121,8 @@ import {
 import { openFeedback } from "@/lib/feedback";
 import type { SiteEntitlement } from "@coda/identity/types";
 import qqCommunityQr from "@/assets/qqCommunity.png";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
+import modalDialog from "@coda/ui/modalDialog";
+import popoverPanel from "@coda/ui/popoverPanel";
 import { toast } from "@/components/ui/toast";
 import settings from "@/components/settings/index.vue";
 import accountPanel from "@/components/settings/panels/account.vue";

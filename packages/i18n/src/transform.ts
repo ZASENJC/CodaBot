@@ -287,7 +287,7 @@ function analyze(source: string, id: string) {
 }
 
 export function isUiSource(id: string) {
-  return /\/apps\/(?:desktop\/ui|relay\/browser\/ui)\/src\//i.test(id.replaceAll("\\", "/"));
+  return /\/(?:apps\/(?:desktop\/ui|relay\/browser\/ui)|packages\/(?:ui|botUi))\/src\//i.test(id.replaceAll("\\", "/"));
 }
 
 export function collectMessages(source: string, id: string): string[] {

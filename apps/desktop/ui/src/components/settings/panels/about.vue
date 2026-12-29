@@ -104,11 +104,11 @@ import {
   IconQrcode,
 } from "@tabler/icons-vue";
 import { saveSettings } from "@/stores/settings";
-import actionButton from "@/components/ui/actionButton.vue";
-import dotBadge from "@/components/ui/dotBadge.vue";
-import popoverPanel from "@/components/ui/popoverPanel.vue";
-import selectBox from "@/components/ui/selectBox.vue";
-import selectOption from "@/components/ui/selectOption.vue";
+import actionButton from "@coda/ui/actionButton";
+import dotBadge from "@coda/ui/dotBadge";
+import popoverPanel from "@coda/ui/popoverPanel";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
 import { toast } from "@/components/ui/toast";
 import {
   desktopUpdateSource as updateSource,

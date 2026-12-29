@@ -22,11 +22,11 @@ import axios from "axios";
 import { ref } from "vue";
 import { toast } from "@/components/ui/toast";
 import { IconLink } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import formField from "@/components/ui/formField.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import formField from "@coda/ui/formField";
+import inlineAlert from "@coda/ui/inlineAlert";
+import modalDialog from "@coda/ui/modalDialog";
+import textInput from "@coda/ui/textInput";
 
 const emit = defineEmits<{ saved: []; closed: [] }>();
 const visible = ref(true);

@@ -208,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import spinnerIcon from "@/components/ui/spinnerIcon.vue";
+import spinnerIcon from "@coda/ui/spinnerIcon";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   IconExternalLink,
@@ -228,8 +228,8 @@ import {
   useAccountAvatar,
 } from "@/lib/accountAvatar";
 import { accountCacheRevision, currentAccountScopeKey, markDesktopAccountInvalidated, peekDesktopAccount, selectSite, selectedSite, syncDesktopAccountSnapshot } from "@/lib/cloudClient";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
 import tokenUsageActivity from "./tokenUsageActivity.vue";
 
 // offlineEntry：登录对话框里显示离线入口；设置中心的账号分类下方就是供应商，不再重复。

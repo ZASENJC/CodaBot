@@ -27,7 +27,7 @@ import {
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import type { AgentMessage } from "@/components/agent/types";
 import { formatElapsed, toolActionFromArgs, toolLabel } from "./botToolLabels";
-import pixelStatusIcon, { type PixelStatusKind } from "./pixelStatusIcon.vue";
+import pixelStatusIcon, { type PixelStatusKind } from "@coda/bot-ui/pixelStatusIcon";
 
 type ProgressStatus = { kind: PixelStatusKind; text: string };
 

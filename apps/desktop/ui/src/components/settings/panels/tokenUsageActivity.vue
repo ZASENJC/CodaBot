@@ -122,7 +122,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { UsageActivity, UsageActivityDay } from "@coda/contracts/desktop";
-import { reducedMotion } from "@/lib/reducedMotion";
+import { reducedMotion } from "@coda/ui/reducedMotion";
 
 type ActivityCell = {
   date: string;

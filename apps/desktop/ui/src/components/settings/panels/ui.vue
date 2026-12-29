@@ -113,10 +113,10 @@ import {
   type UiFontPreset,
 } from "@/stores/settings";
 import { hostCapabilities } from "@/lib/host";
-import actionButton from "@/components/ui/actionButton.vue";
-import rangeSlider from "@/components/ui/rangeSlider.vue";
-import textInput from "@/components/ui/textInput.vue";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
+import actionButton from "@coda/ui/actionButton";
+import rangeSlider from "@coda/ui/rangeSlider";
+import textInput from "@coda/ui/textInput";
+import toggleSwitch from "@coda/ui/toggleSwitch";
 import languageSelect from "@/components/languageSelect.vue";
 
 const fontScale = ref(uiSettings.value.fontScale);

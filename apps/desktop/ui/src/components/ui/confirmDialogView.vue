@@ -57,9 +57,9 @@
 import { computed, isVNode, nextTick, type Component, type ComponentPublicInstance, type VNode } from "vue";
 import { IconAlertCircle, IconAlertTriangle, IconCircleCheck, IconInfoCircle, IconSparkles } from "@tabler/icons-vue";
 import { translate } from "@coda/i18n/vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import textInput from "@coda/ui/textInput";
 import type { ConfirmDialogEntry, ConfirmDialogTone, ConfirmDialogType, ConfirmDialogVariant } from "./confirmDialog";
 
 const props = defineProps<{

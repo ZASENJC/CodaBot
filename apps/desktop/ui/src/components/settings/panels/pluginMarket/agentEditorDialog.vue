@@ -49,11 +49,11 @@ import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { IconBook, IconFile, IconSparkles2 } from "@tabler/icons-vue";
 import messageMarkdown from "@/components/messageMarkdown.vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import inlineAlert from "@/components/ui/inlineAlert.vue";
-import loadingMask from "@/components/ui/loadingMask.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
-import textInput from "@/components/ui/textInput.vue";
+import actionButton from "@coda/ui/actionButton";
+import inlineAlert from "@coda/ui/inlineAlert";
+import loadingMask from "@coda/ui/loadingMask";
+import modalDialog from "@coda/ui/modalDialog";
+import textInput from "@coda/ui/textInput";
 import type { Plugin } from "./types";
 
 const { agent, canManage } = defineProps<{ agent: Plugin; canManage: boolean }>();

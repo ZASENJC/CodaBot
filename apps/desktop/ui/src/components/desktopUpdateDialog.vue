@@ -120,8 +120,8 @@ import {
   IconCircleCheck,
   IconRefresh,
 } from "@tabler/icons-vue";
-import actionButton from "@/components/ui/actionButton.vue";
-import modalDialog from "@/components/ui/modalDialog.vue";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { isDesktop, isRemoteConnection } from "@/lib/platform";
 import { getVersionStageLabel } from "@/lib/versionStage";
@@ -230,7 +230,7 @@ function triggerUpdateAction(nextAction: "read" | "check" | "download" | "apply"
 </script>
 
 <style lang="scss" scoped>
-@use "./ui/interaction" as *;
+@use "@coda/ui/interaction" as *;
 
 .dialogRefreshButton {
   position: absolute;

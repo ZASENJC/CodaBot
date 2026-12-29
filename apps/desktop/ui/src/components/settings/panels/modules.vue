@@ -66,11 +66,11 @@
 import { IconDownload, IconSettings, IconTrash } from "@tabler/icons-vue";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { productModuleList, type ProductModuleId } from "@coda/contracts/productModules";
-import actionButton from "@/components/ui/actionButton.vue";
+import actionButton from "@coda/ui/actionButton";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
-import toggleSwitch from "@/components/ui/toggleSwitch.vue";
-import { playGlowBloom } from "@/components/ui/glowBloom";
+import toggleSwitch from "@coda/ui/toggleSwitch";
+import { playGlowBloom } from "@coda/ui/glowBloom";
 import { harnessEnabled, harnessInstalled, newsEnabled, newsInstalled, scienceEnabled, scienceInstalled, workbenchEnabled } from "@/lib/appMode";
 import { hostCapabilities } from "@/lib/host";
 import { downloadHarness, harnessDisabled, harnessDownloadable, harnessState, refreshHarnessState } from "@/lib/harnessState";
