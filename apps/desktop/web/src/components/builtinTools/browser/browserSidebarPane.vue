@@ -176,7 +176,7 @@
       <span>{{ bannerErrorText }}</span>
     </div>
 
-    <div class="sidebarViewportStage">
+    <div ref="viewportStage" class="sidebarViewportStage">
       <div
         class="sidebarScreenFrame"
         :class="{ interactive: canInteract && !closingSession }"
@@ -228,7 +228,7 @@
 
     <footer class="sidebarFooter">
       <span class="footerHint">{{ footerStatusText }}</span>
-      <span class="footerSize tabularNums">1280 × 800</span>
+      <span v-if="frameViewport.width" class="footerSize tabularNums">{{ frameViewport.width }} × {{ frameViewport.height }}</span>
     </footer>
   </section>
 </template>
@@ -294,12 +294,38 @@ const effectiveSessionId = computed(() => (
   || priorityBrowserSession.value?.browserSessionId
 ));
 
-const streamActive = computed(() => props.active && !browserModalOpen.value);
+const viewportStage = ref<HTMLElement>();
+const viewportSize = ref<{ width: number; height: number }>();
+const streamActive = computed(() => props.active && !browserModalOpen.value && Boolean(viewportSize.value));
+let observer: ResizeObserver | undefined;
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function measureViewport() {
+  clearTimeout(resizeTimer);
+  const width = viewportStage.value?.clientWidth;
+  const height = viewportStage.value?.clientHeight;
+  if (!width || !height) {
+    viewportSize.value = undefined;
+    return;
+  }
+  const previous = viewportSize.value;
+  if (!previous) {
+    viewportSize.value = { width, height };
+    return;
+  }
+  if (width === previous.width && height === previous.height) return;
+  // 拖拽分栏时继续等比展示上一帧，停下后再让网页重排。
+  resizeTimer = setTimeout(() => {
+    viewportSize.value = { width, height };
+    resizeStream();
+  }, 120);
+}
 
 const {
   liveSession,
   frame,
   frameImage,
+  frameViewport,
   keyboardInput,
   inputError,
   navigationPending,
@@ -314,6 +340,7 @@ const {
   isHumanControl,
   canHandback,
   syncStream,
+  resizeStream,
   resetInput,
   navigateBrowser,
   selectTab,
@@ -338,6 +365,7 @@ const {
   disposeLifecycle,
 } = createBrowserViewer({
   getSessionId: () => effectiveSessionId.value,
+  getViewport: () => viewportSize.value,
   isActive: () => streamActive.value,
   isInteractive: () => streamActive.value && !closingSession.value,
   onClosed: closedId => {
@@ -530,10 +558,15 @@ async function handleCloseBrowserSession() {
 
 onMounted(() => {
   bindLifecycle();
+  observer = new ResizeObserver(measureViewport);
+  if (viewportStage.value) observer.observe(viewportStage.value);
+  measureViewport();
   if (props.active) notifyBrowserActivity();
 });
 
 onBeforeUnmount(() => {
+  observer?.disconnect();
+  clearTimeout(resizeTimer);
   setBrowserSidebarState(false, undefined);
   disposeLifecycle();
 });
@@ -859,7 +892,7 @@ onBeforeUnmount(() => {
     align-items: center;
     justify-content: center;
     min-width: 0;
-    min-height: 180px;
+    min-height: 0;
     overflow: hidden;
     border-radius: var(--uiRadiusMd);
     background: var(--uiFillSubtle);

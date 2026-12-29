@@ -314,7 +314,7 @@
 
       <div class="dockFooterMeta">
         <span>{{ footerStatusText }}</span>
-        <span class="tabularNums">1280 × 800</span>
+        <span v-if="frameViewport.width" class="tabularNums">{{ frameViewport.width }} × {{ frameViewport.height }}</span>
       </div>
     </div>
   </modalDialog>
@@ -374,6 +374,7 @@ const {
   liveSession,
   frame,
   frameImage,
+  frameViewport,
   keyboardInput,
   inputError,
   navigationPending,
@@ -1100,6 +1101,7 @@ onBeforeUnmount(() => {
 
 .dockScreenImage {
   display: block;
+  object-fit: contain;
   width: 100%;
   height: 100%;
   user-select: none;

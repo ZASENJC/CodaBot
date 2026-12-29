@@ -772,16 +772,18 @@ pub(super) async fn perform(
                     "down" => (0, amount),
                     _ => return Err(invalid("direction 必须是 up/down/left/right 之一")),
                 };
+                let (width, height) = session.lock().frameSize();
+                let (cx, cy) = (width / 2.0, height / 2.0);
                 mouse(
                     session,
                     &tab,
-                    json!({"type": "mouseMoved", "x": 640, "y": 400}),
+                    json!({"type": "mouseMoved", "x": cx, "y": cy}),
                 )
                 .await?;
                 mouse(
                     session,
                     &tab,
-                    json!({"type": "mouseWheel", "x": 640, "y": 400, "deltaX": x, "deltaY": y}),
+                    json!({"type": "mouseWheel", "x": cx, "y": cy, "deltaX": x, "deltaY": y}),
                 )
                 .await?;
             }
@@ -934,7 +936,7 @@ pub(super) async fn manual(
             let low = if kind == "mouse" { -100_000.0 } else { 0.0 };
             let x = coordinate(input, "x", low, 100_000.0)?;
             let y = coordinate(input, "y", low, 100_000.0)?;
-            let (width, height) = session.lock().frameSize(&tab.id);
+            let (width, height) = session.lock().frameSize();
             if !free && (x < 0.0 || y < 0.0 || x >= width || y >= height) {
                 return Err(invalid("输入坐标超出浏览器画面"));
             }

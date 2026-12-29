@@ -77,7 +77,7 @@
 
 ## 受控浏览器
 
-状态胶囊、接管面板与侧栏共用 [browserClient.ts](./src/components/builtinTools/browser/browserClient.ts) 管理画面流和输入队列。手动切换标签页时的输入清理与响应顺序见[受控浏览器设计 §3.6](../../../docs/browserUseDesign.md#36-常驻远程状态与接管面板b4)。
+状态胶囊、接管面板与侧栏共用 [browserClient.ts](./src/components/builtinTools/browser/browserClient.ts) 管理画面流和输入队列。[Harness 浏览器侧栏](./src/components/builtinTools/browser/browserSidebarPane.vue) 按可用宽高订阅画面，宿主负责网页重排。视口归属、切换标签页时的输入清理与响应顺序见[受控浏览器设计 §3.6](../../../docs/browserUseDesign.md#36-常驻远程状态与接管面板b4)。
 
 ## 远程桌面
 

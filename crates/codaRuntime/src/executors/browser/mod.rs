@@ -196,17 +196,23 @@ fn evictIdle(slots: &mut HashMap<BrowserOwner, Held>) -> bool {
 pub struct Subscription {
     pub state: watch::Receiver<BrowserSessionState>,
     pub frames: watch::Receiver<Option<Frame>>,
+    sidebarId: Option<uuid::Uuid>,
     session: Arc<Session>,
 }
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        let last = self.session.subscribers.fetch_sub(1, Ordering::AcqRel) == 1;
+        self.session.subscribers.fetch_sub(1, Ordering::AcqRel);
+        let sidebarId = self.sidebarId;
         let session = self.session.clone();
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 let _turn = session.actions.lock().await;
-                if last {
+                if let Some(id) = sidebarId {
+                    session.lock().sidebarSizes.retain(|(other, _)| *other != id);
+                    let _ = session.fitViewport().await;
+                }
+                if session.subscribers.load(Ordering::Acquire) == 0 {
                     let tabs: Vec<String> = session
                         .lock()
                         .tabs
@@ -474,17 +480,24 @@ impl NativeBrowserBridge {
         &self,
         viewer: &BrowserViewer,
         browserSessionId: &str,
+        viewport: Option<(u32, u32)>,
     ) -> Result<Subscription, HostFailure> {
         let owner = &viewer.owner;
         admit(viewer.restricted, viewer.mobile, &owner.ownerSessionId)?;
         let session = self.existing(owner, browserSessionId).await?;
+        let _turn = session.actions.lock().await;
         session.subscribers.fetch_add(1, Ordering::AcqRel);
         let subscription = Subscription {
+            sidebarId: viewport.map(|size| {
+                let id = uuid::Uuid::new_v4();
+                session.lock().sidebarSizes.push((id, size));
+                id
+            }),
             state: session.published.subscribe(),
             frames: session.frames.subscribe(),
             session: session.clone(),
         };
-        let _turn = session.actions.lock().await;
+        session.fitViewport().await?;
         session.stream().await;
         Ok(subscription)
     }
@@ -561,6 +574,11 @@ impl NativeBrowserBridge {
         let tab = session.current()?;
         if tab.id != tabId || before != Some((tab.navigation, tab.input)) {
             return Err(changed());
+        }
+        if let (Some(width), Some(height)) = (input["frameWidth"].as_f64(), input["frameHeight"].as_f64())
+            && session.lock().frameSize() != (width, height)
+        {
+            return Err(failure(409, "VIEWPORT_CHANGED", "浏览器画面尺寸已变化，请按新画面重新操作"));
         }
         let mut guard = CloseOnCancel(Some(session.clone()));
         let result = tokio::time::timeout(

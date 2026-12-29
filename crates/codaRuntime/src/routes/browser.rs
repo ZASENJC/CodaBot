@@ -78,6 +78,24 @@ impl Op {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn streamViewport(query: &Map<String, Value>) -> Result<Option<(u32, u32)>, Fail> {
+    if !query.contains_key("viewportWidth") && !query.contains_key("viewportHeight") {
+        return Ok(None);
+    }
+    let dimension = |name: &str| {
+        query.get(name).and_then(Value::as_str).and_then(|v| v.parse::<u32>().ok())
+            .filter(|n| (1..=16384).contains(n)).ok_or_else(|| invalidField(name))
+    };
+    let width = dimension("viewportWidth")?;
+    let height = dimension("viewportHeight")?;
+    // ACT: 超大屏等比降采样，限制单边 4096、总像素 4 Mi，避免重排或编码耗尽内存。
+    let scale = (4096.0 / f64::from(width.max(height)))
+        .min((4194304.0 / f64::from(width * height)).sqrt()).min(1.0);
+    let fit = |n| (f64::from(n) * scale).floor().max(1.0) as u32;
+    Ok(Some((fit(width), fit(height))))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn parseOptionalDirectory(map: &Map<String, Value>) -> Result<Option<String>, Fail> {
     match map.get("directory") {
         None => Ok(None),
@@ -196,7 +214,7 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
         "mouse" => {
             strictObject(
                 map,
-                &["type", "event", "x", "y", "button", "clickCount", "modifiers"],
+                &["type", "event", "x", "y", "button", "clickCount", "modifiers", "frameWidth", "frameHeight"],
             )?;
             if !map
                 .get("event")
@@ -212,7 +230,7 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
             checkOptionalModifiers(map)?;
         }
         "click" => {
-            strictObject(map, &["type", "x", "y", "button", "clickCount", "modifiers"])?;
+            strictObject(map, &["type", "x", "y", "button", "clickCount", "modifiers", "frameWidth", "frameHeight"])?;
             checkFiniteRange(map, "x", 0.0, 100_000.0)?;
             checkFiniteRange(map, "y", 0.0, 100_000.0)?;
             checkOptionalButton(map)?;
@@ -220,7 +238,7 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
             checkOptionalModifiers(map)?;
         }
         "wheel" => {
-            strictObject(map, &["type", "x", "y", "deltaX", "deltaY", "modifiers"])?;
+            strictObject(map, &["type", "x", "y", "deltaX", "deltaY", "modifiers", "frameWidth", "frameHeight"])?;
             checkFiniteRange(map, "x", 0.0, 100_000.0)?;
             checkFiniteRange(map, "y", 0.0, 100_000.0)?;
             checkFiniteRange(map, "deltaX", -10_000.0, 10_000.0)?;
@@ -259,6 +277,13 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
             strictObject(map, &["type"])?;
         }
         _ => return Err(invalidField("input.type")),
+    }
+    if map.contains_key("frameWidth") || map.contains_key("frameHeight") {
+        for key in ["frameWidth", "frameHeight"] {
+            if !map.get(key).and_then(Value::as_u64).is_some_and(|v| (1..=4096).contains(&v)) {
+                return Err(invalidField(&format!("input.{key}")));
+            }
+        }
     }
     Ok(raw.clone())
 }
@@ -531,6 +556,7 @@ pub(super) async fn handle(
         Op::Stream => {
             let query = queryMap(parts);
             let scope = parseScope(&query)?;
+            let viewport = streamViewport(&query)?;
             let sessionId = parseRequiredUuid(&query, "sessionId")?.to_string();
             let bridge = requireBridge(control)?;
             let viewer = resolveViewer(
@@ -544,7 +570,7 @@ pub(super) async fn handle(
             )
             .await?;
             let mut subscription = bridge
-                .subscribe(&viewer, &sessionId)
+                .subscribe(&viewer, &sessionId, viewport)
                 .await
                 .map_err(hostFail)?;
 

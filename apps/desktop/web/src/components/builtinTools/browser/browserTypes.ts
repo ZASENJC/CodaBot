@@ -13,10 +13,17 @@ export type BrowserTabSummary = {
 
 export type BrowserSourceKind = "bot" | "workspace" | "temporary";
 
+export type BrowserPoint = {
+  x: number;
+  y: number;
+  frameWidth?: number;
+  frameHeight?: number;
+};
+
 export type BrowserInput =
-  | { type: "mouse"; event: "move" | "down" | "up"; x: number; y: number; button?: BrowserMouseButton; clickCount?: 1 | 2; modifiers?: BrowserModifier[] }
-  | { type: "click"; x: number; y: number; button?: BrowserMouseButton; clickCount?: 1 | 2; modifiers?: BrowserModifier[] }
-  | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number; modifiers?: BrowserModifier[] }
+  | BrowserPoint & { type: "mouse"; event: "move" | "down" | "up"; button?: BrowserMouseButton; clickCount?: 1 | 2; modifiers?: BrowserModifier[] }
+  | BrowserPoint & { type: "click"; button?: BrowserMouseButton; clickCount?: 1 | 2; modifiers?: BrowserModifier[] }
+  | BrowserPoint & { type: "wheel"; deltaX: number; deltaY: number; modifiers?: BrowserModifier[] }
   | { type: "key"; key: string; event?: "down" | "up" | "press"; modifiers?: BrowserModifier[] }
   | { type: "text"; text: string }
   | { type: "release" }

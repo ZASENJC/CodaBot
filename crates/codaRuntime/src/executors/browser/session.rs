@@ -25,8 +25,10 @@ const controlHuman: u8 = 1;
 /// 轮询浏览器主进程是否退出的间隔。
 const processPollInterval: Duration = Duration::from_millis(500);
 
-fn viewport() -> Value {
-    json!({"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false})
+const defaultViewport: (u32, u32) = (1280, 800);
+
+fn metrics((width, height): (u32, u32)) -> Value {
+    json!({"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false})
 }
 
 fn sanitizedUrl(url: &str) -> String {
@@ -71,7 +73,9 @@ pub(super) struct State {
     pub snapshotVersion: u64,
     /// 当前画面流所在的 CDP 会话。
     streaming: Option<String>,
-    frameSize: Option<(String, f64, f64)>,
+    /// 最后接入的侧栏决定视口，普通观看者不参与重排。
+    pub sidebarSizes: Vec<(uuid::Uuid, (u32, u32))>,
+    viewport: Option<(u32, u32)>,
 }
 
 impl State {
@@ -85,11 +89,13 @@ impl State {
         self.snapshotVersion += 1;
     }
 
-    pub fn frameSize(&self, tab: &str) -> (f64, f64) {
-        match &self.frameSize {
-            Some((id, width, height)) if id == tab => (*width, *height),
-            _ => (1280.0, 800.0),
-        }
+    fn viewport(&self) -> (u32, u32) {
+        self.viewport.unwrap_or(defaultViewport)
+    }
+
+    pub fn frameSize(&self) -> (f64, f64) {
+        let (width, height) = self.viewport();
+        (width.into(), height.into())
     }
 }
 
@@ -465,18 +471,27 @@ impl Session {
 
     /// 释放仍按着的键与鼠标键。
     pub async fn releaseInput(&self, id: &str) {
-        let (tab, keys, buttons) = {
+        let (tab, keys) = {
             let mut state = self.lock();
             let Some(tab) = state.tab(id) else { return };
             let keys = std::mem::take(&mut tab.keys);
-            let buttons = std::mem::take(&mut tab.buttons);
-            (tab.clone(), keys, buttons)
+            (tab.clone(), keys)
         };
         for key in keys {
             if let Ok(event) = super::keys::keyEvent(&key, false, 0) {
                 let _ = self.send(&tab, "Input.dispatchKeyEvent", event).await;
             }
         }
+        self.releaseButtons(id).await;
+    }
+
+    async fn releaseButtons(&self, id: &str) {
+        let (tab, buttons) = {
+            let mut state = self.lock();
+            let Some(tab) = state.tab(id) else { return };
+            let buttons = std::mem::take(&mut tab.buttons);
+            (tab.clone(), buttons)
+        };
         for button in buttons {
             let event =
                 json!({"type": "mouseReleased", "x": 0, "y": 0, "button": button, "clickCount": 1});
@@ -507,12 +522,38 @@ impl Session {
         let tab = self.current()?;
         self.send(&tab, "Page.bringToFront", json!({})).await?;
         // 切换标签页后视口覆盖可能失效，重新下发，画面帧与输入坐标才一致。
-        self.send(&tab, "Emulation.setDeviceMetricsOverride", viewport())
+        let size = self.lock().viewport();
+        self.send(&tab, "Emulation.setDeviceMetricsOverride", metrics(size))
             .await?;
         self.setAttention(None);
         self.refresh().await;
         self.stream().await;
         self.notify();
+        Ok(())
+    }
+
+    /// 由 actions 串行调用。布局变化后旧元素引用与指针坐标失效，观看本身不接管控制权。
+    pub async fn fitViewport(&self) -> Result<(), HostFailure> {
+        let (tab, previous, next) = {
+            let mut state = self.lock();
+            let next = state.sidebarSizes.last().map(|(_, size)| *size).unwrap_or(defaultViewport);
+            let previous = state.viewport();
+            if previous == next {
+                return Ok(());
+            }
+            state.viewport = Some(next);
+            state.clearRefs();
+            self.frames.send_replace(None);
+            // 关闭当前页的间隙保留观看订阅，activate 将在下一个标签应用尺寸。
+            let Some(tab) = state.tabs.iter().find(|tab| tab.id == state.current) else {
+                return Ok(());
+            };
+            (tab.clone(), previous, next)
+        };
+        // 仅指针依赖视口。文本、按键、导航仍在同一页上按原顺序执行。
+        self.releaseButtons(&tab.id).await;
+        self.send(&tab, "Emulation.setDeviceMetricsOverride", metrics(next)).await
+            .inspect_err(|_| self.lock().viewport = Some(previous))?;
         Ok(())
     }
 
@@ -536,7 +577,7 @@ impl Session {
                 .await;
         }
         if let Some(next) = wanted {
-            let params = json!({"format": "jpeg", "quality": 65, "maxWidth": 1280, "maxHeight": 800, "everyNthFrame": 1});
+            let params = json!({"format": "jpeg", "quality": 65, "everyNthFrame": 1});
             if self
                 .cdp
                 .call(Some(&next), "Page.startScreencast", params)
@@ -596,6 +637,7 @@ impl Session {
             title: initialTitle,
             ..Tab::default()
         });
+        let size = self.lock().viewport();
         // 按顺序发出，最后才恢复执行；任一拦截装配失败则关闭页面。
         let (page, fetch, ..) = tokio::join!(
             call("Page.enable", json!({})),
@@ -603,7 +645,7 @@ impl Session {
             call("Network.enable", json!({})),
             call("Network.setBypassServiceWorker", json!({"bypass": true})),
             call("Emulation.setUserAgentOverride", self.userAgent.clone()),
-            call("Emulation.setDeviceMetricsOverride", viewport()),
+            call("Emulation.setDeviceMetricsOverride", metrics(size)),
             call("Target.setAutoAttach", children),
             async {
                 if waiting {
@@ -719,6 +761,7 @@ impl Session {
                     Some(Some(next)) => {
                         let session = self.clone();
                         tokio::spawn(async move {
+                            // closeTab 持有 actions 并等待新标签激活，这里不能重复上锁。
                             let _ = session.activate(&next).await;
                         });
                     }
@@ -805,22 +848,25 @@ impl Session {
                         )
                         .await;
                 });
-                let mut state = self.lock();
+                let state = self.lock();
                 if state.streaming.as_ref() != Some(&cdp) {
                     return;
                 }
                 let tab = state.current.clone();
-                let width = params["metadata"]["deviceWidth"].as_f64().unwrap_or(1280.0);
-                let height = params["metadata"]["deviceHeight"].as_f64().unwrap_or(800.0);
-                state.frameSize = Some((tab.clone(), width.round(), height.round()));
+                let (width, height) = state.viewport();
+                let matches = |field: &str, size| params["metadata"][field].as_f64()
+                    .is_none_or(|v| v.round() == f64::from(size));
+                if !matches("deviceWidth", width) || !matches("deviceHeight", height) {
+                    return; // 重排前的旧帧已确认，不再发布。
+                }
                 // watch 只保留最新一帧，慢订阅者不积压。
                 self.frames
                     .send_replace(params["data"].as_str().map(|data| Frame {
                         sessionId: self.id.clone(),
                         tabId: tab,
                         data: data.into(),
-                        width: width.round() as u32,
-                        height: height.round() as u32,
+                        width,
+                        height,
                     }));
             }
             _ => {}
