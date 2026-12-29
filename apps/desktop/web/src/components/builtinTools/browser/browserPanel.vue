@@ -1,7 +1,6 @@
 <template>
   <section
     v-if="tools.length"
-    ref="panelRoot"
     class="browserPanel"
     :class="{
       isLive: effectiveStatus === 'live',
@@ -236,10 +235,6 @@
   </section>
 </template>
 
-<script lang="ts">
-let inlineViewerSeq = 0;
-</script>
-
 <script setup lang="ts">
 import actionButton from "@/components/ui/actionButton.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
@@ -274,11 +269,9 @@ import {
   browserSessions,
   browserSidebarSessionId,
   browserSidebarVisible,
-  clearInlineBrowserVisible,
   formatBrowserHost,
   notifyBrowserActivity,
   requestBrowserSidebar,
-  setInlineBrowserVisible,
 } from "./browserState";
 import type { BrowserInput } from "./browserTypes";
 
@@ -294,7 +287,6 @@ const props = withDefaults(defineProps<{
 
 type BrowserScope = { directory: string } | { toolSessionId: string };
 
-const viewerId = `inlineBrowser-${++inlineViewerSeq}`;
 const agentScope = useAgentScope();
 const hasSidebarHost = computed(() => Boolean(agentScope.openBrowserInSidebar));
 const browserScope = computed<BrowserScope | undefined>(() => (
@@ -305,8 +297,6 @@ const browserScope = computed<BrowserScope | undefined>(() => (
       : undefined
 ));
 
-const panelRoot = ref<HTMLElement>();
-const isOnScreen = ref(true);
 const latestTool = computed(() => props.tools.at(-1));
 const toolSession = shallowRef<ParsedBrowserToolSession>();
 const expanded = ref(false);
@@ -786,41 +776,8 @@ watch(
   { immediate: true },
 );
 
-// 对话内可见且处于活动态时告知全局状态胶囊，避免顶部胶囊与对话内方块重复叠放；滚出视口、切换会话或切走模式时自动恢复胶囊。
-watch(
-  [() => props.active, () => props.live, isOnScreen, effectiveStatus, resolvedSessionId, inSidebar] as const,
-  ([active, live, visible, st, sessionId, inPane]) => {
-    if (!inPane && active && live !== false && visible && st !== "ended") {
-      setInlineBrowserVisible(viewerId, sessionId);
-    } else {
-      clearInlineBrowserVisible(viewerId);
-    }
-  },
-  { immediate: true },
-);
-
-let visibilityObserver: IntersectionObserver | undefined;
-
-onMounted(() => {
-  viewer.bindLifecycle();
-  if (typeof IntersectionObserver !== "undefined" && panelRoot.value) {
-    visibilityObserver = new IntersectionObserver(
-      entries => {
-        const entry = entries[entries.length - 1];
-        if (entry) isOnScreen.value = entry.isIntersecting;
-      },
-      { threshold: 0.05 },
-    );
-    visibilityObserver.observe(panelRoot.value);
-  }
-});
-
-onBeforeUnmount(() => {
-  visibilityObserver?.disconnect();
-  visibilityObserver = undefined;
-  clearInlineBrowserVisible(viewerId);
-  viewer.disposeLifecycle();
-});
+onMounted(() => viewer.bindLifecycle());
+onBeforeUnmount(() => viewer.disposeLifecycle());
 </script>
 
 <style lang="scss">

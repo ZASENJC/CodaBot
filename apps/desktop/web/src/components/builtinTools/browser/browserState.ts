@@ -19,37 +19,6 @@ export const browserLatestFrames = shallowReactive<Record<string, string>>({});
 export const browserSidebarVisible = ref(false);
 export const browserSidebarSessionId = ref<string>();
 export const browserSidebarRequest = ref<BrowserSidebarRequest>();
-const inlineVisibleBrowserViewers = shallowRef<ReadonlyMap<string, string>>(new Map());
-
-export const allBrowserSessionsVisibleInline = computed(() => {
-  const sessions = browserSessions.value;
-  if (!sessions.length) return false;
-  const visible = inlineVisibleBrowserViewers.value;
-  if (!visible.size) return false;
-  let hasWildcard = false;
-  const visibleIds = new Set<string>();
-  for (const id of visible.values()) {
-    if (id === "*") hasWildcard = true;
-    else visibleIds.add(id);
-  }
-  if (hasWildcard && sessions.length === 1) return true;
-  return sessions.every(item => visibleIds.has(item.browserSessionId));
-});
-
-export function setInlineBrowserVisible(viewerId: string, sessionId?: string) {
-  const normalized = sessionId?.trim() || "*";
-  if (inlineVisibleBrowserViewers.value.get(viewerId) === normalized) return;
-  const next = new Map(inlineVisibleBrowserViewers.value);
-  next.set(viewerId, normalized);
-  inlineVisibleBrowserViewers.value = next;
-}
-
-export function clearInlineBrowserVisible(viewerId: string) {
-  if (!inlineVisibleBrowserViewers.value.has(viewerId)) return;
-  const next = new Map(inlineVisibleBrowserViewers.value);
-  next.delete(viewerId);
-  inlineVisibleBrowserViewers.value = next;
-}
 
 let sidebarRequestSeq = 0;
 
@@ -96,7 +65,6 @@ function nextPollDelay(): number {
     browserSessions.value.length > 0
     || browserModalOpen.value
     || browserSidebarVisible.value
-    || inlineVisibleBrowserViewers.value.size > 0
     || bots.value.some(isBotRunning)
   ) {
     return activePollIntervalMs;
@@ -331,6 +299,9 @@ export function startBrowserPolling() {
 
 export function stopBrowserPolling() {
   pollingActive = false;
+  browserModalOpen.value = false;
+  browserSessions.value = [];
+  activeBrowserSessionId.value = undefined;
   clearTimeout(pollTimer);
   pollTimer = undefined;
   fetchController?.abort();

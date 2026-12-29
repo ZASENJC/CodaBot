@@ -38,6 +38,15 @@
 
           <div v-if="bottomTabs.length" class="navGroup navGroupBottom">
             <button
+              v-if="priorityBrowserSession"
+              class="settingsTab"
+              type="button"
+              aria-haspopup="dialog"
+              @click="openBrowserModal(priorityBrowserSession.browserSessionId)">
+              <span class="tabIcon"><icon-browser :size="16" aria-hidden="true" /></span>
+              <span class="tabLabel">{{ priorityBrowserSession.attention === "sensitiveInput" ? "浏览器需你输入" : "浏览器会话" }}</span>
+            </button>
+            <button
               v-for="tab in bottomTabs"
               :key="tab.id"
               class="settingsTab"
@@ -109,12 +118,14 @@ import { hostCapabilities, isWeb } from "@/lib/host";
 import { appMode } from "@/lib/appMode";
 import { hasInsetTitlebar, isDesktop, isMobile, isRemoteConnection } from "@/lib/platform";
 import { takeSettingsReveal } from "@/lib/settingsReveal";
+import { openBrowserModal, priorityBrowserSession } from "@/components/builtinTools/browser/browserState";
 import dotBadge from "@/components/ui/dotBadge.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
 import {
   IconAdjustments,
   IconBlocks,
   IconBrain,
+  IconBrowser,
   IconInfoCircle,
   IconPlugConnected,
   IconPuzzle,

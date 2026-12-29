@@ -1,34 +1,4 @@
 <template>
-  <transition name="dockPill">
-    <div
-      v-if="pillVisible"
-      class="browserStatusDock electrobun-webkit-app-region-no-drag"
-      :class="{
-        mobileDock: isMobile,
-        moduleOffsetDock,
-        attentionDock: priorityAttention,
-        humanDock: priorityHuman,
-      }"
-    >
-      <button
-        type="button"
-        class="dockCapsuleButton"
-        :aria-label="pillAriaLabel"
-        @click="openPrioritySession"
-      >
-        <span class="dockDot" />
-        <span class="dockIconWrap" aria-hidden="true">
-          <iconLock v-if="priorityAttention" :size="15" />
-          <iconHandStop v-else-if="priorityHuman" :size="15" />
-          <iconBrowser v-else :size="15" />
-        </span>
-        <span class="dockPrimaryText">{{ pillStatusText }}</span>
-        <span v-if="priorityMetaText" class="dockMetaText">{{ priorityMetaText }}</span>
-        <span v-if="browserSessions.length > 1" class="dockCount tabularNums">{{ browserSessions.length }} 个</span>
-      </button>
-    </div>
-  </transition>
-
   <modalDialog
     v-model="browserModalOpen"
     dialogClass="browserDockDialog"
@@ -322,7 +292,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
 import {
   IconAlertCircle as iconAlertCircle,
   IconArrowLeft as iconArrowLeft,
@@ -343,32 +312,24 @@ import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import textInput from "@/components/ui/textInput.vue";
 import { toast } from "@/components/ui/toast";
 import { isMobile } from "@/lib/platform";
-import { setupGuidePending } from "@/lib/setupGuide";
 import { createBrowserViewer } from "./browserClient";
 import {
   activeBrowserSessionId,
-  allBrowserSessionsVisibleInline,
   browserModalOpen,
   browserSessions,
-  browserSidebarVisible,
   closeBrowserModal,
   closeRemoteBrowserSession,
   formatBrowserHost,
-  openBrowserModal,
-  priorityBrowserSession,
   refreshBrowserSessions,
-  requestBrowserSidebar,
   resolveBrowserSourceLabel,
   startBrowserPolling,
   stopBrowserPolling,
 } from "./browserState";
 import type { BrowserSessionSummary, BrowserTabSummary } from "./browserTypes";
 
-const route = useRoute();
 const addressDraft = ref("");
 const addressFocused = ref(false);
 const closingSession = ref(false);
-const moduleOffsetDock = computed(() => !isMobile && route.path !== "/coda");
 
 const {
   liveSession,
@@ -420,37 +381,6 @@ const {
       if (!browserSessions.value.length) closeBrowserModal();
     });
   },
-});
-
-const pillVisible = computed(() => (
-  !browserModalOpen.value
-  && !browserSidebarVisible.value
-  && !allBrowserSessionsVisibleInline.value
-  && browserSessions.value.length > 0
-  && !setupGuidePending.value
-));
-
-const priorityAttention = computed(() => priorityBrowserSession.value?.attention === "sensitiveInput");
-const priorityHuman = computed(() => !priorityAttention.value && priorityBrowserSession.value?.control === "human");
-
-const pillStatusText = computed(() => {
-  if (priorityAttention.value) return "浏览器需你输入";
-  if (priorityHuman.value) return "你正在操控浏览器";
-  return "浏览器运行中";
-});
-
-const priorityMetaText = computed(() => {
-  const session = priorityBrowserSession.value;
-  if (!session) return "";
-  const source = resolveBrowserSourceLabel(session);
-  const host = formatBrowserHost(session.url);
-  if (source && host) return `${source} · ${host}`;
-  return source || host;
-});
-
-const pillAriaLabel = computed(() => {
-  const meta = priorityMetaText.value ? `，${priorityMetaText.value}` : "";
-  return `${pillStatusText.value}${meta}，点击打开远程浏览器面板`;
 });
 
 const summarySession = computed(() => (
@@ -570,15 +500,6 @@ function formatTabLabel(tab: BrowserTabSummary): string {
   return formatBrowserHost(tab.url) || "新标签页";
 }
 
-function openPrioritySession() {
-  const targetId = priorityBrowserSession.value?.browserSessionId;
-  if (route.path === "/harness") {
-    requestBrowserSidebar(targetId);
-    return;
-  }
-  openBrowserModal(targetId);
-}
-
 function switchSession(sessionId: string) {
   if (!sessionId || sessionId === activeBrowserSessionId.value) return;
   activeBrowserSessionId.value = sessionId;
@@ -641,121 +562,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
-.browserStatusDock {
-  position: fixed;
-  top: var(--browserStatusDockTop, calc(var(--windowInsetTop, 0px) + var(--uiSpace12)));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--uiZModeSwitch);
-  max-width: min(560px, calc(100vw - 24px));
-  transition: top 0.18s var(--uiEaseStandard);
-
-  &.moduleOffsetDock {
-    top: var(--browserStatusDockTop, calc(var(--windowInsetTop, 0px) + 64px));
-  }
-
-  &.mobileDock {
-    top: calc(env(safe-area-inset-top, 0px) + 76px);
-    max-width: calc(100vw - 24px);
-  }
-}
-
-.dockCapsuleButton {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--uiSpace8);
-  max-width: 100%;
-  min-height: var(--uiControlSm);
-  padding: 5px var(--uiSpace12);
-  border: 1px solid var(--uiBorderDefault);
-  border-radius: var(--uiRadiusFull);
-  background: var(--uiMaterialGlass);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
-  backdrop-filter: blur(18px) saturate(1.15);
-  box-shadow: var(--uiShadowFloat);
-  color: var(--uiTextPrimary);
-  font-size: var(--uiFontLabel);
-  line-height: var(--uiLineLabel);
-  font-weight: 500;
-  cursor: pointer;
-  transition: transform 0.16s var(--uiEaseStandard), background 0.16s var(--uiEaseStandard), border-color 0.16s var(--uiEaseStandard);
-
-  &:hover {
-    background: var(--uiBgElevated);
-    border-color: var(--uiBorderControl);
-  }
-
-  &:active {
-    transform: scale(0.985);
-    box-shadow: var(--uiShadowPress);
-  }
-}
-
-.dockDot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--uiRadiusFull);
-  background: var(--uiBrand);
-}
-
-.dockIconWrap {
-  display: inline-flex;
-  align-items: center;
-  color: var(--uiBrandText);
-  flex: none;
-}
-
-.browserStatusDock.humanDock {
-  .dockCapsuleButton {
-    border-color: var(--uiBrandFillPressed);
-    background: var(--uiBrandTint);
-  }
-
-  .dockDot {
-    background: var(--uiBrandText);
-  }
-}
-
-.browserStatusDock.attentionDock {
-  .dockCapsuleButton {
-    border-color: var(--uiWarningIcon);
-    background: var(--uiWarningTint);
-    color: var(--uiWarningText);
-  }
-
-  .dockDot {
-    background: var(--uiWarningIcon);
-  }
-
-  .dockIconWrap {
-    color: var(--uiWarningText);
-  }
-}
-
-.dockPrimaryText {
-  flex: none;
-  white-space: nowrap;
-}
-
-.dockMetaText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--uiTextSecondary);
-  font-size: var(--uiFontCaption);
-}
-
-.dockCount {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: var(--uiRadiusFull);
-  background: var(--uiFillDefault);
-  color: var(--uiTextSecondary);
-  font-size: var(--uiFontCaption);
-}
-
 .dockModalHeader {
   display: flex;
   align-items: center;
@@ -1130,37 +936,13 @@ onBeforeUnmount(() => {
   line-height: var(--uiLineCaption);
 }
 
-.dockPill-enter-active,
-.dockPill-leave-active {
-  transition: opacity 0.18s var(--uiEaseStandard), transform 0.18s var(--uiEaseStandard);
-}
-
-.dockPill-enter-from,
-.dockPill-leave-to {
-  opacity: 0;
-  transform: translateX(-50%) translateY(-8px);
-}
-
 :global(.modalDialogPanel.browserDockDialog) {
   max-height: calc(100dvh - 24px);
 }
 
 @media (max-width: 640px) {
-  .dockMetaText {
-    display: none;
-  }
-
   .dockScreenFrame {
     width: 100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .browserStatusDock,
-  .dockCapsuleButton,
-  .dockPill-enter-active,
-  .dockPill-leave-active {
-    transition: none;
   }
 }
 </style>
