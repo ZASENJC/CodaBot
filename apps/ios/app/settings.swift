@@ -37,6 +37,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
 
     private func loadSettings() async throws -> [Section] {
         let api = API()
+        let iosVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let settings = try await api.json(.settingsGet)
         let status = (try? await api.json(.desktopAccountStatus)) ?? [:]
         if signsInOnOpen {
@@ -116,11 +117,10 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 Item("全局记忆", symbol: "book.closed") { [weak self] in self?.editDocument("memory", title: "全局记忆") },
                 location, counts
             ], footer: "匿名统计只在查询当前位置天气时，按城市累计人次，不含账号和坐标。"),
-            Section("", [Item("本版更新", Bundle.main.object(forInfoDictionaryKey: "codaVersion") as? String ?? "",
-                              symbol: "info.circle") { [weak self] in
+            Section("", [Item("本版更新", iosVersion, symbol: "info.circle") { [weak self] in
                 self?.performTask {
                     let notes: ClientReleaseNotes = try await api.typed(.clientReleaseNotes)
-                    self?.navigationController?.pushViewController(TextPage("Coda Bot " + notes.version, text: notes.content), animated: true)
+                    self?.navigationController?.pushViewController(TextPage("Coda Bot " + iosVersion, text: notes.content), animated: true)
                 }
             }])
         ]
