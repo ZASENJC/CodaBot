@@ -2,7 +2,7 @@
 
 `@coda/bot` 提供 Coda（Bot 本体）宿主无关的人设、系统提示词模板、工具名称约定、发送者权限过滤与工具调用自动审查逻辑。
 
-[工具分组与审批](./src/index.ts)登记 [Harness 本机工程查询](../../docs/botLocalKernelsDesign.md#harness-本机工程)，执行由 Rust 宿主负责。
+[工具分组与审批](./src/permissions.ts)登记 [Harness 本机工程查询](../../docs/botLocalKernelsDesign.md#harness-本机工程)，执行由 Rust 宿主负责。
 
 [人设解析](./src/index.ts)由内置系统提示和外部内核共用，[策略适配器](./policyAdapter.js)按宿主请求只返回处理后的角色人设，参见[上下文交接](../../docs/botLocalKernelsDesign.md#上下文交接)。
 

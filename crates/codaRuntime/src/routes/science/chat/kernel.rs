@@ -3,7 +3,7 @@ use super::*;
 use crate::kernelTurn::{
     Sink, commandLine, external,
     history::render,
-    permissionReply,
+    NativePermission,
     questions::{Ask, collect},
 };
 use coda_local_kernel::{
@@ -47,7 +47,6 @@ pub(super) async fn open(
     runs: &ScienceRunRegistry,
     dir: &Path,
     stored: &StoredScienceSession,
-    full: bool,
 ) -> Result<Opened, AcpError> {
     let owner = ownerKey(dir, &stored.session.sessionId);
     // 先建好还没用过的线程优先：刚选过它的模型，或刚从旧线程换过来。
@@ -65,7 +64,7 @@ pub(super) async fn open(
                 directory: dir.to_string_lossy().into_owned(),
                 sessionId,
                 mode: Some("resume".to_owned()),
-                scope: SessionScope::science(owner, full),
+                scope: SessionScope::science(owner),
             })
             .await;
         match opened {
@@ -76,7 +75,7 @@ pub(super) async fn open(
             Err(error) => return Err(error),
         }
     }
-    create(hub, vendor, runs, dir, &stored.session.sessionId, full).await
+    create(hub, vendor, runs, dir, &stored.session.sessionId).await
 }
 
 /// 新建一个空线程，本会话的历史由下一条提问补上。
@@ -86,13 +85,12 @@ pub(super) async fn create(
     runs: &ScienceRunRegistry,
     dir: &Path,
     sessionId: &str,
-    full: bool,
 ) -> Result<Opened, AcpError> {
     let owner = ownerKey(dir, sessionId);
     let detail = hub
         .createSession(AcpCreateSessionRequest {
             directory: dir.to_string_lossy().into_owned(),
-            scope: SessionScope::science(owner, full),
+            scope: SessionScope::science(owner),
         })
         .await?;
     runs.setDraftThread(owner, vendor.asStr(), &detail.sessionId);
@@ -107,13 +105,9 @@ pub(super) fn threadId(hub: &KernelHub, sessionId: &str) -> Option<String> {
     }
 }
 
-/// 页面可调的选项。权限由研讨会话自己决定，不在这里切换。
-pub(super) fn options(detail: &AcpSessionDetail) -> Vec<&AcpConfigOption> {
-    detail
-        .configOptions
-        .iter()
-        .filter(|option| option.id != "mode")
-        .collect()
+/// 原生选项由内核提供。Coda 工具授权由聊天回合单独处理。
+pub(super) fn options(detail: &AcpSessionDetail) -> &[AcpConfigOption] {
+    &detail.configOptions
 }
 
 /// 所选项的显示名；停在「跟随模型默认」（空值）时没有。
@@ -318,9 +312,9 @@ impl Sink for ChatSink<'_> {
     }
 
     async fn permission(&mut self, request: AcpPermissionRequest) -> anyhow::Result<AcpPermissionReplyRequest> {
-        // 注入的工具逐次由 Coda 审查，不让研究者为同一次调用确认两遍。
-        if isOurs(&request.toolName, &request.args) {
-            return Ok(permissionReply(&request, true));
+        let permission = NativePermission::new(&request, false);
+        if request.options.is_empty() {
+            return Ok(permission.answer(&Value::Null).0);
         }
         let id = nativeId(&request.toolCallId);
         self.recorder.tool(json!({
@@ -333,19 +327,19 @@ impl Sink for ChatSink<'_> {
         }
         let card = json!({
             "title": format!("{} 请求{action}", self.vendor.displayName()),
-            "question": question, "options": [allowOnce, deny], "permission": true,
+            "question": question, "options": permission.labels(), "permission": true,
         });
         let answer = self
             .asker
             .ask(&id, card, self.cancel)
             .await
             .map_err(anyhow::Error::msg)?;
-        let allow = answer["skipped"] != true && answer["answer"] == allowOnce;
+        let (reply, allow) = permission.answer(&answer);
         if !allow {
             self.recorder
                 .tool(json!({"id": id, "status": "error", "result": {"error": "研究者拒绝了这一步"}}));
         }
-        Ok(permissionReply(&request, allow))
+        Ok(reply)
     }
 
     async fn elicit(&mut self, request: AcpElicitRequest) -> anyhow::Result<AcpElicitReplyRequest> {
@@ -371,8 +365,6 @@ impl Sink for ChatSink<'_> {
     }
 }
 
-const allowOnce: &str = "允许一次";
-const deny: &str = "拒绝";
 
 struct CardAsk<'a> {
     recorder: Mutex<&'a mut Recorder>,

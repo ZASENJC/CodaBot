@@ -54,6 +54,7 @@ const details = computed(() => {
 const stateText = computed(() => {
   const answer = tool.question?.permissionAnswer;
   if (answer === null || tool.status === "interrupted") return "已停止";
+  if (tool.name === "localKernel" && answer) return answer;
   if (answer === permissionChoices.deny) return "已拒绝";
   if (!answer) return "授权等待已结束";
   const granted = answer === permissionChoices.allowTurn ? "本轮都允许" : answer === "允许一次" ? "已允许一次" : "已允许";

@@ -3,7 +3,7 @@
 //! 科研工具、工作区 `memory` 与受控浏览器经论文工具包（`kernelToolkit::science`）交给内核，执行仍在本回合里：
 //! 统一接入 `TurnApproval` / `reviewToolCall()` 授权审查，非桌面本机连接拦截 Zotero、本地脚本执行及本机磁盘 PDF 导入，
 //! 结果经 `ApprovedCall::finish` 记回合护栏（`browser` 置回合污点、`memory` 记本机内容指纹）并脱敏。
-//! 默认逐项确认，完全访问只在本机由研究者开启，且不写进会话文件：会话文件可能随工程同步而来，不能替主人作授权。
+//! 外部内核维护原生权限。Coda 工具完全访问由本机研究者按研讨开启。
 //! 手机发起时须是已在电脑上批准的设备，请求由设备签名（externalKernelDesign §7）；完全访问只在电脑上开启。
 //! 完整回合历史落盘至 `sci-<sessionId>.json`；换内核时把线程没看过的消息整理后补给它。
 #![allow(non_snake_case, non_upper_case_globals)]
@@ -124,11 +124,15 @@ pub(super) fn scienceProfileEntry(isOwner: bool, isLocal: bool, question: bool) 
 
 #[async_trait]
 impl ApprovalHost for ScienceChatApprovalHost {
+    fn approvalSource(&self) -> Option<&'static str> {
+        Some("Science")
+    }
+
     fn activeRevision(&self, _target: &RunTarget, name: &str) -> Option<u64> {
         self.toolNames.contains(name).then_some(1)
     }
 
-    async fn reviewContext(&self) -> anyhow::Result<TrustedReviewContext> {
+    async fn reviewContext(&self) -> anyhow::Result<(TrustedReviewContext, crate::permissions::Rules)> {
         let isOwner = self.isOwner;
         let roots = self.roots.clone();
         let workspace = self.workspace.clone();
@@ -136,26 +140,16 @@ impl ApprovalHost for ScienceChatApprovalHost {
         let full = self.full;
         tokio::task::spawn_blocking(move || {
             let mut ctx = roots.workspaceReview(&workspace)?;
-            ctx.mode = if isOwner && full == Some(true) {
-                PermissionMode::Full
-            } else if isOwner {
-                let root = settings.read().map_err(|e| anyhow::anyhow!(e.message))?;
-                let mode = root
-                    .get("settings")
-                    .and_then(|s| s.get("botPermissionMode"))
+            let settings = settings.read().map_err(|e| anyhow::anyhow!(e.message))?;
+            ctx.mode = match (isOwner, full) {
+                (false, _) => PermissionMode::Ask,
+                (true, Some(true)) => PermissionMode::Full,
+                (true, Some(false)) => PermissionMode::Auto,
+                (true, None) => settings.get("settings").and_then(|v| v.get("botPermissionMode"))
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
-                    .unwrap_or(PermissionMode::Auto);
-                // 别处开着的完全访问不带进研讨会话。
-                if full.is_some() && matches!(mode, PermissionMode::Full) {
-                    PermissionMode::Auto
-                } else {
-                    mode
-                }
-            } else {
-                // 受限配对设备绝不继承本机主人的 Auto/Full 模式，强制按严格模式审查并拦截敏感写入。
-                PermissionMode::Ask
+                    .unwrap_or(PermissionMode::Auto),
             };
-            Ok(ctx)
+            Ok((ctx, crate::permissions::Rules::read(settings.get("permissionRules"))?))
         })
         .await?
     }
@@ -616,7 +610,7 @@ impl SingleChat {
         let opened = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => return Outcome::undelivered(Completion::Cancelled),
-            opened = kernel::open(hub, self.vendor, &self.registration.runs, &session.dir, &session.stored, self.full) => opened,
+            opened = kernel::open(hub, self.vendor, &self.registration.runs, &session.dir, &session.stored) => opened,
         };
         let opened = match opened {
             Ok(opened) => opened,
@@ -976,7 +970,7 @@ impl Target {
             .map_err(|_| unavailable())?
             .map_err(mapScienceError)?;
         let hub = hubFor(control, self.vendor);
-        kernel::open(hub, self.vendor, &control.scienceRuns, &self.dir, &stored, self.full)
+        kernel::open(hub, self.vendor, &control.scienceRuns, &self.dir, &stored)
             .await
             .map_err(acpFail)
     }
@@ -1025,15 +1019,20 @@ pub(super) async fn setOption(
     // 空值有意义：`dsh` 用它表示「跟随模型默认」。
     let value = trimmed(&owner.input, "value", 0, 512)?.to_owned();
     let mut opened = target.open(control).await?;
-    if !kernel::options(&opened.detail).iter().any(|option| option.id == configId) {
-        return Err(invalidField("optionId"));
+    let option = kernel::options(&opened.detail).iter().find(|o| o.id == configId)
+        .ok_or_else(|| invalidField("optionId"))?;
+    if option.id == "mode" || option.category.as_deref() == Some("mode") {
+        super::requireDesktopLocalOwner(caller, "请在电脑上选择研讨内核权限")?;
+        if !option.options.iter().any(|choice| choice.value == value) {
+            return Err(invalidField("value"));
+        }
     }
     let hub = hubFor(control, target.vendor);
     let request = AcpSetConfigRequest { configId, value, forNewSessions: false };
     let mut updated = hub.setConfigOption(&opened.detail.sessionId, request.clone()).await;
     // Codex 的线程开始后不能在自带模型与 Coda 模型之间切换：换一个新线程，之前的内容随下一条提问补上。
     if updated.as_ref().is_err_and(|error| error.code == Some("CODEX_CHANNEL_LOCKED")) {
-        opened = kernel::create(hub, target.vendor, &control.scienceRuns, &target.dir, &target.sessionId, target.full)
+        opened = kernel::create(hub, target.vendor, &control.scienceRuns, &target.dir, &target.sessionId)
             .await
             .map_err(acpFail)?;
         updated = hub.setConfigOption(&opened.detail.sessionId, request).await;

@@ -111,6 +111,8 @@ pub fn channel(method: &str, path: &str) -> Option<Channel> {
         ("GET", "/api/science/sessions/history") => Some(Channel::Relay),
         ("GET", "/api/science/workspace/tree") => Some(Channel::Relay),
         ("GET", "/api/settings/get") => Some(Channel::Local),
+        ("GET", "/api/settings/permissions") => Some(Channel::Desktop),
+        ("PUT", "/api/settings/permissions") => Some(Channel::Desktop),
         ("GET", "/api/settings/personalization/get") => Some(Channel::Local),
         ("PUT", "/api/settings/personalization/save") => Some(Channel::Local),
         ("PUT", "/api/settings/save") => Some(Channel::Local),

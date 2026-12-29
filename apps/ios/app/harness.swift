@@ -288,6 +288,21 @@ func kernelSettingsMenu(_ kernel: HarnessKernel, options: [AcpOption], settings:
         page?.confirm("开启完全访问？", "越界写文件与运行命令都不再询问，只作用于当前会话。", button: "开启", destructive: true) { configure(input) }
     }
     var rows: [UIMenuElement] = []
+    if let full = settings["codaToolsFull"] as? Bool {
+        let choices = [false, true].map { enabled in
+            UIAction(title: enabled ? "完全访问" : "智能允许", state: enabled == full ? .on : .off) { [weak page] _ in
+                guard enabled != full else { return }
+                let input: Record = ["configId": "codaToolAccess", "value": enabled ? "full" : "auto"]
+                if enabled {
+                    page?.confirm("开启工具完全访问？", "本会话使用已开放的 Coda 工具时将跳过普通审批。", button: "开启", destructive: true) { configure(input) }
+                } else {
+                    configure(input)
+                }
+            }
+        }
+        rows.append(UIMenu(title: "Coda 工具授权", subtitle: full ? "完全访问" : "智能允许", image: icon("shield"),
+                           options: .singleSelection, children: choices))
+    }
     if let mode = options.first(where: \.isMode) {
         let subtitle = [mode.currentName.nilIfEmpty, modeNote].compactMap { $0 }.joined(separator: " · ")
         rows.append(UIMenu(title: mode.name.nilIfEmpty ?? "模式", subtitle: subtitle.nilIfEmpty, image: icon("checkmark.shield"),
@@ -1513,7 +1528,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         control = session
         apply(made)
         let saved = HarnessMemory.choices(item, relay.api, directory)
-        for (key, pick) in [("model", \AcpOption.isModel), ("effort", \AcpOption.isEffort), ("mode", \AcpOption.isMode)] {
+        for (key, pick) in [("model", \AcpOption.isModel), ("effort", \AcpOption.isEffort)] {
             guard token == generation, let option = options.first(where: { $0[keyPath: pick] }),
                   let value = saved[key], value != option.current, value != AcpOption.fullAccess,
                   option.choices.contains(where: { $0.value == value }) else { continue }
@@ -1531,6 +1546,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         snapshot = view
         options = view.rows("configOptions").map(AcpOption.init)
         if let next = view["settings"] as? Record { settings = next }
+        settings["codaToolsFull"] = view["codaToolsFull"] as? Bool
         refresh()
     }
 
@@ -1696,7 +1712,6 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         for option in options {
             if option.isModel { saved["model"] = option.current }
             if option.isEffort { saved["effort"] = option.current }
-            if option.isMode, option.current != AcpOption.fullAccess { saved["mode"] = option.current }
         }
         HarnessMemory.save(saved, kernel, relay.api, directory)
         launch(CodingPage(relay, control.scope, title: snapshot.text("title", "新对话"), kernel: kernel,
@@ -2005,6 +2020,7 @@ private final class CodingPage: ConversationPage {
             setStatus("正在回复…", .writing)
         } else { setStatus(busy ? "正在执行…" : "", .running) }
         if let next = view["settings"] as? Record { settings = next }
+        settings["codaToolsFull"] = view["codaToolsFull"] as? Bool
         modelButton.isHidden = options.isEmpty && settings.isEmpty
         if busy, permissionMode != nil {
             showModel("", title: "会话权限", symbol: "checkmark.shield")
@@ -2175,7 +2191,7 @@ private final class CodingPage: ConversationPage {
         guard kernel == .codex else { return nil }
         if goalActive { return "切换会暂停目标并停止当前任务" }
         guard busy || background else { return nil }
-        return permissionMode?.current == AcpOption.fullAccess ? "切换会停止当前任务" : "下轮生效，当前任务沿用原权限"
+        return permissionMode?.current == AcpOption.fullAccess || permissionMode?.current == "native" ? "切换会停止当前任务" : "下轮生效，当前任务沿用原权限"
     }
     override var canOpenModelMenu: Bool { canWrite && !configuring && (!busy || permissionMode != nil) }
 

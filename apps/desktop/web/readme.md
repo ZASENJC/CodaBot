@@ -1,5 +1,7 @@
 # Coda Bot Web (`@coda/web`)
 
+[权限中心](./src/components/settings/panels/permissions.vue)管理默认模式、角色、工具限制和近期记录，复用权限连接器与文件工具配置。对话菜单见[权限管理](../../../docs/permissionCenterDesign.md)。
+
 [内核选择页](./src/components/kernels/kernelChooser.vue)和[本机内核设置](./src/components/settings/panels/kernels.vue)各用一行展示 Claude Code，默认内核和显示开关按本机 `claude` 与远程 `claudeCode` 分别保存。见[本机 Claude Code](../../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 桌面 Harness 的本机与远程模型弹层共用 [内核模型列表](./src/components/kernels/kernelModelList.vue)。桌面 Harness 可选择本机 [Grok Build](../../../docs/harnessAcpDesign.md#grok-build) 及其原生或 Coda 模型，并通过[本机内核设置](./src/components/settings/panels/kernels.vue)管理[通用 ACP 内核](../../../docs/harnessKernelManagerDesign.md#通用-acp-内核)。设置页向宿主提交动作、内核 ID 和已展示的版本指纹，选择页通过 `kernelChooser` 接收可用状态。

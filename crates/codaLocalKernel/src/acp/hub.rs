@@ -12,7 +12,7 @@ use super::stream::{AcpEventStream, EventStreams};
 use super::vendor::{AcpVendor, AcpVendorId, LaunchSpec, VendorFeatures, VendorProbe, clientName};
 use crate::action::{KernelAction, KernelActionResult};
 use crate::quota::AccountQuota;
-use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope, StepAccess, agyAskMode, elsewhere};
+use crate::scope::{AccessLevel, AskHold, Confirm, KernelSurface, SessionScope, StepAccess, elsewhere};
 use crate::steps::StepSessions;
 use super::api::{
     AcpAgentCapabilities, AcpAuthMethod, AcpAuthRequest, AcpAuthResponse, AcpAuthState,
@@ -29,7 +29,7 @@ use super::dsh::mcpReplyWithin;
 use super::dshHost::{DshConfirm, DshLiveEvent, DshLiveKind, DshPluginEvent};
 use super::{agyLog, dshLog, grok};
 use super::timestamp::nowMs;
-use super::dshRouter::{Change, RouterEntry, RouterView, fullAccessPreset, readOnlyPreset, workspacePreset};
+use super::dshRouter::{Change, RouterEntry, RouterView, readOnlyPreset};
 use super::mapper::{
     isAuthRequiredError, isModeOption, isModelOption, isReadableHistoryUpdate, parseConfigOptions, parseElicitRequest,
     parseInitializeResult, parsePermissionRequest, parseSessionList, parseSessionOptions, parseTierInfo,
@@ -509,9 +509,9 @@ impl AcpHub {
         self.meta.lock().promptCapabilities.clone()
     }
 
-    /// 单聊独占的进程使用宿主本轮权限，不持久化，也不读取 Harness 权限预设。
-    pub fn forBot(root: PathBuf, version: &str, full: bool) -> Arc<Self> {
-        Self::build(root, version.into(), Arc::new(super::agy::AgyVendor), Some(full))
+    /// 单聊独占的进程由 agy 决定默认权限。
+    pub fn forBot(root: PathBuf, version: &str) -> Arc<Self> {
+        Self::build(root, version.into(), Arc::new(super::agy::AgyVendor), true)
     }
 
     /// 创建指定供应商的中枢；持久化文件按供应商分开（`agy` 沿用 `acp*.json`，`dsh` 用 `dsh*.json`）。
@@ -520,19 +520,19 @@ impl AcpHub {
         clientVersion: impl Into<String>,
         vendor: Arc<dyn AcpVendor>,
     ) -> Arc<Self> {
-        Self::build(harnessDir, clientVersion.into(), vendor, None)
+        Self::build(harnessDir, clientVersion.into(), vendor, false)
     }
 
     fn build(
         harnessDir: PathBuf,
         clientVersion: String,
         vendor: Arc<dyn AcpVendor>,
-        botFullAccess: Option<bool>,
+        bot: bool,
     ) -> Arc<Self> {
         let prefix = vendor.id().filePrefix();
-        let settings = match botFullAccess {
-            Some(fullAccess) => AcpSettings { fullAccess, browserToolkit: false, ..Default::default() },
-            None if vendor.id() == AcpVendorId::Generic => AcpSettings {
+        let settings = match vendor.id() {
+            _ if bot => AcpSettings { browserToolkit: false, ..Default::default() },
+            AcpVendorId::Generic => AcpSettings {
                 remoteToolkit: false,
                 workspaceToolkit: false,
                 browserToolkit: false,
@@ -540,16 +540,16 @@ impl AcpHub {
                 sessionToolkit: false,
                 ..Default::default()
             },
-            None if vendor.id() == AcpVendorId::Claude => AcpSettings {
+            AcpVendorId::Claude => AcpSettings {
                 fullAccess: false,
                 ..loadSettings(&harnessDir, prefix)
             },
-            None if vendor.id() == AcpVendorId::Grok => AcpSettings {
+            AcpVendorId::Grok => AcpSettings {
                 sessionToolkit: false,
                 fullAccess: false,
                 ..loadSettings(&harnessDir, prefix)
             },
-            None => loadSettings(&harnessDir, prefix),
+            _ => loadSettings(&harnessDir, prefix),
         };
         let sessionDirs = loadSessionDirs(&harnessDir, prefix);
         let hiddenSessions = loadHiddenSessions(&harnessDir, prefix);
@@ -562,7 +562,7 @@ impl AcpHub {
         let hub = Arc::new(Self {
             features: vendor.features(),
             vendor,
-            bot: botFullAccess.is_some(),
+            bot,
             previewExit: Mutex::new(None),
             harnessDir,
             clientVersion,
@@ -609,6 +609,27 @@ impl AcpHub {
             }
         }));
         *self.injector.lock() = Some(injector);
+    }
+
+    pub fn grantToolsFull(&self, grant: &str) -> bool {
+        self.sessionByGrant(grant).is_some_and(|id| self.toolsFull(&id))
+    }
+
+    pub fn toolsFull(&self, sessionId: &str) -> bool {
+        self.sessions.lock().get(sessionId).is_some_and(|state| state.toolsFull && state.held.is_none())
+    }
+
+    pub(crate) fn setToolAccess(&self, sessionId: &str, full: bool) -> Result<(), AcpError> {
+        let mut sessions = self.sessions.lock();
+        let state = sessions.get_mut(sessionId)
+            .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "会话已关闭"))?;
+        if state.scope != SessionScope::default() || state.working() || state.held.is_some() || state.toolkitGrant.is_none() {
+            return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "请在空闲的主会话中调整 Coda 工具授权"));
+        }
+        state.toolsFull = full;
+        drop(sessions);
+        self.broadcast(AcpStreamEvent::ToolAccess { sessionId: sessionId.to_owned(), full });
+        Ok(())
     }
 
     /// 只采纳模型桥确认的路由，原生内核的模型名不能用来选择 Coda 供应商。
@@ -1239,14 +1260,9 @@ impl AcpHub {
         }
     }
 
-    /// 该会话要不要用带完全访问启动参数的进程：只有 `agy` 有这种参数。Harness 会话看设置，Science 会话看自己的选择。
+    /// 只有用户在 Harness 亲自开启 agy 的进程级选项时传入。
     fn launchFull(&self, scope: SessionScope) -> bool {
-        self.vendor.id() == AcpVendorId::Agy
-            && if scope.isScience() {
-                scope.full
-            } else {
-                self.settings.lock().fullAccess
-            }
+        self.vendor.id() == AcpVendorId::Agy && !scope.isScience() && !self.bot && self.settings.lock().fullAccess
     }
 
     /// `agy` 的完全访问改不了单个回合：开着时不能处理来信。
@@ -3078,9 +3094,6 @@ impl AcpHub {
                 let row = self.sessions.lock().get(sessionId).map(SessionState::summary).ok_or_else(|| self.connectionReset())?;
                 models.remember(row, Some(request.value.clone()), false)?;
             }
-            if isMode && self.vendor.id() == AcpVendorId::Agy {
-                self.rememberMode(&request.value);
-            }
         }
         let mut sessions = self.sessions.lock();
         let Some(state) = sessions.get_mut(sessionId) else {
@@ -3093,27 +3106,7 @@ impl AcpHub {
         Ok(AcpSetConfigResponse { configOptions: state.configOptions.clone() })
     }
 
-    /// 新开的子会话直接用这一档，不写进记住的预设。
-    pub(super) async fn setAccess(self: &Arc<Self>, sessionId: &str, level: AccessLevel) -> Result<(), AcpError> {
-        if self.vendor.id() != AcpVendorId::Dsh {
-            return Err(self.unsupported("指定权限档位"));
-        }
-        let loadLock = self.sessionLoadLocks.get(sessionId);
-        let _loadGuard = loadLock.lock().await;
-        let conn = self.sessionConnection(sessionId).await?;
-        if let Some(state) = self.sessions.lock().get(sessionId) {
-            state.scope.requireOwnerChoice(state.engaged())?;
-        }
-        let preset = match level {
-            AccessLevel::Ask => readOnlyPreset,
-            AccessLevel::Auto => workspacePreset,
-            AccessLevel::Full => fullAccessPreset,
-        };
-        self.applyPreset(&conn, sessionId, preset, DshConfirm::Off).await
-    }
-
-    /// 投递远端来信或其他会话的消息前，把权限降到 `confirm` 并锁定，返回这一封的凭据，结束后交给 [`Self::releaseAsk`]。
-    /// 不写进记住的模式。会话正忙、`agy` 开着完全访问（进程启动参数，改不了单个回合）或切不过去时报错，不投递。
+    /// 收件权限不符时留给用户处理。持锁期间只固定已选模式。
     pub(super) async fn hold(self: &Arc<Self>, sessionId: &str, confirm: Confirm) -> Result<Uuid, AcpError> {
         // 发送也要这把锁：切换期间主人发不出消息，来信不会撞上主人的回合。
         let loadLock = self.sessionLoadLocks.get(sessionId);
@@ -3137,8 +3130,8 @@ impl AcpHub {
                 }));
             };
             let hold = AskHold::next(state.held.as_ref(), &mode.currentValue, confirm);
-            if confirm != Confirm::Letter && !self.restorable(&conn, &hold.previous) {
-                return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "这个会话用着自定义权限，临时降低后恢复不了"));
+            if !hold.confirm.accepts(self.vendor.modeLevel(Some(&mode.currentValue))) {
+                return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "请先在收件会话选择逐项确认"));
             }
             (hold.clone(), state.held.replace(hold))
         };
@@ -3387,72 +3380,20 @@ impl AcpHub {
         self.buildSessionDetail(&newSessionId)
     }
 
-    /// 记下主人选定的模式，之后新建与载入的会话都切到它（`A-D12`）。名字像「跳过审批」一类的模式不记，
-    /// 免得新会话默认放行；写盘失败只影响以后的会话，这次切换照样生效。
-    fn rememberMode(&self, value: &str) {
-        let lowered = value.to_ascii_lowercase();
-        if ["bypass", "yolo", "skip", "full"].iter().any(|word| lowered.contains(word)) {
-            return;
-        }
-        let mut current = self.settings.lock();
-        if current.mode == value {
-            return;
-        }
-        current.mode = value.to_owned();
-        let _ = saveSettings(&self.harnessDir, self.vendor.id().filePrefix(), &current);
-    }
-
-    /// 把记下的模式补到刚新建或载入的 `agy` 会话上：新会话从它自己的默认开始，较早的版本载入时也会退回默认，
-    /// 不补的话切页回来就像被重置了。会话没提供这个模式（如账号不支持 `auto`）就保持原样。
-    /// 由宿主定死权限时不看记下的模式。
-    async fn alignMode(
-        self: &Arc<Self>,
-        conn: &Arc<AcpConnection>,
-        sessionId: &str,
-        fixed: Option<Confirm>,
-    ) -> Result<(), AcpError> {
-        let wanted = match fixed {
-            // 完全访问由进程的启动参数决定。
-            Some(Confirm::Full) => return Ok(()),
-            // 逐项确认时主人同意了还是能改文件，不能当只读用。
-            Some(Confirm::ReadOnly) => return Err(self.unsupported("只读会话")),
-            Some(confirm) => {
-                // 投递时查过，主人可能刚刚才打开。
-                if confirm != Confirm::Ask {
-                    self.requireAsking()?;
-                }
-                agyAskMode.to_owned()
-            }
-            None => self.settings.lock().mode.clone(),
-        };
-        if wanted.is_empty() {
-            return Ok(());
-        }
-        let configId = {
-            let guard = self.sessions.lock();
-            // 没有模式项的 `agy` 本来就逐项确认。
-            let Some(option) = guard
-                .get(sessionId)
-                .and_then(|state| state.configOptions.iter().find(|o| isModeOption(o)))
-                .filter(|option| option.currentValue != wanted)
-            else {
-                return Ok(());
-            };
-            if !option.options.iter().any(|c| c.value == wanted) {
-                return Err(AcpError::unavailable("ACP_CONFIG_FAILED", format!("没有「{wanted}」这个权限模式")));
-            }
-            option.id.clone()
-        };
-        self.applyConfig(conn, sessionId, &configId, &wanted).await.map(drop)
-    }
-
-    /// 对齐会话权限。由宿主定死的权限（远端来信、Science）每次发送前都要核对，没有生效就不能开始回合。
+    /// 仅核对受约束的任务。普通会话使用内核返回的原生选项。
     async fn alignPermission(self: &Arc<Self>, conn: &Arc<AcpConnection>, sessionId: &str) -> Result<(), AcpError> {
         let Some(fixed) = self.sessions.lock().get(sessionId).map(SessionState::fixed) else {
             return Ok(());
         };
         let aligned = match self.vendor.id() {
-            AcpVendorId::Agy => self.alignMode(conn, sessionId, fixed).await,
+            AcpVendorId::Agy if fixed.is_some() => {
+                self.requireAsking()?;
+                if self.accessLevel(sessionId) != Some(AccessLevel::Ask) {
+                    return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "当前内核权限不符合任务要求"));
+                }
+                Ok(())
+            }
+            AcpVendorId::Agy => Ok(()),
             AcpVendorId::Dsh => self.alignPreset(conn, sessionId, fixed).await,
             AcpVendorId::Codex | AcpVendorId::Claude | AcpVendorId::Grok | AcpVendorId::Generic => Ok(()),
         };
@@ -3645,13 +3586,6 @@ impl AcpHub {
         self.pushRouterUpdates(&view, Some(sessionId), false);
     }
 
-    /// 这个权限以后还切得回去。主人在 `dsh` 里直接改过沙箱时，插件报的名字不在预设表里。
-    fn restorable(&self, conn: &Arc<AcpConnection>, preset: &str) -> bool {
-        let routers = self.routers.lock();
-        let bound = routers.values().find(|entry| entry.conn.as_ref().is_some_and(|known| Arc::ptr_eq(known, conn)));
-        bound.and_then(|entry| entry.presets.as_ref()).is_none_or(|table| table.iter().any(|name| name == preset))
-    }
-
     /// 等插件连上并报出预设表与本会话的当前预设。插件没加载 / 没有登记时立刻返回 `None`；超时则返回已有的快照。
     async fn waitRouterReady(&self, ticket: &str, sessionId: &str) -> Option<RouterView> {
         let deadline = Instant::now() + routerWait;
@@ -3687,12 +3621,10 @@ impl AcpHub {
         fixed: Option<Confirm>,
     ) -> Result<(), AcpError> {
         let fixed = fixed.map(|confirm| match confirm {
-            Confirm::Ask => (readOnlyPreset, DshConfirm::Commands),
             Confirm::Letter => (readOnlyPreset, DshConfirm::Every),
             // 临时降权只做逐项确认这一档：更严，不会高于发起方。
             Confirm::Peer(_) => (readOnlyPreset, DshConfirm::Held),
             Confirm::ReadOnly => (readOnlyPreset, DshConfirm::ReadOnly),
-            Confirm::Full => (fullAccessPreset, DshConfirm::Off),
         });
         if let Some((preset, confirm)) = fixed
             && self.sessions.lock().get(sessionId).is_some_and(|state| {
@@ -3712,34 +3644,12 @@ impl AcpHub {
         };
         // 预设可能在会话绑定到进程之前就报过了：这里主动合成，页面立刻能看到。
         self.pushRouterUpdates(&view, Some(sessionId), false);
-        let (Some(table), Some(actual)) = (&view.presets, view.sessionPresets.get(sessionId)) else {
-            return absent();
-        };
-        if let Some((preset, confirm)) = fixed {
-            return self.applyPreset(conn, sessionId, preset, confirm).await;
+        let Some((preset, confirm)) = fixed else { return Ok(()) };
+        let actual = view.sessionPresets.get(sessionId).ok_or_else(presetUnavailable)?;
+        if confirm != DshConfirm::ReadOnly && actual != preset {
+            return Err(AcpError::conflict("ACP_PERMISSION_FIXED", "请先在收件会话选择逐项确认"));
         }
-        // 完全访问只由主人在会话里亲手开启，从不自动切过去（DS-C6）；记住的预设也不会是完全访问。
-        let own = self.sessions.lock().get(sessionId).and_then(|state| state.preset.clone());
-        let remembered = own.unwrap_or_else(|| self.settings.lock().preset.clone());
-        let wanted = if !remembered.is_empty() && remembered != fullAccessPreset {
-            remembered
-        } else if actual == fullAccessPreset {
-            // 回落到基础默认预设；预设表里没有它（用户改过表）就用插件报的默认预设。
-            if table.iter().any(|preset| preset == workspacePreset) {
-                workspacePreset.to_owned()
-            } else {
-                match &view.defaultPreset {
-                    Some(preset) if preset != fullAccessPreset => preset.clone(),
-                    _ => return Ok(()),
-                }
-            }
-        } else {
-            return Ok(());
-        };
-        if &wanted == actual || !table.contains(&wanted) {
-            return Ok(());
-        }
-        self.applyPreset(conn, sessionId, &wanted, DshConfirm::Off).await
+        self.applyPreset(conn, sessionId, preset, confirm).await
     }
 
     /// 新建的 `dsh` 会话先用 `dsh` 自己的默认模型；没配密钥时它不能用，换成能用的（规则见 `usableModel`，与 Codex 未登录时一致）。
@@ -4443,6 +4353,7 @@ impl AcpHub {
             tasks: state.tasks.clone(),
             goal: state.goal.clone(),
             retry: state.retry.clone(),
+            codaToolsFull: (state.scope == SessionScope::default() && state.toolkitGrant.is_some()).then_some(state.toolsFull),
             step: state.scope.step,
         })
     }
@@ -4620,17 +4531,11 @@ impl AcpHub {
                     perm.args = tool.args;
                     perm.diffs = tool.diffs;
                 }
-                // 本会话读过远端不可信内容：去掉「总是允许」类选项，卡片标出提示（`T-D10`）。
-                if self.sessionTainted(&perm.sessionId) {
-                    perm.tainted = true;
-                    perm.options.retain(|o| o.kind != "allow_always");
+                perm.tainted |= self.sessionTainted(&perm.sessionId);
+                if self.sessions.lock().get(&perm.sessionId).is_some_and(|s| s.fixed() == Some(Confirm::Letter)) {
+                    perm.options.retain(|o| matches!(o.kind.as_str(), "allow_once" | "reject_once"));
                 }
                 let isDsh = self.vendor.id() == AcpVendorId::Dsh;
-                if isDsh {
-                    for option in &mut perm.options {
-                        option.name = if option.kind.starts_with("allow") { "允许一次" } else { "拒绝" }.to_owned();
-                    }
-                }
                 self.pendingPermissions.lock().insert(
                     requestId.clone(),
                     PendingPermission {

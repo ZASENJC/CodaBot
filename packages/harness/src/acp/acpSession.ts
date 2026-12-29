@@ -252,7 +252,7 @@ type LoadWatch = {
 };
 
 /** 会话的配置、目标、任务等整份替换的变化；其余可重放的变化都落在消息与待处理卡片上。 */
-const stateEvents = new Set<AcpStreamEvent["type"]>(["acp.session.updated", "acp.goal", "acp.task", "acp.retry"]);
+const stateEvents = new Set<AcpStreamEvent["type"]>(["acp.session.updated", "acp.tools.access", "acp.goal", "acp.task", "acp.retry"]);
 
 /** 进行中的回合：是否写过正文或用过工具，失败原因是否已经写进消息流，目标在这一轮里有了什么结果。 */
 type TurnTrace = { spoke: boolean; failed: boolean; outcome?: string };
@@ -564,7 +564,10 @@ export function createAcpSessionStore(options: {
   // 缺了几段回复，宿主投过消息的可能已经开始，立即与后端对齐；其余缓存的同步标记已过期，打开时再对齐。
   function resyncAfterReconnect() {
     const dirsToRefresh = new Set<string>();
-    for (const sessionId of new Set([...busyIds.value, ...followed.keys()])) {
+    const pending = new Set([...busyIds.value, ...followed.keys()]);
+    const active = activeSessionId.value;
+    if (active && openSessions[active]?.codaToolsFull !== undefined) pending.add(active);
+    for (const sessionId of pending) {
       if (syncedEpoch.get(sessionId) === streamEpoch) continue;
       // 工作流的子会话不在列表里，没载入过也要单独载入，重读列表补不上。
       const directory = openSessions[sessionId]?.directory || followedIn.get(sessionId);
@@ -660,6 +663,9 @@ export function createAcpSessionStore(options: {
   // 会话内容与待处理卡片的变化：都带编号或整份替换，重放一遍结果也一样。输出增量接不上时返回 false。
   function applyChange(detail: AcpSessionDetail, event: AcpStreamEvent): boolean {
     switch (event.type) {
+      case "acp.tools.access":
+        detail.codaToolsFull = event.full;
+        return true;
       case "acp.session.updated":
         if (event.title !== undefined) detail.title = event.title;
         if (event.configOptions !== undefined) detail.configOptions = event.configOptions;
@@ -737,7 +743,7 @@ export function createAcpSessionStore(options: {
         streamOnline.value = true;
         backoff = 500;
         streamEpoch += 1;
-        if (busyIds.value.length > 0 || followed.size > 0) resyncAfterReconnect();
+        resyncAfterReconnect();
         for (const directory of new Set(followed.values())) void loadDirectorySessions(directory, { allowUnknown: true });
         followed.clear();
         return;
@@ -786,6 +792,7 @@ export function createAcpSessionStore(options: {
         else notifyDone(event.sessionId, outcome, event.goal.objective);
         return;
       }
+      case "acp.tools.access":
       case "acp.task":
       case "acp.retry": {
         const detail = openSessions[event.sessionId];
@@ -1354,6 +1361,7 @@ export function createAcpSessionStore(options: {
     const intact = streamOnline.value && epoch === streamEpoch;
     const cached = openSessions[sessionId];
     if (cached && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
+      cached.codaToolsFull = detail.codaToolsFull;
       if (detail.configOptions.length) cached.configOptions = detail.configOptions;
       if (detail.commands.length) cached.commands = detail.commands;
       if (detail.tier) cached.tier = detail.tier;
@@ -1579,7 +1587,10 @@ export function createAcpSessionStore(options: {
     try {
       const res = await api.setAcpConfigOption(sessionId, { configId, value, forNewSessions: opts.forNewSessions });
       const current = openSessions[sessionId];
-      if (current) current.configOptions = res.configOptions;
+      if (current && current === detail) {
+        current.configOptions = res.configOptions;
+        if (configId === "codaToolAccess") current.codaToolsFull = value === "full";
+      }
       if (remember && opt && current && (isModelOption(opt) || isEffortOption(opt))) rememberChoice(sessionId);
       return true;
     } catch (error) {
@@ -1675,6 +1686,19 @@ export function createAcpSessionStore(options: {
 
   async function dispatchPrompt(sessionId: string, text: string, attachments: AcpPromptAttachment[], continueFrom?: string) {
     if (disposed.value) return false;
+    const before = openSessions[sessionId];
+    if (before?.codaToolsFull !== undefined && (!streamOnline.value || syncedEpoch.get(sessionId) !== streamEpoch)) {
+      const full = before.codaToolsFull;
+      const latest = streamOnline.value && await loadSession(before.directory, sessionId, { force: true, quiet: true });
+      if (!latest || disposed.value || !streamOnline.value || syncedEpoch.get(sessionId) !== streamEpoch) {
+        toast.error("正在同步 Coda 工具授权，请连接恢复后再发送");
+        return false;
+      }
+      if (full !== latest.codaToolsFull) {
+        toast.warning("Coda 工具授权已变化，请核对后再发送");
+        return false;
+      }
+    }
     const promptId = crypto.randomUUID();
     pendingPrompts.set(promptId, { sessionId, prompt: { text, attachments, continueFrom } });
     try {

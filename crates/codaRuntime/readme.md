@@ -68,6 +68,8 @@ Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages �
 
 ## 对话、身份与权限
 
+[权限管理](./src/permissions.rs)提供本机角色覆盖、工具限制和本次运行中的审批记录。[对话工具授权](../../docs/permissionCenterDesign.md)与外部内核选项独立。
+
 [单聊模型菜单](./src/desktop/execution/localKernel/preview.rs)在临时空目录中取原生选项，经[本机路由](./src/routes/bot/mod.rs)或[签名接力](./src/routes/harnessRelay/bot.rs)返回。与实际回合共用[目录投影](./src/desktop/execution/localKernel/options.rs)，见[原生模型与对话](../../docs/botLocalKernelsDesign.md#原生模型与对话)。
 
 [本机内核准备](./src/desktop/execution/localKernel.rs)复用当前账号的有效目录预备辅助模型，实际调用仍由[模型权威](./src/model/mod.rs)逐次复核。适用范围和超时行为见[启动和续接](../../docs/botLocalKernelsDesign.md#启动和续接)。

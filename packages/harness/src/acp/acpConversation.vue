@@ -689,7 +689,7 @@
                   <icon-shield-lock :size="18" aria-hidden="true" />
                 </span>
                 <popoverPanel
-                  v-else-if="!isGrok && !isClaude"
+                  v-else-if="session?.codaToolsFull != null || (!isGrok && !isClaude)"
                   v-model:visible="modePopOpen"
                   trigger="click"
                   placement="top-end"
@@ -711,6 +711,17 @@
                     </actionButton>
                   </template>
                   <div class="acpOptionMenu acpPermissionMenu">
+                    <div v-if="session?.codaToolsFull != null" class="acpOptionGroup" role="radiogroup" aria-label="Coda 工具授权">
+                      <div class="acpOptionTitle">Coda 工具授权</div>
+                      <button v-for="item in toolModes" :key="item.value" type="button" role="radio"
+                        class="acpOptionRow" :aria-checked="session.codaToolsFull === item.full"
+                        :disabled="busy || changingTools" @click="pickToolAccess(item.full)">
+                        <icon-shield-check class="acpOptionLeadIcon" :size="16" />
+                        <span class="acpOptionText"><strong>{{ item.value }}</strong></span>
+                        <icon-check v-if="session.codaToolsFull === item.full" class="acpOptionCheck" :size="15" />
+                      </button>
+                    </div>
+                    <div v-if="modeOption" class="acpOptionTitle">{{ vendorLabel }} 权限</div>
                     <!-- DeepSeek Harness / Codex：会话级权限预设，完全访问单独放在下方、须确认 -->
                     <template v-if="isPresetPermissions">
                       <div v-if="modeOption && features.modes" class="acpOptionGroup" role="radiogroup" :aria-label="`${vendorLabel} 权限预设`">
@@ -747,7 +758,7 @@
                       </div>
                       <p v-if="!modeOption || !features.modes" class="acpOptionFoot acpOptionFootAlone">由 {{ vendorLabel }} 决定：没有可切换的权限预设，工具权限按它自己的规则与授权卡执行。</p>
                       <p v-else-if="isCodex && (busy || goal?.status === 'active')" class="acpOptionFoot">
-                        {{ goal?.status === 'active' ? "切换会暂停目标并停止当前任务。" : fullAccess ? "退出完全访问会停止当前任务。" : "新权限从下一轮生效，当前任务沿用原权限。" }}
+                        {{ goal?.status === 'active' ? "切换会暂停目标并停止当前任务。" : fullAccess || modeOption?.currentValue === 'native' ? "切换权限会停止当前任务。" : "新权限从下一轮生效，当前任务沿用原权限。" }}
                       </p>
                     </template>
                     <template v-else>
@@ -1873,9 +1884,12 @@ const fullAccess = computed(() =>
 );
 const dshPresetChoices = computed(() => modeOption.value?.options.filter(choice => choice.value !== dshFullAccessPreset) ?? []);
 const dshFullAccessChoice = computed(() => modeOption.value?.options.find(choice => choice.value === dshFullAccessPreset));
-const permissionWarn = computed(() => fullAccess.value || isBroadMode(modeOption.value?.currentValue ?? ""));
+const permissionWarn = computed(() => session.value?.codaToolsFull || fullAccess.value || isBroadMode(modeOption.value?.currentValue ?? ""));
 const permissionLocked = computed(() => session.value?.step === "readOnly");
-const permissionSummary = computed(() => {
+const permissionSummary = computed(() => session.value?.codaToolsFull
+  ? nativePermissionSummary.value + " · Coda 工具完全访问"
+  : nativePermissionSummary.value);
+const nativePermissionSummary = computed(() => {
   const option = modeOption.value;
   const current = option?.options.find(choice => choice.value === option.currentValue);
   if (isPresetPermissions.value) return current ? modeCopy(current).label : `由 ${vendorLabel.value} 决定`;
@@ -1924,31 +1938,31 @@ function toggleFullAccess() {
   );
 }
 
-// 选权限预设：切换走会话配置项（后端经模型桥下发给 dsh）；成功后记住这个非完全访问的预设。
+const changingTools = ref(false);
+const toolModes = [{ value: "智能允许", full: false }, { value: "完全访问", full: true }];
+async function pickToolAccess(full: boolean) {
+  const current = session.value;
+  if (!current || current.codaToolsFull === full || changingTools.value) return;
+  changingTools.value = true;
+  try {
+    if (full && !await confirmDialog.confirm("本会话调用已开放的 Coda 工具时将跳过普通审批。", "开启工具完全访问？", { type: "warning" }).catch(() => false)) return;
+    if (session.value !== current || busy.value) return;
+    await props.store.setConfig(current.sessionId, "codaToolAccess", full ? "full" : "auto");
+    modePopOpen.value = false;
+  } finally {
+    changingTools.value = false;
+  }
+}
+
 async function pickDshPreset(value: string) {
   modePopOpen.value = false;
   const option = modeOption.value;
   const current = session.value;
   if (!current || !option || value === option.currentValue) return;
-  if (await props.store.setConfig(current.sessionId, option.id, value, { forNewSessions: isCodex.value })) {
-    void props.store.saveSettings({ preset: value }, { quiet: true });
-  }
+  await props.store.setConfig(current.sessionId, option.id, value);
 }
 
-// 完全访问的确认文案：一句结论、几条影响、两句建议，按短句列出（弹窗只有 300px 宽，整段读不动）。
-const dshFullAccessWarning = () => h("div", { style: { textAlign: "left" } }, [
-  h("p", { style: { margin: "0 0 6px" } }, "开启后将不再询问："),
-  h("ul", { style: { margin: "0 0 8px", paddingLeft: "18px" } }, [
-    h("li", "越界写文件与命令直接执行"),
-    h("li", "Coda 不再弹出授权卡"),
-    h("li", "读过远端或网页内容后不再提醒"),
-    h("li", "远程工具包等仍由授权卡把关"),
-  ]),
-  h("p", { style: { margin: "0" } }, "建议只在沙箱或可丢弃的环境使用。"),
-  h("p", { style: { margin: "0" } }, isCodex.value
-    ? "在电脑上为本工程新建的 Codex 对话也会沿用，直到切回普通权限或退出应用。"
-    : "只作用于当前会话，重新打开后恢复为记住的预设。"),
-]);
+const dshFullAccessWarning = () => "内核将直接执行命令和文件写入。Coda 工具授权单独设置。";
 
 async function toggleDshFullAccess() {
   modePopOpen.value = false;
@@ -1957,10 +1971,7 @@ async function toggleDshFullAccess() {
   const current = session.value;
   if (!current || !option || !full) return;
   if (fullAccess.value) {
-    // 关闭：回到记住的预设，没有记住的就用 dsh 默认的工作区可写。
-    const remembered = status.value?.preset;
-    const back = dshPresetChoices.value.find(choice => choice.value === remembered)
-      ?? dshPresetChoices.value.find(choice => choice.value === "workspace-write")
+    const back = dshPresetChoices.value.find(choice => choice.value === "workspace-write")
       ?? dshPresetChoices.value[0];
     if (back) await pickDshPreset(back.value);
     return;
@@ -1969,7 +1980,7 @@ async function toggleDshFullAccess() {
     .confirm(dshFullAccessWarning(), "开启完全访问？", { type: "warning", confirmButtonText: "开启完全访问", cancelButtonText: "取消" })
     .catch(() => null);
   if (!confirmed) return;
-  await props.store.setConfig(current.sessionId, option.id, full.value, { forNewSessions: isCodex.value });
+  await props.store.setConfig(current.sessionId, option.id, full.value);
 }
 
 async function pickConfigOption(configId: string, value: string, kind: string) {

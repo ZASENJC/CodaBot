@@ -40,7 +40,6 @@ pub(super) struct RouterEntry {
     pub routes: Vec<AcpRouterRoute>,
     /// 权限预设表；插件还没上报前为 `None`。
     pub presets: Option<Vec<String>>,
-    pub defaultPreset: Option<String>,
     pub sessionPresets: HashMap<String, String>,
 }
 
@@ -50,7 +49,6 @@ pub(super) struct RouterView {
     pub conn: Option<Arc<AcpConnection>>,
     pub status: AcpRouterStatus,
     pub presets: Option<Vec<String>>,
-    pub defaultPreset: Option<String>,
     pub sessionPresets: HashMap<String, String>,
 }
 
@@ -73,7 +71,6 @@ impl RouterEntry {
                 route(AcpRouterRouteId::CodaCustom),
             ],
             presets: None,
-            defaultPreset: None,
             sessionPresets: HashMap::new(),
         }
     }
@@ -90,7 +87,6 @@ impl RouterEntry {
             conn: self.conn.clone(),
             status: self.status(),
             presets: self.presets.clone(),
-            defaultPreset: self.defaultPreset.clone(),
             sessionPresets: self.sessionPresets.clone(),
         }
     }
@@ -130,12 +126,8 @@ impl RouterEntry {
                 }
                 Change::Status
             }
-            DshPluginEvent::Presets {
-                options,
-                defaultPreset,
-            } => {
+            DshPluginEvent::Presets { options, .. } => {
                 self.presets = Some(options);
-                self.defaultPreset = defaultPreset;
                 Change::Presets
             }
             DshPluginEvent::SessionPreset { sessionId, preset } => {

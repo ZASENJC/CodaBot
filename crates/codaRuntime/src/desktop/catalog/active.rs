@@ -37,6 +37,7 @@ pub(super) struct Live {
     pub handles: OnceLock<crate::driver::WeakDriverHandles>,
     /// App 里主人的对话可以改 settings.json（`Profile::editsSettings`）。
     settingsEditable: bool,
+    externalMode: Option<crate::policy::PermissionMode>,
 }
 impl Live {
     pub(super) async fn open(
@@ -46,6 +47,7 @@ impl Live {
         tools: RegisteredTools,
         selected: selection::SelectedTools,
         gates: BTreeMap<String, (String, u64)>,
+        externalMode: Option<crate::policy::PermissionMode>,
     ) -> Result<OpenedCatalog> {
         // 只保留运行时重查所需的回调和句柄，初次装配的完整上下文到此为止。
         let live = Arc::new(Self {
@@ -76,6 +78,7 @@ impl Live {
                 .as_ref()
                 .map(|access| access.checkScience.clone()),
             settingsEditable: input.profile.editsSettings(),
+            externalMode,
             active: RwLock::new(None),
             approval: OnceLock::new(),
             syncGate: OnceLock::new(),
@@ -326,24 +329,27 @@ impl ApprovalHost for Live {
     fn activeRevision(&self, target: &RunTarget, name: &str) -> Option<u64> {
         self.revision(target, name).ok()
     }
-    async fn reviewContext(&self) -> Result<TrustedReviewContext> {
+    async fn reviewContext(&self) -> Result<(TrustedReviewContext, crate::permissions::Rules)> {
         let roots = &self.probe.roots;
+        let conf = roots.conf()?;
         let mut context = roots
             .review(
-                &roots.conf()?,
+                &conf,
                 &self.home,
                 &self.cwd,
                 self.file.is_some(),
                 self.settingsEditable,
             )?
             .intoContext();
+        let rules = crate::permissions::Rules::read(conf.get("permissionRules"))?;
+        context.mode = self.externalMode.unwrap_or_else(|| rules.mode(self.file.as_deref(), context.mode));
         if let Some((team, _)) = self.delegation.as_ref().and_then(|d| d.teamMember()) {
             context.isBuiltinTeamContext = context
                 .builtinNames
                 .get(&crate::policy::BuiltinKind::Agent)
                 .is_some_and(|names| names.iter().any(|name| name.eq_ignore_ascii_case(team)));
         }
-        Ok(context)
+        Ok((context, rules))
     }
     fn syncGate(&self) -> Option<Arc<dyn crate::approval::SyncGate>> {
         self.syncGate.get().cloned()

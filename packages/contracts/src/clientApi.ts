@@ -95,6 +95,8 @@ export const clientApi = {
   scienceSessionsHistory: {"method":"GET","path":"/api/science/sessions/history","channel":"relay"},
   scienceWorkspaceTree: {"method":"GET","path":"/api/science/workspace/tree","channel":"relay"},
   settingsGet: {"method":"GET","path":"/api/settings/get","channel":"local"},
+  permissionsGet: {"method":"GET","path":"/api/settings/permissions","channel":"desktop"},
+  permissionsSave: {"method":"PUT","path":"/api/settings/permissions","channel":"desktop"},
   settingsPersonalizationGet: {"method":"GET","path":"/api/settings/personalization/get","channel":"local"},
   settingsPersonalizationSave: {"method":"PUT","path":"/api/settings/personalization/save","channel":"local"},
   settingsSave: {"method":"PUT","path":"/api/settings/save","channel":"local"},

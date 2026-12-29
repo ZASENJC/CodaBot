@@ -56,7 +56,7 @@ fn gate(letter: &Letter, to: &Found) -> Option<(Status, String)> {
         return None;
     }
     // 主人不会先看到授权卡，在这里写明它会按哪一档执行。
-    let raised = to.levelNow().is_none_or(|level| level > letter.body.level) && !to.lowers();
+    let raised = to.levelNow().is_none_or(|level| level > letter.body.level);
     let note = if raised { "，会按它自己的权限执行，比发起的会话高" } else { "" };
     Some((Status::NeedsOwner, format!("这个会话每条消息都要你点一下才开始{note}")))
 }

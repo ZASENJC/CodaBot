@@ -144,6 +144,8 @@
 
 <script setup lang="ts">
 import { settings } from "@/stores/settings";
+import { conversationAccess } from "@/stores/permissions";
+import type { ClientToolPermission } from "@coda/contracts/clientPolicy";
 import kernelPicker from "@/components/bot/kernelPicker.vue";
 import kernelModelPicker from "@/components/bot/kernelModelPicker.vue";
 import { effectiveModelForSelection, useNativeSelection } from "@/components/bot/kernelMenu";
@@ -152,7 +154,7 @@ import { clientApi } from "@coda/contracts/clientApi";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import { locale, translate } from "@coda/i18n/vue";
-import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, inject, provide, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { sendWorkbenchResult } from "@/lib/botWorkbench";
 import { isDesktop, isRemoteConnection, isTauriShell } from "@/lib/platform";
 import { clientId, confirmLeaseLost } from "@/lib/projectLease";
@@ -524,6 +526,9 @@ const {
   pickModel: pickNativeModel,
   receive: receiveCatalog,
 } = useNativeSelection(nativeSession, kernel, kernelKey, computed(() => kernelLocked.value || !props.active));
+const toolPermission = ref<ClientToolPermission>({ full: false });
+watch([nativeSession, kernel], () => { toolPermission.value = { full: false }; }, { flush: "sync" });
+provide(conversationAccess, { file: kernelKey, kernel: externalKernel, choice: toolPermission, locked: kernelLocked });
 const nativeThinkingRef = ref<InstanceType<typeof thinkingSlider>>();
 const nativeThinkingVisible = computed(() =>
   (kernel.value === "codex" || kernel.value === "agy")
@@ -814,7 +819,10 @@ async function sendMessage(source?: AgentMessage, resend?: AppendResend, goalReq
   }
   const localKernel = externalKernel.value;
   const nativeOwner = nativeSession.value;
-  const requestedNative = nativeInput.value;
+  const requestedNative = {
+    ...nativeInput.value,
+    toolPermission: localKernel ? { ...toolPermission.value } : undefined,
+  };
   if (localKernel && (goalRequest || resend || remoteRunning.value)) return toast.warning("请等当前回合结束或切回 Coda");
   if (localKernel && mentions.length) return toast.warning("外部内核不支持提及，请改用附件或切回 Coda");
   if (localKernel && attachments.length) {

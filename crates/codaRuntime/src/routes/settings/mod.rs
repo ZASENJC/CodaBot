@@ -40,6 +40,8 @@ static defaultWorkPrompt: LazyLock<String> = LazyLock::new(|| {
 pub(super) enum Op {
     Get,
     Save,
+    PermissionsGet,
+    PermissionsSave,
     KernelStatus,
     SystemPrompt,
     PersonalizationGet,
@@ -63,6 +65,8 @@ impl Op {
         matches!(
             self,
             Self::Get
+                | Self::PermissionsGet
+                | Self::PermissionsSave
                 | Self::KernelStatus
                 | Self::SystemPrompt
                 | Self::PersonalizationGet
@@ -114,6 +118,19 @@ pub(super) async fn handle(
 ) -> Reply {
     let lease = extractLease(headers);
     match op {
+        Op::PermissionsGet | Op::PermissionsSave => {
+            guard::strictLocalWith(caller, "请在电脑本机管理权限")?;
+            if caller.agentOperation {
+                return Err(TurnError::forbidden("权限只能由主人管理").into());
+            }
+            let store = control.settings.clone();
+            let host = control.desktopHost.clone();
+            let change = (op == Op::PermissionsSave).then(|| Value::Object(input.clone()));
+            let view = tokio::task::spawn_blocking(move || {
+                crate::permissions::manage(&store, &host, change)
+            }).await.map_err(|_| super::unavailable())?.map_err(storeFail)?;
+            Ok((view, "成功"))
+        }
         Op::Get => getSettings(control, caller).await,
         Op::Save => saveSettings(control, caller, lease, locale, input).await,
         Op::HarnessArchivedGet => harnessArchive::handle(false, control, caller, input).await,
@@ -315,7 +332,7 @@ async fn saveSettings(
     let host = control.desktopHost.clone();
     let canPickKernel = cfg!(feature = "localKernel") && control.nativeBot && !host.isMobile()
         && guard::strictLocalWith(caller, "仅限桌面本机切换内核").is_ok() && !caller.agentOperation;
-    let localOwner = caller.allowLocalCustom();
+    let localOwner = caller.allowLocalCustom() && !caller.agentOperation;
     let store = control.settings.clone();
     let memory = control.memory.clone();
 
@@ -333,6 +350,15 @@ async fn saveSettings(
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default();
+            if let Some(mode) = incoming.get("botPermissionMode") {
+                if currentStored.get("botPermissionMode") != Some(mode) && !localOwner {
+                    return Err(StoreError::forbidden("请在执行电脑上切换权限模式"));
+                }
+                if currentStored.get("botPermissionMode") != Some(mode)
+                    && !matches!(mode.as_str(), Some("ask" | "auto" | "full")) {
+                    return Err(StoreError::bad("权限模式无效"));
+                }
+            }
             // 页面只在切换时带权限模式，没带就保留磁盘上的值，手机改过的不会被旧快照盖回去。
             if !incoming.contains_key("botPermissionMode")
                 && let Some(mode) = currentStored.get("botPermissionMode")
@@ -346,11 +372,6 @@ async fn saveSettings(
                 }
                 RequestSource::Relay(_) => {
                     let restored = restricted::keepDeviceSecrets(&incoming, &currentStored)?;
-                    if restored.get("botPermissionMode") != currentStored.get("botPermissionMode")
-                        && (restored.get("botPermissionMode").and_then(Value::as_str)==Some("full")
-                            || currentStored.get("botPermissionMode").and_then(Value::as_str)==Some("full")) {
-                        return Err(StoreError::forbidden("完全访问只能在电脑本机切换"));
-                    }
                     for (section, field) in [
                         ("memory", "embeddingModelId"),
                         ("memory", "extractorModelId"),

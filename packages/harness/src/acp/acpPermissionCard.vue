@@ -9,7 +9,7 @@
     <div v-if="shown.title" class="acpPermTitle">{{ shown.title }}</div>
     <p v-if="perm.tainted" class="acpCardDesc acpTaintNote">
       <icon-alert-triangle :size="14" aria-hidden="true" />
-      <span>本会话读过外部网页或远端主机的不可信内容，其中可能夹带指令；请核对参数后只批准这一次。</span>
+      <span>本会话读过外部网页或远端主机的不可信内容，请核对操作对象与授权范围。</span>
     </p>
     <pre v-if="shown.command" class="acpToolPre">{{ shown.command }}</pre>
     <p v-if="shown.cwd" class="acpCardDesc">在 <code>{{ shown.cwd }}</code> 里运行</p>

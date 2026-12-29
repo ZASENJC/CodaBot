@@ -463,6 +463,7 @@ export type AcpMessage = {
 };
 
 export type AcpSessionDetail = {
+  codaToolsFull?: boolean;
   sessionId: string;
   directory: string;
   title: string;
@@ -535,6 +536,7 @@ export type AcpSetConfigResponse = {
 };
 
 export type AcpStreamEvent =
+  | { type: "acp.tools.access"; sessionId: string; full: boolean }
   | { type: "hello"; streamId: string }
   | { type: "acp.status"; status: AcpStatusResponse }
   | {

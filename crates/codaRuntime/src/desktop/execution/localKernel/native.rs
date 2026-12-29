@@ -1,12 +1,11 @@
 //! 每轮只开一个独占中枢，保留原生线程号，不跨回合保留 MCP 授权或完全访问进程。
 use super::*;
-use crate::kernelTurn::{Sink, Turn, external, permissionReply};
+use crate::kernelTurn::{Sink, Turn, external, NativePermission};
 use async_trait::async_trait;
 
 pub(super) struct Session<'a> {
     pub hub: &'a KernelHub,
     pub actions: &'a actions::Actions,
-    pub full: bool,
     pub directory: String,
     pub persona: String,
     pub handoff: &'a Handoff,
@@ -151,10 +150,6 @@ impl LocalTurn<'_> {
                 || settings["settings"]["botLocalKernels"][&self.exec.file] == self.kernel,
             "内核选择已变化，请重新发送"
         );
-        ensure!(
-            (settings["settings"]["botPermissionMode"] == "full") == native.full,
-            "权限已变化，请重新发送"
-        );
         native.handoff.invalidate()?;
         // 先保存本机原话和回执。写盘失败时外部内核尚未开始执行。
         let id = self.exec.withDirectHistoryMut(|history| {
@@ -262,32 +257,21 @@ impl LocalTurn<'_> {
         let id = Uuid::new_v4().to_string();
         let tool = |status: &str| json!({"type":"tool","blockId":id,"tool":{"id":id,"name":"localKernel","args":{"operation":p.title},"status":status}});
         self.tx.send(tool("running")).await?;
-        let canAllow = p.options.iter().any(|o| o.kind == "allow_once");
-        let mut allowed = None;
-        if let (Some(channel), true) = (native.question, canAllow) {
-            let question = json!({"title":"外部内核请求授权","question":format!("{}\n{}",p.toolName,p.title),"options":["允许一次","拒绝"],"permission":true,"relayOnce":true,"toolArgs":crate::approval::redactSecrets(&p.args)});
-            let (answer, _) = channel
-                .askOwner(&id, question, &self.signals.cancelled)
-                .await
-                .map_err(|e| anyhow!(e))?;
-            if answer["skipped"] != true {
-                allowed = match answer["answer"].as_str() {
-                    Some("允许一次") => Some(true),
-                    Some("拒绝") => Some(false),
-                    _ => None,
-                };
-            }
+        let once = self.request.context.botPermit.is_some();
+        let permission = NativePermission::new(&p, once);
+        let options = permission.labels();
+        let mut answer = Value::Null;
+        if let Some(channel) = native.question && !options.is_empty() {
+            let question = json!({
+                "title": "外部内核请求授权",
+                "question": format!("{}\n{}\n{}", p.toolName, p.title, p.reason.as_deref().unwrap_or_default()),
+                "options": options, "permission": true, "relayOnce": once,
+                "toolArgs": crate::approval::redactSecrets(&p.args)
+            });
+            (answer, _) = channel.askOwner(&id, question, &self.signals.cancelled).await.map_err(|e| anyhow!(e))?;
         }
-        self.tx
-            .send(tool(if allowed == Some(true) { "success" } else { "error" }))
-            .await?;
-        Ok(match allowed {
-            Some(allow) => permissionReply(&p, allow),
-            None => AcpPermissionReplyRequest {
-                requestId: p.requestId,
-                optionId: None,
-                cancelled: Some(true),
-            },
-        })
+        let (reply, allowed) = permission.answer(&answer);
+        self.tx.send(tool(if allowed { "success" } else { "error" })).await?;
+        Ok(reply)
     }
 }

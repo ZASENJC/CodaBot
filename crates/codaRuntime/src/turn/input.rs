@@ -13,6 +13,7 @@ pub struct TurnInput {
     /// 仅接受宿主给出的原生选项摘要，或显式请求发送前询问模型。
     pub kernelModel: Option<String>,
     pub kernelEffort: Option<String>,
+    pub toolPermission: Option<coda_contracts::ClientToolPermission>,
     pub modelId: Option<String>,
     pub thinkingLevel: Option<String>,
     pub contextWindow: Option<u32>,
@@ -47,7 +48,7 @@ impl TurnInput {
         let invalid = || TurnError::bad("参数错误");
         let fields = value.as_object_mut().ok_or_else(invalid)?;
         // Work 保持独立端点语义：只额外开放显式停止（写 userStopped 区别于断页）与会话目标，不开放追加或群传话。
-        if ["localKernel", "kernelModel", "kernelEffort"]
+        if ["localKernel", "kernelModel", "kernelEffort", "toolPermission"]
             .iter()
             .any(|key| fields.contains_key(*key))
             && (entry != Entry::Bot || !cfg!(feature = "localKernel"))
@@ -63,6 +64,7 @@ impl TurnInput {
                 "localKernel",
                 "kernelModel",
                 "kernelEffort",
+                "toolPermission",
                 "deviceTools",
             ][..],
             Entry::Work => &["directory", "canvas", "goal", "stop"][..],
@@ -140,6 +142,14 @@ impl TurnInput {
                     )));
                 }
             }
+        }
+        if let Some(permission) = &input.toolPermission
+            && (!matches!(input.localKernel.as_deref(), Some("codex" | "codexCoda" | "agy"))
+                || permission.native_mode.as_ref().is_some_and(|key| {
+                    key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit())
+                }))
+        {
+            return Err(invalid());
         }
         if input.kernelModel.is_some() || input.kernelEffort.is_some() {
             let valid = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());

@@ -130,6 +130,7 @@ import {
   IconPlugConnected,
   IconPuzzle,
   IconServer2,
+  IconShieldCheck,
   IconUserCircle,
   IconUserCog,
   IconX,
@@ -195,6 +196,17 @@ const settingsTabs: SettingsTab[] = ([
         },
       ]
     : []),
+  ...(isDesktop && !isRemoteConnection && !isWeb ? [{
+    id: "permissions",
+    group: "primary",
+    label: "权限管理",
+    icon: IconShieldCheck,
+    parts: [
+      part("permissionOverview", "权限概览", () => import("./panels/permissions.vue"), true),
+      ...(appProduct === "bot" ? [part("standingGrants", "长期授权", () => import("./panels/permissions.vue"), true, { section: "grants" })] : []),
+      part("permissionLog", "授权记录", () => import("./panels/permissions.vue"), true, { section: "history" }),
+    ],
+  }] : []),
   ...(hostCapabilities.agent
     ? [
         {
