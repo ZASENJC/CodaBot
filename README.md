@@ -246,14 +246,29 @@ bun run --cwd packages/textStats build      # 生成 build/toolsV2/textStats.too
 
 ### 架构
 
-客户端的后端都在一个 Rust 宿主里，界面是 Vue（桌面）和 UIKit（iPhone、iPad）。云端服务单独部署，不登录、不联网也能用本机功能。
+桌面和 iOS 各自在本机运行一个 Rust 宿主。iPhone 和 iPad 可以独立聊天，也可以通过接力操作电脑上的会话和模块。工程文件留在电脑上。
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/archDark.webp" />
-    <img alt="系统架构：设备上从界面、平台外壳、codaRuntime、产品后端、内核与插件到 codaCore 底座，通过 HTTPS、SSH 和 WebSocket 连接模型服务、远程主机和本仓云端服务" src="./docs/assets/readme/archLight.webp" width="100%" />
-  </picture>
-</p>
+```mermaid
+flowchart TB
+  subgraph phone["iPhone 与 iPad"]
+    ui["Swift / UIKit · apps/ios"] --> lib["coda-ios 静态库"]
+    lib --> local["codaRuntime · 手机宿主"]
+  end
+  subgraph desktop["Windows、macOS 与 Linux"]
+    vue["Vue · apps/desktop/web"] --> shell["Tauri 2 · apps/desktop/shell"]
+    shell --> host["codaRuntime · 桌面宿主"]
+    host --> modules["Work · Harness · Science · News"]
+    host --> external["codaLocalKernel · 外部内核"]
+  end
+  local -->|本机对话| kernel["codaKernel · 内置 codacli"]
+  host -->|内置回合| kernel
+  local -->|电脑会话与模块| relay["设备接力"]
+  relay --> host
+  modules -->|Harness 远程终端| remote["SSH 远程主机"]
+  kernel --> models["模型网关或自定义供应商"]
+```
+
+两端复用 `codaCore` 管理数据目录、钥匙串和文件锁。各模块的依赖、插件沙箱和接力请求路径见[项目地图](./docs/projectMap.md#全景)和[架构白皮书](./docs/developerWhitepaper.md#22-模块划分与单向依赖边界)。
 
 模型想动手时，先过一道把关，再真正执行。内置内核和外部内核走的路不同：
 

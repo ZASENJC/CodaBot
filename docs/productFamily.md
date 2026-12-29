@@ -39,11 +39,14 @@ flowchart TB
     scienceBackend["Science"]
     localKernel["codaLocalKernel<br/>外部内核接入：Codex · agy · dsh"]
   end
-  bot["Coda Bot App<br/>一级入口 Coda · Work · Harness · Science<br/>链接全部产品后端，产品前端按需下载"]
+  ios["原生 iOS / iPadOS<br/>Swift · UIKit · coda-ios"]
+  bot["桌面 Coda Bot<br/>一级入口 Coda · Work · Harness · Science<br/>链接全部产品后端，产品前端按需下载"]
   appHarness["Coda Harness App"]
   appWork["Coda for Work App"]
   appScience["Coda for Science App"]
 
+  ios -->|本机 Bot| runtime
+  ios -->|电脑会话与模块接力| bot
   bot --> shared
   bot --> backends
   appHarness --> shared

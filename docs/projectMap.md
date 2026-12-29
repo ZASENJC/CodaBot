@@ -25,7 +25,7 @@ flowchart TB
   subgraph client["用户设备"]
     ui["Vue 页面与产品包"]
     desktop["桌面 Tauri 与回环网关"]
-    ios["iOS / iPadOS UIKit 与 Rust 宿主"]
+    ios["iOS / iPadOS · UIKit"]
     routes["ControlRoutes 与 NativeDispatch"]
     turn["回合与驱动"]
     domains["产品服务"]
@@ -34,7 +34,7 @@ flowchart TB
     external["本机内核层：Codex / agy / dsh"]
     broker["宿主工具与审查"]
     musicSources["Rust 音乐来源服务"]
-    localBot["手机内置内核"]
+    mobileHost["coda-ios 静态库 · MobileHost"]
     media["远控管理器与媒体进程"]
   end
   subgraph cloud["线上服务"]
@@ -49,10 +49,10 @@ flowchart TB
   ui -->|跨端接力| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
-  ios -->|本机 Bot| localBot
-  localBot -->|在线请求| model
-  ios -->|设备接力| relay
-  ios -.->|签名请求与历史同步| relay
+  ios -->|进程内调用| mobileHost
+  mobileHost -->|本机 Bot| kernel
+  mobileHost -->|电脑会话与模块| relay
+  mobileHost -.->|签名请求与历史同步| relay
   routes --> turn
   routes --> domains
   turn -->|内置回合| kernel
