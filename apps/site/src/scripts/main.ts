@@ -3,7 +3,6 @@ import { initChat } from "./chat";
 import { initDownloads } from "./downloads";
 import { currentLocale, initLangSwitch } from "./locale";
 import { onceVisible, reducedMotion } from "./motion";
-import GlyphTide from "../vendor/glyphTide.js";
 
 const copiedMs = 1600;
 
@@ -54,23 +53,6 @@ function initNavigation(): void {
   update();
   window.addEventListener("scroll", update, { passive: true });
   window.addEventListener("resize", update);
-}
-
-// 仅在可悬停的线稿范围内采样字符，关闭背景风场。触屏和减弱动效直接使用原图。
-function initTide(): void {
-  const portrait = document.querySelector<HTMLElement>(".portrait");
-  if (!portrait || reducedMotion() || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-  const tide = GlyphTide.mount(portrait, {
-    rest: 0,
-    peak: 0,
-    cell: 5,
-    size: 7,
-    budget: 2,
-    fps: 24,
-    figure: ".heroFigure",
-    figureHover: 120,
-  });
-  tide.canvas?.addEventListener("webglcontextlost", () => portrait.classList.remove("glyphTideFigure"));
 }
 
 function initGallery(): void {
@@ -139,4 +121,3 @@ initCopy();
 initDownloads();
 initChat();
 initCanvas();
-initTide();

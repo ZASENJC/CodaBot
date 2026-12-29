@@ -1,4 +1,4 @@
-/* 品牌线稿保留白色剪影。点阵和浅蓝圆面只衬托人物，不随视口滚动。 */
+/* 原色线稿贴齐首屏下沿，浅蓝光晕衬出轮廓。 */
 .hero {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -66,7 +66,7 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: var(--uiSpace4) var(--uiSpace12);
+  gap: var(--uiSpace4) var(--uiSpace16);
   margin-block-start: var(--uiSpace16);
   color: var(--uiTextTertiary);
   font-size: var(--uiFontBodySm);
@@ -74,12 +74,14 @@
   font-variant-numeric: tabular-nums;
 
   a {
-    color: var(--uiTextSecondary);
+    color: var(--uiTextPrimary);
+    font-weight: 500;
     text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
     text-underline-offset: var(--uiSpace4);
     border-radius: var(--uiRadiusXs);
 
-    &:hover { color: var(--uiTextPrimary); }
+    &:hover { text-decoration-color: currentColor; }
     &:focus-visible { outline: none; background: var(--uiFocusPlate); }
   }
 }
@@ -91,84 +93,25 @@
   width: min(100%, max(500px, 66svh));
   isolation: isolate;
 
-  &::before, &::after {
+  &::before {
     position: absolute;
     z-index: -1;
     content: "";
+    inset: -24% -36% -42%;
+    background: radial-gradient(ellipse at 53% 59%, var(--uiGlowMid) 12%, var(--uiGlowSoft) 46%, transparent 70%);
     pointer-events: none;
   }
 
-  &::before {
-    width: 109%;
-    aspect-ratio: 1;
-    inset: 10% auto auto -3%;
-    border-radius: var(--uiRadiusFull);
-    background: linear-gradient(135deg, var(--uiBrandContainer), var(--uiGlowMid));
-  }
-
-  &::after {
-    inset: -12% -35% 0 -26%;
-    background: radial-gradient(var(--uiGlowCore) 1px, transparent 1px) center / 14px 14px;
-    mask-image: radial-gradient(ellipse, var(--uiTextPrimary) 28%, transparent 72%);
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    &::before { display: none; }
   }
 }
 
-.portrait {
-  position: relative;
-  font-family: var(--uiFontMono);
-  --tide-figure: var(--uiTextPrimary);
-  --tide-glow: var(--uiBrand);
-
-  canvas { visibility: hidden; }
-
-  .heroFigure {
-    position: relative;
-    width: 100%;
-    height: auto;
-    user-select: none;
-    -webkit-user-drag: none;
-    transition: opacity var(--uiDurationFold) var(--uiEaseStandard);
-  }
-
-  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    &.glyphTideFigure:hover {
-      canvas { visibility: visible; }
-      .heroFigure { opacity: 0.12; }
-    }
-  }
-}
-
-.heroRequest, .heroResult {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: var(--uiSpace10);
-  padding: var(--uiSpace12) var(--uiSpace16);
-  border-radius: var(--uiRadiusMd);
-  font-size: var(--uiFontProse);
-  font-weight: 500;
-  line-height: var(--uiLineProse);
-  box-shadow: var(--uiShadowFloat);
-  pointer-events: none;
-}
-
-.heroRequest {
-  top: 21%;
-  inset-inline-start: -8%;
-  background: var(--uiBgElevated);
-  transform: rotate(-5deg);
-}
-
-.heroResult {
-  bottom: 15%;
-  inset-inline-end: -2%;
-  background: var(--uiInkFill);
-  color: var(--uiTextOnInk);
-  transform: rotate(4deg);
-  font-variant-numeric: tabular-nums;
-
-  .icon { width: 22px; height: 22px; }
-  .icon:last-child { width: 18px; height: 18px; }
+.heroFigure {
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -180,28 +123,14 @@
   .heroLead { animation-delay: var(--uiDurationFast); }
   .heroActions, .heroMeta { animation-delay: var(--uiDurationBase); }
 
-  .portrait {
-    transform-origin: center bottom;
-    animation: portraitIn var(--uiGlowLevelDuration) var(--uiEaseOutExpo) backwards;
+  .heroFigure {
+    animation: revealRise var(--uiGlowLevelDuration) var(--uiEaseOutExpo) backwards;
   }
-
-  .heroRequest, .heroResult {
-    animation: springIn var(--uiDurationSpringBouncy) var(--uiSpringBouncy) backwards,
-      fadeIn var(--uiDurationSlow) var(--uiEaseOutExpo) backwards;
-    animation-delay: var(--uiDurationFold);
-  }
-
-  .heroResult { animation-delay: var(--uiGlowSpread); }
-}
-
-@keyframes portraitIn {
-  from { opacity: 0; transform: translateY(8%) scale(0.96); }
 }
 
 @media (max-width: 1100px) {
   .heroLead { font-size: var(--uiFontTitle); }
   .heroActions .heroCta { height: var(--uiControlLg); padding-inline: var(--uiSpace16); font-size: var(--uiFontBody); }
-  .heroRequest, .heroResult { font-size: var(--uiFontControl); padding: var(--uiSpace8) var(--uiSpace12); }
 }
 
 @media (max-width: 900px) {
@@ -226,8 +155,6 @@
   .heroActions { margin-block-start: var(--uiSpace24); }
   .heroMeta { margin-block-start: var(--uiSpace12); }
   .heroArt { width: min(90%, 430px); }
-  .heroRequest { inset-inline-start: -4%; }
-  .heroResult { inset-inline-end: -4%; bottom: 10%; }
 }
 
 @media (max-width: 480px) {
@@ -243,16 +170,5 @@
     }
   }
 
-  .heroRequest, .heroResult {
-    gap: var(--uiSpace6);
-    padding: var(--uiSpace8) var(--uiSpace10);
-    font-size: var(--uiFontBodySm);
-    line-height: var(--uiLineBodySm);
-
-    .icon { width: 16px; height: 16px; }
-  }
-
-  .heroRequest { top: 15%; max-width: 56%; }
-  .heroArt:lang(en) .heroRequest { top: 9%; }
   .heroActions:lang(en) .heroCta { padding-inline: var(--uiSpace10); }
 }
