@@ -18,6 +18,7 @@ export function buildEnvironment(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of ["CODA_UPDATE_SIGNING_KEY", "CODA_UPDATE_SIGNING_KEY_FILE", "CODA_UPDATE_S3_ACCESS_KEY_ID",
     "CODA_UPDATE_S3_SECRET_ACCESS_KEY", "CODA_UPDATE_GITHUB_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+    "CODA_LINUX_GPG_PASSPHRASE", "CODA_LINUX_GPG_HOMEDIR", "CODA_LINUX_GPG_KEY_ID",
     "AWS_SESSION_TOKEN", "DEEPSEEK_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"]) env[name] = "";
   // 与 tauri build（tauri.conf.json 的 minimumSystemVersion）保持同一 MACOSX_DEPLOYMENT_TARGET，
   // 避免 codaUpdate / pack 与 tauri build 之间反复失效 ring / zstd-sys 缓存。
@@ -84,6 +85,24 @@ export type TargetMeta = { label: string; installers: (version: string) => strin
 
 
 export const linuxPackageFormats = ["deb", "rpm", "flatpak"] as const;
+export type LinuxPackageFormat = (typeof linuxPackageFormats)[number];
+
+export function requestedLinuxFormats(raw = process.env.CODA_LINUX_PACKAGE_FORMATS): LinuxPackageFormat[] {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return [...linuxPackageFormats];
+  const requested = trimmed.split(",").map(item => item.trim()).filter(Boolean);
+  const selected: LinuxPackageFormat[] = [];
+  for (const item of requested) {
+    if (!(linuxPackageFormats as readonly string[]).includes(item)) {
+      throw new Error(`不支持的 CODA_LINUX_PACKAGE_FORMATS：${item}（仅允许 deb、rpm、flatpak）`);
+    }
+    const format = item as LinuxPackageFormat;
+    if (!selected.includes(format)) selected.push(format);
+  }
+  if (!selected.length) throw new Error("CODA_LINUX_PACKAGE_FORMATS 不能为空。");
+  return selected;
+}
+
 export const linuxInstallers = (version: string, architecture = "x64", product: DesktopAppProduct = "bot") =>
   linuxPackageFormats.map(format => `${desktopProductProfiles[product].slug}-${version}-linux-${architecture}.${format}`);
 
@@ -180,6 +199,13 @@ export async function sha256File(path: string) {
   const hash = createHash("sha256");
   for await (const chunk of file(path).stream()) hash.update(chunk);
   return hash.digest("hex");
+}
+
+// 随构建快照记录签名配置与对应包内容的绑定。记录只留在构建目录，不进入发布清单。
+export const linuxSigningRecord = "linuxSigning.json";
+export async function linuxPackageStamp(path: string, keyId: string) {
+  const digest = await sha256File(path);
+  return createHash("sha256").update(keyId.trim()).update("\0").update(digest).digest("hex");
 }
 
 export function git(...args: string[]) {
