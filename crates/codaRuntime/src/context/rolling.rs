@@ -1,6 +1,6 @@
 //! 历史一次装不进摘要请求时，改写成文字记录按段滚动摘要，每段带上此前的检查点。
 //! 段内不再有工具配对和条数约束，超长的单条先摘录，任何长度的历史都能收敛为一份检查点。
-use coda_kernel::embedded::{Block, Content, Message, ModelReply, ModelRequest, Usage};
+use coda_kernel::embedded::{Block, Content, Message, ModelReply, ModelRequest};
 use std::collections::VecDeque;
 
 /// 最多连续请求的段数。更早的部分略去，已有检查点和近期进展优先。
@@ -217,13 +217,4 @@ impl Rolling {
         self.omitted = false;
         true
     }
-}
-
-pub(super) fn addUsage(total: &mut Option<Usage>, next: Option<Usage>) {
-    let Some(next) = next else { return };
-    let sum = total.get_or_insert_with(Usage::default);
-    sum.input = sum.input.saturating_add(next.input);
-    sum.output = sum.output.saturating_add(next.output);
-    sum.cache_read = sum.cache_read.saturating_add(next.cache_read);
-    sum.cache_write = sum.cache_write.saturating_add(next.cache_write);
 }

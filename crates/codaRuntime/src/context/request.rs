@@ -2,13 +2,13 @@ use super::{
     CompactEvent, CompactReason, LiveSystem, RequestHistory,
     compact::{instructions, running},
     estimate::{RequestLimits, historyTokens, imageChars},
-    rolling::{Rolling, addUsage, maxParts},
+    rolling::{Rolling, maxParts},
     projection::{
         ProjectionHost, ProjectionOptions, projectRequest, pruneCompactionMessages,
         shortenOldestTools,
     },
 };
-use crate::model::BoundModel;
+use crate::{model::BoundModel, usage::addUsage};
 use anyhow::{Result, ensure};
 use coda_contracts::{KernelEvent, KernelEventReason};
 use coda_kernel::{

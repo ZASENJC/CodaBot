@@ -2,6 +2,7 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 use chrono::{Datelike, Duration, Local, NaiveDate};
 use coda_core::storage::{LockKind, ScopedFiles, WriteMode, WriteQueue};
+use coda_kernel::embedded::Usage;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -53,6 +54,16 @@ pub(crate) struct TokenUsage {
     pub output: u64,
     pub cacheRead: u64,
     pub cacheWrite: u64,
+}
+
+/// 按模型回执的互斥口径累加，不写入账本。缺少回执时保留未知状态。
+pub(crate) fn addUsage(total: &mut Option<Usage>, next: Option<Usage>) {
+    let Some(next) = next else { return };
+    let sum = total.get_or_insert_with(Usage::default);
+    sum.input = sum.input.saturating_add(next.input);
+    sum.output = sum.output.saturating_add(next.output);
+    sum.cache_read = sum.cache_read.saturating_add(next.cache_read);
+    sum.cache_write = sum.cache_write.saturating_add(next.cache_write);
 }
 
 fn validEntry(entry: &UsageEntry) -> bool {

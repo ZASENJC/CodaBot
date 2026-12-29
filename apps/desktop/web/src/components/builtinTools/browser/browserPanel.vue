@@ -150,6 +150,20 @@
       </teleport>
     </div>
 
+    <details v-if="taskUsage" class="browserUsage tabularNums">
+      <summary>
+        浏览器控制器 · {{ taskUsage.requests }} 次请求
+        <template v-if="taskUsage.total !== undefined"> · {{ taskUsage.total.toLocaleString() }} tokens{{ taskUsage.partial ? "（部分回执）" : "" }}</template>
+      </summary>
+      <div v-if="taskUsage.total !== undefined" class="usageBreakdown">
+        <span>新输入 {{ taskUsage.input.toLocaleString() }}</span>
+        <span>输出 {{ taskUsage.output.toLocaleString() }}</span>
+        <span>缓存读取 {{ taskUsage.cacheRead.toLocaleString() }}</span>
+        <span>缓存写入 {{ taskUsage.cacheWrite.toLocaleString() }}</span>
+      </div>
+      <span v-else>模型未返回 Token 用量</span>
+    </details>
+
     <modalDialog
       v-model="expanded"
       dialogClass="browserPanelDialog"
@@ -261,6 +275,7 @@ import type { ToolCall } from "@coda/contracts/agent/toolCalls";
 import {
   createBrowserViewer,
   parseBrowserToolSession,
+  parseBrowserUsage,
   type BrowserViewerStatus,
   type ParsedBrowserToolSession,
 } from "./browserClient";
@@ -595,6 +610,32 @@ function readSession(tool: ToolCall): ParsedBrowserToolSession | undefined {
   return parseBrowserToolSession(tool.result);
 }
 
+// 同一张画面卡可能合并多项任务，逐个读取原始回执，不累计进度事件或主会话用量。
+const taskUsage = computed(() => {
+  let requests = 0, reported = 0, input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
+  let missing = false;
+  for (const tool of props.tools) {
+    if (tool.status === "running" || tool.args?.action !== "task") continue;
+    const usage = parseBrowserUsage(tool.result);
+    if (!usage) {
+      missing = true;
+      continue;
+    }
+    requests += usage.requests;
+    reported += usage.reported;
+    input += usage.input ?? 0;
+    output += usage.output ?? 0;
+    cacheRead += usage.cacheRead ?? 0;
+    cacheWrite += usage.cacheWrite ?? 0;
+  }
+  if (!requests) return;
+  return {
+    requests, input, output, cacheRead, cacheWrite,
+    total: reported ? input + output + cacheRead + cacheWrite : undefined,
+    partial: missing || reported < requests,
+  };
+});
+
 watch(
   () => [
     latestTool.value?.id,
@@ -826,6 +867,24 @@ onBeforeUnmount(() => {
 
   &.isAttention {
     box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--uiWarningIcon) 46%, var(--uiBorderSubtle));
+  }
+
+  .browserUsage {
+    padding-inline: var(--uiSpace4);
+    color: var(--uiTextSecondary);
+    font-size: var(--uiFontCaption);
+    line-height: var(--uiLineCaption);
+
+    summary {
+      cursor: pointer;
+    }
+
+    .usageBreakdown {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--uiSpace4) var(--uiSpace12);
+      margin-top: var(--uiSpace6);
+    }
   }
 
   .browserCardHead {

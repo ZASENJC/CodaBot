@@ -74,9 +74,9 @@ const settingsFileName: &str = "codexSettings.json";
 const hiddenFileName: &str = "codexHiddenSessions.json";
 
 /// 原生通道通过浏览器 MCP 提供委派指引，保留线程原有的开发者指令。
-const nativeBrowserDelegation: &str = "In native Codex, delegate multi-step browsing once via spawn_agent only when permitted and able to inherit the current session model. Use a fresh context and keep the same model. Pass only the URL, goal, success criteria and any browserSessionId. Ask the browser operator to use coda-browser primitive actions directly and return a concise verified summary, URL and browserSessionId. A browser operator must never spawn another agent or call action=task. If delegation is unavailable or the request is a single step, use primitive actions directly.";
+const nativeBrowserDelegation: &str = "Use the session model. For multi-step browsing delegate once via spawn_agent only if permitted with that same model and fresh context. Pass goal, URL and session ID. Operators use primitives only, never delegate and return verified findings and session ID. Otherwise use primitives directly.";
 
-const codaBrowserDelegation: &str = r#"This Codex thread uses a Coda model. For a multi-step browser goal, start with one action="task" call including task (the goal and success criteria) and url or the existing browserSessionId. The controller opens the page itself. Do not open it separately or spawn another browser operator. Use primitive actions for a single step or if MODEL_UNAVAILABLE is returned before any action. Reuse the returned browserSessionId. Stop for needsHuman, SENSITIVE_INPUT or CONTROL_RECLAIMED and verify the page before resuming after partial results."#;
+const codaBrowserDelegation: &str = r#"Coda model: for multi-step goals start with one action="task" including task, url or browserSessionId. The controller opens the page. Reuse the session. No subdelegation. Use primitives for single steps or MODEL_UNAVAILABLE. Stop on needsHuman. Verify partial results."#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Lane {

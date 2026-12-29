@@ -13,6 +13,52 @@ export function parseBrowserControl(value: unknown): BrowserControl | undefined 
 
 export type ParsedBrowserToolSession = Pick<BrowserSessionState, "browserSessionId"> & Partial<Omit<BrowserSessionState, "browserSessionId">>;
 
+const resultFields = ["details", "structuredContent", "structured_content", "result", "content", "text", "output"] as const;
+
+type BrowserUsage = {
+  requests: number;
+  reported: number;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+};
+
+// 首次打开失败也可能已有模型用量，计量回执不依赖 browserSessionId。
+export function parseBrowserUsage(raw: unknown, depth = 0): BrowserUsage | undefined {
+  if (depth > 8 || !raw) return;
+  if (typeof raw === "string") {
+    if (!raw.includes("browserUsage")) return;
+    try {
+      return parseBrowserUsage(JSON.parse(raw), depth + 1);
+    } catch {
+      return;
+    }
+  }
+  if (Array.isArray(raw)) {
+    for (const part of raw) {
+      const hit = parseBrowserUsage(part, depth + 1);
+      if (hit) return hit;
+    }
+    return;
+  }
+  if (typeof raw !== "object") return;
+  const record = raw as Record<string, unknown>;
+  if (record.delegated === true && typeof record.taskStatus === "string"
+      && record.browserUsage && typeof record.browserUsage === "object") {
+    const usage = record.browserUsage as BrowserUsage;
+    const valid = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+    if (!valid(usage.requests) || !valid(usage.reported) || usage.reported > usage.requests) return;
+    if (!usage.reported) return { requests: usage.requests, reported: 0 };
+    if ([usage.input, usage.output, usage.cacheRead, usage.cacheWrite].every(valid)) return usage;
+    return;
+  }
+  for (const key of resultFields) {
+    const hit = parseBrowserUsage(record[key], depth + 1);
+    if (hit) return hit;
+  }
+}
+
 function toParsedBrowserSession(record: Record<string, unknown>): ParsedBrowserToolSession | undefined {
   if (typeof record.browserSessionId !== "string" || !record.browserSessionId.trim()) return;
   if (record.status !== "running" && record.status !== "closed") return;
@@ -73,7 +119,7 @@ export function parseBrowserToolSession(raw: unknown, depth = 0): ParsedBrowserT
     const record = raw as Record<string, unknown>;
     const direct = toParsedBrowserSession(record);
     if (direct) return direct;
-    for (const key of ["details", "structuredContent", "structured_content", "result", "content", "text", "output"]) {
+    for (const key of resultFields) {
       if (record[key] !== undefined) {
         const hit = parseBrowserToolSession(record[key], depth + 1);
         if (hit) return hit;
