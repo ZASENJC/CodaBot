@@ -1416,7 +1416,9 @@ const chooserHosts = computed(() => {
   function alias(adapter: HarnessCcAdapter) {
     const draft = ccStore.drafts.get(ccDraftKey(adapter, directory));
     const { hostId } = ccStore.draftLocation(directory, draft?.location);
-    return hosts.find(item => item.hostId === hostId)?.alias;
+    const host = hosts.find(item => item.hostId === hostId);
+    // 已移除的主机不能被静默替换，保留进入草稿并重选的入口。
+    return host?.alias ?? (draft?.location?.hostId && hosts.length ? "" : undefined);
   }
   return { agy: alias("agy"), claudeCode: alias("claudeCode"), codex: alias("codex") };
 });
@@ -1626,7 +1628,12 @@ const continueKernels = computed(() => allAcpStores
 function continueOld(vendor: LocalAcpVendor) {
   const file = agentState.sessionFile;
   if (!file || switchingDirectory.value) return;
-  const target: AcpDraftTarget = { vendor, directory: currentDirectory.value, sessionId: "", fresh: true };
+  const directory = currentDirectory.value;
+  const draft = reusableAcpDraft(acpStores[vendor], directory);
+  const target: AcpDraftTarget = {
+    vendor, directory, sessionId: "", fresh: true,
+    grokCoda: (vendor === "grok" || vendor === "claude") && Boolean(draft?.router),
+  };
   keepAcpDraft(target, { text: "", attachments: [], ...takeAcpDraft(target), continueFrom: { file, title: agentState.name } });
   selectKernel(acpStores[vendor].kernel);
 }
@@ -2194,6 +2201,18 @@ function forkSourceTitle(item: AgentSubAgent): string {
 
 const pendingAcpDrafts = new WeakMap<AcpSessionStore, { directory: string; promise: Promise<void> }>();
 
+function reusableAcpDraft(store: AcpSessionStore, directory: string) {
+  const candidates = Object.values(store.openSessions);
+  const selected = store.activeSession.value;
+  if ((store.vendor === "grok" || store.vendor === "claude") && selected) candidates.unshift(selected);
+  // 登录卡完成原生登录时没有选中会话，不能把未发送的 Coda 草稿接到原生入口。
+  const nativeOnly = (store.vendor === "grok" || store.vendor === "claude") && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
+  return candidates.find(item =>
+    (!nativeOnly || !item.router) && samePath(item.directory, directory) && store.isDraft(item.sessionId)
+    && !item.messages.length && !item.running,
+  );
+}
+
 async function prepareAcpDraft(directory: string, store: AcpSessionStore | null = activeAcpStore.value) {
   if (!directory || !store || store.disposed.value) return;
   const inflight = pendingAcpDrafts.get(store);
@@ -2202,15 +2221,7 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
     return;
   }
   const task = (async () => {
-    const candidates = Object.values(store.openSessions);
-    const selected = store.activeSession.value;
-    if ((store.vendor === "grok" || store.vendor === "claude") && selected) candidates.unshift(selected);
-    // 登录卡完成原生登录时没有选中会话，不能把未发送的 Coda 草稿接到原生入口。
-    const nativeOnly = (store.vendor === "grok" || store.vendor === "claude") && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
-    const reusable = candidates.find(item =>
-      (!nativeOnly || !item.router) && samePath(item.directory, directory) && store.isDraft(item.sessionId)
-      && !item.messages.length && !item.running,
-    );
+    const reusable = reusableAcpDraft(store, directory);
     if (reusable) {
       if (isGenericAcpVendor(store.vendor)) {
         await store.openSession(directory, reusable.sessionId, { draft: true });
@@ -2224,7 +2235,7 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
     store.clearActiveDraft();
     // 版本不在支持表内的 dsh 不启动，中栏停在版本引导卡。
     if (store.versionBlocked.value) return;
-    const status = (!store.status.value || !store.status.value.connected)
+    const status = (!store.status.value?.connected || store.status.value.authState === "unknown")
       ? await store.refreshStatus(true)
       : store.status.value;
     if (!samePath(currentDirectory.value, directory) || activeAcpStore.value !== store) return;
