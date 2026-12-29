@@ -1,5 +1,6 @@
 import { createSafeOutboundFetch } from "@coda/identity/oidc";
 import { modelCatalogEntrySchema, resolveUpstreamCompatModel, findVideoChannelAdapter } from "@coda/providers/compat";
+import type { VideoMode } from "@coda/providers/types";
 import type { NewApiMediaModel } from "@coda/providers/media/newApi";
 import type { MusicModelCapabilities } from "@coda/music/types";
 import { z } from "zod";
@@ -78,7 +79,7 @@ function choice(raw: unknown): Choice | undefined {
     const key = Array.isArray(mode) ? "references" : mode;
     const entries = durationResolutionMap?.filter(item => !item.modes || item.modes.some(value => value === key));
     return (entries?.length ? entries : [{ duration: [], resolution: [] }]).map(item => ({
-      mode: key, duration: item.duration, resolution: item.resolution,
+      mode: mode as VideoMode, duration: item.duration, resolution: item.resolution,
     }));
   });
   const ratios = spec?.ratios ?? (findVideoChannelAdapter(upstreamModelId) ? ["16:9", "9:16"] : undefined);

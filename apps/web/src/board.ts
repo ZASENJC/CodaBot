@@ -2,13 +2,16 @@ import { toRaw } from "vue";
 import type { Edge, Node, ViewportTransform } from "@vue-flow/core";
 import type { Account, Kind, Parameters, Task } from "./types";
 
-export type NodeKind = Kind | "text" | "image";
+export type NodeKind = Kind | "text" | "image" | "audio" | "clip";
 export type Card = {
   serial: number;
   kind: NodeKind;
   params: Parameters;
   image?: File;
+  file?: File;
+  outputIndex?: number;
   task?: Task;
+  pending?: { requestId: string; params: Parameters; files: Blob[] };
   outputs: Blob[];
 };
 export type Graph = { nodes: Node<Card>[]; edges: Edge[] };
@@ -62,7 +65,9 @@ export async function saveBoard(key: string, board: Board) {
     nodes: board.nodes.map(node => ({
       ...node,
       data: { ...toRaw(node.data!), params: { ...node.data!.params },
-        task: node.data!.task && { ...node.data!.task }, outputs: [...node.data!.outputs] },
+        task: node.data!.task && { ...node.data!.task },
+        pending: node.data!.pending && toRaw(node.data!.pending),
+        outputs: [...node.data!.outputs] },
     })),
     revision: board.revision + 1,
   };
@@ -90,11 +95,6 @@ export async function saveBoard(key: string, board: Board) {
   });
 }
 
-export function dataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
+export function sourceBlob(card: Card) {
+  return card.file ?? card.image ?? card.outputs[card.outputIndex ?? card.outputs.length - 1];
 }

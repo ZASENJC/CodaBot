@@ -32,6 +32,7 @@ app.use("/api/media", requireAccount, (req, res, next) => {
   res.once("close", release);
   next();
 });
+app.use("/api/media/generate", express.raw({ type: "multipart/form-data", limit: "26mb", inflate: false }));
 app.use("/api/media/generate", express.json({ limit: "16mb", inflate: false }));
 app.use("/api", express.json({ limit: "16kb", inflate: false }));
 routes(app);
@@ -49,7 +50,7 @@ app.use(express.static(ui, { setHeaders: res => res.setHeader("Cache-Control", "
 const onError: ErrorRequestHandler = (cause, _req, res, next) => {
   if (res.headersSent) return next(cause);
   const status = cause instanceof z.ZodError ? 400 : Number(cause?.status) || 500;
-  const message = status === 413 ? "请求过大，请减少参考图片"
+  const message = status === 413 ? "请求过大，请减少参考素材"
     : status >= 500 ? "服务暂时不可用，请稍后查询"
     : cause instanceof z.ZodError || cause?.type ? "参数错误" : cause.message;
   res.status(status).json(error(message, null, status));

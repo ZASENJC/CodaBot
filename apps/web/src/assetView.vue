@@ -4,7 +4,7 @@
     <template v-else>
       <video v-if="blob.type.startsWith('video/')" :src="url" controls playsinline preload="metadata" />
       <audio v-else :src="url" controls preload="metadata" />
-      <a :href="url" :download="fileName" aria-label="下载生成结果" title="下载生成结果"><icon-download /></a>
+      <a v-if="name" :href="url" :download="fileName" aria-label="下载生成结果" title="下载生成结果"><icon-download /></a>
     </template>
   </div>
 </template>

@@ -1,3 +1,4 @@
+import type { VideoMode } from "@coda/providers/types";
 import type { TenantId } from "@coda/identity/types";
 import type { MusicModelCapabilities } from "@coda/music/types";
 
@@ -5,7 +6,7 @@ export type Account = { id: string; issuer: string; tenant: TenantId; name: stri
 export type Site = { tenant: TenantId; label: string };
 export type Kind = "music" | "video";
 export type VideoOptions = {
-  mode: string;
+  mode: VideoMode;
   duration: number[];
   resolution: string[];
 };
@@ -31,6 +32,9 @@ export type Parameters = {
   custom?: boolean;
   instrumental?: boolean;
   variantId?: string;
+  videoMode?: string;
+  negativeTags?: string;
+  vocalGender?: "m" | "f";
   duration?: number;
   resolution?: string;
   ratio?: string;
@@ -47,4 +51,5 @@ export type Task = {
   state: "running" | "done" | "failed" | "unknown";
   message?: string;
   count?: number;
+  missing?: boolean;
 };

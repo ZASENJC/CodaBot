@@ -7,14 +7,15 @@ export class ApiError extends Error {
 }
 
 export async function request(path: string, account?: Account | null, body?: unknown, signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(path === "media/asset" ? 150000 : 45000);
+  const multipart = body instanceof FormData;
+  const timeout = AbortSignal.timeout(multipart ? 300000 : path === "media/asset" ? 150000 : 45000);
   const response = await fetch("/api/" + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(body === undefined || multipart ? {} : { "Content-Type": "application/json" }),
       ...(account ? { "x-coda-tenant": account.tenant, "x-coda-user": account.id } : {}),
     },
-    body: JSON.stringify(body),
+    body: multipart ? body : JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     redirect: "error",
   });

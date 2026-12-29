@@ -21,12 +21,12 @@
           <div class="nodeContent" v-if="!distant">
             <textarea v-if="data.kind === 'text'" class="nodrag nowheel" v-model="data.params.prompt"
               rows="5" maxlength="16000" aria-label="文本" @input="schedule" />
-            <assetView v-else-if="data.kind === 'image'" :blob="data.image" />
+            <assetView v-else-if="data.file || data.image" :blob="data.file ?? data.image" />
             <generationForm v-else :card="data" :sources="sources(id)" :account="account" :models="models" :loading="loading"
-              @edit="schedule" @login="emit('login')" @generate="generate(id, $event)" @recover="follow(data, true)" />
+              @edit="schedule" @login="emit('login')" @generate="generate(id, $event)" @recover="follow(data, true)" @retry="send(data)" />
           </div>
-          <handle v-if="data.kind === 'text' || data.kind === 'image'" type="source" :position="Position.Right" aria-label="连接到生成节点" />
-          <handle v-else type="target" :position="Position.Left" aria-label="输入" />
+          <handle v-if="data.kind === 'text' || sourceBlob(data)" type="source" :position="Position.Right" aria-label="连接到生成节点" />
+          <handle v-if="data.kind === 'video' || data.kind === 'music'" type="target" :position="Position.Left" aria-label="输入" />
         </article>
       </template>
     </vue-flow>
@@ -43,8 +43,8 @@
       <button aria-label="重做" title="重做" :disabled="cursor >= snapshots.length - 1 || active" @click="restore(1)"><icon-arrow-forward-up /></button>
     </div>
     <nav class="controls tools" aria-label="添加节点">
-      <button v-for="kind in kinds" :key="kind" @click="add(kind)" :title="names[kind]">
-        <component :is="icons[kind]" />{{ names[kind] }}
+      <button v-for="kind in kinds" :key="kind" @click="add(kind)" :title="toolName(kind)">
+        <component :is="icons[kind]" />{{ toolName(kind) }}
       </button>
     </nav>
     <div class="controls zoom">
@@ -57,10 +57,10 @@
     </div>
     <div v-if="menu" class="controls menu" :style="{ left: menu.left + 'px', top: menu.top + 'px' }">
       <button v-for="kind in kinds" :key="kind" @click="add(kind, menu?.point)">
-        <component :is="icons[kind]" />{{ names[kind] }}
+        <component :is="icons[kind]" />{{ toolName(kind) }}
       </button>
     </div>
-    <input ref="picker" hidden type="file" multiple accept="image/png,image/jpeg,image/webp" @change="importPicked">
+    <input ref="picker" hidden type="file" multiple :accept="accepted" @change="importPicked">
   </section>
 </template>
 
@@ -69,12 +69,13 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef } from "
 import { Background } from "@vue-flow/background";
 import { ConnectionMode, Handle, Position, SelectionMode, VueFlow, useVueFlow,
   type Connection, type Edge, type XYPosition } from "@vue-flow/core";
-import { IconMusic, IconMovie, IconPhoto, IconTextSize, IconArrowBackUp, IconArrowForwardUp, IconCopy,
+import { IconMusic, IconMovie, IconPhoto, IconVolume, IconTextSize, IconArrowBackUp, IconArrowForwardUp, IconCopy,
   IconMinus, IconPlus, IconGridDots, IconLayoutDistributeHorizontal, IconMaximize, IconClick, IconX } from "@tabler/icons-vue";
 import { defaultCanvasShortcuts, shortcutMatches } from "@coda/contracts/canvasShortcuts";
 import { nodeColorIndex } from "@coda/tokens";
 import { api, ApiError, request } from "./api";
-import { dataUrl, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
+import { sourceBlob, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
+import { referenceFormats, referenceError, referenceKind } from "./references";
 import type { Account, Model, Parameters, Task } from "./types";
 import generationForm from "./generationForm.vue";
 import assetView from "./assetView.vue";
@@ -84,8 +85,10 @@ const emit = defineEmits<{ login: []; notice: [cause: unknown]; saved: [key: str
 const flow = useVueFlow({ id: crypto.randomUUID() });
 const generators = ["music", "video"] as const;
 const kinds = ["text", "image", ...generators] as const;
-const names = { text: "文本", image: "参考图", music: "音乐生成", video: "视频生成" };
-const icons = { text: IconTextSize, image: IconPhoto, music: IconMusic, video: IconMovie };
+const names = { text: "文本", image: "参考图", audio: "参考音频", clip: "参考视频", music: "音乐生成", video: "视频生成" };
+const icons = { text: IconTextSize, image: IconPhoto, audio: IconVolume, clip: IconMovie, music: IconMusic, video: IconMovie };
+const accepted = Object.values(referenceFormats).flat().join(",");
+const toolName = (kind: NodeKind) => kind === "image" ? "参考素材" : names[kind];
 const initialized = ref(false);
 const snap = ref(false);
 const menu = ref<{ left: number; top: number; point: XYPosition }>();
@@ -215,10 +218,10 @@ function fit() {
   else void flow.setViewport({ x: 0, y: 0, zoom: 1 });
 }
 
-function add(kind: NodeKind, point?: XYPosition, image?: File, params?: Parameters) {
+function add(kind: NodeKind, point?: XYPosition, file?: File, params?: Parameters) {
   menu.value = undefined;
   if (!initialized.value) return;
-  if (kind === "image" && !image) {
+  if (kind === "image" && !file) {
     selectedPoint = point;
     return picker.value?.click();
   }
@@ -228,7 +231,7 @@ function add(kind: NodeKind, point?: XYPosition, image?: File, params?: Paramete
   while (existing.some(node => Math.abs(node.position.x - position.x) < 304 && Math.abs(node.position.y - position.y) < 220)) {
     position.x += 336;
   }
-  const data: Card = { kind, serial: nextSerial++, image, params: params ?? { modelId: "", prompt: "" }, outputs: [] };
+  const data: Card = { kind, serial: nextSerial++, file, params: params ?? { modelId: "", prompt: "" }, outputs: [] };
   flow.addNodes({ id: crypto.randomUUID(), type: "card", data, position });
   commit();
   if (!point && position.x > center.x + innerWidth / (2 * flow.viewport.value.zoom) - 300) fitAfterMeasure = true;
@@ -236,16 +239,19 @@ function add(kind: NodeKind, point?: XYPosition, image?: File, params?: Paramete
 
 function duplicate(id: string) {
   const card = flow.findNode<Card>(id)?.data;
-  if (card) add(card.kind, undefined, card.image, { ...card.params });
+  if (card) add(card.kind, undefined, card.file ?? card.image, { ...card.params });
 }
 
 function importFiles(files: File[], point?: XYPosition) {
   for (const file of files) {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 8 * 1024 * 1024) {
-      emit("notice", "请选择 8 MB 以内的 PNG、JPEG 或 WebP 图片");
+    const error = referenceError([file]);
+    if (error) {
+      emit("notice", error);
       continue;
     }
-    add("image", point && { ...point }, file);
+    const type = referenceKind(file.type);
+    const kind = type === "audio" ? "audio" : type === "video" ? "clip" : "image";
+    add(kind, point && { ...point }, file);
   }
 }
 function importPicked() {
@@ -274,9 +280,12 @@ function disconnect(edge: Edge) {
 
 function valid(connection: Connection) {
   const { source, target } = connection;
-  const from = flow.findNode(source)?.data.kind;
-  const to = flow.findNode(target)?.data.kind;
-  return (from === "text" && (to === "music" || to === "video")) || (from === "image" && to === "video");
+  const from = flow.findNode<Card>(source)?.data;
+  const to = flow.findNode<Card>(target)?.data.kind;
+  if (!from || source === target || (to !== "music" && to !== "video")) return false;
+  if (from.kind === "text") return true;
+  const blob = sourceBlob(from);
+  return !!blob && (to === "video" || blob.type.startsWith("audio/"));
 }
 
 function connect(connection: Connection) {
@@ -302,27 +311,40 @@ function sources(id: string) {
 }
 
 function update(card: Card, task: Task) {
+  if (task.state === "done" || task.state === "failed") card.pending = undefined;
   card.task = task;
   schedule();
 }
 
-async function generate(id: string, params: Parameters) {
+function generate(id: string, params: Parameters) {
   const card = flow.findNode<Card>(id)?.data;
   if (!account || !card || card.task?.state === "running") return;
-  const images = sources(id).flatMap(item => item.image ? [item.image] : []);
-  if (images.reduce((sum, file) => sum + file.size, 0) > 11 * 1024 * 1024) {
-    return emit("notice", "参考图合计不能超过 11 MB");
-  }
-  const requestId = crypto.randomUUID();
+  const references = sources(id).filter(item => item.kind !== "text").map(sourceBlob);
+  if (references.some(file => !file)) return emit("notice", "请检查已连接的参考素材");
+  const error = referenceError(references);
+  if (error) return emit("notice", error);
   card.params.modelId = params.modelId;
+  card.pending = { requestId: crypto.randomUUID(), params: { ...params }, files: references };
+  void send(card);
+}
+
+async function send(card: Card) {
+  if (!account || !card.pending || card.task?.state === "running") return;
+  const { requestId, params, files: references } = card.pending;
   update(card, { requestId, state: "running" });
   let submitted = false;
   try {
-    const data = await Promise.all(images.map(dataUrl));
+    const payload = { requestId, params, kind: card.kind };
+    let body: FormData | typeof payload = payload;
+    if (references.length) {
+      body = new FormData();
+      body.append("payload", JSON.stringify(payload));
+      for (const blob of references) body.append("reference", blob, "reference");
+    }
     await flush();
     signal.throwIfAborted();
     submitted = true;
-    const task = await api<Task>("media/generate", account, { requestId, params, images: data, kind: card.kind }, signal);
+    const task = await api<Task>("media/generate", account, body, signal);
     update(card, task);
     await follow(card);
   } catch (cause) {
@@ -346,6 +368,7 @@ async function follow(card: Card, recover = false) {
           const response = await request("media/asset", account, { requestId, index }, signal);
           outputs.push(await response.blob());
         }
+        card.outputIndex = card.outputs.length;
         card.outputs.push(...outputs);
         update(card, task);
         return;
