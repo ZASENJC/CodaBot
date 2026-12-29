@@ -27,6 +27,7 @@
 
 | 领域 | 按需补读 |
 | --- | --- |
+| 工程目录、平台划分与独立 Web 入口 | [工程目录与平台入口](./platformLayoutDesign.md) |
 | 原生工具、MCP | 白皮书 §3.2、4–6 章、[Runtime](../crates/codaRuntime/readme.md)、[原生工具与构建](./nativeToolsAndRustBuildDesign.md)、[宿主](../crates/codaHost/readme.md)与[接口](../packages/host/readme.md) |
 | 插件 | 白皮书第 4–6 章、对应脚手架或规范（[工具](../packages/toolScaffold/readme.md)、[节点](../packages/nodeScaffold/readme.md)、[扩展](../packages/extScaffold/readme.md)、[团队](../packages/teamScaffold/readme.md)、[技能](../packages/skills/readme.md)） |
 | 对话、权限 | [权限管理中心](./permissionCenterDesign.md)、[Bot](./botMode.md)、[审查链路](./corePluginBotArchitecture.md)、[上下文](./memoryAndContext.md)、[分层记忆](./tieredMemoryDesign.md) |
