@@ -776,12 +776,16 @@ pub struct ClientContracts {
     pub kernel_event: KernelEvent,
     #[serde(rename = "kernelVersion")]
     pub kernel_version: KernelVersion,
+    #[serde(rename = "lifeAsset")]
+    pub life_asset: LifeAsset,
     #[serde(rename = "lifeCommand")]
     pub life_command: LifeCommand,
     #[serde(rename = "lifeEntry")]
     pub life_entry: LifeEntry,
     #[serde(rename = "lifeResult")]
     pub life_result: LifeResult,
+    #[serde(rename = "lifeUpload")]
+    pub life_upload: LifeUpload,
     #[serde(rename = "newsCompanion")]
     pub news_companion: NewsCompanion,
     #[serde(rename = "pluginManifestV2")]
@@ -4516,6 +4520,15 @@ impl<'de> ::serde::Deserialize<'de> for KernelVersion {
             .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
     }
 }
+#[doc = "`LifeAsset`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeAsset {
+    pub digest: ::std::string::String,
+    pub mime: ::std::string::String,
+    pub name: ::std::string::String,
+    pub size: i64,
+}
 #[doc = "`LifeCommand`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4534,6 +4547,8 @@ pub struct LifeCommand {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub offset: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub origin: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub query: ::std::option::Option<::std::string::String>,
     #[serde(
         rename = "requestId",
@@ -4544,6 +4559,8 @@ pub struct LifeCommand {
     pub start: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub text: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub upload: ::std::option::Option<LifeUpload>,
 }
 #[doc = "`LifeEntry`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -4555,6 +4572,8 @@ pub struct LifeEntry {
     pub alert: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub anchor: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub asset: ::std::option::Option<LifeAsset>,
     pub at: i64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub body: ::std::option::Option<::std::string::String>,
@@ -4603,6 +4622,13 @@ pub struct LifeResult {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub undo_id: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeUpload`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeUpload {
+    pub content: ::std::string::String,
+    pub name: ::std::string::String,
 }
 #[doc = "`NewsCompanion`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

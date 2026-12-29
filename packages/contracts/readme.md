@@ -1,5 +1,7 @@
 # 共享契约
 
+生活收纳的 `LifeUpload` 传输文件名与内容，`LifeAsset` 保存记录的附件元数据。见[快捷录入](../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
+
 [生活助手](../../docs/lifeAssistantDesign.md)的本机 `life` 通道使用 [clientPolicy](./src/clientPolicy.ts) 的 `LifeEntry`、`LifeCommand` 和 `LifeResult`。
 
 [权限管理](../../docs/permissionCenterDesign.md)的本机读写入口登记在 C4。原生权限目录、对话工具选择、角色覆盖和记录来自 `clientPolicy.ts`。

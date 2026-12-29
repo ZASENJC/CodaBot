@@ -47,7 +47,7 @@ fn category(text: &str) -> &'static str {
     "其他"
 }
 
-fn base(kind: &str, title: &str, at: i64) -> Result<LifeEntry> {
+pub(super) fn base(kind: &str, title: &str, at: i64) -> Result<LifeEntry> {
     serde_json::from_value(json!({"kind":kind,"title":title,"at":at}))
         .map_err(|_| super::serviceError())
 }

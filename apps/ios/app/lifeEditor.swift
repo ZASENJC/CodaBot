@@ -132,6 +132,16 @@ final class LifeEditor: UIViewController {
         }
         field("标签（逗号分隔）", tags)
         field("正文", body)
+        if let asset = entry.asset, let id = entry.id {
+            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: asset.name, image: icon("paperclip")) { [weak self] _ in
+                self?.performTask { [weak self] in
+                    let response = try await Life.run(LifeCommand(action: "attachment", text: id))
+                    guard let data = response.file.flatMap({ Data(base64Encoded: $0) }) else { throw ServiceError("无法读取附件") }
+                    let preview = try await Preview.make(data, name: asset.name)
+                    self?.present(preview, animated: true)
+                }
+            }))
+        }
         field("置顶", pin)
         let share = UIButton(primaryAction: touchAction(title: "分享至备忘录或其他应用", image: icon("square.and.arrow.up")) { [weak self] _ in
             self?.shareText()
@@ -172,6 +182,14 @@ final class LifeEditor: UIViewController {
 
     private func save(_ action: String = "save") {
         var item = entry
+        if !ledger {
+            item.cents = nil
+            item.account = nil
+            item.category = nil
+        }
+        if item.kind != "transfer" { item.destination = nil }
+        if item.kind != "event" { item.until = nil }
+        if !agenda { item.alert = nil }
         item.title = name.text?.trimmed ?? ""
         item.body = body.text.nilIfEmpty
         item.pinned = pin.isOn

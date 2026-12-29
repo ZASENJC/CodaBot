@@ -43,7 +43,10 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         filterButton = UIBarButtonItem(image: icon("line.3.horizontal.decrease.circle"), menu: menu())
         filterButton.accessibilityLabel = "分类与操作"
         navigationItem.rightBarButtonItems = [filterButton]
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
+
+    @objc private func refreshInbox() { reload() }
 
     private func resetPage() {
         offset = 0
@@ -73,6 +76,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             touchAction(title: "系统日历", image: icon("calendar")) { [weak self] _ in self?.push(SystemAgenda(events: true)) },
             touchAction(title: "系统提醒事项", image: icon("checklist")) { [weak self] _ in self?.push(SystemAgenda(events: false)) },
             touchAction(title: "导入账单", image: icon("square.and.arrow.down")) { [weak self] _ in self?.pickFile() },
+            touchAction(title: "收纳附件", image: icon("paperclip")) { [weak self] _ in self?.pickAttachment() },
             UIMenu(title: "导出", children: exports)
         ])
     }
@@ -92,6 +96,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         var quick = [
             Item("一句话记录", symbol: "text.bubble") { [weak self] in self?.capture() },
+            Item("收纳截图", symbol: "photo") { [weak self] in self?.choosePhoto() },
             Item("新建记录", symbol: "plus") { [weak self] in self?.edit(nil) }
         ]
         if let id = data.undoId {
@@ -123,8 +128,15 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         if offset + items.count < data.total {
             pages.append(Item("下一页") { [weak self] in self?.offset += 50; self?.reload() })
         }
+        let pending = (try? LifeQueue.pending()) ?? []
+        let shared = pending.enumerated().map { index, url in
+            let date = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
+            return Item("分享 \(index + 1)", date?.formatted() ?? "", symbol: "tray", id: url.lastPathComponent) { [weak self] in
+                self?.openPending(url)
+            }
+        }
         return [Section(category.map(Life.label) ?? "生活", quick, footer: summary),
-                Section("\(data.total) 条记录", items), Section("", pages)]
+                Section("待收纳", shared), Section("\(data.total) 条记录", items), Section("", pages)]
     }
 
     private func capture(_ text: String = "") {
@@ -178,6 +190,12 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
     }
 
+    private func pickAttachment() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.pdf, .jpeg, .png, .plainText, .wav, .mpeg4Audio], asCopy: true)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
     private func pickFile() {
         let types = [UTType.commaSeparatedText, UTType(filenameExtension: "xlsx")].compactMap { $0 }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
@@ -188,12 +206,17 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
         performTask { [weak self] in
+            let bill = ["csv","xlsx"].contains(url.pathExtension.lowercased())
             let text = try await Task.detached {
                 defer { try? FileManager.default.removeItem(at: url) }
                 guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      size <= 3 * 1024 * 1024 else { throw ServiceError("导入文件最多 3 MB") }
+                      size <= (bill ? 3 : 16) * 1024 * 1024 else { throw ServiceError("账单最多 3 MB，附件最多 16 MB") }
                 return try Data(contentsOf: url).base64EncodedString()
             }.value
+            if !bill {
+                self?.review(LifeCommand(action: "suggest", upload: LifeUpload(name: url.lastPathComponent, content: text)))
+                return
+            }
             let result = try await Life.run(LifeCommand(format: url.pathExtension.lowercased(), action: "importPreview", text: text))
             self?.confirm("导入 \(result.total) 条账单？", "疑似重复 \(result.conflicts.count) 条", button: "全部导入") {
                 self?.apply(LifeCommand(action: "save", items: result.items))

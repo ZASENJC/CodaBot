@@ -56,6 +56,12 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "lifeAsset": {
+      "$ref": "#/definitions/LifeAsset"
+    },
+    "lifeUpload": {
+      "$ref": "#/definitions/LifeUpload"
+    },
     "lifeEntry": {
       "$ref": "#/definitions/LifeEntry"
     },
@@ -427,6 +433,8 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "lifeAsset",
+    "lifeUpload",
     "lifeEntry",
     "lifeCommand",
     "lifeResult",
@@ -4987,6 +4995,48 @@
       ],
       "additionalProperties": false
     },
+    "LifeAsset": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "digest",
+        "name",
+        "mime",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "LifeUpload": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "content"
+      ],
+      "additionalProperties": false
+    },
     "LifeEntry": {
       "type": "object",
       "properties": {
@@ -5059,6 +5109,13 @@
         },
         "group": {
           "type": "string"
+        },
+        "asset": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeAsset"
+            }
+          ]
         }
       },
       "required": [
@@ -5114,6 +5171,16 @@
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
+        },
+        "upload": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeUpload"
+            }
+          ]
+        },
+        "origin": {
+          "type": "string"
         }
       },
       "required": [

@@ -145,6 +145,12 @@ const newsCompanion = z.strictObject({
   modelId: z.string(), kind: z.string(), tone: z.string(),
 }).meta({ id: "NewsCompanion" });
 
+const lifeAsset = z.strictObject({
+  digest: z.string(), name: z.string(), mime: z.string(), size: z.int(),
+}).meta({ id: "LifeAsset" });
+const lifeUpload = z.strictObject({
+  name: z.string(), content: z.string(),
+}).meta({ id: "LifeUpload" });
 const lifeEntry = z.strictObject({
   kind: z.string(), title: z.string(), at: z.int(),
   anchor: z.int().optional(),
@@ -153,12 +159,14 @@ const lifeEntry = z.strictObject({
   cents: z.int().optional(), category: z.string().optional(), account: z.string().optional(),
   destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
   alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
+  asset: lifeAsset.optional(),
 }).meta({ id: "LifeEntry" });
 const lifeCommand = z.strictObject({
   format: z.string().optional(),
   action: z.string(), items: z.array(lifeEntry).optional(), requestId: z.string().optional(),
   text: z.string().optional(), kind: z.string().optional(), query: z.string().optional(),
   start: z.int().optional(), end: z.int().optional(), offset: z.int().optional(), limit: z.int().optional(),
+  upload: lifeUpload.optional(), origin: z.string().optional(),
 }).meta({ id: "LifeCommand" });
 const lifeResult = z.strictObject({
   file: z.string().optional(),
@@ -166,11 +174,13 @@ const lifeResult = z.strictObject({
   undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
 }).meta({ id: "LifeResult" });
 export type LifeEntry = z.infer<typeof lifeEntry>;
+export type LifeUpload = z.infer<typeof lifeUpload>;
+export type LifeAsset = z.infer<typeof lifeAsset>;
 export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
-  lifeEntry, lifeCommand, lifeResult,
+  lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,

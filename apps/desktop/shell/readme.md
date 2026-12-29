@@ -16,6 +16,8 @@ macOS 上由系统发起的退出（程序坞「退出」、注销关机、脚�
 
 ## 目录结构
 
+Bot 的[生活快捷键和托盘](./src/window.rs)通过已有主窗口事件通道打开[生活助手](../../../docs/lifeAssistantDesign.md)。快捷键由 Rust 外壳登记。
+
 ### Rust 宿主
 
 `coda-desktop` crate 拆为共用程序库（`coda_desktop_lib`，`Cargo.toml` 只声明 `crate-type = ["rlib"]`，桌面编译可与依赖流水线并行）与薄桌面可执行文件：

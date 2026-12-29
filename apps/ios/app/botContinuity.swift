@@ -100,6 +100,7 @@ final class BotContinuity {
         stop()
         _ = try await API().json(.botClearLocalHistory, [:])
         await LifeNotifications.clearLocal()
+        try LifeQueue.clear()
         primaryDevice = nil
         bindingState = .checking
         update("未绑定主工作机", ready: false)

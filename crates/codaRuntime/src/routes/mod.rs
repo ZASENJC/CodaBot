@@ -25,6 +25,8 @@ mod guard;
 mod lease;
 #[cfg(feature = "bot")]
 mod life;
+#[cfg(feature = "bot")]
+pub use life::grantLifeDrop;
 #[cfg(feature = "localKernel")]
 pub(crate) use lease::desktopLabel;
 pub mod mobileLink;

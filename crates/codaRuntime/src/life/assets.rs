@@ -1,0 +1,178 @@
+use super::{
+    Access, Book, LifeCommand, LifeResult, Result, TurnError, query, serviceError, storageError,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use coda_contracts::{LifeAsset, LifeUpload};
+use coda_core::storage::{ScopedFiles, WriteMode};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+const limit: usize = 16 * 1024 * 1024;
+const folder: &str = "lifeAssets";
+
+pub(super) struct Attachment {
+    pub meta: LifeAsset,
+    pub bytes: Vec<u8>,
+}
+
+fn invalid() -> TurnError {
+    TurnError::bad("请提供不超过 16 MB 的图片、PDF、文本或音频")
+}
+
+impl Attachment {
+    pub fn decode(upload: &LifeUpload) -> Result<Self> {
+        let name = upload.name.trim();
+        if name.is_empty()
+            || name.len() > 255
+            || name.contains(['/', '\\', ':'])
+            || name.chars().any(char::is_control)
+            || matches!(name, "." | "..")
+            || upload.content.len() > limit.div_ceil(3) * 4
+        {
+            return Err(invalid());
+        }
+        let bytes = STANDARD.decode(&upload.content).map_err(|_| invalid())?;
+        if bytes.is_empty() || bytes.len() > limit {
+            return Err(invalid());
+        }
+        let mime = match name
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "pdf" if bytes.starts_with(b"%PDF-") => "application/pdf",
+            "jpg" | "jpeg" if bytes.starts_with(&[0xff, 0xd8, 0xff]) => "image/jpeg",
+            "png" if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
+            "webp" if bytes.get(8..12) == Some(b"WEBP") => "image/webp",
+            "gif" if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => "image/gif",
+            "heic" | "heif"
+                if bytes.get(4..8) == Some(b"ftyp")
+                    && bytes.get(8..12).is_some_and(|brand| {
+                        [b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"]
+                            .iter()
+                            .any(|b| brand == *b)
+                    }) =>
+            {
+                "image/heic"
+            }
+            "txt" | "md" if std::str::from_utf8(&bytes).is_ok() => "text/plain",
+            "wav" if bytes.get(8..12) == Some(b"WAVE") => "audio/wav",
+            "m4a" if bytes.get(4..8) == Some(b"ftyp") => "audio/mp4",
+            _ => return Err(invalid()),
+        };
+        if mime.starts_with("image/") && mime != "image/heic" {
+            let reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                .with_guessed_format()
+                .map_err(|_| invalid())?;
+            let (w, h) = reader.into_dimensions().map_err(|_| invalid())?;
+            if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 32_000_000 {
+                return Err(TurnError::bad("请缩小图片后再收纳"));
+            }
+        }
+        let meta = LifeAsset {
+            digest: format!("{:x}", Sha256::digest(&bytes)),
+            name: name.to_owned(),
+            mime: mime.to_owned(),
+            size: bytes.len() as i64,
+        };
+        Ok(Self { meta, bytes })
+    }
+
+    pub fn save(&self, files: &ScopedFiles) -> Result<()> {
+        files.mkdir(folder, true).map_err(storageError)?;
+        files
+            .write(
+                &path(&self.meta.digest)?,
+                &self.bytes,
+                WriteMode::Atomic,
+                None,
+            )
+            .map_err(storageError)
+    }
+}
+
+fn path(digest: &str) -> Result<String> {
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(serviceError());
+    }
+    Ok(format!("{folder}/{digest}"))
+}
+
+pub(super) fn read(files: &ScopedFiles, book: &Book, command: &LifeCommand) -> Result<LifeResult> {
+    let id = command.text.as_deref().ok_or_else(invalid)?;
+    let asset = book
+        .entries
+        .get(id)
+        .and_then(|e| e.asset.as_ref())
+        .ok_or_else(invalid)?;
+    let bytes = files
+        .read(&path(&asset.digest)?, limit)
+        .map_err(storageError)?;
+    if format!("{:x}", Sha256::digest(&bytes)) != asset.digest {
+        return Err(serviceError());
+    }
+    let mut result = query::result(book, Access::Page, Vec::new());
+    result.file = Some(STANDARD.encode(bytes));
+    Ok(result)
+}
+
+pub(super) fn referenced(book: &Book) -> HashSet<String> {
+    let undo = book
+        .undo
+        .iter()
+        .flat_map(|undo| undo.before.values().flatten());
+    book.entries
+        .values()
+        .chain(undo)
+        .filter_map(|item| item.asset.as_ref().map(|a| a.digest.clone()))
+        .collect()
+}
+
+pub(super) fn discardUnused(files: &ScopedFiles, book: &Book, before: HashSet<String>) {
+    for digest in before.difference(&referenced(book)) {
+        remove(files, digest);
+    }
+}
+
+pub(super) fn remove(files: &ScopedFiles, digest: &str) {
+    if let Ok(file) = path(digest) {
+        let _ = files.remove(&file, false);
+    }
+}
+
+pub(super) fn clear(files: &ScopedFiles) -> Result<()> {
+    match files.remove(folder, true) {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == "ENOENT" => Ok(()),
+        Err(error) => Err(storageError(error)),
+    }
+}
+
+#[cfg(all(feature = "science", target_os = "macos"))]
+pub(crate) async fn recognize(
+    upload: &LifeUpload,
+    helper: Option<&std::path::Path>,
+) -> Result<String> {
+    let asset = Attachment::decode(upload)?;
+    if asset.meta.mime == "text/plain" {
+        return String::from_utf8(asset.bytes).map_err(|_| invalid());
+    }
+    if !asset.meta.mime.starts_with("image/") {
+        return Ok(String::new());
+    }
+    let temp = tempfile::tempdir().map_err(|_| serviceError())?;
+    let files = ScopedFiles::openUnleased(temp.path()).map_err(storageError)?;
+    files
+        .write("source", &asset.bytes, WriteMode::Exclusive, None)
+        .map_err(storageError)?;
+    let result = coda_science::systemOcr::runSystemOcrImage(
+        helper,
+        &temp.path().join("source"),
+        None,
+        &Default::default(),
+    )
+    .await;
+    Ok(result.map(|result| result.text).unwrap_or_default())
+}

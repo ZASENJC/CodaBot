@@ -27,6 +27,8 @@ export async function lifeRequest(command: LifeCommand): Promise<LifeResult> {
 }
 
 export function observeReminders() {
+  const open = () => { lifeOpen.value = true; };
+  window.addEventListener("coda:open-life", open);
   let checked = Date.now();
   let checking = false;
   const tick = async () => {
@@ -48,6 +50,7 @@ export function observeReminders() {
   const timer = window.setInterval(tick, 15000);
   window.addEventListener("focus", tick);
   return () => {
+    window.removeEventListener("coda:open-life", open);
     window.clearInterval(timer);
     window.removeEventListener("focus", tick);
   };

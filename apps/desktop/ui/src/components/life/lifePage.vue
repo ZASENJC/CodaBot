@@ -2,9 +2,24 @@
   <modalDialog :modelValue="true" class="workDialog" width="840px" :title="title" :beforeClose="discard" @close="emit('close')">
     <div class="lifePage">
       <entryEditor v-if="editor" :item="editor" :busy="busy" @cancel="discard(cancel)" @save="save" />
+      <template v-else-if="incoming">
+        <strong>{{ incoming.upload.name }}</strong>
+        <span v-if="incoming.matches.length">已有同一附件：{{ incoming.matches.join("、") }}</span>
+        <div v-for="(row, index) in incoming.rows" :key="index" class="toolbar">
+          <span>{{ kinds[row.kind] }} · {{ row.title }} {{ row.cents ? money(row.cents) : "" }}</span>
+          <actionButton :disabled="busy" @click="editIncoming(index)">编辑</actionButton>
+          <actionButton v-if="incoming.rows.length > 1" :disabled="busy" @click="incoming.rows.splice(index, 1)">移除</actionButton>
+        </div>
+        <footer>
+          <actionButton :disabled="busy" @click="incoming = undefined">取消</actionButton>
+          <actionButton variant="ink" :loading="busy" @click="change({ action: 'save', items: incoming.rows, upload: incoming.upload })">确认收纳</actionButton>
+        </footer>
+      </template>
       <template v-else>
         <form class="toolbar" @submit.prevent="quick">
-          <textInput v-model="text" aria-label="一句话记录" placeholder="记一笔、写备忘或设置提醒" :disabled="busy" />
+          <textInput v-model="text" autofocus aria-label="一句话记录" placeholder="记一笔、写备忘或粘贴截图" :disabled="busy" />
+          <input ref="collectionInput" type="file" accept=".png,.jpg,.jpeg,.webp,.txt,.md,.pdf,.wav,.m4a" hidden @change="pick" />
+          <actionButton iconOnly aria-label="收纳截图或文件" :disabled="busy" @click="collectionInput?.click()"><icon-paperclip :size="18" /></actionButton>
           <actionButton nativeType="submit" variant="ink" :disabled="!text.trim()" :loading="busy">记录</actionButton>
           <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
         </form>
@@ -34,6 +49,7 @@
               <span class="meta">{{ info(item) }}</span>
             </button>
             <b v-if="item.cents">{{ money(item.cents) }}</b>
+            <actionButton v-if="item.asset" iconOnly :aria-label="'下载' + item.asset.name" @click="downloadAsset(item)"><icon-paperclip :size="16" /></actionButton>
             <actionButton iconOnly :aria-label="'删除' + item.title" :disabled="busy" @click="remove(item)"><icon-trash :size="16" /></actionButton>
           </div>
         </div>
@@ -57,8 +73,9 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from "vue";
-import { IconCircle, IconCircleCheck, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
-import type { LifeCommand, LifeEntry, LifeResult } from "@coda/contracts/clientPolicy";
+import { IconCircle, IconCircleCheck, IconPaperclip, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
+import type { LifeCommand, LifeEntry, LifeResult, LifeUpload } from "@coda/contracts/clientPolicy";
+import { downloadAsset, readBase64, saveDownload, useCollection } from "./collect";
 import textInput from "@coda/ui/textInput";
 import actionButton from "@coda/ui/actionButton";
 import modalDialog from "@coda/ui/modalDialog";
@@ -82,6 +99,22 @@ const title = computed(() => editor.value ? (editor.value.id ? "编辑记录" : 
 const query = ref("");
 const text = ref("");
 const busy = ref(false);
+const collectionInput = ref<HTMLInputElement>();
+const incoming = ref<{ rows: LifeEntry[]; upload: LifeUpload; matches: string[] }>();
+let editing = 0;
+const collect = useCollection((rows, upload, matches) => {
+  incoming.value = { rows, upload, matches };
+}, () => !busy.value && !editor.value && !incoming.value);
+function pick() {
+  const input = collectionInput.value;
+  if (!input?.files?.length) return;
+  void collect(input.files[0]);
+  input.value = "";
+}
+function editIncoming(index: number) {
+  editing = index;
+  editor.value = incoming.value?.rows[index];
+}
 const result = ref<LifeResult>();
 const offset = ref(0);
 let sequence = 0;
@@ -134,7 +167,7 @@ function create() {
 function cancel() { editor.value = undefined; }
 async function discard(done: () => void) {
   if (busy.value) return;
-  if ((!editor.value && !text.value) || await confirm("放弃未保存的内容？", "放弃")) done();
+  if ((!editor.value && !text.value && !incoming.value) || await confirm("放弃未保存的内容？", "放弃")) done();
 }
 async function change(command: LifeCommand) {
   if (busy.value) return;
@@ -145,6 +178,7 @@ async function change(command: LifeCommand) {
     const result = await lifeRequest({ ...command, requestId: previous.id });
     previous = undefined;
     if (command.action === "capture") text.value = "";
+    if (command.upload) incoming.value = undefined;
     cancel();
     if (result.conflicts.length) toast.warning("日程已保存，时间冲突：" + result.conflicts.join("、"));
     else toast.success(command.action === "capture" ? "已记录 " + result.items.length + " 条" : "已更新");
@@ -158,7 +192,14 @@ async function change(command: LifeCommand) {
 function quick() {
   if (text.value.trim()) void change({ action: "capture", text: text.value, kind: kind.value === "all" ? undefined : kind.value });
 }
-function save(entry: LifeEntry) { void change({ action: "save", items: [entry] }); }
+function save(entry: LifeEntry) {
+  if (incoming.value) {
+    incoming.value.rows[editing] = entry;
+    cancel();
+    return;
+  }
+  void change({ action: "save", items: [entry] });
+}
 async function remove(item: LifeEntry) {
   if (await confirm("删除「" + item.title + "」？", "删除")) await change({ action: "delete", items: [item] });
 }
@@ -170,12 +211,7 @@ async function download(format: string) {
   try {
     const { file } = await lifeRequest({ action: "export", format });
     if (!file) throw new Error("未能读取导出文件");
-    const link = document.createElement("a");
-    const bytes = Uint8Array.from(atob(file), c => c.charCodeAt(0));
-    link.href = URL.createObjectURL(new Blob([bytes]));
-    link.download = (format === "ics" ? "日历." : "账本.") + format;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    saveDownload(file, (format === "ics" ? "日历." : "账本.") + format);
   } catch (e) { error(e); }
 }
 async function loadBills() {
@@ -184,12 +220,7 @@ async function loadBills() {
   fileInput.value.value = "";
   try {
     if (file.size > 3 * 1024 * 1024) throw new Error("导入文件最多 3 MB");
-    const reader = new FileReader();
-    const text = await new Promise<string>((resolve, reject) => {
-      reader.onload = () => resolve(String(reader.result).split(",")[1]);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
+    const text = await readBase64(file);
     const format = file.name.split(".").pop()?.toLowerCase();
     const preview = await lifeRequest({ action: "importPreview", format, text });
     const message = "导入 " + preview.total + " 条账单，其中疑似重复 " + preview.conflicts.length + " 条。";

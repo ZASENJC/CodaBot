@@ -1554,7 +1554,7 @@ pub(super) async fn clearLocalHistory(control: &Control, caller: &Caller) -> Res
         }
         crate::continuity::storage(&data)?;
         #[cfg(feature = "bot")]
-        crate::life::clearLocal(&dataFiles)?;
+        crate::life::clearLocal(&data)?;
         Ok(json!({"cleared": true}))
     })
     .await

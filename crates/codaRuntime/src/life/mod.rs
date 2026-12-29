@@ -1,7 +1,9 @@
 //! 本机个人记录。页面、系统入口和经审查的分类工具共用同一事务。
 #![allow(non_snake_case, non_upper_case_globals)]
+pub(crate) mod assets;
 mod calendar;
 mod capture;
+mod collect;
 mod exchange;
 mod query;
 
@@ -92,12 +94,23 @@ fn newId() -> String {
     Uuid::new_v4().to_string()
 }
 
-pub(crate) fn clearLocal(files: &ScopedFiles) -> Result<()> {
-    match files.remove(fileName, false) {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == "ENOENT" => Ok(()),
-        Err(error) => Err(storageError(error)),
+pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
+    assets::Attachment::decode(upload).map(|_| ())
+}
+
+pub(crate) fn clearLocal(data: &Path) -> Result<()> {
+    let scope = newId();
+    let scoped = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
+    let key = scoped.rootKey().joinParts(&[fileName]);
+    let _guard = WriteQueue::global()
+        .acquireLocal(&[key], LockKind::Write, false, Some(&scope), None)
+        .map_err(storageError)?;
+    match scoped.remove(fileName, false) {
+        Ok(()) => (),
+        Err(error) if error.code() == "ENOENT" => (),
+        Err(error) => return Err(storageError(error)),
     }
+    assets::clear(&scoped)
 }
 
 fn validate(entry: &mut LifeEntry) -> Result<()> {
@@ -165,7 +178,7 @@ fn transact(
     let action = command.action.as_str();
     let reading = matches!(
         action,
-        "list" | "preview" | "alerts" | "export" | "importPreview"
+        "list" | "preview" | "alerts" | "export" | "importPreview" | "suggest" | "attachment"
     );
     if !reading && !matches!(action, "save" | "capture" | "delete" | "complete" | "undo") {
         return Err(TurnError::bad("未知生活操作"));
@@ -175,6 +188,21 @@ fn transact(
     }
     if command.query.as_ref().is_some_and(|s| s.len() > 1024) || command.items.len() > 1000 {
         return Err(TurnError::bad("请缩短查询或分批处理记录"));
+    }
+    if access != Access::Page
+        && (command.upload.is_some()
+            || command.origin.is_some()
+            || matches!(action, "suggest" | "attachment"))
+    {
+        return Err(TurnError::forbidden("附件请在生活页面处理"));
+    }
+    let attachment = command
+        .upload
+        .as_ref()
+        .map(assets::Attachment::decode)
+        .transpose()?;
+    if attachment.is_some() && !matches!(action, "save" | "suggest") {
+        return Err(TurnError::bad("请先确认附件"));
     }
     let scope = newId();
     let files = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
@@ -196,6 +224,29 @@ fn transact(
     if action == "list" || action == "alerts" {
         return query::list(&book, &command, access);
     }
+    if action == "attachment" {
+        return assets::read(&files, &book, &command);
+    }
+    if action == "suggest" {
+        let name = attachment.as_ref().map(|a| a.meta.name.as_str());
+        let text = command.text.as_deref().unwrap_or_default();
+        let rows = collect::suggestions(text, name)?;
+        let mut response = query::result(&book, access, rows);
+        if let Some(file) = &attachment {
+            response.conflicts = book
+                .entries
+                .values()
+                .filter(|row| {
+                    row.asset
+                        .as_ref()
+                        .is_some_and(|a| a.digest == file.meta.digest)
+                })
+                .take(10)
+                .map(|row| row.title.clone())
+                .collect();
+        }
+        return Ok(response);
+    }
     if matches!(action, "export" | "importPreview") {
         if access != Access::Page {
             return Err(TurnError::forbidden("请在生活页面导入导出"));
@@ -206,10 +257,21 @@ fn transact(
     if action != "preview" && (request.is_empty() || request.len() > 160) {
         return Err(TurnError::bad("缺少有效的请求标识"));
     }
-    let digest = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&command).map_err(|_| serviceError())?)
-    );
+    let input = if command.origin.as_deref() == Some("shortcut")
+        && request.starts_with("shortcut-")
+        && action == "save"
+        && command.items.len() == 1
+        && command.items[0].id.is_none()
+    {
+        // 同一钱包交易重投时，快捷指令生成的接收时间会发生变化。
+        let mut stable = command.clone();
+        stable.items[0].at = 0;
+        serde_json::to_vec(&stable)
+    } else {
+        serde_json::to_vec(&command)
+    }
+    .map_err(|_| serviceError())?;
+    let digest = format!("{:x}", Sha256::digest(input));
     if action != "preview"
         && let Some(previous) = book.requests.get(request)
     {
@@ -225,6 +287,7 @@ fn transact(
         )?;
     }
     let mut changed = Vec::new();
+    let previousAssets = assets::referenced(&book);
     let mut conflicts = Vec::new();
     if action == "undo" {
         let undo = book
@@ -286,9 +349,17 @@ fn transact(
                     .filter(|row| row.at == item.at && row.cycle == item.cycle)
                     .and_then(|row| row.anchor);
             }
+            item.asset = attachment
+                .as_ref()
+                .map(|file| file.meta.clone())
+                .or_else(|| old.and_then(|row| row.asset.clone()));
             item.source = old.and_then(|row| row.source.clone()).or_else(|| {
                 Some(
                     match access {
+                        Access::Page if command.origin.as_deref() == Some("share") => "系统分享",
+                        Access::Page if command.origin.as_deref() == Some("shortcut") => "快捷指令",
+                        Access::Page if command.origin.as_deref() == Some("voice") => "语音",
+                        Access::Page if attachment.is_some() => "附件收纳",
                         Access::Page if matches!(action, "capture" | "preview") => "快捷录入",
                         Access::Page => "生活",
                         _ => "对话工具",
@@ -327,9 +398,18 @@ fn transact(
             return Err(storageError(StorageError::TooLarge));
         }
         checkCancel(cancel)?;
-        files
-            .write(fileName, &bytes, WriteMode::Atomic, None)
-            .map_err(storageError)?;
+        if let Some(asset) = &attachment {
+            asset.save(&files)?;
+        }
+        if let Err(error) = files.write(fileName, &bytes, WriteMode::Atomic, None) {
+            if let Some(asset) = &attachment
+                && !previousAssets.contains(&asset.meta.digest)
+            {
+                assets::remove(&files, &asset.meta.digest);
+            }
+            return Err(storageError(error));
+        }
+        assets::discardUnused(&files, &book, previousAssets);
     }
     let mut response = query::result(&book, access, changed);
     response.conflicts = conflicts;

@@ -18,7 +18,7 @@ required-features = ["forwarder"]
 
 [features]
 default = ["product-bot"]
-product-bot = ["coda-runtime/bot", "coda-runtime/work", "coda-runtime/harness", "coda-runtime/science", "coda-runtime/news", "coda-runtime/remoteDesktop", "coda-runtime/deviceScreen", "dep:coda-remote-desktop", "dep:coda-device-screen"]
+product-bot = ["coda-runtime/bot", "coda-runtime/work", "coda-runtime/harness", "coda-runtime/science", "coda-runtime/news", "coda-runtime/remoteDesktop", "coda-runtime/deviceScreen", "dep:coda-remote-desktop", "dep:coda-device-screen", "dep:tauri-plugin-global-shortcut"]
 product-work = ["coda-runtime/work"]
 product-harness = ["coda-runtime/harness"]
 product-science = ["coda-runtime/science"]
@@ -48,6 +48,7 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
 uuid = { version = "1", features = ["v4"] }
+tauri-plugin-global-shortcut = { version = "2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gdk = "0.18"

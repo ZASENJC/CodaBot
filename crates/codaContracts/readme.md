@@ -1,5 +1,7 @@
 # `coda-contracts`（`crates/codaContracts`）
 
+生活附件沿用 C4 生成的 `LifeUpload` 和 `LifeAsset`，由[生活宿主](../codaRuntime/src/life/assets.rs)校验。
+
 [生活助手](../../docs/lifeAssistantDesign.md)经生成的 `LifeCommand`、`LifeEntry`、`LifeResult` 和本机通道对接桌面及移动端。
 
 `src/clientRoutes.rs` 与 `generated.rs` 同步生成。它提供原生调用通道、产品登记和操作权限级别，实际设备及会话鉴权由运行时负责。生成入口见[共享契约](../../packages/contracts/readme.md)。

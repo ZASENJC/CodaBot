@@ -14,6 +14,8 @@
 
 ## 目录结构
 
+生活页的[收纳](./src/components/life/collect.ts)接收选定文件、剪贴板图片和系统拖放，使用本机的[原件和候选记录](../../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
+
 用户菜单的[生活页面](./src/components/life/lifePage.vue)在本机 Bot 主窗口打开，读写、提醒与导入导出经[共享宿主](../../../docs/lifeAssistantDesign.md)。
 
 `src/` 下的一级目录与入口文件：

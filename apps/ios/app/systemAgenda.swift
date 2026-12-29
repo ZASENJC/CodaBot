@@ -18,9 +18,10 @@ enum LifeNotifications {
     }
 
     // 等待上一轮完成后再取快照，避免较早的调度覆盖编辑或删除。
-    static func refresh(request: Bool = false, afterTurn: Bool = false) {
+    @discardableResult
+    static func refresh(request: Bool = false, afterTurn: Bool = false) -> Task<Void, Never> {
         let previous = current
-        current = Task {
+        let task = Task {
             await previous?.value
             let center = UNUserNotificationCenter.current()
             do {
@@ -58,6 +59,8 @@ enum LifeNotifications {
                 if request { presentIssue("记录已保存，系统通知安排失败。请在生活页面核对。") }
             }
         }
+        current = task
+        return task
     }
 
     private static func presentIssue(_ message: String) {
@@ -91,7 +94,7 @@ final class SystemAgenda: ListPage, EKEventEditViewDelegate {
             }
             let predicate = store.predicateForReminders(in: nil)
             let rows: [EKReminder] = await withCheckedContinuation { continuation in
-                _ = store.fetchReminders(matching: predicate) { continuation.resume(returning: $0 ?? []) }
+                _ = self.store.fetchReminders(matching: predicate) { continuation.resume(returning: $0 ?? []) }
             }
             return [false, true].map { completed in
                 let items = rows.filter { $0.isCompleted == completed }.map { reminder in

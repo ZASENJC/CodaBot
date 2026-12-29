@@ -254,6 +254,8 @@ fn sendProtocolEvent(app: &AppHandle, action: &str, detail: &Value) -> tauri::Re
     let eventName = match action {
         "login" => "coda:account-login",
         "install" => "coda:install-plugin",
+        #[cfg(feature = "product-bot")]
+        "life" => "coda:open-life",
         _ => return Ok(()),
     };
     if let Some(main) = app.get_webview_window("main") {
@@ -286,7 +288,15 @@ fn forwardFileDrop(window: &tauri::WebviewWindow, drop: &DragDropEvent) {
             serde_json::json!({ "phase": "over", "paths": [], "x": position.x * scale, "y": position.y * scale })
         }
         DragDropEvent::Drop { paths, position } => {
-            serde_json::json!({ "phase": "drop", "paths": names(paths), "x": position.x * scale, "y": position.y * scale })
+            let detail = serde_json::json!({ "phase": "drop", "paths": names(paths), "x": position.x * scale, "y": position.y * scale });
+            #[cfg(feature = "product-bot")]
+            let detail = if window.label() == "main" && paths.len() == 1
+                && let Some(ticket) = coda_runtime::routes::grantLifeDrop(&paths[0]) {
+                let mut drop = detail;
+                drop["lifeTicket"] = Value::String(ticket);
+                drop
+            } else { detail };
+            detail
         }
         DragDropEvent::Leave => {
             serde_json::json!({ "phase": "leave", "paths": [], "x": 0, "y": 0 })
@@ -360,10 +370,36 @@ pub fn protocol(app: &AppHandle, url: String) {
     }
 }
 
+#[cfg(feature = "product-bot")]
+fn openLife(app: &AppHandle) {
+    if !app.state::<Navigation>().remote() {
+        let _ = dispatchProtocol(app, "life", Value::Null);
+    }
+}
+
+#[cfg(feature = "product-bot")]
+pub fn registerLifeShortcut(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    app.plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
+    app.global_shortcut().on_shortcut("CommandOrControl+Shift+L", |app, _, event| {
+        if event.state() == ShortcutState::Pressed {
+            openLife(app);
+        }
+    })?;
+    Ok(())
+}
+
 fn tray(app: &AppHandle, open: &str, quit: &str) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
+    #[cfg(feature = "product-bot")]
+    let life = MenuItem::with_id(app, "life", "生活", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[
+        &open,
+        #[cfg(feature = "product-bot")]
+        &life,
+        &PredefinedMenuItem::separator(app)?, &quit,
+    ])?;
     let icon = tauri::image::Image::from_bytes(include_bytes!(
         "../../../../brand/logo/macos/trayIcon@2x.png"
     ))?;
@@ -379,6 +415,8 @@ fn tray(app: &AppHandle, open: &str, quit: &str) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => activate(app),
+            #[cfg(feature = "product-bot")]
+            "life" => openLife(app),
             "quit" => app.exit(0),
             _ => (),
         });

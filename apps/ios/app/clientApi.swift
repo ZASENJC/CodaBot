@@ -198,6 +198,18 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct LifeAsset: Codable {
+    var digest: String
+    var name: String
+    var mime: String
+    var size: Int
+}
+
+struct LifeUpload: Codable {
+    var name: String
+    var content: String
+}
+
 struct LifeEntry: Codable {
     var kind: String
     var title: String
@@ -218,6 +230,7 @@ struct LifeEntry: Codable {
     var alert: Int? = nil
     var done: Bool? = nil
     var group: String? = nil
+    var asset: LifeAsset? = nil
 }
 
 struct LifeCommand: Codable {
@@ -232,6 +245,8 @@ struct LifeCommand: Codable {
     var end: Int? = nil
     var offset: Int? = nil
     var limit: Int? = nil
+    var upload: LifeUpload? = nil
+    var origin: String? = nil
 }
 
 struct LifeResult: Codable {

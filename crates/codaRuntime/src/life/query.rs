@@ -31,6 +31,7 @@ fn matchesText(item: &LifeEntry, query: &str) -> bool {
             .chain(item.destination.iter())
             .chain(item.tags.iter())
             .chain(item.group.iter())
+            .chain(item.asset.iter().map(|file| &file.name))
             .chain(item.id.iter())
             .any(|s| s.to_lowercase().contains(query))
 }
