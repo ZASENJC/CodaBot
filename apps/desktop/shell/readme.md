@@ -52,6 +52,8 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 `scripts/packModule.ts`、`scripts/packWorkbench.ts`、`scripts/packHarness.ts` 与 `scripts/packScience.ts` 负责生成并签名平台无关的前端模块包（`workbench-<版本>.*`、`harness-<版本>.*` 与 `science-<版本>.*`）；`scripts/packHarnessAgent.ts` 负责 Harness 可选远端助手（`crates/codaHarness/agent`）：用 `[profile.agent]`（体积优先，未显式设置 `CARGO_TARGET_DIR` 时默认写入 `target/harnessAgent`，避免与 `selfBuild.ts` 并行的桌面构建争抢 Cargo 目录锁）为 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 各构建一个静态二进制（以 `rust-lld` 链接，不需要交叉 gcc），生成 `harnessAgent-<版本>-<架构>` 与 `kind: "harnessAgent"` 的签名声明 `harnessAgent-<版本>.sig.json`（覆盖版本、协议号与各架构的大小和 SHA-256，与应用更新共用同一把 Ed25519 密钥），由 `publishRelease.ts` 调用并与模块包一同上传；发布构建机须经 rustup 安装 Rust，脚本构建前会自动补装这两个 musl 目标（`rustup target add`，已装时为空操作）。
 
+[发布说明入口](./scripts/releaseNotes.ts)按产品和平台确定版本区间，通过 GitHub 获取[贡献者署名](../../../docs/rules/release.md#发布说明与贡献者)。[发布脚本](./scripts/publishRelease.ts)复用同版本已公开的完整说明。补写入口见[开发指南](../../../docs/development.md)。
+
 ## 安装约定
 
 - Linux 可写安装根缺少当前产品目录时，旧版便携包在程序目录的上一级查找 `data`，自更新布局在安装根查找。识别到本用户所有的 Coda 数据且没有其他产品共用迹象时原位沿用。旧目录只读时沿用 XDG 回退。共享归属不清时可通过 `CODA_DATA_DIR` 指定经核对的数据目录。

@@ -1,4 +1,4 @@
-// 发布说明：先按提交类型整理出功能与修复，再交给 DeepSeek 写成面向用户的英文与简体中文。
+// 发布说明：GitHub 署名单独汇总，DeepSeek 只接收按提交类型整理的功能与修复。
 // DeepSeek 失败时照常发布，正文退回提交标题并带 <!-- notes:pending --> 标记，同时在仓库唯一的
 // 提醒 issue 中留言；之后 `releaseNotes.ts retry` 只补写带该标记的发布。
 // 用法：bun apps/desktop/shell/scripts/releaseNotes.ts retry [标签...]
@@ -6,7 +6,7 @@
 import { readFileSync } from "@coda/file";
 import { join, resolve } from "node:path";
 import { desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
-import { currentRepo, gh, git, listReleases, projectDir, targetNames, targetsForProduct, type ReleaseInfo, type TargetName } from "./releaseShared";
+import { compareVersions, currentRepo, gh, git, listReleases, projectDir, targetNames, targetsForProduct, versionPattern, type ReleaseInfo, type TargetName } from "./releaseShared";
 
 const zhMarker = "<!-- lang:zh -->";
 export const pendingMarker = "<!-- notes:pending -->";
@@ -41,27 +41,113 @@ const stripEmoji = (text: string) => text.replace(/[\p{Extended_Pictographic}\u{
 type Sections = { features: string[]; fixes: string[] };
 
 // 上一版：所选平台中最早的上一次发布，单平台发布也不漏掉该平台没发过的改动。
-function previousRef(releases: ReleaseInfo[], tag: string, selected: TargetName[], commit: string, product: DesktopAppProduct) {
+function previousRef(repo: string, tag: string, selected: TargetName[], commit: string, product: DesktopAppProduct) {
+  const releases = listReleases(repo);
   const productTargets = targetsForProduct(product);
-  const tagMatches = (releaseTag: string) => product === "bot" ? /^v\d/.test(releaseTag) : releaseTag.startsWith(`${product}-v`);
-  const previous = selected
+  // 补写历史版本时跳过后续发布，不能拿更新的标签作为起点。
+  const prefix = product === "bot" ? "v" : `${product}-v`;
+  const version = tag.slice(prefix.length);
+  const tagMatches = (releaseTag: string) => {
+    const candidate = releaseTag.slice(prefix.length);
+    return releaseTag.startsWith(prefix) && versionPattern.test(candidate) && compareVersions(candidate, version) < 0;
+  };
+  // 主产品分批发布时追加的平台沿用首份说明，补写也要使用相同的三端范围。
+  const platforms = product === "bot" ? targetNames : selected;
+  const previous = platforms
     .map(name => releases.find(r => !r.draft && r.tag !== tag && tagMatches(r.tag) && r.assets.some(productTargets[name].isInstaller)))
     .filter((r): r is ReleaseInfo => Boolean(r))
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
   if (previous) {
-    try {
-      return git("rev-list", "-n", "1", previous.tag);
-    } catch {
-      // 标签不在本地历史中，改用版本推进提交。
-    }
+    if (git("tag", "--list", previous.tag)) return git("rev-list", "-n", "1", previous.tag);
+    // 发布机有完整历史但不一定拉取了上次发布的标签。
+    const sha = gh(["api", `repos/${repo}/commits/${previous.tag}`, "-q", ".sha"]);
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("无法确认上版提交");
+    return sha;
   }
-  return git("log", `${commit}^`, "--grep=^chore.*推进版本至", "-n", "1", "--format=%H");
+  // 无可用发布记录时只回退到更早版本，避开本次升版后的修复提交。
+  const bumps = git("log", commit, "--grep=^chore.*推进版本至", "--format=%H %s");
+  for (const line of bumps.split("\n")) {
+    const match = /^([0-9a-f]{40}) .*推进版本至\s+v?(\S+)/.exec(line);
+    if (match && versionPattern.test(match[2]) && compareVersions(match[2], version) < 0) return match[1];
+  }
+  return "";
 }
 
-function collectSections(range: string): Sections {
-  const subjects = git("log", "--no-merges", "--reverse", "--format=%s", range).split("\n").map(stripEmoji).filter(Boolean);
+type Commit = { sha: string; subject: string };
+type Authors = {
+  nodes: { user: { login: string } | null }[];
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+};
+
+// 按本地发布区间的完整 SHA 批量取 GitHub 署名，包含共同作者。发布账号可能与仓库所有者不同。
+function commitAuthors(repo: string, commits: Commit[]) {
+  const [owner, name] = repo.split("/");
+  const contributors = new Map<string, { login: string; commits: number; scopes: Set<string> }>();
+  const unlinked = new Set<string>();
+  const batchSize = 40;
+  for (let offset = 0; offset < commits.length; offset += batchSize) {
+    const batch = commits.slice(offset, offset + batchSize);
+    const seen = batch.map(() => new Set<string>());
+    let pages = batch.map((commit, index) => ({ commit, index, cursor: "" }));
+    while (pages.length) {
+      const fields = pages.map(({ commit, index, cursor }) =>
+        `c${index}:object(oid:"${commit.sha}") { ... on Commit {
+          authors(first:100, after:${JSON.stringify(cursor || null)}) { nodes { user { login } } pageInfo { hasNextPage endCursor } }
+        } }`
+      );
+      const query = `query($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { ${fields.join("\n")} } }`;
+      const result: Record<string, { authors: Authors }> = JSON.parse(gh([
+        "api", "graphql", "-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `query=${query}`, "-q", ".data.repository",
+      ]));
+      const next: typeof pages = [];
+      for (const { commit, index, cursor } of pages) {
+        const { nodes, pageInfo } = result[`c${index}`].authors;
+        if (!nodes.length) throw new Error("GitHub 未返回提交作者");
+        for (const actor of nodes) {
+          const login = actor.user?.login;
+          if (!login) {
+            unlinked.add(commit.sha);
+            continue;
+          }
+          const key = login.toLowerCase();
+          if (key === owner.toLowerCase() || key.endsWith("[bot]") || seen[index].has(key)) continue;
+          seen[index].add(key);
+          const entry = contributors.get(key) ?? { login, commits: 0, scopes: new Set<string>() };
+          entry.commits++;
+          const scope = /^(?:feat|fix|perf|refactor)\(([a-z][a-z0-9-]*)\)!?:/i.exec(commit.subject)?.[1];
+          if (scope) entry.scopes.add(scope);
+          contributors.set(key, entry);
+        }
+        if (pageInfo.hasNextPage) {
+          if (!pageInfo.endCursor || pageInfo.endCursor === cursor) throw new Error("GitHub 作者分页异常");
+          next.push({ commit, index, cursor: pageInfo.endCursor });
+        }
+      }
+      pages = next;
+    }
+  }
+
+  const en: string[] = [], zh: string[] = [];
+  for (const { login, commits, scopes } of contributors.values()) {
+    const areas = [...scopes].map(scope => `\`${scope}\``);
+    en.push(`- Thanks to @${login} for ${commits} ${commits === 1 ? "commit" : "commits"}${areas.length ? ` in ${areas.join(", ")}` : ""}.`);
+    zh.push(`- 感谢 @${login} 贡献的 ${commits} 个提交${areas.length ? `，涉及 ${areas.join("、")}` : ""}。`);
+  }
+  if (unlinked.size) {
+    const refs = [...unlinked].map(sha => sha.slice(0, 9)).join(", ");
+    en.push(`- Thanks also to the authors without linked GitHub accounts on commits ${refs}.`);
+    zh.push(`- 也感谢以下提交中尚未关联 GitHub 账号的作者：${refs}。`);
+  }
+  return {
+    en: en.length ? ["### Contributors", "", ...en].join("\n") : "",
+    zh: zh.length ? ["### 贡献者", "", ...zh].join("\n") : "",
+  };
+}
+
+function collectSections(commits: Commit[]): Sections {
   const features: string[] = [], fixes: string[] = [], fallbacks: string[] = [];
-  for (const raw of subjects) {
+  for (const { subject: raw } of commits) {
+    if (!raw) continue;
     const bump = /^chore(?:\([^)]*\))?:\s*推进版本至\s+\S+(?:\s*并(.+))?$/i.exec(raw);
     if (bump) {
       if (bump[1]) fallbacks.push(bump[1].trim());
@@ -79,11 +165,12 @@ function collectSections(range: string): Sections {
   return { features, fixes };
 }
 
-function render(version: string, sections: Sections, notice?: string, footer?: string) {
+function render(version: string, sections: Sections, notice?: string, credits?: string, footer?: string) {
   const lines = [`## ${version}`];
   if (notice) lines.push("", notice);
   if (sections.features.length) lines.push("", "### Features", ...sections.features.map(item => `- ${item}`));
   if (sections.fixes.length) lines.push("", "### Bug Fixes", ...sections.fixes.map(item => `- ${item}`));
+  if (credits) lines.push("", credits);
   if (footer) lines.push("", footer);
   return lines.join("\n");
 }
@@ -155,47 +242,80 @@ function embeddedKernel(product: DesktopAppProduct) {
 
 export type ReleaseNotes = { body: string; bodyWithoutNotice: string; complete: boolean; reason?: string };
 
-// 生成说明，不抛出 DeepSeek 的错误：说明写不成也不阻塞发布。
+// 署名与正文独立生成，任一失败都保留已完成的内容并标记待补。
 export async function writeNotes(options: {
-  repo: string; version: string; commit: string; selected: TargetName[]; buildMarker: string; manualReinstallNotice?: boolean; product?: DesktopAppProduct; tag?: string;
+  repo: string; version: string; commit: string; selected: TargetName[]; buildMarker: string;
+  manualReinstallNotice?: boolean; product?: DesktopAppProduct; tag?: string; publishedBody?: string;
 }): Promise<ReleaseNotes> {
   const product = options.product ?? "bot";
   const tag = options.tag ?? (product === "bot" ? `v${options.version}` : `${product}-v${options.version}`);
-  const from = previousRef(listReleases(options.repo), tag, options.selected, options.commit, product);
-  const sections = collectSections(from ? `${from}..${options.commit}` : options.commit);
+  let commits: Commit[] = [];
+  let credits = { en: "", zh: "" };
+  let reason: string | undefined;
+  try {
+    const from = previousRef(options.repo, tag, options.selected, options.commit, product);
+    const range = from ? `${from}..${options.commit}` : options.commit;
+    commits = git("log", "--reverse", "--format=%H%x09%P%x09%s", range)
+      .split("\n").filter(Boolean).map(line => {
+        const [sha, parents, ...subject] = line.split("\t");
+        // 合并提交参与署名，功能与修复说明仍取分支原始提交。
+        return { sha, subject: parents.includes(" ") ? "" : stripEmoji(subject.join(" ")) };
+      });
+    credits = commitAuthors(options.repo, commits);
+  } catch {
+    reason = "本版提交范围或 GitHub 署名查询未完成，需补写发布说明";
+    console.warn(reason);
+  }
+  const sections = collectSections(commits);
   const kernel = embeddedKernel(product);
-  const fallbackKernel = kernel && `${kernel.zh}\n\n${kernel.en}`;
   const enNotice = options.manualReinstallNotice ? manualReinstallEn : undefined;
   const zhNotice = options.manualReinstallNotice ? manualReinstallZh : undefined;
-  const fallbackNotice = options.manualReinstallNotice ? `${manualReinstallZh}\n\n${manualReinstallEn}` : undefined;
-  const baseMarkers = [options.buildMarker].filter(Boolean);
-  const markers = [...baseMarkers, ...(options.manualReinstallNotice ? [manualReinstallMarker] : [])];
-  if (!sections.features.length && !sections.fixes.length) {
-    return {
-      body: `${render(options.version, sections, fallbackNotice, fallbackKernel)}\n\n${markers.join("\n")}\n`,
-      bodyWithoutNotice: `${render(options.version, sections, undefined, fallbackKernel)}\n\n${baseMarkers.join("\n")}\n`,
-      complete: true,
-    };
-  }
-  const result = await translate(sections, desktopProductProfiles[product].name);
+  const result = sections.features.length || sections.fixes.length
+    ? await translate(sections, desktopProductProfiles[product].name).catch(() => "无法读取翻译配置或响应")
+    : { en: sections, zh: sections };
   if (typeof result === "string") {
     console.warn(`DeepSeek 未写出发布说明：${result}`);
-    return {
-      body: `${render(options.version, sections, fallbackNotice, fallbackKernel)}\n\n${[...markers, pendingMarker].join("\n")}\n`,
-      bodyWithoutNotice: `${render(options.version, sections, undefined, fallbackKernel)}\n\n${[...baseMarkers, pendingMarker].join("\n")}\n`,
-      complete: false,
-      reason: result,
-    };
+    reason = [reason, result].filter(Boolean).join("\n");
   }
-  const body = [render(options.version, result.en, enNotice, kernel?.en), "", zhMarker, "", render(options.version, result.zh, zhNotice, kernel?.zh), "", ...markers, ""].join("\n");
-  const bodyWithoutNotice = [render(options.version, result.en, undefined, kernel?.en), "", zhMarker, "", render(options.version, result.zh, undefined, kernel?.zh), "", ...baseMarkers, ""].join("\n");
-  return { body, bodyWithoutNotice, complete: true };
+  if (reason && options.publishedBody) {
+    // 分批发布的旧说明可能已有人手工补全。只补本次必需的重装提示与待补标记。
+    let body = options.publishedBody;
+    if (options.manualReinstallNotice && !body.includes(manualReinstallMarker)) {
+      body = [manualReinstallEn, manualReinstallZh, body, manualReinstallMarker].join("\n\n");
+    }
+    if (!body.includes(pendingMarker)) body += `\n\n${pendingMarker}`;
+    return { body: `${body}\n`, bodyWithoutNotice: options.publishedBody, complete: false, reason };
+  }
+  const baseMarkers = [options.buildMarker].filter(Boolean);
+  const markers = [...baseMarkers, ...(options.manualReinstallNotice ? [manualReinstallMarker] : [])];
+  if (reason) {
+    baseMarkers.push(pendingMarker);
+    markers.push(pendingMarker);
+  }
+  const compose = (withNotice: boolean) => {
+    const en = withNotice ? enNotice : undefined;
+    const zh = withNotice ? zhNotice : undefined;
+    const footer = withNotice ? markers : baseMarkers;
+    if (typeof result !== "string") {
+      return [
+        render(options.version, result.en, en, credits.en, kernel?.en),
+        "", zhMarker, "",
+        render(options.version, result.zh, zh, credits.zh, kernel?.zh),
+        "", ...footer, "",
+      ].join("\n");
+    }
+    const notice = zh && en ? `${zh}\n\n${en}` : undefined;
+    const fallbackKernel = kernel && `${kernel.zh}\n\n${kernel.en}`;
+    const thanks = [credits.zh, credits.en].filter(Boolean).join("\n\n");
+    return `${render(options.version, sections, notice, thanks, fallbackKernel)}\n\n${footer.join("\n")}\n`;
+  };
+  return { body: compose(true), bodyWithoutNotice: compose(false), complete: !reason, reason };
 }
 
 // 同一个打开的 issue 收集所有失败记录，不为每次发布新开。
 export function reportMissingNotes(repo: string, tag: string, reason: string) {
   const message = [
-    `${tag} 已发布，但 DeepSeek 没有写出中英文说明，正文暂为提交标题。`,
+    `${tag} 已发布，发布说明仍有内容待补。`,
     `原因：${reason}`,
     "`insufficient_balance` 表示 DeepSeek 余额不足；未配置时在发布机上设置 `DEEPSEEK_API_KEY` 或 `CODA_DEEPSEEK_API_KEY_FILE`。",
     "恢复后在发布机上运行 `bun apps/desktop/shell/scripts/releaseNotes.ts retry`，只改带 `<!-- notes:pending -->` 标记的发布。",
@@ -211,7 +331,7 @@ export function reportMissingNotes(repo: string, tag: string, reason: string) {
   }
 }
 
-// 补写：只处理带待补标记的发布，DeepSeek 一失败就停，等下次手动运行 retry 再补。
+// 补写只处理待补版本，未完整生成时保留原文。
 async function retry(tags: string[]) {
   const repo = currentRepo();
   const releases = listReleases(repo);
