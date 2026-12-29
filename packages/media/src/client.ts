@@ -1,4 +1,4 @@
-import type { CloudMediaGenerationRequest, GeneratedMedia, MediaGenerationRequest, MediaType, MusicGenerationRequest, MusicTaskPayload } from "./types";
+import type { GeneratedMedia, MediaGenerationRequest, MediaType, MusicGenerationRequest, MusicTaskPayload } from "./types";
 
 export type MediaTaskResult = { code: number; data: GeneratedMedia[] | null; message: string };
 export type MusicTaskResult = { code: number; data: MusicTaskPayload | null; message: string };
@@ -267,53 +267,6 @@ export function createWorkspaceMusicTransport(fetchRequest: typeof fetch = fetch
     async recover(directory, taskId, signal) {
       return readResult<{ taskId: string }>(await fetchRequest("/api/ai/media/tasks/recover", {
         method: "POST", headers, body: JSON.stringify({ directory, taskId }), signal,
-      }));
-    },
-  };
-}
-
-export function createCloudMusicTransport(fetchRequest: typeof fetch = fetch): MusicTaskTransport {
-  const headers = { "Content-Type": "application/json" };
-  return {
-    async submit(projectId, request, signal) {
-      return readResult<{ taskId: string }>(await fetchRequest("/api/cloud/tasks/generate", {
-        method: "POST", headers, body: JSON.stringify({ projectId, requestId: request.requestId, mediaType: "audio", modelId: request.input.modelId, input: request.input, kind: "music" }), signal,
-      }));
-    },
-    async status(projectId, taskId, signal) {
-      const items = await readResult<{ taskId: string; state?: string; result?: MusicTaskResult }[]>(await fetchRequest("/api/cloud/tasks/status", {
-        method: "POST", headers, body: JSON.stringify({ projectId, requestIds: [taskId] }), signal,
-      }));
-      const item = items.find(value => value.taskId === taskId);
-      if (!item) throw new Error("音乐任务响应不完整");
-      return item;
-    },
-    async recover(projectId, taskId, signal) {
-      return readResult<{ taskId: string }>(await fetchRequest("/api/cloud/tasks/recover", {
-        method: "POST", headers, body: JSON.stringify({ projectId, requestId: taskId }), signal,
-      }));
-    },
-  };
-}
-
-export function createCloudMediaTransport(fetchRequest: typeof fetch = fetch): MediaTaskTransport<CloudMediaGenerationRequest> {
-  const headers = { "Content-Type": "application/json" };
-  return {
-    async submit(projectId, requestId, mediaType, request, signal) {
-      if ("kind" in request && request.kind === "music") throw new Error("音乐请求须使用音乐客户端");
-      const { modelId, ...input } = request;
-      return readResult<{ taskId: string }>(await fetchRequest("/api/cloud/tasks/generate", {
-        method: "POST", headers, body: JSON.stringify({ projectId, requestId, mediaType, modelId, input }), signal,
-      }));
-    },
-    async status(projectId, requestIds, signal) {
-      return readResult<{ taskId: string; result?: MediaTaskResult }[]>(await fetchRequest("/api/cloud/tasks/status", {
-        method: "POST", headers, body: JSON.stringify({ projectId, requestIds }), signal,
-      }));
-    },
-    async cancel(projectId, requestIds, signal) {
-      await readResult(await fetchRequest("/api/cloud/tasks/cancel", {
-        method: "POST", headers, body: JSON.stringify({ projectId, requestIds }), signal,
       }));
     },
   };

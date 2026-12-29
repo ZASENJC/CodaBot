@@ -21,7 +21,7 @@ Coda 是一个产品系列，以 **Coda Bot** 为主体，连接系列内的所�
 
 表中的平台指模块安装与执行位置。[原生 iOS](./iosNativeDesign.md) 有独立的 UIKit 操作页，可连接电脑使用 Work 协作空间、Harness、Science 和 News。
 
-接力中继、线上 Web 后端、官网、统计、反馈与资讯聚合等服务端（`apps/relay`、`apps/lite`、`apps/site`、`apps/telemetry`、`apps/feedback`、`apps/news`）服务整个系列，不属于任何一个产品。`AGENTS.md` 按部署单元划分，本文按客户端产品划分，两者互不替代。
+接力中继、浏览器接力服务、官网、统计、反馈与资讯聚合等服务端（`apps/relay`、`apps/site`、`apps/telemetry`、`apps/feedback`、`apps/news`）服务整个系列，不属于任何一个产品。`AGENTS.md` 按部署单元划分，本文按客户端产品划分，两者互不替代。
 
 ## 2. 总体结构
 
@@ -74,7 +74,7 @@ flowchart TB
 1. **后端常驻、前端下载。** 模块的后端能力一律链接进 Coda Bot 宿主并常驻，Coda 与对外 MCP 同样在用，不随模块删除。可下载、可删除的只有前端签名包。没有外部模块进程（D11）。
 2. **一级入口。** 一级入口由 Coda 加上已安装且启用的模块组成，顺序固定为 Coda → Work → Harness → Science → News（`packages/contracts/src/productModules.ts` 的 `productModuleOrder` 为 `["work", "harness", "science", "news"]`）。模块不可用时，它的入口和路由都不出现，路由守卫回到 `/coda`。各端的入口：
    - 原生 iOS 启动显示 Coda 和模块收纳入口，按需固定其余模块，Coda 可在手机上独立运行，四个模块经接力使用电脑已安装启用的能力，Work 仅开放协作空间。见[原生 iOS 设计](./iosNativeDesign.md)。
-   - 线上 Web 只留 Coda（Coda Cloud 与跨端接力入口）；Work、Harness、Science 与 News 均不进线上 Web（D7、D10，见 7.7）。
+   - 线上 Web 只留浏览器接力入口；Work、Harness、Science 与 News 均不进线上 Web（D7、D10，见 7.7）。
    - 接力页面按桌面的 `hostCapabilities` 决定。
 3. **关闭与删除。** 统一沿用 Work 已实现的做法（见 [`packages/workbench/readme.md`](../packages/workbench/readme.md)“签名包、下载与删除”“开关与现状”）：
    - **关闭**只管界面：隐藏入口，已下载的部分仍可被 Coda 在后台使用。关闭前，按该模块的离开守卫保存并释放占用。
@@ -101,7 +101,7 @@ flowchart TB
 2. 产品后端拆成可单独链接的 Rust crate（目录命名按 `AGENTS.md`，如 `crates/codaWork`、`crates/codaHarness`、`crates/codaScience`），这是独立 App 只链接本产品后端的前提。
 3. 例外仅限两类：宿主无关的纯策略 TS（`packages/bot` 的提示词与 `reviewToolCall()`，构建期经 `oxc` 内嵌）与**用户自定义/第三方 v2 工具插件**（`.tool.js`）在 `codaPluginHost` 的 QuickJS 中运行；界面仍是 Vue。
 4. 客户端与独立 App 运行时不打包 Bun，客户端编译、构建与打包发布工具链同步按 R1–R5 去 Bun 化。
-5. 云端服务端与边缘 Worker（`apps/lite`、`apps/relay`、`apps/site`、`apps/workspace` 等）暂不纳入本条（D15），继续使用 Bun/TS。
+5. 云端服务端与边缘 Worker（`apps/relay`、`apps/site`、`apps/workspace` 等）暂不纳入本条（D15），继续使用 Bun/TS。
 
 ## 4. 各产品的现状与目标
 
@@ -140,7 +140,6 @@ flowchart TB
   - **Rust 侧适配**：`crates/codaKernel` 是适配层，保留会话 codec 与宿主接口（`ModelGateway` 预检、`ToolHost` 审查与执行、`abort` 语义），模型循环由 codacli 的 `Engine` 执行。codacli 的嵌入接口允许宿主替换模型传输、工具宿主回调与会话存储，在 Windows x64、macOS arm64、Linux x64 上编译运行；在 Coda Bot 内不依赖 DPAPI，凭据统一由 `codaCore` 存入系统钥匙串。
 - **现状**：
   - Tauri 桌面统一使用 codacli，开发者设置显示内核状态并支持批量转换。旧会话在首次续写前校验并转换为 Coda v2，无法无损转换时只读。原生 iOS 本机通过 `Platform::Phone` 运行对话，支持[单聊内置工具](./iosLocalToolsDesign.md)、本机群聊、角色记忆、单聊自动提取与可信设备接力。
-  - `@earendil-works/pi-*` 只剩线上 Lite 的 `apps/lite/server/src/utils/cloud/piAi.ts` 引用。
 
 ### 4.3 Coda for Work
 
@@ -198,7 +197,7 @@ flowchart TB
 | Coda News | `packages/news`（前端包）、`crates/codaNews`（本机引擎）、`apps/news`（CF Worker 公开只读聚合） | 宿主侧常驻接入：`lib/news*.ts`、`components/news/newsDrawerHost.vue`、`components/bot/newsMark.vue`、`crates/codaRuntime/src/routes/news/`（17 条 `/api/news/*` 与只读 `agentPulse`）、`packages/contracts/src/news.ts` |
 | codacli 内核 | [Waitforw1nd/codacli](https://github.com/Waitforw1nd/codacli) | 本仓库的接入面：`packages/agentKernel`、`@coda/contracts` 的 `kernelEvent` 与 `sessionFile`、`crates/codaKernel`（codacli `Engine` 嵌入适配层）、`crates/codaRuntime/src/history/legacy.rs`（旧 pi 格式转换） |
 | 系列共用基础 | `packages/{contracts,docEditors,serverKit,file,providers,media,music,musicServer,asr,ffmpeg,modelIcons,i18n,identity,tokens}` | 契约、通用文档编辑器共享包（仅桌面）、文件、模型与媒体协议、通用身份与 OIDC、多语言与设计 Token |
-| 系列共用服务端 | `apps/{lite,relay,site,telemetry,feedback,news}` | 不属于任何单一产品（`apps/news` 为公开只读科技/AI 聚合服务） |
+| 系列共用服务端 | `apps/{relay,site,telemetry,feedback,news}` | 不属于任何单一产品（`apps/news` 为公开只读科技/AI 聚合服务） |
 
 新增代码先按上表判断归属。跨产品共用的放进“系列共用基础”或宿主，不放进某个模块包。内核能力在 codacli 仓库实现，本仓库只写适配，不在两处各写一份。新增后端按 3.3 优先写在 Rust。
 
@@ -223,7 +222,7 @@ flowchart TB
 | M1 | 产品模块注册表、一级入口、去掉首次分屏、设置「模块」页、旧标识改名 | M0 | 已完成（7.1） |
 | M2 | Harness 前端拆包与签名包；移除 DSH 兼容 | M1 | 已完成（7.2） |
 | M3 | codacli 融合接入 | 本仓库 pi 收口与 codacli 嵌入接口、跨平台完成 | 已完成（7.3） |
-| M4 | 默认启用 codacli，移除 pi | M3 对比通过并经用户同意 | 已完成：桌面与前端不再依赖 `@earendil-works/pi-*`（线上 Lite 的 `piAi.ts` 除外，7.4） |
+| M4 | 默认启用 codacli，移除 pi | M3 对比通过并经用户同意 | 已完成：桌面与前端不再依赖 `@earendil-works/pi-*` |
 | M5 | Harness CLI 形态的统一分发与 npm 包 | — | 已停止（`XK-Q7`，7.5） |
 | M6 | 独立 App：构建档、产品后端拆 crate、跨 App 工程占用、按 App 的更新 | M1；该产品后端不经 Bun 运行；首个独立 App 发布前经用户同意 | 共用底座已完成；Coda for Work 与 Coda Harness 独立 App 待分别立项，发布验收待用户同意（7.6） |
 | M7 | Work 退出线上 Web | M2 | 已完成（7.7） |
@@ -298,7 +297,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### 7.7 M7：Work 退出线上 Web（已完成）
 
-线上 Web（`--mode web`）只保留 Coda Cloud 轻量会话与跨端接力入口：不打包工作台（`VITE_CODA_WORKBENCH=disabled`、`productModules.work.webBundled = false`，画布快捷键下沉至 `@coda/contracts/canvasShortcuts`），`/work`、`/workbench`、`/workspace`（含 `/home`、`/canvas` 重定向）等非 `/coda` 路由统一守卫回 `/coda`；`apps/lite/server` 只保留 Coda Cloud、接力入口、登录设置与桌面仍在调用的音乐伙伴 / B 站提取接口（见 [`cloudRuntime.md`](./cloudRuntime.md)）。用户在浏览器选的工程仍在本地文件夹，可改用桌面版打开。
+线上 Web（`--mode web`）只提供浏览器接力。工作台与其他模块由连接的电脑提供，入口服务见[浏览器接力](./cloudRuntime.md)。
 
 ### 7.8 S0：Coda for Science 立项摘要
 
@@ -357,7 +356,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | D12 | Coda CLI 的去向 | 并入 Harness，作为 Harness 的 CLI 形态（2026-12-26 起停止发布，`XK-Q7`）；内核名保留 codacli；`cli` 不再是产品 ID | 第 1 节、4.2、第 6 节、7.5 |
 | D13 | 实现语言 | 客户端的后端与内核尽量用原生 Rust | 3.3 |
 | D14 | Coda for Science 的代码位置 | 放本仓库，共用 Rust 核心、统一版本与发布链路 | 4.5、第 5 节 |
-| D15 | 服务端是否纳入 Rust 优先 | 暂不纳入，先不处理；`apps/lite`、`apps/relay` 等服务端继续用 Bun/TS | 3.3 |
+| D15 | 服务端是否纳入 Rust 优先 | 暂不纳入，先不处理；`apps/relay` 等服务端继续用 Bun/TS | 3.3 |
 
 2026-12-26 起 Harness 与 Science 移除内置内核，取舍见[外部内核设计第 9 节](./externalKernelDesign.md#9-已确认的取舍)。
 

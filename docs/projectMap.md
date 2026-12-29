@@ -37,13 +37,13 @@ flowchart TB
     media["远控管理器与媒体进程"]
   end
   subgraph cloud["线上服务"]
-    lite["Lite Web 后端"]
+    browserRelay["浏览器接力登录服务"]
     relay["接力中继"]
     model["在线模型网关"]
     sync["协作空间 / News"]
   end
   ui -->|桌面| desktop
-  ui -->|线上 Web| lite
+  ui -->|线上 Web| browserRelay
   ui -->|跨端接力| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
@@ -64,7 +64,8 @@ flowchart TB
   domains -->|按产品同步| sync
   domains -->|"Harness 远程，经 SSH"| vps["远程 VPS：终端、文件与 Git"]
   kernel -->|在线请求| model
-  lite --> model
+  browserRelay -->|选机| relay
+  relay -->|浏览器票据续签| browserRelay
 ```
 
 ## 从页面到执行设备
@@ -79,7 +80,7 @@ flowchart TB
 | iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
 | Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |
 | 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../apps/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
-| 线上 Web | Lite 提供页面和云端接口，云端请求没有桌面本机工程目录 | [Lite](../apps/lite/readme.md)、[云端说明](./cloudRuntime.md) |
+| 浏览器接力 | 登录服务提供接力页面和票据，中继转发给电脑 | [入口](../apps/relay/browser/readme.md)、[接力说明](./cloudRuntime.md) |
 
 桌面程序从 [main.rs](../apps/desktop/shell/src/main.rs) 进入。编译插件、文档处理、MCP stdio、远控媒体等工作模式可在这里分流。看到进程却找不到窗口时，先确认它运行的是哪种模式。
 

@@ -82,7 +82,7 @@ flowchart TB
   - `Workbench::Missing`（未下载或已删除 Work 模块）：不加载 Work 文件面板与编辑器子入口；宿主自带的只读 `viewer`（聊天附件、Agent 产物预览）与后端能力（`files.read`、`/api/ai/generate`、文档只读工具、Science / Harness 文档能力）照常可用。
   - `Workbench::Background`（已下载 Work 但关闭界面开关）：隐藏 `/work`、`/workbench`、`/workspace` 入口；后台文档读写、协作空间导出与 MCP 工具照常可用。
   - `Workbench::Enabled`：Work 文件面板、画布 `fileNode`、协作空间附件预览与导入导出、全仓内联预览与编辑完整开放。
-- **与线上 Web（`apps/lite` / `--mode web`）隔离**：沿用 `AGENTS.md` M7 红线，线上 Web 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
+- **与线上 Web（`apps/relay/browser` / `--mode web`）隔离**：沿用 `AGENTS.md` M7 红线，线上 Web 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
 
 ### 2.2 Cargo feature 与构建档
 

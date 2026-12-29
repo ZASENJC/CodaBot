@@ -6,7 +6,7 @@
       <span class="dialogSubtitle">打开我的电脑上的项目</span>
     </template>
     <div class="relayHeaderBar">
-      <span class="relayHint">仅可使用当前登录账号有权限的站点模型</span>
+      <span class="relayHint">选择已登录同一账号的电脑</span>
       <actionButton iconOnly size="medium" compactTouch :loading="loading" :disabled="!!switching" aria-label="刷新电脑列表" title="刷新电脑列表" @click="refresh">
         <icon-refresh :size="16" aria-hidden="true" />
       </actionButton>
@@ -120,7 +120,7 @@ function stateText(device: Device) {
 async function refresh() {
   loading.value = true;
   error.value = "";
-  try { devices.value = (await axios.get<{ data: Device[] }>("/api/cloud/relay/devices")).data.data; }
+  try { devices.value = (await axios.get<{ data: Device[] }>("/api/relay/devices")).data.data; }
   catch (cause) { error.value = message(cause, "无法读取电脑列表，请重试"); }
   finally { loading.value = false; }
 }
@@ -145,7 +145,7 @@ onBeforeUnmount(stopPolling);
 function openDevice(deviceId: string) {
   const target = isWeb || appMode.value === "bot" ? "coda" : "home";
   saveMode(appMode.value);
-  window.location.href = `/api/cloud/relay/open?${new URLSearchParams({ deviceId, target })}`;
+  window.location.href = `/api/relay/open?${new URLSearchParams({ deviceId, target })}`;
 }
 
 function openRemoteDesktop(device: Device) {
@@ -172,7 +172,7 @@ async function toggle(device: Device, enabled: boolean) {
   switching.value = device.id;
   error.value = "";
   try {
-    const updated = (await axios.post<{ data: Device }>("/api/cloud/relay/toggle", { deviceId: device.id, enabled })).data.data;
+    const updated = (await axios.post<{ data: Device }>("/api/relay/toggle", { deviceId: device.id, enabled })).data.data;
     devices.value = devices.value.map(item => item.id === updated.id ? updated : item);
     if (enabled && updated.enabled) openDevice(updated.id);
   } catch (cause) { error.value = message(cause, enabled ? "打开接力失败，请重试" : "关闭接力失败，请重试"); }

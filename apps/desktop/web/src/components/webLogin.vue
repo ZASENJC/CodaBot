@@ -5,7 +5,7 @@
       <span :id="titleId" :class="titleClass">登录后继续</span>
     </template>
     <div class="loginContent">
-      <p class="loginHint">登录 Coda Bot 账号后即可发起创作请求。</p>
+      <p class="loginHint">登录与电脑相同的 Coda Bot 账号以使用接力。</p>
       <inlineAlert v-if="sessionBusy" type="info" title="账号正在其他标签页操作，完成后再试" />
       <inlineAlert v-if="error" type="error" :title="error" closable @close="dismissError" />
     </div>

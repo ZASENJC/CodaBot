@@ -51,7 +51,7 @@ bun install
 
 安装 Rust 工具链与平台依赖。Windows x64 需要 MSVC C++ 工具与 WebView2；macOS arm64 需要 Xcode 工具；Linux x64 需要 GTK 与 WebKitGTK 4.1。账号服务与发布包的 Origin 配置见[开发指南](./docs/development.md)。
 
-线上 Web 工作台单独使用 `bun run dev:webWorkbench` 与 `bun run dev:liteServer`。更新服务按需使用 `bun run dev:updateServer`。
+浏览器接力入口单独使用 `bun run dev:webWorkbench` 与 `bun run dev:relayBrowser`。更新服务按需使用 `bun run dev:updateServer`。
 
 ## 定位代码与开发扩展
 

@@ -160,8 +160,7 @@ export function createMusicCatalog(partner: Partner) {
     const setting = settings.public.sifeng;
     const enabled = setting === true || (typeof setting === "object" && setting !== null && "enabled" in setting && setting.enabled === true);
     const sifeng = process.env.CODA_SIFENG_ENABLED === "1" && (setting === undefined ? true : enabled);
-    const cover = music.some(a => a.operations.includes("generate") && !a.instrumentalOnly && music.some(b => b.operations.includes("cover") && b.modelFamily === a.modelFamily && !b.instrumentalOnly && !b.customOnly && b.sources.upload));
-    return { models, config: { sifeng, neteaseLyrics: sifeng && Boolean(process.env.CODA_NETEASE_API_BASE?.trim()), bilibiliAudio: process.env.CODA_BILIBILI_ENABLED === "1" && sifeng && sourceUpload && cover, sourceUpload, workSources } };
+    return { models, config: { sifeng, neteaseLyrics: sifeng && Boolean(process.env.CODA_NETEASE_API_BASE?.trim()), bilibiliAudio: false, sourceUpload, workSources } };
   }
   return {
     read, project,

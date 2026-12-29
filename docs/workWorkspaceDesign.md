@@ -23,7 +23,7 @@ Coda for Work 原有形态聚焦单人本机创意画布工程（`.coda.json`）
 | `W-D1` | 部署形态 | MVP 同时支持 **离线本地模式** 与 **用户自定义 Cloudflare Worker 在线协作模式**；不建设官方托管团队云，保持数据主权归用户所有 | §3 |
 | `W-D2` | 账号、租户与匿名策略 | 在线协作**不限定同租户**；面向外部用户的公开只读文档与调研填表支持**匿名访问并收集提交者 IP 地址**（仅采信 Cloudflare 可信头 `CF-Connecting-IP`） | §2.2、§6.5、§8 |
 | `W-D3` | 协同与冲突机制 | MVP 采用**版本锁异步协同**（写请求强制 `expectedRevision` 乐观锁 CAS + 冲突 `409` 对比合并，叠加编辑态短 TTL 软锁提示）；预留 `syncMode` 字段供 W3 按需平滑扩展实时协同 | §5.2 |
-| `W-D4` | 桌面与 Web 边界 | 一期 Team 内部协作（文档编辑、TODO、知识库审核、调研设计与分析）**仅支持桌面端**（Coda for Work 模块与独立 App），严守 M7（线上 Web `apps/lite` 不回归工作台）；公网 Web 仅由用户自建 Worker 提供极简只读文档页与匿名调研填表页 | §2.2、§3.4 |
+| `W-D4` | 桌面与 Web 边界 | 一期 Team 内部协作（文档编辑、TODO、知识库审核、调研设计与分析）**仅支持桌面端**（Coda for Work 模块与独立 App），严守 M7（线上 Web `apps/relay/browser` 不回归工作台）；公网 Web 仅由用户自建 Worker 提供极简只读文档页与匿名调研填表页 | §2.2、§3.4 |
 | `W-D5` | 运维知识库入库与 MCP 体系 | **强制人工审核**：AI 与 MCP 写入一律进入待审草稿箱（`kbProposals`）并过 Secret Scanner 脱敏预检，物理禁止直发或覆写正式知识库；同步完成**本机 + 远端双通道 MCP 插件规划及完整接入文档** | §6.4、§7 |
 | `W-D6` | 数据与媒体存储 | **与部署形态强捆绑**：离线模式落本机协作目录与 `assets/`；在线模式由用户自行配置，**MVP 仅支持 Cloudflare D1 + Cloudflare R2**（未开通 R2 时自动降级纯文本模式，暂不接入第三方 S3 兼容桶） | §3.3、§3.4、§5.1 |
 | `W-D7` | 路由破坏性正名与首页布局 | **破坏性重构 Work 路由**：Work 首页由 `/home` 改为 **`/work`**，画布工作台由 `/workspace` 改为 **`/workbench`**，协作空间使用 **`/workspace`（含 `/workspace/:id?`）**；`/work` 首页并列展示「画布工程」与「Workspace 协作空间」入口，不塞入画布顶栏；`workbenchHostVersion` 升版（`5 → 6`） | §2.1、§6.1 |
@@ -50,7 +50,7 @@ W1 已对 Work 路由完成一次性破坏性更新，使产品概念、前端�
 
 ### 2.2 与既有产品、线上 Web（M7）及三租户 SSO 的边界
 
-- **与线上 Web（M7）完全隔离**：`apps/lite` 与 `build:web`（`--mode web`）继续不打包也不提供 `@coda/workbench` 与团队内部协作界面。外部用户访问公开只读文档或匿名调研表时，直接访问用户自部署的 `apps/workspace` Worker 域名，不经过 `apps/lite` 或 `apps/relay`。
+- **与线上 Web（M7）完全隔离**：`apps/relay/browser` 与 `build:web`（`--mode web`）继续不打包也不提供 `@coda/workbench` 与团队内部协作界面。外部用户访问公开只读文档或匿名调研表时，直接访问用户自部署的 `apps/workspace` Worker 域名，不经过 `apps/relay/browser` 或 `apps/relay`。
 - **与三租户在线身份红线零冲突**：在线账号仍严格执行 `coda` / `siteA` / `siteB` 三租户隔离，绝不合并账号、绝不跨租户共享会话或资源。由于 `apps/workspace` 是用户独立部署的协作服务且采用独立成员 Token 认证（`W-D8`），不同租户或未登录 Coda 账号的成员均可受邀加入同一自建协作空间，不触碰在线身份信任边界。
 - **与本地画布工程租约解耦**：本地画布工程继续使用 `coda_core::lease::Leases`（含跨 App `.coda/lease.{lock,json}` 单端独占写锁）；协作空间独立使用文档/条目级乐观版本号 CAS 与短 TTL 软锁（§5.2），两者生命周期互不干扰，允许跨界面按链接互相引用。
 - **与 Coda Harness / Science 的协同**：协作空间专注文档、TODO、运维知识库与调研，不做代码 IDE 或科研文献圆桌；运维排障代码与脚本执行交由 Coda Harness（并可通过 MCP 自动将排障结论回写至运维知识库审稿箱）。

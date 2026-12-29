@@ -38,7 +38,7 @@ bun run map --deps model
 flowchart TD
     UI["桌面 / 移动 / Web"] --> Client["Vue 页面和共享包"]
     Client -->|客户端请求| Dispatch["网关与原生分发"]
-    Client -->|在线服务| Cloud["Lite / Workspace / News 等服务"]
+    Client -->|在线服务| Cloud["Relay / Workspace / News 等服务"]
     Dispatch --> Turn["回合与事件流"]
     Dispatch --> Service["产品路由"]
     Turn --> Kernel["模型与上下文"]
@@ -258,8 +258,8 @@ flowchart TD
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
 | 官网 网站 下载 产品预览 iOS 展示 动画转场 首屏字符画 整屏分页 滚动吸附 | [`site/src/index.html`](../apps/site/src/index.html) · [`scripts/main.ts`](../apps/site/src/scripts/main.ts) · [`styles/base.css`](../apps/site/src/styles/base.css) · [`styles/hero.css`](../apps/site/src/styles/hero.css) · [`scripts/downloads.ts`](../apps/site/src/scripts/downloads.ts) · [`site/src/worker.ts`](../apps/site/src/worker.ts) | 核对双语页面、首屏浮卡与指针局部显影、整屏翻页和长内容滚动、窄屏布局、深浅色截图、减弱动效与平台下载入口。 | [官网](../apps/site/readme.md) · [设计规范](./designSystem.md#119-官网) |
-| Web Lite 云端服务 | [`server/src/index.ts`](../apps/lite/server/src/index.ts) → [`lib/cloudClient.ts`](../apps/desktop/web/src/lib/cloudClient.ts) | 先确认在线服务的运行环境与可用产品。 | [cloudRuntime](./cloudRuntime.md) |
-| 匿名统计 遥测 | [`lib/anonymousData.ts`](../apps/desktop/web/src/lib/anonymousData.ts) → [`telemetry/src/worker.ts`](../apps/telemetry/src/worker.ts) → [`telemetry/src/stats.ts`](../apps/telemetry/src/stats.ts) | 区分客户端采集与汇总，先核对用户开关和数据范围。 | [cloudRuntime](./cloudRuntime.md) |
+| Web 浏览器接力 票据续签 | [relayDialog.vue](../apps/desktop/web/src/components/relayDialog.vue) → [接力登录服务](../apps/relay/browser/src/relay.ts) → [中继 Worker](../apps/relay/src/index.ts) | 核对设备状态、一次性进入、写请求回验和过期续签。 | [浏览器接力](./cloudRuntime.md) |
+| 匿名统计 遥测 | [`lib/anonymousData.ts`](../apps/desktop/web/src/lib/anonymousData.ts) → [`telemetry/src/worker.ts`](../apps/telemetry/src/worker.ts) → [`telemetry/src/stats.ts`](../apps/telemetry/src/stats.ts) | 区分客户端采集与汇总，先核对用户开关和数据范围。 | [匿名统计](../apps/telemetry/readme.md) |
 | 跨语言契约 API 清单 | [`contracts/src/apiInventory.ts`](../packages/contracts/src/apiInventory.ts) → [`contracts/frontendApi.json`](../packages/contracts/frontendApi.json) → [`scripts/validateApiInventory.ts`](../packages/contracts/scripts/validateApiInventory.ts) → [`codaContracts/src/lib.rs`](../crates/codaContracts/src/lib.rs) | 根据路径与方法找实现，契约调整后核对清单和事件类型。 | [developerWhitepaper](./developerWhitepaper.md) |
 | 构建 打包 Windows NSIS 开始菜单 | [`scripts/build.ts`](../apps/desktop/shell/scripts/build.ts) → [`scripts/packageWindows.ts`](../apps/desktop/shell/scripts/packageWindows.ts) → [`installer/installer.nsi`](../apps/desktop/shell/installer/installer.nsi) | 查看 NSIS 如何创建和清理桌面与开始菜单快捷方式，核对目标启动程序。 | [windowsStartMenuShortcutDesign](./windowsStartMenuShortcutDesign.md) |
 | 版本 发布 更新服务 | [`scripts/version.ts`](../apps/desktop/shell/scripts/version.ts) → [`scripts/release.ts`](../apps/desktop/shell/scripts/release.ts) → [`scripts/publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts) → [`updateServer/src/index.ts`](../apps/desktop/updateServer/src/index.ts) | 只读核对版本来源、产物清单和服务入口，定位问题无需执行发布。 | [development](./development.md) |

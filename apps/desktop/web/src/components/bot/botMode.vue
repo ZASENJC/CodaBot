@@ -27,11 +27,10 @@
         <botTimers v-if="timerTarget" :bot="timerTarget" @close="timerBot = undefined" />
         <botAvatarPicker v-if="avatarTarget" :bot="avatarTarget" @close="avatarBot = undefined" />
       </template>
-      <liteCoda v-else-if="cloudOpen" />
       <div v-else-if="!hostCapabilities.agent" class="stageNotice editionChoice">
         <section class="edition" aria-labelledby="fullEditionTitle">
-          <h2 id="fullEditionTitle">完整版</h2>
-          <p>Coda 运行在你自己的设备上，可读写工程、使用本机工具和多个 Coda。</p>
+          <h2 id="fullEditionTitle">连接我的电脑</h2>
+          <p>通过浏览器接力使用电脑上的 Coda 和工程文件。</p>
           <ol class="steps">
             <li>在电脑上安装 Coda Bot 桌面版</li>
             <li>在桌面版登录同一账号</li>
@@ -40,13 +39,6 @@
           <div class="actions">
             <actionButton variant="secondary" size="medium" compactTouch href="https://codabot.app/#download" target="_blank" rel="noopener noreferrer">下载桌面版</actionButton>
             <actionButton variant="ink" size="medium" compactTouch @click="relayVisible = requireLogin()">连接电脑</actionButton>
-          </div>
-        </section>
-        <section class="edition" aria-labelledby="liteEditionTitle">
-          <h2 id="liteEditionTitle">Coda Cloud</h2>
-          <p>无需安装，登录后直接在线使用账号可用的模型：对话聊天，异步生成图片、视频与音乐；仅一个会话。</p>
-          <div class="actions">
-            <actionButton variant="ink" size="medium" compactTouch @click="enterLite">进入 Coda Cloud</actionButton>
           </div>
         </section>
         <relayDialog v-model="relayVisible" />
@@ -82,10 +74,6 @@
       <!-- 新建页下方是群聊成员，选中的牌在那里用来拖进去，操作条不出现。 -->
       <selectionBar v-if="!showCreate" @remove="removeDialogRef?.open($event)" />
     </section>
-    <!-- Coda Cloud 只有一个会话，卡牌栏只放这一张牌，版式与桌面端一致。 -->
-    <nav v-if="cloudOpen" class="cloudDock" aria-label="Coda">
-      <botCard kind="bot" :bot="cloudCard" active />
-    </nav>
     <botDock
       v-if="hostCapabilities.agent"
       :class="{ docked: usagePrinting }"
@@ -150,7 +138,7 @@ import { canPreviewDocumentInDrawer } from "@/lib/docPreview";
 import botDocPreviewDrawer from "./botDocPreviewDrawer.vue";
 import { workspaceDisplayName } from "@/lib/codaFiles";
 import { hostCapabilities } from "@/lib/host";
-import { requireLogin, sessionUser } from "@/lib/webSession";
+import { requireLogin } from "@/lib/webSession";
 import { hasInsetTitlebar } from "@/lib/platform";
 import { appShortcutHintFor } from "@/lib/appShortcuts";
 import { appMode, pendingBotFile, pendingBotNewsDraft, pendingCfDeployPrompt, workbenchAvailable } from "@/lib/appMode";
@@ -167,9 +155,7 @@ import botAvatarPicker from "./botAvatarPicker.vue";
 import botChat from "./botChat.vue";
 import botCreate from "./botCreate.vue";
 import botDetail from "./botDetail.vue";
-import botCard from "./botCard.vue";
 import botDock, { type DockMenuTarget } from "./botDock.vue";
-import liteCoda from "./liteCoda.vue";
 import botTimers from "./botTimers.vue";
 import botRemoveDialog from "./botRemoveDialog.vue";
 import dailyUsage from "./dailyUsage.vue";
@@ -189,17 +175,6 @@ const loading = ref(false);
 const relayVisible = ref(false);
 // 打印昨日用量小票时卡牌栏沉下去，把位置让给打印口。
 const usagePrinting = ref(false);
-// 线上 Web 轻量版：进入后未登录先弹登录框；选择记在本浏览器，登录跳转回来直接打开。
-const liteKey = "coda.liteCoda";
-const signedIn = Boolean(sessionUser());
-const liteActive = ref((() => { try { return localStorage.getItem(liteKey) === "1"; } catch { return false; } })());
-watch(liteActive, value => { try { if (value) localStorage.setItem(liteKey, "1"); else localStorage.removeItem(liteKey); } catch { /* 只在本页生效 */ } });
-const cloudOpen = computed(() => !hostCapabilities.agent && liteActive.value && signedIn);
-const cloudCard: BotSummary = { file: "codaCloud", storeId: "codaCloud", name: "Coda Cloud", modified: "", preview: "", running: false, timers: [], isDefault: true };
-function enterLite() {
-  liteActive.value = true;
-  requireLogin();
-}
 const root = ref<HTMLElement>();
 // Coda 页在屏上（分屏时非活动分区也算）：对话渲染、已读与轮询按它；聚焦与交接待办仍只认活动分区（appMode）。
 const codaPane = paneContext("bot");
@@ -666,13 +641,6 @@ onBeforeUnmount(() => clearInterval(poll));
     transition: opacity var(--uiDurationFast) var(--uiEaseExit), visibility var(--uiDurationFast);
   }
 
-  .cloudDock {
-    display: flex;
-    justify-content: center;
-    padding: var(--uiSpace32) var(--uiSpace16) calc(var(--uiSpace24) + env(safe-area-inset-bottom));
-  }
-
-  // 完整版与轻量版并排，窄屏上下排列；完整版强调需要桌面版与接力。
   .editionChoice {
     flex-direction: row;
     flex-wrap: wrap;
@@ -689,10 +657,8 @@ onBeforeUnmount(() => clearInterval(poll));
       border: none;
       border-radius: var(--uiRadiusMd);
       background: var(--uiBgElevated);
-      box-shadow: none;
+      box-shadow: var(--uiShadowFloat);
       text-align: left;
-
-      &:first-child { box-shadow: var(--uiShadowFloat); }
       p { max-width: none; }
 
       .steps {

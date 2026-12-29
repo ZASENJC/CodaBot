@@ -18,7 +18,7 @@
 | 文件、数据与凭据 | 读写磁盘、数据目录、租约、凭据、网关入口、工作区文件 | [storage](docs/rules/storage.md) |
 | 工程清单与工程位置 | `.coda.json`、导入、素材路径、跨端接力 | [storage](docs/rules/storage.md#工程清单与工程位置) |
 | 在线身份与模型网关接入边界 | SSO、三租户、会话、供应商、媒体适配、模型请求 | [identity](docs/rules/identity.md) |
-| 云端对象存储 | 线上 Web、R2、素材、Bun 服务端路由 | [cloud](docs/rules/cloud.md) |
+| 浏览器接力与云端服务 | 线上 Web、素材边界、Bun 服务端路由 | [cloud](docs/rules/cloud.md) |
 | 跨平台与桌面发布 | 分支、版本、依赖、平台适配、构建、更新、发布 | [release](docs/rules/release.md) |
 | 本地测试与桌面落地 | 实机验证、账号测试、构建安装、清理 | [desktop](docs/rules/desktop.md) |
 
@@ -72,7 +72,7 @@
 
 - 测试交软测人员。禁止新增测试、自检文件、模块、框架、依赖或命令，不以改名、mock、fixture、专用导出或内嵌断言绕过。不得把检查或安装依赖隐式绑到开发构建。保留入参、权限、路径、冲突和更新校验及环境检测、调试。
 - Actions 只留零机密的 `pr.yml` 来源校验。PR 审查、发布前多平台启动检查由维护者在受控环境执行。
-- 可显式运行已有检查、构建与手验。TS 运行全仓或相关包 `typecheck`，Rust 用 `cargo check --workspace --locked`，相关 crate 加 `cargo clippy --locked`。契约或 Lite 路由改动按白皮书 §6.3 重新生成。
+- 可显式运行已有检查、构建与手验。TS 运行全仓或相关包 `typecheck`，Rust 用 `cargo check --workspace --locked`，相关 crate 加 `cargo clippy --locked`。契约或浏览器接力服务路由改动按白皮书 §6.3 重新生成。
 - 同一验证只尝试一次，受阻跳过并说明原因，不重试或绕行，其他检查照常。区分编译与功能验证。
 - 实机与账号测试默认用仓外临时副本，结束只清本次资源。测试、构建安装和清理都要保留用户数据和共享资源。
 - 仅用户主动要求才构建安装桌面 APP，不主动询问。先查工作树，发现他人未提交改动先停并说明。

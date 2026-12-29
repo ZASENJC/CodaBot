@@ -188,7 +188,7 @@ const buttonLabel = computed(() => userName.value ? `用户：${userName.value}`
 const canConnect = hostCapabilities.deviceConnection || isWeb;
 const connected = computed(() => hostCapabilities.deviceConnection && (deviceHubEnabled.value || mobileConnection.value.online === true));
 const hasAccountEntry = hostCapabilities.desktopAccount || isWeb;
-const canLoadQuota = computed(() => (hostCapabilities.desktopAccount || isCloudRelay || isWeb) && account.value.signedIn);
+const canLoadQuota = computed(() => (hostCapabilities.desktopAccount || isCloudRelay) && account.value.signedIn);
 const showQuota = computed(() => canLoadQuota.value && Boolean(entitlement.value?.quota || entitlement.value?.rechargeUrl));
 // quota 为空表示站点没有提供额度，不是无限额度。
 const quotaText = computed(() => {

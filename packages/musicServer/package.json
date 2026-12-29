@@ -10,7 +10,6 @@
     "./netease": "./src/netease.ts",
     "./modelCatalog": "./src/modelCatalog.ts",
     "./identity": "./src/identity.ts",
-    "./bilibili": "./src/bilibili.ts",
     "./partner": "./src/partner.ts",
     "./runtime": "./src/runtime.ts"
   },

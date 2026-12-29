@@ -1,7 +1,7 @@
 import { isCloudRelay, isDesktop, isRemoteConnection } from "./platform";
 import { isStandaloneApp } from "./appProduct";
 
-// 宿主决定工程存放位置与可用功能。web 为线上 Web 端：SSO 登录、工程存浏览器选择的本地目录，由构建时的 VITE_CODA_HOST 决定，
+// 宿主决定工程存放位置与可用功能。web 为线上 Web 端：SSO 登录、选择接力电脑，由构建时的 VITE_CODA_HOST 决定，
 // 运行时不能切换；其余宿主沿用启动参数判断。页面只读这里的开关，服务端仍逐接口校验权限。
 export const isWeb = import.meta.env.VITE_CODA_HOST === "web";
 export type HostKind = "web" | "desktop" | "browser";
@@ -25,9 +25,8 @@ export const hostCapabilities = {
   mcp: localAccount,
   deviceLink: localAccount,
   ffmpeg: local,
-  // Agent 的读写文件、执行程序等本机工具；web 只保留经网关推理的纯对话。
+  // Agent 的读写文件、执行程序等本机工具；web 只提供接力入口。
   agentTools: local,
-  // ACT: web 的纯对话 Agent 尚未接入，先隐藏入口；接入后改为 true。
   agent: local,
   deviceConnection: localAccount,
   // 协作空间外部授权收件箱：外部 Agent 的主人授权卡只在本机桌面弹出（workWorkspaceToolkitDesign §4）。

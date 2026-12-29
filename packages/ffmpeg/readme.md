@@ -15,7 +15,7 @@
 ## 职责与边界
 
 - **内部依赖**：`@coda/file`、`@coda/i18n`（及 `@renmu/fluent-ffmpeg`、`eventsource-parser`）。
-- **使用方**：`apps/lite/server`（仅 `getToolStatus` / `target`）、`@coda/providers`、`@coda/nodes-scaffold`、`@coda/tools-scaffold`、`@coda/node-audio`、`@coda/node-video`。桌面 `POST /api/ffmpeg/execute` 由 Rust 宿主 `crates/codaRuntime/src/routes/ffmpeg/` 与 `executors/ffmpeg/` 实现，原生 `ffmpeg` 内置工具在 `crates/codaRuntime/src/builtinTools/ffmpeg.rs`，宿主白名单预检在 `crates/codaHost/src/ffmpeg.rs`；改白名单须与 `src/browserTypes.ts`、`src/arguments.ts`、`src/filters.ts` 同步。
+- **使用方**：`@coda/providers`、`@coda/nodes-scaffold`、`@coda/tools-scaffold`、`@coda/node-audio`、`@coda/node-video`。桌面 `POST /api/ffmpeg/execute` 由 Rust 宿主 `crates/codaRuntime/src/routes/ffmpeg/` 与 `executors/ffmpeg/` 实现，原生 `ffmpeg` 内置工具在 `crates/codaRuntime/src/builtinTools/ffmpeg.rs`，宿主白名单预检在 `crates/codaHost/src/ffmpeg.rs`；改白名单须与 `src/browserTypes.ts`、`src/arguments.ts`、`src/filters.ts` 同步。
 - **明确不做**：
   - 不修改 `@renmu/fluent-ffmpeg` 的全局原型；每个 `createFfmpeg(directory)` 实例通过独立原型链绑定各自的工作区根目录。
   - 文件操作统一经 `@coda/file` 与 `@coda/file/bun` 执行；安装流程在 `ffmpeg` 与 `ffprobe` 均通过 SHA-256 及 `-version` 校验后才整体替换目录。

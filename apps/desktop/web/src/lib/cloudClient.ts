@@ -173,14 +173,7 @@ export async function readAccount(siteId?: TenantId): Promise<DesktopAccount> {
 
 // 账号的实时权益（积分、套餐与充值地址），只用于展示。
 export async function readEntitlement(siteId?: TenantId): Promise<SiteEntitlement | null> {
-  if (isWeb) {
-    try {
-      const { data } = await axios.get<{ data: SiteEntitlement }>("/api/cloud/account/entitlement", { timeout: 30000 });
-      return data.data;
-    } catch {
-      return null;
-    }
-  }
+  if (isWeb) return null;
   const { data } = await axios.get<{ data: SiteEntitlement }>("/api/desktop/account/entitlement", {
     headers: localHeaders,
     params: siteId ? { siteId } : undefined,

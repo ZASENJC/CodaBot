@@ -205,6 +205,7 @@ async function sendSession(input: Parameters<typeof fetch>[0], init?: RequestIni
   const current = epoch;
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
   if (expectedUserId) headers.set("x-coda-user", expectedUserId);
+  if (isWeb && currentUser?.tenant) headers.set("x-coda-tenant", currentUser.tenant);
   const response = await nativeFetch(input, { credentials: "same-origin", cache: "no-store", ...init, headers });
   if (current !== epoch) throw new DOMException("账号已切换", "AbortError");
   if (response.headers.get("x-coda-identity") === "mismatch") { resetSession(); identityMismatch(); throw new DOMException("页面登录身份已变化", "AbortError"); }
