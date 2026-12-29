@@ -258,6 +258,7 @@ impl PortalInputEvent {
 #[derive(Default)]
 struct DiscreteInputQueue {
     events: VecDeque<PortalInputEvent>,
+    generation: u64,
     pointerPending: bool,
     shutdown: bool,
 }
@@ -272,7 +273,7 @@ struct PortalInputChannel {
 
 enum WorkerAction {
     Event(PortalInputEvent),
-    FlushPointer,
+    FlushPointer(u32, f64, f64),
 }
 
 struct WorkerAliveGuard(Arc<AtomicBool>);
@@ -350,6 +351,7 @@ impl PortalInputWorker {
             if !self.live.load(Ordering::Acquire) || !self.inputEnabled.load(Ordering::Acquire) {
                 break;
             }
+            let generation;
             let nextAction = {
                 let (lock, cvar) = &*self.queue;
                 let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -359,14 +361,8 @@ impl PortalInputWorker {
                 {
                     break;
                 }
-                // 优先消费离散队列，再刷独立最新指针槽，确保点击、按键、松键与 releaseAll 不被高频鼠标移动淹没。
-                if let Some(event) = guard.events.pop_front() {
-                    Some(WorkerAction::Event(event))
-                } else if guard.pointerPending {
-                    guard.pointerPending = false;
-                    Some(WorkerAction::FlushPointer)
-                } else {
-                    let (mut guard, _) = cvar
+                if guard.events.is_empty() && !guard.pointerPending {
+                    (guard, _) = cvar
                         .wait_timeout(guard, portalInputWaitSlice)
                         .unwrap_or_else(|e| e.into_inner());
                     if guard.shutdown
@@ -375,14 +371,19 @@ impl PortalInputWorker {
                     {
                         break;
                     }
-                    if let Some(event) = guard.events.pop_front() {
-                        Some(WorkerAction::Event(event))
-                    } else if guard.pointerPending {
-                        guard.pointerPending = false;
-                        Some(WorkerAction::FlushPointer)
-                    } else {
-                        None
-                    }
+                }
+                generation = guard.generation;
+                if let Some(event) = guard.events.pop_front() {
+                    Some(WorkerAction::Event(event))
+                } else if guard.pointerPending {
+                    guard.pointerPending = false;
+                    self.latestPointer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()
+                        .map(|(node, x, y)| WorkerAction::FlushPointer(node, x, y))
+                } else {
+                    None
                 }
             };
 
@@ -390,17 +391,9 @@ impl PortalInputWorker {
                 continue;
             };
             let keepGoing = match action {
-                WorkerAction::Event(event) => future::block_on(self.dispatch(event)),
-                WorkerAction::FlushPointer => {
-                    let latest = self
-                        .latestPointer
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .take();
-                    match latest {
-                        Some((node, x, y)) => future::block_on(self.dispatchPointer(node, x, y)),
-                        None => true,
-                    }
+                WorkerAction::Event(event) => future::block_on(self.dispatch(event, generation)),
+                WorkerAction::FlushPointer(node, x, y) => {
+                    !self.isCurrent(generation) || future::block_on(self.dispatchPointer(node, x, y))
                 }
             };
             if !keepGoing {
@@ -504,7 +497,14 @@ impl PortalInputWorker {
         .await
     }
 
-    async fn dispatch(&mut self, event: PortalInputEvent) -> bool {
+    fn isCurrent(&self, generation: u64) -> bool {
+        self.queue.0.lock().unwrap_or_else(|e| e.into_inner()).generation == generation
+    }
+
+    async fn dispatch(&mut self, event: PortalInputEvent, generation: u64) -> bool {
+        if !event.isRelease() && !self.isCurrent(generation) {
+            return true;
+        }
         match event {
             PortalInputEvent::Button {
                 code,
@@ -512,9 +512,13 @@ impl PortalInputWorker {
                 pointer,
             } => {
                 if let Some((node, x, y)) = pointer
+                    && self.isCurrent(generation)
                     && !self.dispatchPointer(node, x, y).await
                 {
                     return false;
+                }
+                if pressed && !self.isCurrent(generation) {
+                    return true;
                 }
                 let path = self.path.clone();
                 self.sendCall(
@@ -532,6 +536,7 @@ impl PortalInputWorker {
                 let path = self.path.clone();
                 for (axis, count) in [(0u32, dy), (1u32, dx)] {
                     if count != 0
+                        && self.isCurrent(generation)
                         && !self
                             .sendCall(
                                 "NotifyPointerAxisDiscrete",
@@ -555,6 +560,9 @@ impl PortalInputWorker {
             PortalInputEvent::Text { keysyms } => {
                 let path = self.path.clone();
                 for sym in keysyms {
+                    if !self.isCurrent(generation) {
+                        break;
+                    }
                     for state in [1u32, 0u32] {
                         if !self
                             .sendCall("NotifyKeyboardKeysym", &(&path, Options::new(), sym, state))
@@ -739,6 +747,21 @@ impl PortalInput {
         }
     }
 
+    // 切屏、断连或暂停控制时撤回积压输入，保留已按下的按键及鼠标的释放事件。
+    pub(crate) fn cancelPending(&self) {
+        let Some(channel) = &self.channel else { return };
+        let mut queue = channel.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+        queue.generation = queue.generation.wrapping_add(1);
+        queue.events.retain_mut(|event| {
+            if let PortalInputEvent::Button { pointer, .. } = event {
+                *pointer = None;
+            }
+            event.isRelease()
+        });
+        queue.pointerPending = false;
+        let _ = self.takePendingPointer();
+    }
+
     fn shutdown(&self) {
         if let Some(channel) = &self.channel {
             let (lock, cvar) = &*channel.queue;
@@ -806,9 +829,9 @@ impl PortalInput {
     }
 
     pub(crate) fn text(&self, text: &str) {
-        let keysyms: Vec<i32> = text
+        let keysyms: Option<Vec<i32>> = text
             .chars()
-            .filter_map(|c| match c {
+            .map(|c| match c {
                 '\r' | '\n' => Some(0xff0d),
                 '\t' => Some(0xff09),
                 c if c.is_control() => None,
@@ -816,9 +839,7 @@ impl PortalInput {
                 c => Some(0x01000000 | c as i32),
             })
             .collect();
-        if keysyms.is_empty() {
-            return;
-        }
+        let Some(keysyms) = keysyms else { return };
         self.enqueue(PortalInputEvent::Text { keysyms });
     }
 }

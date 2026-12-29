@@ -6,7 +6,7 @@ Coda Bot 宿主机桌面远程控制的独立媒体面工作进程 crate（Cargo
 
 - Windows 沿用 DXGI/GDI、Media Foundation 和 SendInput。
 - macOS 由各子目录的 `macos.rs` 接入 ScreenCaptureKit、VideoToolbox 与 CGEvent，视频帧直接持有 Core Video 像素缓冲，异步编码按提交顺序取回输出，主循环独立监视编码超时。
-- Linux 由各子目录的 `linux.rs` 接入 X11、OpenH264 和 XTEST（动态查询修饰键码并跳过无法映射的字符）。编译 OpenH264 需要 C++ 工具链。Wayland 经 `wayland/` 接入 Portal 和系统 PipeWire，仅使用用户本次授权的受限连接，支持光标模式与协商尺寸回退、有界异步输入派发及 PipeWire 暂停与分辨率重协商重建编码器。
+- Linux 由各子目录的 `linux.rs` 接入 X11、OpenH264 和 XTEST（动态查询修饰键码，遇到无法映射的字符时拒绝整段输入）。编译 OpenH264 需要 C++ 工具链。Wayland 经 `wayland/` 接入 Portal 和系统 PipeWire，仅使用用户本次授权的受限连接，支持光标模式与协商尺寸回退、有界异步输入派发（暂停控制、断连或切屏时撤回待发输入并保留松键）及 PipeWire 暂停与分辨率重协商重建编码器。
 - 授权步骤、能力字段与待实机验收范围见[设计 §8](../../docs/remoteDesktopDesign.md)。以下 Windows 实现细节仅适用于对应后端。
 
 ## 职责与模块

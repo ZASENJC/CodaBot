@@ -71,6 +71,12 @@ impl InputInjector {
         self.portal = input;
     }
 
+    pub(crate) fn cancelPendingInput(&self) {
+        if let Some(portal) = &self.portal {
+            portal.cancelPending();
+        }
+    }
+
     pub(super) fn pointer(&self, x: f64, y: f64) {
         if let Some(portal) = &self.portal {
             portal.pointer(x, y);
@@ -200,15 +206,11 @@ impl InputInjector {
             })
             .unwrap_or(fallbackShiftKeycode);
         let mut keys = Vec::with_capacity(text.len());
-        let mut skippedChars: usize = 0;
         for ch in text.chars() {
             let sym = match ch {
                 '\n' | '\r' => 0xff0d,
                 '\t' => 0xff09,
-                c if c.is_control() => {
-                    skippedChars += 1;
-                    continue;
-                }
+                c if c.is_control() => return,
                 c if c as u32 <= 255 => c as u32,
                 c => 0x01000000 | c as u32,
             };
@@ -223,22 +225,11 @@ impl InputInjector {
                             .map(|level| (i, level))
                     })
             else {
-                skippedChars += 1;
-                continue;
+                // 避免漏字后仍向当前窗口提交回车。
+                return;
             };
-            if let Ok(keycode) = u8::try_from(usize::from(first) + i) {
-                keys.push((keycode, level));
-            } else {
-                skippedChars += 1;
-            }
-        }
-        if skippedChars > 0 {
-            crate::diagStderr(format_args!(
-                "[codaRemoteDesktop] X11 文本注入跳过 {skippedChars} 个当前键盘布局无法映射的字符"
-            ));
-        }
-        if keys.is_empty() {
-            return;
+            let Ok(keycode) = u8::try_from(usize::from(first) + i) else { return };
+            keys.push((keycode, level));
         }
         for (key, level) in keys {
             if level == 1 {

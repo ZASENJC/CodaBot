@@ -1372,6 +1372,8 @@ struct WorkerState {
 impl WorkerState {
     fn releaseInput(&mut self) {
         self.pendingMove = None;
+        #[cfg(target_os = "linux")]
+        self.inputInjector.cancelPendingInput();
         self.inputInjector.releaseAll();
     }
 
