@@ -101,16 +101,21 @@
     pointer-events: none;
   }
 
-  canvas, .heroFigure {
-    transition: opacity var(--uiGlowLevelDuration) var(--uiEaseInOut);
-  }
-
   /* 原图可能比入口脚本先到。首帧只留字符层，禁用脚本时使用原图。 */
   @media (scripting: enabled) {
-    &:not(.staticHero, :hover) .heroFigure { opacity: 0; }
+    &:not(.staticHero) .heroFigure { opacity: 0; }
   }
-  &:not(:hover) canvas + .heroFigure { opacity: 0; }
-  &:hover canvas { opacity: 0; }
+
+  /* 字符层始终可见，线稿只在指针附近从实到虚地覆盖字符。 */
+  canvas + .heroFigure {
+    opacity: 0;
+    transition: opacity var(--uiDurationSlow) var(--uiEaseStandard);
+    mask-image: radial-gradient(circle clamp(80px, 8vw, 144px) at var(--revealAt, -200% -200%), var(--uiTextPrimary) 34%, transparent 100%);
+  }
+
+  @supports (mask-image: radial-gradient(circle, currentColor, transparent)) {
+    &.revealing canvas + .heroFigure { opacity: 1; }
+  }
 
   &::before {
     position: absolute;
@@ -127,8 +132,10 @@
 }
 
 .heroFigure {
+  position: relative;
   width: 100%;
   height: auto;
+  pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
 }

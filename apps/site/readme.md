@@ -21,7 +21,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本和排序，`chat.ts` 对话演示，`canvas.ts` 横向或纵向画布连线与播放，`main.ts` 导航、预览放大、分区转场、复制和初始化，`motion.ts` 动效 token 与减弱动效，`notFound.ts` 404 页语言适配 |
 | `src/images/iosLight.webp`、`iosDark.webp` | 原生 iPhone 模拟器的 Coda 开场截图，随系统外观切换。宽屏与桌面并排展示，手机上单独展示 iOS |
 | `src/images/moduleLogos/` | 复制自桌面端 `assets/moduleLogos/` 的浅色与深色产品标志 |
-| `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`，`logoMark.svg` 使用白色剖影和黑色线条。宽屏首屏由 `main.ts` 的 `initHero` 采样为字符画，悬停渐变到原图，移出恢复字符画。减弱动效时即时切换。宽度不超过 900px、主指针为粗指针或无法悬停时收起首屏大图。品牌换图时一并替换 |
+| `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`，`logoMark.svg` 使用白色剖影和黑色线条。宽屏首屏由 `main.ts` 的 `initHero` 采样为字符画。指针附近渐显原色线稿，移出恢复字符画。减弱动效时即时切换。宽度不超过 900px、主指针为粗指针或无法悬停时收起首屏大图及两张浮卡。品牌换图时一并替换 |
 | `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/web/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |
 | `src/images/qqGroupQr.svg` | QQ 交流群二维码，内容是加群链接 `https://qm.qq.com/q/mMk1tXZAcw`（从产品里的 `qqCommunity.png` 解码后重新生成，不带旧品牌）。群号 1131025199 |
 | `src/images/sample*.webp` | 画布示例图，AI 生成的示意，不是产品产物 |

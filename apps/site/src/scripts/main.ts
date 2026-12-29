@@ -55,7 +55,7 @@ function initNavigation(): void {
   window.addEventListener("resize", update);
 }
 
-// 按品牌线稿的黑色覆盖率排字，悬停只切换两层透明度。
+// 按品牌线稿的黑色覆盖率排字，指针移动只更新原图遮罩的中心。
 function initHero(): void {
   const art = document.querySelector<HTMLElement>(".heroArt");
   const figure = art?.querySelector<HTMLImageElement>(".heroFigure");
@@ -108,6 +108,31 @@ function initHero(): void {
     art.classList.remove("staticHero");
     if (!canvas.isConnected) art.prepend(canvas);
   };
+
+  // 滚动或调整窗口时，指针即使静止，线稿在视口内的位置也会变化。
+  let pointer: { x: number; y: number } | undefined;
+  const updateReveal = () => {
+    if (!pointer) return;
+    const bounds = figure.getBoundingClientRect();
+    figure.style.setProperty("--revealAt", `${pointer.x - bounds.left}px ${pointer.y - bounds.top}px`);
+  };
+  const hideReveal = () => {
+    pointer = undefined;
+    art.classList.remove("revealing");
+  };
+  const moveReveal = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return hideReveal();
+    if (!pointer) art.classList.add("revealing");
+    pointer = { x: event.clientX, y: event.clientY };
+    updateReveal();
+  };
+  art.addEventListener("pointerenter", moveReveal);
+  art.addEventListener("pointermove", moveReveal);
+  art.addEventListener("pointerleave", hideReveal);
+  art.addEventListener("pointercancel", hideReveal);
+  art.addEventListener("animationend", updateReveal);
+  window.addEventListener("scroll", updateReveal, { passive: true });
+  window.addEventListener("resize", updateReveal);
 
   onceVisible(art, () => {
     if (figure.complete) render();
