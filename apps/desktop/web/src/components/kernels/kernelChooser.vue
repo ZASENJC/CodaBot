@@ -25,6 +25,15 @@
           compactTouch
           :disabled="!row.info.job?.cancellable"
           @click="post('cancel', { kernel: row.info.kernel })">取消</actionButton>
+        <template v-else-if="row.combined">
+          <actionButton :variant="row.local ? 'ink' : 'secondary'" size="medium" compactTouch @click="emit('pick', 'claude')">
+            {{ row.local ? "本机" : "指定路径" }}
+          </actionButton>
+          <actionButton v-if="remote?.claudeCode" variant="secondary" size="medium" compactTouch @click="emit('pick', 'claudeCode')">
+            远程主机
+          </actionButton>
+          <actionButton v-else variant="secondary" size="medium" compactTouch @click="emit('connect')">连接主机</actionButton>
+        </template>
         <template v-else>
           <actionButton
             v-if="row.action"
@@ -92,21 +101,28 @@ const { kernels, error, load, post } = useLocalKernels(() => true, () => emit("c
 const loading = ref(true);
 const installing = ref<KernelInfo>();
 
-const rows = computed(() => props.families.map(id => {
+const bothClaudeLocations = computed(() => props.families.includes("claude") && props.families.includes("claudeCode"));
+const entries = computed(() => bothClaudeLocations.value ? props.families.filter(id => id !== "claude") : props.families);
+const rows = computed(() => entries.value.map(entry => {
+  const combined = entry === "claudeCode" && bothClaudeLocations.value;
+  const id = combined ? "claude" : entry;
   const info = kernels.value.find(item => item.kernel === id);
-  const host = props.remote?.[id];
+  const host = props.remote?.[entry];
   const registered = props.registered?.find(item => item.id === id);
   const local = Boolean(info?.available || registered?.available);
   let desc = host && !local ? `在 ${host} 上使用` : registered?.error || reach[id] || "本机 ACP";
+  if (combined && local && host) desc = `本机或远程主机 ${host}`;
   // 安装进度、失败原因与版本不支持优先；没装时说明装了能用什么。
   if (info && (isRunning(info) || isFailed(info))) desc = describeKernel(info);
-  else if ((id === "grok" || id === "claude") && info && !local) desc = describeKernel(info);
+  else if ((id === "grok" || id === "claude") && info && !local && !host) desc = describeKernel(info);
   else if (info && !local && !host) desc = info.path ? describeKernel(info) : `未安装，${reach[id]}`;
   return {
     id,
     info,
+    local,
+    combined,
     desc,
-    label: registered?.label ?? kernelFamilies.find(item => item.id === id)?.label ?? id,
+    label: registered?.label ?? kernelFamilies.find(item => item.id === entry)?.label ?? entry,
     version: registered?.version ?? info?.version ?? "",
     ready: local || Boolean(host),
     failed: Boolean(registered?.error || (info && isFailed(info))),

@@ -5,11 +5,12 @@
       <sessionStart
         v-if="!session?.messages.length || needsSetup"
         :kernel="store.vendor"
-        :name="vendorLabel"
+        :name="isClaude ? 'Claude Code' : vendorLabel"
+        :switchable="switchable"
         :directory="needsSetup ? undefined : directory"
         :version="status?.binaryVersion || status?.agyVersion"
         :tier="needsSetup ? undefined : activeTierName"
-        @switchLocation="switchRemote">
+        @switchLocation="emit('switchLocation')">
         <div v-if="store.loadingStatus.value && !status" class="acpProgress" role="status">
           <component :is="spinnerIcon" :size="16" />
           正在检测…
@@ -973,14 +974,14 @@ import { extractThinkingSnippet, formatTokens, toolTargetInfo, type RowMessage }
 const props = defineProps<{
   directory: string;
   store: AcpSessionStore;
+  switchable: boolean;
   slashActions: readonly SlashActionItem[];
 }>();
 
 const emit = defineEmits<{
   /** 这个内核现在用不了，回到内核选择页。 */
   chooseKernel: [];
-  switchToRemoteAgy: [];
-  switchToRemoteCodex: [];
+  switchLocation: [];
   sessionCreated: [sessionId: string];
   /** 去设置的对应分类：`account`（登录 Coda 账号）或 `providers`（添加自定义供应商）。 */
   openSettings: [panel: "account" | "providers" | "kernels"];
@@ -1063,10 +1064,6 @@ const isAgy = computed(() => props.store.vendor === "agy");
 const isClaude = computed(() => props.store.vendor === "claude");
 const isGrok = computed(() => props.store.vendor === "grok");
 const isDsh = computed(() => props.store.vendor === "dsh");
-function switchRemote() {
-  if (isCodex.value) emit("switchToRemoteCodex");
-  else emit("switchToRemoteAgy");
-}
 const isCodex = computed(() => props.store.vendor === "codex");
 const isBridgeSession = computed(() => (isGrok.value || isClaude.value) && Boolean(session.value?.router));
 const canCreateBridgeSession = computed(() => (isGrok.value || isClaude.value) && status.value?.capabilities?.grokCodaModels);

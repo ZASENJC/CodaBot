@@ -20,7 +20,7 @@
 
 两个通道按设置注入远程、协作空间、受控浏览器、工程记忆和会话互通。收到其他会话的消息后需主人点击投递，不作为工作流步骤。Rust 经 stdin 的 `mcp_set_servers` 传入会话授权，确认后才发送提示词。受控浏览器按需自动使用。工具包可用性取决于相应宿主模块。
 
-在电脑安装官方 Claude Code CLI，原生通道在终端运行 `claude auth login`。Harness 选择「Claude Code（本机）」或指定可执行文件绝对路径。接力设备通过电脑执行，远程 SSH 入口仍用 `tui:claudeCode`。
+在电脑安装官方 Claude Code CLI，原生通道在终端运行 `claude auth login`。桌面 Harness 选择「Claude Code」后在新对话里选「本机」，可指定可执行文件绝对路径。选择「远程主机」时通过 SSH 使用 `tui:claudeCode`。接力设备通过电脑执行。
 
 [专用 Rust 适配器](../crates/codaLocalKernel/src/acp/claude.rs)以 `acp:claude` 接入会话中枢。工程连接负责转换双向 stream-json，每轮启动受管进程，首次指定 UUID，后续用原生历史续接。只加载所选通道内、工程目录和会话编号相符的主会话 JSONL。CLI 接管登录、模型访问与工具执行。登录状态不代表账号有可用额度。
 
@@ -59,7 +59,7 @@ Coda Harness 是三栏编程工作台（左栏多工程与历史会话、中栏�
 | `A-D1` | 适用范围与产品边界 | 桌面端 **Coda Harness** 与 **Coda for Science** 单聊（Coda Bot 内置模块与独立 App 都可用，Science 自 2026-12-26 起）；不进入 Work、Android 与线上 Web，Coda Bot 单聊另有独立授权（[单聊本地内核](./botLocalKernelsDesign.md)）；不接入对外 `/mcp` | §2、§3、§5 |
 | `A-D2` | Rust 分层与依赖策略 | 后端落在 `crates/codaLocalKernel/src/acp/`（`localKernel` Cargo feature，由 `harness` 与 `science` 打开），分为「通用 ACP v1 客户端核心 + `agy` 官方供应商适配」两层；复用 workspace 既有 `tokio`、`serde_json` 与 `coda_core::supervisor`，不引入重型第三方 ACP SDK | §3、§4 |
 | `A-D3` | 子进程托管与清理 | 托管本机官方 `agy acp` 子进程（支持可选 `--sandbox` 与按工程目录隔离连接池），统一纳入 `coda_core::supervisor` 跨平台进程组 / Windows Job Object，`Control::shutdownHarness()` 停服时确保无残留进程。按规范化工程目录隔离托管各自的 `agy acp` 子进程且启动 `cwd` 绑定为对应工程目录，避免单进程累积跨工程 Active Workspaces 或将宿主启动目录混入工作区与规则；无目录探测/认证/列举优先复用已有连接，必要时使用临时控制连接并在建立工程连接后自动退休；支持时启用 `--process-per-session`，同工程空闲会话 worker 超过 4 个时回收最久未访问的；连接级空闲超时尚未接入（§4.1） | §4.1 |
-| `A-D4` | 会话级内核绑定与顶栏切换 | **单会话固定绑定单内核**（`acp:agy`、`acp:dsh`、`acp:codex`、`acp:ext-*`、`tui:claudeCode`、`tui:agy` 或 `tui:codex`）。**中栏顶栏 `stageTopBar` 右侧分支选择旁**常驻同高无边框滑块胶囊 `[ Antigravity 标志 \| Claude Code 标志 \| Codex 标志 \| DeepSeek 标志 ]`（远程 TUI 段见 `harnessTermViewDesign.md` `TV-D10`，DeepSeek 由本机轻量探测决定，Codex 的本机和远程共用图标，探测到本机 CLI 或有已配置的远端主机时可见）：草稿态点击即时无损切换内核；已有历史会话点击另一侧直接以目标内核开启新对话，不混写各内核会话历史 | §6.1 |
+| `A-D4` | 会话级内核绑定与顶栏切换 | 单会话固定绑定单内核。Antigravity、Claude Code、Codex 各占[顶栏切换条](./harnessTermViewDesign.md#61-顶栏内核切换条tv-d10)一格，草稿可切换执行位置。已有历史会话点击其他内核时直接以目标内核开启新对话。 | §6.1 |
 | `A-D5` | 左栏会话列表合流 | 同一工程下合并展示本机 `agy` / `dsh` / `codex`、已连接远程主机 `tui:claudeCode` / `tui:agy` / `tui:codex` 与以前的 Coda 会话（C3 v2 JSONL，只能查看）的可读历史会话，以轻量内核徽章区分；置顶的在最前，其后进行中的在前，其余按最近活动倒序（一轮开始或结束即算活动，不等下次读取列表）；仅展示能读取到历史信息的会话，自动过滤无历史信息的空对话；外部 CLI 未安装或未登录时不影响既有功能 | §6.1 |
 | `A-D6` | 探测与官方登录引导 | 切换至 `Antigravity` 时探测本机 `agy`（支持 `PATH` 自动探测与设置页指定绝对路径）并校验 `agy acp` 可用性；未登录收到 ACP `-32000` 时在会话面板直接展示官方登录引导卡，调用 ACP 官方认证方法（`oauth-personal` / `oauth-business` / `terminal-login`） | §2、§4.2、§6.2 |
 | `A-D7` | 回环事件流复用 | 遵循 `crates/codaCore/src/gateway.rs` HTTP/1.1 边界（同 `harnessRemote` 的 `H-D11`），提供单条多路复用 NDJSON 事件流 `GET /api/harness/acp/events`（含空行心跳），承载所有 ACP 会话的流式输出、状态与待决交互 | §4.3、§5.1 |

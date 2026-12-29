@@ -37,6 +37,7 @@ import launchIcon from "./remote/launchIcon.vue";
 const props = defineProps<{
   kernel: HarnessKernelFamily;
   name: string;
+  switchable: boolean;
   directory?: string;
   version?: string;
   tier?: string;
@@ -44,7 +45,6 @@ const props = defineProps<{
   localTitle?: string;
 }>();
 const emit = defineEmits<{ switchLocation: [] }>();
-const switchable = computed(() => props.kernel === "agy" || props.kernel === "codex");
 const project = computed(() => props.directory?.split(/[\\/]/).filter(Boolean).pop() || props.directory);
 </script>
 

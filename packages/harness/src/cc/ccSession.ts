@@ -20,6 +20,8 @@ import {
 import { useHost, type HarnessAgentHistory, type HarnessQuoteItem } from "../host";
 import * as api from "../remote/remoteApi";
 import type { ConversationFeedEvent, RemoteSession } from "../remote/remoteSession";
+import { normalizePath, pathWithin } from "../remote/sync/syncFormat";
+import { useSyncStore } from "../remote/sync/syncStore";
 import {
   createLiveTpsMeter,
   diffLiveText,
@@ -33,6 +35,8 @@ import { createRemoteHistoryScheduler } from "./remoteHistoryScheduler";
 
 export const ccSessionPrefix = "tui:claudeCode:";
 export const agyTuiSessionPrefix = "tui:agy:";
+export const ccDraftKey = (adapter: HarnessCcAdapter, directory: string) => `draft:${adapter}:${directory}`;
+export const ccLocationKey = (directory: string) => `coda.harness.cc.location:${directory}`;
 
 export function sessionAdapter(session: Pick<HarnessCcSession, "adapter"> | undefined): HarnessCcAdapter {
   return session?.adapter ?? "claudeCode";
@@ -112,6 +116,8 @@ export interface CcDraft {
   files: CcAttachment[];
   quotes?: HarnessQuoteItem[];
   deliveryUnknown?: boolean;
+  /** 新对话离开时选定的执行位置，与草稿一起留在内存。 */
+  location?: { hostId: string; cwd: string };
 }
 
 export type CcSendResult =
@@ -405,6 +411,37 @@ export function createCcStore(remote: RemoteSession) {
   const unsent = reactive(new Map<string, CcDraft[]>());
   // 续接换掉的原条目 → 新会话 id（`/clear` 后续接的 id 与原 id 不同）：中栏据此把输入框内容带到新会话
   const replacements = new Map<string, string>();
+
+  const syncStore = useSyncStore();
+  function findOuterBinding(directory: string, hostId?: string) {
+    return syncStore.list.value
+      .filter(item => (!hostId || item.binding.hostId === hostId) && pathWithin(directory, item.binding.localDirectory))
+      .sort((a, b) => normalizePath(b.binding.localDirectory).length - normalizePath(a.binding.localDirectory).length)[0]?.binding;
+  }
+
+  /** 当前工程在该主机上的同步绑定远端路径，没有就用主机的默认远端目录。 */
+  function defaultCwd(directory: string, hostId: string): string {
+    const binding = findOuterBinding(directory, hostId);
+    if (!binding) return remote.hosts.value.find(item => item.hostId === hostId)?.defaultRemoteDir ?? "";
+    const rest = normalizePath(directory).slice(normalizePath(binding.localDirectory).length).replace(/^\/+/, "");
+    return rest ? `${binding.remotePath.replace(/\/+$/, "")}/${rest}` : binding.remotePath;
+  }
+
+  /** 选择页和新对话按相同顺序定位主机，已有草稿的目标只能由主人改选。 */
+  function draftLocation(directory: string, location?: CcDraft["location"]) {
+    if (location?.hostId) return location;
+    let saved: { hostId?: string; cwd?: string } = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(ccLocationKey(directory)) ?? "{}") ?? {};
+    } catch {
+      saved = {};
+    }
+    const hosts = remote.hosts.value;
+    const bound = findOuterBinding(directory)?.hostId ?? syncStore.forProject(directory)[0]?.binding.hostId;
+    const hostId = [saved.hostId, bound, remote.selectedHostId.value, hosts[0]?.hostId].find(id => id && hosts.some(item => item.hostId === id)) ?? "";
+    const cwd = saved.hostId === hostId && saved.cwd ? saved.cwd : defaultCwd(directory, hostId);
+    return { hostId, cwd };
+  }
 
   function replaceSession(previous: string, next: string) {
     replacements.delete(next);
@@ -2208,7 +2245,7 @@ export function createCcStore(remote: RemoteSession) {
 
   return {
     sessions, remoteHistoryByProject, remoteHasMoreByProject, loadingMoreByProject, loaded, activeSessionId, activeSession, activeTerminal, activeConversation, conversations,
-    startPhase, sendingKeys, drafts, unsent, replacements, draftTarget, validTarget, pendingFirst, inTurn, runningFileKeys,
+    startPhase, sendingKeys, drafts, unsent, replacements, draftTarget, draftLocation, defaultCwd, validTarget, pendingFirst, inTurn, runningFileKeys,
     load, syncBoundHistories, expandProjectHistory, hasMoreForProject, dispose,
     select, clearActive, cancelPendingSelect, remove, create, resume, openInTerminal, send, stop, answer, setMode, openModelPicker, pickModel, switchModel, switchingModel, markCheckingUsage, isCheckingUsage, loadOlder,
     typeInto, recallQueued, toBackground, agentIds, subagentOf, loadSubagent, loadConversationItem, attachableTerminals, attachTerminal, history, liveTerminalId, activeHostConnected, liveTps,

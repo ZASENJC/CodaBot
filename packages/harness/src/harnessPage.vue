@@ -507,10 +507,10 @@
                 :directory="currentDirectory"
                 :store="activeAcpStore"
                 :slashActions="sessionSlashActions"
+                :switchable="Boolean(otherLocation)"
                 @openSettings="openSettingsPanel"
                 @chooseKernel="chooseKernel"
-                @switchToRemoteAgy="selectKernel('tui:agy', true)"
-                @switchToRemoteCodex="selectKernel('tui:codex', true)" />
+                @switchLocation="switchLocation" />
               <ccConversation
                 v-if="isRemoteTuiKernel(activeKernel)"
                 ref="ccViewRef"
@@ -519,11 +519,11 @@
                 :key="activeKernel"
                 :adapter="remoteAdapter"
                 :localAgyAvailable="acpKernelAvailable"
+                :switchable="Boolean(otherLocation)"
                 @openTerminal="openCcTerminal"
                 @openRemote="openRemoteForCc"
                 @showRemoteFiles="showRemoteFiles"
-                @switchToLocalAgy="selectKernel('acp:agy', true)"
-                @switchToLocalCodex="selectKernel('acp:codex', true)"
+                @switchLocation="switchLocation"
                 @draftHostChange="ccDraftHostId = $event" />
               <selectionQuoteMenu
                 :root="piStageRef"
@@ -877,7 +877,7 @@ import { findModelOption, parseModelValue } from "@coda/contracts/acpModels";
 import { builtinAcpVendors, isGenericAcpVendor, type LocalAcpVendor, type HarnessKernelId } from "@coda/contracts/harnessAcp";
 import { kernelLabels, type AcpRegistry, type HarnessKernelFamily } from "@coda/contracts/harnessKernels";
 import type { QuotaKernel } from "./quota/quotaFormat";
-import type { HarnessSyncStatus } from "@coda/contracts/harnessRemote";
+import type { HarnessCcAdapter, HarnessSyncStatus } from "@coda/contracts/harnessRemote";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
 import acpConversation from "./acp/acpConversation.vue";
 import {
@@ -888,7 +888,7 @@ import {
 } from "./acp/acpSession";
 import launchIcon from "./remote/launchIcon.vue";
 import ccConversation from "./cc/ccConversation.vue";
-import { parseTuiFileKey, sessionAdapter, tuiFileKey } from "./cc/ccSession";
+import { ccDraftKey, parseTuiFileKey, sessionAdapter, tuiFileKey } from "./cc/ccSession";
 import harnessLeftRail from "./leftRail/harnessLeftRail.vue";
 import harnessSearchModal from "./harnessSearchModal.vue";
 import { availableSlashActions, type HarnessCommandId } from "./slashActions";
@@ -1067,12 +1067,14 @@ const worktreeRail = computed(() => worktreeGroups.railMarks(displayProjects.val
 
 const piStageRef = ref<HTMLElement>();
 type ExternalKernel = Exclude<HarnessKernelId, "codacli">;
+type ClaudeFamily = "claude" | "claudeCode";
 // 空表示还没选定内核，中栏显示选择页；`codacli` 只用来查看以前的 Coda 会话，不能发消息。
 const activeKernel = ref<HarnessKernelId | null>(null);
 const preferredCodexKernel = ref<"acp:codex" | "tui:codex" | null>(null);
 const codexActive = computed(() => activeKernel.value === "acp:codex" || activeKernel.value === "tui:codex");
 const remoteAdapter = computed(() => activeKernel.value === "tui:codex" ? "codex" : activeKernel.value === "tui:agy" ? "agy" : "claudeCode");
 const preferredAgyKernel = ref<"acp:agy" | "tui:agy" | null>(null);
+const preferredClaudeFamily = ref<ClaudeFamily>();
 /** 中栏两种会话视图（本机内核、远程终端）给页面用的方法。 */
 type StageView = {
   hasDraft(): boolean;
@@ -1213,6 +1215,24 @@ function kernelShown(family: HarnessKernelFamily): boolean {
   return chooserFamilies.value.includes(family) || kernelFamily(activeKernel.value) === family;
 }
 
+// Claude 的两个位置各有偏好键和会话前缀。只合并选择入口，点击时仍使用具体位置。
+function isClaudeFamily(family: HarnessKernelFamily | "" | null | undefined): family is ClaudeFamily {
+  return family === "claude" || family === "claudeCode";
+}
+
+const claudeSwitchFamily = computed<ClaudeFamily>(() => {
+  const active = kernelFamily(activeKernel.value);
+  if (isClaudeFamily(active)) return active;
+  if (!kernelShown("claude")) return "claudeCode";
+  if (!kernelShown("claudeCode")) return "claude";
+  const prefs = kernelPrefs?.value;
+  for (const id of [preferredClaudeFamily.value, prefs?.default, prefs?.last]) {
+    if (isClaudeFamily(id) && kernelReady(id)) return id;
+  }
+  if (kernelReady("claude") || (acpStores.claude.detected.value && !kernelReady("claudeCode"))) return "claude";
+  return "claudeCode";
+});
+
 // 切到某家内核时用的位置：正在用的就是当前位置，其他按上次的选择或本机是否可用。
 function kernelTarget(family: HarnessKernelFamily): ExternalKernel {
   if (kernelFamily(activeKernel.value) === family) return activeKernel.value as ExternalKernel;
@@ -1244,20 +1264,25 @@ function kernelWarning(family: HarnessKernelFamily): string {
 // 顶栏切换条与窄屏菜单共用。本机与远程的同一家只占一项。
 const kernelChoices = computed(() => kernelFamilyIds.value
   .filter(family => {
+    if (family === "claude") return false;
+    if (family === "claudeCode") return kernelShown(claudeSwitchFamily.value);
     if (family === "codex") return codexKernelVisible.value;
     if (!kernelShown(family)) return false;
-    if (family === "dsh" || family === "grok" || family === "claude") {
+    if (family === "dsh" || family === "grok") {
       return !isGuidePreview.value && (acpStores[family].detected.value || activeKernel.value === `acp:${family}`);
     }
     return true;
   })
-  .map(family => ({
-    family,
-    label: kernelLabel(family),
-    target: kernelTarget(family),
-    active: kernelFamily(activeKernel.value) === family,
-    warning: kernelWarning(family),
-  })));
+  .map(entry => {
+    const family = entry === "claudeCode" ? claudeSwitchFamily.value : entry;
+    return {
+      family: entry,
+      label: kernelLabel(entry),
+      target: kernelTarget(family),
+      active: kernelFamily(activeKernel.value) === family,
+      warning: kernelWarning(family),
+    };
+  }));
 // 选择页自己列出各内核，此时顶栏不再重复；未打开工程、旧会话的子会话与引导预览下也没有内核可选。
 const kernelSwitchShown = computed(() =>
   Boolean(activeKernel.value && currentDirectory.value) && !isGuidePreview.value && !viewedParent.value);
@@ -1281,6 +1306,7 @@ function freshKernel(): ExternalKernel | null {
   const usable = chooserFamilies.value.filter(id => id === active || kernelReady(id));
   const family = [prefs?.default, active, prefs?.last].find(id => id && usable.includes(id))
     || (usable.length === 1 ? usable[0] : undefined);
+  if (!family && usable.length === 2 && usable.every(isClaudeFamily)) return kernelTarget(claudeSwitchFamily.value);
   return family ? kernelTarget(family) : null;
 }
 
@@ -1365,12 +1391,16 @@ const chooserFamilies = computed(() => {
   const shown = kernelFamilyIds.value.filter(id => !kernelPrefs?.value.hidden.includes(id));
   return shown.length ? shown : kernelFamilyIds.value;
 });
-// 能在远程主机上用的内核标出会用哪台：先看镜像所在主机，再看右栏选中的。
+// 选择页标出各内核进入草稿后实际使用的主机。
 const chooserHosts = computed(() => {
   const hosts = remoteSession.hosts.value;
-  const id = currentMirror.value?.binding.hostId || remoteSession.selectedHostId.value;
-  const alias = (hosts.find(item => item.hostId === id) ?? hosts[0])?.alias;
-  return alias ? { agy: alias, claudeCode: alias, codex: alias } : {};
+  const directory = currentDirectory.value;
+  function alias(adapter: HarnessCcAdapter) {
+    const draft = ccStore.drafts.get(ccDraftKey(adapter, directory));
+    const { hostId } = ccStore.draftLocation(directory, draft?.location);
+    return hosts.find(item => item.hostId === hostId)?.alias;
+  }
+  return { agy: alias("agy"), claudeCode: alias("claudeCode"), codex: alias("codex") };
 });
 
 async function pickKernel(family: HarnessKernelFamily) {
@@ -1560,6 +1590,7 @@ watch(
 watch(activeKernel, kernel => {
   if (kernel) choosing.value = false;
   const family = kernelFamily(kernel);
+  if (isClaudeFamily(family)) preferredClaudeFamily.value = family;
   if (family) rememberKernel?.(family);
 });
 // 正在看的旧会话被删除或归档：没有内容可看，回到能用的内核。
@@ -2230,14 +2261,28 @@ function onKernelMenu(command: ExternalKernel | "manage") {
   else selectKernel(command);
 }
 
-function selectKernel(target: ExternalKernel, rememberLocation = false) {
+const otherLocation = computed<ExternalKernel | undefined>(() => {
+  if (!isCurrentSessionDraft.value) return;
+  switch (activeKernel.value) {
+    case "acp:agy": return "tui:agy";
+    case "tui:agy": return "acp:agy";
+    case "acp:codex": return "tui:codex";
+    case "tui:codex": return "acp:codex";
+    case "acp:claude": return chooserFamilies.value.includes("claudeCode") ? "tui:claudeCode" : undefined;
+    case "tui:claudeCode": return chooserFamilies.value.includes("claude") ? "acp:claude" : undefined;
+  }
+});
+
+function switchLocation() {
+  const target = otherLocation.value;
+  if (!target || switchingDirectory.value) return;
+  if (target === "acp:codex" || target === "tui:codex") preferredCodexKernel.value = target;
+  else if (target === "acp:agy" || target === "tui:agy") preferredAgyKernel.value = target;
+  selectKernel(target);
+}
+
+function selectKernel(target: ExternalKernel) {
   if (switchingDirectory.value) return;
-  if (rememberLocation && (target === "acp:codex" || target === "tui:codex")) {
-    preferredCodexKernel.value = target;
-  }
-  if (rememberLocation && (target === "acp:agy" || target === "tui:agy")) {
-    preferredAgyKernel.value = target;
-  }
   if (activeKernel.value === target) return;
   activeKernel.value = target;
   if (isRemoteTuiKernel(target)) {

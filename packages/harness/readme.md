@@ -1,6 +1,6 @@
 # Coda Harness（`@coda/harness`）
 
-本机 `acp:claude` 复用 ACP 会话页，可选 Coda 模型和工具包，远程 `tui:claudeCode` 使用终端会话页。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
+Claude Code 在顶栏和窄屏菜单共用一个入口。新对话在 `sessionStart.vue` 切换「本机 / 远程主机」，本机 `acp:claude` 可选 Coda 模型和工具包，远程 `tui:claudeCode` 使用终端会话页。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 `@coda/harness` 是产品系列中 **Coda Harness** 的前端模块包，提供三栏式独立编程 Agent 工作台（`/harness`）。它不带内置内核，由用户选一个外部内核：本机 Antigravity（`acp:agy`）、DeepSeek Harness（`acp:dsh`）、Codex（`acp:codex`）、[Grok Build](../../docs/harnessAcpDesign.md#grok-build)（`acp:grok`）、[已登记的通用 ACP 内核](../../docs/harnessKernelManagerDesign.md#通用-acp-内核)，或在中栏操作远端受管 tmux 里的 Claude Code / Codex / Antigravity TUI（`tui:claudeCode` / `tui:agy` / `tui:codex`）。本包不导入任何 `apps/*` 或 `@coda/workbench` 源码；共享能力统一经宿主在加载前注入的 `HarnessHost`（`harnessHostVersion = 9`）取用。以前的 Coda 会话（只能查看，可换内核继续，见[外部内核](../../docs/externalKernelDesign.md#41-旧会话)）的读取与管理路由（`/api/agent/*`）、Git 状态/Diff/分支切换、工程文件索引与单文件暂存、放弃、提交路由（`/api/harness/git/{status,diff,branches,checkout,files,stage,unstage,discard,commit}`）、远程 VPS 路由（`/api/harness/remote/*`）与本机内核路由（`/api/harness/acp/*`）常驻客户端 Rust 宿主（`crates/codaRuntime`），不随本包下载或删除。视觉规格（栏宽、圆角、输入浮岛尺寸、行样式）以 [设计规范 §11.11](../../docs/designSystem.md) 为准，本文只写文件职责与行为。
 
