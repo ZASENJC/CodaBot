@@ -338,7 +338,7 @@ impl MobileHost {
 
         let shell: Arc<dyn Shell> = Arc::new(MobileShell {
             updateInfo: LocalUpdateInfo {
-                identifier: "com.coda.mobile".to_owned(),
+                identifier: "app.codabot.ios".to_owned(),
                 version: config.appVersion.clone(),
                 channel: if cfg!(debug_assertions) {
                     "dev".to_owned()

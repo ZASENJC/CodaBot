@@ -56,4 +56,6 @@ xcodebuild -project apps/ios/codaIos.xcodeproj -scheme codaIos -configuration De
 
 模拟器调试保留 Xcode 默认的本地签名和应用标识，供系统钥匙串识别。关闭签名会导致凭据无法保存。构建参数中仅对未签名的通用真机产物禁用签名。
 
-应用显示名为 Coda Bot。Debug 使用独立开发标识，Release 使用原 iOS 产品标识。测试用模拟器与真机分别验收。SwiftTerm 使用 MIT 许可证，来源与版本见 [SwiftTerm 1.99.6](https://github.com/migueldeicaza/SwiftTerm/tree/v1.99.6)。签名和导出参数见[开发与构建](../../docs/development.md#原生-ios-构建)。
+应用显示名为 Coda Bot。Release 使用 `app.codabot.ios`，Debug 使用 `app.codabot.ios.dev`，两者各有独立的数据容器。商店版本和构建号在 [app.xcconfig](./app.xcconfig) 维护，团队配置与本地导出见[开发与构建](../../docs/development.md#原生-ios-构建)。
+
+模拟器与真机分别验收。SwiftTerm 使用 MIT 许可证，来源与版本见 [SwiftTerm 1.99.6](https://github.com/migueldeicaza/SwiftTerm/tree/v1.99.6)。

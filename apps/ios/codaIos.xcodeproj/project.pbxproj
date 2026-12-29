@@ -16,6 +16,7 @@
 		C0DA00000000000000000019 /* bridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bridge.h; sourceTree = "<group>"; };
 		C0DA00000000000000000020 /* info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = info.plist; sourceTree = "<group>"; };
 		C0DA00000000000000000021 /* buildRust.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = buildRust.sh; sourceTree = "<group>"; };
+		C0DA00000000000000000026 /* app.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = app.xcconfig; sourceTree = "<group>"; };
 		9C7C049723E942F0A97A5C80 /* modelAliases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../../packages/modelIcons/src/modelAliases.json"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -47,6 +48,7 @@
 				C0DA00000000000000000019 /* bridge.h */,
 				C0DA00000000000000000020 /* info.plist */,
 				C0DA00000000000000000021 /* buildRust.sh */,
+				C0DA00000000000000000026 /* app.xcconfig */,
 				C0DA00000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -197,10 +199,10 @@
 		};
 		C0DA00000000000000000024 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0DA00000000000000000026 /* app.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = appIcon;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 35DTG37X6S;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/codaInfo.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -218,7 +220,7 @@
 					"-framework",
 					SystemConfiguration,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.coda.mobile.dev;
+				PRODUCT_BUNDLE_IDENTIFIER = app.codabot.ios.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = bridge.h;
@@ -228,6 +230,7 @@
 		};
 		C0DA00000000000000000025 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0DA00000000000000000026 /* app.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = appIcon;
 				CODE_SIGN_STYLE = Automatic;
@@ -248,7 +251,7 @@
 					"-framework",
 					SystemConfiguration,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.coda.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = app.codabot.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = bridge.h;

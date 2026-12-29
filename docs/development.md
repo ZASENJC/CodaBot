@@ -139,7 +139,9 @@ bun run build:desktop
 
 输出默认在 `build/ios/outputs/<version>/`。可通过 `CODA_IOS_BUILD_DIR` 选择独立的构建目录。已有同类产物不会覆盖。独立 Cargo 缓存可通过 `CARGO_TARGET_DIR` 指定，联合构建使用 `CODA_IOS_CARGO_TARGET_DIR`。
 
-版本从根版本和统一的 `appVersion` 参数读取。完整版本写入 `codaVersion`，商店显示版本与构建号由它派生。设置中的本版更新从统一更新源读取当前版本说明。iOS 不进入桌面发布清单或上传任务。联合构建原有平台的发布行为仍遵守现有发布参数。
+[app.xcconfig](../apps/ios/app.xcconfig) 中的 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION` 分别控制 iOS 商店版本与构建号。同版再次提交 TestFlight 时递增构建号。设置页显示 iOS 版本。Rust 宿主和统一更新说明使用 `codaVersion`，取自 `appVersion` 或根版本，默认输出目录也按该版本划分。
+
+Xcode 可从已忽略的 `apps/ios/xcuserdata/signing.xcconfig` 读取本机的 `IOS_DEVELOPMENT_TEAM`。命令行签名通过同名环境变量指定团队。iOS 不进入桌面发布清单或上传任务。联合构建原有平台的发布行为仍遵守现有发布参数。
 
 ### 常用命令
 

@@ -30,10 +30,6 @@ if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(dev|alpha|be
   echo "error: 应用版本无效或预发布序号超过 999"
   exit 1
 fi
-marketing=${version%%-*}
-buildNumber=$(printf '%s' "$version" | awk -F '[.-]' '{ stage=4; if ($4=="dev") stage=0; if ($4=="alpha") stage=1; if ($4=="beta") stage=2; if ($4=="rc") stage=3; printf "%.0f", $1*100000000+$2*1000000+$3*10000+stage*1000+$5 }')
 info="$DERIVED_FILE_DIR/codaInfo.plist"
 cp "$SRCROOT/info.plist" "$info"
-plutil -replace CFBundleShortVersionString -string "$marketing" "$info"
-plutil -replace CFBundleVersion -string "$buildNumber" "$info"
 plutil -insert codaVersion -string "$version" "$info"
