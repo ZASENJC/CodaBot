@@ -1,0 +1,119 @@
+import { createSafeOutboundFetch } from "@coda/identity/oidc";
+import { modelCatalogEntrySchema, resolveUpstreamCompatModel, findVideoChannelAdapter } from "@coda/providers/compat";
+import type { NewApiMediaModel } from "@coda/providers/media/newApi";
+import type { MusicModelCapabilities } from "@coda/music/types";
+import { z } from "zod";
+import { access, gateway, reject, type Session } from "./auth";
+import type { Model } from "../src/types";
+
+export const fetchGateway = createSafeOutboundFetch([gateway], 12 * 1024 * 1024, { timeoutMs: 125000 });
+
+export async function query(session: Session, path: string) {
+  const response = await fetchGateway(gateway + path, {
+    headers: { Authorization: `Bearer ${await access(session)}` },
+    signal: AbortSignal.any([session.lifetime.signal, AbortSignal.timeout(30000)]),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 401) session.lifetime.abort();
+    reject(response.status, response.status === 401 ? "请重新登录" : "网关暂时无法查询该资源");
+  }
+  return response.json();
+}
+
+const entrySchema = z.object({
+  id: z.string(),
+  coda: z.object({
+    id: z.string(), mediaType: z.enum(["video", "audio"]), upstreamModelId: z.string().min(1),
+    isPrimary: z.boolean(), group: z.string(), groupLabel: z.string().optional(),
+    supportedEndpoints: z.array(z.string()), endpointConstrained: z.boolean(),
+    spec: z.object({
+      protocol: z.string().optional(), music: z.unknown().optional(),
+      modes: z.unknown().optional(), mode: z.unknown().optional(),
+      durationResolutionMap: z.unknown().optional(), audio: z.unknown().optional(),
+      resolutions: z.array(z.string().max(32)).max(16).nullish(),
+      ratios: z.array(z.string().max(16)).max(32).nullish(),
+    }).nullish(),
+  }),
+});
+export type Choice = { view: Model; provider: NewApiMediaModel; videoPath?: string };
+
+function choice(raw: unknown): Choice | undefined {
+  const parsed = entrySchema.safeParse(raw);
+  if (!parsed.success) return;
+  const { id, coda } = parsed.data;
+  if (id !== coda.id) return;
+  const { upstreamModelId, isPrimary, group, spec, supportedEndpoints, endpointConstrained } = coda;
+  const base = { modelId: id, upstreamModelId, group, category: coda.groupLabel || group, isPrimary };
+  const preset = resolveUpstreamCompatModel(upstreamModelId);
+  const label = preset.label || upstreamModelId;
+  if (coda.mediaType === "audio") {
+    if (spec?.protocol !== "newApiMusicAsync" || (endpointConstrained && !supportedEndpoints.includes("music"))) return;
+    const audio = modelCatalogEntrySchema.safeParse({
+      id, label, type: "audio", protocol: spec.protocol, music: spec.music,
+    });
+    if (!audio.success || audio.data.type !== "audio" || !audio.data.music?.operations.includes("generate")) return;
+    const music = audio.data.music as MusicModelCapabilities;
+    return {
+      view: { ...base, label, kind: "music", music },
+      provider: { modelId: id, upstreamModelId, type: "audio", protocol: "newApiMusicAsync", music },
+    };
+  }
+  const unified = supportedEndpoints.includes("openai-video");
+  const alternate = supportedEndpoints.includes("video-generation");
+  if (endpointConstrained && !unified && !alternate) return;
+  const fallback = preset.type === "video" ? preset : undefined;
+  const video = modelCatalogEntrySchema.safeParse({
+    id, label, type: "video", protocol: "newApiVideoAsync",
+    modes: spec?.modes ?? spec?.mode ?? fallback?.modes ?? ["text"],
+    durationResolutionMap: spec?.durationResolutionMap ?? fallback?.durationResolutionMap,
+    audio: spec?.audio ?? fallback?.audio,
+  });
+  if (!video.success || video.data.type !== "video") return;
+  const { modes, audio } = video.data;
+  const durationResolutionMap = video.data.durationResolutionMap?.map(item => ({
+    ...item, resolution: item.resolution.length && spec?.resolutions?.length ? spec.resolutions : item.resolution,
+  }));
+  const options = (modes ?? []).flatMap(mode => {
+    const key = Array.isArray(mode) ? "references" : mode;
+    const entries = durationResolutionMap?.filter(item => !item.modes || item.modes.some(value => value === key));
+    return (entries?.length ? entries : [{ duration: [], resolution: [] }]).map(item => ({
+      mode: key, duration: item.duration, resolution: item.resolution,
+    }));
+  });
+  const ratios = spec?.ratios ?? (findVideoChannelAdapter(upstreamModelId) ? ["16:9", "9:16"] : undefined);
+  const provider = {
+    modelId: id, upstreamModelId, type: "video" as const, protocol: "newApiVideoAsync" as const,
+    mode: modes, durationResolutionMap, audio, ratio: ratios,
+  };
+  return {
+    view: { ...base, label, kind: "video", options, audio, ratios }, provider,
+    videoPath: !unified && alternate ? "/v1/video/generations" : "/v1/videos",
+  };
+}
+
+const catalogs = new WeakMap<Session, { expires: number; pending: Promise<Choice[]> }>();
+
+async function load(session: Session) {
+  const { data } = z.object({ data: z.array(z.unknown()) }).parse(await query(session, "/v1/models"));
+  const entries = new Map<string, Choice>();
+  for (const raw of data) {
+    const item = choice(raw);
+    if (!item) continue;
+    const { upstreamModelId, group, isPrimary } = item.view;
+    const key = JSON.stringify([upstreamModelId, group]);
+    if (isPrimary || !entries.has(key)) entries.set(key, item);
+  }
+  return Array.from(entries.values());
+}
+
+export function catalog(session: Session) {
+  const cached = catalogs.get(session);
+  if (cached && cached.expires > Date.now()) return cached.pending;
+  const pending = load(session).catch(cause => {
+    catalogs.delete(session);
+    throw cause;
+  });
+  catalogs.set(session, { expires: Date.now() + 30000, pending });
+  return pending;
+}

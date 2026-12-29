@@ -55,8 +55,9 @@
 ## 设备支持
 
 - 当前维护 Windows、macOS、Linux 桌面端与原生 iOS / iPadOS。三个桌面系统共用 `apps/desktop`，系统差异遵循[平台适配](./release.md#依赖与平台适配)。
-- 独立 Web 客户端 [`apps/web`](../../apps/web/readme.md) 和 Android 客户端 [`apps/android`](../../apps/android/readme.md) 处于预留期，各目录仅放 `readme.md`，不登记为可运行、构建或发布的客户端。预留范围限于这两个独立客户端，桌面 WebView、官网与浏览器接力沿用各自的职责。
-- 后续启用时，Web 与桌面优先共用 Vue 组件和通用交互，Android 与 iOS 优先共用 Rust 移动业务、接口契约和设计资源。平台负责各自的系统适配与界面呈现，路径方案见[工程目录与平台共享](../platformLayoutDesign.md)。
+- 独立 Web 客户端 [`apps/web`](../../apps/web/readme.md) 提供浏览器本地媒体画布，音乐和视频生成经[账号网关](./identity.md#在线网关)。桌面 WebView、官网与浏览器接力沿用各自的职责。
+- Android 客户端 [`apps/android`](../../apps/android/readme.md) 处于预留期，仅放 `readme.md`，不登记为可运行、构建或发布的客户端。
+- Web 与桌面优先共用 Vue 组件和通用交互，Android 启用时与 iOS 优先共用 Rust 移动业务、接口契约和设计资源。平台负责各自的系统适配与界面呈现，路径方案见[工程目录与平台共享](../platformLayoutDesign.md)。
 - iOS / iPadOS 26 起使用 `apps/ios` 原生 UIKit 和单 Rust 宿主，本机支持独立对话、群聊与记忆。电脑上的会话从会话一览直接打开，仍由电脑执行。四个模块入口只访问电脑，Work 限协作空间。详见[原生 iOS 设计](../iosNativeDesign.md)。
 
 ## Rust 优先

@@ -1,5 +1,33 @@
-# 独立 Web 客户端（预留）
+# Web 媒体画布
 
-此目录为未来可独立发布的浏览器应用预留。桌面 Vue 界面见[桌面前端](../desktop/ui/readme.md)，选机与电脑接力见[跨端接力](../../docs/crossDeviceHandoff.md#4-跨端接力)，官网见[站点](../site/readme.md)。
+[设计](../../docs/webCanvasDesign.md) · [账号与网关](../../docs/rules/identity.md) · [媒体兼容层](../../docs/mediaCompatibilityLayer.md)
 
-平台范围见[设备支持](../../docs/rules/products.md#设备支持)。与桌面共用的组件、交互和平台适配见[工程目录与平台共享](../../docs/platformLayoutDesign.md#3-共享到哪一层)。
+[页面](src/app.vue)和[同源服务](server/index.ts)独立构建为一个镜像。浏览器通过 [Vue Flow 画布](src/canvasBoard.vue)编辑文本、参考图、音乐和视频节点。双击空白处或用底栏添加节点，把文本输出连到生成节点，把图片连到视频节点。双击连线断开。按住 Shift 框选，使用撤销、重做、适应视图和整理画布操作结构。生成结果可试听、预览与下载。
+
+[浏览器存储](src/board.ts)在当前 Origin 的 IndexedDB 按身份保存画布、素材和视口。访客画布独立，登录时可以选择复制到账号画布。同一份画布的并发写入校验修订号。清除站点数据会删除本机内容。
+
+## 构建和配置
+
+在仓库根目录运行 `bun install --frozen-lockfile`。`bun run --cwd apps/web typecheck` 检查类型，`bun run --cwd apps/web build` 生成 `build/webCanvas/ui` 和 `build/webCanvas/server`。配置环境后用 `bun run --cwd apps/web start` 启动。改动 [API 文件](server/routes)后用 `bun run --cwd apps/web routes` 更新[路由表](server/router.ts)。
+
+容器构建上下文为仓库根目录。镜像只包含运行时与 Web 构建产物，进程使用普通用户，监听容器的 3000 端口。
+
+```sh
+docker build -f apps/web/dockerfile -t coda-web .
+docker run --rm --env-file "$webEnv" -p "$webPort:3000" coda-web
+```
+
+`webEnv` 指向运行环境文件，`webPort` 为宿主发布端口。镜像默认使用生产模式。反向代理保留页面原始 Host，浏览器通过 HTTPS 访问。
+
+| 环境变量 | 含义 |
+| --- | --- |
+| `CODA_CLOUD_ORIGIN` | 浏览器可见的独立 Web 根地址。回调为该地址下的 `/api/cloud/auth/callback` |
+| `CODA_SSO_ORIGIN` | Coda SSO 根地址，签发方为该地址下的 `/oidc` |
+| `CODA_GATEWAY_ORIGIN` | 模型网关根地址，与 SSO 公布的地址一致 |
+| `CODA_WORKBENCH_CLIENT_SECRET` | 已启用并登记上述精确回调的 `codaWorkbench` 机密客户端凭据，仅启动时注入 |
+
+本机调试显式设 `NODE_ENV=development` 时可用 HTTP 回环地址。浏览器与容器都要能按配置地址访问 SSO。合作渠道由 SSO 的 `GET /api/meta` 发布。模型与操作由网关按当前账号提供。
+
+## 运行边界
+
+[登录](server/auth.ts)使用授权码和 PKCE。单实例在进程内保存短期登录流程、会话、令牌与任务句柄。重启后需要重新登录。页面只接收 HttpOnly 会话 Cookie。[生成服务](server/media.ts)经账号网关提交音乐创作和视频任务。状态未确认时查询原请求。参考图支持 PNG、JPEG、WebP，单张至多 8 MiB，合计至多 11 MiB。单个返回文件上限 100 MiB。画布与已取回的产物只存浏览器本地。

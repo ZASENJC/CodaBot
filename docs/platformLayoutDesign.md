@@ -4,7 +4,7 @@
 
 ## 1. 先确定交付对象
 
-Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS 工程。独立 Web 和 Android 处于预留期。官网、接力选机页和桌面界面分别构建。
+Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS 工程。独立 Web 交付媒体画布，Android 处于预留期。官网、接力选机页和桌面界面分别构建。
 
 一次浏览器接力涉及两个页面来源。登录、入口设置和选机由接力服务提供。进入电脑后，中继从所选电脑转发页面及请求，工程与工具由电脑管理。此时浏览器显示的是随桌面交付的界面。修选机列表看[接力选机页](../services/relayBrowser/ui/src/app.vue)，修进入电脑后的窗口行为看[平台判断](../apps/desktop/ui/src/lib/platform.ts)和[中继分发](../services/relay/src/index.ts)。
 
@@ -19,7 +19,8 @@ Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS �
 | `apps/desktop/shell` | Tauri 组合入口、原生窗口、菜单、系统集成和桌面专用打包。Windows、macOS、Linux 差异由各自适配文件处理 |
 | `apps/desktop/ui` | 桌面 Vue 界面。包括主窗、独立模块窗、设备屏幕以及电脑经接力提供的界面 |
 | `apps/ios` | UIKit 界面、系统生命周期、Swift 与 Rust 进程内桥接、签名和导出 |
-| `apps/web`、`apps/android` | 未来独立浏览器端和原生 Android 端的预留位置 |
+| [`apps/web`](../apps/web/readme.md) | 浏览器媒体画布和同源服务，独立镜像 |
+| `apps/android` | 原生 Android 端的预留位置 |
 | `apps/site` | 官网、下载页面和随站点一起发布的 Worker |
 | [登录服务](../services/relayBrowser/readme.md)、[接力中继](../services/relay/readme.md) | 前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
 | [资讯、协作空间、反馈与统计服务](../services/readme.md) | 独立 Worker，协作空间保留用户自建和本机打包用途 |
@@ -33,7 +34,7 @@ Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS �
 
 ## 3. 共享到哪一层
 
-### 3.1 桌面与未来 Web 共用 Vue 表现层
+### 3.1 桌面与 Web 共用 Vue 表现层
 
 优先复用完整的通用交互，包括控件、消息展示、输入与附件预览。应用负责路由、会话来源、权限反馈和系统动作。组件接收展示数据，向调用方发出操作意图。应用之间通过包名及公开导出复用代码。
 
@@ -85,7 +86,7 @@ Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS �
 
 | 已接入范围 | 需要核对的交付场景 |
 | --- | --- |
-| 平台应用与预留目录 | [设备支持](./rules/products.md#设备支持)列出的交付目标与实际构建档一致。独立 Web 与 Android 仅有目录说明 |
+| 平台应用与预留目录 | [设备支持](./rules/products.md#设备支持)列出的交付目标与实际构建档一致。独立 Web 可构建镜像，Android 仅有目录说明 |
 | 桌面界面与接力选机页 | 从登录、选机到进入电脑、续签和断开。检查 Linux 系统浏览器回退与桌面工程租约 |
 | 共享组件与移动宿主 | 在 iOS 真机核对前后台切换、输入法、读屏、分块传输取消和长会话性能 |
 | 独立服务与四个产品包 | 核对外部构建根与监听路径、[协作空间内嵌资源](../crates/codaWork/build.rs)、[签名包下载和加载](./rules/modules.md#打包与下载)以及独立应用裁剪 |

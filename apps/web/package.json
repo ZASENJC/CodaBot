@@ -1,0 +1,36 @@
+{
+  "name": "@coda/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "routes": "bun server/routes.ts",
+    "build": "vite build && bun build server/index.ts --target=bun --outdir ../../build/webCanvas/server",
+    "start": "bun ../../build/webCanvas/server/index.js",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@coda/contracts": "workspace:*",
+    "@coda/identity": "workspace:*",
+    "@coda/media": "workspace:*",
+    "@coda/music": "workspace:*",
+    "@coda/providers": "workspace:*",
+    "@coda/server-kit": "workspace:*",
+    "@coda/tokens": "workspace:*",
+    "@dagrejs/dagre": "^3.1.1",
+    "@tabler/icons-vue": "^3.46.0",
+    "@vue-flow/background": "^1.3.2",
+    "@vue-flow/core": "^1.48.2",
+    "express": "^5.2.1",
+    "vue": "^3.5.42",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "sass": "^1.104.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.2.4",
+    "vue-tsc": "^3.3.11"
+  }
+}
