@@ -29,13 +29,13 @@
 - 提示与动效：`toast`、`confirmDialog`、`createEasedFollow`。
 - 宿主界面组件（`components`）：`qrCode`、`userMenu`、`settings`、`agent`、`mentionThumbnail`、`workspacePicker`、`workMark`、`modelSelect`（表单里选 Coda 模型，与设置同一份）与界面基础组件（`actionButton`、`dropdownMenu`、`dropdownItem`、可选 `imageEditor`、`spinnerIcon`）。画布 `panels/canvas/index.vue` 通过 `provide("openImageEditor", ...)` 将宿主 `imageEditor` 提供给图片节点与图片生成节点全屏打开并支持保存/宫格切分回写为连线图片节点；「库」面板 `libraryPanel.vue` 打开图片时同样优先复用 `imageEditor` 并支持保存与切分入库。
 
-宿主实现在 `apps/desktop/web/src/lib/workbench.ts`：`loadWorkbench()` 动态导入本包、安装同一个宿主对象并返回公开入口；路由 `/work`、`/workbench`、`/workspace/:id?` 与插件管理的“默认打开方式”都只经它加载。工作台内部用 `useHost()` 取用宿主，宿主必须先安装，否则直接报错。改动契约时两边一起改，宿主 `createWorkbenchHost()` 的类型检查会拦下不一致。
+宿主实现在 `apps/desktop/ui/src/lib/workbench.ts`：`loadWorkbench()` 动态导入本包、安装同一个宿主对象并返回公开入口；路由 `/work`、`/workbench`、`/workspace/:id?` 与插件管理的“默认打开方式”都只经它加载。工作台内部用 `useHost()` 取用宿主，宿主必须先安装，否则直接报错。改动契约时两边一起改，宿主 `createWorkbenchHost()` 的类型检查会拦下不一致。
 
 画布接收系统文件拖放：桌面外壳接管系统拖放后页面的 HTML5 放置区收不到本机文件，外壳改以 `coda:file-drop` 事件转发阶段、本机路径与物理像素坐标，宿主经 `onFileDrop` 交给画布；画布按 `devicePixelRatio` 换算坐标，只接受落在当前画布空白处（`.vue-flow__pane`）的拖放并显示淡蓝提示，松开后经工作区文件 `importLocal`（`POST /api/workspaces/files/importLocal`，仅本机桌面页面）由本机服务把文件流式复制进 `assets/<节点 ID>/`，再按图片、音频、视频、文档（`documentFormats.ts` 全量 24 种格式建 `fileNode`，非空且上限 100 MB）、文本建节点；文本与网页拖入一致，读出内容存进节点后删除临时副本（上限 20 MB），文件夹与无扩展名文件提示不支持，音视频单个文件上限 4 GiB。
 
 「库」绑定当前工程：画布左上菜单的「库」按钮打开 `panels/canvas/components/libraryPanel.vue`，列出工程 `assets/` 下生成（`assets/generated/`）与导入（`assets/<节点 ID>/` 第一层）的图片、视频、音频。库是虚拟视图，不另存副本、也不用软链接（工作区文件接口拒绝软链接）：库里的文件就是画布节点引用的那份，路径随工程目录走。显示名依次取用户在库里起的名字、导入时的原始文件名、生成歌曲的歌名、磁盘文件名；改名只改显示名，记在工程 `.coda/library.json`（不放进严格校验的 `.coda.json`），生成提示词与模型取自 `.coda/tasks.json`。面板支持搜索、按类型与来源（生成 / 导入）筛选、⌘ / Ctrl / Shift 多选、双击预览、右键菜单；拖到画布时 `canvasDrop.ts` 的 `startLibraryDrag` 只带工程内路径，新节点直接引用原文件；导出在本机桌面由 `/api/workspaces/files/library/export` 直接复制到所选文件夹（同名自动编号、不覆盖），其他环境逐个另存；「在访达中显示」复用 `reveal`。从系统、网页拖入或选择上传的媒体在导入成功后经 `recordLibraryImports` 记下原始文件名。删除工作台时不再被其他工作台引用的节点目录照旧清理，库里随之消失；`assets/generated/` 不随工作台删除。已移除的旧全局素材库 `<data>/assets` 里的文件原样留在磁盘，不迁移。
 
-`vue`、`vue-router`、`element-plus`、`axios` 是对等依赖，与宿主共用同一实例（`axios` 默认实例上挂有宿主的会话拦截器）。画布、文档与节点运行所需的 `@vue-flow/*`、`dockview-vue`、`three`、`@tiptap/*` 等由本包声明，画布上下文与操作 Schema 统一从 `@coda/contracts/canvas` 导入。节点的 `NodeAiHost.run` 接入宿主 `apps/desktop/web/src/lib/workbenchAi.ts`。其他节点与文件扩展的宿主全局（`codaTiptapHost`、`codaExtHost`）由本包在画布与文档面板中设置。TS 与 Rust 按同一宿主接口版本核验签名包。
+`vue`、`vue-router`、`element-plus`、`axios` 是对等依赖，与宿主共用同一实例（`axios` 默认实例上挂有宿主的会话拦截器）。画布、文档与节点运行所需的 `@vue-flow/*`、`dockview-vue`、`three`、`@tiptap/*` 等由本包声明，画布上下文与操作 Schema 统一从 `@coda/contracts/canvas` 导入。节点的 `NodeAiHost.run` 接入宿主 `apps/desktop/ui/src/lib/workbenchAi.ts`。其他节点与文件扩展的宿主全局（`codaTiptapHost`、`codaExtHost`）由本包在画布与文档面板中设置。TS 与 Rust 按同一宿主接口版本核验签名包。
 
 ## 目录
 
@@ -54,15 +54,15 @@
 
 ## 构建与检查
 
-有三种取用方式，由宿主构建决定（`apps/desktop/web/vite.config.ts`）：
+有三种取用方式，由宿主构建决定（`apps/desktop/ui/vite.config.ts`）：
 
 - **打包**：桌面开发模式直接以源码打包本包，宿主 `lib/workbenchSource.ts` 动态导入 `@coda/workbench`。
 - **按需下载**：桌面客户端构建（shell 构建脚本设置 `CODA_WEB_WORKBENCH=installed`）不打包本包，`lib/workbenchSource.ts` 换成 `lib/workbenchInstalled.ts`，从本机 `/api/workbench/files` 加载已下载的 `workbench.js` 与 `workbench.css`。
-- **线上 Web 停用**：`build:web`（`--mode web`）设置 `VITE_CODA_WORKBENCH=disabled` 并把 `lib/workbenchSource.ts` 换成 `lib/workbenchUnavailable.ts`，绝不打包也不提供 `@coda/workbench`。
+- **接力入口**　登录选机页由 `apps/relay/browser/ui` 独立构建。Work 只由电脑提供，宿主保留已安装包需要的接口字段。
 
 `bun run build` 把本包打成一个 IIFE 脚本（全局名 `codaWorkbench`）和一份样式，输出到 `build/workbench/`。`vite.config.ts` 的 `sharedModules`（`vue`、`vue-router`、`element-plus`、`axios`、`@coda/i18n/vue`、`@coda/model-icons` 等）不打进包，运行时从宿主设置的 `window.codaWorkbenchHost` 取用，名单改动时两边同改。独立构建没有宿主的组件自动注册：本包模板用到的宿主组件都要经 `useHost().components` 显式取用，否则按需下载模式下会解析不到（构建后可在 `workbench.js` 中搜 `resolveComponent` 核对）。宿主注入接口（`WorkbenchHost`）有不兼容变化时，把 `@coda/contracts/desktop` 的 `workbenchHostVersion` 加一，旧包不会被新客户端加载。
 
-在本目录执行 `bun run typecheck` 做独立类型检查；宿主侧执行 `bun run --cwd apps/desktop/web typecheck`、`build`、`build:web`，以及 `CODA_WEB_WORKBENCH=installed CODA_WEB_HARNESS=installed CODA_WEB_SCIENCE=installed bun run --cwd apps/desktop/web build` 确认桌面产物不含这三个按需下载的模块包。
+在本目录执行 `bun run typecheck` 做独立类型检查；宿主侧执行 `bun run --cwd apps/desktop/ui typecheck`、`build`、`build:web`，以及 `CODA_WEB_WORKBENCH=installed CODA_WEB_HARNESS=installed CODA_WEB_SCIENCE=installed bun run --cwd apps/desktop/ui build` 确认桌面产物不含这三个按需下载的模块包。
 
 ## 签名包、下载与删除
 

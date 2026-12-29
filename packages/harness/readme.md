@@ -95,7 +95,7 @@ Claude Code 在顶栏和窄屏菜单共用一个入口。新对话在 `sessionSt
 - 受控浏览器桥（可选）：`browser`（`sessions`、`sidebarRequest`、`openInSidebar`、`setSidebarState`）及可选组件 `browserPane`（右栏固定「浏览器」标签页）与 `browserPreview`（本机 ACP 会话调用 `coda-browser`——含经 `call_mcp_tool` 懒加载调用——时在消息流原位嵌入的 `16:10` 画面方块）；`agentScopeKey` 同时注入 `openBrowserInSidebar`，会话内的浏览器方块点击后直达右栏「浏览器」栏。
 - 提示、弹窗与宿主界面组件：`toast`、`confirmDialog`、可选 `notifyAttention`（任务完成、提问与授权的桌面通知与提示音）、`components`（`agent`（只用来查看以前的 Coda 会话：`hideMenu`、`stateChange` 与选择、改名、归档、删除等方法）、`kernelChooser`（内核选择页，props `families`、`remote`，事件 `pick`、`changed`、`connect`）、`settings`、`workspacePicker`、`actionButton`、`dropdownMenu`、`dropdownItem`、`modalDialog`、`popoverPanel`、`selectBox`、`selectOption`、`checkBox`、`textInput`、`memoryPanel`、`spinnerIcon`（设计规范 §11.4 的 8 辐条转圈）、可选 `pixelStatusIcon`（Coda Bot 同款 5×5 像素状态矩阵动画，供 `harnessProgress.vue` 使用）、可选 `harnessMark`、可选 `thinkingSlider` 与 `modelIcon`（ACP 与远程 TUI 输入浮岛复用）、可选 `glowField`（输入框内的弧光与底边倒影，设计规范 §9.4）、可选 `imageGenCard`（ACP / 远程 CC 会话运行图片生成工具时的占位卡，执行期间独立展开不被折叠）、可选 `imageEditor`（右栏文件图片编辑、ACP 草稿图片附件编辑与远端文件图片本地编辑复用；会话正文图片经 `messageMarkdown` 打开同一编辑器）、可选 `markdownView`（远端 Markdown 文档只读渲染，props `content` 与可选 `resolveImage(src)`，链接点击由本包在外层接管）、可选 `messageMarkdown`（ACP 会话正文与思考的 Markdown 渲染，与 Coda Bot 同一实现，props `content`、`streaming`、`directory`、`remoteImages`、`localFiles`；不提供时只显示原文）、可选 `browserPane`、`browserPreview` 与 `trajectoryGraph`（步骤列表与子代理小块，未提供时回退折叠列表））。
 
-宿主实现在 `apps/desktop/web/src/lib/harness.ts`：`loadHarness()` 动态导入本包并安装宿主；两个模块包互不导入。本包只服务 `/harness` 页面（Work 画布工作台内只有 Coda Bot 浮窗，不嵌 Harness）。
+宿主实现在 `apps/desktop/ui/src/lib/harness.ts`：`loadHarness()` 动态导入本包并安装宿主；两个模块包互不导入。本包只服务 `/harness` 页面（Work 画布工作台内只有 Coda Bot 浮窗，不嵌 Harness）。
 
 ## 右侧栏与远程终端
 
@@ -133,7 +133,7 @@ Claude Code 在顶栏和窄屏菜单共用一个入口。新对话在 `sessionSt
 
 ## 构建与签名包
 
-- **打包（开发模式）**：桌面开发模式直接以源码打包本包，宿主 `lib/harnessSource.ts` 动态导入 `@coda/harness`；线上 Web（`--mode web`）绝不打包或提供本包（`lib/harnessUnavailable.ts`）。
+- **打包（开发模式）**：桌面开发模式直接以源码打包本包，宿主 `lib/harnessSource.ts` 动态导入 `@coda/harness`；接力选机页独立构建，桌面禁用模块时使用 `lib/harnessUnavailable.ts`。
 - **按需下载（桌面正式构建）**：设置 `CODA_WEB_HARNESS=installed` 时，宿主不打包本包，`lib/harnessSource.ts` 替换为 `lib/harnessInstalled.ts`，从本机 `/api/harness/files` 加载已验签的 `harness.js` 与 `harness.css`，并复用 `window.codaWorkbenchHost` 共享运行时依赖。
 - **发布与验签**：`apps/desktop/shell/scripts/publishRelease.ts` 调用 `packHarness.ts` 构建并签名 `harness-<版本>.{js,css,sig.json}`（`kind: "harness"`、`hostVersion: harnessHostVersion`），与桌面更新共用同一把 Ed25519 密钥；服务端在 `crates/codaRuntime/src/routes/workbench.rs`（基于 `coda_core::update::verifyModule`）验签并托管至 `<数据目录>/harness/`。
 

@@ -1,6 +1,6 @@
 # Coda 设计 Token（`@coda/tokens`）
 
-`@coda/tokens` 是全产品家族前端（`apps/desktop/web`、`apps/site` 与各模块包）的唯一语义 Token 真值包，零运行时依赖，规范依据见 [`docs/designSystem.md`](../../docs/designSystem.md)。
+`@coda/tokens` 是全产品家族前端（`apps/desktop/ui`、`apps/site` 与各模块包）的唯一语义 Token 真值包，零运行时依赖，规范依据见 [`docs/designSystem.md`](../../docs/designSystem.md)。
 
 ## 公开入口
 

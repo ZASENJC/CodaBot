@@ -1,6 +1,6 @@
 # 文档扩展脚手架
 
-文档页使用 Dockview 管理标签、分屏与关闭流程。`packages/ext/*` 中每个工作区子包提供一种文件编辑器、预览器或工作台节点展示器。扩展只接收宿主提供的 `context`，不导入 `apps/desktop/web/src`。
+文档页使用 Dockview 管理标签、分屏与关闭流程。`packages/ext/*` 中每个工作区子包提供一种文件编辑器、预览器或工作台节点展示器。扩展只接收宿主提供的 `context`，不导入 `apps/desktop/ui/src`。
 
 ## 创建扩展
 

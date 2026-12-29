@@ -26,6 +26,7 @@ Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分
 | `@coda/contracts/productModules` | [src/productModules.ts](./src/productModules.ts) | 产品系列 ID、模块注册表（`Work`、`Harness`、`Science`、`News`）、固定一级入口顺序与包/设置键元数据 |
 | `@coda/contracts/clientPolicy` | [src/clientPolicy.ts](./src/clientPolicy.ts) | 多端共用数据类型与可信接力操作权限分级 |
 | `@coda/contracts/clientApi` | [src/clientApi.ts](./src/clientApi.ts) | 从 C4 的 client 登记生成的接口清单，和 Swift、Rust 一同输出 |
+| `@coda/contracts/browserRelay` | [src/browserRelay.ts](./src/browserRelay.ts) | 浏览器接力设备列表与切换回执共用的设备信息类型和校验。 |
 | `@coda/contracts/harnessRelay` | [src/harnessRelay.ts](./src/harnessRelay.ts) | 可信设备申请、批准、撤销与会话收回的管理视图及接力事件。仅限原生设备，详见[立项设计](../../docs/iosNativeDesign.md) |
 | `@coda/contracts/harnessAcp` | [src/harnessAcp.ts](./src/harnessAcp.ts) | 本机外部内核（`/api/harness/acp/*`，专用供应商含 [Grok Build](../../docs/harnessAcpDesign.md#grok-build)，由 `grokCodaModels` 声明新建时可选 `codaModels`，桌面 Harness 另有 `ext-local-*` / `ext-acp-*` 登记项，请求带查询参数 `vendor`，含 `dsh` 与 Codex 共用的内核操作 `KernelAction`、目标 / 任务 / 重试事件、计划与提示片段、Codex 写入占用标记 `codexWriterBusy`、桌面权限范围 `forNewSessions`、工作流子会话标记 `step` 与 Harness 内核标识）前后端共用契约，模型、思考强度与模型桥状态的类型也供 Science 单聊使用 |
 | `@coda/contracts/acpModels` | [src/acpModels.ts](./src/acpModels.ts) | 外部内核模型列表的纯函数：按来源分区、判断分区和所选模型能不能用、找出模型与思考强度选项、把记住的选择对回现在的条目，Harness 与 Science 共用 |
@@ -55,7 +56,7 @@ Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分
 - C1–C4 跨语言契约入口：`./hostApi`（C1，面向自定义 v2 工具插件）、`./pluginManifest`（C2 v2 与 v1 清单校验）、`./kernelEvent` 与 `./sessionFile`（C3 v2）、`./apiInventory`（C4，校验脚本 [`scripts/validateApiInventory.ts`](./scripts/validateApiInventory.ts)）、`./canvas`（画布上下文与操作 Schema）。修改契约后须按[白皮书第 3.4 节](../../docs/developerWhitepaper.md#34-重新生成跨端契约类型与校验要求)重新导出，跨端生成物位置与适用范围见该节。
 - C3 v2 的 `./kernelEvent` 提供严格 schema、`prepareKernelWriteText` 与 `prepareKernelToolResult`；后两者只供新正文的可信生产端，不可用于读取或迁移。`./sessionFile` 严格验证 v2，旧文件先识别版本。详见[写入边界](../agentKernel/readme.md)。
 - 运行时只依赖 `@coda/identity` 与 Zod，不依赖 `@coda/tools-scaffold` 或任何插件实现包；四个插件脚手架和 [`@coda/server-kit`](../serverKit) 反向依赖本包。
-- [桌面外壳](../../apps/desktop/shell)、[桌面前端](../../apps/desktop/web)、[`@coda/bot`](../bot)、[`@coda/host`](../host)、[`@coda/agent-kernel`](../agentKernel)、Work / Harness / Science / News 模块包（[`@coda/workbench`](../workbench)、[`@coda/harness`](../harness)、[`@coda/science`](../science)、[`@coda/news`](../news)）、[`@coda/server-kit`](../serverKit)、四个插件脚手架和 [`@coda/model-icons`](../modelIcons) 使用这些公开子路径。
+- [桌面外壳](../../apps/desktop/shell)、[桌面前端](../../apps/desktop/ui)、[`@coda/bot`](../bot)、[`@coda/host`](../host)、[`@coda/agent-kernel`](../agentKernel)、Work / Harness / Science / News 模块包（[`@coda/workbench`](../workbench)、[`@coda/harness`](../harness)、[`@coda/science`](../science)、[`@coda/news`](../news)）、[`@coda/server-kit`](../serverKit)、四个插件脚手架和 [`@coda/model-icons`](../modelIcons) 使用这些公开子路径。
 - 工程清单入口只定义结构、解析和路径规则；清单文件的读写由宿主负责。清单中的站点和用户标识只用于提示，不是授权依据。
 - 本包不提供 Agent 运行时或桌面宿主的具体实现；宿主按契约装配相应能力。
 

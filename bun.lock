@@ -20,21 +20,12 @@
         "@coda/file": "workspace:*",
       },
       "devDependencies": {
+        "@coda/desktop-ui": "workspace:*",
         "@tauri-apps/cli": "2",
       },
     },
-    "apps/desktop/updateServer": {
-      "name": "@coda/updateServer",
-      "dependencies": {
-        "@coda/file": "workspace:*",
-        "express": "^5.2.1",
-      },
-      "devDependencies": {
-        "@types/express": "^5.0.6",
-      },
-    },
-    "apps/desktop/web": {
-      "name": "@coda/web",
+    "apps/desktop/ui": {
+      "name": "@coda/desktop-ui",
       "dependencies": {
         "@coda/asr": "workspace:*",
         "@coda/bot": "workspace:*",
@@ -84,17 +75,36 @@
         "vue-tsc": "^3.3.11",
       },
     },
+    "apps/desktop/updateServer": {
+      "name": "@coda/updateServer",
+      "dependencies": {
+        "@coda/file": "workspace:*",
+        "express": "^5.2.1",
+      },
+      "devDependencies": {
+        "@types/express": "^5.0.6",
+      },
+    },
     "apps/relay/browser": {
       "name": "@coda/relay-browser",
       "dependencies": {
+        "@coda/contracts": "workspace:*",
         "@coda/file": "workspace:*",
+        "@coda/i18n": "workspace:*",
         "@coda/identity": "workspace:*",
         "@coda/server-kit": "workspace:*",
+        "@coda/tokens": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
         "express": "^5.2.1",
+        "vue": "^3.5.42",
         "zod": "^4.6.6",
       },
       "devDependencies": {
         "@types/express": "^5.0.6",
+        "@vitejs/plugin-vue": "^6.0.8",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
       },
     },
     "apps/site": {
@@ -980,6 +990,8 @@
 
     "@coda/desktop": ["@coda/desktop@workspace:apps/desktop/shell"],
 
+    "@coda/desktop-ui": ["@coda/desktop-ui@workspace:apps/desktop/ui"],
+
     "@coda/doc-editors": ["@coda/doc-editors@workspace:packages/docEditors"],
 
     "@coda/ext-canvas-node": ["@coda/ext-canvas-node@workspace:packages/ext/canvasNode"],
@@ -1067,8 +1079,6 @@
     "@coda/tools-scaffold": ["@coda/tools-scaffold@workspace:packages/toolScaffold"],
 
     "@coda/updateServer": ["@coda/updateServer@workspace:apps/desktop/updateServer"],
-
-    "@coda/web": ["@coda/web@workspace:apps/desktop/web"],
 
     "@coda/workbench": ["@coda/workbench@workspace:packages/workbench"],
 
@@ -2312,6 +2322,8 @@
 
     "zwitch": ["zwitch@2.0.4", "https://registry.npmmirror.com/zwitch/-/zwitch-2.0.4.tgz", {}, "sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A=="],
 
+    "@coda/desktop-ui/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
     "@coda/doc-editors/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@coda/ext-canvas-node/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
@@ -2364,9 +2376,9 @@
 
     "@coda/nodes-scaffold/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
-    "@coda/science/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+    "@coda/relay-browser/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
-    "@coda/web/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+    "@coda/science/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@coda/workbench/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 

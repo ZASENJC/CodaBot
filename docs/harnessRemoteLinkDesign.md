@@ -386,7 +386,7 @@
 | `crates/codaRuntime/src/routes/harnessRemote/` 与 `packages/contracts/frontendApi.json` | 联调开关、设置与审计路由；来信投递路由（`linkDeliver`）；均挂在 `/api/harness/remote` 下，沿用严格本机守卫 | L1 / L3 |
 | `packages/contracts/src/{harnessRemote,sessionFile}.ts` | 联调类型与事件 | L1 / L3 |
 | `packages/harness/src/remote/link/`（新）与同步状态条 | 联调开关弹窗、状态条「联调中」、审计与运行中命令、排队来信、「远端来信」卡片（`toolkit/approvalStack.vue`）、「继续联调」 | L1–L3 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts`、`packages/bot` | 来信回合与联调相关的卡片文案（不新增主会话工具） | L3 |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts`、`packages/bot` | 来信回合与联调相关的卡片文案（不新增主会话工具） | L3 |
 
 不新增测试文件。
 
@@ -503,4 +503,4 @@
 | `crates/codaHarness/src/remote/link/{host,run,mod}.rs`、`linkApi.rs` | `LinkHost::review` / `judge`；判定顺序（§16.3）；模式、到期降级、「模型已放行」清单、放行来源；判断模型设置的读写 |
 | `crates/codaRuntime/src/routes/harnessRemote/`、`packages/contracts/{src/harnessRemote.ts,frontendApi.json}` | `RuntimeLinkHost` 实现规则判定与模型调用；`/link/config` 路由 |
 | `packages/harness/src/remote/link/` | 开启弹窗的模式选择、时长与风险确认；面板与状态签显示模式 |
-| `apps/desktop/web/src/components/settings/panels/` | 「设置 → 模块 → Harness」判断模型设置 |
+| `apps/desktop/ui/src/components/settings/panels/` | 「设置 → 模块 → Harness」判断模型设置 |

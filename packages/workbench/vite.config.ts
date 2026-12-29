@@ -6,7 +6,7 @@ import { ElementPlusResolver } from "unplugin-vue-components/resolvers";
 import postcssConfig from "../../postcss.config.ts";
 
 // 桌面端按需下载的工作台：打成一个 IIFE 脚本与一份样式（build/workbench），由发布脚本签名上传。
-// 必须与宿主共用同一实例的模块不打进包，运行时从宿主设置的 window.codaWorkbenchHost 取用（apps/desktop/web/src/lib/workbenchInstalled.ts）。
+// 必须与宿主共用同一实例的模块不打进包，运行时从宿主设置的 window.codaWorkbenchHost 取用（apps/desktop/ui/src/lib/workbenchInstalled.ts）。
 export const sharedModules = {
   vue: "codaWorkbenchHost.vue",
   "@vue/runtime-core": "codaWorkbenchHost.vue",

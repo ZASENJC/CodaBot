@@ -34,7 +34,7 @@
 | `crates/codaDeviceScreen`（`coda-device-screen`） | 独立工作进程。公共逻辑每项一份，平台差异放在各模块的 `macos.rs`、`windows.rs`，与远控 crate 的组织方式一致 |
 | `crates/codaRuntime/src/deviceScreen.rs` | 启停工作进程、保存设置、转发状态，提供 `/api/deviceScreen/*` |
 | `apps/desktop/shell` | 登记隐藏启动参数，在虚拟屏上打开窗口列表与底部横条 |
-| `apps/desktop/web` | 设置页、窗口列表、底部横条 |
+| `apps/desktop/ui` | 设置页、窗口列表、底部横条 |
 
 - **进程**：沿用远控媒体进程的方式，由当前可执行文件带隐藏参数启动，用 stdio NDJSON 通信。功能关闭时不运行。工作进程崩溃不影响宿主，虚拟屏随它消失。
 - **线程**：macOS 工作进程的主线程跑系统事件循环，虚拟屏在主线程创建和释放。会话状态也只在主线程上改动，辅助功能调用设 1 秒超时。UU 观测与手势监听用独立线程，不能被建屏或搬窗口卡住。
@@ -59,7 +59,7 @@
 
 - 逻辑尺寸长边不小于 800 点、短边不小于 525 点时，系统才提供可用的 2 倍模式。
 - 建屏时一次登记从基准到 2 倍宽、每 10 点一档的模式，比例相同，最宽的排在最前。避开「恰好是另一档 2 倍少 1 点」的宽度。
-- 设备尺寸从常见设备列表中选，选后可手动修改。列表合并同尺寸机型，安卓只列常见比例，见 `apps/desktop/web/src/components/deviceScreen/devicePresets.ts`。
+- 设备尺寸从常见设备列表中选，选后可手动修改。列表合并同尺寸机型，安卓只列常见比例，见 `apps/desktop/ui/src/components/deviceScreen/devicePresets.ts`。
 - 扣边数值来自上游在 iPhone 和 iPad 上的实测。安卓机型沿用，SD1 补测。
 
 ### 4.2 虚拟屏

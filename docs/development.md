@@ -11,7 +11,7 @@
 | 扩展类型 | 用途 | 开发入口 |
 | --- | --- | --- |
 | 节点 | 为工作台增加交互组件、输入输出端口与节点操作。 | [节点脚手架](../packages/nodeScaffold/readme.md) · [内置节点](../packages/nodes) |
-| 工具 | 为 Agent 增加工作区操作、搜索、媒体生成、协作空间等能力（内置工具组在 `crates/codaRuntime/src/builtinTools/` 原生实现，含 R3a 改名后的 `files`（原 `workspace`）、协作空间 `workspace` 与仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`；前端视图于 `apps/desktop/web/src/components/builtinTools/` 按需懒加载；自定义第三方插件运行于 v2 QuickJS 沙箱）。 | [工具脚手架](../packages/toolScaffold/readme.md) · [`codaRuntime`](../crates/codaRuntime/readme.md) |
+| 工具 | 为 Agent 增加工作区操作、搜索、媒体生成、协作空间等能力（内置工具组在 `crates/codaRuntime/src/builtinTools/` 原生实现，含 R3a 改名后的 `files`（原 `workspace`）、协作空间 `workspace` 与仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`；前端视图于 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载；自定义第三方插件运行于 v2 QuickJS 沙箱）。 | [工具脚手架](../packages/toolScaffold/readme.md) · [`codaRuntime`](../crates/codaRuntime/readme.md) |
 | 技能 | 用 `SKILL.md` 和附属资料描述创作流程、方法与操作约定。 | [内置技能](../packages/skills) |
 | 文件扩展 | 为工作区增加可识别的文件格式与打开方式。 | [扩展脚手架](../packages/extScaffold/readme.md) · [内置扩展](../packages/ext) |
 | 团队 | 组织多成员协作提示词、技能、知识与私有工具，支持 `runTeam` 与 A2A 调用。 | [团队脚手架](../packages/teamScaffold/readme.md) · [内置团队](../packages/teams) |
@@ -99,7 +99,7 @@ Work 首页版式见[设计规范](./designSystem.md) §11.8：项目分排列�
 
 工作台实时保存：改动后 500ms 写盘，窗口隐藏或关闭时立刻写出，退出项目不再确认。还有任务在运行时提醒一次，主人仍可退出：带 `requestId` 的媒体与音乐任务在服务端继续，重新打开节点时续查原任务；文本、局部重绘和 Agent 回复依赖页面，退出后中止。
 
-工作台与节点文本生成经 `WorkbenchHost.ai.run`／`NodeAiHost.run` 调用宿主。浏览器端的 SSE 与节点工具循环在 `apps/desktop/web/src/lib/workbenchAi.ts`。TS 与 Rust 均核对宿主接口 v4，依赖旧 AI 全局的节点须改用 `useNode().ai.generate()` 并重建，见[节点脚手架说明](../packages/nodeScaffold/readme.md)。工作台工具的节点摘要包含 `serial`，支持用 `#4` 等画面编号精确查找；连线仍使用真实节点 ID 与端口方向。Coda 的工作台操作说明保留完整 JSON Schema（含 required）。
+工作台与节点文本生成经 `WorkbenchHost.ai.run`／`NodeAiHost.run` 调用宿主。浏览器端的 SSE 与节点工具循环在 `apps/desktop/ui/src/lib/workbenchAi.ts`。TS 与 Rust 均核对宿主接口 v4，依赖旧 AI 全局的节点须改用 `useNode().ai.generate()` 并重建，见[节点脚手架说明](../packages/nodeScaffold/readme.md)。工作台工具的节点摘要包含 `serial`，支持用 `#4` 等画面编号精确查找；连线仍使用真实节点 ID 与端口方向。Coda 的工作台操作说明保留完整 JSON Schema（含 required）。
 
 图片像素尺寸（如 `1024x1024`）已决定比例，节点只展示与当前尺寸相符的比例；服务端拒绝同时携带冲突尺寸和比例的请求。K 单位模型仍支持独立选比例。通用目录的图片默认比例与像素尺寸一致，明确的图片模型名称优先于视频或音乐计费分组，避免把图片模型送入视频接口。
 
@@ -152,13 +152,14 @@ bun run build:desktop
 | --- | --- |
 | `bun run map 文档保存` | 从操作名称查前后端入口与验证场景，更多用法见[功能地图](./featureMap.md)。 |
 | `bun run map --tools`、`bun run map --routes /api/harness/acp` | 分别查插件注册位置和接口来源。清单包含可选能力，实际可用性取决于产品和运行环境。 |
-| `bun run dev:web` | 单独启动桌面统一前端的 Web 开发服务。 |
+| `bun run dev:desktopUi`（兼容 `dev:web`） | 单独启动桌面界面。 |
+| `bun run build:desktopUi` | 构建桌面界面到 `build/web/`。 |
 | `bun run dev`、`bun run dev:server`、`bun run dev:desktop` | 启动 Vite 与源码运行的 Tauri 单 Rust 宿主。 |
-| `bun run dev:webWorkbench` | 启动浏览器接力页面的 Vite 开发服务，默认地址为 `http://localhost:5173`。 |
+| `bun run dev:relayUi`（兼容 `dev:webWorkbench`） | 启动浏览器接力页面的 Vite 开发服务，默认地址为 `http://localhost:5173`。 |
 | `bun run dev:relayBrowser` | 启动浏览器接力登录服务，默认监听 `3000`。 |
 | `bun run dev:plugins` | 构建节点、扩展、团队的开发产物。 |
 | `bun run build`、`bun run build:desktop` | 组装当前平台的 Tauri 应用；macOS 同时生成 DMG。 |
-| `bun run build:webWorkbench` | 构建浏览器接力页面到 `build/webWorkbench/`。 |
+| `bun run build:relayUi`（兼容 `build:webWorkbench`） | 构建浏览器接力页面到 `build/webWorkbench/`。 |
 | `bun run build:relayBrowser` | 构建浏览器接力服务到 `build/relayBrowser/`。 |
 | `bun run build:nodes` | 构建节点到 `build/nodes/`，不写入 `data/nodes/`。 |
 | `bun run build:teams` | 构建团队到 `build/agents/`。 |
@@ -178,7 +179,7 @@ bun run build:desktop
 
 修改中文文案后，手动执行上面的 `extract` 命令，再补齐 `packages/i18n/src/locales/` 中各语言的同名键，保留占位符。开发启动和构建不会自动抽取，也不会自动生成译文。翻译仅用于显示，不改变用户数据、模型正文或业务判断值；内部模型协议、tools、nodes、节点脚手架子包及安装器不在翻译范围内。具体用法、语言回退规则和验证记录见[多语言维护说明](../packages/i18n/readme.md)。
 
-桌面与 iOS 的来源与工作区守卫统一在 `crates/codaRuntime/src/routes/guard.rs`（`guard::appRequest`、`guard::devicePolicy`）与 `routes/workspace.rs`（`resolveWorkspace`），页面请求须带 `x-coda-workspace: 1`；同源下载拦截见 `apps/desktop/web/src/lib/saveFile.ts`。
+桌面与 iOS 的来源与工作区守卫统一在 `crates/codaRuntime/src/routes/guard.rs`（`guard::appRequest`、`guard::devicePolicy`）与 `routes/workspace.rs`（`resolveWorkspace`），页面请求须带 `x-coda-workspace: 1`；同源下载拦截见 `apps/desktop/ui/src/lib/saveFile.ts`。
 
 <details>
 <summary><strong>浏览器接力入口</strong></summary>
@@ -405,7 +406,7 @@ bun run publish:update build/desktop/releases/macArm64/2.0.1
 
 快照按平台与版本存放，例如 `build/desktop/releases/macArm64/2.0.1`。所有 release 模式都会生成安装包；`--auto` 自动判断基线，不带选项要求已有上一版，`--initial` 跳过基线检查且不生成 patch。同一平台、架构和版本不能重复生成快照。普通 `build:desktop`、`package:desktop` 不访问更新服务器。
 
-应用版本在关于页、更新说明和更新状态中标注为“内测开发版”；版本号和更新渠道仍用于构建识别及更新检查。桌面端启动就绪后静默检查一次更新，并在运行期间每 30 分钟及唤醒聚焦、网络恢复时按节流静默复查；检查到可应用内更新的新版后在后台静默下载并校验（失败不提示，等下一轮复查再试），后端检查失败时保留已下载就绪待重启包及静默模式下的既有版本信息，避免断网冲掉就绪状态，同时允许跨版本继续拉取更新的远端发布。下载中（点击下载更新或后台自动下载进行中）更新弹窗底部主按钮切换为下载进度条（`codaUpdate` 通过 HTTP `Content-Length` 上报总字节，未知总量或解压校验阶段展示不定进度）；弹窗头部左上角提供手动刷新按钮，用户从左下角更新入口或「设置 → 关于」主动打开更新面板时也会主动向远端查询一次最新版（下载或安装进行中时改为展示实时进度）。下载就绪后，用户回到主页（Coda Bot 为 `/coda` 且后台没有工作台，独立 App 为自身主路由）、窗口可见且没有 Coda 在回复时，自动弹出一次“更新已准备完成”（同一构建每次运行只弹一次），展示该版本的更新说明，并说明对话记录、工程和设置会原样保留、暂不重启时完全退出后再次打开通常会自动完成更新；可选“稍后”或“重启并更新”，Coda 正在回复时暂不能重启（重启会停止进行中的回复）。暂不重启就完全退出的，下次启动时外壳在单实例确立后、原生服务启动前，经更新助手 `staged` 离线找出已下载、验签有效且版本高于本机的最高构建，再以 `launch` 直接交接换装，由新版确认就绪（失败照旧回滚到原版本）；每个构建只在启动时自动尝试一次（助手在更新缓存写入 `tauri-<hash>.launch` 标记；页面发起的更新换装或新版确认失败回滚时同样写入），之后改由页面提示，同版本重建与经 `coda://` 链接打开的那次启动不自动换装。macOS 换装期间保持启动字标，Windows、Linux 暂无进度提示。用户也可在“设置 → 关于”查看更新提示（有新版本时仅提示「有新版本」，不锁定为「更新已就绪」），手动点击打开弹窗主动拉取远端最新版、下载并重启应用。关于页的交流群为 QQ 交流群，行内附带群号 `1131025199` 的加群超链接，“展示二维码”弹层使用 `apps/desktop/web/src/assets/qqCommunity.png` 原图按比例完整显示。Windows 更新交换程序目录，保留 `data/` 和 `WebView2/`；卸载时也默认保留这些数据，选择“同时删除用户数据”才会一并清理。Linux 系统包使用原格式手动覆盖。历史 Linux 验证仅覆盖当时 DEB 的启动检查，RPM 安装与 Flatpak 沙箱运行仍待实测。DEB/RPM 数据保留在 `~/.local/share/coda-bot/data`，Flatpak 使用自己的 `XDG_DATA_HOME`。
+应用版本在关于页、更新说明和更新状态中标注为“内测开发版”；版本号和更新渠道仍用于构建识别及更新检查。桌面端启动就绪后静默检查一次更新，并在运行期间每 30 分钟及唤醒聚焦、网络恢复时按节流静默复查；检查到可应用内更新的新版后在后台静默下载并校验（失败不提示，等下一轮复查再试），后端检查失败时保留已下载就绪待重启包及静默模式下的既有版本信息，避免断网冲掉就绪状态，同时允许跨版本继续拉取更新的远端发布。下载中（点击下载更新或后台自动下载进行中）更新弹窗底部主按钮切换为下载进度条（`codaUpdate` 通过 HTTP `Content-Length` 上报总字节，未知总量或解压校验阶段展示不定进度）；弹窗头部左上角提供手动刷新按钮，用户从左下角更新入口或「设置 → 关于」主动打开更新面板时也会主动向远端查询一次最新版（下载或安装进行中时改为展示实时进度）。下载就绪后，用户回到主页（Coda Bot 为 `/coda` 且后台没有工作台，独立 App 为自身主路由）、窗口可见且没有 Coda 在回复时，自动弹出一次“更新已准备完成”（同一构建每次运行只弹一次），展示该版本的更新说明，并说明对话记录、工程和设置会原样保留、暂不重启时完全退出后再次打开通常会自动完成更新；可选“稍后”或“重启并更新”，Coda 正在回复时暂不能重启（重启会停止进行中的回复）。暂不重启就完全退出的，下次启动时外壳在单实例确立后、原生服务启动前，经更新助手 `staged` 离线找出已下载、验签有效且版本高于本机的最高构建，再以 `launch` 直接交接换装，由新版确认就绪（失败照旧回滚到原版本）；每个构建只在启动时自动尝试一次（助手在更新缓存写入 `tauri-<hash>.launch` 标记；页面发起的更新换装或新版确认失败回滚时同样写入），之后改由页面提示，同版本重建与经 `coda://` 链接打开的那次启动不自动换装。macOS 换装期间保持启动字标，Windows、Linux 暂无进度提示。用户也可在“设置 → 关于”查看更新提示（有新版本时仅提示「有新版本」，不锁定为「更新已就绪」），手动点击打开弹窗主动拉取远端最新版、下载并重启应用。关于页的交流群为 QQ 交流群，行内附带群号 `1131025199` 的加群超链接，“展示二维码”弹层使用 `apps/desktop/ui/src/assets/qqCommunity.png` 原图按比例完整显示。Windows 更新交换程序目录，保留 `data/` 和 `WebView2/`；卸载时也默认保留这些数据，选择“同时删除用户数据”才会一并清理。Linux 系统包使用原格式手动覆盖。历史 Linux 验证仅覆盖当时 DEB 的启动检查，RPM 安装与 Flatpak 沙箱运行仍待实测。DEB/RPM 数据保留在 `~/.local/share/coda-bot/data`，Flatpak 使用自己的 `XDG_DATA_HOME`。
 
 内置节点与扩展按构建 hash 同步：升级或降级后首次启动会替换同名内置插件；Windows 同版本重装也会触发同步。普通重启不重复覆盖。技能按首次初始化规则处理，保留已有文件；第三方插件和用户素材不随内置节点、扩展的同步被覆盖。旧专用 `providers` 目录只按不可逆迁移清理，不再初始化。
 
@@ -416,12 +417,15 @@ bun run publish:update build/desktop/releases/macArm64/2.0.1
 ```text
 apps/
   desktop/
-    web/               Vue 3 前端，桌面、设备互联与线上 Web 共用
+    ui/                桌面 Vue 界面、设备互联与进入电脑后的接力页面
     shell/             Tauri Rust 桌面外壳、构建与发布脚本
     updateServer/      独立更新文件服务器
   ios/                 Swift / UIKit 客户端与 coda-ios 静态库，复用根 Cargo workspace
+  web/                 独立 Web 客户端预留目录
+  android/             Android 客户端预留目录
   relay/               跨端接力中继服务（Cloudflare Worker）
     browser/           浏览器接力登录和票据服务（OIDC BFF）
+      ui/              登录、设置与选机页面
   site/                官网 Worker
   workspace/           用户自建协作空间模板（Cloudflare Worker，D1 / R2）
   news/                科技/AI 资讯聚合（Cloudflare Worker，D1 + Cron）

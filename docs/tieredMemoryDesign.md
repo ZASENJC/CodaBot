@@ -198,7 +198,7 @@ R(t) = S_0 \cdot \exp\!\left(-\frac{\Delta t}{\tau \cdot (1 + 0.5 \ln(1 + \text{
 
 ### 4.3 跨会话/跨工作区共享与 Science 论文工作区垂直隔离（统一 `ArchiveTarget` 引擎）
 
-三端（**Coda Bot**、**Coda Harness**、**Coda for Science**）共用同一套原生 Rust `MemoryStore`、`ArchiveTarget`、`.memory/MEMORY.md` 双向 SHA-256 同步、睡眠整理器（`MemoryConsolidator`）、向量索引器与前端共用组件 `apps/desktop/web/src/components/memory/memoryPanel.vue`（经 `HarnessHost` v2 与 `ScienceHost` v2 注入模块包），修改记忆核心引擎或卡片组件时三端同步生效：
+三端（**Coda Bot**、**Coda Harness**、**Coda for Science**）共用同一套原生 Rust `MemoryStore`、`ArchiveTarget`、`.memory/MEMORY.md` 双向 SHA-256 同步、睡眠整理器（`MemoryConsolidator`）、向量索引器与前端共用组件 `apps/desktop/ui/src/components/memory/memoryPanel.vue`（经 `HarnessHost` v2 与 `ScienceHost` v2 注入模块包），修改记忆核心引擎或卡片组件时三端同步生效：
 
 1. **Coda Bot 与 Coda Harness（共用 `<data>/memories/{memory.db, ephemeral.db}`，双向互通）**：
    - **Coda Bot** 单会话作用域为 `agent:<botFile>`，档案位于 `<botHome>/cd-<uuid>/.memory/MEMORY.md`。
@@ -341,7 +341,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
 
 ## 6. 前端交互与原生接口规划
 
-### 6.1 设置新增一级菜单「记忆」（`apps/desktop/web/src/components/settings/`）
+### 6.1 设置新增一级菜单「记忆」（`apps/desktop/ui/src/components/settings/`）
 
 在 `settings/index.vue` 的 `primary` 主导航组（「个性化」下方）新增独立入口 **「记忆」**（桌面与连接电脑的同账号接力可见；原 `personalization.vue` 移除本地记忆与向量检索区块，仅保留 `Coda Bot 说明` 与 `Coda 人设`），内部按顶部下划线分为两个子面板：
 
@@ -359,7 +359,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
    - 每条记忆展示档位徽标（`S 锁定` / `A 长期` / `B 临时` + 剩余留存度条）、来源会话、`why` 依据与命中次数；
    - 支持单条**点亮/取消星标**（`B` 点星标直接迁入高熵库升为 `S`；`A ↔ S` 一键切换）、单条内联编辑、单条删除，以及带 `revision` 校验的「清空全部记忆」。
 
-### 6.2 三端共用的记忆小卡片面板（`apps/desktop/web/src/components/memory/memoryPanel.vue`）
+### 6.2 三端共用的记忆小卡片面板（`apps/desktop/ui/src/components/memory/memoryPanel.vue`）
 
 - **单组件多端复用**：`memoryPanel.vue` 按 `target`（`{ kind: "bot" | "workspace" | "science", ... }`）统一承载 **Coda Bot** 右侧会话详情「记忆」Tab、**Coda Harness** 工程记忆侧栏/弹窗（顶栏大脑按钮切换，宽屏 `>= 1060px` 为右侧 `340px` 无底板竖栏，窄屏回落为 `540px` 弹窗）与 **Coda for Science** 右栏检视器新增的「记忆」Tab（文献 / 文稿 / 图表 / 审校 / 记忆）。
 - **布局与响应式回落**：桌面页面右侧空白足够容纳时，Bot 与 Harness 详情均以 `340px` 宽的**无外底板**竖向流直接呈现，窄屏自动回落为 `540px` 宽松弹窗；内部滚动区均隐藏原生滚动条（`scrollbar-width: none` / `::-webkit-scrollbar { display: none }`）。

@@ -55,7 +55,7 @@ const [catalogRs, collabRs, progressTs, botTs, labelsTs, installerRs, guardRs, e
   read("crates/codaRuntime/src/routes/workspaceCollab/mod.rs"),
   read("packages/bot/src/index.ts"),
   read("packages/bot/src/permissions.ts"),
-  read("apps/desktop/web/src/components/bot/botToolLabels.ts"),
+  read("apps/desktop/ui/src/components/bot/botToolLabels.ts"),
   read("crates/codaRuntime/src/plugins/installer.rs"),
   read("crates/codaRuntime/src/approval/guard.rs"),
   read("crates/codaRuntime/src/tools/entries.rs"),

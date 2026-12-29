@@ -187,7 +187,7 @@
 | `crates/codaRuntime/src/builtinTools/harnessRemoteCards.rs` | 卡片经 `RemoteCaller` 的授权通道；「本会话都允许」文案 | T1 / T2 |
 | `crates/codaRuntime/src/tools.rs`（`harnessRemote` 可见性） | 不变：Coda 回合规则照旧；外部来源不经此处 | — |
 | `packages/bot/src/index.ts` | `vpsTools`、`builtinToolPlugins.harnessRemote`、`reviewVpsTool`、`taintSafeVpsTools`、`autoTools`、进度文案 | T1 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` | 13 个新工具的 `[动词, 宾语]` | T1 |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` | 13 个新工具的 `[动词, 宾语]` | T1 |
 | `crates/codaRuntime/src/approval/guard.rs` | 只读新工具登记为污点源，传输、同步控制与处理登记为条件污点源 | T1 |
 | `crates/codaRuntime/src/plugins/installer.rs`、`src/tools/entries.rs` | 新工具名进保留名单（插件与 MCP 来源不得占用）与团队成员排除名单 | T1 |
 | `crates/codaHarness/src/remote/{api,hubSync}.rs`、`sync/worktreeProject.rs` | `sync.worktreeArchived` 事件，归档注明来源 | T1 |

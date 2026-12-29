@@ -123,7 +123,7 @@ flowchart LR
 
 ### 3.2 会话建立流程
 
-1. **查询状态**：查看端在设备列表（`relayDialog.vue` / 设置「设备互联」）里对在线宿主机点「远程控制」，先 `GET /api/remoteDesktop/status`。返回内容：宿主机开关状态、能力（编码器、显示器列表、平台限制）、选路策略，以及本次可用的 STUN 地址。**状态查询与待确认阶段一律不下发 TURN 凭据**：这些请求只证明「同一账号」，不能凭它拿到中转凭据；TURN 凭据在宿主机确认后按需下发（第 6 步）。
+1. **查询状态**：查看端在设备列表（`mobileConnect.vue` / 设置「设备互联」）里对在线宿主机点「远程控制」，先 `GET /api/remoteDesktop/status`。返回内容：宿主机开关状态、能力（编码器、显示器列表、平台限制）、选路策略，以及本次可用的 STUN 地址。**状态查询与待确认阶段一律不下发 TURN 凭据**：这些请求只证明「同一账号」，不能凭它拿到中转凭据；TURN 凭据在宿主机确认后按需下发（第 6 步）。
 2. **提交 offer**：查看端用本端持久证书（`RD-D15`）创建 `RTCPeerConnection`，添加只收不发的视频 transceiver 与数据通道（§6.1），再 `POST /api/remoteDesktop/sessions`，提交 offer（其中含查看端 DTLS 指纹）、视口尺寸与 DPR、请求的模式（仅查看 / 控制）。选路策略为「仅中转」时，查看端以 `iceTransportPolicy: "relay"` 创建连接，此时还没有 TURN 服务器，offer 不含任何候选，不暴露查看端地址。宿主机按 §7 校验来源后**立即**返回会话 ID、`pending` 与宿主机证书指纹，不挂起这次请求。
 3. **订阅事件**：查看端随即打开 `GET /api/remoteDesktop/sessions/{id}/events`（NDJSON 流，响应头立即返回，不受中继 120 秒响应头时限影响），建连阶段的确认结果、answer、宿主机 ICE 候选、选路结果与失败原因经这条流下发。中继在响应头返回后不再对响应体计时，而边缘会断开长时间无字节的流（Cloudflare 公开资料约 100 秒），因此宿主机每 20 秒写一行心跳帧（`{"type":"heartbeat"}`，写法同 `mediaRoutes.rs` 的 20 秒保活）；查看端超过 45 秒未收到任何字节即判定断流并重开。这条流只在建连与恢复期间存在，不长开（见第 6、7 步）。
 4. **宿主机确认**：offer 中的指纹不在信任记录里时，宿主机在本机弹出确认（允许 / 拒绝 / 信任此设备），同时在两端显示由**两端** DTLS 证书指纹（查看端指纹取自 offer，宿主机指纹取自宿主机持久证书、随 `pending` 响应返回，之后 answer 与 DTLS 握手中的宿主机指纹都须与之一致）共同派生的短码供主人核对，任一端指纹被篡改都会使两端短码不一致；确认限时 60 秒，超时按拒绝。同一时刻只保留一个待确认请求，确认请求按账号限频，防止拿到账号令牌的一方刷弹窗。宿主机无窗常驻时由外壳在本机拉起确认窗口。结果经事件流下发 `confirmed` / `rejected`。
@@ -139,7 +139,7 @@ flowchart LR
 | 控制面 | `crates/codaRuntime/src/remoteDesktop/` + `crates/codaRuntime/src/routes/remoteDesktop.rs` | 会话管理、授权与确认、信令转交、设置、审计；`/api/remoteDesktop/*` 路由 |
 | 媒体面 | 新 crate `crates/codaRemoteDesktop`（包名 `coda-remote-desktop`），由 `coda-desktop` 以隐藏参数 `--coda-remote-desktop-worker` 启动 | 重依赖（WebRTC、各平台采集与编码 API）只进这个 crate，不拖慢 `codaRuntime` 的编译；已有 `capture/`、`encode/`（按平台 `cfg` 拆分，当前只有 Windows 实现）与平台无关的 `cursor.rs`，`input/`（RD1c）、`clipboard/`（RD4）随对应阶段新建 |
 | 常驻 | `apps/desktop/shell/src/window.rs`（托盘、无窗启动、开机自启）、`relayAgent.rs`（唤醒与网络变化重连） | 宿主机随时在线 |
-| 查看端 | `apps/desktop/web/src/components/remoteDesktop/`：查看器、统计浮层、宿主机确认窗与提示条已落地；工具栏、快捷键面板随 RD1c / RD4 补 | 桌面端以独立窗口打开，便于全屏与捕获系统键；Web 与移动端整页打开 |
+| 查看端 | `apps/desktop/ui/src/components/remoteDesktop/`：查看器、统计浮层、宿主机确认窗与提示条已落地；工具栏、快捷键面板随 RD1c / RD4 补 | 桌面端以独立窗口打开，便于全屏与捕获系统键；Web 与移动端整页打开 |
 | 设置 | 设置「设备互联」（`settings/panels/deviceLink.vue`）的「远程控制」分区，内容多时拆成独立面板 | 总开关、确认策略、信任设备、选路策略、自建服务器、画质与键位方案、会话审计 |
 | 中继 | `apps/relay` | 转发协议不改；RD2c 新增官方中转凭据签发 `POST /__relay/turn`（§4.6） |
 | 构建档 | `apps/desktop/shell/Cargo.toml` 的 `product-bot` | 仅桌面 Bot 链接 `coda-remote-desktop` 并启用 `coda-runtime/remoteDesktop`。原生 iOS 使用独立宿主。 |
@@ -319,7 +319,7 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 
 ### 4.5 设置分层：一键默认与高级自由（`RD-D17`）
 
-[远程控制](../apps/desktop/web/src/components/settings/panels/deviceLink.vue)直接显示本机开关、平台可用性、缺少的系统权限和适用的虚拟屏幕开关。其余设置按用途展开。
+[远程控制](../apps/desktop/ui/src/components/settings/panels/deviceLink.vue)直接显示本机开关、平台可用性、缺少的系统权限和适用的虚拟屏幕开关。其余设置按用途展开。
 
 | 分组 | 内容 |
 | --- | --- |

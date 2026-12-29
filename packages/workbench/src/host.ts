@@ -9,7 +9,7 @@ import type { NodeAiHost } from "@coda/nodes-scaffold/nodeAi";
 import type { NodeToolInfo } from "@coda/tools-scaffold/runtime";
 import type { CanvasShortcuts } from "./canvasShortcuts";
 
-// 工作台（含 Work 首页与模块页）对宿主的全部依赖：宿主（apps/desktop/web）实现并在加载工作台前安装，工作台内部只经 useHost() 取用，不导入宿主源码。
+// 工作台（含 Work 首页与模块页）对宿主的全部依赖：宿主（apps/desktop/ui）实现并在加载工作台前安装，工作台内部只经 useHost() 取用，不导入宿主源码。
 // 字段名与宿主原导出同名，实现就是宿主那份；改动签名时两边一起改，宿主的 createWorkbenchHost 会在类型检查中拦下不一致。
 
 export type TextSnapshot = { text: string; revision: string; encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" };

@@ -31,7 +31,7 @@
 | `N-D7` | 算力与缓存纪律 | 列表中文标题、一句话导语与早晚报编排由云端预生成（客户端零消耗）；点击触发的多口吻 AI 锐评与双语全文译文走客户端当前模型（`ModelAuthority`），按 `(itemId, kind, tone)` 持久化至本地 SQLite 缓存避免重复计费 | §4.3、§5.2 |
 | `N-D8` | 不可信外部内容安全与防 SSRF | 所有新闻标题、摘要、RSS 与网页正文统一视作不可信外部输入（`untrusted`）。「发给 Coda 聊聊」与「发给 Harness 调研/试玩」**只跳转并预填输入框草稿（附不可信引用边界），绝不静默自动发送或执行**；本地 RSS 与正文抽取复用 `coda_core::origin::resolvePublicAddresses` 锁定公网 IP、仅限 `https://`、禁凭据 URL、手工限跳并封顶体积 | §3.2、§4.3 |
 | `N-D9` | 标准产品模块与零互导边界 | 前端独立包 `packages/news`（`@coda/news`，`newsHostVersion = 3`），原生后端 `crates/codaNews`（`coda-news`，`news` feature），边缘聚合 `apps/news`，共享契约 `@coda/contracts/news`。前端模块包不导入 `apps/*` 或其他模块包，一切跨模块联动经 `NewsHost` 与 `/api/news/*` 完成 | §2、§5 |
-| `N-D10` | N1 交付范围 | N1 聚焦 Coda Bot 桌面内置模块（源码随桌面开发/内置模式加载），不进入线上 Web（`--mode web`）、手机端与独立桌面 App | §6 |
+| `N-D10` | N1 交付范围 | N1 聚焦 Coda Bot 桌面内置模块（源码随桌面开发/内置模式加载），不进入浏览器接力选机页、手机端与独立桌面 App | §6 |
 | `N-D11` | N2 完整模块生态 | 补齐 Ed25519 按需下载签名包链路（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页完整 `Missing / Installed / Enabled` 三态管理、`@coda/bot` 的 `"news"` 折叠工具组（对外 MCP 同构且标注 `untrusted`）及 `routine` 每日早晚报推送 | §6 |
 | `N-D12` | N3 后续演进 | N2 稳定后评估跨设备加密同步、扩展泛科技/播客源包及独立桌面 App 必要性 | §6 |
 
@@ -62,7 +62,7 @@ flowchart TB
     ai --> db
   end
 
-  subgraph host["桌面宿主 apps/desktop/web"]
+  subgraph host["桌面宿主 apps/desktop/ui"]
     nav["modeSwitch.vue 一级入口第 5 格"]
     drawer["App.vue 全局抽屉（Cmd/Ctrl+Shift+N）"]
     bridge["lib/news.ts（NewsHost v1）"]
@@ -92,7 +92,7 @@ flowchart TB
 ### 3.1 双形态布局
 
 1. **宿主级全局伴随抽屉（`newsDrawerHost.vue` + `@coda/news` `newsDrawer.vue`）**：
-   - 挂在 `apps/desktop/web/src/App.vue` 顶层；快捷键（默认 `Cmd/Ctrl+Shift+N`，可在「设置 → 通用 → 快捷键」改）切换展开/收起，`Esc` 关闭；非 `/news` 桌面页默认在右侧中部提供极简玻璃边缘触发柄（有新早晚报时亮 5px 品牌微光点，不做数字红点）。
+   - 挂在 `apps/desktop/ui/src/App.vue` 顶层；快捷键（默认 `Cmd/Ctrl+Shift+N`，可在「设置 → 通用 → 快捷键」改）切换展开/收起，`Esc` 关闭；非 `/news` 桌面页默认在右侧中部提供极简玻璃边缘触发柄（有新早晚报时亮 5px 品牌微光点，不做数字红点）。
    - 拖动边缘入口可调整高度，松手吸附到最近的左右边缘；左侧避开一级导航轨与账号入口，抽屉从同侧展开、向内调宽。位置按窗口高度比例记忆。「设置 → 模块 → Coda News → 设置 → 显示 News 边栏」默认开启，关闭时收起抽屉、隐藏入口并停用边栏快捷键，保留全页与订阅。位置和开关与宽度一样保存在本机前端存储。
    - 在本机开启边栏且模块尚未成功初始化时，宿主启动后及每 30 分钟静默同步一次云端并读取最新一期；关闭边栏或卸载时停止宿主探测并取消在途请求。首次进入全页或打开抽屉后，`@coda/news` 启动定时同步并首次回报未读状态（含无未读）才接管；首次加载失败或挂载前切走时保留宿主探测。接管后，模块每 10 分钟检查一次，距上次同步超过 30 分钟即后台同步（只刷新期次与未读数，不重载快讯列表）。
    - 宽 `420px`（支持 `360px–560px` 拖宽记忆）；宽屏（`≥ 1560px`）支持切换悬浮覆盖或停靠模式；关闭时 `v-show` 保活阅读位置与详情栈；进入 `/news` 全页自动隐藏抽屉，确保同一时刻只有一个活跃视图。
@@ -166,7 +166,7 @@ flowchart TB
 
 ### 5.2 宿主契约 `NewsHost`（`newsHostVersion = 3`）
 
-由 `apps/desktop/web/src/lib/news.ts` 注入 `@coda/news`：包含设置与模型列表、深浅主题、窗口状态与断点（`hasInsetTitlebar`、`isStandaloneApp`、`narrowScreen`、`appMode`、`locale`）、模块可用状态与工程列表（`harnessAvailable`、`harnessProjects`、`activeHarnessDirectory`）、`setHasUnread`、`openExternal`、跨模块动作（`askCoda`、`sendToHarness`、`jumpToAgentTarget`、`openFullPage`、`closeDrawer`）、提示与确认对话（`toast`、`confirmDialog`）和共享 UI 原语（`messageMarkdown`、`actionButton`、`modalDialog`、`popoverPanel`、`dropdownMenu`、`dropdownItem`、`selectBox`、`selectOption`、`textInput`、`toggleSwitch`、`spinnerIcon`、`glowField`、`thinkingOrb`、`newsMark`）。
+由 `apps/desktop/ui/src/lib/news.ts` 注入 `@coda/news`：包含设置与模型列表、深浅主题、窗口状态与断点（`hasInsetTitlebar`、`isStandaloneApp`、`narrowScreen`、`appMode`、`locale`）、模块可用状态与工程列表（`harnessAvailable`、`harnessProjects`、`activeHarnessDirectory`）、`setHasUnread`、`openExternal`、跨模块动作（`askCoda`、`sendToHarness`、`jumpToAgentTarget`、`openFullPage`、`closeDrawer`）、提示与确认对话（`toast`、`confirmDialog`）和共享 UI 原语（`messageMarkdown`、`actionButton`、`modalDialog`、`popoverPanel`、`dropdownMenu`、`dropdownItem`、`selectBox`、`selectOption`、`textInput`、`toggleSwitch`、`spinnerIcon`、`glowField`、`thinkingOrb`、`newsMark`）。
 
 锐评与译文的默认模型（`defaultModelId`）沿用 Coda 上次所选模型，旧编号按[统一规则](./designSystem.md#1114-模型选择d75)对回当前条目，对不上时回落到列表第一项。宿主模型桥 `crates/codaRuntime/src/routes/news/modelBridge.rs` 把内核与网关错误映射为 News 错误：模型已下线返回 `404 MODEL_OFFLINE`、协议不支持返回 `400 ENDPOINT_NOT_SUPPORTED`，网关失败沿用账号网关的统一提示文案并按状态码给出 `UNAUTHORIZED` / `PAYMENT_REQUIRED` / `RATE_LIMITED` 等错误码，未扣费时注明「本次未扣费，可重试」。
 
@@ -183,7 +183,7 @@ flowchart TB
 | **N0** | 立项定稿：本文档与文档索引同步（`docs/docMap.md`、`docs/readme.md`、`docs/productFamily.md`） | 决策 `N-D1`～`N-D12` 固化并独立提交 |
 | **N1a** | 契约（`@coda/contracts/news`、`productModules`、`settingsSave`、`frontendApi.json`）+ `crates/codaNews` + `/api/news/*` 原生路由与 `agentPulse` | 已合入（`v0.2.1`） |
 | **N1b** | 云端轻量聚合服务 `apps/news`（CF Worker + APAC D1 Read Replication + Workflows + Cron + 首批公开源 + 合规 X 入库 + AI 预加工与早晚报编排） | 已合入（`v0.2.1`）并已部署上线 `news.codabot.app`，部署与运维见 [`apps/news/readme.md`](../apps/news/readme.md) |
-| **N1c** | `@coda/news` 前端双形态（`/news` 三栏刊物台 + 全局抽屉 + 早晚报/快讯/双语阅读器/三口吻锐评/信源管理）与桌面宿主接线 | 已合入（`v0.2.1`），`--mode web` 不打包 `@coda/news` |
+| **N1c** | `@coda/news` 前端双形态（`/news` 三栏刊物台 + 全局抽屉 + 早晚报/快讯/双语阅读器/三口吻锐评/信源管理）与桌面宿主接线 | 已合入（`v0.2.1`），接力选机页不打包 `@coda/news` |
 | **N1d** | Harness 间隙联动（脉搏条、`askCoda`、`sendToHarness`、`remember`）、安全边界核验与文档同步 | 已合入（`v0.2.1`），本地 Worker 与桌面开发态 `/api/news/*` 端到端已联调；双平台 GUI 点测待做 |
 | **N2** | Ed25519 按需下载签名包（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页三态下载删除、`@coda/bot` `"news"` 折叠工具组与 `routine` 每日早晚报 | 模块可按需下载/关闭/删除，Coda Bot 与对外 MCP 可安全调用 `"news"` 工具 |
 | **N3** | 跨设备同步、更多频道扩展与独立 App 必要性评估 | 待 N2 稳定后单独立项评估 |

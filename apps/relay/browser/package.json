@@ -7,16 +7,27 @@
     "dev": "NODE_ENV=dev bun --watch src/index.ts",
     "build": "bun build src/index.ts --target=bun --minify --outdir ../../../build/relayBrowser",
     "start": "bun ../../../build/relayBrowser/index.js",
-    "typecheck": "tsc"
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "typecheck": "tsc && vue-tsc --project ui/tsconfig.json"
   },
   "dependencies": {
+    "@coda/contracts": "workspace:*",
     "@coda/file": "workspace:*",
+    "@coda/i18n": "workspace:*",
+    "@coda/tokens": "workspace:*",
+    "@tabler/icons-vue": "^3.46.0",
+    "vue": "^3.5.42",
     "@coda/identity": "workspace:*",
     "@coda/server-kit": "workspace:*",
     "express": "^5.2.1",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/express": "^5.0.6"
+    "@types/express": "^5.0.6",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "typescript": "~6.0.3",
+    "vite": "^8.2.4",
+    "vue-tsc": "^3.3.11"
   }
 }

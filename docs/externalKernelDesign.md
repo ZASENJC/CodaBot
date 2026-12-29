@@ -59,7 +59,7 @@ Coda 账号模型和自定义模型仍然可用：Codex、`dsh` 与 Harness 的 
 - **要用户选时**：对话区显示选择页，每行一个内核，就地安装、更新或直接使用。能在远程主机上用的标出主机名。
 - **登录**：由选中后的会话页处理，沿用各内核的官方流程。
 - **连接其他设备的窗口与云端接力网页**：内核接口只认电脑本机，选择页只提示到那台电脑上使用，旧会话照常可看。
-- **偏好**：存在应用设置 `coda.harness.kernelPrefs`，字段为 `hidden`、`default`、`last`、`science`，各窗口与手机接力共用。类型在 `packages/contracts/src/harnessKernels.ts`，读写在 `apps/desktop/web/src/lib/kernelPrefs.ts`。
+- **偏好**：存在应用设置 `coda.harness.kernelPrefs`，字段为 `hidden`、`default`、`last`、`science`，各窗口与手机接力共用。类型在 `packages/contracts/src/harnessKernels.ts`，读写在 `apps/desktop/ui/src/lib/kernelPrefs.ts`。
 - **旧偏好**：默认或隐藏列表里的 Coda 按没有选过处理。至少保留一个内核显示，隐藏的内核不能当默认。
 - **设置页**：「设置 → 设备与工具 → 本机内核」不再有 Coda 一行，也不要求先启用 Harness，独立 Science App 同样能用。
 

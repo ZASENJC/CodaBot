@@ -1,4 +1,4 @@
-// 匿名使用统计的收集 Worker（telemetry.codabot.app）。只接收 apps/desktop/web/src/lib/anonymousData.ts 上报的数据：
+// 匿名使用统计的收集 Worker（telemetry.codabot.app）。只接收 apps/desktop/ui/src/lib/anonymousData.ts 上报的数据：
 //   POST /report  → 校验后按会话写入 D1，成功（含重复或过期的上报）一律 204
 //   GET  /stats   → 只给管理后台用的汇总数据，凭共享密钥访问（见 stats.ts）
 // 客户端在同一会话内每次都发累计值并递增 sequence，这里每个 sessionId 只保留 sequence 最大的一份，

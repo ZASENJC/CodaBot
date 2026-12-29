@@ -1,14 +1,14 @@
 # 工程目录与平台共享
 
-> **立项讨论中。** 维护范围与预留平台见[设备支持](./rules/products.md#设备支持)。本稿规划目录迁移和依赖方向，现行实现按[产品系列](./productFamily.md#5-代码归属)查找。
+> **第二阶段已实施，实机接力待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，后续目标见第 2 节。
 
 ## 1. 先确定交付对象
 
 Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享一个原生 iOS 工程。本规划以独立 Web 产品移除后的工程为基线，Web 和 Android 保留目录与设计约定。官网、浏览器接力与客户端分别有自己的交付目标。
 
-一次浏览器接力涉及两个页面来源。登录、入口设置和选机由接力服务提供。进入电脑后，中继从所选电脑转发页面及请求，工程与工具由电脑管理。此时浏览器显示的是随桌面交付的界面。修选机列表看[接力弹窗](../apps/desktop/web/src/components/relayDialog.vue)，修进入电脑后的窗口行为看[平台判断](../apps/desktop/web/src/lib/platform.ts)和[中继分发](../apps/relay/src/index.ts)。
+一次浏览器接力涉及两个页面来源。登录、入口设置和选机由接力服务提供。进入电脑后，中继从所选电脑转发页面及请求，工程与工具由电脑管理。此时浏览器显示的是随桌面交付的界面。修选机列表看[接力选机页](../apps/relay/browser/ui/src/app.vue)，修进入电脑后的窗口行为看[平台判断](../apps/desktop/ui/src/lib/platform.ts)和[中继分发](../apps/relay/src/index.ts)。
 
-现有 `apps/desktop/web` 的名称同时指向 Vue 技术栈和浏览器构建。`dev:web` 启动桌面界面，`dev:webWorkbench` 选择 `--mode web`。这两个入口还共用[启动文件](../apps/desktop/web/src/main.ts)与[构建配置](../apps/desktop/web/vite.config.ts)。迁移以轻量工作台退役后的接力范围为准。若检出版本仍含 `apps/lite`，先核对[浏览器接力服务](./cloudRuntime.md)对应的代码版本，避免把旧工作台搬回预留目录。
+[桌面入口](../apps/desktop/ui/src/main.ts)和[选机入口](../apps/relay/browser/ui/src/main.ts)各有独立构建配置。桌面窗口按连接场景装配接力身份，选机页管理登录、设置与设备状态。构建命令及兼容入口见[开发指南](./development.md)。
 
 ## 2. 目标目录
 
@@ -17,11 +17,11 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 | 目标位置 | 代码归属 |
 | --- | --- |
 | `apps/desktop/shell` | Tauri 组合入口、原生窗口、菜单、系统集成和桌面专用打包。Windows、macOS、Linux 差异由各自适配文件处理 |
-| `apps/desktop/ui` | 从 `apps/desktop/web` 迁入桌面 Vue 界面。包括主窗、独立模块窗、设备屏幕以及电脑经接力提供的界面 |
+| `apps/desktop/ui` | 桌面 Vue 界面。包括主窗、独立模块窗、设备屏幕以及电脑经接力提供的界面 |
 | `apps/ios` | UIKit 界面、系统生命周期、Swift 与 Rust 进程内桥接、签名和导出 |
 | `apps/web`、`apps/android` | 未来独立浏览器端和原生 Android 端的预留位置 |
 | `apps/site` | 官网、下载页面和随站点一起发布的 Worker |
-| `services/relayBrowser`、`services/relay` | 前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
+| `services/relayBrowser`、`services/relay` | 当前分别在 `apps/relay/browser` 和 `apps/relay`。前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
 | `services/{news,workspace,feedback,telemetry}` | 独立 Worker，协作空间保留用户自建和本机打包用途 |
 | `modules/{workbench,harness,science,news}` | 四个桌面产品前端包，沿用各自包名、公开入口、版本和装配方式 |
 | `packages/` | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
@@ -39,11 +39,11 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 
 | 候选位置 | 迁移起点 | 留给调用方的行为 |
 | --- | --- | --- |
-| `packages/ui` | [按钮](../apps/desktop/web/src/components/ui/actionButton.vue)、加载图标、菜单和弹窗。沿用 `@coda/tokens`、键盘导航、焦点和减弱动效 | 窗口操作、系统快捷键注册和应用级通知 |
+| `packages/ui` | [按钮](../apps/desktop/ui/src/components/ui/actionButton.vue)、加载图标、菜单和弹窗。沿用 `@coda/tokens`、键盘导航、焦点和减弱动效 | 窗口操作、系统快捷键注册和应用级通知 |
 | `packages/botUi` | 对话气泡、输入区、消息列表、工具卡片展示。用现有 Bot 和模块对话的复用需求确定导出粒度 | 选择执行设备、发送与取消、审批请求、读取附件及持久化 |
 | `packages/contracts`、`packages/bot` | 现有数据类型、能力描述及宿主无关策略 | Rust 宿主执行业务和授权，界面消费结果 |
 
-例如[消息 Markdown](../apps/desktop/web/src/components/messageMarkdown.vue)目前依赖工程文件、媒体预览、对话作用域和链接打开逻辑。先让渲染层接收文件引用与打开动作，再迁移可复用部分。桌面通过宿主解析路径，接力页面使用执行电脑允许的接口。组件包按子路径导出，避免导入按钮时连带加载编辑器、Markdown 和平台监听器。
+例如[消息 Markdown](../apps/desktop/ui/src/components/messageMarkdown.vue)目前依赖工程文件、媒体预览、对话作用域和链接打开逻辑。先让渲染层接收文件引用与打开动作，再迁移可复用部分。桌面通过宿主解析路径，接力页面使用执行电脑允许的接口。组件包按子路径导出，避免导入按钮时连带加载编辑器、Markdown 和平台监听器。
 
 ### 3.2 iOS 与未来 Android 共用移动业务
 
@@ -75,7 +75,7 @@ apps/desktop/ui/src/
 | 观察点 | 实施方式 | 对照方式 |
 | --- | --- | --- |
 | 桌面冷启动 | 入口按使用场景装配。接力页在首个业务请求前安装会话处理，普通桌面窗口只初始化需要的连接和事件监听 | 同机、同构建档和数据量，比较启动至可交互时间、首屏脚本与样式体积、常驻连接和空闲内存 |
-| 按需加载 | 沿用[模块加载去重](../apps/desktop/web/src/lib/moduleBundleInstalled.ts)，保留宿主注入的 Vue 实例，编辑器、媒体与大组件按需载入 | 比较首次打开与再次切换耗时、资源请求和重复依赖，检查分屏与独立窗口的会话及草稿 |
+| 按需加载 | 沿用[模块加载去重](../apps/desktop/ui/src/lib/moduleBundleInstalled.ts)，保留宿主注入的 Vue 实例，编辑器、媒体与大组件按需载入 | 比较首次打开与再次切换耗时、资源请求和重复依赖，检查分屏与独立窗口的会话及草稿 |
 | 长对话与移动接力 | 复用列表可见区渲染、分块读取、取消和有限缓冲。页面退出时释放该页面持有的订阅 | 对照长对话首屏、滚动、流式首帧和多次切换后的内存，核对后台恢复与取消 |
 | 平台裁剪 | 沿用 Cargo 特性、Vite 构建档和签名模块包。预留目录在构建链之外 | 逐档比较依赖、安装体积、实际加载的模块和可用能力 |
 
@@ -84,7 +84,7 @@ apps/desktop/ui/src/
 ## 5. 分期与验收
 
 1. **平台占位与入口核对。** 登记维护平台和两处预留目录，核对独立 Web 产品、浏览器接力、官网、桌面 WebView 四类引用。迁移前记录性能基线。
-2. **接力与桌面入口。** 先给浏览器接力服务独立的选机页入口，再把桌面界面迁至 `apps/desktop/ui`。建议包名 `@coda/desktop-ui`，开发命令按桌面界面和浏览器接力命名。过渡期保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。核对[桌面构建](../apps/desktop/shell/scripts/build.ts)、Vite 别名、[编译插件](../packages/i18n/src/vite.ts)、词条扫描、契约校验和资源目录。覆盖登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
+2. **接力与桌面入口。** 选机页由 `apps/relay/browser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
 3. **共享组件与移动适配。** 先迁移低依赖控件，再按实际页面拆出对话展示。逐项核对键盘、读屏、主题、输入法与附件。移动端沿现有 iOS 路径核对本机与接力会话、取消和后台恢复。
 4. **独立服务与产品模块。** 按单个服务或产品包迁移，同步工作区、[包目录查询](./featureMap.ts)、路由生成、构建根目录、监听路径和资源定位。协作空间核对 [Rust 构建脚本](../crates/codaWork/build.rs)实际嵌入的 Worker。桌面核对开发加载、按需安装、News 内置与独立 App 裁剪。
 5. **插件与工具。** 按插件类型和构建调用方整理，分别验证插件发现、打包、资源定位和更新服务。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。

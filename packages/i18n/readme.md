@@ -29,7 +29,7 @@
 
 Element Plus 使用 `src/elementPlus/` 中的 6 份完整语言 JSON，通过 `@coda/i18n/elementPlus` 接入全局 ConfigProvider；分页、日期、上传、筛选及无障碍提示随语言即时更新。日期格式和星期名称使用 Web 已注册的 Day.js 语言包，Zod 通用校验提示随请求语言切换。
 
-Web 静态文本和明确的展示属性由 `@coda/i18n/vite` 在 Vue 编译前转换，业务源码继续写中文。转换仅作用于 `apps/desktop/web/src`；编译器只处理已知显示位置，不遍历 DOM，不调用在线翻译，不关闭 Vue 静态优化，也不通过重新挂载页面切换语言。
+Web 静态文本和明确的展示属性由 `@coda/i18n/vite` 在 Vue 编译前转换，业务源码继续写中文。转换作用于 `apps/desktop/ui/src` 和 `apps/relay/browser/ui/src`，与词条提取共用路径匹配；编译器只处理已知显示位置，不遍历 DOM，不调用在线翻译，不关闭 Vue 静态优化，也不通过重新挂载页面切换语言。
 
 动态文案可以使用原生 JavaScript 标签模板，无需 Babel 宏：
 

@@ -132,7 +132,7 @@ Harness 的 `coda-browser` 与 Science 研讨回合的同名服务都接受 `{"a
 | 动作 | `executors/browser/actions.rs`、`browserProtocol.rs`、`builtinTools/browser.rs`、`builtinTools/browserAgent.rs` | `B-D6` 敏感输入判定（`type` 与 `pressKey`）；`B-D12` 敏感标记维护与人工标签页动作；`B-D13` `controlModel` 配置、`action: "task"` 独立操作子循环；`B-D8` 上传、`B-D9` 下载（如实施） |
 | 会话与路由 | `executors/browser/{mod,session}.rs`、`routes/browser.rs` | `B-D7` 控制权状态、人工输入即抢占、交还清 `ref`、交还路由；`B-D12` `GET /api/browser/sessions`、`POST /api/browser/close`、`tabs` / `attention` 同步与主人免作用域接入 |
 | 审查与契约 | `packages/bot/src/index.ts`、`packages/contracts/frontendApi.json` | `isTaintSafe` 加入 `browser`（`upload` 除外）、`taintedReason` 改写；`upload` 登记为「对外发送或上传」并在提前放行前判定；重编 `crates/codaPluginHost` 内嵌策略；登记 `/api/browser/{sessions,close}` |
-| 前端 | `apps/desktop/web/src/components/builtinTools/browser/`（`browserPanel.vue`、`browserSidebarPane.vue`、`browserStatusDock.vue`、`browserState.ts`、`browserClient.ts`、`browserTypes.ts`）、`apps/desktop/web/src/App.vue`、`apps/desktop/web/src/components/agent/conversation/messageList.vue`、`packages/harness/src/rightInspector/harnessInspectorPanel.vue` | 控制权标识与「交还」按钮、敏感输入提示、触屏交互、会话内嵌小窗、Harness 右侧边栏固定「浏览器」栏（同一会话只在侧栏显示画面）、设置里的多会话多标签接管面板 |
+| 前端 | `apps/desktop/ui/src/components/builtinTools/browser/`（`browserPanel.vue`、`browserSidebarPane.vue`、`browserStatusDock.vue`、`browserState.ts`、`browserClient.ts`、`browserTypes.ts`）、`apps/desktop/ui/src/App.vue`、`apps/desktop/ui/src/components/agent/conversation/messageList.vue`、`packages/harness/src/rightInspector/harnessInspectorPanel.vue` | 控制权标识与「交还」按钮、敏感输入提示、触屏交互、会话内嵌小窗、Harness 右侧边栏固定「浏览器」栏（同一会话只在侧栏显示画面）、设置里的多会话多标签接管面板 |
 | 文档 | `crates/codaRuntime/readme.md`、`docs/botMode.md`、`docs/docMap.md`、`builtinTools/browser.rs` 内嵌 readme 与提示词 | 同步 |
 
 ## 5. 分期

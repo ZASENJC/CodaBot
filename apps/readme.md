@@ -1,14 +1,14 @@
 # 应用主目录（`apps`）
 
-本目录存放本仓库可独立运行或部署的客户端、浏览器接力服务 与边缘 Cloudflare Worker 应用工程。全仓硬性约束见 [`AGENTS.md`](../AGENTS.md)，客户端宿主架构见 [`docs/developerWhitepaper.md`](../docs/developerWhitepaper.md)。
+本目录存放本仓库可独立运行或部署的客户端、浏览器接力服务与边缘 Cloudflare Worker 应用工程。全仓硬性约束见 [`AGENTS.md`](../AGENTS.md)，客户端宿主架构见 [`docs/developerWhitepaper.md`](../docs/developerWhitepaper.md)。
 
 ## 目录索引与边界
 
 | 目录 | 定位 | 运行时与职责 | 说明文档 |
 | --- | --- | --- | --- |
-| `desktop/` | 客户端核心 | Tauri 2 单 Rust 桌面外壳、桌面与 Web 共用的 Vue 3 前端及本地更新测试服 | [desktop/readme.md](./desktop/readme.md) |
+| `desktop/` | 客户端核心 | Tauri 2 单 Rust 桌面外壳、桌面与设备互联的 Vue 3 界面及本地更新测试服 | [desktop/readme.md](./desktop/readme.md) |
 | `ios/` | 原生 iOS / iPadOS | Swift / UIKit、Rust 本机 Bot、四个接力模块、独立签名和本地导出 | [ios/readme.md](./ios/readme.md) |
-| `relay/browser/` | 浏览器接力服务 | OIDC 登录、用户设置、电脑选择、票据签发与续签，托管 Web 入口 | [browser/readme.md](./relay/browser/readme.md) |
+| `relay/browser/` | 浏览器接力服务 | OIDC 登录、用户设置、电脑选择、票据签发与续签，独立构建和托管选机页 | [browser/readme.md](./relay/browser/readme.md) |
 | `relay/` | 跨端接力中继 | Cloudflare Worker + Durable Object（仅依赖 SSO 验签，不保存工程副本） | [relay/readme.md](./relay/readme.md) |
 | `site/` | 官网与下载分发 | Cloudflare Worker（静态页、语言分流、只读 R2 更新包下载） | [site/readme.md](./site/readme.md) |
 | `workspace/` | 自建协作空间模板 | 用户自部署 Cloudflare Worker（D1 + 可选 R2，零 `@coda/*` 依赖，提供 TODO/文档/知识库/调研与 `/mcp`）；托管实例 `coda-workspace`（`work.codabot.app`）因 Coda Web 暂停开发已停止并移除，底层 D1/R2 数据保留 | [workspace/readme.md](./workspace/readme.md) |

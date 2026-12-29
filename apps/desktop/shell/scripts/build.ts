@@ -106,6 +106,6 @@ const webEnv: NodeJS.ProcessEnv = {
   CODA_WEB_HARNESS: process.env.CODA_WEB_HARNESS ?? profile.harnessMode,
   CODA_WEB_SCIENCE: process.env.CODA_WEB_SCIENCE ?? profile.scienceMode,
 };
-tasks.push($`${process.execPath} run --cwd apps/desktop/web build`.cwd(projectDir).env(webEnv));
+tasks.push($`${process.execPath} run --cwd apps/desktop/ui build`.cwd(projectDir).env(webEnv));
 await Promise.all(tasks);
 await stage(projectDir);

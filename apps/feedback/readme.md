@@ -1,6 +1,6 @@
 # 问题反馈收集
 
-`https://feedback.codabot.app` 是专用于收集问题反馈的 Cloudflare Worker：完整反馈、附图与运行日志存在私有 D1 数据库 `coda-feedback`，并由专用反馈机器人账号 `codabot-app` 将**脱敏后的文字描述、触发步骤、报错摘要与环境表格**同步到公开主仓 `GITHUB_REPOSITORY`（`ZASENJC/codabot`）的 Issues；附图原件与完整运行日志仅留存私有 D1（在公开 Issue 表格中仅展示张数与条数，按反馈编号查询），不对外公开。上报端是 `apps/desktop/web/src/lib/feedback.ts`（桌面、设备互联与线上 Web 共用）：只在用户点击「提交反馈」时发送，不带账号信息。
+`https://feedback.codabot.app` 是专用于收集问题反馈的 Cloudflare Worker：完整反馈、附图与运行日志存在私有 D1 数据库 `coda-feedback`，并由专用反馈机器人账号 `codabot-app` 将**脱敏后的文字描述、触发步骤、报错摘要与环境表格**同步到公开主仓 `GITHUB_REPOSITORY`（`ZASENJC/codabot`）的 Issues；附图原件与完整运行日志仅留存私有 D1（在公开 Issue 表格中仅展示张数与条数，按反馈编号查询），不对外公开。上报端是 `apps/desktop/ui/src/lib/feedback.ts`（桌面、设备互联与进入电脑后的接力页面共用）：只在用户点击「提交反馈」时发送，不带账号信息。
 
 与匿名使用统计（`apps/telemetry`）是两条独立链路：统计是匿名的计数、可在隐私设置里关闭；反馈是用户主动提交的文字与日志，单独存放、单独保留期，不受统计开关影响。
 

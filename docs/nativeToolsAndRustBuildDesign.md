@@ -10,7 +10,7 @@
 | 编号 | 议题 | 决定 | 落实 |
 | --- | --- | --- | --- |
 | R-D1 | 内置工具后端归宿 | **全部原生 Rust**：参数校验、执行逻辑、系统提示词片段（`prompt`）、配置表单规则（`configRules`）与管理动作都在 `crates/codaRuntime/src/builtinTools/`；不再有 TS 内置工具子包与随包 `.tool.js`，严禁在 `packages/tools/*` 新建 TS 工具包 | §2，已完成 |
-| R-D2 | 内置工具前端 `.vue` 卡片与面板归宿 | **`apps/desktop/web` 按需懒加载**：统一放 `apps/desktop/web/src/components/builtinTools/`，经动态 `import()` 拆为异步分块；画布共享类型与 Schema 在 `@coda/contracts/canvas` | §3，已完成 |
+| R-D2 | 内置工具前端 `.vue` 卡片与面板归宿 | **`apps/desktop/ui` 按需懒加载**：统一放 `apps/desktop/ui/src/components/builtinTools/`，经动态 `import()` 拆为异步分块；画布共享类型与 Schema 在 `@coda/contracts/canvas` | §3，已完成 |
 | R-D3 | 第三方自定义插件沙箱边界 | **保留自定义 v2 插件沙箱**：`codaPluginHost`（QuickJS）、`codaHost`（C1 门禁）、`plugins::compiler`（`oxc` 子进程编译器）及 `/api/tools/{renderers,client}` 专供用户导入或经原生 `pluginBuilder` 生成的自定义工具插件；原生内置工具保留启停、卸载、配置持久化与钥匙串凭据，老用户升级零配置丢失 | §2.2、§3.2 |
 | R-D4 | Rust 编译期（`build.rs`）去 Bun | **`cargo build` 零外部 JS 运行时依赖**：纯 Rust `crates/codaBundler`（`oxc`）在进程内转译打包内嵌脚本，纯静态资料改为 Rust/TS 共读的静态 `.json` | §4.1，已完成 |
 | R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/shell/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `apps/relay/browser` 与本地更新服务 `apps/desktop/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
@@ -46,7 +46,7 @@
 
 ### 3.1 组件位置
 
-专属卡片、浮窗与设置面板按工具放在 `apps/desktop/web/src/components/builtinTools/<组 ID>/`（小驼峰文件名，`.vue` 区块顺序 `<template>` → `<script>` → `<style>`），现有 `askUser`、`biliEyes`、`browser`、`canvas`、`fishPet`、`mailbox`、`permissionConnector`、`qqOfficial`、`webSearch` 与 `workspace` 子目录。
+专属卡片、浮窗与设置面板按工具放在 `apps/desktop/ui/src/components/builtinTools/<组 ID>/`（小驼峰文件名，`.vue` 区块顺序 `<template>` → `<script>` → `<style>`），现有 `askUser`、`biliEyes`、`browser`、`canvas`、`fishPet`、`mailbox`、`permissionConnector`、`qqOfficial`、`webSearch` 与 `workspace` 子目录。
 
 ### 3.2 懒加载注册表与第三方插件回退
 
@@ -105,7 +105,7 @@ xtask = "run --package coda-task --"
 ### 4.3 规划：前端构建、工作区配置与发布链路去 Bun 收口（R5）
 
 1. **前端与共享包清理 Bun 专有 API**：
-   - `apps/desktop/web/desktopDev.ts` 中的 `import.meta.dir` 改为标准 ESM `import.meta.dirname`。
+   - `apps/desktop/ui/desktopDev.ts` 中的 `import.meta.dir` 改为标准 ESM `import.meta.dirname`。
    - 从客户端相关子包与根 `package.json` 的客户端脚本中移除 `bun -e`、`bun run` 与 `@types/bun`；前端工作区改用标准 Node LTS + Corepack `pnpm`（或经 `cargo xtask` 调起 Vite / `vue-tsc`）。
 2. **自部署发布链路与 Linux 构建容器**：
    - GitHub Actions 只保留 `.github/workflows/pr.yml` 来源校验；自部署发布由 `selfBuild.ts`、`publishRelease.ts` 与 `releaseNotes.ts`（Bun）执行，R4 后改为对应的 `cargo xtask` 子命令。

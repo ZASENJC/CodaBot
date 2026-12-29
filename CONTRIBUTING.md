@@ -51,20 +51,20 @@ bun install
 
 安装 Rust 工具链与平台依赖。Windows x64 需要 MSVC C++ 工具与 WebView2；macOS arm64 需要 Xcode 工具；Linux x64 需要 GTK 与 WebKitGTK 4.1。账号服务与发布包的 Origin 配置见[开发指南](./docs/development.md)。
 
-浏览器接力入口单独使用 `bun run dev:webWorkbench` 与 `bun run dev:relayBrowser`。更新服务按需使用 `bun run dev:updateServer`。
+浏览器接力入口单独使用 `bun run dev:relayUi` 与 `bun run dev:relayBrowser`。更新服务按需使用 `bun run dev:updateServer`。
 
 ## 定位代码与开发扩展
 
 | 改动范围 | 主要入口 |
 | --- | --- |
-| 页面、画布、设置与前端状态 | `apps/desktop/web/src/`、`packages/workbench/` |
+| 页面、画布、设置与前端状态 | `apps/desktop/ui/src/`、`packages/workbench/` |
 | 客户端原生路由、Agent 回合、插件宿主与 MCP | `crates/codaRuntime/`、`crates/codaCore/`、`crates/codaHost/`、`crates/codaPluginHost/`、`crates/codaKernel/` |
 | 桌面外壳、窗口、安装与更新 | `apps/desktop/shell/` |
 | 原生 iOS / iPadOS 与 Rust 宿主 | `apps/ios/`、`crates/codaRuntime/src/mobile/` |
 | 画布节点 | `packages/nodes/`、[节点脚手架](./packages/nodeScaffold/readme.md) |
 | 文档页文件扩展 | `packages/ext/`、[扩展脚手架](./packages/extScaffold/readme.md) |
 | 团队 | `packages/teams/`、[团队脚手架](./packages/teamScaffold/readme.md) |
-| 内置原生工具与交互组件 | `crates/codaRuntime/src/builtinTools/`、`apps/desktop/web/src/components/builtinTools/` |
+| 内置原生工具与交互组件 | `crates/codaRuntime/src/builtinTools/`、`apps/desktop/ui/src/components/builtinTools/` |
 | 自定义工具插件（v2） | [工具脚手架](./packages/toolScaffold/readme.md) |
 | 内部站点模型协议与技能 | `packages/providers/src/`、`packages/skills/` |
 
@@ -75,9 +75,9 @@ bun install
 ## 数据与工作区边界
 
 - 开发数据默认保存在当前工作树的 `.tauriDev/`，可用 `CODA_DEV_ROOT` 整体切换。内置节点、扩展与团队产物取自 `build/{nodes,ext,agents}/`，技能从源码加载；自定义第三方 v2 工具插件位于 `data/toolsV2/`。
-- 前端工作区文件操作统一复用 `apps/desktop/web/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`，不要重复封装 Axios 或拼接文件接口。文件 `path`、`target` 使用工作区内相对路径，目录参数使用绝对路径。
+- 前端工作区文件操作统一复用 `apps/desktop/ui/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`，不要重复封装 Axios 或拼接文件接口。文件 `path`、`target` 使用工作区内相对路径，目录参数使用绝对路径。
 - 防抖、保存队列或跨 `await` 的多步操作先获取目录字符串快照，再使用固定目录实例，避免切换项目后写错目录。`readJson<T>` 不校验业务结构，调用方仍须检查文件标记与内容。
-- 全局设置继续使用设置接口（`apps/desktop/web/src/stores/settings.ts`），不重复创建配置实例；未经需求不要把完整覆盖保存改成部分合并。项目列表由 Pinia 持久化，移除列表项不等于删除工作区文件。写入失败必须向调用方反馈，不能吞掉异常后返回成功。
+- 全局设置继续使用设置接口（`apps/desktop/ui/src/stores/settings.ts`），不重复创建配置实例；未经需求不要把完整覆盖保存改成部分合并。项目列表由 Pinia 持久化，移除列表项不等于删除工作区文件。写入失败必须向调用方反馈，不能吞掉异常后返回成功。
 
 ## 保持修改集中
 
@@ -99,9 +99,9 @@ bun install
 | 命令 | 适用情况 |
 | --- | --- |
 | `cargo check --workspace --locked` | 检查全部客户端 Rust crate 与 Tauri 宿主类型与编译。 |
-| `bun run --cwd apps/desktop/web typecheck` | 检查 Web 的 TypeScript 与 Vue 类型。 |
+| `bun run --cwd apps/desktop/ui typecheck` | 检查桌面界面的 TypeScript 与 Vue 类型。 |
 | `bun run typecheck` | 完成对应环境准备后，检查各工作区类型；适合共享接口或跨包改动。 |
-| `bun run --cwd apps/desktop/web build` | 验证 Web 构建，输出到 `build/web/`。 |
+| `bun run --cwd apps/desktop/ui build` | 验证桌面界面构建，输出到 `build/web/`。 |
 | `bun run build`、`bun run build:desktop` | 组装当前平台的 Tauri 应用，macOS 同时生成 DMG。 |
 | `bun run package`、`bun run package:desktop` | 通过 `scripts/release.ts --packageOnly` 生成当前平台安装包。 |
 

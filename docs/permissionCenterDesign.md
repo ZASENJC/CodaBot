@@ -31,7 +31,7 @@
 ## 4. 实现与兼容
 
 - [策略入口](../packages/bot/src/permissions.ts)由原包入口导出，[Rust 权限模块](../crates/codaRuntime/src/permissions.rs)在普通审批前应用工具限制。角色规则按本机角色文件索引。每次写入只改一项，恢复跟随即移除覆盖。
-- [桌面设置](../apps/desktop/web/src/components/settings/panels/permissions.vue)使用本机权限接口。角色、工具与最近记录只给本机主人，普通接力写入变更返回拒绝。当前进程保留最近 100 条审批元数据，记录授权判定。原生请求只记录授权回执。
+- [桌面设置](../apps/desktop/ui/src/components/settings/panels/permissions.vue)使用本机权限接口。角色、工具与最近记录只给本机主人，普通接力写入变更返回拒绝。当前进程保留最近 100 条审批元数据，记录授权判定。原生请求只记录授权回执。
 - Bot 对话切换角色、会话或内核时清除临时选择。原生选项由宿主按最新目录核对摘要。已授权的手机 Bot 接力只处理单次选项，Science 权限设置仅在电脑上进行。
 - Harness 的 `codaToolAccess` 由宿主消费，应用于浏览任务、会话互通与工作流普通授权。接管该会话的可信手机共用选项，宿主通过会话事件和快照同步。只读步骤、联调、敏感数据外传、上传和破坏性操作继续走专用校验。独立的对外 MCP 使用自己的凭证和作用域。
 

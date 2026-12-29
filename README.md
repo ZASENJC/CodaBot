@@ -255,7 +255,7 @@ flowchart TB
     lib --> local["codaRuntime · 手机宿主"]
   end
   subgraph desktop["Windows、macOS 与 Linux"]
-    vue["Vue · apps/desktop/web"] --> shell["Tauri 2 · apps/desktop/shell"]
+    vue["Vue · apps/desktop/ui"] --> shell["Tauri 2 · apps/desktop/shell"]
     shell --> host["codaRuntime · 桌面宿主"]
     host --> modules["Work · Harness · Science · News"]
     host --> external["codaLocalKernel · 外部内核"]
@@ -302,7 +302,7 @@ for dir in packages/{nodes,ext,teams}/*/; do
 done
 ```
 
-类型检查同理，例如 `bun run --cwd apps/desktop/web typecheck`。
+类型检查同理，例如 `bun run --cwd apps/desktop/ui typecheck`。
 
 </details>
 
@@ -321,7 +321,8 @@ done
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 桌面与 Web 界面 | [`apps/desktop/web`](./apps/desktop/web/readme.md) |
+| 桌面界面 | [`apps/desktop/ui`](./apps/desktop/ui/readme.md) |
+| 浏览器接力选机页 | [`apps/relay/browser/ui`](./apps/relay/browser/readme.md) |
 | 四个模块的界面 | [`workbench`](./packages/workbench/readme.md)（Work）· [`harness`](./packages/harness/readme.md) · [`science`](./packages/science/readme.md) · [`news`](./packages/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |

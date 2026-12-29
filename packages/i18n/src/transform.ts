@@ -1,6 +1,6 @@
 import { parse as parseScript, parseExpression } from "@babel/parser";
 import type { Node, Expression, ObjectExpression, ObjectProperty } from "@babel/types";
-import { baseParse, NodeTypes, type TemplateChildNode } from "@vue/compiler-dom";
+import { parse as parseTemplate, NodeTypes, type TemplateChildNode } from "@vue/compiler-dom";
 import { parse as parseSfc } from "@vue/compiler-sfc";
 import MagicString from "magic-string";
 import { escapeMessageText } from "./messageText.ts";
@@ -212,7 +212,7 @@ function analyze(source: string, id: string) {
   }
 
   function visitTemplate(code: string, offset: number) {
-    const root = baseParse(code, { comments: true });
+    const root = parseTemplate(code, { comments: true });
     function visitChildren(children: TemplateChildNode[]) {
       for (let index = 0; index < children.length; index++) {
         const node = children[index]!;
@@ -284,6 +284,10 @@ function analyze(source: string, id: string) {
     if (replacements.length) output.prepend(`import { translate as ${translateName} } from "@coda/i18n/vue";\n`);
   }
   return { output, messages, changed: replacements.length > 0 };
+}
+
+export function isUiSource(id: string) {
+  return /\/apps\/(?:desktop\/ui|relay\/browser\/ui)\/src\//i.test(id.replaceAll("\\", "/"));
 }
 
 export function collectMessages(source: string, id: string): string[] {

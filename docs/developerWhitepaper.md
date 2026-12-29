@@ -12,7 +12,7 @@
    - 各主文件夹（`apps/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
 2. **变更闭环铁律**：进行任何功能新增、重构或契约/路由修改前，必须先按 [`docs/docMap.md`](./docMap.md) 阅读本白皮书与目标目录 `readme.md`；修改完成后必须在同一次改动中实时同步对应文档并清理过期描述。
 3. **当前多端运行形态**：
-   - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot、Work、团队与 News 的对话内核进程内链接 `codacli`（`crates/codaKernel`），Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/web/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
+   - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot、Work、团队与 News 的对话内核进程内链接 `codacli`（`crates/codaKernel`），Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
    - **原生 iOS / iPadOS** 使用 [Swift / UIKit](../apps/ios/app/application.swift) 和 [coda-ios 静态库](../apps/ios/Cargo.toml)。本机通过 `MobileHost::startNative` 在进程内调用 Runtime，只启用 `bot` 特性，不加载插件包或对外 MCP。四模块经电脑接力，执行位置由[原生请求入口](../crates/codaRuntime/src/mobile/native.rs)确定。
    - **浏览器接力（`apps/relay/browser`）** 通过 OIDC 登录、选择设备并签发和续签接力票据。工作区和插件由已连接的桌面宿主提供。
 
@@ -162,7 +162,7 @@ bun run typecheck
 
 | 类型 | 源码 / 脚手架目录 | 清单版本 | 标识规则 | 构建产物路径 | 运行时目录 | 运行位置 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **内置工具**（原生） | `crates/codaRuntime/src/builtinTools/*` + `apps/desktop/web/src/components/builtinTools/*` | 宿主原生 `BuiltinToolPlugin` | `id`: `/^[a-z][a-zA-Z0-9]*$/` | 后端随 Rust 宿主编译；`.vue` 卡片/面板随 Vite 异步分块 | 配置与启停：`data/toolData/<id>/`、`data/tools/<id>.*` | 桌面 `codaRuntime` 原生执行；前端按需懒加载 |
+| **内置工具**（原生） | `crates/codaRuntime/src/builtinTools/*` + `apps/desktop/ui/src/components/builtinTools/*` | 宿主原生 `BuiltinToolPlugin` | `id`: `/^[a-z][a-zA-Z0-9]*$/` | 后端随 Rust 宿主编译；`.vue` 卡片/面板随 Vite 异步分块 | 配置与启停：`data/toolData/<id>/`、`data/tools/<id>.*` | 桌面 `codaRuntime` 原生执行；前端按需懒加载 |
 | `tool`（自定义 v2 插件） | `pluginBuilder` / `@coda/tools-scaffold` | `schemaVersion: 2`<br>`apiVersion: 2` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁遮蔽内置名） | 单文件 `.tool.js` | `data/toolsV2/<name>.tool.js` | 桌面 `codaPluginHost` QuickJS（经 C1 门禁） |
 | `module`（v2，已停用） | 受限模块历史格式（M2 已随 `/api/modules/*` 与 `ModuleRuntime` 移除） | `schemaVersion: 2`<br>`apiVersion: 2` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | 首行 `/*! codaModule:<JSON> */` ESM | — | 仅保留清单 schema，桌面端不再加载 |
 | `node` | `@coda/nodes-scaffold` · `packages/nodes/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | `build/nodes/<name>.umd.js` | `data/nodes/<name>.umd.js` | Work 画布页面（WebView / 浏览器） |
@@ -205,7 +205,7 @@ bun run typecheck
 
 ### 4.3 单行文件头与前端视图加载规范
 
-- **内置工具前端视图（按需懒加载）**：内置工具专属的对话消息卡片与设置配置面板统一置于 `apps/desktop/web/src/components/builtinTools/`，经 `builtinTools/registry.ts` 使用动态 `import()` 按需拆包懒加载（首屏零额外体积，无需 UMD 注释头或 `/api/tools/client` 请求）。
+- **内置工具前端视图（按需懒加载）**：内置工具专属的对话消息卡片与设置配置面板统一置于 `apps/desktop/ui/src/components/builtinTools/`，经 `builtinTools/registry.ts` 使用动态 `import()` 按需拆包懒加载（首屏零额外体积，无需 UMD 注释头或 `/api/tools/client` 请求）。
 - **单文件插件头与自定义插件客户端包**：构建器在单文件插件（自定义 `.tool.js`、`.umd.js`）第 1 行写入 `/*! codaTool:<JSON> */`（或 `codaNode`、`codaExt`），JSON 字符串中的 `/` 统一转义为 `\u002f` 防止提前闭合注释；宿主静态列表扫描只读取首行，不执行插件代码。声明了 `components` 或 `configComponent` 的自定义第三方 v2 工具插件，第 2 行紧跟 `/*! codaToolClient:{"code":"...","css":"..."} */`（前端未命中内置懒加载表时，经 `/api/tools/renderers` 与 `/api/tools/client` 通过 `<script>` 直接注入宿主页面 DOM 并以宿主同源页面权限执行，不经过 QuickJS 沙箱；接口绝不暴露后端代码、配置或凭据）。
 - **注意**：`.tool.js`、`build/{nodes,ext}/*.umd.js` 首行与次行内联了完整 `readme.md`、组件与样式，单行可达数十万字符；排查时严禁直接 `cat` 整文件，应只截取首行或解析指定字段。
 
@@ -233,7 +233,7 @@ bun run typecheck
    - **严禁在 `packages/tools/*` 新建任何 TS 工具子包**（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)）。
    - **注册与状态**　[插件宿主](../crates/codaRuntime/src/plugins/builtin.rs) 定义调用契约，产品在 [builtinTools/mod.rs](../crates/codaRuntime/src/builtinTools/mod.rs) 注册并按 feature 裁剪。装配时显式传入 `PluginRuntimeConfig.builtins`。安装、管理、后台和回合执行共用这一份目录。发行名、保留名与用户启停标记各有用途，保留名不能作为已安装或已授权的证明。
    - **后端实现**：在 `crates/codaRuntime/src/builtinTools/<name>.rs`（单文件用小写单词、多词用小驼峰）实现 `BuiltinToolPlugin`（元数据 `id`/`displayName`/`description`/`version`、`prompt`、`configRules`、`validateConfig`、工具描述符与 `ApprovedExecutor` 执行器、可选设置面板 `handleAction`），遵守第 3.2 节全部安全与锁原语约束。
-   - **前端组件（可选）**：若工具带专属对话卡片或设置配置面板，在 `apps/desktop/web/src/components/builtinTools/<name>/` 下创建小驼峰 `.vue` 组件（区块顺序 `<template>` → `<script>` → `<style>`），并在 `builtinTools/registry.ts` 以动态 `import()` 注册按需懒加载。对话组件接收 `{ tool: ToolCall, directory?: string }`（须兼容仅有 `args/result` 的历史回放消息）；配置组件接收 `modelValue`、`disabled`、`callAction(action, input?)`（调用 `/api/tools/action` 按工具名互斥串行执行）。
+   - **前端组件（可选）**：若工具带专属对话卡片或设置配置面板，在 `apps/desktop/ui/src/components/builtinTools/<name>/` 下创建小驼峰 `.vue` 组件（区块顺序 `<template>` → `<script>` → `<style>`），并在 `builtinTools/registry.ts` 以动态 `import()` 注册按需懒加载。对话组件接收 `{ tool: ToolCall, directory?: string }`（须兼容仅有 `args/result` 的历史回放消息）；配置组件接收 `modelValue`、`disabled`、`callAction(action, input?)`（调用 `/api/tools/action` 按工具名互斥串行执行）。
 2. **自定义 / 第三方 v2 工具插件（`pluginBuilder` 生成或外部安装）**：
    - 源码入口默认导出 `ToolPluginV2`（`{ validateConfig(config), createTools({ config }) }`），不依赖 `zod`/`node:*`/`bun:*`，所有宿主 I/O 仅经 `import { call, events } from "@coda/host"` 调用，由宿主内置 `codaRuntime::plugins::compiler`（`oxc` 隔离子进程）编译校验并产出带 `schemaVersion: 2, apiVersion: 2, backend: "esm"` 首行头的单文件 `.tool.js` 安装至 `<data>/toolsV2/`。
    - **QuickJS 运行配额**：最多 64 个实例、8 并发，单运行时堆上限 `32 MiB`、栈 `512 KiB`、单次 JS CPU 求值预算 `1.5s`；外层挂钟超时默认 `120s`（`ffmpeg`/`asr`/`media` 服务调用放宽至 `660s`，`question` 等待主人回答放宽至 `1800s`，超时或取消自动触发子 `CancellationToken`）。
@@ -241,7 +241,7 @@ bun run typecheck
 ### 5.2 节点、文件扩展、团队与技能规范
 
 - **工作台节点（`packages/nodes/<name>`）**：基于 `@coda/nodes-scaffold`（`createNodeConfig`）与跨节点共享包 `@coda/node-shared` 构建；文本生成统一经宿主接口 v4 `useNode().ai.generate()` 调用，FFmpeg 经 `await useNode().ffmpeg(signal?)` 流式调用。节点对外能力一律声明为**节点函数**，由 Agent 经原生 `canvas` 工具的 `nodeTools` / `workbench` 调用，**禁止为单个节点另建工具**。
-- **文件扩展（`packages/ext/<name>`）**：在 `src/metadata.ts` 声明 `ExtMetadata`，经 `@coda/ext-scaffold` 构建为 `ext-<小驼峰>.umd.js`，只接收宿主注入的 `context`，不导入 `apps/desktop/web` 源码。
+- **文件扩展（`packages/ext/<name>`）**：在 `src/metadata.ts` 声明 `ExtMetadata`，经 `@coda/ext-scaffold` 构建为 `ext-<小驼峰>.umd.js`，只接收宿主注入的 `context`，不导入 `apps/desktop/ui` 源码。
 - **团队（`packages/teams/<name>`）**：维护 `team.json`、`members/*.md`、可选 `skills/` 与 `knowledge/`，校验打包为 `.agent.zip`（R4 起由 `cargo xtask build-assets` 原生打包），统一经宿主 `runTeam`（及 Work `subAgent` / `/a2a/:name`）调用。
 - **技能（`packages/skills/<name>`）**：仅在 `SKILL.md`（frontmatter 含 `name`、`description` 与 `metadata.{version,displayName,author,repository,license}`）与 `references/` 中编写多步流程与领域规范，**不承载工具执行逻辑**。
 
@@ -267,8 +267,8 @@ bun run typecheck
 | `crates/codaRuntime/src/builtinTools/` 与 `crates/codaRuntime/src/registry/tools.rs` | **必须** | 注册原生内置工具规格、配置校验与执行器，确保同时向 Coda、Work 与对外 `/mcp` 暴露；外部内核会话要用时另经工具包注入（见[工具规则](./rules/tools.md)） |
 | `packages/bot/src/index.ts` 的 `reviewToolCall()`（`autoTools`、`autoModeTools`、`costTools` 及 `reviewStrict`/`reviewAuto` 分支） | **必须** | 按风险类别（只读、改工作区、改全局、消耗算力、对外发送/上传、删除覆盖）登记每个工具名；漏登会被判为“未登记工具”触发拦截或弹卡，且同步内嵌进桌面 Rust `PolicyWorker` |
 | `packages/bot/src/index.ts` 的 `builtinToolPlugins` | **必须** | 内置工具组 ID → 导出的全部工具 `name` 权威表；漏登会导致按工具绑定展开与目录装配缺失 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` 的 `toolActions` | **必须** | 工具名 → `[动词, 宾语]`，用于对话进度行展示（含宿主工具与子动作标签） |
-| `apps/desktop/web/src/components/builtinTools/registry.ts` | 按需（带对话卡片或设置配置面板时） | 以动态 `import()` 登记 `.vue` 组件按需懒加载映射 |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` 的 `toolActions` | **必须** | 工具名 → `[动词, 宾语]`，用于对话进度行展示（含宿主工具与子动作标签） |
+| `apps/desktop/ui/src/components/builtinTools/registry.ts` | 按需（带对话卡片或设置配置面板时） | 以动态 `import()` 登记 `.vue` 组件按需懒加载映射 |
 | `crates/codaHost/src/service.rs`、`packages/contracts/src/hostApi.ts` 与 `crates/codaRuntime/src/plugins/services/` | 按需（仅当需向自定义第三方 v2 插件开放新 C1 `service` 能力时） | 双边镜像登记服务动作 Schema 并实现受信处理器，未登记动作一律拒绝 |
 | `packages/bot/src/index.ts` 的 `botToolGroups` / `modelChoiceTools` / `coreBotToolPlugins` / `botPresets` / `connectorBotToolPlugins` | 按需 | 低频工具折叠组（如 `"science"`）、媒体模型选择卡、常驻基础工具、预设推荐（可声明 `requiresModule`）、对所有 Coda 开放且不进插件绑定的连接器插件（后台连接器另接 `codaRuntime/src/plugins/background/`，收到的消息交给插件设置里的接收 Coda） |
 | `crates/codaRuntime/src/plugins/builtinState.rs` 和各工具的 `disabledOnFirstInstall` | 按需 | 启动对账只在首次安装时写入默认禁用状态，保留已有用户选择 |
@@ -279,8 +279,8 @@ bun run typecheck
 | 登记位置 | 要求 | 说明 |
 | --- | --- | --- |
 | `packages/contracts/src/nodeMenu.ts` | 按需 | 节点在画布添加菜单中的默认排序 |
-| `apps/desktop/web/src/components/settings/panels/general/nodeMenuSettings.vue` | 按需 | 设置页节点图标映射 |
-| `apps/desktop/web/src/lib/anonymousData.ts` 与 `apps/telemetry/src/worker.ts`（`nodeTypes`） | 按需 | 匿名统计识别的节点类型（两端同时登记） |
+| `apps/desktop/ui/src/components/settings/panels/general/nodeMenuSettings.vue` | 按需 | 设置页节点图标映射 |
+| `apps/desktop/ui/src/lib/anonymousData.ts` 与 `apps/telemetry/src/worker.ts`（`nodeTypes`） | 按需 | 匿名统计识别的节点类型（两端同时登记） |
 | `packages/{nodes,ext,teams,skills}/readme.md` | **必须** | 更新对应集合目录索引 |
 
 ### 6.3 交付验证清单

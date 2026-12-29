@@ -147,7 +147,7 @@ flowchart TB
 | 共享契约 | `packages/contracts/src/harnessAcp.ts` | `/api/harness/acp/*` 请求/响应、事件流帧、状态与会话列表的唯一 TS 契约 |
 | Rust ACP 引擎 | `crates/codaLocalKernel/src/acp/` | 随 `localKernel` feature 编译；实现 ACP v1 传输、供应商接口与 `agy` 探测及合规启动器、`AcpHub` 与事件映射；不依赖 `coda-runtime`，不读取任何 Antigravity 凭据文件 |
 | 宿主路由与守卫 | `crates/codaRuntime/src/routes/harnessAcp/`、`routes/guard.rs` | 登记 `/api/harness/acp` 至 `relayLocalOnly` 与 `pairedLocalOnly`，复用 `guard::strictLocal` 与 `validateCodingDirectory`；由 [Kernels](../crates/codaRuntime/src/routes/harnessAcp/kernels.rs) 按供应商惰性创建中枢，复用当前宿主的模型桥，停服随 `Control::shutdownHarness()` 统一清理 |
-| 宿主前端桥接 | `apps/desktop/web/src/lib/harness.ts` | 实现 `HarnessHost.acp`（`request` / `stream`），并注入 `thinkingSlider` 与 `modelIcon` 供 ACP 输入浮岛复用 |
+| 宿主前端桥接 | `apps/desktop/ui/src/lib/harness.ts` | 实现 `HarnessHost.acp`（`request` / `stream`），并注入 `thinkingSlider` 与 `modelIcon` 供 ACP 输入浮岛复用 |
 | Harness 前端模块 | `packages/harness/src/acp/`、`harnessPage.vue`、`leftRail/harnessLeftRail.vue`、`host.ts` | `HarnessHost` v8；按供应商维护 ACP 前端会话状态与事件流（`acpSession.ts`）、顶栏内核切换胶囊、左栏多内核会话合流、登录/安装引导卡与右栏刷新联动；会话视图 `acpConversation.vue` 以公共行组件 `src/rows/`（`messageRows.vue`、`messageRow.vue`、`toolStep.vue`、`toolMeta.ts`、`rowStyle.scss`，与远程 TUI 内核共用）渲染思考、工具调用、Diff 与终端块，授权卡与提问卡在包内实现 |
 
 ---
@@ -318,7 +318,7 @@ sequenceDiagram
 ### 6.3 宿主契约（`HarnessHost`，v6 起，现为 v8）
 
 - `packages/harness/src/host.ts` 的 `harnessHostVersion` 由 `5` 升至 `6`，同步更新 `crates/codaHarness/src/lib.rs` 的 `expectedHostVersion = 6`。
-- 在 `HarnessHost` 新增 `acp: HarnessAcpBridge`（`request`、`stream`）、可选 `browser: HarnessBrowserBridge` 以及可选宿主组件 `thinkingSlider`、`modelIcon`、`messageMarkdown`、`browserPane`、`browserPreview`（可选成员不改契约版本）；宿主实现集中在 `apps/desktop/web/src/lib/harness.ts`，保持 `packages/harness` 与 `apps/*` 零源码穿透。
+- 在 `HarnessHost` 新增 `acp: HarnessAcpBridge`（`request`、`stream`）、可选 `browser: HarnessBrowserBridge` 以及可选宿主组件 `thinkingSlider`、`modelIcon`、`messageMarkdown`、`browserPane`、`browserPreview`（可选成员不改契约版本）；宿主实现集中在 `apps/desktop/ui/src/lib/harness.ts`，保持 `packages/harness` 与 `apps/*` 零源码穿透。
 
 ---
 

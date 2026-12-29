@@ -14,7 +14,7 @@
 
 | 机制 | 现行实现 | 适用场景 | 缺口 |
 | --- | --- | --- | --- |
-| **回合内规划（`todoPlan`）** | `crates/codaRuntime/src/registry/collab/manage.rs` + `apps/desktop/web/src/components/bot/botTodoCard.vue` | 单个回合内展示步骤与进度 | 模型输出阶段性文字或单轮触及 `DriverConfig.maxRequests = 64` 即结束回合，剩余步骤需要主人再发消息 |
+| **回合内规划（`todoPlan`）** | `crates/codaRuntime/src/registry/collab/manage.rs` + `apps/desktop/ui/src/components/bot/botTodoCard.vue` | 单个回合内展示步骤与进度 | 模型输出阶段性文字或单轮触及 `DriverConfig.maxRequests = 64` 即结束回合，剩余步骤需要主人再发消息 |
 | **例行任务（`routine`）** | `crates/codaRuntime/src/routes/bot/scheduler.rs`（`BotScheduler`）+ `bots.json` | 按时钟触发的提醒与监控 | 面向定时调度，不是单个长任务的连续推进；只限 Bot |
 | **持久化会话目标（`sessionGoal`，本立项）** | `crates/codaRuntime/src/goal/` + C3 v2 自定义行 | 主人在界面上为当前会话设一个目标并确认后，宿主在同一回合内连续跑有限个续跑轮次，直到模型报告完成或阻断、预算用尽、主人停止 | 填补「单轮易早停」与「定时调度不连续」之间的空档 |
 
@@ -50,7 +50,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph frontend["前端（apps/desktop/web）"]
+  subgraph frontend["前端（apps/desktop/ui）"]
     bar["goalStatusBar.vue<br/>目标条 · 继续 / 终止"]
     divider["messageList.vue<br/>codaGoalRound 续跑分隔条"]
     stream["replyStream.ts<br/>发送 goal 字段 · 消费 goalEvent"]
@@ -86,9 +86,9 @@ flowchart TB
 | **Rust 领域核心** | `crates/codaRuntime/src/goal/{mod.rs, state.rs, runner.rs}` | 快照与状态迁移、C3 行编解码与分支归约、续跑决策（预算、空转、停止原因）、续跑提示、`updateGoal` 描述与执行 | G1 |
 | **回合接线** | `crates/codaRuntime/src/desktop/{goal.rs, execution.rs, execution/goal.rs, execution/output.rs, catalog.rs}`、`turn/{input.rs, mod.rs}`、`routes/lease.rs` | `goal` 与 Work `stop` 字段解析、统一资格门禁与预检（`desktop/goal.rs`）、续跑循环与租约零孤儿写入协同（`desktop/execution/goal.rs`）、非末轮 `done` 拦截与轮界清空 `tracker`、轮间登记、运行时上下文目标段、段内污点传递、`codaGoalRound` 写入 | G1 / G2 |
 | **历史投影与删除** | `crates/codaRuntime/src/history/work/{mod.rs, messages.rs, delete.rs}` | 当前分支目标归约（含全文件终态规则）、`detailWithActivity` 返回 `goal`、`codaGoalRound` 投影与删除关联 | G1 |
-| **工具登记与审查** | `crates/codaRuntime/src/tools.rs`、`plugins/installer.rs`、`packages/bot/{src/index.ts, policyAdapter.js}`、`apps/desktop/web/src/components/bot/botToolLabels.ts` | `updateGoal` 保留名、可见性、`reviewToolCall()` 风险登记、工具标签；空转判定用的只读白名单 `readOnlyTools`（`packages/bot` 导出，经 `botToolPolicy` 带回 `BotToolPolicy`） | G1 |
+| **工具登记与审查** | `crates/codaRuntime/src/tools.rs`、`plugins/installer.rs`、`packages/bot/{src/index.ts, policyAdapter.js}`、`apps/desktop/ui/src/components/bot/botToolLabels.ts` | `updateGoal` 保留名、可见性、`reviewToolCall()` 风险登记、工具标签；空转判定用的只读白名单 `readOnlyTools`（`packages/bot` 导出，经 `botToolPolicy` 带回 `BotToolPolicy`） | G1 |
 | **HTTP 入口** | `crates/codaRuntime/src/management/{mod.rs, input.rs}`、`routes/guard.rs`、`packages/contracts/frontendApi.json` | 两条 `/api/agent/goal` 路由、`pairedLocalOnly` 登记、C4 路由清单 | G1 |
-| **前端** | `apps/desktop/web/src/components/agent/{conversation.vue, conversation/useSessionGoal.ts, conversation/messageInput.vue, conversation/messageList.vue, replyStream.ts, types.ts}`、`components/bot/{goalDisplay.ts, goalStatusBar.vue, goalStartDialog.vue, goalDetailDialog.vue}`；G2 起 `packages/workbench/`、`lib/modeRoute.ts` | 「设为目标」开关与独立确认/详情弹窗、目标状态管理 composable、目标条、续跑分隔条与离开守卫停流 | G1 / G2 |
+| **前端** | `apps/desktop/ui/src/components/agent/{conversation.vue, conversation/useSessionGoal.ts, conversation/messageInput.vue, conversation/messageList.vue, replyStream.ts, types.ts}`、`components/bot/{goalDisplay.ts, goalStatusBar.vue, goalStartDialog.vue, goalDetailDialog.vue}`；G2 起 `packages/workbench/`、`lib/modeRoute.ts` | 「设为目标」开关与独立确认/详情弹窗、目标状态管理 composable、目标条、续跑分隔条与离开守卫停流 | G1 / G2 |
 
 ---
 
@@ -360,7 +360,7 @@ Work 主线程不能插话。
 | `crates/codaRuntime/src/tools.rs` | `hostReserved` 加入 `updateGoal`；`hostVisible` 为当前回合处于续跑模式，且是 `BotChannel::Page` 的 `BotSeat::Default \| BotSeat::Solo` 或 `Entry::Work { child: false, .. }`；`mcpVisible` 不加入；`BotToolPolicy` 增加 `readOnlyTools` 字段 |
 | `crates/codaRuntime/src/plugins/installer.rs` | 内置保留工具名表加入 `updateGoal`，防止 v2 插件与外部 MCP 抢注 |
 | `packages/bot/src/index.ts` | 风险类别「只动会话自身」：加入 `autoTools`（任何模式直接放行）与 `taintSafeTools`（只能结束目标，不读写工作区）；`toolsForSender()` 只对主人保留；另导出空转判定用的只读白名单 `readOnlyTools`（§4.2），`policyAdapter.js` 经 `botToolPolicy` 返回 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` | `updateGoal: ["更新", "会话目标"]` |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` | `updateGoal: ["更新", "会话目标"]` |
 
 ---
 

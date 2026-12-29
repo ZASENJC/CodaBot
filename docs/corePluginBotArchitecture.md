@@ -1,6 +1,6 @@
 # 新版本内核、插件与 Bot 架构关系图
 
-桌面与原生 iOS 客户端均为进程内单 Rust 宿主（`crates/codaRuntime`，旧 Bun 后端已退役）；原生内置工具组在 `crates/codaRuntime/src/builtinTools/` 实现（工作区文件工具为 `files`，文档会话工具为 [`documents`](../crates/codaRuntime/src/builtinTools/documents.rs)，Work 协作空间 35 工具组 `workspace` 受 `work` 构建特性门控，远程 VPS 24 工具组 `harnessRemote` 受 `harness` 构建特性门控），各工具专属 `.vue` 卡片、面板与浏览器状态视图在 `apps/desktop/web/src/components/builtinTools/` 按需懒加载（构建路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)），QuickJS 沙箱（`crates/codaPluginHost` + C1 门禁）专用于用户自定义/第三方 v2 工具插件与 `@coda/bot` 纯策略求值。图示不代表已安装客户端或线上部署版本。
+桌面与原生 iOS 客户端均为进程内单 Rust 宿主（`crates/codaRuntime`，旧 Bun 后端已退役）；原生内置工具组在 `crates/codaRuntime/src/builtinTools/` 实现（工作区文件工具为 `files`，文档会话工具为 [`documents`](../crates/codaRuntime/src/builtinTools/documents.rs)，Work 协作空间 35 工具组 `workspace` 受 `work` 构建特性门控，远程 VPS 24 工具组 `harnessRemote` 受 `harness` 构建特性门控），各工具专属 `.vue` 卡片、面板与浏览器状态视图在 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载（构建路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)），QuickJS 沙箱（`crates/codaPluginHost` + C1 门禁）专用于用户自定义/第三方 v2 工具插件与 `@coda/bot` 纯策略求值。图示不代表已安装客户端或线上部署版本。
 
 Coda 默认与 Work 共用 codacli；Harness 与 Science 单聊只用主人选定的[外部内核](./externalKernelDesign.md)，不在本文范围。桌面本机和经主工作机批准的 iOS 电脑单聊还可选用[本地外部内核](./botLocalKernelsDesign.md)。Bot 核心提供身份与策略。三种内核共用[角色人设解析](../packages/bot/src/index.ts)，[交接与增量笔记](./botLocalKernelsDesign.md#上下文交接)由宿主按线程管理。宿主负责装配和持久化，插件通过各自的接口提供能力。产品层面的划分（Coda Bot、Coda Harness、Coda for Work、Coda for Science，以及共用内核 codacli）见 [产品系列与模块架构](./productFamily.md)；本文只描述内核与插件的关系。“共享 Agent 内核”是自研内核 codacli（N0a 起取代 pi），桌面经 `crates/codaKernel` 进程内链接。
 
@@ -82,14 +82,14 @@ flowchart LR
 
 | 类型 | 定义与构建 | 运行时接法 | 与 Bot 的关系 |
 | --- | --- | --- | --- |
-| 内置工具（原生） | `crates/codaRuntime/src/builtinTools/` + `apps/desktop/web/src/components/builtinTools/`（原 `packages/tools/*` 已于 R1–R3 迁入并退役） | 原生注册至 `ToolCatalog`，专属 `.vue` 卡片/配置面板在前端按需懒加载 | Bot 按绑定过滤，统一经 `toolsForSender` 与 `reviewToolCall` 审查 |
+| 内置工具（原生） | `crates/codaRuntime/src/builtinTools/` + `apps/desktop/ui/src/components/builtinTools/`（原 `packages/tools/*` 已于 R1–R3 迁入并退役） | 原生注册至 `ToolCatalog`，专属 `.vue` 卡片/配置面板在前端按需懒加载 | Bot 按绑定过滤，统一经 `toolsForSender` 与 `reviewToolCall` 审查 |
 | 自定义工具插件（v2） | `pluginBuilder` / `@coda/tools-scaffold`，单文件 `.tool.js` 存于 `data/toolsV2/` | `createTools` 返回工具定义，在 `crates/codaPluginHost` QuickJS 中运行，I/O 只经 `@coda/host` C1 门禁 | 同上；安装带宿主能力的插件须主人授权写入 `grants.json` |
 | 节点插件 | `packages/nodes` + `nodeScaffold`，产物 `.umd.js` | Work 页面加载 UI，注册节点函数 | Bot 通过 `workbench` 向页面发出操作，再调用实际节点函数 |
 | 团队 | `packages/teams` + `teamScaffold`，产物 `.agent.zip` | 统一 `runTeam` 供 Coda、Work 与 MCP 使用，Work 另有 `subAgent`；成员按团队清单获得能力 | Bot 团队调用受插件绑定与工具审查约束；Bot 之间的 `messageBot` 协作是另一条链路 |
 | 文档扩展 | `packages/ext` + `extScaffold` | 前端通过宿主 context 加载编辑器、预览器 | 属于界面扩展；文档操作使用既有工具与页面控制链路 |
 | Skill | `packages/skills` 及宿主支持的技能目录 | 作为流程说明和领域规则加载 | 可按单个 Bot 的技能绑定过滤；不承担工具执行实现 |
 
-内置工具与自定义工具插件均可提供后端工具、对话结果卡片与配置面板（内置工具 `.vue` 视图由 `apps/desktop/web` 动态 `import()` 懒加载，自定义第三方插件回退经 `/api/tools/renderers` 与 `/api/tools/client` 下发客户端脚本，绝不暴露后端代码与凭据）。`qqOfficial`、`biliEyes`、`fishPet`、`mailbox` 等内置能力在 `codaRuntime` 内生实现并保持可独立启停、配置与卸载。
+内置工具与自定义工具插件均可提供后端工具、对话结果卡片与配置面板（内置工具 `.vue` 视图由 `apps/desktop/ui` 动态 `import()` 懒加载，自定义第三方插件回退经 `/api/tools/renderers` 与 `/api/tools/client` 下发客户端脚本，绝不暴露后端代码与凭据）。`qqOfficial`、`biliEyes`、`fishPet`、`mailbox` 等内置能力在 `codaRuntime` 内生实现并保持可独立启停、配置与卸载。
 
 一个插件可以提供多个工具。宿主向插件注入工作目录、该插件配置、专属数据目录及文件等能力，不把应用全局设置直接交给插件。插件机制和 shell 均不等于操作系统级沙箱。
 

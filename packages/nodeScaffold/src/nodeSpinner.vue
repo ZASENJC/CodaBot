@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 // 设计规范 §11.4：8 根辐条逐格旋转（0.8s 一周，steps(8)），颜色继承 currentColor。
-// 与宿主原语 apps/desktop/web/src/components/ui/spinnerIcon.vue 同一形制；节点包拿不到宿主原语，在此保留一份。
+// 与宿主原语 apps/desktop/ui/src/components/ui/spinnerIcon.vue 同一形制；节点包拿不到宿主原语，在此保留一份。
 withDefaults(defineProps<{
   size?: number;
 }>(), {

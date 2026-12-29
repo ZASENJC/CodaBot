@@ -23,7 +23,7 @@ Coda for Work 协作空间采用“**同一套工具协议、两套按场景分�
 
 ### 哪些能力不通过 MCP 暴露？
 
-1. **只在 Coda 对话里可用（3 个）**：`workspaceCfPreflight` / `workspaceCfDeploy`（API Token 必须经原生卡片 [`cfDeployCard.vue`](../apps/desktop/web/src/components/builtinTools/workspace/cfDeployCard.vue) 直接提交至本机 Rust 内存，用完即清，绝不经过模型上下文或外部 MCP）与 `openInWorkspace`（界面跳转）。
+1. **只在 Coda 对话里可用（3 个）**：`workspaceCfPreflight` / `workspaceCfDeploy`（API Token 必须经原生卡片 [`cfDeployCard.vue`](../apps/desktop/ui/src/components/builtinTools/workspace/cfDeployCard.vue) 直接提交至本机 Rust 内存，用完即清，绝不经过模型上下文或外部 MCP）与 `openInWorkspace`（界面跳转）。
 2. **只给真人，任何出口都没有对应工具**：运维知识库审稿发布与驳回、成员角色升降与停用、邀请码与 Agent Token 的签发 / 查看 / 吊销、删除调研（连同回复样本与附件永久删除）、调研原始 IP（`submitterIp`）读取与导出、CF 凭据明文、新建 / 打开 / 连接 / 切换地址 / 移除整个协作空间、整空间归档导入导出，以及协作空间工具包自身的授权收件箱与授权管理（完整路由清单见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md) §2.3）。
 3. **只在本机出口、且执行器强制主人授权卡**：`workspaceDocDelete`、`workspaceDocRestore`、`workspaceTodoDelete`、`workspaceSurveyImportCsv`、`workspaceAttachmentUpload` 每次弹卡；`workspaceDocShare` 开启分享、`workspaceSurveyUpsert` 开放收集或修改已开放调研时弹卡。远端 Worker `/mcp` 不提供这些工具。
 
@@ -271,9 +271,9 @@ curl -sS -X POST "https://<your-worker>.<your-subdomain>.workers.dev/mcp" \
 
 ### 5.3 仅本机 Bot / 桌面宿主可见的高级工具（3 个，MCP 均不开放）
 
-- `workspaceCfPreflight({ accountId? })`：唤起 [`cfDeployCard.vue`](../apps/desktop/web/src/components/builtinTools/workspace/cfDeployCard.vue) 在 Rust 内存中接收 Cloudflare API Token，返回脱敏预检 `CfPreflightResult`（含 `ok`、`sessionId`、`accountId`、`accountName`、`subdomain`、`subdomainReady`、`d1Available`、`r2Available`、`errorCode`、`message`）。非本机主人会话返回 `403`。
+- `workspaceCfPreflight({ accountId? })`：唤起 [`cfDeployCard.vue`](../apps/desktop/ui/src/components/builtinTools/workspace/cfDeployCard.vue) 在 Rust 内存中接收 Cloudflare API Token，返回脱敏预检 `CfPreflightResult`（含 `ok`、`sessionId`、`accountId`、`accountName`、`subdomain`、`subdomainReady`、`d1Available`、`r2Available`、`errorCode`、`message`）。非本机主人会话返回 `403`。
 - `workspaceCfDeploy({ sessionId, workspaceName, workerName, enableR2?, ownerDisplayName?, d1DatabaseName?, r2BucketName? })`：经主人确认卡批准后创建 D1 与可选 R2、上传内置 Worker 脚本、写入密钥并执行幂等 `/api/bootstrap`，随后把 Owner Token 密封进 OS 钥匙串并清零内存中的 CF API Token。
-- `openInWorkspace({ workspaceId, docId?, section? })`：仅在 Coda for Work 模块界面处于 `Enabled` 状态时渲染 [`openWorkspaceCard.vue`](../apps/desktop/web/src/components/builtinTools/workspace/openWorkspaceCard.vue) 跳转卡片并引导导航至 `/workspace/:id`。
+- `openInWorkspace({ workspaceId, docId?, section? })`：仅在 Coda for Work 模块界面处于 `Enabled` 状态时渲染 [`openWorkspaceCard.vue`](../apps/desktop/ui/src/components/builtinTools/workspace/openWorkspaceCard.vue) 跳转卡片并引导导航至 `/workspace/:id`。
 
 ---
 

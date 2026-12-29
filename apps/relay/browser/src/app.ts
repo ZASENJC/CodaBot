@@ -14,12 +14,12 @@ export async function createApp({ dataDirectory, webRoot }: { dataDirectory: str
   app.use("/api", runtime.middleware);
   app.use(express.json({ limit: "1mb" }));
   routes(app);
-  // 旧轻量页面注册过 Service Worker：返回自我注销脚本，清掉旧缓存后浏览器回到线上 Web 工作台。
+  // 旧轻量页面注册过 Service Worker：返回自我注销脚本，清掉旧缓存后浏览器回到接力入口。
   app.get("/cloudServiceWorker.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("text/javascript")
       .send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.map(n=>caches.delete(n)))).then(()=>self.registration.unregister()).then(()=>self.clients.matchAll()).then(c=>c.forEach(x=>x.navigate(x.url)))));");
   });
-  // 线上只提供 Web 工作台构建产物；页面使用 hash 路由，入口只有根路径。
+  // 根路径托管独立的登录与选机页。进入电脑后，页面由中继从电脑获取。
   app.use("/assets", express.static(resolve(webRoot, "assets"), { dotfiles: "deny", immutable: true, maxAge: "1y" }));
   app.get("/", (req, res, next) => {
     res.set("Cache-Control", "no-store");

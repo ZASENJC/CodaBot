@@ -18,12 +18,13 @@
 
 ## 全景
 
-图中按请求或调用方向连线，双向线代表已建立的连接。桌面和 iOS 共用 Rust 业务，分别使用 Vue 和 UIKit，线上 Web、接力和远控有各自的执行路径。
+图中按请求或调用方向连线，双向线代表已建立的连接。桌面和 iOS 共用 Rust 业务，分别使用 Vue 和 UIKit，选机页、接力和远控有各自的执行路径。
 
 ```mermaid
 flowchart TB
   subgraph client["用户设备"]
-    ui["Vue 页面与产品包"]
+    ui["桌面 Vue 界面与产品包"]
+    selector["浏览器独立选机页"]
     desktop["桌面 Tauri 与回环网关"]
     ios["iOS / iPadOS · UIKit"]
     routes["ControlRoutes 与 NativeDispatch"]
@@ -45,8 +46,8 @@ flowchart TB
     sync["协作空间 / News"]
   end
   ui -->|桌面| desktop
-  ui -->|线上 Web| browserRelay
-  ui -->|跨端接力| relay
+  selector -->|登录与选机| browserRelay
+  ui -->|进入电脑后的浏览器请求| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
   ios -->|进程内调用| mobileHost
@@ -78,7 +79,7 @@ flowchart TB
 
 ## 从页面到执行设备
 
-先看 [web/src/main.ts](../apps/desktop/web/src/main.ts) 与 [webSession.ts](../apps/desktop/web/src/lib/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
+先看 [ui/src/main.ts](../apps/desktop/ui/src/main.ts) 与 [接力页面身份](../apps/desktop/ui/src/lib/relaySession.ts)、[选机页会话](../apps/relay/browser/ui/src/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
 
 | 入口 | 请求落点 | 接着查 |
 | --- | --- | --- |
@@ -116,7 +117,7 @@ flowchart LR
 
 [ControlRoutes](../crates/codaRuntime/src/routes/mod.rs) 先按方法和路径匹配产品与管理接口，未接管的请求交给 [NativeDispatch](../crates/codaRuntime/src/dispatch.rs) 处理对话等端点。前者依赖 `Control` 持有的业务服务，后者通过回合接口使用 [DesktopHost](../crates/codaRuntime/src/desktop/mod.rs) 提供的桌面能力。遇到路由缺失先核对实际构建的 [Cargo features](../crates/codaRuntime/Cargo.toml)。
 
-桌面 Bot 单聊从 [botChat.vue](../apps/desktop/web/src/components/bot/botChat.vue) 挂载的 [conversation.vue](../apps/desktop/web/src/components/agent/conversation.vue) 发起。Bot 用 `POST /api/bot`，Work 的内置 Agent 用 `POST /api/agent`。前端直接从该请求的响应体读取事件。
+桌面 Bot 单聊从 [botChat.vue](../apps/desktop/ui/src/components/bot/botChat.vue) 挂载的 [conversation.vue](../apps/desktop/ui/src/components/agent/conversation.vue) 发起。Bot 用 `POST /api/bot`，Work 的内置 Agent 用 `POST /api/agent`。前端直接从该请求的响应体读取事件。
 
 Harness 与 Science 单聊不走下图的回合分发，由[本机内核层](../crates/codaLocalKernel/readme.md)直接运行。Harness 经 [`harnessAcp`](../crates/codaRuntime/src/routes/harnessAcp/mod.rs)，Science 经 [`science/chat`](../crates/codaRuntime/src/routes/science/chat.rs)。
 
@@ -174,8 +175,8 @@ sequenceDiagram
 
 | 现象 | 首先定位 | 跨层追踪 |
 | --- | --- | --- |
-| 切换会话后旧回复覆盖页面 | [发送与取消](../apps/desktop/web/src/components/agent/conversation.vue) → [回复事件](../apps/desktop/web/src/components/agent/replyStream.ts) | [回合归属与停止](../crates/codaRuntime/src/turn/mod.rs) → [桌面执行](../crates/codaRuntime/src/desktop/execution.rs) |
-| 常驻订阅未恢复 | [streamMux.ts](../apps/desktop/web/src/lib/streamMux.ts) 的 `isMuxCandidate` | 同源只读 GET 流的路径匹配与 [网关复用](../crates/codaCore/src/gateway/streamMux.rs)，与单聊 POST 分开排查 |
+| 切换会话后旧回复覆盖页面 | [发送与取消](../apps/desktop/ui/src/components/agent/conversation.vue) → [回复事件](../apps/desktop/ui/src/components/agent/replyStream.ts) | [回合归属与停止](../crates/codaRuntime/src/turn/mod.rs) → [桌面执行](../crates/codaRuntime/src/desktop/execution.rs) |
+| 常驻订阅未恢复 | [streamMux.ts](../apps/desktop/ui/src/lib/streamMux.ts) 的 `isMuxCandidate` | 同源只读 GET 流的路径匹配与 [网关复用](../crates/codaCore/src/gateway/streamMux.rs)，与单聊 POST 分开排查 |
 | 模型请求过长或摘要不完整 | [请求构造](../crates/codaRuntime/src/context/request.rs) | [压缩](../crates/codaRuntime/src/context/compact.rs) 与 [内核传输](../crates/codaKernel/src/transport.rs) 分别检查历史输入和模型预算 |
 | 回合结束后重开内容不同 | [驱动历史](../crates/codaRuntime/src/driver/history.rs) | [会话历史](../crates/codaRuntime/src/history/mod.rs) 与 [内核存档](../crates/codaKernel/src/session.rs) 区分回合内状态与持久化 |
 | Bot 查看 Harness 工程 | [模块工具](../crates/codaRuntime/src/registry/operations/harness.rs) | [工程过滤与分页](../crates/codaRuntime/src/routes/harnessGit/project.rs) → [原生 Git](../crates/codaRuntime/src/routes/harnessGit.rs) |
@@ -191,11 +192,11 @@ sequenceDiagram
 
 跨产品共用的数据目录、工程租约、写队列、账号与更新能力由 [codaCore](../crates/codaCore/readme.md) 提供。排查保存失败时，可按以下三条路径区分业务层和公共存储层。
 
-- 普通文本由 [documentSession.ts](../packages/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/web/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
+- 普通文本由 [documentSession.ts](../packages/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/ui/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
 - 原生文档经 [docs 路由](../crates/codaRuntime/src/routes/docs/mod.rs)或 [documents 工具](../crates/codaRuntime/src/builtinTools/documents.rs)进入[会话管理器](../crates/codaDocs/src/session/manager.rs)，写入前还要检查文件版本。
 - 协作空间由 [workspaceCollab](../crates/codaRuntime/src/routes/workspaceCollab/docs.rs) 处理文档读写，按空间来源区分本地数据库或[自建服务](../apps/workspace/readme.md)。
 
-桌面外壳按[产品配置](./productFamily.md)装载前端模块。独立窗口、分屏和安装模块涉及[模块布局](./moduleSplitDesign.md)与[加载器](../apps/desktop/web/src/lib/moduleBundleInstalled.ts)，再进入各产品自己的页面和服务。
+桌面外壳按[产品配置](./productFamily.md)装载前端模块。独立窗口、分屏和安装模块涉及[模块布局](./moduleSplitDesign.md)与[加载器](../apps/desktop/ui/src/lib/moduleBundleInstalled.ts)，再进入各产品自己的页面和服务。
 
 | 场景 | 页面和服务 | 状态归属 |
 | --- | --- | --- |

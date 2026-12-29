@@ -2,7 +2,7 @@
 
 `packages/toolScaffold` 提供 v2 工具插件（`ToolPluginV2`）的类型声明、过渡期构建入口与自定义插件浏览器组件回退加载器（`@coda/tools-scaffold/client`）。
 
-> **职责边界**：客户端**内置工具**组全部在 `crates/codaRuntime/src/builtinTools/` 原生 Rust 实现，专属 `.vue` 卡片、浮窗与配置面板放在 `apps/desktop/web/src/components/builtinTools/` 按需懒加载（**严禁在 `packages/tools/*` 新建 TS 内置工具包**）。本包专用于用户自定义/第三方 v2 工具插件类型声明、独立 `.tool.js` 构建与客户端渲染回退加载。完整的清单契约、原生内置工具安全对齐、C1 宿主能力门禁与宿主登记唯一以 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md) 为准。
+> **职责边界**：客户端**内置工具**组全部在 `crates/codaRuntime/src/builtinTools/` 原生 Rust 实现，专属 `.vue` 卡片、浮窗与配置面板放在 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载（**严禁在 `packages/tools/*` 新建 TS 内置工具包**）。本包专用于用户自定义/第三方 v2 工具插件类型声明、独立 `.tool.js` 构建与客户端渲染回退加载。完整的清单契约、原生内置工具安全对齐、C1 宿主能力门禁与宿主登记唯一以 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md) 为准。
 
 每个自定义工具插件包包含：
 
@@ -163,7 +163,7 @@ await createToolConfig({
 
 配置 `components` 时，构建器使用 Vite 编译 Vue 组件，第二行 `/*! codaToolClient:<JSON> */` 保存独立 UMD 代码及 CSS，元数据只保存组件对应的工具名称。`config` 是保留名称，不可用作聊天组件键。可用 `configComponent: "src/config.vue"` 声明配置界面，元数据的同名布尔值默认为 false，配置界面不进入 `components` 列表。组件必须显式导入所用 UI 组件与样式，不依赖 web 自动导入；Vue、Element Plus、Axios 和 form-create 复用 `codaToolHost` 的宿主实例。其余客户端依赖随组件打包，不生成安装包外的资源文件。
 
-`/api/tools/renderers` 仅列出已启用的组件映射及内容版本地址，`/api/tools/client` 只下发对应浏览器 UMD 代码与样式，不执行或暴露服务端入口、配置和密钥。需要注意的是，前端 UMD 代码由客户端经 `<script src="/api/tools/client?...">` 直接加载进宿主页面 DOM 并以**宿主同源页面权限**执行（不在 QuickJS 沙箱内）；安装含前端卡片或配置界面的第三方插件前应先审阅其前端源码与构建产物。web 使用 `@coda/tools-scaffold/client` 的 `loadToolComponent(tool.name)`，统一向组件传入 `{ tool: ToolCall, directory?: string }`；无组件时展示普通工具消息，加载失败时提示用户停止后重试。历史消息可能只有 `args/result`，组件不能假定一定存在实时交互信息。内置 `askUser` 的回答、跳过和历史展示由 `apps/desktop/web/src/components/builtinTools/askUser/questionCard.vue` 维护。
+`/api/tools/renderers` 仅列出已启用的组件映射及内容版本地址，`/api/tools/client` 只下发对应浏览器 UMD 代码与样式，不执行或暴露服务端入口、配置和密钥。需要注意的是，前端 UMD 代码由客户端经 `<script src="/api/tools/client?...">` 直接加载进宿主页面 DOM 并以**宿主同源页面权限**执行（不在 QuickJS 沙箱内）；安装含前端卡片或配置界面的第三方插件前应先审阅其前端源码与构建产物。web 使用 `@coda/tools-scaffold/client` 的 `loadToolComponent(tool.name)`，统一向组件传入 `{ tool: ToolCall, directory?: string }`；无组件时展示普通工具消息，加载失败时提示用户停止后重试。历史消息可能只有 `args/result`，组件不能假定一定存在实时交互信息。内置 `askUser` 的回答、跳过和历史展示由 `apps/desktop/ui/src/components/builtinTools/askUser/questionCard.vue` 维护。
 `CanvasToolCall`、`QuestionAnswer`、`QuestionField`、`QuestionRequest`、`ToolCall` 定义在 `@coda/contracts/agent/toolCalls`，并由 `@coda/tools-scaffold/runtime` 重新导出。
 
 配置组件接收 `modelValue`、`disabled`、`callAction(action, input?)`，通过 `update:modelValue` 更新草稿，宿主保存按钮提交草稿；组件可选暴露 `prepareClose()` 供宿主在保存或关闭弹窗前等待在途管理请求收尾并清理临时状态。`callAction` 调用本机 `/api/tools/action` 并按插件串行执行，插件可实现 `manage(action, input, signal)` 短时返回。`dispose()` 可用于释放后台资源，保存、禁用、卸载和替换时调用；插件目录 `data/toolData/<name>` 保留。浏览器可通过 `loadToolConfigComponent(pluginName)` 按版本加载配置组件。
@@ -174,7 +174,7 @@ await createToolConfig({
 
 工具包的静态提示词在 `buildV2.ts` 的 `createToolConfig({ ..., prompt: "工具操作规则", configRules: [...] }, import.meta.url)` 中声明。`prompt` 为可选字符串，最多 20000 个字符，支持多行文本；未声明时默认为空字符串 `""`。宿主把包级 `prompt` 与工具描述合并后在回合中注入。
 
-原生内置插件（在仓库根目录用 `bun run map --tools` 查询注册位置与编译特性，实现于 [`crates/codaRuntime/src/builtinTools/`](../../crates/codaRuntime/readme.md)，专属视图于 `apps/desktop/web/src/components/builtinTools/`，标识清单以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）：
+原生内置插件（在仓库根目录用 `bun run map --tools` 查询注册位置与编译特性，实现于 [`crates/codaRuntime/src/builtinTools/`](../../crates/codaRuntime/readme.md)，专属视图于 `apps/desktop/ui/src/components/builtinTools/`，标识清单以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）：
 
 - `askUser`：提问器，通过 `services: ["question"]` 一次发送一个或多个问题，支持单选/多选选项（`multiple` 与 `defaultValue`）或最多 12 项动态表单字段（含字段级 `defaultValue`），等待用户回答或明确跳过后继续执行。
 - `biliEyes`：B 站冲浪，支持扫码登录管理、个性化推荐流、全站热门、分区排行榜、WBI 搜索、视频详情、弹幕热力分析、CC/AI 字幕文稿提取、评论读取、UP 主投稿查询与关键帧截取。

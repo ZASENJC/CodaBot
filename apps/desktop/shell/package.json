@@ -15,6 +15,7 @@
     "@coda/file": "workspace:*"
   },
   "devDependencies": {
+    "@coda/desktop-ui": "workspace:*",
     "@tauri-apps/cli": "2"
   }
 }

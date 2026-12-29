@@ -3,7 +3,7 @@ import { mkdir } from "@coda/file";
 import { resolve } from "node:path";
 import desktopConfig, { productEnv } from "./desktopConfig";
 import { appVersion } from "../../../../appVersion";
-import { startDesktopVite } from "../../web/desktopDev";
+import { startDesktopVite } from "@coda/desktop-ui/dev";
 
 const repo = resolve(import.meta.dir, "../../../..");
 const devRoot = resolve(process.env.CODA_DEV_ROOT || resolve(repo, ".tauriDev"));

@@ -1,4 +1,4 @@
-// 反馈请求体的校验与错误指纹。字段结构与上报端 apps/desktop/web/src/lib/feedback.ts 的 submitFeedback() 保持一致，两边同时改。
+// 反馈请求体的校验与错误指纹。字段结构与上报端 apps/desktop/ui/src/lib/feedback.ts 的 submitFeedback() 保持一致，两边同时改。
 
 const clients = ["desktop", "mobile", "web", "relay", "browser"];
 const errorSources = ["error", "rejection", "vue", "http"];

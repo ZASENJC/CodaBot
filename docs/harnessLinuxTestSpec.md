@@ -88,7 +88,7 @@ bun run --cwd packages/contracts validate:inventory
 bun run --cwd packages/contracts typecheck
 bun run --cwd packages/harness typecheck
 bun run --cwd packages/news typecheck
-bun run --cwd apps/desktop/web typecheck
+bun run --cwd apps/desktop/ui typecheck
 bun run --cwd packages/harness build
 ```
 

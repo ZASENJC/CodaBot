@@ -94,7 +94,7 @@ sequenceDiagram
 | 回合装配 | `crates/codaRuntime/src/desktop/{execution,children,catalog}.rs` | 分叉子回合不追加 `report`、带入初始护栏、不装配 `OutputHost.extraction` |
 | 审查 | `crates/codaRuntime/src/approval/mod.rs`、`packages/bot/src/index.ts` | `InitialTurnGuard`；`reviewSubAgent()` |
 | 传输（F2，待做） | `crates/codaKernel/src/transport.rs` | 按会话的缓存键映射（`F-D7`），先只做离线 Responses |
-| 前端 | `apps/desktop/web/src/components/agent/menu.vue` | 子 Agent 列表标注「分叉」并展示 `forkedFrom` 来源 |
+| 前端 | `apps/desktop/ui/src/components/agent/menu.vue` | 子 Agent 列表标注「分叉」并展示 `forkedFrom` 来源 |
 
 ---
 

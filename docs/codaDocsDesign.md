@@ -82,7 +82,7 @@ flowchart TB
   - `Workbench::Missing`（未下载或已删除 Work 模块）：不加载 Work 文件面板与编辑器子入口；宿主自带的只读 `viewer`（聊天附件、Agent 产物预览）与后端能力（`files.read`、`/api/ai/generate`、文档只读工具、Science / Harness 文档能力）照常可用。
   - `Workbench::Background`（已下载 Work 但关闭界面开关）：隐藏 `/work`、`/workbench`、`/workspace` 入口；后台文档读写、协作空间导出与 MCP 工具照常可用。
   - `Workbench::Enabled`：Work 文件面板、画布 `fileNode`、协作空间附件预览与导入导出、全仓内联预览与编辑完整开放。
-- **与线上 Web（`apps/relay/browser` / `--mode web`）隔离**：沿用 `AGENTS.md` M7 红线，线上 Web 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
+- **与线上 Web（`apps/relay/browser` / 接力选机页）隔离**：沿用 `AGENTS.md` M7 红线，线上 Web 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
 
 ### 2.2 Cargo feature 与构建档
 
@@ -196,7 +196,7 @@ packages/docEditors/
 ```
 
 打包与宿主注入：
-- **`viewer` 由宿主 `apps/desktop/web` 懒加载**，Bot 聊天、协作空间附件与 Science 阅读器共用；编辑器子入口随 Work 模块包下发。Work、Science 模块包经 `moduleBundleInstalled.ts` 的全局桥共享宿主那份 `@coda/doc-editors`，不在各模块包里重复打包。
+- **`viewer` 由宿主 `apps/desktop/ui` 懒加载**，Bot 聊天、协作空间附件与 Science 阅读器共用；编辑器子入口随 Work 模块包下发。Work、Science 模块包经 `moduleBundleInstalled.ts` 的全局桥共享宿主那份 `@coda/doc-editors`，不在各模块包里重复打包。
 - **`DocHost` 注入**：`transport`、视口信号（宿主 `lib/viewport.ts` 的 `narrowScreen` / `touchInput` / `keyboardOpen`）、TipTap 加载函数（不依赖 `@coda/workbench` 设置的全局 `codaTiptapHost`，Work 未安装时 Science 也能用）、i18n 与主题 Token；包内不导入 `apps/*`。
 - **输入法**：宿主全局 `imeEnter` 守卫只拦回车；Excel 单元格输入与 PPT 就地改字在组合输入期间，方向键、Tab 与回车都不能触发跳格或提交（以 `isComposing` 与 `compositionstart/end` 判断）。
 

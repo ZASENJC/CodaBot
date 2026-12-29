@@ -4,8 +4,8 @@
 
 ## 开发与构建
 
-- 仓库根目录分别执行 `bun run dev:relayBrowser` 与 `bun run dev:webWorkbench`，服务端默认监听 3000。开发时 `CODA_CLOUD_ORIGIN` 取 Vite 实际 Origin，两个进程使用相同的 `CODA_SERVER_PORT`。
-- `bun run build:webWorkbench` 生成页面到 `build/webWorkbench`。`bun run build:relayBrowser` 生成服务到 `build/relayBrowser`。配置环境后执行 `bun run --cwd apps/relay/browser start`，访问服务根路径。
+- 仓库根目录分别执行 `bun run dev:relayBrowser` 与 `bun run dev:relayUi`，服务端默认监听 3000。开发时 `CODA_CLOUD_ORIGIN` 取 Vite 实际 Origin，两个进程使用相同的 `CODA_SERVER_PORT`。
+- `bun run build:relayUi` 生成页面到 `build/webWorkbench`。`bun run build:relayBrowser` 生成服务到 `build/relayBrowser`。配置环境后执行 `bun run --cwd apps/relay/browser start`，访问服务根路径。
 - [路由清单](../apps/relay/browser/src/router.ts) 的生成要求见[云端细则](./rules/cloud.md)。
 
 | 配置 | 用途 |
@@ -20,8 +20,8 @@
 
 ## 账号与接力
 
-Web 模式通过 [webSession.ts](../apps/desktop/web/src/lib/webSession.ts) 在同一浏览器的 Web Locks 内串行切换身份，跨标签页同步修订号。`/api/cloud/auth/*` 处理授权、回调、提交、当前身份和退出。访问令牌和刷新令牌由登录服务保管，网页使用 HttpOnly 会话 Cookie。`/api/settings/{get,save}` 按签发方、租户和用户标识保存入口设置，页面同时携带预期用户和租户。身份校验见[身份细则](./rules/identity.md)。
+[选机页](../apps/relay/browser/ui/src/app.vue)通过 [webSession.ts](../apps/relay/browser/ui/src/webSession.ts) 在同一浏览器的 Web Locks 内串行切换身份，跨标签页同步修订号。`/api/cloud/auth/*` 处理授权、回调、提交、当前身份和退出。访问令牌和刷新令牌由登录服务保管，网页使用 HttpOnly 会话 Cookie。`/api/settings/{get,save}` 按签发方、租户和用户标识保存入口设置，页面同时携带预期用户和租户。身份校验见[身份细则](./rules/identity.md)。
 
-`/api/relay/devices` 和 `/api/relay/toggle` 经当前账号向中继查询或切换设备。`/api/relay/open` 在设备在线且已开启时签发进入票据。中继的 `WORKBENCH_ORIGIN` 指向本服务，`POST /api/relay/renew` 负责一次性兑换和后续实时核验。浏览器退出由中继 `/api/cloud/relay/exit` 清除接力 Cookie。票据期限、接力授权与工程边界见[跨端交接](./crossDeviceHandoff.md#4-跨端接力)。
+`/api/relay/devices` 和 `/api/relay/toggle` 经当前账号向中继查询或切换设备。`/api/relay/open` 在设备在线且已开启时签发进入票据。中继的 `WORKBENCH_ORIGIN` 指向本服务，`POST /api/relay/renew` 负责一次性兑换和后续实时核验。进入电脑后，[桌面接力会话](../apps/desktop/ui/src/lib/relaySession.ts)从电脑读取账号，向同源接口携带预期用户。浏览器退出由中继 `/api/cloud/relay/exit` 清除接力 Cookie。票据期限、接力授权与工程边界见[跨端交接](./crossDeviceHandoff.md#4-跨端接力)。
 
 服务使用[独立的 SQLite 库](../apps/relay/browser/src/database.ts)，首次使用需要重新登录。接力库从版本 1 升至版本 2 时，原设置缺少租户信息，服务将其保留在 `unscopedSettings` 表，新设置按完整身份单独保存。旧聊天、任务、素材库和对象存储均与接力库隔离。[B 站音源](./mediaCompatibilityLayer.md#b-站音源)由客户端媒体插件处理。

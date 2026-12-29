@@ -17,7 +17,7 @@
 
 ## 2. 严格工程清单与素材路径
 
-`.coda.json` 由 `@coda/contracts/projectManifest` 统一解析，包含 `formatVersion:1`、`projectId`、`origin`、`siteId`、`userId`、`canvas` 和 `assets[]`。前端继续通过 `apps/desktop/web/src/lib/projectManifest.ts` 复用同一解析器和 `useWorkspaceFiles`，没有第二份 schema。
+`.coda.json` 由 `@coda/contracts/projectManifest` 统一解析，包含 `formatVersion:1`、`projectId`、`origin`、`siteId`、`userId`、`canvas` 和 `assets[]`。前端继续通过 `apps/desktop/ui/src/lib/projectManifest.ts` 复用同一解析器和 `useWorkspaceFiles`，没有第二份 schema。
 
 - 未知字段、非法 UUID、非法来源、绝对路径、路径逃逸、非 `assets/` 路径、重复素材 ID 或路径均拒绝，不静默修正。
 - `siteId` 与 `userId` 必须同时为空或同时有效；半绑定视为损坏。它们只用于错站提示，不是授权依据。
@@ -29,7 +29,7 @@
 
 ## 3. 浏览器接力入口
 
-- 线上 Web（`--mode web`）不打包工作台，也不读写浏览器本地目录（`localDirectory.ts`、`webRelay.ts` 已下线，不恢复）。
+- 浏览器接力选机页不打包工作台，也不读写浏览器本地目录（`localDirectory.ts`、`webRelay.ts` 已下线，不恢复）。
 - [接力登录服务](../apps/relay/browser/readme.md)负责账号、设置与选机。进入后使用所选电脑的工作区和模型。
 
 ## 4. 跨端接力
@@ -44,7 +44,7 @@
   - **设备接口**：`GET /__relay/devices`（本地验签）、`POST /__relay/toggle`（实时核验，转给电脑切换并等它回报，最多 10 秒）供桌面、iOS 与线上 Web（`azp` 为 `codaDesktop` 或 `codaWorkbench`）使用；`POST /__relay/client` 由作为客户端的设备登记自己的名称、连接对象与链路（实时核验）。设备列表返回离线电脑最后上报的内网地址与证书，供内网直连在 Web 或中继暂时不可用时也能建立信任。
   - **浏览器接力**（线上 Web 的可选入口）：Web 首页 Dock 的“接力”经 Web 的 `/api/relay/devices`、`toggle` 读写中继（用 Web 会话的访问令牌），`/api/relay/open` 在电脑在线且已开启时签发 60 秒内有效、只能用一次的进入票据（`CODA_RELAY_TICKET_SECRET` 与中继 `RELAY_TICKET_SECRET` 相同，AES-256-GCM 密封）并整页跳到中继 `/__relay/enter`；中继立即经 Web `/api/relay/renew` 换成 5 分钟的浏览器票据写入本域 `__Host-codaRelay` Cookie。写请求每次回 Web 续签（实时核验工作台会话），读请求在票据有效期内本地校验、过期后续签；浏览器票据过期超过 12 小时不再续签。中继在转发前比对 `x-coda-user`：与票据用户不同、或写请求缺少该头，返回 409 并带 `x-coda-identity: mismatch`。接力页面启动时在会话切换锁内经只读账号接口固定身份，然后才加载设置、挂载业务页面；fetch 与 axios 都携带该身份。
   - `/assets/` 下带哈希的文件按“账号 + 电脑 + 路径”缓存在 Cloudflare 节点，不跨账号共享。
-- **开关与后台常驻**：桌面登录后始终保持与中继的连接（只报在线，不转发请求）；接力是否开启可在线上 Web 的“接力”或客户端设备列表里按电脑切换（经中继 `/__relay/toggle`）。桌面登录后默认开启接力。普通设备在“设置 → 设备互联”关闭“默认开启接力”后立即生效，重启时保留关闭选择（`userDisabledRelay`）。设为主工作区后保持开启，清除之前的关闭标记，界面禁用该开关。实现见[设备设置](../apps/desktop/web/src/components/settings/panels/deviceLink.vue)、[启动配置](../crates/codaRuntime/src/routes/mobileLink/store.rs)和[运行时切换](../crates/codaRuntime/src/routes/mobileLink/runtime.rs)。接力关闭时中继与桌面都拒绝该电脑的接力请求。桌面本机“设置 → 通用 → 启动”另提供**开机自动启动**（`settings.deviceLink.autoStart`：Windows `HKCU\...\Run`、macOS LaunchAgent、Linux XDG autostart，正式版 Coda Bot 仅在启动设置结构有效且尚无该字段时默认开启，保留已有选择；Windows 卸载时仅清理指向本安装启动器的自启项）与**无窗启动（仅托盘）**（`settings.deviceLink.startHidden` 或命令行 `--start-hidden`，默认关闭；开启后启动时不创建主窗口、托盘常驻、接力照常在线，点托盘或二次打开即显示主窗口）；相关路由 `GET`/`POST /api/desktop/startup` 与 `settings.deviceLink` 仅允许电脑本机主人修改。`RelayAgent` 监听系统睡眠唤醒与网络接口变化（Windows 原生电源/网卡回调 + 全平台挂钟跳变与 macOS/Linux 网卡快照），触发 `loopWake` 与 3 秒快速探活，半开死链断开后即刻零退避重连。
+- **开关与后台常驻**：桌面登录后始终保持与中继的连接（只报在线，不转发请求）；接力是否开启可在线上 Web 的“接力”或客户端设备列表里按电脑切换（经中继 `/__relay/toggle`）。桌面登录后默认开启接力。普通设备在“设置 → 设备互联”关闭“默认开启接力”后立即生效，重启时保留关闭选择（`userDisabledRelay`）。设为主工作区后保持开启，清除之前的关闭标记，界面禁用该开关。实现见[设备设置](../apps/desktop/ui/src/components/settings/panels/deviceLink.vue)、[启动配置](../crates/codaRuntime/src/routes/mobileLink/store.rs)和[运行时切换](../crates/codaRuntime/src/routes/mobileLink/runtime.rs)。接力关闭时中继与桌面都拒绝该电脑的接力请求。桌面本机“设置 → 通用 → 启动”另提供**开机自动启动**（`settings.deviceLink.autoStart`：Windows `HKCU\...\Run`、macOS LaunchAgent、Linux XDG autostart，正式版 Coda Bot 仅在启动设置结构有效且尚无该字段时默认开启，保留已有选择；Windows 卸载时仅清理指向本安装启动器的自启项）与**无窗启动（仅托盘）**（`settings.deviceLink.startHidden` 或命令行 `--start-hidden`，默认关闭；开启后启动时不创建主窗口、托盘常驻、接力照常在线，点托盘或二次打开即显示主窗口）；相关路由 `GET`/`POST /api/desktop/startup` 与 `settings.deviceLink` 仅允许电脑本机主人修改。`RelayAgent` 监听系统睡眠唤醒与网络接口变化（Windows 原生电源/网卡回调 + 全平台挂钟跳变与 macOS/Linux 网卡快照），触发 `loopWake` 与 3 秒快速探活，半开死链断开后即刻零退避重连。
 - **进入与退出、主工作区同步与自适应内网接力**：
   - 浏览器进入后中继整页切到 `/?relay=1`，之后的页面与接口都由该电脑提供。Dock 的“断开接力”经中继 `/api/cloud/relay/exit` 回到线上 Web；打开首页时若电脑离线、接力已关闭或登录失效，中继清除接力 Cookie 回到线上 Web。
   - **四象限连接策略与模型权限矩阵**：

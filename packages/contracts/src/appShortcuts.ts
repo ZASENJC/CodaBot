@@ -4,7 +4,7 @@ import type { PrimaryEntryId } from "./productModules";
 // 应用快捷键目录（通用 + 各模块），默认键位对齐 Claude Desktop：⌘, 设置、⌘/ 快捷键一览、⌘N 新建、⌘K 搜索、⌘1… 切换一级入口、
 // ⌘ = / - / 0 缩放，Harness 沿用其 Code 页的 ⌘⇧] / ⌘⇧[ 与 Ctrl+Tab 切换会话、⌘⇧D 变更面板、Ctrl+` 终端面板、⌘\ 收放右栏。
 // 按键代号沿用画布快捷键写法（Meta+KeyK、Ctrl+Shift+BracketRight，多个用 " / " 隔开），默认值按平台在载入时确定。
-// 宿主统一监听并按当前一级入口分发（apps/desktop/web/src/lib/appShortcuts.ts），模块只经宿主 useMenuCommand 接收命令，不自行监听这些按键。
+// 宿主统一监听并按当前一级入口分发（apps/desktop/ui/src/lib/appShortcuts.ts），模块只经宿主 useMenuCommand 接收命令，不自行监听这些按键。
 const nav = (globalThis as { navigator?: { platform?: string; userAgent?: string } }).navigator;
 const platform = nav?.platform ?? "";
 const platformUa = `${platform} ${nav?.userAgent ?? ""}`;

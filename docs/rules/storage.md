@@ -30,7 +30,7 @@
 
 ## 前端工作区文件
 
-- 组件与前端工具统一使用 `apps/desktop/web/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`（工作台包经 `WorkbenchHost.useWorkspaceFiles` 取用同一实现），不另封装 Axios，也不手拼 `/api/workspaces/files/*` 请求。方法与参数以源码为准。
+- 组件与前端工具统一使用 `apps/desktop/ui/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`（工作台包经 `WorkbenchHost.useWorkspaceFiles` 取用同一实现），不另封装 Axios，也不手拼 `/api/workspaces/files/*` 请求。方法与参数以源码为准。
 - `path`、`target` 是工作区内的相对路径，目录参数是绝对路径。
 - 它只在桌面、移动与跨端接力 / 设备互联下经宿主接口使用，线上 Web 已无本地文件夹与工作台。
 - 目录参数决定操作哪个工程：
@@ -47,7 +47,7 @@
 
 ### 工程清单
 
-- `.coda.json` 是工程的身份，目录只是存放位置。解析统一用 `@coda/contracts/projectManifest`，前端读写经 `apps/desktop/web/src/lib/projectManifest.ts`。账号状态、租户选择与联网生产前的清单校验经 `apps/desktop/web/src/lib/cloudClient.ts`。
+- `.coda.json` 是工程的身份，目录只是存放位置。解析统一用 `@coda/contracts/projectManifest`，前端读写经 `apps/desktop/ui/src/lib/projectManifest.ts`。账号状态、租户选择与联网生产前的清单校验经 `apps/desktop/ui/src/lib/cloudClient.ts`。
 - 不另建同步服务、第二份 schema，也不弱化校验。清单严格校验，不做静默修正。
 - `siteId` 与 `userId` 必须同时为空或同时有效，只用于提示租户或账号不匹配，不作为授权依据。
 - 生成素材的本地路径为 `assets/generated/<assetId>.<ext>`，其他素材为 `assets/<assetId>.<ext>`。

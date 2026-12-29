@@ -319,7 +319,7 @@
 | 待批卡 | 相关 Coda 的主会话消息流 | 被拒的请求与 §6.2 的选项 | IC3 |
 | 会话内授权卡 | 当前 App 对话 | Coda 调 `permissionConnector propose` 时弹，用现有授权卡 `permissionCard.vue` | IC5 |
 
-权限连接器设置面板（`apps/desktop/web/src/components/builtinTools/permissionConnector/configPanel.vue`，在 `builtinTools/registry.ts` 的配置组件表登记）：
+权限连接器设置面板（`apps/desktop/ui/src/components/builtinTools/permissionConnector/configPanel.vue`，在 `builtinTools/registry.ts` 的配置组件表登记）：
 
 1. **待批请求**：所有来源的待批，置顶显示，可直接批准（同 §6.2 的选项）或拒绝。
 2. **按 IM 平台分组**（目前只有 QQ）：
@@ -327,7 +327,7 @@
    - 工具授权：工具、风险说明、创建时间与来源、最近使用，可撤销。
 3. **任务卡授权**：分「例行任务」「记忆卡」两组，每项显示所属 Coda、任务卡名、工具、风险类别、最近使用，可撤销。
 
-组件：待批卡是 `apps/desktop/web/src/components/builtinTools/permissionConnector/grantCard.vue`（会话历史的 `codaGrantRequest` 条目，在 `builtinTools/registry.ts` 登记；卡上只带编号，详情与处理结果按编号查询），与设置面板共用同目录的 `pendingItem.vue`；会话内授予走现有的必须逐次确认授权卡（`components/bot/permissionCard.vue`），没有另做组件。管理入口位于桌面插件设置。管理动作经 `/api/tools/action` 的本机主人守卫，本地配对的受限设备看不到也不能处理；`bash`、`vpsExec` 与外部 MCP 的「以后都允许」附一句后果说明。
+组件：待批卡是 `apps/desktop/ui/src/components/builtinTools/permissionConnector/grantCard.vue`（会话历史的 `codaGrantRequest` 条目，在 `builtinTools/registry.ts` 登记；卡上只带编号，详情与处理结果按编号查询），与设置面板共用同目录的 `pendingItem.vue`；会话内授予走现有的必须逐次确认授权卡（`components/bot/permissionCard.vue`），没有另做组件。管理入口位于桌面插件设置。管理动作经 `/api/tools/action` 的本机主人守卫，本地配对的受限设备看不到也不能处理；`bash`、`vpsExec` 与外部 MCP 的「以后都允许」附一句后果说明。
 
 ## 10. 相关规则与文档
 

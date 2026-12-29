@@ -20,13 +20,13 @@
 
 | 现状 | 位置 | 对本立项的意义 |
 | --- | --- | --- |
-| 一级入口导航轨只能点击切换，无拖动 | [`modeSwitch.vue`](../apps/desktop/web/src/components/bot/modeSwitch.vue) | 拖动起点 |
-| 各模块页面已**各占一层并在后台保活**（页面记忆），每层 `<router-view :route>` 渲染自己保存的路由；Coda 页（`botMode`）常驻 | [`App.vue`](../apps/desktop/web/src/App.vue) `moduleLayers` / `workspaceLayerRoute`；规则集中在 [`modeRoute.ts`](../apps/desktop/web/src/lib/modeRoute.ts) 的 `kept*Route` | **分屏可以直接复用**：多个层本来就同时挂载，分屏只是把「后台隐藏」改成「可见并放进分区矩形」 |
-| 「当前一级入口」由唯一的哈希路由决定（`onCoda` / `onHarness` / `appMode`），离开守卫、后台保留、项目占用释放都按「从哪个入口去哪个入口」判断 | `modeRoute.ts`、[`router/index.ts`](../apps/desktop/web/src/router/index.ts) | 分屏后同屏可见多个入口，这套规则要改成「哪些模块在屏上」 |
-| 服务端项目占用按**目录**记录（谁持有哪个目录），但前端 `projectLease` 每个页面**只有一个槽位**（单个 `active`）：领取新目录时会先停掉上一个目录的续约。画布工作台与 Science 都经它领取，所以切到 Science 时画布要先保存并释放、切回再领回 | [`projectLease.ts`](../apps/desktop/web/src/lib/projectLease.ts)、`modeRoute.ts` | 同屏时两个模块会互相挤掉占用，前端要改为按模块分槽（§3 MS-D9） |
+| 一级入口导航轨只能点击切换，无拖动 | [`modeSwitch.vue`](../apps/desktop/ui/src/components/bot/modeSwitch.vue) | 拖动起点 |
+| 各模块页面已**各占一层并在后台保活**（页面记忆），每层 `<router-view :route>` 渲染自己保存的路由；Coda 页（`botMode`）常驻 | [`App.vue`](../apps/desktop/ui/src/App.vue) `moduleLayers` / `workspaceLayerRoute`；规则集中在 [`modeRoute.ts`](../apps/desktop/ui/src/lib/modeRoute.ts) 的 `kept*Route` | **分屏可以直接复用**：多个层本来就同时挂载，分屏只是把「后台隐藏」改成「可见并放进分区矩形」 |
+| 「当前一级入口」由唯一的哈希路由决定（`onCoda` / `onHarness` / `appMode`），离开守卫、后台保留、项目占用释放都按「从哪个入口去哪个入口」判断 | `modeRoute.ts`、[`router/index.ts`](../apps/desktop/ui/src/router/index.ts) | 分屏后同屏可见多个入口，这套规则要改成「哪些模块在屏上」 |
+| 服务端项目占用按**目录**记录（谁持有哪个目录），但前端 `projectLease` 每个页面**只有一个槽位**（单个 `active`）：领取新目录时会先停掉上一个目录的续约。画布工作台与 Science 都经它领取，所以切到 Science 时画布要先保存并释放、切回再领回 | [`projectLease.ts`](../apps/desktop/ui/src/lib/projectLease.ts)、`modeRoute.ts` | 同屏时两个模块会互相挤掉占用，前端要改为按模块分槽（§3 MS-D9） |
 | 外壳只有一个 `main` 窗口；macOS / Windows 注入自绘窗口外观（`macChrome.js` / `winChrome.js`），关闭主窗口是隐藏到托盘 | [`shell/src/window.rs`](../apps/desktop/shell/src/window.rs) `buildMainWindow` | 独立窗口要在外壳新增多窗口管理 |
 | 外壳未关闭 Tauri 原生拖放（`dragDropEnabled` 默认开启，`forwardFileDrop` 转发文件拖入） | `window.rs`、`tauri.conf.json` | Windows 上 WebView 内 HTML5 `drop` 事件不触发，**拖动必须用指针事件自实现**，不能用 HTML5 DnD |
-| 跨模块交接全是同一页面内的 `ref`（`pendingHarnessDirectory`、`pendingScienceDirectory`、`pendingBotFile`、`pendingHarnessPulseTarget` 等），Coda 操作画布经同页面内的 `currentWorkspaceControl()` | [`appMode.ts`](../apps/desktop/web/src/lib/appMode.ts)、[`mcpControl.ts`](../apps/desktop/web/src/lib/mcpControl.ts) | 模块进了独立窗口后，这些交接要经跨窗口通道转发 |
+| 跨模块交接全是同一页面内的 `ref`（`pendingHarnessDirectory`、`pendingScienceDirectory`、`pendingBotFile`、`pendingHarnessPulseTarget` 等），Coda 操作画布经同页面内的 `currentWorkspaceControl()` | [`appMode.ts`](../apps/desktop/ui/src/lib/appMode.ts)、[`mcpControl.ts`](../apps/desktop/ui/src/lib/mcpControl.ts) | 模块进了独立窗口后，这些交接要经跨窗口通道转发 |
 | 模块内部按视口写布局：`position: fixed`（Harness 6 / Science 7 / Work 7 / News 3 / Coda 9 处）、`100vw/100vh` 与 `innerWidth/innerHeight`（合计约 75 处）、`window` 级 `keydown`（约 21 处） | `packages/{harness,science,workbench,news}`、`components/bot` | 分区后视口 ≠ 模块可用区域，需要逐处审计（MS1） |
 
 ### 1.3 适用范围

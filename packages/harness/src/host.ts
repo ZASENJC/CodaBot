@@ -6,7 +6,7 @@ import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
 import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
 
-// Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/web）实现并在加载前安装，
+// Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/ui）实现并在加载前安装，
 // 包内只经 useHost() 取用，不导入宿主或工作台源码。
 
 export type HarnessProject = {

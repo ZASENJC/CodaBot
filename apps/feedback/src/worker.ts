@@ -1,4 +1,4 @@
-// 问题反馈收集 Worker（feedback.codabot.app）。只接收 apps/desktop/web/src/lib/feedback.ts 在用户点击提交后发来的反馈：
+// 问题反馈收集 Worker（feedback.codabot.app）。只接收 apps/desktop/ui/src/lib/feedback.ts 在用户点击提交后发来的反馈：
 //   POST /report → 校验后写入 D1，优先等待同步到 GitHub issue 并返回 200 `{ issueNumber, issueUrl }`（超时或限流回退后台补同步并返回 204）
 //   定时任务（每 30 分钟）→ 补同步积压的反馈；北京时间每天第一次运行时清理超过保留期的数据
 // 反馈不带账号信息，日志已在客户端脱敏。不记录 IP、User-Agent 原文或任何请求头；IP 只用于限流。

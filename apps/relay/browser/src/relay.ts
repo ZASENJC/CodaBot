@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { createSafeOutboundFetch, readResponseTextLimited } from "@coda/identity/oidc";
 import { z } from "zod";
+import { relayDeviceSchema, type RelayDevice } from "@coda/contracts/browserRelay";
 import type { RelayIdentity } from "./identity";
 import type { RelayDatabase } from "./database";
 
@@ -17,19 +18,7 @@ const originCacheMs = 60_000;
 const waitMs = 8_000;
 const maxRelayResponseBytes = 1024 * 1024;
 
-const deviceSchema = z.object({
-  id: z.uuid(),
-  name: z.string().min(1).max(120),
-  appVersion: z.string().max(64),
-  online: z.boolean(),
-  enabled: z.boolean(),
-  primary: z.boolean(),
-  primaryDirectory: z.string().max(4096),
-  lanAddresses: z.array(z.string().max(128)).max(16),
-  lanCertificate: z.string().max(8192).optional(),
-  lastSeenAt: z.number(),
-});
-const listSchema = z.object({ devices: z.array(deviceSchema).max(32) });
+const listSchema = z.object({ devices: z.array(relayDeviceSchema).max(32) });
 const metaSchema = z.object({
   relay: z.object({
     mode: z.enum(["server", "worker"]),
@@ -47,7 +36,6 @@ function isAllowedRelayOrigin(value: string): boolean {
     : url.protocol === "https:";
 }
 
-export type RelayDevice = z.infer<typeof deviceSchema>;
 type Ticket = { r: "enter" | "client"; u: string; d: string; s?: string; n?: string; e: number };
 
 function fail(message: string, status: number) {
@@ -141,7 +129,7 @@ export function createBrowserRelay(identity: RelayIdentity, consumeEnter: RelayD
   }
 
   async function setEnabled(accessToken: string, deviceId: string, enabled: boolean): Promise<RelayDevice> {
-    const parsed = deviceSchema.safeParse(await call(accessToken, "/__relay/toggle", { deviceId, enabled }));
+    const parsed = relayDeviceSchema.safeParse(await call(accessToken, "/__relay/toggle", { deviceId, enabled }));
     if (!parsed.success) throw fail("接力服务返回的数据无效", 502);
     return parsed.data;
   }

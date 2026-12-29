@@ -18,7 +18,7 @@
 | 客户端 Rust、路由、锁、钥匙串、插件 | [开发白皮书](./developerWhitepaper.md)第 2–3 章及对应 crate |
 | 跨语言契约 C1–C4 | 白皮书第 3 章、[TS 契约](../packages/contracts/readme.md)、[Rust 契约](../crates/codaContracts/readme.md) |
 | 产品归属、模块、独立 App、内核 | [产品系列](./productFamily.md)第 1–6 节、[模块管理](../packages/workbench/readme.md)、[模块边界](./moduleBoundaries.md) |
-| 界面、分屏与多窗口 | [Web](../apps/desktop/web/readme.md)、[设计系统](./designSystem.md)、[分屏](./moduleSplitDesign.md) |
+| 界面、分屏与多窗口 | [桌面界面](../apps/desktop/ui/readme.md)、[设计系统](./designSystem.md)、[分屏](./moduleSplitDesign.md) |
 | 多语言 | 仅用户明确要求时做，读[词条规范](../packages/i18n/readme.md) |
 
 ### 业务入口与立项
