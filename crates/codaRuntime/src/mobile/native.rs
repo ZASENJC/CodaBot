@@ -1,4 +1,4 @@
-//! UIKit 直接调用进程内业务入口。执行位置按已生成的 C4 方法和路径判定，未登记的操作一律拒绝。
+//! 原生移动端直接调用进程内业务入口。执行位置按已生成的 C4 方法和路径判定，未登记的操作一律拒绝。
 use super::MobileHost;
 use crate::{request::RequestSource, turn::TurnError};
 use axum::{body::Body, extract::Request, response::Response};

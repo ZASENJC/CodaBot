@@ -1,13 +1,8 @@
 //! UIKit 和手机 Rust 宿主之间的进程内桥。请求和响应只在调用期间借用对方的内存。
 #![allow(non_snake_case, non_upper_case_globals)]
 
-use axum::{
-    body::{Body, Bytes},
-    http::{Method, Request, Uri, header},
-};
 use coda_core::storage::{DataRoots, TrustedLayout};
-use coda_runtime::mobile::{MobileHost, MobileHostConfig};
-use http_body_util::BodyExt;
+use coda_runtime::mobile::{MobileCall, MobileHost, MobileHostConfig};
 use serde::Deserialize;
 use std::{
     ffi::c_void,
@@ -15,8 +10,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
 };
-use tokio::{runtime::Runtime, sync::mpsc};
-use tokio_util::sync::CancellationToken;
+use tokio::runtime::Runtime;
 
 struct Application {
     runtime: Runtime,
@@ -105,25 +99,6 @@ pub extern "C" fn codaIosLifecycle(revision: i64, active: bool) {
     });
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope {
-    method: String,
-    path: String,
-    device: Option<String>,
-    lease: Option<String>,
-}
-
-enum Part {
-    Headers(u16),
-    Data(Bytes),
-    End,
-}
-pub struct Call {
-    cancel: CancellationToken,
-    receiver: Mutex<mpsc::Receiver<Part>>,
-}
-
 unsafe fn read<'a>(data: *const u8, size: usize, limit: usize) -> Option<&'a [u8]> {
     if size == 0 {
         return Some(&[]);
@@ -134,71 +109,6 @@ unsafe fn read<'a>(data: *const u8, size: usize, limit: usize) -> Option<&'a [u8
     Some(unsafe { std::slice::from_raw_parts(data, size) })
 }
 
-fn open(envelope: Envelope, payload: &[u8]) -> Option<Call> {
-    let app = application.get()?;
-    let uri: Uri = envelope.path.parse().ok()?;
-    if uri.scheme().is_some() || uri.authority().is_some() || !uri.path().starts_with("/api/") {
-        return None;
-    }
-    let method = Method::from_bytes(envelope.method.as_bytes()).ok()?;
-    if !matches!(
-        method,
-        Method::GET | Method::POST | Method::PATCH | Method::PUT | Method::DELETE
-    ) {
-        return None;
-    }
-    let contentType = if uri.path() == "/api/workspaces/files/write" {
-        "application/octet-stream"
-    } else {
-        "application/json"
-    };
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("x-coda-workspace", "1")
-        .header("x-coda-desktop", "1")
-        .header(header::CONTENT_TYPE, contentType)
-        .header(header::CONTENT_LENGTH, payload.len());
-    if let Some(lease) = envelope.lease {
-        builder = builder.header("x-coda-lease", lease);
-    }
-    let request = builder.body(Body::from(payload.to_vec())).ok()?;
-    let (tx, rx) = mpsc::channel(8);
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    app.runtime.spawn(async move {
-        let send = async {
-            let response = app
-                .host
-                .requestNative(request, envelope.device.as_deref())
-                .await;
-            if tx
-                .send(Part::Headers(response.status().as_u16()))
-                .await
-                .is_err()
-            {
-                return;
-            }
-            let mut body = response.into_body();
-            while let Some(frame) = body.frame().await {
-                let Ok(frame) = frame else { return };
-                if let Ok(data) = frame.into_data()
-                    && !data.is_empty()
-                    && tx.send(Part::Data(data)).await.is_err()
-                {
-                    return;
-                }
-            }
-            let _ = tx.send(Part::End).await;
-        };
-        tokio::select! { biased; _ = stop.cancelled() => (), _ = send => () }
-    });
-    Some(Call {
-        cancel,
-        receiver: Mutex::new(rx),
-    })
-}
-
 /// # Safety
 /// 两个输入缓冲区在本次调用期间有效。返回的非空指针必须由调用者交给 codaIosClose 一次。
 #[unsafe(no_mangle)]
@@ -207,10 +117,12 @@ pub unsafe extern "C" fn codaIosOpen(
     size: usize,
     bytes: *const u8,
     count: usize,
-) -> *mut Call {
+) -> *mut MobileCall {
     catch_unwind(|| {
-        let envelope = serde_json::from_slice(unsafe { read(meta, size, 65536) }?).ok()?;
-        let call = open(envelope, unsafe { read(bytes, count, 100 * 1024 * 1024) }?)?;
+        let app = application.get()?;
+        let metadata = unsafe { read(meta, size, MobileCall::MAX_METADATA) }?;
+        let payload = unsafe { read(bytes, count, MobileCall::MAX_PAYLOAD) }?;
+        let call = app.host.openCall(app.runtime.handle(), metadata, payload)?;
         Some(Box::into_raw(Box::new(call)))
     })
     .ok()
@@ -222,7 +134,7 @@ pub unsafe extern "C" fn codaIosOpen(
 /// 指针在读操作完成前保持有效。只在后台调用，receive 必须同步复制数据。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn codaIosRead(
-    call: *const Call,
+    call: *const MobileCall,
     context: *mut c_void,
     receive: Receive,
 ) -> i32 {
@@ -230,18 +142,7 @@ pub unsafe extern "C" fn codaIosRead(
         let Some(call) = (unsafe { call.as_ref() }) else {
             return -1;
         };
-        let Ok(mut reader) = call.receiver.lock() else {
-            return -1;
-        };
-        match reader.blocking_recv() {
-            Some(Part::Headers(status)) => i32::from(status),
-            Some(Part::Data(bytes)) => {
-                receive(context, bytes.as_ptr(), bytes.len());
-                1
-            }
-            Some(Part::End) => 0,
-            None => -1,
-        }
+        call.read(|bytes| receive(context, bytes.as_ptr(), bytes.len()))
     }))
     .unwrap_or(-1)
 }
@@ -249,18 +150,17 @@ pub unsafe extern "C" fn codaIosRead(
 /// # Safety
 /// 调用方在取消期间持有有效引用。取消可以与读操作并发。
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn codaIosCancel(call: *const Call) {
+pub unsafe extern "C" fn codaIosCancel(call: *const MobileCall) {
     if let Some(call) = unsafe { call.as_ref() } {
-        call.cancel.cancel();
+        call.cancel();
     }
 }
 
 /// # Safety
 /// 只在最后一份 Swift 强引用释放、所有读取和取消调用返回后释放一次。
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn codaIosClose(call: *mut Call) {
+pub unsafe extern "C" fn codaIosClose(call: *mut MobileCall) {
     if !call.is_null() {
-        let call = unsafe { Box::from_raw(call) };
-        call.cancel.cancel();
+        drop(unsafe { Box::from_raw(call) });
     }
 }
