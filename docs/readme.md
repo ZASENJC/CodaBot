@@ -1,18 +1,23 @@
 # Coda Bot 文档目录
 
-[返回项目首页](../README.md)
+[项目介绍与下载](../README.md) · [使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf) · [参与贡献](../CONTRIBUTING.md)
 
-[简体中文 README](../README.md) 是唯一持续维护的项目介绍，配图在 `docs/assets/readme/`。这里只列入口，具体内容和进度写在各文档里。
+## 从任务开始
 
-| 想做什么 | 看哪里 |
+| 想做什么 | 入口 |
 | --- | --- |
-| 日常操作与创作 | [使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf) |
-| 改代码前确认规则 | [开发规范总纲](../AGENTS.md)，再按任务选读[强制细则](./rules/) |
-| 按任务找必读规范和设计文档 | [文档地图](./docMap.md)，规范、设计和立项文档都在那里登记 |
-| 按功能、接口或文件找源码 | [功能架构地图](./featureMap.md)，在仓库根目录运行 `bun run map 文档保存` |
-| 看执行设备和跨层关系 | [项目地图](./projectMap.md) |
-| 讨论桌面与移动端的共享范围及目录迁移 | [工程目录与平台共享](./platformLayoutDesign.md) |
-| 源码运行、扩展、打包与发布 | [开发与扩展指南](./development.md)、[贡献指南](../CONTRIBUTING.md) |
-| 查应用、服务、模块、crate、共享包、插件和仓库工具的职责 | [apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[plugins](../plugins/readme.md)、[scripts](../scripts/readme.md)、[brand](../brand/readme.md) |
+| 在本机运行或构建 | [开发指南](./development.md#本地开发) · [常用命令](./development.md#常用命令) · [原生 iOS](../apps/ios/readme.md) |
+| 修改现有功能 | 先按[文档地图](./docMap.md)选读[总纲](../AGENTS.md)和领域细则，再查[功能地图](./featureMap.md) |
+| 确定代码归属 | [工程目录与平台共享](./platformLayoutDesign.md)说明目录与共享范围，[产品系列](./productFamily.md#5-代码归属)列出各产品的实现 |
+| 从页面追踪到执行设备 | [项目全景](./projectMap.md) · [浏览器接力](./cloudRuntime.md) · [跨端交接](./crossDeviceHandoff.md) |
+| 修改跨端接口或开发插件 | [开发白皮书](./developerWhitepaper.md) · [共享契约](../packages/contracts/readme.md) · [插件入口](../plugins/readme.md) |
+| 核对实现进度与待验项 | [产品状态表](./productFamily.md#7-后续工作路线) · [各领域设计](./docMap.md#业务入口与立项) · [工作连续性与用量](./productReliabilityPlan.md) |
+| 查安装包和更新文件 | [构建与更新](./development.md#发布与更新链路) · [本地更新服务](../scripts/updateServer/readme.md) · [交付规则](./rules/release.md) |
 
-每个应用、服务、产品模块、crate 和包的目录下都有 `readme.md`，说明职责、入口、边界与常用命令。移动或删除文档时必须同步更新全仓 Markdown 相对链接。
+## 按目录浏览
+
+- [应用](../apps/readme.md)含桌面、原生 iOS、官网及预留平台。[产品模块](../modules/readme.md)含 Work、Harness、Science、News 的桌面前端。
+- [Rust 核心](../crates/readme.md)承载客户端业务。[共享包](../packages/readme.md)提供契约、通用界面与基础库。[插件](../plugins/readme.md)包含扩展实现和脚手架。
+- [独立服务](../services/readme.md)按交付单元组织。[仓库工具](../scripts/readme.md)、[自部署模板](../deploy/readme.md)与[品牌资源](../brand/readme.md)各有独立入口。
+
+移动或删除文档时，同步更新全仓 Markdown 相对链接。

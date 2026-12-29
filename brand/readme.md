@@ -1,5 +1,7 @@
 # 品牌与平台图标资源（`brand`）
 
+[设计规范](../docs/designSystem.md) · [开发白皮书](../docs/developerWhitepaper.md)
+
 本目录集中存放 Coda Bot 各平台应用图标、字标与设计源文件（`brand/logo/`），供桌面外壳（`apps/desktop/shell`）生成平台图标。原生 iOS 的 [Icon Composer 图层](../apps/ios/app/appIcon.icon/icon.json)使用 `logo/mark/logoMark.svg` 的副本。官网（`apps/site`）与协作空间 Worker 的公开页（`services/workspace/src/brandMark.ts`）手工复制其中的标志，换图时一并替换。
 
 | 子目录 | 内容 |

@@ -8,7 +8,7 @@ CH-LNX-109　版本 1.0　2026 年 12 月 12 日　适用平台 Linux x86_64
 
 ## 1. 验收范围与判定
 
-测试对象包括 Tauri 桌面宿主、本机 Codex 与 Antigravity（agy）、远程 Claude Code 与 agy、回环模型桥及 Linux 远端助手。远程 Codex、本机 Claude Code 新内核和线上 Web 不在范围内。使用虚拟桌面或容器时，先核验其图形、进程、网络和安装能力。
+测试对象包括 Tauri 桌面宿主、本机 Codex 与 Antigravity（agy）、远程 Claude Code 与 agy、回环模型桥及 Linux 远端助手。远程 Codex、本机 Claude Code 新内核和独立 Web 客户端不在范围内。使用虚拟桌面或容器时，先核验其图形、进程、网络和安装能力。
 
 ### 1.1 如何记录单项结果
 

@@ -1,11 +1,11 @@
 # Coda Bot 宿主机桌面远程控制立项设计
 
-> [远控媒体与显示器升级](./remoteDesktopMediaDesign.md) 已随 [0.2.9 整合](./integration029.md) 进入 `dev`，待实测。该设计细化 RD3 与 RD5 的平台实现、接口和验收。
+> [远控媒体与显示器](./remoteDesktopMediaDesign.md)说明 RD3 与 RD5 的平台实现、接口和待验场景。
 > 2026-12-12 三端视频调节：保留 WebRTC、H.264 和现有鉴权。新增可协商的接收统计与指针序号，旧版兼容和实测范围见 §5.6、§6.1。
 >
 > 2026-12-12 跨平台进展：macOS 与 Linux X11 被控端已接入，权限、协议和验收范围见 §8。媒体 crate 已做 macOS arm64 与 Linux x64 交叉检查，尚未完成跨系统双机实测。
 >
-> 状态（2026-12-11）：RD1a（无窗常驻、开机自启、唤醒重连）与 RD1b（Windows 局域网仅查看）随 `v0.2.1` 合入 `dev`；RD1c-1 虚拟指针（光标分离，§10.2）经 PR #85 合入 `dev`，Windows DXGI 单屏已实机验收；RD1c（Windows 键鼠控制与无人值守 PIN，§10.1）与 RD2a（STUN 反射候选、自建 TURN 连接串、确认后按需下发凭据与 `deploy/selfHostedTurn/` 模板，§4.4）及 `dev` 审查安全/稳定性修复已合入 `dev`，尚待 Windows 跨网与高 DPI 物理实机验收。待验收：RD1b 在纯局域网硬件编码环境复测 1080p60 P50 ≤ 80 ms、静止 0 fps 观感、已登录休眠唤醒 10 s 恢复；RD1c-1 的高 DPI 大指针、物理多屏、GDI 回退、新旧版本互通与审查修复部分待 Windows 实机补验；RD1c 键鼠注入/UIPI 提示/无人值守 PIN 与锁定及 RD2a 自建 coturn 跨网穿透待物理双机与腾讯云实机验收。RD2c（官方有限中转节点，§4.6、`RD-D19`）待 §11 B10 拍板后开工。RD1c / RD2a 跨网实测期间的修复复核、发版前待办与实机验收清单见 §13。决策 `RD-D1`～`RD-D19` 已定稿（§2、§11）。
+> RD1 和 RD2a 已接入。Windows DXGI 单屏做过实机验证。多屏、高 DPI、GDI 回退、新旧版本互通、无人值守与跨网自建中转仍需实机验收，见 §13。官方有限中转 RD2c 的配额待 §11 B10 确认。
 > 权威边界：全仓通用红线与立项分支流程服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主、凭据隔离与跨语言契约服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，原生内置工具与构建链服从 [`docs/nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，账号接力、内网直连与设备互联服从 [`docs/crossDeviceHandoff.md`](./crossDeviceHandoff.md)，前端视觉与交互服从 [`docs/designSystem.md`](./designSystem.md)。远程 VPS 终端与 TUI 归 [`docs/harnessRemoteDesign.md`](./harnessRemoteDesign.md)，与本立项互不重叠。
 
 ---
@@ -23,7 +23,7 @@
 | 角色 | 平台 | 说明 |
 | --- | --- | --- |
 | **被控端（宿主机）** | 桌面版 Coda Bot：Windows x64、macOS arm64、Linux x64（X11 / Wayland），验收范围见媒体升级设计 | 采集、编码、输入注入都在宿主机本机完成 |
-| **查看端（控制端）** | 桌面版 Coda Bot（三平台）、线上 Web 浏览器接力 | 解码与渲染用各端 WebView / 浏览器内置的 WebRTC，不另写解码器 |
+| **查看端（控制端）** | 桌面版 Coda Bot（三平台）、浏览器接力 | 解码与渲染用各端 WebView / 浏览器内置的 WebRTC，不另写解码器 |
 
 
 ### 1.3 与现有能力的关系
@@ -51,7 +51,7 @@
 | RD1c（键鼠控制） | 能在查看端完成 Agent 无法代劳、必须由人亲手完成的操作：登录验证、验证码、系统授权弹窗、复杂 GUI | 保留仅查看，键鼠控制不开放 |
 | RD2 及之后 | 跨网可用，且维护者确认值得承担 TURN、映射、文件传输等周边工作量。**2026-12-09 已确认跨网走用户自建 TURN（`RD-D18`），2026-12-10 补充未配置自建服务器时由官方有限中转节点兜底（`RD-D19`）**；RD2a 只依赖 RD1b、不依赖 RD1c，排期见 §10「第四批」 | 只保留局域网能力 |
 
-**为何不只做「仅查看 + Agent 操作」**：Agent 可以代做大量 GUI 操作（RD5 复用同一管线），但登录验证、验证码和系统授权这类操作按 `AGENTS.md`「权限审查」本就要求主人亲自确认，Agent 不能也不应代劳；仅查看看得到弹窗却处理不了。所以路线先做仅查看（RD1b）验证需求，确有必要才加键鼠控制（RD1c）。
+**为何不只做「仅查看 + Agent 操作」**：Agent 可以代做大量 GUI 操作（RD5 复用同一管线），但登录验证、验证码和系统授权这类操作按 [权限审查](./rules/bot.md#权限审查)本就要求主人亲自确认，Agent 不能也不应代劳；仅查看看得到弹窗却处理不了。所以路线先做仅查看（RD1b）验证需求，确有必要才加键鼠控制（RD1c）。
 
 **已拍板（§11 A1）**：严格按上表止损，RD1b 跑通后按真实使用频次决定是否续投 RD1c 及之后，不因已投入而默认续做。
 
@@ -180,7 +180,7 @@ flowchart LR
 - **官方中继不承载视频**：Cloudflare Durable Object 是单账号单实例、按请求计费，而且不是端到端加密（DO 内存里能看到明文），不适合跑视频；官方中转节点（方案 C）是独立的标准 TURN 服务器，不是这个 Worker。直连与中转都失败（含官方节点繁忙、额度用完）时，会话直接报错，按 §4.5 只给一条结论和一个动作（「当前网络无法直连 → 配置自建服务器」），排查细节放进统计浮层。是否保留低帧率应急画面见 §11 B4。
 
 
-### 4.4 自建服务器落地方案（`RD-D18`，RD2a 未开工）
+### 4.4 自建服务器落地方案（`RD-D18`，RD2a）
 
 **目标**：用户在一台可公网访问的服务器（如腾讯云 CVM 或轻量应用服务器）上部署一次标准 TURN，账号下每台被控端粘贴一次连接串；之后任意查看端跨网连接时，直连失败就自动经这台服务器中转。服务器上不安装 Coda，也不登录账号。
 
@@ -344,13 +344,13 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 | 被控端 | 查看端申请中转、且本机未配置自建服务器时，向官方中继借用凭据并转交查看端；未走官方中转或会话结束时归还 | 只有本次借用的短期凭据 |
 | 查看端 | 与自建方案相同，零配置 | 只拿到本次会话的短期凭据 |
 
-- **公开仓库边界**：节点地址、共享密钥、节点部署与监控配置一律不进本仓库（`AGENTS.md`「公开仓库内容边界」）。节点清单与密钥用 `wrangler secret put` 写入 Worker，**不写进 `services/relay/wrangler.jsonc` 的 `vars`**（该文件公开）；节点的 coturn 配置与部署规程放维护者私有运维仓库。本仓库只保留给用户自建用的模板（§4.4.6），官方节点在其基础上按 §4.6.3 加限额参数。
-- **不放线上 Web**：凭据签发不放 `services/relayBrowser`，线上 Web 可随时单独下线；中继本就只依赖 SSO。
+- **公开边界**。官方节点地址、密钥和运行配置由维护者在私有环境管理。公开的 [Worker 配置](../services/relay/wrangler.jsonc) 只含可公开的绑定与配置，用户可参考[自建模板](../deploy/selfHostedTurn/readme.md)。
+- **签发方**。中继独立核验 SSO 身份，签发职责归 `services/relay`。
 - **生产部署**：`services/relay` 与官方节点都是生产服务，RD2c 代码合入不等于上线，部署须维护者单独授权；旧版本客户端不调用新接口，不受影响。
 
 #### 4.6.2 凭据借用与归还
 
-- **接口**：`POST /__relay/turn`，照 `/__relay/client` 的写法：只接受桌面客户端（`codaDesktop`）的账号令牌，按写请求向 SSO 实时核验；请求体 `{ action: "acquire" | "renew" | "release", deviceId, leaseId? }`。被控端经 `crates/codaCore/src/desktopAccount.rs` 的 `relayJson` 调用，令牌不出 Rust；查看端与线上 Web 的浏览器票据都不能调用。
+- **接口**：`POST /__relay/turn`，照 `/__relay/client` 的写法：只接受桌面客户端（`codaDesktop`）的账号令牌，按写请求向 SSO 实时核验；请求体 `{ action: "acquire" | "renew" | "release", deviceId, leaseId? }`。被控端经 `crates/codaCore/src/desktopAccount.rs` 的 `relayJson` 调用，令牌不出 Rust；查看端与接力入口的浏览器票据都不能调用。
 - **借用（acquire）**：只在查看端经 `POST /api/remoteDesktop/sessions/{id}/relay` 申请中转、被控端未配置自建服务器且未关闭「使用官方中转节点」时发起。`RelayAccount` DO 检查本账号进行中的借用与当日额度，通过后返回 `{ leaseId, iceServers, expiresAt }`：`iceServers` 为各官方节点的 `stun:`、`turn:`（UDP、TCP）与 `turns:` 地址，以及按 TURN REST 约定签发的短期凭据。拒绝时返回明确原因（已有一路官方中转 / 今日额度已用完 / 暂不可用），被控端原样转告查看端。
 - **用户名**：`<过期 Unix 秒>:<不透明标识>`，不透明标识是用 Worker 密钥加密的「账号 + `leaseId`」：节点日志不能直接关联到账号，维护者处置滥用时可在 Worker 侧解出。这一点与自建方案（标签随机、不含账号）不同，因为官方节点需要能追溯到账号。
 - **归还（release）**：ICE 选定路径后，选中的不是官方中转就立即归还；会话结束时归还。被控端异常退出时，借用在凭据过期时自然失效。
@@ -611,9 +611,8 @@ Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放
 
 ### 7.4 工具化与 Agent
 
-- **人类远控不适用「工具化与 MCP」**：人类远控是主人亲自操作的设备互联功能，不是供模型调用的能力，不在 `AGENTS.md`「工具化与 MCP」（新增能力须可在 Coda 对话中调用并经对外 MCP 暴露）的适用范围内；远控路由也不进对外 `/mcp`。
-- **`AGENTS.md` 条文（§11 A7）**：已写入 `AGENTS.md`「工具化与 MCP」例外②末尾（纯人机或系统设施不是模型工具；做成 Agent 工具时须单独登记例外）。
-- **RD5 Agent 桌面工具**：`desktop` 内置工具属于工具化范围，按 `RD-D14` 另行处理，开工前须按该条文在 `AGENTS.md`「工具化与 MCP」单独登记不经对外 MCP 暴露的例外（同 `harnessRemote` 的写法）。
+- 人类远控由主人直接操作，路由不向对外 MCP 开放。[工具规则](./rules/tools.md#例外)规定纯人机功能与模型工具的边界。
+- 后续若提供 Agent 桌面操作能力，须按 `RD-D14` 在工具规则中单独登记适用范围与例外。
 
 ---
 
@@ -625,7 +624,7 @@ Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放
 - macOS 按桌面应用最低版本 13.0 适配。进入「设备互联 → 远程控制」，点击「打开系统设置」为 Coda Bot 授予屏幕录制权限，按系统提示重启。需要键鼠控制时再授予辅助功能权限。探测不触发系统弹窗。仅当本机管理视图的 `missingPermission` 为 `screenRecording` 或 `accessibility` 时显示对应入口。返回设置面板时复核授权并保留表单草稿。仅本机主人可通过 `POST /api/remoteDesktop/settings?openPrivacy=screenRecording` 或 `openPrivacy=accessibility` 打开固定面板，请求体为 `{}`，此操作不写入设置。
 - macOS 媒体和输入参考 [PinnaceHost 的 ScreenStreamer](https://github.com/hiouttime/PinnaceHost/blob/ded6e24ab5c6773b4ce892bc5d0ae4c13ee2b510/Packages/PinnaceHostKit/Sources/PinnaceHostKit/Capture/ScreenStreamer.swift) 与[键鼠处理](https://github.com/hiouttime/PinnaceHost/tree/ded6e24ab5c6773b4ce892bc5d0ae4c13ee2b510/Packages/PinnaceHostKit/Sources/PinnaceHostKit/Input)的调度思路，在现有 Rust 工作进程内实现。继续共享所选物理显示器，ScreenCaptureKit 合成光标，Retina 画面用像素，鼠标位置用显示器逻辑点。修饰键使用 `flagsChanged`，双击跟随系统时间间隔。
 - ScreenCaptureKit 以最高 60 Hz 采样，使用 sRGB、BT.709 和 420v。编码忙时只保留最新待处理表面，VideoToolbox 最多同时处理两帧，按提交顺序取回输出。首个关键帧返回前暂停提交后续帧。主循环独立监测在途编码，超时一秒即停用输入、释放按键并结束会话。编码器支持时，按目标码率的 2.5 倍限制一秒内的突发流量。为兼容现有 WebRTC H.264 Baseline 协商，使用实时模式、禁用帧重排和限制编码延迟，避开[仅支持 High Profile 的低延迟码控选项](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_enablelowlatencyratecontrol)。静止后每隔至少 200 ms 重用原始表面补一帧，最多三次，帧率上限不超过 5 fps 时省略。
-- Linux X11 路径需要登录图形会话，使用 XRandR 1.5、XDamage、XFixes 和 32 位存储的 RGB 真彩色画面。XTEST 缺失时仅能查看。软件编码上限 30 fps，超出 3840 × 2160 或对应竖屏范围按比例缩小。物理按键按 Xorg evdev 映射，文本仅支持当前布局普通层和 Shift 层可表示的字符。Wayland 单独通过桌面 Portal 和 PipeWire 获取用户选择的共享源，不采集 XWayland 根窗口。Linux 查看端用系统浏览器打开构建时配置的线上 Web 首页，用同一账号登录，选择接力设备后点击「远程桌面」。
+- Linux X11 路径需要登录图形会话，使用 XRandR 1.5、XDamage、XFixes 和 32 位存储的 RGB 真彩色画面。XTEST 缺失时仅能查看。软件编码上限 30 fps，超出 3840 × 2160 或对应竖屏范围按比例缩小。物理按键按 Xorg evdev 映射，文本仅支持当前布局普通层和 Shift 层可表示的字符。Wayland 单独通过桌面 Portal 和 PipeWire 获取用户选择的共享源，不采集 XWayland 根窗口。Linux 查看端用系统浏览器打开构建时配置的接力选机页，用同一账号登录，选择接力设备后点击「远程桌面」。
 - 采集线程与 WebRTC 发送端共用本次采集的显示器信息。首个关键帧交给 WebRTC 后再报告就绪，输入还要求控制通道已就绪。重建时立即停用旧帧和输入坐标，释放已按下的键，成功发出新关键帧后恢复。仅有效帧清除连续采集失败计数。
 - 待实机验收：三端互连、仅查看与控制切换、权限撤销、断线释放按键、多屏变更、Retina 和缩放坐标、静止后首帧与光标同步。Linux 还要核对缺少 XTEST 和 Wayland 的提示，以及不同桌面环境的快捷键。macOS 需在签名应用上复测授权保持、系统设置跳转、不同双击速度、组合键、色彩以及快速滚动停止后的尾帧和静止带宽。
 
@@ -658,7 +657,7 @@ Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放
 
 ## 9. 依赖与许可（候选）
 
-引入前须逐项核验许可证与三平台可安装性（`AGENTS.md`「依赖跨平台」）；C 库还需在 Windows MSVC 上验证构建。
+引入前须逐项核验许可证与三平台可安装性（[平台依赖规则](./rules/release.md#依赖与平台适配)）；C 库还需在 Windows MSVC 上验证构建。
 
 | 用途 | 候选 | 许可 |
 | --- | --- | --- |
@@ -679,7 +678,7 @@ Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放
 
 ## 10. 分期路线
 
-每个阶段单独合入 `dev`，合入即默认开放、不设预览开关（`AGENTS.md`「立项分支」）。每段都有止损点（§1.4）。
+每个阶段单独合入 `dev`，合入即默认开放、不设预览开关（[立项分支规则](../CONTRIBUTING.md#立项分支)）。每段都有止损点（§1.4）。
 
 **跨立项落地顺序**（与同期立项协调，避免热文件冲突）：
 
@@ -826,9 +825,9 @@ flowchart LR
 4. **公共 STUN 默认值**：默认内置一组可关闭的公共 STUN（如 `stun.cloudflare.com:3478`），设置页写明会暴露公网 IP 并可一键关闭（§4.1）。
 5. **构建档**：首期只进 `product-bot`，独立 App 与移动目标不链接媒体 crate（`RD-D16`、§3.3）。
 6. **Linux 查看端**：直接回退系统浏览器，不内嵌 WebKitGTK（§5.7、§8）。
-7. **工具化说明**：人类远控不适用「工具化与 MCP」，条文已写入 `AGENTS.md`；RD5 开工前在该节单独登记例外（§7.4）。
+7. **工具化说明**见[工具规则](./rules/tools.md#例外)与 §7.4。
 8. **自建服务器形态**（2026-12-09）：只支持标准 TURN，一台用户公网服务器给账号下所有被控端共用，被控端粘贴连接串、查看端零配置；先做 RD2a，RD2b 按需；设置按三层组织（`RD-D17`、`RD-D18`、§4.4、§4.5）。2026-12-10 补充：官方有限中转节点同样是标准 TURN，见 A9。
-9. **官方有限中转节点**（2026-12-10）：跨网目标改为「同账号开箱即用」：未配置自建服务器时由维护者部署的少量标准 TURN 节点兜底；凭据由 `services/relay` 按账号签发（不放线上 Web）；资源保护以节点侧硬限为准，每账号同时 1 路，直连成功不占名额；配置自建服务器后不用官方节点；先修订设计，再按 RD2a → RD2c 与 RD1c 分段合入（`RD-D19`、§4.6、§10）。
+9. **官方有限中转节点**（2026-12-10）：跨网目标改为「同账号开箱即用」：未配置自建服务器时由维护者部署的少量标准 TURN 节点兜底；凭据由 `services/relay` 按账号签发（由中继负责）；资源保护以节点侧硬限为准，每账号同时 1 路，直连成功不占名额；配置自建服务器后不用官方节点；先修订设计，再按 RD2a → RD2c 与 RD1c 分段合入（`RD-D19`、§4.6、§10）。
 
 **B. 对应阶段开工前确定**
 
@@ -845,51 +844,31 @@ flowchart LR
 
 ---
 
-## 12. 跨网双中转与凭据下发复核记录（2026-12-10）
+## 12. 跨网中转边界
 
-维护者明确跨网目标为「类 UU 远程：同账号开箱跨网 + 官方有限节点 + 可选自建中转」。对照 `plan/remoteDesktop` `09196a0e` 源码复核后处理如下：
+| 场景 | 需要核对的行为 |
+| --- | --- |
+| 请求尚未获得被控端批准 | 状态查询只用于协商，批准前不下发 TURN 凭据 |
+| 候选路径与实际媒体路径不同 | 按实际选中的候选对显示路径，区分直连、自建与官方中转。官方名额策略见 §4.6 |
+| 被控端限制出站 UDP | 仅查看端使用中转无法覆盖这一场景，排查时分别记录两端网络条件 |
+| 高延迟下移动后点击 | 分别核对可靠输入通道和指针通道的顺序与位置，验收条件见 §13.4 |
 
-| 级别 | 议题 | 核实 | 处理 | 落点 |
-| --- | --- | --- | --- | --- |
-| P1 | TURN 凭据在确认前即下发 | `crates/codaRuntime/src/remoteDesktop/manager.rs` 的状态查询与待确认会话响应都经 `buildIceServers` 返回 `iceServers`，查看端建连直接使用 `status.iceServers`；按原 §3.2，只持有账号令牌、未经主人确认的请求就能拿到 TURN 凭据，令牌泄露时自建服务器或官方节点即成开放中转 | **修正**：状态与待确认阶段只给 STUN；确认后，查看端直连失败或「仅中转」时经新会话路由按需申请 | §3.2、§4.4.3、§4.4.4、§7.2 |
-| P1 | 官方名额与分配计数会误伤直连 | 浏览器在收集候选阶段就向 TURN 申请中转端口，直连会话也会占用；coturn `total-quota` 计的是分配数 | **修正**：只在直连失败后申请中转；官方名额按借用计数，未走官方中转立即归还；节点以带宽为主要限额，满载信号取节点的拒绝错误码 | §4.3、§4.6.2、§4.6.3 |
-| P1 | 官方节点地址与密钥的存放 | `services/relay/wrangler.jsonc` 的 `vars` 在公开仓库 | **明确**：只用 Worker secret，节点配置进私有运维仓库 | §4.6.1 |
-| P2 | 中转路径判定 | `crates/codaRemoteDesktop/src/webrtc.rs` 的 `mediaPath()` 只按 IP 区分 `lan` / `direct` | 改按远端候选类型与本会话凭据来源判定，`MediaPath` 补 `OfficialRelay` | §4.4.4 |
-| P2 | 输入通道顺序与扩展键 | `input` 与 `pointer` 是两条独立通道，彼此不保证先后 | 鼠标按键与滚轮事件自带绝对坐标；扩展键带 `KEYEVENTF_EXTENDEDKEY` | §6.1、§10.1 |
-| — | 前提核实 | `str0m` 0.26（ICE 由 `is` 0.12 实现）提供 `Candidate::server_reflexive` / `relayed`、导出 STUN 报文类型与 `ice_restart`；`desktopAccount.rs` 已有 `relayJson` 调用 `/__relay/client`；工作进程已设 Per-Monitor DPI v2 | 宿主机反射候选、RD2b 与官方凭据借用都不用换库或新建鉴权链路 | §4.4.4、§4.6.2、§10.1 |
-| — | 覆盖缺口 | 查看端中转不覆盖被控端封出站 UDP | 写明官方节点同样不覆盖，需 RD2b | §4.6.5 |
 
----
+## 13. 跨网与显示器验收
 
-## 13. 跨网实测修复复核与后续优化（2026-12-11）
+### 13.1 连接和采集
 
-RD1c / RD2a 在 Windows 实机与自建中转上实测期间连续推送了 5 个修复提交。对照 `plan/remoteDesktop` `ac0987ae` 源码逐个复核后记录如下；验证情况只写实际做过的。
+首包到达前也要推进连接计时。切换分辨率、锁屏和拔插显示器时，同时观察采集线程、输出帧率与指针反馈。采集异常中止应在设备记录中显示对应原因。
 
-### 13.1 修复记录
+### 13.2 输入和中转
 
-| 提交 | 问题 | 处理 | 验证情况 |
-| --- | --- | --- | --- |
-| `ac0987ae` | 采集编码线程计算帧间隔等待时两次读取已过时间，`Duration` 相减可能下溢 panic；线程退出后会话不结束，画面停住不恢复 | `minFrameInterval` 改用 `saturating_sub`；采集编码线程包 `catch_unwind`，意外中止时上报 `capture_internal_error` 并结束会话。同提交里 `duration_since` 改 `saturating_duration_since` 的几处不改变行为（标准库 `Instant::duration_since` 本就饱和） | 维护者自有环境热更新后未再观察到 panic；长时间连续运动的压力测试未做 |
-| `498b5a22` | 宿主机 `str0m` 在收到首包前计时未启动，接受 offer 时下次计时落在远期，工作进程不调用 `handleTimeout`，宿主机不主动发 ICE 连通性检测，经自建中转或防火墙时连不上；部署模板监听范围与 TLS 配置不完整 | 建会话时先推进一次 `Input::Timeout` 并排空输出；加入 STUN 反射候选后立即排空输出。模板只在内网 IP 监听与中转、无域名时 `no-tls` / `no-dtls`、容器日志输出到标准输出、收紧配置文件权限 | 维护者经自建中转实测打通；§10 RD2a 的家宽 ↔ 4G、对称 NAT、封 UDP 场景待测 |
-| `4bfecc77` | 实际帧率达不到默认 60 fps 上限（上限本身未改）；高 RTT 下控制模式虚拟光标被回传的旧位置拉回 | 编码：低延迟 VBR、软编极速档与多线程切片、按分辨率与软硬编自适应码率、输入输出缓冲池复用；采集：零整帧拷贝、按待发帧数背压；查看端：`playoutDelayHint = 0`、按 RTT 暂留本地光标坐标（220–1600 ms） | clippy、`cargo check`、`vue-tsc` 通过，审查 1 轮；实机高帧率回归待测 |
-| `e59ee560` | Windows 下 `XBUTTON` 常量导入无效致编译失败；`manager.rs` 类型推导错误 | 改用 Win32 标准常量值；修正类型推导与未用导入 | Windows x64 构建与 clippy 通过 |
-| `18d668e6` | 审查意见：清除固定 UDP 端口未生效；`input` 通道未打开即启用键鼠并隐藏本地光标；中转回退请求无法取消；横幅不区分 PIN 与建连阶段；契约声明了不会返回的 413 | 参数对齐后端 `SettingsPatch`；按 `inputChannelOpen` 门控；回退请求带 `AbortSignal` 与代次校验；拆分横幅文案、补 701 提示、删除 413 | 纯前端；`vue-tsc` 随 `4bfecc77` 通过，未单独实机 |
+只在输入通道就绪后发送输入。跨网验证时分别记录直连、自建中转和不可达时的表现。自建模板的权限与凭据处理见[用户自建说明](../deploy/selfHostedTurn/readme.md)。
 
-### 13.2 复核后已处理
+### 13.3 编码参数待核对
 
-| 级别 | 议题 | 处理 |
-| --- | --- | --- |
-| P2 | `capture_internal_error` 不在设置页会话记录的对照表里，界面显示英文原码 | `deviceLink.vue` 补「屏幕采集异常中止」 |
-| P2 | `setup.sh` 在 `chown` 失败时把含共享密钥的 `turnserver.conf` 设为 `644`，服务器上所有用户可读 | 脚本要求 root，`chown` 失败即中止，新建时以 `600` 写入后改 `640`（§4.4.6） |
-| P2 | 同类时间相减下溢缺少编译期拦截 | `codaRemoteDesktop` crate 级开启 clippy `unchecked_time_subtraction`，覆盖 `Duration - Duration` 与 `Instant - Duration`（Windows x64 `cargo clippy -- -D warnings` 实跑零命中） |
-| P2 | 非 Windows 平台桩代码触发 3 条 clippy 报错（`input/mod.rs` 两处 `needless_return`、`worker.rs` `drop_non_drop`） | 收敛 `injectKey` 分支并将 `drop(self.sleepGuard.take())` 改为 `let _ = self.sleepGuard.take()`（Linux x86_64 与 Windows x64 `cargo clippy --locked -p coda-remote-desktop -- -D warnings` 均实跑零告警） |
-| — | `ac0987ae`、`498b5a22` 提交说明只有标题 | 立项分支不改写已推送提交；本段合入 `dev` 的合并提交正文按 §13.1 补写这两个提交的行为变化、验证与限制 |
+- **GOP**：现有设计对硬编与软编都设 GOP = 4 × fps（至少 60 帧），连续运动时 60 fps 下约每 4 秒一个 IDR，与 §5.4「关闭周期 IDR，丢包靠限流的 PLI 恢复」不一致。按 §13.4 第 3 项的码率曲线二选一：确有必要（如某编码器默认 GOP 过短）就在 §5.4 写明原因；否则不设周期 IDR。
 
-### 13.3 合入前待定
-
-- **GOP**：`4bfecc77` 对硬编与软编都设 GOP = 4 × fps（至少 60 帧），连续运动时 60 fps 下约每 4 秒一个 IDR，与 §5.4「关闭周期 IDR，丢包靠限流的 PLI 恢复」不一致。按 §13.4 第 3 项的码率曲线二选一：确有必要（如某编码器默认 GOP 过短）就在 §5.4 写明原因；否则不设周期 IDR。
-
-### 13.4 Windows 实机验收（合入 `dev` 前）
+### 13.4 Windows 实机验收
 
 | # | 项目 | 方法 | 通过标准 |
 | --- | --- | --- | --- |

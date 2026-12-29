@@ -2,16 +2,14 @@
 
 [独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
 
-`https://news.codabot.app` 是 **Coda News** 的独立 Cloudflare Worker（`@coda/news-worker`，零 `@coda/*` 运行时依赖），基于 APAC 主库 D1（开启全局 Read Replication + `withSession("first-unconstrained")` 读副本会话）、Cloudflare Workflows（`NewsIngestWorkflow`）、Cache API、Rate Limits 与 Cron Triggers 提供公开只读科技/AI 早晚报与快讯聚合接口，以及受管理员令牌保护的 X 精选入库与早晚报手动触发接口。架构与安全边界见 [`docs/newsDesign.md`](../../docs/newsDesign.md)。
+`https://news.codabot.app` 是 **Coda News** 的独立 Cloudflare Worker（`@coda/news-worker`，零 `@coda/*` 运行时依赖），基于 D1（`withSession("first-unconstrained")` 读会话）、Cloudflare Workflows（`NewsIngestWorkflow`）、Cache API、Rate Limits 与 Cron Triggers 提供公开只读科技/AI 早晚报与快讯聚合接口，以及受管理员令牌保护的 X 精选入库与早晚报手动触发接口。架构与安全边界见 [`docs/newsDesign.md`](../../docs/newsDesign.md)。
 
 ```sh
 bun run dev        # 应用本地 D1 迁移后在本地开发端口 5194 启动（本地数据在 .wrangler/，本地密钥写在 .dev.vars，均不提交）
-bun run migrate    # 将 migrations/ 应用到线上 D1
-bun run deploy     # 先应用线上迁移，再部署 Worker 与 news.codabot.app
 bun run typecheck  # 类型检查（需先在仓库根目录执行 bun install）
 ```
 
-公开仓库中 `wrangler.jsonc` 的 D1 `database_id` 为全零占位；生产部署前需先在 APAC 区域创建 D1 数据库 `coda-news-apac`（开启 Read Replication `auto`）并替换为实际 ID（不入库）。遵循全仓规范，本目录不新增任何测试文件、测试模块或 `test` 脚本。
+公开的 [wrangler.jsonc](./wrangler.jsonc) 使用占位 D1 标识。开发环境的示例数据和凭据与线上隔离，构建根与监听路径见[服务目录](../readme.md#边缘-cloudflare-worker-统一约定)。
 
 ## 接口
 
@@ -44,7 +42,7 @@ bun run typecheck  # 类型检查（需先在仓库根目录执行 bun install�
   - Worker 配置显式启用 Observability（Logs + Traces）、`limits.cpu_ms: 30000` 并关闭 `workers_dev` 与 `preview_urls`。
 - **环境变量与密钥**：
   - 非敏感变量（`wrangler.jsonc` `vars`）：`NEWS_LLM_DAILY_CAP`（默认 `40`）、`NEWS_LLM_BATCH_LIMIT`（默认 `20`）、`NEWS_USER_AGENT`。
-  - 机密绑定（通过 `wrangler secret put` 或本地 `.dev.vars` 注入）：`ADMIN_TOKEN`（管理员令牌，至少 32 字符）、可选 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（OpenAI 兼容接口）。
+  - 机密绑定（本地开发使用 `.dev.vars`）：`ADMIN_TOKEN`（管理员令牌，至少 32 字符）、可选 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（OpenAI 兼容接口）。
 - **每日上限熔断与确定性回退**：
   - 每次远端快模型调用前在 D1 `daily_llm_usage` 原子预占当日（UTC+8）额度；达到 `NEWS_LLM_DAILY_CAP` 后自动熔断，剩余条目转入 `fallbackPreprocess()` 确定性规则提炼。
   - 首次运行时 `ensureSeeded()` 只写入 6 频道初始信源；示例条目与首期早报是编造的演示内容，仅在本地开发（`bun run dev` 带 `--var NEWS_DEV_SEED:1`）时写入，线上部署不设该变量、绝不写入，确保本地开发开箱可用。

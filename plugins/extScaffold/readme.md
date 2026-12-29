@@ -86,7 +86,7 @@ import metadata from "./metadata";
 export default defineExt({ ...metadata, load: () => import("./index.vue") });
 ```
 
-`id` 在所有扩展中唯一，格式为 `ext-` 加小驼峰名称（最多 96 个字符），例如 `ext-image`、`ext-canvasNode`；目录与变量仍使用小驼峰。`extensions` 最多 64 项，每项为不超过 32 个字符的不带点小写字母或数字且不可重复。`resourceKind` 为 `file` 或 `canvasNode`，工作台节点扩展允许空后缀数组。文本编辑器设置 `text: true`，宿主才会预载文本并开放文档读写能力；图片等二进制预览省略此标记。公共字段 `description`（最多 4000 字符）、`author`（最多 100 字符）、`repository`（无凭据的 `https://` 地址，最多 2048 字符，旧 `github` 字段已移除、不兼容）、`license`（最多 64 字符，未填写时取 `package.json.license`）与 `environments`（`"desktop"`、`"web"`，缺省 `["desktop"]`；`"web"` 仅为清单兼容保留，线上 Web 已移除工作台，扩展当前只在桌面加载）按 `@coda/contracts/pluginManifest` 统一校验。
+`id` 在所有扩展中唯一，格式为 `ext-` 加小驼峰名称（最多 96 个字符），例如 `ext-image`、`ext-canvasNode`；目录与变量仍使用小驼峰。`extensions` 最多 64 项，每项为不超过 32 个字符的不带点小写字母或数字且不可重复。`resourceKind` 为 `file` 或 `canvasNode`，工作台节点扩展允许空后缀数组。文本编辑器设置 `text: true`，宿主才会预载文本并开放文档读写能力；图片等二进制预览省略此标记。公共字段 `description`（最多 4000 字符）、`author`（最多 100 字符）、`repository`（无凭据的 `https://` 地址，最多 2048 字符，旧 `github` 字段已移除、不兼容）、`license`（最多 64 字符，未填写时取 `package.json.license`）与 `environments`（`"desktop"`、`"web"`，缺省 `["desktop"]`；`"web"` 仅为清单兼容保留，扩展由桌面工作台加载，接力选机页不装配扩展）按 `@coda/contracts/pluginManifest` 统一校验。
 
 可选 `icon` 是图片 URL（最多 64 KiB），允许 `http:`、`https:`，或 SVG、PNG、JPEG、WebP、GIF、AVIF 的 `data:image` URL。图标随扩展产物声明，宿主只按图片展示；未声明时使用通用文件图标。内置扩展和生成模板使用内嵌 SVG，无需额外图片请求。
 
@@ -148,6 +148,6 @@ export default createExtConfig(metadata, import.meta.url);
 
 运行时使用 `@coda/ext-scaffold/runtime`；构建配置使用 `@coda/ext-scaffold`，避免把 Vite 与文件系统代码打包到浏览器。Element Plus 的基础样式由宿主加载，扩展自身的组件样式会打入产物。
 
-`bun run --cwd plugins/ext/myEditor dev` 持续构建，并把产物原子替换到 `data/ext/`，供本机插件管理与文档宿主读取。`NODE_ENV=dev` 或 `--mode development` 的单次构建同样同步；生产构建只输出 `build/ext/`。根目录 `bun run build:ext` 先清空 `build/ext/` 再构建全部扩展，`bun run dev:plugins` 构建全部节点、扩展与团队并同步到 `data/`。
+`bun run --cwd plugins/ext/myEditor dev` 持续构建，并把开发副本原子替换到 `data/ext/`。桌面窗口从 `build/ext/` 同步到自己的数据根，见[资源装配](../readme.md#源码构建产物与数据目录)。`NODE_ENV=dev` 或 `--mode development` 的单次构建同样同步；生产构建只输出 `build/ext/`。根目录 `bun run build:ext` 先清空 `build/ext/` 再构建全部扩展，`bun run dev:plugins` 构建全部节点、扩展与团队并同步到 `data/`。
 
 首行 `/*! codaExt:<JSON> */` 元数据由 `createPluginManifest` 与 `pluginHeader("ext", ...)` 生成，包含 `schemaVersion: 1`、`type: "ext"`、`apiVersion: 1`、`displayName`、可选 `description`、严格 SemVer `version`（取自 `package.json.version`）、`author`、可选 `repository`、可选 `license`（取自 `metadata.ts` 或 `package.json.license`）、`readme`、`environments` 以及扩展专属字段 `id`、`extensions`、`resourceKind`、可选 `text`、可选 `icon` 和 `configRules`。`load` 留在运行时导出，不写入 JSON 元数据。宿主严格校验新格式首行，不做旧版兼容回退。桌面内置同步与卸载保留（`bundled.json` 与 `.removed`）及安装版本比较（HTTP `409`）见 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md)。

@@ -8,7 +8,7 @@
 
 用户在同一工程中可以从 Harness 顶栏新建 Codex 草稿，选用自己的 Codex 环境或已在 Coda 中配置的模型。用户切回历史会话时，应能看到原来的消息、工具结果和待处理请求。项目多、对话长时，打开列表的开销不应跟随全部工程的消息和附件总量增长。
 
-本期交付桌面 Harness 的本机 Codex 入口，同时优化已接入的本机 Antigravity 和远程 Claude Code、Antigravity。远程 Codex 会话（`tui:codex`）复用[远程终端会话视图](./harnessTermViewDesign.md#67-远程-codex)，与本机线程隔离。本机 Claude Code 新内核、线上 Web 和移动端入口均不在本期范围。产品归属见[产品系列设计](./productFamily.md)，现有 ACP 规则见[外部内核接入设计](./harnessAcpDesign.md)，远程交互见[终端会话视图](./harnessTermViewDesign.md)。
+本期交付桌面 Harness 的本机 Codex 入口，同时优化已接入的本机 Antigravity 和远程 Claude Code、Antigravity。远程 Codex 会话（`tui:codex`）复用[远程终端会话视图](./harnessTermViewDesign.md#67-远程-codex)，与本机线程隔离。本机 Claude Code 新内核、独立 Web 客户端和移动端入口均不在本期范围。产品归属见[产品系列设计](./productFamily.md)，现有 ACP 规则见[外部内核接入设计](./harnessAcpDesign.md)，远程交互见[终端会话视图](./harnessTermViewDesign.md)。
 
 ## 2. 入口、进程与数据
 

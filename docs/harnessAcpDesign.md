@@ -58,7 +58,7 @@ Coda Harness 是三栏编程工作台（左栏多工程与历史会话、中栏�
 
 | 编号 | 议题 | 决定 | 落实章节 |
 | --- | --- | --- | --- |
-| `A-D1` | 适用范围与产品边界 | 桌面端 **Coda Harness** 与 **Coda for Science** 单聊（Coda Bot 内置模块与独立 App 都可用，Science 自 2026-12-26 起）；不进入 Work、iOS 本机与线上 Web，Coda Bot 单聊另有独立授权（[单聊本地内核](./botLocalKernelsDesign.md)）；不接入对外 `/mcp` | §2、§3、§5 |
+| `A-D1` | 适用范围与产品边界 | 桌面端 **Coda Harness** 与 **Coda for Science** 单聊（Coda Bot 内置模块与独立 App 都可用，Science 自 2026-12-26 起）；不进入 Work、iOS 本机或接力选机页，Coda Bot 单聊另有独立授权（[单聊本地内核](./botLocalKernelsDesign.md)）；不接入对外 `/mcp` | §2、§3、§5 |
 | `A-D2` | Rust 分层与依赖策略 | 后端落在 `crates/codaLocalKernel/src/acp/`（`localKernel` Cargo feature，由 `harness` 与 `science` 打开），分为「通用 ACP v1 客户端核心 + `agy` 官方供应商适配」两层；复用 workspace 既有 `tokio`、`serde_json` 与 `coda_core::supervisor`，不引入重型第三方 ACP SDK | §3、§4 |
 | `A-D3` | 子进程托管与清理 | 托管本机官方 `agy acp` 子进程（支持可选 `--sandbox` 与按工程目录隔离连接池），统一纳入 `coda_core::supervisor` 跨平台进程组 / Windows Job Object，`Control::shutdownHarness()` 停服时确保无残留进程。按规范化工程目录隔离托管各自的 `agy acp` 子进程且启动 `cwd` 绑定为对应工程目录，避免单进程累积跨工程 Active Workspaces 或将宿主启动目录混入工作区与规则；无目录探测/认证/列举优先复用已有连接，必要时使用临时控制连接并在建立工程连接后自动退休；支持时启用 `--process-per-session`，同工程空闲会话 worker 超过 4 个时回收最久未访问的；连接级空闲超时尚未接入（§4.1） | §4.1 |
 | `A-D4` | 会话级内核绑定与顶栏切换 | 单会话固定绑定单内核。Antigravity、Claude Code、Codex 各占[顶栏切换条](./harnessTermViewDesign.md#61-顶栏内核切换条tv-d10)一格，草稿可切换执行位置。已有历史会话点击其他内核时直接以目标内核开启新对话。 | §6.1 |

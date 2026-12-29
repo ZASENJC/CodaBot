@@ -1,15 +1,13 @@
-# 问题反馈收集
+# 问题反馈收集（`@coda/feedback`）
 
 [独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
 
-`https://feedback.codabot.app` 是专用于收集问题反馈的 Cloudflare Worker：完整反馈、附图与运行日志存在私有 D1 数据库 `coda-feedback`，并由专用反馈机器人账号 `codabot-app` 将**脱敏后的文字描述、触发步骤、报错摘要与环境表格**同步到公开主仓 `GITHUB_REPOSITORY`（`ZASENJC/codabot`）的 Issues；附图原件与完整运行日志仅留存私有 D1（在公开 Issue 表格中仅展示张数与条数，按反馈编号查询），不对外公开。上报端是 `apps/desktop/ui/src/lib/feedback.ts`（桌面、设备互联与进入电脑后的接力页面共用）：只在用户点击「提交反馈」时发送，不带账号信息。
+[反馈收集端](./src/worker.ts)接收用户主动提交的报告。完整报告、原始附图和运行日志保存在私有 D1。仅当提交方明确允许公开同步时，服务端才向配置的 GitHub 仓库发送脱敏后的文字、错误摘要与环境信息。客户端入口见[反馈模块](../../apps/desktop/ui/src/lib/feedback.ts)。
 
 与匿名使用统计（`services/telemetry`）是两条独立链路：统计是匿名的计数、可在隐私设置里关闭；反馈是用户主动提交的文字与日志，单独存放、单独保留期，不受统计开关影响。
 
 ```sh
 bun run dev        # 应用本地 D1 迁移后在 http://127.0.0.1:5193 运行（本地数据在 .wrangler/，本地密钥写在 .dev.vars，都不提交）
-bun run migrate    # 只把 migrations/ 应用到线上 D1
-bun run deploy     # 先应用线上迁移，再部署 Worker 与 feedback.codabot.app
 bun run typecheck  # 需要先在仓库根目录 bun install
 ```
 
@@ -69,26 +67,6 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 ## 密钥与配置
 
 - `GITHUB_REPOSITORY`：写在 `wrangler.jsonc` 的 `vars`（默认为公开主仓 `ZASENJC/codabot`）。
-- D1 `database_id`：公开仓库中为全零占位，部署前先创建或填入实际 `coda-feedback` 数据库 ID（实际 ID 不提交回公开仓库）。
-- `GITHUB_TOKEN`：专用反馈账号 `codabot-app` 生成的 Classic PAT（仅勾选 `public_repo` 权限；该账号不加入目标仓库协作者，确保令牌零代码推送权限），用 `bunx wrangler@4 secret put GITHUB_TOKEN` 写入（在本目录执行）。未配置时反馈照常入库，配置后由定时任务补建 issue（3 天内的）；到期前换新无需重新部署。
-- `GITHUB_LABEL_TOKEN`（可选）：仓库所有者生成的细粒度令牌，资源只选目标仓库，权限只开 `Issues: Read and write`（无代码读写权限），用于在 `codabot-app` 非协作者时为新建 issue 自动补打 `feedback` / `bug` 标签；用 `bunx wrangler@4 secret put GITHUB_LABEL_TOKEN` 写入，未配置时仅跳过补打标签。
-
-## 查询示例
-
-在本目录执行 `bunx wrangler@4 d1 execute coda-feedback --remote --command "<SQL>"`：
-
-```sql
--- 最近 20 条反馈
-SELECT id, datetime(receivedAt / 1000, 'unixepoch', '+8 hours') AS time, client, appVersion, route, substr(description, 1, 60) AS description, syncState, issueNumber
-FROM reports ORDER BY receivedAt DESC LIMIT 20;
-
--- 按反馈编号（写在公开 issue 表格里）取原始描述、复现步骤、错误与完整运行日志
-SELECT description, steps, error, logs FROM reports WHERE id = '<反馈编号>';
-
--- 按反馈编号拼出私有附图的查看地址
-SELECT width, height, mimeType, 'https://feedback.codabot.app/images/' || id || '/' || token AS url
-FROM reportImages WHERE reportId = '<反馈编号>' ORDER BY rowid ASC;
-
--- 出现最多的错误
-SELECT fingerprint, title, reportCount, issueRepo, issueNumber FROM problems ORDER BY reportCount DESC LIMIT 20;
-```
+- D1 绑定见 [wrangler.jsonc](./wrangler.jsonc)。公开文件使用占位 ID，配置约定见[服务目录](../readme.md#边缘-cloudflare-worker-统一约定)。
+- `GITHUB_TOKEN` 供反馈身份创建 Issue 和评论。该身份仅用于反馈，不能向目标仓库推送代码。缺少令牌时仍可存储报告，后续同步仍受公开授权和重试窗口限制。
+- 可选的 `GITHUB_LABEL_TOKEN` 只需目标仓库的 Issues 读写权限，用于补充 `feedback` 和 `bug` 标签。未配置时跳过补标签。

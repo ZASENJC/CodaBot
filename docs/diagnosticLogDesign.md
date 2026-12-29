@@ -21,7 +21,7 @@
 - **不自动上传**：没有后台上报、没有远程日志收集；日志只在主人点「提交反馈」并勾选「附带运行日志」时发出，导出由主人发起。
 - **不做应用内日志查看器**：桌面直接「打开日志文件夹」；查看器以后确有需要再立项。
 - **不抓原生崩溃**：WebView、段错误、`abort` 这类进程级崩溃不做 minidump 与符号化，只记 Rust panic 与「上次异常退出」。
-- **不是模型工具**：日志属于系统设施（`AGENTS.md`「工具化与 MCP」中的纯系统设施），不做 Coda 工具、不进对外 MCP。日志里可能混有外部文本，让模型读日志有提示注入风险。
+- **不是模型工具**：日志属于系统设施（[工具化与 MCP](./rules/tools.md#工具化与-mcp)中的纯系统设施），不做 Coda 工具、不进对外 MCP。日志里可能混有外部文本，让模型读日志有提示注入风险。
 - **范围外**：浏览器接力服务 `services/relayBrowser`（进程日志）、各 Cloudflare Worker（Workers 日志）、Harness 远端助手 `coda-harness-agent`（stderr 经 SSH 通道回到本机）。
 
 ### 1.4 已定决策
@@ -170,7 +170,7 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 
 ### 8.2 前端汇入（`LG-D11`）
 
-- `feedback.ts` 的内存缓冲与采集点不变（接力页面、线上 Web 也照旧使用）。
+- [反馈采集](../apps/desktop/ui/src/lib/feedback.ts)使用页面内存缓冲，覆盖桌面页面、设备互联和进入电脑后的接力页面。
 - 本机页面（桌面 WebView）另把全部条目每 2 秒或满 50 条批量发到 `POST /api/diagnostics/logs`（`error` 记 ERROR，`warn` / `request` 记 WARN，`toast` / `route` 记 INFO）；页面隐藏或卸载时用 `fetch(..., { keepalive: true })` 从最新条目往前补发，不超过 60 KB（不用 `sendBeacon`：它不能带 `application/json`，宿主会当作空正文）。防刷屏：页面每分钟最多 120 条，连续重复的消息合并为「上一条重复 N 次」。用被观察前的原始 `fetch` 发送，发送失败直接丢弃，不重试、不再记录（避免自激）；宿主返回 403 / 404 / 503 时本次会话停止汇入。
 - 该路由列入 `relayLocalOnly` 与 `pairedLocalOnly`，只接受本机页面；单次请求 ≤ 64 KB、≤ 100 条，单条截断 4 KB，后端按 `source=web` 写入，并对 `web` 来源再限每分钟 300 条，超出的记一行跳过计数。
 

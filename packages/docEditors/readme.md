@@ -1,5 +1,7 @@
 # `@coda/doc-editors`（`packages/docEditors`）
 
+[共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 Coda 通用原生文档引擎的共享前端包（详见 [`docs/codaDocsDesign.md`](../../docs/codaDocsDesign.md) §5 与 [`docs/codaDocsCoreDesign.md`](../../docs/codaDocsCoreDesign.md) §7）。
 
 ## 公开子入口

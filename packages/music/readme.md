@@ -34,6 +34,8 @@ bun run --cwd packages/music typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [AGENTS.md · 模块边界](../../AGENTS.md#模块边界)
 - [双端模块边界（`docs/moduleBoundaries.md`）](../../docs/moduleBoundaries.md)
 - [媒体兼容层规范（`docs/mediaCompatibilityLayer.md`）](../../docs/mediaCompatibilityLayer.md)
+- [歌词词典来源与许可](./assets/lyrics/notice.md)

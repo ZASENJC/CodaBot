@@ -2,6 +2,8 @@
 
 ## 清单与标识
 
+[清单来源](./vite.config.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 | 字段 | 值 |
 | --- | --- |
 | `schemaVersion` / `apiVersion` | `1` / `1` |
@@ -33,7 +35,7 @@
 
 ## 运行环境与边界
 
-- `environments` 声明为 `["desktop", "web"]`（`"web"` 仅为清单兼容保留；线上 Web 已移除工作台，当前只在桌面加载）：视频上传、播放、提供 `VIDEO` 输出以及浏览器 `<video>` + `<canvas>` 截取当前帧/首帧/尾帧在桌面端运行；“提取音轨”“分离音视频”“截取片段”调用宿主本地 FFmpeg（`/api/ffmpeg/execute`），原视频文件始终保留。
+- `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。视频上传、播放、提供 `VIDEO` 输出以及浏览器 `<video>` + `<canvas>` 截取当前帧/首帧/尾帧在桌面端运行；“提取音轨”“分离音视频”“截取片段”调用宿主本地 FFmpeg（`/api/ffmpeg/execute`），原视频文件始终保留。
 - 截帧与分离产物节点依赖对应的 `imageNode`、`audioNode`、`frameAnalysisNode` 插件启用状态。
 
 ## 构建与开发

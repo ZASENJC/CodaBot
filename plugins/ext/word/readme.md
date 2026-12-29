@@ -2,8 +2,11 @@
 
 ## 清单与标识
 
+[清单来源](./src/metadata.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 - 扩展 ID：`ext-word`
 - 工作区包名：`@coda/ext-word`
+- 版本和许可见 [package.json](./package.json)
 - 资源类型：`file`
 - 关联后缀：`docx`、`docm`、`dotx`、`doc`、`rtf`、`odt`
 - 构建产物：`build/ext/ext-word.umd.js`
@@ -24,7 +27,7 @@
 
 ## 运行环境与边界
 
-- `environments: ["desktop"]`（仅桌面端运行，不打包进线上 Web）。
+- `environments: ["desktop"]`，由桌面工作台加载。
 - 撤销/重做由 Rust 会话操作日志权威掌控，`.docm` 导出 `.docx` 时自动剥离 VBA 宏。
 
 ## 构建与开发

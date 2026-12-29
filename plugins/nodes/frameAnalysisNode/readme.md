@@ -2,6 +2,8 @@
 
 ## 清单与标识
 
+[清单来源](./vite.config.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 | 字段 | 值 |
 | --- | --- |
 | `schemaVersion` / `apiVersion` | `1` / `1` |

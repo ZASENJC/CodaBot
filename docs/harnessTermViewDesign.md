@@ -292,7 +292,7 @@ Claude Code 的 `/usage` 就绪判定与额度解析只读取当前面板正文�
 - **契约**：`packages/contracts/src/harnessRemote.ts` 与 `crates/codaHarness/src/remote/api.rs` 逐字段新增条目类型、`term.transcript`、`term.live`、`compose` 请求与 CC 会话索引类型；订阅请求增加 `conversation`、`resync` 与 `seq` 选项；`packages/contracts/src/harnessAcp.ts` 的 `HarnessKernelId` 加 `tui:claudeCode`。
 - **后端**：`remote/transcriptView.rs`（展示级映射）、`transcriptTail.rs`（跟读与订阅）、`liveRegion.rs`（实时区提取）、`ccSessions.rs`（会话索引与接回认领）、`hubConversation.rs`（分页、按需取、compose），`connection.rs` 新增 `Tail` 流类别；`crates/codaRuntime/src/routes/harnessRemote/` 新增路由（会话列表、分页、按需取、compose；新建复用现有开终端路由并加 CC 会话标记）并登记守卫。
 - **前端**：`src/cc/`（会话存储与合成、中栏视图、草稿态位置选择、状态条）、`src/rows/`（从 `acp/` 抽出的公共行），`harnessPage.vue` 切换条图标化与 CC 段、右栏跟随，`leftRail/harnessLeftRail.vue` 列出 CC 会话，`remote/terminalView.vue` 与 `terminalTheme.ts` 观感。
-- **宿主契约**：未升 `harnessHostVersion`（仍为 `6`，复用现有 `remote` 桥与可选 `modelIcon`）。
+- **宿主契约**。终端视图复用 `remote` 桥与可选 `modelIcon`。宿主接口版本以[桌面契约](../packages/contracts/src/desktop.ts)中的 `harnessHostVersion` 为准。
 
 ## 10. 拍板记录
 

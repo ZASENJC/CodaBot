@@ -2,6 +2,8 @@
 
 ## 清单与标识
 
+[清单来源](./src/metadata.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 | 字段 | 值 |
 | --- | --- |
 | `schemaVersion` / `apiVersion` | `1` / `1` |
@@ -35,7 +37,7 @@
 
 ## 运行环境与边界
 
-- `environments` 声明为 `["desktop", "web"]`（`"web"` 仅为清单兼容保留；线上 Web 已移除工作台，当前只在桌面加载）。
+- `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。
 - 文本编码识别（UTF-8 与带 BOM 的 UTF-16 LE/BE）、自动保存队列及外部文件冲突保护由文档宿主统一负责，扩展不直接调用 `context.files.write` 绕过保存队列。
 
 ## 构建与开发

@@ -1,6 +1,6 @@
 # Coda for Work 协作空间（Workspace）立项与架构设计
 
-> 状态（2026-12-11）：W1a、W1b 与 W2 的便携归档、在线空间只读离线缓存和调研 Turnstile 防刷已落地，离线 SQLite、本地 `wrangler dev` Worker、双通道 MCP 与宿主 / 前端全链路已本地实测；因 Coda Web 暂时停止开发，托管 Worker `coda-workspace`（`work.codabot.app`）已停止并删除（底层 `coda-workspace-db` D1 与 `coda-workspace-assets` R2 数据保留未清理），`services/workspace` 继续作为桌面端一键部署与用户自建模板保留；**连接真实 Cloudflare 账号的一键部署待实测验收**；W2 的运维词条过期巡检联动 `routine` 提醒未落地（界面只对超过 30 天未核验的词条标黄）；W3 待按需立项。协作空间工具包（35 个工具）见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)，实机验收待做。
+> W1a、W1b 和 W2 的便携归档、只读离线缓存与调研防刷已接入。离线 SQLite、本地 Worker 与双通道 MCP 已在本地走查。真实账号一键部署和[协作工具包](./workWorkspaceToolkitDesign.md)待实机验收。运维词条超过 30 天未核验时界面标黄，巡检提醒待实现。
 > 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主、C1–C4 契约、原生内置工具与插件规范服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，内置工具原生化与客户端构建链去 Bun 路线服从 [`docs/nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，产品系列公共规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节，三租户在线身份隔离红线服从[在线身份与模型网关](./rules/identity.md)，前端视觉与交互服从 [`docs/designSystem.md`](./designSystem.md)。本文档是 **Coda for Work 协作空间（Workspace）** 立项范围、路由重构、离线/自定义 Cloudflare Worker 双部署形态、Coda Bot 对话式安全部署引导、统一数据模型、MCP 体系与 W1–W3 分期路线的唯一设计文档。
 
 ---

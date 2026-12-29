@@ -21,11 +21,13 @@
 
 - **生产安全与观测基线**：线上常驻 Worker（`coda-site`、`coda-relay`、`coda-news`、`coda-telemetry`、`coda-feedback`）统一在 `wrangler.jsonc` 关闭 `workers_dev` 与 `preview_urls`（仅经自定义域名提供服务），开启 `observability`（Logs 与 Traces，全量采样），并显式设置 `limits.cpu_ms`（API / 官网 / 接力 `10000`，含 Cron 批处理的统计 / 资讯 / 反馈 `30000`）。
 - **Workers Builds（Monorepo）接入配置**：五个常驻 Worker 的构建配置要求跟踪公开仓 `ZASENJC/codabot` 的 `main` 分支，不自动部署 `dev`，统一关闭 Preview URLs。
-  - `services/relay`（`coda-relay`）：零外部依赖且无 D1 占位符；Root Directory `/services/relay`、Watch Paths `services/relay/**`、部署命令 `npx wrangler@4 deploy`。
-  - `apps/site`（`coda-site`）：依赖工作区包 `@coda/tokens`；Root Directory `/`、Watch Paths `apps/site/**` 与 `packages/tokens/**`、构建命令 `bun install --frozen-lockfile && bun run --cwd apps/site build`、部署命令 `bunx wrangler@4 deploy --cwd apps/site`。
-  - `services/telemetry`、`services/news`、`services/feedback` 各自以所在目录为构建根，分别监听 `services/telemetry/**`、`services/news/**` 和 `services/feedback/**`。公开仓的 `wrangler.jsonc` 保留全零 `database_id` 占位。构建容器在对应 Worker 目录用加密环境变量 `D1_DATABASE_ID` 替换占位，生成仅供本次构建使用的 `wrangler.deploy.jsonc`。迁移和部署显式使用同一份临时配置，仅在迁移成功后部署。
 
-    ```sh
-    wrangler d1 migrations apply DB --remote --config wrangler.deploy.jsonc &&
-      wrangler deploy --config wrangler.deploy.jsonc
-    ```
+| Worker | 构建根目录 | 监听路径 | 构建输入 |
+| --- | --- | --- | --- |
+| [接力中继](./relay/readme.md) | `services/relay` | `services/relay/**` | 独立的 Worker 源码与 Durable Object 绑定 |
+| [官网](../apps/site/readme.md) | 仓库根目录 | `apps/site/**`、`packages/tokens/**` | 根目录锁定安装依赖后执行 `bun run --cwd apps/site build` |
+| [匿名统计](./telemetry/readme.md) | `services/telemetry` | `services/telemetry/**` | D1 与统计迁移 |
+| [资讯](./news/readme.md) | `services/news` | `services/news/**` | D1、Workflows 与定时任务 |
+| [问题反馈](./feedback/readme.md) | `services/feedback` | `services/feedback/**` | D1 与反馈迁移 |
+
+统计、资讯和反馈的公开配置用全零 `database_id` 占位。构建环境从加密变量 `D1_DATABASE_ID` 生成临时 `wrangler.deploy.jsonc`。迁移和发布使用同一份配置，迁移成功后才能发布。维护权限见[生产服务边界](../AGENTS.md#生产部署)。用户自建空间使用[独立模板](./workspace/readme.md)。

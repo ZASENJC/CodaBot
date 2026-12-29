@@ -1,4 +1,6 @@
-# Coda Bot 官网
+# Coda Bot 官网（`@coda/site`）
+
+[应用目录](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 
 `https://codabot.app` 的官网。页面是静态资源（Bun 打包，没有运行时依赖），部署为 Cloudflare Worker：Worker 处理首页语言分流与下载相关的两个路径，其余请求直接由 Assets 返回。视觉依据是 [设计规范](../../docs/designSystem.md) §11.9。
 
@@ -7,11 +9,12 @@
 首页按首屏、产品、对话、画布、权限、下载、常见问题和交流群分为八屏。每屏至少填满固定导航下方的可视高度，交流群与页脚共用最后一屏。内容较长或展开说明时可在屏内继续阅读。触摸和键盘沿用浏览器原生滚动吸附，滚轮在分区边界按同向累计距离翻页。
 
 ```sh
-bun run dev        # 构建后用 wrangler 在 http://127.0.0.1:5191 预览，响应头与线上一致；R2 直接读线上桶（需要 wrangler 登录）
+bun run dev        # Wrangler 预览，R2 使用远程绑定，需先核对授权环境
 bun run build      # 输出到 dist/
-bun run deploy     # 构建并部署到 codabot.app
 bun run typecheck  # 需要先在仓库根目录 bun install
 ```
+
+构建根和监听路径见[服务目录](../../services/readme.md#边缘-cloudflare-worker-统一约定)。远程资源的访问遵循[生产服务边界](../../AGENTS.md#生产部署)。
 
 ## 结构
 

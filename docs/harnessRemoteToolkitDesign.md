@@ -28,9 +28,9 @@
 | `T-D9` | ACP 注入 | `AcpHub` 在 `session/new` / `session/load` 的 `mcpServers` 里注入一条 stdio 条目（Coda 自身可执行文件的 `--coda-mcp-stdio` 桥），凭会话授权令牌连回本机 `/mcp`；`mcpServers` 是 ACP 公开协议字段，不触碰合规红线 `C-1`～`C-6`；修订 `A-D9` 为 `A-D11` | §6 |
 | `T-D10` | 外部来源的污点 | 外部 Agent 的本机操作不归 Coda 审查：agy 会话读过远端内容后，其 `session/request_permission` 授权卡标出「本会话读过远端不可信内容」并去掉「总是允许」；对外 MCP 授权在签发页写明该剩余风险，由主人勾选确认后才能签发 | §7 |
 
-### 1.3 对现行规则的修订（已随 T2–T4 落到对应文档）
+### 1.3 远程工具的授权范围
 
-- `AGENTS.md`「工具化与 MCP」：`harnessRemote` 不再是「不经对外 MCP 暴露」的例外，改为「只经作用域授权令牌对外暴露，全局 MCP 令牌不可见」（T3）。
+- `harnessRemote` 仅向作用域授权的 MCP 会话开放。全局令牌不可见，具体操作边界见[远程工具组](./rules/harness.md#远程工具组-harnessremote)。
 - [`harnessRemoteDesign.md`](./harnessRemoteDesign.md) `H-D12` 与 §8.1、§9 第 5 项：「不进对外 `/mcp`」改为本文 `T-D7`；工具清单改指向本文 §2（T1 起）。
 - [`harnessAcpDesign.md`](./harnessAcpDesign.md) `A-D1`「不接入对外 `/mcp`」保持（`agy` 本身仍不对外暴露）；`A-D9`「首期不桥接」由 `A-D11`（经本文 `T-D9` 注入远程工具包）取代（T2）。
 

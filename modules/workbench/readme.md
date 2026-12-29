@@ -50,6 +50,12 @@
 | `src/audioTranscription.ts` | 节点与工作台工具共用的本机音频转写入口 |
 | `src/tiptapHost.ts` | 节点与文件扩展需要时加载的 Tiptap 宿主全局 |
 
+## 画布与文件面板
+
+[工作区顶栏](./src/workspace/index.vue)在工作台与文件面板间切换，按实际高度更新 `--workspaceHeaderHeight`。项目选择器和挂载容器在同一轮渲染中就绪，排查首屏菜单、上传入口与窄屏换行时先检查这里。[快速打开](./src/workspace/panels/document/components/quickOpen.vue)可按路径或节点名称查找。
+
+[节点脚手架](../../plugins/nodeScaffold/readme.md)通过 `useNode().ai.generate()` 调用宿主。流式响应与节点工具循环在 [workbenchAi.ts](../../apps/desktop/ui/src/lib/workbenchAi.ts)。画面编号用于定位节点，连线使用节点 ID 和端口。媒体任务按请求标识恢复，见[模块边界](../../docs/moduleBoundaries.md#本地与云端的适配方式)。
+
 ## 协作文档编辑
 
 每个空间和文档使用独立编辑器。保存期间可继续输入，回执只推进对应版本，后续修改仍需再次保存。恢复历史前请先保存草稿或退出编辑并确认放弃。合并提交期间合并区只读，再次冲突只刷新远端对照，另存副本使用当前合并稿。Markdown 源码和合并稿保存时清除旧富文本缓存。在线编辑的续期和解锁使用首次取得的锁时间，避免旧窗口释放新锁。

@@ -2,6 +2,8 @@
 
 ## 清单与标识
 
+[清单来源](./vite.config.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 | 字段 | 值 |
 | --- | --- |
 | `schemaVersion` / `apiVersion` | `1` / `1` |
@@ -38,9 +40,9 @@
 
 ## 运行环境与边界
 
-- `environments` 声明为 `["desktop", "web"]`（`"web"` 仅为清单兼容保留；线上 Web 已移除工作台，当前只在桌面加载）。
+- `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。
 - 生成结果保存至当前工作区 `assets/generated/<assetId>.<ext>`；局部重绘、宫格切分、打光、多角度与全景组件复用 `@coda/node-image` 的公开子路径导出。
-- 线上账号的模型网关当前只开放文本模型，模型列表为空时节点提示在「设置 → 模型供应商」添加离线自定义供应商（见 [媒体兼容层规范](../../../docs/mediaCompatibilityLayer.md)）。
+- 线上账号暂未开放图片生成。模型列表为空时，节点提示在「设置 → 模型供应商」添加离线自定义供应商（见 [媒体兼容层规范](../../../docs/mediaCompatibilityLayer.md)）。
 
 ## 构建与开发
 

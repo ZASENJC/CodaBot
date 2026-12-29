@@ -40,5 +40,6 @@
 
 ## 相关规范
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [仓库模块边界](../../AGENTS.md#模块边界)
 - [浏览器接力](../../docs/cloudRuntime.md)

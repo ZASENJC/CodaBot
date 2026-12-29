@@ -38,7 +38,7 @@
 
 ## 2. 术语
 
-- **IM 连接器**：把 IM 平台消息带进 Coda 后台回合的内置插件，现在只有 `qqOfficial`。核心用连接器 ID 区分来源，不写平台专属逻辑（`AGENTS.md`「周边能力隔离」）。
+- **IM 连接器**：把 IM 平台消息带进 Coda 后台回合的内置插件，现在只有 `qqOfficial`。核心用连接器 ID 区分来源，不写平台专属逻辑（[周边能力隔离](./rules/bot.md#周边能力隔离)）。
 - **权限连接器**：新增的内置插件 `permissionConnector`，统一保存、判定与管理所有 IM 平台上的授权、主人在各会话里的身份与待批请求。
 - **接收 Coda**：IM 连接器收到的消息交给哪个 Coda 处理，由 QQ 插件设置项 `inboundCoda` 指定。
 - **QQ 会话**：一个 QQ 群聊或一个 QQ 私聊（含频道与频道私信）。每个会话有自己的后台线程与会话记忆。
@@ -229,7 +229,7 @@
 - 权限连接器提供工具 `permissionConnector`（`action`：`list` / `propose` / `revoke`），只在 App 页面上主人的单聊回合可见（本机与同账号接力）。QQ 回合、例行任务、转达、群聊主持、Work、对外 MCP 都看不到，杜绝在后台回合里给自己授权。
 - `propose`：主人说「以后这条例行任务可以……」「以后 QQ 里可以用……」时，Coda 整理成授权，宿主用必须逐次确认的授权卡（`permissionCard.vue`）在对话里弹卡。新建例行任务时，Coda 可以顺手提议它需要放开的权限。审查登记为必须逐次确认：完全访问也弹，不走原话复核。
 - `revoke` 只会收窄权限，直接执行；`list` 只读。
-- 它是会话内控制原语，按 `AGENTS.md`「工具化与 MCP」的例外②登记，不经对外 MCP 暴露。
+- 它是会话内控制原语，按 [工具化与 MCP](./rules/tools.md#工具化与-mcp)的例外②登记，不经对外 MCP 暴露。
 - 实现：`propose` 的 `kind` 为 `connector`（某个 IM 平台上的整个工具）或 `routine`（本 Coda 的某条例行任务，须列出风险编码）；记忆卡授权只能在待批卡上批准。`propose` 不能给权限连接器自己授权。
 
 ## 7. QQ 会话记忆（IC4）
@@ -331,7 +331,7 @@
 
 ## 10. 相关规则与文档
 
-- `AGENTS.md`「Bot 本体」的权限审查与周边能力隔离（权限连接器是所有 IM 平台授权的统一插件）、「工具化与 MCP」例外②。
+- [Bot 权限审查](./rules/bot.md#权限审查)与[周边能力隔离](./rules/bot.md#周边能力隔离)约束 IM 授权。会话内授予见[工具规则的例外](./rules/tools.md#例外)。
 - [`docs/botMode.md`](./botMode.md)：QQ 收发、接收 Coda 与「权限」段落。
 - [`docs/tieredMemoryDesign.md`](./tieredMemoryDesign.md)：QQ 会话记忆在分层记忆里的位置。
 

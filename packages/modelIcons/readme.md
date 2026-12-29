@@ -27,5 +27,6 @@
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [AGENTS.md · 命名与代码风格](../../AGENTS.md#命名与代码风格)
 - [视频与音频固定通用端口及独立兼容层规范](../../docs/mediaCompatibilityLayer.md)

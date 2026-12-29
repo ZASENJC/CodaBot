@@ -56,7 +56,7 @@
 | `F-D9` | 并发与取消 | 沿用现有 `join_all` 与 `cancel.child_token()`；同批多个分叉各自复制同一快照，互不共享写入；父回合停止时全部分叉随之取消 |
 | `F-D10` | 入口开放 | 不设预览开关，也不进 `settings.json`：只有顶层主人 Work 回合（构造 `Delegation` 时的 `workTopLevel`）的 `subAgent` 参数 Schema 才出现 `context`；`executeTasks` 另行独立校验入口，非顶层回合带 `context` 一律拒绝，非主人回合、受限设备或子回合一律拒绝 `context:"fork"`，不只靠 Schema 隐藏。旧前端仍带已删除的 `TurnInput.subagentForkPreview` 字段时由 `TurnInput::parse` 白名单丢弃 |
 | `F-D11` | 复制过滤与引用改写 | 全部在宿主侧复制逻辑中完成，保证子会话逐行通过 `Session::push` 校验。**剔除**：`usage`（避免重复计费）；末次 `compaction` 之前的 `compaction` 行（其 `firstKeptEntryId` 可能指向区间之前，投影本就不选）；会话级行 `session_info`、`model_change`、`thinking_level_change`、`codaReasoning`（以子会话头部为准，避免「末条生效」覆盖子会话名称、模型与思考级别）；`codaSubAgent`（父会话已有子代理的状态，避免混入子会话的子 Agent 列表）；`codaRequestReceipt`（父会话请求收据，避免子会话请求去重错位）。**改写或剔除**：末次 `compaction.firstKeptEntryId` 改写为区间首个写入行的新 `id`；`context_edit` / `label` 的 `targetId` 在映射表中则改写，否则整行剔除；`branch_summary.fromId` 在映射表中则改写，否则改为 `"root"`；`codaUserMessage`、`codaAttachments`、`codaRelay`、`codaDirectTalk` 的 `data.messageId` 与 `codaStatusReply(Source)` 的 `data.sourceMessageId` 在映射表中则改写，否则整行剔除。被剔除的行要么不在模型投影内，要么只作用于区间之前的条目，子会话的模型可见内容与父会话一致 |
-| `F-D12` | 审查登记与暴露面 | `subAgent` 在 `reviewToolCall()` 登记为「消耗算力」（`reviewSubAgent()`）：每次询问与自动模式下需主人授权，完全访问模式放行，回合污点按 [`packages/bot`「回合污点审查」](../packages/bot/readme.md#回合污点审查) 处理（分叉子回合经 `InitialTurnGuard` 继承污点与远程联调来信标记）；授权卡写明 `context:"fork"` 会把当前对话上下文整段交给子代理。暴露面按 `AGENTS.md`「工具化与 MCP」例外②登记为会话内控制与编排原语，只在 Work 入口开放，不经对外 MCP 暴露 |
+| `F-D12` | 审查登记与暴露面 | `subAgent` 在 `reviewToolCall()` 登记为「消耗算力」（`reviewSubAgent()`）：每次询问与自动模式下需主人授权，完全访问模式放行，回合污点按 [`packages/bot`「回合污点审查」](../packages/bot/readme.md#回合污点审查) 处理（分叉子回合经 `InitialTurnGuard` 继承污点与远程联调来信标记）；授权卡写明 `context:"fork"` 会把当前对话上下文整段交给子代理。暴露面按 [会话内工具例外](./rules/tools.md#例外)登记为会话内控制与编排原语，只在 Work 入口开放，不经对外 MCP 暴露 |
 
 ---
 
@@ -109,7 +109,7 @@ sequenceDiagram
 - **体积**：快照不超过父会话当前模型可见内容；写入受会话文件 128 MiB 上限约束，超限时该任务返回 `error`，不截断。
 - **记忆**：分叉子回合 `memory` 工具的可见性与 Work 子回合一致（`profile.ownerMemory()`）。子回合沿用父 `Resources`，压缩时会对含复制内容的摘要做记忆提取，造成同一内容重复提取；分叉子回合因此不装配 `OutputHost.extraction`。
 - **会话目标**：分叉子回合不得创建会话目标（[`sessionGoalDesign.md`](./sessionGoalDesign.md) 的 `G-D11` 已把子代理排除在启用范围外）。
-- **对外 MCP**：`subAgent` 只对 Work 入口可见，不经 Coda 对话与对外 `/mcp` 暴露；分叉依赖父对话上下文，同样不暴露（`AGENTS.md`「工具化与 MCP」例外②）。
+- **对外 MCP**：`subAgent` 只对 Work 入口可见，不经 Coda 对话与对外 `/mcp` 暴露；分叉依赖父对话上下文，同样不暴露（[会话内工具例外](./rules/tools.md#例外)）。
 
 ---
 
@@ -138,6 +138,6 @@ sequenceDiagram
 | --- | --- | --- |
 | 1 | 分叉子回合内是否允许 `fresh` 委派 | 拒绝：分叉子代理只做手头子问题，日后有需求再放开（`F-D6`） |
 | 2 | `subAgent` 在 `reviewToolCall()` 的登记 | 登记为「消耗算力」，授权卡标明 `fork`（`F-D12`） |
-| 3 | 对外 MCP 暴露 | `subAgent` / `report` 归入 `AGENTS.md`「工具化与 MCP」例外②（`F-D12`） |
+| 3 | 对外 MCP 暴露 | `subAgent` / `report` 归入 [会话内工具例外](./rules/tools.md#例外)（`F-D12`） |
 | 4 | 在线网关缓存键语义 | 网关新增只作缓存用的请求头，`x-coda-session-id` 保持子会话；网关就绪前 F2 只做离线 Responses（`F-D7`） |
 | 5 | 入口开关 | 不设预览开关，入口默认开放（`F-D10`） |

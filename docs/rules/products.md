@@ -13,7 +13,7 @@
 
 - 新代码按[产品系列第 5 节](../productFamily.md#5-代码归属)确定归属。
 - Coda Bot 是产品主体，不可关闭或删除。
-- Harness、Work、Science 仅桌面，都可作为独立桌面 App 安装，也可作为模块装进 Coda Bot。News 在 N1 是 Coda Bot 的桌面内置模块，不进线上 Web、移动端与独立桌面 App。iOS 上的同名入口只访问电脑（见[设备支持](#设备支持)）。
+- Harness、Work、Science 仅桌面，都可作为独立桌面 App 安装，也可作为模块装进 Coda Bot。News 是 Coda Bot 的桌面内置模块，接力选机页、移动客户端和独立桌面 App 均不安装该模块。iOS 上的同名入口只访问电脑（见[设备支持](#设备支持)）。
 - 模块的装配、签名、关闭与删除见[模块包](./modules.md)。
 - 两种安装形态共用同一套外壳源码与 Rust 核心，按构建档组装，不为独立 App 另写宿主、账号、审查或更新实现。同机共存时工程占用须跨 App 生效。独立 App 的更新用同一把密钥，签名须绑定 App 身份，不能互相冒用。
 - Work 的画布协作先限定为单人跨设备。团队协作空间采用离线本地与自建 Cloudflare Worker（`services/workspace`）双形态。

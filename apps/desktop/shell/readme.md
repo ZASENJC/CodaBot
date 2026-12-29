@@ -67,6 +67,7 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 ## 相关文档
 
+- [桌面应用](../readme.md) · [包清单](./package.json) · [开发白皮书](../../../docs/developerWhitepaper.md)
 - [开发与构建指南](../../../docs/development.md)
 - [模块边界说明](../../../docs/moduleBoundaries.md)
 - [跨端接力与工程清单](../../../docs/crossDeviceHandoff.md)

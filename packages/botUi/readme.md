@@ -1,5 +1,7 @@
 # 对话展示（`@coda/bot-ui`）
 
+[共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 通过[公开子路径](./package.json)取用对话展示组件与纯函数。会话请求、工具授权、输入法、文件读写和附件地址的获取与释放由宿主处理。协议与决策分别见[契约](../contracts/readme.md)和 [Bot 策略](../bot/readme.md)。
 
 | 入口 | 运行边界 |

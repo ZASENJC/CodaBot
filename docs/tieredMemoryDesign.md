@@ -19,7 +19,7 @@
 
 ### 1.2 设计参考来源（按本仓规范原生重写）
 
-遵循 `AGENTS.md`「外部项目只作参考」原则，吸收以下开源架构思想并在 `crates/codaRuntime`（`rusqlite` + FTS5 + Float32 向量）内原生实现，**不引入外部向量数据库进程或非跨平台动态扩展**：
+遵循 [外部项目只作参考](./rules/products.md#外部项目只作参考)原则，吸收以下开源架构思想并在 `crates/codaRuntime`（`rusqlite` + FTS5 + Float32 向量）内原生实现，**不引入外部向量数据库进程或非跨平台动态扩展**：
 
 - **OpenViking（`volcengine/OpenViking`）**：借鉴其 **`L0 / L1 / L2` 渐进式披露分层**（L0 百字摘要供跨会话快速向量初筛、L1 结构化档案供规划决策、L2 原始对话按需精读），以及将日常轻量提取与周期性原位归并（`compile memory`）解耦的双阶段流水线。
 - **Magpie（`yetone/magpie` 记忆模块）**：借鉴其按认知性质划分记忆 `kind`（陈述性 `rule / preference / fact`、程序性 `procedure`、情景性 `episode`）、强制记录证据锚点 `why`（用户何时、如何表达），以及后台静默蒸馏合并（Dream / Distill Sweep）。
@@ -386,7 +386,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
 | `GET /api/bot/removePreview` | 删除 Coda 前预览待归并的 S 级核心记忆与会话沉淀技能 | 本机主人与同账号接力 |
 | `DELETE /api/bot/remove`（扩展参数） | 新增可选 `retainMemoryIds` 与 `retainSkills`，在单次删除事务内完成遗产归并与目录清理 | 本机主人与同账号接力 |
 
-- **对话与对外 MCP 工具对齐（`AGENTS.md`「工具化与 MCP」）**：
+- **对话与对外 MCP 工具对齐（[工具化与 MCP](./rules/tools.md#工具化与-mcp)）**：
   - 升级内置 `memory` 工具参数（保持向后兼容）：`add` 新增可选 `tier`（`"explicit" | "durable" | "ephemeral"`，缺省按规则归 `durable`）、`kind` 与 `why`；`search` 新增可选 `includeCrossSession`（默认 `true`）与 `includeEphemeral`（默认 `true`）。**M4 不改 `toolDescriptor.json`**：指引本就不要求主模型主动记录隐式琐事；若实测主模型仍频繁写入隐式琐事，再单独评估是否收紧。旁路不是工具，不经对外 MCP 暴露，也不新增工具登记。
   - 在 `packages/bot` 的 `reviewToolCall()` 中保持现有风险边界：`search` / `read` 为只读；写入与整理仅开放给有可写作用域的主人会话，受限配对设备与访客回合严禁读写主人记忆。
 

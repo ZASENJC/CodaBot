@@ -61,7 +61,7 @@
 
 ### 3.5 对外 MCP、插件桥与 Science 研讨会话
 
-- 新增与修改的动作经同一份注册对外暴露（`AGENTS.md`「一份实现，多处对接」）；`CONTROL_RECLAIMED`、`SENSITIVE_INPUT` 对 MCP 调用同样生效。
+- 新增与修改的动作经同一份注册对外暴露（[一份实现，多处对接](./rules/tools.md#一份实现多处对接)）；`CONTROL_RECLAIMED`、`SENSITIVE_INPUT` 对 MCP 调用同样生效。
 - Science 单聊（`/api/science/chat/stream`）由外部内核运行，经论文工具包的 `coda-browser` 使用同一 `browser` 工具（动作与任务参数复用内置工具，见[外部内核设计](./externalKernelDesign.md#62-工具)）。只在电脑上的主人回合进行中、原生浏览器桥已装配且内置 `browser` 未停用或卸载时能用；执行与 Coda 回合同走 `builtinTools::browser::callBrowser`（参数校验、`B-D3` 闸门、执行器与结果规范化只有一份），闸门主人卡走该会话的内联授权卡通道，没有通道即拒绝。每次结果经 `ApprovedCall::finish` 记账，`B-D1` 污点与 `B-D3` 指纹在该回合生效。浏览器归属为「论文工作区 + `science:<sessionId>`」，与 Coda 会话一样跨回合保留，动作执行中停止或页面断开即关闭该会话，不在回合结束时关闭；Science 页没有内嵌画面方块，经「设置 → 浏览器会话」（`B-D12`）查看、接管与关闭。手机、接力与配对设备发起的回合不开放。
 - MCP 每次调用新建 `TurnApproval`，调用之间没有污点与指纹，`B-D1`、`B-D3` 在 MCP 下不起作用：外部 Agent 自己持有上下文，这一侧只由 `reviewToolCall()` 的权限模式与 Bearer 鉴权约束，不写成已受护栏保护。`upload` 在 MCP 下没有提问通道，直接拒绝。
 - v2 插件经 `BrowserBridge` 调用浏览器时，结果记在插件工具名下，`B-D1` 按名登记覆盖不到。本立项不扩到插件，列为已知限制，与 §8 第 2 项一并由维护者决定。

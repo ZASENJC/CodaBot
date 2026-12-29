@@ -1,6 +1,6 @@
 # Coda Bot 多语言
 
-[返回项目首页](../../README.md) · [文档目录](../../docs/readme.md) · [开发与扩展指南](../../docs/development.md)
+[返回项目首页](../../README.md) · [开发白皮书](../../docs/developerWhitepaper.md) · [开发与扩展指南](../../docs/development.md)
 
 ## 多语言规则
 

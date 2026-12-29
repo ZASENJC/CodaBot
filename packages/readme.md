@@ -13,7 +13,7 @@
 | **跨节点共享** | [`nodeShared`](./nodeShared/readme.md)（节点与宿主复用的组件和组合式工具） |
 | **媒体、音频与模型兼容** | [`media`](./media/readme.md)（生成编排与轮询）、[`providers`](./providers/readme.md)（模型协议与视频/音频兼容层）、[`music`](./music/readme.md) · [`musicServer`](./musicServer/readme.md)、[`ffmpeg`](./ffmpeg/readme.md)、[`asr`](./asr/readme.md) |
 | **共享界面** | [`ui`](./ui/readme.md)（通用控件与浮层）、[`botUi`](./botUi/readme.md)（对话正文、引用、附件和进度展示） |
-| **界面资源、编辑器与多语言** | [`tokens`](./tokens/readme.md)（v3.0「辉光」设计语义 Token 单一真值包 `@coda/tokens`）、[`docEditors`](./docEditors/readme.md)（通用原生文档引擎共享前端包 `@coda/doc-editors`，仅桌面，线上 Web 严格不打包）、[`i18n`](./i18n/readme.md)（多语言字典与抽取）、[`modelIcons`](./modelIcons/readme.md)（模型厂商图标组件） |
+| **界面资源、编辑器与多语言** | [`tokens`](./tokens/readme.md)（v3.0「辉光」设计语义 Token 单一真值包 `@coda/tokens`）、[`docEditors`](./docEditors/readme.md)（通用原生文档引擎共享前端包 `@coda/doc-editors`，随桌面交付，接力选机页不打包）、[`i18n`](./i18n/readme.md)（多语言字典与抽取）、[`modelIcons`](./modelIcons/readme.md)（模型厂商图标组件） |
 
 ## 模块边界摘要
 

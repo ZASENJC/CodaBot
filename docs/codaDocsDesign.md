@@ -82,7 +82,7 @@ flowchart TB
   - `Workbench::Missing`（未下载或已删除 Work 模块）：不加载 Work 文件面板与编辑器子入口；宿主自带的只读 `viewer`（聊天附件、Agent 产物预览）与后端能力（`files.read`、`/api/ai/generate`、文档只读工具、Science / Harness 文档能力）照常可用。
   - `Workbench::Background`（已下载 Work 但关闭界面开关）：隐藏 `/work`、`/workbench`、`/workspace` 入口；后台文档读写、协作空间导出与 MCP 工具照常可用。
   - `Workbench::Enabled`：Work 文件面板、画布 `fileNode`、协作空间附件预览与导入导出、全仓内联预览与编辑完整开放。
-- **与线上 Web（`services/relayBrowser` / 接力选机页）隔离**：沿用 `AGENTS.md` M7 红线，线上 Web 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
+- **接力选机页**。按[模块装配边界](./rules/modules.md#打包与下载)，`services/relayBrowser/ui` 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
 
 ### 2.2 Cargo feature 与构建档
 
@@ -225,7 +225,7 @@ Bot 分区宽度达到 1440 像素时可在抽屉与并排阅读间切换，普�
 
 ## 6. Agent 原生文档工具组
 
-遵循 `AGENTS.md`「工具化与 MCP」与 `docs/developerWhitepaper.md` §3.2：一份原生 Rust 实现同时供给 Coda Bot、Work、Harness、ACP 注入与对外 MCP。
+遵循 [工具化与 MCP](./rules/tools.md#工具化与-mcp)与 `docs/developerWhitepaper.md` §3.2：一份原生 Rust 实现同时供给 Coda Bot、Work、Harness、ACP 注入与对外 MCP。
 
 1. **只读读取并入现有工具（D0a）**：
    - `files.read` 遇到文档格式时经 `codaDocs::extract` 转为带结构标记（页码 / Sheet 名 / 幻灯片编号）的 Markdown 并支持 `offset` / `limit` 分页；附件提示词与 `catalog.json` 的工具说明改为实际行为；

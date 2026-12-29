@@ -22,7 +22,7 @@ plugins/nodes/imageNode/
   package.json、vite.config.ts、tsconfig.json
   src/index.vue            当前节点唯一入口（src/components/ 等子模块正常 import）
 build/nodes/imageNode.umd.js   单个节点的元数据、组件、依赖和样式
-data/nodes/imageNode.umd.js    开发时同步，供桌面 Rust 宿主加载
+data/nodes/imageNode.umd.js    脚手架的开发同步副本
 ```
 
 运行时能力一律从 `@coda/nodes-scaffold/runtime` 导入；根入口只供 Vite 配置使用，不要在浏览器组件中引用。脚手架只放通用节点能力；插件专属组件、提示词、预设与业务逻辑放在所属插件，跨插件共享的放 `packages/nodeShared`。
@@ -204,7 +204,7 @@ bun run --cwd plugins/nodes/imageNode dev        # 只监听一个节点（build
 bun run build:nodes                               # 清空 build/nodes 后构建全部节点，不动 data/nodes
 ```
 
-默认构建只输出 `build/nodes`；`NODE_ENV=dev`、`--watch` 或 `--mode development` 时另以“临时文件 + 替换”同步到 `data/nodes`。单包构建不清空公共产物目录。修改源码后刷新宿主页面。
+默认构建只输出 `build/nodes`；`NODE_ENV=dev`、`--watch` 或 `--mode development` 时另以“临时文件 + 替换”同步到 `data/nodes`。单包构建不清空公共产物目录。桌面开发窗口从 `build/nodes/` 同步到自己的数据根，目录选择见[资源装配](../readme.md#源码构建产物与数据目录)。
 
 桌面 Rust 宿主（`crates/codaRuntime/src/routes/plugins/nodes.rs`）提供 `/api/nodes/get` 列表与 `/api/nodes/files?name=<节点名>` 脚本，Work 画布加载 `window.codaNodes[节点名]` 注册到 VueFlow。设置页可启用、禁用（`<节点名>.disabled` 标记，后端停止提供脚本）与卸载（只删 `data/nodes` 中的 UMD 与状态并写 `<节点名>.removed`）；当前工作台已有实例保留，刷新后只加载已启用包。启动时 `syncBundledNodes`（`crates/codaRuntime/src/plugins/installer.rs`）按 `data/nodes/bundled.json` 的哈希同步内置节点，已卸载的不会因重启或升级恢复。节点菜单默认把音频、图片、视频生成节点连续排列，用户自定义顺序保留。
 
@@ -250,6 +250,8 @@ export default createNodeConfig({
   configRules: [],           // 可选，见“节点插件配置”
 }, import.meta.url);
 ```
+
+节点名从 `createNodeConfig` 的 `name` 取得，用于 `<name>.umd.js` 文件名和 `window.codaNodes[名称]` 导出。列表里的 `name` 由[宿主](../../crates/codaRuntime/src/routes/plugins/nodes.rs)从文件名取得，首行的 `displayName` 用于界面显示。[解析器](../../crates/codaRuntime/src/plugins/metadata.rs)只接受 `configRules` 作为节点专属字段。
 
 构建经 `@coda/contracts/pluginManifest` 的 `createPluginManifest` 与 `pluginHeader("node", …)` 把清单写入 UMD 首行 `/*! codaNode:<JSON> */`（`schemaVersion: 1`、`type: "node"`、`apiVersion: 1`、`displayName`、`description`、`version`、`author`、`repository`、`license`、`readme`、`environments`、`configRules`）。`version`（严格 SemVer）与 `license` 取自子包 `package.json`，`readme` 取自同目录 `readme.md`，构建监听两者变化。宿主只解析首行、不执行节点代码，不兼容无头部或旧格式（旧 `github` 字段已移除）；文件头错误（`400`）与版本保护（`409`）见白皮书第 4.3–4.4 节，自定义菜单默认顺序、设置页图标或匿名统计见[第 6.2 节](../../docs/developerWhitepaper.md#62-新增内置节点扩展团队与技能登记表)。
 

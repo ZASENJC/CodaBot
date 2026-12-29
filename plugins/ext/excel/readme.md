@@ -2,8 +2,11 @@
 
 ## 清单与标识
 
+[清单来源](./src/metadata.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 - 扩展 ID：`ext-excel`
 - 工作区包名：`@coda/ext-excel`
+- 版本和许可见 [package.json](./package.json)
 - 资源类型：`file`
 - 关联后缀：`xlsx`、`xlsm`、`xltx`、`xlsb`、`xls`、`ods`、`csv`、`tsv`
 - 构建产物：`build/ext/ext-excel.umd.js`
@@ -23,7 +26,7 @@
 
 ## 运行环境与边界
 
-- `environments: ["desktop"]`（仅桌面端运行，不打包进线上 Web）。
+- `environments: ["desktop"]`，由桌面工作台加载。
 - 撤销/重做统一走 Rust 会话操作日志，CSV 导出默认启用防公式注入转义。
 
 ## 构建与开发

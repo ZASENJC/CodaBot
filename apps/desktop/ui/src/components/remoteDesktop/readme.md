@@ -1,6 +1,6 @@
 # `components/remoteDesktop` 远程桌面前端模块
 
-本目录承载宿主机桌面远程控制的**查看端查看器**与**宿主机本机确认/控制/状态提示界面**（当前已在 `dev` 分支合入 RD1b、RD1c-1 虚拟指针、RD1c 键鼠控制与无人值守 PIN、RD2a 自建 TURN 中转前端代码实现及审查修复；虚拟指针已通过 Windows DXGI 单屏实机联调，RD1c 与 RD2a 及高 DPI/多屏/GDI 回退/新旧版本互通待 Windows 实机与跨网验收），设计规范、阶段状态与后续分期见 [`docs/remoteDesktopDesign.md`](../../../../../../docs/remoteDesktopDesign.md)，视觉原语与语义 token 遵循 [`docs/designSystem.md`](../../../../../../docs/designSystem.md)。
+桌面端在此实现查看器、宿主机授权、控制状态与连接统计。平台能力、媒体协商和验收边界分别见[远控设计](../../../../../../docs/remoteDesktopDesign.md)与[媒体和显示器](../../../../../../docs/remoteDesktopMediaDesign.md)。
 
 ## 文件清单与职责
 
@@ -29,8 +29,3 @@
 - **macOS 本机授权**：设备互联面板经 `openRemoteDesktopPrivacy()` 打开对应系统设置，回到应用时仅刷新权限相关字段。
 - **跨平台查看**：按宿主机的 `capabilities.platform` 显示快捷键。缺少输入权限时仅申请查看，旧版 Windows 宿主机继续使用原流程。详见[设计 §8](../../../../../../docs/remoteDesktopDesign.md)。
 - **关联入口**：接力选机见[浏览器入口](../../../../../../services/relayBrowser/ui/src/app.vue)。[设备互联 → 远程控制](../settings/panels/deviceLink.vue)显示本机开关和系统权限，按用途展开访问密码与信任、自建服务器、网络设置和会话审计记录。TURN 可用连接串或手动填写，两种方式都可测试。
-
-## 后续分期
-
-- **RD2c**：官方有限中转节点（`services/relay` `POST /__relay/turn`），待设计 §11 B10 额度拍板后推进。
-- **RD4**：快捷键面板与宏、修饰键映射、移动端触控板与额外按键行、剪贴板与文件传输面板。

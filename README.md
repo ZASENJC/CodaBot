@@ -248,6 +248,8 @@ bun run --cwd plugins/textStats build      # 生成 build/toolsV2/textStats.tool
 
 桌面和 iOS 各自在本机运行一个 Rust 宿主。iPhone 和 iPad 可以独立聊天，也可以通过接力操作电脑上的会话和模块。工程文件留在电脑上。
 
+浏览器先打开[接力选机页](./services/relayBrowser/readme.md)，选定电脑后再加载这台电脑提供的桌面界面。[独立 Web](./apps/web/readme.md) 和 [Android](./apps/android/readme.md) 目前只预留目录。
+
 ```mermaid
 flowchart TB
   subgraph phone["iPhone 与 iPad"]
@@ -257,20 +259,23 @@ flowchart TB
   subgraph desktop["Windows、macOS 与 Linux"]
     vue["Vue · apps/desktop/ui"] --> shell["Tauri 2 · apps/desktop/shell"]
     shell --> host["codaRuntime · 桌面宿主"]
-    host --> modules["Work · Harness · Science · News"]
+    vue --> pages["modules · Work / Harness / Science / News 界面"]
+    host --> modules["crates · 各产品原生业务"]
     host --> external["codaLocalKernel · 外部内核"]
   end
   local -->|本机对话| kernel["codaKernel · 内置 codacli"]
   host -->|内置回合| kernel
+  portal["浏览器登录与选机 · services/relayBrowser"] -->|选择电脑| bridge["中继 · services/relay"]
+  bridge -->|转发到所选电脑| host
   local -->|电脑会话与模块| relay["设备接力"]
   relay --> host
   modules -->|Harness 远程终端| remote["SSH 远程主机"]
   kernel --> models["模型网关或自定义供应商"]
 ```
 
-两端复用 `codaCore` 管理数据目录、钥匙串和文件锁。各模块的依赖、插件沙箱和接力请求路径见[项目地图](./docs/projectMap.md#全景)和[架构白皮书](./docs/developerWhitepaper.md#22-模块划分与单向依赖边界)。
+两端复用 `codaCore` 管理数据目录、钥匙串和文件锁。代码归属见[目录与平台共享](./docs/platformLayoutDesign.md#2-目录与交付对象)，请求路径见[项目地图](./docs/projectMap.md#全景)，依赖方向和插件边界见[开发白皮书](./docs/developerWhitepaper.md)。
 
-模型想动手时，先过一道把关，再真正执行。内置内核和外部内核走的路不同：
+内置内核、外部内核自带工具和宿主注入的工具包各有授权流程。
 
 <p align="center">
   <picture>
@@ -300,14 +305,15 @@ bun run dev           # 打开桌面窗口，改前端会即时刷新
 | `cargo check --workspace --locked` | 检查全部 Rust 模块。macOS、Windows 上加 `--exclude coda-harness-agent` |
 | `cargo clippy --workspace --locked` | Rust 静态检查，其他平台同上 |
 
-打包桌面应用用 `bun run build`，要先设好账号服务地址，见[开发与扩展指南](./docs/development.md)的「桌面构建准备」。
+桌面打包使用 `bun run build`。先按[桌面构建准备](./docs/development.md#桌面构建准备)配置原生依赖和服务地址。
 
 ### 代码在哪里
 
 | 要改什么 | 去哪里 |
 | --- | --- |
 | 桌面界面 | [`apps/desktop/ui`](./apps/desktop/ui/readme.md) |
-| 浏览器接力选机页 | [`services/relayBrowser/ui`](./services/relayBrowser/readme.md) |
+| 浏览器登录与选机 | [`services/relayBrowser`](./services/relayBrowser/readme.md) |
+| 通用控件与对话展示 | [`packages/ui`](./packages/ui/readme.md) · [`packages/botUi`](./packages/botUi/readme.md) |
 | 四个模块的界面 | [`workbench`](./modules/workbench/readme.md)（Work）· [`harness`](./modules/harness/readme.md) · [`science`](./modules/science/readme.md) · [`news`](./modules/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
 | 工作区命令与本地更新服务 | [`scripts`](./scripts/readme.md) |
@@ -318,6 +324,7 @@ bun run dev           # 打开桌面窗口，改前端会即时刷新
 | 其他 Rust 模块和依赖关系 | [`crates`](./crates/readme.md) |
 | 前后端接口类型、设计变量 | [`packages/contracts`](./packages/contracts/readme.md) · [`packages/tokens`](./packages/tokens/readme.md) |
 | 接力、协作空间、资讯、反馈和统计服务 | [`services`](./services/readme.md) |
+| 官网与自建中转 | [`apps/site`](./apps/site/readme.md) · [`deploy`](./deploy/readme.md) |
 
 ### 提交之前
 

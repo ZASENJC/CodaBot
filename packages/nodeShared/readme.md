@@ -41,6 +41,7 @@ bun --cwd packages/nodeShared run typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [AGENTS.md · 模块边界](../../AGENTS.md#模块边界)
 - [双端模块边界 · 当前共享边界](../../docs/moduleBoundaries.md#当前共享边界)
 - [节点脚手架说明](../../plugins/nodeScaffold/readme.md)

@@ -1,20 +1,20 @@
 # 工程目录与平台共享
 
-> **第五阶段已接入，真实设备接力、在线模块安装和跨平台发布待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，目录分工见第 2 节。
+> 五阶段目录迁移已在立项分支接入。真实设备接力、在线模块安装、Linux 逐包构建与跨平台更新待验收。维护范围见[设备支持](./rules/products.md#设备支持)。
 
 ## 1. 先确定交付对象
 
-Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享一个原生 iOS 工程。本规划以独立 Web 产品移除后的工程为基线，Web 和 Android 保留目录与设计约定。官网、浏览器接力与客户端分别有自己的交付目标。
+Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS 工程。独立 Web 和 Android 处于预留期。官网、接力选机页和桌面界面分别构建。
 
 一次浏览器接力涉及两个页面来源。登录、入口设置和选机由接力服务提供。进入电脑后，中继从所选电脑转发页面及请求，工程与工具由电脑管理。此时浏览器显示的是随桌面交付的界面。修选机列表看[接力选机页](../services/relayBrowser/ui/src/app.vue)，修进入电脑后的窗口行为看[平台判断](../apps/desktop/ui/src/lib/platform.ts)和[中继分发](../services/relay/src/index.ts)。
 
 [桌面入口](../apps/desktop/ui/src/main.ts)和[选机入口](../services/relayBrowser/ui/src/main.ts)各有独立构建配置。桌面窗口按连接场景装配接力身份，选机页管理登录、设置与设备状态。构建命令及兼容入口见[开发指南](./development.md)。
 
-## 2. 目标目录
+## 2. 目录与交付对象
 
 源码按运行平台和交付单元组织。预留平台只有目录说明，共享包在具体调用方迁入时建立。
 
-| 目标位置 | 代码归属 |
+| 位置 | 代码归属 |
 | --- | --- |
 | `apps/desktop/shell` | Tauri 组合入口、原生窗口、菜单、系统集成和桌面专用打包。Windows、macOS、Linux 差异由各自适配文件处理 |
 | `apps/desktop/ui` | 桌面 Vue 界面。包括主窗、独立模块窗、设备屏幕以及电脑经接力提供的界面 |
@@ -24,12 +24,12 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 | [登录服务](../services/relayBrowser/readme.md)、[接力中继](../services/relay/readme.md) | 前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
 | [资讯、协作空间、反馈与统计服务](../services/readme.md) | 独立 Worker，协作空间保留用户自建和本机打包用途 |
 | [Work、Harness、Science 和 News](../modules/readme.md) | 四个桌面产品前端包，沿用各自包名、公开入口、版本和装配方式 |
-| `packages/` | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
-| `crates/` | Rust 运行时、授权、存储、内核、产品引擎和内置工具 |
+| [`packages/`](../packages/readme.md) | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
+| [`crates/`](../crates/readme.md) | Rust 运行时、授权、存储、内核、产品引擎和内置工具 |
 | [`plugins/`](../plugins/readme.md) | 节点、扩展、团队、技能、插件脚手架和独立 MCP 配置。跨节点共享组件归 [nodeShared](../packages/nodeShared/readme.md) |
-| [`scripts/`](../scripts/readme.md)、`deploy/` | 查询、版本管理、插件工作区调度和本地更新服务归 `scripts/`。平台构建与签名随桌面外壳维护，用户自部署模板归 `deploy/` |
+| [`scripts/`](../scripts/readme.md)、[`deploy/`](../deploy/readme.md) | 查询、版本管理、插件工作区调度和本地更新服务归 `scripts/`。平台构建与签名随桌面外壳维护，用户自部署模板归 `deploy/` |
 
-以 News 为例，文章页面归 `modules/news`，桌面抽屉归 `apps/desktop/ui`，iOS 接力页归 `apps/ios`，离线索引归 `crates/codaNews`，云端聚合归 `services/news`。新增入口时沿用同一条查询路径。[模块边界](./moduleBoundaries.md) · [原生 iOS](../apps/ios/readme.md)
+以 News 为例，文章页面归 `modules/news`，抽屉挂载与窗口交互归 `apps/desktop/ui`，iOS 接力页归 `apps/ios`，离线索引归 `crates/codaNews`，云端聚合归 `services/news`。新增入口时沿用同一条查询路径。[模块边界](./moduleBoundaries.md) · [原生 iOS](../apps/ios/readme.md)
 
 ## 3. 共享到哪一层
 
@@ -55,22 +55,22 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 
 例如发送一条带照片的消息，系统选图与预览属于原生界面，目标设备、会话、传输、取消与回执归移动宿主。界面切后台或关闭时，平台将生命周期变化传给宿主，恢复后按原会话取得状态。[移动端设计](./iosNativeDesign.md) · [跨端交接](./crossDeviceHandoff.md#4-跨端接力)
 
-### 3.3 桌面内部按功能归组
+### 3.3 桌面界面与模块装配
 
-```text
-apps/desktop/ui/src/
-├── app/           启动、根布局与路由
-├── bot/           桌面 Bot 页面、会话导航和工作区交互
-├── features/      设置、内核、设备、远程桌面与更新
-├── moduleHosts/   各产品包的装配、加载状态与宿主注入
-├── host/          平台判断、窗口、接力、协议与文件接口
-├── components/    仅桌面多个功能共用的组件
-└── stores/        窗口内跨功能共享的界面状态
-```
+从 [main.ts](../apps/desktop/ui/src/main.ts) 进入 [App.vue](../apps/desktop/ui/src/App.vue)。[路由表](../apps/desktop/ui/src/router/index.ts)负责页面入口，[components](../apps/desktop/ui/src/components/) 存放桌面组件，[stores](../apps/desktop/ui/src/stores/) 维护界面状态，平台和模块适配在 [lib](../apps/desktop/ui/src/lib/)。
 
-让页面、局部状态与交互逻辑就近维护。例如 `moduleHosts/harness/` 归拢加载入口、状态、源码版、安装版与禁用版选择，产品页面归 `modules/harness`。模块包经宿主公开接口取得控件与能力，跨模块操作由宿主转接。分屏和多窗口沿用各自实例的导航状态。[模块规则](./rules/modules.md) · [分屏设计](./moduleSplitDesign.md)
+以 Harness 为例，按问题查下面几个位置。
 
-## 4. 拆分时保护启动与运行性能
+| 现象 | 先查 |
+| --- | --- |
+| 找不到一级入口 | [模块登记](../packages/contracts/src/productModules.ts)、[宿主状态](../apps/desktop/ui/src/lib/harnessState.ts)和[导航栏](../apps/desktop/ui/src/components/bot/modeSwitch.vue) |
+| 开发版能打开，安装版加载失败 | [构建档映射](../apps/desktop/ui/vite.config.ts)选择[源码](../apps/desktop/ui/src/lib/harnessSource.ts)、[安装包](../apps/desktop/ui/src/lib/harnessInstalled.ts)或[禁用入口](../apps/desktop/ui/src/lib/harnessUnavailable.ts)。安装包加载共用 [moduleBundleInstalled.ts](../apps/desktop/ui/src/lib/moduleBundleInstalled.ts) |
+| 页面能打开，宿主能力不可用 | 对照[装配入口](../apps/desktop/ui/src/lib/harness.ts)与[模块接口](../modules/harness/src/host.ts)，再查 [Harness 前端包](../modules/harness/readme.md) |
+| 分屏或独立窗口切换异常 | [分区布局](../apps/desktop/ui/src/lib/moduleLayout.ts)、[窗口交接](../apps/desktop/ui/src/lib/windowHandoff.ts)和[分屏设计](./moduleSplitDesign.md) |
+
+宿主按[模块规则](./rules/modules.md)转接跨模块操作。模块通过注入取得控件和能力。
+
+## 4. 启动与运行性能
 
 | 观察点 | 实施方式 | 对照方式 |
 | --- | --- | --- |
@@ -79,14 +79,16 @@ apps/desktop/ui/src/
 | 长对话与移动接力 | 复用列表可见区渲染、分块读取、取消和有限缓冲。页面退出时释放该页面持有的订阅 | 对照长对话首屏、滚动、流式首帧和多次切换后的内存，核对后台恢复与取消 |
 | 平台裁剪 | 沿用 Cargo 特性、Vite 构建档和签名模块包。预留目录在构建链之外 | 逐档比较依赖、安装体积、实际加载的模块和可用能力 |
 
-性能结论来自迁移前后的同场景测量。各端分别记录中位数与尾部耗时、样本数及环境，区分 Rust 宿主就绪和完整界面可操作。发现回退先追踪新增导入、重复初始化和未释放订阅。[既有测量范围](./codaDecouplingPlan.md#累计性能实测)
+目录调整的性能影响待同场景测量。各端分别记录中位数与尾部耗时、样本数及环境，区分 Rust 宿主就绪和完整界面可操作。发现回退先追踪新增导入、重复初始化和未释放订阅。[既有测量范围](./codaDecouplingPlan.md#累计性能实测)
 
 ## 5. 分期与验收
 
-1. **平台占位与入口核对。** 登记维护平台和两处预留目录，核对独立 Web 产品、浏览器接力、官网、桌面 WebView 四类引用。迁移前记录性能基线。
-2. **接力与桌面入口。** 选机页由 `services/relayBrowser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
-3. **共享组件与移动适配。** 桌面、接力页与节点已接入通用包。桌面通过原宿主接口向各模块提供控件与对话组件。移动端沿 iOS 现有接口接入共用分块传输。模拟器已核对启动与前后台切换，真机接力、输入法、读屏与长会话性能待验。
-4. **独立服务与产品模块。** 独立服务集中在 [services](../services/readme.md)，四个桌面产品前端包集中在 [modules](../modules/readme.md)。[包目录查询](../scripts/workspace/featureMap.ts)与工作区按新目录定位。[Rust 构建脚本](../crates/codaWork/build.rs)从协作空间源码嵌入 Worker。桌面沿用[开发、按需安装、News 内置与独立 App 构建档](./rules/modules.md#打包与下载)。交付前核对外部构建根目录和监听路径，实机验收签名包下载、安装与加载。
-5. **插件与工具。** [插件](../plugins/readme.md)按类型构建，跨节点库留在共享包。开发态从源码同步技能，节点、文件扩展和团队由宿主按构建档装配。[工作区脚本](../scripts/workspace/readme.md)共用包发现逻辑。[本地更新服务](../scripts/updateServer/readme.md)与发布器共用数据目录。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。
+| 已接入范围 | 需要核对的交付场景 |
+| --- | --- |
+| 平台应用与预留目录 | [设备支持](./rules/products.md#设备支持)列出的交付目标与实际构建档一致。独立 Web 与 Android 仅有目录说明 |
+| 桌面界面与接力选机页 | 从登录、选机到进入电脑、续签和断开。检查 Linux 系统浏览器回退与桌面工程租约 |
+| 共享组件与移动宿主 | 在 iOS 真机核对前后台切换、输入法、读屏、分块传输取消和长会话性能 |
+| 独立服务与四个产品包 | 核对外部构建根与监听路径、[协作空间内嵌资源](../crates/codaWork/build.rs)、[签名包下载和加载](./rules/modules.md#打包与下载)以及独立应用裁剪 |
+| 插件与工程工具 | 核对 Linux 逐包执行、插件安装冲突、首次同步和升级保留行为，检查[本地更新服务的旧目录兼容](../scripts/updateServer/readme.md#本地数据目录)及完整签名更新 |
 
-每批同步调用方、目录说明与地图，以可独立回退的提交承载入口及其路径变更。回退同时还原该批构建配置、调用方和资源定位。安装标识、用户数据目录、工程清单与已有会话沿用原有约定。
+各批改动同步调用方、目录说明和地图，按可独立回退的提交组织。回退同时还原构建配置、调用方和资源定位，沿用已有安装标识、数据目录、工程清单和会话。平台与打包脚本按[交付细则](./rules/release.md#依赖与平台适配)验证。

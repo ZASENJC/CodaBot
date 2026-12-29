@@ -48,6 +48,7 @@ bun run --cwd packages/bot typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [Bot 本体与能力隔离](../../docs/rules/bot.md)
 - [Coda 本体与模块入口（`docs/botMode.md`）](../../docs/botMode.md)
 

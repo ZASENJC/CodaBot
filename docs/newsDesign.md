@@ -2,7 +2,7 @@
 
 > 原生 iOS 只通过[电脑接力](./iosNativeDesign.md)阅读和操作资讯，不在手机安装资讯模块或启用聚合引擎。
 
-> 状态（2026-12-11）：N0 定稿（`N-D1`～`N-D12`），N1 桌面内置模块 MVP（N1a–N1d）已随 `v0.2.1` 合入 `dev`，云端 `coda-news` Worker（`news.codabot.app`）已部署并迁至 APAC D1（开启全局 Read Replication 与 Cloudflare Workflows `NewsIngestWorkflow`）；双平台桌面 GUI 点测待做，N2 的折叠工具组已接入本地开发分支，签名包按需下载与 `routine` 早晚报仍待实现。
+> 桌面内置资讯模块和[资讯聚合 Worker](../services/news/readme.md)已接入。资讯工具已登记，签名包下载与定时推送待实现。真实信源与多平台界面待验收。
 > 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，客户端单 Rust 宿主、C1–C4 契约与插件规范服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，产品系列公共规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节，前端视觉语义 Token 服从 [`docs/designSystem.md`](./designSystem.md)。本文档是 **Coda News**（产品 ID `news`）立项范围、混合聚合架构、双形态界面、Harness 间隙联动与分期路线的唯一设计文档。
 
 ---
@@ -182,8 +182,8 @@ flowchart TB
 | --- | --- | --- |
 | **N0** | 立项定稿：本文档与文档索引同步（`docs/docMap.md`、`docs/readme.md`、`docs/productFamily.md`） | 决策 `N-D1`～`N-D12` 固化并独立提交 |
 | **N1a** | 契约（`@coda/contracts/news`、`productModules`、`settingsSave`、`frontendApi.json`）+ `crates/codaNews` + `/api/news/*` 原生路由与 `agentPulse` | 已合入（`v0.2.1`） |
-| **N1b** | 云端轻量聚合服务 `services/news`（CF Worker + APAC D1 Read Replication + Workflows + Cron + 首批公开源 + 合规 X 入库 + AI 预加工与早晚报编排） | 已合入（`v0.2.1`）并已部署上线 `news.codabot.app`，部署与运维见 [`services/news/readme.md`](../services/news/readme.md) |
-| **N1c** | `@coda/news` 前端双形态（`/news` 三栏刊物台 + 全局抽屉 + 早晚报/快讯/双语阅读器/三口吻锐评/信源管理）与桌面宿主接线 | 已合入（`v0.2.1`），接力选机页不打包 `@coda/news` |
+| **N1b** | [聚合 Worker](../services/news/readme.md)使用 D1、Workflows 与定时任务编排快讯和早晚报 | 代码已接入，实际内容与更新频率见[信源验收](./newsOfficialFeedDesign.md#5-分期与验收) |
+| **N1c** | `@coda/news` 前端双形态（`/news` 单栏全屏刊物台 + 全局抽屉 + 早晚报/快讯/双语阅读器/三口吻锐评/信源管理）与桌面宿主接线 | 已合入（`v0.2.1`），接力选机页不打包 `@coda/news` |
 | **N1d** | Harness 间隙联动（脉搏条、`askCoda`、`sendToHarness`、`remember`）、安全边界核验与文档同步 | 已合入（`v0.2.1`），本地 Worker 与桌面开发态 `/api/news/*` 端到端已联调；双平台 GUI 点测待做 |
-| **N2** | Ed25519 按需下载签名包（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页三态下载删除、`@coda/bot` `"news"` 折叠工具组与 `routine` 每日早晚报 | 模块可按需下载/关闭/删除，Coda Bot 与对外 MCP 可安全调用 `"news"` 工具 |
+| **N2** | 可下载签名包、设置页安装管理、资讯工具与定时早晚报 | [资讯工具](../packages/bot/src/index.ts)已登记。签名包下载、删除和定时推送待实现 |
 | **N3** | 跨设备同步、更多频道扩展与独立 App 必要性评估 | 待 N2 稳定后单独立项评估 |

@@ -106,7 +106,7 @@ bun install
 | `bun run typecheck` | 完成对应环境准备后，检查各工作区类型；适合共享接口或跨包改动。 |
 | `bun run --cwd apps/desktop/ui build` | 验证桌面界面构建，输出到 `build/web/`。 |
 | `bun run build`、`bun run build:desktop` | 组装当前平台的 Tauri 应用，macOS 同时生成 DMG。 |
-| `bun run package`、`bun run package:desktop` | 通过 `scripts/release.ts --packageOnly` 生成当前平台安装包。 |
+| `bun run package`、`bun run package:desktop` | 通过 [桌面发布脚本](./apps/desktop/shell/scripts/release.ts)的 `--packageOnly` 生成当前平台安装包。 |
 
 仅改文档时，检查内容、命令、链接和 Markdown 展示即可。代码改动按受影响范围进行类型检查、构建或实际操作验证，不要求每次都执行全部命令。
 

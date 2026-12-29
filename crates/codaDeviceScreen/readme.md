@@ -1,5 +1,7 @@
 # codaDeviceScreen
 
+[Rust 核心](../readme.md) · [Cargo 清单](./Cargo.toml) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 设备屏幕的工作进程 crate（Cargo 包名 `coda-device-screen`）。配合 UU 远程，为控制设备建立合身的虚拟屏并铺满窗口。设计、分期与验收标准见 [docs/deviceScreenDesign.md](../../docs/deviceScreenDesign.md)。
 
 `protocol` 在所有平台编译，供宿主复用；其余模块只在 `supported` 为真的平台编译。

@@ -54,7 +54,7 @@
 
 ## 0. 范围与约定
 
-- **适用范围**：`apps/desktop/ui`（Coda Bot 桌面、独立桌面 App、设备互联、线上 Web 与跨端接力共用）、前端模块包（`modules/workbench`、`modules/harness`、`modules/science`、`modules/news`）、`packages` 中带界面的 `nodeScaffold`、`nodeShared`、`nodes` 与插件组件，以及官网 `apps/site`（展示差异见 §11.9）。全端共用同一套 `--ui*` 语义 token（D14、D54）。
+- **适用范围**。桌面、独立桌面应用、设备互联和进入电脑后的接力页面使用 `apps/desktop/ui`。选机页在 `services/relayBrowser/ui`，产品前端在 `modules/`，通用界面在 `packages/{ui,botUi,nodeShared}`，节点与插件界面在 `plugins/`。这些界面和官网共用 `--ui*` 语义 token（D14、D54）。官网展示差异见 §11.9，原生 iOS 适配见 §13.3。
 - **组件底座边界**：
   - `apps/desktop/ui` 与产品模块包以 `packages/ui/src/` 的**自有 UI 原语**为第一标准（§15.2）；Element Plus 仅保留为遗留组件与 `@form-create/element-ui` 的兼容映射层（§15.3），新界面不再新增 Element Plus 依赖。
   - `apps/site` 只用 Vue 3 / 原生语义 HTML 元素，不引入任何第三方 UI 组件库（§15.5）。
@@ -286,7 +286,7 @@ Token 名为 `--ui{Danger|Warning|Success|Info}{Tint|Text|Icon}`，另有 `--uiD
 ### 4.1 字体选型、授权合规与字体栈
 
 - **西文与数字：`Google Sans` / `Google Sans Flex`**（**SIL Open Font License 1.1 开源免费商用**，无需付费授权；支持免费商用、应用内嵌与网页分发，保留 OFL 版权声明且不单独售卖字体文件本身）。同类开源 OFL 备选：`Plus Jakarta Sans`、`DM Sans`、`Inter`、`Geist`。
-- **中文正文与界面：`MiSans`**（**小米官方全球免费商用，允许嵌入桌面软件、App 与网页**）。合规硬约束：① 必须在应用「设置 → 关于 / 字体与开源声明」中**特别注明使用了 MiSans 字体**并保留版权许可声明；② **严禁二次修改或魔改字体文件轮廓**（桌面 Tauri 可直接内嵌官方原版字体文件，线上 Web 与官网优先通过小米官方 HyperOS CDN 按 `unicode-range` 切片加载并保留系统字体回退）；③ 严禁单独转售或作为字体包再分发。
+- **中文正文与界面：`MiSans`**（**小米官方全球免费商用，允许嵌入桌面软件、App 与网页**）。合规硬约束：① 必须在应用「设置 → 关于 / 字体与开源声明」中**特别注明使用了 MiSans 字体**并保留版权许可声明；② **严禁二次修改或魔改字体文件轮廓**（桌面 Tauri 可直接内嵌官方原版字体文件，接力选机页与官网优先通过小米官方 HyperOS CDN 按 `unicode-range` 切片加载并保留系统字体回退）；③ 严禁单独转售或作为字体包再分发。
 - **等宽：`Google Sans Code`**（SIL OFL 1.1，与 Google Sans 同一家族），回退 `JetBrains Mono` 与系统等宽字体（D62）。
 - **学术衬线：`--uiFontSerif` 保持**（Coda for Science 论文摘要、长文阅读与圆桌收束结论卡）。
 - **ROND 圆润轴（D62）**：Google Sans Flex 的 ROND 轴只给标题与展示字号打开：`--uiRondDisplay` 50、`--uiRondHeading` 40、`--uiRondTitle` 30、`--uiRondTitleSm` 20，正文与控件保持 0；以 `font-variation-settings: "ROND" var(--uiRondTitle)` 引用。ROND 只影响拉丁字形与数字，中文字形不变；未命中 Google Sans Flex 时该设置被忽略。
@@ -719,7 +719,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
   - **折叠行**：结束后收成「图标 + 数量」一行（读写按文件数、其余按次数），附增删行数、总用时与箭头；只有一项时直接写出它；最后一步失败时标红。运行中只露最近 3 行，更早的计入上方数量，新行淡入、旧行平移上收；正在看详情时保持展开。
   - **子代理小块**：始终在原位、不随步骤收起，宽度够时并排（每块至少 `232px`，单个最宽 `420px`）：左侧 `24px` 圆形状态（进行中为 `--uiBrandContainer` 底加呼吸光点，等待、完成、失败、停止各一枚图标），名称、用时，第二行是当前动作或结果首行，各块不在同一个内核上时开头写内核标志与模型名；详情紧贴在点开的那一排下面，同时只开一个。Harness 顶栏的子 Agent 弹层用同一套状态图标。
   - 展开收起用 CSS Grid `0fr ↔ 1fr`，减弱动效时停掉呼吸、扫光与平移。
-- **沉浸式图片编辑器（`ui/imageEditor/`）**：四个产品共用，经各模块宿主契约的可选 `components.imageEditor` 注入（Coda 会话图片、附件与引用预览；Harness 会话图片、草稿附件、文件检视与远程文件预览；Work 的 `imageNode` / `imageGenerationNode` 全屏编辑并回写为新连线节点或宫格切分节点、「库」图片；Science 会话图片与图表）。版式：当前图片的模糊环境背板、直角（`0px`）画布舞台、左侧悬浮工具条（滑动圆形高亮 + 磨砂悬停提示）、上下羽化遮罩的无边框浮动控制栏、展开编辑栏时 `perspective(1200px) rotateY(-9.5deg)` 空间透视（悬停绘画时自动展平）、水滴锥形画笔粗细滑杆、AI 生成时的 WebGL 弧形棱镜色散扫光。功能只含已有能力：本地的画面标记、比例裁切、旋转翻转、宫格切分、缩放平移、撤销重做、复制与导出；本机工作区的 AI 描述修改、红区涂抹蒙版局部重绘、8 组打光预设与 10 组多角度预设。线上 Web 与无本地工作区时收起 AI 项只留本地编辑，没有可用图片模型时提示线上暂未开放并指向离线自定义供应商。适配减弱动效、减弱透明度、D15 无外环焦点与窄屏底部面板。
+- **沉浸式图片编辑器（`ui/imageEditor/`）**：四个产品共用，经各模块宿主契约的可选 `components.imageEditor` 注入（Coda 会话图片、附件与引用预览；Harness 会话图片、草稿附件、文件检视与远程文件预览；Work 的 `imageNode` / `imageGenerationNode` 全屏编辑并回写为新连线节点或宫格切分节点、「库」图片；Science 会话图片与图表）。版式：当前图片的模糊环境背板、直角（`0px`）画布舞台、左侧悬浮工具条（滑动圆形高亮 + 磨砂悬停提示）、上下羽化遮罩的无边框浮动控制栏、展开编辑栏时 `perspective(1200px) rotateY(-9.5deg)` 空间透视（悬停绘画时自动展平）、水滴锥形画笔粗细滑杆、AI 生成时的 WebGL 弧形棱镜色散扫光。功能只含已有能力：本地的画面标记、比例裁切、旋转翻转、宫格切分、缩放平移、撤销重做、复制与导出；本机工作区的 AI 描述修改、红区涂抹蒙版局部重绘、8 组打光预设与 10 组多角度预设。没有可用的本机工作区时收起 AI 项只留本地编辑，没有可用图片模型时提示线上暂未开放并指向离线自定义供应商。适配减弱动效、减弱透明度、D15 无外环焦点与窄屏底部面板。
 
 ### 11.14 模型选择（D75）
 

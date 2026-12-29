@@ -2,6 +2,8 @@
 
 ## 清单与标识
 
+[清单来源](./vite.config.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 | 字段 | 值 |
 | --- | --- |
 | `schemaVersion` / `apiVersion` | `1` / `1` |
@@ -34,7 +36,7 @@
 
 ## 运行环境与边界
 
-- `environments` 声明为 `["desktop", "web"]`（`"web"` 仅为清单兼容保留；线上 Web 已移除工作台，当前只在桌面加载）：三维渲染基于宿主共享的 `three`（`window.codaNodeHost.three`），视频录制基于浏览器原生 `captureStream` 与 `MediaRecorder`（`src/renderMedia.ts`），文件读写经 `useNode().files` 完成。
+- `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。三维渲染基于宿主共享的 `three`（`window.codaNodeHost.three`），视频录制基于浏览器原生 `captureStream` 与 `MediaRecorder`（`src/renderMedia.ts`），文件读写经 `useNode().files` 完成。
 - 导出关键帧或视频节点需要已启用 `imageNode` 或 `videoNode` 插件。
 
 ## 构建与开发

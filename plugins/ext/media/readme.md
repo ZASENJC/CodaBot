@@ -2,6 +2,8 @@
 
 ## 清单与标识
 
+[清单来源](./src/metadata.ts) · [同类插件](../readme.md) · [开发白皮书](../../../docs/developerWhitepaper.md#52-节点文件扩展团队与技能规范)
+
 | 字段 | 值 |
 | --- | --- |
 | `schemaVersion` / `apiVersion` | `1` / `1` |
@@ -32,7 +34,7 @@
 
 ## 运行环境与边界
 
-- `environments` 声明为 `["desktop", "web"]`（`"web"` 仅为清单兼容保留；线上 Web 已移除工作台，当前只在桌面加载）。
+- `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。
 - PCM 转换仅在浏览器内存中执行，不改写工作区内的原始文件。
 
 ## 构建与开发
