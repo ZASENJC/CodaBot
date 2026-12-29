@@ -88,7 +88,7 @@
 
     <p v-if="displayError" class="browserToolError" role="alert">{{ displayError }}</p>
 
-    <div class="browserViewportWrap">
+    <div v-if="!inSidebar" class="browserViewportWrap">
       <teleport :to="dialogScreenTarget || 'body'" :disabled="!expanded || !dialogScreenTarget">
         <div
           class="browserPanelScreen"
@@ -101,7 +101,7 @@
           }"
           :role="canOpenInSidebar && !expanded ? 'button' : undefined"
           :tabindex="canOpenInSidebar && !expanded ? 0 : undefined"
-          :aria-label="canOpenInSidebar && !expanded ? (inSidebar ? '定位侧边栏中的浏览器' : '点击在侧边栏中打开浏览器') : undefined"
+          :aria-label="canOpenInSidebar && !expanded ? '点击在侧边栏中打开浏览器' : undefined"
           :aria-busy="effectiveStatus === 'connecting' || effectiveStatus === 'waiting'"
           @pointerdown="capturePointer"
           @mousedown="onScreenMousedown"
@@ -365,7 +365,6 @@ const sharedSession = computed(() => {
 
 const inSidebar = computed(() => Boolean(
   hasSidebarHost.value
-  && props.live !== false
   && browserSidebarVisible.value
   && resolvedSessionId.value
   && browserSidebarSessionId.value === resolvedSessionId.value,
@@ -414,7 +413,7 @@ const {
 const session = computed<ParsedBrowserToolSession | undefined>(() => {
   const base = toolSession.value ?? (resolvedSessionId.value ? { browserSessionId: resolvedSessionId.value } : undefined);
   const merged = sharedSession.value ? { ...(base ?? {}), ...sharedSession.value } : base;
-  if (liveSession.value) return { ...(merged ?? {}), ...liveSession.value };
+  if (!inSidebar.value && liveSession.value) return { ...(merged ?? {}), ...liveSession.value };
   return merged;
 });
 
@@ -423,13 +422,12 @@ const isActionRunning = computed(() => latestTool.value?.status === "running");
 
 const displayFrame = computed(() => {
   const id = session.value?.browserSessionId;
-  if (props.live === false) return frame.value || (id ? browserLatestFrames[id] : "") || "";
-  if (inSidebar.value && id && browserLatestFrames[id]) return browserLatestFrames[id];
+  if (inSidebar.value) return "";
   return frame.value || (id ? browserLatestFrames[id] : "") || "";
 });
 
 const effectiveStatus = computed<BrowserViewerStatus>(() => {
-  if (inSidebar.value && session.value?.status !== "closed") return displayFrame.value ? "live" : "connecting";
+  if (inSidebar.value) return session.value?.status === "closed" ? "ended" : "live";
   if (props.live !== false && sharedSession.value?.status === "closed") return "ended";
   return status.value;
 });
@@ -578,7 +576,7 @@ const secondarySubtitle = computed(() => {
   const suffix = host && host !== primaryTitle.value ? ` · ${host}` : "";
   if (showSensitivePrompt.value) return `等待你在浏览器中输入${suffix}`;
   if (inSidebar.value && effectiveStatus.value === "live") {
-    return `${isHumanControl.value ? "我控制中" : "已在右侧边栏同步"}${suffix}`;
+    return `${isHumanControl.value ? "我控制中" : "已在右侧边栏打开"}${suffix}`;
   }
   if (effectiveStatus.value === "live") {
     return `${isHumanControl.value ? "我控制中" : "正在使用应用内浏览器"}${suffix}`;
@@ -780,10 +778,10 @@ watch(
     () => props.live,
     inSidebar,
   ] as const,
-  ([active, scope, sessionId, closed, live, mirrored]) => {
-    if (!active || live === false) expanded.value = false;
-    if (mirrored) {
-      // 侧边栏已持有该会话的实时流：暂停内嵌卡片独立连接，共享最新帧零重复连接。
+  ([active, scope, sessionId, closed, live, inPane]) => {
+    if (!active || live === false || inPane) expanded.value = false;
+    if (inPane) {
+      // 同一会话只在侧栏展示画面，消息卡保留状态与用量。
       viewer.syncStream(false, sessionId, scope, closed, true);
       return;
     }
@@ -800,9 +798,9 @@ watch(
 
 // 对话内可见且处于活动态时告知全局状态胶囊，避免顶部胶囊与对话内方块重复叠放；滚出视口、切换会话或切走模式时自动恢复胶囊。
 watch(
-  [() => props.active, () => props.live, isOnScreen, effectiveStatus, resolvedSessionId] as const,
-  ([active, live, visible, st, sessionId]) => {
-    if (active && live !== false && visible && st !== "ended") {
+  [() => props.active, () => props.live, isOnScreen, effectiveStatus, resolvedSessionId, inSidebar] as const,
+  ([active, live, visible, st, sessionId, inPane]) => {
+    if (!inPane && active && live !== false && visible && st !== "ended") {
       setInlineBrowserVisible(viewerId, sessionId);
     } else {
       clearInlineBrowserVisible(viewerId);
