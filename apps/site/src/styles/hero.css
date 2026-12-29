@@ -80,13 +80,18 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* 超宽屏给字符 LOGO 留出足够的识别宽度，普通屏仍沿用 1200px 内容栏。 */
+  @media (min-width: 1800px) {
+    padding-inline: max(var(--uiSiteGutter), calc((100% - 1800px) / 2));
+  }
+
   /* 字符潮汐采样原图后隐藏原图，WebGL 不可用时仍显示 SVG。 */
   &.glyphTideFigure .heroFigure { opacity: 0; }
 
   /* 形象贴着首屏底边站立，像从画面外探进来。 */
   .heroFigure {
     justify-self: center;
-    width: min(100%, 620px, 72svh);
+    width: min(100%, clamp(620px, 30vw, 1169px), 72svh);
     height: auto;
     user-select: none;
     -webkit-user-drag: none;
