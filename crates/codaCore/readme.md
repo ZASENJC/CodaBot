@@ -34,6 +34,8 @@ Bun sidecar 时期的代理与控制通道接口（`Gateway::bind` / `bindWithAu
 
 ## B2：数据目录、限定文件与工作区租约
 
+[Linux 安装根解析](./src/storage/mod.rs)优先使用当前产品数据目录。可识别的同用户旧版便携数据继续原位使用，选址边界见[桌面安装约定](../../apps/desktop/shell/readme.md#安装约定)。
+
 启用 `storage` feature。以下是同步 Rust API，异步宿主应在 blocking worker 调用。**产品接线**：Tauri 桌面外壳以 `DataRoots::resolve` 统一解析数据目录，`Leases` 在进程内作为工作区占用的单一权威，文件写入队列由 Rust `storage::WriteQueue` 单一持有（`ScopedFiles` 与 v2 插件 `fs.*` 写入共用），同一工程不会出现两套写入队列。
 
 - `path`：提供 `normalizeDirectoryInput`（去空白/引号/文件 URI 并统一路径分隔符，以 UTF-8 安全切片比对 ASCII 协议前缀）、`isWindowsPosixPath`、`parseWslUncPath`（解析 `\\wsl.localhost\<Distro>\...` / `\\wsl$\<Distro>\...`）、`isSymlinkMeta`（含 Windows 重解析点）、`canonicalizePath`（`std::fs::canonicalize` 在 UNC / WSL 9P 上报告不支持 `GetFinalPathNameByHandleW` 时改用 `resolveUncFallback` 逐段校验目录并解析最多 32 跳符号链接，拒绝符号链接或非目录共享根、无法读取的重解析点、带根跨系统链接与越过共享根的 `..`，最后经 `simplifyPath` 安全剥离 verbatim 前缀），以及 `stripLogicalPrefix` / `isSameOrWithinPath`（授权比对与写锁键分离：默认精确比对目录段，仅当操作系统真实目录身份确认大小写别名指向同一非符号链接目录时放行大小写差异，严格隔离区分大小写的 WSL、APFS 与 NTFS 目录）。
