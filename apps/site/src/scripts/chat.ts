@@ -184,6 +184,7 @@ export function initChat(): void {
   }
 
   async function play(steps: Step[], signal: AbortSignal): Promise<boolean> {
+    send!.classList.remove("pressed");
     track!.replaceChildren();
     setProgress("");
     resetInput();
@@ -208,6 +209,12 @@ export function initChat(): void {
   }
 
   const chatColumn = track.closest(".chatColumn")!;
+  const viewport = track.parentElement!;
+  // 上滑回看时保留当前场景，后续内容只在原来贴底时跟随。
+  viewport.addEventListener("scroll", () => {
+    if (viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1) touched = true;
+  });
+
   let inView = false;
   let onInView: (() => void) | undefined;
   new IntersectionObserver(([entry]) => {
@@ -236,7 +243,7 @@ export function initChat(): void {
       if (controller.signal.aborted) return;
       const finished = await play(scenarios[index]!, controller.signal);
       if (!finished || touched || index === scenarios.length - 1) return;
-      if (reducedMotion() || !(await wait(tourPauseMs, controller.signal))) return;
+      if (reducedMotion() || !(await wait(tourPauseMs, controller.signal)) || touched) return;
     }
   }
 
@@ -256,8 +263,11 @@ export function initChat(): void {
   new ResizeObserver(([entry]) => {
     const height = entry!.contentRect.height;
     const delta = height - trackHeight;
+    const follow = viewport.scrollTop + viewport.clientHeight >= trackHeight - 1;
     trackHeight = height;
-    if (delta <= 0 || reducedMotion()) return;
+    if (delta <= 0 || !follow) return;
+    viewport.scrollTop = viewport.scrollHeight;
+    if (reducedMotion()) return;
     track.animate(
       [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
       { duration: tokenMs("--uiDurationSlow"), easing: token("--uiEaseOutExpo"), composite: "add" },

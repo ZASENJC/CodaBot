@@ -18,16 +18,16 @@
 .trustColumns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--uiSpace16);
-  margin-block-start: var(--uiSpace48);
+  gap: var(--uiSpace12);
+  margin-block-start: var(--uiSpace24);
 
   @media (max-width: 860px) { grid-template-columns: minmax(0, 1fr); }
 }
 
 .trustColumn {
-  padding: var(--uiSpace20) var(--uiSpace24) var(--uiSpace24);
+  padding: var(--uiSpace16);
   border-radius: var(--uiRadiusMd);
-  background: var(--trustTint);
+  background: var(--uiBgCanvas);
   box-shadow: none;
 
   h3 {
@@ -55,83 +55,29 @@
     line-height: var(--uiLineBody);
   }
 
-  .trustNote {
-    margin-block-start: var(--uiSpace16);
-    color: var(--trustText);
-    font-size: var(--uiFontBodySm);
-    line-height: var(--uiLineBodySm);
-  }
-
-  &.direct { --trustTint: var(--uiSuccessTint); --trustText: var(--uiSuccessText); --trustIcon: var(--uiSuccessIcon); }
-  &.confirm { --trustTint: var(--uiWarningTint); --trustText: var(--uiWarningText); --trustIcon: var(--uiWarningIcon); }
-  &.never { --trustTint: var(--uiDangerTint); --trustText: var(--uiDangerText); --trustIcon: var(--uiDangerIcon); }
-}
-
-/* 上手三步是真正的先后顺序，所以用有序列表和序号 */
-.startSteps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--uiSpace32);
-  margin: var(--uiSpace48) 0 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: step;
-
-  li {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace4);
-    counter-increment: step;
-
-    &::before {
-      content: counter(step);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 28px;
-      height: 28px;
-      margin-block-end: var(--uiSpace8);
-      border-radius: var(--uiRadiusFull);
-      background: var(--uiTextPrimary);
-      color: var(--uiBgCanvas);
-      font-size: var(--uiFontBodySm);
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-    }
-  }
-
-  strong {
-    font-size: var(--uiFontTitle);
-    font-weight: 600;
-    line-height: var(--uiLineTitle);
-  }
-
-  span {
-    color: var(--uiTextSecondary);
-    font-size: var(--uiFontBodySm);
-    line-height: var(--uiLineBodySm);
-  }
-
-  @media (max-width: 760px) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--uiSpace20);
-  }
+  &.direct { --trustText: var(--uiSuccessText); --trustIcon: var(--uiSuccessIcon); }
+  &.confirm { --trustText: var(--uiWarningText); --trustIcon: var(--uiWarningIcon); }
+  &.never { --trustText: var(--uiDangerText); --trustIcon: var(--uiDangerIcon); }
 }
 
 /* 下载：每个平台一行，版本与大小由 main.ts 从 /api/latest 填入；访客当前的设备排在第一位 */
 .platformList {
   display: flex;
   flex-direction: column;
-  margin-block-start: var(--uiSpace48);
-  border-block-start: 1px solid var(--uiBorderDefault);
+  margin-block-start: var(--uiSpace24);
+  gap: var(--uiSpace12);
 }
 
 .platformRow {
-  border-block-end: 1px solid var(--uiBorderDefault);
+  background: var(--uiBgSurface);
+  border-radius: var(--uiRadiusMd);
+  padding-inline: var(--uiSpace16);
 
   &.current {
     .platformText h3::after {
       content: "你的设备";
+      display: inline-block;
+      white-space: nowrap;
       margin-inline-start: var(--uiSpace8);
       padding: 0 var(--uiSpace8);
       border-radius: var(--uiRadiusFull);
@@ -150,7 +96,7 @@
       color: var(--uiTextOnBrand);
       box-shadow: none;
 
-      &:hover { background: color-mix(in srgb, var(--uiBrandFill) 92%, var(--uiTextOnBrand)); }
+      &:hover { box-shadow: var(--uiGlowG1); }
       &:active, &:focus-visible { background: var(--uiBrandFillPressed); }
     }
   }
@@ -164,7 +110,7 @@
   grid-template-columns: 24px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--uiSpace16);
-  min-height: 88px;
+  min-height: 72px;
   padding-block: var(--uiSpace16);
 
   .platformIcon { width: 24px; height: 24px; color: var(--uiTextSecondary); }
@@ -192,13 +138,23 @@
     white-space: nowrap;
   }
 
+  .button { grid-column: -2; }
   .button .icon { width: 14px; height: 14px; }
 
   @media (max-width: 640px) {
     grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: var(--uiSpace8);
 
-    .platformMeta { grid-column: 2; grid-row: 2; }
-    .button { grid-column: 3; grid-row: 1 / span 2; }
+    .platformMeta { grid-column: 2 / -1; grid-row: 2; white-space: normal; }
+    .button { grid-column: 3; grid-row: 1; padding-inline: var(--uiSpace12); }
+    .platformText h3 { font-size: var(--uiFontTitle); }
+  }
+
+  @media (max-width: 460px) {
+    grid-template-columns: 24px minmax(0, 1fr);
+    .platformText { grid-column: 2; }
+    .button { grid-column: 2; grid-row: auto; justify-self: start; }
+    .platformMeta:empty { display: none; }
   }
 }
 
@@ -297,9 +253,10 @@
 }
 
 .faqList {
-  border-block-start: 1px solid var(--uiBorderDefault);
+  display: grid;
+  gap: var(--uiSpace12);
 
-  details { border-block-end: 1px solid var(--uiBorderDefault); }
+  details { border-radius: var(--uiRadiusMd); background: var(--uiBgSurface); padding-inline: var(--uiSpace16); }
 
   summary {
     display: flex;
@@ -344,7 +301,7 @@
   }
 }
 
-/* 交流群：二维码卡片按固定白纸（.uiPaperSurface）与 12px 卡片规范实现，深色主题下二维码仍在白底上，保证能扫 */
+/* 深色主题下二维码仍在白底上。 */
 .communitySection { padding-block-end: var(--uiSpaceSection); }
 
 .community {
@@ -357,15 +314,6 @@
 }
 
 .communityText {
-  .lead {
-    margin-block-start: var(--uiSpace20);
-    color: var(--uiTextSecondary);
-    font-size: var(--uiFontHeading);
-    line-height: var(--uiLineHeading);
-
-    @media (max-width: 640px) { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
-  }
-
   h2 {
     font-family: var(--uiFontDisplayFamily);
     font-size: var(--uiFontSection);
@@ -427,7 +375,6 @@
   padding: var(--uiSpace32) var(--uiSpace24) var(--uiSpace24);
   border-radius: var(--uiRadiusMd);
   background: var(--uiBgFixedWhite);
-  box-shadow: var(--uiShadowFloat);
   color: var(--uiTextSecondary);
 
   > .codaFace {
@@ -454,7 +401,7 @@
 
 .siteFooter {
   padding-block: var(--uiSpace32);
-  border-block-start: 1px solid var(--uiBorderSubtle);
+  background: var(--uiBgSurface);
   color: var(--uiTextTertiary);
   font-size: var(--uiFontLabel);
   line-height: var(--uiLineLabel);
@@ -521,7 +468,12 @@
   font-weight: 500;
 
   a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--uiSpace4);
+    border-radius: var(--uiRadiusXs);
     padding-block: var(--uiSpace4);
+    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
     text-decoration: underline;
     text-underline-offset: 4px;
     text-decoration-color: var(--uiTextTertiary);
@@ -529,120 +481,262 @@
   }
 }
 
+/* 与桌面导航轨一致的顺序。预览共用一格，避免换图时推移下文。 */
+.moduleSection {
+  background: var(--uiBgSurface);
+  padding-block: var(--uiSpace40);
+
+  .footnote { margin-inline: auto; padding-inline: var(--uiSiteGutter); text-align: center; }
+}
+
 .moduleGallery {
-  display: grid;
-  grid-template-columns: repeat(4, max-content) 1fr;
-  margin-top: var(--uiSpace32);
-  gap: var(--uiSpace8);
   position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-width: 1120px;
+  gap: var(--uiSpace4);
 
   label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--uiSpace12);
     cursor: pointer;
+    font-size: var(--uiFontTitle);
     font-weight: 600;
-    padding: var(--uiSpace12) var(--uiSpace20);
-    background: var(--uiFillSubtle);
+    padding: var(--uiSpace12) var(--uiSpace8);
     border-radius: var(--uiRadiusFull);
-    &:hover { background: var(--uiFillDefault); }
+    transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+
+    &:hover { background: var(--uiFillSubtle); }
+
+    small {
+      display: block;
+      color: var(--uiTextSecondary);
+      font-size: var(--uiFontBodySm);
+      line-height: var(--uiLineBodySm);
+      font-weight: 400;
+    }
   }
 
-  input:focus-visible + label { outline: 2px solid var(--uiBrand); outline-offset: 2px; }
-  input:checked + label { color: var(--uiTextOnInk); background: var(--uiInkFill); }
-  input:checked + label + .modulePanel { visibility: visible; }
+  input:checked + label { background: var(--uiFillStrong); }
+  input:focus-visible + label { background: var(--uiFocusPlate); }
 
   .modulePanel {
-    /* 共用同一格，让当前主题的截图靠近视口时一起加载，切换时保持高度。 */
     grid-area: 2 / 1 / 3 / -1;
     visibility: hidden;
-    display: grid;
-    grid-template-columns: 1fr 2.4fr;
-    align-items: center;
-    gap: var(--uiSpace32);
-    margin-top: var(--uiSpace16);
-    padding: var(--uiSpace32);
-    border-radius: var(--uiRadiusLg);
-    background: var(--uiBgSurface);
-
-    h3 {
-      font-size: clamp(26px, 3vw, 42px);
-      line-height: 1.15;
-      letter-spacing: -0.02em;
-    }
-
-    p {
-      margin-top: var(--uiSpace16);
-      color: var(--uiTextSecondary);
-      font-size: var(--uiFontTitle);
-      line-height: 1.65;
-    }
-  }
-
-  .moduleImage {
-    aspect-ratio: 8 / 5;
-    width: 100%;
-    height: auto;
     min-width: 0;
-    border-radius: var(--uiRadiusMd);
-    box-shadow: var(--uiShadowFloat);
+    margin: 0;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    text-align: center;
+
+    figcaption {
+      align-self: center;
+      margin-block: var(--uiSpace32) var(--uiSpace24);
+      font-size: var(--uiFontHeading);
+      font-weight: 500;
+      line-height: 1.45;
+      text-wrap: balance;
+    }
   }
 
-  @media (max-width: 840px) {
-    .modulePanel { grid-template-columns: 1fr; padding: var(--uiSpace16); gap: var(--uiSpace16); }
+  input:checked + label + .modulePanel {
+    visibility: visible;
+    z-index: 1;
   }
 
-  @media (max-width: 500px) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    label { padding: var(--uiSpace12); text-align: center; }
-    .modulePanel { grid-row: 3 / 4; }
+  @media (prefers-reduced-motion: no-preference) {
+    .modulePanel { transition: visibility 0s var(--uiDurationFold); }
+    .modulePanel:nth-of-type(1) { --origin: 10%; }
+    .modulePanel:nth-of-type(2) { --origin: 30%; }
+    .modulePanel:nth-of-type(3) { --origin: 50%; }
+    .modulePanel:nth-of-type(4) { --origin: 70%; }
+    .modulePanel:nth-of-type(5) { --origin: 90%; }
+
+    input:not(:checked) + label + .modulePanel {
+      pointer-events: none;
+      figcaption, .zoomShot { visibility: hidden; }
+    }
+
+    input:checked + label + .modulePanel {
+      transition-delay: 0s;
+      figcaption { animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo); }
+      .moduleShot { animation: openShot var(--uiDurationFold) var(--uiEaseStandard); }
+      .moduleShot img { animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo); }
+    }
   }
 
-  .darkPreview { display: none; }
+  @media (max-width: 800px) {
+    label {
+      font-size: var(--uiFontBody);
+      flex-direction: column;
+      gap: var(--uiSpace4);
+      padding-inline: 0;
+      line-height: var(--uiLineBodySm);
+      text-align: center;
+    }
 
-  @media (prefers-color-scheme: dark) {
-    .darkPreview { display: block; }
-    .lightPreview { display: none; }
+    .modulePanel figcaption {
+      font-size: var(--uiFontTitle);
+      margin-block: var(--uiSpace24) var(--uiSpace16);
+    }
+  }
+
+  @media (max-width: 600px) {
+    label {
+      font-size: var(--uiFontLabel);
+      padding-block: var(--uiSpace8);
+
+      img { width: 24px; height: 24px; }
+      small { display: none; }
+    }
   }
 }
 
-
-/* 页面分区进入视口时的轻量上浮，只改变透明度和位移。 */
-.revealTarget {
-  opacity: 0;
-  transform: translateY(24px);
-  transition: opacity var(--uiDurationSlow) var(--uiEaseOutExpo), transform var(--uiDurationSlow) var(--uiEaseOutExpo);
-  transition-delay: var(--revealDelay, 0ms);
+@keyframes openShot {
+  from { clip-path: circle(0 at var(--origin) 0); }
+  to { clip-path: circle(150% at var(--origin) 0); }
 }
 
-.revealTarget.isVisible {
-  opacity: 1;
-  transform: none;
-}
-
-.modulePanel {
+.moduleShot {
   position: relative;
-  overflow: hidden;
-  border: 1px solid var(--uiBorderSubtle);
-  box-shadow: var(--uiShadowFloat);
-  transition: background-color var(--uiDurationBase) var(--uiEaseStandard), transform var(--uiDurationBase) var(--uiEaseStandard);
+  width: 100%;
+  height: min(55vw, 65svh, 700px);
+  background: var(--uiBgSurface);
 
-  &::before {
+  img { width: 100%; height: 100%; object-fit: contain; }
+}
+
+.devicePair {
+  display: flex;
+  gap: var(--uiSpace24);
+  align-items: center;
+  justify-content: center;
+
+  > div { position: relative; height: 100%; }
+}
+
+/* README 合成图只取左侧桌面窗口，手机单独展示原生 iOS 截图。 */
+.desktopShot {
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--uiRadiusMd);
+  img { object-fit: cover; object-position: left; }
+}
+
+.iosShot {
+  aspect-ratio: 1206 / 2622;
+  background: var(--uiInkFill);
+  padding: var(--uiSpace6);
+  border-radius: var(--uiRadiusXl);
+  img { border-radius: var(--uiRadiusLg); object-fit: cover; }
+}
+
+.zoomShot {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+  padding: var(--uiSpace12);
+
+  span {
     position: absolute;
-    inset: 0 0 auto;
-    height: 3px;
-    content: "";
-    background: linear-gradient(90deg, var(--uiBrandFill), color-mix(in srgb, var(--uiBrandFill) 20%, transparent));
-    opacity: 0.8;
+    inset: auto var(--uiSpace12) var(--uiSpace12) auto;
+    display: grid;
+    place-items: center;
+    width: var(--uiControlLg);
+    height: var(--uiControlLg);
+    background: var(--uiBgElevated);
+    box-shadow: var(--uiShadowFloat);
+    border-radius: var(--uiRadiusFull);
+    .icon { width: 20px; height: 20px; }
   }
 
-  &:hover { transform: translateY(-3px); }
+  &:hover span { background: var(--uiBgCanvas); }
+  &:focus-visible {
+    outline: none;
+    span { color: var(--uiTextOnInk); background: var(--uiInkFill); }
+  }
 }
 
-.modulePanel .moduleImage {
-  transition: transform var(--uiDurationSlow) var(--uiEaseOutExpo);
+html:has(.previewDialog[open]) { overflow: hidden; }
+
+.previewDialog {
+  padding: 0;
+  border: none;
+  width: min(96vw, 1700px);
+  max-width: none;
+  max-height: 94dvh;
+  border-radius: var(--uiRadiusXl);
+  background: var(--uiBgCanvas);
+  color: var(--uiTextPrimary);
+  box-shadow: var(--uiShadowModal);
+
+  &::backdrop { background: var(--uiScrimStrong); }
+
+  &[open] { animation: springIn var(--uiDurationSpringGentle) var(--uiSpringGentle), fadeIn var(--uiDurationBase) var(--uiEaseStandard); }
+
+  .closeShot {
+    position: absolute;
+    top: var(--uiSpace12);
+    right: var(--uiSpace12);
+    width: var(--uiControlLg);
+    height: var(--uiControlLg);
+    background: var(--uiBgElevated);
+    box-shadow: var(--uiShadowFloat);
+    .icon { width: 20px; height: 20px; }
+    &:focus-visible { background: var(--uiInkFill); color: var(--uiTextOnInk); }
+  }
+
+  &:has(.iosShot) { width: min(96vw, 43dvh); }
+  &:has(.desktopShot) { width: min(96vw, 1000px); }
+
+  .previewScroll {
+    overflow: auto;
+    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
+    max-height: 94dvh;
+    overscroll-behavior: contain;
+    img { width: max(100%, 1080px); height: auto; }
+    .desktopShot { width: max(100%, 860px); }
+    .iosShot { padding: 0; }
+    .desktopShot img, .iosShot img { width: 100%; height: 100%; }
+  }
 }
 
-.modulePanel:hover .moduleImage { transform: scale(1.012); }
+@media (max-width: 600px) {
+  .moduleSection { padding-block: var(--uiSpace24); }
+  .moduleGallery.siteWidth { width: calc(100% - 2 * var(--uiSpace8)); }
+  .moduleShot { height: min(72vw, 56svh); }
+  .moduleGallery:has(#botPreview:checked) .moduleShot { height: min(126vw, 62svh); }
+  .devicePair .desktopShot { display: none; }
+  .zoomShot span {
+    width: var(--uiControlMd);
+    height: var(--uiControlMd);
+    right: var(--uiSpace4);
+    bottom: var(--uiSpace4);
+  }
+}
+
+/* 在进入时添加动画。脚本禁用、跳转到锚点或减弱动效时，正文始终可读。 */
+@media (prefers-reduced-motion: no-preference) {
+  .entered {
+    animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards;
+    .trustColumn, .platformRow { animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards; }
+    :is(.trustColumn, .platformRow):nth-child(2) { animation-delay: var(--uiDurationInstant); }
+    :is(.trustColumn, .platformRow):nth-child(3) { animation-delay: var(--uiDurationFast); }
+    .platformRow:nth-child(n+4) { animation-delay: var(--uiDurationBase); }
+  }
+
+  details[open] > :not(summary) { animation: revealRise var(--uiDurationBase) var(--uiEaseOutExpo); }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .revealTarget { opacity: 1; transform: none; transition: none; }
-  .modulePanel, .modulePanel .moduleImage { transition: none; }
+  .button:active, .botCard:hover, .botCard:active, .botCard.active { transform: none; }
+}
+
+@media (forced-colors: active) {
+  :focus-visible, .moduleGallery input:focus-visible + label { outline: 2px solid Highlight !important; }
+  .moduleGallery input:checked + label, .featureItem.active, .botCard.active { text-decoration: underline; }
 }

@@ -1,72 +1,92 @@
 .modeSection {
   padding-block-start: var(--uiSpaceSection);
 
-  /* 模式分区的画布要铺满整宽，标题单独对齐到内容栏左边 */
-  > .sectionHead { margin-inline: max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2) auto; }
+  > .sectionHead { margin-inline: max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2); }
 }
 
-.codaStage {
+#coda {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  gap: var(--uiSpace48);
   width: min(100% - 2 * var(--uiSiteGutter), var(--uiSiteWidth));
-  margin: var(--uiSpace64) auto 0;
+  margin-inline: auto;
+  grid-template-columns: minmax(300px, 38%) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: var(--uiSpace16) var(--uiSpace48);
+
+  > .sectionHead {
+    margin: 0;
+    align-self: end;
+    h2 { margin-block-end: 0; }
+  }
+
+  .codaStage { display: contents; }
+  .chatColumn { grid-area: 1 / 2 / 3 / 3; align-self: center; }
 
   @media (max-width: 900px) {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--uiSpace24);
+
+    .chatColumn { grid-area: 2 / 1; }
+    .featureList { grid-row: 3; }
   }
 }
 
-/* 功能列表：和卡牌栏选的是同一个场景。窄屏只显示当前一项。 */
+/* 功能列表和角色卡牌选择同一段演示。 */
 .featureList {
   display: flex;
   flex-direction: column;
   gap: var(--uiSpace4);
 
   .featureItem {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace4);
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--uiSpace4) var(--uiSpace12);
     width: 100%;
-    padding: var(--uiSpace12) var(--uiSpace16);
+    padding: var(--uiSpace16);
     border: none;
     border-radius: var(--uiRadiusMd);
     background: transparent;
+    color: var(--uiTextSecondary);
     text-align: start;
     cursor: pointer;
     transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
 
-    strong {
-      color: var(--uiTextSecondary);
-      font-size: var(--uiFontTitle);
-      font-weight: 600;
-      line-height: var(--uiLineTitle);
-      transition: color var(--uiDurationFast) var(--uiEaseStandard);
-    }
+    .icon { width: 20px; height: 20px; }
+    strong { font-size: var(--uiFontTitle); font-weight: 500; line-height: var(--uiLineTitle); }
 
     span {
-      color: var(--uiTextTertiary);
+      grid-column: 2;
+      display: none;
+      color: var(--uiTextSecondary);
       font-size: var(--uiFontBodySm);
       line-height: var(--uiLineBodySm);
     }
 
     &:hover { background: var(--uiFillSubtle); }
-    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
-
     &.active {
-      background: var(--uiFillDefault);
-
-      strong { color: var(--uiTextPrimary); }
-      span { color: var(--uiTextSecondary); }
+      color: var(--uiTextPrimary);
+      background: var(--uiBgSurface);
+      span { display: block; animation: revealRise var(--uiDurationSlow) var(--uiEaseOutExpo); }
     }
+    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
   }
 
   @media (max-width: 900px) {
-    order: 2;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
 
-    li:has(.featureItem:not(.active)) { display: none; }
-    .featureItem.active { background: transparent; padding-inline: 0; }
+    .featureItem {
+      display: flex;
+      gap: var(--uiSpace6);
+      padding: var(--uiSpace10) var(--uiSpace12);
+      border-radius: var(--uiRadiusFull);
+      background: var(--uiFillSubtle);
+      .icon { width: 16px; height: 16px; }
+      strong { font-size: var(--uiFontControl); line-height: var(--uiLineControl); }
+      &.active { background: var(--uiInkFill); color: var(--uiTextOnInk); }
+      &.active span { display: none; }
+      &:focus-visible { background: var(--uiBrandContainer); color: var(--uiTextPrimary); }
+    }
   }
 }
 
@@ -80,15 +100,18 @@
 .chatViewport {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  height: clamp(340px, 48svh, 440px);
-  overflow: clip;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--uiSpace48));
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--uiSpace48));
+  height: clamp(328px, 42svh, 412px);
+  overflow: auto;
+  justify-content: safe flex-end;
+  scrollbar-width: thin;
+  border-radius: var(--uiRadiusMd);
+
+  &:focus-visible { outline: none; background: var(--uiFillSubtle); }
 }
 
 .chatTrack {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: var(--uiSpace12);
   padding-block-end: var(--uiSpace12);
@@ -262,7 +285,7 @@
     min-height: 48px;
     padding: var(--uiSpace8) var(--uiSpace8) var(--uiSpace8) var(--uiSpace12);
     border-radius: var(--uiRadiusLg);
-    background: var(--uiFillDefault);
+    background: var(--uiBgSurface);
   }
 
   .inputIcon {
@@ -311,7 +334,7 @@
 /* 卡牌栏（§11.6、D25） */
 .cardBar {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   gap: var(--uiSpace12);
   margin-block-start: var(--uiSpace8);
   padding: var(--uiSpace24) var(--uiSpace16) var(--uiSpace20);
@@ -322,10 +345,7 @@
 
   &::-webkit-scrollbar { display: none; }
 
-  @media (max-width: 760px) {
-    justify-content: flex-start;
-    gap: var(--uiSpace8);
-  }
+  @media (max-width: 900px) { display: none; }
 }
 
 .botCard {
@@ -348,12 +368,6 @@
   color: var(--uiTextSecondary);
   cursor: pointer;
   transition: transform var(--uiDurationSpringGentle) var(--uiSpringGentle);
-
-  @media (max-width: 760px) {
-    --cardW: 62px;
-    --cardH: 80px;
-    --cardAvatar: 32px;
-  }
 
   .surface {
     position: absolute;
@@ -408,7 +422,8 @@
     color: var(--uiTextPrimary);
     transform: translateY(-14px);
 
-    .surface { box-shadow: var(--uiShadowFloat); }
+    .surface { background: var(--uiFillStrong); }
+    &:focus-visible .surface { background: var(--uiFocusPlate); }
 
     &::after {
       content: "";
@@ -419,7 +434,33 @@
       height: 4px;
       margin-inline-start: -8px;
       border-radius: var(--uiRadiusFull);
-      background: var(--uiBrand);
+      background: var(--uiInkFill);
     }
   }
+}
+
+@media (max-width: 900px) {
+  .message.owner { background: var(--uiBrandContainer); }
+  .message.reply, .message.member .memberText { background: var(--uiBgSurface); }
+
+  .chatViewport { height: clamp(266px, 39svh, 352px); }
+  .composer .inputBar {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+
+    &::after {
+      position: absolute;
+      content: "";
+      inset: 55% 10% 0;
+      z-index: -1;
+      background: linear-gradient(90deg, var(--uiGlowSpectrum));
+      opacity: var(--uiGlowMist);
+      mask-image: radial-gradient(ellipse at center bottom, var(--uiTextPrimary), transparent 68%);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .composer .inputBar::after { display: none; }
 }

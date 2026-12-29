@@ -1,235 +1,258 @@
-/* 首屏：左边一句话和下载按钮，右边是 Coda 的黑白线稿形象（brand/logo/mark/logoMark.svg）。
-   白底黑线在深浅主题下都保持原样展示（与桌面端 brandLogo.vue 一致）。 */
+/* 品牌线稿保留白色剪影。点阵和浅蓝圆面只衬托人物，不随视口滚动。 */
 .hero {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--uiSpace32);
-  min-height: min(90svh, 880px);
-  padding: calc(64px + var(--uiSpace48)) max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2) 0;
-  overflow: hidden;
-  background: var(--uiBgCanvas);
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  min-height: clamp(590px, 77svh, 1160px);
+  padding: var(--uiNavHeight) max(var(--uiSiteGutter), (100% - var(--uiHeroWidth)) / 2) 0;
+  overflow: clip;
+}
 
-  &::before {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    content: "";
-    pointer-events: none;
-    background:
-      radial-gradient(circle at 72% 42%, color-mix(in srgb, var(--uiBrandFill) 16%, transparent), transparent 24%),
-      radial-gradient(circle at 18% 18%, color-mix(in srgb, var(--uiInfoTint) 60%, transparent), transparent 30%);
-    opacity: 0.7;
-  }
-
-  /* 首屏保留原有字符潮汐设计。canvas 由 Glyph Tide 插入首位，内容盖在字符背景之上。 */
-  --tide-glow: var(--uiInfoIcon);
-  --tide-figure: var(--uiTextPrimary);
-  color: var(--uiTextDisabled);
-  font-family: var(--uiFontMono);
-
-  > :not(canvas) { position: relative; z-index: 1; }
-
-  .heroCopy {
-    align-self: center;
-    padding-block-end: var(--uiSpace48);
-  }
-
-  .heroIntro {
-    margin-bottom: var(--uiSpace20);
-    font-weight: 600;
-    color: var(--uiTextSecondary);
-  }
+.heroCopy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding-block: var(--uiSpace40) var(--uiSpace64);
 
   h1 {
-    /* 第二行带句号约 6.5 个字宽且不换行，窄屏按视口宽度缩小，保证 320 宽也放得下 */
     font-family: var(--uiFontDisplayFamily);
-    font-size: min(var(--uiFontHero), 7.6vw, 100px);
+    font-size: var(--uiFontHero);
     font-weight: 600;
-    line-height: 1.06;
-    letter-spacing: -0.035em;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
 
     span { display: block; white-space: nowrap; }
-    span + span { color: var(--uiTextSecondary); }
 
     &:lang(en) {
-      font-size: clamp(40px, 4.8vw, 72px);
+      font-size: calc(var(--uiFontHero) * 0.81);
       line-height: 1.04;
+      letter-spacing: -0.055em;
     }
   }
+}
 
-  .heroLead {
-    max-width: 30em;
-    text-wrap: pretty;
-    margin-block-start: var(--uiSpace24);
-    color: var(--uiTextSecondary);
-    font-size: var(--uiFontHeading);
-    line-height: var(--uiLineHeading);
-  }
+.heroLead {
+  margin-block-start: var(--uiSpace24);
+  color: var(--uiTextSecondary);
+  font-size: var(--uiFontHeading);
+  line-height: 1.5;
+  text-wrap: balance;
+}
 
-  .heroActions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--uiSpace12);
-    margin-block-start: var(--uiSpace32);
-  }
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uiSpace12);
+  margin-block-start: var(--uiSpace32);
 
   .heroCta {
+    height: var(--uiControlXl);
     gap: var(--uiSpace8);
-    height: 48px;
-    padding: 0 var(--uiSpace24);
+    padding-inline: var(--uiSpace24);
     font-size: var(--uiFontTitle);
 
-    .icon { width: 18px; height: 18px; }
+    .icon { width: 22px; height: 22px; }
+
+    &.secondary {
+      background: var(--uiBgSurface);
+      .icon { width: 18px; height: 18px; }
+      &:hover { background: var(--uiFillDefault); }
+      &:focus-visible { background: var(--uiFocusPlate); }
+    }
+  }
+}
+
+.heroMeta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--uiSpace4) var(--uiSpace12);
+  margin-block-start: var(--uiSpace16);
+  color: var(--uiTextTertiary);
+  font-size: var(--uiFontBodySm);
+  line-height: var(--uiLineBodySm);
+  font-variant-numeric: tabular-nums;
+
+  a {
+    color: var(--uiTextSecondary);
+    text-decoration: underline;
+    text-underline-offset: var(--uiSpace4);
+    border-radius: var(--uiRadiusXs);
+
+    &:hover { color: var(--uiTextPrimary); }
+    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
+  }
+}
+
+.heroArt {
+  position: relative;
+  align-self: end;
+  justify-self: center;
+  width: min(100%, max(500px, 66svh));
+  isolation: isolate;
+
+  &::before, &::after {
+    position: absolute;
+    z-index: -1;
+    content: "";
+    pointer-events: none;
   }
 
-  .heroMeta {
-    min-height: var(--uiLineBodySm);
-    margin-block-start: var(--uiSpace16);
-    color: var(--uiTextTertiary);
-    font-size: var(--uiFontBodySm);
-    line-height: var(--uiLineBodySm);
-    font-variant-numeric: tabular-nums;
+  &::before {
+    width: 109%;
+    aspect-ratio: 1;
+    inset: 10% auto auto -3%;
+    border-radius: var(--uiRadiusFull);
+    background: linear-gradient(135deg, var(--uiBrandContainer), var(--uiGlowMid));
   }
 
-  /* 超宽屏给字符 LOGO 留出足够的识别宽度，普通屏仍沿用 1200px 内容栏。 */
-  @media (min-width: 1800px) {
-    padding-inline: max(var(--uiSiteGutter), calc((100% - 1800px) / 2));
+  &::after {
+    inset: -12% -35% 0 -26%;
+    background: radial-gradient(var(--uiGlowCore) 1px, transparent 1px) center / 14px 14px;
+    mask-image: radial-gradient(ellipse, var(--uiTextPrimary) 28%, transparent 72%);
   }
+}
 
-  /* 字符潮汐采样原图后隐藏原图，WebGL 不可用时仍显示 SVG。 */
-  &.glyphTideFigure .heroFigure { opacity: 0; }
+.portrait {
+  position: relative;
+  font-family: var(--uiFontMono);
+  --tide-figure: var(--uiTextPrimary);
+  --tide-glow: var(--uiBrand);
 
-  /* 形象贴着首屏底边站立，像从画面外探进来。 */
+  canvas { visibility: hidden; }
+
   .heroFigure {
-    justify-self: center;
-    width: min(100%, clamp(620px, 30vw, 1169px), 72svh);
+    position: relative;
+    width: 100%;
     height: auto;
     user-select: none;
     -webkit-user-drag: none;
+    transition: opacity var(--uiDurationFold) var(--uiEaseStandard);
   }
 
-  .heroRail {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1px;
-    margin-block: var(--uiSpace16) var(--uiSpace32);
-    border: 1px solid var(--uiBorderSubtle);
-    border-radius: var(--uiRadiusLg);
-    background: var(--uiBorderSubtle);
-    overflow: hidden;
-    box-shadow: var(--uiShadowFloat);
-  }
-
-  .heroSignal {
-    position: relative;
-    display: grid;
-    grid-template-columns: 10px auto;
-    align-content: center;
-    column-gap: var(--uiSpace8);
-    row-gap: var(--uiSpace4);
-    min-height: 72px;
-    padding: var(--uiSpace16) var(--uiSpace20);
-    background: color-mix(in srgb, var(--uiBgElevated) 88%, transparent);
-
-    strong {
-      font-size: var(--uiFontBodySm);
-      font-weight: 600;
-      line-height: var(--uiLineBodySm);
-    }
-
-    > span:last-child {
-      grid-column: 2;
-      color: var(--uiTextTertiary);
-      font-size: var(--uiFontLabel);
-      line-height: var(--uiLineLabel);
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    &.glyphTideFigure:hover {
+      canvas { visibility: visible; }
+      .heroFigure { opacity: 0.12; }
     }
   }
+}
 
-  .signalDot {
-    grid-row: 1 / span 2;
-    align-self: center;
-    width: 8px;
-    height: 8px;
-    border-radius: var(--uiRadiusFull);
-    background: var(--uiBrandFill);
-    box-shadow: 0 0 0 4px var(--uiBrandTint);
+.heroRequest, .heroResult {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace10);
+  padding: var(--uiSpace12) var(--uiSpace16);
+  border-radius: var(--uiRadiusMd);
+  font-size: var(--uiFontProse);
+  font-weight: 500;
+  line-height: var(--uiLineProse);
+  box-shadow: var(--uiShadowFloat);
+  pointer-events: none;
+}
+
+.heroRequest {
+  top: 21%;
+  inset-inline-start: -8%;
+  background: var(--uiBgElevated);
+  transform: rotate(-5deg);
+}
+
+.heroResult {
+  bottom: 15%;
+  inset-inline-end: -2%;
+  background: var(--uiInkFill);
+  color: var(--uiTextOnInk);
+  transform: rotate(4deg);
+  font-variant-numeric: tabular-nums;
+
+  .icon { width: 22px; height: 22px; }
+  .icon:last-child { width: 18px; height: 18px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .heroCopy h1 span, .heroLead, .heroActions, .heroMeta {
+    animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards;
   }
 
-  .scrollCue {
-    position: absolute;
-    right: max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2);
-    bottom: var(--uiSpace32);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--uiSpace8);
-    color: var(--uiTextTertiary);
-    font-size: var(--uiFontLabel);
-    transition: color var(--uiDurationFast) var(--uiEaseStandard), transform var(--uiDurationFast) var(--uiEaseStandard);
+  .heroCopy h1 span + span { animation-delay: var(--uiDurationInstant); }
+  .heroLead { animation-delay: var(--uiDurationFast); }
+  .heroActions, .heroMeta { animation-delay: var(--uiDurationBase); }
 
-    i {
-      width: 8px;
-      height: 8px;
-      border-inline-end: 1.5px solid currentColor;
-      border-block-end: 1.5px solid currentColor;
-      transform: translateY(-2px) rotate(45deg);
-    }
-
-    &:hover { color: var(--uiTextPrimary); transform: translateY(3px); }
-    &:focus-visible { outline: none; color: var(--uiBrandText); }
+  .portrait {
+    transform-origin: center bottom;
+    animation: portraitIn var(--uiGlowLevelDuration) var(--uiEaseOutExpo) backwards;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .heroCopy > * { animation: revealRise var(--uiDurationSpringGentle) var(--uiEaseOutExpo) both; }
-    .heroCopy > :nth-child(2) { animation-delay: 60ms; }
-    .heroCopy > :nth-child(3) { animation-delay: 120ms; }
-    .heroCopy > :nth-child(4) { animation-delay: 180ms; }
+  .heroRequest, .heroResult {
+    animation: springIn var(--uiDurationSpringBouncy) var(--uiSpringBouncy) backwards,
+      fadeIn var(--uiDurationSlow) var(--uiEaseOutExpo) backwards;
+    animation-delay: var(--uiDurationFold);
   }
 
-  /* 窄屏让品牌形象跟随内容，避免首屏空白。 */
-  @media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  .heroResult { animation-delay: var(--uiGlowSpread); }
+}
+
+@keyframes portraitIn {
+  from { opacity: 0; transform: translateY(8%) scale(0.96); }
+}
+
+@media (max-width: 1100px) {
+  .heroLead { font-size: var(--uiFontTitle); }
+  .heroActions .heroCta { height: var(--uiControlLg); padding-inline: var(--uiSpace16); font-size: var(--uiFontBody); }
+  .heroRequest, .heroResult { font-size: var(--uiFontControl); padding: var(--uiSpace8) var(--uiSpace12); }
+}
+
+@media (max-width: 900px) {
+  .hero {
     grid-template-columns: minmax(0, 1fr);
-    min-height: auto;
-    align-items: center;
-    gap: 0;
-    padding-block: calc(64px + var(--uiSpace48)) var(--uiSpace32);
-    grid-template-rows: auto auto;
-
-    .heroCopy { padding-block-end: 0; }
-    color: var(--uiTextPrimary);
-    font-family: var(--uiFontSans);
-    h1 { font-size: min(var(--uiFontHero), 13vw); }
-    h1:lang(en) { font-size: min(clamp(32px, 9.5vw, 68px), 9.5vw); }
-    .heroLead { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
-    /* 触屏与窄屏沿用原设计，只显示字符潮汐背景，不重复展示线稿形象。 */
-    .heroFigure { display: none; }
-    .heroRail { grid-template-columns: 1fr; margin-block: var(--uiSpace32) 0; }
-    .heroSignal { min-height: 58px; padding-block: var(--uiSpace12); }
-    .scrollCue { display: none; }
+    min-height: 0;
+    justify-items: center;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .heroRail { animation: railReveal 700ms var(--uiEaseOutExpo) 420ms both; }
-    .signalDot { animation: signalBreath 2.8s ease-in-out infinite; }
-    .scrollCue { animation: cueFloat 2.4s ease-in-out infinite; }
+  .heroCopy {
+    text-align: center;
+    padding-block: var(--uiSpace40) var(--uiSpace32);
+
+    h1 { letter-spacing: -0.035em; }
+    h1:lang(en) { font-size: calc(var(--uiFontHero) * 0.82); }
+    em { margin-inline-end: -0.45em; }
+    &:lang(en) em { margin-inline-end: 0; }
   }
 
-  @media (max-width: 480px) {
-    .heroCta { flex: 1 1 100%; }
+  .heroLead { margin-block-start: var(--uiSpace16); }
+  .heroActions, .heroMeta { justify-content: center; }
+  .heroActions { margin-block-start: var(--uiSpace24); }
+  .heroMeta { margin-block-start: var(--uiSpace12); }
+  .heroArt { width: min(90%, 430px); }
+  .heroRequest { inset-inline-start: -4%; }
+  .heroResult { inset-inline-end: -4%; bottom: 10%; }
+}
+
+@media (max-width: 480px) {
+  .heroCopy { padding-block: var(--uiSpace32) var(--uiSpace24); }
+  .heroLead { font-size: var(--uiFontProse); }
+  .heroActions {
+    gap: var(--uiSpace8);
+    .heroCta {
+      gap: var(--uiSpace6);
+      padding-inline: var(--uiSpace12);
+      font-size: var(--uiFontControl);
+      .icon { width: 18px; height: 18px; }
+    }
   }
-}
 
-@keyframes railReveal {
-  from { opacity: 0; transform: translateY(16px); }
-}
+  .heroRequest, .heroResult {
+    gap: var(--uiSpace6);
+    padding: var(--uiSpace8) var(--uiSpace10);
+    font-size: var(--uiFontBodySm);
+    line-height: var(--uiLineBodySm);
 
-@keyframes signalBreath {
-  50% { opacity: 0.45; transform: scale(0.78); }
-}
+    .icon { width: 16px; height: 16px; }
+  }
 
-@keyframes cueFloat {
-  50% { transform: translateY(4px); }
+  .heroRequest { top: 15%; max-width: 56%; }
+  .heroArt:lang(en) .heroRequest { top: 9%; }
+  .heroActions:lang(en) .heroCta { padding-inline: var(--uiSpace10); }
 }

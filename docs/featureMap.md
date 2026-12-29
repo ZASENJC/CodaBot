@@ -255,7 +255,8 @@ flowchart TD
 
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
-| 网站 Web Lite 云端服务 | [`site/src/index.html`](../apps/site/src/index.html) → [`server/src/index.ts`](../apps/lite/server/src/index.ts) → [`lib/cloudClient.ts`](../apps/desktop/web/src/lib/cloudClient.ts) | 官网、在线服务和客户端请求分属不同入口，先确认运行环境与可用产品。 | [cloudRuntime](./cloudRuntime.md) |
+| 官网 网站 下载 产品预览 iOS 展示 动画转场 | [`site/src/index.html`](../apps/site/src/index.html) · [`scripts/main.ts`](../apps/site/src/scripts/main.ts) · [`scripts/downloads.ts`](../apps/site/src/scripts/downloads.ts) · [`site/src/worker.ts`](../apps/site/src/worker.ts) | 核对双语页面、深浅色截图、减弱动效与平台下载入口。 | [官网](../apps/site/readme.md) · [设计规范](./designSystem.md#119-官网) |
+| Web Lite 云端服务 | [`server/src/index.ts`](../apps/lite/server/src/index.ts) → [`lib/cloudClient.ts`](../apps/desktop/web/src/lib/cloudClient.ts) | 先确认在线服务的运行环境与可用产品。 | [cloudRuntime](./cloudRuntime.md) |
 | 匿名统计 遥测 | [`lib/anonymousData.ts`](../apps/desktop/web/src/lib/anonymousData.ts) → [`telemetry/src/worker.ts`](../apps/telemetry/src/worker.ts) → [`telemetry/src/stats.ts`](../apps/telemetry/src/stats.ts) | 区分客户端采集与汇总，先核对用户开关和数据范围。 | [cloudRuntime](./cloudRuntime.md) |
 | 跨语言契约 API 清单 | [`contracts/src/apiInventory.ts`](../packages/contracts/src/apiInventory.ts) → [`contracts/frontendApi.json`](../packages/contracts/frontendApi.json) → [`scripts/validateApiInventory.ts`](../packages/contracts/scripts/validateApiInventory.ts) → [`codaContracts/src/lib.rs`](../crates/codaContracts/src/lib.rs) | 根据路径与方法找实现，契约调整后核对清单和事件类型。 | [developerWhitepaper](./developerWhitepaper.md) |
 | 构建 打包 Windows NSIS 开始菜单 | [`scripts/build.ts`](../apps/desktop/shell/scripts/build.ts) → [`scripts/packageWindows.ts`](../apps/desktop/shell/scripts/packageWindows.ts) → [`installer/installer.nsi`](../apps/desktop/shell/installer/installer.nsi) | 查看 NSIS 如何创建和清理桌面与开始菜单快捷方式，核对目标启动程序。 | [windowsStartMenuShortcutDesign](./windowsStartMenuShortcutDesign.md) |
