@@ -1,5 +1,7 @@
 # Coda News 云端聚合服务
 
+[独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 `https://news.codabot.app` 是 **Coda News** 的独立 Cloudflare Worker（`@coda/news-worker`，零 `@coda/*` 运行时依赖），基于 APAC 主库 D1（开启全局 Read Replication + `withSession("first-unconstrained")` 读副本会话）、Cloudflare Workflows（`NewsIngestWorkflow`）、Cache API、Rate Limits 与 Cron Triggers 提供公开只读科技/AI 早晚报与快讯聚合接口，以及受管理员令牌保护的 X 精选入库与早晚报手动触发接口。架构与安全边界见 [`docs/newsDesign.md`](../../docs/newsDesign.md)。
 
 ```sh

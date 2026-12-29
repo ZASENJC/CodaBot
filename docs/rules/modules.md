@@ -6,10 +6,10 @@
 
 | 模块 | 前端包 | 页面 | 加载入口（`apps/desktop/ui/src/lib/`） | 注入的宿主接口 |
 | --- | --- | --- | --- | --- |
-| Work | `packages/workbench`（`@coda/workbench`） | `/work`、`/workbench`、`/workspace` | `workbench.ts` 的 `loadWorkbench()` | `WorkbenchHost` |
-| Harness | `packages/harness`（`@coda/harness`） | `/harness` | `harness.ts` 的 `loadHarness()` | `HarnessHost` |
-| Science | `packages/science`（`@coda/science`） | `/science` | `science.ts` 的 `loadScience()` | `ScienceHost` |
-| News | `packages/news`（`@coda/news`） | `/news` 与全局伴随抽屉 | `news.ts` 的 `loadNews()` | `NewsHost` |
+| Work | `modules/workbench`（`@coda/workbench`） | `/work`、`/workbench`、`/workspace` | `workbench.ts` 的 `loadWorkbench()` | `WorkbenchHost` |
+| Harness | `modules/harness`（`@coda/harness`） | `/harness` | `harness.ts` 的 `loadHarness()` | `HarnessHost` |
+| Science | `modules/science`（`@coda/science`） | `/science` | `science.ts` 的 `loadScience()` | `ScienceHost` |
+| News | `modules/news`（`@coda/news`） | `/news` 与全局伴随抽屉 | `news.ts` 的 `loadNews()` | `NewsHost` |
 
 - 宿主 `apps/desktop/ui` 只保留 Coda 与多方共用组件，只经上表的公开入口加载模块，不导入内部文件。Coda 不依赖模块包内部实现，只经页面控制接口调用。
 - 模块包互不导入，也不导入 `apps/*` 或 `services/*`，联动经宿主转接。共享能力只经加载前注入的宿主接口取用（安装版由全局桥 `moduleBundleInstalled.ts` 挂载），契约变化两边同改。

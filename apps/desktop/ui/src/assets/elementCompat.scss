@@ -466,7 +466,7 @@ html {
 }
 
 /* 11.3 对话框 / 设置弹窗 */
-// 供 packages/workbench 過渡使用（宿主 v-loading 已清零），待工作台遷移完成後移除
+// 供 modules/workbench 過渡使用（宿主 v-loading 已清零），待工作台遷移完成後移除
 .el-loading-mask {
   border-radius: inherit;
   background-color: var(--uiMaterialGlass) !important;

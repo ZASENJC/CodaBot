@@ -86,10 +86,10 @@ cargo clippy --locked --no-deps -p coda-runtime
 bun install --frozen-lockfile
 bun run --cwd packages/contracts validate:inventory
 bun run --cwd packages/contracts typecheck
-bun run --cwd packages/harness typecheck
-bun run --cwd packages/news typecheck
+bun run --cwd modules/harness typecheck
+bun run --cwd modules/news typecheck
 bun run --cwd apps/desktop/ui typecheck
-bun run --cwd packages/harness build
+bun run --cwd modules/harness build
 ```
 
 **通过条件**　各命令退出码为 0，已有测试无失败，忽略项单列。Linux 必须编译依赖 inotify 的远端助手。Harness 严格检查要求零警告，其他包区分新增与已有警告。核对契约清单和本次生成的 JS、CSS 均有效。不要把旧版本的路由数或用例数写成固定目标。

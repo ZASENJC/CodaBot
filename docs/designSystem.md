@@ -54,7 +54,7 @@
 
 ## 0. 范围与约定
 
-- **适用范围**：`apps/desktop/ui`（Coda Bot 桌面、独立桌面 App、设备互联、线上 Web 与跨端接力共用）、前端模块包（`packages/workbench`、`packages/harness`、`packages/science`、`packages/news`）、`packages` 中带界面的 `nodeScaffold`、`nodeShared`、`nodes` 与插件组件，以及官网 `apps/site`（展示差异见 §11.9）。全端共用同一套 `--ui*` 语义 token（D14、D54）。
+- **适用范围**：`apps/desktop/ui`（Coda Bot 桌面、独立桌面 App、设备互联、线上 Web 与跨端接力共用）、前端模块包（`modules/workbench`、`modules/harness`、`modules/science`、`modules/news`）、`packages` 中带界面的 `nodeScaffold`、`nodeShared`、`nodes` 与插件组件，以及官网 `apps/site`（展示差异见 §11.9）。全端共用同一套 `--ui*` 语义 token（D14、D54）。
 - **组件底座边界**：
   - `apps/desktop/ui` 与产品模块包以 `packages/ui/src/` 的**自有 UI 原语**为第一标准（§15.2）；Element Plus 仅保留为遗留组件与 `@form-create/element-ui` 的兼容映射层（§15.3），新界面不再新增 Element Plus 依赖。
   - `apps/site` 只用 Vue 3 / 原生语义 HTML 元素，不引入任何第三方 UI 组件库（§15.5）。
@@ -652,7 +652,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.8 Work 首页与协作空间（`/work`、`/workspace`）
 
-实现位于 `packages/workbench/src/home/` 与 `packages/workbench/src/collab/`：
+实现位于 `modules/workbench/src/home/` 与 `modules/workbench/src/collab/`：
 - **Work 首页（`/work`）**：四角悬浮按钮（D32，`.floatButton` 保留 `scale(1.08)`）、直接承接 `--uiBgApp` 纯色 / 通透底面（不铺动态背景）、零项目雕塑居中创建条（使用重绘后的 `workMark`）与瀑布流「排列」/ 指针跟随「幻灯片」双视图（D32–D35）；顶部玻璃切换胶囊（画布工程 / 协作空间）统一采用 `--uiShadowFloat`；画布项目卡片与协作空间卡片均采用 `bgNode`、统一圆角 `md 16`、零阴影、间距 `16`、悬停上浮 `3` 走 `--uiSpringBouncy`；协作空间轨道顶栏收敛为刷新图标钮 + `secondary`「新建 / 接入」+ `brand`「AI 向导建云空间」三动作，空间删除钮悬停/聚焦显现（触控常驻）；首页不设素材库与侧栏，媒体由画布左上菜单的按工程「库」面板管理。
 - **协作空间（`/workspace`）**：整屏统一继承根部 `--uiBgApp`（与 Bot / Science 一致，`macGlass` 下通透衔接左侧专用切换轨）；左侧导航采用 `md 16` 圆角 `bgSurface` 悬浮停靠面板卡（默认 `248px`，支持 `208–360px` 隐形 `12px` 列宽拖拽手柄与折叠展开，无生硬竖线与底部横线，导览行 `36px`、`gap: 2px`、纯底板高亮、零噪音 `0` 徽章；`≤ 960px` 退化为侧滑抽屉）；右侧主区取消独立空行工具栏，由各模块页唯一单行顶栏右侧统一承接 `Work Agent` 与侧栏展开按钮；全模块淘汰原生 `<select>`（改用 `dropdownMenu` 胶囊/软矩形触发器与分段控件），TODO 看板采用三列自适应均分（零横向滚动条）与列内就地快速连录，在线文档与调研报告正文采用居中限宽 `780px` + `--uiFontProse` 排版，运维知识库采用可折叠高级筛选与 `--uiDiff*` 审稿 Diff，双栏空间设置与冲突弹窗内嵌区使用 `fillSubtle` 避免 `bgElevated` 深色层级倒挂。
 
@@ -678,7 +678,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.11 Coda Harness 界面规范（D50，双模式）
 
-面向专业开发者与 Vibe Coding 用户的编程 Agent 界面（`packages/harness/`），追求高信噪比与精密代码工坊气质：
+面向专业开发者与 Vibe Coding 用户的编程 Agent 界面（`modules/harness/`），追求高信噪比与精密代码工坊气质：
 
 | 部位 | 规格 |
 |---|---|
@@ -692,12 +692,12 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 | 代码 Diff 块 | 会话中栏内嵌 Diff 容器采用 `fillSubtle`（零阴影、圆角 `md 16`，头部叠加 `fillSubtle` 区隔）；右栏 Git 变更检视卡在分割底板上采用 `bgNode`（零阴影、圆角 `sm 8`）；正文使用 §2.4 双模式 `--uiDiffAdd*` / `--uiDiffDel*` 与 `--uiFontMono`（`tabular-nums slashed-zero`） |
 | 终端输出块 | 底板采用 `--uiTerminalBg`（浅 `#F0F1F4` / 深 `#0D0E11`），圆角 `md 16`，最大高 `280px` 内部滚动，退出码 `0` 用 `successTint`、非零用 `dangerTint` |
 | 会话里的文件 | 核实过的行内代码与文件链接常驻 1px 下划线（`textPrimary` 35%，间距 `3px`），其余文字悬停才显示，悬停时下划线加深，点开会怎样由反色 Tooltip 说明。拖入文件时会话区盖上两块落点（间距 `8px`、圆角 `lg 24`、无描线），上「放进会话目录」下「附到消息」约 2 : 3，各为 `22px` 图标、名称与一行次级说明；未指着的是 `fillSubtle` 叠 `bgElevated`，指着的换 `brandTint`。上传与下载进度排在输入框上方，与输入框同宽 |
-| 远程终端（xterm） | 底板 `--uiTerminalBg`、前景与光标 `--uiTextPrimary`，选区取 `--uiBrand`（xterm 按 30% 叠加，浅深两色都清楚可见），深色模式选中的文字改用底板色；浅色模式换用对浅色底板不低于 4.5:1 的 ANSI 16 色（终端内容色，取值见 `packages/harness/src/remote/terminalTheme.ts`，灰阶参照文字色、红绿黄蓝参照语义文字色）并开启 xterm 最低对比度 4.5，深色模式保持 xterm 默认色板 |
+| 远程终端（xterm） | 底板 `--uiTerminalBg`、前景与光标 `--uiTextPrimary`，选区取 `--uiBrand`（xterm 按 30% 叠加，浅深两色都清楚可见），深色模式选中的文字改用底板色；浅色模式换用对浅色底板不低于 4.5:1 的 ANSI 16 色（终端内容色，取值见 `modules/harness/src/remote/terminalTheme.ts`，灰阶参照文字色、红绿黄蓝参照语义文字色）并开启 xterm 最低对比度 4.5，深色模式保持 xterm 默认色板 |
 | 输入区 | 底部居中收起式悬浮浮岛：未聚焦且无草稿时收敛为紧凑单条胶囊（`max-width: 440px`、高 `42px`、圆角 `21px`），底边常驻 G2 弧光与倒影（§9.4），聚焦或回复时增强，右侧常驻 `ink` 发送/停止钮；点击、敲空格或有内容时以顺滑缓动展开至 `max-width: 660px`（圆角 `14px`）显露单行底栏（左下 `+` 功能弹层按钮［收纳添加附件 / `@` 引用工程文件 / `/` 调用技能］紧邻模型选择框，窄宽度时模型框自动收敛为 `28px` 图标并在悬停/点击时浮层展开选模，始终保持单行不折行；右下依次为思考滑块［按模型显示］/上下文用量圆环/权限模式盾牌钮/语音钮/发送钮）且保留底边弧光，输入区高度随文本自动伸缩并封顶 `164px` 内部滚动 |
 
 ### 11.12 Coda for Science 界面规范（D51，双模式）
 
-面向科研工作者的学术工作台（`packages/science/`），追求编辑部手稿质感与清晰认知层级：
+面向科研工作者的学术工作台（`modules/science/`），追求编辑部手稿质感与清晰认知层级：
 
 | 部位 | 规格 |
 |---|---|
@@ -957,11 +957,11 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 | 原生壳层色值镜像 | `apps/desktop/shell/src/{macChrome.rs,macSplash.rs,winChrome.js}`、`apps/desktop/ui/index.html` 启动底色、`apps/site/src/{,en/}index.html` 的 `theme-color` |
 | 自有 UI 原语、§11.13 共用动效组件与状态层 mixin | `packages/ui/src/`、`packages/botUi/src/`，桌面专用的确认与通知在 `apps/desktop/ui/src/components/ui/` |
 | 官网专有样式扩展 | `apps/site/src/styles/tokens.css` |
-| 节点底座（内缩 3px 进度槽）与画布编号 | `packages/nodeScaffold/src/nodeSkeleton.vue`、`packages/workbench/src/workspace/panels/canvas/index.vue` |
+| 节点底座（内缩 3px 进度槽）与画布编号 | `packages/nodeScaffold/src/nodeSkeleton.vue`、`modules/workbench/src/workspace/panels/canvas/index.vue` |
 | 左侧垂直居中竖向一级入口、产品 Mark 与头像 | `apps/desktop/ui/src/components/bot/{modeSwitch,botAvatar,workMark,harnessMark,scienceMark,newsMark}.vue`、`src/components/layout/moduleMark.vue`、`src/assets/moduleLogos/`、`src/assets/codaAvatar.svg` |
 | G2 对话输入框 | `packages/botUi/src/composerLight.vue` 供 Bot 桌面的 `agent/conversation/messageInput.vue`、Harness 的 `acp/acpConversation.vue` 与 `cc/ccConversation.vue`、Science 的 `workspace/centerStage/composerBox.vue` 共用。iOS 见 `apps/ios/app/composerLight.swift` |
 | News 光云、思考光点与 G3 绽放 | `packages/ui/src/glowField.vue`、`thinkingOrb.vue`、`glowBloom.ts`、`glowBreath.ts` |
-| Work、Harness、Science 与 News 前端包 | `packages/workbench/src/`、`packages/harness/src/`、`packages/science/src/`、`packages/news/src/` |
+| Work、Harness、Science 与 News 前端包 | `modules/workbench/src/`、`modules/harness/src/`、`modules/science/src/`、`modules/news/src/` |
 
 ### v3.0 落地现状
 

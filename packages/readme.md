@@ -2,7 +2,7 @@
 
 多端客户端调用入口与数据结构从 [contracts](./contracts/readme.md) 导出，像素等待状态来自 [tokens](./tokens/readme.md)。Vue 与 [原生 iOS](../apps/ios/readme.md) 分别呈现同一执行宿主的能力。
 
-本目录存放前后端共享契约、领域与基础设施库、Bot 纯策略核心、Work 工作台独立前端包，以及五类可扩展能力（工具、节点、文件扩展、团队、技能）的脚手架与内置实现。全仓硬性约束见 [`AGENTS.md`](../AGENTS.md)，插件与跨语言契约规范唯一以 [`docs/developerWhitepaper.md`](../docs/developerWhitepaper.md) 为准。
+本目录存放前后端共享契约、领域与基础设施库、Bot 纯策略核心，以及五类可扩展能力（工具、节点、文件扩展、团队、技能）的脚手架与内置实现。Work、Harness、Science 和 News 的前端包见[产品模块](../modules/readme.md)。全仓硬性约束见 [`AGENTS.md`](../AGENTS.md)，插件与跨语言契约规范唯一以 [`docs/developerWhitepaper.md`](../docs/developerWhitepaper.md) 为准。
 
 ## 包分类索引
 
@@ -13,7 +13,7 @@
 | **插件脚手架与内置集合** | 工具（自定义 v2）：[`toolScaffold`](./toolScaffold/readme.md)（内置工具已全量原生化，现有 18 个内置工具组在 `crates/codaRuntime/src/builtinTools/`，原 `packages/tools` 已退役）<br>节点：[`nodeScaffold`](./nodeScaffold/readme.md) · [`nodeShared`](./nodeShared/readme.md) · [`nodes`](./nodes/readme.md)（9 个内置画布节点）<br>文档扩展：[`extScaffold`](./extScaffold/readme.md) · [`ext`](./ext/readme.md)（9 个内置扩展，含 `ext-pdf`/`ext-word`/`ext-excel`/`ext-ppt`）<br>团队与技能：[`teamScaffold`](./teamScaffold/readme.md) · [`teams`](./teams/readme.md) · [`skills`](./skills/readme.md) |
 | **媒体、音频与模型兼容** | [`media`](./media/readme.md)（生成编排与轮询）、[`providers`](./providers/readme.md)（模型协议与视频/音频兼容层）、[`music`](./music/readme.md) · [`musicServer`](./musicServer/readme.md)、[`ffmpeg`](./ffmpeg/readme.md)、[`asr`](./asr/readme.md) |
 | **共享界面** | [`ui`](./ui/readme.md)（通用控件与浮层）、[`botUi`](./botUi/readme.md)（对话正文、引用、附件和进度展示） |
-| **界面模块与多语言** | [`tokens`](./tokens/readme.md)（v3.0「辉光」设计语义 Token 单一真值包 `@coda/tokens`）、[`docEditors`](./docEditors/readme.md)（通用原生文档引擎共享前端包 `@coda/doc-editors`，仅桌面，线上 Web 严格不打包）、[`workbench`](./workbench/readme.md)（Work 工作台独立前端包）、[`harness`](./harness/readme.md)（Coda Harness 独立前端包）、[`science`](./science/readme.md)（Coda for Science 三栏科研工作区独立前端包）、[`news`](./news/readme.md)（Coda News 双形态科技资讯伴侣独立前端包）、[`i18n`](./i18n/readme.md)（多语言字典与抽取）、[`modelIcons`](./modelIcons/readme.md)（模型厂商图标组件） |
+| **界面资源、编辑器与多语言** | [`tokens`](./tokens/readme.md)（v3.0「辉光」设计语义 Token 单一真值包 `@coda/tokens`）、[`docEditors`](./docEditors/readme.md)（通用原生文档引擎共享前端包 `@coda/doc-editors`，仅桌面，线上 Web 严格不打包）、[`i18n`](./i18n/readme.md)（多语言字典与抽取）、[`modelIcons`](./modelIcons/readme.md)（模型厂商图标组件） |
 
 ## 模块边界摘要
 

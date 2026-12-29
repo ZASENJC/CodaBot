@@ -190,7 +190,7 @@ Coda 账号模型和自定义模型仍然可用：Codex、`dsh` 与 Harness 的 
 
 ### 6.4 单聊界面
 
-代码在 `packages/science/src/workspace/centerStage/`（`chatKernel.ts`、`composerBox.vue`、`centerStagePanel.vue`），内核组件由宿主提供，与 Harness 共用。
+代码在 `modules/science/src/workspace/centerStage/`（`chatKernel.ts`、`composerBox.vue`、`centerStagePanel.vue`），内核组件由宿主提供，与 Harness 共用。
 
 - **什么时候启动内核**：打开没有对话的研讨就启动。已有对话的先不启动，等点进输入框、打开切换器或发送时再启动，翻看旧研讨不会拉起进程。圆桌模式不启动。
 - **还没有研讨时**：先用本地生成的编号打开线程，内核收下第一条消息后才写会话文件。

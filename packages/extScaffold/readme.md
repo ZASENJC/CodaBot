@@ -144,7 +144,7 @@ export default createExtConfig(metadata, import.meta.url);
 
 声明文件不导入组件，避免配置打包器提前解析 Vue 文件。每次重建重新读取声明及其依赖，后缀、图标与设置变更会同步进入 UMD 元数据；修改扩展 ID 后须重启构建。
 
-产物为 `build/ext/<id>.umd.js`，例如 `build/ext/ext-image.umd.js`，包含 `codaExt` JSON 元数据注释、版本、说明文档和自动注入的组件样式。产物导出 `window.codaExts[id]`，结构为 `ExtDefinition`。Vue、Element Plus 与语言状态（`@coda/i18n/vue`）经 external 复用宿主全局 `codaExtHost`，由 `packages/workbench/src/workspace/panels/document/extensions.ts` 设置。
+产物为 `build/ext/<id>.umd.js`，例如 `build/ext/ext-image.umd.js`，包含 `codaExt` JSON 元数据注释、版本、说明文档和自动注入的组件样式。产物导出 `window.codaExts[id]`，结构为 `ExtDefinition`。Vue、Element Plus 与语言状态（`@coda/i18n/vue`）经 external 复用宿主全局 `codaExtHost`，由 `modules/workbench/src/workspace/panels/document/extensions.ts` 设置。
 
 运行时使用 `@coda/ext-scaffold/runtime`；构建配置使用 `@coda/ext-scaffold`，避免把 Vite 与文件系统代码打包到浏览器。Element Plus 的基础样式由宿主加载，扩展自身的组件样式会打入产物。
 

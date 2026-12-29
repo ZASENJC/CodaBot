@@ -9,7 +9,7 @@
 
 功能定位用 `bun run map 关键词` 或 `rg -n -F 关键词 docs/featureMap.md` 查[功能地图](./featureMap.md)，跨层看[全景](./projectMap.md)。长文按节读，如 `bun run map --section docs/developerWhitepaper.md 2.4`。
 
-改动前读所涉主目录（[apps](../apps/readme.md)、[services](../services/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)）、模块的 `readme.md` 及下表相关章节。
+改动前读所涉主目录（[apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)）、模块的 `readme.md` 及下表相关章节。
 
 ### 权威规范
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | 客户端 Rust、路由、锁、钥匙串、插件 | [开发白皮书](./developerWhitepaper.md)第 2–3 章及对应 crate |
 | 跨语言契约 C1–C4 | 白皮书第 3 章、[TS 契约](../packages/contracts/readme.md)、[Rust 契约](../crates/codaContracts/readme.md) |
-| 产品归属、模块、独立 App、内核 | [产品系列](./productFamily.md)第 1–6 节、[模块管理](../packages/workbench/readme.md)、[模块边界](./moduleBoundaries.md) |
+| 产品归属、模块、独立 App、内核 | [产品系列](./productFamily.md)第 1–6 节、[产品模块](../modules/readme.md)、[模块边界](./moduleBoundaries.md) |
 | 界面、分屏与多窗口 | [桌面界面](../apps/desktop/ui/readme.md)、[设计系统](./designSystem.md)、[分屏](./moduleSplitDesign.md) |
 | 多语言 | 仅用户明确要求时做，读[词条规范](../packages/i18n/readme.md) |
 
@@ -38,9 +38,9 @@
 | 浏览器 | [受控浏览器](./browserUseDesign.md)、Harness 远程 §8.2、§9 和 Runtime |
 | Work | [后端](../crates/codaWork/readme.md)、[协作空间](./workWorkspaceDesign.md)、[工具包](./workWorkspaceToolkitDesign.md)、[MCP 指南](./workspaceMcpGuide.md) |
 | 原生文档 | [codaDocs](../crates/codaDocs/readme.md)、[引擎](./codaDocsDesign.md)、[会话](./codaDocsCoreDesign.md)、[Word](./codaDocsWordDesign.md)、[Excel](./codaDocsExcelDesign.md)、[PDF](./codaDocsPdfDesign.md)、[PPT](./codaDocsPptDesign.md) |
-| Science | [科研设计](./scienceDesign.md)、[改用外部内核](./externalKernelDesign.md)、[前端](../packages/science/readme.md)、[后端](../crates/codaScience/readme.md) |
-| News | [资讯设计](./newsDesign.md)、[官方推送](./newsOfficialFeedDesign.md)、[前端](../packages/news/readme.md)、[后端](../crates/codaNews/readme.md)、[云端](../services/news/readme.md) |
-| Harness | [前端](../packages/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[本机内核](../crates/codaLocalKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[ACP 与 Grok Build](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理与通用 ACP 登记](./harnessKernelManagerDesign.md)、[改用外部内核](./externalKernelDesign.md)、[会话工具包](./harnessSessionToolkitDesign.md)、[Codex 会话、目标与计划模式](./harnessCodexDesign.md) |
+| Science | [科研设计](./scienceDesign.md)、[改用外部内核](./externalKernelDesign.md)、[前端](../modules/science/readme.md)、[后端](../crates/codaScience/readme.md) |
+| News | [资讯设计](./newsDesign.md)、[官方推送](./newsOfficialFeedDesign.md)、[前端](../modules/news/readme.md)、[后端](../crates/codaNews/readme.md)、[云端](../services/news/readme.md) |
+| Harness | [前端](../modules/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[本机内核](../crates/codaLocalKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[ACP 与 Grok Build](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理与通用 ACP 登记](./harnessKernelManagerDesign.md)、[改用外部内核](./externalKernelDesign.md)、[会话工具包](./harnessSessionToolkitDesign.md)、[Codex 会话、目标与计划模式](./harnessCodexDesign.md) |
 | Harness 远程 | [VPS](./harnessRemoteDesign.md)、[工具包](./harnessRemoteToolkitDesign.md)、[联调](./harnessRemoteLinkDesign.md)、[终端会话](./harnessTermViewDesign.md)（含远程 Codex，涉及内核补读 ACP） |
 | 线上 Web、接力、账号 | [模块边界](./moduleBoundaries.md)、[跨端交接](./crossDeviceHandoff.md)、[浏览器接力](./cloudRuntime.md)、[登录与票据服务](../services/relayBrowser/readme.md)、[中继 Worker](../services/relay/readme.md)、[OIDC](../packages/identity/readme.md) |
 | 远控 | 跨端交接、[远控进程](../crates/codaRemoteDesktop/readme.md)、[自建中转](../deploy/selfHostedTurn/readme.md)、[桌面控制](./remoteDesktopDesign.md)、[媒体与多屏](./remoteDesktopMediaDesign.md)、[设备屏幕](./deviceScreenDesign.md)（UU 远程适配） |

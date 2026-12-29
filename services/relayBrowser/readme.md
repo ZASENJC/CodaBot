@@ -1,5 +1,7 @@
 # 浏览器接力服务（`@coda/relay-browser`）
 
+[独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 独立 Bun / Express 进程，通过 `@coda/identity` 接入 OIDC，托管 `build/webWorkbench`。原生 App 直接访问[中继 Worker](../relay/readme.md)。
 
 - [index.ts](src/index.ts) 启动服务，[app.ts](src/app.ts) 挂载页面与 API，[runtime.ts](src/runtime.ts) 核验来源和预期账号。

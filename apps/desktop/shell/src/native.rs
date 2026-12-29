@@ -911,6 +911,7 @@ impl Native {
         let mut protected = vec![assets.clone()];
         if cfg!(debug_assertions) {
             protected.push(layout.install.join("packages"));
+            protected.push(layout.install.join("modules"));
         }
         // N3-A / N4-H2：桌面缺省启用原生外部 MCP 客户端与 13 条 `/api/mcp/*` 原生管理/页面控制路由。
         let mcpClients = Some(coda_runtime::mcpClient::McpClients::new(

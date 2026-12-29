@@ -57,7 +57,8 @@ bun install
 
 | 改动范围 | 主要入口 |
 | --- | --- |
-| 页面、画布、设置与前端状态 | `apps/desktop/ui/src/`、`packages/workbench/` |
+| 桌面窗口、设置与模块装配 | `apps/desktop/ui/src/` |
+| Work 画布、Harness、Science 与 News 页面 | [产品模块](./modules/readme.md) |
 | 客户端原生路由、Agent 回合、插件宿主与 MCP | `crates/codaRuntime/`、`crates/codaCore/`、`crates/codaHost/`、`crates/codaPluginHost/`、`crates/codaKernel/` |
 | 桌面外壳、窗口、安装与更新 | `apps/desktop/shell/` |
 | 原生 iOS / iPadOS 与 Rust 宿主 | `apps/ios/`、`crates/codaRuntime/src/mobile/` |

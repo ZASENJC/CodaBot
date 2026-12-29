@@ -2,7 +2,7 @@ import { loadInstalledModuleBundle } from "@/lib/moduleBundleInstalled";
 import { workbenchInstalled, workbenchState } from "@/lib/workbenchState";
 
 // 桌面客户端构建中替换 workbenchSource.ts：工作台不随安装包，从本机安装目录加载服务端已验签的脚本与样式。
-// 工作台要与本页共用的模块经 window.codaWorkbenchHost 提供，名单与 packages/workbench/vite.config.ts 的 sharedModules 一致。
+// 工作台要与本页共用的模块经 window.codaWorkbenchHost 提供，名单与 modules/workbench/vite.config.ts 的 sharedModules 一致。
 type WorkbenchModule = typeof import("@coda/workbench");
 let loading: Promise<WorkbenchModule> | undefined;
 

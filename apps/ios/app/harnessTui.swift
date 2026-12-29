@@ -1,6 +1,6 @@
 import UIKit
 
-/// 远程 TUI 的模型目录与思考强度（HD2），规则与桌面 `packages/harness/src/cc/ccSession.ts` 相同：
+/// 远程 TUI 的模型目录与思考强度（HD2），规则与桌面 `modules/harness/src/cc/ccSession.ts` 相同：
 /// 没在这台主机上见过 `/model` 选择器时用缺省列表，切换后记下选择器列出的选项。
 enum TuiModels {
     struct Choice {

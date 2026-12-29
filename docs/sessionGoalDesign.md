@@ -88,7 +88,7 @@ flowchart TB
 | **历史投影与删除** | `crates/codaRuntime/src/history/work/{mod.rs, messages.rs, delete.rs}` | 当前分支目标归约（含全文件终态规则）、`detailWithActivity` 返回 `goal`、`codaGoalRound` 投影与删除关联 | G1 |
 | **工具登记与审查** | `crates/codaRuntime/src/tools.rs`、`plugins/installer.rs`、`packages/bot/{src/index.ts, policyAdapter.js}`、`apps/desktop/ui/src/components/bot/botToolLabels.ts` | `updateGoal` 保留名、可见性、`reviewToolCall()` 风险登记、工具标签；空转判定用的只读白名单 `readOnlyTools`（`packages/bot` 导出，经 `botToolPolicy` 带回 `BotToolPolicy`） | G1 |
 | **HTTP 入口** | `crates/codaRuntime/src/management/{mod.rs, input.rs}`、`routes/guard.rs`、`packages/contracts/frontendApi.json` | 两条 `/api/agent/goal` 路由、`pairedLocalOnly` 登记、C4 路由清单 | G1 |
-| **前端** | `apps/desktop/ui/src/components/agent/{conversation.vue, conversation/useSessionGoal.ts, conversation/messageInput.vue, conversation/messageList.vue, replyStream.ts, types.ts}`、`components/bot/{goalDisplay.ts, goalStatusBar.vue, goalStartDialog.vue, goalDetailDialog.vue}`；G2 起 `packages/workbench/`、`lib/modeRoute.ts` | 「设为目标」开关与独立确认/详情弹窗、目标状态管理 composable、目标条、续跑分隔条与离开守卫停流 | G1 / G2 |
+| **前端** | `apps/desktop/ui/src/components/agent/{conversation.vue, conversation/useSessionGoal.ts, conversation/messageInput.vue, conversation/messageList.vue, replyStream.ts, types.ts}`、`components/bot/{goalDisplay.ts, goalStatusBar.vue, goalStartDialog.vue, goalDetailDialog.vue}`；G2 起 `modules/workbench/`、`lib/modeRoute.ts` | 「设为目标」开关与独立确认/详情弹窗、目标状态管理 composable、目标条、续跑分隔条与离开守卫停流 | G1 / G2 |
 
 ---
 
@@ -381,7 +381,7 @@ Work 主线程不能插话。
 
 ### 6.2 模块离开守卫与租约协同（G2）
 
-Work 的离开守卫、切工程确认、租约失效回调与后台工作台关闭（`packages/workbench`、`components/agent/index.vue`、`lib/modeRoute.ts`、`lib/workbench.ts`）均在释放工程租约前先中止当前工程的页面流；同时宿主 `routes/lease.rs` 的 `Op::Release` 在调用 `Leases::release()` 前同步等待 `Turns::detachWorkspace` 让活动回合写完 `paused`（`pageDetached`）收尾，而 `Op::Claim` 在任一 `LeaseOutcome::Granted`（含强制抢占与过期重领）时调用 `Turns::revokeWorkspace` 立即触发旧持有端回合的 `leaseLost` 令牌，且目标行落盘前经 `Leases::assertWrite` 二次校验租约，确保切工程、离页与他端抢占全程零孤儿写入。
+Work 的离开守卫、切工程确认、租约失效回调与后台工作台关闭（`modules/workbench`、`components/agent/index.vue`、`lib/modeRoute.ts`、`lib/workbench.ts`）均在释放工程租约前先中止当前工程的页面流；同时宿主 `routes/lease.rs` 的 `Op::Release` 在调用 `Leases::release()` 前同步等待 `Turns::detachWorkspace` 让活动回合写完 `paused`（`pageDetached`）收尾，而 `Op::Claim` 在任一 `LeaseOutcome::Granted`（含强制抢占与过期重领）时调用 `Turns::revokeWorkspace` 立即触发旧持有端回合的 `leaseLost` 令牌，且目标行落盘前经 `Leases::assertWrite` 二次校验租约，确保切工程、离页与他端抢占全程零孤儿写入。
 
 ### 6.3 与既有能力的协同
 

@@ -198,7 +198,7 @@ Excel 读写系统剪贴板前记录会话、工作表和选区，完成后重�
 ## 6. 全仓集成
 
 1. **Work 文件面板**：预览与编辑电子表格与 CSV。
-2. **Work 协作空间**：[`surveyView.vue`](../packages/workbench/src/collab/surveyView.vue) 在 CSV 之外新增「导入 `.xlsx`」与「导出 `.xlsx`」（「原始样本」Sheet + 带汇总公式的「统计概览」Sheet）；Excel 附件弹窗内联浏览。
+2. **Work 协作空间**：[`surveyView.vue`](../modules/workbench/src/collab/surveyView.vue) 在 CSV 之外新增「导入 `.xlsx`」与「导出 `.xlsx`」（「原始样本」Sheet + 带汇总公式的「统计概览」Sheet）；Excel 附件弹窗内联浏览。
 3. **Coda Bot 对话**：`.xlsx` / `.csv` 链接与附件卡片呼出只读预览，可「在 Work 中编辑」或用系统默认应用打开。单元格详情随选格切换取消旧请求，获取新详情前清空旧公式和待选引用。引用方式见[总纲 §5.1](./codaDocsDesign.md#51-在-bot-预览中提问)。
 4. **Agent 工具**：`docInspect`（Sheet 名、行列规模、表头预览、合并区与公式数、未重算单元格数）、`docRead`（按 Sheet 与区域读取格式化值与公式文本）、`docEdit`（批量写单元格 / 公式、设样式、增删行列，返回重算后的受影响值与未能重算的单元格）、`docCreate`（生成带表头样式、冻结首行、列宽自适应与汇总公式的 `.xlsx`）。
 

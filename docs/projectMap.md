@@ -192,7 +192,7 @@ sequenceDiagram
 
 跨产品共用的数据目录、工程租约、写队列、账号与更新能力由 [codaCore](../crates/codaCore/readme.md) 提供。排查保存失败时，可按以下三条路径区分业务层和公共存储层。
 
-- 普通文本由 [documentSession.ts](../packages/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/ui/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
+- 普通文本由 [documentSession.ts](../modules/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/ui/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
 - 原生文档经 [docs 路由](../crates/codaRuntime/src/routes/docs/mod.rs)或 [documents 工具](../crates/codaRuntime/src/builtinTools/documents.rs)进入[会话管理器](../crates/codaDocs/src/session/manager.rs)，写入前还要检查文件版本。
 - 协作空间由 [workspaceCollab](../crates/codaRuntime/src/routes/workspaceCollab/docs.rs) 处理文档读写，按空间来源区分本地数据库或[自建服务](../services/workspace/readme.md)。
 
@@ -200,12 +200,12 @@ sequenceDiagram
 
 | 场景 | 页面和服务 | 状态归属 |
 | --- | --- | --- |
-| Work 画布与协作 | [workbench](../packages/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
+| Work 画布与协作 | [workbench](../modules/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
 | B 站音源 | [媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/operations.rs)与[画布入口](../crates/codaRuntime/src/routes/music/mod.rs)共用[音乐来源服务](../crates/codaRuntime/src/routes/music/service.rs) | Rust 宿主在内存中提取音频，模型网关接收上传，工程保存[来源收据](./mediaCompatibilityLayer.md#b-站音源) |
 | 原生 Office / PDF | [docEditors](../packages/docEditors/readme.md) · [codaDocs](../crates/codaDocs/readme.md) | 页面请求和模型工具可共享同一文档会话。排查写回时核对版本、预览引用和文件冲突 |
-| Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
-| Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |
-| News | [news](../packages/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../services/news/readme.md)通过同步衔接 |
+| Harness | [harness](../modules/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
+| Science | [science](../modules/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |
+| News | [news](../modules/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../services/news/readme.md)通过同步衔接 |
 | 远程桌面 | [会话管理](../crates/codaRuntime/src/remoteDesktop/readme.md) · [媒体进程](../crates/codaRemoteDesktop/readme.md) | 会话生命周期与屏幕采集、媒体传输分层排查，区别于桌面接力和远程终端 |
 | 设备屏幕 | [宿主侧](../crates/codaRuntime/src/deviceScreen.rs) · [工作进程](../crates/codaDeviceScreen/readme.md) | 配合 UU 远程建立虚拟屏、铺满窗口与翻译手势 |
 
@@ -213,4 +213,4 @@ sequenceDiagram
 
 - **扩展入口**按执行方式划分。原生工具由 Runtime 注册。自定义 v2 工具使用 [QuickJS 插件宿主](../crates/codaPluginHost/readme.md)和[宿主能力接口](../crates/codaHost/readme.md)。节点、文件扩展、团队、技能的目录与模板见[共享包](../packages/readme.md)。
 - **跨语言变更**可能影响 Rust 产物。TS 契约经[导出脚本](../packages/contracts/scripts/exportContracts.ts)生成 [Rust 类型](../crates/codaContracts/src/generated.rs)。[Runtime 构建脚本](../crates/codaRuntime/build.rs)还会嵌入模型数据、Bot 配置和部分前端逻辑。改动前按[开发者白皮书](./developerWhitepaper.md)第 2.6、3、6 节核对影响。
-- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端与官网，从[服务目录](../services/readme.md)定位接力、协作空间、资讯、反馈和遥测。[Rust 目录](../crates/readme.md)列出原生职责。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。
+- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端与官网，从[服务目录](../services/readme.md)定位接力、协作空间、资讯、反馈和遥测，从[产品模块](../modules/readme.md)定位四个桌面前端包。[Rust 目录](../crates/readme.md)列出原生职责。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。

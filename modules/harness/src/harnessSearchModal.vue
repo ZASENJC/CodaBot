@@ -184,8 +184,8 @@ const maxFileRows = 120;
 
 const previewFiles = [
   "crates/codaRuntime/src/routes/fetchModels.rs",
-  "packages/harness/src/harnessPage.vue",
-  "packages/harness/src/rightInspector/gitDiffInspector.vue",
+  "modules/harness/src/harnessPage.vue",
+  "modules/harness/src/rightInspector/gitDiffInspector.vue",
   "Cargo.toml",
   "readme.md",
 ];

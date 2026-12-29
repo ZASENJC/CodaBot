@@ -3,10 +3,20 @@ import { createServer as createHttpServer } from "node:http";
 import { resolve } from "node:path";
 import { createServer as createViteServer } from "vite";
 
+const root = import.meta.dir;
+const repo = resolve(root, "../../..");
+const desktopSources = [
+  resolve(root, "index.html"),
+  resolve(root, "src"),
+  resolve(root, "public"),
+  resolve(root, "node_modules"),
+  resolve(repo, "modules"),
+  resolve(repo, "packages"),
+  resolve(repo, "node_modules"),
+];
+
 // 页面和模块由已鉴权的本机 sidecar 调用中间件提供。独立的 loopback 端口只接受热更新。
 export async function createDesktopFrontend(gatewayPort: number) {
-  const root = import.meta.dir;
-  const repo = resolve(root, "../../..");
   const origin = `http://127.0.0.1:${gatewayPort}`;
   const hmr = createHttpServer((_req, res) => res.writeHead(404).end());
   const viteSocket = createHttpServer();
@@ -36,8 +46,7 @@ export async function createDesktopFrontend(gatewayPort: number) {
       server: {
         host: "127.0.0.1", middlewareMode: true, cors: false,
         ws: { server: viteSocket, host: "127.0.0.1", clientPort: address.port },
-        fs: { allow: [resolve(root, "index.html"), resolve(root, "src"), resolve(root, "public"),
-          resolve(root, "node_modules"), resolve(repo, "packages"), resolve(repo, "node_modules")] },
+        fs: { allow: desktopSources },
       },
     });
     return {
@@ -54,8 +63,6 @@ export async function createDesktopFrontend(gatewayPort: number) {
 
 // 单 Rust 宿主开发入口：仅绑定本机回环临时端口，由 Rust 网关将非 API/MCP/A2A 的 GET/HEAD 请求代理到此端口。
 export async function startDesktopVite() {
-  const root = import.meta.dir;
-  const repo = resolve(root, "../../..");
   const viteSocket = createHttpServer();
   let port = 0;
   const httpServer = createHttpServer((req, res) => {
@@ -110,16 +117,7 @@ export async function startDesktopVite() {
         middlewareMode: true,
         cors: false,
         ws: { server: viteSocket, host: "127.0.0.1", clientPort: port },
-        fs: {
-          allow: [
-            resolve(root, "index.html"),
-            resolve(root, "src"),
-            resolve(root, "public"),
-            resolve(root, "node_modules"),
-            resolve(repo, "packages"),
-            resolve(repo, "node_modules"),
-          ],
-        },
+        fs: { allow: desktopSources },
       },
     });
     return {

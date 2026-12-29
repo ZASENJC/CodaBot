@@ -235,7 +235,7 @@ pub(super) fn sourceOf(peer: &Peer) -> String {
     plain(&format!("{} · {place}", peers::kernelName(&peer.kernel)), '）')
 }
 
-/// 收件方看到的全文。开头的格式与 `packages/harness` 里的识别规则对应。
+/// 收件方看到的全文。开头的格式与 `modules/harness` 里的识别规则对应。
 pub(super) fn compose(letter: &Letter) -> String {
     let body = &letter.body;
     let (head, note) = match letter.kind {

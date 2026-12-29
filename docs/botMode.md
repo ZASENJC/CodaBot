@@ -12,7 +12,7 @@ Coda Bot 的本体是个人 Agent（bot），所有交互都可以通过和 bot 
 - **Work**（入口 ID `work`）：Coda for Work 的首页（`/work`）、画布工作台与文档面板（`/workbench`）及协作空间（`/workspace`）。
 - **Harness**（入口 ID `harness`）：Coda Harness 的编程 Agent 界面（`/harness` 主路由，保留 `/module/*` 重定向；仅桌面提供且可按需下载，不进入线上 Web）。
 - **Science**（入口 ID `science`）：Coda for Science 的论文工作区（`/science`；仅桌面提供且可按需下载，不进入线上 Web，见 [`scienceDesign.md`](./scienceDesign.md)）。
-- **News**（入口 ID `news`）：Coda News 资讯伴侣（`/news`；桌面内置模块，可在「设置 → 模块」隐藏，不进线上 Web 与移动端，见 [`packages/news/readme.md`](../packages/news/readme.md)）。
+- **News**（入口 ID `news`）：Coda News 资讯伴侣（`/news`；桌面内置模块，可在「设置 → 模块」隐藏，不进线上 Web 与移动端，见 [`modules/news/readme.md`](../modules/news/readme.md)）。
 
 各入口之间切换互不影响。左侧垂直居中竖向一级入口胶囊（`modeSwitch.vue`）按 `@coda/contracts/productModules` 注册表固定顺序展示 `Coda → Work → Harness → Science → News` 中当前已安装且启用的入口（没有可用模块时不显示；用户菜单与更新提示按钮仍在左下角）。
 

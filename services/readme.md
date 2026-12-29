@@ -1,5 +1,7 @@
 # 独立服务（`services`）
 
+[文档地图](../docs/docMap.md) · [开发白皮书](../docs/developerWhitepaper.md)
+
 各服务按独立运行或部署单元组织。[应用与服务](../docs/rules/products.md#应用与服务)规定源码边界，公共接口见[共享契约](../packages/contracts/readme.md)，浏览器接力复用[服务端工具](../packages/serverKit/readme.md)。变更前按[文档地图](../docs/docMap.md)查阅对应服务说明。
 
 | 目录 | 定位 | 运行时与职责 | 说明文档 |

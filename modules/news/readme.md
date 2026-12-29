@@ -1,6 +1,8 @@
 # `@coda/news`
 
-`src/api.ts` 和 [原生 iOS](../../apps/ios/readme.md) 消费同一套[资讯接口与阅读状态契约](../contracts/readme.md)。iOS 连接电脑执行，不加载本前端包。
+[产品模块](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
+
+`src/api.ts` 和 [原生 iOS](../../apps/ios/readme.md) 消费同一套[资讯接口与阅读状态契约](../../packages/contracts/readme.md)。iOS 连接电脑执行，不加载本前端包。
 
 Coda News 前端独立模块包，为桌面端 Coda Bot 提供 `/news` 单栏全屏刊物工作台（左侧频道栏默认收起）与全局伴随抽屉（`newsDrawer`）双形态界面，只通过 `.` 暴露公开入口。
 
@@ -25,6 +27,6 @@ Coda News 前端独立模块包，为桌面端 Coda Bot 提供 `/news` 单栏全
 ## 常用命令
 
 ```bash
-bun run --cwd packages/news typecheck
-bun run --cwd packages/news build
+bun run --cwd modules/news typecheck
+bun run --cwd modules/news build
 ```

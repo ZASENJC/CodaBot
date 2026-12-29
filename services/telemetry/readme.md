@@ -1,5 +1,7 @@
 # 匿名使用统计收集
 
+[独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 `https://telemetry.codabot.app` 是专用于收集匿名使用统计的 Cloudflare Worker，数据存在 D1 数据库 `coda-telemetry`。上报端是 `apps/desktop/ui/src/lib/anonymousData.ts`（桌面、设备互联与进入电脑后的接力页面共用），用户在「设置 → 隐私」里关闭后不再上报。
 
 ```sh

@@ -1,6 +1,6 @@
 # 工程目录与平台共享
 
-> **第三阶段已接入，真实设备接力待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，后续目标见第 2 节。
+> **第四阶段已接入，真实设备接力与在线模块安装待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，后续目标见第 2 节。
 
 ## 1. 先确定交付对象
 
@@ -22,8 +22,8 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 | `apps/web`、`apps/android` | 未来独立浏览器端和原生 Android 端的预留位置 |
 | `apps/site` | 官网、下载页面和随站点一起发布的 Worker |
 | [登录服务](../services/relayBrowser/readme.md)、[接力中继](../services/relay/readme.md) | 前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
-| `services/{news,workspace,feedback,telemetry}` | 独立 Worker，协作空间保留用户自建和本机打包用途 |
-| `modules/{workbench,harness,science,news}` | 四个桌面产品前端包，沿用各自包名、公开入口、版本和装配方式 |
+| [资讯、协作空间、反馈与统计服务](../services/readme.md) | 独立 Worker，协作空间保留用户自建和本机打包用途 |
+| [Work、Harness、Science 和 News](../modules/readme.md) | 四个桌面产品前端包，沿用各自包名、公开入口、版本和装配方式 |
 | `packages/` | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
 | `crates/` | Rust 运行时、授权、存储、内核、产品引擎和内置工具 |
 | `plugins/` | 独立插件。节点、扩展、团队、技能和脚手架按构建单元评估迁移，共用库归 `packages/` |
@@ -86,7 +86,7 @@ apps/desktop/ui/src/
 1. **平台占位与入口核对。** 登记维护平台和两处预留目录，核对独立 Web 产品、浏览器接力、官网、桌面 WebView 四类引用。迁移前记录性能基线。
 2. **接力与桌面入口。** 选机页由 `services/relayBrowser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
 3. **共享组件与移动适配。** 桌面、接力页与节点已接入通用包。桌面通过原宿主接口向各模块提供控件与对话组件。移动端沿 iOS 现有接口接入共用分块传输。模拟器已核对启动与前后台切换，真机接力、输入法、读屏与长会话性能待验。
-4. **独立服务与产品模块。** 按单个服务或产品包迁移，同步工作区、[包目录查询](./featureMap.ts)、路由生成、构建根目录、监听路径和资源定位。协作空间核对 [Rust 构建脚本](../crates/codaWork/build.rs)实际嵌入的 Worker。桌面核对开发加载、按需安装、News 内置与独立 App 裁剪。
+4. **独立服务与产品模块。** 独立服务集中在 [services](../services/readme.md)，四个桌面产品前端包集中在 [modules](../modules/readme.md)。[包目录查询](./featureMap.ts)与工作区按新目录定位。[Rust 构建脚本](../crates/codaWork/build.rs)从协作空间源码嵌入 Worker。桌面沿用[开发、按需安装、News 内置与独立 App 构建档](./rules/modules.md#打包与下载)。交付前核对外部构建根目录和监听路径，实机验收签名包下载、安装与加载。
 5. **插件与工具。** 按插件类型和构建调用方整理，分别验证插件发现、打包、资源定位和更新服务。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。
 
 每批同步调用方、目录说明与地图，以可独立回退的提交承载入口及其路径变更。回退同时还原该批构建配置、调用方和资源定位。安装标识、用户数据目录、工程清单与已有会话沿用原有约定。

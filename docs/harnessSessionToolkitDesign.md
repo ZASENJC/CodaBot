@@ -36,7 +36,7 @@
 | VPS → 本机 | 只能经远程联调发给主人选定的一个会话 |
 | 同一会话里用不同内核、不同模型分工 | 工作流（第 6 节）。Codex 的 `spawn_agent`、`dsh` 的 `workflow` 也能指定模型，但只能用自己的内核，没有统一的轮数上限和进度界面 |
 
-执行在 [`routes/harnessSessions/`](../crates/codaRuntime/src/routes/harnessSessions/mod.rs)，授权与工具说明在 [`kernelToolkit/sessions.rs`](../crates/codaRuntime/src/kernelToolkit/sessions.rs)，界面在 [`packages/harness/src/sessions/`](../packages/harness/readme.md)。权限锁定与联调来信共用一套（`KernelHub::holdAt` / `holdAsk`），授权卡用远程工具包的外部授权收件箱。
+执行在 [`routes/harnessSessions/`](../crates/codaRuntime/src/routes/harnessSessions/mod.rs)，授权与工具说明在 [`kernelToolkit/sessions.rs`](../crates/codaRuntime/src/kernelToolkit/sessions.rs)，界面在 [`modules/harness/src/sessions/`](../modules/harness/readme.md)。权限锁定与联调来信共用一套（`KernelHub::holdAt` / `holdAsk`），授权卡用远程工具包的外部授权收件箱。
 
 ## 3. 内核通用
 

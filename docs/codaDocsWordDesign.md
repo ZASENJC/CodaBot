@@ -196,7 +196,7 @@ pub enum WordInline {
 ## 6. 全仓集成
 
 1. **Work 文件面板**：`.docx` / `.docm` / `.dotx` / `.doc` / `.rtf` / `.odt` 在 Dockview 标签页中预览与编辑；分屏、查找替换、自动保存与 `409 ESTALE` 冲突提示。
-2. **Work 协作空间**：[`docEditorView.vue`](../packages/workbench/src/collab/docEditorView.vue) 新增「导入 Word（`.docx`）」与「导出为 Word（`.docx`）」，经 `codaDocs::word` 转换（内嵌图片同步上传或打包）；Word 附件弹窗内联预览。
+2. **Work 协作空间**：[`docEditorView.vue`](../modules/workbench/src/collab/docEditorView.vue) 新增「导入 Word（`.docx`）」与「导出为 Word（`.docx`）」，经 `codaDocs::word` 转换（内嵌图片同步上传或打包）；Word 附件弹窗内联预览。
 3. **Coda Bot 对话**：`.docx` 链接与附件卡片呼出只读预览抽屉，可「在 Work 中编辑」（Work 已安装时）或「用系统默认应用打开」。
 4. **Coda for Science**：文稿直编改用 `codaDocs::word`，获得 DocIR 局部写回与 `PreservedOpaque`；建议账本与引文逻辑不变。
 5. **Agent 工具**：`docInspect`（大纲、段落数、表格、修订与批注摘要）、`docRead`（按块区间或表格读取，返回块 ID 与版本标记）、`docEdit`（局部编辑；文件已打开时进入活会话）、`docProposeChanges`（以原生修订与批注写入，供主人逐条审阅）、`docCreate`（从 Markdown 或章节大纲生成 `.docx`）。

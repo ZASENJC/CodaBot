@@ -76,7 +76,7 @@
 以下为当前仓库的工具与节点实现位置，执行时仍以本轮工具实时 schema 为准：
 
 - `packages/contracts/src/canvas.ts`、`crates/codaRuntime/src/builtinTools/canvas.rs`：工作台、节点、连线工具参数。
-- `packages/workbench/src/workspace/panels/canvas/useCanvasTools.ts`、`canvasHost.vue`、`components/canvasMenu.vue`：本轮上下文、工作台切换与文件树操作协调。
+- `modules/workbench/src/workspace/panels/canvas/useCanvasTools.ts`、`canvasHost.vue`、`components/canvasMenu.vue`：本轮上下文、工作台切换与文件树操作协调。
 - `crates/codaRuntime/src/builtinTools/files.rs`：内置工作区文件工具范围。
 - `crates/codaRuntime/src/builtinTools/mediaGeneration.rs`：生成节点创建前可用的只读模型能力查询。
 - `packages/nodes/textNode/src/index.vue`、`imageNode/src/index.vue`、`imageGenerationNode/src/index.vue`、`videoGenerationNode/src/index.vue`：节点公开函数和输出。

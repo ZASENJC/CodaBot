@@ -9,7 +9,7 @@
 1. **规则唯一性**：
    - 全仓硬性红线（命名、模块边界、三租户身份、本地测试与桌面落地、审查轮次）以 [`AGENTS.md`](../AGENTS.md) 为唯一总纲。
    - 客户端 Rust 模块边界、C1–C4 跨语言契约、内置原生工具规范、自定义插件清单与沙箱门禁、宿主登记以**本白皮书**为唯一权威规范。
-   - 各主文件夹（`apps/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
+   - 各主文件夹（`apps/`、`services/`、`modules/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
 2. **变更闭环铁律**：进行任何功能新增、重构或契约/路由修改前，必须先按 [`docs/docMap.md`](./docMap.md) 阅读本白皮书与目标目录 `readme.md`；修改完成后必须在同一次改动中实时同步对应文档并清理过期描述。
 3. **当前多端运行形态**：
    - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot、Work、团队与 News 的对话内核进程内链接 `codacli`（`crates/codaKernel`），Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
@@ -84,6 +84,7 @@
 
 | 源位置 | Rust 消费位置与构建方式 | 维护约束 |
 | --- | --- | --- |
+| [协作空间 Worker](../services/workspace/src/worker.ts) 及其依赖 | [codaWork 构建脚本](../crates/codaWork/build.rs) → `OUT_DIR/workspaceWorker.mjs` | 本机协作空间复用自建 Worker 源码，缺少入口时嵌入 503 响应 |
 | `packages/bot`（`policyAdapter.js` + 8 个白名单 `src/*.ts`） | `crates/codaPluginHost`（`buildPolicy.rs` → `coda-bundler` 内存打包 `botPolicy.js`） | 纯函数、零外部依赖，QuickJS 内运行 `reviewToolCall`、`linkReview` 等策略 |
 | `packages/bot/data/botCards.json`（同步自 `packages/bot/src/index.ts`） | `crates/codaRuntime/build.rs` → `OUT_DIR/botCards.json` | 预设角色卡、开场白与连接器标识 |
 | `packages/bot/data/builtinNames.json` | `crates/codaRuntime/build.rs` → `OUT_DIR/builtinNames.json` | 源为 `packages/bot/src/index.ts` 的 `reservedPluginNames`。更新名称后，从根目录显式运行 `node packages/bot/exportBuiltinNames.ts` 并提交结果。包括退役保留名，仅用于保护名称，不能推导执行能力 |
@@ -129,7 +130,7 @@
    - 子进程与浏览器统一复用 `NativeFfmpegBridge`（参数与滤镜白名单）、`NativeAsrBridge` 与 `NativeBrowserBridge`；外部凭据统一密封于系统钥匙串 `Vault`（输出经 `redactSecrets` 脱敏）。
    - 执行器必须响应 `CancellationToken` 取消与具名挂钟超时上限。
 3. **管理面与磁盘状态兼容契约**：内置工具在 `/api/tools/{get,save,setEnabled,uninstall,action}` 中与自定义 v2 插件合并呈现，沿用相同的磁盘状态路径——启停标记 `<data>/tools/<id>.disabled`、卸载标记 `<data>/tools/<id>.removed`、非机密配置 `<data>/toolData/<id>/config.json`、私有键值 `<data>/toolData/<id>/kv.json` 及原有钥匙串键名，确保老用户升级零配置丢失；Agent 发起的 `pluginBuilder` 与 `appOperation` 硬性禁止修改、覆盖或卸载任何内置工具。
-4. **共享画布契约**：前端工作台（`packages/workbench`）与宿主共用的画布上下文类型及操作 Schema（`CanvasContext`、`CanvasToolCall`、`canvasOperations`、`canvasSchemas`）统一收口至 `@coda/contracts/canvas`，不再从工具子包跨导。
+4. **共享画布契约**：前端工作台（`modules/workbench`）与宿主共用的画布上下文类型及操作 Schema（`CanvasContext`、`CanvasToolCall`、`canvasOperations`、`canvasSchemas`）统一收口至 `@coda/contracts/canvas`，不再从工具子包跨导。
 
 ### 3.3 C3 会话存档与媒体引用块规范
 

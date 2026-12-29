@@ -1,6 +1,6 @@
 //! Science 异构多模型圆桌流式编排、中途插话（Steering）、定向席位追问与中止路由。
 //! 盲答、互评与 `@席位` 续答经 `RoundtableChatClient` 让席位只读查阅当前论文工作区（见 `roundtableLookup.rs`）。
-//! 严格对齐 `packages/science/src/api.ts` 中 `RoundtableStreamEvent` 与 `ScienceChatMessage.roundtable` 结构。
+//! 严格对齐 `modules/science/src/api.ts` 中 `RoundtableStreamEvent` 与 `ScienceChatMessage.roundtable` 结构。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod events;

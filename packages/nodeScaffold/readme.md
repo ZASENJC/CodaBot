@@ -181,7 +181,7 @@ nodeTools.register({
 
 `parameters` 用脚手架导出的 Zod 对象 schema，注册时转为 Draft 7 JSON Schema（不可转换的类型直接报错）；执行前调用原 schema 的 `parseAsync`，保留默认值、转换与异步 `refine`。回调可同步或异步，返回值须可 JSON 序列化（无返回值传 `null`），抛错作为工具错误返回；异步回调从第二个参数取 `{ signal }`，单次最多等待 120 秒。
 
-函数名显示为 `node:setText`，同名函数靠 `nodeId` 区分。Agent 经内置 `canvas` 工具（`findCanvasNodes` / `getCanvasNodes` 查节点，`getNodeTools` 查完整 schema）后以 `nodeTools` 调用：`{ "nodeId": "…", "name": "node:setText", "args": { "text": "新内容" } }`。注册表在宿主 Vue Flow 实例内、不写入工作台 JSON；节点内容只能经已注册函数修改，不向 Agent 开放任意写 `data`。`canvas` 工具组的读写动作见 [`packages/toolScaffold/readme.md`](../toolScaffold/readme.md)，参数与分页、64 KiB 响应等上限以 `packages/contracts/src/canvas.ts` 与 `packages/workbench/src/workspace/panels/canvas/canvasQueries.ts` 为准；结构变更（增删节点 / 连线等）在 Vue Flow 实例上执行并等待保存完成，删除会先触发节点 `delete` 回调，连接复用端口与 `canConnect` 校验。
+函数名显示为 `node:setText`，同名函数靠 `nodeId` 区分。Agent 经内置 `canvas` 工具（`findCanvasNodes` / `getCanvasNodes` 查节点，`getNodeTools` 查完整 schema）后以 `nodeTools` 调用：`{ "nodeId": "…", "name": "node:setText", "args": { "text": "新内容" } }`。注册表在宿主 Vue Flow 实例内、不写入工作台 JSON；节点内容只能经已注册函数修改，不向 Agent 开放任意写 `data`。`canvas` 工具组的读写动作见 [`packages/toolScaffold/readme.md`](../toolScaffold/readme.md)，参数与分页、64 KiB 响应等上限以 `packages/contracts/src/canvas.ts` 与 `modules/workbench/src/workspace/panels/canvas/canvasQueries.ts` 为准；结构变更（增删节点 / 连线等）在 Vue Flow 实例上执行并等待保存完成，删除会先触发节点 `delete` 回调，连接复用端口与 `canConnect` 校验。
 
 ### 节点插件配置
 

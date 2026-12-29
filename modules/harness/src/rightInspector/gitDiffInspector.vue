@@ -409,7 +409,7 @@ const previewStatus: GitStatusPayload = {
       binary: false,
     },
     {
-      path: "packages/harness/src/harnessPage.vue",
+      path: "modules/harness/src/harnessPage.vue",
       indexStatus: "M",
       worktreeStatus: " ",
       staged: true,

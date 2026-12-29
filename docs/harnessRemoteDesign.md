@@ -58,7 +58,7 @@
 | 普通文件夹的工程租约不跨进程，内置 Harness 与独立 Harness App 可能同时绑定同一目录 | `crates/codaCore/src/lease.rs`：跨进程互斥只覆盖含 `.coda.json` 的工程 | `H-D7`、§3.1 |
 | `russh` 默认 feature 带入 `aws-lc-rs` | crates.io `russh` 默认 feature 表 | `H-D2`、§2.2 |
 | 每个终端一条流会耗尽连接 | `crates/codaCore/src/gateway.rs` 只提供 HTTP/1.1（`http1::Builder`） | `H-D11`、§4.2 |
-| `HarnessHost` 没有请求与流能力 | `packages/harness/src/host.ts` | §7.2 |
+| `HarnessHost` 没有请求与流能力 | `modules/harness/src/host.ts` | §7.2 |
 | `isHarnessRoutePath` 尚无调用方 | `crates/codaHarness/src/lib.rs` | §8.4 |
 | `russh` 客户端默认关闭 `nodelay`（Nagle 算法开启），接收窗口 2 MiB，收到数据即补充窗口并推入每通道有界队列 | `russh` 0.66 `client::Config::default()`（`window_size: 2097152`、`nodelay: false`、`channel_buffer_size: 100`） | `H-D20`、§4.1、§6.12 |
 | `russh-sftp` 默认每个文件 16 个并发写请求 × 32 KiB，在途仅 512 KiB | `russh-sftp` 4.0 `client::Config::default()` | `H-D20`、§6.12 |
@@ -72,7 +72,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph frontend["前端 @coda/harness（packages/harness，经 HarnessHost v8 通信）"]
+  subgraph frontend["前端 @coda/harness（modules/harness，经 HarnessHost v8 通信）"]
     header["顶栏统一工程下拉框（本地工程 + ☁ 镜像工程）"]
     left["左主区：本地 Coda Harness 对话（外部内核）<br/>开发本地/镜像目录 + 经原生 TUI 操控右侧远端 Agent"]
     right["右栏远程面（终端 / 文件视图）<br/>远程终端(xterm.js 多 Tab) · 远端文件(SFTP)"]
@@ -128,7 +128,7 @@ flowchart TB
 | **Harness 远端原生引擎** | `crates/codaHarness` | **原生 Rust** | SSH 连接池、主机指纹校验、tmux 探针与受管会话、`PtyHub`、TUI 适配器、工作树镜像引擎与 SFTP 客户端；仅依赖 `coda-core`、`coda-contracts` 与跨平台第三方 crate（`russh` 以 `default-features = false` + `ring` 及显式算法 feature 引入，另有 `russh-sftp`、`vt100`、`notify`、`rusqlite`、`ignore` 等）；`ring` 自带 C/汇编但已在根锁文件，不新增工具链；**不引入 OpenSSL / `aws-lc`**，实施验收要求 `cargo tree -i aws-lc-sys` 与 `cargo tree -i openssl-sys` 为空；**严禁反向依赖 `coda-runtime`** |
 | **宿主路由、工具装配与审查** | `crates/codaRuntime` | **原生 Rust** | 在 `harness` Cargo feature 门控下挂载 `/api/harness/remote/*` 路由（`routes/harnessRemote/`）与严格本机守卫、在 `routes/guard.rs` 清单登记、把 `harnessRemote` 工具注册进 `ToolCatalog`、执行 `reviewToolCall()` 与一次性 `ApprovedCall` 校验 |
 | **底层原语与凭据权威** | `crates/codaCore` | **原生 Rust** | `DataRoots::resolve`、`WriteQueue`、`Leases`（扩展跨 App 同步绑定锁，复用其现有 Windows 命名互斥与 Unix 文件锁）、系统钥匙串 `Vault`（复用 `chunkedSecretLimit = 16 KiB` 分片存储私钥与密码）与回环 `Gateway` |
-| **前端模块包** | `packages/harness`（`@coda/harness`） | **Vue 3 + TypeScript** | 侧边栏多 Tab `xterm.js` 终端、SFTP 文件栏、主机管理与同步引导弹窗、顶栏统一工作区切换（工作区内为三栏右栏的远程面，空态保留独立远程侧边栏）；不导入 `apps/*` 或其他模块包，宿主交互只经 `HarnessHost` v9 |
+| **前端模块包** | `modules/harness`（`@coda/harness`） | **Vue 3 + TypeScript** | 侧边栏多 Tab `xterm.js` 终端、SFTP 文件栏、主机管理与同步引导弹窗、顶栏统一工作区切换（工作区内为三栏右栏的远程面，空态保留独立远程侧边栏）；不导入 `apps/*` 或其他模块包，宿主交互只经 `HarnessHost` v9 |
 | **策略与跨语言契约** | `packages/bot`、`packages/contracts` | **纯逻辑 TypeScript** | `packages/bot` 登记 24 个工具的审查分级、折叠组 `"harnessRemote"`、借用 / 接管 / 开新会话授权卡、对话框代批强制授权、回合污点护栏与外传闸门；`@coda/contracts` 升级 `harnessHostVersion`（H1a-1 升至 3，引入 `checkBox` 升至 4，融合三栏编程工作台升至 5，ACP 内核接入升至 6，分屏的 `pane` 升至 7，只用外部内核升至 8，共用模型列表升至 9）并同步 C4 `frontendApi.json` |
 
 ### 2.3 双安装形态与门控边界
@@ -197,7 +197,7 @@ flowchart TB
 
 ### 3.3 工作区切换与状态联动（`H-D9`）
 
-1. **统一收口在现有顶栏工程下拉框**：镜像目录本质仍是本地文件夹，纳入 [`packages/harness/src/harnessPage.vue`](../packages/harness/src/harnessPage.vue) 现有 `projectSelect`，不另建第二套切换器。下拉项区分：
+1. **统一收口在现有顶栏工程下拉框**：镜像目录本质仍是本地文件夹，纳入 [`modules/harness/src/harnessPage.vue`](../modules/harness/src/harnessPage.vue) 现有 `projectSelect`，不另建第二套切换器。下拉项区分：
    - 普通本地工程：`coda` · `~/Code/coda`
    - 镜像工程：`myApp` · `☁ vm-dev`，附状态点（绿=已同步、蓝=有提交未同步或传输中、黄=冲突或待审、灰=已停止 / 暂停或 VPS 未连接）。
 2. **右侧 SSH 连接池应用级常驻**：连接池与 PTY 状态由 Rust 宿主按应用级生命周期托管，不绑定任何本地目录；切换左侧工作区、临时切到 Coda / Work 再切回，右侧 `claude` / `codex` TUI 均不断流（侧边栏卸载期间终端查询由 Rust 应答，见 §4.3）。休眠或网络切换导致断线时自动重连，tmux 会话重新 attach 并经快照恢复画面。
@@ -590,7 +590,7 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 
 ### 7.1 页面布局与交互流
 
-整体视觉遵循 [`docs/designSystem.md`](./designSystem.md) 的密集开发者风格（`data-density="dense"`），在 [`packages/harness/src/harnessPage.vue`](../packages/harness/src/harnessPage.vue) 现有结构上扩展：
+整体视觉遵循 [`docs/designSystem.md`](./designSystem.md) 的密集开发者风格（`data-density="dense"`），在 [`modules/harness/src/harnessPage.vue`](../modules/harness/src/harnessPage.vue) 现有结构上扩展：
 
 1. **首页空态**：`[打开项目文件夹]` 旁并列 **`[连接远程 VPS]`**；最近工程列表中镜像工程带 `☁ <hostAlias>`。
 2. **顶栏**：`projectSelect` 统一呈现本地工程与镜像工程；会话顶栏左侧的镜像标签只留云图标与同步状态点（主机、远端路径与同步状态在悬停提示里），有待审远端改动时紧挨着显示「待审 N」，点开说明并前往审阅（§6.8）；工程有同步绑定时右侧有「联调」按钮（[远程联调 §3](./harnessRemoteLinkDesign.md)）；最右是右栏两个面的开关 **「远程终端（VPS）」·「检视」**（远程开关带在线连接数与同步状态点，点亮着的那个收起右栏，设计规范 D70）；当前工作区绑定的 VPS 未连接时，「联调」的位置改为 `[连接主机]` 胶囊。
@@ -608,7 +608,7 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 
 ### 7.2 `HarnessHost` 契约演进（`harnessHostVersion`：`2 → … → 9`）
 
-- 严守模块隔离红线：`packages/harness` 不导入 `apps/*`，不绕过宿主契约。
+- 严守模块隔离红线：`modules/harness` 不导入 `apps/*`，不绕过宿主契约。
 - `@coda/contracts/desktop` 的 `harnessHostVersion` 由 `2` 升至 `3`（同步 `crates/codaHarness/src/lib.rs` 中 `harnessSpec.expectedHostVersion = 3` 与 `apps/desktop/ui/src/lib/harness.ts`）。现有 `HarnessHost` 没有请求与流能力，v3 一次加入通用 `remote` 桥：
   - `request(method, path, body?, signal?)`：经宿主授权请求本机路由；
   - `stream(path, onEvent, signal)`：`fetch` 流读取事件流（带宿主请求头）；

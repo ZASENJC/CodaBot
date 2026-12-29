@@ -4,7 +4,7 @@
 >
 > 本文只写后来改代码仍要遵守的边界、最终性能对照和待验收项。分批过程、提交对照、改造前的分析和逐批数字已删去，完整原文用 `git show 3e442628:docs/codaDecouplingPlan.md` 查看。
 >
-> 实现细节见 [Runtime](../crates/codaRuntime/readme.md)、[外部内核层](../crates/codaLocalKernel/readme.md)、[内核适配](../crates/codaKernel/readme.md)和 [Harness 前端](../packages/harness/readme.md)。
+> 实现细节见 [Runtime](../crates/codaRuntime/readme.md)、[外部内核层](../crates/codaLocalKernel/readme.md)、[内核适配](../crates/codaKernel/readme.md)和 [Harness 前端](../modules/harness/readme.md)。
 
 ## 1. 目标边界
 
@@ -102,7 +102,7 @@
 
 ### 4.1 切换工程与会话
 
-逻辑在 [`useProjectNavigation.ts`](../packages/harness/src/useProjectNavigation.ts)。
+逻辑在 [`useProjectNavigation.ts`](../modules/harness/src/useProjectNavigation.ts)。
 
 - 每页同时只接受一个切换。同一目标复用正在进行的结果，别的目标提示稍后重试，不排队。
 - 结果分已完成、忙碌、已取消和失败。跨窗口调用方不能把「收到请求」当作「已切换」。
@@ -112,7 +112,7 @@
 
 ### 4.2 会话列表
 
-列表、归档、终端和 ACP 会话分别由 [`useSessionProjection.ts`](../packages/harness/src/useSessionProjection.ts)、[`useSessionActions.ts`](../packages/harness/src/useSessionActions.ts)、[`useSessionTerminals.ts`](../packages/harness/src/useSessionTerminals.ts) 和 [`acpSession.ts`](../packages/harness/src/acp/acpSession.ts) 负责。
+列表、归档、终端和 ACP 会话分别由 [`useSessionProjection.ts`](../modules/harness/src/useSessionProjection.ts)、[`useSessionActions.ts`](../modules/harness/src/useSessionActions.ts)、[`useSessionTerminals.ts`](../modules/harness/src/useSessionTerminals.ts) 和 [`acpSession.ts`](../modules/harness/src/acp/acpSession.ts) 负责。
 
 - 按目录和文件键索引，不从拼接的字符串反解。远端未读另核对主机和工作目录。
 - 未读只在列表投影里改。各内核的 store 各管自己的会话。

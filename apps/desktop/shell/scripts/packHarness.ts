@@ -9,7 +9,7 @@ if (process.argv.length !== 3) throw new Error("用法：bun apps/desktop/shell/
 await packModuleBundle({
   kind: "harness",
   label: "Harness",
-  packageDir: "packages/harness",
+  packageDir: "modules/harness",
   hostVersion: harnessHostVersion,
   fileNames: harnessFileNames,
   fileLimits: harnessFileLimits,

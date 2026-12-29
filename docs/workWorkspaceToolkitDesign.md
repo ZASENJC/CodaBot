@@ -6,7 +6,7 @@
 
 ### 1.1 目标
 
-- **补齐**：`crates/codaRuntime/src/routes/workspaceCollab/` 的 57 条业务路由（另有 6 条工具包自身管理路由，共 63 条）（Work 界面 `packages/workbench/src/collab/` 能做的事）逐条归入「对应工具」或「只给真人」，不留未归类路由；工具从 12 个补齐到 35 个，覆盖空间概览与分区、在线文档全生命周期（列表 / 读 / 建 / CAS 保存 / 删除 / 软锁 / 历史版本 / 覆盖恢复 / 核验 / 公开分享）、FTS5 检索、运维知识库检索 / 待审提案 / 提交提案、TODO、调研全流程（列表 / 详情 / 9 种字段类型的建改与发布参数 / 去 IP 样本 / 有效性 / 统计 / CSV 导入与去标识导出）、附件读写与离线只读缓存，并保留本机主人的 CF 预检 / 部署与页面跳转。
+- **补齐**：`crates/codaRuntime/src/routes/workspaceCollab/` 的 57 条业务路由（另有 6 条工具包自身管理路由，共 63 条）（Work 界面 `modules/workbench/src/collab/` 能做的事）逐条归入「对应工具」或「只给真人」，不留未归类路由；工具从 12 个补齐到 35 个，覆盖空间概览与分区、在线文档全生命周期（列表 / 读 / 建 / CAS 保存 / 删除 / 软锁 / 历史版本 / 覆盖恢复 / 核验 / 公开分享）、FTS5 检索、运维知识库检索 / 待审提案 / 提交提案、TODO、调研全流程（列表 / 详情 / 9 种字段类型的建改与发布参数 / 去 IP 样本 / 有效性 / 统计 / CSV 导入与去标识导出）、附件读写与离线只读缓存，并保留本机主人的 CF 预检 / 部署与页面跳转。
 - **开放**：同一份执行器（`crates/codaWork/src/tools.rs::executeWorkspaceTool`）经三个出口服务不同的 Agent：
   1. **内嵌 codacli**：Coda Bot 与 Work 浮窗 Agent 回合（折叠组 `workspace`）。
   2. **本机外部内核**：Harness 会话按需注入（`mcpServers`），随会话签发与吊销。
@@ -200,7 +200,7 @@
 | `crates/codaRuntime/src/approval/guard.rs` | 不可信来源 |
 | `crates/codaRuntime/src/tools/entries.rs` | 团队排除（带卡工具） |
 | `packages/contracts/src/workspace.ts` | 共享类型、`workspaceAgentScopes`、`workspaceToolSubsets` |
-| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`services/workspace/readme.md`、`packages/workbench/readme.md` |
+| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`services/workspace/readme.md`、`modules/workbench/readme.md` |
 
 **自动核对**：`bun run --cwd packages/contracts validate:inventory`（`packages/contracts/scripts/validateApiInventory.ts`）在校验路由清单格式后逐行解析 `toolCatalog.rs` 的 `tool(...)` 与 `mod.rs` 的 `routeTable` / `Op::binding()`，核对：路由表 ↔ 归类 ↔ `frontendApi.json` 完全一致；归类引用的工具都在目录里，目录工具都有路由（纯界面跳转 `openInWorkspace` 除外）；`packages/bot` 工具常量、进度文案与按风险的审查分级；桌面标签；保留名单；不可信工具都在污点来源；带卡工具都在团队排除；远端 Worker 工具 = 目录 `everywhere` 子集；Worker scope = contracts scope；contracts 子集 = Rust 可授权子集；本文登记了每个工具与每条路由。书写格式变化须同步脚本。
 

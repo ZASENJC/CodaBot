@@ -30,7 +30,7 @@
 | `N-D6` | 「间隙的乐趣」四大核心体验 | ① 30 秒高密度快讯卡 + 三口吻按需 AI 锐评（一句话吃瓜 / 极客毒舌 / 技术深挖）；② 反无限下滑的「今日 AI 早晚报」刊物感（定量 8–12 条、进度与收尾卡 + 好玩开源玩具/科技梗栏目）；③ Harness 间隙守望脉搏条 + 双向联动；④ 干净正文阅读器（原文 / 双语对照 / 划词问 Coda / 稍后看收藏与沉淀记忆） | §3.1、§3.2 |
 | `N-D7` | 算力与缓存纪律 | 列表中文标题、一句话导语与早晚报编排由云端预生成（客户端零消耗）；点击触发的多口吻 AI 锐评与双语全文译文走客户端当前模型（`ModelAuthority`），按 `(itemId, kind, tone)` 持久化至本地 SQLite 缓存避免重复计费 | §4.3、§5.2 |
 | `N-D8` | 不可信外部内容安全与防 SSRF | 所有新闻标题、摘要、RSS 与网页正文统一视作不可信外部输入（`untrusted`）。「发给 Coda 聊聊」与「发给 Harness 调研/试玩」**只跳转并预填输入框草稿（附不可信引用边界），绝不静默自动发送或执行**；本地 RSS 与正文抽取复用 `coda_core::origin::resolvePublicAddresses` 锁定公网 IP、仅限 `https://`、禁凭据 URL、手工限跳并封顶体积 | §3.2、§4.3 |
-| `N-D9` | 标准产品模块与零互导边界 | 前端独立包 `packages/news`（`@coda/news`，`newsHostVersion = 3`），原生后端 `crates/codaNews`（`coda-news`，`news` feature），边缘聚合 `services/news`，共享契约 `@coda/contracts/news`。前端模块包不导入 `apps/*` 或其他模块包，一切跨模块联动经 `NewsHost` 与 `/api/news/*` 完成 | §2、§5 |
+| `N-D9` | 标准产品模块与零互导边界 | 前端独立包 `modules/news`（`@coda/news`，`newsHostVersion = 3`），原生后端 `crates/codaNews`（`coda-news`，`news` feature），边缘聚合 `services/news`，共享契约 `@coda/contracts/news`。前端模块包不导入 `apps/*` 或其他模块包，一切跨模块联动经 `NewsHost` 与 `/api/news/*` 完成 | §2、§5 |
 | `N-D10` | N1 交付范围 | N1 聚焦 Coda Bot 桌面内置模块（源码随桌面开发/内置模式加载），不进入浏览器接力选机页、手机端与独立桌面 App | §6 |
 | `N-D11` | N2 完整模块生态 | 补齐 Ed25519 按需下载签名包链路（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页完整 `Missing / Installed / Enabled` 三态管理、`@coda/bot` 的 `"news"` 折叠工具组（对外 MCP 同构且标注 `untrusted`）及 `routine` 每日早晚报推送 | §6 |
 | `N-D12` | N3 后续演进 | N2 稳定后评估跨设备加密同步、扩展泛科技/播客源包及独立桌面 App 必要性 | §6 |
@@ -68,7 +68,7 @@ flowchart TB
     bridge["lib/news.ts（NewsHost v1）"]
   end
 
-  subgraph pkg["独立前端包 packages/news（@coda/news）"]
+  subgraph pkg["独立前端包 modules/news（@coda/news）"]
     store["共享 News Store"]
     page["/news 单栏全屏刊物台"]
     panel["伴随侧边栏速刷面板"]

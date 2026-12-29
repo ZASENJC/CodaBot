@@ -46,7 +46,7 @@ W1 已对 Work 路由完成一次性破坏性更新，使产品概念、前端�
 | 画布工作台 | `/workspace` | **`/workbench`** | 原有本地媒体与节点画布工程（`.coda.json` + 单端独占租约 `Leases` + 文件面板 + Coda Bot 浮窗） |
 | 协作空间 | （新增） | **`/workspace` 及 `/workspace/:id?`** | 新增团队协作空间（TODO 文档便签、在线文档、运维知识库与审稿箱、用户调研文档/表格） |
 
-迁移时 `@coda/contracts/desktop` 的 `workbenchHostVersion` 由 `5` 升至 `6`（此后随宿主接口变化继续递增，现为 `10`），阻止旧签名包错配加载；`@coda/workbench` 不导入 `apps/*` 或其他模块包（见 [`packages/workbench/readme.md`](../packages/workbench/readme.md)），`/work` 首页唤起 Coda Bot 部署引导经 `WorkbenchHost.startCfDeployGuide` 由宿主转接。
+迁移时 `@coda/contracts/desktop` 的 `workbenchHostVersion` 由 `5` 升至 `6`（此后随宿主接口变化继续递增，现为 `10`），阻止旧签名包错配加载；`@coda/workbench` 不导入 `apps/*` 或其他模块包（见 [`modules/workbench/readme.md`](../modules/workbench/readme.md)），`/work` 首页唤起 Coda Bot 部署引导经 `WorkbenchHost.startCfDeployGuide` 由宿主转接。
 
 ### 2.2 与既有产品、线上 Web（M7）及三租户 SSO 的边界
 
@@ -113,7 +113,7 @@ flowchart TB
 | 层级 | 目录 / Crate | 语言栈 | 核心职责与约束 |
 | --- | --- | --- | --- |
 | **客户端后端与内置工具** | `crates/codaWork`、`crates/codaRuntime::builtinTools`、`crates/codaCore` | **原生 Rust（100%）** | 离线 SQLite（`rusqlite` + FTS5）、在线 Worker 客户端、OS 钥匙串凭据管理、Cloudflare REST API 一键部署器、Secret Scanner、原生工具与本机 MCP 暴露；**严禁再在 `packages/tools/*` 新建 TS 工具子包** |
-| **前端界面与懒加载卡片** | `packages/workbench`、`apps/desktop/ui/src/components/builtinTools/workspace/` | **Vue 3 + TypeScript** | `/work`、`/workbench`、`/workspace` 业务界面与 Tiptap 编辑器；安全部署卡与跳转卡按 R-D2 收口至 `builtinTools/workspace/` 动态 `import()` 懒加载 |
+| **前端界面与懒加载卡片** | `modules/workbench`、`apps/desktop/ui/src/components/builtinTools/workspace/` | **Vue 3 + TypeScript** | `/work`、`/workbench`、`/workspace` 业务界面与 Tiptap 编辑器；安全部署卡与跳转卡按 R-D2 收口至 `builtinTools/workspace/` 动态 `import()` 懒加载 |
 | **纯策略与跨语言契约** | `packages/bot`、`packages/contracts` | **纯逻辑 TypeScript** | `"workspace"` 折叠工具组（R3a 已将原文件工具改名为 `"files"` 腾出标识）、`reviewToolCall()` 审查规则（在客户端 `codaPluginHost` QuickJS 中运行）与跨语言契约 Schema（同步导出至 `crates/codaContracts`） |
 | **自建云端 Worker** | `services/workspace` | **TypeScript（CF Workers）** | 与仓库 `services/relay` / `site` / `telemetry` / `feedback` 一致，仅用标准 Cloudflare Workers 运行时与 Web Crypto，**严禁使用 `Bun.*`、`bun:*`、`@types/bun` 或引入 `@coda/*` 依赖** |
 
@@ -296,7 +296,7 @@ Worker 另有限频专用表 `rateLimits`（不进本地库与归档）。
 
 ### 6.3 在线文档
 
-- **编辑底座**：直接复用 `packages/workbench` 已引入的 `@tiptap/*`（MIT 核心），补齐团队文档必备块能力：斜杠命令菜单、多级标题大纲、语法高亮代码块、Mermaid 流程图/架构图预览块、表格块、任务列表、图片块（离线存本地 `assets/`，在线配 R2 后走受控上传代理）。
+- **编辑底座**：直接复用 `modules/workbench` 已引入的 `@tiptap/*`（MIT 核心），补齐团队文档必备块能力：斜杠命令菜单、多级标题大纲、语法高亮代码块、Mermaid 流程图/架构图预览块、表格块、任务列表、图片块（离线存本地 `assets/`，在线配 R2 后走受控上传代理）。
 - **历史快照与恢复**：每次手动保存里程碑或间隔自动留存 `docRevisions`，抽屉内支持查看历史版本 Markdown Diff 并一键恢复为新版本号（不覆写旧历史）。
 - **公开只读分享（仅在线模式）**：开启后生成 `/p/<publicSlug>`，支持设置访问密码、有效期与「禁止搜索引擎索引（`noindex`）」响应头；公网页面仅以静态清洗后的 HTML 渲染正文，绝不暴露内部成员信息、历史快照或其他私密页面。
 

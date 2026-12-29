@@ -323,7 +323,7 @@ done
 | --- | --- |
 | 桌面界面 | [`apps/desktop/ui`](./apps/desktop/ui/readme.md) |
 | 浏览器接力选机页 | [`services/relayBrowser/ui`](./services/relayBrowser/readme.md) |
-| 四个模块的界面 | [`workbench`](./packages/workbench/readme.md)（Work）· [`harness`](./packages/harness/readme.md) · [`science`](./packages/science/readme.md) · [`news`](./packages/news/readme.md) |
+| 四个模块的界面 | [`workbench`](./modules/workbench/readme.md)（Work）· [`harness`](./modules/harness/readme.md) · [`science`](./modules/science/readme.md) · [`news`](./modules/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |
 | 对话、工具、记忆和 MCP | [`codaRuntime`](./crates/codaRuntime/readme.md)，内置工具在 `src/builtinTools/` |

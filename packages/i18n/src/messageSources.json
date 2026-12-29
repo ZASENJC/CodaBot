@@ -4252,7 +4252,7 @@
   ],
   "操作失败": [
     "apps/desktop/ui/src/components/settings/panels/pluginMarket/ffmpeg.vue",
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "Agent 文件": [
     "apps/desktop/ui/src/components/settings/panels/pluginMarket/agentEditorDialog.vue"
@@ -9284,58 +9284,58 @@
     "packages/botUi/src/quoteList.vue"
   ],
   "工作区": [
-    "packages/workbench/src/workspace/panels/document/index.vue"
+    "modules/workbench/src/workspace/panels/document/index.vue"
   ],
   "文档操作失败": [
-    "packages/workbench/src/workspace/panels/document/documentSession.ts"
+    "modules/workbench/src/workspace/panels/document/documentSession.ts"
   ],
   "该节点会从工作台中删除。": [
-    "packages/workbench/src/workspace/panels/document/components/fileTree.vue"
+    "modules/workbench/src/workspace/panels/document/components/fileTree.vue"
   ],
   "所选文件夹的全部内容、工作台的全部节点会一并删除。": [
-    "packages/workbench/src/workspace/panels/document/components/fileTree.vue"
+    "modules/workbench/src/workspace/panels/document/components/fileTree.vue"
   ],
   "搜索已取消；以下为已找到的部分结果。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "工作区根目录": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "正在搜索磁盘文件…": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "已达到 1000 个目录的检查上限，已停止。以下为部分结果，可缩小查找文本后重试。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "已达到 1000 个文件的检查上限，已停止。以下为部分结果，可缩小查找文本后重试。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "已达到 20 MiB 文本的搜索上限，已停止。以下为部分结果，可缩小查找文本后重试。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "已达到 500 处匹配的展示上限，已停止。以下为部分结果，可缩小查找文本后重试。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "搜索结束，部分文件读取失败；上方显示前 5 项失败原因。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "搜索完成。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "搜索未完成：{0}。以下为已找到的部分结果。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "替换已停止：成功 {0} 个文件，失败 {1} 个，未处理 {2} 个。请重新搜索以刷新结果。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "替换结束：成功 {0} 个文件，失败 {1} 个，未处理 {2} 个。请重新搜索以刷新结果。": [
-    "packages/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
+    "modules/workbench/src/workspace/panels/document/components/workspaceSearch.vue"
   ],
   "选择工作台": [
-    "packages/workbench/src/workspace/panels/canvas/components/canvasMenu.vue"
+    "modules/workbench/src/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "工作台根目录": [
-    "packages/workbench/src/workspace/panels/canvas/components/canvasMenu.vue"
+    "modules/workbench/src/workspace/panels/canvas/components/canvasMenu.vue"
   ],
   "FFmpeg 字幕文件不能超过 16 MB": [
     "packages/ffmpeg/src/filters.ts"

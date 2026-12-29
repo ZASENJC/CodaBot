@@ -93,7 +93,7 @@ Codex 的联网搜索是官方模型服务代办的工具，随请求以 `web_se
 | [共用内核层](../crates/codaLocalKernel/readme.md) | 本机 CLI 探测、进程池、会话状态与事件映射，Harness、Science 单聊与 Bot 共用。通过宿主接口使用模型桥 |
 | [Harness 后端](../crates/codaHarness/readme.md) | 远程终端与远程会话缓存 |
 | [运行时](../crates/codaRuntime/readme.md) | 仅本机路由、模型授权、请求映射、流式响应及停服清理 |
-| [前端模块](../packages/harness/readme.md) | 内核切换、模型分区、登录与额度、历史列表、审批及提问 |
+| [前端模块](../modules/harness/readme.md) | 内核切换、模型分区、登录与额度、历史列表、审批及提问 |
 | [共享契约](../packages/contracts/src/harnessAcp.ts) | 扩充供应商标识、能力与可选认证字段。保留省略供应商时的原有行为 |
 
 本期不要求迁移原有会话或模型配置，不直接修改用户的 Codex 配置文件，不引入与远程主机之间的新授权通道。桌面宿主、插件及契约变更遵循[开发者白皮书](./developerWhitepaper.md)。

@@ -85,7 +85,7 @@ function crates() {
 }
 
 function packages() {
-  const patterns = ["{apps,services,packages}/*/package.json", "{apps,packages}/*/*/package.json"];
+  const patterns = ["{apps,services,modules,packages}/*/package.json", "{apps,packages}/*/*/package.json"];
   return patterns.flatMap(pattern => [...new Bun.Glob(pattern).scanSync({ cwd: root })]).sort()
     .filter(path => !path.includes("node_modules"))
     .map(path => {

@@ -36,8 +36,9 @@
   },
   "workspaces": [
     "apps/desktop/*",
-    "services/*",
     "apps/site",
+    "services/*",
+    "modules/*",
     "packages/*",
     "packages/nodes/*",
     "packages/teams/*",

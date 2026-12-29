@@ -1,5 +1,7 @@
 # 跨端接力中继服务 (`services/relay`)
 
+[独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 基于 Cloudflare Workers 与 Durable Objects 的跨端接力中继，部署为 Worker `coda-relay`（`https://relay.codabot.app`）。App 通道只依赖 SSO。浏览器入口由独立的 [OIDC 接力服务](../relayBrowser/readme.md) 提供：Web 下线时桌面注册、设备列表、开关、App 接力与内网直连的首次信任都照常可用，只有浏览器接力入口不可用。
 
 ## 目录结构

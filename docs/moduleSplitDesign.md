@@ -27,7 +27,7 @@
 | 外壳只有一个 `main` 窗口；macOS / Windows 注入自绘窗口外观（`macChrome.js` / `winChrome.js`），关闭主窗口是隐藏到托盘 | [`shell/src/window.rs`](../apps/desktop/shell/src/window.rs) `buildMainWindow` | 独立窗口要在外壳新增多窗口管理 |
 | 外壳未关闭 Tauri 原生拖放（`dragDropEnabled` 默认开启，`forwardFileDrop` 转发文件拖入） | `window.rs`、`tauri.conf.json` | Windows 上 WebView 内 HTML5 `drop` 事件不触发，**拖动必须用指针事件自实现**，不能用 HTML5 DnD |
 | 跨模块交接全是同一页面内的 `ref`（`pendingHarnessDirectory`、`pendingScienceDirectory`、`pendingBotFile`、`pendingHarnessPulseTarget` 等），Coda 操作画布经同页面内的 `currentWorkspaceControl()` | [`appMode.ts`](../apps/desktop/ui/src/lib/appMode.ts)、[`mcpControl.ts`](../apps/desktop/ui/src/lib/mcpControl.ts) | 模块进了独立窗口后，这些交接要经跨窗口通道转发 |
-| 模块内部按视口写布局：`position: fixed`（Harness 6 / Science 7 / Work 7 / News 3 / Coda 9 处）、`100vw/100vh` 与 `innerWidth/innerHeight`（合计约 75 处）、`window` 级 `keydown`（约 21 处） | `packages/{harness,science,workbench,news}`、`components/bot` | 分区后视口 ≠ 模块可用区域，需要逐处审计（MS1） |
+| 模块内部按视口写布局：`position: fixed`（Harness 6 / Science 7 / Work 7 / News 3 / Coda 9 处）、`100vw/100vh` 与 `innerWidth/innerHeight`（合计约 75 处）、`window` 级 `keydown`（约 21 处） | `modules/{harness,science,workbench,news}`、`components/bot` | 分区后视口 ≠ 模块可用区域，需要逐处审计（MS1） |
 
 ### 1.3 适用范围
 
@@ -137,7 +137,7 @@
 
 ### 4.3 模块适配（MS1 审计清单）
 
-对 `packages/{harness,science,workbench,news}` 与 `components/bot` 逐处检查：`position: fixed` 是否该相对分区、`100vw/100vh/innerWidth/innerHeight` 改为分区尺寸、视口媒体查询改容器查询、`window` 级 `keydown` 限定活动分区、`ResizeObserver` 是否观察到分区尺寸变化。审计结果和每个模块的最小尺寸写回本文档。
+对 `modules/{harness,science,workbench,news}` 与 `components/bot` 逐处检查：`position: fixed` 是否该相对分区、`100vw/100vh/innerWidth/innerHeight` 改为分区尺寸、视口媒体查询改容器查询、`window` 级 `keydown` 限定活动分区、`ResizeObserver` 是否观察到分区尺寸变化。审计结果和每个模块的最小尺寸写回本文档。
 
 ---
 

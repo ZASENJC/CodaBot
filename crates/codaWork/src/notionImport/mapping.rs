@@ -134,7 +134,7 @@ pub fn buildDocDeepLink(workspaceId: &str, docId: &str, docType: &str) -> String
     format!("#/workspace/{wsEnc}?section={section}&docId={docEnc}")
 }
 
-/// 构造 Coda 协作空间内附件只读地址（对齐 `packages/workbench/src/collab/api.ts::attachmentReadUrl`）。
+/// 构造 Coda 协作空间内附件只读地址（对齐 `modules/workbench/src/collab/api.ts::attachmentReadUrl`）。
 pub fn buildAttachmentReadUrl(workspaceId: &str, attachmentId: &str) -> String {
     let wsEnc: String = form_urlencoded::byte_serialize(workspaceId.as_bytes()).collect();
     let attEnc: String = form_urlencoded::byte_serialize(attachmentId.as_bytes()).collect();
