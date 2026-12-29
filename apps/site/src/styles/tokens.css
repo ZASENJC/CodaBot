@@ -3,11 +3,25 @@
 :root {
   color-scheme: light dark;
   --uiDurationSweep: 2s;
-  --uiFontHero: clamp(56px, 8.4vw, 148px);
-  --uiFontSection: clamp(40px, 5.6vw, 88px);
-  --uiSpaceSection: clamp(72px, 11vw, 168px);
-  --uiSiteWidth: 1200px;
-  --uiSiteGutter: clamp(20px, 4vw, 40px);
+  --uiFontHero: calc(clamp(62px, 7.25vw, 148px) * var(--uiFontScale));
+  --uiFontSection: calc(clamp(32px, 4.2vw, 64px) * var(--uiFontScale));
+  --uiSpaceSection: clamp(16px, 3svh, 32px);
+  --uiSiteWidth: clamp(1120px, 86vw, 1360px);
+  --uiHeroWidth: clamp(1120px, 86vw, 1920px);
+  --uiSiteGutter: clamp(16px, 4vw, 48px);
+  --uiNavHeight: calc(76px + env(safe-area-inset-top));
+  --uiPageHeight: calc(100dvh - var(--uiNavHeight));
+}
+
+@media (max-width: 900px) {
+  :root {
+    --uiNavHeight: calc(60px + env(safe-area-inset-top));
+    --uiFontHero: calc(min(13vw, 80px) * var(--uiFontScale));
+  }
+}
+
+@media (max-width: 600px) {
+  :root { --uiSpaceSection: var(--uiSpace16); }
 }
 
 @media (prefers-reduced-motion: reduce) {

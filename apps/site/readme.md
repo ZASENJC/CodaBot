@@ -2,7 +2,9 @@
 
 `https://codabot.app` 的官网。页面是静态资源（Bun 打包，没有运行时依赖），部署为 Cloudflare Worker：Worker 处理首页语言分流与下载相关的两个路径，其余请求直接由 Assets 返回。视觉依据是 [设计规范](../../docs/designSystem.md) §11.9。
 
-网页入口暂未开放。中英文页面区分 Coda Cloud 的云端单会话和接力访问在线电脑的本机工程。
+中英文首页在宽屏首屏用两张浮卡展示从会议记录到待办表的过程，提供 Coda、Work、Harness、Science、News 的界面预览。对话和画布可以交互演示。网页入口暂未开放，iOS 与 iPadOS 26 及以上仅提供源码构建入口。
+
+首页按首屏、产品、对话、画布、权限、下载、常见问题和交流群分为八屏。每屏至少填满固定导航下方的可视高度，交流群与页脚共用最后一屏。内容较长或展开说明时可在屏内继续阅读。触摸和键盘沿用浏览器原生滚动吸附，滚轮在分区边界按同向累计距离翻页。
 
 ```sh
 bun run dev        # 构建后用 wrangler 在 http://127.0.0.1:5191 预览，响应头与线上一致；R2 直接读线上桶（需要 wrangler 登录）
@@ -17,13 +19,15 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | --- | --- |
 | `src/index.html`、`src/en/index.html`、`src/404.html`、`src/en/404.html` | 中英文页面。所有文案都在这里和 `src/scripts/scenarios.ts`、`chat.ts`、`downloads.ts` |
 | `src/worker.ts` | 根路径语言分流（Cookie `codaLang` 优先，其次按 `Accept-Language` 将非中文访客 302 到 `/en/`，爬虫保持 `200` 中文页）与下载接口：`GET /api/latest` 返回各平台最新安装包，`GET /download/<平台>` 302 到 `dl.codabot.app` 上的最新安装包 |
-| `src/styles/` | `main.css` 引入 `@coda/tokens`；`tokens.css` 仅保留官网专用展示 token，其余按页面分区 |
-| `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本并把访客的设备排在第一位，`chat.ts` Coda 对话演示，`canvas.ts` Work 画布，`main.ts` 复制按钮与页面脚本初始化，`motion.ts` 读取动效 token 与减弱动效判断，`notFound.ts` 404 页语言适配 |
-| `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`（首屏直接展示 `logoMark.svg`，要求白色剖影 + 黑色线条）。品牌换图时一并替换 |
+| `src/styles/` | `main.css` 引入 `@coda/tokens`，`tokens.css` 保留官网展示档。原生单选控件切换预览，桌面截图复用 [README 资源](../../docs/assets/readme/)，Coda 取合成图左侧桌面窗口 |
+| `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本和排序，`chat.ts` 对话演示，`canvas.ts` 横向或纵向画布连线与播放，`main.ts` 导航、滚轮翻页、预览放大、分区转场、复制和初始化，`motion.ts` 动效 token 与减弱动效，`notFound.ts` 404 页语言适配 |
+| `src/images/iosLight.webp`、`iosDark.webp` | 原生 iPhone 模拟器的 Coda 开场截图，随系统外观切换。宽屏与桌面并排展示，手机上单独展示 iOS |
+| `src/images/moduleLogos/` | 复制自桌面端 `assets/moduleLogos/` 的浅色与深色产品标志 |
+| `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`，`logoMark.svg` 使用白色剖影和黑色线条。宽屏首屏由 `main.ts` 的 `initHero` 采样为字符画。指针附近渐显原色线稿，移出恢复字符画。减弱动效时即时切换。宽度不超过 900px、主指针为粗指针或无法悬停时收起首屏大图及两张浮卡。品牌换图时一并替换 |
 | `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/web/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |
 | `src/images/qqGroupQr.svg` | QQ 交流群二维码，内容是加群链接 `https://qm.qq.com/q/mMk1tXZAcw`（从产品里的 `qqCommunity.png` 解码后重新生成，不带旧品牌）。群号 1131025199 |
 | `src/images/sample*.webp` | 画布示例图，AI 生成的示意，不是产品产物 |
-| `public/` | 原样复制到站点根目录：`_headers`、`robots.txt`、`sitemap.xml`、`favicon.ico` 与 `ogImage.png`（复制自 `brand/logo/web/`）、`thirdPartyNotices.txt` |
+| `public/` | 原样复制到站点根目录：`_headers`、`robots.txt`、`sitemap.xml`、`favicon.ico` 与 `ogImage.png`（复制自 `brand/logo/web/`）、`thirdPartyNotices.txt`（UTF-8 带 BOM，`_headers` 为该路径声明字符集） |
 
 `www.codabot.app` 与根域名提供相同内容，页面声明根域名为 canonical。
 
@@ -43,6 +47,6 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 
 - 页面面向不懂技术的用户：用“积木”“工作区”这类日常说法，不写 MCP、底层协议和内部模块名。
 - 产品能力以 `docs/botMode.md` 与 `README.md` 为准，只写已实现的。平台状态不得写得比 README 更乐观，系统版本要求只写验证过的。
-- 下载区“第一次打开”的说明对应内测版现状：macOS 包为 ad-hoc 签名、未公证，Windows 安装包没有数字签名。做了 Developer ID 签名公证或 Windows 签名后，删掉对应说明和常见问题里的那一条。
+- 下载区提供各平台安装说明与发布校验文件入口。Android 版本独立于桌面版。
 - 工具行与授权卡的文案对齐 `botToolLabels.ts` 和 `packages/bot` 的 `reviewToolCall`，产品改了这边跟着改。
 - 改 token 时按规范 §15.1 / §15.5 修改 `@coda/tokens`，官网专有 token 改 `src/styles/tokens.css`。

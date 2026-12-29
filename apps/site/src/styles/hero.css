@@ -1,102 +1,255 @@
-/* 首屏：左边一句话和下载按钮，右边是 Coda 的黑白线稿形象（brand/logo/mark/logoMark.svg）。
-   白底黑线在深浅主题下都保持原样展示（与桌面端 brandLogo.vue 一致）。 */
+/* 字符画与原色线稿共用一个轮廓，贴齐首屏下沿。 */
 .hero {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: end;
-  gap: var(--uiSpace32);
-  min-height: 100svh;
-  padding: calc(64px + var(--uiSpace48)) max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2) 0;
-  overflow: hidden;
-  background: var(--uiBgCanvas);
+  grid-template-columns: 1fr 1fr;
+  align-content: stretch;
+  align-items: center;
+  padding: 0 max(var(--uiSiteGutter), (100% - var(--uiHeroWidth)) / 2);
+  overflow: clip;
+}
 
-  .heroCopy {
-    align-self: center;
-    padding-block-end: var(--uiSpace48);
-  }
+.nextPage {
+  position: absolute;
+  bottom: var(--uiSpace16);
+  left: 50%;
+  margin-inline-start: calc(var(--uiControlLg) / -2);
+  z-index: 1;
+  width: var(--uiControlLg);
+  height: var(--uiControlLg);
+  padding: 0;
+  color: var(--uiTextSecondary);
+
+  .icon { width: 22px; height: 22px; transform: rotate(180deg); }
+}
+
+.heroCopy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding-block: var(--uiSpace40) var(--uiSpace64);
 
   h1 {
-    /* 第二行带句号约 6.5 个字宽且不换行，窄屏按视口宽度缩小，保证 320 宽也放得下 */
     font-family: var(--uiFontDisplayFamily);
-    font-size: min(var(--uiFontHero), 13vw);
+    font-size: var(--uiFontHero);
     font-weight: 600;
-    line-height: 1.06;
-    letter-spacing: -0.035em;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
 
     span { display: block; white-space: nowrap; }
-    span + span { color: var(--uiTextSecondary); }
 
     &:lang(en) {
-      font-size: clamp(40px, 4.8vw, 72px);
+      font-size: calc(var(--uiFontHero) * 0.81);
       line-height: 1.04;
+      letter-spacing: -0.055em;
+    }
+  }
+}
+
+.heroLead {
+  margin-block-start: var(--uiSpace24);
+  color: var(--uiTextSecondary);
+  font-size: var(--uiFontHeading);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uiSpace12);
+  margin-block-start: var(--uiSpace32);
+
+  .heroCta {
+    height: var(--uiControlXl);
+    gap: var(--uiSpace8);
+    padding-inline: var(--uiSpace24);
+    font-size: var(--uiFontTitle);
+
+    .icon { width: 22px; height: 22px; }
+
+    &.secondary {
+      background: var(--uiBgSurface);
+      .icon { width: 18px; height: 18px; }
+      &:hover { background: var(--uiFillDefault); }
+      &:focus-visible { background: var(--uiFocusPlate); }
+    }
+  }
+}
+
+.heroMeta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--uiSpace4) var(--uiSpace16);
+  margin-block-start: var(--uiSpace16);
+  color: var(--uiTextTertiary);
+  font-size: var(--uiFontBodySm);
+  line-height: var(--uiLineBodySm);
+  font-variant-numeric: tabular-nums;
+
+  a {
+    color: var(--uiTextPrimary);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: var(--uiSpace4);
+    border-radius: var(--uiRadiusXs);
+
+    &:hover { text-decoration-color: currentColor; }
+    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
+  }
+}
+
+.heroArt {
+  position: relative;
+  align-self: end;
+  justify-self: center;
+  width: min(100%, 76svh);
+  isolation: isolate;
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* 原图可能比入口脚本先到。首帧只留字符层，禁用脚本时使用原图。 */
+  @media (scripting: enabled) {
+    &:not(.staticHero) .heroFigure { opacity: 0; }
+  }
+
+  /* 字符层始终可见，线稿只在指针附近从实到虚地覆盖字符。 */
+  canvas + .heroFigure {
+    opacity: 0;
+    transition: opacity var(--uiDurationSlow) var(--uiEaseStandard);
+    mask-image: radial-gradient(circle clamp(80px, 8vw, 144px) at var(--revealAt, -200% -200%), var(--uiTextPrimary) 34%, transparent 100%);
+  }
+
+  @supports (mask-image: radial-gradient(circle, currentColor, transparent)) {
+    &.revealing canvas + .heroFigure { opacity: 1; }
+  }
+
+  &::before {
+    position: absolute;
+    z-index: -1;
+    content: "";
+    inset: -24% -36% -42%;
+    background: radial-gradient(ellipse at 53% 59%, var(--uiGlowMid) 12%, var(--uiGlowSoft) 46%, transparent 70%);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    &::before { display: none; }
+  }
+}
+
+.heroFigure {
+  position: relative;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.heroRequest, .heroResult {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace10);
+  padding: var(--uiSpace12) var(--uiSpace16);
+  border-radius: var(--uiRadiusMd);
+  font-size: var(--uiFontProse);
+  font-weight: 500;
+  line-height: var(--uiLineProse);
+  box-shadow: var(--uiShadowFloat);
+  pointer-events: none;
+}
+
+.heroRequest {
+  top: 21%;
+  inset-inline-start: -8%;
+  background: var(--uiBgElevated);
+  transform: rotate(-5deg);
+}
+
+.heroResult {
+  bottom: 15%;
+  inset-inline-end: -2%;
+  background: var(--uiInkFill);
+  color: var(--uiTextOnInk);
+  transform: rotate(4deg);
+  font-variant-numeric: tabular-nums;
+
+  .icon { width: 22px; height: 22px; }
+  .icon:last-child { width: 18px; height: 18px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .heroCopy h1 span, .heroLead, .heroActions, .heroMeta {
+    animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards;
+  }
+
+  .heroCopy h1 span + span { animation-delay: var(--uiDurationInstant); }
+  .heroLead { animation-delay: var(--uiDurationFast); }
+  .heroActions, .heroMeta { animation-delay: var(--uiDurationBase); }
+
+  .heroArt {
+    animation: revealRise var(--uiGlowLevelDuration) var(--uiEaseOutExpo) backwards;
+  }
+
+  .heroRequest, .heroResult {
+    animation: springIn var(--uiDurationSpringBouncy) var(--uiSpringBouncy) backwards,
+      fadeIn var(--uiDurationSlow) var(--uiEaseOutExpo) backwards;
+    animation-delay: var(--uiDurationFold);
+  }
+
+  .heroResult { animation-delay: var(--uiGlowSpread); }
+}
+
+@media (max-width: 1100px) {
+  .heroLead { font-size: var(--uiFontTitle); }
+  .heroActions .heroCta { height: var(--uiControlLg); padding-inline: var(--uiSpace16); font-size: var(--uiFontBody); }
+  .heroRequest, .heroResult { font-size: var(--uiFontControl); padding: var(--uiSpace8) var(--uiSpace12); }
+}
+
+@media (max-width: 900px), (hover: none), (pointer: coarse) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .heroCopy {
+    text-align: center;
+    padding-block: var(--uiSpace64);
+
+    h1 { letter-spacing: -0.035em; }
+    h1:lang(en) { font-size: calc(var(--uiFontHero) * 0.82); }
+    em { margin-inline-end: -0.45em; }
+    &:lang(en) em { margin-inline-end: 0; }
+  }
+
+  .heroLead { margin-block-start: var(--uiSpace16); }
+  .heroActions, .heroMeta { justify-content: center; }
+  .heroActions { margin-block-start: var(--uiSpace24); }
+  .heroMeta { margin-block-start: var(--uiSpace12); }
+  .heroArt { display: none; }
+}
+
+@media (max-width: 480px) {
+  .heroCopy { padding-block: var(--uiSpace48) var(--uiSpace64); }
+  .heroLead { font-size: var(--uiFontProse); }
+  .heroActions {
+    gap: var(--uiSpace8);
+    .heroCta {
+      gap: var(--uiSpace6);
+      padding-inline: var(--uiSpace12);
+      font-size: var(--uiFontControl);
+      .icon { width: 18px; height: 18px; }
     }
   }
 
-  .heroLead {
-    max-width: 30em;
-    margin-block-start: var(--uiSpace24);
-    color: var(--uiTextSecondary);
-    font-size: var(--uiFontHeading);
-    line-height: var(--uiLineHeading);
-  }
-
-  .heroActions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--uiSpace12);
-    margin-block-start: var(--uiSpace32);
-  }
-
-  .heroCta {
-    gap: var(--uiSpace8);
-    height: 48px;
-    padding: 0 var(--uiSpace24);
-    font-size: var(--uiFontTitle);
-
-    .icon { width: 18px; height: 18px; }
-  }
-
-  .heroMeta {
-    min-height: var(--uiLineBodySm);
-    margin-block-start: var(--uiSpace16);
-    color: var(--uiTextTertiary);
-    font-size: var(--uiFontBodySm);
-    line-height: var(--uiLineBodySm);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* 形象贴着首屏底边站立，像从画面外探进来。 */
-  .heroFigure {
-    justify-self: center;
-    width: min(100%, 620px, 72svh);
-    height: auto;
-    user-select: none;
-    -webkit-user-drag: none;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .heroCopy > * { animation: revealRise var(--uiDurationSpringGentle) var(--uiEaseOutExpo) both; }
-    .heroCopy > :nth-child(2) { animation-delay: 60ms; }
-    .heroCopy > :nth-child(3) { animation-delay: 120ms; }
-    .heroCopy > :nth-child(4) { animation-delay: 180ms; }
-  }
-
-  /* 窄屏与触屏设备（手机、平板横屏）不展示右侧形象，文字在首屏居中。 */
-  @media (max-width: 900px), (hover: none) and (pointer: coarse) {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: center;
-    align-items: center;
-    gap: 0;
-    padding-block: calc(64px + var(--uiSpace24)) var(--uiSpace48);
-
-    .heroCopy { padding-block-end: 0; }
-    h1:lang(en) { font-size: min(clamp(32px, 9.5vw, 68px), 9.5vw); }
-    .heroLead { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
-    .heroFigure { display: none; }
-  }
-
-  @media (max-width: 480px) {
-    .heroCta { flex: 1 1 100%; }
-  }
+  .heroActions:lang(en) .heroCta { padding-inline: var(--uiSpace10); }
 }

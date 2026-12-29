@@ -14,7 +14,7 @@ const megabyte = 1024 * 1024;
 function detectPlatform(): PlatformId | undefined {
   const agent = navigator.userAgent;
   if (/Android/i.test(agent)) return "androidArm64";
-  if (/iPhone|iPad|iPod/i.test(agent)) return undefined;
+  if (/iPhone|iPad|iPod/i.test(agent) || (/Macintosh/i.test(agent) && navigator.maxTouchPoints > 1)) return undefined;
   if (/Mac OS X|Macintosh/i.test(agent)) return "macArm64";
   if (/Windows/i.test(agent)) return "windowsX64";
   if (/Linux|X11/i.test(agent)) return "linuxX64";
@@ -49,11 +49,11 @@ function fillHero(current: PlatformId | undefined, latest: Latest | undefined): 
   link.href = `/download/${current}`;
   if (currentLocale === "en") {
     label.textContent = `Download for ${platformNames[current]}`;
-    if (installer) meta.textContent = `Latest beta ${installer.version}, updated ${formatDate(installer.uploaded)}. Also on other platforms.`;
+    if (installer) meta.textContent = `${current === "macArm64" ? "Apple silicon · " : ""}${current === "androidArm64" ? "Early build" : "Beta"} ${describe(installer)}`;
     return;
   }
   label.textContent = `下载 ${platformNames[current]} 版`;
-  if (installer) meta.textContent = `最新内测版 ${installer.version}，${formatDate(installer.uploaded)}更新。也支持其他平台。`;
+  if (installer) meta.textContent = `${current === "macArm64" ? "Apple 芯片 · " : ""}${current === "androidArm64" ? "早期开发版" : "内测版"} ${describe(installer)}`;
 }
 
 function fillRows(latest: Latest): void {
