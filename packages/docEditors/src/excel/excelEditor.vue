@@ -1275,7 +1275,10 @@ function onWorkspaceKeydown(event: KeyboardEvent) {
   }
   if (mod && key.toLowerCase() === "x" && !readOnly.value) {
     event.preventDefault();
-    void copySelectionToClipboard().then(() => clearSelectionCells());
+    const current = captureClipboardTarget();
+    void copySelectionToClipboard().then(copied => {
+      if (copied && current() && !readOnly.value) return clearSelectionCells();
+    });
     return;
   }
   // Linux 下 Ctrl+V 不在 keydown 截断：交由浏览器触发原生 DOM paste 事件，在 WebKitGTK 下无需剪贴板读取授权即可读到系统剪贴板文本。
@@ -1342,6 +1345,15 @@ async function clearSelectionCells() {
   }
 }
 
+function captureClipboardTarget() {
+  const documentId = sessionId.value;
+  const sheetId = activeSheetMeta.value?.id;
+  const { anchorRow, anchorCol, focusRow, focusCol } = selection;
+  return () => documentId === sessionId.value && sheetId === activeSheetMeta.value?.id
+    && anchorRow === selection.anchorRow && anchorCol === selection.anchorCol
+    && focusRow === selection.focusRow && focusCol === selection.focusCol;
+}
+
 async function copySelectionToClipboard() {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
   const r0 = Math.min(selection.anchorRow, selection.focusRow);
@@ -1379,9 +1391,10 @@ async function copySelectionToClipboard() {
     try {
       await navigator.clipboard.writeText(tsv);
     } catch {
-      // 忽略剪贴板权限拒绝
+      return false;
     }
   }
+  return true;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -1431,9 +1444,10 @@ async function applyPastedTextToSelection(raw: string) {
 async function pasteClipboardIntoSelection() {
   const sh = activeSheetMeta.value;
   if (!sh || readOnly.value || typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+  const current = captureClipboardTarget();
   try {
     const raw = await navigator.clipboard.readText();
-    if (!raw) return;
+    if (!raw || !current()) return;
     await applyPastedTextToSelection(raw);
   } catch {
     host.notify("无法读取剪贴板内容", "warning");

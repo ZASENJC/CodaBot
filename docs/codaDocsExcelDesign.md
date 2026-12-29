@@ -150,6 +150,8 @@ P0 合计 100 个，P1 合计 14 个。
 
 ## 4. 视口二进制帧与编辑协议
 
+Excel 读写系统剪贴板前记录会话、工作表和选区，完成后重新核对。切表或移动选区时取消原粘贴和剪切清空，复制失败时保留单元格。
+
 ### 4.1 视口二进制帧（`POST /api/docs/readRange`）
 
 请求：`{ sessionId, kind: "excelViewport", sheetId, rowStart, rowEnd, colStart, colEnd }`，`Accept: application/octet-stream`。
