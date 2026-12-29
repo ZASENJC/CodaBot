@@ -133,6 +133,39 @@
   -webkit-user-drag: none;
 }
 
+.heroRequest, .heroResult {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace10);
+  padding: var(--uiSpace12) var(--uiSpace16);
+  border-radius: var(--uiRadiusMd);
+  font-size: var(--uiFontProse);
+  font-weight: 500;
+  line-height: var(--uiLineProse);
+  box-shadow: var(--uiShadowFloat);
+  pointer-events: none;
+}
+
+.heroRequest {
+  top: 21%;
+  inset-inline-start: -8%;
+  background: var(--uiBgElevated);
+  transform: rotate(-5deg);
+}
+
+.heroResult {
+  bottom: 15%;
+  inset-inline-end: -2%;
+  background: var(--uiInkFill);
+  color: var(--uiTextOnInk);
+  transform: rotate(4deg);
+  font-variant-numeric: tabular-nums;
+
+  .icon { width: 22px; height: 22px; }
+  .icon:last-child { width: 18px; height: 18px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .heroCopy h1 span, .heroLead, .heroActions, .heroMeta {
     animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards;
@@ -145,11 +178,20 @@
   .heroArt {
     animation: revealRise var(--uiGlowLevelDuration) var(--uiEaseOutExpo) backwards;
   }
+
+  .heroRequest, .heroResult {
+    animation: springIn var(--uiDurationSpringBouncy) var(--uiSpringBouncy) backwards,
+      fadeIn var(--uiDurationSlow) var(--uiEaseOutExpo) backwards;
+    animation-delay: var(--uiDurationFold);
+  }
+
+  .heroResult { animation-delay: var(--uiGlowSpread); }
 }
 
 @media (max-width: 1100px) {
   .heroLead { font-size: var(--uiFontTitle); }
   .heroActions .heroCta { height: var(--uiControlLg); padding-inline: var(--uiSpace16); font-size: var(--uiFontBody); }
+  .heroRequest, .heroResult { font-size: var(--uiFontControl); padding: var(--uiSpace8) var(--uiSpace12); }
 }
 
 @media (max-width: 900px), (hover: none), (pointer: coarse) {

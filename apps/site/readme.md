@@ -2,7 +2,7 @@
 
 `https://codabot.app` 的官网。页面是静态资源（Bun 打包，没有运行时依赖），部署为 Cloudflare Worker：Worker 处理首页语言分流与下载相关的两个路径，其余请求直接由 Assets 返回。视觉依据是 [设计规范](../../docs/designSystem.md) §11.9。
 
-中英文首页提供 Coda、Work、Harness、Science、News 的界面预览。对话和画布可以交互演示。网页入口暂未开放，iOS 与 iPadOS 26 及以上仅提供源码构建入口。
+中英文首页在宽屏首屏用两张浮卡展示从会议记录到待办表的过程，提供 Coda、Work、Harness、Science、News 的界面预览。对话和画布可以交互演示。网页入口暂未开放，iOS 与 iPadOS 26 及以上仅提供源码构建入口。
 
 ```sh
 bun run dev        # 构建后用 wrangler 在 http://127.0.0.1:5191 预览，响应头与线上一致；R2 直接读线上桶（需要 wrangler 登录）
