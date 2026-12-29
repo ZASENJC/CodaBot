@@ -76,6 +76,15 @@ pub trait ApprovalHost: Send + Sync {
     }
     /// 执行 listMediaModels 取当前目录（旧实现取其 details 数组）。
     async fn mediaModels(&self, cancel: &CancellationToken) -> anyhow::Result<Vec<Value>>;
+    /// 第三方插件借用内置媒体动作时，必须回到当前目录单独审批。
+    async fn approveMusicSource(
+        &self,
+        _name: &str,
+        _params: Value,
+        _cancel: &CancellationToken,
+    ) -> anyhow::Result<ApprovedCall> {
+        anyhow::bail!("当前回合未开放媒体工具授权")
+    }
     /// 用本轮对话的模型跑一次意图复核（最多 200 个输出 token），返回文字部分。任何失败都返回 Err。
     async fn intentModel(
         &self,
@@ -1008,6 +1017,9 @@ impl ApprovedCall {
         if let Some(signal) = &self.moduleUncertain {
             signal.cancel();
         }
+    }
+    pub(crate) fn approvalHost(&self) -> Arc<dyn ApprovalHost> {
+        self.host.clone()
     }
     pub(crate) fn capabilityConfirmer(&self) -> CapabilityConfirmer {
         let preConfirmed = (self.ownerConfirmed && self.name == "pluginBuilder")

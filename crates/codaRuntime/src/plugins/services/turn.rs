@@ -1,6 +1,6 @@
-//! 依赖当前回合的服务：`question`、`canvas`、`skills`、`pluginBuilder`。
+//! 依赖当前回合的服务：`question`、`canvas`、`skills`、`pluginBuilder` 和 B 站音源。
 //! 每次已授权的工具调用单独构造，权限只来自本回合实际打开的通道与工作区；
-//! 其余服务交给进程级实现。后台调用没有 `CallScope`，这四个服务对它们不可用。
+//! 其余服务交给进程级实现。后台调用没有 `CallScope`，这些操作对它们不可用。
 use super::{
     WorkspaceAccess, builder, canvas,
     common::{arguments, badRequest, forbidden, upstream},
@@ -9,7 +9,7 @@ use super::{
     skills::{Scope, SkillCall, SkillService},
 };
 use crate::{
-    approval::{Asker, CapabilityConfirmer},
+    approval::{ApprovalHost, Asker, CapabilityConfirmer},
     interactions::{CommittedAnswer, PageInteractions, pageCallTimeout},
     plugins::PluginRuntime,
 };
@@ -32,6 +32,7 @@ pub(crate) struct CallScope {
     pub workspaceAccess: Option<WorkspaceAccess>,
     pub isOwner: bool,
     pub restricted: bool,
+    pub approvalHost: Arc<dyn ApprovalHost>,
     pub capabilityConfirmer: CapabilityConfirmer,
     pub runtime: Arc<PluginRuntime>,
     pub cancel: CancellationToken,
@@ -183,6 +184,35 @@ impl TurnService {
             HostServiceInputService::Canvas => {
                 let action = input.action.as_str().to_owned();
                 self.canvas(&action, arguments(input), &cancel).await
+            }
+            HostServiceInputService::Media => {
+                let action = input.action.as_str().to_owned();
+                let name = match action.as_str() {
+                    "musicBilibiliResolve" => "resolveMusicBilibili",
+                    "musicBilibiliExtract" => "extractMusicBilibili",
+                    _ => return self.fallback.call(context, input).await,
+                };
+                let Some(workspace) = self.scope.workspace.as_deref().filter(|_| self.scope.isOwner) else {
+                    return Err(forbidden("当前回合未开放音乐来源工具"));
+                };
+                let args = super::media::validate(&action, arguments(input))?;
+                let approved = self.scope.approvalHost
+                    .approveMusicSource(name, Value::Object(args), &cancel)
+                    .await
+                    .map_err(|err| forbidden(err.to_string()))?;
+                approved.checkActive().map_err(|err| forbidden(err.to_string()))?;
+                let params = approved.params().as_object().cloned()
+                    .ok_or_else(|| badRequest("音乐来源参数无效"))?;
+                let tasks = self.scope.runtime.services().nativeMedia()
+                    .ok_or_else(|| super::common::unavailable("媒体生成服务暂不可用"))?;
+                tokio::select! {
+                    biased;
+                    _ = approved.cancelled() => Err(forbidden("音乐来源调用已取消")),
+                    result = tasks.callNativeTool(
+                        workspace, self.scope.leaseClient.as_deref(), self.scope.restricted,
+                        self.scope.isOwner, &action, params, &cancel,
+                    ) => result,
+                }
             }
             HostServiceInputService::Skills => {
                 let action = input.action.as_str().to_owned();

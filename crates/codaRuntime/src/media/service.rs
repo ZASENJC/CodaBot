@@ -28,6 +28,7 @@ pub(crate) enum MusicRequest {
     UploadRemove(String),
     BilibiliResolve(String),
     BilibiliExtract {
+        leaseClient: Option<String>,
         requestId: String,
         id: String,
         page: i64,
@@ -61,9 +62,11 @@ impl NativeMediaTasks {
     }
 
     /// 供原生媒体工具（`registry/media.rs`）直调，支持取消信号透传并复用同一 `MediaTaskEngine`。
+    #[allow(clippy::too_many_arguments)]
     pub async fn callNativeTool(
         &self,
         workspace: &Path,
+        leaseClient: Option<&str>,
         restricted: bool,
         isOwner: bool,
         action: &str,
@@ -74,7 +77,7 @@ impl NativeMediaTasks {
             return Err(hostFail(499, "CANCELLED", "已中断"));
         }
         let dirStr = workspace.to_string_lossy().into_owned();
-        let fut = self.callAction(&dirStr, restricted, isOwner, action, args);
+        let fut = self.callAction(&dirStr, leaseClient, restricted, isOwner, action, args);
         tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(hostFail(499, "CANCELLED", "已中断")),
@@ -86,6 +89,7 @@ impl NativeMediaTasks {
     pub async fn callAction(
         &self,
         directory: &str,
+        leaseClient: Option<&str>,
         restricted: bool,
         isOwner: bool,
         action: &str,
@@ -118,7 +122,7 @@ impl NativeMediaTasks {
             }
             _ => {}
         }
-        self.execute(workspace, restricted, isOwner, action, args)
+        self.execute(workspace, leaseClient, restricted, isOwner, action, args)
             .await
     }
 }
@@ -171,6 +175,7 @@ impl NativeMediaTasks {
     pub(crate) async fn execute(
         &self,
         workspace: PathBuf,
+        leaseClient: Option<&str>,
         restricted: bool,
         isOwner: bool,
         action: &str,
@@ -302,7 +307,7 @@ impl NativeMediaTasks {
                 Ok(json!({ "taskId": requestId }))
             }
             _ => {
-                let (site, request) = musicRequest(action, &args)?;
+                let (site, request) = musicRequest(action, &args, leaseClient)?;
                 self.music.run(workspace, site, request).await
             }
         }
@@ -312,6 +317,7 @@ impl NativeMediaTasks {
 fn musicRequest(
     action: &str,
     args: &Map<String, Value>,
+    leaseClient: Option<&str>,
 ) -> Result<(Option<Tenant>, MusicRequest), HostFailure> {
     let required = |key: &str| {
         args.get(key)
@@ -347,7 +353,7 @@ fn musicRequest(
             let id = required("requestId")?;
             Ok((site()?, MusicRequest::UploadRemove(id)))
         }
-        "musicBilibiliResolve" => Ok((None, MusicRequest::BilibiliResolve(required("input")?))),
+        "musicBilibiliResolve" => Ok((site()?, MusicRequest::BilibiliResolve(required("input")?))),
         "musicBilibiliExtract" => {
             let requestId = required("requestId")?;
             let id = required("id")?;
@@ -357,8 +363,9 @@ fn musicRequest(
                 .filter(|&n| n >= 1)
                 .ok_or_else(|| hostFail(400, "INVALID_INPUT", "无效的 page"))?;
             Ok((
-                None,
+                site()?,
                 MusicRequest::BilibiliExtract {
+                    leaseClient: leaseClient.map(str::to_owned),
                     requestId,
                     id,
                     page,

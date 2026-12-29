@@ -46,6 +46,8 @@ Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分
 | `@coda/contracts/pluginManifest` | [src/pluginManifest.ts](./src/pluginManifest.ts) | 四类插件共用的清单字段规则、长度上限、严格 SemVer 比较与文件头解析 |
 | `@coda/contracts/settingsSave` | [src/settingsSave.ts](./src/settingsSave.ts) | `PUT /api/settings/save` 的请求结构（Zod）；`exportContracts` 另导出 input JSON Schema [`settingsSaveInput.json`](./settingsSaveInput.json) 供桌面 Rust 宿主先行校验，不可导出的检查见 [`scripts/settingsSchema.ts`](./scripts/settingsSchema.ts) |
 
+[B 站来源接口](../../crates/codaRuntime/src/routes/music/mod.rs)沿用现有音乐路由。`frontendApi.json` 登记了格式、超时和提取期间的租约冲突。
+
 ## 职责与边界
 
 - C1–C4 跨语言契约入口：`./hostApi`（C1，面向自定义 v2 工具插件）、`./pluginManifest`（C2 v2 与 v1 清单校验）、`./kernelEvent` 与 `./sessionFile`（C3 v2）、`./apiInventory`（C4，校验脚本 [`scripts/validateApiInventory.ts`](./scripts/validateApiInventory.ts)）、`./canvas`（画布上下文与操作 Schema）。修改契约后须按[白皮书第 3.4 节](../../docs/developerWhitepaper.md#34-重新生成跨端契约类型与校验要求)重新导出，跨端生成物位置与适用范围见该节。

@@ -356,6 +356,35 @@ impl ApprovalHost for Live {
             })
         })
     }
+    async fn approveMusicSource(
+        &self,
+        name: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<ApprovedCall> {
+        ensure!(matches!(name, "resolveMusicBilibili" | "extractMusicBilibili"), "未知音乐来源工具");
+        let revision = {
+            let guard = self.active.read();
+            let active = guard.as_ref().context("目录已撤回")?;
+            ensure!(
+                active.snapshot.tools.iter().any(|tool| {
+                    tool.name() == name && tool.source == Source::Plugin("mediaGeneration".into())
+                }),
+                "本轮未启用该媒体工具"
+            );
+            active.snapshot.revision
+        };
+        let approval = self.approval.get().and_then(Weak::upgrade).context("本轮审批已结束")?;
+        let call = ToolCall {
+            toolCallId: uuid::Uuid::new_v4().to_string(),
+            name: name.to_owned(),
+            revision,
+            label: None,
+            params,
+        };
+        approval.review(&call, cancel).await?;
+        Ok(approval.take(&call)?)
+    }
     async fn mediaModels(&self, cancel: &CancellationToken) -> Result<Vec<Value>> {
         let revision = {
             let guard = self.active.read();

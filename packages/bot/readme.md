@@ -6,6 +6,8 @@
 
 [人设解析](./src/index.ts)由内置系统提示和外部内核共用，[策略适配器](./policyAdapter.js)按宿主请求只返回处理后的角色人设，参见[上下文交接](../../docs/botLocalKernelsDesign.md#上下文交接)。
 
+`mediaGeneration` 的 `resolveMusicBilibili` 解析公开分 P，`extractMusicBilibili` 归入音乐来源上传审批。两者共用[媒体插件](../../crates/codaRuntime/src/builtinTools/mediaGeneration.rs)。
+
 ## 公开入口
 
 | 入口 | 源码文件 | 职责 |

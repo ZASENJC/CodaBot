@@ -328,6 +328,7 @@ impl ApprovedExecutor for PluginExecutor {
                     workspaceAccess: self.workspaceAccess.clone(),
                     isOwner: self.context.isOwner,
                     restricted: self.context.restricted,
+                    approvalHost: approved.approvalHost(),
                     capabilityConfirmer: approved.capabilityConfirmer(),
                     runtime: self.runtime.clone(),
                     cancel: serviceCancel.clone(),

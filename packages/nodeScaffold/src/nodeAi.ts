@@ -487,8 +487,13 @@ export function useNodeAi() {
     }
     const method = ["config", "connection/status", "works"].includes(path) ? "GET" : "POST";
     const query = method === "GET" ? `?${new URLSearchParams({ directory, siteId })}` : "";
+    const headers = new Headers({ "Content-Type": "application/json", "x-coda-desktop": "1", "x-coda-workspace": "1" });
+    if (path === "bilibili/extract") {
+      const lease = sessionStorage.getItem("coda.leaseClientId");
+      if (lease) headers.set("x-coda-lease", lease);
+    }
     return readResult<T>(await fetch(`/api/ai/music/${path}${query}`, {
-      method, headers: { "Content-Type": "application/json", "x-coda-desktop": "1", "x-coda-workspace": "1" },
+      method, headers,
       ...(method === "POST" ? { body: JSON.stringify({ ...input, directory, siteId }) } : {}), signal: requestSignal(signal),
     }));
   }

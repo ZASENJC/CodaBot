@@ -1,5 +1,7 @@
 # coda-core
 
+[账号模块](./src/desktopAccount.rs)通过模型网关提供音乐来源上传与续查，B 站公开音源处理归属 [Runtime 媒体插件](../codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)。
+
 [Chat Completions 流式解析](./src/model/frames.rs)兼容同一增量中的 `reasoning_content` 与 `reasoning`。跳过空串，两者均有内容时须一致，合并后仍由同一条推理通道检查凭据回显。
 
 [接力响应过滤](./src/lanTls/client.rs)检查响应头和跨数据块的凭据回显。请求头凭据不含换行时，完整的 NDJSON 授权卡立即发出，未结束的行仍保留固定长度的检查窗口。

@@ -112,12 +112,12 @@ pub(super) fn neteaseApiBase() -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-pub(super) fn publicMusicConfig(sourceUpload: bool) -> Value {
+pub(super) fn publicMusicConfig(sourceUpload: bool, audioEnabled: bool) -> Value {
     let sifeng = sifengEnabled();
     json!({
         "sifeng": sifeng,
         "neteaseLyrics": sifeng && neteaseApiBase().is_some(),
-        "bilibiliAudio": false,
+        "bilibiliAudio": sourceUpload && audioEnabled,
         "sourceUpload": sourceUpload,
         "workSources": false,
     })

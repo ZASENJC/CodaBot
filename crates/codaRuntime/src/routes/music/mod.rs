@@ -185,16 +185,9 @@ pub(super) async fn handle(
             let dir = resolveCanonicalWorkspace(control, caller, directory).await?;
             let (_manifest, effectiveSite) =
                 readProject(&dir, siteId, control.account.as_ref()).await?;
-            let models = control
-                .media
-                .listMediaModels(None, Some(effectiveSite), false, false)
-                .await;
-            let sourceUpload = models.iter().any(|m| {
-                m["type"].as_str() == Some("audio")
-                    && m.get("customProviderId").is_none()
-                    && m["music"]["sources"]["upload"].as_bool() == Some(true)
-            });
-            publicMusicConfig(sourceUpload)
+            let sourceUpload = control.media.musicSourceUpload(effectiveSite, None)
+                .await.unwrap_or(false);
+            publicMusicConfig(sourceUpload, service::audioEnabled(&control.data, &control.settings))
         }
         Op::ConnectionStatus
         | Op::ConnectionDisconnect
@@ -209,6 +202,8 @@ pub(super) async fn handle(
                     MusicRequest::BilibiliResolve(text(&input, "input", 1, 4096)?.to_owned())
                 }
                 Op::BilibiliExtract => MusicRequest::BilibiliExtract {
+                    leaseClient: parts.headers.get("x-coda-lease")
+                        .and_then(|value| value.to_str().ok()).map(str::to_owned),
                     requestId: requireUuid(&input, "requestId")?.to_owned(),
                     id: text(&input, "id", 1, 256)?.to_owned(),
                     page: input
@@ -221,7 +216,8 @@ pub(super) async fn handle(
                 _ => return Err(super::unavailable()),
             };
             let dir = resolveCanonicalWorkspace(control, caller, directory).await?;
-            service::execute(dir, siteId, control.account.as_ref(), None, request).await?
+            let tools = (control.data.clone(), control.settings.clone());
+            service::execute(dir, siteId, &control.media, Some(&tools), request).await?
         }
         Op::ConnectionStart => {
             let directory = text(&input, "directory", 1, 4096)?;
@@ -242,7 +238,7 @@ pub(super) async fn handle(
             } else {
                 MusicRequest::UploadStatus(requestId)
             };
-            service::execute(dir, siteId, control.account.as_ref(), None, request).await?
+            service::execute(dir, siteId, &control.media, None, request).await?
         }
         Op::LyricsAsset => return Err(super::unavailable()),
     };

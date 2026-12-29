@@ -1157,7 +1157,7 @@ const browserTaskReason = "会让浏览器执行模型自动连续操作外部�
 // 自动模式下也直接放行的工具：浏览器用独立的临时资料（不带主人的登录），FFmpeg 与音频转写只在工作区里读写，文档面板、B 站解析、音乐任务恢复、桌宠互动与只读 Zotero 文献库。
 const autoModeTools = new Set<string>([
   "browser", "ffmpeg", "transcribeAudio", "openDocument", "writeDocument", "switchPanel",
-  "recoverMusic", "resolveMusicBilibili", "extractMusicBilibili", "fishPet", "biliEyes",
+  "recoverMusic", "resolveMusicBilibili", "fishPet", "biliEyes",
   scienceTools.zoteroLibrary, botTools.interruptGroupMember,
 ]);
 // QQ 官方机器人只读或保存到工作区的动作：自动模式下直接放行，对外发送消息需主人确认。
@@ -1813,7 +1813,7 @@ function reviewStrict(name: string, args: ToolArgs & Record<string, unknown>, op
     return name === "nodeTools" ? { allow: false, reason: "会运行工程里的节点，可能消耗算力" } : { allow: false, reason: "会改动 Work 工程的工作台" };
   }
   if (name === "browser") return { allow: false, reason: args.action === "task" ? browserTaskReason : "会启动浏览器访问外部网页" };
-  if (["createMusicUpload", "sendMusicUpload", "removeMusicUpload"].includes(name)) return { allow: false, reason: "会把文件上传到音乐服务或删除已上传的内容" };
+  if (["createMusicUpload", "sendMusicUpload", "extractMusicBilibili", "removeMusicUpload"].includes(name)) return { allow: false, reason: "会把文件上传到音乐服务或删除已上传的内容" };
   if (name === "skillOperator") {
     // 修改不指定范围时按同名优先级可能落到全局技能，按全局处理。
     const global = scope === "global" || (action === "update" && scope !== "workspace");
@@ -1872,7 +1872,7 @@ function reviewAuto(name: string, args: ToolArgs & Record<string, unknown>, opti
   if (name === hostTools.bash) return reviewShellDanger(String(command ?? ""), options?.workspace);
   if (name === harnessTools.workbench) return operation === "nodeTools" ? { allow: false, reason: "会运行工程里的节点，可能消耗算力" } : { allow: true };
   if (canvasToolSet.has(name)) return name === "nodeTools" ? { allow: false, reason: "会运行工程里的节点，可能消耗算力" } : { allow: true };
-  if (["createMusicUpload", "sendMusicUpload", "removeMusicUpload"].includes(name)) return { allow: false, reason: "会把文件上传到音乐服务或删除已上传的内容" };
+  if (["createMusicUpload", "sendMusicUpload", "extractMusicBilibili", "removeMusicUpload"].includes(name)) return { allow: false, reason: "会把文件上传到音乐服务或删除已上传的内容" };
   return { allow: false, reason: "是没登记的工具，可能影响工作区以外的内容" };
 }
 
