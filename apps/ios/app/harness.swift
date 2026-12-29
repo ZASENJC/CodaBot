@@ -1011,7 +1011,7 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         let archived = row.flag("archived")
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIMenuElement] = []
-            if kernel != .agy {
+            if kernel != .agy && kernel != .claude {
                 items.append(touchAction(title: "重命名", image: icon("pencil")) { _ in self?.rename(row, kernel) })
             }
             items.append(touchAction(.selection, title: archived ? "恢复" : "归档",
@@ -1344,7 +1344,10 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             guard let self, !launched, !closed else { return }
             kernels = list
             listing = false
-            if let kernel, problem(kernel) == nil { return }
+            if let kernel, problem(kernel) == nil {
+                if kernel == .claude || kernel == .grok { select(kernel, initial: true) }
+                return
+            }
             if let next = list?.pick([remembered, preferred]) { select(next, initial: true) } else { unselect() }
         }
     }
@@ -1450,6 +1453,11 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             buildTiles()
         }
         if item != kernel { modelSource.selectedSegmentIndex = 0 }
+        // 等电脑返回来源能力和原生登录状态，再按当前选择预建一次。
+        if listing && (item == .claude || item == .grok) {
+            reset(to: item)
+            return
+        }
         if kernels?.supportsCoda(item) == true, kernels?.problem(item) == .signedOut {
             modelSource.selectedSegmentIndex = 1
         }

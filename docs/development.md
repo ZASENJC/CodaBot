@@ -205,6 +205,8 @@ xattr -dr com.apple.quarantine "/Applications/Coda Bot.app"
 <details>
 <summary><strong>发布、更新与插件同步</strong></summary>
 
+Linux 本机 `package:desktop` 通过 `CODA_LINUX_PACKAGE_FORMATS` 选择以逗号分隔的 deb、rpm、flatpak，发布快照要求三种格式齐备。配置 Linux 包签名时，自构建在编译结束后通过单独的断网容器生成签名 RPM 和 Flatpak。复用快照时核对签名配置与两个文件的摘要，签名记录只保留在构建目录。
+
 **四阶段版本流转与自动化管理**
 
 根 `appVersion.ts` 默认使用根 `package.json` 的 `version`，通过 `bun run version` 自动管理四个研发阶段：

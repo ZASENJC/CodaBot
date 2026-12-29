@@ -171,6 +171,8 @@ let wantedSize: { cols: number; rows: number } | undefined;
 let resizing = false;
 let resizeAgain = false;
 let pasting = false;
+let pasteQueue: Promise<boolean> | undefined;
+let inputGeneration = 0;
 // 快照写入前需先取历史：期间到达的事件排队，写完后按序处理。
 let applying = false;
 const queuedEvents: TerminalFeedEvent[] = [];
@@ -210,7 +212,7 @@ async function pasteFromMenu() {
   closeSelectionMenu();
   closeFind();
   if (isLinuxWindow) {
-    if (!inputBlocked()) await pasteClipboard(true);
+    if (!inputBlocked()) await queueClipboardPaste(true);
     return;
   }
   const key = isMac ? "⌘V" : "Ctrl+V";
@@ -231,18 +233,14 @@ async function pasteFromMenu() {
 function pasteText(text: string) {
   const clean = cleanPaste(text);
   // 没有可粘贴的内容时不向远端发出一对空的粘贴标记。
-  if (!clean) {
+  if (!clean || !term) {
     toast.info("剪贴板里没有可粘贴的文字或图片");
-    return;
+    return false;
   }
   pasting = true;
-  if (!isLinux) {
-    term?.paste(clean);
-    pasting = false;
-    return;
-  }
   try {
-    term?.paste(clean);
+    term.paste(clean);
+    return true;
   } finally {
     pasting = false;
   }
@@ -305,7 +303,18 @@ function reclaimClick() {
 function routeInput(data: string, encoding: "utf8" | "binary") {
   if (inputBlocked()) return;
   const wheeled = !pasting && Date.now() - lastWheelAt < wheelWindowMs && wheelKeys.has(data);
-  gate.feed(wheeled ? "mouse" : classifyOrigin(data, pasting), encoding, data);
+  const origin = wheeled ? "mouse" : classifyOrigin(data, pasting);
+  if (!pasting && pasteQueue) {
+    const generation = inputGeneration;
+    void pasteQueue.then(pasted => {
+      if (generation !== inputGeneration || disposed || inputBlocked()) return;
+      // 失败后保留后续输入与中断键，但不替用户提交缺少粘贴内容的命令。
+      if (!pasted && (data === "\r" || data === "\n")) return;
+      gate.feed(origin, encoding, data);
+    });
+    return;
+  }
+  gate.feed(origin, encoding, data);
 }
 
 // Ctrl / ⌘ + `=` / `-` / `0` 调整字号（全局，所有终端一起变），按键不送到远端。
@@ -345,7 +354,7 @@ function handlePasteKey(event: KeyboardEvent) {
   if (!pasteKey(event)) return false;
   if (event.type !== "keydown") return true;
   event.preventDefault();
-  if (!event.repeat && !inputBlocked()) void pasteClipboard();
+  if (!event.repeat && !inputBlocked()) void queueClipboardPaste();
   return true;
 }
 
@@ -388,7 +397,24 @@ async function readClipboardImages(): Promise<File[]> {
 }
 
 // 与原生 paste 事件对齐：表格等同时带文字与截图时有文字优先粘贴文字，文字为空时再读取图片剪贴板上传。
-async function pasteClipboard(fromMenu = false) {
+function queueClipboardPaste(fromMenu = false) {
+  const generation = inputGeneration;
+  const current = () => !disposed && !inputBlocked() && generation === inputGeneration;
+  const previous = pasteQueue ?? Promise.resolve(true);
+  const task = previous.then(async () => {
+    if (!current()) return false;
+    return pasteClipboard(fromMenu, current);
+  }).catch(() => {
+    if (current()) toast.error("读取剪贴板失败");
+    return false;
+  }).finally(() => {
+    if (pasteQueue === task) pasteQueue = undefined;
+  });
+  pasteQueue = task;
+  return task;
+}
+
+async function pasteClipboard(fromMenu: boolean, current: () => boolean): Promise<boolean> {
   let text = "";
   let readFailed = false;
   try {
@@ -396,22 +422,14 @@ async function pasteClipboard(fromMenu = false) {
   } catch {
     readFailed = true;
   }
-  if (disposed || inputBlocked()) return;
-  if (text) {
-    pasteText(text);
-    return;
-  }
+  if (!current()) return false;
+  if (text) return pasteText(text);
   const images = await readClipboardImages();
-  if (disposed || inputBlocked()) return;
-  if (images.length) {
-    await pasteImages(images);
-    return;
-  }
-  if (readFailed) {
-    toast.error(fromMenu ? "读取剪贴板失败，请按 Ctrl+Shift+V 粘贴" : "读取剪贴板失败");
-    return;
-  }
-  toast.info("剪贴板里没有可粘贴的文字或图片");
+  if (!current()) return false;
+  if (images.length) return pasteImages(images, current);
+  if (readFailed) toast.error(fromMenu ? "读取剪贴板失败，请按 Ctrl+Shift+V 粘贴" : "读取剪贴板失败");
+  else toast.info("剪贴板里没有可粘贴的文字或图片");
+  return false;
 }
 
 async function pasteLinuxFallbackImages() {
@@ -848,13 +866,14 @@ function onPaste(event: ClipboardEvent) {
   } else pasteText(text ?? "");
 }
 
-async function pasteImages(images: File[]) {
+async function pasteImages(images: File[], current = () => !disposed && !inputBlocked()) {
   if (props.terminal.control.kind === "harness" || gate.busy) {
     const ok = await gate.reclaimNow();
-    if (!ok || disposed || inputBlocked()) return;
+    if (!ok || !current()) return false;
   }
   const message = await uploadBlobFiles(props.terminal.terminalId, images);
-  if (message && !disposed) notice.value = message;
+  if (message && current()) notice.value = message;
+  return !message && current();
 }
 
 async function forwardHint(hint: PortHint) {
@@ -909,8 +928,12 @@ watch(terminalFontSize, size => {
 });
 
 watch(() => props.terminal.status, status => {
+  if (inputBlocked()) {
+    inputGeneration++;
+    pasteQueue = undefined;
+  }
   if (term) term.options.disableStdin = status === "ended" || status === "reconnecting";
-});
+}, { flush: "sync" });
 
 onBeforeUnmount(() => {
   disposed = true;

@@ -4,6 +4,8 @@ Claude Code 在顶栏和窄屏菜单共用一个入口。新对话在 `sessionSt
 
 `@coda/harness` 是产品系列中 **Coda Harness** 的前端模块包，提供三栏式独立编程 Agent 工作台（`/harness`）。它不带内置内核，由用户选一个外部内核：本机 Antigravity（`acp:agy`）、DeepSeek Harness（`acp:dsh`）、Codex（`acp:codex`）、[Grok Build](../../docs/harnessAcpDesign.md#grok-build)（`acp:grok`）、[已登记的通用 ACP 内核](../../docs/harnessKernelManagerDesign.md#通用-acp-内核)，或在中栏操作远端受管 tmux 里的 Claude Code / Codex / Antigravity TUI（`tui:claudeCode` / `tui:agy` / `tui:codex`）。本包不导入任何 `apps/*` 或 `@coda/workbench` 源码；共享能力统一经宿主在加载前注入的 `HarnessHost`（`harnessHostVersion = 9`）取用。以前的 Coda 会话（只能查看，可换内核继续，见[外部内核](../../docs/externalKernelDesign.md#41-旧会话)）的读取与管理路由（`/api/agent/*`）、Git 状态/Diff/分支切换、工程文件索引与单文件暂存、放弃、提交路由（`/api/harness/git/{status,diff,branches,checkout,files,stage,unstage,discard,commit}`）、远程 VPS 路由（`/api/harness/remote/*`）与本机内核路由（`/api/harness/acp/*`）常驻客户端 Rust 宿主（`crates/codaRuntime`），不随本包下载或删除。视觉规格（栏宽、圆角、输入浮岛尺寸、行样式）以 [设计规范 §11.11](../../docs/designSystem.md) 为准，本文只写文件职责与行为。
 
+「换内核继续」按工程和模型来源恢复接续记录。已删除远程主机的草稿可重新进入并手动选择主机。
+
 ## 公开入口与页面结构
 
 | 入口 | 源文件 | 职责 |
@@ -109,6 +111,7 @@ Claude Code 在顶栏和窄屏菜单共用一个入口。新对话在 `sessionSt
 - 终端（`terminalView.vue`、`terminalGuards.ts`、`terminalClipboard.ts`、`terminalInput.ts`、`terminalWheel.ts`、`terminalTheme.ts`、`terminalIme.ts`、`terminalFont.ts`，设计见 harnessRemoteDesign §4.5 与 harnessTermViewDesign §7）：
   - xterm.js（Unicode 11、WebGL 可回退）按 `term.snapshot` / `term.output` 的 `seq` 还原画面并在挂载与缺口时显式 `resync` 重取快照；光标位置、设备属性等回读查询被吞掉，由后端 `PtyHub` 唯一应答；输入按终端单飞队列合并发送，附单调 `inputSeq` 与来源（`key` / `paste` / `mouse` / `focus`）；接管期间粘贴图片与拖入文件先经 `controlGate` 收回控制权再上传写入，重连中拦截拖放与粘贴。
   - 焦点：`remoteSession.requestFocus` 在用户点标签、新建或接入终端、点「去终端」时登记一次，`terminalView.vue` 取用后才聚焦；自动重连、换标签与跟随会话引起的重新挂载没有登记，不抢焦点。
+  - Linux 终端从宿主异步读取剪贴板期间，后续按键按顺序等待，读取失败时跳过紧随的提交回车，断线重连时丢弃旧终端的待发输入。
   - 剪贴板：OSC 52 读请求丢弃，写入只在用户刚于该终端拖动或双击、远端程序接管鼠标时处理（`terminalClipboard.ts` 解码并核对屏幕：是屏幕上的文字就直接写，否则在终端下方提示条等用户点「复制」）；复制键 macOS ⌘C，其他系统 Ctrl+Shift+C、Ctrl+Insert，有选中时 Ctrl+C 也复制（无选中照常中断）；查找 `terminalFind.vue`：macOS ⌘F、其他系统 Ctrl+Shift+F，普通终端查本地回滚，tmux 终端取回历史后在只读终端里查，焦点回到终端即收起；粘贴键 macOS ⌘V，其他系统 Ctrl+V / Ctrl+Shift+V（文字去掉控制字符后按粘贴送入，图片上传）；右键不上报远端，右键菜单随时可「粘贴」，有选中时另有「复制 / 发到 Harness 对话」，Windows / Linux 上另有「发送 Ctrl+V」把按键本身发给远端；macOS 按住 Option（其他系统 Shift）拖动可在接管鼠标的程序里选字。
   - 滚轮：远端程序接管鼠标或停在备用屏时，`terminalWheel.ts` 按滚过的距离折算行数逐行补发滚轮上报或方向键（补齐 xterm 6 每个滚轮事件只发一次的缺口）；tmux 终端里程序没开鼠标时改发受管 tmux 的滚轮私有键，由 tmux 决定发方向键还是进入回滚模式；主屏本地回滚仍由 xterm 原生滚动。
   - 外观：`terminalTheme.ts` 底色、前景与选区跟随设计 token，浅色模式换一套对浅色底板不低于 4.5:1 的 ANSI 16 色并开启 xterm 最低对比度 4.5；`terminalFont.ts` 字号全局一份（终端聚焦时 Ctrl / ⌘ + `=` / `-` / `0`，或远程面板「⋯」；`coda.harness.terminalFontSize`，11–24，默认 13），拉丁等宽字体后接中文等宽 / 系统中文字体保证 2:1 对齐，框线字符由 xterm 自绘、宽字形按格缩放，FitAddon 按挂载点算行列。`terminalIme.ts` 修补 xterm 6 的中文标点输入（不带修饰键的标点交给输入法按实际 insertText 送出，避免搜狗等输入法的全角标点变半角或丢失；空格与大写字母由 xterm 在 `keypress` 里发出，随后的 insertText 不重复送）。

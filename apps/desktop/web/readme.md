@@ -77,9 +77,11 @@
 
 根 `bun run dev:web` 单独启动 Vite；开发完整桌面端使用 `bun run dev`，同时启动 Tauri Rust 宿主与 Vite。只构建桌面前端用 `bun run --cwd apps/desktop/web build`。浏览器接力前端沿用 `bun run dev:webWorkbench` 与 `bun run build:webWorkbench`。
 
+本机桌面拖放文件统一使用 [workspaceFiles.importLocal](./src/lib/workspaceFiles.ts)，提交桌面标识、工程目录和租约，由宿主核验来源。
+
 ## 受控浏览器
 
-[浏览器卡片](./src/components/builtinTools/browser/browserPanel.vue) 按任务回执展示控制器请求次数与 Token 明细。侧栏打开同一会话时，卡片只保留状态与用量，收起后恢复画面。浏览器运行时，可在「设置 → 浏览器会话」打开接管面板。需要敏感输入时入口显示「浏览器需你输入」。接管面板、消息卡与侧栏共用 [browserClient.ts](./src/components/builtinTools/browser/browserClient.ts) 管理画面流和输入队列，滚动按帧合并。[Harness 浏览器侧栏](./src/components/builtinTools/browser/browserSidebarPane.vue) 支持手动打开空白页，按可用宽高和屏幕倍率订阅高清画面，宿主负责网页重排。视口归属、切换标签页时的输入清理与响应顺序见[受控浏览器设计 §3.6](../../../docs/browserUseDesign.md#36-常驻远程状态与接管面板b4)。
+[浏览器卡片](./src/components/builtinTools/browser/browserPanel.vue) 按任务回执展示控制器请求次数与 Token 明细。侧栏打开同一会话时，卡片只保留状态与用量，收起后恢复画面。浏览器运行时，主窗口和模块独立窗口都可在「设置 → 浏览器会话」打开本窗口的接管面板。需要敏感输入时入口显示「浏览器需你输入」。接管面板、消息卡与侧栏共用 [browserClient.ts](./src/components/builtinTools/browser/browserClient.ts) 管理画面流和输入队列，滚动按帧合并。[Harness 浏览器侧栏](./src/components/builtinTools/browser/browserSidebarPane.vue) 支持手动打开空白页，按可用宽高和屏幕倍率订阅高清画面，宿主负责网页重排。视口归属、切换标签页时的输入清理与响应顺序见[受控浏览器设计 §3.6](../../../docs/browserUseDesign.md#36-常驻远程状态与接管面板b4)。
 
 ## 远程桌面
 

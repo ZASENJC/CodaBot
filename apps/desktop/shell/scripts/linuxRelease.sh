@@ -15,7 +15,12 @@ if [[ "$(uname -m)" != x86_64 ]]; then echo "Linux 发布构建需要原生 x64 
 export CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup PATH="/opt/cargo/bin:$PATH"
 # 非 root 构建时 selfBuild.ts 把 HOME 设为镜像里没有的 /tmp/home：先建好，缓存卷为空时首次安装 rustup 才写得了 shell 配置
 [[ -n "${HOME:-}" ]] && mkdir -p "$HOME"
-command -v rustup > /dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable -q
 cd /app
-bun install --frozen-lockfile
-bun run release:desktop "$version" "$mode"
+if [[ "$mode" == --sign-packages ]]; then
+  set -- apps/desktop/shell/scripts/packageLinux.ts --sign-snapshot
+else
+  command -v rustup > /dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable -q
+  bun install --frozen-lockfile
+  set -- release:desktop "$version" "$mode"
+fi
+bun run "$@"

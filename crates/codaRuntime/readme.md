@@ -1,6 +1,6 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
-Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
+Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流和排队失败事件，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 原生移动入口 `mobile/native.rs` 按 C4 通道把请求送到当前设备或固定的电脑，`mobile/signing.rs` 绑定当前账号和目标设备。iOS 启动时通过 [history/ios.rs](./src/history/ios.rs) 核对容器路径别名与已登记角色，处理[覆盖安装后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复)。电脑的 `routes/harnessRelay/` 负责设备授权与单会话接管。详见[原生 iOS 设计](../../docs/iosNativeDesign.md)。
 
@@ -193,7 +193,7 @@ Harness 的主人消息经 [ownerPrompt](./src/routes/harnessAcp/mod.rs) 发出�
 
 ### 浏览器协议
 
-`browserProtocol.rs` 定义单步和多步任务参数。内置工具、Harness 与 Science 的 `coda-browser` 复用 [浏览器控制器](src/builtinTools/browserAgent.rs)，宿主桥和控制器内部只接收单步动作。模型选择与返回格式见[浏览器任务委派](../../docs/browserUseDesign.md#37-会话模型与高层浏览器任务委派)。
+`browserProtocol.rs` 定义单步和多步任务参数。内置工具、Harness 与 Science 的 `coda-browser` 复用 [浏览器控制器](src/builtinTools/browserAgent.rs)，宿主桥和控制器内部只接收单步动作。控制器在只读观察后也核对控制权，后续请求失败保留已结算用量。模型选择与返回格式见[浏览器任务委派](../../docs/browserUseDesign.md#37-会话模型与高层浏览器任务委派)。
 
 ### 协作工具包
 

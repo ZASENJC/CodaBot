@@ -1097,7 +1097,8 @@ pub(super) fn isReadableHistoryUpdate(kind: &str, update: &serde_json::Map<Strin
         "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => update
             .get("content")
             .is_some_and(|c| {
-                extractContentText(c).is_some_and(|text| !text.trim().is_empty())
+                (kind == "user_message_chunk" && c["type"] == "image")
+                    || extractContentText(c).is_some_and(|text| !text.trim().is_empty())
                     || extractRichContentPart(c).is_some()
             }),
         "tool_call" | "tool_call_update" => parseToolCall(update).is_some(),

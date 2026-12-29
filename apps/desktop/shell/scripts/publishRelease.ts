@@ -18,7 +18,7 @@ import { manualReinstallMarker, pendingMarker, reportMissingNotes, writeNotes, t
 import { verifySignedPayload } from "./updateSigning";
 import {
   assertRemoteNotNewer, buildEnvironment, gh, git, isStable, keepLatestOnNewest, nativeLayout, parseLayoutVersion, parseTargets, parseVersion, prebuiltCommitFile, productReleaseDir, projectDir, publishConfig, publishStagingDir, releaseArchive,
-  remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
+  linuxPackageStamp, linuxSigningRecord, remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
 } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
@@ -89,10 +89,26 @@ const platforms = selected.map(target => {
     const copy = join(preview, target);
     mkdirSync(copy);
     for (const name of files) copyFileSync(join(dir, name), join(copy, name), constants.COPYFILE_EXCL);
+    if (target === "linuxX64" && existsSync(join(dir, linuxSigningRecord))) {
+      copyFileSync(join(dir, linuxSigningRecord), join(copy, linuxSigningRecord), constants.COPYFILE_EXCL);
+    }
     dir = copy;
   }
   return { target, dir, files, installers, manifest, layoutVersion };
 });
+// 复用快照时，要求启用包签名的构建已完成，且签名步骤之后安装包未被替换。
+for (const platform of platforms) {
+  const keyId = process.env.CODA_LINUX_GPG_KEY_ID?.trim();
+  if (platform.target !== "linuxX64" || !keyId) continue;
+  const recordPath = join(platform.dir, linuxSigningRecord);
+  const signedPackages = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, "utf8")) : null;
+  for (const name of platform.installers) {
+    if (!name.endsWith(".rpm") && !name.endsWith(".flatpak")) continue;
+    if (signedPackages?.[name] !== await linuxPackageStamp(join(platform.dir, name), keyId)) {
+      throw new Error(`${name} 缺少匹配的包签名记录，请用当前签名配置重新生成 Linux 快照。`);
+    }
+  }
+}
 const manifests = platforms.map(p => p.manifest);
 const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests);
 console.log(`发布 ${tag}（${profile.name}）：${selected.join(", ")}${complete ? "" : "（部分平台）"}`);

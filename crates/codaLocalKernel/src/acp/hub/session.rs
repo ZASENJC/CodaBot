@@ -1,7 +1,7 @@
 //! 单个 ACP 会话的状态和事件投影。连接配对、会话锁、广播和收尾计时由 Hub 负责。
 use crate::acp::{
     api::{
-        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessagePart, AcpNotice,
+        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessageAttachment, AcpMessagePart, AcpNotice,
         AcpPlanEntry, AcpRetry, AcpSessionSummary, AcpSlashCommand, AcpStreamEvent, AcpTask, AcpTaskStatus,
         AcpTierInfo, AcpToolCall, AcpUsage,
     },
@@ -748,8 +748,24 @@ impl SessionState {
                 }
             }
             "user_message_chunk" if self.replaying => {
-                if let Some(text) = update.get("content").and_then(extractContentText) {
-                    self.pushUserChunk(&text, time);
+                if let Some(content) = update.get("content") {
+                    if let Some(text) = extractContentText(content) {
+                        self.pushUserChunk(&text, time);
+                    } else if content["type"] == "image" {
+                        // 与首发投影一致，历史只保留附件信息，不展开原始图片。
+                        let mime = content["mimeType"].as_str().filter(|value| {
+                            matches!(*value, "image/png" | "image/jpeg" | "image/gif" | "image/webp")
+                        });
+                        self.pushUserChunk("", time);
+                        if let Some(user) = self.messages.last_mut() {
+                            user.attachments.push(AcpMessageAttachment {
+                                name: "image".to_owned(),
+                                kind: "image".to_owned(),
+                                path: None,
+                                mimeType: mime.map(str::to_owned),
+                            });
+                        }
+                    }
                 }
             }
             "agent_message_chunk" | "agent_thought_chunk" => {

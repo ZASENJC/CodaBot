@@ -299,6 +299,13 @@ fn message(out: &Output, sid: &str, row: &Value, streamed: bool, replay: bool) {
     for b in content.as_array().into_iter().flatten() {
         match b["type"].as_str() {
             Some("text") if !streamed && (!user || replay) => chunk(out, sid, kind, &b["text"]),
+            Some("image") if user && replay && row["isMeta"] != true && b["source"]["type"] == "base64" => {
+                let source = &b["source"];
+                update(out, sid, json!({
+                    "sessionUpdate": kind,
+                    "content": {"type": "image", "mimeType": source["media_type"]}
+                }));
+            }
             Some("thinking") if !streamed => chunk(out, sid, "agent_thought_chunk", &b["thinking"]),
             Some("tool_use") => update(
                 out,
@@ -364,6 +371,14 @@ struct Turn {
 const models: [&str; 4] = ["default", "sonnet", "opus", "haiku"];
 const efforts: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
 impl Session {
+    fn cancel(&mut self, out: &Output) {
+        if let Some(mut turn) = self.turn.take() {
+            turn.lease.take();
+            turn.child.shutdown();
+            reply(out, &turn.id, Ok(json!({"stopReason":"cancelled"})));
+        }
+    }
+
     fn options(&self) -> Value {
         let select = |id: &str, name: &str, current: &str, choices: &[&str]| json!({"type":"select","id":id,"category":id,"name":name,"currentValue":if current.is_empty(){"default"}else{current},"options":choices.iter().map(|v|json!({"value":v,"name":if *v=="default"{"CLI 默认"}else{v}})).collect::<Vec<_>>()});
         let keys = self.keys.iter().map(String::as_str).collect::<Vec<_>>();
@@ -655,16 +670,22 @@ impl Bridge {
             if p["cwd"].as_str().map(Path::new) != Some(dir) {
                 return Err("工程目录不匹配");
             }
-            let resume = method == "session/load";
-            let key = if resume {
-                if self.sessions.get(sid).is_some_and(|s| s.turn.is_some()) {
+            let loading = method == "session/load";
+            let mut resume = false;
+            let key = if loading {
+                let existing = self.sessions.get(sid);
+                if existing.is_some_and(|s| s.turn.is_some()) {
                     return Err("会话正在运行");
                 }
-                for row in
-                    records(dir, sid, &self.spec).ok_or("未找到当前工程的 Claude Code 会话")?
-                {
-                    message(&self.out, sid, &row, false, true)
+                if let Some(rows) = records(dir, sid, &self.spec) {
+                    resume = true;
+                    for row in rows {
+                        message(&self.out, sid, &row, false, true)
+                    }
+                } else if existing.is_none_or(|s| s.resume) {
+                    return Err("未找到当前工程的 Claude Code 会话");
                 }
+                // 工具包变更时只允许本连接已创建的空草稿在没有日志时刷新授权。
                 sid.to_owned()
             } else {
                 Uuid::new_v4().to_string()
@@ -672,7 +693,7 @@ impl Bridge {
             let session = self.sessions.entry(key.clone()).or_default();
             session.resume = resume;
             // 工程连接重建时从中枢恢复同一会话的选项，不采信日志里的启动参数。
-            if resume {
+            if loading {
                 let previous = &p["previous"];
                 session.plan = previous[crate::parts::planOptionId] == "plan";
                 if let Some(value @ ("on" | "off" | "default")) = previous["claudeChrome"].as_str()
@@ -695,7 +716,7 @@ impl Bridge {
                 .flatten()
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect();
-            if self.spec.ticket.is_some() {
+            if self.spec.ticket.is_some() && !session.keys.contains(&session.model) {
                 session.model = session.keys.first().ok_or("Coda 模型目录为空")?.clone();
             }
             let mut servers = serde_json::Map::new();
@@ -719,7 +740,9 @@ impl Bridge {
             ));
         }
         if method == "session/close" {
-            self.sessions.remove(sid);
+            if let Some(mut session) = self.sessions.remove(sid) {
+                session.cancel(&self.out);
+            }
             return Ok(Some(json!({})));
         }
         let s = self.sessions.get_mut(sid).ok_or("会话尚未载入")?;
@@ -729,11 +752,7 @@ impl Bridge {
                 Ok(None)
             }
             "session/cancel" => {
-                if let Some(mut turn) = s.turn.take() {
-                    turn.lease.take();
-                    turn.child.shutdown();
-                    reply(&self.out, &turn.id, Ok(json!({"stopReason":"cancelled"})));
-                }
+                s.cancel(&self.out);
                 Ok(None)
             }
             "session/set_config_option" => {

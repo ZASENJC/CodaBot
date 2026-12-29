@@ -9,7 +9,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         Arc, Condvar, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicPtr, Ordering},
+        atomic::{AtomicPtr, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -18,6 +18,7 @@ const missing: &str = "Wayland 共享需要系统提供 libpipewire-0.3.so.0。"
 const invalidFormat: &str = "PipeWire 未协商到受支持的 CPU 可读 RGB 画面。";
 const invalidBuffer: &str = "PipeWire 返回的画面缓冲区无效。";
 const pwStateUnconnected: i32 = 0;
+const pwStateStreaming: i32 = 3;
 const unconnectedGrace: Duration = Duration::from_secs(1);
 type Handle = *mut c_void;
 type Params = *const *const u32;
@@ -278,6 +279,8 @@ struct Pending {
     lastSize: Option<(u32, u32)>,
     modeChanged: Option<(u32, u32)>,
     unconnectedSince: Option<Instant>,
+    streaming: bool,
+    awaitingFrame: bool,
     frame: Option<CapturedFrame>,
     error: Option<&'static str>,
     sequence: u64,
@@ -286,14 +289,14 @@ struct Pending {
 struct Source {
     api: &'static Api,
     stream: AtomicPtr<c_void>,
-    live: Arc<AtomicBool>,
+    input: super::PortalInput,
     pending: Mutex<Pending>,
     ready: Condvar,
 }
 
 impl Source {
     fn fail(&self, cause: &'static str) {
-        self.live.store(false, Ordering::Release);
+        self.input.live.store(false, Ordering::Release);
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         pending.frame = None;
         pending.modeChanged = None;
@@ -321,9 +324,18 @@ unsafe extern "C" fn stateChanged(data: Handle, old: i32, state: i32, error: *co
         source.fail(revoked);
         return;
     }
+    {
+        let mut pending = source.pending.lock().unwrap_or_else(|e| e.into_inner());
+        pending.streaming = state == pwStateStreaming;
+        if !pending.streaming {
+            pending.frame = None;
+            pending.awaitingFrame = true;
+            source.input.discardPending(true);
+        }
+    }
     if state == pwStateUnconnected {
         if old != pwStateUnconnected {
-            if !source.live.load(Ordering::Acquire) {
+            if !source.input.live() {
                 source.fail(revoked);
             } else {
                 let mut pending = source.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -351,6 +363,8 @@ unsafe extern "C" fn paramChanged(data: Handle, id: u32, pod: *const u32) {
         let mut pending = source.pending.lock().unwrap_or_else(|e| e.into_inner());
         pending.format = None;
         pending.frame = None;
+        pending.awaitingFrame = true;
+        source.input.discardPending(true);
         return;
     }
     let Some(format) = (unsafe { Format::fromPod(pod) }) else {
@@ -414,7 +428,7 @@ unsafe extern "C" fn process(data: Handle) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .format;
-    let copied = if source.live.load(Ordering::Acquire) {
+    let copied = if source.input.live() {
         format.map(|f| (f, unsafe { f.copy(current) }))
     } else {
         None
@@ -425,7 +439,7 @@ unsafe extern "C" fn process(data: Handle) {
     match copied {
         Some((f, Ok(Some(pixels)))) => {
             let mut pending = source.pending.lock().unwrap_or_else(|e| e.into_inner());
-            if pending
+            if pending.streaming && pending
                 .format
                 .is_some_and(|cur| cur.width == f.width && cur.height == f.height)
             {
@@ -463,7 +477,7 @@ impl Stream {
         fd: OwnedFd,
         node: u32,
         serial: Option<u64>,
-        live: Arc<AtomicBool>,
+        input: super::PortalInput,
     ) -> Result<Self, String> {
         let api = api()?;
         let mut properties = "media.type=Video media.category=Capture media.role=Screen".to_owned();
@@ -482,7 +496,7 @@ impl Stream {
             source: Arc::new(Source {
                 api,
                 stream: AtomicPtr::new(null_mut()),
-                live,
+                input,
                 pending: Mutex::new(Pending::default()),
                 ready: Condvar::new(),
             }),
@@ -559,19 +573,19 @@ impl Stream {
                     && !p
                         .unconnectedSince
                         .is_some_and(|since| since.elapsed() >= unconnectedGrace)
-                    && self.source.live.load(Ordering::Acquire)
+                    && self.source.input.live()
             })
             .unwrap_or_else(|e| e.into_inner());
         if let Some(error) = pending.error {
             return Err(error.into());
         }
-        if !self.source.live.load(Ordering::Acquire) {
+        if !self.source.input.live() {
             return Err(revoked.into());
         }
         if let Some(since) = pending.unconnectedSince
             && since.elapsed() >= unconnectedGrace
         {
-            self.source.live.store(false, Ordering::Release);
+            self.source.input.live.store(false, Ordering::Release);
             pending.error.get_or_insert(revoked);
             return Err(revoked.into());
         }
@@ -585,16 +599,17 @@ impl Stream {
             }
             return Ok(CapturePoll::ModeChanged { width, height });
         }
-        Ok(pending
-            .frame
-            .take()
-            .map_or(CapturePoll::Unchanged, CapturePoll::Frame))
+        if pending.awaitingFrame && pending.frame.is_some() {
+            pending.awaitingFrame = false;
+            self.source.input.resumeVideo();
+        }
+        Ok(pending.frame.take().map_or(CapturePoll::Unchanged, CapturePoll::Frame))
     }
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.source.live.store(false, Ordering::Release);
+        self.source.input.live.store(false, Ordering::Release);
         let api = self.source.api;
         // 停止并等待回调返回，再按引用顺序销毁对象，最后释放监听器内存。
         unsafe {

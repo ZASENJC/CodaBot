@@ -29,7 +29,7 @@
           <actionButton :variant="row.local ? 'ink' : 'secondary'" size="medium" compactTouch @click="emit('pick', 'claude')">
             {{ row.local ? "本机" : "指定路径" }}
           </actionButton>
-          <actionButton v-if="remote?.claudeCode" variant="secondary" size="medium" compactTouch @click="emit('pick', 'claudeCode')">
+          <actionButton v-if="remote?.claudeCode !== undefined" variant="secondary" size="medium" compactTouch @click="emit('pick', 'claudeCode')">
             远程主机
           </actionButton>
           <actionButton v-else variant="secondary" size="medium" compactTouch @click="emit('connect')">连接主机</actionButton>
@@ -124,7 +124,7 @@ const rows = computed(() => entries.value.map(entry => {
     desc,
     label: registered?.label ?? kernelFamilies.find(item => item.id === entry)?.label ?? entry,
     version: registered?.version ?? info?.version ?? "",
-    ready: local || Boolean(host),
+    ready: local || host !== undefined,
     failed: Boolean(registered?.error || (info && isFailed(info))),
     action: info && !local ? installAction(info) : "",
   };

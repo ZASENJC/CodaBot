@@ -1,6 +1,6 @@
 import axios from "axios";
 import { mentionAssetType } from "@coda/contracts/agent/mentionSources";
-import { isRemoteConnection } from "./platform";
+import { isDesktop, isRemoteConnection } from "./platform";
 import { isWeb } from "./host";
 import { toValue, type MaybeRefOrGetter } from "vue";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -86,7 +86,10 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
   // 系统拖放的本机文件由本机服务直接复制进工程，大文件不经页面内存。
   async function importLocal(source: string, target: string) {
     const directory = getDirectory();
-    const { data } = await client.post<{ data: { path: string; size: number } }>("/importLocal", { directory, source, target });
+    if (!isDesktop || isWeb || isRemoteConnection) throw new Error("只能在本机桌面端导入本地文件。");
+    const { data } = await client.post<{ data: { path: string; size: number } }>(
+      "/importLocal", { directory, source, target }, { headers: { "x-coda-desktop": "1" } },
+    );
     invalidateUrls(directory, data.data.path);
     return data.data;
   }
