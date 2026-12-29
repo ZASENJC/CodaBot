@@ -18,14 +18,14 @@ struct Page {
 }
 
 // 頁面只能提供已載入／已保存的結果，沒有 invoke、交易編號、更新或檔案系統權限。
-fn read(app: &AppHandle, prepare: Option<&str>) -> io::Result<Page> {
+fn read(app: &AppHandle, prepare: Option<(&str, bool)>) -> io::Result<Page> {
     let main = app
         .get_webview_window("main")
         .ok_or_else(|| io::Error::other("主視窗尚未就緒"))?;
     let port = app.state::<Navigation>().port();
     let origin = format!("http://127.0.0.1:{port}");
     let start = prepare
-        .map(|token| format!("if(p.ready!=='ready'||q.get('remote')==='1')return null;void p.requestLeave('{token}');"))
+        .map(|(token, remote)| format!("if(p.ready!=='ready'||(q.get('remote')==='1')!=={remote})return null;void p.requestLeave('{token}');"))
         .unwrap_or_default();
     let script = format!(
         "(()=>{{const p=window.__codaDesktopPage,q=new URL(location.href).searchParams;if(location.origin!=='{origin}'||location.pathname!=='/'||q.get('desktop')!=='1'||!p)return null;{start}return {{id:p.id,ready:p.ready,leave:p.leave,approved:p.approved,remote:q.get('remote')==='1'}}}})()"
@@ -56,14 +56,26 @@ pub fn startup(app: &AppHandle, failed: bool) -> io::Result<bool> {
 }
 
 pub struct Approval {
+    remote: bool,
     page: String,
     token: String,
 }
 impl Approval {
     pub fn request(app: &AppHandle) -> io::Result<Self> {
+        Self::requestFor(app, false)
+    }
+
+    // 退出时接力窗口也要保存，更新审批仍只接受本机页面。
+    #[cfg(target_os = "linux")]
+    pub fn requestExit(app: &AppHandle) -> io::Result<Self> {
+        Self::requestFor(app, app.state::<Navigation>().remote())
+    }
+
+    fn requestFor(app: &AppHandle, remote: bool) -> io::Result<Self> {
         let token = uuid::Uuid::new_v4().to_string();
-        let first = read(app, Some(&token))?;
+        let first = read(app, Some((&token, remote)))?;
         let approval = Self {
+            remote,
             page: first.id,
             token,
         };
@@ -79,7 +91,7 @@ impl Approval {
     }
     fn status(&self, app: &AppHandle) -> io::Result<Option<bool>> {
         let page = read(app, None)?;
-        if page.id != self.page || page.leave != self.token || page.remote || page.ready != "ready"
+        if page.id != self.page || page.leave != self.token || page.remote != self.remote || page.ready != "ready"
         {
             return Err(io::Error::other("原主頁的退出批准已失效"));
         }

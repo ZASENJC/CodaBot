@@ -94,8 +94,25 @@ fn installedData(
             && (install.starts_with("/opt")
                 || install.starts_with("/usr")
                 || install.starts_with("/app"));
+        let mut legacyReadOnly = false;
+        if !systemInstall && !data.try_exists()? {
+            // 便携包的旧版以程序目录的上一级为安装根，自更新布局始终以 app 的上一级为根。
+            let legacyInstall = if install.join("bin/launcher").is_file() && install.join("Resources/version.json").is_file() {
+                install.parent().ok_or(StorageError::Invalid)?
+            } else {
+                install
+            };
+            let legacy = legacyInstall.join("data");
+            if legacy != data && legacy.try_exists()? && linuxDataBelongsToApp(&legacy, product)? {
+                // 原位沿用旧路径，避免分裂历史和依赖绝对路径的钥匙串绑定。
+                if accessat(CWD, &legacy, Access::WRITE_OK, AtFlags::empty()).is_ok() {
+                    return Ok(legacy);
+                }
+                legacyReadOnly = true;
+            }
+        }
         let candidate = if data.exists() { &data } else { install };
-        if systemInstall || accessat(CWD, candidate, Access::WRITE_OK, AtFlags::empty()).is_err() {
+        if systemInstall || legacyReadOnly || accessat(CWD, candidate, Access::WRITE_OK, AtFlags::empty()).is_err() {
             let base = match _xdg.filter(|p| p.is_absolute()) {
                 Some(path) => path.to_path_buf(),
                 // Freedesktop XDG 规范要求仅接受绝对路径的 XDG_DATA_HOME；
@@ -129,6 +146,31 @@ fn installedData(
         }
     }
     Ok(data)
+}
+
+#[cfg(target_os = "linux")]
+fn linuxDataBelongsToApp(data: &Path, product: &str) -> Result<bool, StorageError> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = data.symlink_metadata()?;
+    // SAFETY: geteuid 不接收入参，只读取当前进程的有效用户。
+    let owner = unsafe { libc::geteuid() };
+    if !meta.is_dir() || meta.uid() != owner || meta.mode() & 0o002 != 0 {
+        return Ok(false);
+    }
+    // 旧版多个产品曾共用 data。存在其他产品时不能把共用目录自动交给其中一个。
+    let parent = data.parent().ok_or(StorageError::Invalid)?;
+    for name in ["bot", "work", "harness", "science"] {
+        if name == product {
+            continue;
+        }
+        let target = crate::update::AppTarget::forProduct(name).map_err(|_| StorageError::Invalid)?;
+        if parent.join(target.topDir("linux")).join("Resources/version.json").try_exists()? {
+            return Ok(false);
+        }
+    }
+    Ok(data.join("toolsV2").is_dir() || data.join("offlineProviders").is_dir()
+        || (data.join("settings.json").is_file()
+            && ["account", "nodes", "agents", "skills", "ext"].iter().any(|dir| data.join(dir).is_dir())))
 }
 
 pub(crate) fn absolute(path: &Path) -> Result<&Path, StorageError> {

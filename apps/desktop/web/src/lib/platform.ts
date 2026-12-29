@@ -15,7 +15,8 @@ export const isLinux = !isMacWindow
   && !/mac|win|android|iphone|ipad|ipod/i.test(platformUa)
   && /linux|x11/i.test(platformUa);
 export const isLinuxWindow = isDesktop && !isRemoteConnection && isLinux;
-export const isLinuxDesktop = isLinuxWindow;
+// 接力只改变执行主机，查看器仍运行在本机 WebKitGTK 中。
+export const isLinuxDesktop = isDesktop && isTauriShell && isLinux;
 export const hasInsetTitlebar = isMacWindow || isWindowsWindow;
 // 模块独立窗口（docs/moduleSplitDesign.md §2.6、MS-D8）：外壳以 `window=<模块>` 打开，只显示这一个模块。
 const windowParameter = isDesktop ? parameters.get("window") : null;

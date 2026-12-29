@@ -238,34 +238,31 @@ const smokeMemory = "3g";
 async function buildLinux() {
   const linuxHost = remoteSetting("CODA_SELF_BUILD_LINUX_HOST");
   const linuxRepo = remoteSetting("CODA_SELF_BUILD_LINUX_REPO");
-  const linuxGpgKeyId = !values.prebuildModules ? (process.env.CODA_LINUX_GPG_KEY_ID?.trim() ?? "") : "";
-  const linuxGpgHomeDir = !values.prebuildModules ? (process.env.CODA_LINUX_GPG_HOMEDIR?.trim() ?? "") : "";
+  const linuxGpgKeyId = process.env.CODA_LINUX_GPG_KEY_ID?.trim() ?? "";
+  const linuxGpgHomeDir = process.env.CODA_LINUX_GPG_HOMEDIR?.trim() ?? "";
   if (/[\r\n]/.test(linuxGpgKeyId)) throw new Error("CODA_LINUX_GPG_KEY_ID 不能包含换行符。");
   if (/[\r\n:]/.test(linuxGpgHomeDir)) throw new Error("CODA_LINUX_GPG_HOMEDIR 不能包含换行符或冒号。");
   const volumes = [["coda-linux-cargo", "/opt/cargo"], ["coda-linux-rustup", "/opt/rustup"], ["coda-linux-nm", "/app/node_modules"]] as const;
   const envArgs = Object.entries({ ...origins, appVersion: version }).flatMap(([key, value]) => ["-e", quoteSh(`${key}=${value}`)]).join(" ");
   const volumeArgs = volumes.flatMap(([name, path]) => ["-v", `${name}:${path}`]).join(" ");
-  const gpgSetupLines = values.prebuildModules
-    ? []
-    : [
-        ...(linuxGpgKeyId ? [`if [ -z "\${CODA_LINUX_GPG_KEY_ID:-}" ]; then export CODA_LINUX_GPG_KEY_ID=${quoteSh(linuxGpgKeyId)}; fi`] : []),
-        ...(linuxGpgHomeDir ? [`if [ -z "\${CODA_LINUX_GPG_HOMEDIR:-}" ]; then export CODA_LINUX_GPG_HOMEDIR=${quoteSh(linuxGpgHomeDir)}; fi`] : []),
-        'if [ -n "${CODA_LINUX_GPG_KEY_ID:-}" ]; then',
-        "  dockerBuildArgs+=(-e CODA_LINUX_GPG_KEY_ID)",
-        '  if [ -n "${CODA_LINUX_GPG_PASSPHRASE:-}" ]; then dockerBuildArgs+=(-e CODA_LINUX_GPG_PASSPHRASE); fi',
-        '  if [ -n "${CODA_LINUX_GPG_HOMEDIR:-}" ]; then',
-        '    case "$CODA_LINUX_GPG_HOMEDIR" in',
-        "      /*) ;;",
-        '      *) echo "CODA_LINUX_GPG_HOMEDIR 须为绝对路径" >&2; exit 1 ;;',
-        "    esac",
-        '    case "$CODA_LINUX_GPG_HOMEDIR" in',
-        '      *:*) echo "CODA_LINUX_GPG_HOMEDIR 不能包含冒号" >&2; exit 1 ;;',
-        "    esac",
-        '    [ -d "$CODA_LINUX_GPG_HOMEDIR" ] || { echo "找不到 CODA_LINUX_GPG_HOMEDIR 指定的 GPG 目录" >&2; exit 1; }',
-        '    dockerBuildArgs+=(-e CODA_LINUX_GPG_HOMEDIR -v "$CODA_LINUX_GPG_HOMEDIR:$CODA_LINUX_GPG_HOMEDIR:ro")',
-        "  fi",
-        "fi",
-      ];
+  const gpgSetupLines = [
+    ...(linuxGpgKeyId ? [`if [ -z "\${CODA_LINUX_GPG_KEY_ID:-}" ]; then export CODA_LINUX_GPG_KEY_ID=${quoteSh(linuxGpgKeyId)}; fi`] : []),
+    ...(linuxGpgHomeDir ? [`if [ -z "\${CODA_LINUX_GPG_HOMEDIR:-}" ]; then export CODA_LINUX_GPG_HOMEDIR=${quoteSh(linuxGpgHomeDir)}; fi`] : []),
+    'if [ -n "${CODA_LINUX_GPG_KEY_ID:-}" ]; then',
+    "  signArgs=(-e CODA_LINUX_GPG_KEY_ID)",
+    '  if [ -n "${CODA_LINUX_GPG_PASSPHRASE:-}" ]; then signArgs+=(-e CODA_LINUX_GPG_PASSPHRASE); fi',
+    '  if [ -n "${CODA_LINUX_GPG_HOMEDIR:-}" ]; then',
+    '    case "$CODA_LINUX_GPG_HOMEDIR" in',
+    "      /*) ;;",
+    '      *) echo "CODA_LINUX_GPG_HOMEDIR 须为绝对路径" >&2; exit 1 ;;',
+    "    esac",
+    '    case "$CODA_LINUX_GPG_HOMEDIR" in',
+    '      *:*) echo "CODA_LINUX_GPG_HOMEDIR 不能包含冒号" >&2; exit 1 ;;',
+    "    esac",
+    '    [ -d "$CODA_LINUX_GPG_HOMEDIR" ] || { echo "找不到 CODA_LINUX_GPG_HOMEDIR 指定的 GPG 目录" >&2; exit 1; }',
+    '    signArgs+=(-e CODA_LINUX_GPG_HOMEDIR -v "$CODA_LINUX_GPG_HOMEDIR:$CODA_LINUX_GPG_HOMEDIR:ro")',
+    "  fi",
+  ];
   const output = isStandalone ? `build/desktop/releases/${product}/linuxX64/${version}` : `build/desktop/releases/linuxX64/${version}`;
   const image = `coda-linux-build:${bunVersion}`;
   const script = [
@@ -285,7 +282,7 @@ async function buildLinux() {
     'free=$(df --output=avail -BG "$repo" | tail -1 | tr -dc 0-9)',
     `[ "$free" -ge ${minFreeGb} ] || { echo "剩余空间 $free GB，少于 ${minFreeGb} GB；先清理再发布。" >&2; exit 1; }`,
     // 构建容器可能比上次中断的作业活得久，仍在时不强删，停下交给人确认。
-    `for name in coda-linux coda-linux-smoke; do if docker container inspect "$name" > /dev/null 2>&1; then echo "容器 $name 仍在（可能是上次中断的构建）；确认无人使用后在 ${linuxHost} 上运行 docker rm -f $name。" >&2; exit 1; fi; done`,
+    `for name in coda-linux coda-linux-sign coda-linux-smoke; do if docker container inspect "$name" > /dev/null 2>&1; then echo "容器 $name 仍在（可能是上次中断的构建）；确认无人使用后在 ${linuxHost} 上运行 docker rm -f $name。" >&2; exit 1; fi; done`,
     'uid=$(id -u) gid=$(id -g)',
     `step 检出 ${commit.slice(0, 12)}`,
     'cd "$repo"',
@@ -298,10 +295,12 @@ async function buildLinux() {
     `docker build --build-arg BUN_VERSION=${bunVersion} -t ${image} - < apps/desktop/shell/scripts/linuxContainer.dockerfile`,
     `docker run --rm --user 0 ${volumeArgs} --entrypoint chown ${image} "$uid:$gid" ${volumes.map(([, path]) => path).join(" ")}`,
     "step 构建",
-    `dockerBuildArgs=(run --rm --name coda-linux --user "$uid:$gid" -e HOME=/tmp/home --memory ${linuxMemory} --memory-swap ${linuxMemory} ${envArgs} -v "$repo":/app ${volumeArgs})`,
+    `docker run --rm --name coda-linux --user "$uid:$gid" -e HOME=/tmp/home --memory ${linuxMemory} --memory-swap ${linuxMemory} ${envArgs} -v "$repo":/app ${volumeArgs} -w /app ${image} ${version} ${releaseMode}`,
+    // 编译容器已经退出。独立、断网的打包容器只写本次快照，不挂载 Cargo 缓存。
     ...gpgSetupLines,
-    `dockerBuildArgs+=(-w /app ${image} ${version} ${releaseMode})`,
-    'docker "${dockerBuildArgs[@]}"',
+    "  step Linux安装包签名",
+    `  docker run --rm --name coda-linux-sign --network none --user "$uid:$gid" -e HOME=/tmp/home ${envArgs} "\${signArgs[@]}" -v "$repo":/app:ro -v coda-linux-nm:/app/node_modules:ro -v "$repo"/${quoteSh(output)}:/app/${quoteSh(output)} -w /app ${image} ${version} --sign-packages`,
+    "fi",
     // 启动检查的容器每次都是干净的（只按 deb 的依赖声明安装）；下载过的 deb 与软件源索引留在缓存卷里，不必每次重新下载。
     "step 启动检查",
     `docker run --rm --name coda-linux-smoke --memory ${smokeMemory} --memory-swap ${smokeMemory} ${envArgs} -v "$repo":/app:ro -v coda-linux-nm:/app/node_modules:ro -v coda-linux-smoke-apt:/var/cache/apt/archives -v coda-linux-smoke-lists:/var/lib/apt/lists -w /app oven/bun:${bunVersion} bash apps/desktop/shell/scripts/linuxSmoke.sh ${version}`,

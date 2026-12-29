@@ -151,6 +151,20 @@ pub fn layoutParagraph(
         opportunities.push((text.len(), true));
     }
 
+    // Linux 混排时按最终视觉行的字体回退和标点挤压测宽。
+    let measure = |start: usize, end: usize| {
+        let segment = trimTrailingLineBreak(&text[start..end]);
+        #[cfg(target_os = "linux")]
+        {
+            shapeVisualLine(
+                text, &(start..start + segment.len()), &bidiInfo, fontDesc,
+                &baseFont, fonts, shaper, opts,
+            ).width
+        }
+        #[cfg(not(target_os = "linux"))]
+        measureSegmentWidth(segment, &baseFont, shaper, opts)
+    };
+
     // 2. 贪心行切分（利用整形宽度精确测量）
     let mut lineRanges: Vec<std::ops::Range<usize>> = Vec::new();
     let mut lineStart = 0usize;
@@ -160,8 +174,7 @@ pub fn layoutParagraph(
         if breakPos <= lineStart {
             continue;
         }
-        let candidate = trimTrailingLineBreak(&text[lineStart..breakPos]);
-        let measured = measureSegmentWidth(candidate, &baseFont, shaper, opts);
+        let measured = measure(lineStart, breakPos);
 
         if measured <= maxWidth || lastGoodBreak <= lineStart {
             lastGoodBreak = breakPos;
@@ -174,8 +187,7 @@ pub fn layoutParagraph(
             lineRanges.push(lineStart..lastGoodBreak);
             lineStart = lastGoodBreak;
             // 若当前块自身就超过一行宽度，至少按断点推进，避免死循环
-            let retryText = trimTrailingLineBreak(&text[lineStart..breakPos]);
-            let retryWidth = measureSegmentWidth(retryText, &baseFont, shaper, opts);
+            let retryWidth = measure(lineStart, breakPos);
             if mandatory || retryWidth > maxWidth {
                 lineRanges.push(lineStart..breakPos);
                 lineStart = breakPos;
@@ -231,6 +243,7 @@ fn trimTrailingLineBreak(s: &str) -> &str {
     s.trim_end_matches(['\r', '\n'])
 }
 
+#[cfg(not(target_os = "linux"))]
 fn measureSegmentWidth(
     segment: &str,
     font: &FontDataRef,

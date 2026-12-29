@@ -260,6 +260,7 @@ struct DiscreteInputQueue {
     events: VecDeque<PortalInputEvent>,
     generation: u64,
     pointerPending: bool,
+    videoPaused: bool,
     shutdown: bool,
 }
 
@@ -342,6 +343,7 @@ struct PortalInputWorker {
     live: Arc<AtomicBool>,
     inputEnabled: Arc<AtomicBool>,
     consecutivePermanentErrors: u32,
+    pointerFailed: bool,
 }
 
 impl PortalInputWorker {
@@ -390,14 +392,15 @@ impl PortalInputWorker {
             let Some(action) = nextAction else {
                 continue;
             };
-            let keepGoing = match action {
-                WorkerAction::Event(event) => future::block_on(self.dispatch(event, generation)),
-                WorkerAction::FlushPointer(node, x, y) => {
-                    !self.isCurrent(generation) || future::block_on(self.dispatchPointer(node, x, y))
+            // 单次调用失败只终止当前事件，是否继续取队列由 live 和 inputEnabled 决定。
+            match action {
+                WorkerAction::Event(event) => {
+                    future::block_on(self.dispatch(event, generation));
                 }
-            };
-            if !keepGoing {
-                break;
+                WorkerAction::FlushPointer(node, x, y) if self.isCurrent(generation) => {
+                    future::block_on(self.dispatchPointer(node, x, y));
+                }
+                _ => {}
             }
         }
     }
@@ -463,7 +466,7 @@ impl PortalInputWorker {
                 crate::diagStderr(format_args!(
                     "[codaRemoteDesktop] Wayland Portal 输入调用超时 ({method})，已丢弃过时事件"
                 ));
-                true
+                false
             }
             DbusCallOutcome::Error(err) => {
                 crate::diagStderr(format_args!("[codaRemoteDesktop] Wayland Portal 输入调用失败 ({method}): {err}"));
@@ -483,18 +486,19 @@ impl PortalInputWorker {
                 } else {
                     self.consecutivePermanentErrors = 0;
                 }
-                true
+                false
             }
         }
     }
 
     async fn dispatchPointer(&mut self, node: u32, x: f64, y: f64) -> bool {
         let path = self.path.clone();
-        self.sendCall(
+        let moved = self.sendCall(
             "NotifyPointerMotionAbsolute",
             &(&path, Options::new(), node, x, y),
-        )
-        .await
+        ).await;
+        self.pointerFailed = !moved;
+        moved
     }
 
     fn isCurrent(&self, generation: u64) -> bool {
@@ -511,13 +515,11 @@ impl PortalInputWorker {
                 pressed,
                 pointer,
             } => {
-                if let Some((node, x, y)) = pointer
-                    && self.isCurrent(generation)
-                    && !self.dispatchPointer(node, x, y).await
-                {
-                    return false;
+                if let Some((node, x, y)) = pointer && self.isCurrent(generation) {
+                    self.dispatchPointer(node, x, y).await;
                 }
-                if pressed && !self.isCurrent(generation) {
+                // 定位失败时不在旧坐标按下，松开仍须送达以免卡键。
+                if pressed && (self.pointerFailed || !self.isCurrent(generation)) {
                     return true;
                 }
                 let path = self.path.clone();
@@ -534,6 +536,9 @@ impl PortalInputWorker {
                     return false;
                 }
                 let path = self.path.clone();
+                if self.pointerFailed {
+                    return false;
+                }
                 for (axis, count) in [(0u32, dy), (1u32, dx)] {
                     if count != 0
                         && self.isCurrent(generation)
@@ -563,13 +568,9 @@ impl PortalInputWorker {
                     if !self.isCurrent(generation) {
                         break;
                     }
+                    // 按下超时也可能已生效，仍发送配对的释放。会话失效时 sendCall 自行停止。
                     for state in [1u32, 0u32] {
-                        if !self
-                            .sendCall("NotifyKeyboardKeysym", &(&path, Options::new(), sym, state))
-                            .await
-                        {
-                            return false;
-                        }
+                        self.sendCall("NotifyKeyboardKeysym", &(&path, Options::new(), sym, state)).await;
                     }
                 }
                 true
@@ -597,6 +598,7 @@ fn spawnInputWorker(
         live,
         inputEnabled,
         consecutivePermanentErrors: 0,
+        pointerFailed: false,
     };
     thread::Builder::new()
         .name("coda-portal-input".to_owned())
@@ -699,7 +701,9 @@ impl PortalInput {
         if restored {
             let (lock, cvar) = &*channel.queue;
             let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-            if !guard.shutdown {
+            if guard.videoPaused {
+                self.takePendingPointer();
+            } else if !guard.shutdown {
                 guard.pointerPending = true;
                 cvar.notify_one();
             }
@@ -715,7 +719,7 @@ impl PortalInput {
         let droppedPointer = {
             let (lock, cvar) = &*channel.queue;
             let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-            if guard.shutdown {
+            if guard.shutdown || (guard.videoPaused && !isRelease) {
                 return;
             }
             // 松键/松鼠标（含 releaseAll）允许突破常规队列软上限，绝不因队列积压被丢弃导致远端卡键。
@@ -749,8 +753,13 @@ impl PortalInput {
 
     // 切屏、断连或暂停控制时撤回积压输入，保留已按下的按键及鼠标的释放事件。
     pub(crate) fn cancelPending(&self) {
+        self.discardPending(false);
+    }
+
+    fn discardPending(&self, pause: bool) {
         let Some(channel) = &self.channel else { return };
         let mut queue = channel.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+        queue.videoPaused |= pause;
         queue.generation = queue.generation.wrapping_add(1);
         queue.events.retain_mut(|event| {
             if let PortalInputEvent::Button { pointer, .. } = event {
@@ -760,6 +769,12 @@ impl PortalInput {
         });
         queue.pointerPending = false;
         let _ = self.takePendingPointer();
+    }
+
+    fn resumeVideo(&self) {
+        if let Some(channel) = &self.channel {
+            channel.queue.0.lock().unwrap_or_else(|e| e.into_inner()).videoPaused = false;
+        }
     }
 
     fn shutdown(&self) {
@@ -792,7 +807,9 @@ impl PortalInput {
         }
         let (lock, cvar) = &*channel.queue;
         let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        if !guard.shutdown {
+        if guard.videoPaused {
+            self.takePendingPointer();
+        } else if !guard.shutdown {
             guard.pointerPending = true;
             cvar.notify_one();
         }
@@ -1045,7 +1062,7 @@ pub(crate) fn open(
         fd.into(),
         session.node,
         session.serial,
-        session.input.live.clone(),
+        session.input.clone(),
     )?;
     // 首帧的协商像素尺寸可能和 Portal 返回的逻辑尺寸不同。
     let start = Instant::now();

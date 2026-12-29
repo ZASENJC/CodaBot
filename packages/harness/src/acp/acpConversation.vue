@@ -11,7 +11,7 @@
         :version="status?.binaryVersion || status?.agyVersion"
         :tier="needsSetup ? undefined : activeTierName"
         @switchLocation="emit('switchLocation')">
-        <div v-if="store.loadingStatus.value && !status" class="acpProgress" role="status">
+        <div v-if="store.loadingStatus.value && (!status || awaitingClaudeAuth)" class="acpProgress" role="status">
           <component :is="spinnerIcon" :size="16" />
           正在检测…
         </div>
@@ -1074,7 +1074,9 @@ const binaryName = computed(() => props.store.vendor);
 // 供应商能力（缺省当 agy 全有）：没有的部件（计划、提问表单、分叉、登录与退出登录等）不显示。
 const features = computed(() => props.store.features.value);
 const can = (name: KernelActionName) => features.value.actions.includes(name);
-const needsLogin = computed(() => !isBridgeSession.value && features.value.auth && status.value?.authState === "authRequired");
+const awaitingClaudeAuth = computed(() => isClaude.value && !session.value && status.value?.authState === "unknown");
+const needsLogin = computed(() => !isBridgeSession.value && features.value.auth
+  && (status.value?.authState === "authRequired" || awaitingClaudeAuth.value));
 // 会话里已有内容时失败原因只在输入框上方提示，不把可读的对话换成整页卡片；再发消息会重新启动内核。
 const startBlocked = computed(() => Boolean(props.store.startError.value && !session.value?.messages.length));
 const needsSetup = computed(() => {
@@ -1801,8 +1803,14 @@ function restoreInputDraft(target: AcpDraftTarget) {
 
 watch(draftTarget, (next, previous) => {
   if (sameDraftSession(next, previous)) return;
+  // 登录页尚无会话。首次选用模型桥时只移交接续记录，文字和附件留在各自来源。
+  const continuation = !previous.sessionId && next.fresh && next.grokCoda
+    && next.vendor === previous.vendor && samePath(next.directory, previous.directory)
+    ? continueFrom.value : undefined;
+  if (continuation) continueFrom.value = undefined;
   keepInputDraft(previous);
   restoreInputDraft(next);
+  if (continuation) continueFrom.value = continuation;
 });
 
 onMounted(() => restoreInputDraft(draftTarget.value));

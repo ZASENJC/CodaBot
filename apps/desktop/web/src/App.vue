@@ -200,7 +200,7 @@ const hostConfirmModal = defineAsyncComponent(() => import("@/components/remoteD
 const remoteDesktopViewer = defineAsyncComponent(() => import("@/components/remoteDesktop/remoteDesktopViewer.vue"));
 const workspaceApprovalStack = defineAsyncComponent(() => import("@/components/builtinTools/workspace/workspaceApprovalStack.vue"));
 const browserStatusDock = defineAsyncComponent(() => import("@/components/builtinTools/browser/browserStatusDock.vue"));
-const canMonitorBrowser = !isWeb && !isModuleWindow;
+const canMonitorBrowser = !isWeb;
 // MCP 控制连接只在主窗口：模块独立窗口里的工作台经跨窗口通道接受主窗口的调用（lib/workWindowControl.ts）。
 if (hostCapabilities.mcp && !isModuleWindow) useMcpControl();
 if (isTauriShell && isDesktop && !isRemoteConnection && !isModuleWindow && !isStandaloneApp) useBotWorkbench();

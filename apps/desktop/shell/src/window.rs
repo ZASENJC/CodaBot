@@ -107,6 +107,8 @@ pub struct Navigation {
     trayCreated: AtomicBool,
     #[cfg(target_os = "linux")]
     trayAvailable: AtomicBool,
+    #[cfg(target_os = "linux")]
+    closingMain: AtomicBool,
     deferredTarget: Mutex<Option<(u16, bool)>>,
     creatingWindow: AtomicBool,
     pendingActivate: AtomicBool,
@@ -123,6 +125,8 @@ impl Default for Navigation {
             trayCreated: AtomicBool::new(false),
             #[cfg(target_os = "linux")]
             trayAvailable: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            closingMain: AtomicBool::new(false),
             deferredTarget: Mutex::new(None),
             creatingWindow: AtomicBool::new(false),
             pendingActivate: AtomicBool::new(false),
@@ -405,6 +409,28 @@ fn shouldHideMainWindowOnClose(app: &AppHandle) -> bool {
 }
 
 #[cfg(target_os = "linux")]
+fn requestLinuxExit(app: &AppHandle) {
+    let nav = app.state::<Navigation>();
+    let ready = matches!(nav.policy.phase(), crate::navigation::PagePhase::Ready { .. });
+    if !ready && nav.moduleWindows.lock().unwrap().is_empty() && nav.creatingModules.lock().unwrap().is_empty() {
+        app.exit(0);
+        return;
+    }
+    if nav.closingMain.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // 离开守卫会回到 WebView，必须让出 GTK 事件线程。
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let result = crate::page::Approval::requestExit(&handle).and_then(|approval| approval.check(&handle));
+        if result.is_ok() {
+            handle.exit(0);
+        }
+        handle.state::<Navigation>().closingMain.store(false, Ordering::Release);
+    });
+}
+
+#[cfg(target_os = "linux")]
 fn isVanillaGnomeDesktop() -> bool {
     let Ok(raw) = std::env::var("XDG_CURRENT_DESKTOP") else {
         return false;
@@ -673,7 +699,7 @@ fn buildMainWindow(app: &AppHandle, port: u16, remote: bool) -> tauri::Result<()
             if shouldHideMainWindowOnClose(window.app_handle()) {
                 let _ = window.hide();
             } else {
-                window.app_handle().exit(0);
+                requestLinuxExit(window.app_handle());
             }
             #[cfg(not(target_os = "linux"))]
             {
@@ -695,9 +721,10 @@ fn buildMainWindow(app: &AppHandle, port: u16, remote: bool) -> tauri::Result<()
 }
 
 /// WebKitGTK 不处理授权请求时默认拒绝，页面的网页通知与麦克风录音请求都会静默失败；
-/// 这里仅对受控本机回环源放行网页通知与纯音频麦克风授权（拒绝摄像头与屏幕采集），并挂接通知点击信号以唤起聚焦主窗口。
+/// 这里仅对受控本机回环源放行网页通知与纯音频麦克风授权（拒绝摄像头与屏幕采集），通知点击时优先唤起发出通知的窗口。
 #[cfg(target_os = "linux")]
 fn configureLinuxWebView(window: &WebviewWindow) {
+    let module = moduleOfLabel(window.label()).unwrap_or("main").to_owned();
     let appHandle = window.app_handle().clone();
     let _ = window.with_webview(move |view| {
         use glib::prelude::*;
@@ -732,8 +759,11 @@ fn configureLinuxWebView(window: &WebviewWindow) {
         });
         webview.connect_show_notification(move |_, notification| {
             let app = appHandle.clone();
+            let target = module.clone();
             notification.connect_local("clicked", false, move |_| {
-                activate(&app);
+                if focusModuleWindow(&app, &target).is_err() {
+                    activate(&app);
+                }
                 None
             });
             false

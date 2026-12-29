@@ -5,15 +5,14 @@ import {
   readdirSync, readFileSync, realpathSync, rmSync, statSync, writeAtomicSync,
 } from "@coda/file";
 import { file, write } from "@coda/file/bun";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import desktopConfig from "./desktopConfig";
-import { linuxInstallers, linuxPackageFormats, parseVersion, targetsForProduct, tauriStage } from "./releaseShared";
+import { linuxInstallers, linuxPackageStamp, linuxSigningRecord, productReleaseDir, requestedLinuxFormats, type LinuxPackageFormat, parseVersion, targetsForProduct, tauriStage } from "./releaseShared";
 
 if (process.platform !== "linux" || process.arch !== "x64") {
   throw new Error("Linux 桌面打包需要 Linux x64 环境。");
 }
-
-type LinuxPackageFormat = (typeof linuxPackageFormats)[number];
 
 const projectDir = realpathSync(resolve(import.meta.dirname, "../../../.."));
 process.chdir(projectDir);
@@ -23,10 +22,13 @@ const isBot = profile.product === "bot";
 const pkgSlug = isBot ? "coda-bot" : profile.slug;
 const optDirName = isBot ? "codaBot" : profile.topDirOther;
 const flatpakAppId = isBot ? "app.codabot.Coda" : `app.codabot.${profile.topDirOther}`;
-const artifactDir = join(tauriStage(), "artifacts");
 const version = parseVersion(profile.version);
+const signSnapshot = process.argv.includes("--sign-snapshot");
+const artifactDir = signSnapshot
+  ? productReleaseDir("linuxX64", version, profile.product)
+  : join(tauriStage(), "artifacts");
 const packageArch = "x86_64";
-const workRoot = resolve("build/desktop/linuxPackages");
+const workRoot = signSnapshot ? tmpdir() : resolve("build/desktop/linuxPackages");
 const gpgKeyId = process.env.CODA_LINUX_GPG_KEY_ID?.trim() ?? "";
 const gpgHomeDir = process.env.CODA_LINUX_GPG_HOMEDIR?.trim() ?? "";
 const gpgPassphrase = process.env.CODA_LINUX_GPG_PASSPHRASE ?? "";
@@ -34,23 +36,8 @@ if (/[\r\n]/.test(gpgKeyId)) throw new Error("CODA_LINUX_GPG_KEY_ID 不能包含
 if (/[\r\n]/.test(gpgHomeDir)) throw new Error("CODA_LINUX_GPG_HOMEDIR 不能包含换行符。");
 if (/[\r\n]/.test(gpgPassphrase)) throw new Error("CODA_LINUX_GPG_PASSPHRASE 不能包含换行符。");
 
-function resolveRequestedFormats(raw = process.env.CODA_LINUX_PACKAGE_FORMATS): LinuxPackageFormat[] {
-  const trimmed = raw?.trim() ?? "";
-  if (!trimmed) return [...linuxPackageFormats];
-  const requested = trimmed.split(",").map(item => item.trim()).filter(Boolean);
-  const selected: LinuxPackageFormat[] = [];
-  for (const item of requested) {
-    if (!(linuxPackageFormats as readonly string[]).includes(item)) {
-      throw new Error(`不支持的 CODA_LINUX_PACKAGE_FORMATS：${item}（仅允许 deb、rpm、flatpak）`);
-    }
-    const format = item as LinuxPackageFormat;
-    if (!selected.includes(format)) selected.push(format);
-  }
-  if (!selected.length) throw new Error("CODA_LINUX_PACKAGE_FORMATS 不能为空。");
-  return selected;
-}
-
-const selectedFormats = resolveRequestedFormats();
+if (signSnapshot && !gpgKeyId) throw new Error("Linux 快照签名缺少签名配置");
+const selectedFormats = requestedLinuxFormats(signSnapshot ? "rpm,flatpak" : undefined);
 const buildDeb = selectedFormats.includes("deb");
 const buildRpm = selectedFormats.includes("rpm");
 const buildFlatpak = selectedFormats.includes("flatpak");
@@ -386,6 +373,13 @@ try {
     const name = outputFileByFormat[format];
     copyFileSync(join(stagingDir, name), join(artifactDir, name));
     console.log(`Linux 安装包：${join(artifactDir, name)}`);
+  }
+  if (gpgKeyId && buildRpm && buildFlatpak) {
+    const signedPackages: Record<string, string> = {};
+    for (const name of [outputFileByFormat.rpm, outputFileByFormat.flatpak]) {
+      signedPackages[name] = await linuxPackageStamp(join(artifactDir, name), gpgKeyId);
+    }
+    writeAtomicSync(join(artifactDir, linuxSigningRecord), JSON.stringify(signedPackages));
   }
 } finally {
   if (signingGpgHome) {
