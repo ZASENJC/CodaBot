@@ -516,7 +516,11 @@ async fn runSubLoop(
                 lastFailure = Some("收尾请求未通过预检".to_owned());
                 break;
             }
-            return Err(hostFailure(500, "UPSTREAM_ERROR", format!("浏览器控制模型预检失败：{error}")));
+            if usage.requests == 0 {
+                return Err(hostFailure(500, "UPSTREAM_ERROR", format!("浏览器控制模型预检失败：{error}")));
+            }
+            lastFailure.get_or_insert_with(|| "浏览器执行模型预检失败".to_owned());
+            break;
         }
 
         usage.requests += 1;
@@ -531,7 +535,11 @@ async fn runSubLoop(
                     lastFailure = Some("收尾请求失败".to_owned());
                     break;
                 }
-                return Err(hostFailure(502, "UPSTREAM_ERROR", format!("浏览器控制模型调用失败：{msg}")));
+                if usage.requests == 1 {
+                    return Err(hostFailure(502, "UPSTREAM_ERROR", format!("浏览器控制模型调用失败：{msg}")));
+                }
+                lastFailure.get_or_insert_with(|| "浏览器执行模型请求失败".to_owned());
+                break;
             }
         };
 
@@ -608,6 +616,11 @@ async fn runSubLoop(
             }
             match outcome {
                 Ok(output) => {
+                    // 只读操作不会因接管报错，仍须在继续模型循环或结算步数前交还任务。
+                    if tracked.control.as_deref() == Some("human") {
+                        handoffNotice = Some("CONTROL_RECLAIMED: 主人已接管浏览器画面，请等待主人交还控制权并重新 snapshot 后继续".to_owned());
+                        break 'rounds;
+                    }
                     let embeddedContent = kernelContentToEmbedded(&output.result.content, cfg.vision, &lastReported);
                     if tracked.tabId != lastReported.tabId || tracked.url != lastReported.url {
                         latestSnapshot = None;

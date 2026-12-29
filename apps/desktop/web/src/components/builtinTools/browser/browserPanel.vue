@@ -534,7 +534,8 @@ const cleanedPageTitle = computed(() => {
 const primaryTitle = computed(() => {
   if (showSensitivePrompt.value) return "需要你亲自输入";
   const tool = latestTool.value;
-  const action = typeof tool?.args?.action === "string" ? tool.args.action : "";
+  const requested = typeof tool?.args?.action === "string" ? tool.args.action : "";
+  const action = requested === "close" && tool?.args?.tabId ? "closeTab" : requested;
   if (tool?.status === "running") {
     if ((action === "open" || action === "navigate" || action === "newTab") && requestedUrl.value) {
       const host = formatBrowserHost(requestedUrl.value);
@@ -544,7 +545,7 @@ const primaryTitle = computed(() => {
   }
   if (tool?.status === "error") return "浏览器操作未完成";
   if (tool?.status === "interrupted") return "浏览器操作已中断";
-  if (action === "close") return "已关闭浏览器";
+  if (action === "close" || action === "closeTab") return doneActionLabels[action];
   if (cleanedPageTitle.value) return cleanedPageTitle.value;
   if (browserAddress.value) return browserAddress.value;
   return doneActionLabels[action] || "应用内浏览器";
