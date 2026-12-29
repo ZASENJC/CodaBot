@@ -40,8 +40,8 @@ const browserReadme: &str = r#"# 网页浏览器（`browser`）
 ## 接口与能力
 
 - **Agent 工具 `browser`**：
-  - 支持高层委派动作 `task`（默认由当前会话模型 在隔离操作循环中完成多步浏览与交互，不打断主对话前缀缓存、复用父回合外传闸门与实时画面），以及基础动作（`action`）：打开/导航 `HTTP(S)` 地址、获取交互元素快照（`snapshot`）、分页读取页面正文（`read`）、按快照元素引用 `ref` 点击（`click`）/悬停（`hover`）/填入文本（`type`）、按键（`pressKey`）、滚动（`scroll`）、标签页列表/新建/切换/关闭（`tabs`/`newTab`/`selectTab`/`closeTab`）、截图与关闭会话。
-  - 参数包含：`action`、可选 `task`（`action: "task"` 目标说明）、`maxSteps`（浏览器动作尝试次数上限，同轮多次调用逐次计数，失败也计入，`1`–`30`，默认 `16`）、`browserSessionId`、`url`、`ref`、`text`、`key`、`direction`（`up`/`down`/`left`/`right`）、`amount`（`1`–`10000`，默认 `600`）、`tabId`、`offset`（分页起点）。
+  - 支持高层委派动作 `task`（默认由当前会话模型在隔离操作循环中完成多步浏览与交互，不打断主对话前缀缓存、复用父回合外传闸门与实时画面），以及基础动作（`action`）：打开/导航 `HTTP(S)` 地址、获取交互元素快照（`snapshot`）、分页读取页面正文（`read`）、按快照元素引用 `ref` 点击（`click`）/悬停（`hover`）/填入文本（`type`）、按键（`pressKey`）、滚动（`scroll`）、标签页列表/新建/切换/关闭（`tabs`/`newTab`/`selectTab`/`closeTab`）、截图与关闭会话。
+  - 参数包含：`action`、可选 `task`（`action: "task"` 目标说明）、`maxSteps`（浏览器动作尝试次数上限，同轮多次调用逐次计数，失败也计入，`1`–`30`，默认 `16`）、`browserSessionId`、`url`、`ref`、`text`、`key`、`direction`（`up`/`down`/`left`/`right`）、`amount`（`1`–`10000`，默认 `600`）、`tabId`、`depth`（快照层级）与 `offset`（分页起点）。`read` 和 `snapshot` 可用 `tabId` 核对当前页。`close` 带 `tabId` 时仅关闭指定标签页。
 
 ## 配置规则
 
@@ -54,7 +54,7 @@ const browserReadme: &str = r#"# 网页浏览器（`browser`）
 ## 运行环境与边界
 
 - 仅在桌面后端运行，调用宿主 `NativeBrowserBridge`；需本机安装 Chrome 或 Edge。
-- Harness 专用内核会话默认按需使用 `coda-browser`，首次打开网页时启动浏览器。可在「+」菜单关闭，之后新建或重新载入的会话生效。使用原生账号且没有指定浏览器执行模型时，由内核提供子代理或直接使用单步动作。
+- Harness 专用内核会话默认按需使用 `coda-browser`，首次 `open` 或 `newTab` 时启动浏览器。Codex 使用 Coda 浏览器操作网页，电脑操作沿用内核权限。可在「+」菜单关闭，之后新建或重新载入的会话生效。使用原生账号且没有指定浏览器执行模型时，由内核提供子代理或直接使用单步动作。
 - 每个对话使用独立临时浏览器配置目录，不读取个人浏览器的登录资料；在操作执行期间停止对话会关闭当前浏览器会话，应用退出时清理启动的浏览器进程。
 - **回合污点与外传闸门（B1）**：
   - 网页内容即污点：调用 `browser` 读取网页后本回合带污点，随后的本机高风险操作（如 `bash`、写文件）须主人逐次确认；浏览器自身动作（不含未来 `upload`）在污点回合内不重复弹卡，由外传闸门兜底。

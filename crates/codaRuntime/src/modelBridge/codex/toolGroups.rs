@@ -21,7 +21,7 @@ impl ToolGroups {
         let codaEntry = |name: &str| {
             matches!(
                 name.rsplit("__").next(),
-                Some("findCodaTools" | "callCodaTool" | "readConversation" | "recallMemory")
+                Some("browser" | "findCodaTools" | "callCodaTool" | "readConversation" | "recallMemory")
             )
         };
         // 其余按注册顺序分组，连同独立工具最多 128 项。

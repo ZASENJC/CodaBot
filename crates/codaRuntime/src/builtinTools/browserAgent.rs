@@ -494,29 +494,46 @@ async fn runSubLoop(
     let mut handoffNotice: Option<String> = None;
     let noopEmit = |_delta: ModelDelta| -> anyhow::Result<()> { Ok(()) };
 
-    // 另限模型轮数，避免只调用未知工具时空转。
-    'rounds: for _ in 0..maxSteps {
+    // 动作刚好用完预算时，允许模型读完最后一批结果再回答一次，收尾轮不执行工具。
+    'rounds: for round in 0..=maxSteps {
         if cfg.browser.cancel.is_cancelled() {
             return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
         }
+        let summarizing = tracked.stepsAttempted >= maxSteps;
+        if summarizing {
+            request.tools.clear();
+            request.messages.push(Message::User {
+                content: vec![Content::Text {
+                    text: "No more browser actions. Only if the goal is verified, start with VERIFIED: followed by the results. Otherwise state what remains incomplete.".to_owned(),
+                }],
+            });
+        } else if round == maxSteps {
+            break;
+        }
         trimObservations(&mut request.messages, latestSnapshot, cfg.contextWindow);
-        cfg.transport
-            .preflight(&request)
-            .map_err(|e| hostFailure(500, "UPSTREAM_ERROR", format!("浏览器控制模型预检失败：{e}")))?;
+        if let Err(error) = cfg.transport.preflight(&request) {
+            if summarizing {
+                lastFailure = Some("收尾请求未通过预检".to_owned());
+                break;
+            }
+            return Err(hostFailure(500, "UPSTREAM_ERROR", format!("浏览器控制模型预检失败：{error}")));
+        }
 
         usage.requests += 1;
-        let reply = cfg
-            .transport
-            .complete(&request, &noopEmit, cfg.browser.cancel.clone())
-            .await
-            .map_err(|e| {
-                let msg = e.to_string();
+        let reply = match cfg.transport.complete(&request, &noopEmit, cfg.browser.cancel.clone()).await {
+            Ok(reply) => reply,
+            Err(error) => {
+                let msg = error.to_string();
                 if cfg.browser.cancel.is_cancelled() || msg.contains("CANCELLED") || msg.contains("已取消") {
-                    hostFailure(499, "CANCELLED", "浏览器操作已取消")
-                } else {
-                    hostFailure(502, "UPSTREAM_ERROR", format!("浏览器控制模型调用失败：{msg}"))
+                    return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
                 }
-            })?;
+                if summarizing {
+                    lastFailure = Some("收尾请求失败".to_owned());
+                    break;
+                }
+                return Err(hostFailure(502, "UPSTREAM_ERROR", format!("浏览器控制模型调用失败：{msg}")));
+            }
+        };
 
         usage.record(reply.usage);
         let calls: Vec<_> = reply
@@ -529,7 +546,20 @@ async fn runSubLoop(
             .collect();
 
         if calls.is_empty() {
-            finalAnswer = Some(extractFinalText(&reply.blocks));
+            let answer = extractFinalText(&reply.blocks);
+            if summarizing {
+                finalAnswer = answer.strip_prefix("VERIFIED")
+                    .and_then(|text| text.strip_prefix(|c: char| c.is_whitespace() || matches!(c, ':' | '：')))
+                    .map(|text| text.trim().to_owned());
+                if finalAnswer.is_none() && !answer.is_empty() {
+                    lastFailure = Some(answer);
+                }
+            } else {
+                finalAnswer = Some(answer);
+            }
+            break;
+        }
+        if summarizing {
             break;
         }
 
@@ -538,7 +568,10 @@ async fn runSubLoop(
             blocks: reply.blocks,
         });
 
-        for call in calls {
+        // 只在模型看过上一批回执并发出新动作时重置，后续读取成功不能抹去同批失败。
+        lastFailure = None;
+        let callCount = calls.len();
+        for (index, call) in calls.into_iter().enumerate() {
             if cfg.browser.cancel.is_cancelled() {
                 return Err(hostFailure(499, "CANCELLED", "浏览器操作已取消"));
             }
@@ -561,6 +594,7 @@ async fn runSubLoop(
 
             let mut args = call.args;
             let observation = takeObservation(&mut args);
+            let requestedObservation = observation.is_some();
             let mut outcome = controllerStep(&cfg, &mut tracked, args).await;
             let mut observed = false;
             if outcome.is_ok() && tracked.stepsAttempted < maxSteps
@@ -574,7 +608,6 @@ async fn runSubLoop(
             }
             match outcome {
                 Ok(output) => {
-                    lastFailure = None;
                     let embeddedContent = kernelContentToEmbedded(&output.result.content, cfg.vision, &lastReported);
                     if tracked.tabId != lastReported.tabId || tracked.url != lastReported.url {
                         latestSnapshot = None;
@@ -636,8 +669,10 @@ async fn runSubLoop(
                     });
                 }
             }
-            // 同轮可返回多项调用。中途截断后直接退出，不能向模型回放未配齐结果的调用批次。
-            if tracked.stepsAttempted >= maxSteps {
+            // 不回放未配齐的工具批次，也不把缺失的后续观察当成已完成。
+            if tracked.stepsAttempted >= maxSteps
+                && (index + 1 < callCount || lastFailure.is_some() || (requestedObservation && !observed))
+            {
                 break 'rounds;
             }
         }
@@ -666,7 +701,7 @@ async fn runSubLoop(
             tracked.stepsAttempted, tracked.stepsExecuted
         );
         if let Some(error) = lastFailure {
-            message.push_str(&format!("\n最后一次调用失败：{error}"));
+            message.push_str(&format!("\n未完成原因：{error}"));
         }
         message.push_str("\n请先核实当前页面状态再继续，避免重复执行已生效的操作。");
         (status, message, true)

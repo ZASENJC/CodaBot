@@ -279,7 +279,7 @@ impl NativeBrowserBridge {
         })
     }
 
-    /// 只有 `open` 能新建槽位，其他动作不会因此挤掉别人的会话。
+    /// 仅在打开浏览器时新建槽位，其他动作不会因此挤掉别人的会话。
     fn slot(&self, owner: &BrowserOwner, opening: bool) -> Result<Slot, HostFailure> {
         let now = nowMillis();
         let mut slots = self.slots();
@@ -435,15 +435,15 @@ impl NativeBrowserBridge {
         self.manualAllowPrivate.store(enabled, Ordering::Release);
     }
 
+    /// 调用方持有归属者的槽位锁。
     async fn openBrowser(
         &self,
         owner: &BrowserOwner,
         settings: &BrowserSettings,
-    ) -> Result<Arc<Session>, HostFailure> {
-        let slot = self.slot(owner, true)?;
-        let mut held = slot.lock().await;
+        held: &mut Option<Arc<Session>>,
+    ) -> Result<(Arc<Session>, bool), HostFailure> {
         if let Some(session) = held.as_ref().filter(|s| !s.isClosed()) {
-            return Ok(session.clone());
+            return Ok((session.clone(), false));
         }
         let network = if owner.ownerSessionId == manualOwner {
             self.manualAllowPrivate.clone()
@@ -456,7 +456,7 @@ impl NativeBrowserBridge {
             session.published.send_modify(|state| state.manual = true);
         }
         *held = Some(session.clone());
-        Ok(session)
+        Ok((session, true))
     }
 
     /// 每个工程复用一个手动浏览器。只有人机入口能创建，模型工具不能指定该归属。
@@ -466,7 +466,10 @@ impl NativeBrowserBridge {
         let _permit = self.calls.try_acquire().map_err(|_| failure(429, "BUSY", "浏览器并发调用过多"))?;
         let settings = self.settings.settings("browser");
         tokio::time::timeout(defaultBrowserTimeout, async {
-            let session = self.openBrowser(&owner, &settings).await?;
+            let slot = self.slot(&owner, true)?;
+            let mut held = slot.lock().await;
+            let (session, _) = self.openBrowser(&owner, &settings, &mut held).await?;
+            drop(held);
             let _turn = session.actions.lock().await;
             Ok(session.refresh().await)
         }).await.map_err(|_| failure(504, "TIMEOUT", "打开浏览器超时"))?
@@ -484,7 +487,7 @@ impl NativeBrowserBridge {
         if owner.ownerSessionId == manualOwner {
             return Err(forbidden("手动打开的浏览器不向模型开放"));
         }
-        let action = input.action;
+        let mut action = input.action;
         let mut args: Map<String, Value> = input
             .args
             .into_iter()
@@ -495,9 +498,22 @@ impl NativeBrowserBridge {
             .and_then(|v| v.as_str().map(str::to_owned))
             .or_else(|| input.session.map(|id| id.to_string()));
         let settings = self.settings.settings(&context.pluginId);
+        // 仅内置工具可以从 newTab 启动浏览器，第三方插件仍须单独获准 open。
+        let canOpen = action == HostBrowserInputAction::Open
+            || (context.pluginId == "browser" && action == HostBrowserInputAction::NewTab);
+        let mut firstPage = None;
         let session = match requested {
             Some(id) => self.existing(&owner, &id).await?,
-            None if action == HostBrowserInputAction::Open => self.openBrowser(&owner, &settings).await?,
+            None if canOpen => {
+                let mut held = self.slot(&owner, true)?.lock_owned().await;
+                let (session, created) = self.openBrowser(&owner, &settings, &mut held).await?;
+                if created {
+                    action = HostBrowserInputAction::Open;
+                    // 首次导航排进动作队列后再发布会话，避免并发 newTab 抢先切换标签。
+                    firstPage = Some(held);
+                }
+                session
+            }
             None => {
                 let slot = self.slot(&owner, false)?;
                 let held = slot.lock().await;
@@ -506,6 +522,7 @@ impl NativeBrowserBridge {
             }
         };
         let _turn = session.actions.lock().await;
+        drop(firstPage);
         session
             .allowPrivate
             .store(settings.allowPrivateNetwork, Ordering::Relaxed);

@@ -2,7 +2,7 @@
 //!
 //! - 不打包、不修改 `codex` 二进制（主人可在内核管理里确认后由 Coda 代为运行官方安装），不读取 `~/.codex/auth.json` 等任何凭据文件。
 //! - 版本校验采取宽容策略（仅确认 `--version` 与 `app-server --help` 可用，不锁死版本号）。
-//! - 原生通道使用用户未改动的 `CODEX_HOME` / `config.toml`（仅追加 `-c analytics.enabled=false`）；
+//! - 两个通道都在当前子进程关闭原生 Browser Use，电脑操作沿用 CLI 设置，网页由随会话授权的 Coda 浏览器接管。
 //! - Coda 模型桥通道另给一份按账号模型生成的模型目录（`catalog.rs`），并追加 `-c model_provider="coda"` 与回环 `model_providers.coda.*`，令牌只经进程环境变量
 //!   `CODA_CODEX_BRIDGE_TOKEN` 注入，同时设置 `shell_environment_policy.set.CODA_CODEX_BRIDGE_TOKEN=""`
 //!   让 Codex 启动的子 shell 拿到空值（只加一个键，不覆盖用户自己的 `exclude` 与 `set`）。
@@ -297,7 +297,7 @@ pub(super) fn tomlStringLiteral(raw: &str) -> String {
     serde_json::to_string(raw).unwrap_or_else(|_| "\"\"".to_owned())
 }
 
-/// 原生通道启动描述：使用用户自身的 `~/.codex/config.toml` 与账号，只关闭遥测分析上报。
+/// 独立 App Server 没有 Codex Desktop 的浏览器管道。保留同一 cua_repl 上的电脑操作。
 pub fn buildNativeLaunchSpec(binary: &Path) -> Result<LaunchSpec, AcpError> {
     let launcher = launcherFor(binary)?;
     let mut args = launcher.leadArgs;
@@ -306,6 +306,12 @@ pub fn buildNativeLaunchSpec(binary: &Path) -> Result<LaunchSpec, AcpError> {
         "--stdio".to_owned(),
         "-c".to_owned(),
         "analytics.enabled=false".to_owned(),
+        "-c".to_owned(),
+        "features.browser_use=false".to_owned(),
+        "-c".to_owned(),
+        "features.browser_use_external=false".to_owned(),
+        "-c".to_owned(),
+        "features.in_app_browser=false".to_owned(),
     ]);
     Ok(LaunchSpec {
         cleanEnv: false,
@@ -326,13 +332,8 @@ pub fn buildCodaLaunchSpec(
     ticket: &CodexBridgeTicket,
     catalogArgs: Vec<String>,
 ) -> Result<LaunchSpec, AcpError> {
-    let launcher = launcherFor(binary)?;
-    let mut args = launcher.leadArgs;
-    args.extend([
-        "app-server".to_owned(),
-        "--stdio".to_owned(),
-        "-c".to_owned(),
-        "analytics.enabled=false".to_owned(),
+    let mut spec = buildNativeLaunchSpec(binary)?;
+    spec.args.extend([
         "-c".to_owned(),
         "model_provider=\"coda\"".to_owned(),
         "-c".to_owned(),
@@ -347,23 +348,9 @@ pub fn buildCodaLaunchSpec(
         // 只往 `set` 表里加一个键把令牌置空：`-c` 对数组整体替换，写 `exclude` 会冲掉用户自己配置的排除名单。
         format!("shell_environment_policy.set.{bridgeTokenEnv}=\"\""),
     ]);
-    args.extend(catalogArgs);
-    Ok(LaunchSpec {
-        cleanEnv: false,
-        program: launcher.program,
-        args,
-        env: vec![
-            ("PATH".to_owned(), childPath(binary.parent())),
-            (bridgeTokenEnv.to_owned(), ticket.token.to_string()),
-        ],
-        displayArgs: vec![
-            "app-server".to_owned(),
-            "--stdio".to_owned(),
-            "-c".to_owned(),
-            "model_provider=coda".to_owned(),
-        ],
-        cleanup: Vec::new(),
-        ticket: Some(ticket.id.clone()),
-        workDir: None,
-    })
+    spec.args.extend(catalogArgs);
+    spec.env.push((bridgeTokenEnv.to_owned(), ticket.token.to_string()));
+    spec.displayArgs.extend(["-c".to_owned(), "model_provider=coda".to_owned()]);
+    spec.ticket = Some(ticket.id.clone());
+    Ok(spec)
 }

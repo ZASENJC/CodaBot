@@ -74,9 +74,9 @@ const settingsFileName: &str = "codexSettings.json";
 const hiddenFileName: &str = "codexHiddenSessions.json";
 
 /// 原生通道通过浏览器 MCP 提供委派指引，保留线程原有的开发者指令。
-const nativeBrowserDelegation: &str = "Use the session model. For multi-step browsing delegate once via spawn_agent only if permitted with that same model and fresh context. Pass goal, URL and session ID. Operators use primitives only, never delegate and return verified findings and session ID. Otherwise use primitives directly.";
+const nativeBrowserDelegation: &str = "Use coda-browser for web pages. Reserve cua_repl for desktop apps. For multi-step browsing delegate once via spawn_agent only if permitted with the same model and fresh context. Pass goal, URL and session ID. Operators use coda-browser primitives only, never delegate and return verified findings and session ID. Otherwise use primitives directly.";
 
-const codaBrowserDelegation: &str = r#"Coda model: for multi-step goals start with one action="task" including task, url or browserSessionId. The controller opens the page. Reuse the session. No subdelegation. Use primitives for single steps or MODEL_UNAVAILABLE. Stop on needsHuman. Verify partial results."#;
+const codaBrowserDelegation: &str = r#"Use coda-browser for web pages. Reserve cua_repl for desktop apps. For multi-step goals call browser once with action="task", task and url or browserSessionId. The controller opens the page. Reuse the session. No subdelegation. Use primitives for single steps or MODEL_UNAVAILABLE. Stop on needsHuman. Verify partial results."#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Lane {
