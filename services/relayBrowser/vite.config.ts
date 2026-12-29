@@ -12,7 +12,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: fileURLToPath(new URL("../../../build/webWorkbench", import.meta.url)),
+    outDir: fileURLToPath(new URL("../../build/webWorkbench", import.meta.url)),
     emptyOutDir: true,
   },
 });

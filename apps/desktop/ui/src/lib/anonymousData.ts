@@ -8,7 +8,7 @@ type UsageEvent = "workspace.canvas" | "workspace.document";
 type AgentScope = "coda" | "work";
 type AgentOutcome = "success" | "failed" | "cancelled" | "blocked" | "paused";
 type CanvasSnapshot = { nodes: readonly { type?: string }[]; edgeCount: number };
-// 收集端 apps/telemetry/src/worker.ts 只接受登记过的事件与节点类型；新增时两边同时改。
+// 收集端 services/telemetry/src/worker.ts 只接受登记过的事件与节点类型；新增时两边同时改。
 const reportUrl = "https://telemetry.codabot.app/report";
 const nodeTypes = ["textNode", "imageNode", "videoNode", "audioNode", "imageGenerationNode", "videoGenerationNode", "audioGenerationNode", "director3dNode", "canvasGroup"];
 const pageEvents: Record<string, string> = { "/coda": "page.coda", "/work": "page.home", "/workbench": "page.workspace" };

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use url::form_urlencoded;
 
-/// 与 `apps/workspace/src/storage.ts` 对齐的附件体积上限（20 MiB），确保离线与在线 R2 行为一致。
+/// 与 `services/workspace/src/storage.ts` 对齐的附件体积上限（20 MiB），确保离线与在线 R2 行为一致。
 pub const maxNotionAttachmentBytes: usize = 20 * 1024 * 1024;
 pub const maxDocTitleChars: usize = 200;
 pub const maxSpaceNameUtf16: usize = 80;
@@ -141,7 +141,7 @@ pub fn buildAttachmentReadUrl(workspaceId: &str, attachmentId: &str) -> String {
     format!("/api/workspace/attachments/read?workspaceId={wsEnc}&attachmentId={attEnc}")
 }
 
-/// 检测附件 MIME 与安全扩展名，与 `apps/workspace/src/storage.ts` 白名单严格对齐。
+/// 检测附件 MIME 与安全扩展名，与 `services/workspace/src/storage.ts` 白名单严格对齐。
 /// 返回 `Some((safeFileName, safeMime))` 表示可安全落盘/上传，否则返回 `None`（由调用方降级提示）。
 pub fn classifySafeAttachment(
     fileNameHint: &str,

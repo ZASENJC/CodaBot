@@ -59,8 +59,8 @@ const [catalogRs, collabRs, progressTs, botTs, labelsTs, installerRs, guardRs, e
   read("crates/codaRuntime/src/plugins/installer.rs"),
   read("crates/codaRuntime/src/approval/guard.rs"),
   read("crates/codaRuntime/src/tools/entries.rs"),
-  read("apps/workspace/src/mcp.ts"),
-  read("apps/workspace/src/auth.ts"),
+  read("services/workspace/src/mcp.ts"),
+  read("services/workspace/src/auth.ts"),
   read("docs/workWorkspaceToolkitDesign.md"),
 ]);
 
@@ -162,12 +162,12 @@ for (const tool of catalog) {
 
 // 5. 远端 Worker MCP 与 Agent scope
 sameSet(
-  "apps/workspace/src/mcp.ts 远端工具 对照目录中出口为 Everywhere 的工具",
+  "services/workspace/src/mcp.ts 远端工具 对照目录中出口为 Everywhere 的工具",
   [...workerMcpTs.matchAll(/^\s+name: "(workspace\w+)",$/gm)].map(match => match[1]!),
   catalog.filter(tool => tool.exit === "everywhere").map(tool => tool.name),
 );
-const workerScopes = sliceBetween(workerAuthTs, "export const allowedAgentScopes = [", "] as const;", "apps/workspace/src/auth.ts allowedAgentScopes");
-sameSet("apps/workspace allowedAgentScopes 对照 contracts workspaceAgentScopes", [...workerScopes.matchAll(/"([\w:]+)"/g)].map(m => m[1]!), workspaceAgentScopes);
+const workerScopes = sliceBetween(workerAuthTs, "export const allowedAgentScopes = [", "] as const;", "services/workspace/src/auth.ts allowedAgentScopes");
+sameSet("services/workspace allowedAgentScopes 对照 contracts workspaceAgentScopes", [...workerScopes.matchAll(/"([\w:]+)"/g)].map(m => m[1]!), workspaceAgentScopes);
 
 // 6. 权威设计文档：每个工具与每条路由都须出现在映射表里
 for (const name of toolNames) {

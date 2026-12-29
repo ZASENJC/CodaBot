@@ -160,7 +160,7 @@
 | 本机 `/mcp` 授权会话（`coda_wst_`） | 作用域令牌；HTTP `Authorization: Bearer`，或 `--coda-mcp-stdio --runtime <数据目录>/workspace/toolkitRuntime.json --token-env CODA_WORKSPACE_TOKEN` | 授权子集内的工具，且只在授权空间内 | 外部授权收件箱 |
 | 远端 Worker `/mcp` | Agent Token `coda_ws_agent_`（scope 见下） | 出口为 `everywhere` 的 15 个 | 无（远端不提供任何需授权卡的工具） |
 
-远端 Agent scope（`apps/workspace/src/auth.ts` 与 `@coda/contracts/workspace` 的 `workspaceAgentScopes` 一致）：`kb:read`、`kb:propose`、`doc:read`、`doc:draft`、`todo:write`、`survey:summary`、`survey:read`（新增：去 IP 单条样本）。远端工具参数名与本机一致（检索参数 `query`，兼容旧名 `q`）。
+远端 Agent scope（`services/workspace/src/auth.ts` 与 `@coda/contracts/workspace` 的 `workspaceAgentScopes` 一致）：`kb:read`、`kb:propose`、`doc:read`、`doc:draft`、`todo:write`、`survey:summary`、`survey:read`（新增：去 IP 单条样本）。远端工具参数名与本机一致（检索参数 `query`，兼容旧名 `q`）。
 
 授权签发界面在 Work 协作空间设置 →「MCP、Agent 授权与 Token」：勾选子集、空间范围（默认只限当前空间）、本机目录与剩余风险确认，签发后给出 stdio / HTTP 两种 `mcpServers` 片段，并列出只给真人的接口清单（来自 `/api/workspace/toolkit/grants/list` 的 `catalog.humanOnly`）。
 
@@ -193,14 +193,14 @@
 | `crates/codaWork/src/toolCatalog.rs` / `tools.rs` | 工具规格（风险、子集、出口、不可信、Schema）与执行器 |
 | `crates/codaRuntime/src/routes/workspaceCollab/mod.rs` | `routeTable` 与 `Op::binding()`（只给真人的必须写理由） |
 | `packages/contracts/frontendApi.json` | 路由清单 |
-| `apps/workspace/src/mcp.ts`、`auth.ts` | 远端同名工具与 scope |
+| `services/workspace/src/mcp.ts`、`auth.ts` | 远端同名工具与 scope |
 | `packages/bot/src/index.ts` | `workspaceTools`、进度文案、`autoTools` / `workspaceWriteReasons` / `workspaceCardTools` 审查分级、提示词 |
 | `apps/desktop/ui/src/components/bot/botToolLabels.ts` | 工具行动作标签 |
 | `crates/codaRuntime/src/plugins/installer.rs` | 插件保留名单 |
 | `crates/codaRuntime/src/approval/guard.rs` | 不可信来源 |
 | `crates/codaRuntime/src/tools/entries.rs` | 团队排除（带卡工具） |
 | `packages/contracts/src/workspace.ts` | 共享类型、`workspaceAgentScopes`、`workspaceToolSubsets` |
-| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`apps/workspace/readme.md`、`packages/workbench/readme.md` |
+| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`services/workspace/readme.md`、`packages/workbench/readme.md` |
 
 **自动核对**：`bun run --cwd packages/contracts validate:inventory`（`packages/contracts/scripts/validateApiInventory.ts`）在校验路由清单格式后逐行解析 `toolCatalog.rs` 的 `tool(...)` 与 `mod.rs` 的 `routeTable` / `Op::binding()`，核对：路由表 ↔ 归类 ↔ `frontendApi.json` 完全一致；归类引用的工具都在目录里，目录工具都有路由（纯界面跳转 `openInWorkspace` 除外）；`packages/bot` 工具常量、进度文案与按风险的审查分级；桌面标签；保留名单；不可信工具都在污点来源；带卡工具都在团队排除；远端 Worker 工具 = 目录 `everywhere` 子集；Worker scope = contracts scope；contracts 子集 = Rust 可授权子集；本文登记了每个工具与每条路由。书写格式变化须同步脚本。
 
@@ -217,7 +217,7 @@
 
 ## 10. 远端 Worker 更新部署
 
-桌面一键部署建的 Worker 用 wrangler 更新时，须沿用一键部署的产物与配置（同一 Worker 名与 D1 / R2 绑定、`compatibility_date`、可观测性、`workers.dev` 与预览地址开关，`keep_vars`，secret 不动），以 `no_bundle` 上传 `coda_work` 内嵌的同一份 bundle、只执行 `wrangler deploy`；**不能**跑 `apps/workspace` 的 `deploy` / `migrate` 脚本：一键部署的 D1 由 `POST /api/bootstrap` 幂等建表，没有 `d1_migrations` 记录，`wrangler d1 migrations apply` 会把 `0001_init.sql` 当成未执行再跑一遍。
+桌面一键部署建的 Worker 用 wrangler 更新时，须沿用一键部署的产物与配置（同一 Worker 名与 D1 / R2 绑定、`compatibility_date`、可观测性、`workers.dev` 与预览地址开关，`keep_vars`，secret 不动），以 `no_bundle` 上传 `coda_work` 内嵌的同一份 bundle、只执行 `wrangler deploy`；**不能**跑 `services/workspace` 的 `deploy` / `migrate` 脚本：一键部署的 D1 由 `POST /api/bootstrap` 幂等建表，没有 `d1_migrations` 记录，`wrangler d1 migrations apply` 会把 `0001_init.sql` 当成未执行再跑一遍。
 
 ## 11. 实机验收清单
 

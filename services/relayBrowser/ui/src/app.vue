@@ -90,7 +90,7 @@ import { IconDeviceDesktop, IconRefresh, IconSettings } from "@tabler/icons-vue"
 import { detectLocale, locale, normalizeLocale, setLocale, supportedLocales } from "@coda/i18n/vue";
 import { tenantLabels } from "@coda/identity/types";
 import type { RelayDevice } from "@coda/contracts/browserRelay";
-import logo from "../../../../../brand/logo/web/favicon.svg";
+import logo from "../../../../brand/logo/web/favicon.svg";
 import {
   bootSession, clearFailureNotice, isRecovering, isTransitioning, logout, message,
   onSessionNotice, readFailureNotice, request, savePreference, sessionUser as user, startLogin,

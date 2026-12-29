@@ -949,7 +949,7 @@ const isGuidePreview = computed(() => route?.query.guidePreview === "1");
 const previewProjects = [
   { name: "coda-runtime", directory: "~/Code/coda/crates/codaRuntime" },
   { name: "design-tokens", directory: "~/Code/coda/packages/tokens" },
-  { name: "worker-collab", directory: "~/Code/coda/apps/workspace" },
+  { name: "worker-collab", directory: "services/workspace" },
 ];
 const projectOrderStorageKey = "coda.harness.projectOrder";
 const pinnedProjectsStorageKey = "coda.harness.pinnedProjects";

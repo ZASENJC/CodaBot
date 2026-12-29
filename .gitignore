@@ -24,6 +24,11 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+# 服务迁出后，旧检出里仍可能留有本地 Worker 配置和数据。
+.dev.vars
+.dev.vars.*
+/apps/*/.wrangler/
+/apps/relay/worker-configuration.d.ts
 /apps/desktop/updateServer/build/
 /apps/desktop/shell/gen/schemas/
 .vscode

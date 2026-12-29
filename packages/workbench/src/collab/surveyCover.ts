@@ -1,5 +1,5 @@
 // 调研头图：存在调研 introJson.cover.dataUrl 里，公网表单从 Worker 的 /f/<slug>/cover 取图。
-// 规则与 apps/workspace/src/surveyCover.ts、crates/codaWork/src/localStore.rs 一致：
+// 规则与 services/workspace/src/surveyCover.ts、crates/codaWork/src/localStore.rs 一致：
 // 只收 PNG / JPEG / WebP / GIF（不收 SVG），解码后不超过 512 KiB。大图在本机先缩到最宽 1600px 再压缩。
 
 import type { WorkspaceSurvey } from "./api";

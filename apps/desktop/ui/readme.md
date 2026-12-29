@@ -8,7 +8,7 @@
 
 原生 iOS 使用独立的 [UIKit 界面](../../ios/readme.md)。本目录的 `components/harnessRelay.vue` 在电脑本机提供设备审批、撤销与会话收回。跨端调用使用 [C4 生成的入口](../../../packages/contracts/readme.md)，Bot 等待动效使用 [共享像素状态](../../../packages/tokens/readme.md)。
 
-`@coda/desktop-ui` 是桌面宿主提供的 Vue 3、Vite 与 Pinia 界面。桌面窗口、设备互联和经中继进入电脑的浏览器使用这份产物。登录和选机由[浏览器接力服务](../../relay/browser/readme.md)单独交付。
+`@coda/desktop-ui` 是桌面宿主提供的 Vue 3、Vite 与 Pinia 界面。桌面窗口、设备互联和经中继进入电脑的浏览器使用这份产物。登录和选机由[浏览器接力服务](../../../services/relayBrowser/readme.md)单独交付。
 
 桌面入口按子路径使用[通用控件](../../../packages/ui/readme.md)与[对话展示](../../../packages/botUi/readme.md)。[桌面浮层适配](./src/lib/floating.ts)在界面初始化时设置协作弹窗优先级与输入设备行为。产品模块通过宿主取得已有的组件引用。
 
@@ -90,7 +90,7 @@
 
 ## 关键约定
 
-- 更新重启、分屏与模块独立窗口的离开流程见[模块分屏设计](../../../docs/moduleSplitDesign.md)。主会话生成次数按[会话目标预算](../../../docs/sessionGoalDesign.md)计算，不能当作实际扣费。每日用量小票区分估算金额和未计价用量，统计口径见[匿名统计服务](../../telemetry/readme.md)。
+- 更新重启、分屏与模块独立窗口的离开流程见[模块分屏设计](../../../docs/moduleSplitDesign.md)。主会话生成次数按[会话目标预算](../../../docs/sessionGoalDesign.md)计算，不能当作实际扣费。每日用量小票区分估算金额和未计价用量，统计口径见[匿名统计服务](../../../services/telemetry/readme.md)。
 
 - 桌面主人及同账号接力的 Bot 单聊与 Work 顶层会话共用 [useSessionGoal.ts](./src/components/agent/conversation/useSessionGoal.ts)。[对话输入区](./src/components/agent/conversation.vue)在无目标时也可逐项核实中断操作，保留输入草稿，核实后由主人手动继续。接口与决议语义见[会话目标设计](../../../docs/sessionGoalDesign.md#35-中断后的核实与恢复)。
 

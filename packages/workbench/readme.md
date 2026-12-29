@@ -58,7 +58,7 @@
 
 - **打包**：桌面开发模式直接以源码打包本包，宿主 `lib/workbenchSource.ts` 动态导入 `@coda/workbench`。
 - **按需下载**：桌面客户端构建（shell 构建脚本设置 `CODA_WEB_WORKBENCH=installed`）不打包本包，`lib/workbenchSource.ts` 换成 `lib/workbenchInstalled.ts`，从本机 `/api/workbench/files` 加载已下载的 `workbench.js` 与 `workbench.css`。
-- **接力入口**　登录选机页由 `apps/relay/browser/ui` 独立构建。Work 只由电脑提供，宿主保留已安装包需要的接口字段。
+- **接力入口**　登录选机页由 `services/relayBrowser/ui` 独立构建。Work 只由电脑提供，宿主保留已安装包需要的接口字段。
 
 `bun run build` 把本包打成一个 IIFE 脚本（全局名 `codaWorkbench`）和一份样式，输出到 `build/workbench/`。`vite.config.ts` 的 `sharedModules`（`vue`、`vue-router`、`element-plus`、`axios`、`@coda/i18n/vue`、`@coda/model-icons` 等）不打进包，运行时从宿主设置的 `window.codaWorkbenchHost` 取用，名单改动时两边同改。独立构建没有宿主的组件自动注册：本包模板用到的宿主组件都要经 `useHost().components` 显式取用，否则按需下载模式下会解析不到（构建后可在 `workbench.js` 中搜 `resolveComponent` 核对）。宿主注入接口（`WorkbenchHost`）有不兼容变化时，把 `@coda/contracts/desktop` 的 `workbenchHostVersion` 加一，旧包不会被新客户端加载。
 

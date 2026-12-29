@@ -8,7 +8,7 @@ import { isRemoteConnection, isTauriShell } from "./platform";
 // 问题反馈：运行中把错误、警告、失败请求、错误提示和页面切换（均已脱敏）记在本机内存里，只在用户点击提交时发出。
 // 本机客户端页面同时把这些记录批量写进诊断日志（数据目录 logs/，设计 docs/diagnosticLogDesign.md），不出本机。
 // 未捕获异常、Vue 组件错误和本机接口 5xx 会弹出报错通知；4xx 与普通错误提示只记日志。
-// 收集端 apps/feedback/src/report.ts 的 parseReport() 按 buildFeedbackReport() 的结构校验，两边同时改。
+// 收集端 services/feedback/src/report.ts 的 parseReport() 按 buildFeedbackReport() 的结构校验，两边同时改。
 
 export type FeedbackError = { source: "error" | "rejection" | "vue" | "http"; name: string; message: string; stack: string };
 export type FeedbackRequest = { id: number; error?: FeedbackError };

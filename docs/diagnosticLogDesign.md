@@ -22,7 +22,7 @@
 - **不做应用内日志查看器**：桌面直接「打开日志文件夹」；查看器以后确有需要再立项。
 - **不抓原生崩溃**：WebView、段错误、`abort` 这类进程级崩溃不做 minidump 与符号化，只记 Rust panic 与「上次异常退出」。
 - **不是模型工具**：日志属于系统设施（`AGENTS.md`「工具化与 MCP」中的纯系统设施），不做 Coda 工具、不进对外 MCP。日志里可能混有外部文本，让模型读日志有提示注入风险。
-- **范围外**：浏览器接力服务 `apps/relay/browser`（进程日志）、各 Cloudflare Worker（Workers 日志）、Harness 远端助手 `coda-harness-agent`（stderr 经 SSH 通道回到本机）。
+- **范围外**：浏览器接力服务 `services/relayBrowser`（进程日志）、各 Cloudflare Worker（Workers 日志）、Harness 远端助手 `coda-harness-agent`（stderr 经 SSH 通道回到本机）。
 
 ### 1.4 已定决策
 
@@ -48,7 +48,7 @@
 | 部件 | 位置 | 用法 |
 | --- | --- | --- |
 | 前端日志缓冲与反馈 | `apps/desktop/ui/src/lib/feedback.ts`（`record()`、`redact()`、`watchConsole/Fetch/Xhr/Toasts`） | 前端唯一采集点，另有批量汇入后端的出口 |
-| 反馈收集端 | `apps/feedback`（`parseReport()`，日志 ≤ 200 条、文本与日志 ≤ 64 KB） | 契约不变 |
+| 反馈收集端 | `services/feedback`（`parseReport()`，日志 ≤ 200 条、文本与日志 ≤ 64 KB） | 契约不变 |
 | 工具结果脱敏 | `coda_runtime::approval::redact::redactSecrets`（按键名） | 结构化字段按同一键名规则脱敏 |
 | 数据目录 | `coda_core::storage::DataRoots::resolve`（外壳 `layout.rs`） | 日志根目录为 `<data>/logs/` |
 | 进程组与 worker | `coda_core::supervisor::processGroup`、各 `tryRun*Worker()` | 父进程接管 stderr |

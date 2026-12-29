@@ -1,14 +1,19 @@
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { createApp } from "./app";
 
 const startTime = Date.now();
 const port = Number(process.env.CODA_SERVER_PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("CODA_SERVER_PORT 必须是 1–65535 之间的整数");
-// 源码位于 apps/relay/browser/src，生产构建位于 build/relayBrowser，均从文件位置定位根目录。
+// 源码位于 services/relayBrowser/src，生产构建位于 build/relayBrowser，均从文件位置定位根目录。
 const fromSource = import.meta.path.endsWith(".ts");
-const appDirectory = resolve(import.meta.dirname, fromSource ? "../../../.." : "../..");
+const appDirectory = resolve(import.meta.dirname, fromSource ? "../../.." : "../..");
+// 在服务目录执行 dev / start 时，相对配置沿用迁移前的基准，避免另开会话库和进程锁。
+const cwd = process.cwd();
+const dataPathBase = relative(cwd, resolve(appDirectory, "services", "relayBrowser")) === ""
+  ? resolve(appDirectory, "apps", "relay", "browser")
+  : cwd;
 const app = await createApp({
-  dataDirectory: process.env.CODA_DATA_DIR ?? resolve(appDirectory, "data"),
+  dataDirectory: resolve(dataPathBase, process.env.CODA_DATA_DIR ?? resolve(appDirectory, "data")),
   webRoot: resolve(appDirectory, "build/webWorkbench"),
 }).catch(() => {
   console.error("浏览器接力服务启动失败");

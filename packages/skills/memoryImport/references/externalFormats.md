@@ -22,7 +22,7 @@
   - 用户本机全局：`~/.codex/AGENTS.md`、`~/.codex/instructions.md`、`~/.gemini/GEMINI.md`
 - **提炼要点**：
   - 工作区根 `AGENTS.md` 若已被当前宿主直接作为仓库规则加载，重点询问或提炼其中**跨会话易遗漏的高频踩坑结论、模块职责边界与个人协作偏好**，避免把已每轮自动加载的整篇 `AGENTS.md` 逐字复制成几十条 `S` 级记忆造成双倍上下文开销。
-  - 子目录 `AGENTS.md` 提炼时必须在 `content` 中保留所属子目录限定词（例如：“在 `apps/relay/browser` 中必须遵循一个接口一个文件……”），防止局部规则被误当成全仓通用规则。
+  - 子目录 `AGENTS.md` 提炼时必须在 `content` 中保留所属子目录限定词（例如：“在 `services/relayBrowser` 中必须遵循一个接口一个文件……”），防止局部规则被误当成全仓通用规则。
 
 ## 3. Cursor / Windsurf / Cline / GitHub Copilot 规则文件
 

@@ -30,13 +30,13 @@
 ## 3. 浏览器接力入口
 
 - 浏览器接力选机页不打包工作台，也不读写浏览器本地目录（`localDirectory.ts`、`webRelay.ts` 已下线，不恢复）。
-- [接力登录服务](../apps/relay/browser/readme.md)负责账号、设置与选机。进入后使用所选电脑的工作区和模型。
+- [接力登录服务](../services/relayBrowser/readme.md)负责账号、设置与选机。进入后使用所选电脑的工作区和模型。
 
 ## 4. 跨端接力
 
 接力让 iOS 访问电脑上的会话和模块，也可让另一台电脑或线上 Web 的浏览器继续操作桌面本机的项目。项目文件夹始终留在桌面，云端不保存工程文件或副本；桌面需要在线、打开 Coda Bot 并登录与客户端相同的账号。
 
-- **独立的中继服务**：接力由 `apps/relay`（Cloudflare Worker `coda-relay`，`https://relay.codabot.app`）承担，只依赖在线身份服务，App 通道独立于浏览器入口。桌面、iOS 与 Web 经 SSO 公开 `GET /api/meta` 读取其中的 `relay`（`mode` 与 `workerOrigin`）。Web 下线时，桌面注册、设备列表、开关、App 接力与内网直连的首次信任照常可用，只有浏览器入口不可用。
+- **独立的中继服务**：接力由 `services/relay`（Cloudflare Worker `coda-relay`，`https://relay.codabot.app`）承担，只依赖在线身份服务，App 通道独立于浏览器入口。桌面、iOS 与 Web 经 SSO 公开 `GET /api/meta` 读取其中的 `relay`（`mode` 与 `workerOrigin`）。Web 下线时，桌面注册、设备列表、开关、App 接力与内网直连的首次信任照常可用，只有浏览器入口不可用。
 - **传输**：参照 [yetone/alma-relay](https://github.com/yetone/alma-relay)（MIT）的 protocol 2。登录后客户端单 Rust 宿主由 `coda_core::desktopAccount::RelayAgent` 持有到中继 `/__relay/agent` 的出站 WebSocket 连接，收到的请求交进程内 `RelayHandler`（`crates/codaRuntime` 的 `NativeLink`）按本机原生路由处理；客户端连接另一台电脑时，云端中继与内网 TLS 转发由 `DesktopAccountAuthority` 的 `sendRelayCloudRequest`、`sendRelayLanRequest` 执行（Rust 侧证书钉扎 TLS 并注入工作台令牌，明文令牌不出 Rust）。注册、在线状态、开关、主工作区、内网地址与证书、全部接力请求都在这一条连接上。中继按用户 ID 为每个账号建一个 Durable Object（`RelayAccount`），用休眠 WebSocket 保管该账号所有电脑（最多 10 台）的连接，心跳 `{"t":"ping"}` 由运行时直接应答；设备与客户端元数据存在该实例的存储里（离线电脑保留 7 天，客户端记录最多 16 条），工程内容只在内存中转发。请求按帧多路复用：JSON 控制帧（`hreq`/`hreqend`/`hres`/`hend`/`herr`/`hcancel`/`hack`）与二进制数据帧 `[kind:u8][idLen:u8][id][payload]`，上传与响应都按 256 KiB 分块边读边转，每个请求最多 4 MiB 未确认，客户端读得慢时桌面自然放慢。每台电脑最多 256 个并发请求，事件流等常驻请求不占用其他请求的通道；客户端离开时中继发 `hcancel`，桌面中止本机请求。请求发完后 120 秒没有响应头返回 504。
 - **鉴权**：中继直接向 SSO 核验工作台访问令牌：从 `${SSO}/oidc/jwks` 取公钥本地验 ES256（锁定 `alg`、已知 `kid`，`iss=${SSO}/oidc`、`aud=codaWorkbench`、`typ=at+jwt`、`scope` 含 `coda.workbench` 与有效期），实时核验调 SSO `GET /api/auth/me`（会话、用户与客户端状态，并核对 `userId` 与 `tenant`）。桌面连接的升级请求带令牌（只接受 `azp=codaDesktop`），本地验签并实时核验后才交给该账号的实例，失败时以关闭码 4401（凭据被拒）或 4503（暂时不可用）告知；连接后 10 秒内注册，之后每 4 分钟发 `{"t":"auth","token"}` 重新实时核验，超过 10 分钟未核验或 90 秒没有任何帧即断开；桌面每 25 秒心跳并记录往返时间。同一台电脑重连时旧连接让位（关闭码 4000）。账号实例只按令牌或 Web 签发票据里的用户 ID 选定，实例再核对自己的归属；客户端传入的内部头在入口被清除。
 - **三种入口**：

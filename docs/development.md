@@ -171,7 +171,7 @@ bun run build:desktop
 
 构建与类型检查分别执行。注意：Linux 上 Bun 的 `--filter` 遇到含大写字母的工作区目录（如 `apps/desktop/updateServer`）会报 `ENOENT`（1.3.14 与 1.4.4 均可复现），所以 `build:nodes`、`build:ext`、`build:teams`、`typecheck` 等基于 `--filter` 的脚本目前只能在 macOS、Windows 上运行；Linux 容器内改用 `--cwd` 逐包执行（Linux 桌面构建 `apps/desktop/shell/scripts/build.ts` 同理）；逐包时只构建有 `package.json` 的目录，已删除插件被 Git 忽略的残留（如 `node_modules`）检出后仍在，不跳过会向上落到根 `build` 脚本而失败。音频工作台前端采用标准 Vue 3 + Web Audio 实时试听，导出、变速变调与格式转换统一交由宿主 FFmpeg 执行，不再需要单独编译 WASM。日文歌词词典从源码的 `packages/music/assets/lyrics/` 加载；桌面宿主将 `CODA_LYRICS_ROOT` 指向随包的 `app/lyrics/`。词典加载失败可重试，依赖词典的处理需等资源就绪。
 
-音频工具写回工作区前会校验文件签名，并使用 FFprobe 验证容器和音频流；FFmpeg/FFprobe 缺失时沿用安装引导，不自动安装或重试，工具不可用时不会写入结果。真实桌面 GUI 全流程仍需单独验收。新增或修改桌面原生路由按[开发者规则与架构白皮书](./developerWhitepaper.md)第 2.5 节在 `crates/codaRuntime/src/routes/mod.rs` 登记并同步 `packages/contracts/frontendApi.json`；`apps/relay/browser` 路由变更后执行 `bun run --cwd apps/relay/browser routes`。
+音频工具写回工作区前会校验文件签名，并使用 FFprobe 验证容器和音频流；FFmpeg/FFprobe 缺失时沿用安装引导，不自动安装或重试，工具不可用时不会写入结果。真实桌面 GUI 全流程仍需单独验收。新增或修改桌面原生路由按[开发者规则与架构白皮书](./developerWhitepaper.md)第 2.5 节在 `crates/codaRuntime/src/routes/mod.rs` 登记并同步 `packages/contracts/frontendApi.json`；`services/relayBrowser` 路由变更后执行 `bun run --cwd services/relayBrowser routes`。
 
 ### 多语言维护
 
@@ -184,7 +184,7 @@ bun run build:desktop
 <details>
 <summary><strong>浏览器接力入口</strong></summary>
 
-Web 模式使用 `apps/relay/browser` 提供 OIDC 登录和票据服务，页面与设备选择见[浏览器接力](./cloudRuntime.md)。原生 App 直接使用 [Worker](../apps/relay/readme.md)。
+Web 模式使用 `services/relayBrowser` 提供 OIDC 登录和票据服务，页面与设备选择见[浏览器接力](./cloudRuntime.md)。原生 App 直接使用 [Worker](../services/relay/readme.md)。
 
 </details>
 
@@ -423,10 +423,11 @@ apps/
   ios/                 Swift / UIKit 客户端与 coda-ios 静态库，复用根 Cargo workspace
   web/                 独立 Web 客户端预留目录
   android/             Android 客户端预留目录
-  relay/               跨端接力中继服务（Cloudflare Worker）
-    browser/           浏览器接力登录和票据服务（OIDC BFF）
-      ui/              登录、设置与选机页面
   site/                官网 Worker
+services/
+  relay/               跨端接力中继服务（Cloudflare Worker）
+  relayBrowser/        浏览器接力登录和票据服务（OIDC BFF）
+    ui/                登录、设置与选机页面
   workspace/           用户自建协作空间模板（Cloudflare Worker，D1 / R2）
   news/                科技/AI 资讯聚合（Cloudflare Worker，D1 + Cron）
   feedback/            问题反馈收集（Cloudflare Worker）

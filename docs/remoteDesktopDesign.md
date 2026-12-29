@@ -30,12 +30,12 @@
 
 | 现有能力 | 本立项如何使用 |
 | --- | --- |
-| 账号接力 `apps/relay`（Cloudflare Worker，每账号一个 `RelayAccount` Durable Object；只有桌面持有 WebSocket，其余端是经转发的 HTTP 客户端） | 承载**会话控制与 WebRTC 信令**：作为宿主机上的普通 `/api/remoteDesktop/*` 路由经现有请求转发，转发协议不改；RD2c 起另加官方中转凭据签发接口 `POST /__relay/turn`（§4.6）。**不承载视频流** |
+| 账号接力 `services/relay`（Cloudflare Worker，每账号一个 `RelayAccount` Durable Object；只有桌面持有 WebSocket，其余端是经转发的 HTTP 客户端） | 承载**会话控制与 WebRTC 信令**：作为宿主机上的普通 `/api/remoteDesktop/*` 路由经现有请求转发，转发协议不改；RD2c 起另加官方中转凭据签发接口 `POST /__relay/turn`（§4.6）。**不承载视频流** |
 | 内网直连（`transport: "lan"`，默认端口 `43124`，`lanTls` 证书固定） | 同一内网时信令走内网直连；媒体走 WebRTC 局域网候选 |
 | 浏览器画面推流（`crates/codaRuntime/src/executors/browser/session.rs` 与 `/api/browser/stream`） | 借鉴其「按订阅启停、只保留最新帧、NDJSON 事件流」的模式，用于建连阶段的会话事件流；不用它的 JPEG 通道传主视频流 |
 | 长请求保活（`crates/codaRuntime/src/routes/ai/mediaRoutes.rs` 同步媒体生成：`tokio::time::interval` 每 20 秒写一次保活字节，`MissedTickBehavior::Delay`） | 会话事件流照此每 20 秒写心跳帧，防止经中继的长流因无字节被边缘断开（§3.2） |
 | `crates/codaCore/src/desktopAccount/relayAgent.rs`（2→15 s 退避、25 s ping / 65 s pong 超时、`loopWake`） | RD1a 补无窗常驻、开机自启，以及睡眠唤醒和网络变化时即刻重连（托盘已在 `apps/desktop/shell/src/window.rs` 提供） |
-| 接力来源标识（`crates/codaRuntime/src/routes/mobileLink/runtime.rs` 的 `handleCloudRelayInbound` / `handleLanRelayInbound`，均以 `RequestSource::Relay("<tenant>:<userId>")` 分发） | 只能证明「同一账号」，**不能区分是哪台查看端**。中继只清除客户端传入的 `x-coda-user` 与 `x-coda-relay-device`，其余 `x-coda-*` 头（含 `x-coda-client-id`、`x-coda-client-name`）原样转发（`apps/relay/src/relayAccount.ts` 的 `forward`），属于可伪造的自报信息。查看端身份因此另行绑定到 DTLS 证书指纹（`RD-D15`、§7.1） |
+| 接力来源标识（`crates/codaRuntime/src/routes/mobileLink/runtime.rs` 的 `handleCloudRelayInbound` / `handleLanRelayInbound`，均以 `RequestSource::Relay("<tenant>:<userId>")` 分发） | 只能证明「同一账号」，**不能区分是哪台查看端**。中继只清除客户端传入的 `x-coda-user` 与 `x-coda-relay-device`，其余 `x-coda-*` 头（含 `x-coda-client-id`、`x-coda-client-name`）原样转发（`services/relay/src/relayAccount.ts` 的 `forward`），属于可伪造的自报信息。查看端身份因此另行绑定到 DTLS 证书指纹（`RD-D15`、§7.1） |
 | `crates/codaCore/src/credentials.rs`（系统钥匙串） | 保存自建服务器的 TURN 共享密钥、无人值守 PIN 的派生值与宿主机持久 DTLS 证书私钥，明文不出 Rust |
 | `crates/codaRuntime/src/routes/guard.rs`（`relayLocalOnly` / `pairedLocalOnly`；`strictLocal`） | 登记远控路由的来源边界（§7.2） |
 | `crates/codaRuntime/src/docExtract.rs` 隐藏参数工作进程 + `crates/codaCore/src/supervisor/processGroup.rs` | 媒体工作进程沿用同一套启动与回收方式 |
@@ -87,7 +87,7 @@
 | `RD-D16` | **构建档归属** | 首期只进 Coda Bot 构建档（`product-bot`）：控制面经 `coda-runtime` 新增 `remoteDesktop` feature 门控，媒体 crate `coda-remote-desktop` 作为 `coda-desktop` 的可选依赖，只由 `product-bot` 启用；独立 App（`product-work` / `product-harness` / `product-science`）不含远控，也不链接媒体 crate。 |
 | `RD-D17` | **设置分层**（2026-12-09） | 常用开关和必要权限直接显示，自建服务器可粘贴连接串，STUN、选路和固定端口按需展开。直连与中转都失败时引导配置自建服务器。当前分组见 §4.5。 |
 | `RD-D18` | **自建中转落地**（2026-12-09） | 用户在一台公网服务器上部署一次标准 TURN，给账号下所有设备当中转；服务器不装 Coda、不登录账号。被控端各粘贴一次连接串（共享密钥只进本机钥匙串，不经中继同步），查看端零配置。先做 **RD2a 查看端中转**（宿主机只签发短期凭据、公布 STUN 反射候选，不实现 TURN 客户端）；**RD2b 宿主机中转**（媒体工作进程内置 TURN 客户端）在 RD2a 实测出现宿主机侧打不通的场景时再做。2026-12-10 起：TURN 短期凭据改为宿主机确认后、直连失败时按需下发（§4.4.3）；配置了自建服务器的被控端不使用官方中转节点（`RD-D19`）。见 §4.4。 |
-| `RD-D19` | **官方有限中转节点**（2026-12-10） | 对标「同账号登录即可跨网」：维护者部署少量标准 TURN 节点（coturn，只转发 DTLS-SRTP 密文），在未配置自建服务器时兜底。节点地址与共享密钥只在 `apps/relay` Worker 的 secret 中，不进开源客户端与本仓库；被控端以桌面账号令牌经 `POST /__relay/turn` 按会话借用短期凭据，只在直连失败需要中转时借用，未走官方中转或会话结束即归还；账号内并发与时长由 `RelayAccount` DO 计数。资源保护以节点侧硬限速为准，客户端码率封顶只为体验。配置了自建服务器时不使用官方节点。见 §4.6。 |
+| `RD-D19` | **官方有限中转节点**（2026-12-10） | 对标「同账号登录即可跨网」：维护者部署少量标准 TURN 节点（coturn，只转发 DTLS-SRTP 密文），在未配置自建服务器时兜底。节点地址与共享密钥只在 `services/relay` Worker 的 secret 中，不进开源客户端与本仓库；被控端以桌面账号令牌经 `POST /__relay/turn` 按会话借用短期凭据，只在直连失败需要中转时借用，未走官方中转或会话结束即归还；账号内并发与时长由 `RelayAccount` DO 计数。资源保护以节点侧硬限速为准，客户端码率封顶只为体验。配置了自建服务器时不使用官方节点。见 §4.6。 |
 
 ---
 
@@ -100,7 +100,7 @@ flowchart LR
   subgraph viewer["查看端：桌面 / 浏览器"]
     V["远控查看器（Vue）<br/>RTCPeerConnection + video"]
   end
-  subgraph cf["官方接力 apps/relay"]
+  subgraph cf["官方接力 services/relay"]
     R["RelayAccount DO<br/>请求转发 + 官方中转凭据签发"]
   end
   subgraph host["宿主机 Coda Bot"]
@@ -141,7 +141,7 @@ flowchart LR
 | 常驻 | `apps/desktop/shell/src/window.rs`（托盘、无窗启动、开机自启）、`relayAgent.rs`（唤醒与网络变化重连） | 宿主机随时在线 |
 | 查看端 | `apps/desktop/ui/src/components/remoteDesktop/`：查看器、统计浮层、宿主机确认窗与提示条已落地；工具栏、快捷键面板随 RD1c / RD4 补 | 桌面端以独立窗口打开，便于全屏与捕获系统键；Web 与移动端整页打开 |
 | 设置 | 设置「设备互联」（`settings/panels/deviceLink.vue`）的「远程控制」分区，内容多时拆成独立面板 | 总开关、确认策略、信任设备、选路策略、自建服务器、画质与键位方案、会话审计 |
-| 中继 | `apps/relay` | 转发协议不改；RD2c 新增官方中转凭据签发 `POST /__relay/turn`（§4.6） |
+| 中继 | `services/relay` | 转发协议不改；RD2c 新增官方中转凭据签发 `POST /__relay/turn`（§4.6） |
 | 构建档 | `apps/desktop/shell/Cargo.toml` 的 `product-bot` | 仅桌面 Bot 链接 `coda-remote-desktop` 并启用 `coda-runtime/remoteDesktop`。原生 iOS 使用独立宿主。 |
 
 ---
@@ -340,13 +340,13 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 | 角色 | 做什么 | 持有什么 |
 | --- | --- | --- |
 | 官方中转节点 | 运行未修改的上游 coturn（`use-auth-secret`），只转发 DTLS-SRTP 密文 | 各自的共享密钥（节点配置） |
-| 官方中继 `apps/relay` | 核验桌面账号令牌，按账号计数后签发短期凭据；不转发媒体 | 节点清单与共享密钥（Worker secret） |
+| 官方中继 `services/relay` | 核验桌面账号令牌，按账号计数后签发短期凭据；不转发媒体 | 节点清单与共享密钥（Worker secret） |
 | 被控端 | 查看端申请中转、且本机未配置自建服务器时，向官方中继借用凭据并转交查看端；未走官方中转或会话结束时归还 | 只有本次借用的短期凭据 |
 | 查看端 | 与自建方案相同，零配置 | 只拿到本次会话的短期凭据 |
 
-- **公开仓库边界**：节点地址、共享密钥、节点部署与监控配置一律不进本仓库（`AGENTS.md`「公开仓库内容边界」）。节点清单与密钥用 `wrangler secret put` 写入 Worker，**不写进 `apps/relay/wrangler.jsonc` 的 `vars`**（该文件公开）；节点的 coturn 配置与部署规程放维护者私有运维仓库。本仓库只保留给用户自建用的模板（§4.4.6），官方节点在其基础上按 §4.6.3 加限额参数。
-- **不放线上 Web**：凭据签发不放 `apps/relay/browser`，线上 Web 可随时单独下线；中继本就只依赖 SSO。
-- **生产部署**：`apps/relay` 与官方节点都是生产服务，RD2c 代码合入不等于上线，部署须维护者单独授权；旧版本客户端不调用新接口，不受影响。
+- **公开仓库边界**：节点地址、共享密钥、节点部署与监控配置一律不进本仓库（`AGENTS.md`「公开仓库内容边界」）。节点清单与密钥用 `wrangler secret put` 写入 Worker，**不写进 `services/relay/wrangler.jsonc` 的 `vars`**（该文件公开）；节点的 coturn 配置与部署规程放维护者私有运维仓库。本仓库只保留给用户自建用的模板（§4.4.6），官方节点在其基础上按 §4.6.3 加限额参数。
+- **不放线上 Web**：凭据签发不放 `services/relayBrowser`，线上 Web 可随时单独下线；中继本就只依赖 SSO。
+- **生产部署**：`services/relay` 与官方节点都是生产服务，RD2c 代码合入不等于上线，部署须维护者单独授权；旧版本客户端不调用新接口，不受影响。
 
 #### 4.6.2 凭据借用与归还
 
@@ -696,7 +696,7 @@ Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放
 | **RD1d：macOS 被控端**（已接入，待实机验收） | • ScreenCaptureKit + VideoToolbox + `CGEvent`；<br>• 屏幕录制与辅助功能授权引导与状态检测 | • 达到 RD1b、RD1c 同等验收；<br>• 正式签名版升级后授权保持；<br>• 记录 macOS 15 授权复核的实测周期 |
 | **RD2a：跨网（查看端中转）**（代码已实现，待跨网实机验收） | • 方案 A：媒体工作进程 STUN 反射候选与打洞直连（默认内置可关闭的公共 STUN，设置页写明暴露公网 IP 并可一键关闭）；<br>• 方案 B：连接串解析、钥匙串与凭据句柄、会话级短期凭据与确认后按需申请（`POST …/sessions/{id}/relay`，§4.4.3）、查看端直连超时回退中转的 ICE restart、本机连通性测试（§4.4.5）、部署模板与一键脚本（§4.4.6）；<br>• 媒体路径按候选类型判定（`MediaPath` 补 `OfficialRelay`）与中转流量统计；<br>• 设置三层与失败引导（`RD-D17`）；<br>• 选路策略与 ICE restart；<br>• 带宽估计与抗丢包；<br>• 触屏浏览器查看端 | • 家宽 ↔ 4G 经直连或自建中转可用；<br>• 被控端在对称 NAT 后、查看端在封 UDP 的网络（走 TCP）时，经自建中转可用；<br>• 按 §4.4.6 在腾讯云部署时，从拿到服务器到连接成功只需「运行脚本 + 粘贴连接串」两步；<br>• 连通性测试能区分密钥错误、端口不通、缺 `external-ip`；<br>• Wi-Fi ↔ 蜂窝切换 ≤ 3 s 恢复；<br>• 5% 丢包不花屏；<br>• 中继、设置文件与日志里没有共享密钥；<br>• `status` 与待确认阶段的响应不含任何 TURN 凭据，直连成功的会话不申请中转；<br>• 服务器按模板拒绝向内网与 `169.254.0.0/16` 中转 |
 | **RD2b：宿主机中转（按需）** | • 媒体工作进程内置 TURN 客户端（UDP / TCP / TLS），relay 候选交给 `str0m`；<br>• 「仅中转」改为双向 | • 被控端所在网络封出站 UDP 时可经 TCP / TLS 中转连通；<br>• 仅中转时 answer 中不含被控端真实地址；<br>• 开工条件：RD2a 实测存在被控端侧打不通的场景 |
-| **RD2c：官方有限中转节点** | • `apps/relay` 新增 `POST /__relay/turn`（借用 / 续借 / 归还），`RelayAccount` 按账号计数与累计时长，节点清单与密钥走 Worker secret；<br>• 被控端借用与归还、续借换发凭据、官方中转码率封顶；<br>• 查看端「节点繁忙 / 额度用完」提示；<br>• 高级区「使用官方中转节点」开关；<br>• 官方节点部署与监控（私有运维仓库，不进本仓库） | • 未配置自建服务器时，家宽 ↔ 4G、对称 NAT 等直连失败的场景经官方节点可用；<br>• 直连成功的会话不占官方名额；<br>• 同账号第二路官方中转被拒且提示明确；<br>• 节点侧限速生效，改过的客户端也无法超出；<br>• 本仓库、客户端、设置文件与日志里没有官方节点密钥；<br>• 配置了自建服务器的被控端从不借用官方凭据；<br>• 开工条件：RD2a 已合入，节点数量与时长上限已拍板（§11 B10） |
+| **RD2c：官方有限中转节点** | • `services/relay` 新增 `POST /__relay/turn`（借用 / 续借 / 归还），`RelayAccount` 按账号计数与累计时长，节点清单与密钥走 Worker secret；<br>• 被控端借用与归还、续借换发凭据、官方中转码率封顶；<br>• 查看端「节点繁忙 / 额度用完」提示；<br>• 高级区「使用官方中转节点」开关；<br>• 官方节点部署与监控（私有运维仓库，不进本仓库） | • 未配置自建服务器时，家宽 ↔ 4G、对称 NAT 等直连失败的场景经官方节点可用；<br>• 直连成功的会话不占官方名额；<br>• 同账号第二路官方中转被拒且提示明确；<br>• 节点侧限速生效，改过的客户端也无法超出；<br>• 本仓库、客户端、设置文件与日志里没有官方节点密钥；<br>• 配置了自建服务器的被控端从不借用官方凭据；<br>• 开工条件：RD2a 已合入，节点数量与时长上限已拍板（§11 B10） |
 | **RD3：视频流深度优化** | • GPU 零拷贝管线；<br>• 静止补清晰；<br>• 按视口编码与局部放大流；<br>• 帧率自适应；<br>• 帧内刷新与长期参考帧；<br>• 编码能力探测与缓存；<br>• HEVC / AV1 协商、软件 VP9 兜底；<br>• 单窗口采集 | • 局域网端到端 P50 ≤ 40 ms（拍屏计时法）；<br>• 办公文字在停止变化后 300 ms 内清晰；<br>• 手机放大后仍 1:1 清晰；<br>• 无硬编的机器也能用；<br>• 硬编 1080p60 时宿主 CPU ≤ 单核 15% |
 | **RD4：快捷键与周边功能** | • 键盘：修饰键映射方案与自定义映射；系统组合键捕获；快捷键面板与宏；文本模式；<br>• 移动端：触控板模式、手势与额外按键行；<br>• 周边：剪贴板、文件传输、多显示器切换、音频、画质预设 | • 跨系统常用快捷键（复制粘贴、切换窗口、截图）一致可用；<br>• 手机可完成精确点选与文字输入；<br>• 文件传输不明显拖慢画面 |
 | **RD5：平台扩展与 Agent** | • Linux X11、Wayland 被控端已接入，待实机验收；<br>• Windows 可选服务模式（UAC、锁屏、登录界面、UIPI）；<br>• Coda Bot `desktop` 内置工具（`RD-D14`） | 开工前另行评审 |
@@ -828,7 +828,7 @@ flowchart LR
 6. **Linux 查看端**：直接回退系统浏览器，不内嵌 WebKitGTK（§5.7、§8）。
 7. **工具化说明**：人类远控不适用「工具化与 MCP」，条文已写入 `AGENTS.md`；RD5 开工前在该节单独登记例外（§7.4）。
 8. **自建服务器形态**（2026-12-09）：只支持标准 TURN，一台用户公网服务器给账号下所有被控端共用，被控端粘贴连接串、查看端零配置；先做 RD2a，RD2b 按需；设置按三层组织（`RD-D17`、`RD-D18`、§4.4、§4.5）。2026-12-10 补充：官方有限中转节点同样是标准 TURN，见 A9。
-9. **官方有限中转节点**（2026-12-10）：跨网目标改为「同账号开箱即用」：未配置自建服务器时由维护者部署的少量标准 TURN 节点兜底；凭据由 `apps/relay` 按账号签发（不放线上 Web）；资源保护以节点侧硬限为准，每账号同时 1 路，直连成功不占名额；配置自建服务器后不用官方节点；先修订设计，再按 RD2a → RD2c 与 RD1c 分段合入（`RD-D19`、§4.6、§10）。
+9. **官方有限中转节点**（2026-12-10）：跨网目标改为「同账号开箱即用」：未配置自建服务器时由维护者部署的少量标准 TURN 节点兜底；凭据由 `services/relay` 按账号签发（不放线上 Web）；资源保护以节点侧硬限为准，每账号同时 1 路，直连成功不占名额；配置自建服务器后不用官方节点；先修订设计，再按 RD2a → RD2c 与 RD1c 分段合入（`RD-D19`、§4.6、§10）。
 
 **B. 对应阶段开工前确定**
 
@@ -853,7 +853,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | P1 | TURN 凭据在确认前即下发 | `crates/codaRuntime/src/remoteDesktop/manager.rs` 的状态查询与待确认会话响应都经 `buildIceServers` 返回 `iceServers`，查看端建连直接使用 `status.iceServers`；按原 §3.2，只持有账号令牌、未经主人确认的请求就能拿到 TURN 凭据，令牌泄露时自建服务器或官方节点即成开放中转 | **修正**：状态与待确认阶段只给 STUN；确认后，查看端直连失败或「仅中转」时经新会话路由按需申请 | §3.2、§4.4.3、§4.4.4、§7.2 |
 | P1 | 官方名额与分配计数会误伤直连 | 浏览器在收集候选阶段就向 TURN 申请中转端口，直连会话也会占用；coturn `total-quota` 计的是分配数 | **修正**：只在直连失败后申请中转；官方名额按借用计数，未走官方中转立即归还；节点以带宽为主要限额，满载信号取节点的拒绝错误码 | §4.3、§4.6.2、§4.6.3 |
-| P1 | 官方节点地址与密钥的存放 | `apps/relay/wrangler.jsonc` 的 `vars` 在公开仓库 | **明确**：只用 Worker secret，节点配置进私有运维仓库 | §4.6.1 |
+| P1 | 官方节点地址与密钥的存放 | `services/relay/wrangler.jsonc` 的 `vars` 在公开仓库 | **明确**：只用 Worker secret，节点配置进私有运维仓库 | §4.6.1 |
 | P2 | 中转路径判定 | `crates/codaRemoteDesktop/src/webrtc.rs` 的 `mediaPath()` 只按 IP 区分 `lan` / `direct` | 改按远端候选类型与本会话凭据来源判定，`MediaPath` 补 `OfficialRelay` | §4.4.4 |
 | P2 | 输入通道顺序与扩展键 | `input` 与 `pointer` 是两条独立通道，彼此不保证先后 | 鼠标按键与滚轮事件自带绝对坐标；扩展键带 `KEYEVENTF_EXTENDEDKEY` | §6.1、§10.1 |
 | — | 前提核实 | `str0m` 0.26（ICE 由 `is` 0.12 实现）提供 `Candidate::server_reflexive` / `relayed`、导出 STUN 报文类型与 `ice_restart`；`desktopAccount.rs` 已有 `relayJson` 调用 `/__relay/client`；工作进程已设 Per-Monitor DPI v2 | 宿主机反射候选、RD2b 与官方凭据借用都不用换库或新建鉴权链路 | §4.4.4、§4.6.2、§10.1 |

@@ -23,14 +23,14 @@
 | 编号 | 议题 | 决定 | 落实章节 |
 | --- | --- | --- | --- |
 | `N-D1` | 双形态入口与侧边栏关系 | 左侧一级入口全页 `/news` + 宿主级全局悬浮抽屉（`Cmd/Ctrl+Shift+N` 与边缘轻触发柄）。抽屉挂于桌面宿主顶层，不挤占 Harness 的文件/Diff/远程右栏与 Science 的文稿右栏；宽屏可选并排停靠，收起保活阅读位置，支持一键「展开全页」 | §3.1 |
-| `N-D2` | 混合数据架构 | 仓库新增轻量 Cloudflare Worker（`apps/news` + D1 + Cron）负责定时抓取公开源、去重聚类与 AI 预加工；客户端新增原生 Rust crate（`crates/codaNews` + `<data>/news/news.db` SQLite）负责本地离线镜像、自定义 RSS/Atom、已读收藏、正文清洗与按需深度伴读 | §2、§4 |
-| `N-D3` | 云端鉴权与成本控制 | `apps/news` 公开只读 + CDN 边缘缓存；AI 预加工仅在云端 Cron 批处理中执行，全网只算一次并设每日上限熔断；未登录与离线模型用户开箱秒看，个人自选源、已读收藏与按需锐评全部留在本机 | §4.2 |
+| `N-D2` | 混合数据架构 | 仓库新增轻量 Cloudflare Worker（`services/news` + D1 + Cron）负责定时抓取公开源、去重聚类与 AI 预加工；客户端新增原生 Rust crate（`crates/codaNews` + `<data>/news/news.db` SQLite）负责本地离线镜像、自定义 RSS/Atom、已读收藏、正文清洗与按需深度伴读 | §2、§4 |
+| `N-D3` | 云端鉴权与成本控制 | `services/news` 公开只读 + CDN 边缘缓存；AI 预加工仅在云端 Cron 批处理中执行，全网只算一次并设每日上限熔断；未登录与离线模型用户开箱秒看，个人自选源、已读收藏与按需锐评全部留在本机 | §4.2 |
 | `N-D4` | 内容定位与默认/自选双轨 | 首期聚焦科技与 AI 新闻，开箱启用「Coda 官方每日默认新闻流」（覆盖国际开源开发、AI 模型与实验室、中文科技社区、海外社区热议、云端精选 X 热点与今日好玩开源玩具/科技梗）；支持用户自由开关官方频道及添加本地 RSS/Atom/JSON Feed 与 OPML 导入导出 | §4.1 |
 | `N-D5` | X（Twitter）合规红线 | 严禁爬虫破解反爬、绕过验证码或提取 Cookie。X 圈 AI 热点**仅走云端合规渠道统一入库**并下发至官方默认流，客户端本地不做直连 X 账号 | §4.1、§4.2 |
 | `N-D6` | 「间隙的乐趣」四大核心体验 | ① 30 秒高密度快讯卡 + 三口吻按需 AI 锐评（一句话吃瓜 / 极客毒舌 / 技术深挖）；② 反无限下滑的「今日 AI 早晚报」刊物感（定量 8–12 条、进度与收尾卡 + 好玩开源玩具/科技梗栏目）；③ Harness 间隙守望脉搏条 + 双向联动；④ 干净正文阅读器（原文 / 双语对照 / 划词问 Coda / 稍后看收藏与沉淀记忆） | §3.1、§3.2 |
 | `N-D7` | 算力与缓存纪律 | 列表中文标题、一句话导语与早晚报编排由云端预生成（客户端零消耗）；点击触发的多口吻 AI 锐评与双语全文译文走客户端当前模型（`ModelAuthority`），按 `(itemId, kind, tone)` 持久化至本地 SQLite 缓存避免重复计费 | §4.3、§5.2 |
 | `N-D8` | 不可信外部内容安全与防 SSRF | 所有新闻标题、摘要、RSS 与网页正文统一视作不可信外部输入（`untrusted`）。「发给 Coda 聊聊」与「发给 Harness 调研/试玩」**只跳转并预填输入框草稿（附不可信引用边界），绝不静默自动发送或执行**；本地 RSS 与正文抽取复用 `coda_core::origin::resolvePublicAddresses` 锁定公网 IP、仅限 `https://`、禁凭据 URL、手工限跳并封顶体积 | §3.2、§4.3 |
-| `N-D9` | 标准产品模块与零互导边界 | 前端独立包 `packages/news`（`@coda/news`，`newsHostVersion = 3`），原生后端 `crates/codaNews`（`coda-news`，`news` feature），边缘聚合 `apps/news`，共享契约 `@coda/contracts/news`。前端模块包不导入 `apps/*` 或其他模块包，一切跨模块联动经 `NewsHost` 与 `/api/news/*` 完成 | §2、§5 |
+| `N-D9` | 标准产品模块与零互导边界 | 前端独立包 `packages/news`（`@coda/news`，`newsHostVersion = 3`），原生后端 `crates/codaNews`（`coda-news`，`news` feature），边缘聚合 `services/news`，共享契约 `@coda/contracts/news`。前端模块包不导入 `apps/*` 或其他模块包，一切跨模块联动经 `NewsHost` 与 `/api/news/*` 完成 | §2、§5 |
 | `N-D10` | N1 交付范围 | N1 聚焦 Coda Bot 桌面内置模块（源码随桌面开发/内置模式加载），不进入浏览器接力选机页、手机端与独立桌面 App | §6 |
 | `N-D11` | N2 完整模块生态 | 补齐 Ed25519 按需下载签名包链路（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页完整 `Missing / Installed / Enabled` 三态管理、`@coda/bot` 的 `"news"` 折叠工具组（对外 MCP 同构且标注 `untrusted`）及 `routine` 每日早晚报推送 | §6 |
 | `N-D12` | N3 后续演进 | N2 稳定后评估跨设备加密同步、扩展泛科技/播客源包及独立桌面 App 必要性 | §6 |
@@ -41,7 +41,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph cloud["云端聚合层 apps/news（Cloudflare Worker + D1 + Cron）"]
+  subgraph cloud["云端聚合层 services/news（Cloudflare Worker + D1 + Cron）"]
     cron["Cron 抓取器（30m）<br/>公开科技/AI 源 + 合规 X 精选库"]
     llm["快模型预加工<br/>去重聚类 · 中文标题 · 一句话导语 · 早晚报"]
     cdn["公开只读 API + Edge Cache<br/>/v1/edition/latest · /v1/feed · /v1/channels"]
@@ -116,7 +116,7 @@ flowchart TB
 
 ### 4.1 开箱官方精选频道
 
-信源只收有官方公开订阅地址或公开 API 的来源，不绕反爬、风控或登录墙；云端只保存标题、≤360 字摘要与原文链接，卡片与阅读器显示来源名与「在浏览器中打开原文」。具体清单以 `apps/news/src/sources.ts` 的 `initialSources` 为准：
+信源只收有官方公开订阅地址或公开 API 的来源，不绕反爬、风控或登录墙；云端只保存标题、≤360 字摘要与原文链接，卡片与阅读器显示来源名与「在浏览器中打开原文」。具体清单以 `services/news/src/sources.ts` 的 `initialSources` 为准：
 
 - `ai_frontier`（AI 模型与前沿）：每日 AI 简报（橘鸦 AI 早报、TLDR AI；标题只有日期的日报按「来源 月-日｜第一条要闻」展示）、OpenAI / Google DeepMind / Hugging Face 博客、Simon Willison、Hugging Face Daily Papers 公开 API；
 - `dev_oss`（开源与开发）：Hacker News 公开 API、GitHub 高星开源趋势、Product Hunt 公开 Feed、Lobsters JSON；
@@ -125,7 +125,7 @@ flowchart TB
 - `x_radar`（X 圈 AI 热点）：严格遵守 `N-D5`，仅由云端合规渠道写入 D1 `curated_x_items` 下发；
 - `fun_toys`（今日玩具与梗）：云端编排器从 Show HN、GitHub 趣味小项目与社区热帖精选 2–3 条低门槛好玩项目或轻松科技梗。
 
-### 4.2 云端轻量聚合服务 `apps/news`
+### 4.2 云端轻量聚合服务 `services/news`
 
 - Cloudflare Worker + APAC D1（`coda-news-apac`，开启全局 Read Replication，公开只读接口统一经 `withSession("first-unconstrained")` 命中就近读副本）+ Cloudflare Workflows（`NewsIngestWorkflow`）+ Cache API + Rate Limits + Cron Triggers，零 `@coda/*` 依赖，已绑定自定义域名 `news.codabot.app`，显式启用 Observability（Logs + Traces）与 `limits.cpu_ms: 30000`。
 - Cron + Workflows：每 30 分钟触发 `coda-news-ingest` 持久化工作流，按步骤指数退避重试完成并发抓取到期源（每轮最多 24 源、4 路并发、预算 120 子请求，支持 `ETag` / `If-Modified-Since` 与失败退避）、规范化 URL 去重与标题聚类、对 Top N（默认单批 20 条）新增条目调低成本快模型生成 `{ zhTitle, oneLiner, tags, funScore }`（含每日硬上限熔断与失败配额退回）；每日 02:15 UTC（北京时间 10:15）与 10:15 UTC（北京时间 18:15）冻结早晚报快照。
@@ -182,7 +182,7 @@ flowchart TB
 | --- | --- | --- |
 | **N0** | 立项定稿：本文档与文档索引同步（`docs/docMap.md`、`docs/readme.md`、`docs/productFamily.md`） | 决策 `N-D1`～`N-D12` 固化并独立提交 |
 | **N1a** | 契约（`@coda/contracts/news`、`productModules`、`settingsSave`、`frontendApi.json`）+ `crates/codaNews` + `/api/news/*` 原生路由与 `agentPulse` | 已合入（`v0.2.1`） |
-| **N1b** | 云端轻量聚合服务 `apps/news`（CF Worker + APAC D1 Read Replication + Workflows + Cron + 首批公开源 + 合规 X 入库 + AI 预加工与早晚报编排） | 已合入（`v0.2.1`）并已部署上线 `news.codabot.app`，部署与运维见 [`apps/news/readme.md`](../apps/news/readme.md) |
+| **N1b** | 云端轻量聚合服务 `services/news`（CF Worker + APAC D1 Read Replication + Workflows + Cron + 首批公开源 + 合规 X 入库 + AI 预加工与早晚报编排） | 已合入（`v0.2.1`）并已部署上线 `news.codabot.app`，部署与运维见 [`services/news/readme.md`](../services/news/readme.md) |
 | **N1c** | `@coda/news` 前端双形态（`/news` 三栏刊物台 + 全局抽屉 + 早晚报/快讯/双语阅读器/三口吻锐评/信源管理）与桌面宿主接线 | 已合入（`v0.2.1`），接力选机页不打包 `@coda/news` |
 | **N1d** | Harness 间隙联动（脉搏条、`askCoda`、`sendToHarness`、`remember`）、安全边界核验与文档同步 | 已合入（`v0.2.1`），本地 Worker 与桌面开发态 `/api/news/*` 端到端已联调；双平台 GUI 点测待做 |
 | **N2** | Ed25519 按需下载签名包（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页三态下载删除、`@coda/bot` `"news"` 折叠工具组与 `routine` 每日早晚报 | 模块可按需下载/关闭/删除，Coda Bot 与对外 MCP 可安全调用 `"news"` 工具 |

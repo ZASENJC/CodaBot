@@ -5,7 +5,7 @@ import { relayDeviceSchema, type RelayDevice } from "@coda/contracts/browserRela
 import type { RelayIdentity } from "./identity";
 import type { RelayDatabase } from "./database";
 
-// 浏览器接力入口：跨端接力由独立的中继服务（apps/relay）承担，只依赖 SSO；线上 Web 只是浏览器的可选入口。
+// 浏览器接力入口：跨端接力由独立的中继服务（services/relay）承担，只依赖 SSO；线上 Web 只是浏览器的可选入口。
 // 设备列表与开关用当前工作台登录会话的访问令牌直接调用中继服务；进入时签发 60 秒内有效、只能用一次的进入票据，
 // 中继立即经 renew 换成 5 分钟的浏览器票据，之后写请求每次、读请求过期后回到这里续签（实时核验工作台会话）。
 // 票据以 AES-256-GCM 密封，密钥 CODA_RELAY_TICKET_SECRET 与中继服务的 RELAY_TICKET_SECRET 相同。

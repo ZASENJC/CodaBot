@@ -8,8 +8,8 @@
 
 - 在线身份认证服务只经 HTTP / OIDC 接入，三种接入方：
   - 客户端（`crates/codaCore::desktopAccount`）是公开原生 OIDC 客户端（授权码 + PKCE `S256`），服务地址为 `CODA_DESKTOP_ACCOUNT_ORIGIN`。
-  - `apps/relay/browser` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
-  - `apps/relay` 直接通过远端 JWKS 公钥与内省接口核验工作台访问令牌。
+  - `services/relayBrowser` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
+  - `services/relay` 直接通过远端 JWKS 公钥与内省接口核验工作台访问令牌。
 - 只识别 `coda`、`siteA`、`siteB` 三个租户，用户唯一约束为 `tenant + subject`。**严禁合并账号**或跨租户使用会话、令牌与资源。
 - 客户端只能传 `tenant_hint` 预选登录页，不能提交站点地址、issuer、用户 ID 或角色。
 - 当前开放的合作站点登录渠道一律以 SSO 公开 `GET /api/meta` 的 `sites` 为准，不在客户端写死（MVP 阶段仅开放 `coda` 与 `siteA`）。

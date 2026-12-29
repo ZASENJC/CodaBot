@@ -46,7 +46,7 @@
 
 ### 协作空间工具包
 
-- `"workspace"` 工具组的唯一目录在 `crates/codaWork/src/toolCatalog.rs`，经三个出口同构暴露，并附 `coda://workspace/ops-kb-skill` 资源：Coda 回合、本机 `/mcp`（含 `coda_wst_` 作用域授权与 ACP 注入）、远端 `apps/workspace` 的 `/mcp`。
+- `"workspace"` 工具组的唯一目录在 `crates/codaWork/src/toolCatalog.rs`，经三个出口同构暴露，并附 `coda://workspace/ops-kb-skill` 资源：Coda 回合、本机 `/mcp`（含 `coda_wst_` 作用域授权与 ACP 注入）、远端 `services/workspace` 的 `/mcp`。
 - 任何协作空间功能、`/api/workspace/*` 路由或字段变更，必须在同一改动内同步[工具包设计第 8 节](../workWorkspaceToolkitDesign.md#8-全仓登记清单与防漂移wt-d10)列出的全部登记点，提交前跑 `bun run --cwd packages/contracts validate:inventory`。
 - 只给真人的操作登记为 `HumanOnly` 并写明理由，绝不做成工具。
 - 公网暴露、破坏性操作与本机文件上传一律由执行器强制主人授权卡，外部来源的卡只在 Coda 桌面弹。

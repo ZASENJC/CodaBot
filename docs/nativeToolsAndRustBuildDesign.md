@@ -13,7 +13,7 @@
 | R-D2 | 内置工具前端 `.vue` 卡片与面板归宿 | **`apps/desktop/ui` 按需懒加载**：统一放 `apps/desktop/ui/src/components/builtinTools/`，经动态 `import()` 拆为异步分块；画布共享类型与 Schema 在 `@coda/contracts/canvas` | §3，已完成 |
 | R-D3 | 第三方自定义插件沙箱边界 | **保留自定义 v2 插件沙箱**：`codaPluginHost`（QuickJS）、`codaHost`（C1 门禁）、`plugins::compiler`（`oxc` 子进程编译器）及 `/api/tools/{renderers,client}` 专供用户导入或经原生 `pluginBuilder` 生成的自定义工具插件；原生内置工具保留启停、卸载、配置持久化与钥匙串凭据，老用户升级零配置丢失 | §2.2、§3.2 |
 | R-D4 | Rust 编译期（`build.rs`）去 Bun | **`cargo build` 零外部 JS 运行时依赖**：纯 Rust `crates/codaBundler`（`oxc`）在进程内转译打包内嵌脚本，纯静态资料改为 Rust/TS 共读的静态 `.json` | §4.1，已完成 |
-| R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/shell/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `apps/relay/browser` 与本地更新服务 `apps/desktop/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
+| R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/shell/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `services/relayBrowser` 与本地更新服务 `apps/desktop/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
 
 ---
 
@@ -76,7 +76,7 @@ flowchart LR
 
 ### 4.1 `build.rs` 现状（已完成）
 
-`crates/codaRuntime/build.rs`、`crates/codaWork` 的构建脚本与 `packages/bot/buildPolicy.rs` 不再调用 `bun`：纯 Rust 构建期库 `crates/codaBundler`（`coda-bundler`，`oxc` 去类型转译与受限多文件 ESM 打包）在进程内生成 `botPolicy.js`、`manifest.js`、`nodeMenu.js` 与 `coda-work` 内嵌的 `apps/workspace` Worker 包；模型、Work 提示词、角色卡、`appOperations`、画布与媒体 Schema 改读静态 `.json`。源文件与静态 JSON 的完整对应表以白皮书 §2.6 为准。未安装 Bun 与 Node 的纯 Rust 环境可直接 `cargo check --workspace --locked`。
+`crates/codaRuntime/build.rs`、`crates/codaWork` 的构建脚本与 `packages/bot/buildPolicy.rs` 不再调用 `bun`：纯 Rust 构建期库 `crates/codaBundler`（`coda-bundler`，`oxc` 去类型转译与受限多文件 ESM 打包）在进程内生成 `botPolicy.js`、`manifest.js`、`nodeMenu.js` 与 `coda-work` 内嵌的 `services/workspace` Worker 包；模型、Work 提示词、角色卡、`appOperations`、画布与媒体 Schema 改读静态 `.json`。源文件与静态 JSON 的完整对应表以白皮书 §2.6 为准。未安装 Bun 与 Node 的纯 Rust 环境可直接 `cargo check --workspace --locked`。
 
 ### 4.2 规划：纯 Rust 构建与发版编排器 `crates/codaTask`（`cargo xtask`，R4）
 
@@ -110,7 +110,7 @@ xtask = "run --package coda-task --"
 2. **自部署发布链路与 Linux 构建容器**：
    - GitHub Actions 只保留 `.github/workflows/pr.yml` 来源校验；自部署发布由 `selfBuild.ts`、`publishRelease.ts` 与 `releaseNotes.ts`（Bun）执行，R4 后改为对应的 `cargo xtask` 子命令。
    - [`apps/desktop/shell/scripts/linuxContainer.dockerfile`](../apps/desktop/shell/scripts/linuxContainer.dockerfile) 改为标准 Debian/Ubuntu + Node LTS + Rust 基础环境，内联 `bun -e`（证书切分、平台架构核对、归档解包检查）统一收归 `cargo xtask` 子命令。
-3. **与云端服务的边界**：云端与本地辅助服务端（`apps/relay/browser`、`apps/desktop/updateServer`）按 [`AGENTS.md`](../AGENTS.md) 继续由 Bun 独立运行，不与客户端构建链耦合；R5 完成后，没有安装 `bun` 的机器可完整执行客户端编译、前端构建、桌面打包、签名与发布。
+3. **与云端服务的边界**：云端与本地辅助服务端（`services/relayBrowser`、`apps/desktop/updateServer`）按 [`AGENTS.md`](../AGENTS.md) 继续由 Bun 独立运行，不与客户端构建链耦合；R5 完成后，没有安装 `bun` 的机器可完整执行客户端编译、前端构建、桌面打包、签名与发布。
 
 ---
 

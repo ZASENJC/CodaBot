@@ -37,7 +37,7 @@ fn main() {
         manifestDir.join("build.rs").display()
     );
 
-    let workerRoot = manifestDir.join("../../apps/workspace");
+    let workerRoot = manifestDir.join("../../services/workspace");
     let workerEntry = workerRoot.join("src/worker.ts");
     println!("cargo:rerun-if-changed={}", workerRoot.display());
     println!("cargo:rerun-if-changed={}", workerEntry.display());
@@ -46,7 +46,7 @@ fn main() {
     if workerEntry.is_file() {
         watchDir(&workerRoot.join("src"));
         let bundled = coda_bundler::bundleWorkerEsm(&workerRoot, "src/worker.ts")
-            .unwrap_or_else(|e| panic!("打包 apps/workspace/src/worker.ts 失败：{e}"));
+            .unwrap_or_else(|e| panic!("打包 services/workspace/src/worker.ts 失败：{e}"));
         fs::write(&outFile, bundled).expect("写入 workspaceWorker.mjs 失败");
     } else {
         fs::write(&outFile, fallbackWorkerMjs).expect("写入兜底 workspaceWorker.mjs 失败");

@@ -21,7 +21,7 @@ Coda 是一个产品系列，以 **Coda Bot** 为主体，连接系列内的所�
 
 表中的平台指模块安装与执行位置。[原生 iOS](./iosNativeDesign.md) 有独立的 UIKit 操作页，可连接电脑使用 Work 协作空间、Harness、Science 和 News。
 
-接力中继、浏览器接力服务、官网、统计、反馈与资讯聚合等服务端（`apps/relay`、`apps/site`、`apps/telemetry`、`apps/feedback`、`apps/news`）服务整个系列，不属于任何一个产品。`AGENTS.md` 按部署单元划分，本文按客户端产品划分，两者互不替代。
+接力中继、浏览器接力服务、官网、统计、反馈与资讯聚合等服务端（`services/relay`、`services/relayBrowser`、`apps/site`、`services/telemetry`、`services/feedback`、`services/news`）服务整个系列，不属于任何一个产品。`AGENTS.md` 按部署单元划分，本文按客户端产品划分，两者互不替代。
 
 ## 2. 总体结构
 
@@ -104,7 +104,7 @@ flowchart TB
 2. 产品后端拆成可单独链接的 Rust crate（目录命名按 `AGENTS.md`，如 `crates/codaWork`、`crates/codaHarness`、`crates/codaScience`），这是独立 App 只链接本产品后端的前提。
 3. 例外仅限两类：宿主无关的纯策略 TS（`packages/bot` 的提示词与 `reviewToolCall()`，构建期经 `oxc` 内嵌）与**用户自定义/第三方 v2 工具插件**（`.tool.js`）在 `codaPluginHost` 的 QuickJS 中运行；界面仍是 Vue。
 4. 客户端与独立 App 运行时不打包 Bun，客户端编译、构建与打包发布工具链同步按 R1–R5 去 Bun 化。
-5. 云端服务端与边缘 Worker（`apps/relay`、`apps/site`、`apps/workspace` 等）暂不纳入本条（D15），继续使用 Bun/TS。
+5. 云端服务端与边缘 Worker（`services/relay`、`apps/site`、`services/workspace` 等）暂不纳入本条（D15），继续使用 Bun/TS。
 
 ## 4. 各产品的现状与目标
 
@@ -146,9 +146,9 @@ flowchart TB
 
 ### 4.3 Coda for Work
 
-- **现状**：`@coda/workbench`（`workbenchHostVersion = 10`）已做到后端常驻、前端按需下载签名包、可开关、可删除，包内只留 Work 本身（`/work` 首页、`/workbench` 画布与文件面板、`/workspace` 协作空间）；工程素材由按工程的「库」管理，画布工作台内只保留 Coda Bot 浮窗一个 Agent 入口。仅桌面，线上 Web 不提供 Work（D10，见 7.7）。因 Coda Web 暂时停止开发，托管测试 Worker `coda-workspace`（`work.codabot.app`）已于 2026-12-11 停止并删除（底层 D1/R2 数据保留），`apps/workspace` 继续作为用户自建与桌面端一键部署模板保留。
+- **现状**：`@coda/workbench`（`workbenchHostVersion = 10`）已做到后端常驻、前端按需下载签名包、可开关、可删除，包内只留 Work 本身（`/work` 首页、`/workbench` 画布与文件面板、`/workspace` 协作空间）；工程素材由按工程的「库」管理，画布工作台内只保留 Coda Bot 浮窗一个 Agent 入口。仅桌面，线上 Web 不提供 Work（D10，见 7.7）。因 Coda Web 暂时停止开发，托管测试 Worker `coda-workspace`（`work.codabot.app`）已于 2026-12-11 停止并删除（底层 D1/R2 数据保留），`services/workspace` 继续作为用户自建与桌面端一键部署模板保留。
 - **目标**：
-  - 单人跨设备画布与团队协作空间双轨演进：现有本地画布工程（`.coda.json`）继续沿用单端独占租约与跨端接力（[`crossDeviceHandoff.md`](./crossDeviceHandoff.md)）；**团队协作空间（Workspace）**已落地 W1 宿主与前端底座（详见 [`workWorkspaceDesign.md`](./workWorkspaceDesign.md) 与 [`workspaceMcpGuide.md`](./workspaceMcpGuide.md)），包含 `/work`（首页）、`/workbench`（画布）、`/workspace`（协作空间）路由正名、离线 SQLite + 自建 `apps/workspace` Cloudflare Worker（D1 + 可选 R2）双形态、版本锁异步协同、强制审稿箱 + Secret Scanner、双通道同构 MCP（`coda_ws_agent_` 令牌与 `coda://workspace/ops-kb-skill`）以及 Coda Bot `workspaceDeployer` 安全部署引导（57 条业务 + 6 条工具包管理 `/api/workspace/*` 原生路由与 `"workspace"` 35 工具组；工具包开放给 codacli、ACP 内核与本机 / 远端 MCP，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）。
+  - 单人跨设备画布与团队协作空间双轨演进：现有本地画布工程（`.coda.json`）继续沿用单端独占租约与跨端接力（[`crossDeviceHandoff.md`](./crossDeviceHandoff.md)）；**团队协作空间（Workspace）**已落地 W1 宿主与前端底座（详见 [`workWorkspaceDesign.md`](./workWorkspaceDesign.md) 与 [`workspaceMcpGuide.md`](./workspaceMcpGuide.md)），包含 `/work`（首页）、`/workbench`（画布）、`/workspace`（协作空间）路由正名、离线 SQLite + 自建 `services/workspace` Cloudflare Worker（D1 + 可选 R2）双形态、版本锁异步协同、强制审稿箱 + Secret Scanner、双通道同构 MCP（`coda_ws_agent_` 令牌与 `coda://workspace/ops-kb-skill`）以及 Coda Bot `workspaceDeployer` 安全部署引导（57 条业务 + 6 条工具包管理 `/api/workspace/*` 原生路由与 `"workspace"` 35 工具组；工具包开放给 codacli、ACP 内核与本机 / 远端 MCP，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）。
   - 独立 App：Coda for Work 共用构建档与 `coda-work` 底座已在 M6 就绪，产品本身待后续单独立项开发（7.6）。
 
 ### 4.4 Coda Harness
@@ -181,7 +181,7 @@ flowchart TB
 
 - **现状**：已随 `v0.2.1` 合入 `dev` 并落地 N1（N1a–N1d）桌面内置模块 MVP（详见 [`newsDesign.md`](./newsDesign.md)）：
   - 共享契约 `@coda/contracts/news`（`productModules.news`、`newsHostVersion = 3` 与 17 条 `/api/news/*` 前端登记路由）；
-  - 云端聚合 `apps/news`（Cloudflare Worker `coda-news` 已上线 `news.codabot.app`，APAC D1 `coda-news-apac` + Read Replication + Workflows `NewsIngestWorkflow` + Cron，零 `@coda/*` 依赖，含每日快模型熔断与确定性离线回退，合规精选 X 仅经 `/admin/x/ingest` 入库）；
+  - 云端聚合 `services/news`（Cloudflare Worker `coda-news` 已上线 `news.codabot.app`，APAC D1 `coda-news-apac` + Read Replication + Workflows `NewsIngestWorkflow` + Cron，零 `@coda/*` 依赖，含每日快模型熔断与确定性离线回退，合规精选 X 仅经 `/admin/x/ingest` 入库）；
   - 本机原生引擎 `crates/codaNews`（`<data>/news/news.db` SQLite WAL、离线镜像、本地 RSS/Atom/JSON Feed 与 OPML、`NewsOutbound` 防 SSRF、正文清洗与 `ModelAuthority` 三口吻伴读流缓存）及 `crates/codaRuntime/src/routes/news/`（含 `guard::strictLocalWith` 与 4 源只读 `agentPulse`）；
   - 独立前端模块包 `packages/news`（`@coda/news`，`/news` 单栏全屏刊物台 + 全局伴随抽屉 `Cmd/Ctrl+Shift+N`、早晚报进度与收尾卡、`agentPulseBar` 一键跳回 Coda / Harness / 远程终端、`askCoda` / `sendToHarness` 只预填不发送草稿与 `MemoryStore` 沉淀）与 `apps/desktop/ui` 桌面内置宿主接线（接力选机页独立构建）。
 - **目标**：
@@ -193,14 +193,14 @@ flowchart TB
 | --- | --- | --- |
 | Coda Bot 宿主 | `apps/ios`、`apps/desktop/{shell,ui,updateServer}`、`crates/{codaCore,codaHost,codaPluginHost,codaContracts,codaRuntime,codaBundler}`、`crates/codaRemoteDesktop`（宿主机桌面远控，仅 `product-bot` 档链接）、`crates/codaDeviceScreen`（设备屏幕，仅桌面 `product-bot` 档链接） | 产品后端也在宿主中常驻（含 `builtinTools::{files,workspace}` 与 `/api/workspace/*` 等）；独立 App 共用同一外壳源码与这些 crate（3.2） |
 | Coda Bot 本体与扩展 | `packages/{bot,toolScaffold,teams,teamScaffold,skills,host}` | 人设与权限审查、自定义工具插件、团队、技能、插件宿主契约（内置工具后端在 `crates/codaRuntime/src/builtinTools/`） |
-| Coda for Work | `packages/workbench`（前端包）、`crates/codaWork`（后端引擎）、`apps/workspace`（自建 CF Worker 模板）、`packages/{nodes,nodeScaffold,nodeShared,ext,extScaffold}` | 宿主中的常驻部分：工作区文件接口、内置 Agent 接口 `/api/agent/*`（以前的 Harness 会话也经它查看）、`crates/codaRuntime` 的工作台、协作空间（`routes/workspaceCollab/`、`builtinTools/workspace.rs`）与通用模块包路由（`routes/workbench.rs`）、前端 `lib/workbench.ts` 与 `lib/workbenchState.ts` |
+| Coda for Work | `packages/workbench`（前端包）、`crates/codaWork`（后端引擎）、`services/workspace`（自建 CF Worker 模板）、`packages/{nodes,nodeScaffold,nodeShared,ext,extScaffold}` | 宿主中的常驻部分：工作区文件接口、内置 Agent 接口 `/api/agent/*`（以前的 Harness 会话也经它查看）、`crates/codaRuntime` 的工作台、协作空间（`routes/workspaceCollab/`、`builtinTools/workspace.rs`）与通用模块包路由（`routes/workbench.rs`）、前端 `lib/workbench.ts` 与 `lib/workbenchState.ts` |
 | Coda Harness | `packages/harness`（前端包，含 `src/remote/` 远程侧边栏、`src/acp/` 本机内核会话与 `src/cc/` 远程 Claude Code、Codex 与 Antigravity 会话视图）、`crates/codaHarness`（后端：`harnessSpec` 与 `remote/` 远程 VPS 中枢） | 宿主中的常驻部分：`crates/codaRuntime/src/routes/harnessRemote/`（`/api/harness/remote/*`）与 `routes/harnessRelay/`（手机接力），均仅 `harness` feature；`routes/harnessGit.rs`（`/api/harness/git/*`）、`routes/workbench.rs`（通用模块包分发）、前端 `lib/harness.ts` 与 `lib/harnessState.ts` |
 | 外部内核接入（Harness 与 Science 共用） | `crates/codaLocalKernel`（`acp/` 接 `agy`、`dsh` 与 Harness 专用的 `grok`、`codex/` 接本机 Codex、`kernels/` 安装与更新、`assets/dsh/` 内嵌「Coda 模型路由」插件）、前端 `apps/desktop/ui/src/components/kernels/` 与 `lib/{kernelPrefs,kernelAcp,localKernels}.ts` | 宿主中的常驻部分（`localKernel` feature，由 `harness` 与 `science` 带入）：`crates/codaRuntime/src/routes/harnessAcp/`（`/api/harness/acp/*` 严格本机路由，含 `dsh` 与 Codex 共用的[内核操作](../crates/codaLocalKernel/src/action.rs)）、`routes/harnessKernels/`、`kernelToolkit/`（随会话授权的工具包）、`kernelTurn/`（执行一轮对话，Bot 单聊共用）与 `modelBridge/` |
 | Coda for Science | `packages/science`（前端包）、`crates/codaScience`（后端，D14） | 宿主侧常驻接入：`crates/codaRuntime/src/routes/science/`（含单聊 `chat/`）、`lib/science.ts`、`lib/scienceState.ts`、`openScience.ts`、`crates/codaRuntime/src/routes/workbench.rs`（通用模块包分发）与 `@coda/bot` `"science"` 工具组 |
-| Coda News | `packages/news`（前端包）、`crates/codaNews`（本机引擎）、`apps/news`（CF Worker 公开只读聚合） | 宿主侧常驻接入：`lib/news*.ts`、`components/news/newsDrawerHost.vue`、`components/bot/newsMark.vue`、`crates/codaRuntime/src/routes/news/`（17 条 `/api/news/*` 与只读 `agentPulse`）、`packages/contracts/src/news.ts` |
+| Coda News | `packages/news`（前端包）、`crates/codaNews`（本机引擎）、`services/news`（CF Worker 公开只读聚合） | 宿主侧常驻接入：`lib/news*.ts`、`components/news/newsDrawerHost.vue`、`components/bot/newsMark.vue`、`crates/codaRuntime/src/routes/news/`（17 条 `/api/news/*` 与只读 `agentPulse`）、`packages/contracts/src/news.ts` |
 | codacli 内核 | [Waitforw1nd/codacli](https://github.com/Waitforw1nd/codacli) | 本仓库的接入面：`packages/agentKernel`、`@coda/contracts` 的 `kernelEvent` 与 `sessionFile`、`crates/codaKernel`（codacli `Engine` 嵌入适配层）、`crates/codaRuntime/src/history/legacy.rs`（旧 pi 格式转换） |
 | 系列共用基础 | [通用控件](../packages/ui/readme.md)、[对话展示](../packages/botUi/readme.md)、`packages/{contracts,docEditors,serverKit,file,providers,media,music,musicServer,asr,ffmpeg,modelIcons,i18n,identity,tokens}` | 契约、通用文档编辑器共享包（仅桌面）、文件、模型与媒体协议、通用身份与 OIDC、多语言与设计 Token |
-| 系列共用服务端 | `apps/{relay,site,telemetry,feedback,news}` | 不属于任何单一产品（`apps/news` 为公开只读科技/AI 聚合服务） |
+| 系列共用服务端 | `services/{relay,relayBrowser,telemetry,feedback,news}`、`apps/site` | 不属于任何单一产品（`services/news` 为公开只读科技/AI 聚合服务） |
 
 新增代码先按上表判断归属。跨产品共用的放进“系列共用基础”或宿主，不放进某个模块包。内核能力在 codacli 仓库实现，本仓库只写适配，不在两处各写一份。新增后端按 3.3 优先写在 Rust。
 
@@ -309,7 +309,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### 7.9 W0：Coda for Work 协作空间（Workspace）立项摘要
 
-唯一以 [`workWorkspaceDesign.md`](./workWorkspaceDesign.md) 为准。要点（`W-D1`～`W-D11`）：TODO 便签、运维知识库（强制审稿 + MCP 导入）、在线文档（版本锁异步协同）与外部调研表四项能力；离线本地（SQLite FTS5）与用户自建 Cloudflare Worker（`apps/workspace`，D1 + 可选 R2）双形态，不建官方团队云；路由为 `/work`、`/workbench`、`/workspace`；Cloudflare 一键部署经 Coda Bot 对话引导，CF API Token 只经 `cfDeployCard.vue` 直交本机 Rust 内存、不进模型上下文；工具经本机 `ToolCatalog` 与自建 Worker `/mcp` 同构双通道暴露，禁止直发正式知识库。
+唯一以 [`workWorkspaceDesign.md`](./workWorkspaceDesign.md) 为准。要点（`W-D1`～`W-D11`）：TODO 便签、运维知识库（强制审稿 + MCP 导入）、在线文档（版本锁异步协同）与外部调研表四项能力；离线本地（SQLite FTS5）与用户自建 Cloudflare Worker（`services/workspace`，D1 + 可选 R2）双形态，不建官方团队云；路由为 `/work`、`/workbench`、`/workspace`；Cloudflare 一键部署经 Coda Bot 对话引导，CF API Token 只经 `cfDeployCard.vue` 直交本机 Rust 内存、不进模型上下文；工具经本机 `ToolCatalog` 与自建 Worker `/mcp` 同构双通道暴露，禁止直发正式知识库。
 
 ### 7.10 R0：内置工具全量原生 Rust 化与客户端构建链去 Bun 立项摘要
 
@@ -325,7 +325,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### 7.13 N0：Coda News 立项摘要
 
-唯一以 [`newsDesign.md`](./newsDesign.md) 为准。要点（`N-D1`～`N-D12`）：AI 编程间隙的科技/AI 资讯伴侣，`/news` 单栏全屏刊物台 + 全局伴随抽屉（`Cmd/Ctrl+Shift+N`）双形态；云端 `apps/news`（零 `@coda/*` 依赖的公开只读 Worker + D1 + Cron，X 热点只经云端合规渠道入库）+ 本机 `crates/codaNews`（SQLite 离线镜像、RSS/OPML、`NewsOutbound` SSRF 防护、正文清洗与三口吻伴读）；资讯内容一律视为不可信输入，`askCoda` / `sendToHarness` 只预填草稿不发送；N1 只做 Coda Bot 桌面内置模块，N2 补签名包、`"news"` 工具组与早晚报推送，N3 再评估跨设备与独立 App。
+唯一以 [`newsDesign.md`](./newsDesign.md) 为准。要点（`N-D1`～`N-D12`）：AI 编程间隙的科技/AI 资讯伴侣，`/news` 单栏全屏刊物台 + 全局伴随抽屉（`Cmd/Ctrl+Shift+N`）双形态；云端 `services/news`（零 `@coda/*` 依赖的公开只读 Worker + D1 + Cron，X 热点只经云端合规渠道入库）+ 本机 `crates/codaNews`（SQLite 离线镜像、RSS/OPML、`NewsOutbound` SSRF 防护、正文清洗与三口吻伴读）；资讯内容一律视为不可信输入，`askCoda` / `sendToHarness` 只预填草稿不发送；N1 只做 Coda Bot 桌面内置模块，N2 补签名包、`"news"` 工具组与早晚报推送，N3 再评估跨设备与独立 App。
 
 ### 7.14 DS0：Coda Harness 本机 DeepSeek Harness 内核接入立项摘要
 
@@ -360,7 +360,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | D12 | Coda CLI 的去向 | 并入 Harness，作为 Harness 的 CLI 形态（2026-12-26 起停止发布，`XK-Q7`）；内核名保留 codacli；`cli` 不再是产品 ID | 第 1 节、4.2、第 6 节、7.5 |
 | D13 | 实现语言 | 客户端的后端与内核尽量用原生 Rust | 3.3 |
 | D14 | Coda for Science 的代码位置 | 放本仓库，共用 Rust 核心、统一版本与发布链路 | 4.5、第 5 节 |
-| D15 | 服务端是否纳入 Rust 优先 | 暂不纳入，先不处理；`apps/relay` 等服务端继续用 Bun/TS | 3.3 |
+| D15 | 服务端是否纳入 Rust 优先 | 暂不纳入，先不处理；`services/relay` 等服务端继续用 Bun/TS | 3.3 |
 
 2026-12-26 起 Harness 与 Science 移除内置内核，取舍见[外部内核设计第 9 节](./externalKernelDesign.md#9-已确认的取舍)。
 

@@ -12,7 +12,7 @@
 | News | `packages/news`（`@coda/news`） | `/news` 与全局伴随抽屉 | `news.ts` 的 `loadNews()` | `NewsHost` |
 
 - 宿主 `apps/desktop/ui` 只保留 Coda 与多方共用组件，只经上表的公开入口加载模块，不导入内部文件。Coda 不依赖模块包内部实现，只经页面控制接口调用。
-- 模块包互不导入，也不导入 `apps/*`，联动经宿主转接。共享能力只经加载前注入的宿主接口取用（安装版由全局桥 `moduleBundleInstalled.ts` 挂载），契约变化两边同改。
+- 模块包互不导入，也不导入 `apps/*` 或 `services/*`，联动经宿主转接。共享能力只经加载前注入的宿主接口取用（安装版由全局桥 `moduleBundleInstalled.ts` 挂载），契约变化两边同改。
 - 各模块的后端能力（`/api/agent/*`、插件、工作区文件、`/api/workspace/*`、`/api/science/*`、`/api/news/*` 等）常驻客户端 Rust 宿主（`crates/codaRuntime`），不随前端包下载或删除。
 - 一级入口依次为 Coda、Work、Harness、Science、News，模块已安装且启用才出现。
 
@@ -21,7 +21,7 @@
 - 桌面 Coda Bot 正式构建不打包 Work、Harness、Science 三个按需模块包（`CODA_WEB_WORKBENCH`、`CODA_WEB_HARNESS`、`CODA_WEB_SCIENCE` 均为 `installed`），按需从主更新源下载与 Coda 同版本的签名包。News 在 N1 作为桌面内置模块打包，N2 补齐签名包下载。
 - 模块包用与 Coda 同一把更新密钥签名，以 `kind`（`"workbench"`、`"harness"`、`"science"`）区分。不得为下载另建信任根或放宽验签。
 - 开发模式直接打包。独立桌面 App 按 `CODA_APP_PRODUCT` 内嵌对应模块前端并停用其他模块。
-- 浏览器接力入口（`apps/relay/browser/ui`）独立构建，**绝不打包也不提供四个模块包**。接力进入电脑后的模块由电脑提供。
+- 浏览器接力入口（`services/relayBrowser/ui`）独立构建，**绝不打包也不提供四个模块包**。接力进入电脑后的模块由电脑提供。
 
 ## 模块退出
 

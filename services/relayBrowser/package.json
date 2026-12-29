@@ -5,8 +5,8 @@
   "scripts": {
     "routes": "bun src/core.ts",
     "dev": "NODE_ENV=dev bun --watch src/index.ts",
-    "build": "bun build src/index.ts --target=bun --minify --outdir ../../../build/relayBrowser",
-    "start": "bun ../../../build/relayBrowser/index.js",
+    "build": "bun build src/index.ts --target=bun --minify --outdir ../../build/relayBrowser",
+    "start": "bun ../../build/relayBrowser/index.js",
     "dev:ui": "vite",
     "build:ui": "vite build",
     "typecheck": "tsc && vue-tsc --project ui/tsconfig.json"

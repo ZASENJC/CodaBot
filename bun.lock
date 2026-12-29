@@ -86,30 +86,6 @@
         "@types/express": "^5.0.6",
       },
     },
-    "apps/relay/browser": {
-      "name": "@coda/relay-browser",
-      "dependencies": {
-        "@coda/contracts": "workspace:*",
-        "@coda/file": "workspace:*",
-        "@coda/i18n": "workspace:*",
-        "@coda/identity": "workspace:*",
-        "@coda/server-kit": "workspace:*",
-        "@coda/tokens": "workspace:*",
-        "@coda/ui": "workspace:*",
-        "@tabler/icons-vue": "^3.46.0",
-        "express": "^5.2.1",
-        "vue": "^3.5.42",
-        "zod": "^4.6.6",
-      },
-      "devDependencies": {
-        "@types/express": "^5.0.6",
-        "@vitejs/plugin-vue": "^6.0.8",
-        "sass": "^1.104.0",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-    },
     "apps/site": {
       "name": "@coda/site",
       "dependencies": {
@@ -988,6 +964,42 @@
         "vue-router": "^5.3.1",
       },
     },
+    "services/feedback": {
+      "name": "@coda/feedback",
+    },
+    "services/news": {
+      "name": "@coda/news-worker",
+    },
+    "services/relayBrowser": {
+      "name": "@coda/relay-browser",
+      "dependencies": {
+        "@coda/contracts": "workspace:*",
+        "@coda/file": "workspace:*",
+        "@coda/i18n": "workspace:*",
+        "@coda/identity": "workspace:*",
+        "@coda/server-kit": "workspace:*",
+        "@coda/tokens": "workspace:*",
+        "@coda/ui": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
+        "express": "^5.2.1",
+        "vue": "^3.5.42",
+        "zod": "^4.6.6",
+      },
+      "devDependencies": {
+        "@types/express": "^5.0.6",
+        "@vitejs/plugin-vue": "^6.0.8",
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+    },
+    "services/telemetry": {
+      "name": "@coda/telemetry",
+    },
+    "services/workspace": {
+      "name": "@coda/workspace-worker",
+    },
   },
   "patchedDependencies": {
     "@vue-flow/core@1.48.2": "patches/vueFlowCore.patch",
@@ -1062,6 +1074,8 @@
 
     "@coda/ext-word": ["@coda/ext-word@workspace:packages/ext/word"],
 
+    "@coda/feedback": ["@coda/feedback@workspace:services/feedback"],
+
     "@coda/ffmpeg": ["@coda/ffmpeg@workspace:packages/ffmpeg"],
 
     "@coda/file": ["@coda/file@workspace:packages/file"],
@@ -1083,6 +1097,8 @@
     "@coda/music-server": ["@coda/music-server@workspace:packages/musicServer"],
 
     "@coda/news": ["@coda/news@workspace:packages/news"],
+
+    "@coda/news-worker": ["@coda/news-worker@workspace:services/news"],
 
     "@coda/node-audio": ["@coda/node-audio@workspace:packages/nodes/audioNode"],
 
@@ -1110,7 +1126,7 @@
 
     "@coda/providers": ["@coda/providers@workspace:packages/providers"],
 
-    "@coda/relay-browser": ["@coda/relay-browser@workspace:apps/relay/browser"],
+    "@coda/relay-browser": ["@coda/relay-browser@workspace:services/relayBrowser"],
 
     "@coda/science": ["@coda/science@workspace:packages/science"],
 
@@ -1122,6 +1138,8 @@
 
     "@coda/teams-scaffold": ["@coda/teams-scaffold@workspace:packages/teamScaffold"],
 
+    "@coda/telemetry": ["@coda/telemetry@workspace:services/telemetry"],
+
     "@coda/tokens": ["@coda/tokens@workspace:packages/tokens"],
 
     "@coda/tools-scaffold": ["@coda/tools-scaffold@workspace:packages/toolScaffold"],
@@ -1131,6 +1149,8 @@
     "@coda/updateServer": ["@coda/updateServer@workspace:apps/desktop/updateServer"],
 
     "@coda/workbench": ["@coda/workbench@workspace:packages/workbench"],
+
+    "@coda/workspace-worker": ["@coda/workspace-worker@workspace:services/workspace"],
 
     "@ctrl/tinycolor": ["@ctrl/tinycolor@4.2.0", "https://registry.npmmirror.com/@ctrl/tinycolor/-/tinycolor-4.2.0.tgz", {}, "sha512-kzyuwOAQnXJNLS9PSyrk0CWk35nWJW/zl/6KvnTBMFK65gm7U1/Z5BqjxeapjZCIhQcM/DsrEmcbRwDyXyXK4A=="],
 

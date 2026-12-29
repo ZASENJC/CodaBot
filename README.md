@@ -322,7 +322,7 @@ done
 | 要改什么 | 去哪里 |
 | --- | --- |
 | 桌面界面 | [`apps/desktop/ui`](./apps/desktop/ui/readme.md) |
-| 浏览器接力选机页 | [`apps/relay/browser/ui`](./apps/relay/browser/readme.md) |
+| 浏览器接力选机页 | [`services/relayBrowser/ui`](./services/relayBrowser/readme.md) |
 | 四个模块的界面 | [`workbench`](./packages/workbench/readme.md)（Work）· [`harness`](./packages/harness/readme.md) · [`science`](./packages/science/readme.md) · [`news`](./packages/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |
@@ -330,7 +330,7 @@ done
 | 权限审查和提示词 | [`packages/bot`](./packages/bot/readme.md) |
 | 其他 Rust 模块和依赖关系 | [`crates`](./crates/readme.md) |
 | 前后端接口类型、设计变量 | [`packages/contracts`](./packages/contracts/readme.md) · [`packages/tokens`](./packages/tokens/readme.md) |
-| 云端服务 | [`apps`](./apps/readme.md) |
+| 接力、协作空间、资讯、反馈和统计服务 | [`services`](./services/readme.md) |
 
 ### 提交之前
 

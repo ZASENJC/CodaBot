@@ -17,6 +17,6 @@
 
 ## 模块边界摘要
 
-- **只走公开导出**：跨包一律按 `package.json` 的 `exports` 导入包名，严禁穿透引用 `../<pkg>/src/*`，严禁从 `packages/*` 反向导入 `apps/*`。
+- **只走公开导出**：跨包一律按 `package.json` 的 `exports` 导入包名，严禁穿透引用 `../<pkg>/src/*`，严禁从 `packages/*` 反向导入 `apps/*` 或 `services/*`。
 - **唯一文件原语**：TS 侧读写磁盘统一经 `@coda/file`（及 `@coda/file/bun`），其他子包不得直接调用 `node:fs`、`Bun.file` 或 `Bun.write`。
 - **新增或改动插件**：必须阅读 [`docs/developerWhitepaper.md`](../docs/developerWhitepaper.md) 第 4–6 章，补齐 7 章节子包 `readme.md` 与双端宿主登记，并在修改后实时更新对应文档。

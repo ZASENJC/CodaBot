@@ -79,7 +79,7 @@ flowchart TB
 
 ## 从页面到执行设备
 
-桌面和模块共用[通用控件](../packages/ui/readme.md)与[对话展示](../packages/botUi/readme.md)。排查页面请求先看 [ui/src/main.ts](../apps/desktop/ui/src/main.ts) 与 [接力页面身份](../apps/desktop/ui/src/lib/relaySession.ts)、[选机页会话](../apps/relay/browser/ui/src/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
+桌面和模块共用[通用控件](../packages/ui/readme.md)与[对话展示](../packages/botUi/readme.md)。排查页面请求先看 [ui/src/main.ts](../apps/desktop/ui/src/main.ts) 与 [接力页面身份](../apps/desktop/ui/src/lib/relaySession.ts)、[选机页会话](../services/relayBrowser/ui/src/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
 
 | 入口 | 请求落点 | 接着查 |
 | --- | --- | --- |
@@ -88,8 +88,8 @@ flowchart TB
 | iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [移动传输](../crates/codaRuntime/src/mobile/transport.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
 | iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
 | Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |
-| 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../apps/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
-| 浏览器接力 | 登录服务提供接力页面和票据，中继转发给电脑 | [入口](../apps/relay/browser/readme.md)、[接力说明](./cloudRuntime.md) |
+| 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../services/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
+| 浏览器接力 | 登录服务提供接力页面和票据，中继转发给电脑 | [入口](../services/relayBrowser/readme.md)、[接力说明](./cloudRuntime.md) |
 
 桌面程序从 [main.rs](../apps/desktop/shell/src/main.rs) 进入。编译插件、文档处理、MCP stdio、远控媒体等工作模式可在这里分流。看到进程却找不到窗口时，先确认它运行的是哪种模式。
 
@@ -194,7 +194,7 @@ sequenceDiagram
 
 - 普通文本由 [documentSession.ts](../packages/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/ui/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
 - 原生文档经 [docs 路由](../crates/codaRuntime/src/routes/docs/mod.rs)或 [documents 工具](../crates/codaRuntime/src/builtinTools/documents.rs)进入[会话管理器](../crates/codaDocs/src/session/manager.rs)，写入前还要检查文件版本。
-- 协作空间由 [workspaceCollab](../crates/codaRuntime/src/routes/workspaceCollab/docs.rs) 处理文档读写，按空间来源区分本地数据库或[自建服务](../apps/workspace/readme.md)。
+- 协作空间由 [workspaceCollab](../crates/codaRuntime/src/routes/workspaceCollab/docs.rs) 处理文档读写，按空间来源区分本地数据库或[自建服务](../services/workspace/readme.md)。
 
 桌面外壳按[产品配置](./productFamily.md)装载前端模块。独立窗口、分屏和安装模块涉及[模块布局](./moduleSplitDesign.md)与[加载器](../apps/desktop/ui/src/lib/moduleBundleInstalled.ts)，再进入各产品自己的页面和服务。
 
@@ -205,7 +205,7 @@ sequenceDiagram
 | 原生 Office / PDF | [docEditors](../packages/docEditors/readme.md) · [codaDocs](../crates/codaDocs/readme.md) | 页面请求和模型工具可共享同一文档会话。排查写回时核对版本、预览引用和文件冲突 |
 | Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
 | Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |
-| News | [news](../packages/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../apps/news/readme.md)通过同步衔接 |
+| News | [news](../packages/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../services/news/readme.md)通过同步衔接 |
 | 远程桌面 | [会话管理](../crates/codaRuntime/src/remoteDesktop/readme.md) · [媒体进程](../crates/codaRemoteDesktop/readme.md) | 会话生命周期与屏幕采集、媒体传输分层排查，区别于桌面接力和远程终端 |
 | 设备屏幕 | [宿主侧](../crates/codaRuntime/src/deviceScreen.rs) · [工作进程](../crates/codaDeviceScreen/readme.md) | 配合 UU 远程建立虚拟屏、铺满窗口与翻译手势 |
 
@@ -213,4 +213,4 @@ sequenceDiagram
 
 - **扩展入口**按执行方式划分。原生工具由 Runtime 注册。自定义 v2 工具使用 [QuickJS 插件宿主](../crates/codaPluginHost/readme.md)和[宿主能力接口](../crates/codaHost/readme.md)。节点、文件扩展、团队、技能的目录与模板见[共享包](../packages/readme.md)。
 - **跨语言变更**可能影响 Rust 产物。TS 契约经[导出脚本](../packages/contracts/scripts/exportContracts.ts)生成 [Rust 类型](../crates/codaContracts/src/generated.rs)。[Runtime 构建脚本](../crates/codaRuntime/build.rs)还会嵌入模型数据、Bot 配置和部分前端逻辑。改动前按[开发者白皮书](./developerWhitepaper.md)第 2.6、3、6 节核对影响。
-- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端、云服务、官网、反馈和遥测。[Rust 目录](../crates/readme.md)列出原生职责。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。
+- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端与官网，从[服务目录](../services/readme.md)定位接力、协作空间、资讯、反馈和遥测。[Rust 目录](../crates/readme.md)列出原生职责。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。

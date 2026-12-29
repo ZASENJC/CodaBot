@@ -910,7 +910,7 @@
     "apps/desktop/ui/src/components/settings/panels/mcp/index.vue",
     "apps/desktop/ui/src/components/settings/panels/ocr.vue",
     "apps/desktop/ui/src/components/agent/conversation.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "网页地址": [
     "apps/desktop/ui/src/components/builtinTools/browser/browserPanel.vue",
@@ -1945,7 +1945,7 @@
     "apps/desktop/ui/src/components/settings/index.vue",
     "apps/desktop/ui/src/components/settings/panels/modules.vue",
     "apps/desktop/ui/src/components/bot/userMenu.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "关闭设置": [
     "apps/desktop/ui/src/components/settings/index.vue"
@@ -3533,7 +3533,7 @@
   ],
   "切换账号": [
     "apps/desktop/ui/src/components/settings/panels/account.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "退出当前客户端": [
     "apps/desktop/ui/src/components/settings/panels/account.vue"
@@ -3589,7 +3589,7 @@
   "登录": [
     "apps/desktop/ui/src/components/settings/panels/account.vue",
     "apps/desktop/ui/src/components/bot/userMenu.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "暂时不可用": [
     "apps/desktop/ui/src/components/settings/panels/account.vue"
@@ -5225,7 +5225,7 @@
   ],
   "字体大小": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "定位条随音乐律动": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue"
@@ -5236,23 +5236,23 @@
   "语言": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue",
     "apps/desktop/ui/src/components/languageSelect.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "恢复界面默认设置": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue"
   ],
   "浅色": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "深色": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "跟随系统": [
     "apps/desktop/ui/src/components/settings/panels/ui.vue",
     "apps/desktop/ui/src/components/languageSelect.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "请选择非空且不超过 20 MB 的插件文件": [
     "apps/desktop/ui/src/components/settings/installPluginFile.ts"
@@ -7575,7 +7575,7 @@
   ],
   "退出登录": [
     "apps/desktop/ui/src/components/bot/userMenu.vue",
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "账号登录": [
     "apps/desktop/ui/src/components/bot/userMenu.vue"
@@ -9109,104 +9109,104 @@
     "apps/desktop/ui/src/lib/projectManifest.ts"
   ],
   "入口设置": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "主题": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "连接我的电脑": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "账号正在其他标签页操作，完成后再试": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "正在读取账号…": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "登录与电脑相同的 Coda Bot 账号以使用接力。": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "下载桌面版": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "已登录同一账号的电脑": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "主工作区目录：{0}": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "关闭接力": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "开启接力": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "进入 {0}": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "进入": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "正在读取电脑列表…": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "暂无在线电脑，请在电脑上登录同一账号。": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "进入该电脑接力后可点击右上角「远程桌面」查看或控制。": [
-    "apps/relay/browser/ui/src/app.vue"
+    "services/relayBrowser/ui/src/app.vue"
   ],
   "当前浏览器禁止本地存储，无法安全切换账号": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "账号状态正在按服务端恢复": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "当前浏览器不支持安全的账号切换，请升级浏览器": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "当前浏览器不支持跨标签页会话同步，请升级浏览器": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "账号正在其他标签页操作，请稍后再试": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "接力接口地址无效": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "账号已切换": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "接力未获授权，请切换账号或重新登录": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "页面登录身份已变化，请重新登录": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "登录已失效，请重新登录": [
-    "apps/relay/browser/ui/src/webSession.ts",
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/ui/src/webSession.ts",
+    "services/relayBrowser/src/identity.ts"
   ],
   "接力请求失败": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "当前浏览器无法安全保存设置，请升级浏览器": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "账号已切换，请刷新后再试": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "当前浏览器禁止会话存储，无法发起安全登录": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "当前浏览器禁止会话存储，无法完成登录确认": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "登录请求已过期或不属于当前标签页，请重新登录": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "登录确认失败": [
-    "apps/relay/browser/ui/src/webSession.ts"
+    "services/relayBrowser/ui/src/webSession.ts"
   ],
   "隐藏密码": [
     "packages/ui/src/textInput.vue"
@@ -9554,134 +9554,134 @@
     "packages/serverKit/src/middleware.ts"
   ],
   "工作台必须配置长度至少 16 位且无首尾空白的 CODA_WORKBENCH_CLIENT_SECRET": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录身份签发方无效，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录租户信息缺失，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录防伪随机数无效": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录确认凭据无效": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录正在确认": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录确认已过期，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录确认记录无效": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录请求与当前页面不匹配，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "工作台登录会话保存失败": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录已过期，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录权限已更新，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录已退出": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录身份不一致，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录凭据无效，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录已失效": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录会话已失效，请重新登录": [
-    "apps/relay/browser/src/identity.ts"
+    "services/relayBrowser/src/identity.ts"
   ],
   "登录身份无效": [
-    "apps/relay/browser/src/settings.ts"
+    "services/relayBrowser/src/settings.ts"
   ],
   "设置内容过大，请清理后再保存": [
-    "apps/relay/browser/src/settings.ts"
+    "services/relayBrowser/src/settings.ts"
   ],
   "浏览器接力请求失败": [
-    "apps/relay/browser/src/app.ts"
+    "services/relayBrowser/src/app.ts"
   ],
   "服务暂时不可用，请稍后再试": [
-    "apps/relay/browser/src/app.ts",
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/app.ts",
+    "services/relayBrowser/src/relay.ts"
   ],
   "接力票据密钥未配置": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "读取接力服务地址失败": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "接力服务请求未完成": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "接力服务返回的数据无效": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "接力凭据无效，请回到线上 Web 重新进入": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "进入链接已失效，请回到线上 Web 重新进入": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "接力已过期，请回到线上 Web 重新进入": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "登录账号已变化，请回到线上 Web 重新进入": [
-    "apps/relay/browser/src/relay.ts"
+    "services/relayBrowser/src/relay.ts"
   ],
   "页面来源无效": [
-    "apps/relay/browser/src/runtime.ts"
+    "services/relayBrowser/src/runtime.ts"
   ],
   "页面登录身份已变化，请刷新后再操作": [
-    "apps/relay/browser/src/runtime.ts",
-    "apps/relay/browser/src/routes/cloud/auth/logout.ts"
+    "services/relayBrowser/src/runtime.ts",
+    "services/relayBrowser/src/routes/cloud/auth/logout.ts"
   ],
   "请先登录": [
-    "apps/relay/browser/src/runtime.ts"
+    "services/relayBrowser/src/runtime.ts"
   ],
   "CODA_CLOUD_SECRET 必须为固定的 32 字节十六进制密钥": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "浏览器接力数据目录不能是符号链接": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "浏览器接力运行锁必须是普通文件": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "同一浏览器接力数据目录只允许一个服务进程": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "浏览器接力数据库必须是普通文件": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "浏览器接力数据库版本不兼容，未修改数据": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "私有记录解密失败，请检查服务端密钥": [
-    "apps/relay/browser/src/database.ts"
+    "services/relayBrowser/src/database.ts"
   ],
   "CODA_SERVER_PORT 必须是 1–65535 之间的整数": [
-    "apps/relay/browser/src/index.ts"
+    "services/relayBrowser/src/index.ts"
   ],
   "浏览器接力服务启动失败": [
-    "apps/relay/browser/src/index.ts"
+    "services/relayBrowser/src/index.ts"
   ],
   "设置已保存": [
-    "apps/relay/browser/src/routes/settings/save.ts"
+    "services/relayBrowser/src/routes/settings/save.ts"
   ],
   "这台电脑当前没有开启接力，请在“接力”里打开后再试": [
-    "apps/relay/browser/src/routes/relay/open.ts"
+    "services/relayBrowser/src/routes/relay/open.ts"
   ]
 }

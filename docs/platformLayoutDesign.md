@@ -6,9 +6,9 @@
 
 Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享一个原生 iOS 工程。本规划以独立 Web 产品移除后的工程为基线，Web 和 Android 保留目录与设计约定。官网、浏览器接力与客户端分别有自己的交付目标。
 
-一次浏览器接力涉及两个页面来源。登录、入口设置和选机由接力服务提供。进入电脑后，中继从所选电脑转发页面及请求，工程与工具由电脑管理。此时浏览器显示的是随桌面交付的界面。修选机列表看[接力选机页](../apps/relay/browser/ui/src/app.vue)，修进入电脑后的窗口行为看[平台判断](../apps/desktop/ui/src/lib/platform.ts)和[中继分发](../apps/relay/src/index.ts)。
+一次浏览器接力涉及两个页面来源。登录、入口设置和选机由接力服务提供。进入电脑后，中继从所选电脑转发页面及请求，工程与工具由电脑管理。此时浏览器显示的是随桌面交付的界面。修选机列表看[接力选机页](../services/relayBrowser/ui/src/app.vue)，修进入电脑后的窗口行为看[平台判断](../apps/desktop/ui/src/lib/platform.ts)和[中继分发](../services/relay/src/index.ts)。
 
-[桌面入口](../apps/desktop/ui/src/main.ts)和[选机入口](../apps/relay/browser/ui/src/main.ts)各有独立构建配置。桌面窗口按连接场景装配接力身份，选机页管理登录、设置与设备状态。构建命令及兼容入口见[开发指南](./development.md)。
+[桌面入口](../apps/desktop/ui/src/main.ts)和[选机入口](../services/relayBrowser/ui/src/main.ts)各有独立构建配置。桌面窗口按连接场景装配接力身份，选机页管理登录、设置与设备状态。构建命令及兼容入口见[开发指南](./development.md)。
 
 ## 2. 目标目录
 
@@ -21,7 +21,7 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 | `apps/ios` | UIKit 界面、系统生命周期、Swift 与 Rust 进程内桥接、签名和导出 |
 | `apps/web`、`apps/android` | 未来独立浏览器端和原生 Android 端的预留位置 |
 | `apps/site` | 官网、下载页面和随站点一起发布的 Worker |
-| `services/relayBrowser`、`services/relay` | 当前分别在 `apps/relay/browser` 和 `apps/relay`。前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
+| [登录服务](../services/relayBrowser/readme.md)、[接力中继](../services/relay/readme.md) | 前者随登录和票据服务交付选机页，后者负责设备连接和转发。原生客户端直接连接中继 |
 | `services/{news,workspace,feedback,telemetry}` | 独立 Worker，协作空间保留用户自建和本机打包用途 |
 | `modules/{workbench,harness,science,news}` | 四个桌面产品前端包，沿用各自包名、公开入口、版本和装配方式 |
 | `packages/` | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
@@ -84,7 +84,7 @@ apps/desktop/ui/src/
 ## 5. 分期与验收
 
 1. **平台占位与入口核对。** 登记维护平台和两处预留目录，核对独立 Web 产品、浏览器接力、官网、桌面 WebView 四类引用。迁移前记录性能基线。
-2. **接力与桌面入口。** 选机页由 `apps/relay/browser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
+2. **接力与桌面入口。** 选机页由 `services/relayBrowser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
 3. **共享组件与移动适配。** 桌面、接力页与节点已接入通用包。桌面通过原宿主接口向各模块提供控件与对话组件。移动端沿 iOS 现有接口接入共用分块传输。模拟器已核对启动与前后台切换，真机接力、输入法、读屏与长会话性能待验。
 4. **独立服务与产品模块。** 按单个服务或产品包迁移，同步工作区、[包目录查询](./featureMap.ts)、路由生成、构建根目录、监听路径和资源定位。协作空间核对 [Rust 构建脚本](../crates/codaWork/build.rs)实际嵌入的 Worker。桌面核对开发加载、按需安装、News 内置与独立 App 裁剪。
 5. **插件与工具。** 按插件类型和构建调用方整理，分别验证插件发现、打包、资源定位和更新服务。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。
