@@ -10,8 +10,11 @@ target/
 playwright-report/
 test-results/
 /compat/macIntel/generated/
+# 旧检出的本地更新数据与构建产物。
+/apps/desktop/updateServer/data/
 /apps/desktop/updateServer/public/
 /apps/desktop/updateServer/releases/
+/apps/desktop/updateServer/build/
 /.hutch/
 /.cottontail-tmp/
 /.build/
@@ -24,7 +27,11 @@ Thumbs.db
 .env
 .env.*
 !.env.example
-/apps/desktop/updateServer/build/
+# 服务迁出后，旧检出里仍可能留有本地 Worker 配置和数据。
+.dev.vars
+.dev.vars.*
+/apps/*/.wrangler/
+/apps/relay/worker-configuration.d.ts
 /apps/desktop/shell/gen/schemas/
 .vscode
 *.p12

@@ -23,7 +23,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 | `app/application.swift`、`app/controls.swift` | 五入口导航、设备选择、iPad 分栏、系统菜单定位、编辑器和通用列表 |
 | [触控反馈](./app/touchFeedback.swift) | 前台窗口的 UIKit 触感、菜单及确认操作 |
 | [会话侧栏](./app/sessionSidebar.swift) · [会话卡片](./app/sessionCards.swift) | 模块一级页右划展开、卡片与底部操作、多选删除，复用 [Bot](./app/bot.swift) 列表和宽屏分栏 |
-| `app/transport.swift`、`bridge.h`、`src/lib.rs` | 进程内调用、受限分块通道、取消、宿主生命周期与[容器变更后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复) |
+| `app/transport.swift`、`bridge.h`、`src/lib.rs` | Swift 桥接、[移动分块传输与取消](../../crates/codaRuntime/src/mobile/transport.rs)、宿主生命周期与[容器变更后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复) |
 | `app/clientApi.swift`、`app/pixelFrames.json` | 跨端契约和设计资源的生成结果，不直接修改 |
 | `app/moduleDock.swift`、`app/composerLight.swift`、`app/pixelStatus.swift` | 系统标签栏底栏、模块菜单和拖放编辑、输入与录音动效、像素状态 |
 | `app/botPortraits.swift` | 按当前执行端和角色目录读取自定义头像，供列表、开场和群聊消息复用 |
@@ -32,7 +32,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 | `app/attachments.swift`、`app/attachmentStrip.swift`、`app/voiceClip.swift` | 系统照片与文件选择、草稿附件预览与移除、长按空输入区转写和电脑单聊的[原声录制](../../docs/iosNativeDesign.md#录制原声) |
 | `app/work.swift`、`app/harness.swift`、`app/terminal.swift`、`app/science.swift`、`app/news.swift` | 电脑接力界面，程序与项目在电脑执行 |
 | [Harness 本机会话](./app/harness.swift) | 可选择电脑上的 [Grok Build](../../docs/harnessAcpDesign.md#grok-build)，新建时选择原生或 Coda 模型，切换模型、思考强度和计划模式，接收授权与提问 |
-| [外部内核提问页](./app/elicitForm.swift) | 表单提问的解析、校验与提交，规则同[桌面提问卡](../../packages/harness/src/acp/acpElicitForm.ts) |
+| [外部内核提问页](./app/elicitForm.swift) | 表单提问的解析、校验与提交，规则同[桌面提问卡](../../modules/harness/src/acp/acpElicitForm.ts) |
 | `app/harnessTui.swift`、`app/harnessInput.swift` | Harness 远程 TUI 会话页，与对话页共用的附件、命令、计划与任务输入栏。远程 Claude Code 和 Antigravity 工作中也可切换[已识别的权限模式](../../docs/harnessRelayDirectDesign.md#界面) |
 | [本机内核操作](./app/harnessKernel.swift) | `dsh` 与 Codex 共用的操作、目标、计划、子代理与后台任务，显示哪些由电脑随会话给出。运行中从[对话页](./app/harness.swift)的标题或盾牌按钮切换[会话权限](../../docs/harnessRelayDirectDesign.md#界面) |
 | `buildRust.sh`、`src/bin/iosRelease.rs` | Xcode 构建阶段、iOS 本地构建与签名导出 |

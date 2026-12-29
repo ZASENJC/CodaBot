@@ -6,7 +6,7 @@
 
 ### 1.1 背景
 
-此前客户端没有统一的日志系统：前端只在内存里缓冲最多 200 条（`apps/desktop/web/src/lib/feedback.ts`），Rust 后端只有散落的 `eprintln!`，Windows 正式版（`windows_subsystem = "windows"`）与从访达启动的 macOS 都看不到 stderr；worker 子进程 stderr 接到 `Stdio::null()`；5xx 的真实原因（对外文案按白皮书 §2.5 统一）既不返回也不落盘；更新助手 `codaUpdate` 失败没有记录；依赖树里三方库的 `log` / `tracing` 输出全部丢失。
+此前客户端没有统一的日志系统：前端只在内存里缓冲最多 200 条（`apps/desktop/ui/src/lib/feedback.ts`），Rust 后端只有散落的 `eprintln!`，Windows 正式版（`windows_subsystem = "windows"`）与从访达启动的 macOS 都看不到 stderr；worker 子进程 stderr 接到 `Stdio::null()`；5xx 的真实原因（对外文案按白皮书 §2.5 统一）既不返回也不落盘；更新助手 `codaUpdate` 失败没有记录；依赖树里三方库的 `log` / `tracing` 输出全部丢失。
 
 ### 1.2 目标
 
@@ -21,8 +21,8 @@
 - **不自动上传**：没有后台上报、没有远程日志收集；日志只在主人点「提交反馈」并勾选「附带运行日志」时发出，导出由主人发起。
 - **不做应用内日志查看器**：桌面直接「打开日志文件夹」；查看器以后确有需要再立项。
 - **不抓原生崩溃**：WebView、段错误、`abort` 这类进程级崩溃不做 minidump 与符号化，只记 Rust panic 与「上次异常退出」。
-- **不是模型工具**：日志属于系统设施（`AGENTS.md`「工具化与 MCP」中的纯系统设施），不做 Coda 工具、不进对外 MCP。日志里可能混有外部文本，让模型读日志有提示注入风险。
-- **范围外**：浏览器接力服务 `apps/relay/browser`（进程日志）、各 Cloudflare Worker（Workers 日志）、Harness 远端助手 `coda-harness-agent`（stderr 经 SSH 通道回到本机）。
+- **不是模型工具**：日志属于系统设施（[工具化与 MCP](./rules/tools.md#工具化与-mcp)中的纯系统设施），不做 Coda 工具、不进对外 MCP。日志里可能混有外部文本，让模型读日志有提示注入风险。
+- **范围外**：浏览器接力服务 `services/relayBrowser`（进程日志）、各 Cloudflare Worker（Workers 日志）、Harness 远端助手 `coda-harness-agent`（stderr 经 SSH 通道回到本机）。
 
 ### 1.4 已定决策
 
@@ -47,14 +47,14 @@
 
 | 部件 | 位置 | 用法 |
 | --- | --- | --- |
-| 前端日志缓冲与反馈 | `apps/desktop/web/src/lib/feedback.ts`（`record()`、`redact()`、`watchConsole/Fetch/Xhr/Toasts`） | 前端唯一采集点，另有批量汇入后端的出口 |
-| 反馈收集端 | `apps/feedback`（`parseReport()`，日志 ≤ 200 条、文本与日志 ≤ 64 KB） | 契约不变 |
+| 前端日志缓冲与反馈 | `apps/desktop/ui/src/lib/feedback.ts`（`record()`、`redact()`、`watchConsole/Fetch/Xhr/Toasts`） | 前端唯一采集点，另有批量汇入后端的出口 |
+| 反馈收集端 | `services/feedback`（`parseReport()`，日志 ≤ 200 条、文本与日志 ≤ 64 KB） | 契约不变 |
 | 工具结果脱敏 | `coda_runtime::approval::redact::redactSecrets`（按键名） | 结构化字段按同一键名规则脱敏 |
 | 数据目录 | `coda_core::storage::DataRoots::resolve`（外壳 `layout.rs`） | 日志根目录为 `<data>/logs/` |
 | 进程组与 worker | `coda_core::supervisor::processGroup`、各 `tryRun*Worker()` | 父进程接管 stderr |
 | 在文件夹中显示 | `routes/files/openFile.rs`（`FileReveal`） | 「打开日志文件夹」复用同一实现 |
 | 路由守卫 | `routes/guard.rs`（`relayLocalOnly`、`pairedLocalOnly`） | `/api/diagnostics/*` 全部列入本机限定 |
-| 保存文件 | `apps/desktop/web/src/lib/saveFile.ts`（桌面系统保存对话框） | 导出日志直接复用 |
+| 保存文件 | `apps/desktop/ui/src/lib/saveFile.ts`（桌面系统保存对话框） | 导出日志直接复用 |
 | 凭据形态脱敏 | `coda_core::redact`（始终编译；Bearer、`sk-` 类密钥、JWT；`model/redact.rs` 调用它） | 模型错误与日志共用 |
 
 ## 3. 总体结构
@@ -170,7 +170,7 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 
 ### 8.2 前端汇入（`LG-D11`）
 
-- `feedback.ts` 的内存缓冲与采集点不变（接力页面、线上 Web 也照旧使用）。
+- [反馈采集](../apps/desktop/ui/src/lib/feedback.ts)使用页面内存缓冲，覆盖桌面页面、设备互联和进入电脑后的接力页面。
 - 本机页面（桌面 WebView）另把全部条目每 2 秒或满 50 条批量发到 `POST /api/diagnostics/logs`（`error` 记 ERROR，`warn` / `request` 记 WARN，`toast` / `route` 记 INFO）；页面隐藏或卸载时用 `fetch(..., { keepalive: true })` 从最新条目往前补发，不超过 60 KB（不用 `sendBeacon`：它不能带 `application/json`，宿主会当作空正文）。防刷屏：页面每分钟最多 120 条，连续重复的消息合并为「上一条重复 N 次」。用被观察前的原始 `fetch` 发送，发送失败直接丢弃，不重试、不再记录（避免自激）；宿主返回 403 / 404 / 503 时本次会话停止汇入。
 - 该路由列入 `relayLocalOnly` 与 `pairedLocalOnly`，只接受本机页面；单次请求 ≤ 64 KB、≤ 100 条，单条截断 4 KB，后端按 `source=web` 写入，并对 `web` 来源再限每分钟 300 条，超出的记一行跳过计数。
 
@@ -205,7 +205,7 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 - `crates/codaCore`：`diagnostics.rs`、`redact.rs`；`bin/codaUpdate.rs` 写 `update.log`。
 - `apps/desktop/shell`：`desktop.rs` 初始化桌面日志，`RunEvent::Exit` 删除运行中标记；`update.rs` 给助手传日志路径。
 - `crates/codaRuntime`：`mobile/mod.rs` 初始化 iOS 日志，`routes/diagnostics.rs`（8 条路由）、`routes/guard.rs` 本机限定；`ControlRoutes` 入口（`routes/mod.rs`）记录 5xx 与慢请求。
-- `apps/desktop/web`：`lib/feedback.ts`（汇入出口、请求编号、反馈合并后端日志、上次没有正常退出的提示）、`components/feedback/feedbackNotice.vue`、`components/settings/panels/privacy.vue`（诊断日志分组）。
+- `apps/desktop/ui`：`lib/feedback.ts`（汇入出口、请求编号、反馈合并后端日志、上次没有正常退出的提示）、`components/feedback/feedbackNotice.vue`、`components/settings/panels/privacy.vue`（诊断日志分组）。
 - 根目录 `clippy.toml`。
 
 ## 12. 待实机验收

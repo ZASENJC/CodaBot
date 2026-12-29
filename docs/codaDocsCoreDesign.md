@@ -178,10 +178,10 @@ PDF 增量保存走现有 `WriteMode::Append`（CAS 同样适用于追加），�
 
 ## 5. D0b 画布 `fileNode` 基础版
 
-- **节点**：新增内置节点 `packages/nodes/fileNode`（类型 `remote-fileNode`，包名 `@coda/node-file`，`environments: ["desktop"]`），遵循白皮书第 4–6 章与 [`packages/nodeScaffold/readme.md`](../packages/nodeScaffold/readme.md)：
-  - 输出端口 `out`（`source`，`dataType: "FILE"`，见 [`nodeScaffold/src/values.ts`](../packages/nodeScaffold/src/values.ts)），值为 `{ url: "assets/<nodeId>/<file>", mimeType }`，可连到 [`textNode`](../packages/nodes/textNode/src/index.vue) 的 `in` 端口与接受 `FILE` 参考的 AI 生成节点（经 `/api/ai/generate` 抽取正文）；
+- **节点**：新增内置节点 `plugins/nodes/fileNode`（类型 `remote-fileNode`，包名 `@coda/node-file`，`environments: ["desktop"]`），遵循白皮书第 4–6 章与 [`plugins/nodeScaffold/readme.md`](../plugins/nodeScaffold/readme.md)：
+  - 输出端口 `out`（`source`，`dataType: "FILE"`，见 [`nodeScaffold/src/values.ts`](../plugins/nodeScaffold/src/values.ts)），值为 `{ url: "assets/<nodeId>/<file>", mimeType }`，可连到 [`textNode`](../plugins/nodes/textNode/src/index.vue) 的 `in` 端口与接受 `FILE` 参考的 AI 生成节点（经 `/api/ai/generate` 抽取正文）；
   - 卡片显示格式图标（Word / Excel / PDF / PPT）、文件名、大小与修改时间；双击在 Work 文件面板打开（对应格式的查看器尚未落地时用系统默认应用打开）。
-- **拖放**：[`canvasDrop.ts`](../packages/workbench/src/workspace/panels/canvas/canvasDrop.ts) 的 `CanvasFileKind` 增加 `"file"`，`resolveCanvasFile` 接受 [`documentFormats.ts`](../packages/contracts/src/documentFormats.ts) 列出的格式；系统拖放沿用 `importLocalCanvasFiles`，经 `files.importLocal` 复制进 `assets/<节点 ID>/` 后创建 `fileNode`；应用内拖入沿用现有处理；保持现有边界（单文件体积校验、拒绝无扩展名与目录、删除节点后清理不再引用的资产目录）。
+- **拖放**：[`canvasDrop.ts`](../modules/workbench/src/workspace/panels/canvas/canvasDrop.ts) 的 `CanvasFileKind` 增加 `"file"`，`resolveCanvasFile` 接受 [`documentFormats.ts`](../packages/contracts/src/documentFormats.ts) 列出的格式；系统拖放沿用 `importLocalCanvasFiles`，经 `files.importLocal` 复制进 `assets/<节点 ID>/` 后创建 `fileNode`；应用内拖入沿用现有处理；保持现有边界（单文件体积校验、拒绝无扩展名与目录、删除节点后清理不再引用的资产目录）。
 - **缩略图**：PDF 首页随 D1、PPT 首张幻灯片随 D5 补齐（由 `render` 生成并缓存）；Word 与 Excel 保持格式图标。
 - 不依赖 D0a 与 D0c。
 
@@ -275,7 +275,7 @@ NDJSON，每行一个事件，带 `sessionId`：
 - **目录**：`packages/docEditors/`（`package.json` 名称 `@coda/doc-editors`）。
 - **对等依赖**：`vue`、`@coda/i18n/vue`、`@coda/tokens`、`@tabler/icons-vue`；TipTap 经 `DocHost.loadTiptap()` 取得，不依赖 `@coda/workbench` 设置的全局 `codaTiptapHost`。
 - **禁止导入**：`apps/*`，以及 `@coda/workbench` / `@coda/science` / `@coda/harness` 内部源码。
-- **子入口**：`@coda/doc-editors`（类型、契约与按需加载函数）、`/viewer`（只读查看，由宿主 `apps/desktop/web` 懒加载）、`/word`、`/excel`、`/pdf`、`/ppt`（编辑器，随 Work 模块包）。Work 与 Science 模块包经 `moduleBundleInstalled.ts` 的全局桥共享宿主那份 `@coda/doc-editors`，不重复打包。
+- **子入口**：`@coda/doc-editors`（类型、契约与按需加载函数）、`/viewer`（只读查看，由宿主 `apps/desktop/ui` 懒加载）、`/word`、`/excel`、`/pdf`、`/ppt`（编辑器，随 Work 模块包）。Work 与 Science 模块包经 `moduleBundleInstalled.ts` 的全局桥共享宿主那份 `@coda/doc-editors`，不重复打包。
 
 ### 7.2 `DocTransport` 与 `DocHost`
 
@@ -302,7 +302,7 @@ export interface DocHost {
 }
 ```
 
-只有一种传输实现 `createHttpDocTransport`（本机回环 HTTP），由宿主创建并注入；视口信号来自宿主 [`lib/viewport.ts`](../apps/desktop/web/src/lib/viewport.ts)。
+只有一种传输实现 `createHttpDocTransport`（本机回环 HTTP），由宿主创建并注入；视口信号来自宿主 [`lib/viewport.ts`](../apps/desktop/ui/src/lib/viewport.ts)。
 
 ### 7.3 视口手势核（`src/core/`）
 

@@ -3,7 +3,7 @@ import { resolve, relative } from "node:path";
 import { parse } from "@babel/parser";
 import type { Node } from "@babel/types";
 import { parse as parseSfc } from "@vue/compiler-sfc";
-import { collectMessages } from "./transform";
+import { collectMessages, isUiSource } from "./transform";
 import { escapeMessageText } from "./index";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -20,10 +20,8 @@ async function scan(directory: string) {
     const path = resolve(directory, item.name);
     if (item.isDirectory()) { if (!["node_modules", "installer", "locales", "dist"].includes(item.name)) await scan(path); continue; }
     if (!/\.(ts|vue)$/.test(item.name) || /(?:\.d\.ts|providerPrompt|systemPrompt)\./i.test(item.name) || /packages[\\/]ffmpeg[\\/]src[\\/]browser\.ts$/.test(path)) continue;
-    // 工具自身的文案由工具维护，不纳入宿主字典。
-    if (/apps[\\/]server[\\/]src[\\/](?:agent[\\/](?:tools[\\/](?!index\.ts$)|bridge[\\/]question\.ts$)|routes[\\/]browser[\\/])/.test(path)) continue;
     const source = await readFile(path, "utf8");
-    if (/apps[\\/]web/.test(path)) {
+    if (isUiSource(path)) {
       for (const message of collectMessages(source, path)) add(message, path);
     }
     const scripts = item.name.endsWith(".vue")
@@ -31,7 +29,7 @@ async function scan(directory: string) {
       : [source];
     for (const script of scripts) {
       const ast = parse(script, { sourceType: "module", plugins: ["typescript"] });
-      const backend = /(?:apps[\\/](?:server|desktop|relay[\\/]browser[\\/]src)|packages[\\/](?:mcp|ffmpeg))/.test(path);
+      const backend = /(?:(?:apps[\\/]desktop[\\/]shell|services[\\/]relayBrowser)[\\/]src|packages[\\/]ffmpeg)/.test(path);
       const visit = (node: Node, parents: Node[] = []) => {
         const owner = [...parents].reverse().find(parent => parent.type === "VariableDeclarator" || parent.type === "ObjectProperty");
         const name = owner?.type === "VariableDeclarator" && owner.id.type === "Identifier" ? owner.id.name
@@ -56,7 +54,7 @@ async function scan(directory: string) {
     }
   }
 }
-for (const path of ["apps/desktop/web/src", "packages/workbench/src", "apps/desktop/shell/src", "packages/ffmpeg/src", "packages/serverKit/src", "apps/relay/browser/src", "packages/musicServer/src"]) await scan(resolve(root, path));
+for (const path of ["apps/desktop/ui/src", "services/relayBrowser/ui/src", "packages/ui/src", "packages/botUi/src", "modules/workbench/src", "apps/desktop/shell/src", "packages/ffmpeg/src", "packages/serverKit/src", "services/relayBrowser/src", "packages/musicServer/src"]) await scan(resolve(root, path));
 const messages = Object.fromEntries([...catalog].sort(([left], [right]) => left.localeCompare(right, "zh-CN")).map(([message]) => [message, message]));
 await mkdir(resolve(import.meta.dirname, "locales"), { recursive: true });
 await writeAtomic(resolve(import.meta.dirname, "locales/zhCn.json"), JSON.stringify(messages, null, 2) + "\n");

@@ -193,7 +193,7 @@ TV0 实测（§13）：CC 会把正在生成的正文逐行画到屏幕上，比
 
 账号额度弹层共用内核、位置、套餐与刷新入口。本机 Codex 使用原生登录账号的限额，模型桥不提供该账号的额度。顶栏取适用常规窗口中的最低剩余百分比，排除额外用量和其他模型的专属周限额。弹层打开期间仅在本地更新倒计时；重置时间已过时提示刷新。断开连接或退出登录后清除当前目标的前端快照，刷新失败保留上次数据时注明缓存。
 
-每个内核的弹层版式固定，定义在 [`quotaFormat.ts`](../packages/harness/src/quota/quotaFormat.ts) 的 `quotaLayouts`，行名、行数和顺序不随查询结果变：
+每个内核的弹层版式固定，定义在 [`quotaFormat.ts`](../modules/harness/src/quota/quotaFormat.ts) 的 `quotaLayouts`，行名、行数和顺序不随查询结果变：
 
 | 内核 | 固定的行 |
 | --- | --- |
@@ -292,7 +292,7 @@ Claude Code 的 `/usage` 就绪判定与额度解析只读取当前面板正文�
 - **契约**：`packages/contracts/src/harnessRemote.ts` 与 `crates/codaHarness/src/remote/api.rs` 逐字段新增条目类型、`term.transcript`、`term.live`、`compose` 请求与 CC 会话索引类型；订阅请求增加 `conversation`、`resync` 与 `seq` 选项；`packages/contracts/src/harnessAcp.ts` 的 `HarnessKernelId` 加 `tui:claudeCode`。
 - **后端**：`remote/transcriptView.rs`（展示级映射）、`transcriptTail.rs`（跟读与订阅）、`liveRegion.rs`（实时区提取）、`ccSessions.rs`（会话索引与接回认领）、`hubConversation.rs`（分页、按需取、compose），`connection.rs` 新增 `Tail` 流类别；`crates/codaRuntime/src/routes/harnessRemote/` 新增路由（会话列表、分页、按需取、compose；新建复用现有开终端路由并加 CC 会话标记）并登记守卫。
 - **前端**：`src/cc/`（会话存储与合成、中栏视图、草稿态位置选择、状态条）、`src/rows/`（从 `acp/` 抽出的公共行），`harnessPage.vue` 切换条图标化与 CC 段、右栏跟随，`leftRail/harnessLeftRail.vue` 列出 CC 会话，`remote/terminalView.vue` 与 `terminalTheme.ts` 观感。
-- **宿主契约**：未升 `harnessHostVersion`（仍为 `6`，复用现有 `remote` 桥与可选 `modelIcon`）。
+- **宿主契约**。终端视图复用 `remote` 桥与可选 `modelIcon`。宿主接口版本以[桌面契约](../packages/contracts/src/desktop.ts)中的 `harnessHostVersion` 为准。
 
 ## 10. 拍板记录
 

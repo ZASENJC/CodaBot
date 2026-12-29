@@ -2,7 +2,7 @@
 
 本文面向需要在外部编程代理、终端自动化脚本、CI/CD 流水线或无桌面环境的主机中接入 **Coda for Work 协作空间（Workspace）** 的用户与运维团队，涵盖本机 Coda MCP 与自建 Cloudflare Worker 远端 `/mcp` 两条同构通道、令牌生成与最小权限边界、开箱即用的客户端配置示例、完整工具参数契约及常见排障方案。
 
-工具清单、风险分级、只给真人的操作与三个出口的权威定义见 [`docs/workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)，产品与部署边界见 [`docs/workWorkspaceDesign.md`](./workWorkspaceDesign.md)（§4、§7、§8）；工具唯一目录为 [`crates/codaWork/src/toolCatalog.rs`](../crates/codaWork/src/toolCatalog.rs)，服务端源码分别位于 [`crates/codaWork/src/tools.rs`](../crates/codaWork/src/tools.rs)、[`crates/codaRuntime/src/builtinTools/workspace.rs`](../crates/codaRuntime/src/builtinTools/workspace.rs)、[本机声明筛选](../crates/codaRuntime/src/registry/discovery.rs)、[MCP 清单](../crates/codaRuntime/src/registry/mcpSource.rs)、[目录和页面绑定](../crates/codaRuntime/src/registry/mcpTarget.rs)、[插件执行](../crates/codaRuntime/src/desktop/mcpSource/workspace.rs) 与 [`apps/workspace/src/mcp.ts`](../apps/workspace/src/mcp.ts)。
+工具清单、风险分级、只给真人的操作与三个出口的权威定义见 [`docs/workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)，产品与部署边界见 [`docs/workWorkspaceDesign.md`](./workWorkspaceDesign.md)（§4、§7、§8）；工具唯一目录为 [`crates/codaWork/src/toolCatalog.rs`](../crates/codaWork/src/toolCatalog.rs)，服务端源码分别位于 [`crates/codaWork/src/tools.rs`](../crates/codaWork/src/tools.rs)、[`crates/codaRuntime/src/builtinTools/workspace.rs`](../crates/codaRuntime/src/builtinTools/workspace.rs)、[本机声明筛选](../crates/codaRuntime/src/registry/discovery.rs)、[MCP 清单](../crates/codaRuntime/src/registry/mcpSource.rs)、[目录和页面绑定](../crates/codaRuntime/src/registry/mcpTarget.rs)、[插件执行](../crates/codaRuntime/src/desktop/mcpSource/workspace.rs) 与 [`services/workspace/src/mcp.ts`](../services/workspace/src/mcp.ts)。
 
 ---
 
@@ -23,7 +23,7 @@ Coda for Work 协作空间采用“**同一套工具协议、两套按场景分�
 
 ### 哪些能力不通过 MCP 暴露？
 
-1. **只在 Coda 对话里可用（3 个）**：`workspaceCfPreflight` / `workspaceCfDeploy`（API Token 必须经原生卡片 [`cfDeployCard.vue`](../apps/desktop/web/src/components/builtinTools/workspace/cfDeployCard.vue) 直接提交至本机 Rust 内存，用完即清，绝不经过模型上下文或外部 MCP）与 `openInWorkspace`（界面跳转）。
+1. **只在 Coda 对话里可用（3 个）**：`workspaceCfPreflight` / `workspaceCfDeploy`（API Token 必须经原生卡片 [`cfDeployCard.vue`](../apps/desktop/ui/src/components/builtinTools/workspace/cfDeployCard.vue) 直接提交至本机 Rust 内存，用完即清，绝不经过模型上下文或外部 MCP）与 `openInWorkspace`（界面跳转）。
 2. **只给真人，任何出口都没有对应工具**：运维知识库审稿发布与驳回、成员角色升降与停用、邀请码与 Agent Token 的签发 / 查看 / 吊销、删除调研（连同回复样本与附件永久删除）、调研原始 IP（`submitterIp`）读取与导出、CF 凭据明文、新建 / 打开 / 连接 / 切换地址 / 移除整个协作空间、整空间归档导入导出，以及协作空间工具包自身的授权收件箱与授权管理（完整路由清单见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md) §2.3）。
 3. **只在本机出口、且执行器强制主人授权卡**：`workspaceDocDelete`、`workspaceDocRestore`、`workspaceTodoDelete`、`workspaceSurveyImportCsv`、`workspaceAttachmentUpload` 每次弹卡；`workspaceDocShare` 开启分享、`workspaceSurveyUpsert` 开放收集或修改已开放调研时弹卡。远端 Worker `/mcp` 不提供这些工具。
 
@@ -228,7 +228,7 @@ curl -sS -X POST "https://<your-worker>.<your-subdomain>.workers.dev/mcp" \
 
 ### 5.1 远端 Worker `/mcp`（15 个受限工具）与本机差异说明
 
-> 重要对照：远端 `/mcp`（[`apps/workspace/src/mcp.ts`](../apps/workspace/src/mcp.ts)）面向单空间直连，参数中不含 `workspaceId`；本机 Coda 宿主 / 本机 `/mcp`（[`crates/codaWork/src/tools.rs`](../crates/codaWork/src/tools.rs)）面向多空间统一调度，除通用字段外额外接受可选 `workspaceId`（并在部分字段名上采用完整英文名，下表已明确标出）。
+> 重要对照：远端 `/mcp`（[`services/workspace/src/mcp.ts`](../services/workspace/src/mcp.ts)）面向单空间直连，参数中不含 `workspaceId`；本机 Coda 宿主 / 本机 `/mcp`（[`crates/codaWork/src/tools.rs`](../crates/codaWork/src/tools.rs)）面向多空间统一调度，除通用字段外额外接受可选 `workspaceId`（并在部分字段名上采用完整英文名，下表已明确标出）。
 
 | 工具名 | 核心参数（远端 Worker `/mcp`） | 本机宿主 `/mcp` 差异字段 | 返回体关键字段 |
 | --- | --- | --- | --- |
@@ -271,9 +271,9 @@ curl -sS -X POST "https://<your-worker>.<your-subdomain>.workers.dev/mcp" \
 
 ### 5.3 仅本机 Bot / 桌面宿主可见的高级工具（3 个，MCP 均不开放）
 
-- `workspaceCfPreflight({ accountId? })`：唤起 [`cfDeployCard.vue`](../apps/desktop/web/src/components/builtinTools/workspace/cfDeployCard.vue) 在 Rust 内存中接收 Cloudflare API Token，返回脱敏预检 `CfPreflightResult`（含 `ok`、`sessionId`、`accountId`、`accountName`、`subdomain`、`subdomainReady`、`d1Available`、`r2Available`、`errorCode`、`message`）。非本机主人会话返回 `403`。
+- `workspaceCfPreflight({ accountId? })`：唤起 [`cfDeployCard.vue`](../apps/desktop/ui/src/components/builtinTools/workspace/cfDeployCard.vue) 在 Rust 内存中接收 Cloudflare API Token，返回脱敏预检 `CfPreflightResult`（含 `ok`、`sessionId`、`accountId`、`accountName`、`subdomain`、`subdomainReady`、`d1Available`、`r2Available`、`errorCode`、`message`）。非本机主人会话返回 `403`。
 - `workspaceCfDeploy({ sessionId, workspaceName, workerName, enableR2?, ownerDisplayName?, d1DatabaseName?, r2BucketName? })`：经主人确认卡批准后创建 D1 与可选 R2、上传内置 Worker 脚本、写入密钥并执行幂等 `/api/bootstrap`，随后把 Owner Token 密封进 OS 钥匙串并清零内存中的 CF API Token。
-- `openInWorkspace({ workspaceId, docId?, section? })`：仅在 Coda for Work 模块界面处于 `Enabled` 状态时渲染 [`openWorkspaceCard.vue`](../apps/desktop/web/src/components/builtinTools/workspace/openWorkspaceCard.vue) 跳转卡片并引导导航至 `/workspace/:id`。
+- `openInWorkspace({ workspaceId, docId?, section? })`：仅在 Coda for Work 模块界面处于 `Enabled` 状态时渲染 [`openWorkspaceCard.vue`](../apps/desktop/ui/src/components/builtinTools/workspace/openWorkspaceCard.vue) 跳转卡片并引导导航至 `/workspace/:id`。
 
 ---
 

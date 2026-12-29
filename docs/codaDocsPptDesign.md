@@ -1,6 +1,6 @@
 # Coda 原生 PPT 引擎（D5：`codaDocs::ppt`）设计
 
-> 状态（2026-12-12）：**已实现**（待 Windows / Linux 三端实机与商业样本库验收）。已完成：`codaDocs::ppt` 原生引擎（`ir`/`presetGeom` 全部 187 种 ECMA-376 数据驱动预设几何/`cascade` 四级继承/`smartArt` `drawingN.xml`/`pptxReader`/`compat` 旧版 `.ppt` 与 `.odp`/`pptxPatcher` 局部写回/`pptxRender` 2D 光栅化与 `krilla` PDF 导出/`pptxGenerator` 4 主题 × 8 版式模板生成与真实溢出缩字拆页/`PptSession` 全部 9 组 `ppt.*` 操作）、`sessionWorker` + `/api/docs/*` + Agent `documents` 工具与 Bot 审查规则、`@coda/doc-editors/{ppt,viewer/ppt}` 矢量编辑器/只读查看器/全屏激光笔放映、`packages/ext/ppt`（`ext-ppt`）、`fileNode` 首张缩略图、协作空间导出 `.pptx` 与附件预览及 Bot 对话预览抽屉。前置 D1（文字与渲染底座）与 D4（PDF 写出器）。
+> 状态（2026-12-12）：**已实现**（待 Windows / Linux 三端实机与商业样本库验收）。已完成：`codaDocs::ppt` 原生引擎（`ir`/`presetGeom` 全部 187 种 ECMA-376 数据驱动预设几何/`cascade` 四级继承/`smartArt` `drawingN.xml`/`pptxReader`/`compat` 旧版 `.ppt` 与 `.odp`/`pptxPatcher` 局部写回/`pptxRender` 2D 光栅化与 `krilla` PDF 导出/`pptxGenerator` 4 主题 × 8 版式模板生成与真实溢出缩字拆页/`PptSession` 全部 9 组 `ppt.*` 操作）、`sessionWorker` + `/api/docs/*` + Agent `documents` 工具与 Bot 审查规则、`@coda/doc-editors/{ppt,viewer/ppt}` 矢量编辑器/只读查看器/全屏激光笔放映、`plugins/ext/ppt`（`ext-ppt`）、`fileNode` 首张缩略图、协作空间导出 `.pptx` 与附件预览及 Bot 对话预览抽屉。前置 D1（文字与渲染底座）与 D4（PDF 写出器）。
 > 权威边界：全局架构、依赖与许可、分期与性能预算服从 [`docs/codaDocsDesign.md`](./codaDocsDesign.md)；会话、局部写回、主题配色、字体与渲染底座服从 [`docs/codaDocsCoreDesign.md`](./codaDocsCoreDesign.md)；全仓规范服从 [`AGENTS.md`](../AGENTS.md) 与 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)。
 
 ---
@@ -133,7 +133,7 @@ pub enum SlideElement {
 - `slideCanvas.vue`：按 SlideIR 渲染等比矢量画布（预设形状用 Rust 下发的路径、富文本就地编辑、图片裁剪、表格编辑），提供选框、8 向缩放手柄、旋转手柄、多选框选与吸附对齐线。编辑层文本用 Rust 解析出的字体与字号排版，换行可能与 Rust 渲染略有差异，缩略图、放映与导出以 Rust 渲染为准。
 - 缩略图栏用 `/api/docs/tile` 的 Rust 页图，与导出一致。
 - 只读查看（聊天附件、协作空间附件）用 `viewer` 里的页图浏览与放映，不加载编辑器。
-- **薄扩展**：`packages/ext/ppt`（扩展 ID `ext-ppt`，后缀 `["pptx", "pptm", "ppsx", "ppsm", "potx", "ppt", "pps", "pot", "odp"]`），懒加载 `@coda/doc-editors/ppt`。
+- **薄扩展**：`plugins/ext/ppt`（扩展 ID `ext-ppt`，后缀 `["pptx", "pptm", "ppsx", "ppsm", "potx", "ppt", "pps", "pot", "odp"]`），懒加载 `@coda/doc-editors/ppt`。
 
 ---
 

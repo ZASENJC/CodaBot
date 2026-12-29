@@ -10,10 +10,10 @@
 | 编号 | 议题 | 决定 | 落实 |
 | --- | --- | --- | --- |
 | R-D1 | 内置工具后端归宿 | **全部原生 Rust**：参数校验、执行逻辑、系统提示词片段（`prompt`）、配置表单规则（`configRules`）与管理动作都在 `crates/codaRuntime/src/builtinTools/`；不再有 TS 内置工具子包与随包 `.tool.js`，严禁在 `packages/tools/*` 新建 TS 工具包 | §2，已完成 |
-| R-D2 | 内置工具前端 `.vue` 卡片与面板归宿 | **`apps/desktop/web` 按需懒加载**：统一放 `apps/desktop/web/src/components/builtinTools/`，经动态 `import()` 拆为异步分块；画布共享类型与 Schema 在 `@coda/contracts/canvas` | §3，已完成 |
+| R-D2 | 内置工具前端 `.vue` 卡片与面板归宿 | **`apps/desktop/ui` 按需懒加载**：统一放 `apps/desktop/ui/src/components/builtinTools/`，经动态 `import()` 拆为异步分块；画布共享类型与 Schema 在 `@coda/contracts/canvas` | §3，已完成 |
 | R-D3 | 第三方自定义插件沙箱边界 | **保留自定义 v2 插件沙箱**：`codaPluginHost`（QuickJS）、`codaHost`（C1 门禁）、`plugins::compiler`（`oxc` 子进程编译器）及 `/api/tools/{renderers,client}` 专供用户导入或经原生 `pluginBuilder` 生成的自定义工具插件；原生内置工具保留启停、卸载、配置持久化与钥匙串凭据，老用户升级零配置丢失 | §2.2、§3.2 |
 | R-D4 | Rust 编译期（`build.rs`）去 Bun | **`cargo build` 零外部 JS 运行时依赖**：纯 Rust `crates/codaBundler`（`oxc`）在进程内转译打包内嵌脚本，纯静态资料改为 Rust/TS 共读的静态 `.json` | §4.1，已完成 |
-| R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/shell/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `apps/relay/browser` 与本地更新服务 `apps/desktop/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
+| R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/shell/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `services/relayBrowser` 与本地更新服务 `scripts/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
 
 ---
 
@@ -46,7 +46,7 @@
 
 ### 3.1 组件位置
 
-专属卡片、浮窗与设置面板按工具放在 `apps/desktop/web/src/components/builtinTools/<组 ID>/`（小驼峰文件名，`.vue` 区块顺序 `<template>` → `<script>` → `<style>`），现有 `askUser`、`biliEyes`、`browser`、`canvas`、`fishPet`、`mailbox`、`permissionConnector`、`qqOfficial`、`webSearch` 与 `workspace` 子目录。
+专属卡片、浮窗与设置面板按工具放在 `apps/desktop/ui/src/components/builtinTools/<组 ID>/`（小驼峰文件名，`.vue` 区块顺序 `<template>` → `<script>` → `<style>`），现有 `askUser`、`biliEyes`、`browser`、`canvas`、`fishPet`、`mailbox`、`permissionConnector`、`qqOfficial`、`webSearch` 与 `workspace` 子目录。
 
 ### 3.2 懒加载注册表与第三方插件回退
 
@@ -76,7 +76,7 @@ flowchart LR
 
 ### 4.1 `build.rs` 现状（已完成）
 
-`crates/codaRuntime/build.rs`、`crates/codaWork` 的构建脚本与 `packages/bot/buildPolicy.rs` 不再调用 `bun`：纯 Rust 构建期库 `crates/codaBundler`（`coda-bundler`，`oxc` 去类型转译与受限多文件 ESM 打包）在进程内生成 `botPolicy.js`、`manifest.js`、`nodeMenu.js` 与 `coda-work` 内嵌的 `apps/workspace` Worker 包；模型、Work 提示词、角色卡、`appOperations`、画布与媒体 Schema 改读静态 `.json`。源文件与静态 JSON 的完整对应表以白皮书 §2.6 为准。未安装 Bun 与 Node 的纯 Rust 环境可直接 `cargo check --workspace --locked`。
+`crates/codaRuntime/build.rs`、`crates/codaWork` 的构建脚本与 `packages/bot/buildPolicy.rs` 不再调用 `bun`：纯 Rust 构建期库 `crates/codaBundler`（`coda-bundler`，`oxc` 去类型转译与受限多文件 ESM 打包）在进程内生成 `botPolicy.js`、`manifest.js`、`nodeMenu.js` 与 `coda-work` 内嵌的 `services/workspace` Worker 包；模型、Work 提示词、角色卡、`appOperations`、画布与媒体 Schema 改读静态 `.json`。源文件与静态 JSON 的完整对应表以白皮书 §2.6 为准。未安装 Bun 与 Node 的纯 Rust 环境可直接 `cargo check --workspace --locked`。
 
 ### 4.2 规划：纯 Rust 构建与发版编排器 `crates/codaTask`（`cargo xtask`，R4）
 
@@ -92,7 +92,7 @@ xtask = "run --package coda-task --"
 | `cargo xtask` 子命令 | 替代的 Bun 脚本 | 核心职责与复用原语 |
 | --- | --- | --- |
 | `cargo xtask dev` | `apps/desktop/shell/scripts/dev.ts`、`webviewSdk.ts` | 启动前端 Vite 开发服务并拉起 `cargo run -p coda-desktop`（支持 `CODA_DEV_ROOT` 与 `CODA_APP_PRODUCT`），进程组统一回收 |
-| `cargo xtask build-assets` | 根 `build:nodes` / `build:ext` / `build:teams` 与 `packages/teamScaffold` | 编排内置画布节点与扩展 Vite 构建，并用原生 `zip` + JSON 校验打包内置团队（`build/agents/*.agent.zip`） |
+| `cargo xtask build-assets` | 根 `build:nodes` / `build:ext` / `build:teams` 与 `plugins/teamScaffold` | 编排内置画布节点与扩展 Vite 构建，并用原生 `zip` + JSON 校验打包内置团队（`build/agents/*.agent.zip`） |
 | `cargo xtask build` / `package` | `shell/scripts/{build,desktopConfig,stage,packageTauri,packageWindows,packageLinux,windowsSigning}.ts` | 解析 `appVersion` 与产品构建档（`bot` / `work` / `harness` / `science`），组装布局 2 目录树，驱动 Tauri 产出 macOS `.app`/`.dmg`、Windows NSIS、Linux `.deb`/`.rpm`/Flatpak 及平台签名 |
 | `cargo xtask pack-module` | `shell/scripts/{packModule,packWorkbench,packHarness,packScience}.ts` | 构建并签名按需下载模块（`kind: "workbench" \| "harness" \| "science"`），直接调用 `coda_core::update` 的 tar SHA-256 与 Ed25519 签名格式 |
 | `cargo xtask sign-update` | `shell/scripts/{signUpdate,updateSigning,releaseShared}.ts` | 调用 `coda_core::updateLayout::inspectArchiveAnyApp` 校验未压缩 tar 与必需文件，生成 Ed25519 `.sig.json` |
@@ -105,12 +105,12 @@ xtask = "run --package coda-task --"
 ### 4.3 规划：前端构建、工作区配置与发布链路去 Bun 收口（R5）
 
 1. **前端与共享包清理 Bun 专有 API**：
-   - `apps/desktop/web/desktopDev.ts` 中的 `import.meta.dir` 改为标准 ESM `import.meta.dirname`。
+   - `apps/desktop/ui/desktopDev.ts` 中的 `import.meta.dir` 改为标准 ESM `import.meta.dirname`。
    - 从客户端相关子包与根 `package.json` 的客户端脚本中移除 `bun -e`、`bun run` 与 `@types/bun`；前端工作区改用标准 Node LTS + Corepack `pnpm`（或经 `cargo xtask` 调起 Vite / `vue-tsc`）。
 2. **自部署发布链路与 Linux 构建容器**：
    - GitHub Actions 只保留 `.github/workflows/pr.yml` 来源校验；自部署发布由 `selfBuild.ts`、`publishRelease.ts` 与 `releaseNotes.ts`（Bun）执行，R4 后改为对应的 `cargo xtask` 子命令。
    - [`apps/desktop/shell/scripts/linuxContainer.dockerfile`](../apps/desktop/shell/scripts/linuxContainer.dockerfile) 改为标准 Debian/Ubuntu + Node LTS + Rust 基础环境，内联 `bun -e`（证书切分、平台架构核对、归档解包检查）统一收归 `cargo xtask` 子命令。
-3. **与云端服务的边界**：云端与本地辅助服务端（`apps/relay/browser`、`apps/desktop/updateServer`）按 [`AGENTS.md`](../AGENTS.md) 继续由 Bun 独立运行，不与客户端构建链耦合；R5 完成后，没有安装 `bun` 的机器可完整执行客户端编译、前端构建、桌面打包、签名与发布。
+3. **与云端服务的边界**：云端与本地辅助服务端（`services/relayBrowser`、`scripts/updateServer`）按 [`AGENTS.md`](../AGENTS.md) 继续由 Bun 独立运行，不与客户端构建链耦合；R5 完成后，没有安装 `bun` 的机器可完整执行客户端编译、前端构建、桌面打包、签名与发布。
 
 ---
 

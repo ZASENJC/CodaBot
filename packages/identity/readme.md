@@ -1,5 +1,7 @@
 # 通用身份与 OIDC 基础模块（`@coda/identity`）
 
+[共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 `@coda/identity` 提供客户端与轻量服务端共用的通用身份类型、会话摘要核验、Express HttpOnly Cookie 中间件、浏览器身份客户端与 OIDC 客户端 / JWKS 验签 / 安全出站请求工具。业务模块只接收已验证的通用身份，不读取具体上游站点的私有字段或 Cookie。
 
 ## 公开入口
@@ -16,7 +18,7 @@
 
 - 核心模块不依赖 SQLite、工作台或前端 Store；`IdentityStore` 由宿主注入，Express 支持作为可选同伴依赖按需引入。
 - `issuer + subject` 是身份的稳定主键来源，`subject` 必须来自身份源的已认证响应，不能用客户端传入的用户 ID、用户名或角色代替认证。
-- 账号登录统一走标准 OIDC：桌面/移动端由 `crates/codaCore::desktopAccount` 作为原生公开客户端（PKCE `S256`）接入，线上 Web（`apps/relay/browser`）经 `@coda/identity/oidc` 与 `@coda/identity/express` 作为 OIDC 机密客户端（BFF）接入独立部署的 Cloud SSO 服务，详见 [`docs/cloudRuntime.md`](../../docs/cloudRuntime.md)。本包不再提供自建登录、令牌签发或设备授权导出。
+- 账号登录统一走标准 OIDC：桌面/移动端由 `crates/codaCore::desktopAccount` 作为原生公开客户端（PKCE `S256`）接入，浏览器接力登录服务（`services/relayBrowser`）经 `@coda/identity/oidc` 与 `@coda/identity/express` 作为 OIDC 机密客户端（BFF）接入独立部署的 Cloud SSO 服务，详见 [`docs/cloudRuntime.md`](../../docs/cloudRuntime.md)。本包不再提供自建登录、令牌签发或设备授权导出。
 
 ## 常用命令
 

@@ -30,6 +30,7 @@ bun --cwd packages/media run typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [工程清单与工程位置](../../docs/rules/storage.md#工程清单与工程位置)
 - [双端模块边界 · 当前共享边界](../../docs/moduleBoundaries.md#当前共享边界)
 - [跨端工程交接与最终模型边界](../../docs/crossDeviceHandoff.md)

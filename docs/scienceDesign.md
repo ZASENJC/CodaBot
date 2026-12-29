@@ -36,7 +36,7 @@ Coda for Science 面向**社科/文科研究者**及**重度纯 API 科研用户
 
 ### 2.1 「Coda Bot 模块」与「独立桌面 App」边界对照
 
-两种形态共用同一套 Tauri 2 外壳源码、共用 Rust 核心（`codaCore`、`codaRuntime`、`codaKernel`、`codaPluginHost`）、外部内核接入（`codaLocalKernel`）、同一份后端 crate（`crates/codaScience`）与同一份前端包（`packages/science`），按构建档组装：
+两种形态共用同一套 Tauri 2 外壳源码、共用 Rust 核心（`codaCore`、`codaRuntime`、`codaKernel`、`codaPluginHost`）、外部内核接入（`codaLocalKernel`）、同一份后端 crate（`crates/codaScience`）与同一份前端包（`modules/science`），按构建档组装：
 
 | 维度 | 形态一：作为模块装进 Coda Bot | 形态二：Coda for Science 独立桌面 App |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ Coda for Science 面向**社科/文科研究者**及**重度纯 API 科研用户
 ### 2.2 与兄弟产品的职责切分
 
 - **Coda Bot（宿主本体）**：负责账号、模型路由、钥匙串凭据、`reviewToolCall()` 审查、无工作区自由探索、跨课题例行文献早报推送，以及 S0 第 4 条要求的**宿主共用前置能力**（见 §7.1）。
-- **Coda for Work**：首期与 Science 无直接耦合；后续 S2「可视化研究流程」立项时优先评估复用 Work 画布与节点体系（经宿主桥接），不在 `packages/science` 内重复实现第二套节点流引擎。
+- **Coda for Work**：首期与 Science 无直接耦合；后续 S2「可视化研究流程」立项时优先评估复用 Work 画布与节点体系（经宿主桥接），不在 `modules/science` 内重复实现第二套节点流引擎。
 - **Coda Harness**：承担完整代码编写、Git 交互与终端调试。Science 内涉及复杂数据处理工程或需手工精修绘图脚本时，当 Harness 可用则显示「在 Harness 中打开」按钮，由宿主在同一论文工作区目录转接。
 
 ### 2.3 Science 模块嵌入 Coda Bot 的工作机制
@@ -127,9 +127,9 @@ flowchart LR
 
 ### 3.2 包边界与 `ScienceHost` 契约
 
-- 包位置为 `packages/science`（`@coda/science`），公开入口仅保留 `.`（导出 `installScience(host)`、`loadSciencePage()`、`scienceHostVersion` 与契约类型），不开放深层私有路径，不导入 `apps/*` 或 `@coda/workbench`、`@coda/harness`。
+- 包位置为 `modules/science`（`@coda/science`），公开入口仅保留 `.`（导出 `installScience(host)`、`loadSciencePage()`、`scienceHostVersion` 与契约类型），不开放深层私有路径，不导入 `apps/*` 或 `@coda/workbench`、`@coda/harness`。
 - 在 `@coda/contracts` 登记 `scienceHostVersion = 8`、`scienceFileNames`、`scienceFileLimits` 与 `scienceReleasePayload`（随 M1 产品模块注册表统一管理）。
-- 桌面开发模式（`CODA_WEB_SCIENCE=bundled`）由源码动态导入；桌面正式构建（`CODA_WEB_SCIENCE=installed`）把 `lib/scienceSource.ts` 换成 `lib/scienceInstalled.ts`，经共用的 `moduleBundleInstalled.ts`（同时注入 `codaWorkbenchHost`、`codaHarnessHost` 与 `codaScienceHost` 全局共享依赖桥）从 `/api/science/files` 加载 `<data>/science/<ver>-<uuid>/science.{js,css}`（验签 `kind: "science"`，共用官方 Ed25519 更新公钥），并通过 `ScienceHost.pendingDirectory` 承接 `openInScience` 目标工作区跳入。线上 Web（`--mode web`）打包映射 `scienceUnavailable.ts`，绝不打包或提供 `@coda/science`。
+- 桌面开发模式（`CODA_WEB_SCIENCE=bundled`）由源码动态导入；桌面正式构建（`CODA_WEB_SCIENCE=installed`）把 `lib/scienceSource.ts` 换成 `lib/scienceInstalled.ts`，经共用的 `moduleBundleInstalled.ts`（同时注入 `codaWorkbenchHost`、`codaHarnessHost` 与 `codaScienceHost` 全局共享依赖桥）从 `/api/science/files` 加载 `<data>/science/<ver>-<uuid>/science.{js,css}`（验签 `kind: "science"`，共用官方 Ed25519 更新公钥），并通过 `ScienceHost.pendingDirectory` 承接 `openInScience` 目标工作区跳入。浏览器接力选机页独立构建，绝不打包或提供 `@coda/science`。
 - **模型选择与报错**：圆桌席位与 OCR 等直接调模型的地方，默认模型沿用 Coda 上次所选模型，旧编号按[统一规则](./designSystem.md#1114-模型选择d75)对回当前条目，对不上时回落到列表第一项。宿主模型桥（`crates/codaRuntime/src/science/modelBridge.rs`）把内核与网关错误映射为 Science 错误：模型已下线返回 `404 MODEL_OFFLINE`（提示重选）、协议不支持返回 `400 ENDPOINT_NOT_SUPPORTED`，网关失败沿用账号网关的统一提示文案，未扣费时注明「本次未扣费，可重试」。
 
 ---
@@ -294,7 +294,7 @@ Linux 审校优先读取文献的 `fulltext.md`。只有文件缺失才从源 PD
 
 ### 7.1 Coda Bot 宿主共用前置项（不在 Science 重复造轮子）
 
-以下四项属于全系列对话底座能力，在宿主（`crates/codaRuntime`、`apps/desktop/web` 与工具插件）统一补齐，Coda Bot 与 Science 直接共享（2026-12-09：第 2、3 项已随 S1b 就绪，第 4 项 [`browserUseDesign.md`](./browserUseDesign.md) B1+B2 与 B4 均已合入 `dev` 并默认开放）：
+以下四项属于全系列对话底座能力，在宿主（`crates/codaRuntime`、`apps/desktop/ui` 与工具插件）统一补齐，Coda Bot 与 Science 直接共享（2026-12-09：第 2、3 项已随 S1b 就绪，第 4 项 [`browserUseDesign.md`](./browserUseDesign.md) B1+B2 与 B4 均已合入 `dev` 并默认开放）：
 
 1. **对话显式指定与切换工作区体验优化**：补齐单次对话或卡片绑定本地工作区目录时的状态展示与一键切换提示。
 2. **默认思考强度透明可控**：在输入框与圆桌席位上清晰展示当前模型实际生效的思考档位与预算，杜绝隐式回退不透明。
@@ -306,7 +306,7 @@ Linux 审校优先读取文献的 `fulltext.md`。只有文件缺失才从源 PD
 | 阶段 | 核心交付范围 | 前置依赖与衔接点 | 验收标准 |
 | --- | --- | --- | --- |
 | **S0** | 立项设计定稿（本文档），明确双形态边界、Coda Bot 嵌入机制、信源方案与 MVP 范围 | — | 本文档与 [`productFamily.md`](./productFamily.md) 同步完成（2026-12-02 已完成） |
-| **S1a（底座与骨架）** | ① 完成 §5.4 `webSearch` 参数与配置升级；② 在 `@coda/contracts` 扩展 `scienceHostVersion`（首版 1，现为 8）与 `scienceReleasePayload`，打通 `apps/desktop/web` 三态门控加载、`/science` 路由、`modules.vue` 管理与 `packScience.ts` / `publishRelease.ts` 通用签名包构建；③ 建立 `crates/codaScience` 与 `packages/science` 骨架，接入论文工作区入口页与目录初始化 | 衔接 M1（产品模块注册表与一级入口）与 M2（通用模块签名包管理）；开发态可先用源码直连联调 | 前端宿主契约、三态路由、`@coda/bot` 折叠组、`packScience.ts` 与 `crates/codaScience` 全仓合入、`coda-science` 可选链接裁剪与静态构建签名校验通过（2026-12-02 已完成） |
+| **S1a（底座与骨架）** | ① 完成 §5.4 `webSearch` 参数与配置升级；② 在 `@coda/contracts` 扩展 `scienceHostVersion`（首版 1，现为 8）与 `scienceReleasePayload`，打通 `apps/desktop/ui` 三态门控加载、`/science` 路由、`modules.vue` 管理与 `packScience.ts` / `publishRelease.ts` 通用签名包构建；③ 建立 `crates/codaScience` 与 `modules/science` 骨架，接入论文工作区入口页与目录初始化 | 衔接 M1（产品模块注册表与一级入口）与 M2（通用模块签名包管理）；开发态可先用源码直连联调 | 前端宿主契约、三态路由、`@coda/bot` 折叠组、`packScience.ts` 与 `crates/codaScience` 全仓合入、`coda-science` 可选链接裁剪与静态构建签名校验通过（2026-12-02 已完成） |
 | **S1b（首期 MVP 闭环）** | ① 四大公开信源（`arXiv / bioRxiv / PubMed / OpenAlex`，含 `arXiv` OpenAlex 镜像与 `PubMed` Europe PMC 抗限流回退）检索与增量订阅工具，打通 Coda Bot `routine` 每日文献推送与「文献情报员」预设（`botPresetIds` 仅在 Science `Enabled` 时可见）；② Zotero 只读联动 + 系统 OCR / 网关多模态模型 PDF 分页转 Markdown 入库 + `index.db` 混合检索 + `scienceOcrWorkflow` 三阶段工作流；③ 异构多模型圆桌（含中途 `@` 打断插话）与结论一键转存 `knowledge/`；④ `runScienceFigure` 可信解释器隔离执行、版本留痕与只读 `diff` 回滚抽屉及顶栏「在 Harness 中打开」交接；⑤ 所见即所得富文本（TipTap 3 + KaTeX + 大纲 + `[@citeKey]` 悬停回看原文页）、右栏一键放大与滑出 Coda 抽屉、以及 `scienceManuscript` 统一工具 + 内联 diff 审阅闭环 | S1a 完成；宿主共用前置第 2（输入框与选模面板已透明展示生效思考档位）、3 项就绪 | 10 工具（含 `scienceOcrWorkflow` 与 `scienceManuscript`）宿主/MCP 统一注册与 `TurnApproval`/`reviewToolCall()` 审查闭环（含 `/api/science/chat/answer` 内联授权卡）、绘图可信解释器与缓存隔离、文稿所见即所得富文本与内联修改建议账本、`cargo check`/`clippy` 与前端构建类型检查已完成；**线上付费多模态 OCR、真实付费模型圆桌生成与文稿面板端到端桌面交互手测待执行** |
 | **S2（深度写作与知识流）** | 通用期刊 RSS 订阅源、论文/专著双语对照翻译管理、引文网络可视化滚雪球视图、Obsidian 外部笔记目录双向联动、LaTeX 写作与本机受控编译预览、Git 论文版本快照、可视化研究流程（评估复用 Work 画布并生成阶段简报） | S1b 完成 | LaTeX 编译与跨目录笔记联动均遵守 `Leases` 与受监督子进程约束；课题组外部通知（如飞书 CLI）涉及多人协作时按 `productFamily.md` §4.3 单独评估，不突破本地工程边界 |
 | **S3（发表闭环与独立 App）** | 成文多模型模拟同行评审（AI 审稿人报告）、投稿状态追踪（复用高速浏览器自动化）；按 M6 构建档打包发布独立的 **Coda for Science** 桌面安装包 | S1b 与 M6（跨进程工程文件锁、按 App 绑定更新签名）完成，且首次发布前经用户确认 | Windows/Linux 独立 App 打包验证与三个桌面平台独立 App 启动、登录、更新及同机 Coda Bot 跨进程工程占用接管验收通过（macOS arm64 本机共存已验证，Windows/Linux 独立安装包编译验收待执行） |

@@ -1,4 +1,6 @@
-# 高德地图 MCP 独立接入插件
+# 高德地图 MCP 接入配置（`@coda/amap-maps-mcp`）
+
+[插件目录](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 
 ## 用途
 

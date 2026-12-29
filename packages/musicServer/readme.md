@@ -22,7 +22,7 @@
 - **明确不做**：
   - 不直接注册 Express 路由、不读写业务数据库或 S3 对象存储，也不保存上游站点密钥。
   - 音乐伙伴连接、来源上传、作品列表与历史伙伴任务查询在 Rust 新后端下均不可用（`partner` 统一返回 503）；新音乐生成待网关二期开放线上媒体接口。
-  - 模型目录只消费 SSO 返回并经 schema 校验的 `modelSpec`，不在客户端或线上 Web 后端自行推断上游站点模型配置。
+  - 模型目录只消费 SSO 返回并经 schema 校验的 `modelSpec`，不在客户端或接力登录服务自行推断上游站点模型配置。
 
 ## 常用命令
 
@@ -32,6 +32,7 @@ bun run --cwd packages/musicServer typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [AGENTS.md · 模块边界](../../AGENTS.md#模块边界)
 - [工程清单与工程位置](../../docs/rules/storage.md#工程清单与工程位置)
 - [双端模块边界（`docs/moduleBoundaries.md`）](../../docs/moduleBoundaries.md)

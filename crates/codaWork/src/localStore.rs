@@ -27,7 +27,7 @@ use std::{
 use uuid::Uuid;
 
 pub const maxAttachmentBytes: usize = 64 * 1024 * 1024;
-/// 调研头图解码后的上限，与 `apps/workspace/src/surveyCover.ts` 一致。
+/// 调研头图解码后的上限，与 `services/workspace/src/surveyCover.ts` 一致。
 pub const maxSurveyCoverBytes: usize = 512 * 1024;
 const maxJsonReadBytes: usize = 16 * 1024 * 1024;
 const manifestFileName: &str = ".codaWorkspace.json";

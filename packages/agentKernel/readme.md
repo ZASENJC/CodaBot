@@ -1,5 +1,7 @@
 # `@coda/agent-kernel`（C3 v2）
 
+[共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 `src/index.d.ts` 只提供类型，没有默认实现。客户端回合由 `crates/codaRuntime` 经 [`crates/codaKernel`](../../crates/codaKernel/readme.md) 在进程内调用 codacli 内核，不经过本接口；当前只有 `@coda/tools-scaffold/runtime` 引用其中的 `KernelTool` 类型。`kernelCommands`、`kernelEventSchema` 及 `sessionFile.ts` 放在 `@coda/contracts`，本包不导入 pi、Node 或插件。C4 的 UI 事件不是内核事件，宿主继续负责映射、工作台、提问及转发。
 
 - `createSession` 分配内存或持久会话，`resumeSession` 只允许已核对工作区内的 Coda 文件与有效 leaf（未指定时为最后一条 entry）。`workspace` 是受信宿主的定位符，不是插件授权。内存会话没有文件。

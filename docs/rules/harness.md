@@ -4,7 +4,7 @@
 
 ## 远程 VPS
 
-代码在 `crates/codaHarness/src/remote/` 与 `packages/harness/src/remote/`，设计见[远程设计](../harnessRemoteDesign.md)。
+代码在 `crates/codaHarness/src/remote/` 与 `modules/harness/src/remote/`，设计见[远程设计](../harnessRemoteDesign.md)。
 
 ### 访问与连接
 
@@ -65,7 +65,7 @@
 
 ## ACP 和本地内核
 
-代码在 `crates/codaLocalKernel/`、`packages/harness/src/acp/` 与 `packages/science/src/workspace/centerStage/`，Harness 与 Science 单聊共用。设计见[外部内核](../externalKernelDesign.md)、[ACP](../harnessAcpDesign.md)、[dsh](../harnessDshDesign.md) 与 [Codex](../harnessCodexDesign.md)。
+代码在 `crates/codaLocalKernel/`、`modules/harness/src/acp/` 与 `modules/science/src/workspace/centerStage/`，Harness 与 Science 单聊共用。设计见[外部内核](../externalKernelDesign.md)、[ACP](../harnessAcpDesign.md)、[dsh](../harnessDshDesign.md) 与 [Codex](../harnessCodexDesign.md)。
 
 ### 访问范围
 

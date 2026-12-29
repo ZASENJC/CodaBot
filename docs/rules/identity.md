@@ -8,8 +8,8 @@
 
 - 在线身份认证服务只经 HTTP / OIDC 接入，三种接入方：
   - 客户端（`crates/codaCore::desktopAccount`）是公开原生 OIDC 客户端（授权码 + PKCE `S256`），服务地址为 `CODA_DESKTOP_ACCOUNT_ORIGIN`。
-  - `apps/relay/browser` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
-  - `apps/relay` 直接通过远端 JWKS 公钥与内省接口核验工作台访问令牌。
+  - `services/relayBrowser` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
+  - `services/relay` 直接通过远端 JWKS 公钥与内省接口核验工作台访问令牌。
 - 只识别 `coda`、`siteA`、`siteB` 三个租户，用户唯一约束为 `tenant + subject`。**严禁合并账号**或跨租户使用会话、令牌与资源。
 - 客户端只能传 `tenant_hint` 预选登录页，不能提交站点地址、issuer、用户 ID 或角色。
 - 当前开放的合作站点登录渠道一律以 SSO 公开 `GET /api/meta` 的 `sites` 为准，不在客户端写死（MVP 阶段仅开放 `coda` 与 `siteA`）。
@@ -38,7 +38,7 @@
 
 ### 会话与状态码
 
-- `webSession.ts` 的 Web Locks 串行、`revision` 广播与 `x-coda-user` 比对继续适用。身份不一致或写请求缺少该头时返回 409 与 `x-coda-identity: mismatch`，`GET /auth/me` 例外。
+- [选机页会话](../../services/relayBrowser/ui/src/webSession.ts)以 Web Locks 串行切换身份并广播 `revision`。[登录服务](../../services/relayBrowser/src/runtime.ts)核对 `x-coda-user` 和 `x-coda-tenant`。受保护的写请求缺少身份头，或请求携带的身份与会话不符时，返回 409 与 `x-coda-identity: mismatch`。`GET /api/cloud/auth/me` 用于取得当前身份，豁免这项比对。
 - 普通 401 不清除 Cookie，只有显式退出才清除。
 - 工作台授权请求须同时申请 `coda.workbench` 与 `coda.gateway` 并显式带 `audience=codaWorkbench`，按同一把会话锁串行轮换刷新令牌。遇 `400 invalid_target` 时清会话转重新登录，不当暂时故障重试，桌面端与 iOS 端同策略。
 - 站点账号资料允许无 `email` / `email_verified`。

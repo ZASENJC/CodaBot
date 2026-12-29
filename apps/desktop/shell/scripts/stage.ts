@@ -25,7 +25,7 @@ export default async function stage(repo: string) {
   await Promise.all([
     ...(helper ? [cp(helper, resolve(assets, helperName))] : []),
     ...directories.map(name => copy(`build/${name}`, name)),
-    ...(profile.copySkills ? [copy("packages/skills", "skills")] : []),
+    ...(profile.copySkills ? [copy("plugins/skills", "skills")] : []),
     copy("packages/music/assets/lyrics", "lyrics"),
     ...(process.platform === "darwin" ? ["audioTranscriber", "systemAudioTap", "systemOcr"].map(name => copy(`build/desktop/native/${name}`, name)) : []),
   ]);

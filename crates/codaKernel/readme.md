@@ -1,5 +1,7 @@
 # coda-kernel
 
+[Rust 核心](../readme.md) · [Cargo 清单](./Cargo.toml) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 Tauri 主进程通过本 crate 链接 codacli 的 `coda::EmbeddedEngine`。`Cargo.toml` 对 `coda` 和 `coda-protocol` 固定同一提交，`coda` 关闭默认特性。独立 CLI 的 SQLite、终端审批和凭据存储由独立产品使用。桌面宿主（`crates/codaRuntime`）负责模型选择、权限、存储与回合事件流。
 
 当前 Cargo 依赖来自 [Waitforw1nd/codacli](https://github.com/Waitforw1nd/codacli) 的 `feat/embedded-read-pairs` 分支，固定于 `2381563d8a675c12f0bf6eba01a55216acf8a7c0`。该提交保留嵌入接口与 codaKernel/1.1 媒体引用块，并支持宿主按需并发执行成对的只读工具。升级时同步更新两个依赖的 `rev` 和根 `Cargo.lock`。
@@ -45,9 +47,9 @@ Tauri 主进程通过本 crate 链接 codacli 的 `coda::EmbeddedEngine`。`Carg
 
 ## 使用范围
 
-Bot、Work、团队、News 与手机本机对话使用 codacli。Harness 与 Science 单聊改用[外部内核](../../docs/externalKernelDesign.md)，以前的 Coda 会话只读。自定义模型与 Magpie 模型按目录声明的 `vision` 处理图片。账号模型沿用网关调用，由上游判断能否接收图片。用户消息与工具结果中的图片每张估算为 1200 token。宿主（`crates/codaRuntime/src/context/attachment.rs`）按 C3 历史中的引用读取附件、缩放图片，并按预算卸载较早的图片，保存 `codaImageOffload` 供续聊时使用。内联图片上限 20 MiB，模型请求总上限 32 MiB。
+Bot 默认对话、Work、团队、News 与手机本机对话使用 codacli。Bot 单聊的外部内核例外见[授权范围](../../docs/rules/bot.md#单聊本地内核)。Harness 与 Science 单聊改用[外部内核](../../docs/externalKernelDesign.md)，以前的 Coda 会话只读。自定义模型与 Magpie 模型按目录声明的 `vision` 处理图片。账号模型沿用网关调用，由上游判断能否接收图片。用户消息与工具结果中的图片每张估算为 1200 token。宿主（`crates/codaRuntime/src/context/attachment.rs`）按 C3 历史中的引用读取附件、缩放图片，并按预算卸载较早的图片，保存 `codaImageOffload` 供续聊时使用。内联图片上限 20 MiB，模型请求总上限 32 MiB。
 
-宿主负责旧 pi 会话的无损转换、设备来源核对与权限审查。转换成功后，历史中的分段系统提示和工具声明留作归档，发给模型的是本轮提示词与有效工具。压缩摘要使用 `<summary>` 包装。旧会话的转换、只读条件与安装版验证见[产品路线第 7.4 节](../../docs/productFamily.md#74-m4替换-pi)。
+宿主负责旧 pi 会话的无损转换、设备来源核对与权限审查。转换成功后，历史中的分段系统提示和工具声明留作归档，发给模型的是本轮提示词与有效工具。压缩摘要使用 `<summary>` 包装。旧会话的转换与只读条件见[内核适配](../../docs/productFamily.md#73-m3codacli-融合接入)。
 
 已知限制：
 

@@ -9,7 +9,7 @@ if (process.argv.length !== 3) throw new Error("用法：bun apps/desktop/shell/
 await packModuleBundle({
   kind: "workbench",
   label: "工作台",
-  packageDir: "packages/workbench",
+  packageDir: "modules/workbench",
   hostVersion: workbenchHostVersion,
   fileNames: workbenchFileNames,
   fileLimits: workbenchFileLimits,

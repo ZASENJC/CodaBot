@@ -1,5 +1,5 @@
 //! v2 插件原生编译器：基于 `oxc` 实现 TS/JS AST 解析、安全扫描、去类型转译、
-//! `src/` 内存依赖图打包与终产物双扫（对应 `packages/host/src/source.ts` 与 `packages/toolScaffold/src/backend.ts`）。
+//! `src/` 内存依赖图打包与终产物双扫（对应 `packages/host/src/source.ts` 与 `plugins/toolScaffold/src/backend.ts`）。
 //!
 //! 进程隔离边界：
 //! - 所有不可信源码的 `oxc` 解析、语义分析、转译、代码生成与客户端脚本语法检查均在独立子进程中执行

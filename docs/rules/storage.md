@@ -30,9 +30,9 @@
 
 ## 前端工作区文件
 
-- 组件与前端工具统一使用 `apps/desktop/web/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`（工作台包经 `WorkbenchHost.useWorkspaceFiles` 取用同一实现），不另封装 Axios，也不手拼 `/api/workspaces/files/*` 请求。方法与参数以源码为准。
+- 组件与前端工具统一使用 `apps/desktop/ui/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`（工作台包经 `WorkbenchHost.useWorkspaceFiles` 取用同一实现），不另封装 Axios，也不手拼 `/api/workspaces/files/*` 请求。方法与参数以源码为准。
 - `path`、`target` 是工作区内的相对路径，目录参数是绝对路径。
-- 它只在桌面、移动与跨端接力 / 设备互联下经宿主接口使用，线上 Web 已无本地文件夹与工作台。
+- 它只在桌面、移动与跨端接力 / 设备互联下经宿主接口使用，接力选机页不提供本地文件夹或工作台。
 - 目录参数决定操作哪个工程：
   - 不传时，每次操作读取 Pinia 中当前项目的目录，须在 Pinia 初始化后的 `setup` 中创建实例。
   - 传入字符串则固定目录。
@@ -47,7 +47,7 @@
 
 ### 工程清单
 
-- `.coda.json` 是工程的身份，目录只是存放位置。解析统一用 `@coda/contracts/projectManifest`，前端读写经 `apps/desktop/web/src/lib/projectManifest.ts`。账号状态、租户选择与联网生产前的清单校验经 `apps/desktop/web/src/lib/cloudClient.ts`。
+- `.coda.json` 是工程的身份，目录只是存放位置。解析统一用 `@coda/contracts/projectManifest`，前端读写经 `apps/desktop/ui/src/lib/projectManifest.ts`。账号状态、租户选择与联网生产前的清单校验经 `apps/desktop/ui/src/lib/cloudClient.ts`。
 - 不另建同步服务、第二份 schema，也不弱化校验。清单严格校验，不做静默修正。
 - `siteId` 与 `userId` 必须同时为空或同时有效，只用于提示租户或账号不匹配，不作为授权依据。
 - 生成素材的本地路径为 `assets/generated/<assetId>.<ext>`，其他素材为 `assets/<assetId>.<ext>`。
@@ -60,11 +60,11 @@
 跨端接力是核心能力，不得下线。
 
 - 工程文件夹始终留在桌面本机，不上传、不在云端保存副本。不得恢复云端工程副本、R2 工作区或另建云端工程存储。
-- 接力由独立中继服务 `apps/relay` 承担，只依赖 SSO，不依赖线上 Web。
-- 浏览器接力由 `apps/relay/browser` 签发一次性进入票据并续签。写请求逐次、读请求过期后实时核验登录会话。该入口下线只影响浏览器接力。
+- 接力由独立中继服务 `services/relay` 承担，只依赖 SSO，原生 App 通道独立于浏览器接力入口。
+- 浏览器接力由 `services/relayBrowser` 签发一次性进入票据并续签。写请求逐次、读请求过期后实时核验登录会话。该入口下线只影响浏览器接力。
 - 中继直接向 SSO 核验工作台访问令牌（注册、续验与每个写请求都实时核验），按令牌里的 SSO 用户 ID 隔离账号。中继地址取自 SSO 公开 `GET /api/meta` 的 `relay`。
 - 连接、票据、登录后的默认开关、用户选择与主工作区例外见[跨端接力](../crossDeviceHandoff.md#4-跨端接力)。
-- 开启后线上 Web 与手机的页面与接口都交给桌面执行。同账号接力已逐请求核验本人账号，权限等同电脑本机主人，只有必须在电脑本机完成或会切断接力的操作除外，清单以 `crates/codaRuntime/src/routes/guard.rs` 的 `relayLocalOnly` 为准。
+- 进入电脑后，浏览器加载该电脑提供的页面，原生手机使用本机界面。两者的接力请求都由所选电脑执行。同账号接力已逐请求核验本人账号，权限等同电脑本机主人，只有必须在电脑本机完成或会切断接力的操作除外，清单以 `crates/codaRuntime/src/routes/guard.rs` 的 `relayLocalOnly` 为准。
 - 离线自定义模型经接力不可用，只有 [Harness 可信接力](./harness.md#可信接力)里获批并控制会话的手机例外。经接力保存的例行任务执行时只用账号模型。
 - 未核验账号的本地配对设备按共享设备规则限权。
 - 同一项目同一时刻只在一个客户端编辑，他端接管须用户确认。

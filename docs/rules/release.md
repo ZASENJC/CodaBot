@@ -7,7 +7,7 @@
 - 桌面只使用 Tauri 2。Electrobun 用户需手动安装 Tauri 版。
 - 开发与打包入口在 `apps/desktop/shell/scripts/`（`dev.ts`、`build.ts`、`packageTauri.ts`、`release.ts` 等），迁入 Rust 之前的约束见 [Rust 优先](./products.md#rust-优先)。
 - 开发态由 Vite 提供前端热更新、Rust 宿主从源码 `cargo run` 启动。完整构建组装当前平台的 Tauri 应用，macOS 同时生成 DMG。
-- 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`），全仓唯一且递增。
+- 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`），全仓唯一且递增。进入 Beta 即冻结功能。
 - `apps/desktop/shell/tauri.conf.json` 定义基础配置，按 `CODA_APP_PRODUCT`（缺省 `"bot"`）汇总产品构建档：
   - Coda Bot 沿用 `Coda Bot`、bundle ID `local.coda.desktop`、Cargo feature `product-bot`。
   - 独立 App 用 `local.coda.<product>`，以 `product-<product>` 特性裁剪（见[产品系列 §7.6](../productFamily.md#76-m6独立-app)）。
@@ -20,6 +20,7 @@
 - **`main`** 是默认主分支与权威发布分支，只允许经本仓库 `dev` → `main` 的 PR、由代码所有者手动确认后以 merge commit 合入。
 - **`dev`** 是日常开发分支，Windows、macOS、Linux 与原生 iOS 共用，不建长期平台分支或平台专属仓库。受规则集保护，禁止强推与删除。
 - 本地开发代理与协作者的日常改动默认直接推送到 `dev`，独立功能走立项分支，外部贡献者的 PR 一律开向 `dev`（参与立项分支开发时开向该立项分支）。
+- 启用 `protect-main`、`protect-dev`、`protect-plan` 和 `v*` 标签保护，限制仓库写权限。`v*` 标签仅允许仓库管理员创建，禁止删除或改指向。
 - **立项分支** `plan/<小驼峰主题>` 的建立、设计先行、同步、分阶段合入与收尾，按[贡献指南「立项分支」](../../CONTRIBUTING.md#立项分支)执行，代理同样遵守。
 - **进度登记**：总体进度写在设计文档开头的状态行，合入、验收或放弃时随同一改动更新，分期明细放在同一文档里。产品系列以 `docs/productFamily.md` 第 7 节状态表为准。`docs/docMap.md` 只登记入口，不写进度。
 - 开 `dev` → `main` 的 PR 需要升版时，先在 `dev` 按指定阶段通过 `bun run version` 推进版本号并推送，再开 PR。
@@ -44,7 +45,7 @@
 
 ### 自部署发布
 
-步骤见[开发指南](../development.md)的「发布与更新链路」。
+构建入口、签名与产物见[发布与更新链路](../development.md#发布与更新链路)。
 
 - 正式发布在 `dev` → `main` PR 经审查、由代码所有者手动合入后，由维护者在自有受控机器经 `apps/desktop/shell/scripts/selfBuild.ts` 与 `publishRelease.ts` 执行。不依赖 GitHub Actions 托管构建，也不在 GitHub 存放签名与发布密钥。
 - 构建可由仓库管理员对指定提交提前触发，推送到 `dev` 不触发。提前构建须同时满足：

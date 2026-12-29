@@ -6,13 +6,13 @@
 
 - Bot（界面名 Coda）是产品本体，工作区在 `~/.coda`，每个 Coda 有专属文件夹 `cd-<uuid>`，顶层 `shared/` 共用。Work、Harness、Science 等模块装进 Coda Bot 使用，不是与 Coda 并列的「模式」。
 - 宿主无关的人设、提示词、回复决策与权限放 `packages/bot`，不读写磁盘、不导入 `apps/*`。客户端原生回合装配放 `crates/codaRuntime`（桌面 `src/desktop/`、手机 `src/mobile/`），由外壳注入网关、模型和工具权威。
-- 本体运行在用户自己的设备上，数据保存在实际执行的本机，云端宿主须用户另行确认。桌面、设备互联与 Web 接力共用 `apps/desktop/web` 与 `crates/codaRuntime`。
+- 本体运行在用户自己的设备上，数据保存在实际执行的本机，云端宿主须用户另行确认。桌面、设备互联与 Web 接力共用 `apps/desktop/ui` 与 `crates/codaRuntime`。
 - Coda 的回复在页面断开后继续运行，只有主人点停止才中止。原生 iOS 遵守系统后台时限并按会话恢复。
 
 ## 入口切换
 
 - 各入口按路由切换：Coda 为 `/coda`，Work 为 `/work`、`/workbench` 与 `/workspace`，Harness 为 `/harness`，Science 为 `/science`，News 为 `/news`。保留 `/home`、`/canvas`、`/module/*` 重定向。
-- 切换不中断工作：各模块最后停留的页面隐藏留在后台，切回时原样继续、不重新进入，设置引导预览页除外。保活的实现见[前端说明](../../apps/desktop/web/readme.md)，分屏与独立窗口见[分屏设计](../moduleSplitDesign.md)。
+- 切换不中断工作：各模块最后停留的页面隐藏留在后台，切回时原样继续、不重新进入，设置引导预览页除外。保活的实现见[前端说明](../../apps/desktop/ui/readme.md)，分屏与独立窗口见[分屏设计](../moduleSplitDesign.md)。
 - 已打开的 `/workbench` 只在切到 `/coda` 或 `/harness` 时留在后台。切到 `/science`、`/news` 前先经守卫保存并释放它的租约后卸下，但记住该工程，回到 Coda、Harness 或 Work 时重新挂载并领取租约。
 - 离开 `/science` 前经 `registerScienceLeaveGuard` 停流、保存并释放租约，切回时重新领取。他端占用时询问接管，不接管则回到入口页。
 - 留在后台的协作空间被换成别的 Work 页面、Coda 在后台打开画布，或关闭 Work、协作空间显示时，先确认放弃未保存的文档。
@@ -37,7 +37,7 @@
 
 ## 周边能力隔离
 
-- 社交平台连接等周边能力作为可单独启停与配置的内置工具或自定义插件隔离实现，对话核心不含平台专属代码与提示词。内置连接器的后端在 `crates/codaRuntime` 原生实现、配置面板在 `apps/desktop/web` 按需懒加载，自定义连接器走 v2 工具插件。
+- 社交平台连接等周边能力作为可单独启停与配置的内置工具或自定义插件隔离实现，对话核心不含平台专属代码与提示词。内置连接器的后端在 `crates/codaRuntime` 原生实现、配置面板在 `apps/desktop/ui` 按需懒加载，自定义连接器走 v2 工具插件。
 - 所有 IM 平台上的授权（群聊认出主人、长期授权、待批请求）统一由内置的权限连接器 `permissionConnector` 管理。数据在受保护的 `<data>/toolData/permissionConnector/`，只经宿主路由写入，Coda 经 `appOperation` 发来的管理请求一律拒绝。IM 连接器只登记自己，不另存授权。
 - QQ 会话记忆按白名单为每个群聊、私聊各建一套独立记忆库，放在主 Coda 文件夹下的 `QQ记忆/<会话目录>/.memory/`，与主记忆库及其他会话互不可见，只经 `crates/codaRuntime/src/qqChatMemory.rs` 读写（见[设计 §7](../imConnectorDesign.md#7-qq-会话记忆ic4)）。
 

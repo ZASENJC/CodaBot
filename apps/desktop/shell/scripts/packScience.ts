@@ -9,7 +9,7 @@ if (process.argv.length !== 3) throw new Error("用法：bun apps/desktop/shell/
 await packModuleBundle({
   kind: "science",
   label: "Science",
-  packageDir: "packages/science",
+  packageDir: "modules/science",
   hostVersion: scienceHostVersion,
   fileNames: scienceFileNames,
   fileLimits: scienceFileLimits,

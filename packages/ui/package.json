@@ -1,0 +1,55 @@
+{
+  "name": "@coda/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./actionButton": "./src/actionButton.vue",
+    "./checkBox": "./src/checkBox.vue",
+    "./disclosureSection": "./src/disclosureSection.vue",
+    "./dotBadge": "./src/dotBadge.vue",
+    "./dropdownItem": "./src/dropdownItem.vue",
+    "./dropdownMenu": "./src/dropdownMenu.vue",
+    "./dropdownSubmenu": "./src/dropdownSubmenu.vue",
+    "./floating": "./src/floating.ts",
+    "./formField": "./src/formField.vue",
+    "./glowBloom": "./src/glowBloom.ts",
+    "./glowField": "./src/glowField.vue",
+    "./inlineAlert": "./src/inlineAlert.vue",
+    "./interaction": "./src/interaction.scss",
+    "./loadingMask": "./src/loadingMask.vue",
+    "./modalDialog": "./src/modalDialog.vue",
+    "./numberInput": "./src/numberInput.vue",
+    "./popConfirm": "./src/popConfirm.vue",
+    "./popoverPanel": "./src/popoverPanel.vue",
+    "./progressBar": "./src/progressBar.vue",
+    "./rangeSlider": "./src/rangeSlider.vue",
+    "./reducedMotion": "./src/reducedMotion.ts",
+    "./segmentedRadio": "./src/segmentedRadio.vue",
+    "./selectBox": "./src/selectBox.vue",
+    "./selectGroup": "./src/selectGroup.vue",
+    "./selectOption": "./src/selectOption.vue",
+    "./spinnerIcon": "./src/spinnerIcon.vue",
+    "./statusTag": "./src/statusTag.vue",
+    "./textInput": "./src/textInput.vue",
+    "./thinkingOrb": "./src/thinkingOrb.vue",
+    "./toggleSwitch": "./src/toggleSwitch.vue",
+    "./tooltipHint": "./src/tooltipHint.vue"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.42"
+  },
+  "dependencies": {
+    "@coda/i18n": "workspace:*",
+    "@coda/tokens": "workspace:*",
+    "@tabler/icons-vue": "^3.46.0"
+  },
+  "devDependencies": {
+    "sass": "^1.104.0",
+    "typescript": "~6.0.3",
+    "vue-tsc": "^3.3.11"
+  }
+}

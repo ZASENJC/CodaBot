@@ -3,7 +3,7 @@
 > 本文所述本机守卫约束原始内核、终端与配置路由。经电脑逐台批准的交互会话使用[可信接力专用接口](./iosNativeDesign.md)，不直接访问上述路由。
 
 > 状态（2026-12-10）：H1a-1 至 H3、远程工具包 T1–T4、远程联调 L1–L4（含 `L-D13`）与远程终端会话视图 TV0–TV5（含 `TV-D14`～`TV-D20`）均已合入 `dev` 并默认开放，同步自 2026-12-24 起只按 Git 进行（§6.1、§6.2，联调期间例外）；决策 `H-D1`～`H-D23` 已拍板；Mac / Windows 实机验收待做（§10.1 各阶段「进度」、§10.3），M6 独立 `Coda Harness` App 发布验收尚未开始，须待用户同意与真机。2026-12-26 起左侧对话只用外部内核，不再带 Coda 内核（[设计](./externalKernelDesign.md)，桌面端待实机验收），本文与它不一致时以它为准。远程工具包、远程联调与远程终端会话视图分见 [`harnessRemoteToolkitDesign.md`](./harnessRemoteToolkitDesign.md)、[`harnessRemoteLinkDesign.md`](./harnessRemoteLinkDesign.md)、[`harnessTermViewDesign.md`](./harnessTermViewDesign.md)。
-> 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)（其「工具化与 MCP」已登记本能力的例外：全局 MCP 令牌看不到，对外只经作用域授权开放），客户端单 Rust 宿主、凭据隔离、锁语义与跨语言契约服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，客户端构建链去 Bun 与原生内置工具规范服从 [`docs/nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，产品系列归属与双安装形态规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节，前端视觉与交互服从 [`docs/designSystem.md`](./designSystem.md)。本文档是 **Coda Harness 远程 VPS 工作区、真实 SSH TUI 侧边栏、原生 TUI 操控、本地工作树镜像同步与单向隔离架构** 的唯一设计文档。
+> 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，对外授权遵循[远程工具组规则](./rules/harness.md#远程工具组-harnessremote)，客户端单 Rust 宿主、凭据隔离、锁语义与跨语言契约服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)，客户端构建链去 Bun 与原生内置工具规范服从 [`docs/nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，产品系列归属与双安装形态规则服从 [`docs/productFamily.md`](./productFamily.md) 第 1–6 节，前端视觉与交互服从 [`docs/designSystem.md`](./designSystem.md)。本文档是 **Coda Harness 远程 VPS 工作区、真实 SSH TUI 侧边栏、原生 TUI 操控、本地工作树镜像同步与单向隔离架构** 的唯一设计文档。
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 编号 | 议题 | 决定 | 落实章节 |
 | --- | --- | --- | --- |
-| `H-D1` | 平台与安装形态 | 仅支持桌面端（Windows x64、macOS arm64、Linux x64，优先保障 **macOS 与 Windows 开箱即用零驱动**）；远端仅支持 Linux（x86_64 / aarch64）；同时服务 Coda Bot 内置 Harness 模块与独立 `Coda Harness` App，严守 M7（不进线上 Web、不进移动端） | §2.3 |
+| `H-D1` | 平台与安装形态 | 仅支持桌面端（Windows x64、macOS arm64、Linux x64，优先保障 **macOS 与 Windows 开箱即用零驱动**）；远端仅支持 Linux（x86_64 / aarch64）；同时服务 Coda Bot 内置 Harness 模块与独立 `Coda Harness` App，执行端在电脑，已批准的原生设备经[可信接力](./rules/harness.md#可信接力)操作会话 | §2.3 |
 | `H-D2` | SSH 引擎、加密栈与认证 | `crates/codaHarness` 采用 `russh` + `russh-sftp`：以 `default-features = false` 关闭其默认的 `aws-lc-rs`，显式启用 `ring` 与所需算法 feature（`ring` 已在根锁文件，不引入 OpenSSL / `aws-lc` 工具链）；单连接多路复用 PTY、`exec`、SFTP 与 `-L`（开启 `nodelay`，传输调优见 `H-D20`）；认证支持本机 ssh-agent（只用于认证、绝不转发）、本机私钥文件引用、导入私钥入钥匙串、密码与 keyboard-interactive；H1a 起导入 `~/.ssh/config` 并只读参考 `~/.ssh/known_hosts` | §3.1、§4.1 |
 | `H-D3` | 终端管线 | 单 PTY：Rust `PtyHub` 是**唯一终端应答者**（光标位置、设备属性等查询只由 Rust 依 `vt100` 状态回答，前端 `xterm.js` 吞掉同类查询不作答）；`vt100` 网格提供当前屏，tmux 模式的历史回滚取 `tmux capture-pane`；前端（重）订阅先收整屏快照再收增量；中文与 emoji 宽度两端固定同一 Unicode 版本 | §4.3 |
 | `H-D4` | 会话持久化与确认 | 远端独立 `tmux -L coda-harness -f /dev/null`（不读取、不修改 `~/.tmux.conf`），受管选项含 `prefix None`、`mouse off`、`window-size latest`、`status off`、`session-closed` 清扫钩子与滚轮私有键（§4.5）；首次为某主机配置持久化或安装 tmux 前必须弹窗列明参数或命令并经用户确认；未装 tmux 时可用普通终端 | §4.4 |
@@ -53,12 +53,12 @@
 | 评审发现 | 源码依据 | 修正 |
 | --- | --- | --- |
 | 复用 `guard::localClient` 挡不住接力与配对设备 | `crates/codaRuntime/src/routes/guard.rs`：`localClient` 只限制 `RequestSource::Local`；`/api/harness` 只在 `pluginPrefixes`，仅拦配对设备的非 GET 写请求 | `H-D12`、§8.3 |
-| 与「新能力须同时经对外 MCP 暴露」冲突 | `AGENTS.md`「工具化与 MCP」 | `H-D12`，`AGENTS.md` 登记例外 |
+| 与「新能力须同时经对外 MCP 暴露」冲突 | [工具化与 MCP](./rules/tools.md#工具化与-mcp) | `H-D12`，仅按作用域授权开放 |
 | 按是否连上 VPS 动态增减工具，与项目做法不一致且打破提示缓存前缀 | `packages/bot/src/index.ts` 的 `botToolGroups` + `loadTools` 折叠组（Science、Workspace 已采用） | `H-D12`、§8.1 |
 | 普通文件夹的工程租约不跨进程，内置 Harness 与独立 Harness App 可能同时绑定同一目录 | `crates/codaCore/src/lease.rs`：跨进程互斥只覆盖含 `.coda.json` 的工程 | `H-D7`、§3.1 |
 | `russh` 默认 feature 带入 `aws-lc-rs` | crates.io `russh` 默认 feature 表 | `H-D2`、§2.2 |
 | 每个终端一条流会耗尽连接 | `crates/codaCore/src/gateway.rs` 只提供 HTTP/1.1（`http1::Builder`） | `H-D11`、§4.2 |
-| `HarnessHost` 没有请求与流能力 | `packages/harness/src/host.ts` | §7.2 |
+| `HarnessHost` 没有请求与流能力 | `modules/harness/src/host.ts` | §7.2 |
 | `isHarnessRoutePath` 尚无调用方 | `crates/codaHarness/src/lib.rs` | §8.4 |
 | `russh` 客户端默认关闭 `nodelay`（Nagle 算法开启），接收窗口 2 MiB，收到数据即补充窗口并推入每通道有界队列 | `russh` 0.66 `client::Config::default()`（`window_size: 2097152`、`nodelay: false`、`channel_buffer_size: 100`） | `H-D20`、§4.1、§6.12 |
 | `russh-sftp` 默认每个文件 16 个并发写请求 × 32 KiB，在途仅 512 KiB | `russh-sftp` 4.0 `client::Config::default()` | `H-D20`、§6.12 |
@@ -72,7 +72,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph frontend["前端 @coda/harness（packages/harness，经 HarnessHost v8 通信）"]
+  subgraph frontend["前端 @coda/harness（modules/harness，经 HarnessHost v8 通信）"]
     header["顶栏统一工程下拉框（本地工程 + ☁ 镜像工程）"]
     left["左主区：本地 Coda Harness 对话（外部内核）<br/>开发本地/镜像目录 + 经原生 TUI 操控右侧远端 Agent"]
     right["右栏远程面（终端 / 文件视图）<br/>远程终端(xterm.js 多 Tab) · 远端文件(SFTP)"]
@@ -128,7 +128,7 @@ flowchart TB
 | **Harness 远端原生引擎** | `crates/codaHarness` | **原生 Rust** | SSH 连接池、主机指纹校验、tmux 探针与受管会话、`PtyHub`、TUI 适配器、工作树镜像引擎与 SFTP 客户端；仅依赖 `coda-core`、`coda-contracts` 与跨平台第三方 crate（`russh` 以 `default-features = false` + `ring` 及显式算法 feature 引入，另有 `russh-sftp`、`vt100`、`notify`、`rusqlite`、`ignore` 等）；`ring` 自带 C/汇编但已在根锁文件，不新增工具链；**不引入 OpenSSL / `aws-lc`**，实施验收要求 `cargo tree -i aws-lc-sys` 与 `cargo tree -i openssl-sys` 为空；**严禁反向依赖 `coda-runtime`** |
 | **宿主路由、工具装配与审查** | `crates/codaRuntime` | **原生 Rust** | 在 `harness` Cargo feature 门控下挂载 `/api/harness/remote/*` 路由（`routes/harnessRemote/`）与严格本机守卫、在 `routes/guard.rs` 清单登记、把 `harnessRemote` 工具注册进 `ToolCatalog`、执行 `reviewToolCall()` 与一次性 `ApprovedCall` 校验 |
 | **底层原语与凭据权威** | `crates/codaCore` | **原生 Rust** | `DataRoots::resolve`、`WriteQueue`、`Leases`（扩展跨 App 同步绑定锁，复用其现有 Windows 命名互斥与 Unix 文件锁）、系统钥匙串 `Vault`（复用 `chunkedSecretLimit = 16 KiB` 分片存储私钥与密码）与回环 `Gateway` |
-| **前端模块包** | `packages/harness`（`@coda/harness`） | **Vue 3 + TypeScript** | 侧边栏多 Tab `xterm.js` 终端、SFTP 文件栏、主机管理与同步引导弹窗、顶栏统一工作区切换（工作区内为三栏右栏的远程面，空态保留独立远程侧边栏）；不导入 `apps/*` 或其他模块包，宿主交互只经 `HarnessHost` v9 |
+| **前端模块包** | `modules/harness`（`@coda/harness`） | **Vue 3 + TypeScript** | 侧边栏多 Tab `xterm.js` 终端、SFTP 文件栏、主机管理与同步引导弹窗、顶栏统一工作区切换（工作区内为三栏右栏的远程面，空态保留独立远程侧边栏）；不导入 `apps/*` 或其他模块包，宿主交互只经 `HarnessHost` v9 |
 | **策略与跨语言契约** | `packages/bot`、`packages/contracts` | **纯逻辑 TypeScript** | `packages/bot` 登记 24 个工具的审查分级、折叠组 `"harnessRemote"`、借用 / 接管 / 开新会话授权卡、对话框代批强制授权、回合污点护栏与外传闸门；`@coda/contracts` 升级 `harnessHostVersion`（H1a-1 升至 3，引入 `checkBox` 升至 4，融合三栏编程工作台升至 5，ACP 内核接入升至 6，分屏的 `pane` 升至 7，只用外部内核升至 8，共用模型列表升至 9）并同步 C4 `frontendApi.json` |
 
 ### 2.3 双安装形态与门控边界
@@ -141,7 +141,7 @@ flowchart TB
 | **模块关闭与删除行为** | 关闭界面或删除前端包前，先弹窗提示并优雅断开活跃 SSH 连接、暂停后台同步（受管 tmux 会话在远端继续运行；保留 `<data>/harness/`、钥匙串凭据与本地镜像文件夹）；Work / Science 独立 App 通过 `--no-default-features` 完全裁剪本能力 | 常驻启用，使用独立数据目录（`data-harness`）与独立钥匙串条目 |
 | **同机共存** | 两种形态数据目录不同、各存一套主机档案与同步绑定；同一本地目录的同步绑定由跨 App 绑定锁互斥，后绑定方返回 `409` 并提示占用方 | 同左 |
 | **Work 覆盖层嵌入（`embedded: true`）** | 已移除（2026-12-08）：Work 画布工作台不再内嵌 Harness 覆盖层，`harnessPage` 的 `embedded` 模式一并删除 | 无 Work 覆盖层 |
-| **非本机调用边界** | 线上 Web（`--mode web`）、iOS、同账号接力与局域网配对设备均不得直接调用原始路由：`/api/harness/remote` 列入 `routes/guard.rs` 的 `relayLocalOnly` 与 `pairedLocalOnly`，路由再过要求 `RequestSource::Local` 的严格守卫（含 GET 与事件流）；工具组不在这些来源的回合展开，对外 `/mcp` 只认本机签发的作用域授权、全局令牌看不到（§8.1） | 同左，仅限本机桌面主人 |
+| **非本机调用边界** | 浏览器接力选机页、iOS、同账号接力与局域网配对设备均不得直接调用原始路由：`/api/harness/remote` 列入 `routes/guard.rs` 的 `relayLocalOnly` 与 `pairedLocalOnly`，路由再过要求 `RequestSource::Local` 的严格守卫（含 GET 与事件流）；工具组不在这些来源的回合展开，对外 `/mcp` 只认本机签发的作用域授权、全局令牌看不到（§8.1） | 同左，仅限本机桌面主人 |
 
 ---
 
@@ -197,7 +197,7 @@ flowchart TB
 
 ### 3.3 工作区切换与状态联动（`H-D9`）
 
-1. **统一收口在现有顶栏工程下拉框**：镜像目录本质仍是本地文件夹，纳入 [`packages/harness/src/harnessPage.vue`](../packages/harness/src/harnessPage.vue) 现有 `projectSelect`，不另建第二套切换器。下拉项区分：
+1. **统一收口在现有顶栏工程下拉框**：镜像目录本质仍是本地文件夹，纳入 [`modules/harness/src/harnessPage.vue`](../modules/harness/src/harnessPage.vue) 现有 `projectSelect`，不另建第二套切换器。下拉项区分：
    - 普通本地工程：`coda` · `~/Code/coda`
    - 镜像工程：`myApp` · `☁ vm-dev`，附状态点（绿=已同步、蓝=有提交未同步或传输中、黄=冲突或待审、灰=已停止 / 暂停或 VPS 未连接）。
 2. **右侧 SSH 连接池应用级常驻**：连接池与 PTY 状态由 Rust 宿主按应用级生命周期托管，不绑定任何本地目录；切换左侧工作区、临时切到 Coda / Work 再切回，右侧 `claude` / `codex` TUI 均不断流（侧边栏卸载期间终端查询由 Rust 应答，见 §4.3）。休眠或网络切换导致断线时自动重连，tmux 会话重新 attach 并经快照恢复画面。
@@ -362,7 +362,7 @@ flowchart TB
 
 ### 5.2 借鉴 Magpie 的做法与远端落地
 
-Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/claudetui` 已在真实交互模式下长期驱动 Claude Code 与 agy。本项目按 `AGENTS.md`「外部项目只作参考」原则，以 Rust 在 `crates/codaHarness` 原生重写下列做法，不搬运其代码与依赖：
+Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/claudetui` 已在真实交互模式下长期驱动 Claude Code 与 agy。本项目按 [外部项目只作参考](./rules/products.md#外部项目只作参考)原则，以 Rust 在 `crates/codaHarness` 原生重写下列做法，不搬运其代码与依赖：
 
 | Magpie 做法 | Coda 远端落地 |
 | --- | --- |
@@ -590,7 +590,7 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 
 ### 7.1 页面布局与交互流
 
-整体视觉遵循 [`docs/designSystem.md`](./designSystem.md) 的密集开发者风格（`data-density="dense"`），在 [`packages/harness/src/harnessPage.vue`](../packages/harness/src/harnessPage.vue) 现有结构上扩展：
+整体视觉遵循 [`docs/designSystem.md`](./designSystem.md) 的密集开发者风格（`data-density="dense"`），在 [`modules/harness/src/harnessPage.vue`](../modules/harness/src/harnessPage.vue) 现有结构上扩展：
 
 1. **首页空态**：`[打开项目文件夹]` 旁并列 **`[连接远程 VPS]`**；最近工程列表中镜像工程带 `☁ <hostAlias>`。
 2. **顶栏**：`projectSelect` 统一呈现本地工程与镜像工程；会话顶栏左侧的镜像标签只留云图标与同步状态点（主机、远端路径与同步状态在悬停提示里），有待审远端改动时紧挨着显示「待审 N」，点开说明并前往审阅（§6.8）；工程有同步绑定时右侧有「联调」按钮（[远程联调 §3](./harnessRemoteLinkDesign.md)）；最右是右栏两个面的开关 **「远程终端（VPS）」·「检视」**（远程开关带在线连接数与同步状态点，点亮着的那个收起右栏，设计规范 D70）；当前工作区绑定的 VPS 未连接时，「联调」的位置改为 `[连接主机]` 胶囊。
@@ -608,8 +608,8 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 
 ### 7.2 `HarnessHost` 契约演进（`harnessHostVersion`：`2 → … → 9`）
 
-- 严守模块隔离红线：`packages/harness` 不导入 `apps/*`，不绕过宿主契约。
-- `@coda/contracts/desktop` 的 `harnessHostVersion` 由 `2` 升至 `3`（同步 `crates/codaHarness/src/lib.rs` 中 `harnessSpec.expectedHostVersion = 3` 与 `apps/desktop/web/src/lib/harness.ts`）。现有 `HarnessHost` 没有请求与流能力，v3 一次加入通用 `remote` 桥：
+- 严守模块隔离红线：`modules/harness` 不导入 `apps/*`，不绕过宿主契约。
+- `@coda/contracts/desktop` 的 `harnessHostVersion` 由 `2` 升至 `3`（同步 `crates/codaHarness/src/lib.rs` 中 `harnessSpec.expectedHostVersion = 3` 与 `apps/desktop/ui/src/lib/harness.ts`）。现有 `HarnessHost` 没有请求与流能力，v3 一次加入通用 `remote` 桥：
   - `request(method, path, body?, signal?)`：经宿主授权请求本机路由；
   - `stream(path, onEvent, signal)`：`fetch` 流读取事件流（带宿主请求头）；
   - `revealInFileManager(path)`（完整路径，可以在工程以外；宿主拆成所在目录与名称再交给后端。路径可能来自会话内容，只选中、不打开，只收本机与 WSL 的路径）、`openExternal(url)`（只允许 `http(s)`）；
@@ -623,7 +623,7 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 - v9 在 `components` 加入 `kernelModelList`，模型列表改用与 Science 相同的一份（[设计规范 §11.14](./designSystem.md#1114-模型选择d75)）。
 
   H1b 至 H3 与远程工具包只新增路由与可选宿主成员（如 `markdownView`、`remote.writeClipboard`），不改契约版本。
-- 前端依赖：`@xterm/xterm`、`@xterm/addon-fit`、`@xterm/addon-unicode11`、`@xterm/addon-webgl`（不可用时回退默认渲染）、`@xterm/addon-search`（§4.5 查找）；不引入 `addon-clipboard`（OSC 52 按 §4.5 自管）。仅桌面构建与按需模块包引入；线上 Web（`--mode web`）继续映射到 `harnessUnavailable.ts`。
+- 前端依赖：`@xterm/xterm`、`@xterm/addon-fit`、`@xterm/addon-unicode11`、`@xterm/addon-webgl`（不可用时回退默认渲染）、`@xterm/addon-search`（§4.5 查找）；不引入 `addon-clipboard`（OSC 52 按 §4.5 自管）。仅桌面构建与按需模块包引入；浏览器接力选机页独立构建。
 
 ---
 
@@ -633,7 +633,7 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 
 - **折叠组**：在 `packages/bot` 的 `botToolGroups` 登记 `"harnessRemote"`，默认只占一行组摘要，模型以 `loadTools({ groups: ["harnessRemote"] })` 展开；回合内工具列表稳定，不随连接状态增减。
 - **展开条件**：Coda 或 Work 对话回合，来自本机桌面主人（`RequestSource::Local`），且 Harness 模块已安装启用；接力、配对设备、例行任务、群聊协作与连接器回合不展开（在 `toolsForSender()` 之外另加来源判定）。
-- **对外 MCP**：全局 MCP 令牌的会话不暴露（`AGENTS.md`「工具化与 MCP」登记的例外）。2026-12-06 起经作用域授权开放（[`harnessRemoteToolkitDesign.md`](./harnessRemoteToolkitDesign.md)）：Harness 的本机内核会话由 Coda 随会话签发授权并注入（`coda-remote`）；其他 MCP 客户端由主人在远程面板「⋯ → 外部 Agent 授权」签发 `coda_hrt_` 令牌，限定工具子集、主机范围与本机工程目录。外部来源需要主人授权的调用只在 Harness 页面弹卡（外部授权收件箱），接管随外部会话结束交还，发往远端的文字做密钥特征扫描、本机路径限授权目录；外部 Agent 自己的本机工具不归 Coda 审查，签发时由主人确认这一剩余风险。
+- **对外 MCP**：全局 MCP 令牌的会话不暴露（[工具化与 MCP](./rules/tools.md#工具化与-mcp)登记的例外）。2026-12-06 起经作用域授权开放（[`harnessRemoteToolkitDesign.md`](./harnessRemoteToolkitDesign.md)）：Harness 的本机内核会话由 Coda 随会话签发授权并注入（`coda-remote`）；其他 MCP 客户端由主人在远程面板「⋯ → 外部 Agent 授权」签发 `coda_hrt_` 令牌，限定工具子集、主机范围与本机工程目录。外部来源需要主人授权的调用只在 Harness 页面弹卡（外部授权收件箱），接管随外部会话结束交还，发往远端的文字做密钥特征扫描、本机路径限授权目录；外部 Agent 自己的本机工具不归 Coda 审查，签发时由主人确认这一剩余风险。
 - **执行域标注**：工具卡片与授权卡统一标注「本机」或「远端 `<hostAlias>`」。
 - **回合污点护栏与外传闸门**：默认开启（§9）。
 
@@ -695,8 +695,8 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 | `crates/codaRuntime/src/routes/mod.rs` 与 `packages/contracts/frontendApi.json` | **必须** | 全部路由纳入 `Route::lookup` 与 C4 清单并通过 `validate:inventory` |
 | `crates/codaRuntime/src/builtinTools/` 与 `registry/tools.rs` | **必须** | 注册 24 个工具规格与执行器（按终端、文件与同步分模块，经 `RemoteCaller` 分派），消费一次性 `ApprovedCall` 并响应 `CancellationToken` |
 | `packages/bot/src/index.ts`（`reviewToolCall`、`builtinToolPlugins`、`botToolGroups`） | **必须** | 登记 24 个工具分级（`vpsTools`）、折叠组 `"harnessRemote"`、借用 / 接管 / 开新会话授权卡、对话框代批强制授权、回合污点护栏与外传闸门，重编 `crates/codaPluginHost` 内嵌策略 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` | **必须** | 24 个工具的 `[动词, 宾语]` 进度标签 |
-| `packages/contracts/src/desktop.ts`、`crates/codaHarness/src/lib.rs`、`apps/desktop/web/src/lib/harness.ts` | **必须** | `harnessHostVersion` 由 `2` 升至 `3`，落地 `remote` 通用桥（之后演进到 9，§7.2） |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` | **必须** | 24 个工具的 `[动词, 宾语]` 进度标签 |
+| `packages/contracts/src/desktop.ts`、`crates/codaHarness/src/lib.rs`、`apps/desktop/ui/src/lib/harness.ts` | **必须** | `harnessHostVersion` 由 `2` 升至 `3`，落地 `remote` 通用桥（之后演进到 9，§7.2） |
 | `crates/codaCore/src/lease.rs` | **必须（H2a）** | 跨 App 同步绑定锁 |
 | `apps/desktop/shell` | **必须** | 经 `drag` crate 实现 `Shell::startFileDrag`（`src/fileDrag.rs`），并把系统拖放事件经宿主转发给 `@coda/harness`（平台差异收在外壳） |
 | 根 `Cargo.toml` / `crates/codaHarness/Cargo.toml` | **必须** | `russh` 关闭默认 feature 并显式启用 `ring` 与算法 feature（按实施时版本 feature 表核对），`cargo tree -i aws-lc-sys` 为空 |

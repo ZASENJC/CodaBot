@@ -21,7 +21,7 @@
 - **内部依赖**：`./src/index.ts` 及 QuickJS 策略入口 `policyAdapter.js` 零外部依赖（默认卡/预设静态镜像位于 `./data/botCards.json`）；`./src/operationSpecs.ts` 依赖 `@coda/contracts/modelReasoning`、`@coda/tools-scaffold/runtime` 与 `zod`。
 - **使用方**：
   - 客户端宿主（`crates/codaPluginHost` 的 `PolicyWorker` 经 `buildPolicy.rs` 调用 `coda-bundler` 在纯 Rust 编译期将白名单源码内嵌为 `botPolicy.js`，由 `crates/codaRuntime/src/policy` 在 QuickJS 中调用；`crates/codaRuntime/build.rs` 另读取校验 `./data/{botCards,workPrompt,appOperations}.json`）：执行发送者权限过滤、工具调用自动审查、开场白与系统提示词生成。修改本包后须重编上述 Rust crate（若改动默认卡/预设或操作声明，须同步更新 `./data/*.json`）。
-  - 前端（`apps/desktop/web` 的 `src/components/bot/*`、`src/components/agent/toolMessage.vue`、`src/components/builtinTools/registry.ts`）：渲染授权卡选项、Bot 协作与工作台工具进度展示，并按 `builtinToolPlugins` 识别内置工具名。
+  - 前端（`apps/desktop/ui` 的 `src/components/bot/*`、`src/components/agent/toolMessage.vue`、`src/components/builtinTools/registry.ts`）：渲染授权卡选项、Bot 协作与工作台工具进度展示，并按 `builtinToolPlugins` 识别内置工具名。
 - **明确不做**：
   - 不读写磁盘、不访问网络，也不导入任何 `apps/*` 模块。
   - 不直接维护 `~/.coda` 工作区、`cd-<uuid>` 专属目录、`bots.json` 登记文件、例行任务定时器或会话文件锁（由 `crates/codaRuntime` 负责）。
@@ -48,6 +48,7 @@ bun run --cwd packages/bot typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [Bot 本体与能力隔离](../../docs/rules/bot.md)
 - [Coda 本体与模块入口（`docs/botMode.md`）](../../docs/botMode.md)
 

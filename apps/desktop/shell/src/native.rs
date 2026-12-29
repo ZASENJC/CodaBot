@@ -911,6 +911,8 @@ impl Native {
         let mut protected = vec![assets.clone()];
         if cfg!(debug_assertions) {
             protected.push(layout.install.join("packages"));
+            protected.push(layout.install.join("modules"));
+            protected.push(layout.install.join("plugins"));
         }
         // N3-A / N4-H2：桌面缺省启用原生外部 MCP 客户端与 13 条 `/api/mcp/*` 原生管理/页面控制路由。
         let mcpClients = Some(coda_runtime::mcpClient::McpClients::new(
@@ -1011,7 +1013,7 @@ impl Native {
         }
         if syncSkills {
             let bundledSkillsDir = if cfg!(debug_assertions) {
-                layout.install.join("packages/skills")
+                layout.install.join("plugins/skills")
             } else {
                 assets.join("skills")
             };

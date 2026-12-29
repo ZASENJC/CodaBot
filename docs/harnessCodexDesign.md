@@ -8,7 +8,7 @@
 
 用户在同一工程中可以从 Harness 顶栏新建 Codex 草稿，选用自己的 Codex 环境或已在 Coda 中配置的模型。用户切回历史会话时，应能看到原来的消息、工具结果和待处理请求。项目多、对话长时，打开列表的开销不应跟随全部工程的消息和附件总量增长。
 
-本期交付桌面 Harness 的本机 Codex 入口，同时优化已接入的本机 Antigravity 和远程 Claude Code、Antigravity。远程 Codex 会话（`tui:codex`）复用[远程终端会话视图](./harnessTermViewDesign.md#67-远程-codex)，与本机线程隔离。本机 Claude Code 新内核、线上 Web 和移动端入口均不在本期范围。产品归属见[产品系列设计](./productFamily.md)，现有 ACP 规则见[外部内核接入设计](./harnessAcpDesign.md)，远程交互见[终端会话视图](./harnessTermViewDesign.md)。
+本期交付桌面 Harness 的本机 Codex 入口，同时优化已接入的本机 Antigravity 和远程 Claude Code、Antigravity。远程 Codex 会话（`tui:codex`）复用[远程终端会话视图](./harnessTermViewDesign.md#67-远程-codex)，与本机线程隔离。本机 Claude Code 新内核、独立 Web 客户端和移动端入口均不在本期范围。产品归属见[产品系列设计](./productFamily.md)，现有 ACP 规则见[外部内核接入设计](./harnessAcpDesign.md)，远程交互见[终端会话视图](./harnessTermViewDesign.md)。
 
 ## 2. 入口、进程与数据
 
@@ -93,7 +93,7 @@ Codex 的联网搜索是官方模型服务代办的工具，随请求以 `web_se
 | [共用内核层](../crates/codaLocalKernel/readme.md) | 本机 CLI 探测、进程池、会话状态与事件映射，Harness、Science 单聊与 Bot 共用。通过宿主接口使用模型桥 |
 | [Harness 后端](../crates/codaHarness/readme.md) | 远程终端与远程会话缓存 |
 | [运行时](../crates/codaRuntime/readme.md) | 仅本机路由、模型授权、请求映射、流式响应及停服清理 |
-| [前端模块](../packages/harness/readme.md) | 内核切换、模型分区、登录与额度、历史列表、审批及提问 |
+| [前端模块](../modules/harness/readme.md) | 内核切换、模型分区、登录与额度、历史列表、审批及提问 |
 | [共享契约](../packages/contracts/src/harnessAcp.ts) | 扩充供应商标识、能力与可选认证字段。保留省略供应商时的原有行为 |
 
 本期不要求迁移原有会话或模型配置，不直接修改用户的 Codex 配置文件，不引入与远程主机之间的新授权通道。桌面宿主、插件及契约变更遵循[开发者白皮书](./developerWhitepaper.md)。

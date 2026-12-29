@@ -189,14 +189,14 @@ pub enum WordInline {
 - `wordToolbar.vue`：标题样式、字体字号、加粗 / 斜体 / 颜色 / 高亮、对齐与列表、表格、插图、修订模式开关、视图切换、导出。
 - `wordReviewRail.vue`：大纲、修订列表（逐条或全部接受 / 拒绝）、批注线程（回复、标记已解决）。
 - 只读查看（聊天附件、协作空间附件）用 `viewer` 里的流式只读视图，不加载 TipTap。
-- **薄扩展**：`packages/ext/word`（扩展 ID `ext-word`，后缀 `["docx", "docm", "dotx", "doc", "rtf", "odt"]`），只做宿主桥接（`DocHost`、脏态与冲突提示），组件懒加载自 `@coda/doc-editors/word`。
+- **薄扩展**：`plugins/ext/word`（扩展 ID `ext-word`，后缀 `["docx", "docm", "dotx", "doc", "rtf", "odt"]`），只做宿主桥接（`DocHost`、脏态与冲突提示），组件懒加载自 `@coda/doc-editors/word`。
 
 ---
 
 ## 6. 全仓集成
 
 1. **Work 文件面板**：`.docx` / `.docm` / `.dotx` / `.doc` / `.rtf` / `.odt` 在 Dockview 标签页中预览与编辑；分屏、查找替换、自动保存与 `409 ESTALE` 冲突提示。
-2. **Work 协作空间**：[`docEditorView.vue`](../packages/workbench/src/collab/docEditorView.vue) 新增「导入 Word（`.docx`）」与「导出为 Word（`.docx`）」，经 `codaDocs::word` 转换（内嵌图片同步上传或打包）；Word 附件弹窗内联预览。
+2. **Work 协作空间**：[`docEditorView.vue`](../modules/workbench/src/collab/docEditorView.vue) 新增「导入 Word（`.docx`）」与「导出为 Word（`.docx`）」，经 `codaDocs::word` 转换（内嵌图片同步上传或打包）；Word 附件弹窗内联预览。
 3. **Coda Bot 对话**：`.docx` 链接与附件卡片呼出只读预览抽屉，可「在 Work 中编辑」（Work 已安装时）或「用系统默认应用打开」。
 4. **Coda for Science**：文稿直编改用 `codaDocs::word`，获得 DocIR 局部写回与 `PreservedOpaque`；建议账本与引文逻辑不变。
 5. **Agent 工具**：`docInspect`（大纲、段落数、表格、修订与批注摘要）、`docRead`（按块区间或表格读取，返回块 ID 与版本标记）、`docEdit`（局部编辑；文件已打开时进入活会话）、`docProposeChanges`（以原生修订与批注写入，供主人逐条审阅）、`docCreate`（从 Markdown 或章节大纲生成 `.docx`）。

@@ -1,6 +1,6 @@
 import UIKit
 
-/// 外部内核的表单提问，解析规则与桌面 `packages/harness/src/acp/acpElicitForm.ts` 一致。
+/// 外部内核的表单提问，解析规则与桌面 `modules/harness/src/acp/acpElicitForm.ts` 一致。
 struct ElicitField {
     enum Kind { case single, multi, text, number, integer, boolean }
     struct Choice {

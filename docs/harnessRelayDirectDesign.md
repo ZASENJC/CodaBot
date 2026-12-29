@@ -169,7 +169,7 @@
   - 新接力动作 `login`（device）在电脑上用默认浏览器打开登录页（只接受 https 网址）。
   - 设备码流程把验证码和网址交给手机，手机可拷贝验证码并打开验证页。
   - 手机每隔几秒复查内核状态，登录完成后自动选中。
-- 已验：`cargo clippy -p coda-runtime` 无新增告警，`packages/harness` 类型检查与契约导出、路由清单校验通过。未验：Swift 编译与真机。
+- 已验：`cargo clippy -p coda-runtime` 无新增告警，`modules/harness` 类型检查与契约导出、路由清单校验通过。未验：Swift 编译与真机。
 
 ### HD5 审查与收尾（2026-12-15）
 
@@ -186,7 +186,7 @@
   - 远程 TUI 与桌面相同，点「开始」即开终端，不是 HD-D5 写的草稿态。不发消息直接返回时终端继续运行，会话照常出现在列表里，可以左滑删除。
   - 工程列表的最近活动、进行中与待处理标记由手机逐个工程调用 `sessions` 汇总，最多三个并行，不需要电脑端新接口。会话列表缓存（HD-D12）放在应用内存里，按账号和电脑隔离，先显示再按 `revision` 校验。重启应用后重新读取。
   - 外部内核的表单提问用原生提问页，单选、多选、开关、文字与数字的解析和提交规则同桌面 `acpElicitForm.ts`，「跳过」回 `decline`。
-- 已验：`cargo clippy -p coda-harness -p coda-runtime` 无新增告警，`packages/harness` 类型检查、契约导出与路由清单校验通过。未验：Swift 编译与 Mac / 真机验收。
+- 已验：`cargo clippy -p coda-harness -p coda-runtime` 无新增告警，`modules/harness` 类型检查、契约导出与路由清单校验通过。未验：Swift 编译与 Mac / 真机验收。
 
 ### 对齐桌面功能（2026-12-26，模拟器已测，待真机验收）
 

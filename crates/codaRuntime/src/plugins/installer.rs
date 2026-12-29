@@ -17,7 +17,7 @@ use super::{
     grant::{self, OwnerApproval},
     installRecovery::{UpgradeJournal, recoverNamedJournal},
     manifest, metadata,
-    services::outbound,
+    services::{outbound, skills::bundledSkillRoots},
 };
 use crate::{
     policy::{BuiltinKind, reservedNames},
@@ -307,17 +307,17 @@ pub(crate) fn builtinSkillNames(
     builtinDir: Option<&Path>,
 ) -> BTreeSet<String> {
     let mut names = reservedNames(BuiltinKind::Skill).clone();
-    for candidate in [productBundle, builtinDir].into_iter().flatten() {
-        if let Some(parent) = candidate.parent() {
-            for sub in [parent.join("skills"), parent.join("../packages/skills")] {
-                if let Ok(files) = ScopedFiles::openUnleased(&sub)
-                    && let Ok(entries) = files.list("")
-                {
-                    for entry in entries {
-                        if entry.kind == FileKind::Directory {
-                            names.insert(entry.name);
-                        }
-                    }
+    let roots = [productBundle, builtinDir]
+        .into_iter()
+        .flatten()
+        .flat_map(bundledSkillRoots);
+    for root in roots {
+        if let Ok(files) = ScopedFiles::openUnleased(&root)
+            && let Ok(entries) = files.list("")
+        {
+            for entry in entries {
+                if entry.kind == FileKind::Directory {
+                    names.insert(entry.name);
                 }
             }
         }
