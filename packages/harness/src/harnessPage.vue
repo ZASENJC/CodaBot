@@ -618,7 +618,6 @@
                 v-model:activeTab="inspectorTab"
                 v-model:browserSessionId="browserTabSessionId"
                 :directory="displayDirectory"
-                :browserTabOpen="browserTabOpen"
                 :browserActive="pageVisible && (effectiveNarrow ? rightDrawerOpen : !rightDockHidden)"
                 :browserAttention="browserAttention"
                 :browserControl="browserControl"
@@ -638,7 +637,6 @@
                 :beforeCheckout="beforeBranchCheckout"
                 :beforeDiscard="beforeGitDiscard"
                 :windowDrag="!effectiveNarrow"
-                @closeBrowserTab="closeBrowserTab"
                 @collapse="collapseRight"
                 @toggleSwap="toggleCenterRightSwap"
                 @toggleMaximize="toggleInspectorMaximize"
@@ -1541,7 +1539,7 @@ const {
 } = useHarnessColumns(() => Boolean(rightInspectorRef.value?.isDirty()));
 
 const {
-  remoteSession, ccStore, syncStore, inspectorTab, lastLocalTab, remoteFaceOpen, emptyRemoteOpen, emptyRemoteTab,
+  remoteSession, ccStore, syncStore, inspectorTab, remoteFaceOpen, emptyRemoteOpen, emptyRemoteTab,
   mirrorOf, currentMirror, currentMirrorTitle, mirrorReviewPopoverOpen, mirrorPendingCount, openMirrorReview,
   overallTone, toneOf, toneText, reconnectTarget, reconnectMirror, focusMirrorTerminal, focusRemoteTarget,
   openCcTerminal, openRemoteForCc, showRemoteFiles, toggleRemoteInspector, toggleEmptyRemote, openRemoteAdd, disposeRemotePanel,
@@ -1549,7 +1547,6 @@ const {
   currentDirectory, activeKernel, allAcpStores, hasWorkspace, isGuidePreview, effectiveNarrow, rightSidebarOpen, expandRight,
 });
 
-const browserTabOpen = ref(false);
 const browserTabSessionId = ref<string | undefined>(undefined);
 const activeBrowserSummary = computed(() => {
   const list = browserBridge?.sessions.value ?? [];
@@ -1671,19 +1668,10 @@ const linkPlace = computed(() => {
 
 function openBrowserInSidebar(sessionId?: string): boolean {
   if (isGuidePreview.value) return false;
-  browserTabOpen.value = true;
   if (sessionId) browserTabSessionId.value = sessionId;
   inspectorTab.value = "browser";
   expandRight();
   return true;
-}
-
-function closeBrowserTab() {
-  browserTabOpen.value = false;
-  browserBridge?.setSidebarState(false, undefined);
-  if (inspectorTab.value === "browser") {
-    inspectorTab.value = lastLocalTab.value;
-  }
 }
 
 watch(

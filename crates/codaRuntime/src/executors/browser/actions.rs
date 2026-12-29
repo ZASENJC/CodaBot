@@ -788,12 +788,25 @@ pub(super) async fn perform(
                 .await?;
             }
             Action::Screenshot => {
+                // 侧栏的高清显示不放大传给模型的截图，保持当前可见区域的 CSS 像素尺寸。
+                let ratio = session.lock().viewport.pixelRatio;
+                let mut params = json!({"format": "jpeg"});
+                if ratio > 1.0 {
+                    let metrics = session.send(&tab, "Page.getLayoutMetrics", json!({})).await?;
+                    let view = &metrics["cssVisualViewport"];
+                    params["clip"] = json!({
+                        "x": view["pageX"], "y": view["pageY"],
+                        "width": view["clientWidth"], "height": view["clientHeight"],
+                        "scale": 1.0 / ratio,
+                    });
+                }
                 for quality in [80, 50, 30] {
+                    params["quality"] = json!(quality);
                     let mut shot = session
                         .send(
                             &tab,
                             "Page.captureScreenshot",
-                            json!({"format": "jpeg", "quality": quality}),
+                            params.clone(),
                         )
                         .await?;
                     image = shot["data"].take().as_str().map(str::to_owned);

@@ -11,7 +11,7 @@ export type BrowserTabSummary = {
   active: boolean;
 };
 
-export type BrowserSourceKind = "bot" | "workspace" | "temporary";
+export type BrowserSourceKind = "bot" | "workspace" | "temporary" | "manual";
 
 export type BrowserPoint = {
   x: number;
@@ -46,6 +46,7 @@ export type BrowserSessionState = {
   canGoForward: boolean;
   status: "running" | "closed";
   control?: BrowserControl;
+  manual?: boolean;
   attention?: BrowserAttention;
   tabs?: BrowserTabSummary[];
 };

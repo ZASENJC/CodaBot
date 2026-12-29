@@ -523,6 +523,7 @@ const placeholderText = computed(() => {
 const footerStatusText = computed(() => {
   if (controlHint.value) return controlHint.value;
   if (status.value === "live") {
+    if (displaySession.value?.manual) return "手动浏览";
     return isHumanControl.value
       ? "你正在直接操作页面；完成后可点击右上角“交还”"
       : "实时查看中；直接点击或输入画面即可接管控制";

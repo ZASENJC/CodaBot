@@ -157,7 +157,7 @@ type TouchSession = {
 export function createBrowserViewer(options: {
   getSessionId: () => string | undefined;
   getScope?: () => BrowserViewerScope | undefined;
-  getViewport?: () => { width: number; height: number } | undefined;
+  getViewport?: () => { width: number; height: number; pixelRatio: number } | undefined;
   isActive: () => boolean;
   isInteractive: () => boolean;
   onClosed?: (sessionId: string) => void;
@@ -199,7 +199,7 @@ export function createBrowserViewer(options: {
 
   const canInteract = computed(() => options.isInteractive() && options.isActive() && status.value === "live");
   const isHumanControl = computed(() => liveSession.value?.control === "human");
-  const canHandback = computed(() => isHumanControl.value && canInteract.value && Boolean(liveSession.value?.browserSessionId));
+  const canHandback = computed(() => isHumanControl.value && !liveSession.value?.manual && canInteract.value && Boolean(liveSession.value?.browserSessionId));
   const canNavigate = computed(() => (
     canInteract.value
     && liveSession.value?.status === "running"
@@ -345,6 +345,7 @@ export function createBrowserViewer(options: {
       if (size) {
         params.set("viewportWidth", String(size.width));
         params.set("viewportHeight", String(size.height));
+        params.set("pixelRatio", String(size.pixelRatio));
       }
       const response = await fetch(`/api/browser/stream?${params}`, {
         headers: { "x-coda-workspace": "1" },

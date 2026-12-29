@@ -22,9 +22,9 @@
         <div class="browserHeadTitle" :title="primaryTitle">{{ primaryTitle }}</div>
         <div class="browserHeadSub" :title="session?.url || secondarySubtitle">{{ secondarySubtitle }}</div>
       </div>
-      <div class="browserHeadActions">
+      <div v-if="!hasSidebarHost" class="browserHeadActions">
         <button
-          v-if="canHandback && !hasSidebarHost"
+          v-if="canHandback"
           type="button"
           class="browserHeadPill"
           :disabled="handbackPending"
@@ -33,17 +33,7 @@
           <span>交还</span>
         </button>
         <button
-          v-if="canOpenInSidebar"
-          type="button"
-          class="browserHeadIconBtn"
-          :class="{ active: inSidebar }"
-          :aria-label="inSidebar ? '已在右侧边栏显示，点击定位' : '在右侧边栏打开浏览器'"
-          :title="inSidebar ? '已在右侧边栏显示，点击定位' : '在右侧边栏打开浏览器'"
-          @click="openInSidebar">
-          <icon-layout-sidebar-right-expand :size="16" aria-hidden="true" />
-        </button>
-        <button
-          v-else-if="!hasSidebarHost && (displayFrame || effectiveStatus === 'live')"
+          v-if="displayFrame || effectiveStatus === 'live'"
           type="button"
           class="browserHeadIconBtn"
           aria-label="放大查看并操控浏览器"
@@ -334,7 +324,7 @@ const directoryBasename = computed(() => {
 const inferredLiveSession = computed(() => {
   // Harness 的多个内核可能同时打开同一目录，等待本会话的活动回执，不能借用其他线程的画面。
   if (hasSidebarHost.value || props.live === false || toolSession.value?.browserSessionId) return undefined;
-  const running = browserSessions.value.filter(item => item.status === "running");
+  const running = browserSessions.value.filter(item => item.status === "running" && !item.manual);
   if (!running.length) return undefined;
   if (directoryBasename.value) {
     const matched = running
@@ -1047,10 +1037,6 @@ onBeforeUnmount(() => {
           transition-timing-function: var(--uiEaseStandard);
         }
 
-        &.active {
-          background: var(--uiBrandTint);
-          color: var(--uiBrandText);
-        }
       }
     }
   }

@@ -17,10 +17,11 @@ use policy::Policy;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use session::Session;
+pub(crate) use session::Viewport;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Semaphore, watch};
@@ -28,6 +29,7 @@ use tokio::sync::{Semaphore, watch};
 /// 同时存活的浏览器上限。
 // ACT: 每个会话独占一个浏览器进程；满额时回收最久没用的空闲会话，没有闲置超时。
 const maxSessions: usize = 8;
+const manualOwner: &str = "harness:manual-browser";
 
 fn nowMillis() -> u64 {
     SystemTime::now()
@@ -66,6 +68,9 @@ pub struct BrowserSessionState {
     pub canGoForward: bool,
     pub status: &'static str,
     pub control: &'static str,
+    /// 侧栏主动打开的独立会话不交给模型。
+    #[serde(skip)]
+    pub manual: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attention: Option<&'static str>,
     /// 实时标签页列表：不进入模型 `toolResult`，仅向 `/api/browser/*` 人工视图接口与流输出。
@@ -87,6 +92,7 @@ impl Default for BrowserSessionState {
             canGoForward: false,
             status: "",
             control: "agent",
+            manual: false,
             attention: None,
             tabs: Vec::new(),
             error: None,
@@ -242,6 +248,7 @@ impl Drop for CloseOnCancel {
 
 pub struct NativeBrowserBridge {
     settings: Arc<dyn BrowserSettingsProvider>,
+    manualAllowPrivate: Arc<AtomicBool>,
     policy: Arc<Policy>,
     sessions: Mutex<HashMap<BrowserOwner, Held>>,
     calls: Semaphore,
@@ -250,6 +257,7 @@ pub struct NativeBrowserBridge {
 impl NativeBrowserBridge {
     pub fn new(settings: Arc<dyn BrowserSettingsProvider>) -> Self {
         Self {
+            manualAllowPrivate: Arc::new(AtomicBool::new(settings.settings("browser").allowPrivateNetwork)),
             settings,
             policy: Arc::default(),
             sessions: Mutex::default(),
@@ -422,6 +430,48 @@ impl NativeBrowserBridge {
         None
     }
 
+    /// 手动浏览没有下一次工具调用可刷新授权，过滤代理和 CDP 拦截共享实时开关。
+    pub(crate) fn updateManualNetwork(&self, enabled: bool) {
+        self.manualAllowPrivate.store(enabled, Ordering::Release);
+    }
+
+    async fn openBrowser(
+        &self,
+        owner: &BrowserOwner,
+        settings: &BrowserSettings,
+    ) -> Result<Arc<Session>, HostFailure> {
+        let slot = self.slot(owner, true)?;
+        let mut held = slot.lock().await;
+        if let Some(session) = held.as_ref().filter(|s| !s.isClosed()) {
+            return Ok(session.clone());
+        }
+        let network = if owner.ownerSessionId == manualOwner {
+            self.manualAllowPrivate.clone()
+        } else {
+            Arc::new(AtomicBool::new(settings.allowPrivateNetwork))
+        };
+        let session = Session::open(settings.executablePath.as_deref(), network, self.policy.clone()).await?;
+        if owner.ownerSessionId == manualOwner {
+            session.claimHuman();
+            session.published.send_modify(|state| state.manual = true);
+        }
+        *held = Some(session.clone());
+        Ok(session)
+    }
+
+    /// 每个工程复用一个手动浏览器。只有人机入口能创建，模型工具不能指定该归属。
+    #[cfg(feature = "harness")]
+    pub(crate) async fn openManual(&self, directory: String) -> Result<BrowserSessionState, HostFailure> {
+        let owner = BrowserOwner { workspaceId: Some(directory), ownerSessionId: manualOwner.into() };
+        let _permit = self.calls.try_acquire().map_err(|_| failure(429, "BUSY", "浏览器并发调用过多"))?;
+        let settings = self.settings.settings("browser");
+        tokio::time::timeout(defaultBrowserTimeout, async {
+            let session = self.openBrowser(&owner, &settings).await?;
+            let _turn = session.actions.lock().await;
+            Ok(session.refresh().await)
+        }).await.map_err(|_| failure(504, "TIMEOUT", "打开浏览器超时"))?
+    }
+
     async fn run(
         &self,
         context: &BrowserContext,
@@ -431,6 +481,9 @@ impl NativeBrowserBridge {
             workspaceId: context.workspaceId.clone(),
             ownerSessionId: context.ownerSessionId.clone(),
         };
+        if owner.ownerSessionId == manualOwner {
+            return Err(forbidden("手动打开的浏览器不向模型开放"));
+        }
         let action = input.action;
         let mut args: Map<String, Value> = input
             .args
@@ -444,24 +497,12 @@ impl NativeBrowserBridge {
         let settings = self.settings.settings(&context.pluginId);
         let session = match requested {
             Some(id) => self.existing(&owner, &id).await?,
+            None if action == HostBrowserInputAction::Open => self.openBrowser(&owner, &settings).await?,
             None => {
-                let slot = self.slot(&owner, action == HostBrowserInputAction::Open)?;
-                let mut held = slot.lock().await;
-                match held.as_ref().filter(|s| !s.isClosed()) {
-                    Some(session) => session.clone(),
-                    None if action == HostBrowserInputAction::Open => {
-                        // 创建途中被取消时 Session 随 future 丢弃，进程与 profile 一起回收。
-                        let session = Session::open(
-                            settings.executablePath.as_deref(),
-                            settings.allowPrivateNetwork,
-                            self.policy.clone(),
-                        )
-                        .await?;
-                        *held = Some(session.clone());
-                        session
-                    }
-                    None => return Err(invalid("请先调用 open 打开浏览器")),
-                }
+                let slot = self.slot(&owner, false)?;
+                let held = slot.lock().await;
+                held.as_ref().filter(|s| !s.isClosed()).cloned()
+                    .ok_or_else(|| invalid("请先调用 open 打开浏览器"))?
             }
         };
         let _turn = session.actions.lock().await;
@@ -476,11 +517,11 @@ impl NativeBrowserBridge {
         result
     }
 
-    pub async fn subscribe(
+    pub(crate) async fn subscribe(
         &self,
         viewer: &BrowserViewer,
         browserSessionId: &str,
-        viewport: Option<(u32, u32)>,
+        viewport: Option<Viewport>,
     ) -> Result<Subscription, HostFailure> {
         let owner = &viewer.owner;
         admit(viewer.restricted, viewer.mobile, &owner.ownerSessionId)?;
@@ -621,6 +662,9 @@ impl NativeBrowserBridge {
         browserSessionId: &str,
     ) -> Result<BrowserSessionState, HostFailure> {
         admit(viewer.restricted, viewer.mobile, &viewer.owner.ownerSessionId)?;
+        if viewer.owner.ownerSessionId == manualOwner {
+            return Err(forbidden("手动打开的浏览器没有可交还的会话"));
+        }
         let session = self.existing(&viewer.owner, browserSessionId).await?;
         let _turn = session.actions.lock().await;
         if session.isClosed() {

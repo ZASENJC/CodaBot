@@ -86,6 +86,7 @@ export function resolveBrowserSourceLabel(
     }
     return "Coda";
   }
+  if (item.sourceKind === "manual") return "手动浏览";
   if (item.sourceKind === "temporary") return "临时会话";
   return item.workspaceName?.trim() || "工作区";
 }
@@ -253,6 +254,21 @@ export function openBrowserModal(sessionId?: string) {
 export function closeBrowserModal() {
   browserModalOpen.value = false;
   scheduleNextPoll();
+}
+
+export async function openManualBrowser(directory: string): Promise<string> {
+  const response = await fetch("/api/browser/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-coda-workspace": "1" },
+    body: JSON.stringify({ directory }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.code !== 200 || body?.data?.manual !== true
+      || body.data.status !== "running" || typeof body.data.browserSessionId !== "string") {
+    throw new Error(body?.message || "打开浏览器失败");
+  }
+  notifyBrowserActivity();
+  return body.data.browserSessionId;
 }
 
 export async function closeRemoteBrowserSession(sessionId: string): Promise<void> {

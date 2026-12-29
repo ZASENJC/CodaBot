@@ -247,7 +247,8 @@ fn buildArgs(profilePath: &Path, proxyUrl: Option<&str>) -> Vec<OsString> {
         "--no-default-browser-check",
         "--disable-blink-features=AutomationControlled",
         "--window-size=1280,800",
-        "--screen-info={1280x800}",
+        // 截屏源取自合成表面，只有页面倍率不能提高它的分辨率。观看流按需限制输出尺寸。
+        "--screen-info={2560x1600 devicePixelRatio=2}",
         "--disable-background-networking",
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",

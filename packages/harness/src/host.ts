@@ -216,7 +216,7 @@ export type HarnessNewsDraft = {
   requestId?: string;
 };
 
-/** 宿主提供的受控浏览器状态桥：用于右侧检视栏动态「浏览器」标签页与会话内嵌小窗协同（零重复流）。 */
+/** 宿主提供的受控浏览器状态桥：用于右侧检视栏固定「浏览器」标签页与会话内嵌小窗协同（零重复流）。 */
 export type HarnessBrowserSessionSummary = {
   browserSessionId: string;
   status: "running" | "closed";
