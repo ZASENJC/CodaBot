@@ -131,8 +131,8 @@ impl MemorySource {
             .toolkitApprovals()
             .ask(coda_harness::remote::toolkit::ApprovalAsk {
                 source: format!("工程记忆 · {}", self.grant.scope.name),
-                title: "改写工程记忆".to_owned(),
-                question: "这个会话读过远端、网页或其他不可信内容。允许它改写工程记忆吗？".to_owned(),
+                title: "访问工程记忆".to_owned(),
+                question: "请核对操作和来源。允许本次访问工程记忆吗？".to_owned(),
                 options: vec![allow.to_owned(), "拒绝".to_owned()],
                 toolArgs: crate::approval::redactSecrets(args),
             })
@@ -141,7 +141,7 @@ impl MemorySource {
         if choice == allow {
             Ok(())
         } else {
-            Err("主人没有允许改写工程记忆，不要换别的方式写入".to_owned())
+            Err("主人没有允许访问工程记忆，不要换别的方式写入".to_owned())
         }
     }
 
@@ -152,10 +152,11 @@ impl MemorySource {
 
     async fn execute(&self, args: Value) -> Result<Value, String> {
         let reads = args["action"].as_str().is_some_and(|action| readActions.contains(&action));
-        if !reads && (self.grant.scope.tainted)() {
+        let host = self.host.upgrade().ok_or("Coda 正在退出")?;
+        let conf = host.settings().map_err(|_| "读取记忆权限失败")?;
+        if crate::permissions::Rules::requiresCard(&conf, "memory")? || (!reads && (self.grant.scope.tainted)()) {
             self.confirm(&args).await?;
         }
-        let host = self.host.upgrade().ok_or("Coda 正在退出")?;
         let store = host.memory().clone();
         let project = &self.grant.scope;
         let context = self.context();

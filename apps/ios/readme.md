@@ -1,5 +1,7 @@
 # Coda Bot · iOS 与 iPadOS
 
+接管 Harness 主会话后可在[内核菜单](./app/harness.swift)选择该会话的 Coda 工具授权。Bot 接力仅处理单次授权。研讨权限、默认规则与授权记录在电脑管理。
+
 Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda 模型，远程 `claudeCode` 仍经 TUI。新建 Claude 与 Grok 会话先取得内核列表，再按可用来源预建草稿。Claude 会话列表按当前能力省略重命名。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 可在当前设备处理的授权卡在说明下方显示「允许…」。点按钮或卡片打开授权选项，选定后才提交决定。

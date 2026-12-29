@@ -27,6 +27,8 @@ data/nodes/imageNode.umd.js    开发时同步，供桌面 Rust 宿主加载
 
 运行时能力一律从 `@coda/nodes-scaffold/runtime` 导入；根入口只供 Vite 配置使用，不要在浏览器组件中引用。脚手架只放通用节点能力；插件专属组件、提示词、预设与业务逻辑放在所属插件，跨插件共享的放 `packages/nodeShared`。
 
+`nodeAi.musicRequest` 提取 B 站来源时传递当前页面的工程租约，接入[宿主音乐服务](../../crates/codaRuntime/src/routes/music/service.rs)。
+
 ## 共享依赖与插件侧复用
 
 **Markdown 编辑依赖**：Tiptap（`@tiptap/core`、`vue-3`、`starter-kit`、`markdown`、`pm/model|state|view` 及 find-and-replace、highlight、image、list、subscript、superscript、table、text-align 扩展）、`marked` 与 `dompurify` 经 external 复用宿主 `window.codaTiptapHost`，清单以 `index.ts` 的 `tiptapGlobals` 为准。子包按与宿主兼容的版本声明 peerDependencies（当前 Tiptap `3.31.3`、`marked` `18.0.13`、`dompurify` `3.4.17`），编辑器、工具栏与生命周期在自己包内实现。Tiptap 一律具名导入（`{ StarterKit }`、`{ Image }` 等）——Vite 8 UMD 的默认导入会拿到整个外部模块对象；DOMPurify 仍用默认导入。宿主只在 UMD 引用 `codaTiptapHost` 时才动态加载这批依赖，使用它们的产物需要配套宿主版本。

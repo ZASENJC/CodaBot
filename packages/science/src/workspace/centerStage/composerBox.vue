@@ -148,18 +148,22 @@
               @pickModel="chat.pickModel($event)"
               @login="chat.showLogin()"
               @openSettings="emit('openSettings', $event)" />
+            <select v-if="chat.nativeMode" class="accessBtn" aria-label="内核权限"
+              :value="chat.nativeMode.currentValue" :disabled="streaming || chat.busy" @change="selectNativeMode">
+              <option v-for="item in chat.nativeMode.options" :key="item.value" :value="item.value">{{ item.name }}</option>
+            </select>
             <button
               v-if="chat.vendor"
               type="button"
               class="accessBtn"
               :class="{ full: chat.full }"
               :aria-pressed="chat.full"
-              :aria-label="chat.full ? '完全访问已开启' : '逐条确认，点击可开启完全访问'"
-              :title="chat.full ? '完全访问：命令和改文件不再询问，点击恢复逐条确认' : '命令和改文件逐条确认，点击可开启完全访问'"
+              :aria-label="chat.full ? 'Coda 工具授权：完全访问' : 'Coda 工具授权：智能允许'"
+              :title="chat.full ? 'Coda 工具授权：完全访问，点击切回智能允许' : 'Coda 工具授权：智能允许，点击切换完全访问'"
               :disabled="streaming"
               @click="chat.toggleFull()">
               <component :is="chat.full ? IconShieldOff : IconShieldCheck" :size="15" aria-hidden="true" />
-              <span v-if="chat.full && !compactKernel">完全访问</span>
+              <span v-if="!compactKernel">Coda 工具 · {{ chat.full ? "完全访问" : "智能允许" }}</span>
             </button>
           </template>
 
@@ -317,6 +321,13 @@ const emit = defineEmits<{
   stop: [];
   openSettings: [panel: string];
 }>();
+
+function selectNativeMode(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const selected = select.value;
+  select.value = props.chat.nativeMode?.currentValue ?? "";
+  void props.chat.setNativeMode(selected);
+}
 
 const mode = defineModel<"single" | "roundtable">("mode", { default: "single" });
 const draft = ref("");
@@ -479,7 +490,7 @@ const compactKernel = computed(() => {
   if (composerBottomWidth.value <= 0) return false;
   const threshold = 374
     + (props.chat.effort ? 92 : 0)
-    + (props.chat.full ? 60 : 0)
+    + (props.chat.nativeMode ? 200 : 90)
     + (props.pinnedCount > 0 ? 92 : 0);
   return composerBottomWidth.value < threshold;
 });

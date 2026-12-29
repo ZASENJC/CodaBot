@@ -28,7 +28,7 @@ const router = createRouter({
       },
     },
     {
-      // Coda 页常驻在 App 中（首次进入时挂载），路由只决定显示哪个入口；线上 Web 显示 Coda Cloud 与接力入口。
+      // Coda 页常驻在 App 中（首次进入时挂载），路由只决定显示哪个入口；线上 Web 显示浏览器接力入口。
       path: "/coda",
       component: { render: () => null },
     },

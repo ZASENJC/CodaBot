@@ -141,7 +141,7 @@ const toolActions: Record<string, [verb: string, object: string]> = {
   listMusicWorks: ["查看", "音乐作品"],
   getMusicConnection: ["查看", "音乐服务连接"],
   resolveMusicBilibili: ["解析", "B 站音乐"],
-  extractMusicBilibili: ["提取", "B 站音乐"],
+  extractMusicBilibili: ["提取并上传", "B 站音源"],
   createMusicUpload: ["创建", "音乐来源"],
   sendMusicUpload: ["上传", "音乐来源"],
   getMusicUpload: ["查看", "音乐来源"],

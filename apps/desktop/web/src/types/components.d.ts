@@ -115,7 +115,6 @@ declare module 'vue' {
     KernelSwitcher: typeof import('./../components/kernels/kernelSwitcher.vue')['default']
     KeyInput: typeof import('./../components/settings/panels/general/keyInput.vue')['default']
     LanguageSelect: typeof import('./../components/languageSelect.vue')['default']
-    LiteCoda: typeof import('./../components/bot/liteCoda.vue')['default']
     LoadingMask: typeof import('./../components/ui/loadingMask.vue')['default']
     LoginPanel: typeof import('./../components/builtinTools/biliEyes/loginPanel.vue')['default']
     MailboxPanel: typeof import('./../components/builtinTools/mailbox/mailboxPanel.vue')['default']

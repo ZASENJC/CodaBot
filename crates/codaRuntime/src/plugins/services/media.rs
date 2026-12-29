@@ -43,9 +43,13 @@ impl MediaTasks for NativeMediaTasks {
         args: Map<String, Value>,
     ) -> BoxFuture<'a, Result<Value, HostFailure>> {
         Box::pin(async move {
+            // 这两项只能经 TurnService 重新审批，后台或无回合的调用没有工程授权。
+            if matches!(action, "musicBilibiliResolve" | "musicBilibiliExtract") {
+                return Err(forbidden("请在已启用媒体插件的对话中调用 B 站音源工具"));
+            }
             let directory = context.workspaceId.as_deref()
                 .ok_or_else(|| forbidden("当前宿主回合未开放媒体服务"))?;
-            self.execute(directory.into(), context.restricted, context.isOwner, action, args).await
+            self.execute(directory.into(), None, context.restricted, context.isOwner, action, args).await
         })
     }
 }

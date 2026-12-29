@@ -216,8 +216,6 @@ export interface MediaGenerationRequest {
     | (`${"image" | "video" | "audio"}Reference:${number}`)[];
 }
 
-export type CloudMediaGenerationRequest = Omit<MediaGenerationRequest, "outputDirectory">;
-
 export interface GeneratedMedia {
   path: string;
   mimeType: string;

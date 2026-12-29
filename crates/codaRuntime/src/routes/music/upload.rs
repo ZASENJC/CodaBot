@@ -1,19 +1,20 @@
 //! 音乐直连来源上传、状态查询与删除（`/api/ai/music/uploads/{create,content,status,remove}`）。
 //! 复用工作区边界、配对来源内部文件保护、WriteQueue 独占写锁与账号模型网关受信代发（`aud="codaGateway"`），
 //! 不经过伙伴音乐通道，不暴露访问令牌，支持按 `requestId` 幂等重入。
+use super::service::sourceError;
 use super::{
     super::{
-        Caller, Control, Fail, invalidField,
+        Caller, Control, Fail,
         files::fsPath::{self, coded, fail, forbidden, ioFail},
-        text,
+        invalidField, text,
     },
     manifest::{
         ProjectOrigin, accountFail, conflict, isValidUuid, parseTenant, readManifestAllowOffline,
     },
 };
-use crate::routes::SettingsStore;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::executors::ffmpeg::FfmpegPrograms;
+use crate::{builtinTools::mediaGeneration::bilibili, media::MediaTaskEngine, routes::SettingsStore};
 use axum::http::StatusCode;
 use coda_core::{
     desktopAccount::{DesktopAccountAuthority, DesktopAccountSnapshot, GatewayMediaResponse},
@@ -1027,34 +1028,9 @@ pub(crate) async fn createInDirectory(
     })
     .await?;
 
-    if let Some(previous) = existingReceipt {
-        let queryPath = match previous.sourceId.as_deref().filter(|s| isDirectSourceId(s)) {
-            Some(id) => format!("/v1/music/sources/{id}"),
-            None => format!("/v1/music/sourceRequests/{requestId}"),
-        };
-        let resp = account
-            .gatewayMediaRequest(
-                &snapshot,
-                "GET",
-                &queryPath,
-                None,
-                None,
-                None,
-                true,
-                maxGatewayReplyBytes,
-            )
-            .await
-            .map_err(accountFail)?;
-        if resp.status == 404 && previous.sourceId.is_none() {
-            return Ok(json!({
-                "requestId": requestId,
-                "name": previous.fileName.or(fileName).unwrap_or_default(),
-                "state": "unknown",
-                "bytes": 0,
-                "error": "未查询到已创建的来源记录，请使用新请求重新上传",
-            }));
-        }
-        return parseGatewaySourceResponse(resp, &requestId, previous.fileName.as_deref().or(fileName.as_deref()));
+    if let Some(mut previous) = existingReceipt {
+        previous.fileName = previous.fileName.or(fileName);
+        return resumeUpload(account, &snapshot, &requestId, previous).await;
     }
 
     let targetClone = target.clone();
@@ -1103,11 +1079,58 @@ pub(crate) async fn createInDirectory(
         prepared
     };
 
+    finishUpload(account, &snapshot, receiptPath, expected, prepared, None).await
+}
+
+async fn resumeUpload(
+    account: &DesktopAccountAuthority,
+    snapshot: &DesktopAccountSnapshot,
+    requestId: &str,
+    previous: UploadReceipt,
+) -> Result<Value, Fail> {
+    let queryPath = match previous.sourceId.as_deref().filter(|s| isDirectSourceId(s)) {
+        Some(id) => format!("/v1/music/sources/{id}"),
+        None => format!("/v1/music/sourceRequests/{requestId}"),
+    };
+    let resp = account
+        .gatewayMediaRequest(
+            snapshot,
+            "GET",
+            &queryPath,
+            None,
+            None,
+            None,
+            true,
+            maxGatewayReplyBytes,
+        )
+        .await
+        .map_err(accountFail)?;
+    if resp.status == 404 && previous.sourceId.is_none() {
+        return Ok(json!({
+            "requestId": requestId,
+            "name": previous.fileName.unwrap_or_default(),
+            "state": "unknown",
+            "bytes": 0,
+            "error": "未查询到已创建的来源记录，请使用新请求重新上传",
+        }));
+    }
+    parseGatewaySourceResponse(resp, requestId, previous.fileName.as_deref())
+}
+
+async fn finishUpload(
+    account: &DesktopAccountAuthority,
+    snapshot: &DesktopAccountSnapshot,
+    receiptPath: PathBuf,
+    expected: UploadReceipt,
+    prepared: PreparedUpload,
+    sourceLease: Option<String>,
+) -> Result<Value, Fail> {
+    let requestId = expected.requestId.clone();
     let (contentType, multipartBody) =
         buildMultipartUpload(&requestId, &prepared.mimeType, &prepared.bytes);
     let resp = account
         .gatewayMediaRequest(
-            &snapshot,
+            snapshot,
             "POST",
             "/v1/music/sources",
             Some(&contentType),
@@ -1131,15 +1154,146 @@ pub(crate) async fn createInDirectory(
         fileName: Some(prepared.fileName),
         ..expected
     };
-    let receiptClone = receiptPath.clone();
     blocking(move || -> Result<(), Fail> {
+        if createdReceipt.path.starts_with("bilibili:") {
+            let dir = Path::new(&createdReceipt.directory);
+            fsPath::assertLease(dir, sourceLease.as_deref())?;
+            let current = fsPath::resolve(dir, &format!(".coda/musicUploads/{requestId}.json"), false)?;
+            if current != receiptPath {
+                return Err(conflict("音乐来源目录已变化"));
+            }
+        }
         let encoded =
             serde_json::to_vec(&createdReceipt).map_err(|_| super::super::unavailable())?;
-        fsPath::writeAtomic(&receiptClone, &encoded, false)
+        fsPath::writeAtomic(&receiptPath, &encoded, false)
     })
     .await?;
 
     Ok(view)
+}
+
+async fn requireSourceUpload(engine: &MediaTaskEngine, ctx: &AccountUploadContext<'_>) -> Result<(), Fail> {
+    let enabled = engine.musicSourceUpload(ctx.effectiveSiteId, Some(&ctx.snapshot)).await
+        .map_err(|error| {
+            let status = StatusCode::from_u16(error.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+            if status.is_server_error() {
+                super::super::unavailable()
+            } else {
+                fail(status, error.clientMessage())
+            }
+        })?;
+    if !enabled {
+        return Err(forbidden("当前账号没有支持音乐来源上传的模型"));
+    }
+    Ok(())
+}
+
+pub(super) async fn resolveBilibili(
+    dir: PathBuf,
+    site: Option<Tenant>,
+    engine: &MediaTaskEngine,
+    input: &str,
+) -> Result<Value, Fail> {
+    let directory = blocking(move || fsPath::canonical(&dir)).await?;
+    let ctx = resolveAccountContext(&directory, site, engine.account()).await?;
+    requireSourceUpload(engine, &ctx).await?;
+    bilibili::resolve(input).await.map_err(sourceError)
+}
+
+pub(super) async fn extractBilibili(
+    dir: PathBuf,
+    site: Option<Tenant>,
+    engine: &MediaTaskEngine,
+    requestId: String,
+    source: bilibili::Source,
+    leaseClient: Option<String>,
+) -> Result<Value, Fail> {
+    if !isValidUuid(&requestId) {
+        return Err(invalidField("requestId"));
+    }
+    let requestId = requestId.to_ascii_lowercase();
+    let directory = blocking(move || fsPath::canonical(&dir)).await?;
+    let ctx = resolveAccountContext(&directory, site, engine.account()).await?;
+    let root = directory.clone();
+    let id = requestId.clone();
+    let lease = leaseClient.clone();
+    let (receiptPath, _lock, previous) = blocking(move || {
+        fsPath::assertLease(&root, lease.as_deref())?;
+        ensureUploadDir(&root)?;
+        let path = fsPath::resolve(&root, &format!(".coda/musicUploads/{id}.json"), true)?;
+        let lock = fsPath::writeLock(&[&path])?;
+        fsPath::assertLease(&root, lease.as_deref())?;
+        let receipt = readReceiptOpt(&root, &id)?;
+        if receipt.is_none() && fsPath::lstat(&path)?.is_some() {
+            return Err(conflict("音乐来源收据无效，已保留原文件"));
+        }
+        Ok((path, lock, receipt))
+    })
+    .await?;
+    let name = source.name();
+    let origin = format!("bilibili:{name}");
+    let directoryName = directory.to_string_lossy().into_owned();
+    if let Some(receipt) = previous {
+        if receipt.directory != directoryName
+            || receipt.projectId != ctx.project.projectId
+            || receipt.userId != ctx.userId
+            || receipt.siteId != ctx.effectiveSiteId
+            || receipt.requestId != requestId
+            || receipt.path != origin
+        {
+            return Err(conflict("该请求标识已绑定其他音源、账号或工程"));
+        }
+        return resumeUpload(ctx.account, &ctx.snapshot, &requestId, receipt).await;
+    }
+
+    // 仅在内存中整理媒体。落盘的只有收据，网关请求发出后同一标识只能查询。
+    requireSourceUpload(engine, &ctx).await?;
+    let bytes = source.extract().await.map_err(sourceError)?;
+    let current = readManifestAllowOffline(&directory).await?;
+    if current.projectId != ctx.project.projectId || current.origin != ctx.project.origin
+        || current.boundSiteId != ctx.project.boundSiteId || current.userId != ctx.project.userId
+    {
+        return Err(conflict("提取期间工程绑定已变化"));
+    }
+    let receipt = UploadReceipt {
+        directory: directoryName,
+        projectId: ctx.project.projectId,
+        siteId: ctx.effectiveSiteId,
+        userId: ctx.userId,
+        requestId,
+        path: origin,
+        sha256: hexLower(&Sha256::digest(&bytes)),
+        state: ReceiptState::Uploading,
+        sourceId: None,
+        fileName: Some(name.clone()),
+    };
+    let path = receiptPath.clone();
+    let saved = receipt.clone();
+    let lease = leaseClient.clone();
+    blocking(move || {
+        fsPath::assertLease(&directory, lease.as_deref())?;
+        let current = fsPath::resolve(
+            &directory,
+            &format!(".coda/musicUploads/{}.json", saved.requestId),
+            true,
+        )?;
+        if path != current {
+            return Err(conflict("音乐来源目录已变化"));
+        }
+        let encoded = serde_json::to_vec(&saved).map_err(|_| super::super::unavailable())?;
+        fsPath::writeAtomic(&path, &encoded, true)?;
+        if readReceiptOpt(&directory, &saved.requestId)?.as_ref() != Some(&saved) {
+            return Err(conflict("音乐来源收据回读不一致"));
+        }
+        Ok(())
+    })
+    .await?;
+    let prepared = PreparedUpload {
+        fileName: name,
+        mimeType: "audio/mp4".to_owned(),
+        bytes,
+    };
+    finishUpload(ctx.account, &ctx.snapshot, receiptPath, receipt, prepared, leaseClient).await
 }
 
 pub(crate) async fn statusInDirectory(

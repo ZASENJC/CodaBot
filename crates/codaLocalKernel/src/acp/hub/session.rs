@@ -141,6 +141,7 @@ pub(super) struct SessionState {
     pub(super) focus: Option<String>,
     pub(super) stopReason: Option<String>,
     /// 本会话注入的远程工具包授权（`A-D11`）；会话关闭、重新载入或 agy 断开时吊销。
+    pub(super) toolsFull: bool,
     pub(super) toolkitGrant: Option<String>,
     /// 收到过远端来信，或收下过读过不可信内容的会话的消息：之后的授权卡按读过不可信内容处理。
     pub(super) tainted: bool,
@@ -197,6 +198,7 @@ impl SessionState {
             plan: Vec::new(),
             focus: None,
             stopReason: None,
+            toolsFull: false,
             toolkitGrant: None,
             tainted: false,
             openCommands: HashSet::new(),

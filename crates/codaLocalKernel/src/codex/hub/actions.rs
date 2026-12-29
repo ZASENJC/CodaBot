@@ -91,11 +91,12 @@ fn badge(row: &mut KernelItem, label: impl Into<String>, tone: Option<KernelTone
 }
 
 pub(super) fn turnSettings(id: &str, model: &str, preset: &str, effort: &str, mode: Option<&str>) -> Value {
-    let (_, approval, sandbox) = presetToCodexPolicy(preset);
-    let mut settings = json!({
-        "threadId": id, "model": model,
-        "approvalPolicy": approval, "sandboxPolicy": sandbox,
-    });
+    let mut settings = json!({ "threadId": id, "model": model });
+    if preset != nativePreset {
+        let (_, approval, sandbox) = presetToCodexPolicy(preset);
+        settings["approvalPolicy"] = json!(approval);
+        settings["sandboxPolicy"] = sandbox;
+    }
     let effort = (!effort.is_empty()).then(|| normalizeEffortForCodex(effort));
     if let Some(mode) = mode {
         // 协作模式覆盖顶层模型和强度，null 让 CLI 选择内置模式指令。

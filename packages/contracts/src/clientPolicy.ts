@@ -82,7 +82,20 @@ const clientKernelChoice = z.strictObject({
 const clientKernelModel = clientKernelChoice.extend({
   levels: z.array(clientKernelChoice).optional(),
 }).meta({ id: "ClientKernelModel" });
+const clientPermissionRule = z.strictObject({
+  kind: z.string(), key: z.string(), value: z.string(),
+}).meta({ id: "ClientPermissionRule" });
+const clientPermissionEvent = z.strictObject({
+  time: z.string(), source: z.string(), tool: z.string(), result: z.string(), basis: z.string(),
+}).meta({ id: "ClientPermissionEvent" });
+const clientPermissions = z.strictObject({
+  rules: z.array(clientPermissionRule), history: z.array(clientPermissionEvent),
+}).meta({ id: "ClientPermissions" });
+const clientToolPermission = z.strictObject({
+  full: z.boolean(), nativeMode: z.string().optional(),
+}).meta({ id: "ClientToolPermission" });
 const clientKernelCatalog = z.strictObject({
+  modes: z.array(clientKernelChoice).optional(), mode: z.string().optional(),
   kernel: z.string(), models: z.array(clientKernelModel), efforts: z.array(clientKernelChoice),
   model: z.string().optional(), effort: z.string().optional(),
 }).meta({ id: "ClientKernelCatalog" });
@@ -134,7 +147,8 @@ const newsCompanion = z.strictObject({
 
 export const clientSchemas = {
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
-  clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog,
+  clientPermissionRule, clientPermissionEvent, clientPermissions,
+  clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,
   providerProbe, providerTestResult, clientReleaseNotes, harnessDevice, harnessPairRequest, harnessHandback, harnessRelayState, harnessPairInput,
   harnessTerminalInput, harnessTerminalSize, harnessSessionAddress, workspaceDocumentSave, scienceSeat, newsCompanion,
   clientCapabilities, clientModule, relayPair, workspaceTodoChange, clientSession, clientLease, clientReadState, clientModel,
@@ -171,4 +185,7 @@ export type ClientKernelAccess = z.infer<typeof clientKernelAccess>;
 export type ClientKernelQuery = z.infer<typeof clientKernelQuery>;
 export type ClientKernelChoice = z.infer<typeof clientKernelChoice>;
 export type ClientKernelModel = z.infer<typeof clientKernelModel>;
+export type ClientPermissions = z.infer<typeof clientPermissions>;
+export type ClientPermissionRule = z.infer<typeof clientPermissionRule>;
+export type ClientToolPermission = z.infer<typeof clientToolPermission>;
 export type ClientKernelCatalog = z.infer<typeof clientKernelCatalog>;

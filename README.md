@@ -98,7 +98,7 @@ Work、Harness 和 Science 在「设置 → 模块」里按需下载，可以关
   </picture>
 </p>
 
-- **三档权限**：上图是默认的「自动」档。想更谨慎选「每次询问」，想少被打扰选「完全访问」，在输入框里切换。「自动」档下，你的原话已经明确要求的事，一般不再重复问。
+- **三档权限**。在「设置 → 权限管理」选择智能授权、手动确认或完全访问，按角色覆盖默认值，查看近期授权。外部内核的原生权限由内核管理，对话里的 Coda 工具可单独选择智能允许或完全访问。
 - **定时任务**：运行时你不在场。需要授权、任务里又没写明的操作不会执行，先记下来，等你批准后再补跑。
 - **外部内核**：Codex、Antigravity、DeepSeek Harness 和 Grok Build 自带的工具不走上面的审查，按它们自己的权限设置执行。它们要授权时，卡片会显示在 Coda 里。
 - **数据**：对话和文件默认在 `~/.coda`（Windows 在安装目录的 `data\coda`），是没有加密的普通文件。账号令牌和模型 API Key 放在系统钥匙串，取不到钥匙串时会直接报错，不会改存成明文。
@@ -246,14 +246,29 @@ bun run --cwd packages/textStats build      # 生成 build/toolsV2/textStats.too
 
 ### 架构
 
-客户端的后端都在一个 Rust 宿主里，界面是 Vue（桌面）和 UIKit（iPhone、iPad）。云端服务单独部署，不登录、不联网也能用本机功能。
+桌面和 iOS 各自在本机运行一个 Rust 宿主。iPhone 和 iPad 可以独立聊天，也可以通过接力操作电脑上的会话和模块。工程文件留在电脑上。
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/archDark.webp" />
-    <img alt="系统架构：设备上从界面、平台外壳、codaRuntime、产品后端、内核与插件到 codaCore 底座，通过 HTTPS、SSH 和 WebSocket 连接模型服务、远程主机和本仓云端服务" src="./docs/assets/readme/archLight.webp" width="100%" />
-  </picture>
-</p>
+```mermaid
+flowchart TB
+  subgraph phone["iPhone 与 iPad"]
+    ui["Swift / UIKit · apps/ios"] --> lib["coda-ios 静态库"]
+    lib --> local["codaRuntime · 手机宿主"]
+  end
+  subgraph desktop["Windows、macOS 与 Linux"]
+    vue["Vue · apps/desktop/web"] --> shell["Tauri 2 · apps/desktop/shell"]
+    shell --> host["codaRuntime · 桌面宿主"]
+    host --> modules["Work · Harness · Science · News"]
+    host --> external["codaLocalKernel · 外部内核"]
+  end
+  local -->|本机对话| kernel["codaKernel · 内置 codacli"]
+  host -->|内置回合| kernel
+  local -->|电脑会话与模块| relay["设备接力"]
+  relay --> host
+  modules -->|Harness 远程终端| remote["SSH 远程主机"]
+  kernel --> models["模型网关或自定义供应商"]
+```
+
+两端复用 `codaCore` 管理数据目录、钥匙串和文件锁。各模块的依赖、插件沙箱和接力请求路径见[项目地图](./docs/projectMap.md#全景)和[架构白皮书](./docs/developerWhitepaper.md#22-模块划分与单向依赖边界)。
 
 模型想动手时，先过一道把关，再真正执行。内置内核和外部内核走的路不同：
 

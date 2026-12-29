@@ -1,12 +1,14 @@
 # Coda Bot Web (`@coda/web`)
 
+[权限中心](./src/components/settings/panels/permissions.vue)管理默认模式、角色、工具限制和近期记录，复用权限连接器与文件工具配置。对话菜单见[权限管理](../../../docs/permissionCenterDesign.md)。
+
 [内核选择页](./src/components/kernels/kernelChooser.vue)和[本机内核设置](./src/components/settings/panels/kernels.vue)各用一行展示 Claude Code，默认内核和显示开关按本机 `claude` 与远程 `claudeCode` 分别保存。见[本机 Claude Code](../../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 桌面 Harness 的本机与远程模型弹层共用 [内核模型列表](./src/components/kernels/kernelModelList.vue)。桌面 Harness 可选择本机 [Grok Build](../../../docs/harnessAcpDesign.md#grok-build) 及其原生或 Coda 模型，并通过[本机内核设置](./src/components/settings/panels/kernels.vue)管理[通用 ACP 内核](../../../docs/harnessKernelManagerDesign.md#通用-acp-内核)。设置页向宿主提交动作、内核 ID 和已展示的版本指纹，选择页通过 `kernelChooser` 接收可用状态。
 
 原生 iOS 使用独立的 [UIKit 界面](../../ios/readme.md)。本目录的 `components/harnessRelay.vue` 在电脑本机提供设备审批、撤销与会话收回。跨端调用使用 [C4 生成的入口](../../../packages/contracts/readme.md)，Bot 等待动效使用 [共享像素状态](../../../packages/tokens/readme.md)。
 
-`@coda/web` 是基于 Vue 3、Vite 与 Pinia 的前端应用，由桌面端、设备互联与线上 Web（`--mode web`，仅保留 Coda Cloud 与浏览器跨端接力入口）共用同一套实现，提供 Coda Bot 本体 Coda（Bot 助手）与桌面已装可用模块的界面（当前包含 Coda for Work、Coda Harness、Coda for Science 与 Coda News）。
+`@coda/web` 是基于 Vue 3、Vite 与 Pinia 的前端应用，由桌面端、设备互联与线上 Web（`--mode web`，仅提供浏览器跨端接力入口）共用同一套实现，提供 Coda Bot 本体 Coda（Bot 助手）与桌面已装可用模块的界面（当前包含 Coda for Work、Coda Harness、Coda for Science 与 Coda News）。
 
 ## 目录结构
 
@@ -58,7 +60,7 @@
 - **Bot 文档预览**由 `botDocPreviewDrawer.vue` 承载，`docQuestion.vue` 管理提问和引用。单聊草稿、跨文档引用定位、修订请求与并排阅读见[文档引擎总纲 §5.1](../../../docs/codaDocsDesign.md#51-在-bot-预览中提问)。
 - [安装版模块加载器](./src/lib/moduleBundleInstalled.ts) 为同一窗口复用宿主依赖。Work、Science 按需提供文档引擎，并行加载 Harness 不替换已就绪的编辑器。编辑器载入失败时清理本次模块请求，下次打开可重试。
 
-- **调用与托管方**：默认构建产物（`build/web`）由 [apps/desktop/shell](../shell/readme.md) 通过 Rust 宿主网关托管；`--mode web` 构建产物（`build/webWorkbench`）作为线上 Web 前端运行（仅保留 Coda Cloud 与接力入口，不打包 `@coda/workbench`、`@coda/harness`、`@coda/science` 与 `@coda/news`）。
+- **调用与托管方**：默认构建产物（`build/web`）由 [apps/desktop/shell](../shell/readme.md) 通过 Rust 宿主网关托管；`--mode web` 构建产物（`build/webWorkbench`）作为线上 Web 前端运行（由 [浏览器接力服务](../../relay/browser/readme.md) 托管，不打包 `@coda/workbench`、`@coda/harness`、`@coda/science` 与 `@coda/news`）。
 - **依赖的内部包**：`@coda/asr`、`@coda/bot`、`@coda/contracts`、`@coda/tokens`（设计语义 Token 单一真值包，取值见 [`docs/designSystem.md`](../../../docs/designSystem.md) v3.0）、`@coda/harness`（仅桌面构建与按需下载，不随 `--mode web` 打包或提供；只经 `src/lib/harness.ts` 的 `loadHarness()` 加载公开入口，宿主在加载前注入 `HarnessHost`）、`@coda/science`（仅桌面构建与按需下载，不随 `--mode web` 打包或提供；只经 `src/lib/science.ts` 的 `loadScience()` 加载公开入口，宿主在加载前注入 `ScienceHost`）、`@coda/news`（N1 作为桌面 Coda Bot 内置模块打包，不随 `--mode web`、移动端与独立 App 构建打包或提供；只经 `src/lib/news.ts` 的 `loadNews()` 加载公开入口，宿主在加载前注入 `NewsHost`）、`@coda/i18n`、`@coda/identity`、`@coda/model-icons`、`@coda/music`、`@coda/node-shared`、`@coda/nodes-scaffold`、`@coda/tools-scaffold`（仅保留第三方自定义 v2 插件回退加载）、`@coda/workbench`（仅桌面开发打包与桌面按需下载，不随 `--mode web` 打包或提供；工作台只经 `src/lib/workbench.ts` 的 `loadWorkbench()` 加载公开入口，宿主在加载前注入 `WorkbenchHost`）。
 - **明确不做**：不直接接触 S3 或持有上游站点 Key；桌面端 OIDC 令牌不进入页面或 `localStorage`，离线自定义供应商 API Key 仅在用户于本机设置页首次录入或更换时经密码框提交给本机宿主，已保存的完整 Key 不回传页面也不进 `localStorage`（列表与管理接口只返回掩码）；不为单端维护分裂的前端代码分支。
 
@@ -68,12 +70,12 @@
 
 - `bun run dev`：启动 Vite 开发服务器，只监听本机（默认代理本地 `127.0.0.1:3000` 的 `/api`、`/mcp`、`/a2a`）；需要让其他设备打开开发页面时手动加 `--host`，此时接口也会经代理对局域网开放
 - `bun run build`：构建桌面前端产物到 `build/web`
-- `bun run dev:web`：以 `--mode web` 启动线上 Web 工作台开发服务器
-- `bun run build:web`：以 `--mode web` 构建线上 Web 工作台产物到 `build/webWorkbench`
+- `bun run dev:web`：以 `--mode web` 启动浏览器接力入口开发服务器
+- `bun run build:web`：以 `--mode web` 构建浏览器接力入口产物到 `build/webWorkbench`
 - `bun run preview`：执行 `vite preview` 预览构建产物
 - `bun run typecheck`：运行 `vue-tsc` 进行类型检查
 
-根 `bun run dev:web` 单独启动 Vite；开发完整桌面端使用 `bun run dev`，同时启动 Tauri Rust 宿主与 Vite。只构建桌面前端用 `bun run --cwd apps/desktop/web build`。线上工作台沿用 `bun run dev:webWorkbench` 与 `bun run build:webWorkbench`。
+根 `bun run dev:web` 单独启动 Vite；开发完整桌面端使用 `bun run dev`，同时启动 Tauri Rust 宿主与 Vite。只构建桌面前端用 `bun run --cwd apps/desktop/web build`。浏览器接力前端沿用 `bun run dev:webWorkbench` 与 `bun run build:webWorkbench`。
 
 本机桌面拖放文件统一使用 [workspaceFiles.importLocal](./src/lib/workspaceFiles.ts)，提交桌面标识、工程目录和租约，由宿主核验来源。
 
@@ -96,7 +98,7 @@
 - **输入法回车不算提交**：`src/lib/imeEnter.ts` 在窗口捕获阶段拦下属于输入法上屏的回车（组字中、`keyCode` 229，以及 WebKit 上同一输入区在无其他按键或交互插入的极短窗口内紧跟 `compositionend` 的那一下；非回车按键、按键抬起、重新组字、指针按下与失焦时立即清除）及其 keyup，组件里的「回车即发送 / 确认」不必各自判断组字；终端、代码编辑器与富文本编辑器自行处理组字，不受影响。
 - **外部链接**：桌面端由 `src/lib/externalLinks.ts` 的 `registerExternalLinks()` 在冒泡阶段统一接管未被业务组件处理的 `http` / `https` / `mailto` 链接点击（含中键与 ⌘/Ctrl 点击，划选文本时不触发），经 `window.open(..., "_blank")` 交外壳用系统浏览器打开（macOS WKWebView 里 `<a target="_blank">` 会被导航白名单取消）；组件需要主动打开外部地址时调用 `openExternalUrl`，不要自己拼外壳命令。
 - **通知与提示音**：`src/lib/notifications.ts` 统一处理任务完成、向用户提问与请求授权的提醒，配置持久化在 `settings.notifications`（「设置 → 通用 → 通知与声音」，`src/components/settings/panels/notifications.vue`）。任务完成模式（`unfocused` / `always` / `off`）与请求授权、向你提问两个开关同时决定系统通知与提示音：关闭即完全不提醒，`unfocused` 与授权、提问提醒只在窗口未聚焦或在后台时触发。1.2 秒内连着来的完成提醒合并成一条，授权与提问照样弹出、只是不再响。提示音在 `off`、三套 Web Audio 实时合成风格（`glass` / `marimba` / `rhodes`，系统通知传 `silent: true` 防叠音）与「系统默认」（`system`，由系统通知自带提示音播放）间切换。系统通知在 macOS 经外壳 `POST /api/desktop/notification/{permission,show}` 走 `UNUserNotificationCenter`（WKWebView 没有网页通知接口；只在打包好的 `.app` 里可用，点按通知把主窗口带到前台），Windows 用 WebView2 的网页通知，Linux 由外壳放行 WebKitGTK 的通知授权后用网页通知。Harness 模块包经 `HarnessHost.notifyAttention` 可选桥接复用同一套通知与去重逻辑。
-- **线上未开放能力**：登录渠道按 SSO `GET /api/meta` 的 `sites` 显示，不写死合作站点；MVP 阶段线上未开放的入口（钱包额度与充值、线上媒体生成、线上向量模型等）隐藏或明确提示暂未开放，Coda Cloud 只在有可用媒体模型时显示图片 / 视频 / 音乐模式；已保存的旧编号只在内存里[对回现在的条目](../../../docs/designSystem.md#1114-模型选择d75)，找不到时提示「模型已下线，请重选」，不批量改写设置。规则以[在线身份与模型网关](../../../docs/rules/identity.md)为准。
+- **线上未开放能力**：登录渠道按 SSO `GET /api/meta` 的 `sites` 显示，不写死合作站点；MVP 阶段线上未开放的入口（钱包额度与充值、线上媒体生成、线上向量模型等）隐藏或明确提示暂未开放；已保存的旧编号只在内存里[对回现在的条目](../../../docs/designSystem.md#1114-模型选择d75)，找不到时提示「模型已下线，请重选」，不批量改写设置。规则以[在线身份与模型网关](../../../docs/rules/identity.md)为准。
 - **工作区文件统一入口**：组件与工具统一使用 `src/lib/workspaceFiles.ts` 的 `useWorkspaceFiles`，调用方不另封装 Axios、不手拼 `/api/workspaces/files/*`、不另写环境分支（见[前端工作区文件](../../../docs/rules/storage.md#前端工作区文件)）。
 - **目录快照与保存边界**：防抖、保存队列和跨 `await` 的多步操作须在开始时取得目录快照并固定目录实例；错误原样抛出，不吞掉写入失败（见[前端工作区文件](../../../docs/rules/storage.md#前端工作区文件)）。
 - **工程清单与账号**：清单读写经 `src/lib/projectManifest.ts`，账号状态与联网生产前清单校验经 `src/lib/cloudClient.ts`（见[工程清单与工程位置](../../../docs/rules/storage.md#工程清单与工程位置)）。

@@ -27,7 +27,7 @@ use coda_local_kernel::acp::{
     api::{
         AcpAuthRequest, AcpCloseSessionRequest, AcpCreateSessionRequest, AcpElicitReplyRequest,
         AcpListSessionsRequest, AcpOpenSessionRequest, AcpPermissionReplyRequest, AcpPromptRequest,
-        AcpPromptResponse, AcpSetConfigRequest, AcpSettingsUpdateRequest,
+        AcpPromptResponse, AcpSetConfigRequest, AcpSetConfigResponse, AcpSettingsUpdateRequest,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -392,6 +392,12 @@ pub(super) async fn handle(
             if harnessOnly {
                 requireSessionReviewed(control, hub, &sid)?;
             }
+            if req.configId == "codaToolAccess" {
+                requireSessionReviewed(control, hub, &sid)?;
+                hub.setToolAccess(&sid, &req.value).map_err(acpFail)?;
+                let (detail, _) = hub.relayView(&sid).map_err(acpFail)?;
+                return data(&AcpSetConfigResponse { configOptions: detail.configOptions });
+            }
             data(&hub.setConfigOption(&sid, req).await.map_err(acpFail)?)
         }
         Op::SessionPrompt => {
@@ -411,7 +417,14 @@ pub(super) async fn handle(
         Op::SessionPermission => {
             let sid = sessionIdFromParts(parts)?;
             let req: AcpPermissionReplyRequest = required(op, parts, body).await?;
+            let result = hub.relayView(&sid).ok().and_then(|(detail, _)| {
+                detail.pendingPermissions.iter().find(|card| card.requestId == req.requestId)
+                    .map(|card| crate::permissions::nativeResult(req.optionId.as_deref(), &card.options))
+            });
             hub.replyPermission(&sid, req).map_err(acpFail)?;
+            if let Some(result) = result {
+                crate::permissions::record("Harness", "内核工具", result, "内核授权卡");
+            }
             ok()
         }
         Op::SessionElicit => {

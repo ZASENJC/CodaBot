@@ -27,6 +27,7 @@ use std::{
 pub struct NativeMediaExecutor {
     pub tasks: Arc<NativeMediaTasks>,
     pub workspace: PathBuf,
+    pub leaseClient: String,
     pub restricted: bool,
     pub isOwner: bool,
     pub perms: MediaPermissions,
@@ -44,6 +45,7 @@ impl ApprovedExecutor for NativeMediaExecutor {
         executeMediaTool(
             &self.tasks,
             &self.workspace,
+            Some(&self.leaseClient),
             self.restricted,
             self.isOwner,
             self.perms,

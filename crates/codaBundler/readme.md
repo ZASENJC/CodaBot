@@ -7,7 +7,7 @@
 | 函数 | 用途 | 调用方 |
 | --- | --- | --- |
 | `transpileTsModule(source, relPath)` | 对单文件 TS/JS ESM 模块去类型并保留 `export` | `crates/codaRuntime/build.rs`（将 `projectManifest.ts`、`nodeMenu.ts` 转为 `manifest.js`、`nodeMenu.js`） |
-| `bundleBotPolicy(botRoot)` | 校验并打包 `policyAdapter.js` 与白名单内 7 个 `packages/bot/src/*.ts` 源码为单文件 ESM（仅导出 `policyVersion` 与 `callBot`） | `packages/bot/buildPolicy.rs`（产出 `botPolicy.js`，内嵌进 `coda-plugin-host`） |
+| `bundleBotPolicy(botRoot)` | 校验并打包 `policyAdapter.js` 与白名单内 8 个 `packages/bot/src/*.ts` 源码为单文件 ESM（仅导出 `policyVersion` 与 `callBot`） | `packages/bot/buildPolicy.rs`（产出 `botPolicy.js`，内嵌进 `coda-plugin-host`） |
 | `bundleWorkerEsm(workerRoot, entryRel)` | 递归解析 `workerRoot/src` 内相对静态导入的 `.ts`/`.mts`/`.js`/`.mjs` 模块并打包为单文件标准 ESM（保留 `export default` 与具名导出并经 `oxc` 二次校验） | `crates/codaWork/build.rs`（将 `apps/workspace/src/worker.ts` 编译为 `workspaceWorker.mjs` 内嵌用于 CF 一键部署） |
 
 ## 依赖与边界

@@ -31,6 +31,7 @@ fn mediaReadOnly(name: &str) -> bool {
             | "getMusicConnection"
             | "listMusicWorks"
             | "getMusicUpload"
+            | "resolveMusicBilibili"
     )
 }
 
@@ -107,6 +108,7 @@ impl NativeMcpSource {
         let out = executeMediaTool(
             tasks,
             &ws.directory,
+            ws.leaseClient.as_deref(),
             false,
             true,
             perms,

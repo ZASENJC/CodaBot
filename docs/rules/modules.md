@@ -21,7 +21,7 @@
 - 桌面 Coda Bot 正式构建不打包 Work、Harness、Science 三个按需模块包（`CODA_WEB_WORKBENCH`、`CODA_WEB_HARNESS`、`CODA_WEB_SCIENCE` 均为 `installed`），按需从主更新源下载与 Coda 同版本的签名包。News 在 N1 作为桌面内置模块打包，N2 补齐签名包下载。
 - 模块包用与 Coda 同一把更新密钥签名，以 `kind`（`"workbench"`、`"harness"`、`"science"`）区分。不得为下载另建信任根或放宽验签。
 - 开发模式直接打包。独立桌面 App 按 `CODA_APP_PRODUCT` 内嵌对应模块前端并停用其他模块。
-- 线上 Web（`--mode web`）**绝不打包也不提供四个模块包**，只保留 Coda Cloud 与跨端接力入口。
+- 线上 Web（`--mode web`）**绝不打包也不提供四个模块包**，只保留浏览器接力入口。
 
 ## 模块退出
 

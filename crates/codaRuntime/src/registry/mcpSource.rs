@@ -267,8 +267,8 @@ impl ApprovalHost for McpApprovalHost {
         Some(1)
     }
 
-    async fn reviewContext(&self) -> Result<TrustedReviewContext> {
-        Ok(self.review.clone())
+    async fn reviewContext(&self) -> Result<(TrustedReviewContext, crate::permissions::Rules)> {
+        Ok((self.review.clone(), Default::default()))
     }
 
     fn hasMediaModels(&self) -> bool {

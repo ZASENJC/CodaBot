@@ -25,7 +25,7 @@ flowchart TB
   subgraph client["用户设备"]
     ui["Vue 页面与产品包"]
     desktop["桌面 Tauri 与回环网关"]
-    ios["iOS / iPadOS UIKit 与 Rust 宿主"]
+    ios["iOS / iPadOS · UIKit"]
     routes["ControlRoutes 与 NativeDispatch"]
     turn["回合与驱动"]
     domains["产品服务"]
@@ -33,24 +33,26 @@ flowchart TB
     docs["文档会话与子进程"]
     external["本机内核层：Codex / agy / dsh"]
     broker["宿主工具与审查"]
-    localBot["手机内置内核"]
+    musicSources["Rust 音乐来源服务"]
+    mobileHost["coda-ios 静态库 · MobileHost"]
     media["远控管理器与媒体进程"]
   end
   subgraph cloud["线上服务"]
-    lite["Lite Web 后端"]
+    browserRelay["浏览器接力登录服务"]
+    sso["SSO 身份服务"]
     relay["接力中继"]
     model["在线模型网关"]
     sync["协作空间 / News"]
   end
   ui -->|桌面| desktop
-  ui -->|线上 Web| lite
+  ui -->|线上 Web| browserRelay
   ui -->|跨端接力| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
-  ios -->|本机 Bot| localBot
-  localBot -->|在线请求| model
-  ios -->|设备接力| relay
-  ios -.->|签名请求与历史同步| relay
+  ios -->|进程内调用| mobileHost
+  mobileHost -->|本机 Bot| kernel
+  mobileHost -->|电脑会话与模块| relay
+  mobileHost -.->|签名请求与历史同步| relay
   routes --> turn
   routes --> domains
   turn -->|内置回合| kernel
@@ -58,13 +60,20 @@ flowchart TB
   domains -->|Harness 与 Science 单聊| external
   external -->|授权后查询与操作| broker
   broker --> domains
+  broker -->|对话与 MCP| musicSources
+  routes -->|画布音乐来源| musicSources
+  musicSources -->|解析分 P 与读取公开音频| bilibili["B 站"]
+  musicSources -->|上传音源与查询结果| model
   turn -->|文档工具| docs
   domains --> docs
   domains --> media
   domains -->|按产品同步| sync
   domains -->|"Harness 远程，经 SSH"| vps["远程 VPS：终端、文件与 Git"]
   kernel -->|在线请求| model
-  lite --> model
+  browserRelay -->|登录与会话核验| sso
+  relay -->|App 令牌核验| sso
+  browserRelay -->|选机| relay
+  relay -->|浏览器票据续签| browserRelay
 ```
 
 ## 从页面到执行设备
@@ -79,7 +88,7 @@ flowchart TB
 | iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
 | Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |
 | 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../apps/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
-| 线上 Web | Lite 提供页面和云端接口，云端请求没有桌面本机工程目录 | [Lite](../apps/lite/readme.md)、[云端说明](./cloudRuntime.md) |
+| 浏览器接力 | 登录服务提供接力页面和票据，中继转发给电脑 | [入口](../apps/relay/browser/readme.md)、[接力说明](./cloudRuntime.md) |
 
 桌面程序从 [main.rs](../apps/desktop/shell/src/main.rs) 进入。编译插件、文档处理、MCP stdio、远控媒体等工作模式可在这里分流。看到进程却找不到窗口时，先确认它运行的是哪种模式。
 
@@ -191,6 +200,7 @@ sequenceDiagram
 | 场景 | 页面和服务 | 状态归属 |
 | --- | --- | --- |
 | Work 画布与协作 | [workbench](../packages/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
+| B 站音源 | [媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/operations.rs)与[画布入口](../crates/codaRuntime/src/routes/music/mod.rs)共用[音乐来源服务](../crates/codaRuntime/src/routes/music/service.rs) | Rust 宿主在内存中提取音频，模型网关接收上传，工程保存[来源收据](./mediaCompatibilityLayer.md#b-站音源) |
 | 原生 Office / PDF | [docEditors](../packages/docEditors/readme.md) · [codaDocs](../crates/codaDocs/readme.md) | 页面请求和模型工具可共享同一文档会话。排查写回时核对版本、预览引用和文件冲突 |
 | Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
 | Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |

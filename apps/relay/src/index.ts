@@ -4,15 +4,16 @@ export { RelayAccount } from "./relayAccount";
 
 // 跨端接力中继服务：只依赖 SSO，与线上 Web 互不依赖。电脑带 SSO 工作台访问令牌连上所属账号的 Durable Object 并保持；
 // App（iOS 或另一台电脑）带同一账号的令牌与 x-coda-relay-device 访问任意路径，请求按帧转给所选电脑，响应边到边回传。
-// 浏览器接力是线上 Web 的可选入口：Web 在线时签发一次性进入票据并负责续签（实时核验工作台会话），Web 下线时只有浏览器入口不可用。
+// 浏览器接力是可选入口，由同目录 browser 服务保管登录会话、签发和续签票据。
 
 const desktopClient = ["codaDesktop"] as const;
 const accountClients = ["codaDesktop", "codaWorkbench"] as const;
 const cookieName = "__Host-codaRelay";
+const ticketClockSkewMs = 30_000;
 const ticketAad = encoder.encode("codaRelayTicket");
 const maxControlBodyBytes = 8 * 1024;
 
-type Ticket = { r: "enter" | "client"; u: string; d: string; e: number };
+type Ticket = { r: "enter" | "client"; u: string; d: string; s: string; e: number };
 
 function account(env: Env, sub: string) {
   return env.RELAY.get(env.RELAY.idFromName(sub));
@@ -138,22 +139,24 @@ function ticketKey(env: Env) {
 
 // 浏览器票据格式 v1.<iv>.<密文+认证标签>，与线上 Web 的 AES-256-GCM 密封一致。
 async function openTicket(env: Env, raw: string): Promise<Ticket | null> {
+  if (raw.length > 4096) return null;
   const [version, iv, body, extra] = raw.split(".");
   if (version !== "v1" || !iv || !body || extra !== undefined) return null;
   try {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(iv), additionalData: ticketAad }, await ticketKey(env), fromBase64Url(body));
     const ticket = JSON.parse(decoder.decode(plain)) as Partial<Ticket>;
     return typeof ticket.u === "string" && uuidPattern.test(ticket.u) && typeof ticket.d === "string" && uuidPattern.test(ticket.d)
-      && typeof ticket.e === "number" && (ticket.r === "enter" || ticket.r === "client")
-      ? { r: ticket.r, u: ticket.u.toLowerCase(), d: ticket.d.toLowerCase(), e: ticket.e } : null;
+      && typeof ticket.s === "string" && /^[a-f0-9]{64}$/.test(ticket.s)
+      && typeof ticket.e === "number" && Number.isSafeInteger(ticket.e) && ticket.e <= Date.now() + 300_000 + ticketClockSkewMs && (ticket.r === "enter" || ticket.r === "client")
+      ? { r: ticket.r, s: ticket.s, u: ticket.u.toLowerCase(), d: ticket.d.toLowerCase(), e: ticket.e } : null;
   } catch { return null; }
 }
 
-// 浏览器票据的换取与续签都回到线上 Web：每次实时核验工作台登录会话；Web 下线时浏览器入口不可用。
-async function renew(env: Env, raw: string): Promise<{ ticket: string } | { status: number; message: string }> {
+// 浏览器票据的换取与续签都交给独立的接力登录服务，每次实时核验登录会话。
+async function renew(env: Env, raw: string, previous: Ticket): Promise<{ ticket: string } | { status: number; message: string }> {
   let response: Response;
   try {
-    response = await fetch(`${env.WORKBENCH_ORIGIN}/api/cloud/relay/renew`, {
+    response = await fetch(`${env.WORKBENCH_ORIGIN}/api/relay/renew`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", origin: env.WORKBENCH_ORIGIN },
       body: JSON.stringify({ ticket: raw }),
@@ -162,7 +165,13 @@ async function renew(env: Env, raw: string): Promise<{ ticket: string } | { stat
     });
   } catch { return { status: 503, message: "服务暂时不可用，请稍后再试" }; }
   const body = await response.json().catch(() => null) as { code?: number; data?: { ticket?: unknown }; message?: string } | null;
-  if (response.ok && body?.code === 200 && typeof body.data?.ticket === "string") return { ticket: body.data.ticket };
+  if (response.ok && body?.code === 200 && typeof body.data?.ticket === "string") {
+    const next = await openTicket(env, body.data.ticket);
+    if (next?.r !== "client" || next.e <= Date.now() || next.u !== previous.u || next.d !== previous.d || next.s !== previous.s) {
+      return { status: 401, message: "接力身份已变化，请重新进入" };
+    }
+    return { ticket: body.data.ticket };
+  }
   return { status: response.status >= 500 || response.status < 400 ? 503 : response.status === 409 ? 409 : 401, message: body?.message || "接力已失效，请回到线上 Web 重新进入" };
 }
 
@@ -181,8 +190,10 @@ function backToWeb(env: Env) {
 async function enter(url: URL, env: Env) {
   const raw = url.searchParams.get("t") ?? "";
   const hash = url.searchParams.get("target") === "coda" ? "#/coda" : "#/home";
-  const result = raw ? await renew(env, raw) : null;
-  if (!result || !("ticket" in result)) return backToWeb(env);
+  const ticket = await openTicket(env, raw);
+  if (ticket?.r !== "enter" || ticket.e <= Date.now()) return backToWeb(env);
+  const result = await renew(env, raw, ticket);
+  if (!("ticket" in result)) return backToWeb(env);
   return new Response(null, { status: 302, headers: { location: `/?relay=1${hash}`, "set-cookie": ticketCookie(result.ticket), "cache-control": "no-store" } });
 }
 
@@ -203,7 +214,7 @@ async function browser(request: Request, env: Env, ctx: ExecutionContext, url: U
   // 写请求每次回线上 Web 实时核验；读请求在票据 5 分钟有效期内只在这里校验，过期后续签。
   let renewedCookie: string | undefined;
   if (write || ticket.e <= Date.now()) {
-    const result = await renew(env, raw);
+    const result = await renew(env, raw, ticket);
     if (!("ticket" in result)) return page ? backToWeb(env) : fail(result.status, result.message);
     renewedCookie = ticketCookie(result.ticket);
   }

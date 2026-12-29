@@ -50,10 +50,11 @@ const sliceBetween = (text: string, start: string, end: string, label: string) =
   return text.slice(from, to);
 };
 
-const [catalogRs, collabRs, botTs, labelsTs, installerRs, guardRs, entriesRs, workerMcpTs, workerAuthTs, designMd] = await Promise.all([
+const [catalogRs, collabRs, progressTs, botTs, labelsTs, installerRs, guardRs, entriesRs, workerMcpTs, workerAuthTs, designMd] = await Promise.all([
   read("crates/codaWork/src/toolCatalog.rs"),
   read("crates/codaRuntime/src/routes/workspaceCollab/mod.rs"),
   read("packages/bot/src/index.ts"),
+  read("packages/bot/src/permissions.ts"),
   read("apps/desktop/web/src/components/bot/botToolLabels.ts"),
   read("crates/codaRuntime/src/plugins/installer.rs"),
   read("crates/codaRuntime/src/approval/guard.rs"),
@@ -123,7 +124,7 @@ const workspaceToolsBlock = sliceBetween(botTs, "export const workspaceTools = {
 const botEntries = [...workspaceToolsBlock.matchAll(/^\s+(\w+): "(\w+)",$/gm)].map(([, key, name]) => ({ key: key!, name: name! }));
 sameSet("packages/bot workspaceTools", botEntries.map(entry => entry.name), toolNames);
 for (const name of toolNames) {
-  if (!new RegExp(`^\\s+${name}: "正在`, "m").test(botTs)) fail(`packages/bot 缺少 ${name} 的进度文案`);
+  if (!new RegExp(`^\\s+${name}: "正在`, "m").test(progressTs)) fail(`packages/bot 缺少 ${name} 的进度文案`);
 }
 const keyOf = new Map(botEntries.map(entry => [entry.name, entry.key]));
 const autoBlock = sliceBetween(botTs, "const autoTools = new Set<string>([", "]);", "packages/bot autoTools");

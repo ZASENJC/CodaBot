@@ -22,7 +22,7 @@
 ## 职责与边界
 
 - **内部依赖**：`@coda/ffmpeg`、`@coda/music`（及 `zod`）。
-- **使用方**：`@coda/media`、`@coda/music-server`、`@coda/tools-scaffold`、`apps/lite/server`。桌面媒体任务由 Rust 宿主 `crates/codaRuntime/src/media/`（`compat.rs`、`videoChannels.rs`）对照本包实现，改动协议须两侧同步。
+- **使用方**：`@coda/media`、`@coda/music-server`、`@coda/tools-scaffold`。桌面媒体任务由 Rust 宿主 `crates/codaRuntime/src/media/`（`compat.rs`、`videoChannels.rs`）对照本包实现，改动协议须两侧同步。
 - **明确不做**：
   - 不管理用户身份会话、OIDC 流程、自定义供应商凭据存储或 S3/磁盘文件落盘。
   - 出站请求强制 `redirect: "error"`，不跟随重定向；`safeReason` 在对外错误信息中剥离 `sk-`、Bearer 令牌、API Key 与 URL。

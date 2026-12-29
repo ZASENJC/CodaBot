@@ -14,7 +14,7 @@
 3. **当前多端运行形态**：
    - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot、Work、团队与 News 的对话内核进程内链接 `codacli`（`crates/codaKernel`），Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/web/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
    - **原生 iOS / iPadOS** 使用 [Swift / UIKit](../apps/ios/app/application.swift) 和 [coda-ios 静态库](../apps/ios/Cargo.toml)。本机通过 `MobileHost::startNative` 在进程内调用 Runtime，只启用 `bot` 特性，不加载插件包或对外 MCP。四模块经电脑接力，执行位置由[原生请求入口](../crates/codaRuntime/src/mobile/native.rs)确定。
-   - **线上 Web 工作台（`apps/lite/server`）**：多用户 OIDC BFF，仅提供 Coda Cloud 与跨端接力入口，不运行桌面工具或团队插件。
+   - **浏览器接力（`apps/relay/browser`）** 通过 OIDC 登录、选择设备并签发和续签接力票据。工作区和插件由已连接的桌面宿主提供。
 
 ---
 
@@ -31,7 +31,7 @@
 
 ### 2.2 模块划分与单向依赖边界
 
-客户端 Rust 按职责拆分为 15 个顶层业务/基础 crate、1 个编译期辅助 crate（`coda-bundler`）、1 个远端助手（`coda-harness-agent`）与桌面、原生 iOS 两个外壳（共 19 个 workspace 成员；R4 规划的任务编排 crate `coda-task` 尚未创建，见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md) §4），依赖方向严格单向（下层不得反向依赖上层）：
+[根工作区](../Cargo.toml)包含桌面和原生 iOS 两个外壳、业务与基础 crate、编译期辅助库 `coda-bundler` 和远端助手 `coda-harness-agent`。依赖方向严格单向（下层不得反向依赖上层）：
 
 | Crate（目录） | 依赖下层 | 核心职责与边界 |
 | --- | --- | --- |
@@ -84,7 +84,7 @@
 
 | 源位置 | Rust 消费位置与构建方式 | 维护约束 |
 | --- | --- | --- |
-| `packages/bot`（`policyAdapter.js` + 7 个白名单 `src/*.ts`） | `crates/codaPluginHost`（`buildPolicy.rs` → `coda-bundler` 内存打包 `botPolicy.js`） | 纯函数、零外部依赖，QuickJS 内运行 `reviewToolCall`、`linkReview` 等策略 |
+| `packages/bot`（`policyAdapter.js` + 8 个白名单 `src/*.ts`） | `crates/codaPluginHost`（`buildPolicy.rs` → `coda-bundler` 内存打包 `botPolicy.js`） | 纯函数、零外部依赖，QuickJS 内运行 `reviewToolCall`、`linkReview` 等策略 |
 | `packages/bot/data/botCards.json`（同步自 `packages/bot/src/index.ts`） | `crates/codaRuntime/build.rs` → `OUT_DIR/botCards.json` | 预设角色卡、开场白与连接器标识 |
 | `packages/bot/data/builtinNames.json` | `crates/codaRuntime/build.rs` → `OUT_DIR/builtinNames.json` | 源为 `packages/bot/src/index.ts` 的 `reservedPluginNames`。更新名称后，从根目录显式运行 `node packages/bot/exportBuiltinNames.ts` 并提交结果。包括退役保留名，仅用于保护名称，不能推导执行能力 |
 | `crates/codaRuntime/data/canvasOperations.json`（与 `@coda/contracts/canvas` 对齐） | `crates/codaRuntime/build.rs` → `OUT_DIR/canvasOperations.json` | 工作台画布工具 Schema 与操作定义 |
@@ -287,7 +287,7 @@ bun run typecheck
 
 根据本次修改涉及的范围，按顺序显式执行对应检查（不新增测试模块或自检脚本，未执行的步骤在说明中如实列出；R4–R5 合入后客户端构建与校验命令统一收归 `cargo xtask`）：
 
-1. **契约与路由同步**：改了 `packages/contracts` 则执行 3.4 节重生成 `coda-contracts` 并校验 `frontendApi.json`（`bun run --cwd packages/contracts validate:inventory`，R4 后改为 `cargo xtask contracts`）；改了 `apps/lite/server/src/routes` 则执行 `bun run --cwd apps/lite/server routes`。
+1. **契约与路由同步**：改了 `packages/contracts` 则执行 3.4 节重生成 `coda-contracts` 并校验 `frontendApi.json`（`bun run --cwd packages/contracts validate:inventory`，R4 后改为 `cargo xtask contracts`）；改了 `apps/relay/browser/src/routes` 则执行 `bun run --cwd apps/relay/browser routes`。
 2. **类型与静态检查**：
    - Rust 宿主与模块：`cargo check --workspace --locked`（及受影响 crate 的 `cargo clippy --locked`；须在无 `bun` 环境下可独立通过）
    - TS 前端与共享包：执行前端与受影响包 `typecheck`

@@ -944,7 +944,7 @@ impl MediaTaskEngine {
         siteId: Option<Tenant>,
         fresh: bool,
         listing: bool,
-    ) -> Result<(Vec<Value>, DesktopAccountSnapshot), MediaFailure> {
+    ) -> Result<(Vec<Value>, DesktopAccountSnapshot, bool), MediaFailure> {
         let bound = project.filter(|p| p.origin == "cloud");
         if bound.is_some_and(|p| p.boundSiteId.is_none() || p.userId.is_none()) {
             return Err(MediaFailure::conflict("工程尚未完成站点绑定，不能进行联网生产"));
@@ -972,6 +972,7 @@ impl MediaTaskEngine {
         if listing {
             result.modelIds = dedupAndSortGatewayModels(&result.modelIds, &result.modelMetadata);
         }
+        let stale = result.stale == Some(true);
         let mut models = projectGatewayMediaModels(result)?;
         models.retain(|m| {
             m["type"] == "audio"
@@ -979,7 +980,26 @@ impl MediaTaskEngine {
                 && m["music"]["modelId"] == m["modelId"]
                 && validateMusicCapabilities(&m["music"]).is_ok()
         });
-        Ok((models, snapshot))
+        Ok((models, snapshot, stale))
+    }
+
+    /// 与画布共用账号模型目录，提取前强制刷新并检查同一账号快照。
+    pub(crate) async fn musicSourceUpload(
+        &self,
+        site: Tenant,
+        expected: Option<&DesktopAccountSnapshot>,
+    ) -> Result<bool, MediaFailure> {
+        let (models, snapshot, stale) = self
+            .gatewayMusicModels(None, Some(site), expected.is_some(), true)
+            .await?;
+        // 过期目录仅用于展示，不能据此批准新的来源请求。
+        if stale && expected.is_some() {
+            return Err(MediaFailure::unavailable("服务暂时不可用，请稍后再试"));
+        }
+        if expected.is_some_and(|account| account != &snapshot) {
+            return Err(MediaFailure::conflict("音乐来源账号已切换"));
+        }
+        Ok(models.iter().any(|model| model["music"]["sources"]["upload"] == true))
     }
 
     /// 供 `/api/ai/media/models` 与插件 `media.listModels` 共用。
@@ -1014,7 +1034,7 @@ impl MediaTaskEngine {
         listing: bool,
     ) -> Vec<Value> {
         let mut models = self.gatewayMusicModels(project, siteId, fresh, listing).await
-            .map(|(models, _)| models).unwrap_or_default();
+            .map(|(models, _, _)| models).unwrap_or_default();
         if allowCustom {
             models.extend(self.listCustomMediaModels().await);
         }
@@ -1123,7 +1143,7 @@ impl MediaTaskEngine {
                 "当前线上账号暂未开放图片、视频与语音生成，可前往「设置 → 模型供应商」添加离线自定义供应商使用",
             ));
         }
-        let (models, snapshot) = self.gatewayMusicModels(Some(project), None, false, false).await?;
+        let (models, snapshot, _) = self.gatewayMusicModels(Some(project), None, false, false).await?;
         let model = models.into_iter().find(|m| m["modelId"] == modelId)
             .ok_or_else(|| MediaFailure::bad("当前账号没有可用的所选音乐模型，请刷新模型列表"))?;
         Ok((model, None, Some(snapshot)))

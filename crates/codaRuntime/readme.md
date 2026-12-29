@@ -68,6 +68,8 @@ Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages �
 
 ## 对话、身份与权限
 
+[权限管理](./src/permissions.rs)提供本机角色覆盖、工具限制和本次运行中的审批记录。[对话工具授权](../../docs/permissionCenterDesign.md)与外部内核选项独立。
+
 [单聊模型菜单](./src/desktop/execution/localKernel/preview.rs)在临时空目录中取原生选项，经[本机路由](./src/routes/bot/mod.rs)或[签名接力](./src/routes/harnessRelay/bot.rs)返回。与实际回合共用[目录投影](./src/desktop/execution/localKernel/options.rs)，见[原生模型与对话](../../docs/botLocalKernelsDesign.md#原生模型与对话)。
 
 [本机内核准备](./src/desktop/execution/localKernel.rs)复用当前账号的有效目录预备辅助模型，实际调用仍由[模型权威](./src/model/mod.rs)逐次复核。适用范围和超时行为见[启动和续接](../../docs/botLocalKernelsDesign.md#启动和续接)。
@@ -204,6 +206,8 @@ Work 工具包只保存查询协作空间的回调。装配层弱持有当前宿
 [原生 FFmpeg](./src/builtinTools/ffmpeg.rs) 与 FFprobe、转写共用 [WorkspaceFiles](./src/files/paths.rs) 的相对路径解析，C1 挂载和执行器使用同一授权根。滤镜输入别名映射仅随桌面[执行器](./src/executors/ffmpeg/mod.rs)编译。执行器在创建截图目录和启动转码前核对写租约，释放写锁前检查文件输出。`outputs` 提供相对路径和字节数。序列汇总新增或大小、修改时间发生变化的匹配文件，`null` 复用器不计入文件输出。
 
 [媒体执行](./src/media/tasks/execution.rs) 直接接管原任务预留，从中取得工作区、请求编号和取消令牌。恢复时核对原模型和上游编号，收到新编号后先登记再保存。素材写入和补偿仍共用同一批写入许可，任务结束或被取消时按原登记编号释放。
+
+[媒体插件的 B 站音源](./src/builtinTools/mediaGeneration/bilibili.rs)在本机解析和提取，复用[音乐来源上传](./src/routes/music/upload.rs)及收据，见[媒体兼容层](../../docs/mediaCompatibilityLayer.md)。
 
 媒体实例只接收已解析的音乐操作。`routes/music/service.rs` 在宿主装配时注入当前账号与工具配置，复用工程绑定、上传和作品目录操作。插件入口仍从 `ServiceContext` 取得已授权工作区。
 

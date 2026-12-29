@@ -8,7 +8,7 @@
 
 - 在线身份认证服务只经 HTTP / OIDC 接入，三种接入方：
   - 客户端（`crates/codaCore::desktopAccount`）是公开原生 OIDC 客户端（授权码 + PKCE `S256`），服务地址为 `CODA_DESKTOP_ACCOUNT_ORIGIN`。
-  - `apps/lite/server` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
+  - `apps/relay/browser` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
   - `apps/relay` 直接通过远端 JWKS 公钥与内省接口核验工作台访问令牌。
 - 只识别 `coda`、`siteA`、`siteB` 三个租户，用户唯一约束为 `tenant + subject`。**严禁合并账号**或跨租户使用会话、令牌与资源。
 - 客户端只能传 `tenant_hint` 预选登录页，不能提交站点地址、issuer、用户 ID 或角色。
@@ -16,7 +16,7 @@
 
 ### 在线网关
 
-- 所有在线模型调用只能携带 `aud="codaGateway"` 的访问令牌请求在线模型网关（`/v1`、`/v1beta`）。桌面、Harness、Work、Science 与线上 Web 均不持有上游站点 Key、不直连上游站点。
+- 所有在线模型调用只能携带 `aud="codaGateway"` 的访问令牌请求在线模型网关（`/v1`、`/v1beta`）。桌面、Harness、Work、Science 与移动端 均不持有上游站点 Key、不直连上游站点。
 - 所有出站与下载禁止重定向并阻断私网 / loopback SSRF。
 - 桌面端代理原样保留网关按协议封装的错误体、`X-Coda-No-Charge` 与 `Retry-After`，区分 `upstream_error`、`upstream_rate_limited`、`upstream_invalid_request`。`502 upstream_error` 不触发重登或刷新模型列表，免扣费标记 `noCharge` 透传至回合错误事件。
 - 展示模型目录按 `isPrimary` 去重并优先主条目。已保存的旧编号仅在内存对回主条目，不擅自批量改写用户文件，找不到时提示「模型已下线，请重选」：旧 `<模型 ID>@<UUID>` 计费分组条目归到 `isPrimary` 或裸模型 ID 条目，所在分组已成为主分组的 `<模型 ID>@<分组>` 归到该分组的 `isPrimary` 条目。

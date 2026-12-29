@@ -16,7 +16,7 @@
 ## 执行与授权
 
 1. 单聊沿用 `POST /api/bot` 的互斥、会话文件、回执和停止。仅显式选择外部内核的本机主人页面及已验签的主工作机单聊进入新分支。群聊、后台、例行任务、IM、普通接力、配对设备和 Work 不借用这个选择。
-2. Rust 根据登记的 Bot 决定目录和权限，复用本机 ACP 与 Codex app-server 适配。原生登录交给 CLI。Codex 的 Coda 通道沿用 Rust 模型桥，agy 不接代理。原生工具不经过 Coda 工具审查，继承当前完全访问选择，退出完全访问后不得复用旧权限。不得把 CLI 授权保存成另一份全局开关。
+2. Rust 根据登记的 Bot 决定目录和权限，复用本机 ACP 与 Codex app-server 适配。原生登录交给 CLI。Codex 的 Coda 通道沿用 Rust 模型桥，agy 不接代理。原生工具不经过 Coda 工具审查，权限选项由内核提供并由用户在当前对话选择，模块调用单独采用[对话工具授权](./permissionCenterDesign.md)。不得把 CLI 授权保存成另一份全局开关。
 3. 当前 Bot 会话是页面历史的唯一来源。只把用户原话和可见回复写成消息，交接提示、MCP 令牌和内部推理不回写到聊天正文。CLI 独立保留原生历史，删除本地 Bot 不代表同步删除外部记录。
 
 ### 启动和续接
@@ -68,7 +68,7 @@
 ## 实现入口与限制
 
 - [内核选择](../apps/desktop/web/src/components/bot/kernelPicker.vue)经 `POST /api/bot/kernel` 按会话保存。发送时附 `localKernel`（`codex`、`codexCoda` 或 `agy`）及适用的模型选择，未指定内核时保持内置内核。CLI 需预装并登录，外部回合支持文字、图片、音频和文件，可只发附件。提及、视频、插话、自动续跑与复杂表单仍交给 Coda。
-- [宿主](../crates/codaRuntime/src/desktop/execution/localKernel.rs)按回合创建中枢，结束即停服。可恢复的线程按 Bot、名称与人设、目录、内核、完全访问状态、记忆可用性、接力设备及桥接模型隔离。[交接](../crates/codaRuntime/src/desktop/execution/localKernel/handoff.rs)按文本估算预算，超长对话的按需摘要最多取近期约 32 KB，回忆工具可翻查更早记录。当前选择的 Coda 模型可用且符合来源限制时才用于摘要。
+- [宿主](../crates/codaRuntime/src/desktop/execution/localKernel.rs)按回合创建中枢，结束即停服。可恢复的线程按 Bot、名称与人设、目录、内核、原生权限选择、记忆可用性、接力设备及桥接模型隔离。[交接](../crates/codaRuntime/src/desktop/execution/localKernel/handoff.rs)按文本估算预算，超长对话的按需摘要最多取近期约 32 KB，回忆工具可翻查更早记录。当前选择的 Coda 模型可用且符合来源限制时才用于摘要。
 - [只读工具](../crates/codaRuntime/src/desktop/recall.rs)提供 `readConversation` 和 `recallMemory`。前者支持关键词与倒序分页。仅在可绑定提取模型并满足原旁路条件时登记提取，有原生工具活动的回合按污点跳过。
 - 完全访问的原生 CLI 可以在自身权限范围内直接读取本机文件。回忆工具的来源限制只约束宿主主动提供的内容，不能替代操作系统沙盒。
 

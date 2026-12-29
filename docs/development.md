@@ -154,12 +154,12 @@ bun run build:desktop
 | `bun run map --tools`、`bun run map --routes /api/harness/acp` | 分别查插件注册位置和接口来源。清单包含可选能力，实际可用性取决于产品和运行环境。 |
 | `bun run dev:web` | 单独启动桌面统一前端的 Web 开发服务。 |
 | `bun run dev`、`bun run dev:server`、`bun run dev:desktop` | 启动 Vite 与源码运行的 Tauri 单 Rust 宿主。 |
-| `bun run dev:webWorkbench` | 启动线上 Web 工作台的 Vite 开发服务，默认地址为 `http://localhost:5173`。 |
-| `bun run dev:liteServer` | 启动线上 Web 工作台的 Lite Server，默认监听 `3000`。 |
+| `bun run dev:webWorkbench` | 启动浏览器接力页面的 Vite 开发服务，默认地址为 `http://localhost:5173`。 |
+| `bun run dev:relayBrowser` | 启动浏览器接力登录服务，默认监听 `3000`。 |
 | `bun run dev:plugins` | 构建节点、扩展、团队的开发产物。 |
 | `bun run build`、`bun run build:desktop` | 组装当前平台的 Tauri 应用；macOS 同时生成 DMG。 |
-| `bun run build:webWorkbench` | 构建线上 Web 工作台到 `build/webWorkbench/`。 |
-| `bun run build:liteServer` | 构建线上 Web 工作台后端到 `build/liteServer/`。 |
+| `bun run build:webWorkbench` | 构建浏览器接力页面到 `build/webWorkbench/`。 |
+| `bun run build:relayBrowser` | 构建浏览器接力服务到 `build/relayBrowser/`。 |
 | `bun run build:nodes` | 构建节点到 `build/nodes/`，不写入 `data/nodes/`。 |
 | `bun run build:teams` | 构建团队到 `build/agents/`。 |
 | `bun run package`、`bun run package:desktop` | 经桌面包 `scripts/release.ts --packageOnly` 生成当前平台安装包。 |
@@ -168,9 +168,9 @@ bun run build:desktop
 | `bun run typecheck` | 单独执行各工作区的类型检查。 |
 | `bun run --cwd packages/i18n extract` | 手动抽取中文源文案和来源索引，不生成其他语言的译文。 |
 
-构建与类型检查分别执行。注意：Linux 上 Bun 的 `--filter` 遇到含大写字母的工作区目录（如 `apps/desktop/updateServer`）会报 `ENOENT`（1.3.14 与 1.4.4 均可复现），所以 `build:nodes`、`build:ext`、`build:teams`、`typecheck` 等基于 `--filter` 的脚本目前只能在 macOS、Windows 上运行；Linux 容器内改用 `--cwd` 逐包执行，见 `apps/lite/Dockerfile`（Linux 桌面构建 `apps/desktop/shell/scripts/build.ts` 同理）；逐包时只构建有 `package.json` 的目录，已删除插件被 Git 忽略的残留（如 `node_modules`）检出后仍在，不跳过会向上落到根 `build` 脚本而失败。音频工作台前端采用标准 Vue 3 + Web Audio 实时试听，导出、变速变调与格式转换统一交由宿主 FFmpeg 执行，不再需要单独编译 WASM。日文歌词词典从源码的 `packages/music/assets/lyrics/` 加载；桌面宿主将 `CODA_LYRICS_ROOT` 指向随包的 `app/lyrics/`。词典加载失败可重试，依赖词典的处理需等资源就绪。
+构建与类型检查分别执行。注意：Linux 上 Bun 的 `--filter` 遇到含大写字母的工作区目录（如 `apps/desktop/updateServer`）会报 `ENOENT`（1.3.14 与 1.4.4 均可复现），所以 `build:nodes`、`build:ext`、`build:teams`、`typecheck` 等基于 `--filter` 的脚本目前只能在 macOS、Windows 上运行；Linux 容器内改用 `--cwd` 逐包执行（Linux 桌面构建 `apps/desktop/shell/scripts/build.ts` 同理）；逐包时只构建有 `package.json` 的目录，已删除插件被 Git 忽略的残留（如 `node_modules`）检出后仍在，不跳过会向上落到根 `build` 脚本而失败。音频工作台前端采用标准 Vue 3 + Web Audio 实时试听，导出、变速变调与格式转换统一交由宿主 FFmpeg 执行，不再需要单独编译 WASM。日文歌词词典从源码的 `packages/music/assets/lyrics/` 加载；桌面宿主将 `CODA_LYRICS_ROOT` 指向随包的 `app/lyrics/`。词典加载失败可重试，依赖词典的处理需等资源就绪。
 
-音频工具写回工作区前会校验文件签名，并使用 FFprobe 验证容器和音频流；FFmpeg/FFprobe 缺失时沿用安装引导，不自动安装或重试，工具不可用时不会写入结果。真实桌面 GUI 全流程仍需单独验收。新增或修改桌面原生路由按[开发者规则与架构白皮书](./developerWhitepaper.md)第 2.5 节在 `crates/codaRuntime/src/routes/mod.rs` 登记并同步 `packages/contracts/frontendApi.json`；`apps/lite/server` 路由变更后执行 `bun run --cwd apps/lite/server routes`。
+音频工具写回工作区前会校验文件签名，并使用 FFprobe 验证容器和音频流；FFmpeg/FFprobe 缺失时沿用安装引导，不自动安装或重试，工具不可用时不会写入结果。真实桌面 GUI 全流程仍需单独验收。新增或修改桌面原生路由按[开发者规则与架构白皮书](./developerWhitepaper.md)第 2.5 节在 `crates/codaRuntime/src/routes/mod.rs` 登记并同步 `packages/contracts/frontendApi.json`；`apps/relay/browser` 路由变更后执行 `bun run --cwd apps/relay/browser routes`。
 
 ### 多语言维护
 
@@ -181,50 +181,9 @@ bun run build:desktop
 桌面与 iOS 的来源与工作区守卫统一在 `crates/codaRuntime/src/routes/guard.rs`（`guard::appRequest`、`guard::devicePolicy`）与 `routes/workspace.rs`（`resolveWorkspace`），页面请求须带 `x-coda-workspace: 1`；同源下载拦截见 `apps/desktop/web/src/lib/saveFile.ts`。
 
 <details>
-<summary><strong>运行线上 Web 工作台（SSO + Lite Server）</strong></summary>
+<summary><strong>浏览器接力入口</strong></summary>
 
-线上 Web 工作台与本地桌面开发互不影响：`bun run dev`、`bun run dev:desktop` 和本地工作区文件仍按原方式运行，不需要任何对象存储。线上后端是 `apps/lite/server`，前端由 `apps/desktop/web` 的 Web 模式提供；不要再使用旧 `apps/lite/web`、`dev:cloudWeb` / `build:cloudWeb`，也不要把本地 `dev:server` 当作云端部署入口。
-
-线上工作台必须有可用的 S3 兼容私有 Bucket，仓库不内置 MinIO，也不自动创建 Bucket、账号或凭据。主要目标是 Cloudflare R2：创建默认私有的 Bucket 和限定该 Bucket 的 `Object Read & Write` API Token，设置 Endpoint 为 `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`、`CODA_S3_REGION=auto`，保持默认 path-style；R2 不需要 Bucket Policy。AWS 兼容服务才需要开启 Block Public Access 并配置只允许服务密钥的 Bucket Policy。应用不设置对象级 ACL，不会替未配置为私有的 Bucket 兜底。完整配置与官方链接见 [多用户后端](cloudRuntime.md#cloudflare-r2主要目标)。
-
-`CODA_CLOUD_SECRET` 与 R2 无关但同样必需：它必须是固定的 64 位十六进制密钥，可用 `openssl rand -hex 32` 生成一次并安全保管；不要复用 R2 密钥，也不要写进仓库、镜像或日志。`CODA_CLOUD_ORIGIN`、`CODA_SSO_ORIGIN` 和 `CODA_WORKBENCH_CLIENT_SECRET` 也必须配置；网关使用独立域名时另设 `CODA_GATEWAY_ORIGIN`。`CODA_CLOUD_ORIGIN` 的取值按入口区分：开发模式填 `dev:webWorkbench` 的 Vite 实际地址（默认 `http://localhost:5173`），构建后由 Lite Server 提供网页时填其对外 Origin（本机默认 `http://127.0.0.1:3000`）。
-
-```sh
-# 开发：Lite Server 与统一前端 Web 模式分别启动
-# CODA_CLOUD_ORIGIN 必须等于 dev:webWorkbench 的实际访问 Origin：
-# Vite 代理保留原 Host（changeOrigin: false），assertHost 要求 Host 与 Origin 完全一致。
-CODA_CLOUD_SECRET="<64 位十六进制密钥>" \
-CODA_CLOUD_ORIGIN=http://localhost:5173 \
-CODA_SSO_ORIGIN=http://127.0.0.1:3010 \
-CODA_GATEWAY_ORIGIN=http://127.0.0.1:3020 \
-CODA_WORKBENCH_CLIENT_SECRET="<至少 16 位且无首尾空白的客户端密钥>" \
-CODA_S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com \
-CODA_S3_BUCKET="<bucket>" \
-CODA_S3_ACCESS_KEY_ID=<token-access-key-id> \
-CODA_S3_SECRET_ACCESS_KEY=<token-secret-access-key> \
-CODA_S3_REGION=auto \
-bun run dev:liteServer
-bun run dev:webWorkbench
-
-# 构建后运行：build/webWorkbench 由 Lite Server 在 3000 提供
-bun run build:webWorkbench
-bun run build:liteServer
-CODA_CLOUD_SECRET="<64 位十六进制密钥>" \
-CODA_CLOUD_ORIGIN=http://127.0.0.1:3000 \
-CODA_SSO_ORIGIN=http://127.0.0.1:3010 \
-CODA_GATEWAY_ORIGIN=http://127.0.0.1:3020 \
-CODA_WORKBENCH_CLIENT_SECRET="<至少 16 位且无首尾空白的客户端密钥>" \
-CODA_S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com \
-CODA_S3_BUCKET="<bucket>" \
-CODA_S3_ACCESS_KEY_ID=<token-access-key-id> \
-CODA_S3_SECRET_ACCESS_KEY=<token-secret-access-key> \
-CODA_S3_REGION=auto \
-bun run --cwd apps/lite/server start
-```
-
-自定义 `CODA_SERVER_PORT` 时，开发模式的 Lite Server 与 Vite 要使用相同值，以便代理到正确端口。完整部署还需 `build/nodes` 与 `build/ext`，Linux 按 `apps/lite/Dockerfile`（编排见 `apps/lite/compose.yaml`）逐包构建。Compose 显式使用项目名 `coda`；已有部署曾用 `-p` 时须沿用原项目名，以挂载原有 `codaData` 卷。`apps/lite/server` 始终初始化多用户工作台，不读取 `CODA_SERVER_MODE`；路由变更后在 `apps/lite/server` 执行 `bun run routes`。云端不初始化或监听本机 MCP 服务，也不提供本地工作区文件接口。
-
-本服务仅通过当前已认证会话转发只读音乐辅助请求，不在本地配置上游站点密钥，说明见 [音乐辅助接口](cloudRuntime.md#音乐辅助接口)。
+Web 模式使用 `apps/relay/browser` 提供 OIDC 登录和票据服务，页面与设备选择见[浏览器接力](./cloudRuntime.md)。原生 App 直接使用 [Worker](../apps/relay/readme.md)。
 
 </details>
 
@@ -461,9 +420,8 @@ apps/
     shell/             Tauri Rust 桌面外壳、构建与发布脚本
     updateServer/      独立更新文件服务器
   ios/                 Swift / UIKit 客户端与 coda-ios 静态库，复用根 Cargo workspace
-  lite/
-    server/            线上 Web 工作台后端（OIDC BFF）
   relay/               跨端接力中继服务（Cloudflare Worker）
+    browser/           浏览器接力登录和票据服务（OIDC BFF）
   site/                官网 Worker
   workspace/           用户自建协作空间模板（Cloudflare Worker，D1 / R2）
   news/                科技/AI 资讯聚合（Cloudflare Worker，D1 + Cron）

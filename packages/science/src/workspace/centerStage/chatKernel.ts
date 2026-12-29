@@ -5,6 +5,8 @@ import { scienceApi, scienceErrorCode, scienceErrorMessage, type ScienceChatKern
 import { useScienceHost } from "../../host";
 
 /** 能承担单聊的本机内核。Claude Code 只有终端形态，不在其中。 */
+const findMode = (options: readonly AcpConfigOption[]) => options.find(item =>
+  item.id === "mode" || (item.category === "mode" && item.id !== "collaborationMode"));
 const vendors: readonly AcpVendor[] = ["agy", "codex", "dsh"];
 export const chatVendor = (value: unknown) => vendors.find(id => id === value);
 
@@ -266,7 +268,7 @@ export function useChatKernel(source: {
     }
     const key = scopeKey;
     const confirmed = await confirmDialog
-      .confirm("内核会直接运行命令、改写文件，包括文稿本身，不再逐条询问，也不会留下可以逐条接受的修改建议。只对这个研讨生效。", "开启完全访问", {
+      .confirm("当前研讨调用已开放的 Coda 工具时将跳过普通审批。", "开启工具完全访问", {
         type: "warning",
         confirmButtonText: "开启",
         cancelButtonText: "取消",
@@ -321,6 +323,12 @@ export function useChatKernel(source: {
     showLogin() {
       seq += 1;
       state.value = "login";
+    },
+    nativeMode: computed(() => findMode(options.value)),
+    async setNativeMode(value: string) {
+      const turn = seq;
+      if (value === "danger-full-access" && !await confirmDialog.confirm("内核可以直接执行命令与文件写入。", "开启内核完全访问", { type: "warning" }).then(() => true, () => false)) return;
+      if (turn === seq) setOption(findMode, value);
     },
     toggleFull,
     ready,

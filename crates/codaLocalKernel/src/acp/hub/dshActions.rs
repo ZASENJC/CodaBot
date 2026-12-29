@@ -207,18 +207,12 @@ impl AcpHub {
     /// 从已经结束的一轮分出新会话；不指定时取最近一轮。
     pub(super) async fn forkDsh(self: &Arc<Self>, sessionId: &str, at: Option<u64>) -> Result<AcpSessionDetail, AcpError> {
         let conn = self.ensureSessionReady(sessionId).await?;
-        let (directory, origin, title, kept) = {
+        let (directory, origin, title) = {
             let sessions = self.sessions.lock();
             let state = sessions.get(sessionId).ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "会话已关闭"))?;
-            (state.directory.clone(), state.scope, state.title.clone(), state.keptPreset())
+            (state.directory.clone(), state.scope, state.title.clone())
         };
-        // 从子会话分出来的是主人自己的会话，权限按主人记住的来，没记过就用默认的工作区可写。
-        let (scope, preset) = if origin.step.is_some() {
-            let remembered = Some(self.settings.lock().preset.clone()).filter(|preset| !preset.is_empty());
-            (SessionScope { step: None, ..origin }, remembered.or_else(|| Some(workspacePreset.to_owned())))
-        } else {
-            (origin, kept)
-        };
+        let scope = SessionScope { step: None, ..origin };
         let made = self.callDsh(&conn, sessionId, "fork", json!({ "at": at }), askTimeout).await;
         let made = made.map_err(|reason| AcpError::badGateway("ACP_FORK_FAILED", reason))?;
         let id = made["sessionId"].as_str().ok_or_else(|| AcpError::badGateway("ACP_BAD_RESPONSE", "dsh 没有返回新会话"))?;
@@ -229,7 +223,6 @@ impl AcpHub {
             // 读过不可信内容的标记要赶在载入之前：签发的工具包授权按它决定要不要主人确认。
             let mut state = SessionState::new(id.to_owned(), directory.clone(), scope);
             state.tainted = self.sessionTainted(sessionId);
-            state.preset = preset;
             self.sessions.lock().entry(id.to_owned()).or_insert(state);
             self.loadSessionOnConn(&conn, id, &directory, scope, true, true).await?;
         }

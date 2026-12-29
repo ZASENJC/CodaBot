@@ -141,9 +141,10 @@ impl Toolkits {
     pub(super) fn injector(
         &self,
         browserModel: impl Fn(&str) -> Option<crate::builtinTools::BrowserModel> + Send + Sync + 'static,
+        toolsFull: impl Fn(&str) -> bool + Send + Sync + 'static,
     ) -> Arc<Injector> {
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        let _ = browserModel;
+        let _ = (browserModel, toolsFull);
         Injector::new(
             #[cfg(feature = "harness")]
             self.harness().clone(),
@@ -152,7 +153,7 @@ impl Toolkits {
             #[cfg(feature = "work")]
             self.workspace().clone(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-            (self.browser().clone(), Arc::new(browserModel)),
+            (self.browser().clone(), Arc::new(browserModel), Arc::new(toolsFull)),
             self.memory().clone(),
             #[cfg(feature = "science")]
             self.science().clone(),

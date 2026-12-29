@@ -5,7 +5,7 @@
 ## 应用与服务
 
 - 仓库内各应用互不穿透源码，应用清单见 [apps 说明](../../apps/readme.md)。
-- 在线 OIDC 身份认证服务与 `/v1` 模型网关是独立的外部服务。本仓客户端、`apps/lite/server` 与 `apps/relay` 只经标准 HTTP / OIDC 接口与它们交互。
+- 在线 OIDC 身份认证服务与 `/v1` 模型网关是独立的外部服务。本仓客户端、`apps/relay/browser` 与 `apps/relay` 只经标准 HTTP / OIDC 接口与它们交互。
 - 云端 Bun 服务端的路由生成、响应格式、校验中间件与多语言复用 `@coda/server-kit`。前后端共享契约与工程清单放 `@coda/contracts`，跨端音乐目录与歌词服务放 `@coda/music-server`。
 - 顶层 `deploy/` 只放用户自部署用的标准基础设施模板（如 `deploy/selfHostedTurn/`），不含二进制产物，不入客户端安装包。
 
@@ -66,7 +66,7 @@
 - 上条唯一的例外是随桌面内嵌的 `dsh` 插件「Coda 模型路由」（`crates/codaLocalKernel/assets/dsh/`），因为 `dsh` 只认 JS 插件，而 Rust 原生扩展须随 `dsh` 版本逐平台编译。它运行在用户自己的 `dsh` 进程里，只做与模型桥之间的传输，并补上 ACP 没有、只能在 `dsh` 进程内完成的会话操作与逐项确认，不含模型协议代码与上游凭据，不读写磁盘（见[设计 §5.2](../harnessDshDesign.md#52-插件形态与覆盖层)）。
 - 宿主无关的纯策略 TS（`packages/bot`）与用户自定义、第三方 v2 工具插件（`.tool.js`）在 `crates/codaPluginHost` 的 QuickJS 中运行。
 - 客户端运行时与独立 App 均不打包 Bun。客户端代码、脚本与 `build.rs` 严禁新增 `Bun.*`、`bun:*`、`@coda/file/bun`、`@types/bun` 或调用 `bun`。现有的客户端开发、构建与发版脚本在[去 Bun 路线](../nativeToolsAndRustBuildDesign.md) R4–R5 落地前仍由 Bun 运行。
-- 云端服务端与边缘 Worker（`apps/lite`、`apps/relay`、`apps/site`、`apps/workspace`、`apps/news` 等）继续用 TypeScript / Worker 原生运行。
+- 云端服务端与边缘 Worker（`apps/relay`、`apps/site`、`apps/workspace`、`apps/news` 等）继续用 TypeScript / Worker 原生运行。
 
 ## 外部项目只作参考
 

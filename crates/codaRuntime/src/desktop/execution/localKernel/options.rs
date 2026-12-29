@@ -76,6 +76,10 @@ fn modelEntry(hub: &KernelHub, choice: &AcpConfigChoice) -> coda_contracts::Clie
     }
 }
 
+fn permissionOption(options: &[AcpConfigOption]) -> Option<&AcpConfigOption> {
+    options.iter().find(|option| option.id == "mode" || option.category.as_deref() == Some("mode"))
+}
+
 fn catalog(
     hub: &KernelHub,
     kernel: &str,
@@ -99,6 +103,8 @@ fn catalog(
         .copied();
     coda_contracts::ClientKernelCatalog {
         kernel: kernel.to_owned(),
+        modes: permissionOption(options).into_iter().flat_map(|mode| &mode.options).filter(|c| valid(c)).map(levelEntry).collect(),
+        mode: permissionOption(options).map(|mode| hashToken(&mode.currentValue)),
         models: models.iter().map(|item| modelEntry(hub, item)).collect(),
         efforts: levels.into_iter().map(levelEntry).collect(),
         model: current.map(|item| hashToken(&item.value)),
@@ -145,7 +151,7 @@ pub(super) async fn preview(
             .configOptions;
     }
     let menu = catalog(hub, &query.local_kernel, &options);
-    if menu.models.is_empty() {
+    if menu.models.is_empty() && query.local_kernel != "codexCoda" {
         return Err(unavailable());
     }
     Ok(json!(menu))
@@ -291,15 +297,18 @@ impl LocalTurn<'_> {
                 "内核未接受模型选择，请重新选择"
             );
         }
+        if let Some(key) = self.request.input.toolPermission.as_ref().and_then(|p| p.native_mode.as_deref()) {
+            let mode = permissionOption(&options).context("当前内核没有权限选项")?;
+            let choice = mode.options.iter().find(|c| valid(c) && hashToken(&c.value) == key)
+                .context("权限选项已经变化，请重新选择")?;
+            if choice.value != mode.currentValue {
+                options = session.select(detail, &mode.id, choice.value.clone()).await?;
+                ensure!(permissionOption(&options).is_some_and(|m| hashToken(&m.currentValue) == key), "内核未接受权限选择");
+            }
+        }
         let caps = match session.hub {
             KernelHub::Acp(hub) => hub.botInputCapabilities(),
             KernelHub::Codex(hub) => {
-                let preset = if session.full {
-                    mapper::fullAccessPreset
-                } else {
-                    mapper::defaultPreset
-                };
-                options = session.select(detail, "mode", preset.into()).await?;
                 let (image, audio) = hub
                     .botInputCapabilities(value.as_deref().context("请先登录 Codex CLI")?)
                     .context("登录或模型目录已变化，请重新选择")?;

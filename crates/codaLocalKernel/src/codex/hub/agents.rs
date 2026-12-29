@@ -1,7 +1,7 @@
 //! 子代理与后台命令。Codex 把每个子代理放在自己的线程里，事件和授权请求走同一条连接；
 //! 这里把它们归到启动它的会话，整理成任务清单。
 
-use super::super::mapper::{agentLabel, modelLabel, turnFailure};
+use super::super::mapper::{defaultPreset, agentLabel, modelLabel, turnFailure};
 use super::*;
 use crate::acp::api::{AcpTask, AcpTaskKind, AcpTaskStatus};
 use crate::parts::{activityOf, clip, errorNotice, finishTask, headline};
@@ -29,8 +29,8 @@ impl AgentThread {
         self.managed && self.inherited != preset && match preset {
             askPreset | stepPreset => true,
             "read-only" => !matches!(self.inherited.as_str(), askPreset | stepPreset),
-            defaultPreset => matches!(self.inherited.as_str(), "workspace-auto" | fullAccessPreset),
-            "workspace-auto" => self.inherited == fullAccessPreset,
+            defaultPreset => matches!(self.inherited.as_str(), nativePreset | "workspace-auto" | fullAccessPreset),
+            "workspace-auto" => matches!(self.inherited.as_str(), nativePreset | fullAccessPreset),
             _ => false,
         }
     }

@@ -974,6 +974,8 @@ impl Route {
             "/api/workspaces/lease/claim" if post => Self::Lease(lease::Op::Claim),
             "/api/workspaces/lease/heartbeat" if post => Self::Lease(lease::Op::Heartbeat),
             "/api/workspaces/lease/release" if post => Self::Lease(lease::Op::Release),
+            "/api/settings/permissions" if get => Self::Settings(S::PermissionsGet),
+            "/api/settings/permissions" if put => Self::Settings(S::PermissionsSave),
             "/api/settings/get" if get => Self::Settings(S::Get),
             "/api/settings/save" if put => Self::Settings(S::Save),
             "/api/settings/kernelstatus" if get => Self::Settings(S::KernelStatus),
