@@ -81,7 +81,7 @@
     </div>
   </header>
   <main id="top">
-    <section class="hero" aria-labelledby="heroTitle">
+    <section class="sitePage hero" aria-labelledby="heroTitle">
       <div class="heroCopy">
         <h1 id="heroTitle"><span>Just ask,</span><span>or do it yourself<em>.</em></span></h1>
         <p class="heroLead">An open-source AI assistant on your own device.</p>
@@ -100,9 +100,10 @@
         <p class="heroRequest">Turn my notes into a checklist</p>
         <p class="heroResult"><svg class="icon" aria-hidden="true"><use href="#iconSheet" /></svg><span>Checklist.xlsx</span><svg class="icon" aria-hidden="true"><use href="#iconCheck" /></svg></p>
       </div>
+      <a class="nextPage button ghost" href="#modules" aria-label="Explore the products"><svg class="icon" aria-hidden="true"><use href="#iconArrowUp" /></svg></a>
     </section>
 
-    <section class="moduleSection" id="modules" aria-labelledby="modulesTitle">
+    <section class="sitePage moduleSection" id="modules" aria-labelledby="modulesTitle">
       <h2 class="srOnly" id="modulesTitle">Coda and four desktop modules</h2>
       <fieldset class="moduleGallery siteWidth">
         <legend class="srOnly">Choose a preview</legend>
@@ -186,7 +187,7 @@
       </dialog>
     </section>
 
-    <section id="coda" class="modeSection" aria-labelledby="codaTitle">
+    <section id="coda" class="sitePage modeSection" aria-labelledby="codaTitle">
       <header class="sectionHead">
         <p class="modeName"><span class="codaFace" aria-hidden="true"><img src="../images/avatars/codaAvatar.svg" width="320" height="320" alt="" /><svg viewBox="0 0 320 320"><g class="gaze"><g transform="translate(85 229.5) rotate(8)"><rect class="open" x="-10" y="-27" width="20" height="54" rx="10" /></g><g transform="translate(149 238.5) rotate(8)"><rect class="open" x="-10" y="-27" width="20" height="54" rx="10" /></g></g></svg></span>Coda</p>
         <h2 id="codaTitle">Start with a message<em>.</em></h2>
@@ -224,13 +225,16 @@
       </div>
     </section>
 
-    <section id="work" class="modeSection workSection" aria-labelledby="workTitle">
+    <section id="work" class="sitePage modeSection workSection" aria-labelledby="workTitle" data-canvas-stage>
       <header class="sectionHead">
         <p class="modeName"><img class="lightPreview" src="../images/moduleLogos/light/codaWork.svg" width="32" height="32" alt="" /><img class="darkPreview" src="../images/moduleLogos/dark/codaWork.svg" width="32" height="32" alt="" />Work</p>
         <h2 id="workTitle">From script to scene<em>.</em></h2>
         <p class="lead">Drag the blocks to explore the workflow.</p>
+        <div class="canvasControls">
+          <button type="button" class="runButton button primary large" data-canvas-run><svg class="icon" aria-hidden="true"><use href="#iconPlay" /></svg>Play workflow</button>
+        </div>
       </header>
-      <div class="canvasStage" data-canvas-stage>
+      <div class="canvasStage">
         <div class="canvasScene" data-canvas-scene>
           <svg class="canvasEdges" aria-hidden="true" data-canvas-edges></svg>
           <article class="node nodeColor0 nodeOne" data-serial="1" aria-label="Node 1, Text">
@@ -275,14 +279,11 @@
           </aside>
           <div class="minimap" aria-hidden="true" data-canvas-minimap></div>
         </div>
-        <div class="canvasControls">
-          <button type="button" class="runButton button primary large" data-canvas-run><svg class="icon" aria-hidden="true"><use href="#iconPlay" /></svg>Play workflow</button>
-        </div>
       </div>
       <p class="footnote">This demo uses sample media. Connect your own model provider to generate images, video or voiceovers.</p>
     </section>
 
-    <section id="trust" class="bandSection" aria-labelledby="trustTitle">
+    <section id="trust" class="sitePage bandSection" aria-labelledby="trustTitle">
       <div class="siteWidth">
         <header class="sectionHead">
           <h2 id="trustTitle">When does Coda ask<em>?</em></h2>
@@ -318,7 +319,7 @@
       </div>
     </section>
 
-    <section id="download" class="plainSection" aria-labelledby="downloadTitle">
+    <section id="download" class="sitePage" aria-labelledby="downloadTitle">
       <div class="siteWidth">
         <header class="sectionHead">
           <h2 id="downloadTitle">Download Coda Bot<em>.</em></h2>
@@ -340,12 +341,12 @@
           <li class="platformRow" data-platform="windowsX64">
             <div class="platformMain">
               <svg class="icon platformIcon" aria-hidden="true"><use href="#iconWindows" /></svg>
-              <div class="platformText"><h3>Windows</h3><p>x64 · No administrator rights required</p></div>
+              <div class="platformText"><h3>Windows</h3><p>x64 · No admin required</p></div>
               <span class="platformMeta" data-meta></span>
               <a class="button secondary large" href="/download/windowsX64" data-download>Download</a>
             </div>
             <details class="firstOpen">
-              <summary>What if Windows shows a warning?</summary>
+              <summary>Windows warnings</summary>
               <div class="firstOpenBody"><p>If installation is blocked, check the source and the SHA256SUMS for that release. Stop if you cannot verify the file.</p></div>
             </details>
           </li>
@@ -357,7 +358,7 @@
               <a class="button secondary large" href="/download/linuxX64" data-download>Download DEB</a>
             </div>
             <details class="firstOpen">
-              <summary>Install commands &amp; other formats</summary>
+              <summary>Install &amp; formats</summary>
               <div class="firstOpenBody">
                 <p>Ubuntu / Debian — open a terminal in your downloads folder and run:</p>
                 <div class="command"><code>sudo apt install ./coda-*-linux-x64.deb</code><button type="button" class="button ghost copyButton" data-copy="sudo apt install ./coda-*-linux-x64.deb"><svg class="icon" aria-hidden="true"><use href="#iconCopy" /></svg><span data-copy-label aria-live="polite">Copy</span></button></div>
@@ -401,7 +402,7 @@
       </div>
     </section>
 
-    <section id="faq" class="plainSection" aria-labelledby="faqTitle">
+    <section id="faq" class="sitePage" aria-labelledby="faqTitle">
       <div class="siteWidth faqLayout">
         <header class="sectionHead">
           <h2 id="faqTitle">FAQ<em>.</em></h2>
@@ -438,8 +439,9 @@
         </div>
       </div>
     </section>
-
-    <section id="community" class="plainSection communitySection" aria-labelledby="communityTitle">
+  </main>
+  <footer class="sitePage communitySection" id="community">
+    <section aria-labelledby="communityTitle">
       <div class="siteWidth community">
         <div class="communityText">
           <h2 id="communityTitle">Join the community<em>.</em></h2>
@@ -457,19 +459,19 @@
         </figure>
       </div>
     </section>
-  </main>
-  <footer class="siteFooter">
-    <div class="siteWidth">
-      <span class="footerBrand"><img src="../logoMark.svg" width="20" height="20" alt="" />Coda Bot</span>
-      <span>© 2026 Coda Bot</span>
-      <nav class="footerLinks" aria-label="Footer">
-        <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">Guide (中文)</a>
-        <a href="https://github.com/ZASENJC/codabot">GitHub</a>
-        <a href="https://github.com/ZASENJC/codabot/issues">Issues</a>
-        <a href="#community">Community</a>
-        <a href="/thirdPartyNotices.txt">Third-Party Notices</a>
-        <a href="/?lang=zh" lang="zh-CN" hreflang="zh-CN" data-lang-switch="zh">简体中文</a>
-      </nav>
+    <div class="siteFooter">
+      <div class="siteWidth">
+        <span class="footerBrand"><img src="../logoMark.svg" width="20" height="20" alt="" />Coda Bot</span>
+        <span>© 2026 Coda Bot</span>
+        <nav class="footerLinks" aria-label="Footer">
+          <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">Guide (中文)</a>
+          <a href="https://github.com/ZASENJC/codabot">GitHub</a>
+          <a href="https://github.com/ZASENJC/codabot/issues">Issues</a>
+          <a href="#community">Community</a>
+          <a href="/thirdPartyNotices.txt">Third-Party Notices</a>
+          <a href="/?lang=zh" lang="zh-CN" hreflang="zh-CN" data-lang-switch="zh">简体中文</a>
+        </nav>
+      </div>
     </div>
   </footer>
 </body>

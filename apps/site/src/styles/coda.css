@@ -1,6 +1,4 @@
 .modeSection {
-  padding-block-start: var(--uiSpaceSection);
-
   > .sectionHead { margin-inline: max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2); }
 }
 
@@ -100,7 +98,7 @@
 .chatViewport {
   display: flex;
   flex-direction: column;
-  height: clamp(328px, 42svh, 412px);
+  height: clamp(236px, min(42svh, var(--uiPageHeight) - 2 * var(--uiSpaceSection) - 224px), 412px);
   overflow: auto;
   justify-content: safe flex-end;
   scrollbar-width: thin;

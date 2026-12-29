@@ -37,7 +37,7 @@ export function onceVisible(element: Element, callback: () => void, threshold = 
     return;
   }
   const observer = new IntersectionObserver(entries => {
-    if (!entries.some(entry => entry.isIntersecting)) return;
+    if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= threshold)) return;
     observer.disconnect();
     callback();
   }, { threshold });

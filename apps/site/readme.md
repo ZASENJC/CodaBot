@@ -4,6 +4,8 @@
 
 中英文首页在宽屏首屏用两张浮卡展示从会议记录到待办表的过程，提供 Coda、Work、Harness、Science、News 的界面预览。对话和画布可以交互演示。网页入口暂未开放，iOS 与 iPadOS 26 及以上仅提供源码构建入口。
 
+首页按首屏、产品、对话、画布、权限、下载、常见问题和交流群分为八屏。每屏至少填满固定导航下方的可视高度，交流群与页脚共用最后一屏。内容较长或展开说明时可在屏内继续阅读。触摸和键盘沿用浏览器原生滚动吸附，滚轮在分区边界按同向累计距离翻页。
+
 ```sh
 bun run dev        # 构建后用 wrangler 在 http://127.0.0.1:5191 预览，响应头与线上一致；R2 直接读线上桶（需要 wrangler 登录）
 bun run build      # 输出到 dist/
@@ -18,7 +20,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | `src/index.html`、`src/en/index.html`、`src/404.html`、`src/en/404.html` | 中英文页面。所有文案都在这里和 `src/scripts/scenarios.ts`、`chat.ts`、`downloads.ts` |
 | `src/worker.ts` | 根路径语言分流（Cookie `codaLang` 优先，其次按 `Accept-Language` 将非中文访客 302 到 `/en/`，爬虫保持 `200` 中文页）与下载接口：`GET /api/latest` 返回各平台最新安装包，`GET /download/<平台>` 302 到 `dl.codabot.app` 上的最新安装包 |
 | `src/styles/` | `main.css` 引入 `@coda/tokens`，`tokens.css` 保留官网展示档。原生单选控件切换预览，桌面截图复用 [README 资源](../../docs/assets/readme/)，Coda 取合成图左侧桌面窗口 |
-| `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本和排序，`chat.ts` 对话演示，`canvas.ts` 横向或纵向画布连线与播放，`main.ts` 导航、预览放大、分区转场、复制和初始化，`motion.ts` 动效 token 与减弱动效，`notFound.ts` 404 页语言适配 |
+| `src/scripts/` | `locale.ts` 语言识别与切换记忆，`downloads.ts` 填入版本和排序，`chat.ts` 对话演示，`canvas.ts` 横向或纵向画布连线与播放，`main.ts` 导航、滚轮翻页、预览放大、分区转场、复制和初始化，`motion.ts` 动效 token 与减弱动效，`notFound.ts` 404 页语言适配 |
 | `src/images/iosLight.webp`、`iosDark.webp` | 原生 iPhone 模拟器的 Coda 开场截图，随系统外观切换。宽屏与桌面并排展示，手机上单独展示 iOS |
 | `src/images/moduleLogos/` | 复制自桌面端 `assets/moduleLogos/` 的浅色与深色产品标志 |
 | `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`，`logoMark.svg` 使用白色剖影和黑色线条。宽屏首屏由 `main.ts` 的 `initHero` 采样为字符画。指针附近渐显原色线稿，移出恢复字符画。减弱动效时即时切换。宽度不超过 900px、主指针为粗指针或无法悬停时收起首屏大图及两张浮卡。品牌换图时一并替换 |

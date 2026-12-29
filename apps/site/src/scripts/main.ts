@@ -32,15 +32,16 @@ function initNavigation(): void {
     }
   });
 
-  const sections = document.querySelectorAll<HTMLElement>("main > section[id]");
+  const sections = [...document.querySelectorAll<HTMLElement>(".sitePage")];
   const links = nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]');
   let active = "";
   const update = () => {
     nav.classList.toggle("scrolled", window.scrollY > 0);
     let current = "";
+    const midpoint = (window.innerHeight + nav.offsetHeight) / 2;
     for (const section of sections) {
-      if (section.getBoundingClientRect().top > window.innerHeight * 0.35) break;
-      current = "#" + section.id;
+      if (section.getBoundingClientRect().top > midpoint) break;
+      current = section.id ? "#" + section.id : "";
     }
     if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 1) current = "#community";
     if (active === current) return;
@@ -53,6 +54,68 @@ function initNavigation(): void {
   update();
   window.addEventListener("scroll", update, { passive: true });
   window.addEventListener("resize", update);
+  initPaging(nav, sections);
+}
+
+// 仅在整屏边界累计滚轮行程。长内容、对话、弹窗和触摸滚动交给浏览器。
+function initPaging(nav: HTMLElement, sections: HTMLElement[]): void {
+  // 输入间隔与动画时长独立：慢滚可累计，持续滚动在缓冲期结束后重新计程。
+  const collectMs = 600;
+  const turnIntervalMs = 720;
+  const inertiaGapMs = 110;
+  let lastWheel = -Infinity;
+  let lastTurn = -Infinity;
+  let turnDirection = 0;
+  let innerDirection = 0;
+  let travel = 0;
+
+  window.addEventListener("wheel", event => {
+    if (event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!(event.target instanceof Element) || event.target.closest("dialog")) return;
+    const { deltaMode, deltaX, deltaY, timeStamp } = event;
+    if (Math.abs(deltaX) >= Math.abs(deltaY)) return;
+
+    const direction = Math.sign(deltaY);
+    const down = direction > 0;
+    const gap = timeStamp - lastWheel;
+    lastWheel = timeStamp;
+    if (gap > collectMs || travel * deltaY < 0) travel = 0;
+    if (gap > inertiaGapMs || direction !== innerDirection) innerDirection = 0;
+
+    const inner = event.target.closest(".chatViewport, .navLinks");
+    if (inner && (down ? inner.scrollTop + inner.clientHeight < inner.scrollHeight - 1 : inner.scrollTop > 1)) {
+      innerDirection = direction;
+      travel = 0;
+      return;
+    }
+    // 内层滚动到边界后，挡住同一串连续输入的惯性。翻页缓冲只限制同向滚动。
+    if (innerDirection || (direction === turnDirection && timeStamp - lastTurn < turnIntervalMs)) {
+      event.preventDefault();
+      return;
+    }
+
+    const top = nav.offsetHeight;
+    const next = sections.find(section => {
+      const bounds = section.getBoundingClientRect();
+      return Math.abs(down ? bounds.top - window.innerHeight : bounds.bottom - top) <= 1;
+    });
+    if (!next) return;
+
+    event.preventDefault();
+    const height = window.innerHeight - top;
+    const threshold = Math.max(120, Math.min(180, height * 0.2));
+    let delta = deltaY;
+    if (deltaMode === WheelEvent.DOM_DELTA_LINE) delta *= 16;
+    if (deltaMode === WheelEvent.DOM_DELTA_PAGE) delta *= height;
+    travel += delta;
+    if (Math.abs(travel) < threshold) return;
+
+    // 每次只走到相邻分区，向上进入长页时先看页尾。
+    lastTurn = timeStamp;
+    turnDirection = direction;
+    travel = 0;
+    next.scrollIntoView({ block: down ? "start" : "end" });
+  }, { passive: false });
 }
 
 // 按品牌线稿的黑色覆盖率排字，指针移动只更新原图遮罩的中心。
@@ -173,8 +236,8 @@ function initGallery(): void {
 
 function initReveal(): void {
   if (reducedMotion()) return;
-  for (const section of document.querySelectorAll("main > section[id]")) {
-    onceVisible(section, () => section.classList.add("entered"), 0);
+  for (const section of document.querySelectorAll(".sitePage[id]")) {
+    onceVisible(section, () => section.classList.add("entered"), 0.12);
   }
 }
 

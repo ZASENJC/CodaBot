@@ -1,8 +1,4 @@
-.plainSection { padding-block-start: var(--uiSpaceSection); }
-
 .bandSection {
-  margin-block-start: var(--uiSpaceSection);
-  padding-block: var(--uiSpaceSection);
   background: var(--uiBgSurface);
 }
 
@@ -21,7 +17,12 @@
   gap: var(--uiSpace12);
   margin-block-start: var(--uiSpace24);
 
-  @media (max-width: 860px) { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
+    margin-block-start: var(--uiSpace16);
+    .trustColumn { padding: var(--uiSpace12) var(--uiSpace16); }
+    .trustColumn ul { gap: var(--uiSpace4); }
+  }
 }
 
 .trustColumn {
@@ -46,7 +47,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--uiSpace8);
-    margin-block-start: var(--uiSpace16);
+    margin-block-start: var(--uiSpace12);
   }
 
   li {
@@ -60,7 +61,32 @@
   &.never { --trustText: var(--uiDangerText); --trustIcon: var(--uiDangerIcon); }
 }
 
-/* 下载：每个平台一行，版本与大小由 main.ts 从 /api/latest 填入；访客当前的设备排在第一位 */
+/* iOS 是下载屏内的锚点，给上方留出半屏，避免落入下一屏的吸附范围。 */
+#ios { scroll-margin-block-start: calc(var(--uiPageHeight) / 2); }
+
+/* 下载：在宽屏将介绍与安装包并排，安装说明展开时按内容增高。 */
+@media (min-width: 961px) {
+  #download .siteWidth {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: var(--uiSpace40);
+
+    .platformList { grid-area: 1 / 2 / 4 / 3; margin: 0; }
+    .siteResources { align-self: start; }
+    .firstOpen { margin-block-end: var(--uiSpace12); }
+    .platformMain { padding-block: var(--uiSpace10); gap: var(--uiSpace12); }
+    .platformText h3 { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
+  }
+}
+
+@media (max-height: 720px) and (min-width: 961px) {
+  #download .siteWidth {
+    .platformMain { padding-block: var(--uiSpace8); min-height: var(--uiControlXl); }
+    .firstOpen { margin-block-end: var(--uiSpace2); }
+  }
+}
+
 .platformList {
   display: flex;
   flex-direction: column;
@@ -72,6 +98,7 @@
   background: var(--uiBgSurface);
   border-radius: var(--uiRadiusMd);
   padding-inline: var(--uiSpace16);
+  min-width: 0;
 
   &.current {
     .platformText h3::after {
@@ -141,20 +168,56 @@
   .button { grid-column: -2; }
   .button .icon { width: 14px; height: 14px; }
 
-  @media (max-width: 640px) {
-    grid-template-columns: 24px minmax(0, 1fr) auto;
-    gap: var(--uiSpace8);
+  @media (max-width: 740px) {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: var(--uiSpace2) var(--uiSpace8);
 
-    .platformMeta { grid-column: 2 / -1; grid-row: 2; white-space: normal; }
-    .button { grid-column: 3; grid-row: 1; padding-inline: var(--uiSpace12); }
-    .platformText h3 { font-size: var(--uiFontTitle); }
+    .platformIcon { width: 20px; height: 20px; align-self: start; }
+    .platformMeta { grid-column: 2; white-space: normal; }
+    .button { grid-column: 3; grid-row: 1 / span 2; padding-inline: var(--uiSpace12); font-size: var(--uiFontBodySm); }
+    .platformText h3 { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
   }
+}
 
-  @media (max-width: 460px) {
-    grid-template-columns: 24px minmax(0, 1fr);
-    .platformText { grid-column: 2; }
-    .button { grid-column: 2; grid-row: auto; justify-self: start; }
-    .platformMeta:empty { display: none; }
+@media (max-width: 960px) {
+  #download {
+    .platformList { margin-block-start: var(--uiSpace16); }
+    .platformRow { padding-inline: var(--uiSpace12); }
+    .platformMain { min-height: var(--uiControlXl); padding-block: var(--uiSpace8); }
+    .firstOpen { margin-block: calc(-1 * var(--uiSpace4)) var(--uiSpace6); }
+    .footnote, .siteResources { margin-block-start: var(--uiSpace12); }
+  }
+}
+
+@media (max-width: 460px) {
+  #download {
+    padding-block: var(--uiSpace16);
+
+    .sectionHead h2 { margin-block: 0 var(--uiSpace8); }
+    .sectionHead .lead { font-size: var(--uiFontBody); line-height: var(--uiLineBody); }
+    .platformRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: var(--uiSpace8);
+      padding-block: var(--uiSpace8);
+    }
+
+    .platformMain {
+      display: contents;
+      .platformIcon { display: none; }
+      .platformMeta { grid-column: 1; grid-row: 2; }
+      .button { grid-column: 2; grid-row: 1; justify-self: end; }
+    }
+
+    .firstOpen {
+      grid-column: 2;
+      justify-self: end;
+      max-width: 36vw;
+      margin: 0;
+      summary { padding-inline: 0; margin: 0; }
+      &[open] { grid-column: 1 / -1; justify-self: stretch; max-width: none; }
+    }
   }
 }
 
@@ -215,7 +278,7 @@
     line-height: var(--uiLineBodySm);
   }
 
-  @media (max-width: 640px) { margin-inline-start: 0; }
+  @media (max-width: 740px) { margin-inline-start: 0; }
 }
 
 .command {
@@ -290,6 +353,10 @@
     &:focus-visible { outline: none; background: var(--uiFocusPlate); }
   }
 
+  @media (max-height: 760px), (max-width: 860px) {
+    summary { padding-block: var(--uiSpace12); }
+  }
+
   details[open] summary::after { transform: translateY(2px) rotate(-135deg); }
 
   p {
@@ -302,7 +369,17 @@
 }
 
 /* 深色主题下二维码仍在白底上。 */
-.communitySection { padding-block-end: var(--uiSpaceSection); }
+.communitySection {
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  padding-block-end: 0;
+
+  > section { padding-block: var(--uiSpace32); }
+  @media (max-width: 760px) {
+    > section { padding-block: var(--uiSpace16); }
+    .community { gap: var(--uiSpace24); }
+  }
+}
 
 .community {
   display: grid;
@@ -400,7 +477,7 @@
 }
 
 .siteFooter {
-  padding-block: var(--uiSpace32);
+  padding-block: var(--uiSpace24) calc(var(--uiSpace24) + env(safe-area-inset-bottom));
   background: var(--uiBgSurface);
   color: var(--uiTextTertiary);
   font-size: var(--uiFontLabel);
@@ -484,9 +561,8 @@
 /* 与桌面导航轨一致的顺序。预览共用一格，避免换图时推移下文。 */
 .moduleSection {
   background: var(--uiBgSurface);
-  padding-block: var(--uiSpace40);
 
-  .footnote { margin-inline: auto; padding-inline: var(--uiSiteGutter); text-align: center; }
+  .footnote { margin-block-start: var(--uiSpace16); margin-inline: auto; padding-inline: var(--uiSiteGutter); text-align: center; }
 }
 
 .moduleGallery {
@@ -533,7 +609,7 @@
 
     figcaption {
       align-self: center;
-      margin-block: var(--uiSpace32) var(--uiSpace24);
+      margin-block: var(--uiSpace16);
       font-size: var(--uiFontHeading);
       font-weight: 500;
       line-height: 1.45;
@@ -579,7 +655,7 @@
 
     .modulePanel figcaption {
       font-size: var(--uiFontTitle);
-      margin-block: var(--uiSpace24) var(--uiSpace16);
+      margin-block: var(--uiSpace12);
     }
   }
 
@@ -602,7 +678,7 @@
 .moduleShot {
   position: relative;
   width: 100%;
-  height: min(55vw, 65svh, 700px);
+  height: min(55vw, clamp(200px, var(--uiPageHeight) - 2 * var(--uiSpaceSection) - 184px, 700px));
   background: var(--uiBgSurface);
 
   img { width: 100%; height: 100%; object-fit: contain; }
@@ -706,10 +782,9 @@ html:has(.previewDialog[open]) { overflow: hidden; }
 }
 
 @media (max-width: 600px) {
-  .moduleSection { padding-block: var(--uiSpace24); }
   .moduleGallery.siteWidth { width: calc(100% - 2 * var(--uiSpace8)); }
-  .moduleShot { height: min(72vw, 56svh); }
-  .moduleGallery:has(#botPreview:checked) .moduleShot { height: min(126vw, 62svh); }
+  .moduleShot { height: min(72vw, max(168px, var(--uiPageHeight) - 230px)); }
+  .moduleGallery:has(#botPreview:checked) .moduleShot { height: min(126vw, max(200px, var(--uiPageHeight) - 230px)); }
   .devicePair .desktopShot { display: none; }
   .zoomShot span {
     width: var(--uiControlMd);
@@ -722,8 +797,9 @@ html:has(.previewDialog[open]) { overflow: hidden; }
 /* 在进入时添加动画。脚本禁用、跳转到锚点或减弱动效时，正文始终可读。 */
 @media (prefers-reduced-motion: no-preference) {
   .entered {
-    animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards;
-    .trustColumn, .platformRow { animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards; }
+    > .sectionHead, > .siteWidth, > section, .trustColumn, .platformRow {
+      animation: revealRise var(--uiDurationFold) var(--uiEaseOutExpo) backwards;
+    }
     :is(.trustColumn, .platformRow):nth-child(2) { animation-delay: var(--uiDurationInstant); }
     :is(.trustColumn, .platformRow):nth-child(3) { animation-delay: var(--uiDurationFast); }
     .platformRow:nth-child(n+4) { animation-delay: var(--uiDurationBase); }

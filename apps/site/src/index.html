@@ -81,7 +81,7 @@
     </div>
   </header>
   <main id="top">
-    <section class="hero" aria-labelledby="heroTitle">
+    <section class="sitePage hero" aria-labelledby="heroTitle">
       <div class="heroCopy">
         <h1 id="heroTitle"><span>和它说，</span><span>或者自己来<em>。</em></span></h1>
         <p class="heroLead">装在你设备上的开源个人 AI 助手。</p>
@@ -100,9 +100,10 @@
         <p class="heroRequest">把会议记录整理成待办</p>
         <p class="heroResult"><svg class="icon" aria-hidden="true"><use href="#iconSheet" /></svg><span>本周待办.xlsx</span><svg class="icon" aria-hidden="true"><use href="#iconCheck" /></svg></p>
       </div>
+      <a class="nextPage button ghost" href="#modules" aria-label="浏览产品界面"><svg class="icon" aria-hidden="true"><use href="#iconArrowUp" /></svg></a>
     </section>
 
-    <section class="moduleSection" id="modules" aria-labelledby="modulesTitle">
+    <section class="sitePage moduleSection" id="modules" aria-labelledby="modulesTitle">
       <h2 class="srOnly" id="modulesTitle">Coda 和四个桌面模块</h2>
       <fieldset class="moduleGallery siteWidth">
         <legend class="srOnly">选择界面预览</legend>
@@ -186,7 +187,7 @@
       </dialog>
     </section>
 
-    <section id="coda" class="modeSection" aria-labelledby="codaTitle">
+    <section id="coda" class="sitePage modeSection" aria-labelledby="codaTitle">
       <header class="sectionHead">
         <p class="modeName"><span class="codaFace" aria-hidden="true"><img src="./images/avatars/codaAvatar.svg" width="320" height="320" alt="" /><svg viewBox="0 0 320 320"><g class="gaze"><g transform="translate(85 229.5) rotate(8)"><rect class="open" x="-10" y="-27" width="20" height="54" rx="10" /></g><g transform="translate(149 238.5) rotate(8)"><rect class="open" x="-10" y="-27" width="20" height="54" rx="10" /></g></g></svg></span>Coda</p>
         <h2 id="codaTitle">从对话开始<em>。</em></h2>
@@ -224,13 +225,16 @@
       </div>
     </section>
 
-    <section id="work" class="modeSection workSection" aria-labelledby="workTitle">
+    <section id="work" class="sitePage modeSection workSection" aria-labelledby="workTitle" data-canvas-stage>
       <header class="sectionHead">
         <p class="modeName"><img class="lightPreview" src="./images/moduleLogos/light/codaWork.svg" width="32" height="32" alt="" /><img class="darkPreview" src="./images/moduleLogos/dark/codaWork.svg" width="32" height="32" alt="" />Work</p>
         <h2 id="workTitle">从脚本到镜头<em>。</em></h2>
         <p class="lead">拖动积木，看看分镜和配乐怎么连起来。</p>
+        <div class="canvasControls">
+          <button type="button" class="runButton button primary large" data-canvas-run><svg class="icon" aria-hidden="true"><use href="#iconPlay" /></svg>播放流程</button>
+        </div>
       </header>
-      <div class="canvasStage" data-canvas-stage>
+      <div class="canvasStage">
         <div class="canvasScene" data-canvas-scene>
           <svg class="canvasEdges" aria-hidden="true" data-canvas-edges></svg>
           <article class="node nodeColor0 nodeOne" data-serial="1" aria-label="节点 1，文本">
@@ -275,14 +279,11 @@
           </aside>
           <div class="minimap" aria-hidden="true" data-canvas-minimap></div>
         </div>
-        <div class="canvasControls">
-          <button type="button" class="runButton button primary large" data-canvas-run><svg class="icon" aria-hidden="true"><use href="#iconPlay" /></svg>播放流程</button>
-        </div>
       </div>
       <p class="footnote">画布演示使用预制素材。生成图片、视频和配音需接入自己的模型服务。</p>
     </section>
 
-    <section id="trust" class="bandSection" aria-labelledby="trustTitle">
+    <section id="trust" class="sitePage bandSection" aria-labelledby="trustTitle">
       <div class="siteWidth">
         <header class="sectionHead">
           <h2 id="trustTitle">哪些事先问你<em>？</em></h2>
@@ -318,7 +319,7 @@
       </div>
     </section>
 
-    <section id="download" class="plainSection" aria-labelledby="downloadTitle">
+    <section id="download" class="sitePage" aria-labelledby="downloadTitle">
       <div class="siteWidth">
         <header class="sectionHead">
           <h2 id="downloadTitle">下载 Coda Bot<em>。</em></h2>
@@ -345,7 +346,7 @@
               <a class="button secondary large" href="/download/windowsX64" data-download>下载</a>
             </div>
             <details class="firstOpen">
-              <summary>安装时遇到系统警告？</summary>
+              <summary>遇到系统警告？</summary>
               <div class="firstOpenBody"><p>如果系统拦截安装，请先核对来源和对应版本的 SHA256SUMS。无法确认时请停止安装。</p></div>
             </details>
           </li>
@@ -357,7 +358,7 @@
               <a class="button secondary large" href="/download/linuxX64" data-download>下载 DEB</a>
             </div>
             <details class="firstOpen">
-              <summary>安装方式与其他格式</summary>
+              <summary>安装与其他格式</summary>
               <div class="firstOpenBody">
                 <p>Ubuntu、Debian：在下载目录打开终端，运行：</p>
                 <div class="command"><code>sudo apt install ./coda-*-linux-x64.deb</code><button type="button" class="button ghost copyButton" data-copy="sudo apt install ./coda-*-linux-x64.deb"><svg class="icon" aria-hidden="true"><use href="#iconCopy" /></svg><span data-copy-label aria-live="polite">复制</span></button></div>
@@ -401,7 +402,7 @@
       </div>
     </section>
 
-    <section id="faq" class="plainSection" aria-labelledby="faqTitle">
+    <section id="faq" class="sitePage" aria-labelledby="faqTitle">
       <div class="siteWidth faqLayout">
         <header class="sectionHead">
           <h2 id="faqTitle">常见问题<em>。</em></h2>
@@ -438,8 +439,9 @@
         </div>
       </div>
     </section>
-
-    <section id="community" class="plainSection communitySection" aria-labelledby="communityTitle">
+  </main>
+  <footer class="sitePage communitySection" id="community">
+    <section aria-labelledby="communityTitle">
       <div class="siteWidth community">
         <div class="communityText">
           <h2 id="communityTitle">来群里聊聊<em>。</em></h2>
@@ -457,19 +459,19 @@
         </figure>
       </div>
     </section>
-  </main>
-  <footer class="siteFooter">
-    <div class="siteWidth">
-      <span class="footerBrand"><img src="./logoMark.svg" width="20" height="20" alt="" />Coda Bot</span>
-      <span>© 2026 Coda Bot</span>
-      <nav class="footerLinks" aria-label="页脚">
-        <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">使用教程</a>
-        <a href="https://github.com/ZASENJC/codabot">GitHub</a>
-        <a href="https://github.com/ZASENJC/codabot/issues">问题反馈</a>
-        <a href="#community">交流群</a>
-        <a href="/thirdPartyNotices.txt">第三方声明</a>
-        <a href="/en/?lang=en" lang="en" hreflang="en" data-lang-switch="en">English</a>
-      </nav>
+    <div class="siteFooter">
+      <div class="siteWidth">
+        <span class="footerBrand"><img src="./logoMark.svg" width="20" height="20" alt="" />Coda Bot</span>
+        <span>© 2026 Coda Bot</span>
+        <nav class="footerLinks" aria-label="页脚">
+          <a href="https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf">使用教程</a>
+          <a href="https://github.com/ZASENJC/codabot">GitHub</a>
+          <a href="https://github.com/ZASENJC/codabot/issues">问题反馈</a>
+          <a href="#community">交流群</a>
+          <a href="/thirdPartyNotices.txt">第三方声明</a>
+          <a href="/en/?lang=en" lang="en" hreflang="en" data-lang-switch="en">English</a>
+        </nav>
+      </div>
     </div>
   </footer>
 </body>

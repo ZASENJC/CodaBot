@@ -208,7 +208,6 @@ export function initChat(): void {
     }
   }
 
-  const chatColumn = track.closest(".chatColumn")!;
   const viewport = track.parentElement!;
   // 上滑回看时保留当前场景，后续内容只在原来贴底时跟随。
   viewport.addEventListener("scroll", () => {
@@ -217,10 +216,12 @@ export function initChat(): void {
 
   let inView = false;
   let onInView: (() => void) | undefined;
+  // 只观察消息区，避免短窗口因下方输入栏和角色卡超出视口而无法启动演示。
+  const visibleRatio = 0.4;
   new IntersectionObserver(([entry]) => {
-    inView = entry!.isIntersecting;
+    inView = entry!.intersectionRatio >= visibleRatio;
     if (inView) onInView?.();
-  }, { threshold: 0.6 }).observe(chatColumn);
+  }, { threshold: visibleRatio }).observe(viewport);
 
   function untilInView(signal: AbortSignal): Promise<void> {
     if (inView) return Promise.resolve();

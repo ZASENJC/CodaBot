@@ -1,11 +1,25 @@
 /* 字符画与原色线稿共用一个轮廓，贴齐首屏下沿。 */
 .hero {
-  display: grid;
+  position: relative;
   grid-template-columns: 1fr 1fr;
+  align-content: stretch;
   align-items: center;
-  min-height: clamp(590px, 77svh, 1160px);
-  padding: var(--uiNavHeight) max(var(--uiSiteGutter), (100% - var(--uiHeroWidth)) / 2) 0;
+  padding: 0 max(var(--uiSiteGutter), (100% - var(--uiHeroWidth)) / 2);
   overflow: clip;
+}
+
+.nextPage {
+  position: absolute;
+  bottom: var(--uiSpace16);
+  left: 50%;
+  margin-inline-start: calc(var(--uiControlLg) / -2);
+  z-index: 1;
+  width: var(--uiControlLg);
+  height: var(--uiControlLg);
+  padding: 0;
+  color: var(--uiTextSecondary);
+
+  .icon { width: 22px; height: 22px; transform: rotate(180deg); }
 }
 
 .heroCopy {
@@ -90,7 +104,7 @@
   position: relative;
   align-self: end;
   justify-self: center;
-  width: min(100%, max(500px, 66svh));
+  width: min(100%, 76svh);
   isolation: isolate;
 
   canvas {
@@ -204,7 +218,6 @@
 @media (max-width: 900px), (hover: none), (pointer: coarse) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
     justify-items: center;
   }
 
@@ -226,7 +239,7 @@
 }
 
 @media (max-width: 480px) {
-  .heroCopy { padding-block: var(--uiSpace48); }
+  .heroCopy { padding-block: var(--uiSpace48) var(--uiSpace64); }
   .heroLead { font-size: var(--uiFontProse); }
   .heroActions {
     gap: var(--uiSpace8);

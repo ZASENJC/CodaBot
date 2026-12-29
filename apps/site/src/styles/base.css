@@ -9,6 +9,8 @@ html {
   html { scroll-behavior: smooth; }
 }
 
+html:has(.sitePage) { scroll-snap-type: y mandatory; }
+
 body {
   margin: 0;
   background: var(--uiBgCanvas);
@@ -71,6 +73,19 @@ code {
 .siteWidth {
   width: min(100% - 2 * var(--uiSiteGutter), var(--uiSiteWidth));
   margin-inline: auto;
+}
+
+/* 固定导航占用一行，分区以剩余可视高度为下限。展开详情后由文档继续滚动。 */
+#top { padding-block-start: var(--uiNavHeight); }
+
+.sitePage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-height: var(--uiPageHeight);
+  padding-block: var(--uiSpaceSection);
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 
 /* 句号是标题里唯一的品牌色：规范 §2.3 允许大字展示用 brand。 */
