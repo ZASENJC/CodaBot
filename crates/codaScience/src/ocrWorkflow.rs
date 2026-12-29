@@ -909,13 +909,16 @@ async fn extractPdfBaseWithoutSystemOcr(
     }
 
     let totalPages = inspection.pageCount.max(1);
-    let start = ctx.req.startPage.unwrap_or(1).max(1).min(totalPages);
+    let start = ctx.req.startPage.unwrap_or(1).max(1);
     let end = ctx
         .req
         .endPage
-        .map(|e| e.max(start).min(start + maxWorkflowPages - 1))
-        .unwrap_or(start + maxWorkflowPages - 1)
-        .min(totalPages);
+        .unwrap_or(totalPages)
+        .min(totalPages)
+        .min(start.saturating_add(maxWorkflowPages - 1));
+    if start > end {
+        return Err(ScienceError::bad("所选页码范围无效或超出 PDF 总页数"));
+    }
     let selectedPageCount = (end - start + 1) as usize;
 
     let parsedPages = match coda_docs::extract::extractPdfTextLayer(
@@ -935,18 +938,15 @@ async fn extractPdfBaseWithoutSystemOcr(
         return Err(ScienceError::cancelled());
     }
 
-    let selectedPages: Vec<(u32, String)> = if parsedPages.len() == 1
-        && parsedPages[0].0 == 1
-        && totalPages > 1
-        && !parsedPages[0].1.is_empty()
-    {
-        parsedPages
-    } else {
-        parsedPages
-            .into_iter()
-            .filter(|(p, _)| *p >= start && *p <= end)
-            .collect()
-    };
+    // 整文回退会把所有内容标为第一页。只取部分页时，须先确认逐页提取完整。
+    let missingPageBoundaries = (start > 1 || end < totalPages)
+        && !parsedPages.is_empty()
+        && (parsedPages.len() != totalPages as usize
+            || parsedPages.iter().zip(1..).any(|((page, _), n)| *page != n));
+    let selectedPages: Vec<_> = parsedPages
+        .into_iter()
+        .filter(|(p, _)| !missingPageBoundaries && (start..=end).contains(p))
+        .collect();
 
     let readableChars: usize = selectedPages
         .iter()
@@ -971,7 +971,7 @@ async fn extractPdfBaseWithoutSystemOcr(
         .visionModelId
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty());
+        .filter(|s| ctx.req.runMultimodalProofread && !s.is_empty());
 
     if isMostlyScanned {
         if let (Some(modelId), Some(vision)) = (visionModelId, ctx.services.vision) {
@@ -982,7 +982,7 @@ async fn extractPdfBaseWithoutSystemOcr(
                     stage: "systemOcr".to_owned(),
                     status: "running".to_owned(),
                     message: format!(
-                        "检测到该 PDF 为扫描件（无可用文本层），正在调用多模态视觉模型（{modelId}）逐页识别底本（第 {start}–{end} 页）…"
+                        "正在调用多模态视觉模型（{modelId}）逐页识别底本（第 {start}–{end} 页）…"
                     ),
                 },
             );
@@ -997,7 +997,7 @@ async fn extractPdfBaseWithoutSystemOcr(
                 if ctx.cancel.is_cancelled() {
                     return Err(ScienceError::cancelled());
                 }
-                let batchEnd = (batchStart + workflowRasterBatchPages - 1).min(end);
+                let batchEnd = batchStart.saturating_add(workflowRasterBatchPages - 1).min(end);
                 let rendered = coda_docs::extract::rasterizePdfPages(
                     pdfBytes.to_vec(),
                     coda_docs::extract::PdfRasterizeOptions {
@@ -1055,7 +1055,10 @@ async fn extractPdfBaseWithoutSystemOcr(
                         imageRelPath: relImg,
                     });
                 }
-                batchStart = batchEnd.saturating_add(1);
+                if batchEnd == end {
+                    break;
+                }
+                batchStart = batchEnd + 1;
             }
 
             record.baseText = combined;
@@ -1083,8 +1086,10 @@ async fn extractPdfBaseWithoutSystemOcr(
         }
 
         if hasAlmostNoText {
-            let msg = if cfg!(target_os = "macos") {
-                "该 PDF 为扫描件且未提取到可读文本层，请启用系统级快速 OCR 或配置多模态视觉模型后重试"
+            let msg = if missingPageBoundaries {
+                "无法按所选页码拆分 PDF 文本层，请启用多模态审校并选择视觉模型，或导入所选页面的独立 PDF"
+            } else if !ctx.req.runMultimodalProofread {
+                "该 PDF 缺少可读文本层，请启用多模态审校并选择视觉模型后重试"
             } else if visionModelId.is_some() && ctx.services.vision.is_none() {
                 "该 PDF 为扫描件且未提取到可读文本层，当前宿主未配置可用的多模态模型服务，请先完成模型服务配置后重试"
             } else {
@@ -1093,7 +1098,7 @@ async fn extractPdfBaseWithoutSystemOcr(
             return Err(ScienceError::conflict("SCANNED_PDF_REQUIRES_VISION_OCR", msg));
         }
 
-        let warnMsg = "该 PDF 部分页面为扫描件且未配置多模态视觉模型，仅提取到已有内嵌文本层；如需完整识别扫描页，请配置多模态视觉模型后重试。".to_owned();
+        let warnMsg = "该 PDF 部分页面为扫描件，目前仅提取内嵌文本。完整识别扫描页需启用多模态审校并选择视觉模型。".to_owned();
         record.warnings.push(OcrWorkflowWarning {
             stage: "systemOcr".to_owned(),
             code: "PDF_PARTIAL_TEXT_LAYER".to_owned(),
