@@ -1,14 +1,24 @@
 import type { CompatHttpTransport, CompatModelSpec, EndpointStyle, MediaAsset, VideoRequest } from "./types";
-import { failure, invalid, malformed, mediaInputToDataOrUrl, resolveModelVendor, resultUrl, safeReason, taskIdSchema } from "./endpoints";
+import { failure, hasCompatVideoPreset, invalid, isAllowedRelativeMediaPath, malformed, mediaInputToDataOrUrl, resolveModelVendor, resultUrl, safeReason, taskIdSchema } from "./endpoints";
 import { findVideoChannelAdapter } from "./videoChannels";
 
 const codaGroupSuffixPattern = /^(.+)@[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isKnownVideoModel(id: string): boolean {
+  return Boolean(findVideoChannelAdapter(id)) || hasCompatVideoPreset(id);
+}
 
 function resolveAdapterModelId(model: CompatModelSpec): string {
   const upstream = model.upstreamModelId?.trim();
   if (upstream) return upstream;
   const id = model.modelId.trim();
-  if (findVideoChannelAdapter(id)) return id;
+  if (isKnownVideoModel(id)) return id;
+  const atIndex = id.lastIndexOf("@");
+  if (atIndex > 0) {
+    const prefix = id.slice(0, atIndex).trim();
+    const group = id.slice(atIndex + 1).trim();
+    if (prefix && group && isKnownVideoModel(prefix)) return prefix;
+  }
   const match = codaGroupSuffixPattern.exec(id);
   return match ? match[1]!.trim() : id;
 }
@@ -89,9 +99,17 @@ function assertDeclaredVideoRequest(model: CompatModelSpec, request: VideoReques
     if (referenceMatch.kind === "exceeded") invalid("参考素材数量超出模型声明");
     invalid("参考生视频需要至少提供一个参考素材");
   }
-  const capabilities = model as CompatModelSpec & { ratio?: string[]; watermark?: boolean };
-  const ratios = capabilities.ratio ?? model.imageRatios;
-  if (request.ratio !== undefined && (ratios ? !ratios.includes(request.ratio) : !hasChannelAdapter)) invalid("当前视频模型未声明比例或水印参数");
+  const capabilities = model as CompatModelSpec & { watermark?: boolean };
+  const strictRatios = model.strictRatios ?? hasChannelAdapter;
+  const strictDurations = model.strictDurations ?? hasChannelAdapter;
+  const strictResolutions = model.strictResolutions ?? hasChannelAdapter;
+  const ratios = model.ratio ?? model.imageRatios;
+  if (request.ratio !== undefined) {
+    const ratioOk = strictRatios
+      ? (ratios ? ratios.includes(request.ratio) : hasChannelAdapter)
+      : (/^[1-9]\d{0,3}:[1-9]\d{0,3}$/.test(request.ratio) || request.ratio === "adaptive");
+    if (!ratioOk) invalid("当前视频模型未声明比例或水印参数");
+  }
   if (request.watermark !== undefined && capabilities.watermark !== true) invalid("当前视频模型未声明比例或水印参数");
   if (!Array.isArray(mode) && (typeof mode !== "string" || !modes.includes(mode))) {
     if (request.mode === undefined && mode === "text" && declaredReferenceTuples.length) invalid("当前视频模型不支持纯文生视频，请提供参考素材");
@@ -103,10 +121,23 @@ function assertDeclaredVideoRequest(model: CompatModelSpec, request: VideoReques
   if (mode === "endFrameOptional" && !first) invalid("该生成方式需要提供首帧");
   if (mode === "startFrameOptional" && !first && !last) invalid("该生成方式至少需要一帧图片");
   if (request.duration !== undefined || request.resolution !== undefined) {
-    if (!model.durationResolutionMap?.length) invalid("当前视频模型未声明时长或分辨率能力");
-    // 条目声明 modes 时只适用于这些生成方式。
-    const entries = model.durationResolutionMap.filter(entry => !entry.modes || (typeof mode === "string" && entry.modes.includes(mode)));
-    if (!entries.some(entry => (request.duration === undefined || entry.duration.includes(request.duration)) && (request.resolution === undefined || entry.resolution.includes(request.resolution)))) invalid("所选视频时长与分辨率组合未在模型目录中声明");
+    const durationValid = request.duration === undefined
+      || (Number.isInteger(request.duration) && request.duration >= 1 && request.duration <= 3600);
+    const resolutionValid = request.resolution === undefined
+      || (request.resolution.trim().length >= 1 && request.resolution.trim().length <= 64);
+    if (strictDurations || strictResolutions) {
+      if (!model.durationResolutionMap?.length) invalid("当前视频模型未声明时长或分辨率能力");
+      // 条目声明 modes 时只适用于这些生成方式。
+      const entries = model.durationResolutionMap.filter(entry => !entry.modes || (typeof mode === "string" && entry.modes.includes(mode)));
+      const matched = entries.some(entry =>
+        (request.duration === undefined || (strictDurations ? entry.duration.includes(request.duration) : durationValid))
+        && (request.resolution === undefined || (strictResolutions ? entry.resolution.includes(request.resolution) : resolutionValid)),
+      );
+      if (!matched) invalid("所选视频时长与分辨率组合未在模型目录中声明");
+    } else {
+      if (!durationValid) invalid("视频时长须为 1 到 3600 秒的整数");
+      if (!resolutionValid) invalid("视频分辨率无效");
+    }
   }
   if (request.generateAudio !== undefined && model.audio !== "optional" && (model.audio !== true || !request.generateAudio)) invalid("当前视频模型未声明可选音频能力");
 }
@@ -142,19 +173,37 @@ export function buildHailuoOfficialPayload(request: VideoRequest) {
 export function buildUnifiedVideoPayload(request: VideoRequest) {
   const first = request.firstFrame ? mediaInputToDataOrUrl(request.firstFrame, "image") : undefined;
   const last = request.lastFrame ? mediaInputToDataOrUrl(request.lastFrame, "image") : undefined;
-  const content = [
+  const referenceImages = (request.images ?? []).map(image => mediaInputToDataOrUrl(image, "image"));
+  const mediaContent = [
     ...(first ? [{ type: "image_url", image_url: { url: first }, role: "first_frame" }] : []),
     ...(last ? [{ type: "image_url", image_url: { url: last }, role: "last_frame" }] : []),
-    ...(request.images ?? []).map(image => ({ type: "image_url", image_url: { url: mediaInputToDataOrUrl(image, "image") }, role: "reference_image" })),
+    ...referenceImages.map(url => ({ type: "image_url", image_url: { url }, role: "reference_image" })),
     ...(request.videos ?? []).map(video => ({ type: "video_url", video_url: { url: mediaInputToDataOrUrl(video, "video") }, role: "reference_video" })),
     ...(request.audios ?? []).map(audio => ({ type: "audio_url", audio_url: { url: mediaInputToDataOrUrl(audio, "audio") }, role: "reference_audio" })),
   ];
+  const trimmedPrompt = request.prompt.trim();
+  const content = mediaContent.length
+    ? [
+        ...(trimmedPrompt ? [{ type: "text", text: trimmedPrompt }] : []),
+        ...mediaContent,
+      ]
+    : [];
+  const frameFields = {
+    ...(first ? {
+      first_frame_image: first,
+      first_frame: first,
+      image: first,
+      ...(!last ? { input_reference: first } : {}),
+    } : {}),
+    ...(last ? { last_frame_image: last, last_frame: last } : {}),
+    ...(referenceImages.length ? { images: referenceImages, reference_images: referenceImages } : {}),
+  };
+  const ratioFields = request.ratio === undefined ? {} : { ratio: request.ratio, aspect_ratio: request.ratio };
   const metadata = {
     ...(content.length ? { content } : {}),
-    ...(first ? { first_frame_image: first } : {}),
-    ...(last ? { last_frame_image: last } : {}),
+    ...frameFields,
     ...(request.resolution === undefined ? {} : { resolution: request.resolution }),
-    ...(request.ratio === undefined ? {} : { ratio: request.ratio }),
+    ...ratioFields,
     ...(request.generateAudio === undefined ? {} : { generate_audio: request.generateAudio }),
     ...(request.watermark === undefined ? {} : { watermark: request.watermark, aigc_watermark: request.watermark }),
   };
@@ -162,9 +211,8 @@ export function buildUnifiedVideoPayload(request: VideoRequest) {
     model: request.model, prompt: request.prompt,
     ...(request.duration === undefined ? {} : { duration: request.duration, seconds: String(request.duration) }),
     ...(request.resolution === undefined ? {} : { resolution: request.resolution }),
-    ...(request.ratio === undefined ? {} : { ratio: request.ratio }),
-    ...(first ? { first_frame_image: first } : {}),
-    ...(last ? { last_frame_image: last } : {}),
+    ...ratioFields,
+    ...frameFields,
     ...(content.length ? { content } : {}),
     ...(request.generateAudio === undefined ? {} : { generate_audio: request.generateAudio }),
     ...(request.watermark === undefined ? {} : { watermark: request.watermark }),
@@ -172,7 +220,9 @@ export function buildUnifiedVideoPayload(request: VideoRequest) {
   };
 }
 
-type VideoResponse = { id?: unknown; task_id?: unknown; status?: unknown; fail_reason?: unknown; error?: { message?: unknown }; base_resp?: { status_code?: unknown; status_msg?: unknown }; content?: { video_url?: unknown }; output?: { video_url?: unknown }; data?: { video_url?: unknown }; file?: { download_url?: unknown }; file_id?: unknown; download_url?: unknown; video_url?: unknown };
+type VideoArtifactEntry = { type?: unknown; content_url?: unknown; mime_type?: unknown };
+type VideoResponseData = { id?: unknown; task_id?: unknown; taskId?: unknown; status?: unknown; state?: unknown; fail_reason?: unknown; error?: { message?: unknown }; video_url?: unknown };
+type VideoResponse = { id?: unknown; task_id?: unknown; taskId?: unknown; status?: unknown; state?: unknown; fail_reason?: unknown; error?: { message?: unknown }; base_resp?: { status_code?: unknown; status_msg?: unknown }; content?: { video_url?: unknown }; output?: { video_url?: unknown }; data?: VideoResponseData | { url?: unknown }[]; file?: { download_url?: unknown }; file_id?: unknown; result_url?: unknown; download_url?: unknown; video_url?: unknown; url?: unknown; artifacts?: VideoArtifactEntry[] };
 
 function parseVideoResponse(raw: unknown, expectedTaskId?: string, submission = false, allowMissingStatus = false) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) malformed("视频任务响应或标识无效");
@@ -181,19 +231,21 @@ function parseVideoResponse(raw: unknown, expectedTaskId?: string, submission = 
     const reason = safeReason(typeof task.base_resp.status_msg === "string" ? task.base_resp.status_msg : "");
     throw failure(`上游视频生成未成功${reason ? `：${reason}` : ""}`, 400, { upstreamTerminal: true });
   }
-  const id = task.id ?? task.task_id;
+  const dataObj = task.data && typeof task.data === "object" && !Array.isArray(task.data) ? task.data : undefined;
+  const id = task.id ?? task.task_id ?? task.taskId ?? dataObj?.id ?? dataObj?.task_id ?? dataObj?.taskId;
   if ((submission || id !== undefined) && !taskIdSchema.safeParse(id).success) malformed("视频任务响应或标识无效");
   if (expectedTaskId !== undefined && id !== undefined && id !== expectedTaskId) malformed("视频任务响应或标识无效");
-  if (submission && allowMissingStatus && task.status === undefined) return { task, id: id as string, complete: false };
-  if (typeof task.status !== "string" || !task.status.length || task.status.length > 64) malformed("视频任务返回了异常状态");
-  const status = task.status.toLowerCase();
-  if (["failed", "fail", "failure", "error", "rejected", "cancelled", "canceled", "expired", "blocked"].includes(status)) {
-    const message = task.error?.message ?? task.fail_reason;
+  const rawStatus = task.status ?? task.state ?? dataObj?.status ?? dataObj?.state;
+  if (submission && allowMissingStatus && rawStatus === undefined) return { task, id: id as string, complete: false };
+  if (typeof rawStatus !== "string" || !rawStatus.length || rawStatus.length > 64) malformed("视频任务返回了异常状态");
+  const status = rawStatus.toLowerCase();
+  if (["failed", "fail", "failure", "error", "rejected", "cancelled", "canceled", "expired", "blocked", "timeout", "aborted"].includes(status)) {
+    const message = task.error?.message ?? task.fail_reason ?? dataObj?.error?.message ?? dataObj?.fail_reason;
     const reason = safeReason(typeof message === "string" ? message : "");
     throw failure(`上游视频生成未成功${reason ? `：${reason}` : ""}`, 400, { upstreamTerminal: true });
   }
-  if (["succeeded", "completed", "success", "done"].includes(status)) return { task, id: id as string, complete: true };
-  if (!["queued", "pending", "processing", "in_progress", "running", "submitted", "not_start", "queueing", "preparing"].includes(status)) malformed("视频任务返回了异常状态");
+  if (["succeeded", "succeed", "completed", "success", "done", "finished"].includes(status)) return { task, id: id as string, complete: true };
+  if (!["queued", "pending", "processing", "in_progress", "running", "submitted", "not_start", "not_started", "queueing", "preparing", "accepted", "waiting", "created", "in_queue", "generating", "started", "retrieving", "reconciling"].includes(status)) malformed("视频任务返回了异常状态");
   return { task, id: id as string, complete: false };
 }
 
@@ -201,9 +253,70 @@ function videoAsset(url: unknown, mimeType = "video/mp4"): MediaAsset[] {
   return [{ mediaType: "video", type: "url", url: resultUrl(url), mimeType }];
 }
 
+async function readVideoBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) { await response.body?.cancel(); invalid("视频结果超过大小限制", 413); }
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) invalid("视频结果超过大小限制", 413);
+      chunks.push(value);
+    }
+  } finally { await reader.cancel(); }
+  return Buffer.concat(chunks, size);
+}
+
+const videoUrlKeys = ["video_url", "videoUrl", "url", "download_url", "result_url"] as const;
+
+function findVideoUrlInObject(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  for (const key of videoUrlKeys) {
+    const candidate = record[key];
+    if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
+  }
+  return undefined;
+}
+
+async function videoAssetFromValue(transport: CompatHttpTransport, value: unknown, mimeType = "video/mp4"): Promise<MediaAsset[]> {
+  if (transport.isCustom && transport.downloadCustom && typeof value === "string") {
+    const trimmed = value.trim();
+    const target = trimmed.startsWith("/") && !trimmed.startsWith("//")
+      ? (isAllowedRelativeMediaPath(trimmed) ? trimmed : malformed("生成结果下载地址无效"))
+      : resultUrl(trimmed);
+    const response = await transport.downloadCustom(target);
+    const respMime = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (respMime === "application/json" || respMime.startsWith("text/")) {
+      await response.body?.cancel().catch(() => {});
+      malformed("视频接口返回了无效内容");
+    }
+    const bytes = await readVideoBytes(response, transport.outputSizeLimit);
+    if (!bytes.byteLength) malformed("视频接口返回了空内容");
+    const resolvedMime = !respMime || respMime === "application/octet-stream" ? mimeType : respMime;
+    return [{ mediaType: "video", type: "binary", data: bytes, mimeType: resolvedMime }];
+  }
+  return videoAsset(value, mimeType);
+}
+
 async function videoArtifacts(transport: CompatHttpTransport, taskId: string, task: VideoResponse): Promise<MediaAsset[]> {
-  const direct = task.content?.video_url ?? task.video_url ?? task.output?.video_url ?? task.data?.video_url ?? task.download_url ?? task.file?.download_url;
-  if (direct !== undefined && direct !== null) return videoAsset(direct);
+  const dataObj = task.data && typeof task.data === "object" && !Array.isArray(task.data) ? task.data : undefined;
+  const firstDataObj = Array.isArray(task.data) ? task.data[0] : undefined;
+  const direct = [task.content, task, task.output, dataObj, firstDataObj, task.file]
+    .map(findVideoUrlInObject)
+    .find(value => value !== undefined);
+  if (direct !== undefined) return videoAssetFromValue(transport, direct);
+  if (Array.isArray(task.artifacts)) {
+    const inlineItem = task.artifacts.find(value => value && value.type === "video" && typeof value.content_url === "string" && value.content_url.trim().length > 0);
+    if (inlineItem) {
+      return videoAssetFromValue(transport, (inlineItem.content_url as string).trim(), typeof inlineItem.mime_type === "string" ? inlineItem.mime_type.trim().toLowerCase() || "video/mp4" : "video/mp4");
+    }
+  }
   if (task.file_id !== undefined && task.file_id !== null) {
     if (!taskIdSchema.safeParse(task.file_id).success) malformed("视频文件标识无效");
     const raw = await transport.json(`/v1/files/retrieve?file_id=${encodeURIComponent(task.file_id as string)}`, true) as VideoResponse;
@@ -211,13 +324,50 @@ async function videoArtifacts(transport: CompatHttpTransport, taskId: string, ta
       const reason = safeReason(typeof raw.base_resp.status_msg === "string" ? raw.base_resp.status_msg : "");
       throw failure(`上游视频生成未成功${reason ? `：${reason}` : ""}`, 400, { upstreamTerminal: true });
     }
-    return videoAsset(raw?.file?.download_url ?? raw?.download_url);
+    return videoAssetFromValue(transport, raw?.file?.download_url ?? raw?.download_url);
   }
-  const raw = await transport.json(`/v1/tasks/${encodeURIComponent(taskId)}/artifacts`, true) as { artifacts?: { type?: unknown; content_url?: unknown; mime_type?: unknown }[] };
-  if (!Array.isArray(raw?.artifacts)) malformed("视频结果格式无效");
-  const item = raw.artifacts.find(value => value && value.type === "video" && value.content_url);
-  if (!item) malformed("视频结果缺少视频下载地址");
-  return videoAsset(item.content_url, typeof item.mime_type === "string" ? item.mime_type.trim().toLowerCase() || "video/mp4" : "video/mp4");
+  let artifactUrl: string | undefined;
+  let artifactMime = "video/mp4";
+  let artifactsError: unknown;
+  try {
+    const raw = await transport.json(`/v1/tasks/${encodeURIComponent(taskId)}/artifacts`, true) as { artifacts?: VideoArtifactEntry[] };
+    if (!Array.isArray(raw?.artifacts)) malformed("视频结果格式无效");
+    const item = raw.artifacts.find(value => value && value.type === "video" && typeof value.content_url === "string" && value.content_url.trim().length > 0);
+    if (!item) malformed("视频结果缺少视频下载地址");
+    artifactUrl = (item.content_url as string).trim();
+    artifactMime = typeof item.mime_type === "string" ? item.mime_type.trim().toLowerCase() || "video/mp4" : "video/mp4";
+  } catch (error) {
+    artifactsError = error;
+    const info = error as { httpStatus?: number; status?: number; upstreamAuth?: boolean } | undefined;
+    const httpStatus = info?.httpStatus ?? info?.status;
+    const fallbackAllowed = Boolean(
+      transport.isCustom
+      && !transport.signal?.aborted
+      && !info?.upstreamAuth
+      && httpStatus !== 401
+      && httpStatus !== 403
+      && httpStatus !== 429,
+    );
+    if (!fallbackAllowed) throw error;
+  }
+  if (artifactUrl !== undefined) return videoAssetFromValue(transport, artifactUrl, artifactMime);
+  const contentPath = `/v1/videos/${encodeURIComponent(taskId)}/content`;
+  const request = transport.downloadCustom
+    ? transport.downloadCustom(contentPath)
+    : transport.send(contentPath, false, undefined, undefined, "GET");
+  const response = await request.catch(error => {
+    if (transport.signal?.aborted) throw error;
+    throw artifactsError;
+  });
+  const mimeType = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (mimeType === "application/json" || mimeType.startsWith("text/")) {
+    await response.body?.cancel().catch(() => {});
+    throw artifactsError;
+  }
+  const bytes = await readVideoBytes(response, transport.outputSizeLimit);
+  if (!bytes.byteLength) throw artifactsError;
+  const resolvedMime = !mimeType || mimeType === "application/octet-stream" ? "video/mp4" : mimeType;
+  return [{ mediaType: "video", type: "binary", data: bytes, mimeType: resolvedMime }];
 }
 
 function paths(model: CompatModelSpec, endpointStyle?: EndpointStyle) {

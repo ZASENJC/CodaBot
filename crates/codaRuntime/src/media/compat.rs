@@ -5,10 +5,10 @@
 use super::{
     musicCatalog::{matchStemName, resolveMusicVariant, validateMusicInputForModel},
     storage::{MediaFailure, RawMediaAsset, maxMediaSize},
-    validation::resolveModelVendor,
+    validation::{isValidVideoRatio, resolveModelVendor},
     videoChannels::{
         CompatVideoRequest, VideoInputKind, VideoMediaInput, findVideoChannelAdapter,
-        resolveAdapterModelId, videoContentItems,
+        resolveAdapterModelId, videoContentItems, videoDurationJson, videoSecondsText,
     },
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -68,6 +68,29 @@ pub fn validTaskId(id: &str) -> bool {
         && !id.bytes().any(|b| b <= 0x1f || b == 0x7f)
 }
 
+pub fn isAllowedRelativeMediaPath(raw: &str) -> bool {
+    if !raw.starts_with('/')
+        || raw.starts_with("//")
+        || raw.len() > 4096
+        || raw
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f || b == b'\\' || b == b'#')
+    {
+        return false;
+    }
+    let pathOnly = raw.split('?').next().unwrap_or(raw);
+    if pathOnly.split('/').any(|seg| seg == "." || seg == "..") {
+        return false;
+    }
+    let Ok(base) = url::Url::parse("https://relative.invalid") else {
+        return false;
+    };
+    let Ok(resolved) = url::Url::parse(&format!("https://relative.invalid{raw}")) else {
+        return false;
+    };
+    resolved.origin() == base.origin() && resolved.fragment().is_none()
+}
+
 pub fn resultUrl(raw: &str) -> Result<String, MediaFailure> {
     let parsed =
         url::Url::parse(raw).map_err(|_| MediaFailure::badGateway("生成结果下载地址无效"))?;
@@ -78,6 +101,14 @@ pub fn resultUrl(raw: &str) -> Result<String, MediaFailure> {
         return Err(MediaFailure::badGateway("生成结果下载地址无效"));
     }
     Ok(parsed.to_string())
+}
+
+pub fn resultUrlFor(raw: &str, allowRelative: bool) -> Result<String, MediaFailure> {
+    let trimmed = raw.trim();
+    if allowRelative && isAllowedRelativeMediaPath(trimmed) {
+        return Ok(trimmed.to_owned());
+    }
+    resultUrl(trimmed)
 }
 
 pub fn audioFormatMime(format: &str) -> Option<&'static str> {
@@ -250,6 +281,8 @@ impl CompatTransport {
             }
         } else if status == 429 {
             429
+        } else if status == 501 {
+            501
         } else if status >= 500 {
             503
         } else {
@@ -320,6 +353,37 @@ impl CompatTransport {
             .await?;
         serde_json::from_slice(&reply.body)
             .map_err(|_| MediaFailure::badGateway("站点媒体服务响应不是有效 JSON"))
+    }
+
+    pub async fn downloadCustom(
+        &self,
+        rawUrlOrPath: &str,
+    ) -> Result<Option<RawHttpReply>, MediaFailure> {
+        let CompatBackend::Custom {
+            providers,
+            providerId,
+        } = &self.backend
+        else {
+            return Ok(None);
+        };
+        if self.cancel.is_cancelled() {
+            return Err(MediaFailure::new(499, "任务已取消"));
+        }
+        let res = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err(MediaFailure::new(499, "任务已取消")),
+            res = providers.downloadMediaAsset(providerId, rawUrlOrPath, self.outputSizeLimit) => res,
+        };
+        let (body, contentType) = res.map_err(|err| {
+            let status = err.status();
+            let msg = if status >= 500 {
+                "生成素材下载失败"
+            } else {
+                err.message()
+            };
+            MediaFailure::new(status, msg)
+        })?;
+        Ok(Some(RawHttpReply { contentType, body }))
     }
 
     pub fn isTransientPollError(&self, err: &MediaFailure) -> bool {
@@ -653,17 +717,27 @@ fn assertDeclaredVideoRequest(
         }
         return Err(MediaFailure::bad("参考生视频需要至少提供一个参考素材"));
     }
+    let strictDurations = hasChannelAdapter
+        || model.get("strictDurations").and_then(Value::as_bool) == Some(true);
+    let strictResolutions = hasChannelAdapter
+        || model.get("strictResolutions").and_then(Value::as_bool) == Some(true);
+    let strictRatios = hasChannelAdapter
+        || model.get("strictRatios").and_then(Value::as_bool) == Some(true);
     let ratios = model
         .get("ratio")
         .or_else(|| model.get("imageRatios"))
         .and_then(Value::as_array);
     if let Some(ratio) = req.get("ratio").and_then(Value::as_str) {
-        let ok = match ratios {
-            Some(list) => list.iter().any(|v| v.as_str() == Some(ratio)),
-            None => hasChannelAdapter,
+        let ok = if strictRatios {
+            match ratios {
+                Some(list) => list.iter().any(|v| v.as_str() == Some(ratio)),
+                None => hasChannelAdapter,
+            }
+        } else {
+            isValidVideoRatio(ratio)
         };
         if !ok {
-            return Err(MediaFailure::bad("当前视频模型未声明比例或水印参数"));
+            return Err(MediaFailure::bad("当前视频模型未声明该比例参数"));
         }
     }
     if let Some(modeStr) = mode.as_str() {
@@ -693,36 +767,54 @@ fn assertDeclaredVideoRequest(
     let reqDur = req.get("duration").and_then(Value::as_f64);
     let reqRes = req.get("resolution").and_then(Value::as_str);
     if reqDur.is_some() || reqRes.is_some() {
-        let Some(map) = model["durationResolutionMap"]
-            .as_array()
-            .filter(|a| !a.is_empty())
-        else {
-            return Err(MediaFailure::bad("当前视频模型未声明时长或分辨率能力"));
-        };
-        let matched = map.iter().any(|entry| {
-            let modeOk = match entry.get("modes").and_then(Value::as_array) {
-                None => true,
-                Some(entryModes) => mode
-                    .as_str()
-                    .is_some_and(|m| entryModes.iter().any(|v| v.as_str() == Some(m))),
-            };
-            if !modeOk {
-                return false;
+        if let Some(d) = reqDur
+            && !strictDurations
+            && !(d.is_finite() && d.fract() == 0.0 && (1.0..=3600.0).contains(&d))
+        {
+            return Err(MediaFailure::bad("视频时长须为 1 至 3600 秒之间的正整数"));
+        }
+        if let Some(r) = reqRes
+            && !strictResolutions
+        {
+            let trimmed = r.trim();
+            if trimmed.is_empty() || trimmed.chars().count() > 64 {
+                return Err(MediaFailure::bad("视频分辨率参数无效"));
             }
-            let durOk = reqDur.is_none_or(|d| {
-                entry["duration"]
-                    .as_array()
-                    .is_some_and(|arr| arr.iter().any(|v| v.as_f64() == Some(d)))
+        }
+        if strictDurations || strictResolutions {
+            let Some(map) = model["durationResolutionMap"]
+                .as_array()
+                .filter(|a| !a.is_empty())
+            else {
+                return Err(MediaFailure::bad("当前视频模型未声明时长或分辨率能力"));
+            };
+            let matched = map.iter().any(|entry| {
+                let modeOk = match entry.get("modes").and_then(Value::as_array) {
+                    None => true,
+                    Some(entryModes) => mode
+                        .as_str()
+                        .is_some_and(|m| entryModes.iter().any(|v| v.as_str() == Some(m))),
+                };
+                if !modeOk {
+                    return false;
+                }
+                let durOk = !strictDurations
+                    || reqDur.is_none_or(|d| {
+                        entry["duration"]
+                            .as_array()
+                            .is_some_and(|arr| arr.iter().any(|v| v.as_f64() == Some(d)))
+                    });
+                let resOk = !strictResolutions
+                    || reqRes.is_none_or(|r| {
+                        entry["resolution"]
+                            .as_array()
+                            .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(r)))
+                    });
+                durOk && resOk
             });
-            let resOk = reqRes.is_none_or(|r| {
-                entry["resolution"]
-                    .as_array()
-                    .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(r)))
-            });
-            durOk && resOk
-        });
-        if !matched {
-            return Err(MediaFailure::bad("所选视频时长与分辨率组合未在模型目录中声明"));
+            if !matched {
+                return Err(MediaFailure::bad("所选视频时长与分辨率组合未在模型目录中声明"));
+            }
         }
     }
     if let Some(genAudio) = req.get("generateAudio").and_then(Value::as_bool) {
@@ -917,6 +1009,14 @@ fn optionalString(val: Option<&Value>) -> Result<String, MediaFailure> {
 }
 
 pub fn parseCompatImageResponse(raw: &Value, limit: usize) -> Result<Vec<RawMediaAsset>, MediaFailure> {
+    parseCompatImageResponseWith(raw, limit, false)
+}
+
+fn parseCompatImageResponseWith(
+    raw: &Value,
+    limit: usize,
+    allowRelative: bool,
+) -> Result<Vec<RawMediaAsset>, MediaFailure> {
     let obj = raw
         .as_object()
         .ok_or_else(|| MediaFailure::badGateway("站点媒体服务响应无效"))?;
@@ -1018,7 +1118,7 @@ pub fn parseCompatImageResponse(raw: &Value, limit: usize) -> Result<Vec<RawMedi
         }
         assets.push(RawMediaAsset::Url {
             mediaType: "image".into(),
-            url: resultUrl(&rawUrl)?,
+            url: resultUrlFor(&rawUrl, allowRelative)?,
             mimeType: None,
             artifactId: None,
             music: None,
@@ -1091,7 +1191,7 @@ pub async fn executeCompatImage(
         }
         let (ct, bytes) = encodeMultipart(&fields, &files);
         let raw = transport.multipartJson("/v1/images/edits", ct, bytes).await?;
-        return parseCompatImageResponse(&raw, n);
+        return parseCompatImageResponseWith(&raw, n, !transport.isGateway());
     }
 
     let mut payload = Map::new();
@@ -1112,7 +1212,7 @@ pub async fn executeCompatImage(
     let raw = transport
         .json("/v1/images/generations", false, Some(Value::Object(payload)), None)
         .await?;
-    parseCompatImageResponse(&raw, n)
+    parseCompatImageResponseWith(&raw, n, !transport.isGateway())
 }
 
 // ============================================================================
@@ -1147,7 +1247,18 @@ fn parseVideoResponse(
         };
         return Err(MediaFailure::bad(format!("上游视频生成未成功{suffix}")).terminal());
     }
-    let idVal = task.get("id").or_else(|| task.get("task_id"));
+    let dataObj = task.get("data").and_then(Value::as_object);
+    let idVal = task
+        .get("id")
+        .or_else(|| task.get("task_id"))
+        .or_else(|| task.get("taskId"))
+        .or_else(|| {
+            dataObj.and_then(|d| {
+                d.get("id")
+                    .or_else(|| d.get("task_id"))
+                    .or_else(|| d.get("taskId"))
+            })
+        });
     let id = match idVal {
         Some(Value::String(s)) if validTaskId(s) => s.clone(),
         None if !submission => expectedTaskId.unwrap_or_default().to_owned(),
@@ -1159,11 +1270,14 @@ fn parseVideoResponse(
     {
         return Err(MediaFailure::badGateway("视频任务响应或标识无效"));
     }
-    if submission && allowMissingStatus && task.get("status").is_none() {
+    let statusVal = task
+        .get("status")
+        .or_else(|| task.get("state"))
+        .or_else(|| dataObj.and_then(|d| d.get("status").or_else(|| d.get("state"))));
+    if submission && allowMissingStatus && statusVal.is_none() {
         return Ok((id, false));
     }
-    let Some(statusRaw) = task
-        .get("status")
+    let Some(statusRaw) = statusVal
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty() && s.len() <= 64)
     else {
@@ -1172,12 +1286,24 @@ fn parseVideoResponse(
     let status = statusRaw.to_ascii_lowercase();
     if matches!(
         status.as_str(),
-        "failed" | "fail" | "failure" | "error" | "rejected" | "cancelled" | "canceled" | "expired" | "blocked"
+        "failed"
+            | "fail"
+            | "failure"
+            | "error"
+            | "rejected"
+            | "cancelled"
+            | "canceled"
+            | "expired"
+            | "blocked"
+            | "timeout"
+            | "aborted"
     ) {
         let msg = task
             .get("error")
             .and_then(|e| e.get("message"))
             .or_else(|| task.get("fail_reason"))
+            .or_else(|| dataObj.and_then(|d| d.get("error").and_then(|e| e.get("message"))))
+            .or_else(|| dataObj.and_then(|d| d.get("fail_reason")))
             .and_then(Value::as_str)
             .unwrap_or_default();
         let reason = safeReason(msg);
@@ -1188,12 +1314,32 @@ fn parseVideoResponse(
         };
         return Err(MediaFailure::bad(format!("上游视频生成未成功{suffix}")).terminal());
     }
-    if matches!(status.as_str(), "succeeded" | "completed" | "success" | "done") {
+    if matches!(
+        status.as_str(),
+        "succeeded" | "completed" | "success" | "done" | "succeed" | "finished"
+    ) {
         return Ok((id, true));
     }
     if !matches!(
         status.as_str(),
-        "queued" | "pending" | "processing" | "in_progress" | "running" | "submitted" | "not_start" | "queueing" | "preparing"
+        "queued"
+            | "pending"
+            | "processing"
+            | "in_progress"
+            | "running"
+            | "submitted"
+            | "not_start"
+            | "queueing"
+            | "preparing"
+            | "accepted"
+            | "waiting"
+            | "created"
+            | "not_started"
+            | "in_queue"
+            | "generating"
+            | "started"
+            | "retrieving"
+            | "reconciling"
     ) {
         return Err(MediaFailure::badGateway("视频任务返回了异常状态"));
     }
@@ -1205,18 +1351,61 @@ async fn videoArtifacts(
     taskId: &str,
     task: &Value,
 ) -> Result<Vec<RawMediaAsset>, MediaFailure> {
-    let direct = task["content"]["video_url"]
-        .as_str()
-        .or_else(|| task["video_url"].as_str())
-        .or_else(|| task["output"]["video_url"].as_str())
-        .or_else(|| task["data"]["video_url"].as_str())
-        .or_else(|| task["download_url"].as_str())
-        .or_else(|| task["file"]["download_url"].as_str());
+    let direct = {
+        const keys: &[&str] = &["video_url", "videoUrl", "url", "download_url", "result_url"];
+        let firstData = task
+            .get("data")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first());
+        let containers = [
+            task.get("content"),
+            Some(task),
+            task.get("output"),
+            task.get("data").filter(|v| v.is_object()),
+            firstData,
+            task.get("file"),
+        ];
+        containers
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object)
+            .find_map(|obj| {
+                keys.iter()
+                    .filter_map(|k| obj.get(*k).and_then(Value::as_str))
+                    .map(str::trim)
+                    .find(|s| !s.is_empty())
+            })
+    };
     if let Some(u) = direct {
         return Ok(vec![RawMediaAsset::Url {
             mediaType: "video".into(),
-            url: resultUrl(u)?,
+            url: resultUrlFor(u, !transport.isGateway())?,
             mimeType: Some("video/mp4".into()),
+            artifactId: None,
+            music: None,
+        }]);
+    }
+    if let Some(inlineArtifacts) = task["artifacts"].as_array()
+        && let Some(item) = inlineArtifacts.iter().find(|v| {
+            v["type"].as_str() == Some("video")
+                && v["content_url"]
+                    .as_str()
+                    .map(str::trim)
+                    .is_some_and(|s| !s.is_empty())
+        })
+    {
+        let mime = item["mime_type"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "video/mp4".to_owned());
+        return Ok(vec![RawMediaAsset::Url {
+            mediaType: "video".into(),
+            url: resultUrlFor(
+                item["content_url"].as_str().map(str::trim).unwrap_or_default(),
+                !transport.isGateway(),
+            )?,
+            mimeType: Some(mime),
             artifactId: None,
             music: None,
         }]);
@@ -1251,39 +1440,102 @@ async fn videoArtifacts(
             .ok_or_else(|| MediaFailure::badGateway("生成结果缺少下载地址"))?;
         return Ok(vec![RawMediaAsset::Url {
             mediaType: "video".into(),
-            url: resultUrl(dl)?,
+            url: resultUrlFor(dl, !transport.isGateway())?,
             mimeType: Some("video/mp4".into()),
             artifactId: None,
             music: None,
         }]);
     }
-    let raw = transport
-        .json(
-            &format!("/v1/tasks/{}/artifacts", percentEncodeSegment(taskId)),
-            true,
-            None,
-            None,
-        )
-        .await?;
-    let artifacts = raw["artifacts"]
-        .as_array()
-        .ok_or_else(|| MediaFailure::badGateway("视频结果格式无效"))?;
-    let item = artifacts
-        .iter()
-        .find(|v| v["type"].as_str() == Some("video") && v["content_url"].as_str().is_some())
-        .ok_or_else(|| MediaFailure::badGateway("视频结果缺少视频下载地址"))?;
-    let mime = item["mime_type"]
-        .as_str()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "video/mp4".to_owned());
-    Ok(vec![RawMediaAsset::Url {
-        mediaType: "video".into(),
-        url: resultUrl(item["content_url"].as_str().unwrap_or_default())?,
-        mimeType: Some(mime),
-        artifactId: None,
-        music: None,
-    }])
+    let artifactsResult: Result<Vec<RawMediaAsset>, MediaFailure> = async {
+        let raw = transport
+            .json(
+                &format!("/v1/tasks/{}/artifacts", percentEncodeSegment(taskId)),
+                true,
+                None,
+                None,
+            )
+            .await?;
+        let artifacts = raw["artifacts"]
+            .as_array()
+            .ok_or_else(|| MediaFailure::badGateway("视频结果格式无效"))?;
+        let item = artifacts
+            .iter()
+            .find(|v| {
+                v["type"].as_str() == Some("video")
+                    && v["content_url"]
+                        .as_str()
+                        .map(str::trim)
+                        .is_some_and(|s| !s.is_empty())
+            })
+            .ok_or_else(|| MediaFailure::badGateway("视频结果缺少视频下载地址"))?;
+        let mime = item["mime_type"]
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "video/mp4".to_owned());
+        Ok(vec![RawMediaAsset::Url {
+            mediaType: "video".into(),
+            url: resultUrlFor(
+                item["content_url"].as_str().map(str::trim).unwrap_or_default(),
+                !transport.isGateway(),
+            )?,
+            mimeType: Some(mime),
+            artifactId: None,
+            music: None,
+        }])
+    }
+    .await;
+    match artifactsResult {
+        Ok(assets) => Ok(assets),
+        Err(err) => {
+            let canFallback = !transport.isGateway()
+                && !transport.cancel.is_cancelled()
+                && !err.upstreamAuth
+                && !matches!(err.status, 401 | 403 | 429 | 499);
+            if canFallback {
+                match transport
+                    .downloadCustom(&format!(
+                        "/v1/videos/{}/content",
+                        percentEncodeSegment(taskId)
+                    ))
+                    .await
+                {
+                    Ok(Some(reply)) => {
+                        let baseCt = reply
+                            .contentType
+                            .split(';')
+                            .next()
+                            .unwrap_or_default()
+                            .trim()
+                            .to_ascii_lowercase();
+                        if !reply.body.is_empty()
+                            && baseCt != "application/json"
+                            && !baseCt.starts_with("text/")
+                        {
+                            let mime = if baseCt.is_empty() || baseCt == "application/octet-stream" {
+                                "video/mp4".to_owned()
+                            } else {
+                                baseCt
+                            };
+                            return Ok(vec![RawMediaAsset::Binary {
+                                mediaType: "video".into(),
+                                data: reply.body,
+                                mimeType: mime,
+                                artifactId: None,
+                                music: None,
+                            }]);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(contentErr) if contentErr.status == 499 => {
+                        return Err(contentErr);
+                    }
+                    Err(_) => {}
+                }
+            }
+            Err(err)
+        }
+    }
 }
 
 fn videoRoutePaths(model: &Value, endpointStyle: Option<&str>) -> Result<(&'static str, &'static str), MediaFailure> {
@@ -1329,22 +1581,50 @@ fn buildUnifiedVideoPayload(req: &CompatVideoRequest) -> Result<Value, MediaFail
         .map(|f| f.toDataOrUrl("image"))
         .transpose()
         .map_err(MediaFailure::bad)?;
-    let content = videoContentItems(req).map_err(MediaFailure::bad)?;
+    let mut refImages = Vec::with_capacity(req.images.len());
+    for img in &req.images {
+        refImages.push(Value::String(
+            img.toDataOrUrl("image").map_err(MediaFailure::bad)?,
+        ));
+    }
+    let mediaContent = videoContentItems(req).map_err(MediaFailure::bad)?;
+    let content = if mediaContent.is_empty() {
+        Vec::new()
+    } else {
+        let mut items = Vec::with_capacity(mediaContent.len() + 1);
+        let trimmedPrompt = req.prompt.trim();
+        if !trimmedPrompt.is_empty() {
+            items.push(json!({ "type": "text", "text": trimmedPrompt }));
+        }
+        items.extend(mediaContent);
+        items
+    };
     let mut metadata = Map::new();
     if !content.is_empty() {
         metadata.insert("content".into(), Value::Array(content.clone()));
     }
     if let Some(ref f) = first {
         metadata.insert("first_frame_image".into(), json!(f));
+        metadata.insert("first_frame".into(), json!(f));
+        metadata.insert("image".into(), json!(f));
+        if last.is_none() {
+            metadata.insert("input_reference".into(), json!(f));
+        }
     }
     if let Some(ref l) = last {
         metadata.insert("last_frame_image".into(), json!(l));
+        metadata.insert("last_frame".into(), json!(l));
+    }
+    if !refImages.is_empty() {
+        metadata.insert("images".into(), Value::Array(refImages.clone()));
+        metadata.insert("reference_images".into(), Value::Array(refImages.clone()));
     }
     if let Some(ref res) = req.resolution {
         metadata.insert("resolution".into(), json!(res));
     }
     if let Some(ref ratio) = req.ratio {
         metadata.insert("ratio".into(), json!(ratio));
+        metadata.insert("aspect_ratio".into(), json!(ratio));
     }
     if let Some(audio) = req.generateAudio {
         metadata.insert("generate_audio".into(), json!(audio));
@@ -1353,20 +1633,31 @@ fn buildUnifiedVideoPayload(req: &CompatVideoRequest) -> Result<Value, MediaFail
     body.insert("model".into(), json!(req.model));
     body.insert("prompt".into(), json!(req.prompt));
     if let Some(d) = req.duration {
-        body.insert("duration".into(), json!(d));
-        body.insert("seconds".into(), json!(d.to_string()));
+        body.insert("duration".into(), videoDurationJson(d));
+        body.insert("seconds".into(), json!(videoSecondsText(d)));
     }
     if let Some(ref res) = req.resolution {
         body.insert("resolution".into(), json!(res));
     }
     if let Some(ref ratio) = req.ratio {
         body.insert("ratio".into(), json!(ratio));
+        body.insert("aspect_ratio".into(), json!(ratio));
     }
     if let Some(ref f) = first {
         body.insert("first_frame_image".into(), json!(f));
+        body.insert("first_frame".into(), json!(f));
+        body.insert("image".into(), json!(f));
+        if last.is_none() {
+            body.insert("input_reference".into(), json!(f));
+        }
     }
     if let Some(ref l) = last {
         body.insert("last_frame_image".into(), json!(l));
+        body.insert("last_frame".into(), json!(l));
+    }
+    if !refImages.is_empty() {
+        body.insert("images".into(), Value::Array(refImages.clone()));
+        body.insert("reference_images".into(), Value::Array(refImages));
     }
     if !content.is_empty() {
         body.insert("content".into(), Value::Array(content));
@@ -1395,7 +1686,7 @@ fn buildSeedanceArkPayload(req: &CompatVideoRequest) -> Result<Value, MediaFailu
     body.insert("model".into(), json!(req.model));
     body.insert("content".into(), Value::Array(content));
     if let Some(d) = req.duration {
-        body.insert("duration".into(), json!(d));
+        body.insert("duration".into(), videoDurationJson(d));
     }
     if let Some(ref r) = req.resolution {
         body.insert("resolution".into(), json!(r));
@@ -1436,7 +1727,7 @@ fn buildHailuoOfficialPayload(req: &CompatVideoRequest) -> Result<Value, MediaFa
         );
     }
     if let Some(d) = req.duration {
-        body.insert("duration".into(), json!(d));
+        body.insert("duration".into(), videoDurationJson(d));
     }
     if let Some(ref r) = req.resolution {
         body.insert("resolution".into(), json!(r));

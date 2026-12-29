@@ -166,6 +166,10 @@ export interface MediaModel {
   formats?: string[];
   sampleRates?: number[];
   durationResolutionMap?: { duration: number[]; resolution: string[]; modes?: string[] }[];
+  ratio?: string[];
+  strictDurations?: boolean;
+  strictResolutions?: boolean;
+  strictRatios?: boolean;
   audio?: boolean | "optional";
   voices?: { title: string; voice: string }[];
   music?: MusicModelCapabilities;

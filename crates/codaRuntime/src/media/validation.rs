@@ -3,11 +3,53 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 use super::{
     musicCatalog::getDirectMusicCapabilities,
-    videoChannels::{compatVideoPreset, findVideoChannelAdapter},
+    videoChannels::{compatVideoPreset, findVideoChannelAdapter, resolveAdapterModelId},
 };
+use coda_core::offlineProviders::OfflineVideoCapabilities;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
+
+pub const defaultVideoRatios: &[&str] = &["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
+pub const adaptiveVideoRatios: &[&str] = &[
+    "16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive",
+];
+pub const defaultVideoDurations: &[u32] = &[4, 5, 6, 8, 10, 15];
+pub const defaultVideoResolutions: &[&str] = &["480p", "720p", "1080p", "2K", "4K"];
+
+pub fn defaultVideoRatiosForVendor(vendor: &str) -> &'static [&'static str] {
+    if vendor == "seedance" {
+        adaptiveVideoRatios
+    } else {
+        defaultVideoRatios
+    }
+}
+
+pub fn defaultVideoModes(vendor: &str) -> Value {
+    if vendor == "seedance" {
+        json!([
+            "text",
+            "singleImage",
+            "startFrameOptional",
+            "startEndRequired",
+            "endFrameOptional",
+            ["imageReference:9", "videoReference:3", "audioReference:3"]
+        ])
+    } else {
+        json!([
+            "text",
+            "singleImage",
+            "startFrameOptional",
+            "startEndRequired",
+            "endFrameOptional",
+            ["imageReference:9"]
+        ])
+    }
+}
+
+pub fn isValidVideoRatio(ratio: &str) -> bool {
+    ratio == "adaptive" || ratioPattern.is_match(ratio)
+}
 
 static ratioPattern: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[1-9]\d{0,3}:[1-9]\d{0,3}$").expect("static regex"));
@@ -226,7 +268,7 @@ pub fn validateMediaGenerationRequest(
             }
             if let Some(r) = raw.get("ratio") {
                 let s = r.as_str().ok_or("字段 ratio 参数无效")?;
-                if !ratioPattern.is_match(s) {
+                if !isValidVideoRatio(s) {
                     return Err("字段 ratio 参数无效".into());
                 }
             }
@@ -485,6 +527,7 @@ pub fn resolveModelVendor(
         match v {
             "seedance" => return "seedance",
             "hailuo" => return "hailuo",
+            "openaiVideo" => return "openaiVideo",
             "suno" => return "suno",
             "minimaxMusic" => return "minimaxMusic",
             "lyria" => return "lyria",
@@ -501,8 +544,10 @@ pub fn resolveModelVendor(
     if mediaType == "video" {
         return if name.contains("seedance") {
             "seedance"
-        } else {
+        } else if name.contains("hailuo") || name.contains("minimax") {
             "hailuo"
+        } else {
+            "openaiVideo"
         };
     }
     if name.contains("seed-audio") || name.contains("seedaudio") {
@@ -527,13 +572,92 @@ pub fn resolveModelVendor(
     "openaiSpeech"
 }
 
-/// 为自定义离线供应商中的媒体模型构建精确能力声明（接入视频渠道适配器与音乐档案，对齐 `providers.ts`）。
+pub(super) fn overrideDurationResolutionField(map: Value, field: &str, value: Value) -> Value {
+    if let Value::Array(mut entries) = map
+        && !entries.is_empty()
+    {
+        let mut updated = false;
+        for entry in &mut entries {
+            if let Some(obj) = entry.as_object_mut() {
+                obj.insert(field.into(), value.clone());
+                updated = true;
+            }
+        }
+        if updated {
+            return Value::Array(entries);
+        }
+    }
+    let mut obj = Map::new();
+    obj.insert(
+        "duration".into(),
+        if field == "duration" {
+            value.clone()
+        } else {
+            json!(defaultVideoDurations)
+        },
+    );
+    obj.insert(
+        "resolution".into(),
+        if field == "resolution" {
+            value
+        } else {
+            json!(defaultVideoResolutions)
+        },
+    );
+    Value::Array(vec![Value::Object(obj)])
+}
+
+pub(super) fn videoAudioValue(raw: &str) -> Value {
+    match raw {
+        "true" => json!(true),
+        "false" => json!(false),
+        _ => json!(raw),
+    }
+}
+
+fn applyMaxReferenceImages(modes: Value, maxRef: u32) -> Value {
+    let Value::Array(items) = modes else {
+        return modes;
+    };
+    let mut out = Vec::with_capacity(items.len());
+    let mut sawImageRef = false;
+    for item in items {
+        match item {
+            Value::Array(tuple) => {
+                let mut nextTuple = Vec::with_capacity(tuple.len());
+                for elem in tuple {
+                    if let Some(s) = elem.as_str()
+                        && s.starts_with("imageReference:")
+                    {
+                        sawImageRef = true;
+                        if maxRef > 0 {
+                            nextTuple.push(json!(format!("imageReference:{maxRef}")));
+                        }
+                    } else {
+                        nextTuple.push(elem);
+                    }
+                }
+                if !nextTuple.is_empty() {
+                    out.push(Value::Array(nextTuple));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    if maxRef > 0 && !sawImageRef {
+        out.push(json!([format!("imageReference:{maxRef}")]));
+    }
+    Value::Array(out)
+}
+
+/// 为自定义离线供应商中的媒体模型构建精确能力声明（接入视频渠道适配器、用户覆写与音乐档案，对齐 `providers.ts`）。
 pub fn buildCustomMediaModelEntry(
     providerId: &str,
     providerName: &str,
     upstreamModelId: &str,
     label: &str,
     mediaType: &str,
+    videoCaps: Option<&OfflineVideoCapabilities>,
 ) -> Value {
     let modelId = format!("custom:{providerId}:{upstreamModelId}");
     let displayLabel = if label.is_empty() {
@@ -563,53 +687,75 @@ pub fn buildCustomMediaModelEntry(
         }
         "video" => {
             entry.insert("protocol".into(), json!("newApiVideoAsync"));
-            if let Some(preset) = compatVideoPreset(upstreamModelId)
-                .or_else(|| findVideoChannelAdapter(upstreamModelId).map(|a| a.spec))
-            {
-                if let Some(v) = preset.vendor {
-                    entry.insert("vendor".into(), json!(v));
+            let resolvedId = resolveAdapterModelId(upstreamModelId, None);
+            let preset = compatVideoPreset(&resolvedId);
+            let adapter = findVideoChannelAdapter(&resolvedId);
+            let isChannelAdapter = adapter.is_some();
+            let spec = preset.or_else(|| adapter.map(|a| a.spec));
+            let hasSpec = spec.is_some();
+            let vendor = spec
+                .as_ref()
+                .and_then(|s| s.vendor)
+                .unwrap_or_else(|| {
+                    resolveModelVendor(&resolvedId, "video", Some("newApiVideoAsync"), None)
+                });
+            let mut modes = spec
+                .as_ref()
+                .map(|s| s.modes.clone())
+                .unwrap_or_else(|| defaultVideoModes(vendor));
+            let mut durResMap = spec
+                .as_ref()
+                .map(|s| s.durationResolutionMap.clone())
+                .unwrap_or_else(|| {
+                    json!([{
+                        "duration": defaultVideoDurations,
+                        "resolution": defaultVideoResolutions,
+                    }])
+                });
+            let mut ratios = spec
+                .as_ref()
+                .and_then(|s| s.ratios.clone())
+                .unwrap_or_else(|| json!(defaultVideoRatiosForVendor(vendor)));
+            let mut audio = match &spec {
+                Some(s) => s.audio,
+                None => Some("optional"),
+            };
+            let mut strictDurations = isChannelAdapter;
+            let mut strictResolutions = hasSpec;
+            let mut strictRatios = isChannelAdapter;
+
+            if let Some(caps) = videoCaps {
+                if let Some(durs) = caps.durations.as_ref().filter(|v| !v.is_empty()) {
+                    durResMap = overrideDurationResolutionField(durResMap, "duration", json!(durs));
+                    strictDurations = true;
                 }
-                entry.insert("mode".into(), preset.modes);
-                entry.insert("durationResolutionMap".into(), preset.durationResolutionMap);
-                if let Some(audio) = preset.audio {
-                    if audio == "true" {
-                        entry.insert("audio".into(), json!(true));
-                    } else {
-                        entry.insert("audio".into(), json!(audio));
-                    }
+                if let Some(resList) = caps.resolutions.as_ref().filter(|v| !v.is_empty()) {
+                    durResMap =
+                        overrideDurationResolutionField(durResMap, "resolution", json!(resList));
+                    strictResolutions = true;
                 }
-            } else {
-                let vendor = resolveModelVendor(upstreamModelId, "video", Some("newApiVideoAsync"), None);
-                entry.insert("vendor".into(), json!(vendor));
-                entry.insert(
-                    "mode".into(),
-                    if vendor == "seedance" {
-                        json!([
-                            "text",
-                            "singleImage",
-                            "startFrameOptional",
-                            "startEndRequired",
-                            "endFrameOptional",
-                            ["imageReference:9", "videoReference:3", "audioReference:3"]
-                        ])
-                    } else {
-                        json!([
-                            "text",
-                            "singleImage",
-                            "startFrameOptional",
-                            "startEndRequired",
-                            "endFrameOptional"
-                        ])
-                    },
-                );
-                entry.insert(
-                    "durationResolutionMap".into(),
-                    json!([{ "duration": [5, 10], "resolution": ["768p", "1080p", "2K"] }]),
-                );
-                if vendor == "seedance" {
-                    entry.insert("audio".into(), json!("optional"));
+                if let Some(ratioList) = caps.ratios.as_ref().filter(|v| !v.is_empty()) {
+                    ratios = json!(ratioList);
+                    strictRatios = true;
+                }
+                if let Some(maxRef) = caps.maxReferenceImages {
+                    modes = applyMaxReferenceImages(modes, maxRef);
+                }
+                if let Some(a) = caps.audio.as_deref() {
+                    audio = Some(a);
                 }
             }
+
+            entry.insert("vendor".into(), json!(vendor));
+            entry.insert("mode".into(), modes);
+            entry.insert("durationResolutionMap".into(), durResMap);
+            entry.insert("ratio".into(), ratios);
+            if let Some(a) = audio {
+                entry.insert("audio".into(), videoAudioValue(a));
+            }
+            entry.insert("strictDurations".into(), json!(strictDurations));
+            entry.insert("strictResolutions".into(), json!(strictResolutions));
+            entry.insert("strictRatios".into(), json!(strictRatios));
         }
         "audio" => {
             let lower = upstreamModelId.to_ascii_lowercase();

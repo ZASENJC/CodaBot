@@ -4451,6 +4451,8 @@ fn synthesizeCodaModelSpec(
                 "endpointStyle",
                 "modes",
                 "durationResolutionMap",
+                "resolutions",
+                "ratio",
                 "audio",
             ] {
                 if let Some(val) = specObj.and_then(|o| o.get(key))

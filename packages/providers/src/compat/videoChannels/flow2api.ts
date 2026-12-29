@@ -5,13 +5,16 @@ import type { VideoChannelAdapter, VideoChannelModel } from "./index";
 
 // 上游任务插件 flow2api（openai_video）：Flow 自选画面尺寸，拒绝 resolution/size/quality/generate_audio；
 // 文生 4/6/8 秒；普通图生 1-2 张（首帧、尾帧）且 4/6 秒；r2v 1-3 张参考图且 8 秒；omni 0-3 张参考图 4/6/8/10 秒；比例 16:9 或 9:16。
+const flowRatios = ["16:9", "9:16"] as const;
 const veo = (tier: string): VideoChannelModel => ({
   label: `Veo 3.1 ${tier}`,
   modes: ["text", "singleImage", "startEndRequired"],
   durationResolutionMap: [{ duration: [4, 6, 8], resolution: [], modes: ["text"] }, { duration: [4, 6], resolution: [], modes: ["singleImage", "startEndRequired"] }],
+  ratios: [...flowRatios],
 });
 const referenceVeo = (tier: string): VideoChannelModel => ({
   label: `Veo 3.1 ${tier} 参考生视频`, modes: [["imageReference:3"]], durationResolutionMap: [{ duration: [8], resolution: [] }],
+  ratios: [...flowRatios],
 });
 
 const models: Record<string, VideoChannelModel> = {
@@ -20,7 +23,7 @@ const models: Record<string, VideoChannelModel> = {
   "veo-3.1-quality-aitreez": veo("Quality"),
   "veo-3.1-lite-r2v-aitreez": referenceVeo("Lite"),
   "veo-3.1-fast-r2v-aitreez": referenceVeo("Fast"),
-  "omni-1.1-flash-aitreez": { label: "Omni 1.1 Flash", modes: ["text", ["imageReference:3"]], durationResolutionMap: [{ duration: [4, 6, 8, 10], resolution: [] }] },
+  "omni-1.1-flash-aitreez": { label: "Omni 1.1 Flash", modes: ["text", ["imageReference:3"]], durationResolutionMap: [{ duration: [4, 6, 8, 10], resolution: [] }], ratios: [...flowRatios] },
 };
 const referenceModels = new Set(["veo-3.1-lite-r2v-aitreez", "veo-3.1-fast-r2v-aitreez"]);
 const imageSource = z.string().regex(/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/);

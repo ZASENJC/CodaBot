@@ -106,12 +106,16 @@ impl NativeServices {
                     return Err(forbidden("当前宿主回合未开放媒体服务"));
                 };
                 let args = media::validate(&action, args)?;
+                if let Some(tasks) = self.media.as_deref() {
+                    return tasks.call(context, &action, args).await;
+                }
                 match action.as_str() {
                     "listModels" => {
                         media::listModels(
                             workspace,
                             self.account.as_deref(),
                             self.providers.as_deref(),
+                            !context.restricted && context.isOwner,
                         )
                         .await
                     }
@@ -119,10 +123,7 @@ impl NativeServices {
                         let siteId = args.get("siteId").and_then(Value::as_str);
                         media::musicConnectionStatus(workspace, siteId)
                     }
-                    _ => {
-                        let tasks = self.media.as_deref().ok_or_else(|| unavailable("媒体生成服务暂不可用"))?;
-                        tasks.call(context, &action, args).await
-                    }
+                    _ => Err(unavailable("媒体生成服务暂不可用")),
                 }
             }
             HostServiceInputService::MailboxDelivery => {

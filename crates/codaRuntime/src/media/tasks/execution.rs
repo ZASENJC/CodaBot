@@ -359,8 +359,26 @@ impl LocalRun {
         urlStr: String,
         maxBytes: usize,
     ) -> Result<(Vec<u8>, String), MediaFailure> {
-        let CompatBackend::Online { account, snapshot } = &self.transport.backend else {
-            return fetchPublicHttpsAsset(&urlStr, maxBytes, &self.transport.cancel).await;
+        let (account, snapshot) = match &self.transport.backend {
+            CompatBackend::Custom {
+                providers,
+                providerId,
+            } => {
+                return tokio::select! {
+                    biased;
+                    _ = self.transport.cancel.cancelled() => Err(MediaFailure::new(499, "任务已取消")),
+                    res = providers.downloadMediaAsset(providerId, &urlStr, maxBytes) => res.map_err(|err| {
+                        let status = err.status();
+                        let msg = if status >= 500 {
+                            "生成素材下载失败"
+                        } else {
+                            err.message()
+                        };
+                        MediaFailure::new(status, msg)
+                    }),
+                };
+            }
+            CompatBackend::Online { account, snapshot } => (account, snapshot),
         };
         verifyAccount(account, snapshot).await?;
         let music = self.musicPolicy;

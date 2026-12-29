@@ -4,7 +4,7 @@ import {
   assertCompatAudioRequest, assertCompatImageRequest, assertCompatMusicRequest, assertCompatVideoRequest,
   executeCompatAudio, executeCompatImage, executeCompatMusic, executeCompatVideo,
   recoverCompatAudio, recoverCompatMusic, recoverCompatVideo,
-  validateCompatMusicModelPair, resolveCompatBaseUrl, isCompatMultipartBody, invalid, failure, safeReason,
+  validateCompatMusicModelPair, resolveCompatBaseUrl, isCompatMultipartBody, isAllowedRelativeMediaPath, invalid, failure, safeReason,
 } from "../compat";
 import type { CompatAuthContext, CompatHttpTransport, MediaVendorFamily } from "../compat";
 
@@ -25,6 +25,10 @@ export type NewApiMediaModel = {
   sampleRates?: number[];
   mode?: unknown;
   durationResolutionMap?: { duration: number[]; resolution: string[]; modes?: string[] }[];
+  ratio?: string[];
+  strictDurations?: boolean;
+  strictResolutions?: boolean;
+  strictRatios?: boolean;
   audio?: boolean | "optional";
   voices?: { title: string; voice: string }[];
   music?: MusicModelCapabilities;
@@ -133,7 +137,7 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
       response = partner ? await musicRequest!(path, queryOnly, body, idempotencyKey) : await fetchRequest(requestUrl, {
         method: method ?? (body === undefined ? "GET" : "POST"),
         headers: {
-          Accept: body === undefined && path.startsWith("/v1/videos/") ? "application/json" : "*/*",
+          Accept: body === undefined && path.startsWith("/v1/videos/") && !path.endsWith("/content") ? "application/json" : "*/*",
           ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           ...(body === undefined ? {} : { "Content-Type": multipart ? body.contentType : "application/json" }),
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
@@ -188,7 +192,91 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
     });
   }
 
-  const transport: CompatHttpTransport = { send, json, wait, isTransientPollError, reportTask, signal, outputSizeLimit };
+  async function downloadCustom(pathOrUrl: string): Promise<Response> {
+    if (auth.mode !== "custom") throw failure("当前模式不支持自定义媒体下载", 400);
+    const trimmed = pathOrUrl.trim();
+    let currentUrl: URL;
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      if (!isAllowedRelativeMediaPath(trimmed)) throw failure("生成结果下载地址无效", 502);
+      try {
+        currentUrl = site.pathname !== "/" ? new URL(trimmed.replace(/^\/+/, ""), site) : new URL(trimmed, site);
+      } catch {
+        throw failure("生成结果下载地址无效", 502);
+      }
+      if (currentUrl.origin !== site.origin || currentUrl.username || currentUrl.password || currentUrl.hash) {
+        throw failure("生成结果下载地址无效", 502);
+      }
+    } else {
+      try {
+        currentUrl = new URL(trimmed);
+      } catch {
+        throw failure("生成结果下载地址无效", 502);
+      }
+      if (!["http:", "https:"].includes(currentUrl.protocol) || currentUrl.username || currentUrl.password || currentUrl.hash) {
+        throw failure("生成结果下载地址无效", 502);
+      }
+    }
+    let crossedOrigin = currentUrl.origin !== site.origin;
+    if (crossedOrigin && currentUrl.protocol !== "https:") {
+      throw failure("跨源媒体地址必须使用 HTTPS", 400);
+    }
+    const timeout = AbortSignal.timeout(120000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    for (let hop = 0; ; hop++) {
+      signal?.throwIfAborted();
+      let response: Response;
+      try {
+        response = await fetchRequest(currentUrl, {
+          method: "GET",
+          headers: {
+            Accept: "*/*",
+            ...(!crossedOrigin && auth.apiKey ? { Authorization: `Bearer ${auth.apiKey}` } : {}),
+          },
+          signal: requestSignal,
+          redirect: "manual",
+        });
+      } catch (cause) {
+        if (signal?.aborted) throw signal.reason;
+        throw failure("站点媒体服务暂时不可用", 503, { cause });
+      }
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        await response.body?.cancel().catch(() => {});
+        if (hop >= 3) throw failure("生成结果重定向次数过多", 502);
+        const location = response.headers.get("location")?.trim();
+        if (!location) throw failure("生成结果重定向地址无效", 502);
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          throw failure("生成结果重定向地址无效", 502);
+        }
+        if (!["http:", "https:"].includes(nextUrl.protocol) || nextUrl.username || nextUrl.password || nextUrl.hash) {
+          throw failure("生成结果重定向地址无效", 502);
+        }
+        if (nextUrl.origin !== site.origin) crossedOrigin = true;
+        if (crossedOrigin && nextUrl.protocol !== "https:") {
+          throw failure("跨源媒体地址必须使用 HTTPS", 400);
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        const status = [401, 402, 403, 404].includes(response.status) ? response.status : response.status === 429 ? 429 : response.status >= 500 ? 503 : 502;
+        throw failure(`媒体资源下载被拒绝（HTTP ${response.status}）`, status, {
+          httpStatus: response.status,
+          upstreamAuth: response.status === 401,
+        });
+      }
+      return response;
+    }
+  }
+
+  const transport: CompatHttpTransport = {
+    send, json, wait, isTransientPollError, reportTask, signal, outputSizeLimit,
+    isCustom: auth.mode === "custom",
+    ...(auth.mode === "custom" ? { downloadCustom } : {}),
+  };
   return {
     generateImage: request => executeCompatImage(transport, compatModel, request, endpointStyle),
     generateVideo: request => executeCompatVideo(transport, compatModel, request, endpointStyle),

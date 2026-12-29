@@ -259,7 +259,7 @@
 
         <div v-if="visibleFormModels.length" class="modelList" role="list" aria-label="已添加模型列表">
           <div
-            v-for="item in visibleFormModels"
+            v-for="(item, index) in visibleFormModels"
             :key="item.id"
             class="modelItem"
             role="listitem"
@@ -297,6 +297,21 @@
               >
                 <span>{{ modelTestStates[item.id]?.status === "testing" ? "测试中" : "测试" }}</span>
               </actionButton>
+              <actionButton
+                v-if="item.type === 'video'"
+                variant="ghost"
+                size="compact"
+                compactTouch
+                class="modelCapsBtn"
+                :class="{ modelCapsBtnConfigured: hasVideoCapConfig(item) }"
+                :aria-expanded="expandedVideoCapIds.has(item.id)"
+                :aria-label="`配置模型 ${item.id} 的视频能力`"
+                @click="toggleVideoCaps(item.id)"
+              >
+                <span>视频能力</span>
+                <icon-chevron-up v-if="expandedVideoCapIds.has(item.id)" :size="13" aria-hidden="true" />
+                <icon-chevron-down v-else :size="13" aria-hidden="true" />
+              </actionButton>
               <selectBox
                 v-if="!textOnlyProtocol"
                 :modelValue="item.type"
@@ -319,6 +334,71 @@
               >
                 <icon-x :size="14" aria-hidden="true" />
               </actionButton>
+            </div>
+            <div v-if="item.type === 'video' && expandedVideoCapIds.has(item.id)" class="videoCapPanel">
+              <div class="videoCapGrid">
+                <div class="videoCapField">
+                  <label class="videoCapLabel" :for="videoCapFieldId(index, 'resolutions')">分辨率</label>
+                  <textInput
+                    :id="videoCapFieldId(index, 'resolutions')"
+                    size="small"
+                    dir="ltr"
+                    :modelValue="videoCapDrafts[item.id]?.resolutions ?? ''"
+                    placeholder="480p, 720p, 1080p"
+                    autocomplete="off"
+                    @update:modelValue="value => updateVideoCapField(item.id, 'resolutions', value)"
+                  />
+                </div>
+                <div class="videoCapField">
+                  <label class="videoCapLabel" :for="videoCapFieldId(index, 'durations')">时长（秒）</label>
+                  <textInput
+                    :id="videoCapFieldId(index, 'durations')"
+                    size="small"
+                    dir="ltr"
+                    :modelValue="videoCapDrafts[item.id]?.durations ?? ''"
+                    placeholder="5, 10"
+                    autocomplete="off"
+                    @update:modelValue="value => updateVideoCapField(item.id, 'durations', value)"
+                  />
+                </div>
+                <div class="videoCapField">
+                  <label class="videoCapLabel" :for="videoCapFieldId(index, 'ratios')">画面比例</label>
+                  <textInput
+                    :id="videoCapFieldId(index, 'ratios')"
+                    size="small"
+                    dir="ltr"
+                    :modelValue="videoCapDrafts[item.id]?.ratios ?? ''"
+                    placeholder="16:9, 9:16, 1:1"
+                    autocomplete="off"
+                    @update:modelValue="value => updateVideoCapField(item.id, 'ratios', value)"
+                  />
+                </div>
+                <div class="videoCapField">
+                  <label class="videoCapLabel" :for="videoCapFieldId(index, 'maxReferenceImages')">最大参考图数</label>
+                  <textInput
+                    :id="videoCapFieldId(index, 'maxReferenceImages')"
+                    size="small"
+                    dir="ltr"
+                    :modelValue="videoCapDrafts[item.id]?.maxReferenceImages ?? ''"
+                    placeholder="0–30，留空使用预设"
+                    autocomplete="off"
+                    @update:modelValue="value => updateVideoCapField(item.id, 'maxReferenceImages', value)"
+                  />
+                </div>
+                <div class="videoCapField videoCapFieldWide">
+                  <label class="videoCapLabel" :for="videoCapFieldId(index, 'audio')">音频开关</label>
+                  <selectBox
+                    :id="videoCapFieldId(index, 'audio')"
+                    :modelValue="videoCapDrafts[item.id]?.audio ?? ''"
+                    size="small"
+                    :ariaLabel="`模型 ${item.id} 的音频开关`"
+                    @update:modelValue="value => updateVideoCapField(item.id, 'audio', String(value))"
+                  >
+                    <selectOption v-for="option in videoAudioOptions" :key="option.value" :value="option.value" :label="option.label" />
+                  </selectBox>
+                </div>
+              </div>
+              <p class="videoCapHint">留空则沿用内置预设或通用宽松默认；多项用英文或中文逗号分隔。</p>
             </div>
             <p
               v-if="modelTestStates[item.id]?.status === 'fail' && modelTestStates[item.id]?.detail"
@@ -436,6 +516,8 @@ import type { ProviderProbe, ProviderTestResult } from "@coda/contracts/clientPo
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   IconAlertCircleFilled,
+  IconChevronDown,
+  IconChevronUp,
   IconCircle,
   IconCircleCheckFilled,
   IconEdit,
@@ -461,12 +543,36 @@ import toggleSwitch from "@coda/ui/toggleSwitch";
 
 type ModelType = "text" | "image" | "video" | "audio" | "embedding";
 type ProviderProtocol = "openai" | "openaiCompletions" | "openaiResponses" | "anthropic";
+type VideoAudioMode = "optional" | "true" | "false";
+
+interface ProviderVideoCapabilities {
+  resolutions?: string[];
+  durations?: number[];
+  ratios?: string[];
+  maxReferenceImages?: number;
+  audio?: VideoAudioMode;
+}
+
+interface VideoCapDraft {
+  resolutions: string;
+  durations: string;
+  ratios: string;
+  maxReferenceImages: string;
+  audio: "" | VideoAudioMode;
+}
 
 const protocolOptions: { value: ProviderProtocol; label: string; hint: string }[] = [
   { value: "openai", label: "OpenAI 自适应", hint: "自动在 Chat Completions 与 Responses 之间探测并回退" },
-  { value: "openaiResponses", label: "OpenAI Responses", hint: "只用 Responses 接口，仅支持文本模型" },
+  { value: "openaiResponses", label: "OpenAI Responses", hint: "文本对话使用 Responses 接口，媒体与向量走标准 OpenAI 接口" },
   { value: "openaiCompletions", label: "OpenAI Chat Completions", hint: "只用 Chat Completions 接口" },
   { value: "anthropic", label: "Anthropic Messages", hint: "Anthropic Messages 接口，仅支持文本模型" },
+];
+
+const videoAudioOptions: { value: "" | VideoAudioMode; label: string }[] = [
+  { value: "", label: "默认预设" },
+  { value: "optional", label: "可选开关" },
+  { value: "true", label: "固定开启" },
+  { value: "false", label: "不支持" },
 ];
 
 const modelTypeOptions: { value: ModelType; label: string }[] = [
@@ -497,6 +603,7 @@ interface ProviderModelItem {
   contextWindow?: number;
   maxOutputTokens?: number;
   reasoningLevels?: ThinkingLevel[];
+  videoCapabilities?: ProviderVideoCapabilities;
 }
 
 interface OfflineProviderView {
@@ -548,11 +655,13 @@ const editingKeyMasked = ref("");
 const nameInputRef = ref<InstanceType<typeof textInput> | null>(null);
 const formName = ref("");
 const formProtocol = ref<ProviderProtocol>("openai");
-const textOnlyProtocol = computed(() => formProtocol.value === "anthropic" || formProtocol.value === "openaiResponses");
+const textOnlyProtocol = computed(() => formProtocol.value === "anthropic");
 const formBaseUrl = ref("");
 const formApiKey = ref("");
 const formClearApiKey = ref(false);
 const formModels = ref<ProviderModelItem[]>([]);
+const expandedVideoCapIds = ref<Set<string>>(new Set());
+const videoCapDrafts = ref<Record<string, VideoCapDraft>>({});
 
 const newModelId = ref("");
 const newModelLabel = ref("");
@@ -676,6 +785,184 @@ const formatLatency = (ms?: number): string => {
   return `${Math.max(1, Math.round(ms))}ms`;
 };
 
+const videoCapFieldId = (index: number, field: keyof VideoCapDraft): string => `providerVideoCap${index}${field}`;
+
+const normalizeVideoCapabilities = (raw?: ProviderVideoCapabilities): ProviderVideoCapabilities | undefined => {
+  if (!raw) return undefined;
+  const resolutions = Array.isArray(raw.resolutions)
+    ? [...new Set(raw.resolutions.map(v => String(v).trim()).filter(v => v.length > 0 && v.length <= 32 && !/\s/.test(v)))].slice(0, 16)
+    : [];
+  const durations = Array.isArray(raw.durations)
+    ? [...new Set(raw.durations.filter(v => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3600))].sort((a, b) => a - b).slice(0, 64)
+    : [];
+  const ratios = Array.isArray(raw.ratios)
+    ? [...new Set(raw.ratios.map(v => String(v).trim()).filter(v => /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(v)))].slice(0, 16)
+    : [];
+  const maxReferenceImages = typeof raw.maxReferenceImages === "number" && Number.isInteger(raw.maxReferenceImages) && raw.maxReferenceImages >= 0 && raw.maxReferenceImages <= 30
+    ? raw.maxReferenceImages
+    : undefined;
+  const audio: VideoAudioMode | undefined = raw.audio === "optional" || raw.audio === "true" || raw.audio === "false"
+    ? raw.audio
+    : undefined;
+  if (!resolutions.length && !durations.length && !ratios.length && maxReferenceImages === undefined && !audio) {
+    return undefined;
+  }
+  return {
+    ...(resolutions.length ? { resolutions } : {}),
+    ...(durations.length ? { durations } : {}),
+    ...(ratios.length ? { ratios } : {}),
+    ...(maxReferenceImages !== undefined ? { maxReferenceImages } : {}),
+    ...(audio ? { audio } : {}),
+  };
+};
+
+const videoCapabilitiesToDraft = (caps?: ProviderVideoCapabilities): VideoCapDraft => ({
+  resolutions: caps?.resolutions?.join(", ") ?? "",
+  durations: caps?.durations?.join(", ") ?? "",
+  ratios: caps?.ratios?.join(", ") ?? "",
+  maxReferenceImages: caps?.maxReferenceImages !== undefined ? String(caps.maxReferenceImages) : "",
+  audio: caps?.audio ?? "",
+});
+
+const hasVideoCapConfig = (item: ProviderModelItem): boolean => {
+  const draft = videoCapDrafts.value[item.id];
+  if (draft) {
+    return Boolean(
+      draft.resolutions.trim()
+      || draft.durations.trim()
+      || draft.ratios.trim()
+      || draft.maxReferenceImages.trim()
+      || draft.audio,
+    );
+  }
+  return Boolean(normalizeVideoCapabilities(item.videoCapabilities));
+};
+
+const parseVideoCapabilitiesDraft = (
+  modelId: string,
+  draft: VideoCapDraft,
+): { ok: true; value?: ProviderVideoCapabilities } | { ok: false; error: string } => {
+  const resolutionsRaw = draft.resolutions.split(/[,，]/).map(v => v.trim()).filter(Boolean);
+  const resolutions: string[] = [];
+  for (const entry of resolutionsRaw) {
+    if (entry.length > 32 || /\s/.test(entry)) {
+      return { ok: false, error: `模型 ${modelId} 的分辨率「${entry}」格式无效（1–32 字符且不含空白）` };
+    }
+    if (!resolutions.includes(entry)) resolutions.push(entry);
+  }
+  if (resolutions.length > 16) {
+    return { ok: false, error: `模型 ${modelId} 的分辨率最多填写 16 项` };
+  }
+
+  const durationsRaw = draft.durations.split(/[,，]/).map(v => v.trim()).filter(Boolean);
+  const durationSet = new Set<number>();
+  for (const entry of durationsRaw) {
+    if (!/^\d+$/.test(entry)) {
+      return { ok: false, error: `模型 ${modelId} 的时长「${entry}」必须是 1–3600 的正整数秒` };
+    }
+    const seconds = Number(entry);
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600) {
+      return { ok: false, error: `模型 ${modelId} 的时长「${entry}」须在 1–3600 秒之间` };
+    }
+    durationSet.add(seconds);
+  }
+  const durations = [...durationSet].sort((a, b) => a - b);
+  if (durations.length > 64) {
+    return { ok: false, error: `模型 ${modelId} 的时长最多填写 64 项` };
+  }
+
+  const ratiosRaw = draft.ratios.split(/[,，]/).map(v => v.trim()).filter(Boolean);
+  const ratios: string[] = [];
+  for (const entry of ratiosRaw) {
+    if (!/^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(entry)) {
+      return { ok: false, error: `模型 ${modelId} 的画面比例「${entry}」格式无效（请使用如 16:9 或 adaptive）` };
+    }
+    if (!ratios.includes(entry)) ratios.push(entry);
+  }
+  if (ratios.length > 16) {
+    return { ok: false, error: `模型 ${modelId} 的画面比例最多填写 16 项` };
+  }
+
+  const maxRefText = draft.maxReferenceImages.trim();
+  let maxReferenceImages: number | undefined;
+  if (maxRefText) {
+    if (!/^\d+$/.test(maxRefText)) {
+      return { ok: false, error: `模型 ${modelId} 的最大参考图数必须是 0–30 的整数` };
+    }
+    const count = Number(maxRefText);
+    if (!Number.isInteger(count) || count < 0 || count > 30) {
+      return { ok: false, error: `模型 ${modelId} 的最大参考图数须在 0–30 之间` };
+    }
+    maxReferenceImages = count;
+  }
+
+  const audio: VideoAudioMode | undefined = draft.audio === "optional" || draft.audio === "true" || draft.audio === "false"
+    ? draft.audio
+    : undefined;
+
+  if (!resolutions.length && !durations.length && !ratios.length && maxReferenceImages === undefined && !audio) {
+    return { ok: true, value: undefined };
+  }
+  return {
+    ok: true,
+    value: {
+      ...(resolutions.length ? { resolutions } : {}),
+      ...(durations.length ? { durations } : {}),
+      ...(ratios.length ? { ratios } : {}),
+      ...(maxReferenceImages !== undefined ? { maxReferenceImages } : {}),
+      ...(audio ? { audio } : {}),
+    },
+  };
+};
+
+const clearVideoCapStateFor = (ids: Iterable<string>) => {
+  const nextExpanded = new Set(expandedVideoCapIds.value);
+  let expandedChanged = false;
+  let draftsChanged = false;
+  const nextDrafts = { ...videoCapDrafts.value };
+  for (const id of ids) {
+    if (nextExpanded.delete(id)) expandedChanged = true;
+    if (id in nextDrafts) {
+      delete nextDrafts[id];
+      draftsChanged = true;
+    }
+  }
+  if (expandedChanged) expandedVideoCapIds.value = nextExpanded;
+  if (draftsChanged) videoCapDrafts.value = nextDrafts;
+};
+
+const toggleVideoCaps = (modelId: string) => {
+  const nextExpanded = new Set(expandedVideoCapIds.value);
+  if (nextExpanded.has(modelId)) {
+    nextExpanded.delete(modelId);
+  } else {
+    if (!(modelId in videoCapDrafts.value)) {
+      const model = formModels.value.find(m => m.id === modelId);
+      videoCapDrafts.value = {
+        ...videoCapDrafts.value,
+        [modelId]: videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities)),
+      };
+    }
+    nextExpanded.add(modelId);
+  }
+  expandedVideoCapIds.value = nextExpanded;
+};
+
+const updateVideoCapField = (modelId: string, field: keyof VideoCapDraft, value: string) => {
+  const model = formModels.value.find(m => m.id === modelId);
+  const current = videoCapDrafts.value[modelId] ?? videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities));
+  const nextDraft: VideoCapDraft = { ...current };
+  if (field === "audio") {
+    nextDraft.audio = value === "optional" || value === "true" || value === "false" ? value : "";
+  } else {
+    nextDraft[field] = value;
+  }
+  videoCapDrafts.value = {
+    ...videoCapDrafts.value,
+    [modelId]: nextDraft,
+  };
+};
+
 const resetEditorState = () => {
   editorSessionId += 1;
   stopRemoteFetch();
@@ -690,6 +977,8 @@ const resetEditorState = () => {
   formApiKey.value = "";
   formClearApiKey.value = false;
   formModels.value = [];
+  expandedVideoCapIds.value = new Set();
+  videoCapDrafts.value = {};
   newModelId.value = "";
   newModelLabel.value = "";
   newModelType.value = "text";
@@ -724,16 +1013,26 @@ const openEditEditor = (item: OfflineProviderView) => {
   formName.value = item.name;
   formProtocol.value = item.protocol ?? "openai";
   formBaseUrl.value = item.baseUrl;
-  formModels.value = (item.models || []).map(m => ({
-    id: m.id,
-    label: m.label || m.id,
-    type: m.type || "text",
-    ...(m.streaming !== undefined ? { streaming: m.streaming } : {}),
-    ...(m.toolCalls !== undefined ? { toolCalls: m.toolCalls } : {}),
-    ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
-    ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
-    ...(m.reasoningLevels?.length ? { reasoningLevels: m.reasoningLevels } : {}),
-  }));
+  const nextDrafts: Record<string, VideoCapDraft> = {};
+  formModels.value = (item.models || []).map(m => {
+    const modelType = m.type || "text";
+    const videoCapabilities = modelType === "video" ? normalizeVideoCapabilities(m.videoCapabilities) : undefined;
+    if (videoCapabilities) {
+      nextDrafts[m.id] = videoCapabilitiesToDraft(videoCapabilities);
+    }
+    return {
+      id: m.id,
+      label: m.label || m.id,
+      type: modelType,
+      ...(m.streaming !== undefined ? { streaming: m.streaming } : {}),
+      ...(m.toolCalls !== undefined ? { toolCalls: m.toolCalls } : {}),
+      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+      ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
+      ...(m.reasoningLevels?.length ? { reasoningLevels: m.reasoningLevels } : {}),
+      ...(videoCapabilities ? { videoCapabilities } : {}),
+    };
+  });
+  videoCapDrafts.value = nextDrafts;
   editorVisible.value = true;
 };
 
@@ -765,12 +1064,14 @@ const toggleClearApiKey = () => {
   if (formClearApiKey.value) formApiKey.value = "";
 };
 
-// Anthropic Messages 与固定 OpenAI Responses 只承载文本：仅在主人主动切换协议时把已选模型改为文本，编辑回填已有配置时保留原分类。
+// Anthropic Messages 只承载文本：仅在主人主动切换协议时把已选模型改为文本，编辑回填已有配置时保留原分类。
 const changeProtocol = (protocol: ProviderProtocol) => {
   formProtocol.value = protocol;
-  if (protocol !== "anthropic" && protocol !== "openaiResponses") return;
+  if (protocol !== "anthropic") return;
   newModelType.value = "text";
-  formModels.value = formModels.value.map(m => ({ ...m, type: "text" }));
+  expandedVideoCapIds.value = new Set();
+  videoCapDrafts.value = {};
+  formModels.value = formModels.value.map(({ videoCapabilities: _ignored, ...m }) => ({ ...m, type: "text" }));
 };
 
 const resetRemoteModelPicker = () => {
@@ -808,6 +1109,7 @@ const withSilentCapabilities = (target: ProviderModelItem, source?: ProviderMode
 const removeModels = (ids: string[]) => {
   const removing = new Set(ids);
   for (const id of removing) stopModelTest(id);
+  clearVideoCapStateFor(removing);
   formModels.value = formModels.value.filter(m => !removing.has(m.id));
   if (formModels.value.length === 0) {
     modelFilterKeyword.value = "";
@@ -850,6 +1152,8 @@ const confirmPickerSelection = () => {
   for (const id of Object.keys(modelTestStates.value)) {
     if (!nextIds.has(id)) stopModelTest(id);
   }
+  const removedCapIds = [...new Set([...expandedVideoCapIds.value, ...Object.keys(videoCapDrafts.value)])].filter(id => !nextIds.has(id));
+  if (removedCapIds.length) clearVideoCapStateFor(removedCapIds);
   formModels.value = nextModels;
   pickerVisible.value = false;
 };
@@ -865,8 +1169,16 @@ const handleAddManualModel = (): boolean => {
   const type: ModelType = textOnlyProtocol.value ? "text" : newModelType.value;
   const existed = formModels.value.some(m => m.id === id);
   if (existed) stopModelTest(id);
+  if (type !== "video") clearVideoCapStateFor([id]);
   formModels.value = existed
-    ? formModels.value.map(m => (m.id === id ? { ...m, label, type } : m))
+    ? formModels.value.map(m => {
+        if (m.id !== id) return m;
+        if (type !== "video") {
+          const { videoCapabilities: _ignored, ...rest } = m;
+          return { ...rest, label, type };
+        }
+        return { ...m, label, type };
+      })
     : [...formModels.value, { id, label, type }];
   newModelId.value = "";
   newModelLabel.value = "";
@@ -877,7 +1189,15 @@ const handleAddManualModel = (): boolean => {
 const handleModelTypeChange = (modelId: string, rawType: string) => {
   const type = modelTypeOptions.find(option => option.value === rawType)?.value ?? "text";
   stopModelTest(modelId);
-  formModels.value = formModels.value.map(m => (m.id === modelId ? { ...m, type } : m));
+  if (type !== "video") clearVideoCapStateFor([modelId]);
+  formModels.value = formModels.value.map(m => {
+    if (m.id !== modelId) return m;
+    if (type !== "video") {
+      const { videoCapabilities: _ignored, ...rest } = m;
+      return { ...rest, type };
+    }
+    return { ...m, type };
+  });
 };
 
 const handleTestModel = async (item: ProviderModelItem) => {
@@ -1048,6 +1368,38 @@ const handleSaveProvider = async () => {
   }
   if (newModelId.value.trim() && !handleAddManualModel()) return;
 
+  const modelsPayload: Record<string, unknown>[] = [];
+  for (const m of formModels.value) {
+    let videoCapabilities: ProviderVideoCapabilities | undefined;
+    if (m.type === "video") {
+      const draft = videoCapDrafts.value[m.id];
+      if (draft) {
+        const parsed = parseVideoCapabilitiesDraft(m.id, draft);
+        if (!parsed.ok) {
+          const nextExpanded = new Set(expandedVideoCapIds.value);
+          nextExpanded.add(m.id);
+          expandedVideoCapIds.value = nextExpanded;
+          void showEditorError(parsed.error);
+          return;
+        }
+        videoCapabilities = parsed.value;
+      } else {
+        videoCapabilities = normalizeVideoCapabilities(m.videoCapabilities);
+      }
+    }
+    modelsPayload.push({
+      id: m.id,
+      label: m.label || m.id,
+      type: m.type,
+      ...(m.streaming !== undefined ? { streaming: m.streaming } : {}),
+      ...(m.toolCalls !== undefined ? { toolCalls: m.toolCalls } : {}),
+      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+      ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
+      ...(m.reasoningLevels?.length ? { reasoningLevels: m.reasoningLevels } : {}),
+      ...(videoCapabilities ? { videoCapabilities } : {}),
+    });
+  }
+
   const currentSession = editorSessionId;
   saving.value = true;
   editorError.value = "";
@@ -1057,16 +1409,7 @@ const handleSaveProvider = async () => {
       protocol: formProtocol.value,
       baseUrl,
       ...(editingId.value ? {} : { enabled: true }),
-      models: formModels.value.map(m => ({
-        id: m.id,
-        label: m.label || m.id,
-        type: m.type,
-        ...(m.streaming !== undefined ? { streaming: m.streaming } : {}),
-        ...(m.toolCalls !== undefined ? { toolCalls: m.toolCalls } : {}),
-        ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
-        ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
-        ...(m.reasoningLevels?.length ? { reasoningLevels: m.reasoningLevels } : {}),
-      })),
+      models: modelsPayload,
     };
     if (editingId.value) {
       payload.id = editingId.value;
@@ -1416,8 +1759,52 @@ onBeforeUnmount(() => {
       }
 
       .modelTestBtn,
+      .modelCapsBtn,
       .modelRemoveBtn {
         flex-shrink: 0;
+      }
+
+      .modelCapsBtnConfigured {
+        color: var(--uiBrandText);
+      }
+    }
+
+    .videoCapPanel {
+      margin: var(--uiSpace4) var(--uiMenuItemPaddingX) var(--uiSpace8);
+      padding: var(--uiSpace10) var(--uiSpace12);
+      border-radius: var(--uiRadiusMd);
+      background: var(--uiFillSubtle);
+
+      .videoCapGrid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--uiSpace8) var(--uiSpace12);
+        min-width: 0;
+
+        .videoCapFieldWide {
+          grid-column: 1 / -1;
+        }
+      }
+
+      .videoCapField {
+        display: flex;
+        flex-direction: column;
+        gap: var(--uiSpace4);
+        min-width: 0;
+      }
+
+      .videoCapLabel {
+        color: var(--uiTextSecondary);
+        font-size: var(--uiFontLabel);
+        line-height: var(--uiLineLabel);
+        font-weight: 500;
+      }
+
+      .videoCapHint {
+        margin: var(--uiSpace8) 0 0;
+        color: var(--uiTextTertiary);
+        font-size: var(--uiFontLabel);
+        line-height: var(--uiLineLabel);
       }
     }
 
@@ -1559,7 +1946,10 @@ onBeforeUnmount(() => {
   .providerEditor {
     .fieldGrid { grid-template-columns: minmax(0, 1fr); }
 
-    .modelList .modelRow { min-height: 44px; }
+    .modelList {
+      .modelRow { min-height: 44px; }
+      .videoCapPanel .videoCapGrid { grid-template-columns: minmax(0, 1fr); }
+    }
   }
 
   .modelPickerBody {
