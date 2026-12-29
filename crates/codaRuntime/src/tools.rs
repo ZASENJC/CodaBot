@@ -236,6 +236,9 @@ pub(crate) fn phonePlugin(plugin: &str) -> bool {
     matches!(
         plugin,
         "askUser"
+            | "lifeLedger"
+            | "lifeNotes"
+            | "lifeAgenda"
             | "webSearch"
             | "webFetch"
             | "biliEyes"
@@ -252,6 +255,11 @@ fn pluginVisible(profile: &Profile, name: &str, plugin: &str, readOnly: bool) ->
     match plugin {
         "canvas" => profile.hasCanvas(),
         "askUser" => profile.hasQuestion(),
+        "lifeLedger" | "lifeNotes" | "lifeAgenda" => {
+            profile.isLocalHost() && !profile.restricted()
+                && (matches!(profile.entry(), Entry::Mcp | Entry::Work { child: false, .. })
+                    || matches!(profile.channel(), Some(BotChannel::Page { .. })))
+        }
         "mailbox" => profile.mainMailbox(),
         // 会话内授予只在 App 页面上主人的单聊回合（本机与同账号接力）：后台回合不能给自己授权。
         "permissionConnector" => profile.grantControl(),

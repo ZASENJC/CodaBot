@@ -111,6 +111,40 @@ pub fn registrationFromRaw(source: Source, raw: &Value) -> Result<Registration> 
     })
 }
 
+#[cfg(feature = "bot")]
+pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> coda_contracts::ToolDescriptor {
+    let kind = json!({"type":"string","enum":kinds});
+    let time = json!({"type":"integer","description":"Unix 毫秒，按用户所在时区换算"});
+    let text = json!({"type":"string"});
+    let fields = json!({
+        "kind":kind,"title":text,"at":time,"anchor":time,"until":time,"body":text,
+        "id":text,"revision":text,"source":text,"group":text,
+        "pinned":{"type":"boolean"},"done":{"type":"boolean"},
+        "tags":{"type":"array","items":text},
+        "cycle":{"type":"string","enum":["daily","weekly","monthly","yearly"]},
+        "alert":{"type":"integer","description":"提前分钟数，当时提醒填 0"},
+        "cents":{"type":"integer","minimum":1,"description":"人民币分，退款也填正数"},
+        "category":text,"account":text,"destination":text
+    });
+    serde_json::from_value(json!({
+        "name": id,
+        "description": description,
+        "parameters": {
+            "type":"object","required":["action"],"additionalProperties":false,
+            "properties": {
+                "action":{"type":"string","enum":["list","capture","save","complete","delete","undo"]},
+                "kind":kind, "query":text, "start":time, "end":time,
+                "text":{"type":"string","description":"capture 原文，或 undo 指定刚才返回的 undoId"},
+                "offset":{"type":"integer","minimum":0}, "limit":{"type":"integer","minimum":1,"maximum":50},
+                "items":{"type":"array","maxItems":50,"items":{
+                    "type":"object","required":["kind","title","at"],"additionalProperties":false,
+                    "properties":fields
+                }}
+            }
+        }
+    })).expect("生活工具描述")
+}
+
 pub fn runtimeInfoDescriptor() -> Value {
     json!({
         "name": "runtimeInfo",

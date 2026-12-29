@@ -71,6 +71,10 @@
           </button>
         </div>
       </div>
+      <button v-if="lifeAvailable" type="button" class="menuRow" @click="open = false; lifeOpen = true">
+        <icon-calendar-event :size="18" aria-hidden="true" />
+        <span class="rowLabel">生活</span>
+      </button>
       <button type="button" class="menuRow" @click="openFeedbackDialog">
         <icon-message-report :size="18" aria-hidden="true" />
         <span class="rowLabel">反馈</span>
@@ -113,10 +117,11 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import axios from "axios";
 import { appMode } from "@/lib/appMode";
+import { lifeAvailable, lifeOpen } from "@/components/life/records";
 import { useMenuCommand } from "@/lib/menuCommand";
 import {
   IconArrowsExchange, IconBook, IconBrandQq, IconChevronRight, IconCloudDownload, IconDevices, IconExternalLink, IconFileText, IconGauge,
-  IconInfoCircle, IconLogin, IconLogout, IconMessageReport, IconSettings, IconUser,
+  IconCalendarEvent, IconInfoCircle, IconLogin, IconLogout, IconMessageReport, IconSettings, IconUser,
 } from "@tabler/icons-vue";
 import { openFeedback } from "@/lib/feedback";
 import type { SiteEntitlement } from "@coda/identity/types";

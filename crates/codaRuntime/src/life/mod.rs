@@ -1,0 +1,337 @@
+//! 本机个人记录。页面、系统入口和经审查的分类工具共用同一事务。
+#![allow(non_snake_case, non_upper_case_globals)]
+mod calendar;
+mod capture;
+mod exchange;
+mod query;
+
+use crate::turn::TurnError;
+use axum::http::StatusCode;
+use coda_contracts::{LifeCommand, LifeEntry, LifeResult};
+use coda_core::storage::{LockKind, ScopedFiles, StorageError, WriteMode, WriteQueue};
+use coda_kernel::embedded::CancellationToken;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+const fileName: &str = "life.json";
+// ACT: 个人记录采用 32 MiB 原子快照，附件独立保存。超出时先导出，扩容可迁至分表存储。
+const maxBytes: usize = 32 * 1024 * 1024;
+type Result<T> = std::result::Result<T, TurnError>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    Page,
+    Ledger,
+    Notes,
+    Agenda,
+}
+
+impl Access {
+    pub(crate) fn kinds(self) -> &'static [&'static str] {
+        match self {
+            Self::Ledger => &["expense", "income", "refund", "transfer", "budget"],
+            Self::Notes => &["note"],
+            Self::Agenda => &["reminder", "event"],
+            Self::Page => &[],
+        }
+    }
+
+    fn allows(self, kind: &str) -> bool {
+        self == Self::Page || self.kinds().contains(&kind)
+    }
+
+    fn check(self, kind: &str) -> Result<()> {
+        if ![Self::Ledger, Self::Notes, Self::Agenda]
+            .iter()
+            .any(|group| group.allows(kind))
+        {
+            return Err(TurnError::bad("未知的生活记录类型"));
+        }
+        if !self.allows(kind) {
+            return Err(TurnError::forbidden("请使用对应分类的生活工具"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Book {
+    stamp: String,
+    entries: BTreeMap<String, LifeEntry>,
+    deleted: BTreeMap<String, String>,
+    requests: BTreeMap<String, String>,
+    undo: Option<Undo>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Undo {
+    id: String,
+    before: BTreeMap<String, Option<LifeEntry>>,
+}
+
+fn serviceError() -> TurnError {
+    TurnError::new(StatusCode::SERVICE_UNAVAILABLE, "生活记录暂时不可用")
+}
+
+fn storageError(error: StorageError) -> TurnError {
+    match error.code() {
+        "EBUSY" | "ESTALE" | "EEXIST" => TurnError::busy("记录正在更新，请刷新后重试"),
+        "EFBIG" => TurnError::new(StatusCode::PAYLOAD_TOO_LARGE, "生活记录超出本机存储上限"),
+        _ => serviceError(),
+    }
+}
+
+fn newId() -> String {
+    Uuid::new_v4().to_string()
+}
+
+pub(crate) fn clearLocal(files: &ScopedFiles) -> Result<()> {
+    match files.remove(fileName, false) {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == "ENOENT" => Ok(()),
+        Err(error) => Err(storageError(error)),
+    }
+}
+
+fn validate(entry: &mut LifeEntry) -> Result<()> {
+    entry.title = entry.title.trim().to_owned();
+    if entry.title.is_empty()
+        || entry.title.chars().count() > 300
+        || entry.body.as_ref().is_some_and(|s| s.len() > 64 * 1024)
+        || entry.tags.len() > 32
+        || entry
+            .tags
+            .iter()
+            .chain(entry.category.iter())
+            .chain(entry.account.iter())
+            .chain(entry.destination.iter())
+            .chain(entry.group.iter())
+            .any(|s| s.trim().is_empty() || s.chars().count() > 100 || s.contains('\0'))
+    {
+        return Err(TurnError::bad("请检查标题、正文、标签和账户长度"));
+    }
+    if Access::Ledger.allows(&entry.kind) {
+        if !matches!(entry.cents, Some(1..=999_999_999_999)) {
+            return Err(TurnError::bad("金额需大于零，最多保留两位小数"));
+        }
+        if entry.kind == "transfer"
+            && (entry.account.is_none()
+                || entry.destination.is_none()
+                || entry.account.as_deref().map(str::trim)
+                    == entry.destination.as_deref().map(str::trim))
+        {
+            return Err(TurnError::bad("转账需要不同的转出和转入账户"));
+        }
+    } else if entry.cents.is_some() {
+        return Err(TurnError::bad("该分类无需金额"));
+    }
+    calendar::validate(entry)
+}
+
+fn checkCancel(cancel: Option<&CancellationToken>) -> Result<()> {
+    if cancel.is_some_and(CancellationToken::is_cancelled) {
+        return Err(TurnError::ended());
+    }
+    Ok(())
+}
+
+pub(crate) async fn run(
+    data: PathBuf,
+    command: LifeCommand,
+    access: Access,
+    cancel: Option<CancellationToken>,
+) -> Result<LifeResult> {
+    tokio::task::spawn_blocking(move || {
+        checkCancel(cancel.as_ref())?;
+        transact(&data, command, access, cancel.as_ref())
+    })
+    .await
+    .map_err(|_| serviceError())?
+}
+
+fn transact(
+    data: &Path,
+    mut command: LifeCommand,
+    access: Access,
+    cancel: Option<&CancellationToken>,
+) -> Result<LifeResult> {
+    let action = command.action.as_str();
+    let reading = matches!(
+        action,
+        "list" | "preview" | "alerts" | "export" | "importPreview"
+    );
+    if !reading && !matches!(action, "save" | "capture" | "delete" | "complete" | "undo") {
+        return Err(TurnError::bad("未知生活操作"));
+    }
+    if let Some(kind) = &command.kind {
+        access.check(kind)?;
+    }
+    if command.query.as_ref().is_some_and(|s| s.len() > 1024) || command.items.len() > 1000 {
+        return Err(TurnError::bad("请缩短查询或分批处理记录"));
+    }
+    let scope = newId();
+    let files = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
+    let key = files.rootKey().joinParts(&[fileName]);
+    let kind = if reading {
+        LockKind::Read
+    } else {
+        LockKind::Write
+    };
+    let _guard = WriteQueue::global()
+        .acquireLocal(&[key], kind, reading, Some(&scope), None)
+        .map_err(storageError)?;
+    let mut book: Book = match files.read(fileName, maxBytes) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
+        Err(error) if error.code() == "ENOENT" => Book::default(),
+        Err(error) => return Err(storageError(error)),
+    };
+    checkCancel(cancel)?;
+    if action == "list" || action == "alerts" {
+        return query::list(&book, &command, access);
+    }
+    if matches!(action, "export" | "importPreview") {
+        if access != Access::Page {
+            return Err(TurnError::forbidden("请在生活页面导入导出"));
+        }
+        return exchange::transfer(&book, &command);
+    }
+    let request = command.request_id.as_deref().unwrap_or_default();
+    if action != "preview" && (request.is_empty() || request.len() > 160) {
+        return Err(TurnError::bad("缺少有效的请求标识"));
+    }
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&command).map_err(|_| serviceError())?)
+    );
+    if action != "preview"
+        && let Some(previous) = book.requests.get(request)
+    {
+        if previous != &digest {
+            return Err(TurnError::busy("请求已处理，请刷新后核对"));
+        }
+        return Ok(query::result(&book, access, Vec::new()));
+    }
+    if matches!(action, "capture" | "preview") {
+        command.items = capture::parse(
+            command.text.as_deref().unwrap_or_default(),
+            command.kind.as_deref(),
+        )?;
+    }
+    let mut changed = Vec::new();
+    let mut conflicts = Vec::new();
+    if action == "undo" {
+        let undo = book
+            .undo
+            .take()
+            .filter(|undo| Some(&undo.id) == command.text.as_ref())
+            .ok_or_else(|| TurnError::busy("只能撤销最新一次操作"))?;
+        for (id, before) in undo.before {
+            let current = book.entries.remove(&id);
+            for item in current.iter().chain(before.iter()) {
+                access.check(&item.kind)?;
+            }
+            if let Some(mut item) = before {
+                item.revision = Some(newId());
+                book.deleted.remove(&id);
+                book.entries.insert(id, item.clone());
+                changed.push(item);
+            } else {
+                book.deleted.insert(id, newId());
+            }
+        }
+    } else {
+        if command.items.is_empty() || command.items.len() > 1000 {
+            return Err(TurnError::bad("请提交 1 至 1000 条记录"));
+        }
+        let mut before = BTreeMap::new();
+        let mut ids = HashSet::new();
+        let group = (command.items.len() > 1).then(newId);
+        for mut item in command.items {
+            access.check(&item.kind)?;
+            let id = item.id.clone().unwrap_or_else(newId);
+            if !ids.insert(id.clone()) {
+                return Err(TurnError::bad("同一批次中有重复记录"));
+            }
+            let old = book.entries.get(&id);
+            if let Some(old) = old {
+                access.check(&old.kind)?;
+                if old.revision != item.revision {
+                    return Err(TurnError::busy("记录已修改，请刷新后核对"));
+                }
+            } else if item.id.is_some()
+                || item.revision.is_some()
+                || matches!(action, "delete" | "complete")
+            {
+                return Err(TurnError::busy("原记录已不存在，请刷新"));
+            }
+            before.insert(id.clone(), old.cloned());
+            if action == "delete" {
+                book.entries.remove(&id);
+                book.deleted.insert(id, newId());
+                continue;
+            }
+            if action == "complete" && access != Access::Page {
+                item = old.cloned().ok_or_else(serviceError)?;
+            }
+            // 快捷录入的首次跨月推进已由宿主计算，外部提交的锚点一律从旧记录恢复。
+            if !matches!(action, "capture" | "preview") {
+                item.anchor = old
+                    .filter(|row| row.at == item.at && row.cycle == item.cycle)
+                    .and_then(|row| row.anchor);
+            }
+            item.source = old.and_then(|row| row.source.clone()).or_else(|| {
+                Some(
+                    match access {
+                        Access::Page if matches!(action, "capture" | "preview") => "快捷录入",
+                        Access::Page => "生活",
+                        _ => "对话工具",
+                    }
+                    .into(),
+                )
+            });
+            item.group = item.group.or_else(|| group.clone());
+            validate(&mut item)?;
+            if action == "complete" {
+                calendar::complete(&mut item)?;
+                calendar::validate(&item)?;
+            }
+            if access == Access::Page && item.kind == "event" && item.done != Some(true) {
+                conflicts.extend(calendar::conflicts(&book, &item));
+            }
+            if action != "preview" {
+                item.id = Some(id.clone());
+                item.revision = Some(newId());
+                book.entries.insert(id, item.clone());
+            }
+            changed.push(item);
+        }
+        if action != "preview" {
+            book.undo = Some(Undo {
+                id: newId(),
+                before,
+            });
+        }
+    }
+    if action != "preview" {
+        book.stamp = newId();
+        book.requests.insert(request.to_owned(), digest);
+        let bytes = serde_json::to_vec(&book).map_err(|_| serviceError())?;
+        if bytes.len() > maxBytes {
+            return Err(storageError(StorageError::TooLarge));
+        }
+        checkCancel(cancel)?;
+        files
+            .write(fileName, &bytes, WriteMode::Atomic, None)
+            .map_err(storageError)?;
+    }
+    let mut response = query::result(&book, access, changed);
+    response.conflicts = conflicts;
+    Ok(response)
+}

@@ -125,6 +125,9 @@ export const builtinToolPlugins: Readonly<Record<string, readonly string[]>> = {
   files: ["read", "write", "edit", "ls", "glob", "grep", "downloadImage"],
   documents: ["docInspect", "docRead", "docRender", "docEdit", "docCreate", "docProposeChanges"],
   askUser: ["askUser"],
+  lifeLedger: ["lifeLedger"],
+  lifeNotes: ["lifeNotes"],
+  lifeAgenda: ["lifeAgenda"],
   canvas: [
     "getCanvas", "findCanvasNodes", "getCanvasNodes", "getCanvasEdges", "getNodeTools",
     "addCanvas", "switchCanvas", "renameCanvas", "addNode", "deleteNodes", "moveNodes",
@@ -1224,6 +1227,16 @@ export function reviewToolCall(name: string, params: unknown, mode: PermissionMo
   if (taintReview) return taintReview;
   const vpsReview = reviewVpsTool(name, args, mode);
   if (vpsReview) return vpsReview;
+  if (name === "lifeLedger" || name === "lifeNotes" || name === "lifeAgenda") {
+    if (args.action === "delete" || args.action === "undo") {
+      return { allow: false, reason: "会删除或撤销个人生活记录", requireConfirmation: true };
+    }
+    if (mode === "full") return { allow: true };
+    if (args.action === "list") return { allow: false, reason: "会读取个人生活记录" };
+    if (mode === "auto" && (args.action === "capture" || (args.action === "save" && Array.isArray(args.items)
+        && args.items.every(item => item && typeof item === "object" && !("id" in item))))) return { allow: true };
+    return { allow: false, reason: "会写入或修改个人生活记录" };
+  }
   // 文档写入硬确认（有损放行、工作区外路径、PDF 删除页/展平表单、删除复杂对象）在 full 模式下同样须主人逐次确认。
   const docHardConfirm = reviewDocumentWriteHardConfirmation(name, args, options);
   if (docHardConfirm) return docHardConfirm;

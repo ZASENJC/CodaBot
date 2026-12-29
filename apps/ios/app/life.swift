@@ -1,0 +1,219 @@
+import UIKit
+import UniformTypeIdentifiers
+
+enum Life {
+    static let kinds = [
+        ("expense", "支出"), ("income", "收入"), ("transfer", "转账"), ("refund", "退款"), ("budget", "预算"),
+        ("note", "备忘录"), ("reminder", "提醒"), ("event", "日程")
+    ]
+    static let cycles = [("", "不重复"), ("daily", "每天"), ("weekly", "每周"), ("monthly", "每月"), ("yearly", "每年")]
+
+    static func label(_ kind: String) -> String { kinds.first { $0.0 == kind }?.1 ?? kind }
+    static func date(_ millis: Int) -> Date { Date(timeIntervalSince1970: Double(millis) / 1000) }
+    static func millis(_ date: Date) -> Int { Int((date.timeIntervalSince1970 * 1000).rounded()) }
+    static func money(_ value: Int) -> String { (Decimal(value) / 100).formatted(.currency(code: "CNY")) }
+    static func run(_ command: LifeCommand) async throws -> LifeResult {
+        try await API().typed(.life, body: command.fields())
+    }
+}
+
+final class LifePage: ListPage, UIDocumentPickerDelegate {
+    private let period = UISegmentedControl(items: ["今日", "本月", "全部"])
+    private var category: String?
+    private var keyword = ""
+    private var offset = 0
+    private var saving = false
+    private var previous: (body: Data, id: String)?
+    private var filterButton = UIBarButtonItem()
+
+    init() {
+        super.init("生活")
+        period.selectedSegmentIndex = 0
+        source = { [weak self] in
+            guard let self else { return [] }
+            return try await rows()
+        }
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.titleView = period
+        period.addAction(UIAction { [weak self] _ in self?.resetPage() }, for: .valueChanged)
+        filterButton = UIBarButtonItem(image: icon("line.3.horizontal.decrease.circle"), menu: menu())
+        filterButton.accessibilityLabel = "分类与操作"
+        navigationItem.rightBarButtonItems = [filterButton]
+    }
+
+    private func resetPage() {
+        offset = 0
+        filterButton.menu = menu()
+        reload()
+    }
+
+    private func menu() -> UIMenu {
+        let filters = ([("", "全部记录")] + Life.kinds).map { key, name in
+            touchAction(.selection, title: name, state: key == (category ?? "") ? .on : .off) { [weak self] _ in
+                self?.category = key.nilIfEmpty
+                self?.resetPage()
+            }
+        }
+        let exports = [("csv", "导出 CSV 账本"), ("xlsx", "导出 Excel 账本"), ("ics", "导出日历")].map { format, label in
+            touchAction(title: label) { [weak self] _ in self?.download(format) }
+        }
+        return UIMenu(children: [
+            UIMenu(title: "分类", children: filters),
+            touchAction(title: "查找记录", image: icon("magnifyingglass")) { [weak self] _ in
+                self?.ask("查找记录", value: self?.keyword ?? "", button: "查找") { text in
+                    self?.keyword = text
+                    self?.period.selectedSegmentIndex = 2
+                    self?.resetPage()
+                }
+            },
+            touchAction(title: "系统日历", image: icon("calendar")) { [weak self] _ in self?.push(SystemAgenda(events: true)) },
+            touchAction(title: "系统提醒事项", image: icon("checklist")) { [weak self] _ in self?.push(SystemAgenda(events: false)) },
+            touchAction(title: "导入账单", image: icon("square.and.arrow.down")) { [weak self] _ in self?.pickFile() },
+            UIMenu(title: "导出", children: exports)
+        ])
+    }
+
+    private func rows() async throws -> [Section] {
+        var command = LifeCommand(action: "list", kind: category, query: keyword, offset: offset, limit: 50)
+        if period.selectedSegmentIndex != 2,
+           let interval = Calendar.current.dateInterval(of: period.selectedSegmentIndex == 0 ? .day : .month, for: Date()) {
+            command.start = Life.millis(interval.start)
+            command.end = Life.millis(interval.end)
+        }
+        let data = try await Life.run(command)
+        try Task.checkCancellation()
+        if data.total <= offset && offset > 0 {
+            offset = max(0, (data.total - 1) / 50 * 50)
+            return try await rows()
+        }
+        var quick = [
+            Item("一句话记录", symbol: "text.bubble") { [weak self] in self?.capture() },
+            Item("新建记录", symbol: "plus") { [weak self] in self?.edit(nil) }
+        ]
+        if let id = data.undoId {
+            quick.append(Item("撤销上次操作", symbol: "arrow.uturn.backward") { [weak self] in
+                self?.confirm("撤销最近一次更改？", "同批次的记录会一起撤销。", button: "撤销") {
+                    self?.apply(LifeCommand(action: "undo", text: id))
+                }
+            })
+        }
+        if !keyword.isEmpty {
+            quick.append(Item("清除搜索", keyword, symbol: "xmark.circle") { [weak self] in
+                self?.keyword = ""
+                self?.resetPage()
+            })
+        }
+        var summary = "收入 " + Life.money(data.income) + "    净支出 " + Life.money(data.expense)
+        if data.budget > 0 { summary += "\n预算剩余 " + Life.money(data.budget - data.expense) }
+        let items = data.items.map { item in
+            let title = item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
+            let time = Life.date(item.at).formatted(date: .abbreviated, time: .shortened)
+            let info = [Life.label(item.kind), item.category, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
+            let symbol = item.pinned == true ? "pin.fill" : item.done == true ? "checkmark.circle.fill" : nil
+            return Item(title, info, symbol: symbol, id: item.id ?? "") { [weak self] in self?.edit(item) }
+        }
+        var pages: [Item] = []
+        if offset > 0 {
+            pages.append(Item("上一页") { [weak self] in self?.offset -= 50; self?.reload() })
+        }
+        if offset + items.count < data.total {
+            pages.append(Item("下一页") { [weak self] in self?.offset += 50; self?.reload() })
+        }
+        return [Section(category.map(Life.label) ?? "生活", quick, footer: summary),
+                Section("\(data.total) 条记录", items), Section("", pages)]
+    }
+
+    private func capture(_ text: String = "") {
+        ask("一句话记录", value: text, button: "记录") { [weak self] input in
+            guard let self, !input.trimmed.isEmpty else { return }
+            apply(LifeCommand(action: "capture", text: input, kind: category))
+        }
+    }
+
+    private func edit(_ item: LifeEntry?) {
+        let entry = item ?? LifeEntry(kind: category ?? "expense", title: "", at: Life.millis(Date()))
+        let page = LifeEditor(entry) { [weak self] command in
+            guard let self else { throw CancellationError() }
+            try await commit(command)
+        }
+        sheet(page)
+    }
+
+    private func commit(_ command: LifeCommand) async throws {
+        guard !saving else { throw ServiceError("正在保存") }
+        saving = true
+        defer { saving = false }
+        var command = command
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let body = try encoder.encode(command)
+        if previous?.body != body { previous = (body, UUID().uuidString) }
+        command.requestId = previous?.id
+        let response = try await Life.run(command)
+        previous = nil
+        reload()
+        LifeNotifications.refresh(request: response.items.contains { $0.alert != nil || $0.kind == "reminder" })
+        if !response.conflicts.isEmpty {
+            let message = "已保存，时间冲突：" + response.conflicts.joined(separator: "、")
+            navigationItem.prompt = message
+            UIAccessibility.post(notification: .announcement, argument: message)
+        } else {
+            navigationItem.prompt = command.action == "capture" ? "已记录 \(response.items.count) 条" : nil
+        }
+    }
+
+    private func apply(_ command: LifeCommand) {
+        performTask { [weak self] in
+            do { try await self?.commit(command) }
+            catch {
+                if command.action == "capture" {
+                    self?.navigationItem.prompt = error.localizedDescription
+                    self?.capture(command.text ?? "")
+                } else { throw error }
+            }
+        }
+    }
+
+    private func pickFile() {
+        let types = [UTType.commaSeparatedText, UTType(filenameExtension: "xlsx")].compactMap { $0 }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        performTask { [weak self] in
+            let text = try await Task.detached {
+                defer { try? FileManager.default.removeItem(at: url) }
+                guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= 3 * 1024 * 1024 else { throw ServiceError("导入文件最多 3 MB") }
+                return try Data(contentsOf: url).base64EncodedString()
+            }.value
+            let result = try await Life.run(LifeCommand(format: url.pathExtension.lowercased(), action: "importPreview", text: text))
+            self?.confirm("导入 \(result.total) 条账单？", "疑似重复 \(result.conflicts.count) 条", button: "全部导入") {
+                self?.apply(LifeCommand(action: "save", items: result.items))
+            }
+        }
+    }
+
+    private func download(_ format: String) {
+        performTask { [weak self] in
+            let result = try await Life.run(LifeCommand(format: format, action: "export"))
+            guard let self, let file = result.file, let data = Data(base64Encoded: file) else { throw ServiceError("导出失败") }
+            let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let url = folder.appendingPathComponent((format == "ics" ? "日历." : "账本.") + format)
+            do { try data.write(to: url, options: [.atomic, .completeFileProtection]) }
+            catch { try? FileManager.default.removeItem(at: folder); throw error }
+            let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            share.popoverPresentationController?.barButtonItem = filterButton
+            share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: folder) }
+            present(share, animated: true)
+        }
+    }
+}

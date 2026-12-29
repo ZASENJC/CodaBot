@@ -99,6 +99,7 @@ final class BotContinuity {
     func clearLocalHistory() async throws {
         stop()
         _ = try await API().json(.botClearLocalHistory, [:])
+        await LifeNotifications.clearLocal()
         primaryDevice = nil
         bindingState = .checking
         update("未绑定主工作机", ready: false)

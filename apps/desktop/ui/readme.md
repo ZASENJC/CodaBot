@@ -14,6 +14,8 @@
 
 ## 目录结构
 
+用户菜单的[生活页面](./src/components/life/lifePage.vue)在本机 Bot 主窗口打开，读写、提醒与导入导出经[共享宿主](../../../docs/lifeAssistantDesign.md)。
+
 `src/` 下的一级目录与入口文件：
 
 | 路径 | 职责 |

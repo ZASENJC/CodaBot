@@ -126,6 +126,7 @@ struct Endpoint {
     static let desktopProvidersSave = Endpoint(method: "POST", path: "/api/desktop/providers/save")
     static let desktopProvidersTestModel = Endpoint(method: "POST", path: "/api/desktop/providers/testModel")
     static let desktopWeather = Endpoint(method: "POST", path: "/api/desktop/weather")
+    static let life = Endpoint(method: "POST", path: "/api/desktop/life")
     static let desktopWebSearch = Endpoint(method: "GET", path: "/api/desktop/webSearch")
     static let desktopWebSearchSave = Endpoint(method: "POST", path: "/api/desktop/webSearch/save")
     static let desktopWebSearchTest = Endpoint(method: "POST", path: "/api/desktop/webSearch/test")
@@ -195,6 +196,54 @@ struct Endpoint {
     static let workspacesLeaseClaim = Endpoint(method: "POST", path: "/api/workspaces/lease/claim")
     static let workspacesLeaseHeartbeat = Endpoint(method: "POST", path: "/api/workspaces/lease/heartbeat")
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
+}
+
+struct LifeEntry: Codable {
+    var kind: String
+    var title: String
+    var at: Int
+    var anchor: Int? = nil
+    var id: String? = nil
+    var revision: String? = nil
+    var source: String? = nil
+    var body: String? = nil
+    var tags: [String]? = nil
+    var pinned: Bool? = nil
+    var cents: Int? = nil
+    var category: String? = nil
+    var account: String? = nil
+    var destination: String? = nil
+    var cycle: String? = nil
+    var until: Int? = nil
+    var alert: Int? = nil
+    var done: Bool? = nil
+    var group: String? = nil
+}
+
+struct LifeCommand: Codable {
+    var format: String? = nil
+    var action: String
+    var items: [LifeEntry]? = nil
+    var requestId: String? = nil
+    var text: String? = nil
+    var kind: String? = nil
+    var query: String? = nil
+    var start: Int? = nil
+    var end: Int? = nil
+    var offset: Int? = nil
+    var limit: Int? = nil
+}
+
+struct LifeResult: Codable {
+    var file: String? = nil
+    var items: [LifeEntry]
+    var total: Int
+    var income: Int
+    var expense: Int
+    var budget: Int
+    var undoId: String? = nil
+    var conflicts: [String]
+    var stamp: String
 }
 
 struct AcpRegistryEntry: Codable {

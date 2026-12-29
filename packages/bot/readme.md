@@ -18,6 +18,8 @@
 
 ## 职责与边界
 
+[生活助手](../../docs/lifeAssistantDesign.md)的分类工具和个人记录读写审查登记在 [permissions.ts](./src/permissions.ts)。
+
 - **内部依赖**：`./src/index.ts` 及 QuickJS 策略入口 `policyAdapter.js` 零外部依赖（默认卡/预设静态镜像位于 `./data/botCards.json`）；`./src/operationSpecs.ts` 依赖 `@coda/contracts/modelReasoning`、`@coda/tools-scaffold/runtime` 与 `zod`。
 - **使用方**：
   - 客户端宿主（`crates/codaPluginHost` 的 `PolicyWorker` 经 `buildPolicy.rs` 调用 `coda-bundler` 在纯 Rust 编译期将白名单源码内嵌为 `botPolicy.js`，由 `crates/codaRuntime/src/policy` 在 QuickJS 中调用；`crates/codaRuntime/build.rs` 另读取校验 `./data/{botCards,workPrompt,appOperations}.json`）：执行发送者权限过滤、工具调用自动审查、开场白与系统提示词生成。修改本包后须重编上述 Rust crate（若改动默认卡/预设或操作声明，须同步更新 `./data/*.json`）。

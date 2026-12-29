@@ -52,6 +52,7 @@ export const clientApi = {
   desktopProvidersSave: {"method":"POST","path":"/api/desktop/providers/save","channel":"local"},
   desktopProvidersTestModel: {"method":"POST","path":"/api/desktop/providers/testModel","channel":"local"},
   desktopWeather: {"method":"POST","path":"/api/desktop/weather","channel":"local"},
+  life: {"method":"POST","path":"/api/desktop/life","channel":"local"},
   desktopWebSearch: {"method":"GET","path":"/api/desktop/webSearch","channel":"local"},
   desktopWebSearchSave: {"method":"POST","path":"/api/desktop/webSearch/save","channel":"local"},
   desktopWebSearchTest: {"method":"POST","path":"/api/desktop/webSearch/test","channel":"local"},

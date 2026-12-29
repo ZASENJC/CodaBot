@@ -145,7 +145,32 @@ const newsCompanion = z.strictObject({
   modelId: z.string(), kind: z.string(), tone: z.string(),
 }).meta({ id: "NewsCompanion" });
 
+const lifeEntry = z.strictObject({
+  kind: z.string(), title: z.string(), at: z.int(),
+  anchor: z.int().optional(),
+  id: z.string().optional(), revision: z.string().optional(), source: z.string().optional(),
+  body: z.string().optional(), tags: z.array(z.string()).optional(), pinned: z.boolean().optional(),
+  cents: z.int().optional(), category: z.string().optional(), account: z.string().optional(),
+  destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
+  alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
+}).meta({ id: "LifeEntry" });
+const lifeCommand = z.strictObject({
+  format: z.string().optional(),
+  action: z.string(), items: z.array(lifeEntry).optional(), requestId: z.string().optional(),
+  text: z.string().optional(), kind: z.string().optional(), query: z.string().optional(),
+  start: z.int().optional(), end: z.int().optional(), offset: z.int().optional(), limit: z.int().optional(),
+}).meta({ id: "LifeCommand" });
+const lifeResult = z.strictObject({
+  file: z.string().optional(),
+  items: z.array(lifeEntry), total: z.int(), income: z.int(), expense: z.int(), budget: z.int(),
+  undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
+}).meta({ id: "LifeResult" });
+export type LifeEntry = z.infer<typeof lifeEntry>;
+export type LifeCommand = z.infer<typeof lifeCommand>;
+export type LifeResult = z.infer<typeof lifeResult>;
+
 export const clientSchemas = {
+  lifeEntry, lifeCommand, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,

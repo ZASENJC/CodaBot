@@ -23,6 +23,8 @@ mod ffmpeg;
 pub(crate) mod files;
 mod guard;
 mod lease;
+#[cfg(feature = "bot")]
+mod life;
 #[cfg(feature = "localKernel")]
 pub(crate) use lease::desktopLabel;
 pub mod mobileLink;
@@ -850,6 +852,8 @@ enum Route {
     Account(account::Op),
     Weather,
     WebSearch(plugins::webSearch::Op),
+    #[cfg(feature = "bot")]
+    Life,
     AvatarRead,
     AvatarSave,
     Provider(providers::Op),
@@ -960,6 +964,8 @@ impl Route {
             "/api/desktop/account/logout" if post => Self::Account(A::Logout),
             "/api/desktop/weather" if post => Self::Weather,
             "/api/desktop/websearch" if get => Self::WebSearch(plugins::webSearch::Op::Get),
+            #[cfg(feature = "bot")]
+            "/api/desktop/life" if post => Self::Life,
             "/api/desktop/websearch/save" if post => Self::WebSearch(plugins::webSearch::Op::Save),
             "/api/desktop/websearch/test" if post => Self::WebSearch(plugins::webSearch::Op::Test),
             "/api/desktop/account/avatar" if get => Self::AvatarRead,
@@ -1274,7 +1280,7 @@ impl ControlRoutes {
             return None;
         }
         #[cfg(feature = "bot")]
-        if matches!(route, Route::Bot(_)) && !self.control.nativeBot {
+        if matches!(route, Route::Bot(_) | Route::Life) && !self.control.nativeBot {
             return None;
         }
         if let Route::Mcp(op) = route {
@@ -1520,6 +1526,8 @@ impl ControlRoutes {
             Route::Account(op) => account::handle(op, control, &shared, &input).await,
             Route::Weather => account::weather(control, &input).await,
             Route::WebSearch(op) => plugins::webSearch::handle(op, control, &input).await,
+            #[cfg(feature = "bot")]
+            Route::Life => life::handle(control, caller, input).await,
             Route::AvatarRead => avatar::read(control).await,
             Route::AvatarSave => avatar::save(control, &input).await,
             Route::Provider(op) => providers::handle(op, control, &input).await,

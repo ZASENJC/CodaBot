@@ -1553,6 +1553,8 @@ pub(super) async fn clearLocalHistory(control: &Control, caller: &Caller) -> Res
                 .map_err(crate::turnError::turnError)?;
         }
         crate::continuity::storage(&data)?;
+        #[cfg(feature = "bot")]
+        crate::life::clearLocal(&dataFiles)?;
         Ok(json!({"cleared": true}))
     })
     .await

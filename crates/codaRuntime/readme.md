@@ -1,5 +1,7 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+[生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。
+
 Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流和排队失败事件，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 [移动传输](./src/mobile/transport.rs)接收请求元数据和字节，校验大小、方法与路径后，通过有界通道返回状态、数据和结束标记。[平台适配](./src/mobile/platform.rs)按编译目标选择历史恢复、设备名称与内置工具装配。原生移动入口 [mobile/native.rs](./src/mobile/native.rs) 按 C4 通道把请求送到当前设备或固定的电脑，`mobile/signing.rs` 绑定当前账号和目标设备。iOS 启动时通过 [history/ios.rs](./src/history/ios.rs) 核对容器路径别名与已登记角色，处理[覆盖安装后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复)。电脑的 `routes/harnessRelay/` 负责设备授权与单会话接管。详见[原生 iOS 设计](../../docs/iosNativeDesign.md)。

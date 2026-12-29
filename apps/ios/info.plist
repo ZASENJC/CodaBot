@@ -43,6 +43,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>在生活页面查看您选择的系统日程，并按您的操作新增、编辑和删除日程。</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>在生活页面查看系统提醒事项，并按您的操作添加、编辑、完成或删除提醒。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>在同一网络内与您选择的电脑建立加密接力连接。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

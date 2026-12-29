@@ -1,0 +1,268 @@
+<template>
+  <modalDialog :modelValue="true" class="workDialog" width="840px" :title="title" :beforeClose="discard" @close="emit('close')">
+    <div class="lifePage">
+      <entryEditor v-if="editor" :item="editor" :busy="busy" @cancel="discard(cancel)" @save="save" />
+      <template v-else>
+        <form class="toolbar" @submit.prevent="quick">
+          <textInput v-model="text" aria-label="一句话记录" placeholder="记一笔、写备忘或设置提醒" :disabled="busy" />
+          <actionButton nativeType="submit" variant="ink" :disabled="!text.trim()" :loading="busy">记录</actionButton>
+          <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
+        </form>
+        <div class="toolbar">
+          <selectBox v-model="kind" aria-label="记录分类">
+            <selectOption value="all" label="全部记录" />
+            <selectOption v-for="(label, key) in kinds" :key="key" :label="label" :value="key" />
+          </selectBox>
+          <segmentedRadio v-model="period" :options="periods" />
+          <textInput v-model="query" aria-label="查找生活记录" placeholder="搜索标题、正文或标签" clearable />
+          <actionButton iconOnly aria-label="刷新" @click="reload"><icon-refresh :size="16" /></actionButton>
+        </div>
+        <div v-if="result" class="totals">
+          <span>收入 <b>{{ money(result.income) }}</b></span>
+          <span>净支出 <b>{{ money(result.expense) }}</b></span>
+          <span v-if="result.budget">预算剩余 <b>{{ money(result.budget - result.expense) }}</b></span>
+          <span>{{ result.total }} 条</span>
+        </div>
+        <div class="records" :aria-busy="busy">
+          <div v-for="item in result?.items" :key="item.id" class="record" :class="{ completed: item.done }">
+            <actionButton v-if="canComplete(item)" iconOnly :aria-label="item.done ? '恢复' : '完成'" :disabled="busy" @click="change({action:'complete',items:[item]})">
+              <icon-circle-check v-if="item.done" :size="19" />
+              <icon-circle v-else :size="19" />
+            </actionButton>
+            <button type="button" class="details" :disabled="busy" @click="editor = item">
+              <span class="label"><icon-pin v-if="item.pinned" :size="14" />{{ item.title }}</span>
+              <span class="meta">{{ info(item) }}</span>
+            </button>
+            <b v-if="item.cents">{{ money(item.cents) }}</b>
+            <actionButton iconOnly :aria-label="'删除' + item.title" :disabled="busy" @click="remove(item)"><icon-trash :size="16" /></actionButton>
+          </div>
+        </div>
+        <div v-if="result && result.total > size" class="pager">
+          <actionButton :disabled="offset === 0" @click="offset -= size">上一页</actionButton>
+          <span>{{ 1 + offset / size }} / {{ Math.ceil(result.total / size) }}</span>
+          <actionButton :disabled="offset + size >= result.total" @click="offset += size">下一页</actionButton>
+        </div>
+        <input ref="fileInput" type="file" accept=".csv,.xlsx" hidden @change="loadBills" />
+        <footer>
+          <actionButton :disabled="busy" @click="fileInput?.click()">导入账单</actionButton>
+          <actionButton v-for="format in ['csv', 'xlsx', 'ics']" :key="format" :disabled="busy" @click="download(format)">
+            {{ format === "ics" ? "导出日历" : "导出 " + format.toUpperCase() }}
+          </actionButton>
+          <actionButton v-if="result?.undoId" :disabled="busy" variant="secondary" @click="undo">撤销上次操作</actionButton>
+        </footer>
+      </template>
+    </div>
+  </modalDialog>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch, onBeforeUnmount } from "vue";
+import { IconCircle, IconCircleCheck, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
+import type { LifeCommand, LifeEntry, LifeResult } from "@coda/contracts/clientPolicy";
+import textInput from "@coda/ui/textInput";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import segmentedRadio from "@coda/ui/segmentedRadio";
+import { confirmDialog } from "@/components/ui/confirmDialog";
+import { toast } from "@/components/ui/toast";
+import { requestSystemNotificationPermission } from "@/lib/notifications";
+import { cycles, kinds, lifeRequest, momentLabel, money } from "./records";
+import entryEditor from "./entryEditor.vue";
+
+const emit = defineEmits<{ close: [] }>();
+const periods = [{ label: "今日", value: "day" }, { label: "本月", value: "month" }, { label: "全部", value: "all" }];
+const size = 50;
+const kind = ref("all");
+const period = ref("day");
+const editor = ref<LifeEntry>();
+const fileInput = ref<HTMLInputElement>();
+const title = computed(() => editor.value ? (editor.value.id ? "编辑记录" : "新建记录") : "生活");
+const query = ref("");
+const text = ref("");
+const busy = ref(false);
+const result = ref<LifeResult>();
+const offset = ref(0);
+let sequence = 0;
+let previous: { key: string; id: string } | undefined;
+
+const canComplete = (item: LifeEntry) => item.kind === "reminder" || item.kind === "event";
+function info(item: LifeEntry) {
+  return [kinds[item.kind], item.category, item.account, item.destination, momentLabel(item.at),
+    item.cycle && cycles[item.cycle], item.source, ...(item.tags ?? [])].filter(Boolean).join(" · ");
+}
+async function confirm(message: string, action: string) {
+  try {
+    await confirmDialog.confirm(message, "生活", { confirmButtonText: action, cancelButtonText: "取消" });
+    return true;
+  } catch { return false; }
+}
+function error(error: unknown) {
+  toast.error(error instanceof Error ? error.message : "生活操作失败");
+}
+async function reload() {
+  const current = ++sequence;
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  if (period.value === "month") start.setDate(1);
+  const end = new Date(start);
+  if (period.value === "month") end.setMonth(end.getMonth() + 1);
+  else end.setDate(end.getDate() + 1);
+  try {
+    const data = await lifeRequest({
+      action: "list", query: query.value, kind: kind.value === "all" ? undefined : kind.value,
+      offset: offset.value, limit: size,
+      ...(period.value === "all" ? {} : { start: start.getTime(), end: end.getTime() }),
+    });
+    if (current !== sequence) return;
+    if (offset.value && offset.value >= data.total) offset.value = 0;
+    else result.value = data;
+  } catch (e) { if (current === sequence) error(e); }
+}
+watch([kind, period, query], () => {
+  if (offset.value) offset.value = 0;
+  else void reload();
+}, { immediate: true });
+watch(offset, reload);
+window.addEventListener("focus", reload);
+onBeforeUnmount(() => window.removeEventListener("focus", reload));
+
+function create() {
+  editor.value = { kind: kind.value === "all" ? "expense" : kind.value, title: "", at: Date.now() };
+}
+function cancel() { editor.value = undefined; }
+async function discard(done: () => void) {
+  if (busy.value) return;
+  if ((!editor.value && !text.value) || await confirm("放弃未保存的内容？", "放弃")) done();
+}
+async function change(command: LifeCommand) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    const key = JSON.stringify(command);
+    if (previous?.key !== key) previous = { key, id: crypto.randomUUID() };
+    const result = await lifeRequest({ ...command, requestId: previous.id });
+    previous = undefined;
+    if (command.action === "capture") text.value = "";
+    cancel();
+    if (result.conflicts.length) toast.warning("日程已保存，时间冲突：" + result.conflicts.join("、"));
+    else toast.success(command.action === "capture" ? "已记录 " + result.items.length + " 条" : "已更新");
+    if (result.items.some(canComplete) && await requestSystemNotificationPermission() !== "granted") {
+      toast.warning("系统通知未开启，请在生活页面查看提醒");
+    }
+    await reload();
+  } catch (e) { error(e); }
+  finally { busy.value = false; }
+}
+function quick() {
+  if (text.value.trim()) void change({ action: "capture", text: text.value, kind: kind.value === "all" ? undefined : kind.value });
+}
+function save(entry: LifeEntry) { void change({ action: "save", items: [entry] }); }
+async function remove(item: LifeEntry) {
+  if (await confirm("删除「" + item.title + "」？", "删除")) await change({ action: "delete", items: [item] });
+}
+async function undo() {
+  const id = result.value?.undoId;
+  if (id && await confirm("撤销生活中最近一次更改，包括该批次的所有记录？", "撤销")) await change({ action: "undo", text: id });
+}
+async function download(format: string) {
+  try {
+    const { file } = await lifeRequest({ action: "export", format });
+    if (!file) throw new Error("未能读取导出文件");
+    const link = document.createElement("a");
+    const bytes = Uint8Array.from(atob(file), c => c.charCodeAt(0));
+    link.href = URL.createObjectURL(new Blob([bytes]));
+    link.download = (format === "ics" ? "日历." : "账本.") + format;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (e) { error(e); }
+}
+async function loadBills() {
+  const file = fileInput.value?.files?.[0];
+  if (!file || !fileInput.value) return;
+  fileInput.value.value = "";
+  try {
+    if (file.size > 3 * 1024 * 1024) throw new Error("导入文件最多 3 MB");
+    const reader = new FileReader();
+    const text = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result).split(",")[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    const format = file.name.split(".").pop()?.toLowerCase();
+    const preview = await lifeRequest({ action: "importPreview", format, text });
+    const message = "导入 " + preview.total + " 条账单，其中疑似重复 " + preview.conflicts.length + " 条。";
+    if (await confirm(message, "全部导入")) await change({ action: "save", items: preview.items });
+  } catch (e) { error(e); }
+}
+</script>
+
+<style scoped lang="scss">
+.lifePage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiSpace16);
+  max-height: 70dvh;
+  overflow: auto;
+  color: var(--uiTextPrimary);
+  font-size: var(--uiFontBodySm);
+
+  .toolbar, .totals, .pager, footer {
+    display: flex;
+    align-items: center;
+    gap: var(--uiSpace8);
+    flex-wrap: wrap;
+  }
+
+  .toolbar {
+    > .textInput { flex: 1; min-width: 150px; }
+    > .selectBox { width: 130px; }
+  }
+
+  .totals {
+    padding: var(--uiSpace12) var(--uiSpace16);
+    background: var(--uiFillDefault);
+    border-radius: var(--uiRadiusControl);
+    gap: var(--uiSpace16);
+    color: var(--uiTextSecondary);
+    b { color: var(--uiTextPrimary); font-variant-numeric: tabular-nums; }
+    span:last-child { margin-inline-start: auto; }
+  }
+
+  .records {
+    overflow: auto;
+    min-height: 120px;
+
+    .record {
+      display: flex;
+      align-items: center;
+      gap: var(--uiSpace8);
+      padding: var(--uiSpace8);
+      border-radius: var(--uiRadiusControl);
+      &:hover { background: var(--uiFillDefault); }
+      &.completed .label { text-decoration: line-through; color: var(--uiTextSecondary); }
+
+      .details {
+        display: grid;
+        flex: 1;
+        min-width: 0;
+        gap: var(--uiSpace4);
+        background: transparent;
+        color: inherit;
+        text-align: start;
+        border: 0;
+        cursor: pointer;
+        font: inherit;
+
+        span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .label { font-size: var(--uiFontBody); }
+        .meta { color: var(--uiTextSecondary); }
+      }
+    }
+  }
+
+  .pager { justify-content: center; }
+  footer { justify-content: end; }
+}
+</style>

@@ -1,0 +1,226 @@
+use super::{Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, query, validate};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chrono::{DateTime, Utc};
+use coda_docs::excel::{csv, openWorkbookBytes, xlsxReader, xlsxWriter};
+use serde_json::{Value, json};
+
+const headers: [&str; 10] = [
+    "类型",
+    "项目",
+    "金额",
+    "时间",
+    "分类",
+    "账户",
+    "转入账户",
+    "备注",
+    "周期",
+    "标签",
+];
+const types: [&str; 5] = ["支出", "收入", "退款", "转账", "预算"];
+
+fn invalid() -> TurnError {
+    TurnError::bad("请使用生活账本导出的列格式，核对项目、时间和正数金额")
+}
+
+fn columns(item: &LifeEntry) -> Result<Vec<String>> {
+    let index = Access::Ledger
+        .kinds()
+        .iter()
+        .position(|&k| k == item.kind)
+        .ok_or_else(invalid)?;
+    let cents = item.cents.ok_or_else(invalid)?;
+    let at = DateTime::from_timestamp_millis(item.at)
+        .ok_or_else(invalid)?
+        .to_rfc3339();
+    let columns = vec![
+        types[index].into(),
+        item.title.clone(),
+        format!("{}.{:02}", cents / 100, cents % 100),
+        at,
+        item.category.clone().unwrap_or_default(),
+        item.account.clone().unwrap_or_default(),
+        item.destination.clone().unwrap_or_default(),
+        item.body.clone().unwrap_or_default(),
+        item.cycle.clone().unwrap_or_default(),
+        serde_json::to_string(&item.tags).map_err(|_| invalid())?,
+    ];
+    Ok(columns
+        .iter()
+        .map(|s| csv::sanitizeCsvFormulaInjection(s, false))
+        .collect())
+}
+
+fn entry(row: &[String]) -> Result<LifeEntry> {
+    let get = |n: usize| row.get(n).map(String::as_str).unwrap_or("");
+    let index = types
+        .iter()
+        .position(|&name| name == get(0))
+        .ok_or_else(invalid)?;
+    let (major, minor) = get(2).split_once('.').unwrap_or((get(2), ""));
+    if major.is_empty()
+        || minor.len() > 2
+        || !major
+            .bytes()
+            .chain(minor.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return Err(invalid());
+    }
+    let cents = format!("{major}{minor:0<2}")
+        .parse::<i64>()
+        .map_err(|_| invalid())?;
+    let at = DateTime::parse_from_rfc3339(get(3))
+        .map_err(|_| invalid())?
+        .timestamp_millis();
+    let field = |n| (!get(n).is_empty()).then(|| get(n));
+    let mut item: LifeEntry = serde_json::from_value(json!({
+        "kind":Access::Ledger.kinds()[index], "title":get(1), "cents":cents, "at":at,
+        "category":field(4), "account":field(5), "destination":field(6), "body":field(7), "cycle":field(8),
+    })).map_err(|_| invalid())?;
+    if let Some(tags) = field(9) {
+        item.tags = serde_json::from_str(tags).map_err(|_| invalid())?;
+    }
+    validate(&mut item)?;
+    Ok(item)
+}
+
+fn decode(format: &str, input: &str) -> Result<Vec<LifeEntry>> {
+    if input.len() > 4 * 1024 * 1024 {
+        return Err(TurnError::bad("导入文件最多 3 MB"));
+    }
+    let bytes = STANDARD.decode(input).map_err(|_| invalid())?;
+    let csvText = match format {
+        "csv" => {
+            csv::decodeCsvTextWithEncoding(&bytes)
+                .map_err(|_| invalid())?
+                .0
+        }
+        "xlsx" => {
+            let mut model = openWorkbookBytes(&bytes, "ledger.xlsx").map_err(|_| invalid())?;
+            if model.sheets.len() != 1 {
+                return Err(invalid());
+            }
+            xlsxReader::ensureSheetLoaded(&mut model, 0).map_err(|_| invalid())?;
+            let mut outside = false;
+            model.sheets[0].iterAllNonEmpty(|row, col, _| {
+                outside |= row > 1000 || col >= headers.len() as u32;
+            });
+            if outside {
+                return Err(invalid());
+            }
+            csv::serializeSheetToCsvWithOptions(&model, 0, ',', false, true)
+        }
+        _ => return Err(invalid()),
+    };
+    let rows = csv::parseCsvRows(csvText.trim_start_matches('\u{feff}'), ',');
+    if rows.first().is_none_or(|row| row.as_slice() != headers) || !(2..=1001).contains(&rows.len())
+    {
+        return Err(invalid());
+    }
+    rows[1..].iter().map(|row| entry(row)).collect()
+}
+
+fn ical(book: &Book) -> Result<Vec<u8>> {
+    let mut output =
+        String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Coda Bot//Life//ZH\r\n");
+    let stamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let date = |at| {
+        DateTime::from_timestamp_millis(at)
+            .map(|d| d.format("%Y%m%dT%H%M%SZ").to_string())
+            .ok_or_else(invalid)
+    };
+    for (id, item) in &book.entries {
+        if item.kind != "event" || item.done == Some(true) {
+            continue;
+        }
+        let title = item
+            .title
+            .replace('\\', "\\\\")
+            .replace(',', "\\,")
+            .replace(';', "\\;")
+            .replace('\r', "")
+            .replace('\n', "\\n");
+        let start = date(item.at)?;
+        let end = date(item.until.ok_or_else(invalid)?)?;
+        output.push_str(&format!("BEGIN:VEVENT\r\nUID:{id}@coda\r\nDTSTAMP:{stamp}\r\nDTSTART:{start}\r\nDTEND:{end}\r\nSUMMARY:{title}\r\n"));
+        if let Some(cycle) = &item.cycle {
+            output.push_str(&format!("RRULE:FREQ={}\r\n", cycle.to_ascii_uppercase()));
+        }
+        if let Some(minutes) = item.alert {
+            output.push_str(&format!("BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:{title}\r\nTRIGGER:-PT{minutes}M\r\nEND:VALARM\r\n"));
+        }
+        output.push_str("END:VEVENT\r\n");
+    }
+    output.push_str("END:VCALENDAR\r\n");
+    Ok(output.into_bytes())
+}
+
+fn encode(book: &Book, format: &str) -> Result<Vec<u8>> {
+    if format == "ics" {
+        return ical(book);
+    }
+    let mut items: Vec<_> = book
+        .entries
+        .values()
+        .filter(|i| Access::Ledger.allows(&i.kind))
+        .collect();
+    items.sort_by_key(|i| i.at);
+    let rows = items.into_iter().map(columns).collect::<Result<Vec<_>>>()?;
+    match format {
+        "csv" => {
+            let mut text = format!("\u{feff}{}\r\n", headers.join(","));
+            for row in rows {
+                let cells: Vec<_> = row
+                    .iter()
+                    .map(|s| format!("\"{}\"", s.replace('"', "\"\"")))
+                    .collect();
+                text.push_str(&cells.join(","));
+                text.push_str("\r\n");
+            }
+            Ok(text.into_bytes())
+        }
+        "xlsx" => {
+            if rows.iter().flatten().any(|cell| {
+                cell.encode_utf16().count() > 32767 || cell.trim_start().starts_with('=')
+            }) {
+                return Err(TurnError::bad("请用 CSV 导出长文本或公式样式的备注"));
+            }
+            let sheet = xlsxWriter::CreateSheetSpec {
+                name: "账本".into(),
+                headers: headers.iter().map(|s| s.to_string()).collect(),
+                rows: rows
+                    .into_iter()
+                    .map(|r| r.into_iter().map(Value::String).collect())
+                    .collect(),
+                freezeHeader: true,
+                columnFormats: Vec::new(),
+            };
+            xlsxWriter::buildStructuredXlsx(&xlsxWriter::CreateWorkbookSpec {
+                sheets: vec![sheet],
+            })
+            .map_err(|_| invalid())
+        }
+        _ => Err(invalid()),
+    }
+}
+
+pub(super) fn transfer(book: &Book, command: &LifeCommand) -> Result<LifeResult> {
+    let format = command.format.as_deref().unwrap_or_default();
+    let mut result = query::result(book, Access::Page, Vec::new());
+    if command.action == "export" {
+        result.file = Some(STANDARD.encode(encode(book, format)?));
+    } else {
+        result.items = decode(format, command.text.as_deref().unwrap_or_default())?;
+        result.total = result.items.len() as i64;
+        let mut seen = std::collections::HashSet::new();
+        for old in book.entries.values() {
+            seen.insert((old.at, &old.title, old.cents, &old.kind));
+        }
+        for item in &result.items {
+            if !seen.insert((item.at, &item.title, item.cents, &item.kind)) {
+                result.conflicts.push(item.title.clone());
+            }
+        }
+    }
+    Ok(result)
+}

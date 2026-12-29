@@ -435,7 +435,7 @@ function compactBody(text?: string): string | undefined {
   return cleaned.length > 100 ? `${cleaned.slice(0, 99)}…` : cleaned;
 }
 
-function dispatchSystemNotification(title: string, body: string | undefined, silent: boolean) {
+export function dispatchSystemNotification(title: string, body: string | undefined, silent: boolean) {
   if (!systemNotificationSupported()) return;
   if (nativeNotifications) {
     // 外壳按需申请授权；点按通知由外壳把窗口带到前台。

@@ -1,7 +1,18 @@
 import UIKit
+import UserNotifications
 
 @main
-final class CodaApp: UIResponder, UIApplicationDelegate {
+final class CodaApp: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let config = UISceneConfiguration(name: "Coda", sessionRole: session.role)
@@ -26,6 +37,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func active(_ value: Bool) {
+        if value && window?.rootViewController is RootTabs { LifeNotifications.refresh() }
         revision += 1
         codaIosLifecycle(revision, value)
     }
@@ -48,6 +60,7 @@ private final class StartupPage: UIViewController {
                 try await Native.start()
                 guard let window = view.window else { return }
                 window.rootViewController = RootTabs()
+                LifeNotifications.refresh()
             } catch {
                 var failed = UIContentUnavailableConfiguration.empty()
                 failed.text = "无法打开 Coda"

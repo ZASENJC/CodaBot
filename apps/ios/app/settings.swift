@@ -146,7 +146,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
     }
 
     private func showLogoutOptions(api: API) {
-        let alert = UIAlertController(title: "退出登录", message: "选择退出方式", preferredStyle: .alert)
+        let alert = UIAlertController(title: "退出登录", message: "仅退出会保留本机记录。切换并清理会删除本机对话、附件、生活记录和已安排的生活通知。", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "仅退出登录", style: .destructive) { [weak self] _ in
             self?.performLogout(api: api, clearHistory: false)
         })
