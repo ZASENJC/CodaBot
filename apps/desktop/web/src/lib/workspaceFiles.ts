@@ -1,6 +1,6 @@
 import axios from "axios";
 import { mentionAssetType } from "@coda/contracts/agent/mentionSources";
-import { isMobile, isRemoteConnection } from "./platform";
+import { isRemoteConnection } from "./platform";
 import { isWeb } from "./host";
 import { toValue, type MaybeRefOrGetter } from "vue";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -195,14 +195,12 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
   async function reveal(path: string) {
     if (isWeb) throw new Error("浏览器无法在文件管理器中定位文件，请在本地文件夹中查看。");
     if (isRemoteConnection) throw new Error("远程项目文件无法在本机文件管理器中定位，请下载或导出后查看。");
-    if (isMobile) throw new Error("移动端暂不支持在文件管理器中定位项目文件，请使用下载或导出保存文件。");
     await client.post("/reveal", { directory: getDirectory(), path });
   }
 
   async function openFile(path: string) {
     if (isWeb) throw new Error("浏览器无法直接调用系统应用打开文件，请在本地文件夹中查看。");
     if (isRemoteConnection) throw new Error("远程项目文件无法在本机直接打开，请下载或导出后查看。");
-    if (isMobile) throw new Error("移动端暂不支持直接用外部应用打开项目文件。");
     await client.post("/open", { directory: getDirectory(), path });
   }
 
@@ -233,7 +231,7 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
   }
 
   async function exportLibraryItems(paths: string[], target: string) {
-    if (isWeb || isRemoteConnection || isMobile) throw new Error("只能在本机桌面端导出到文件夹，请改用下载保存。");
+    if (isWeb || isRemoteConnection) throw new Error("只能在本机桌面端导出到文件夹，请改用下载保存。");
     const { data } = await client.post<{ data: { folder: string; exported: { path: string; file: string }[]; failed: { path: string; message: string }[] } }>("/library/export", { directory: getDirectory(), paths, target });
     return data.data;
   }

@@ -6,9 +6,9 @@ pub mod harnessDevice;
 #[cfg(target_os = "ios")]
 use apple_native_keyring_store::protected::{AccessPolicy, Cred};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(target_os = "ios"))]
 use keyring::Entry;
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(target_os = "ios")]
 use keyring_core::Entry;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use ring::{
@@ -31,7 +31,7 @@ const linuxB64SecretPrefix: &str = "CODA_B64_V1:";
     feature = "harnessSsh",
     all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     )
 ))]
 const maxChunkParts: u8 = 8;
@@ -42,7 +42,7 @@ const maxChunkParts: u8 = 8;
     feature = "harnessSsh",
     all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     )
 ))]
 const chunkPayloadLimit: usize = 2048;
@@ -53,7 +53,7 @@ const chunkPayloadLimit: usize = 2048;
     feature = "harnessSsh",
     all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     )
 ))]
 const chunkedSecretLimit: usize = 16384; // 8 * 2048 B
@@ -64,7 +64,7 @@ const chunkedSecretLimit: usize = 16384; // 8 * 2048 B
     feature = "harnessSsh",
     all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     )
 ))]
 const chunkedManifestMagic: &[u8; 16] = b"\x00CODA_CHUNKED_V1";
@@ -72,17 +72,17 @@ const chunkedManifestMagic: &[u8; 16] = b"\x00CODA_CHUNKED_V1";
 const harnessSshBinding: &str = "harnessSsh";
 #[cfg(all(
     feature = "remoteDesktop",
-    not(any(target_os = "android", target_os = "ios"))
+    not(target_os = "ios")
 ))]
 const remoteDesktopDtlsBinding: &str = "remoteDesktopDtls";
 #[cfg(all(
     feature = "remoteDesktop",
-    not(any(target_os = "android", target_os = "ios"))
+    not(target_os = "ios")
 ))]
 const remoteDesktopTurnBinding: &str = "remoteDesktopTurn";
 #[cfg(all(
     feature = "remoteDesktop",
-    not(any(target_os = "android", target_os = "ios"))
+    not(target_os = "ios")
 ))]
 const remoteDesktopPinBinding: &str = "remoteDesktopPin";
 const bodyLimit: usize = 2 * 1024 * 1024;
@@ -177,7 +177,7 @@ fn describeKeyringError(err: &keyring::Error, inspectInit: bool) -> String {
     }
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(target_os = "ios"))]
 impl From<keyring::Error> for VaultError {
     fn from(e: keyring::Error) -> Self {
         match e {
@@ -195,7 +195,7 @@ impl From<keyring::Error> for VaultError {
     }
 }
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(target_os = "ios")]
 impl From<keyring_core::Error> for VaultError {
     fn from(e: keyring_core::Error) -> Self {
         match e {
@@ -303,7 +303,7 @@ fn scopeId(parts: &[&str]) -> Result<[u8; 32], VaultError> {
     feature = "harnessSsh",
     all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     )
 ))]
 fn chunkedManifestPartCount(data: &[u8]) -> Option<u8> {
@@ -516,7 +516,7 @@ impl Vault {
     /// 远程桌面宿主机持久 DTLS 证书私钥专用作用域。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn remoteDesktopDtls(profile: &str) -> Result<Self, VaultError> {
         Ok(Self {
@@ -526,7 +526,7 @@ impl Vault {
     /// 将宿主机 DTLS 证书私钥（PKCS#8 DER 的 Base64）写入系统钥匙串，返回不透明句柄。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn bindRemoteDesktopDtlsKey(
         &self,
@@ -537,7 +537,7 @@ impl Vault {
     /// 仅在 Rust 进程内短暂解封宿主机 DTLS 证书私钥，严禁写入日志、磁盘或回传前端。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn loadRemoteDesktopDtlsKey(
         &self,
@@ -552,7 +552,7 @@ impl Vault {
     /// 删除宿主机 DTLS 证书私钥句柄及其分片。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn removeRemoteDesktopDtlsKey(&self, handle: &CredentialHandle) -> Result<(), VaultError> {
         self.removeChunked(handle)
@@ -560,7 +560,7 @@ impl Vault {
     /// 远程桌面自建 TURN 共享密钥专用作用域。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn remoteDesktopTurn(profile: &str) -> Result<Self, VaultError> {
         Ok(Self {
@@ -570,7 +570,7 @@ impl Vault {
     /// 写入自建 TURN 服务器共享密钥句柄，密钥本体留存在系统钥匙串内。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn bindRemoteDesktopTurnSecret(&self, secret: &str) -> Result<CredentialHandle, VaultError> {
         self.bindRecord(remoteDesktopTurnBinding, secret)
@@ -578,7 +578,7 @@ impl Vault {
     /// 仅在 Rust 进程内短暂解封自建 TURN 共享密钥用于签发短期凭据，严禁写入日志、磁盘或回传前端。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn loadRemoteDesktopTurnSecret(
         &self,
@@ -593,7 +593,7 @@ impl Vault {
     /// 删除自建 TURN 共享密钥句柄。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn removeRemoteDesktopTurnSecret(&self, handle: &CredentialHandle) -> Result<(), VaultError> {
         self.remove(handle)
@@ -601,7 +601,7 @@ impl Vault {
     /// 远程桌面无人值守 PIN 校验器专用作用域。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn remoteDesktopPin(profile: &str) -> Result<Self, VaultError> {
         Ok(Self {
@@ -611,7 +611,7 @@ impl Vault {
     /// 写入无人值守 PIN 校验器句柄（仅含随机盐与 PBKDF2 派生键）。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn bindRemoteDesktopPinVerifier(
         &self,
@@ -622,7 +622,7 @@ impl Vault {
     /// 仅在 Rust 进程内解封无人值守 PIN 校验器用于校验挑战应答。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn loadRemoteDesktopPinVerifier(
         &self,
@@ -637,7 +637,7 @@ impl Vault {
     /// 删除无人值守 PIN 校验器句柄。
     #[cfg(all(
         feature = "remoteDesktop",
-        not(any(target_os = "android", target_os = "ios"))
+        not(target_os = "ios")
     ))]
     pub fn removeRemoteDesktopPinVerifier(&self, handle: &CredentialHandle) -> Result<(), VaultError> {
         self.remove(handle)
@@ -920,7 +920,7 @@ impl Vault {
         feature = "harnessSsh",
         all(
             feature = "remoteDesktop",
-            not(any(target_os = "android", target_os = "ios"))
+            not(target_os = "ios")
         )
     ))]
     fn entryPart(&self, handle: &CredentialHandle, index: u8) -> Result<Entry, VaultError> {
@@ -938,7 +938,7 @@ impl Vault {
         feature = "harnessSsh",
         all(
             feature = "remoteDesktop",
-            not(any(target_os = "android", target_os = "ios"))
+            not(target_os = "ios")
         )
     ))]
     pub(crate) fn bindRecordChunked(
@@ -1009,7 +1009,7 @@ impl Vault {
         feature = "harnessSsh",
         all(
             feature = "remoteDesktop",
-            not(any(target_os = "android", target_os = "ios"))
+            not(target_os = "ios")
         )
     ))]
     pub(crate) fn loadChunked(
@@ -1077,7 +1077,7 @@ impl Vault {
         feature = "harnessSsh",
         all(
             feature = "remoteDesktop",
-            not(any(target_os = "android", target_os = "ios"))
+            not(target_os = "ios")
         )
     ))]
     pub(crate) fn removeChunked(&self, handle: &CredentialHandle) -> Result<(), VaultError> {
@@ -1547,7 +1547,7 @@ pub struct FetchResult {
 /// 远程桌面宿主机自签持久 ECDSA P-256 DTLS 证书与 PKCS#8 私钥。
 #[cfg(all(
     feature = "remoteDesktop",
-    not(any(target_os = "android", target_os = "ios"))
+    not(target_os = "ios")
 ))]
 pub struct GeneratedDtlsCert {
     pub certDer: Vec<u8>,
@@ -1560,7 +1560,7 @@ pub struct GeneratedDtlsCert {
 /// 私钥以标准 PKCS#8 DER 包裹在 `Zeroizing` 中返回，不记录日志、不拼入错误信息。
 #[cfg(all(
     feature = "remoteDesktop",
-    not(any(target_os = "android", target_os = "ios"))
+    not(target_os = "ios")
 ))]
 pub fn generateRemoteDesktopDtlsCert() -> Result<GeneratedDtlsCert, VaultError> {
     let keyPair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
@@ -1621,7 +1621,7 @@ pub use pluginStream::{
         feature = "harnessSsh",
         all(
             feature = "remoteDesktop",
-            not(any(target_os = "android", target_os = "ios"))
+            not(target_os = "ios")
         )
     )
 ))]

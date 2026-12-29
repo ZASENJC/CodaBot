@@ -1,14 +1,9 @@
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { toast } from "@/components/ui/toast";
-import type { BrowserAsrState } from "@coda/asr";
-import { haptic } from "@/lib/haptics";
-import { createSpeech, isSpeechSupported, type SpeechSession } from "@/lib/speechInput";
+import { createBrowserAsr, isBrowserAsrSupported, type BrowserAsrState } from "@coda/asr";
 import type xSender from "x-sender";
 
-// 松开后怎么处理识别文字：send 直接发送，text 填回输入框，cancel 放弃。
-export type VoiceIntent = "send" | "text" | "cancel";
-// 手机语音胶囊左右两侧目标区的触发距离（docs/mobileCodaDesign.md §3.3）。
-const intentDistance = 72;
+type BrowserAsr = ReturnType<typeof createBrowserAsr>;
 
 export default function useVoiceInput(options: {
   getSender: () => xSender | undefined;
@@ -16,22 +11,15 @@ export default function useVoiceInput(options: {
   disabled: () => boolean;
   locked: () => boolean;
   onStart: () => void;
-  /** 手机语音胶囊：松开默认直接发送，按住时左右拖动改为取消或转文字。 */
-  capsule?: boolean;
-  /** 语音发送：识别文字已填进输入框，由调用方发送。 */
-  onSend?: () => void;
 }) {
-  const voiceSupported = isSpeechSupported();
+  const voiceSupported = isBrowserAsrSupported();
   const voiceState = ref<BrowserAsrState>("idle");
   const voiceText = ref("");
   const voiceLevel = ref(0);
-  const voiceIntent = ref<VoiceIntent>(options.capsule ? "send" : "text");
   const voiceActive = computed(() => voiceState.value !== "idle");
   const voiceButtonLabel = computed(() => !voiceSupported ? "当前浏览器不支持原生语音识别" : voiceActive.value ? "取消语音输入" : "长按输入框语音输入，也可点击开始");
-  let voiceAsr: SpeechSession | undefined;
+  let voiceAsr: BrowserAsr | undefined;
   let voicePress: { pointerId: number; x: number; y: number; timer: number } | undefined;
-  // 语音模式里跟随手指的那次按压：记下起点，左右拖动切换松开后的处理方式。
-  let voiceDrag: { pointerId: number; x: number } | undefined;
   let voiceFinalText = "";
   let meterRun = 0;
   let meterFrame = 0;
@@ -50,7 +38,7 @@ export default function useVoiceInput(options: {
     if (context && context.state !== "closed") void context.close().catch(error => console.warn("关闭麦克风音量采集失败", error));
   }
 
-  async function startVoiceMeter(asr: SpeechSession) {
+  async function startVoiceMeter(asr: BrowserAsr) {
     stopVoiceMeter();
     const run = meterRun;
     try {
@@ -111,23 +99,12 @@ export default function useVoiceInput(options: {
     const x = event.clientX;
     voicePress = {
       pointerId, x, y: event.clientY,
-      timer: window.setTimeout(() => {
-        if (options.capsule) voiceDrag = { pointerId, x };
-        startVoiceInput();
-      }, 450),
+      timer: window.setTimeout(startVoiceInput, 450),
     };
   }
 
   function moveVoicePress(event: PointerEvent) {
     if (voicePress?.pointerId === event.pointerId && !voiceActive.value && Math.hypot(event.clientX - voicePress.x, event.clientY - voicePress.y) > 8) clearVoicePress();
-    if (!voiceDrag || voiceDrag.pointerId !== event.pointerId || !voiceActive.value || voiceState.value === "stopping") return;
-    // 按住说话时手指的移动不交给页面（不滚动、不选字），只用来切换松开后的处理方式。
-    if (event.cancelable) event.preventDefault();
-    const offset = event.clientX - voiceDrag.x;
-    const next: VoiceIntent = offset <= -intentDistance ? "cancel" : offset >= intentDistance ? "text" : "send";
-    if (next === voiceIntent.value) return;
-    voiceIntent.value = next;
-    haptic("tap");
   }
 
   function stopVoiceInput() {
@@ -141,17 +118,8 @@ export default function useVoiceInput(options: {
     }
   }
 
-  // 触屏上按住说话时拦下 touchmove，浏览器就不会把这次按压当作滚动而发出 pointercancel（那会直接取消语音）。
-  function blockVoiceTouch(event: TouchEvent) {
-    if (voiceDrag && voiceActive.value && event.cancelable) event.preventDefault();
-  }
-
   function releaseVoicePress(event: PointerEvent) {
-    const owned = voicePress?.pointerId === event.pointerId || voiceDrag?.pointerId === event.pointerId;
-    voiceDrag = undefined;
-    if (!owned) return;
-    if (voiceIntent.value === "cancel" && voiceActive.value) cancelVoiceInput();
-    else stopVoiceInput();
+    if (voicePress?.pointerId === event.pointerId) stopVoiceInput();
   }
 
   function cancelVoiceInput(event?: Event) {
@@ -160,13 +128,11 @@ export default function useVoiceInput(options: {
     if (event instanceof KeyboardEvent && voiceActive.value) event.preventDefault();
     clearVoicePress();
     stopVoiceMeter();
-    voiceDrag = undefined;
     const asr = voiceAsr;
     voiceAsr = undefined;
     voiceState.value = "idle";
     voiceText.value = "";
     voiceFinalText = "";
-    voiceIntent.value = options.capsule ? "send" : "text";
     try {
       asr?.destroy();
     } catch (error) {
@@ -194,13 +160,9 @@ export default function useVoiceInput(options: {
           position = { node: selection.focusNode, instance: tag, offset: range.toString().length };
         }
       }
-      const asr = createSpeech({
+      const asr = createBrowserAsr({
         lang: "zh-CN",
         continuous: true,
-        onLevel(level) {
-          if (voiceAsr !== asr) return;
-          voiceLevel.value = Math.max(level, voiceLevel.value * 0.75);
-        },
         onStateChange(state) {
           if (voiceAsr !== asr || state === "destroyed") return;
           if (state === "idle") void finishVoiceInput(asr, instance, position);
@@ -232,46 +194,28 @@ export default function useVoiceInput(options: {
       voiceAsr = asr;
       voiceText.value = "";
       voiceFinalText = "";
-      voiceIntent.value = options.capsule ? "send" : "text";
       options.onStart();
-      // 手机胶囊：收起软键盘，按住期间只听声音。
-      if (options.capsule && document.activeElement instanceof HTMLElement) document.activeElement.blur();
       asr.start();
-      haptic("long");
-      if (!asr.reportsLevel) void startVoiceMeter(asr);
+      void startVoiceMeter(asr);
     } catch (error) {
       cancelVoiceInput();
       toast.warning(error instanceof Error ? error.message : "无法启动语音识别");
     }
   }
 
-  async function finishVoiceInput(asr: SpeechSession, instance: xSender, position: ReturnType<xSender["getCurrentNode"]>) {
+  async function finishVoiceInput(asr: BrowserAsr, instance: xSender, position: ReturnType<xSender["getCurrentNode"]>) {
     const text = voiceFinalText;
-    const intent = voiceIntent.value;
     stopVoiceMeter();
     clearVoicePress();
-    voiceDrag = undefined;
     voiceState.value = "stopping";
     try {
       asr.destroy();
-      if (intent === "cancel" || options.getSender() !== instance || !options.active() || options.disabled()) return;
-      if (!text) {
-        if (options.capsule) toast.warning("没有听清，请按住输入框再说一次");
-        return;
-      }
+      if (options.getSender() !== instance || !options.active() || options.disabled()) return;
+      if (!text) return;
       instance.enable();
       if (instance.chatElement.richText.contains(position.instance.$el)) position.instance.focus(Math.min(position.offset, position.instance.$el.textContent?.length ?? 0));
       else instance.focus("last");
       await instance.setText(text);
-      // 语音发送：等编辑器把文字吐进草稿后交给调用方发送；转文字则留在输入框里等主人修改。
-      if (intent === "send" && options.onSend) {
-        await instance.nextTick();
-        // 先退出语音状态（语音中输入是锁住的），再交给调用方发送。
-        if (voiceAsr === asr) resetVoiceState();
-        options.onSend();
-        // 发送后收起为回填文字而弹出的软键盘，回到看回复的状态。
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "语音文字回填失败");
     } finally {
@@ -284,14 +228,12 @@ export default function useVoiceInput(options: {
     voiceText.value = "";
     voiceFinalText = "";
     voiceState.value = "idle";
-    voiceIntent.value = options.capsule ? "send" : "text";
   }
 
   watch([options.active, options.disabled], ([active, disabled]) => {
     if (!active || disabled) cancelVoiceInput();
   }, { flush: "sync" });
   window.addEventListener("pointermove", moveVoicePress, { capture: true, passive: false });
-  window.addEventListener("touchmove", blockVoiceTouch, { capture: true, passive: false });
   window.addEventListener("pointerup", releaseVoicePress, true);
   window.addEventListener("pointercancel", cancelVoiceInput, true);
   window.addEventListener("blur", cancelVoiceInput);
@@ -300,7 +242,6 @@ export default function useVoiceInput(options: {
   onScopeDispose(() => {
     cancelVoiceInput();
     window.removeEventListener("pointermove", moveVoicePress, { capture: true });
-    window.removeEventListener("touchmove", blockVoiceTouch, { capture: true });
     window.removeEventListener("pointerup", releaseVoicePress, true);
     window.removeEventListener("pointercancel", cancelVoiceInput, true);
     window.removeEventListener("blur", cancelVoiceInput);
@@ -308,5 +249,5 @@ export default function useVoiceInput(options: {
     document.removeEventListener("visibilitychange", cancelVoiceInput);
   });
 
-  return { voiceSupported, voiceState, voiceText, voiceActive, voiceButtonLabel, voiceLevel, voiceIntent, armVoiceInput, startVoiceInput, stopVoiceInput, clearVoicePress, cancelVoiceInput };
+  return { voiceSupported, voiceState, voiceText, voiceActive, voiceButtonLabel, voiceLevel, armVoiceInput, startVoiceInput, stopVoiceInput, clearVoicePress, cancelVoiceInput };
 }

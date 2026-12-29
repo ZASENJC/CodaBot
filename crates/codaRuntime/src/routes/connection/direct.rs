@@ -221,7 +221,7 @@ impl RemoteClient {
             "url": savedDirect.url,
             "name": savedDirect.name,
             "deviceId": savedDirect.deviceId,
-            "restart": self.restartValue(),
+            "restart": "reload",
         }))
     }
 
@@ -559,7 +559,7 @@ impl RemoteClient {
                     "url": pairOrigin,
                     "name": savedName,
                     "deviceId": remoteDeviceId,
-                    "restart": self.restartValue(),
+                    "restart": "reload",
                 }))
             }
             Ok(false) => {

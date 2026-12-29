@@ -9,7 +9,7 @@
 
 ### 宿主接线类型
 
-`HostAgentSession`、`HostHistory`、`HostToolDefinition` 和 `HostModelBinding` 是已退役 Bun 宿主接线留下的类型声明，不在运行路径上。桌面与 Android 均在 `crates/codaRuntime` 原生装配回合；开发者选项显示内核状态并可批量转换旧会话，不能无损转换的历史仅供读取。无 Rust 宿主的设备提示连接电脑使用。
+`HostAgentSession`、`HostHistory`、`HostToolDefinition` 和 `HostModelBinding` 是已退役 Bun 宿主接线留下的类型声明，不在运行路径上。桌面与 iOS 均在 `crates/codaRuntime` 原生装配回合；开发者选项显示内核状态并可批量转换旧会话，不能无损转换的历史仅供读取。无 Rust 宿主的设备提示连接电脑使用。
 
 ### C3 v2 的写入边界
 

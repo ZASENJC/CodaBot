@@ -139,7 +139,6 @@ import { IconChevronDown, IconChevronRight, IconCopy, IconFileDiff, IconTerminal
 import type { AgentToolCall } from "@coda/contracts/agent/types";
 import { toolMediaMarkdown } from "@coda/contracts/agent/toolCalls";
 import { botTools, harnessTools, hostTools, readToolTodoPlan, scienceTools, workspaceTools, type TodoPlanPayload } from "@coda/bot";
-import { isMobile } from "@/lib/platform";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import imageGenCard from "@/components/ui/imageGenCard.vue";
@@ -212,22 +211,9 @@ watch(() => [tool.name, tool.status, Boolean(tool.result), isAmapMapsTool.value,
   if (tool.question?.modelChoice) { renderer.value = modelChoiceCard; return; }
   // messageBot 名称未匹配或重名时显示目标 Coda 选择卡；主人选定发送后切回协作状态行或成员消息，取消则留在卡片展示状态文字。
   if (tool.question?.botChoice && (!tool.question.answered || tool.question.skipped)) { renderer.value = botChoiceCard; return; }
-  // 超长/难任务的 TODO 规划卡片（桌面与移动端均内嵌展示）。
+  // 超长/难任务的 TODO 规划卡片。
   if (scope.kind === "bot" && hasValidTodoPlan.value) { renderer.value = botTodoCard; return; }
   const hasPluginQuestion = Boolean(resultTool.value.question && !resultTool.value.question.botChoice);
-  if (isMobile) {
-    if (!hasPluginQuestion) { renderer.value = botToolLine; return; }
-    try {
-      const component = await loadBuiltinToolComponent("askUser");
-      if (active) {
-        renderer.value = component ?? botToolLine;
-        if (!component && tool.status === "running" && resultTool.value.question?.callId) rendererError.value = "该工具未提供可用的交互组件";
-      }
-    } catch (error) {
-      if (active) rendererError.value = error instanceof Error ? error.message : String(error);
-    }
-    return;
-  }
   if (name === harnessTools.open) { renderer.value = harnessTaskCard; return; }
   if (name === scienceTools.openInScience) { renderer.value = scienceTaskCard; return; }
   if (botLineTools.has(name) || (scope.kind === "bot" && hostLineTools.has(name))) { renderer.value = botToolLine; return; }

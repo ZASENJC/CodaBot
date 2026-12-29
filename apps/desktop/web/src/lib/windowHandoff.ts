@@ -13,7 +13,7 @@ import {
   type AppMode,
 } from "@/lib/appMode";
 import { appProduct, isStandaloneApp } from "@/lib/appProduct";
-import { isDesktop, isMobile, isModuleWindow, isRemoteConnection } from "@/lib/platform";
+import { isDesktop, isModuleWindow, isRemoteConnection } from "@/lib/platform";
 import { focusWindow, postWindowMessage, type ModuleWindowBounds, type WindowName } from "@/lib/windowBus";
 
 // 模块独立窗口之间的导航转交与跨模块交接（docs/moduleSplitDesign.md MS-D10）：
@@ -68,7 +68,7 @@ const windowModuleIds: readonly WindowModule[] = ["work", "harness", "science", 
 function loadSaved(): SavedWindows {
   const empty: SavedWindows = { version: 1, open: [], bounds: {} };
   // 只有本机桌面主窗口有独立窗口（与 moduleWindows.moduleWindowsSupported 一致）；远程连接页与本机页同源，不能读本机页的登记。
-  if (!isDesktop || isMobile || isRemoteConnection || isStandaloneApp) return empty;
+  if (!isDesktop || isRemoteConnection || isStandaloneApp) return empty;
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Partial<SavedWindows> | null;
     if (raw?.version !== 1) return empty;
@@ -90,7 +90,7 @@ export const windowModules = ref<WindowModule[]>([...saved.open]);
 export const windowBounds = ref<SavedWindows["bounds"]>({ ...saved.bounds });
 export const restoredWindowModules: readonly WindowModule[] = saved.open;
 
-if (isDesktop && !isMobile && !isRemoteConnection && !isStandaloneApp) {
+if (isDesktop && !isRemoteConnection && !isStandaloneApp) {
   watch([windowModules, windowBounds], ([open, bounds]) => {
     try {
       localStorage.setItem(storageKey, JSON.stringify({ version: 1, open, bounds } satisfies SavedWindows));

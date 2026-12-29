@@ -36,7 +36,7 @@ fn unixOpenFlags() -> i32 {
         // BSD/macOS：`O_NONBLOCK | O_NOFOLLOW`
         0x4 | 0x100
     }
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "linux")]
     {
         let nonblock: i32 = if cfg!(any(target_arch = "mips", target_arch = "mips64", target_arch = "mips32r6", target_arch = "mips64r6")) {
             0o200
@@ -59,8 +59,7 @@ fn unixOpenFlags() -> i32 {
         target_os = "dragonfly",
         target_os = "openbsd",
         target_os = "netbsd",
-        target_os = "linux",
-        target_os = "android"
+        target_os = "linux"
     )))]
     {
         0

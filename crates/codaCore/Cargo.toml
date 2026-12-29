@@ -55,13 +55,11 @@ url = "2"
 zeroize = { version = "1", optional = true }
 zstd = "0.13"
 
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(target_os = "ios"))'.dependencies]
 keyring = { version = "4.2", optional = true }
 
-[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
-keyring-core = { version = "1", optional = true }
-
 [target.'cfg(target_os = "ios")'.dependencies]
+keyring-core = { version = "1", optional = true }
 apple-native-keyring-store = { version = "1", features = ["protected"], optional = true }
 
 [target.'cfg(unix)'.dependencies]

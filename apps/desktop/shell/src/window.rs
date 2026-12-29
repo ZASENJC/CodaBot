@@ -116,7 +116,7 @@ pub struct Navigation {
 impl Default for Navigation {
     fn default() -> Self {
         Self {
-            policy: NavigationPolicy::new(false),
+            policy: NavigationPolicy::default(),
             remote: AtomicBool::new(false),
             protocolReady: AtomicBool::new(false),
             pendingProtocols: Mutex::new(Vec::new()),

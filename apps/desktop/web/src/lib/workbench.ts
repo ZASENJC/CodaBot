@@ -22,7 +22,7 @@ import { changeTheme, darkTheme, effectiveCloudSite, generalSettings, modelChoic
 import { prepareCloudProject } from "@/lib/cloudClient";
 import { hostCapabilities, isWeb } from "@/lib/host";
 import { appProduct } from "@/lib/appProduct";
-import { isCloudRelay, isDesktop, isMobile, isRemoteConnection, isWindowsWindow } from "@/lib/platform";
+import { isCloudRelay, isDesktop, isRemoteConnection, isWindowsWindow } from "@/lib/platform";
 import { requireLogin, sessionUser } from "@/lib/webSession";
 import { touchInput } from "@/lib/viewport";
 import { paneContext, paneNarrowScreen } from "@/lib/paneContext";
@@ -59,7 +59,7 @@ function createWorkbenchHost(): WorkbenchHost {
     workspace: useWorkspaceStore(),
     settings, saveSettings, settingsStorage, generalSettings, modelChoices, effectiveCloudSite, prepareCloudProject,
     ai: workbenchAi, darkTheme, changeTheme,
-    hostCapabilities, isWeb, isMobile, isDesktop, isWindowsWindow, isCloudRelay, isRemoteConnection,
+    hostCapabilities, isWeb, isDesktop, isWindowsWindow, isCloudRelay, isRemoteConnection,
     isStandaloneWorkApp: appProduct === "work",
     narrowScreen: paneNarrowScreen("work"), pane: paneContext("work"), touchInput, appMode, useMenuCommand, anonymousData,
     requireLogin, sessionUser,

@@ -76,7 +76,6 @@ import imageGenCard from "@/components/ui/imageGenCard.vue";
 import modelSelect from "@/components/modelSelect.vue";
 import { toast } from "@/components/ui/toast";
 import { paneContext } from "@/lib/paneContext";
-import { isMobile } from "@/lib/platform";
 import { keyboardOpen, touchInput } from "@/lib/viewport";
 import botAvatar from "./botAvatar.vue";
 import chatImage from "./chatImage.vue";
@@ -181,10 +180,10 @@ function onViewportResize() {
   if (atBottom) syncTimelineBottom();
 }
 function onInputFocus() {
-  if (isMobile || touchInput.value) { atBottom = true; syncTimelineBottom(); }
+  if (touchInput.value) { atBottom = true; syncTimelineBottom(); }
 }
 function onInputClick() {
-  if ((isMobile || touchInput.value) && !keyboardOpen.value) { atBottom = true; syncTimelineBottom(); }
+  if (touchInput.value && !keyboardOpen.value) { atBottom = true; syncTimelineBottom(); }
 }
 watch(keyboardOpen, open => {
   if (open && document.activeElement === input.value) { atBottom = true; syncTimelineBottom(); }

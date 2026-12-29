@@ -175,7 +175,7 @@ html {
       }
     }
 
-    .agentConversation .messageInput:not(.mobileChat):not(.voiceActive) {
+    .agentConversation .messageInput:not(.voiceActive) {
       background: var(--uiMaterialGlass);
       -webkit-backdrop-filter: blur(20px) saturate(180%);
       backdrop-filter: blur(20px) saturate(180%);
@@ -324,8 +324,8 @@ html {
         }
       }
 
-      .agentConversation .messageInput:not(.mobileChat):not(.voiceActive),
-      .agentConversation .messageInput:not(.mobileChat):not(.voiceActive):focus-within,
+      .agentConversation .messageInput:not(.voiceActive),
+      .agentConversation .messageInput:not(.voiceActive):focus-within,
       .harnessPage .harnessSurface:not(.voiceActive) > .harnessCardShell,
       .harnessPage .harnessSurface.harnessExpanded:not(.voiceActive) > .harnessCardShell {
         background: var(--uiFillDefault);
@@ -744,7 +744,7 @@ textarea {
 
 /* 14. 移动端对话框改为底部弹层（上沿圆角 lg 18，带拖拽条 4×36） */
 @media (max-width: 640px) {
-  .mobileStudioModelPopper, .modelChoicePopper { overflow: hidden; }
+  .modelChoicePopper { overflow: hidden; }
 
   .modalDialogOverlay[data-modal-overlay] {
     align-items: flex-end !important;

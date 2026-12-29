@@ -33,7 +33,7 @@
 | `N-D9` | 标准产品模块与零互导边界 | 前端独立包 `packages/news`（`@coda/news`，`newsHostVersion = 3`），原生后端 `crates/codaNews`（`coda-news`，`news` feature），边缘聚合 `apps/news`，共享契约 `@coda/contracts/news`。前端模块包不导入 `apps/*` 或其他模块包，一切跨模块联动经 `NewsHost` 与 `/api/news/*` 完成 | §2、§5 |
 | `N-D10` | N1 交付范围 | N1 聚焦 Coda Bot 桌面内置模块（源码随桌面开发/内置模式加载），不进入线上 Web（`--mode web`）、手机端与独立桌面 App | §6 |
 | `N-D11` | N2 完整模块生态 | 补齐 Ed25519 按需下载签名包链路（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页完整 `Missing / Installed / Enabled` 三态管理、`@coda/bot` 的 `"news"` 折叠工具组（对外 MCP 同构且标注 `untrusted`）及 `routine` 每日早晚报推送 | §6 |
-| `N-D12` | N3 后续演进 | N2 稳定后评估跨设备加密同步、Android 轻量早晚报卡片入口、扩展泛科技/播客源包及独立桌面 App 必要性 | §6 |
+| `N-D12` | N3 后续演进 | N2 稳定后评估跨设备加密同步、扩展泛科技/播客源包及独立桌面 App 必要性 | §6 |
 
 ---
 
@@ -186,4 +186,4 @@ flowchart TB
 | **N1c** | `@coda/news` 前端双形态（`/news` 三栏刊物台 + 全局抽屉 + 早晚报/快讯/双语阅读器/三口吻锐评/信源管理）与桌面宿主接线 | 已合入（`v0.2.1`），`--mode web` 不打包 `@coda/news` |
 | **N1d** | Harness 间隙联动（脉搏条、`askCoda`、`sendToHarness`、`remember`）、安全边界核验与文档同步 | 已合入（`v0.2.1`），本地 Worker 与桌面开发态 `/api/news/*` 端到端已联调；双平台 GUI 点测待做 |
 | **N2** | Ed25519 按需下载签名包（`packNews.ts`、`BundleKind::News`、`lib/newsInstalled.ts`）、设置页三态下载删除、`@coda/bot` `"news"` 折叠工具组与 `routine` 每日早晚报 | 模块可按需下载/关闭/删除，Coda Bot 与对外 MCP 可安全调用 `"news"` 工具 |
-| **N3** | 跨设备同步、Android 轻量阅读、更多频道扩展与独立 App 必要性评估 | 待 N2 稳定后单独立项评估 |
+| **N3** | 跨设备同步、更多频道扩展与独立 App 必要性评估 | 待 N2 稳定后单独立项评估 |

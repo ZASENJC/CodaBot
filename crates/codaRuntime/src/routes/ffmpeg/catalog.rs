@@ -225,7 +225,6 @@ pub(crate) fn currentPlatform() -> &'static str {
     match std::env::consts::OS {
         "macos" => "darwin",
         "windows" => "win32",
-        "linux" if std::env::var("CODA_PLATFORM").as_deref() == Ok("ohos") => "ohos",
         other => other,
     }
 }

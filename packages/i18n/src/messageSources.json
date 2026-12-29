@@ -462,9 +462,6 @@
   "允许其他设备连接": [
     "apps/desktop/web/src/components/settings/panels/deviceLink.vue"
   ],
-  "其他电脑、安卓设备可使用这里的项目与配置。连接时请保持 Coda Bot 运行。": [
-    "apps/desktop/web/src/components/settings/panels/deviceLink.vue"
-  ],
   "连接新设备": [
     "apps/desktop/web/src/components/settings/panels/deviceLink.vue"
   ],
@@ -2871,9 +2868,6 @@
     "apps/desktop/web/src/components/mobileConnect.vue"
   ],
   "设备互联说明": [
-    "apps/desktop/web/src/components/mobileConnect.vue"
-  ],
-  "请使用 Coda Bot 桌面端或 Android 客户端连接其他设备。": [
     "apps/desktop/web/src/components/mobileConnect.vue"
   ],
   "本机共享可在“设置 → 设备互联”中管理。": [
@@ -7880,12 +7874,6 @@
   ],
   "更新启动结果写入失败：": [
     "apps/desktop/shell/src/index.ts"
-  ],
-  "导出内容必须是文件数据": [
-    "apps/desktop/mobile/src/server.ts"
-  ],
-  "无法获取本地服务端口": [
-    "apps/desktop/mobile/src/server.ts"
   ],
   "coda-mcp --url <MCP URL> --token-env <环境变量名>\ncoda-mcp --runtime <运行信息文件>\n": [
     "packages/mcp/src/stdio.ts"

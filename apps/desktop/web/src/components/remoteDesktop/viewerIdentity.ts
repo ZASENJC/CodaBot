@@ -1,4 +1,4 @@
-import { isCloudRelay, isDesktop, isMobile } from "@/lib/platform";
+import { isCloudRelay, isDesktop } from "@/lib/platform";
 
 const identityDbName = "codaRemoteDesktop";
 const identityStoreName = "identity";
@@ -294,7 +294,6 @@ export function buildDefaultViewerName(): string {
             ? "Linux"
             : "设备";
   if (isDesktop) return `Coda Bot 桌面端（${osLabel}）`;
-  if (isMobile) return `Coda Bot 移动端（${osLabel}）`;
   if (isCloudRelay) return `浏览器接力（${osLabel}）`;
   return `Coda Bot 查看端（${osLabel}）`;
 }

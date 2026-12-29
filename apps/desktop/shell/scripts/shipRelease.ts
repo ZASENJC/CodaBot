@@ -8,7 +8,7 @@ import { readFileSync } from "@coda/file";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { fullReleaseTargets, gh, git, parseVersion, projectDir, targetNames, targets } from "./releaseShared";
+import { gh, git, parseVersion, projectDir, targetNames, targets } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -134,7 +134,7 @@ async function verify() {
   const release = JSON.parse(gh(["release", "view", tag, "--json", "isDraft,assets,url"], { repo })) as { isDraft: boolean; url: string; assets: { name: string }[] };
   const names = release.assets.map(asset => asset.name);
   const base = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
-  for (const target of fullReleaseTargets) {
+  for (const target of targetNames) {
     const missing = targets[target].installers(version).filter(name => !names.includes(name));
     const response = await fetch(`${base}/${targets[target].manifest}?t=${Date.now()}`, { signal: AbortSignal.timeout(30_000) });
     const online = response.ok ? (await response.json() as { version?: string }).version : `HTTP ${response.status}`;
@@ -144,7 +144,7 @@ async function verify() {
 }
 
 if (values.retry) {
-  if (values.retry !== "publish" && !targetNames.includes(values.retry as typeof targetNames[number])) throw new Error(`--retry 须为 publish 或平台名：${fullReleaseTargets.join("、")}`);
+  if (values.retry !== "publish" && !targetNames.includes(values.retry as typeof targetNames[number])) throw new Error(`--retry 须为 publish 或平台名：${targetNames.join("、")}`);
   const pulls = JSON.parse(gh(["pr", "list", "--base", "main", "--head", "dev", "--state", "all", "--limit", "1", "--json", pullFields], { repo })) as Pull[];
   if (!pulls[0]) throw new Error("没有找到 dev → main 的 PR。");
   gh(["pr", "comment", String(pulls[0].number), "--body", `/release-retry ${version} ${values.retry}`], { repo });

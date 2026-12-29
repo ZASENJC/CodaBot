@@ -14,7 +14,7 @@ import { getShortcutBindings } from "@coda/contracts/canvasShortcuts";
 import { appMode, hasAvailableModules, isModuleAvailable, primaryEntries } from "@/lib/appMode";
 import { dispatchMenuCommand } from "@/lib/menuCommand";
 import { isSplit } from "@/lib/moduleLayout";
-import { isDesktop, isLinuxWindow, isMobile, isWindowsWindow } from "@/lib/platform";
+import { isDesktop, isLinuxWindow, isWindowsWindow } from "@/lib/platform";
 import { settings } from "@/stores/settings";
 
 // 应用快捷键的唯一分发入口：目录与默认键位见 @coda/contracts/appShortcuts，主人改过的绑定存 settings.shortcuts（只存与默认不同的项）。
@@ -25,7 +25,7 @@ export const appShortcutBindings = computed<AppShortcuts>(() => resolveAppShortc
 
 /** 当前宿主支持的命令：浏览器里（云端接力等）Ctrl+N、Ctrl+数字、Ctrl+B 等多被浏览器占用，通用命令只保留一级入口互切，模块命令照常。 */
 export function isAppShortcutSupported(spec: Pick<AppShortcutSpec, "id" | "scope">) {
-  return !isMobile && (isDesktop || spec.scope !== "global" || spec.id === "toggleRecentModule");
+  return isDesktop || spec.scope !== "global" || spec.id === "toggleRecentModule";
 }
 
 /**

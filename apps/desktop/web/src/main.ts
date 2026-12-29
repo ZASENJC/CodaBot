@@ -5,7 +5,7 @@ import { clientApi } from "@coda/contracts/clientApi";
 import { refreshRelayCapabilities } from "@/lib/appMode";
 import "@/lib/viewport";
 import "@/lib/imeEnter";
-import { createApp, h, nextTick, reactive, ref, watch } from "vue";
+import { createApp, h, nextTick, ref, watch } from "vue";
 import { IconAlertTriangle } from "@tabler/icons-vue";
 import { createPinia } from "pinia";
 import { createPersistedState } from "pinia-plugin-persistedstate";
@@ -17,13 +17,11 @@ import router from "@/router";
 import { registerDesktopProtocol } from "@/lib/desktopProtocol";
 import { registerExternalLinks } from "@/lib/externalLinks";
 import { registerDownloads } from "@/lib/saveFile";
-import { isMobile, isDesktop, isRemoteConnection, isRemoteMobile, isCloudRelay, isLinux, isMacWindow, isMacSplashHolding, isWindowsWindow, hasInsetTitlebar, isModuleWindow } from "@/lib/platform";
+import { isDesktop, isRemoteConnection, isCloudRelay, isLinux, isMacWindow, isMacSplashHolding, isWindowsWindow, hasInsetTitlebar, isModuleWindow } from "@/lib/platform";
 import "@/lib/mobile";
-import "@/lib/haptics";
-import { getMissingBrowserFeatures } from "@/lib/browserCapabilities";
 import { registerAnonymousData } from "@/lib/anonymousData";
 import { armLaunchMosaic, cancelLaunchMosaic, waitInitialBotReady } from "@/components/bot/modeMotion";
-import { recentFeedbackLogs, registerFeedback } from "@/lib/feedback";
+import { registerFeedback } from "@/lib/feedback";
 import { loadSettings, refreshAiModels, settingsStorage } from "@/stores/settings";
 import { startDesktopUpdateAutoCheck } from "@/stores/desktopUpdate";
 import { registerLanguage } from "@/lib/i18n";
@@ -37,7 +35,6 @@ import { refreshScienceState } from "@/lib/scienceState";
 import { refreshWorkbenchState } from "@/lib/workbenchState";
 import { bootSession, saveFailureNotice, sessionUser, setIdentityMismatchHandler, setSignedOutHandler } from "@/lib/webSession";
 import windowControls from "@/components/windowControls.vue";
-import mobileStartupError from "@/components/mobile/mobileStartupError.vue";
 import actionButton from "@/components/ui/actionButton.vue";
 
 document.title = appProductName;
@@ -76,7 +73,6 @@ const requiresWebView2Update = isDesktop && /Windows/i.test(navigator.userAgent)
   && [Map.groupBy, URL.canParse, Promise.withResolvers].some(method => typeof method !== "function");
 const requiresLinuxWebKitUpdate = isLinux && isDesktop
   && [typeof AbortSignal === "function" ? AbortSignal.any : undefined, Promise.withResolvers, URL.canParse].some(method => typeof method !== "function");
-const requiresMobileWebViewUpdate = isMobile && getMissingBrowserFeatures().length > 0;
 let isMounted = false;
 
 // 僅屬於目前頂層文件。原生宿主讀取這個頁面的結果，不向頁面提供交易或安裝能力。模块独立窗口不参与（外壳只读主窗口）。
@@ -139,85 +135,16 @@ async function bootWeb() {
   await new Promise(() => {});
 }
 
-// 手机接力启动失败（多是电脑离线或网络切换）先自动重试，仍失败再切回本机模式；本机启动失败不重试，直接进错误页。
-const relayStartupRetries = 2;
-const relayRetryDelay = 1500;
-
 async function bootSettings() {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await bootWeb();
-      await loadSettings();
-      return;
-    } catch (error) {
-      if (!isRemoteMobile || attempt >= relayStartupRetries) throw error;
-      console.warn(`接力启动失败，第 ${attempt + 1} 次重试：`, error);
-      await new Promise(resolve => setTimeout(resolve, relayRetryDelay));
-    }
-  }
+  await bootWeb();
+  await loadSettings();
 }
 
-// 切回本机会写入「主动断开」，重启后不再自动同步回同一台失联电脑，避免反复失败；主人可在「连接电脑」里重新同步。
 async function disconnectRemote() {
   const response = await fetch(clientApi.connectionDisconnect.path, { method: "POST", headers: { "x-coda-workspace": "1" } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || "切回本机失败，请重试");
-  if (body.restart === "mobile") window.location.href = "coda://restart";
-  else if (body.restart === "reload") window.location.replace("/?mobile=1");
-}
-
-function formatStartupLogs(error: unknown) {
-  const cause = error instanceof Error ? error.stack || `${error.name}: ${error.message}` : String(error);
-  const recent = recentFeedbackLogs().map(item => `${new Date(item.at).toISOString()} [${item.level}] ${item.message}`);
-  return [`${appProductName} v${import.meta.env.appVersion} · ${navigator.userAgent}`, cause, ...recent].join("\n\n");
-}
-
-function mountMobileStartupError(error: unknown) {
-  const message = error instanceof Error ? error.message : "无法加载应用，请重试。";
-  const fallback = isRemoteMobile && !requiresMobileWebViewUpdate;
-  const state = reactive({ busy: false, failedFallback: false, actionError: "" });
-  async function leaveRemote() {
-    if (state.busy) return;
-    state.busy = true;
-    state.actionError = "";
-    try {
-      await disconnectRemote();
-    } catch (cause) {
-      state.busy = false;
-      state.failedFallback = true;
-      state.actionError = cause instanceof Error ? cause.message : "切回本机失败，请重试";
-    }
-  }
-  createApp({
-    render: () => {
-      if (requiresMobileWebViewUpdate) {
-        return h(mobileStartupError, { title: "需要更新系统浏览器内核", message, onRetry: () => window.location.reload() });
-      }
-      if (isRemoteMobile) {
-        return h(mobileStartupError, {
-          title: state.busy ? "正在切回本机模式" : "无法连接电脑",
-          message: state.busy
-            ? `连接的电脑暂时无法访问，已重试 ${relayStartupRetries} 次，正在切回手机本机模式…`
-            : state.failedFallback ? `已重试 ${relayStartupRetries} 次仍无法连接电脑，自动切回本机也未完成。` : message,
-          busy: state.busy,
-          remote: true,
-          logs: state.busy ? undefined : formatStartupLogs(error),
-          actionError: state.actionError,
-          onRetry: () => window.location.reload(),
-          onDisconnect: leaveRemote,
-        });
-      }
-      return h(mobileStartupError, {
-        title: "Coda Bot 启动失败",
-        message,
-        hint: "可先点「重试」或完全退出后重新打开。多次失败时，建议从官网下载最新版覆盖安装（保留本机数据）；仍无法启动再卸载重装，卸载会清除手机本机的会话、账号登录与创作记录。",
-        logs: formatStartupLogs(error),
-        reinstall: true,
-        onRetry: () => window.location.reload(),
-      });
-    },
-  }).mount("#app");
-  if (fallback) void leaveRemote();
+  if (body.restart === "reload") window.location.replace("/?desktop=1");
 }
 
 // ACT: 已安装客户端的自动更新不经过 NSIS；启动时阻止缺少所需 API 的旧 WebView2 或旧 WebKitGTK 进入业务页面。
@@ -225,8 +152,6 @@ function mountMobileStartupError(error: unknown) {
   ? Promise.reject(new Error(`当前 Microsoft Edge WebView2 Runtime 版本过旧。请以管理员身份运行微软最新版安装器；若仍提示已安装，请修复 WebView2 或联系管理员检查更新服务。更新完成后，请完全退出 ${appProductName} 再重新打开。`))
   : requiresLinuxWebKitUpdate
   ? Promise.reject(new Error(`当前系统 WebKitGTK（webkit2gtk-4.1）版本过旧，缺少 ${appProductName} 所需能力。请通过系统包管理器将 webkit2gtk-4.1 升级至 2.44 及以上版本；更新完成后，请完全退出 ${appProductName} 再重新打开。`))
-  : requiresMobileWebViewUpdate
-  ? Promise.reject(new Error("当前移动端浏览器内核缺少 Coda Bot 所需能力。请更新 Coda Bot 和系统浏览器内核；部分系统需要通过系统更新升级。更新完成后，请完全退出并重新打开 Coda Bot。"))
   : bootSettings()).then(async () => {
   // 路由首次导航前读取本机工作台、Harness、Science 与 News 状态；读取失败按未下载处理。
   await Promise.all([
@@ -263,10 +188,6 @@ function mountMobileStartupError(error: unknown) {
   cancelLaunchMosaic();
   console.error("页面初始化失败：", error);
   if (isMounted) app.unmount();
-  if (isMobile) {
-    mountMobileStartupError(error);
-    return;
-  }
   const disconnecting = ref(false);
   const recoveryError = ref("");
   async function leaveRemote() {
@@ -332,9 +253,7 @@ function mountMobileStartupError(error: unknown) {
           ? translate("需要更新 WebView2")
           : requiresLinuxWebKitUpdate
             ? "需要更新 WebKitGTK"
-            : requiresMobileWebViewUpdate
-              ? "需要更新系统浏览器内核"
-              : translate("启动失败")),
+            : translate("启动失败")),
         h("p", {
           role: "alert",
           style: {

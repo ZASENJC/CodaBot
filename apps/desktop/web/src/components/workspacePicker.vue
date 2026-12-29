@@ -4,17 +4,17 @@
     <span class="directoryName">{{ selectedDirectory ? selectedDirectory.split(/[\\/]/).filter(Boolean).at(-1) || selectedDirectory : '工作目录' }}</span>
     <component :is="dialogVisible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
   </actionButton>
-  <modalDialog v-model="dialogVisible" :title="isMobile && !isRemoteMobile ? '选择手机工作目录' : '选择服务器工作目录'" width="520px" alignCenter :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
+  <modalDialog v-model="dialogVisible" title="选择服务器工作目录" width="520px" alignCenter :closeOnClickModal="!editing" :closeOnPressEscape="!editing" :showClose="!editing" @close="finishSelection?.(null)">
     <template #header="{ titleId, titleClass }">
       <span class="dialogBadge"><icon-folder aria-hidden="true" /></span>
-      <span :id="titleId" :class="titleClass">{{ isMobile && !isRemoteMobile ? "选择手机工作目录" : "选择服务器工作目录" }}</span>
+      <span :id="titleId" :class="titleClass">选择服务器工作目录</span>
     </template>
     <div class="workspaceBrowser">
       <div class="directoryHeader">
         <actionButton iconOnly variant="secondary" size="medium" compactTouch :disabled="loading || editing || !listing?.path" aria-label="上一级目录" @click="loadDirectory(listing?.parent ?? '')">
           <icon-arrow-left :size="16" aria-hidden="true" />
         </actionButton>
-        <span class="directoryPath" :title="listing?.absolutePath">{{ isMobile && !isRemoteMobile ? '手机工作区' : '服务器工作区' }}{{ listing?.path ? ` / ${listing.path}` : '' }}</span>
+        <span class="directoryPath" :title="listing?.absolutePath">服务器工作区{{ listing?.path ? ` / ${listing.path}` : '' }}</span>
         <actionButton variant="secondary" size="medium" compactTouch :disabled="loading || editing || !listing || !!browseError" @click="manageEntry('mkdir')">
           <icon-folder-plus :size="16" aria-hidden="true" />
           <span>新建文件夹</span>
@@ -75,7 +75,7 @@ import loadingMask from "@/components/ui/loadingMask.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
 import { toast } from "@/components/ui/toast";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import { isMobile, isDesktop, isRemoteMobile, isRemoteConnection } from "@/lib/platform";
+import { isDesktop, isRemoteConnection } from "@/lib/platform";
 
 type WorkspaceEntry = { name: string; path: string; type: "file" | "directory" };
 type DirectoryListing = {

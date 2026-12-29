@@ -37,7 +37,6 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 
 - **Mac、Windows、Linux**：优先读 `desktop/stable-<平台>-<架构>-tauri-update.json` 的版本（尚未发布 Tauri 版的平台回退读旧清单 `desktop/stable-<平台>-<架构>-update.json`），再按 `apps/desktop/shell/scripts/releaseShared.ts` 的安装包命名拼出文件名。
 - **Linux 格式**：`/download/linuxX64` 保持默认 DEB；`?format=rpm`、`?format=flatpak` 指向同版本对应格式，只接受 `deb`、`rpm`、`flatpak`。`/api/latest` 的 `platforms.linuxX64.formats` 只列桶中实际存在的格式，下载区按此显示额外按钮；旧版本只有 DEB 时不会显示 RPM/Flatpak 下载按钮。
-- **Android**：没有更新清单，列出 `desktop/coda-*-android-arm64.apk` 取最高版本（排序与发布脚本一致：dev < alpha < beta < rc < 正式版）。
 - 安装包必须真的在桶里才给出；某平台没有时接口不含该平台，页面显示“暂未发布”并藏起按钮。
 - 页面拿不到 `/api/latest` 时，按钮仍指向 `/download/<平台>`，由 Worker 当场重定向。
 
@@ -47,6 +46,6 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 
 - 页面面向不懂技术的用户：用“积木”“工作区”这类日常说法，不写 MCP、底层协议和内部模块名。
 - 产品能力以 `docs/botMode.md` 与 `README.md` 为准，只写已实现的。平台状态不得写得比 README 更乐观，系统版本要求只写验证过的。
-- 下载区提供各平台安装说明与发布校验文件入口。Android 版本独立于桌面版。
+- 下载区提供各平台安装说明与发布校验文件入口。iOS 与 iPadOS 提供源码入口。
 - 工具行与授权卡的文案对齐 `botToolLabels.ts` 和 `packages/bot` 的 `reviewToolCall`，产品改了这边跟着改。
 - 改 token 时按规范 §15.1 / §15.5 修改 `@coda/tokens`，官网专有 token 改 `src/styles/tokens.css`。

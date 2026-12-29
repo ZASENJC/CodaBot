@@ -76,7 +76,7 @@ Issue #76（应用内反馈，0.2.0，Windows）：用户反馈退出 Coda 后�
 - **`Group::spawnInJob` 短命进程容错（`crates/codaCore/src/supervisor/processGroup.rs`）**：
   - 当 `flags == 0` 且子进程在 `spawn` 与 `assignHandle` 之间已退出（`matches!(child.try_wait(), Ok(Some(_)))`）时直接返回 `Ok((child, group))`，避免 Windows 对已退出进程句柄拒绝加组导致 `Group::spawn` 误报失败（`ShellChild::spawn` 使用 `CREATE_SUSPENDED` 不受影响）。
 - **音视频校验与设备指纹子进程（`crates/codaRuntime/src/routes/files/audio.rs`、`crates/codaRuntime/src/routes/mobileLink/identity.rs`）**：
-  - 严格保留 `#[cfg(windows)]` 条件编译隔离，不改变 Android 及 Unix 构建依赖（`codaRuntime` 仅桌面目标启用 `coda-core/supervisor`）；
+  - 严格保留 `#[cfg(windows)]` 条件编译隔离，不改变 Unix 构建依赖（`codaRuntime` 仅桌面目标启用 `coda-core/supervisor`）；
   - Windows 下工作目录切至 `coda_core::path::windowsNeutralWorkingDir()`（`%SystemRoot%\System32`，总是存在且不可被普通用户写入；不用 TEMP，避免环境变量指向失效目录时 CreateProcess 报 267），启动后经 `Group::tryAdopt` 尽力加入 `KILL_ON_JOB_CLOSE` Job：建 Job 或加组失败只记警告、命令照常执行（不因此退回随机设备标识）。无论正常退出还是超时/出错分支，均在 `join()` 管道读写线程前先 `job.terminate()`，防止继承管道的后代进程阻塞读写线程。
 - **Git / WSL 与文件打开（`crates/codaRuntime/src/routes/harnessGit.rs`、`crates/codaRuntime/src/routes/files/openFile.rs`）**：
   - `harnessGit::runGitWithOptions` 为 `wsl.exe` 分支设置 `current_dir(windowsNeutralWorkingDir())`（Linux 侧目录已由 `--cd` 指定），并在 Windows 下经 `Group::tryAdopt(child.raw_handle())` 尽力把 `git`/`wsl.exe` 放进 Job（不可用时照常执行），在输出截断、I/O 失败与超时分支先 `job.terminate()` 再 `child.kill().await` / `child.wait().await`。

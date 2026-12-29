@@ -34,8 +34,3 @@ Thumbs.db
 *.keychain-db
 .tmp/
 /.worktrees/
-
-# 安卓 Gradle 本机缓存与报告
-/apps/desktop/mobile/native/.gradle/
-/apps/desktop/mobile/native/build/
-/apps/desktop/mobile/native/.kotlin/

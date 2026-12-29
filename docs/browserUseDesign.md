@@ -13,7 +13,7 @@
 - **感知与脚本**：以无障碍树（`Accessibility.getFullAXTree`）分页快照，元素用 `ref` 引用，快照变化后旧 `ref` 失效（`STALE_REF`）；不向模型开放任意脚本，`Runtime.evaluate` / `callFunctionOn` 只用于宿主自带的读取、定位与填写片段。
 - **动作与结果**：`open`、`navigate`、`snapshot`、`read`、`click`、`hover`、`type`、`pressKey`、`scroll`、`screenshot`、`tabs`、`newTab`、`selectTab`、`closeTab`、`close`（另有 `B-D13` 的 `task`），逐动作白名单校验参数；每个结果都带当前页的 `url` 与 `title`（网页可控文字）。
 - **网址策略**：主导航只允许 `http(s)` 与 `about:blank`；`Fetch` 拦截每个请求（含重定向与子请求），Worker 等非页面目标自动附加后同样拦截，页面绕过 Service Worker；私网、回环、保留地址与字面 Fake-IP 拦截，域名经 DNS 预检（10 s 缓存）；配置可开 `allowPrivateNetwork`（回环仍拦，§8 第 6 项）。
-- **准入**：受限上下文与 Android 本机宿主拒绝工具调用；画面与人工输入路由拒绝本机配对设备（`RequestSource::Paired`），同账号接力按本机主人放行。对外 MCP 与 v2 插件桥见 §3.5。
+- **准入**：受限上下文与 iOS 本机宿主拒绝工具调用；画面与人工输入路由拒绝本机配对设备（`RequestSource::Paired`），同账号接力按本机主人放行。对外 MCP 与 v2 插件桥见 §3.5。
 - **反检测**：`--disable-blink-features=AutomationControlled`，并以从 `chrome://version/` 读到的客户端信息覆盖 UA（只去掉 `HeadlessChrome` 标记）。
 
 改造前（B1、B2 之前）的缺口：`browser` 不是回合污点来源、不过外传闸门，自动模式下免授权（理由是临时 profile 不带登录态，但主人可经 `/api/browser/input` 在画面里登录）；CDP 经 `--remote-debugging-port=0` 的回环 WebSocket 端口连接；DNS 预检与实际连接之间有重绑定窗口，WebSocket 与独立 Worker 不一定经过请求拦截，浏览器沿用系统代理、解析发生在代理侧；人工输入与 Agent 动作只经同一把 `actions` 锁串行，没有控制权状态；下载一律拒绝、没有上传。§2 按严重度列出由此产生的问题。

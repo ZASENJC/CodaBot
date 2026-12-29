@@ -83,7 +83,6 @@
               <span>添加图片</span>
             </button>
             <button
-              v-if="!isMobile"
               type="button"
               class="imageActionBtn"
               :disabled="sending || processingImages"
@@ -134,7 +133,7 @@ import { botDirectory, botRequest } from "@/components/bot/botState";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { readClipboardFiles, readClipboardImage } from "@/lib/clipboard";
 import { onFileDrop, type ShellFileDropEvent } from "@/lib/fileDrop";
-import { isLinuxWindow, isMobile } from "@/lib/platform";
+import { isLinuxWindow } from "@/lib/platform";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { useWorkspaceStore } from "@/stores/workspace";
 import {

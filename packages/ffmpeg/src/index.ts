@@ -24,8 +24,7 @@ export type DownloadState = {
   error?: string;
 };
 
-// OHOS Bun 目前报告 linux，宿主显式标识平台，避免下载不能运行的 Linux FFmpeg。
-const platform = process.platform === "linux" && process.env.CODA_PLATFORM === "ohos" ? "ohos" : process.platform;
+const platform = process.platform;
 export const target = `${platform}-${process.arch}`;
 export const build = Object.hasOwn(builds, target) ? builds[target as keyof typeof builds] : undefined;
 const toolNames = ["ffmpeg", "ffprobe"] as const;

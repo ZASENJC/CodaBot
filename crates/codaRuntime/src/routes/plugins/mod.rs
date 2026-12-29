@@ -1,7 +1,6 @@
 //! N4-H1 / N2-E：插件、节点与扩展管理原生路由（22 条，桌面缺省启用）。
 //!
 //! 桌面缺省由 Rust 接管并锁定 `SettingsStore` 的 `toolConfigs`/`nodeConfigs`/`extConfigs` 单一写者，
-//! 不允许半切；Bun 同名路由文件仅为 Android 保留（N1-H/N5-C 删除）。
 //!
 //! 路由清单：
 //! - 工具插件（8）：`/api/tools/{client,get,renderers,action,install,save,setEnabled,uninstall}`

@@ -6,7 +6,7 @@
 import { readFileSync } from "@coda/file";
 import { join, resolve } from "node:path";
 import { desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
-import { currentRepo, gh, git, listReleases, projectDir, targetNamesForProduct, targetsForProduct, type ReleaseInfo, type TargetName } from "./releaseShared";
+import { currentRepo, gh, git, listReleases, projectDir, targetNames, targetsForProduct, type ReleaseInfo, type TargetName } from "./releaseShared";
 
 const zhMarker = "<!-- lang:zh -->";
 export const pendingMarker = "<!-- notes:pending -->";
@@ -222,7 +222,7 @@ async function retry(tags: string[]) {
     const product: DesktopAppProduct = (productMatch?.[1] as DesktopAppProduct | undefined) ?? "bot";
     const version = productMatch ? productMatch[2]! : release.tag.slice(1);
     const productTargets = targetsForProduct(product);
-    const selected = targetNamesForProduct(product).filter(name => release.assets.some(productTargets[name].isInstaller));
+    const selected = targetNames.filter(name => release.assets.some(productTargets[name].isInstaller));
     const buildMarker = /<!-- build:\w+ -->/.exec(release.body)?.[0] ?? "";
     const manualReinstallNotice = release.body.includes(manualReinstallMarker);
     const notes = await writeNotes({ repo, version, commit: git("rev-list", "-n", "1", release.tag), selected, buildMarker, manualReinstallNotice, product, tag: release.tag });

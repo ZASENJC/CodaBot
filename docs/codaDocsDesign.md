@@ -20,7 +20,7 @@
 
 - **能力归属**：交互式预览、编辑、画布节点与协作空间导入导出归入 **Coda for Work**（独立安装 `Coda for Work` 与作为模块装入 `Coda Bot` 均可完整使用）；
 - **底层通用**：引擎作为基础能力层独立 crate，为 Coda Bot、Coda for Work、Coda for Science、Coda Harness 提供一致的解析、渲染、编辑、导出与 Agent 工具底座；
-- **平台范围**：v1 只交付桌面三端（Windows x64 / macOS arm64 / Linux x64）；核心代码保持可移植，移动端（Android / iOS）在移动端开发推进时另行适配（§9）。
+- **平台范围**：v1 只交付桌面三端（Windows x64 / macOS arm64 / Linux x64）；核心代码保持可移植，iOS 本机文档能力见[手机本机工具](./iosLocalToolsDesign.md)，查看与编辑另行适配（§9）。
 
 ### 1.3 已定立项决策（`CD-D1` ～ `CD-D13`）
 
@@ -105,7 +105,7 @@ flowchart TB
 | **独立 `product-work`** | 同上 | `full` + `desktopWorker` | 受监督子进程 | `@coda/workbench` + `viewer` + 编辑器子入口 + `packages/ext/*` |
 | **独立 `product-science`** | 同上 | `read` + `word` + `pdf` + `desktopWorker` | 受监督子进程 | `@coda/science` 经 `DocHost` 复用 Word / PDF |
 | **独立 `product-harness`** | 同上 | `read` + `desktopWorker` | 受监督子进程 | 只读抽取供编程 Agent |
-| **Android / iOS** | — | v1 不链接 | — | 后续适配（§9） |
+| **iOS / iPadOS** | 原生宿主 | `sessionWorker` | [本机文档工具](./iosLocalToolsDesign.md) | 查看与编辑另行适配 |
 
 ---
 
@@ -174,7 +174,7 @@ flowchart TB
 
 - **二进制优先**：Tile 与内嵌媒体一律走二进制流，前端 `createImageBitmap` 绘制，不把大体积 Base64 塞进 JSON；Excel 视口切片统一走紧凑二进制帧（[`codaDocsExcelDesign.md`](./codaDocsExcelDesign.md) §4），Agent 工具读取用 JSON。
 - **Tile 编码**：本机直连返回原始 RGBA 或 PNG；照片类 Tile 用 JPEG。仓库在用的纯 Rust WebP 编码器（`image-webp`）只支持无损，不规划有损 WebP。
-- **`DocTransport` 只有一种实现**：`createHttpDocTransport` 走本机回环 HTTP；将来移动端经接力或本机回环同样走 HTTP（§9），不经 Tauri Command。
+- **`DocTransport` 只有一种实现**：`createHttpDocTransport` 走本机回环 HTTP；原生 iOS 通过进程内路由访问本机能力（§9），不经 Tauri Command。
 
 ---
 
@@ -321,18 +321,17 @@ flowchart LR
 | **D3 Excel** | 紧凑网格、公式后端、按行局部写回、`ext-excel`、调研表 `.xlsx` 导入导出、表格工具 | D0c | [`codaDocsExcelDesign.md`](./codaDocsExcelDesign.md) |
 | **D4 PDF 编辑与生成** | 批注、表单、页面操作、水印、书签与元数据增量保存；PDF 生成与导出（Markdown / 协作文档 / DocIR / 表格） | D1 | [`codaDocsPdfDesign.md`](./codaDocsPdfDesign.md) |
 | **D5 PPT** | 四级继承、SlideIR、局部写回、模板化生成、缩略图与导出 PDF、`ext-ppt` | D1、D4 | [`codaDocsPptDesign.md`](./codaDocsPptDesign.md) |
-| **M 移动端适配（后续）** | Android / iOS 查看与编辑适配 | 移动端开发推进时另行立项 | §9 |
+| **M 移动端适配（后续）** | iOS 查看与编辑适配 | 移动端开发推进时另行立项 | §9 |
 
 ---
 
 ## 9. 移动端后续适配
 
-v1 不交付移动端。以下是将来适配时的已知约束与建议路线，供另行立项时参考：
+原生 iOS 已支持[本机文档工具](./iosLocalToolsDesign.md)。以下是手机端查看器与编辑器的适配边界。
 
 - **现状约束**：
-  - iOS 是原生 UIKit 界面加本机 Rust 宿主，Work 限协作空间、由电脑执行（见[设备支持](./rules/products.md#设备支持)）；Android 不向 WebView 开放通用 invoke 命令（见 [`crates/codaMobile/readme.md`](../crates/codaMobile/readme.md)）；
-  - Android 本机模式只做纯对话：工具目录为空，不启动插件、MCP 与例行任务（[`apps/desktop/mobile/readme.md`](../apps/desktop/mobile/readme.md)），也没有 Work 模块。
-- **建议路线**：第一步只做「经接力查看」——桌面宿主渲染，手机取 Tile 与切片，`DocTransport` 沿用同一 HTTP 实现；需要把 `/api/docs/*` 加入 iOS 转接层的数据通道白名单与 Android `mobileLocalApiAllowlist`（[`mobile/gateway.rs`](../crates/codaRuntime/src/mobile/gateway.rs)），接力下 Tile 走 JPEG / PNG 并合并请求。移动端本机解析与编辑在有明确需求时再立项（进程内有界执行器、内存预算与系统字体发现另行设计）。
+  - iOS 是原生 UIKit 界面加本机 Rust 宿主，Work 限协作空间、由电脑执行（见[设备支持](./rules/products.md#设备支持)）。
+- **建议路线**：第一步只做「经接力查看」——桌面宿主渲染，手机取 Tile 与切片，`DocTransport` 沿用同一 HTTP 实现；需要把 `/api/docs/*` 加入 iOS 转接层的数据通道白名单，接力下 Tile 走 JPEG / PNG 并合并请求。
 - **v1 期间保持可移植**：执行器与字体发现走 trait；核心逻辑不调用桌面专属 API；前端按注入的 `touchInput` / `narrowScreen` 信号布局，不写死桌面尺寸，手势状态机保留触控分支。
 
 ---

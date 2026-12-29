@@ -40,7 +40,7 @@ const panicPayloadChars: usize = 160;
 const reopenDelay: Duration = Duration::from_secs(30);
 /// 桌面日志总量上限。
 pub const desktopTotalBytes: u64 = 50 * 1024 * 1024;
-/// Android 日志总量上限。
+/// iOS 日志总量上限。
 pub const mobileTotalBytes: u64 = 20 * 1024 * 1024;
 /// 外壳传给更新助手的 `update.log` 绝对路径。
 pub const updateLogEnv: &str = "CODA_UPDATE_LOG";
@@ -95,7 +95,7 @@ pub struct Options {
     pub totalBytes: u64,
     /// 开发构建：自有模块默认 `debug`，并同时输出到终端。
     pub development: bool,
-    /// 记录运行中标记，用于发现上次异常退出（Android 进程常被系统回收，不启用）。
+    /// 记录运行中标记，用于发现上次异常退出（iOS 进程常被系统回收，不启用）。
     pub trackExit: bool,
     pub version: String,
 }

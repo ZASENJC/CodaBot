@@ -321,16 +321,6 @@ impl AudioManager {
             ffprobe,
         };
 
-        if platform == "ohos" {
-            let reason = "当前执行设备不支持 Whisper 本机转写".to_owned();
-            base["reason"] = json!(reason);
-            return Ok(DescribedStatus {
-                status: base,
-                supported: false,
-                reason: Some(reason),
-                asrSettings: makeSettings(None, None),
-            });
-        }
         if executablePath.is_empty()
             || !Path::new(&executablePath).is_absolute()
             || !Path::new(&modelPath).is_absolute()

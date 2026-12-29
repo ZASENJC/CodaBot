@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { newsTones } from "./news";
 
-// `PUT /api/settings/save` 的请求结构。桌面 Rust 宿主（coda-runtime 的 settings 路由）与 Android 上的 Bun 路由共用同一份定义；
-// 前者读取 `settingsSaveInput.json`（由 exportContracts 导出的 input JSON Schema）先做结构校验，再补做 Zod 的不可导出检查，
+// `PUT /api/settings/save` 的请求结构。Rust 宿主的 settings 路由读取 `settingsSaveInput.json`（由 exportContracts 导出的 input JSON Schema）先做结构校验，再补做 Zod 的不可导出检查，
 // 因此这里的任何字段、上限或取值改动都要重新导出并同步 Rust 一侧的 UTF-16 长度、整数、跨字段检查。
 export const maxSystemPromptLength = 50000;
 export const maxUpdateUrlLength = 2048;

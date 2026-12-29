@@ -24,7 +24,7 @@
 
 ### 客户端凭据
 
-- 离线自定义供应商 API Key（`coda_core::offlineProviders` 与 `modelProxy`）、桌面账号 SSO 凭据（`coda_core::desktopAccount`）与局域网自签 TLS 证书私钥（`coda_core::lanTls`）一律存入系统钥匙串，磁盘只留非机密元数据与不透明句柄。Android 改用 Android Keystore 密封，密文存进应用数据目录。
+- 离线自定义供应商 API Key（`coda_core::offlineProviders` 与 `modelProxy`）、桌面账号 SSO 凭据（`coda_core::desktopAccount`）与局域网自签 TLS 证书私钥（`coda_core::lanTls`）一律存入系统钥匙串，磁盘只留非机密元数据与不透明句柄。
 - 带凭据的出站请求、出站 `/__relay/agent` WebSocket（`RelayAgent`）与 `0.0.0.0` 本机 HTTPS 终结均在 Rust 进程内完成。严禁提供 `getToken`，明文凭据与私钥绝不离开 Rust。
 - 钥匙串或授权错误一律直接报错（503 / 401 / 403 / 409 等），绝不静默降级回旧加密文件。旧加密文件备份保留到用户同意清理。
 

@@ -6,7 +6,7 @@ import { harnessRoute, isModuleAvailable, newsRoute, scienceRoute, workRoute } f
 import { canAutoUpdateLeave, leaveHarness, leaveNews, leaveScience, leaveWork, modeLabel } from "@/lib/modeRoute";
 import { setLayoutUpdating, splitLayout, type LayoutNode } from "@/lib/moduleLayout";
 import { restoreLayout } from "@/lib/moduleSplit";
-import { isDesktop, isMobile, isModuleWindow, isRemoteConnection, moduleWindowId } from "@/lib/platform";
+import { isDesktop, isModuleWindow, isRemoteConnection, moduleWindowId } from "@/lib/platform";
 import { reloadSettings } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { acquireLease } from "@/lib/projectLease";
@@ -42,7 +42,7 @@ import {
 // - 独立窗口：按该模块的独立 App 形态运行（lib/appProduct.ts），关闭前走模块的离开流程，去别的模块时转交主窗口（lib/windowHandoff.ts）。
 // Coda 不能独立窗口（MS-D4）。远程接力页面暂不开放（页面经接力连到另一台电脑，窗口要开在本机）。
 
-export const moduleWindowsSupported = isDesktop && !isMobile && !isRemoteConnection && !isStandaloneApp;
+export const moduleWindowsSupported = isDesktop && !isRemoteConnection && !isStandaloneApp;
 const defaultSize = { width: 1100, height: 780 };
 
 export function windowTitle(module: WindowModule) {

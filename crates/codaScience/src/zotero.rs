@@ -354,7 +354,7 @@ pub fn detectZoteroDataDir(explicitDir: Option<&Path>) -> ScienceResult<PathBuf>
         .ok_or_else(|| ScienceError::notFound("无法解析用户主目录以探测 Zotero"))?;
 
     let profileRoots = {
-        // 标明元素类型：Android 等没有 Zotero 安装位置的平台上下面一项都不加，否则推断不出 Vec 的元素类型。
+        // 标明元素类型：未预设 Zotero 安装位置的平台上列表为空，否则推断不出 Vec 的元素类型。
         #[allow(unused_mut)]
         let mut roots: Vec<PathBuf> = Vec::with_capacity(if cfg!(target_os = "linux") { 3 } else { 2 });
         #[cfg(target_os = "macos")]

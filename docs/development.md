@@ -113,7 +113,7 @@ macOS 系统助手随桌面包构建，构建机需提供 macOS 26+ Speech SDK�
 
 ### 跨平台开发与 Windows 验证
 
-硬性约定见[跨平台、分支与桌面发布](./rules/release.md)。日常开发在 macOS 上进行，Windows、Linux、Android 和原生 iOS 与之共用 `dev` 一条主线：差异写进平台适配层，由 Windows 测试机验证，不靠分支同步。
+硬性约定见[跨平台、分支与桌面发布](./rules/release.md)。日常开发在 macOS 上进行，Windows、Linux 和原生 iOS 与之共用 `dev` 一条主线：差异写进平台适配层，由 Windows 测试机验证，不靠分支同步。
 
 改动涉及平台分支、`native/`、`installer/`、打包脚本或新依赖时，在 Windows 测试机检出同一提交，依次运行：
 
@@ -178,7 +178,7 @@ bun run build:desktop
 
 修改中文文案后，手动执行上面的 `extract` 命令，再补齐 `packages/i18n/src/locales/` 中各语言的同名键，保留占位符。开发启动和构建不会自动抽取，也不会自动生成译文。翻译仅用于显示，不改变用户数据、模型正文或业务判断值；内部模型协议、tools、nodes、节点脚手架子包及安装器不在翻译范围内。具体用法、语言回退规则和验证记录见[多语言维护说明](../packages/i18n/readme.md)。
 
-桌面与 Android 的来源与工作区守卫统一在 `crates/codaRuntime/src/routes/guard.rs`（`guard::appRequest`、`guard::devicePolicy`）与 `routes/workspace.rs`（`resolveWorkspace`），页面请求须带 `x-coda-workspace: 1`；同源下载拦截见 `apps/desktop/web/src/lib/saveFile.ts`。
+桌面与 iOS 的来源与工作区守卫统一在 `crates/codaRuntime/src/routes/guard.rs`（`guard::appRequest`、`guard::devicePolicy`）与 `routes/workspace.rs`（`resolveWorkspace`），页面请求须带 `x-coda-workspace: 1`；同源下载拦截见 `apps/desktop/web/src/lib/saveFile.ts`。
 
 <details>
 <summary><strong>运行线上 Web 工作台（SSO + Lite Server）</strong></summary>
@@ -272,14 +272,14 @@ Tauri 沿用已有信任公钥与平面目录，只读写 `stable-<平台>-<架�
 GitHub 仓库本身不保存任何发布与签名密钥，GitHub Actions 仅保留 [PR checks](../.github/workflows/pr.yml)（校验开向 `main` 的 PR 必须来自本仓库 `dev` 分支）。多平台构建发布由维护者在自有受控环境完成（编排配置经环境变量注入，不入公开仓库）：
 
 1. **分支与审查**：日常开发推送到 `dev`，独立功能在立项分支 `plan/<主题>` 开发并分阶段以 merge commit 合入 `dev`（见 [`CONTRIBUTING.md`](../CONTRIBUTING.md#立项分支)）。维护者按[审查流程](./rules/review.md#审查流程)核对改动。
-2. **确认合入 `main` 后构建发布**：`dev` → `main` PR 经审查并由代码所有者手动合入 `main`（仅限 merge commit）后，若 `package.json` 版本号尚无对应 `v*` 标签，自有编排服务优先使用已提前构建好的同内容产物（见下文「正式发布流程」），没有时自动检出干净的 `main` 提交，通过 [`selfBuild.ts`](../apps/desktop/shell/scripts/selfBuild.ts) 在各目标平台指定机器并行构建、签名并运行启动检查，默认跳过失败平台并自动将已通过启动检查的平台经 [`publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts) 发布（全部失败才中止，需强全量门禁时可传 `--strictAll`）。Android 与 macOS 在维护者本机同时构建（Android 用独立的 Cargo 目标目录 `build/mobile/cargoTarget` 与前端输出 `build/mobile/web`，编译并发取本机一半的核）。Android 目标能编译并打出 debug APK，但发布构建尚未在发布机上跑通，因此 `selfBuild.ts` 默认跳过 `androidArm64`（平台列表里写了也跳过），跑通后在发布环境设置 `CODA_SELF_BUILD_ANDROID=1` 再纳入。
+2. **确认合入 `main` 后构建发布**：`dev` → `main` PR 经审查并由代码所有者手动合入 `main`（仅限 merge commit）后，若 `package.json` 版本号尚无对应 `v*` 标签，自有编排服务优先使用已提前构建好的同内容产物（见下文「正式发布流程」），没有时自动检出干净的 `main` 提交，通过 [`selfBuild.ts`](../apps/desktop/shell/scripts/selfBuild.ts) 在各目标平台指定机器并行构建、签名并运行启动检查，默认跳过失败平台并自动将已通过启动检查的平台经 [`publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts) 发布（全部失败才中止，需强全量门禁时可传 `--strictAll`）。
 
 所有正式发布均经 [`publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts)，规则如下：
 
 1. **启动检查**：每个平台构建后先把应用真正启动一次（[`smokeLaunch.ts`](../apps/desktop/shell/scripts/smokeLaunch.ts)），使用临时数据目录并显式注入 `CODA_SMOKE_ISOLATED=1`（由桌面外壳在同时存在非空 `CODA_DATA_DIR` 时启用 `.smoke.<hash>` 隔离标识，跳过单实例锁插件、启动期 `staged` 自动换装检查，并隔离 WebView 存储），避免与构建机上正在运行的日常实例冲突；要求应用内版本号与发布版本一致、本机服务返回首页、5 秒后进程仍在。Linux 在干净容器里只按 deb 的依赖声明安装后用虚拟显示启动（[`linuxSmoke.sh`](../apps/desktop/shell/scripts/linuxSmoke.sh)），依赖声明漏掉的运行库会在这里失败；中文字体不影响启动，由 deb 的推荐依赖 `fonts-noto-cjk` 提供（启动检查不装推荐依赖，不覆盖这一项）。未通过启动检查的平台绝不发布；`selfBuild.ts` 默认仅跳过失败平台、照常发布已通过平台（加 `--strictAll` 时任一失败则整体中止）。
 2. **不回退更新源**：构建前、清单上传前各读一次线上 `stable-<平台>-<架构>-tauri-update.json`，线上已是更高版本时停止（同版本允许重传）。用旧版本号或旧分支误跑时，客户端不会被退回旧版。
 3. **草稿先行**：先建草稿 Release 并上传安装包与 `SHA256SUMS`，R2 按“安装包、完整包、补丁、工作台/Harness/Science 模块包 → 签名 → 清单”上传完成后才公开；上传失败只留下草稿。工作台包（`workbench-<版本>.js`、`.css`、`.sig.json`）、Harness 包（`harness-<版本>.js`、`.css`、`.sig.json`）与 Science 包（`science-<版本>.js`、`.css`、`.sig.json`）均与平台无关且跟随主版本号，由 `packWorkbench.ts` / `packHarness.ts` / `packScience.ts`（共用 `packModule.ts`）构建并用同一把更新密钥签名，线上已有同版本签名时跳过；`selfBuild.ts` 要发布（或传入 `--skipPublish --prebuildModules`）时会在各平台构建的同时把这三个模块包与远端助手（`packHarnessAgent.ts`，默认写入独立 `target/harnessAgent` 目录，避免与并行桌面构建争抢 Cargo 锁）提前打进发布暂存目录 `build/desktop/publish/<版本>/`（每个模块先清空旧目录，成功后记下所用提交 `prebuiltCommit.txt`），`publishRelease.ts` 核对是本次提交打的、签名对得上本次私钥、版本与每个文件的大小和 SHA-256 后直接复用，不符或缺失时照旧现场构建；桌面客户端按自己的版本号下载（应用内更新下载安装包时会顺带预取新版本的模块包，重启后不必再下载），所以每个发布版本都必须经 `publishRelease.ts` 上传这些模块包（详见 [`packages/workbench/readme.md`](../packages/workbench/readme.md)、[`packages/harness/readme.md`](../packages/harness/readme.md) 与 [`packages/science/readme.md`](../packages/science/readme.md)）。
-4. **latest 只给最高版本**：「全平台」指桌面三端（Windows、macOS、Linux）都在本次发布中，Android 另行构建与补发、不计入。主仓库只有全平台正式版（主版本号 `>= 1` 且无预发布后缀）才设 latest，且仓库里不能已有更高的已发布正式版；公开后再核对一次，latest 必须落在最高的全平台正式版上（两次发布同时进行时会各自判断成最新）。重跑的旧版本晚发布也不会抢走 latest。GitHub 备源同理，但预发布版（含 `0.x.y` dev 版）也参与，因为客户端经 `releases/latest/download` 读取。
+4. **latest 只给最高版本**：「全平台」指桌面三端（Windows、macOS、Linux）都在本次发布中。主仓库只有全平台正式版（主版本号 `>= 1` 且无预发布后缀）才设 latest，且仓库里不能已有更高的已发布正式版；公开后再核对一次，latest 必须落在最高的全平台正式版上（两次发布同时进行时会各自判断成最新）。重跑的旧版本晚发布也不会抢走 latest。GitHub 备源同理，但预发布版（含 `0.x.y` dev 版）也参与，因为客户端经 `releases/latest/download` 读取。
 5. **SHA256SUMS**：Release 附带一份 `SHA256SUMS`，覆盖本次所有安装包，可用 `shasum -a 256 -c SHA256SUMS`（Linux 为 `sha256sum -c`）核对下载。
 6. **中英文发布说明**：先按提交类型整理出 Features / Bug Fixes，再交给 DeepSeek 一次写出英文与简体中文，正文为英文、`<!-- lang:zh -->` 标记后为中文，格式仍是 `## <版本>` + `### Features` / `### Bug Fixes`，并在各语言部分尾部附上本次链入的 `codacli` 版本与短提交号（独立 Harness 与 Science 不用它对话，不写），无 emoji。DeepSeek 失败（未配置、余额不足、返回无法解析）时**照常发布**，正文退回提交标题并带 `<!-- notes:pending -->` 标记，同时在仓库唯一一个标题为“发布说明未生成中英文版本”的 issue 中留言写明原因；恢复后在维护者环境运行 `bun apps/desktop/shell/scripts/releaseNotes.ts retry` 补写（只改带待补标记的发布；手写说明时删掉该标记即不再被改动）。发布含桌面平台时，同一份说明（去掉手动重装提示与其他标记，保留 `<!-- lang:zh -->` 分段）另存为各平台共用的 `coda-<版本>-notes.md`（独立 App 为 `coda-<product>-<版本>-notes.md`），先于清单上传到 R2 主源，供桌面“更新已准备完成”弹窗按界面语言取英文或中文段（GitHub 备源不带说明，经备源检查成功时不显示说明；读不到时弹窗同样不显示说明）；之后补写只改 GitHub Release，不回写这份文件。
 
@@ -299,14 +299,14 @@ GitHub 仓库本身不保存任何发布与签名密钥，GitHub Actions 仅保�
 
 桌面账号 SSO 凭据与离线供应商 API Key 存在 OS 钥匙串，数据目录只在 `data/account/vaultState<hash>.json`、`data/offlineProviders/vaultState.json` 保存非机密 metadata 与 opaque handle。旧版（Electrobun 与独立 Server）加密在 `data/account/state*.json`、`data/offlineProviders/state.json` 的记录由 `crates/codaCore/src/desktopAccount/migration.rs` 与 `crates/codaCore/src/offlineProviders.rs` 一次性迁入钥匙串（迁移前备份为 `.preVaultBackup.*`；离线供应商旧 `state.json` / `key` 保留至用户明确同意清理；桌面账号在首次刷新令牌轮换、登出或覆盖登录后，以原 `account/key` 把旧活动 `state<hash>.json` 重置为合法加密的 `{"version":1}`，防止降回旧版重放已失效令牌）。更新不会替换数据目录，新版直接读旧版写下的记录。上次发版到本次发版之间，若改动了下面任一项，发版前必须处理：
 
-- `crates/codaCore/src/desktopAccount*` 与 `offlineProviders.rs`（Android 同一 Rust 实现，凭据经 `crates/codaMobile` `androidVault` 密封）中 `vaultState` 的持久化结构。
+- `crates/codaCore/src/desktopAccount*` 与 `offlineProviders.rs`中 `vaultState` 的持久化结构。
 - `clientId`、受众名、所需 scope、租户标识等写进记录的常量。
 
 两处的 `vaultStateVersion` 目前都是 `1`，读到版本不符的记录一律报错且不改动文件（账号为 `VAULT_STATE_INCOMPATIBLE`；离线供应商来自更新版本时为 `VAULT_STATE_VERSION_UNSUPPORTED`，其余为 `VAULT_STATE_INVALID`），没有自动的版本转换链。改动结构时须递增版本并在同一处补上“旧版本 → 新版本”的转换（只新增可选字段则不需要），发版说明里写明是否需要重新登录。
 
 **一次构建全部或部分平台**
 
-需要只发部分平台时，可在维护者环境执行 `bun --env-file <发布环境文件> apps/desktop/shell/scripts/selfBuild.ts <版本号> <平台,...>`（`windowsX64`、`macArm64`、`linuxX64`、`androidArm64` 中的一个或多个，英文逗号分隔；`androidArm64` 须同时设置 `CODA_SELF_BUILD_ANDROID=1`）。
+需要只发部分平台时，可在维护者环境执行 `bun --env-file <发布环境文件> apps/desktop/shell/scripts/selfBuild.ts <版本号> <平台,...>`（`windowsX64`、`macArm64`、`linuxX64` 中的一个或多个，英文逗号分隔）。
 
 **远端构建作业**：Windows 与 Linux 在构建机上以后台作业构建（[`remoteJob.ts`](../apps/desktop/shell/scripts/remoteJob.ts)）。发起发布的机器只上传代码包与构建脚本，之后每 15 秒用短连接查一次进度与增量日志，构建完按产物清单取回：
 
@@ -320,7 +320,7 @@ GitHub 仓库本身不保存任何发布与签名密钥，GitHub Actions 仅保�
 
 **各平台与多产品更新互不影响**：同一主源目录里，Coda Bot 每个平台读写自己前缀的文件（`stable-win-x64-tauri-*`、`stable-macos-arm64-tauri-*` 等），独立桌面 App（`CODA_APP_PRODUCT=work|harness|science`）则各自读写带产品段的独立前缀（`stable-<product>-win-x64-tauri-*`、`stable-<product>-macos-arm64-tauri-*` 等），补丁也只基于同产品同平台上一次发布的清单生成，且独立 App 的更新包因 `AppTarget` 校验绑定 `identifier` 而无法跨 App 安装。独立 App 发布使用 `<product>-v<版本号>` 标签，不上传 Coda Bot 专属的按需模块包，也不覆盖 Coda Bot 的 GitHub `latest`。只发 Windows 时，Mac 用户的清单、签名和补丁链都不会变动，反之亦然。版本号全仓唯一且递增，建议每个版本号只发布一次：例如 `0.0.2-dev.1` 只发 Windows，`0.0.2-dev.2` 只发 Mac，`0.0.2-dev.3` 再发 Windows（Windows 补丁基于 `dev.1`，跳过的版本不影响补丁链）。发布脚本允许在**同一提交**上用同一版本号补发另一个平台，但会覆盖该 Release 的说明且不设为 latest，因此不作为常规做法；标签已指向其他提交时直接中止。
 
-只发部分平台（桌面三端不齐）时：GitHub Release 只附带所选平台的安装包，不设为 latest（正式版也一样）；发布说明从所选平台中最早的上一次发布算起；GitHub 备源不更新（备源经 `releases/latest/download` 只能指向一个发布）；只发 Android 时没有桌面更新清单，跳过签名与主源清单切换。
+只发部分平台（桌面三端不齐）时：GitHub Release 只附带所选平台的安装包，不设为 latest（正式版也一样）；发布说明从所选平台中最早的上一次发布算起；GitHub 备源不更新（备源经 `releases/latest/download` 只能指向一个发布）。
 
 各平台发布产物：
 
@@ -329,7 +329,6 @@ GitHub 仓库本身不保存任何发布与签名密钥，GitHub Actions 仅保�
 | Windows x64 | `coda-<版本号>-Setup.exe` | `stable-win-x64-tauri-*` |
 | macOS Apple Silicon | `macos-arm64-CodaBot.dmg` | `stable-macos-arm64-tauri-*` |
 | Linux x64 | `coda-<版本号>-linux-x64.deb`、`.rpm`、`.flatpak`（三种格式必须齐全，均加入 `SHA256SUMS`） | `stable-linux-x64-tauri-*`（三种格式共用） |
-| Android ARM64 | `coda-<版本号>-android-arm64.apk` | — |
 | 跨平台签名包 | — | `workbench-<版本号>.{js,css,sig.json}`、`harness-<版本号>.{js,css,sig.json}`、`science-<版本号>.{js,css,sig.json}` |
 
 首次切换官网 Worker 前，需先发布三个桌面平台各自的 Tauri 清单与安装包。尚缺新清单的平台不会出现在官网的下载列表中。
@@ -423,31 +422,6 @@ GitHub 仓库与 Actions 不保存任何发布密钥，所有发布凭据与远�
 
 请保持 GitHub Rulesets `protect-main`、`protect-dev`、`protect-plan`（立项分支 `plan/*`，禁止强推、允许合入后删除）与 `v*` 标签保护开启并限制仓库写权限；自部署构建会执行所选提交的代码，本机构建默认不启用签名公证，公证通过后仍建议在实际 Mac 上核对下载、安装、启动及升级，参见 [Apple 安全打开应用说明](https://support.apple.com/en-us/102445)。
 
-**Android 发布签名：首次配置**
-
-Android 的 `release` 构建（`androidRelease=1` 与 `selfBuild.ts` 发布的 `androidArm64`）强制使用私有发布密钥，禁止回退到仓库内的调试密钥 `apps/desktop/mobile/native/defaultSigning.keystore`。首次配置时使用 JDK `keytool` 生成私有发布密钥：
-
-```sh
-keytool -genkeypair -v \
-  -keystore ~/codaAndroidRelease.jks \
-  -storetype PKCS12 \
-  -keyalg RSA -keysize 4096 -validity 10000 \
-  -alias coda \
-  -dname "CN=CodaBot Release, O=CodaBot, C=CN"
-chmod 600 ~/codaAndroidRelease.jks
-```
-
-生成后必须将 `~/codaAndroidRelease.jks` 与口令离线安全备份，严禁提交到仓库或写入日志（丢失后已安装用户将无法直接覆盖升级），并把下列变量写入维护者本机发布环境文件（不入库）：
-
-| 环境变量 | 内容 |
-| --- | --- |
-| `CODA_ANDROID_KEYSTORE_BASE64` | 私有发布 Keystore 文件的 Base64 编码（macOS 可执行 `base64 -i ~/codaAndroidRelease.jks \| pbcopy` 复制到剪贴板）。 |
-| `CODA_ANDROID_KEYSTORE_PASSWORD` | Keystore 密码。 |
-| `CODA_ANDROID_KEY_ALIAS` | 密钥别名（如 `coda`）。 |
-| `CODA_ANDROID_KEY_PASSWORD` | 密钥密码（PKCS12 格式与 `CODA_ANDROID_KEYSTORE_PASSWORD` 相同）。 |
-
-本机手动执行 `androidRelease=1 bun run --cwd apps/desktop/mobile build` 时，在凭据环境中导出同名环境变量（Keystore 可直接设文件路径 `CODA_ANDROID_KEYSTORE`，或设 `CODA_ANDROID_KEYSTORE_BASE64`；写进环境文件时用绝对路径，`bun --env-file` 不展开 `~`）。构建结束时通过 `apksigner verify --verbose --print-certs` 打印发布证书 SHA-256 指纹，若检测到仍为仓库默认调试密钥则立即报错失败。此前装过仓库默认密钥签名旧测试包的设备，首次升级到私有发布密钥签名的版本时须先卸载旧包再安装新包。
-
 **本机打包与独立更新服务**
 
 独立更新服务与业务 Server 分开运行，默认地址为 `http://127.0.0.1:8091`。其配置、部署与发布规则见 [更新服务说明](../apps/desktop/updateServer/readme.md)。
@@ -481,9 +455,8 @@ bun run publish:update build/desktop/releases/macArm64/2.0.1
 ```text
 apps/
   desktop/
-    web/               Vue 3 前端，桌面、Android、设备互联与线上 Web 共用
+    web/               Vue 3 前端，桌面、设备互联与线上 Web 共用
     shell/             Tauri Rust 桌面外壳、构建与发布脚本
-    mobile/            Android 客户端
     updateServer/      独立更新文件服务器
   ios/                 Swift / UIKit 客户端与 coda-ios 静态库，复用根 Cargo workspace
   lite/

@@ -78,15 +78,10 @@ export function layoutFiles(layoutVersion: unknown, platform: "macos" | "win" | 
 }
 export const versionPattern =/^\d+\.\d+\.\d+(?:-(?:dev|alpha|beta|rc)\.[1-9]\d*)?$/;
 
-export const targetNames = ["windowsX64", "macArm64", "linuxX64", "androidArm64"] as const;
+export const targetNames = ["windowsX64", "macArm64", "linuxX64"] as const;
 export type TargetName = typeof targetNames[number];
-export type TargetMeta = { label: string; installers: (version: string) => string[]; isInstaller: (name: string) => boolean; manifest?: string };
+export type TargetMeta = { label: string; installers: (version: string) => string[]; isInstaller: (name: string) => boolean; manifest: string };
 
-// 「全平台」指桌面三端：Windows、macOS、Linux 都发布即算完整发布，决定 latest、GitHub 备源与已公开发布的整版重发保护；
-// Android 另行构建与补发，不计入。
-export const fullReleaseTargets: readonly TargetName[] = ["windowsX64", "macArm64", "linuxX64"];
-export const targetNamesForProduct = (product: DesktopAppProduct): TargetName[] =>
-  product === "bot" ? [...targetNames] : [...fullReleaseTargets];
 
 export const linuxPackageFormats = ["deb", "rpm", "flatpak"] as const;
 export const linuxInstallers = (version: string, architecture = "x64", product: DesktopAppProduct = "bot") =>
@@ -113,11 +108,6 @@ export function targetsForProduct(product: DesktopAppProduct = resolveDesktopPro
       isInstaller: name => linuxPackageFormats.some(format => name.endsWith(`.${format}`)),
       manifest: `${productUpdatePrefix(product, "stable", "linux", "x64")}update.json`,
     },
-    androidArm64: {
-      label: "Android ARM64",
-      installers: version => [`coda-${version}-android-arm64.apk`],
-      isInstaller: name => name.endsWith(".apk"),
-    },
   };
 }
 
@@ -129,13 +119,12 @@ export function parseVersion(raw: string | undefined) {
   return version;
 }
 
-export function parseTargets(raw: string | undefined, product: DesktopAppProduct = "bot"): TargetName[] {
-  const allowed = targetNamesForProduct(product);
+export function parseTargets(raw: string | undefined): TargetName[] {
   const names = (raw || "all").split(",").map(name => name.trim()).filter(Boolean);
-  if (names.includes("all")) return allowed;
-  const unknown = names.filter(name => !allowed.includes(name as TargetName));
+  if (names.includes("all")) return [...targetNames];
+  const unknown = names.filter(name => !targetNames.includes(name as TargetName));
   if (!names.length || unknown.length) throw new Error(`不支持的平台：${unknown.join(",") || "（空）"}`);
-  return allowed.filter(name => names.includes(name));
+  return targetNames.filter(name => names.includes(name));
 }
 
 // semver 中数字预发布标识低于字母标识，dev 映射为 0 后顺序为 dev < alpha < beta < rc < 正式版。
@@ -259,7 +248,7 @@ export function listReleases(repo: string): ReleaseInfo[] {
 
 export const currentRepo = () => gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
 
-const isComplete = (release: ReleaseInfo) => fullReleaseTargets.every(name => release.assets.some(targets[name].isInstaller));
+const isComplete = (release: ReleaseInfo) => targetNames.every(name => release.assets.some(targets[name].isInstaller));
 
 // 主仓库只有正式版能设为 latest；GitHub 备源靠 releases/latest/download 分发更新，预发布版也要设。
 // 两者都要求全平台齐全，且仓库里没有更高的已发布版本（重跑的旧版本晚发布时不能抢走 latest）。

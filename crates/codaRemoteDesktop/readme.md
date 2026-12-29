@@ -35,7 +35,7 @@ Coda Bot 宿主机桌面远程控制的独立媒体面工作进程 crate（Cargo
 ## 当前范围与构建档门控（RD-D16）
 
 - **当前阶段范围（RD1b + RD1c-1 + RD1c + RD2a 代码已实现，待 Windows 实机与跨网验收）**：Windows 宿主机支持 `viewOnly` / `control` 双模式切换、硬件扫描码与虚拟桌面归一化鼠标注入、防卡键、光标分离、无人值守 PIN 挑战应答，以及媒体面 STUN 反射候选收集与按候选类型判定 `selfHostedRelay`；暂不含音频、剪贴板、文件传输、宿主机侧 TURN 客户端（RD2b）与官方有限中转节点凭据接入（RD2c），分期见设计 §10。
-- **构建档裁剪**：仅桌面 Coda Bot 构建档（`product-bot`，排除 Android / iOS）通过 `target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies` 链接本 crate；独立 App（`product-work` / `product-harness` / `product-science`）与移动端不引入本 crate。
+- **构建档裁剪**　`coda-desktop` 仅在 `product-bot` 构建档启用本 crate。独立 App 和原生 iOS 使用各自的依赖集合。
 
 ## 常用检查命令
 

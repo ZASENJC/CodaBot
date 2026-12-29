@@ -327,7 +327,7 @@
    - 工具授权：工具、风险说明、创建时间与来源、最近使用，可撤销。
 3. **任务卡授权**：分「例行任务」「记忆卡」两组，每项显示所属 Coda、任务卡名、工具、风险类别、最近使用，可撤销。
 
-组件：待批卡是 `apps/desktop/web/src/components/builtinTools/permissionConnector/grantCard.vue`（会话历史的 `codaGrantRequest` 条目，在 `builtinTools/registry.ts` 登记；卡上只带编号，详情与处理结果按编号查询），与设置面板共用同目录的 `pendingItem.vue`；会话内授予走现有的必须逐次确认授权卡（`components/bot/permissionCard.vue`），没有另做组件。Android 连接电脑（同账号接力）时两种卡照常可用，管理只在桌面插件设置里。管理动作经 `/api/tools/action` 的本机主人守卫，本地配对的受限设备看不到也不能处理；`bash`、`vpsExec` 与外部 MCP 的「以后都允许」附一句后果说明。
+组件：待批卡是 `apps/desktop/web/src/components/builtinTools/permissionConnector/grantCard.vue`（会话历史的 `codaGrantRequest` 条目，在 `builtinTools/registry.ts` 登记；卡上只带编号，详情与处理结果按编号查询），与设置面板共用同目录的 `pendingItem.vue`；会话内授予走现有的必须逐次确认授权卡（`components/bot/permissionCard.vue`），没有另做组件。管理入口位于桌面插件设置。管理动作经 `/api/tools/action` 的本机主人守卫，本地配对的受限设备看不到也不能处理；`bash`、`vpsExec` 与外部 MCP 的「以后都允许」附一句后果说明。
 
 ## 10. 相关规则与文档
 

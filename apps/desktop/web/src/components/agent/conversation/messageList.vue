@@ -303,7 +303,6 @@ import trajectoryGraph from "@/components/ui/trajectoryGraph/trajectoryGraph.vue
 import { resolveToolLane } from "@/components/ui/trajectoryGraph/classify";
 import { formatDuration } from "@/components/ui/trajectoryGraph/layout";
 import type { TrajectoryAgent, TrajectoryStep, TrajectorySummary } from "@/components/ui/trajectoryGraph/types";
-import { isMobile } from "@/lib/platform";
 import attachmentList from "../attachmentList.vue";
 import mentionContent from "../mentionContent.vue";
 import { mentionPlainText } from "../mentionText";
@@ -546,7 +545,7 @@ function toggleUserQuote(key: string, event: MouseEvent) {
 }
 
 onMounted(() => {
-  if (scope.kind !== "bot" || isMobile) return;
+  if (scope.kind !== "bot") return;
   void import("@coda/tools-scaffold/client")
     .then(({ getCustomRendererToolNames }) => getCustomRendererToolNames())
     .then(names => {
@@ -615,7 +614,7 @@ function isCenteredNoticePart(part: AgentMessagePart, todoAnchorPartId?: string)
   const hasCardQuestion = Boolean(tool.question && !(tool.question.botChoice && tool.question.answered && !tool.question.skipped));
   if (tool.name === "subAgent" || isBrowserTool(tool) || hasCardQuestion || isActiveImageGenTool(tool)) return false;
   if (isAmapMapsToolName(tool.name, tool.result)) return false;
-  if (!isMobile && (tool.name === harnessTools.open || customCardTools.value.has(tool.name))) return false;
+  if (tool.name === harnessTools.open || customCardTools.value.has(tool.name)) return false;
   if (isGroupMemberReplyTool(tool)) return false;
   return true;
 }
@@ -1459,7 +1458,7 @@ watch([() => props.active, messageList], async ([active, element], _previous, on
     stableFrames = signature === layoutSignature ? stableFrames + 1 : 0;
     layoutSignature = signature;
     const settled = atLastRow && measured && (!displayedMessages.value.length || instance.isAtEnd(1)) && stableFrames >= revealFrames
-      && (scope.kind !== "bot" || isMobile || customCardToolsReady.value) && !mediaPending(element);
+      && (scope.kind !== "bot" || customCardToolsReady.value) && !mediaPending(element);
     if (!settled && now - revealStart < revealLimitMs) {
       motionFrame = requestAnimationFrame(() => { void position(); });
       return;

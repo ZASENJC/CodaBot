@@ -1,6 +1,6 @@
 # `codaRuntime::remoteDesktop`
 
-宿主机桌面远程控制的**控制面**模块（仅在 `feature = "remoteDesktop"` 且非移动目标 `not(any(target_os = "android", target_os = "ios"))` 编译），唯一立项与分期规划见 [`docs/remoteDesktopDesign.md`](../../../../docs/remoteDesktopDesign.md)。
+宿主机桌面远程控制的**控制面**模块（仅在 `feature = "remoteDesktop"` 且非移动目标 `not(target_os = "ios")` 编译），唯一立项与分期规划见 [`docs/remoteDesktopDesign.md`](../../../../docs/remoteDesktopDesign.md)。
 
 ## 模块划分
 

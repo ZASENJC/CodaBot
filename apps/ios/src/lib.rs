@@ -6,7 +6,7 @@ use axum::{
     http::{Method, Request, Uri, header},
 };
 use coda_core::storage::{DataRoots, TrustedLayout};
-use coda_runtime::mobile::{MobileHost, MobileHostConfig, MobilePlatformBridge};
+use coda_runtime::mobile::{MobileHost, MobileHostConfig};
 use http_body_util::BodyExt;
 use serde::Deserialize;
 use std::{
@@ -24,15 +24,6 @@ struct Application {
 }
 static application: OnceLock<Application> = OnceLock::new();
 static starting: Mutex<()> = Mutex::new(());
-
-struct Platform;
-impl MobilePlatformBridge for Platform {
-    fn prepareForeground(&self) -> Result<bool, String> {
-        Ok(true)
-    }
-
-    fn reportActivityCount(&self, _: i32, _: i64, _: bool) {}
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,13 +58,11 @@ fn start(config: Startup) -> Result<(), String> {
             dataDir: roots.data,
             botHome: roots.bots,
             webRoot: config.directory.join("static"),
-            exportDir: config.directory.join("exports"),
             deviceName: config.name,
             deviceUniqueId: Some(config.device),
             appVersion: config.version,
             initialLifecycleRevision: 0,
             initialAttached: true,
-            bridge: Arc::new(Platform),
         }))
         .map_err(|e| e.to_string())?;
     application

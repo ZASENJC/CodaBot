@@ -1,4 +1,4 @@
-//! Linux 专属环境原语（非 Linux 目标下全部退化为空操作或原样透传，不影响 Windows / macOS / iOS / Android 行为）：
+//! Linux 专属环境原语（非 Linux 目标下全部退化为空操作或原样透传，不影响 Windows / macOS / iOS 行为）：
 //! - 隔离工作子进程环境变量白名单透传（仅保留 Flatpak 运行所需的安全动态库目录）
 //! - Linux 桌面启动器下的用户工具 `PATH` 补全（覆盖 nvm/fnm/volta/pnpm/mise/asdf/pyenv/uv/bun/cargo/snap/linuxbrew）
 //! - Linux 网络与 FUSE 挂载卷检测（`statfs`，供 SQLite WAL 降级复用）

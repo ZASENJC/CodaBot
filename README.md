@@ -24,11 +24,11 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/botDark.webp" />
-    <img alt="桌面版 Coda 把会议记录整理成待办表格、设好周五的提醒，删除文件前弹出授权卡；手机上接着核对没做完的两条" src="./docs/assets/readme/botLight.webp" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="./apps/site/src/images/iosDark.webp" />
+    <img alt="iPhone 上的 Coda 开场、推荐任务和底栏" src="./apps/site/src/images/iosLight.webp" width="260" />
   </picture>
   <br />
-  <sub>真实界面，对话和文件是示例。左边是桌面版，右边是连着这台电脑的 Android 版。</sub>
+  <sub>原生 iOS 客户端</sub>
 </p>
 
 - **查资料、写文档**：搜网页、读来源，整理成 Word、Excel、PDF 或 PPT，放进工作区。
@@ -115,7 +115,6 @@ Work、Harness 和 Science 在「设置 → 模块」里按需下载，可以关
 | **macOS** | Apple 芯片，macOS 13 及以上 | `.dmg` | 主要开发和验证的平台，不支持 Intel |
 | **Windows** | 64 位（x64） | `.exe` | 不需要管理员权限 |
 | **Linux** | 64 位（x64） | DEB、RPM、Flatpak | 更新时要重新下载安装包 |
-| **Android** | ARM64，Android 8 及以上 | `.apk` | 官网上是早期开发版，落后于桌面版。单独用只能聊天，连上电脑才能用电脑上的能力，见 [Android 说明](./apps/desktop/mobile/readme.md) |
 | **iPhone / iPad** | iOS、iPadOS 26 及以上 | 暂无 | 没有公开安装渠道，要用自己的 Apple 签名[从源码构建](./apps/ios/readme.md) |
 
 macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装。桌面版第一次启动会打开开机自启，不需要可以在「设置 → 通用」里关掉。网页版入口暂未开放。
@@ -126,7 +125,6 @@ macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装�
 - **macOS**：把 Coda Bot 拖进「应用程序」后，如果提示已损坏或无法验证，在终端执行 `xattr -dr com.apple.quarantine "/Applications/Coda Bot.app"`。安装包还没有做苹果公证。
 - **Windows**：出现 SmartScreen 提示时，点「更多信息」→「仍要运行」。
 - **Linux**：`sudo apt install ./coda-*-linux-x64.deb`，或 `sudo dnf install ./coda-*-linux-x64.rpm`，或 `flatpak install --user --reinstall ./coda-*-linux-x64.flatpak`。
-- **Android**：允许浏览器「安装未知应用」。
 - **从早期的 Electrobun 版升级**：不能自动更新。先卸载旧版并保留用户数据，再安装新版。
 
 </details>
@@ -248,7 +246,7 @@ bun run --cwd packages/textStats build      # 生成 build/toolsV2/textStats.too
 
 ### 架构
 
-客户端的后端都在一个 Rust 宿主里，界面是 Vue（桌面、Android）和 UIKit（iPhone、iPad）。云端服务单独部署，不登录、不联网也能用本机功能。
+客户端的后端都在一个 Rust 宿主里，界面是 Vue（桌面）和 UIKit（iPhone、iPad）。云端服务单独部署，不登录、不联网也能用本机功能。
 
 <p align="center">
   <picture>
@@ -308,11 +306,10 @@ done
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 桌面与 Android 界面 | [`apps/desktop/web`](./apps/desktop/web/readme.md) |
+| 桌面与 Web 界面 | [`apps/desktop/web`](./apps/desktop/web/readme.md) |
 | 四个模块的界面 | [`workbench`](./packages/workbench/readme.md)（Work）· [`harness`](./packages/harness/readme.md) · [`science`](./packages/science/readme.md) · [`news`](./packages/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |
-| Android 外壳 | [`apps/desktop/mobile`](./apps/desktop/mobile/readme.md) · [`codaMobile`](./crates/codaMobile/readme.md) |
 | 对话、工具、记忆和 MCP | [`codaRuntime`](./crates/codaRuntime/readme.md)，内置工具在 `src/builtinTools/` |
 | 权限审查和提示词 | [`packages/bot`](./packages/bot/readme.md) |
 | 其他 Rust 模块和依赖关系 | [`crates`](./crates/readme.md) |

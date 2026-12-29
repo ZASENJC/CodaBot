@@ -4,7 +4,6 @@ import { isWeb } from "@/lib/host";
 import { appMode, harnessAvailable, harnessRoute, lastModule, newsAvailable, newsRoute, scienceAvailable, scienceRoute, workbenchAvailable, workRoute } from "@/lib/appMode";
 import { generalSettings } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { isMobile } from "@/lib/platform";
 import { forwardNavigation, forwardTarget, inWindow } from "@/lib/windowHandoff";
 
 const router = createRouter({
@@ -18,7 +17,7 @@ const router = createRouter({
         if (appProduct === "harness") return "/harness";
         if (appProduct === "science") return "/science";
         if (appProduct === "news") return "/news";
-        if (isMobile || isWeb) return "/coda";
+        if (isWeb) return "/coda";
         // 上次停留的模块已在独立窗口里：主窗口回到 Coda。
         if (inWindow(appMode.value)) return "/coda";
         if (appMode.value === "work" && workbenchAvailable.value) return "/work";
@@ -121,7 +120,7 @@ router.beforeEach(to => {
     useWorkspaceStore().setEditing(false);
     return;
   }
-  if ((isMobile || isWeb) && to.path !== "/coda") return { path: "/coda", replace: true };
+  if (isWeb && to.path !== "/coda") return { path: "/coda", replace: true };
   if (to.path === "/harness" || to.path.startsWith("/module/")) {
     if (!harnessAvailable.value) return { path: "/coda", replace: true };
     useWorkspaceStore().setEditing(false);

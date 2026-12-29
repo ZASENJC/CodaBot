@@ -54,7 +54,7 @@
 
 ## 0. 范围与约定
 
-- **适用范围**：`apps/desktop/web`（Coda Bot 桌面、独立桌面 App、Android、设备互联、线上 Web 与跨端接力共用）、前端模块包（`packages/workbench`、`packages/harness`、`packages/science`、`packages/news`）、`packages` 中带界面的 `nodeScaffold`、`nodeShared`、`nodes` 与插件组件，以及官网 `apps/site`（展示差异见 §11.9）。全端共用同一套 `--ui*` 语义 token（D14、D54）。
+- **适用范围**：`apps/desktop/web`（Coda Bot 桌面、独立桌面 App、设备互联、线上 Web 与跨端接力共用）、前端模块包（`packages/workbench`、`packages/harness`、`packages/science`、`packages/news`）、`packages` 中带界面的 `nodeScaffold`、`nodeShared`、`nodes` 与插件组件，以及官网 `apps/site`（展示差异见 §11.9）。全端共用同一套 `--ui*` 语义 token（D14、D54）。
 - **组件底座边界**：
   - `apps/desktop/web` 与产品模块包以 `apps/desktop/web/src/components/ui/` 的**自有 UI 原语**为第一标准（§15.2）；Element Plus 仅保留为遗留组件与 `@form-create/element-ui` 的兼容映射层（§15.3），新界面不再新增 Element Plus 依赖。
   - `apps/site` 只用 Vue 3 / 原生语义 HTML 元素，不引入任何第三方 UI 组件库（§15.5）。
@@ -286,7 +286,7 @@ Token 名为 `--ui{Danger|Warning|Success|Info}{Tint|Text|Icon}`，另有 `--uiD
 ### 4.1 字体选型、授权合规与字体栈
 
 - **西文与数字：`Google Sans` / `Google Sans Flex`**（**SIL Open Font License 1.1 开源免费商用**，无需付费授权；支持免费商用、应用内嵌与网页分发，保留 OFL 版权声明且不单独售卖字体文件本身）。同类开源 OFL 备选：`Plus Jakarta Sans`、`DM Sans`、`Inter`、`Geist`。
-- **中文正文与界面：`MiSans`**（**小米官方全球免费商用，允许嵌入桌面软件、App 与网页**）。合规硬约束：① 必须在应用「设置 → 关于 / 字体与开源声明」中**特别注明使用了 MiSans 字体**并保留版权许可声明；② **严禁二次修改或魔改字体文件轮廓**（桌面 Tauri / Android 可直接内嵌官方原版字体文件，线上 Web 与官网优先通过小米官方 HyperOS CDN 按 `unicode-range` 切片加载并保留系统字体回退）；③ 严禁单独转售或作为字体包再分发。
+- **中文正文与界面：`MiSans`**（**小米官方全球免费商用，允许嵌入桌面软件、App 与网页**）。合规硬约束：① 必须在应用「设置 → 关于 / 字体与开源声明」中**特别注明使用了 MiSans 字体**并保留版权许可声明；② **严禁二次修改或魔改字体文件轮廓**（桌面 Tauri 可直接内嵌官方原版字体文件，线上 Web 与官网优先通过小米官方 HyperOS CDN 按 `unicode-range` 切片加载并保留系统字体回退）；③ 严禁单独转售或作为字体包再分发。
 - **等宽：`Google Sans Code`**（SIL OFL 1.1，与 Google Sans 同一家族），回退 `JetBrains Mono` 与系统等宽字体（D62）。
 - **学术衬线：`--uiFontSerif` 保持**（Coda for Science 论文摘要、长文阅读与圆桌收束结论卡）。
 - **ROND 圆润轴（D62）**：Google Sans Flex 的 ROND 轴只给标题与展示字号打开：`--uiRondDisplay` 50、`--uiRondHeading` 40、`--uiRondTitle` 30、`--uiRondTitleSm` 20，正文与控件保持 0；以 `font-variation-settings: "ROND" var(--uiRondTitle)` 引用。ROND 只影响拉丁字形与数字，中文字形不变；未命中 Google Sans Flex 时该设置被忽略。
@@ -406,7 +406,7 @@ Token 名为 `--ui{Danger|Warning|Success|Info}{Tint|Text|Icon}`，另有 `--uiD
 
 ### 7.2 双态材质协议（实色底座 vs macOS `macGlass`，D49）
 
-| 材质角色 | 常规实色底座（Win / Linux / Android / Web） | macOS 液态玻璃（`html.macGlass` + `macChrome.rs`） | 使用约束 |
+| 材质角色 | 常规实色底座（Win / Linux / Web） | macOS 液态玻璃（`html.macGlass` + `macChrome.rs`） | 使用约束 |
 |---|---|---|---|
 | `--uiBgApp` | 浅 `#F4F6F8` / 深 `#0D0E11`（10-bit 下为 OKLCH 264° 浮点值） | `transparent`（透出原生 `NSGlassEffectView` + 浅 72% / 深 76% 原生色膜，`macChrome.rs` 以对应 Display P3 浮点色值与 `RGBA16Float` `CALayer` 渲染） | 主题圆形切换期间短暂切回实色保证边界清晰 |
 | `--uiMaterialGlass` | 浅 `rgba(255,255,255,0.78)` / 深 `rgba(31,33,37,0.74)` + `blur(20px) saturate(180%)` | 浅 `rgba(255,255,255,0.74)` / 深 `rgba(23,24,28,0.78)` + 同上 | **仅用于控制浮岛**（一级导航轨、悬浮按钮、画布胶囊、Coda 输入条），每屏主视口 ≤ 4 块 |
@@ -487,13 +487,13 @@ Token 名为 `--ui{Danger|Warning|Success|Info}{Tint|Text|Icon}`，另有 `--uiD
 |---|---|---|---|
 | **G0 静** | 无光 | — | 默认状态：所有卡片、菜单、列表、文字、静态图标 |
 | **G1 微光** | 点火按钮下方一层淡蓝柔光 | `--uiGlowG1`；按下收紧为 `--uiGlowG1Pressed`；进出走效果弹簧 | `brand` 按钮的悬停与键盘聚焦，底色不变 |
-| **G2 弧光** | 底边内三层弧光，底边外同步倒影 | `--uiGlowSpectrum` 与各层浓度见 §2.7 | Bot 桌面与 Android 单聊、Harness 本机与远程、Science 对话输入框，原生 iOS 见 §13.3 |
+| **G2 弧光** | 底边内三层弧光，底边外同步倒影 | `--uiGlowSpectrum` 与各层浓度见 §2.7 | Bot 桌面单聊、Harness 本机与远程、Science 对话输入框，原生 iOS 见 §13.3 |
 | **G3 绽放** | 从触发点放射的一团淡蓝光 | 径向渐变 `--uiGlowCometCore` → `--uiGlowMid` → `--uiGlowSoft` → 透明，`scale(0.2 → 2.4)` + 淡出，`--uiGlowBloom` 900ms，播放一次 | 一次性时刻：任务完成、模块首次启用 |
 | **思考光点** | `8px` Coda Blue 实心点（`--uiBrand`）+ `32px` 光云 | 约 5s 一次呼吸，随机抖动，吸气时放大到 1.06，文字扫光用 `--uiDurationShimmer` | AI 思考中，取代 v2.0 的 6px 油墨红微脉冲 |
 
 **G2 对话输入框**
 
-- **层级**　桌面与 Android 共用 [composerLight.vue](../apps/desktop/web/src/components/ui/composerLight.vue)，参照 [iOS 原生实现](../apps/ios/app/composerLight.swift)。输入框保留原布局、圆角和底色。弧光在底色之上、文字与控件之下，按圆角裁切，不接收点击。轮廓从顶部向下渐隐，底边不画线。
+- **层级**　桌面使用 [composerLight.vue](../apps/desktop/web/src/components/ui/composerLight.vue)，参照 [iOS 原生实现](../apps/ios/app/composerLight.swift)。输入框保留原布局、圆角和底色。弧光在底色之上、文字与控件之下，按圆角裁切，不接收点击。轮廓从顶部向下渐隐，底边不画线。
 - **弧光**　雾光、主弧与边缘亮光居中贴底，宽度为输入框的 142%。雾光高度上限为 132px，另两层以单行高度 48px 为上限，避免多行输入时亮峰上移。距底 14px 以上的光最多保留 16%。三层依次用 12.4、16.5、11.2 秒完成一轮变色，用 9.4、10.1、8.9 秒左右漂移一轮，用 2.7、2.1、2.5 秒降到各自亮度的 58% 再反向恢复。
 - **倒影**　框内光带在距底 9px 处最亮，到底边收暗至 40%。同色同相位的倒影上下翻转，压到 34px 高，顶部 8px 藏在底板后，只露出向下、向两端淡出的部分。宿主只裁切框内光带，保留框外倒影。
 - **强度**　静息时纵向缩放 0.87、透明度 0.85。聚焦或回复时用 280ms 过渡到 1.08、1。收音时由音量控制，纵向缩放 0.65–1.17、透明度 0.82–1，过渡 100ms。
@@ -784,19 +784,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 13.1 共用前端的竖屏布局
 
-桌面是业务主线，窄屏由 CSS 断点与 `lib/viewport.ts` 驱动；Coda 输入区窄屏重排并保持软键盘贴底、会话不卸载；模型参数共用底部弹层；文件与编辑器使用 Dockview 最大化组切换。
-
-### 13.2 Android 卡牌舞台（MVP，2026-12-07）
-
-Android 不再有独立的列表 / 详情 / 创作多页导航，改为一屏卡牌舞台（`components/mobile/mobileStage.vue`，决策见 `docs/mobileCodaDesign.md`）：
-
-- **顶栏**：左设置圆钮（登录后为品牌实底 + 账号首字）、中间会话名 + 运行位置胶囊（`24px` 高、`fillSubtle` 底，前置 `7px` 状态点：接力品牌色、本地直连墨色、离线 `uiDangerIcon`、本机空心描点）、右新建圆钮；圆钮 `44×44`、`uiBgElevated`，无阴影。
-- **当前会话**：占满顶栏与卡牌带之间，消息列表与桌面共用；已打开的会话保持挂载。
-- **辉光输入浮岛**　单聊输入框单行高 `56px`、`--uiRadiusXl` 圆角、`uiBgElevated` 底板上常驻 G2 弧光，底边外保留同步倒影（§9.4）；左侧模型圆钮，右侧附件、上下文用量与发送，没有麦克风按钮，占位文字提示「按住说话」并单行省略。
-- **语音胶囊**：长按空输入框 450ms（已有文字时长按交给系统光标和选区），浮岛以 Slow + OutExpo 收窄到 `184px` 胶囊，实体层叠一层 `uiBrandTint`，15 根 `3×26` 品牌色声纹条随音量伸缩，整个胶囊 `scale(1 + 音量 × 0.06)`，弧光和倒影按 §9.4 随音量改变高度和亮度。上方 `uiBgElevated` 气泡显示提示与实时文字（超长时保留末尾）；两侧是 `44px` 的取消 / 转文字圆形目标，拖过 72px 时目标转为墨色实底（`uiInkFill`）并震动一次。减弱动效时胶囊不缩放、声纹不动画。
-- **卡牌带**：复用桌面卡牌（≤ 760px 档 `62×80`），横向滚动吸附到中央，首尾留半屏空白，两侧 18% 渐隐；当前牌抬起并带底部指示条，触屏不因残留悬停抬起；分组展开后成员底下铺组内头像色淡渐变（55%），首尾圆角。软键盘打开时卡牌带以 Slow + OutExpo 收起；语音胶囊进行中淡到 30%。
-- **浮窗**：设置从底部滑到状态栏下方（上沿 `uiRadiusLg`、顶部 `4×36` 拖拽条），卡牌操作、新建、移到分组等用共用底部弹层（D13）。
-- 沿用：图片预览磨砂暗层、`-webkit-backdrop-filter` 前置书写、`codaNative.haptic` 系统触感（换牌经过中央 `tap`、长按与进入语音 `long`）、桌面专属组件按需加载；色彩与字体继承 v3.0 冷中性 / 石墨 / Coda Blue 体系（聊天用户气泡用 `--uiInkFill` + `--uiTextOnInk`，或 `--uiBrandFill` + `--uiTextOnBrand`）。
+桌面是业务主线，窄屏由 CSS 断点与 `lib/viewport.ts` 驱动；Coda 输入区窄屏重排并保持软键盘贴底、会话不卸载；文件与编辑器使用 Dockview 最大化组切换。
 
 ### 13.3 原生 iOS 与 iPadOS
 
@@ -971,7 +959,7 @@ Android 不再有独立的列表 / 详情 / 创作多页导航，改为一屏卡
 | 官网专有样式扩展 | `apps/site/src/styles/tokens.css` |
 | 节点底座（内缩 3px 进度槽）与画布编号 | `packages/nodeScaffold/src/nodeSkeleton.vue`、`packages/workbench/src/workspace/panels/canvas/index.vue` |
 | 左侧垂直居中竖向一级入口、产品 Mark 与头像 | `apps/desktop/web/src/components/bot/{modeSwitch,botAvatar,workMark,harnessMark,scienceMark,newsMark}.vue`、`src/components/layout/moduleMark.vue`、`src/assets/moduleLogos/`、`src/assets/codaAvatar.svg` |
-| G2 对话输入框 | `apps/desktop/web/src/components/ui/composerLight.vue` 供 Bot 桌面和 Android 的 `agent/conversation/messageInput.vue`、Harness 的 `acp/acpConversation.vue` 与 `cc/ccConversation.vue`、Science 的 `workspace/centerStage/composerBox.vue` 共用。iOS 见 `apps/ios/app/composerLight.swift` |
+| G2 对话输入框 | `apps/desktop/web/src/components/ui/composerLight.vue` 供 Bot 桌面的 `agent/conversation/messageInput.vue`、Harness 的 `acp/acpConversation.vue` 与 `cc/ccConversation.vue`、Science 的 `workspace/centerStage/composerBox.vue` 共用。iOS 见 `apps/ios/app/composerLight.swift` |
 | News 光云、思考光点与 G3 绽放 | `apps/desktop/web/src/components/ui/glowField.vue`、`thinkingOrb.vue`、`glowBloom.ts`、`glowBreath.ts` |
 | Work、Harness、Science 与 News 前端包 | `packages/workbench/src/`、`packages/harness/src/`、`packages/science/src/`、`packages/news/src/` |
 
@@ -988,5 +976,4 @@ W1（token 换值、原生壳层与镜像色值同步）、W2（自有原语）�
 |---|---|---|
 | Google Sans / MiSans 官方原版 WOFF2 自托管字形文件 | `packages/tokens/`（字体栈与 CSP `font-src 'self'`、关于页与 `thirdPartyNotices.txt` 署名均已就位） | 当前优先命中本机已装的 Google Sans / MiSans 并无缝回退系统原生字体；待引入未修改的官方原版 WOFF2 切片文件后即可在零本机字体环境下全端一致渲染 |
 | Google Sans Code 字形文件 | `packages/tokens/` | 等宽栈已改为 Google Sans Code 起，当前依赖本机已装字体并回退 JetBrains Mono / 系统等宽；与 Google Sans / MiSans 一并待引入未修改的官方原版 WOFF2 |
-| v3.0 实机视觉走查 | 全端（macOS `macGlass` / Windows / Android，浅深双模式） | 只通过类型检查、样式编译与前端构建，尚未目视验收：新色值、控件尺寸、按下质感、反色 Toast、Harness 紧凑档；弧光（深色强度、倒影与卡牌栏间距、输入框内文字和控件对比度）、思考光点与 G3 绽放；Token 活跃度热力图色阶、选中态改中性后的辨识度（选中与悬停同为 `fillStrong` 的 Chip）、深色焦点底板可见度、8 辐条转圈对齐；iOS 远程控制页与 Coda Workspace 公开页（含深色）；像素状态图示深色色板、软键盘弹出隐藏卡牌栏、Science 抽屉 Windows 避让；安装版桌面 App 中各模块的左轨避让；Harness 过程块的实时状态滚动 |
-| Android 卡牌舞台实机走查 | Android ARM64 真机（浅深双模式） | 本机舞台交互与浅深双模式已在 Android 16 真机验收；「线上账号登录与主力机自动接力」待联机复验 |
+| v3.0 实机视觉走查 | 全端（macOS `macGlass` / Windows，浅深双模式） | 只通过类型检查、样式编译与前端构建，尚未目视验收：新色值、控件尺寸、按下质感、反色 Toast、Harness 紧凑档；弧光（深色强度、倒影与卡牌栏间距、输入框内文字和控件对比度）、思考光点与 G3 绽放；Token 活跃度热力图色阶、选中态改中性后的辨识度（选中与悬停同为 `fillStrong` 的 Chip）、深色焦点底板可见度、8 辐条转圈对齐；iOS 远程控制页与 Coda Workspace 公开页（含深色）；像素状态图示深色色板、软键盘弹出隐藏卡牌栏、Science 抽屉 Windows 避让；安装版桌面 App 中各模块的左轨避让；Harness 过程块的实时状态滚动 |

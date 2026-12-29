@@ -197,7 +197,7 @@ fn expiresAt() -> u64 {
 }
 
 fn isMobileTarget() -> bool {
-    cfg!(any(target_os = "android", target_os = "ios"))
+    cfg!(target_os = "ios")
 }
 
 fn isCodaProject(dir: &Dir) -> Result<bool, StorageError> {

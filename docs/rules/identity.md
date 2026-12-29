@@ -33,7 +33,7 @@
 
 ### 离线自定义供应商
 
-- 只能经桌面 / 移动本机 `/api/desktop/providers/*` 访问，API Key 密封于系统钥匙串或 Android Keystore。
+- 只能经桌面 / 移动本机 `/api/desktop/providers/*` 访问，API Key 密封于系统钥匙串。
 - 任务恢复严格绑定原 `customProviderId`，在线网关异常时绝不静默切换到同名自定义供应商。
 
 ### 会话与状态码

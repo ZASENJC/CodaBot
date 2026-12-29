@@ -2,7 +2,7 @@
 //!
 //! 守卫边界（`botGroupChatDesign` §4.8.2）：
 //! - `/api/bot/group` 列入 `routes/guard.rs` `pairedLocalOnly`（`Paired` 一律 403）；
-//! - Android 本机拒绝访问，iOS 复用群聊房间与纯聊天能力；
+//! - iOS 复用群聊房间与纯聊天能力；
 //! - 仅允许向已登记的群聊会话文件发送或订阅事件流。
 #![allow(non_snake_case, non_upper_case_globals)]
 

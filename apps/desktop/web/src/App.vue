@@ -1,114 +1,111 @@
 <template>
-  <mobileStage v-if="isMobile" />
-  <template v-else>
-    <!-- 画布工作台单独保活：切到 /coda 或 /harness 时隐藏并保留已打开的工作台，切回 /workbench 时不重建实例；切入 Coda 动画期间暂留以免首帧闪空。 -->
-    <!-- 分屏时（docs/moduleSplitDesign.md）在屏上的模块层按布局树定位到各自分区，非活动分区照常运行，按下指针即成为活动分区。 -->
-    <div
-      v-if="workspaceLayerMounted"
-      class="harnessLayer"
-      :class="{ background: !onWorkbench && !workspaceHolding && !workspacePane, paned: Boolean(workspacePane) }"
-      :style="paneStyle(workspacePane)"
-      :inert="(!onWorkbench && !workspacePane) || setupGuidePending"
-      :data-pane="workspacePane ? 'work' : undefined"
-      :tabindex="workspacePane ? -1 : undefined"
-      @pointerdown.capture="workspacePane && activatePane('work')"
-      @focusin="workspacePane && onPaneFocus('work')">
-      <router-view :route="workspaceLayerRoute" />
-    </div>
-    <!-- 其余模块页面各占一层（Work 首页与协作空间、Harness、Science、News）：切到其他一级入口时最后停留的页面隐藏保留（页面记忆），切回时原样继续；切入 Coda 动画期间暂留在前。 -->
-    <div
-      v-for="layer in moduleLayers"
-      :key="layer.id"
-      class="harnessLayer"
-      :class="{ background: layer.background, paned: Boolean(layer.pane) }"
-      :style="paneStyle(layer.pane)"
-      :inert="(!layer.active && !layer.pane) || setupGuidePending"
-      :data-pane="layer.pane ? layer.module : undefined"
-      :tabindex="layer.pane ? -1 : undefined"
-      @pointerdown.capture="layer.pane && activatePane(layer.module)"
-      @focusin="layer.pane && onPaneFocus(layer.module)">
-      <router-view v-slot="{ Component: currentComponent }" :route="layer.route">
-        <transition name="routeFade" mode="out-in">
-          <component :is="currentComponent" />
-        </transition>
-      </router-view>
-    </div>
-    <!-- Coda 页首次进入时挂载，之后在模块页中隐藏保留，进行中的回复和工作台调用不中断。显式标注 persisted 避免构建期省略导致异步组件首次挂载触发两次 @enter。 -->
-    <div
-      v-if="!isStandaloneApp && botMounted"
-      class="botPaneHost"
-      :class="{ paned: Boolean(botPane) }"
-      :style="paneStyle(botPane)"
-      :data-pane="botPane ? 'bot' : undefined"
-      :tabindex="botPane ? -1 : undefined"
-      @pointerdown.capture="botPane && activatePane('bot')"
-      @focusin="botPane && onPaneFocus('bot')">
-      <transition :css="false" persisted @enter="onBotEnter" @leave="onBotLeave">
-        <botMode v-show="onCoda || Boolean(botPane)" :inert="setupGuidePending" />
+  <!-- 画布工作台单独保活：切到 /coda 或 /harness 时隐藏并保留已打开的工作台，切回 /workbench 时不重建实例；切入 Coda 动画期间暂留以免首帧闪空。 -->
+  <!-- 分屏时（docs/moduleSplitDesign.md）在屏上的模块层按布局树定位到各自分区，非活动分区照常运行，按下指针即成为活动分区。 -->
+  <div
+    v-if="workspaceLayerMounted"
+    class="harnessLayer"
+    :class="{ background: !onWorkbench && !workspaceHolding && !workspacePane, paned: Boolean(workspacePane) }"
+    :style="paneStyle(workspacePane)"
+    :inert="(!onWorkbench && !workspacePane) || setupGuidePending"
+    :data-pane="workspacePane ? 'work' : undefined"
+    :tabindex="workspacePane ? -1 : undefined"
+    @pointerdown.capture="workspacePane && activatePane('work')"
+    @focusin="workspacePane && onPaneFocus('work')">
+    <router-view :route="workspaceLayerRoute" />
+  </div>
+  <!-- 其余模块页面各占一层（Work 首页与协作空间、Harness、Science、News）：切到其他一级入口时最后停留的页面隐藏保留（页面记忆），切回时原样继续；切入 Coda 动画期间暂留在前。 -->
+  <div
+    v-for="layer in moduleLayers"
+    :key="layer.id"
+    class="harnessLayer"
+    :class="{ background: layer.background, paned: Boolean(layer.pane) }"
+    :style="paneStyle(layer.pane)"
+    :inert="(!layer.active && !layer.pane) || setupGuidePending"
+    :data-pane="layer.pane ? layer.module : undefined"
+    :tabindex="layer.pane ? -1 : undefined"
+    @pointerdown.capture="layer.pane && activatePane(layer.module)"
+    @focusin="layer.pane && onPaneFocus(layer.module)">
+    <router-view v-slot="{ Component: currentComponent }" :route="layer.route">
+      <transition name="routeFade" mode="out-in">
+        <component :is="currentComponent" />
       </transition>
+    </router-view>
+  </div>
+  <!-- Coda 页首次进入时挂载，之后在模块页中隐藏保留，进行中的回复和工作台调用不中断。显式标注 persisted 避免构建期省略导致异步组件首次挂载触发两次 @enter。 -->
+  <div
+    v-if="!isStandaloneApp && botMounted"
+    class="botPaneHost"
+    :class="{ paned: Boolean(botPane) }"
+    :style="paneStyle(botPane)"
+    :data-pane="botPane ? 'bot' : undefined"
+    :tabindex="botPane ? -1 : undefined"
+    @pointerdown.capture="botPane && activatePane('bot')"
+    @focusin="botPane && onPaneFocus('bot')">
+    <transition :css="false" persisted @enter="onBotEnter" @leave="onBotLeave">
+      <botMode v-show="onCoda || Boolean(botPane)" :inert="setupGuidePending" />
+    </transition>
+  </div>
+  <paneDividers v-if="layoutGeometry" :dividers="layoutGeometry.dividers" />
+  <paneGrips v-if="layoutGeometry" />
+  <dropOverlay v-if="moduleDrag" />
+  <modeSwitch v-if="!isStandaloneApp && modeReady" v-show="hasAvailableModules" :inert="setupGuidePending" />
+  <!-- 分屏时导航轨单独占左侧一列，左下角用户按钮随之留在这一列（分区里的用户按钮隐藏）。 -->
+  <userMenu v-if="splitRail" rail :inert="setupGuidePending" />
+  <transition name="modeLoadingFade">
+    <div
+      v-if="visibleLoadingMode"
+      class="modeLoadingPill"
+      role="status"
+      aria-live="polite"
+      aria-busy="true">
+      <spinnerIcon :size="16" />
+      <span>正在加载 {{ modeLabel(visibleLoadingMode) }}…</span>
     </div>
-    <paneDividers v-if="layoutGeometry" :dividers="layoutGeometry.dividers" />
-    <paneGrips v-if="layoutGeometry" />
-    <dropOverlay v-if="moduleDrag" />
-    <modeSwitch v-if="!isStandaloneApp && modeReady" v-show="hasAvailableModules" :inert="setupGuidePending" />
-    <!-- 分屏时导航轨单独占左侧一列，左下角用户按钮随之留在这一列（分区里的用户按钮隐藏）。 -->
-    <userMenu v-if="splitRail" rail :inert="setupGuidePending" />
-    <transition name="modeLoadingFade">
-      <div
-        v-if="visibleLoadingMode"
-        class="modeLoadingPill"
-        role="status"
-        aria-live="polite"
-        aria-busy="true">
-        <spinnerIcon :size="16" />
-        <span>正在加载 {{ modeLabel(visibleLoadingMode) }}…</span>
-      </div>
-    </transition>
-    <newsDrawerHost v-if="!isStandaloneApp && modeReady && newsAvailable" :inert="setupGuidePending" />
-    <!-- 首次启动先看设置引导（叠在真实界面上，逐页切换模式）。 -->
-    <transition name="chooserFade">
-      <setupGuide v-if="setupGuidePending" />
-    </transition>
-    <ffmpegRequired v-if="hostCapabilities.ffmpeg" />
-    <!-- 协作空间外部授权收件箱：本机桌面且已下载 Work 时订阅，外部 Agent 的高风险协作空间操作在这里由主人作答。 -->
-    <workspaceApprovalStack v-if="hostCapabilities.workspaceApprovals && workbenchInstalled && !isModuleWindow" />
-    <webLogin v-if="isWeb" />
-    <updateBox
-      v-if="updateBoxBuild && !installFailure && !setupGuidePending"
-      v-model="updateBoxVisible"
-      :version="updateBoxBuild.version"
-      :buildCode="updateBoxBuild.hash"
-      @opened="rememberUpdateBox"
-      @close="rememberUpdateBox" />
-    <desktopUpdateDialog v-if="updateDialogMounted" v-model="desktopUpdateDialogVisible" :busy="codaReplying" />
-    <modalDialog v-if="installFailure" v-model="installFailureVisible" width="420px" alignCenter :closeOnClickModal="false">
-      <template #header="{ titleId, titleClass }">
-        <span class="dialogBadge" data-tone="danger"><icon-alert-triangle /></span>
-        <span :id="titleId" :class="titleClass">更新未成功</span>
-      </template>
-      <div v-if="installFailure" class="installFailureContent">
-        <p class="failureMessage">{{ installFailure.message }}</p>
-        <dl class="failureVersions">
-          <div>
-            <dt>当前运行版本</dt>
-            <dd><strong>{{ installFailure.currentVersion ? `v${installFailure.currentVersion}` : "未知版本" }}</strong><span>{{ getVersionStageLabel(installFailure.currentVersion) }}</span><code>{{ installFailure.currentHash || "构建标识未知" }}</code></dd>
-          </div>
-          <div>
-            <dt>本次更新目标</dt>
-            <dd><strong>{{ installFailure.targetVersion ? `v${installFailure.targetVersion}` : "未知版本" }}</strong><span>{{ getVersionStageLabel(installFailure.targetVersion) }}</span><code>{{ installFailure.targetHash || "构建标识未知" }}</code></dd>
-          </div>
-        </dl>
-        <p class="failureHint">请从 GitHub 最新发布页下载完整安装包重新安装。</p>
-      </div>
-      <template #footer>
-        <actionButton variant="secondary" size="medium" compactTouch @click="installFailureVisible = false">稍后</actionButton>
-        <actionButton v-if="installFailure.downloadUrl" variant="brand" size="medium" compactTouch :href="installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">前往下载页</actionButton>
-      </template>
-    </modalDialog>
-    <hostActiveBanner v-if="isRemoteDesktopHostClient" />
-    <harnessRelay v-if="isRemoteDesktopHostClient && !isModuleWindow" />
-    <hostConfirmModal v-if="isRemoteDesktopHostClient" />
-  </template>
+  </transition>
+  <newsDrawerHost v-if="!isStandaloneApp && modeReady && newsAvailable" :inert="setupGuidePending" />
+  <!-- 首次启动先看设置引导（叠在真实界面上，逐页切换模式）。 -->
+  <transition name="chooserFade">
+    <setupGuide v-if="setupGuidePending" />
+  </transition>
+  <ffmpegRequired v-if="hostCapabilities.ffmpeg" />
+  <!-- 协作空间外部授权收件箱：本机桌面且已下载 Work 时订阅，外部 Agent 的高风险协作空间操作在这里由主人作答。 -->
+  <workspaceApprovalStack v-if="hostCapabilities.workspaceApprovals && workbenchInstalled && !isModuleWindow" />
+  <webLogin v-if="isWeb" />
+  <updateBox
+    v-if="updateBoxBuild && !installFailure && !setupGuidePending"
+    v-model="updateBoxVisible"
+    :version="updateBoxBuild.version"
+    :buildCode="updateBoxBuild.hash"
+    @opened="rememberUpdateBox"
+    @close="rememberUpdateBox" />
+  <desktopUpdateDialog v-if="updateDialogMounted" v-model="desktopUpdateDialogVisible" :busy="codaReplying" />
+  <modalDialog v-if="installFailure" v-model="installFailureVisible" width="420px" alignCenter :closeOnClickModal="false">
+    <template #header="{ titleId, titleClass }">
+      <span class="dialogBadge" data-tone="danger"><icon-alert-triangle /></span>
+      <span :id="titleId" :class="titleClass">更新未成功</span>
+    </template>
+    <div v-if="installFailure" class="installFailureContent">
+      <p class="failureMessage">{{ installFailure.message }}</p>
+      <dl class="failureVersions">
+        <div>
+          <dt>当前运行版本</dt>
+          <dd><strong>{{ installFailure.currentVersion ? `v${installFailure.currentVersion}` : "未知版本" }}</strong><span>{{ getVersionStageLabel(installFailure.currentVersion) }}</span><code>{{ installFailure.currentHash || "构建标识未知" }}</code></dd>
+        </div>
+        <div>
+          <dt>本次更新目标</dt>
+          <dd><strong>{{ installFailure.targetVersion ? `v${installFailure.targetVersion}` : "未知版本" }}</strong><span>{{ getVersionStageLabel(installFailure.targetVersion) }}</span><code>{{ installFailure.targetHash || "构建标识未知" }}</code></dd>
+        </div>
+      </dl>
+      <p class="failureHint">请从 GitHub 最新发布页下载完整安装包重新安装。</p>
+    </div>
+    <template #footer>
+      <actionButton variant="secondary" size="medium" compactTouch @click="installFailureVisible = false">稍后</actionButton>
+      <actionButton v-if="installFailure.downloadUrl" variant="brand" size="medium" compactTouch :href="installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">前往下载页</actionButton>
+    </template>
+  </modalDialog>
+  <hostActiveBanner v-if="isRemoteDesktopHostClient" />
+  <harnessRelay v-if="isRemoteDesktopHostClient && !isModuleWindow" />
+  <hostConfirmModal v-if="isRemoteDesktopHostClient" />
   <browserStatusDock v-if="canMonitorBrowser" />
   <!-- 云端接力页面提供轻量悬浮入口，一键打开远程桌面查看器。 -->
   <div v-if="!isStandaloneApp && isCloudRelay && !remoteDesktopViewerOpen" class="cloudRelayRemoteDock">
@@ -125,7 +122,7 @@
     </tooltipHint>
   </div>
   <remoteDesktopViewer v-if="!isStandaloneApp && remoteDesktopViewerOpen" />
-  <!-- 报错通知与反馈弹窗在桌面、安卓与 Web 共用。 -->
+  <!-- 报错通知与反馈弹窗在桌面与 Web 共用。 -->
   <feedbackNotice />
   <feedbackDialog v-if="activeFeedback" :key="activeFeedback.id" :sessionId="activeFeedback.id" :error="activeFeedback.error" />
 </template>
@@ -138,8 +135,7 @@ import type { updateSnapshot } from "@coda/contracts/desktop";
 import { currentOverlayZIndex } from "@/lib/floating";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { hostCapabilities, isWeb } from "@/lib/host";
-import { mobileConnection } from "@/lib/mobile";
-import { isCloudRelay, isMobile, isDesktop, isRemoteConnection, isTauriShell, isMacWindow, isMacGlassWindow, isModuleWindow, isWindowsWindow, syncMacAppearance } from "@/lib/platform";
+import { isCloudRelay, isDesktop, isRemoteConnection, isTauriShell, isMacWindow, isMacGlassWindow, isModuleWindow, isWindowsWindow, syncMacAppearance } from "@/lib/platform";
 import { getVersionStageLabel } from "@/lib/versionStage";
 import { darkTheme, resolveUiFontStack, saveSettings, settings, stepFontScale, uiSettings } from "@/stores/settings";
 import { desktopUpdateDialogVisible, desktopUpdateSnapshot, stopDesktopUpdateObservation } from "@/stores/desktopUpdate";
@@ -174,7 +170,6 @@ import {
 } from "@/components/remoteDesktop/remoteDesktopState";
 import updateNotes from "@/components/updateBox.md?raw";
 
-const mobileStage = defineAsyncComponent(() => import("@/components/mobile/mobileStage.vue"));
 const botMode = defineAsyncComponent({
   loader: async () => {
     try {
@@ -205,9 +200,7 @@ const hostConfirmModal = defineAsyncComponent(() => import("@/components/remoteD
 const remoteDesktopViewer = defineAsyncComponent(() => import("@/components/remoteDesktop/remoteDesktopViewer.vue"));
 const workspaceApprovalStack = defineAsyncComponent(() => import("@/components/builtinTools/workspace/workspaceApprovalStack.vue"));
 const browserStatusDock = defineAsyncComponent(() => import("@/components/builtinTools/browser/browserStatusDock.vue"));
-const canMonitorBrowser = computed(() => (
-  !isWeb && !isModuleWindow && (!isMobile || (mobileConnection.value.mode === "remote" && mobileConnection.value.kind === "relay" && mobileConnection.value.online !== false))
-));
+const canMonitorBrowser = !isWeb && !isModuleWindow;
 // MCP 控制连接只在主窗口：模块独立窗口里的工作台经跨窗口通道接受主窗口的调用（lib/workWindowControl.ts）。
 if (hostCapabilities.mcp && !isModuleWindow) useMcpControl();
 if (isTauriShell && isDesktop && !isRemoteConnection && !isModuleWindow && !isStandaloneApp) useBotWorkbench();
@@ -339,14 +332,14 @@ watchEffect(() => {
   document.documentElement.classList.toggle("moduleSplit", isSplit.value);
   document.documentElement.classList.toggle("moduleSplitRail", splitRail.value);
 });
-let initialBotEnter = !isStandaloneApp && !isMobile && onCoda.value;
+let initialBotEnter = !isStandaloneApp && onCoda.value;
 let botVisible = false;
 if (!initialBotEnter) markInitialBotReady();
 watch(onCoda, (active, previous) => {
   if (isStandaloneApp) return;
   if (active) {
     botMounted.value = true;
-    if (previous === false && !isMobile && !initialBotEnter && lastNonCodaRoute.value && !isSplit.value) harnessHolding.value = true;
+    if (previous === false && !initialBotEnter && lastNonCodaRoute.value && !isSplit.value) harnessHolding.value = true;
     return;
   }
   if (initialBotEnter) {
@@ -565,18 +558,6 @@ onBeforeUnmount(() => {
 });
 
 watchEffect(() => document.documentElement.style.setProperty("--markdown-tooltip-z-index", String(currentOverlayZIndex.value + 1)));
-
-watchEffect(() => {
-  if (!isMobile) return;
-  document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content");
-});
-
-// 安卓沉浸式系统栏：通知原生外壳按主题切换状态栏与小白条图标颜色；页面加载完成后再发，避免打断首屏导航。
-if (isMobile) watch(darkTheme, (dark) => {
-  const notify = () => { window.location.href = `coda://systemBars?dark=${dark ? 1 : 0}`; };
-  if (document.readyState === "complete") notify();
-  else window.addEventListener("load", notify, { once: true });
-}, { immediate: true });
 
 // 仅外观字段变化时更新根节点，避免保存模型等无关设置时触发全局主题监听。
 watch(() => uiSettings.value.theme, theme => syncMacAppearance(theme), { immediate: true });

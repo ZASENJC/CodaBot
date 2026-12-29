@@ -28,7 +28,7 @@
       <div v-else class="chatNotice" aria-busy="true" aria-label="正在打开" />
     </div>
     <button
-      v-if="bot.preset === 'fish' && !isMobile"
+      v-if="bot.preset === 'fish'"
       type="button"
       class="fishPetShortcut floatButton"
       :class="{ on: overlayRunning }"
@@ -110,8 +110,8 @@ import { readAgentEvents } from "@/components/agent/replyStream";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
 import { magpieDefaultModel, modelChoices, usableModelId } from "@/stores/settings";
 import { hostCapabilities } from "@/lib/host";
-import { isMobile, isRemoteConnection } from "@/lib/platform";
-import { isSpeechSupported } from "@/lib/speechInput";
+import { isRemoteConnection } from "@/lib/platform";
+import { isBrowserAsrSupported } from "@coda/asr";
 import { mobileConnection } from "@/lib/mobile";
 import { copyDialogFileName, copyDialogFilePath, readFileDataset, resolveDialogFile, revealDialogFile, workspaceDisplayName, type ResolvedDialogFile } from "@/lib/codaFiles";
 import conversation from "@/components/agent/conversation.vue";
@@ -123,7 +123,6 @@ import chatFind from "./chatFind.vue";
 import { useMenuCommand } from "@/lib/menuCommand";
 import { agentScopeKey, useAgentScope } from "@/components/agent/scope";
 import type { AgentConversation, AgentIntro } from "@/components/agent/types";
-import { haptic } from "@/lib/haptics";
 import { libraryOf } from "./botLibrary";
 import { botLastModel, botRequest, errorMessage, findBot, isBotRunning, loadBots, type BotIntro, type BotSummary } from "./botState";
 
@@ -156,7 +155,7 @@ provide(agentScopeKey, {
 const scope = parentScope;
 const session = ref<AgentConversation>();
 // 输入框没有麦克风按钮，支持语音识别时提示按住输入框说话：手机按住说话松开即发送，其他端按住转文字。
-const holdHint = isSpeechSupported() ? isMobile ? "，按住说话" : "，按住转文字" : "";
+const holdHint = isBrowserAsrSupported() ? "，按住转文字" : "";
 const inputPlaceholder = computed(() =>
   bot.workspace ? `给 ${bot.name} 发消息${holdHint} · ${workspaceDisplayName(bot.workspace)}` : `给 ${bot.name} 发消息${holdHint}`,
 );
@@ -198,10 +197,9 @@ const introState = ref<AgentIntro>({});
 const introDirty = ref(false);
 // 本页正在生成或刚生成的开场（含改名后重新生成）优先，其次是已保存的；后台改名待重生成时不回退旧开场。
 const intro = computed<AgentIntro | undefined>(() => {
-  const value = introState.value.greeting || introState.value.loading || introState.value.error
+  return introState.value.greeting || introState.value.loading || introState.value.error
     ? introState.value
     : introDirty.value ? undefined : bot.intro;
-  return isMobile && bot.isDefault && value ? { ...value, suggestions: [] } : value;
 });
 // ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的；从没选过才取第一个可用模型，选过的用不了时不替主人换。以后可改为跟随输入框的选择。
 const activeSessionModelId = computed(() => {
@@ -432,7 +430,6 @@ async function onChatContextMenu(event: MouseEvent) {
     fileMenu.value?.handleClose();
     memberMenu.value?.handleClose();
     menuMember.value = member;
-    haptic("long");
     // 键盘触发（坐标为 0）时对齐头像。
     const anchor = event.clientX || event.clientY ? new DOMRect(event.clientX, event.clientY, 0, 0) : (event.target as Element).getBoundingClientRect();
     memberAnchor.value = { getBoundingClientRect: () => anchor };
@@ -446,7 +443,6 @@ async function onChatContextMenu(event: MouseEvent) {
   memberMenu.value?.handleClose();
   fileMenu.value?.handleClose();
   menuFile.value = fileTarget;
-  haptic("long");
   const anchor = event.clientX || event.clientY ? new DOMRect(event.clientX, event.clientY, 0, 0) : (event.target as Element).getBoundingClientRect();
   fileAnchor.value = { getBoundingClientRect: () => anchor };
   await nextTick();
@@ -476,7 +472,7 @@ const overlayRunning = ref(false);
 const togglingOverlay = ref(false);
 
 async function syncFishPetStatus() {
-  if (bot.preset !== "fish" || isMobile) return;
+  if (bot.preset !== "fish") return;
   try {
     const status = await botRequest<{ running?: boolean }>("post", "/api/tools/action", {
       name: "fishPet",

@@ -1260,7 +1260,6 @@ dependencies = [
  "coda-core",
  "coda-device-screen",
  "coda-docs",
- "coda-mobile",
  "coda-remote-desktop",
  "coda-runtime",
  "drag",
@@ -1477,20 +1476,6 @@ dependencies = [
  "uuid",
  "zeroize",
  "zstd",
-]
-
-[[package]]
-name = "coda-mobile"
-version = "0.1.0"
-dependencies = [
- "jni 0.22.4",
- "keyring-core",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "tauri",
- "url",
- "uuid",
 ]
 
 [[package]]

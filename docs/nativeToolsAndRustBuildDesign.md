@@ -1,6 +1,6 @@
 # 内置工具全量原生 Rust 化与客户端构建链去 Bun 立项设计
 
-> 状态：R1–R3 已完成（内置工具全部原生化、专属 `.vue` 视图按需懒加载、`build.rs` 去 Bun）；R4–R5 尚未开工：`crates/codaTask` 未创建，`apps/desktop/{shell,mobile}/scripts/` 仍由 Bun 运行。
+> 状态：R1–R3 已完成（内置工具全部原生化、专属 `.vue` 视图按需懒加载、`build.rs` 去 Bun）；R4–R5 尚未开工：`crates/codaTask` 未创建，`apps/desktop/shell/scripts/` 仍由 Bun 运行。
 > 权威边界：全仓通用红线服从 [`AGENTS.md`](../AGENTS.md)，现行客户端单 Rust 宿主、C1–C4 契约、内置工具安全与管理契约、构建期内嵌同步清单与插件体系服从 [`docs/developerWhitepaper.md`](./developerWhitepaper.md)（第 2.6、3.2、4.4、5.1、6.1 节）。本文档是**内置工具原生化路线与客户端编译/构建/打包/发布全链路去 Bun 化**的唯一立项与实施设计文档；每合入一批，须实时同步更新 [`AGENTS.md`](../AGENTS.md)、[`docs/developerWhitepaper.md`](./developerWhitepaper.md) 及相关目录 `readme.md`。
 
 ---
@@ -13,7 +13,7 @@
 | R-D2 | 内置工具前端 `.vue` 卡片与面板归宿 | **`apps/desktop/web` 按需懒加载**：统一放 `apps/desktop/web/src/components/builtinTools/`，经动态 `import()` 拆为异步分块；画布共享类型与 Schema 在 `@coda/contracts/canvas` | §3，已完成 |
 | R-D3 | 第三方自定义插件沙箱边界 | **保留自定义 v2 插件沙箱**：`codaPluginHost`（QuickJS）、`codaHost`（C1 门禁）、`plugins::compiler`（`oxc` 子进程编译器）及 `/api/tools/{renderers,client}` 专供用户导入或经原生 `pluginBuilder` 生成的自定义工具插件；原生内置工具保留启停、卸载、配置持久化与钥匙串凭据，老用户升级零配置丢失 | §2.2、§3.2 |
 | R-D4 | Rust 编译期（`build.rs`）去 Bun | **`cargo build` 零外部 JS 运行时依赖**：纯 Rust `crates/codaBundler`（`oxc`）在进程内转译打包内嵌脚本，纯静态资料改为 Rust/TS 共读的静态 `.json` | §4.1，已完成 |
-| R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/{shell,mobile}/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `apps/lite` 与本地更新服务 `apps/desktop/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
+| R-D5 | 客户端构建、打包与发布链去 Bun | **纯 Rust `crates/codaTask`（`cargo xtask`）+ 标准前端 Vite 链路**：替代全部 `apps/desktop/shell/scripts/*.ts` 与契约校验脚本，直接复用 `coda-core` 的更新布局与签名实现；前端构建与 Linux 构建容器移除 `bun`、`oven/bun`、`@coda/file/bun` 与 `@types/bun`（云端 `apps/lite` 与本地更新服务 `apps/desktop/updateServer` 的 Bun 运行时不动） | §4.2、§4.3，未开工 |
 
 ---
 
@@ -61,7 +61,7 @@
 flowchart LR
   subgraph now["现状（R1–R3 后）"]
     n1["cargo build<br/>codaBundler(oxc) + 静态 JSON，已零 Bun"]
-    n2["apps/desktop/{shell,mobile}/scripts/*.ts<br/>Bun 脚本：打包、签名、发布"]
+    n2["apps/desktop/shell/scripts/*.ts<br/>Bun 脚本：打包、签名、发布"]
     n3["自构建 Linux 容器<br/>Bun + Rust"]
   end
 
@@ -76,7 +76,7 @@ flowchart LR
 
 ### 4.1 `build.rs` 现状（已完成）
 
-`crates/codaRuntime/build.rs`、`crates/codaWork` 的构建脚本与 `packages/bot/buildPolicy.rs` 不再调用 `bun`：纯 Rust 构建期库 `crates/codaBundler`（`coda-bundler`，`oxc` 去类型转译与受限多文件 ESM 打包）在进程内生成 `botPolicy.js`、`manifest.js`、`nodeMenu.js`、`browserProbe.js` 与 `coda-work` 内嵌的 `apps/workspace` Worker 包；模型、Work 提示词、角色卡、`appOperations`、画布与媒体 Schema 改读静态 `.json`。源文件与静态 JSON 的完整对应表以白皮书 §2.6 为准。未安装 Bun 与 Node 的纯 Rust 环境可直接 `cargo check --workspace --locked`。
+`crates/codaRuntime/build.rs`、`crates/codaWork` 的构建脚本与 `packages/bot/buildPolicy.rs` 不再调用 `bun`：纯 Rust 构建期库 `crates/codaBundler`（`coda-bundler`，`oxc` 去类型转译与受限多文件 ESM 打包）在进程内生成 `botPolicy.js`、`manifest.js`、`nodeMenu.js` 与 `coda-work` 内嵌的 `apps/workspace` Worker 包；模型、Work 提示词、角色卡、`appOperations`、画布与媒体 Schema 改读静态 `.json`。源文件与静态 JSON 的完整对应表以白皮书 §2.6 为准。未安装 Bun 与 Node 的纯 Rust 环境可直接 `cargo check --workspace --locked`。
 
 ### 4.2 规划：纯 Rust 构建与发版编排器 `crates/codaTask`（`cargo xtask`，R4）
 
@@ -98,7 +98,6 @@ xtask = "run --package coda-task --"
 | `cargo xtask sign-update` | `shell/scripts/{signUpdate,updateSigning,releaseShared}.ts` | 调用 `coda_core::updateLayout::inspectArchiveAnyApp` 校验未压缩 tar 与必需文件，生成 Ed25519 `.sig.json` |
 | `cargo xtask smoke-launch` | `shell/scripts/smokeLaunch.ts` | 用 `zstd` + `tar` 解压发布归档，在隔离临时目录拉起真实安装包进程并校验回环健康状态与干净退出 |
 | `cargo xtask release` / `self-build` / `publish-release` / `release-notes` / `version` | `shell/scripts/{release,selfBuild,publishRelease,releaseNotes,version}.ts` | 用 `semver` crate 比对版本，编排本机与远端构建机自构建作业，校验远端基线布局版本，上传 R2、创建草稿 Release 并生成中英版本说明 |
-| `cargo xtask mobile` | `apps/desktop/mobile/scripts/{prepare,payload,androidToolchain,build}.ts` | 校验 JDK/NDK/Gradle SHA-256，编译 Android Rust 目标，注入前端静态资源并组装签名 APK，断言产物不含 `libbun.so` |
 | `cargo xtask contracts` | `packages/contracts/scripts/{exportContracts,settingsSchema,validateApiInventory}.ts` | 校验 C4 前后端路由清单（`frontendApi.json` 对齐 `codaRuntime` 原生路由表）与契约 Schema 一致性 |
 
 立项后新增的 `remoteJob.ts`（远端构建作业）与 `packHarnessAgent.ts`（远端助手签名包）同样在 R4 范围内，对应子命令开工时再定。
@@ -107,13 +106,11 @@ xtask = "run --package coda-task --"
 
 1. **前端与共享包清理 Bun 专有 API**：
    - `apps/desktop/web/desktopDev.ts` 中的 `import.meta.dir` 改为标准 ESM `import.meta.dirname`。
-   - 清理 `packages/file/src/index.ts` 中只针对旧版 Android/OHOS Bun 运行时的 `require("./renameExclusive.ts")`（`bun:ffi`）分支；`@coda/file/bun` 只留给云端 Bun 服务（`apps/lite/server`）按子路径导入，客户端包与构建链零引用。
    - 从客户端相关子包与根 `package.json` 的客户端脚本中移除 `bun -e`、`bun run` 与 `@types/bun`；前端工作区改用标准 Node LTS + Corepack `pnpm`（或经 `cargo xtask` 调起 Vite / `vue-tsc`）。
-   - 归档或移除指向已删 `apps/desktop/server` 的 `compat/ohos` 旧 Bun 构建脚本。
 2. **自部署发布链路与 Linux 构建容器**：
    - GitHub Actions 只保留 `.github/workflows/pr.yml` 来源校验；自部署发布由 `selfBuild.ts`、`publishRelease.ts` 与 `releaseNotes.ts`（Bun）执行，R4 后改为对应的 `cargo xtask` 子命令。
    - [`apps/desktop/shell/scripts/linuxContainer.dockerfile`](../apps/desktop/shell/scripts/linuxContainer.dockerfile) 改为标准 Debian/Ubuntu + Node LTS + Rust 基础环境，内联 `bun -e`（证书切分、平台架构核对、归档解包检查）统一收归 `cargo xtask` 子命令。
-3. **与云端服务的边界**：云端与本地辅助服务端（`apps/lite/server`、`apps/desktop/updateServer`）按 [`AGENTS.md`](../AGENTS.md) 继续由 Bun 独立运行，不与客户端构建链耦合；R5 完成后，没有安装 `bun` 的机器可完整执行客户端编译、前端构建、桌面/移动打包、签名与发布。
+3. **与云端服务的边界**：云端与本地辅助服务端（`apps/lite/server`、`apps/desktop/updateServer`）按 [`AGENTS.md`](../AGENTS.md) 继续由 Bun 独立运行，不与客户端构建链耦合；R5 完成后，没有安装 `bun` 的机器可完整执行客户端编译、前端构建、桌面打包、签名与发布。
 
 ---
 
@@ -124,5 +121,5 @@ xtask = "run --package coda-task --"
 | **R1**（已完成） | `build.rs` 去 Bun 与 `codaBundler` | `crates/codaBundler`；静态 `.json` 真相源；清零 `Command::new("bun")` | 纯 Rust 环境 `cargo check --workspace --locked` 直接通过 |
 | **R2**（已完成） | 内置工具 `.vue` 懒加载与画布契约抽离 | `@coda/contracts/canvas`；`builtinTools/registry.ts`；保留第三方 `/api/tools/renderers` 回退 | 内置工具不再请求 `/api/tools/client` |
 | **R3**（已完成） | 内置工具全量原生 Rust 化 | 原 15 个 TS 内置工具迁入 `builtinTools/` 并删除 `packages/tools/*` 与 `build/toolsV2`；`workspace` → `files` 改名与一次性迁移 | 审查、SSRF 与路径写守卫行为不变；老用户配置、标记与钥匙串凭据原位继承 |
-| **R4**（未开工） | `crates/codaTask`（`cargo xtask`）接管客户端脚本 | 新建 `crates/codaTask` 与 `.cargo/config.toml` `xtask` 别名；迁移桌面与移动端开发、构建、多产品打包、模块包打包、更新签名、冒烟启动、自构建与发布脚本，删除 `apps/desktop/{shell,mobile}/scripts/*.ts` | `cargo xtask dev`、`package`（含独立 App）、`pack-module`、`sign-update` 与 `smoke-launch` 实测通过；更新归档与签名经 `codaUpdate` 验签解包一致；Windows 在 Windows 构建机验证通过 |
-| **R5**（未开工） | 前端脚本、构建容器与发布全链路去 Bun 收口 | 清理 `desktopDev.ts`、`packages/file` 旧分支、`compat/ohos` 失效脚本及客户端 `@types/bun` / `bun` 脚本；切换前端工作区命令与 `linuxContainer.dockerfile`；同步刷新 `AGENTS.md`、`developerWhitepaper.md`、`development.md`、`CONTRIBUTING.md` 与各目录 `readme.md` | 在未安装 `bun` 的洁净环境中走通「依赖安装 → 前端构建 → Rust 编译 → Tauri 安装包打包签名 → `smoke-launch` 启动检查 → 真实回合调用内置原生工具」全流程；全仓客户端目录与工作流零 `bun` 调用残留 |
+| **R4**（未开工） | `crates/codaTask`（`cargo xtask`）接管客户端脚本 | 新建 `crates/codaTask` 与 `.cargo/config.toml` `xtask` 别名；迁移桌面开发、构建、多产品打包、模块包打包、更新签名、冒烟启动、自构建与发布脚本，删除 `apps/desktop/shell/scripts/*.ts` | `cargo xtask dev`、`package`（含独立 App）、`pack-module`、`sign-update` 与 `smoke-launch` 实测通过；更新归档与签名经 `codaUpdate` 验签解包一致；Windows 在 Windows 构建机验证通过 |
+| **R5**（未开工） | 前端脚本、构建容器与发布全链路去 Bun 收口 | 清理 `desktopDev.ts`、客户端 `@types/bun` / `bun` 脚本；切换前端工作区命令与 `linuxContainer.dockerfile`；同步刷新 `AGENTS.md`、`developerWhitepaper.md`、`development.md`、`CONTRIBUTING.md` 与各目录 `readme.md` | 在未安装 `bun` 的洁净环境中走通「依赖安装 → 前端构建 → Rust 编译 → Tauri 安装包打包签名 → `smoke-launch` 启动检查 → 真实回合调用内置原生工具」全流程；全仓客户端目录与工作流零 `bun` 调用残留 |

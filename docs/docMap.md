@@ -41,7 +41,6 @@
 | News | [资讯设计](./newsDesign.md)、[官方推送](./newsOfficialFeedDesign.md)、[前端](../packages/news/readme.md)、[后端](../crates/codaNews/readme.md)、[云端](../apps/news/readme.md) |
 | Harness | [前端](../packages/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[本机内核](../crates/codaLocalKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[ACP 与 Grok Build](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理与通用 ACP 登记](./harnessKernelManagerDesign.md)、[改用外部内核](./externalKernelDesign.md)、[会话工具包](./harnessSessionToolkitDesign.md)、[Codex 会话、目标与计划模式](./harnessCodexDesign.md) |
 | Harness 远程 | [VPS](./harnessRemoteDesign.md)、[工具包](./harnessRemoteToolkitDesign.md)、[联调](./harnessRemoteLinkDesign.md)、[终端会话](./harnessTermViewDesign.md)（含远程 Codex，涉及内核补读 ACP） |
-| Android | [移动客户端](./mobileCodaDesign.md)、[打包](../apps/desktop/mobile/readme.md)、[宿主](../crates/codaMobile/readme.md)和 Runtime |
 | 线上 Web、接力、账号 | 模块边界、[跨端交接](./crossDeviceHandoff.md)、[云端](./cloudRuntime.md)、[OIDC](../packages/identity/readme.md) |
 | 远控 | 跨端交接、[远控进程](../crates/codaRemoteDesktop/readme.md)、[自建中转](../deploy/selfHostedTurn/readme.md)、[桌面控制](./remoteDesktopDesign.md)、[媒体与多屏](./remoteDesktopMediaDesign.md)、[设备屏幕](./deviceScreenDesign.md)（UU 远程适配） |
 | 生成、自定义供应商、Magpie | [媒体兼容](./mediaCompatibilityLayer.md)（自定义见第 1、4 节）、[供应商](../packages/providers/readme.md)、[音乐](../packages/music/readme.md) |

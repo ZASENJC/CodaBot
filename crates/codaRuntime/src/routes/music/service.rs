@@ -31,7 +31,7 @@ struct WorkspaceMusic {
 }
 
 impl NativeMediaTasks {
-    /// 桌面和 Android 在创建宿主时绑定一次，插件与原生调用共享同一引擎和账号。
+    /// 客户端在创建宿主时绑定一次，插件与原生调用共享同一引擎和账号。
     pub fn new(
         engine: Arc<MediaTaskEngine>,
         ffmpeg: Option<(PathBuf, Arc<SettingsStore>)>,

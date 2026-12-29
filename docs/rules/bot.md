@@ -6,9 +6,8 @@
 
 - Bot（界面名 Coda）是产品本体，工作区在 `~/.coda`，每个 Coda 有专属文件夹 `cd-<uuid>`，顶层 `shared/` 共用。Work、Harness、Science 等模块装进 Coda Bot 使用，不是与 Coda 并列的「模式」。
 - 宿主无关的人设、提示词、回复决策与权限放 `packages/bot`，不读写磁盘、不导入 `apps/*`。客户端原生回合装配放 `crates/codaRuntime`（桌面 `src/desktop/`、手机 `src/mobile/`），由外壳注入网关、模型和工具权威。
-- 本体运行在用户自己的设备上，数据保存在实际执行的本机，云端宿主须用户另行确认。桌面、安卓、设备互联与 Web 接力共用 `apps/desktop/web` 与 `crates/codaRuntime`。
-- Coda 的回复在页面断开后继续运行，只有主人点停止才中止。Android 由前台服务保活 Rust 宿主，原生 iOS 遵守系统后台时限并按会话恢复。
-- Android 卡牌舞台只提供 Coda 对话界面。连接电脑时直连代理电脑，未连接时运行进程内单 Rust 宿主（`Platform::Phone` 纯对话，工具目录为空，不含群聊协作），凭据经 `AndroidKeyStore` AES-256-GCM 密封保存。
+- 本体运行在用户自己的设备上，数据保存在实际执行的本机，云端宿主须用户另行确认。桌面、设备互联与 Web 接力共用 `apps/desktop/web` 与 `crates/codaRuntime`。
+- Coda 的回复在页面断开后继续运行，只有主人点停止才中止。原生 iOS 遵守系统后台时限并按会话恢复。
 
 ## 入口切换
 

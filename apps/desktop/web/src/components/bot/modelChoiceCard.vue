@@ -20,7 +20,7 @@
         v-model="selected"
         class="choiceSelect"
         popperClass="modelChoicePopper"
-        :filterable="!isMobile && !touchInput && options.length > 6"
+        :filterable="!touchInput && options.length > 6"
         :fallbackPlacements="['bottom-start', 'top-start']"
         :disabled="submitting"
         :aria-label="tool.question?.question"
@@ -56,7 +56,6 @@ import actionButton from "@/components/ui/actionButton.vue";
 import selectBox from "@/components/ui/selectBox.vue";
 import selectOption from "@/components/ui/selectOption.vue";
 import { toast } from "@/components/ui/toast";
-import { isMobile } from "@/lib/platform";
 import { stopPropagationUnlessAppShortcut } from "@/lib/appShortcuts";
 import { touchInput } from "@/lib/viewport";
 import { botRequest, errorMessage } from "./botState";

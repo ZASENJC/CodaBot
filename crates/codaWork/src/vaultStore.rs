@@ -11,9 +11,9 @@ use coda_core::{
     origin::{publicIp, publicName},
     storage::{LockKind, PathKey, ScopedFiles, WriteMode, WriteQueue},
 };
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(target_os = "ios"))]
 use keyring::Entry;
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(target_os = "ios")]
 use keyring_core::Entry;
 use ring::{
     digest::{self, Context, SHA256},
@@ -125,7 +125,7 @@ fn describeKeyringError(err: &keyring::Error, inspectInit: bool) -> String {
     }
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(target_os = "ios"))]
 fn mapKeyringError(err: keyring::Error) -> VaultError {
     match err {
         keyring::Error::NoEntry => VaultError::Missing,
@@ -141,7 +141,7 @@ fn mapKeyringError(err: keyring::Error) -> VaultError {
     }
 }
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(target_os = "ios")]
 fn mapKeyringError(err: keyring_core::Error) -> VaultError {
     match err {
         keyring_core::Error::NoEntry => VaultError::Missing,

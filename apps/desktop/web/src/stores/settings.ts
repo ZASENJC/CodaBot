@@ -14,7 +14,7 @@ import { hostCapabilities, isWeb } from "@/lib/host";
 import { mobileConnection } from "@/lib/mobile";
 import { sessionUser } from "@/lib/webSession";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { isCloudRelay, isLinux, isMacGlassWindow, isMobile, readMacSystemDark } from "@/lib/platform";
+import { isCloudRelay, isLinux, isMacGlassWindow, readMacSystemDark } from "@/lib/platform";
 
 export const settings = ref<Record<string, unknown>>({});
 // ACT: 页面在 loadSettings 完成后才挂载，加载标记仅保留在设置初始化与自动保存内部。
@@ -113,7 +113,6 @@ export const defaultUiSettings = {
   fontFamily: "default" as UiFontPreset,
   customFontFamily: "",
   fontScale: 100,
-  mobileScale: 100,
   musicPulse: true,
 };
 export const uiSettings = computed(() => {
@@ -124,11 +123,10 @@ export const uiSettings = computed(() => {
     : defaultUiSettings.fontFamily;
   return {
     language: normalizeLocale(ui.language) ?? "system" as const,
-    theme: ui.theme === "light" || ui.theme === "dark" || ui.theme === "system" ? ui.theme : isMobile ? "light" : defaultUiSettings.theme,
+    theme: ui.theme === "light" || ui.theme === "dark" || ui.theme === "system" ? ui.theme : defaultUiSettings.theme,
     fontFamily: rawFont,
     customFontFamily: typeof ui.customFontFamily === "string" ? ui.customFontFamily.slice(0, 200) : defaultUiSettings.customFontFamily,
     fontScale: typeof ui.fontScale === "number" && Number.isFinite(ui.fontScale) ? Math.min(fontScaleRange.max, Math.max(fontScaleRange.min, ui.fontScale)) : defaultUiSettings.fontScale,
-    mobileScale: typeof ui.mobileScale === "number" && Number.isFinite(ui.mobileScale) ? Math.min(100, Math.max(50, ui.mobileScale)) : defaultUiSettings.mobileScale,
     // 默认开启，只有主人手动关闭（false）时不律动。
     musicPulse: ui.musicPulse !== false,
   };

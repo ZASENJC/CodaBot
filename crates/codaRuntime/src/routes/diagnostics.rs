@@ -1,7 +1,6 @@
 //! 诊断日志路由（`/api/diagnostics/*`，共 8 条，设计见 `docs/diagnosticLogDesign.md` §8–§9）。
 //!
 //! 只接受本机来源的应用页面；同账号接力与配对设备由 `guard.rs` 的本机限定清单拦下，
-//! Android 未连接电脑时经 `mobileLocalApiAllowlist` 放行（`reveal` 除外）。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 use super::{Caller, Fail, Out};
@@ -176,7 +175,7 @@ pub(super) async fn handle(op: Op, caller: &Caller, input: &Map<String, Value>) 
                 "files": status.files,
                 "verboseUntil": status.verboseUntil,
                 "retentionDays": retentionDays,
-                "canReveal": cfg!(not(any(target_os = "android", target_os = "ios"))),
+                "canReveal": cfg!(not(target_os = "ios")),
             })))
         }
         Op::Export => blocking(exportResponse).await,
@@ -194,7 +193,7 @@ pub(super) async fn handle(op: Op, caller: &Caller, input: &Map<String, Value>) 
             Ok(Out::Data(json!({ "verboseUntil": until })))
         }
         Op::Reveal => {
-            if cfg!(any(target_os = "android", target_os = "ios")) {
+            if cfg!(target_os = "ios") {
                 return Err(TurnError::forbidden("移动端不支持打开日志文件夹").into());
             }
             let dir = diagnostics::logsDir().ok_or_else(unavailable)?;

@@ -27,7 +27,7 @@ const artifactDir = join(stage, "artifacts");
 const releaseDir = productReleaseDir(target, version, profile.product);
 const releasesDir = join(releaseDir, "..");
 if (!values.packageOnly && existsSync(releaseDir)) throw new Error(`版本已保留，请使用新版本号：${releaseDir}`);
-const manifestName = productTargets[target].manifest!;
+const manifestName = productTargets[target].manifest;
 const archiveName = releaseArchive(manifestName, profile.product);
 const baseUrl = desktopConfig.release.baseUrl.replace(/\/+$/, "");
 

@@ -187,7 +187,6 @@ export type WorkbenchHost = {
     readonly revealFile: boolean;
   };
   isWeb: boolean;
-  isMobile: boolean;
   isDesktop: boolean;
   isWindowsWindow: boolean;
   isCloudRelay: boolean;

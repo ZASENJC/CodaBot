@@ -179,7 +179,7 @@ fn opener(op: Op, path: &Path) -> Command {
 /// 在电脑的默认浏览器里打开内核登录页（手机发起登录时用）。只接受 https 网址，参数直接交给系统程序，不经 shell。
 #[cfg(feature = "harness")]
 pub(crate) fn openUrl(url: &str) -> std::io::Result<()> {
-    if cfg!(target_os = "android")
+    if cfg!(target_os = "ios")
         || !url.starts_with("https://")
         || url.len() > 4096
         || url.chars().any(|c| c.is_whitespace() || c.is_control())
@@ -201,7 +201,7 @@ pub(crate) fn openDirectory(path: &Path) -> std::io::Result<()> {
 }
 
 pub(super) fn handle(op: Op, scope: &Scope, input: &Map<String, Value>) -> Result<Out, Fail> {
-    if cfg!(target_os = "android") {
+    if cfg!(target_os = "ios") {
         return Err(forbidden("移动端不支持直接打开本地文件"));
     }
     let directory = text(input, "directory", 1, 4096)?;

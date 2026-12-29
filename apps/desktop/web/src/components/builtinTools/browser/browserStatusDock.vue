@@ -311,7 +311,6 @@ import modalDialog from "@/components/ui/modalDialog.vue";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import textInput from "@/components/ui/textInput.vue";
 import { toast } from "@/components/ui/toast";
-import { isMobile } from "@/lib/platform";
 import { createBrowserViewer } from "./browserClient";
 import {
   activeBrowserSessionId,
@@ -432,7 +431,7 @@ const controlBadgeText = computed(() => {
 });
 
 const showTouchKeyboardButton = computed(() => (
-  isMobile || (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)
+  (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)
 ));
 
 const bannerErrorText = computed(() => (

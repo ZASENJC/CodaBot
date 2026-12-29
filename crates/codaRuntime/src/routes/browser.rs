@@ -2,7 +2,7 @@
 //! 人工输入（`POST /api/browser/input`）、交还控制权（`POST /api/browser/handback`）与关闭会话（`POST /api/browser/close`）原生路由。
 //!
 //! 桌面目标下复用 N2-C `executors::browser::NativeBrowserBridge`；
-//! 非桌面目标（如 Android）固定返回 404，与旧路由行为一致。
+//! 非桌面目标固定返回 404，与旧路由行为一致。
 use super::{Caller, Control, Fail, Out, guard};
 use crate::{dispatch::NativeDispatch, turn::TurnError};
 use axum::{
