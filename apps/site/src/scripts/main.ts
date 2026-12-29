@@ -2,6 +2,7 @@ import { initCanvas } from "./canvas";
 import { initChat } from "./chat";
 import { initDownloads } from "./downloads";
 import { currentLocale, initLangSwitch } from "./locale";
+import GlyphTide from "../vendor/glyphTide.js";
 
 const copiedMs = 1600;
 
@@ -9,6 +10,30 @@ const copyFeedback = {
   zh: { ok: "已复制", fail: "请手动复制" },
   en: { ok: "Copied", fail: "Copy manually" },
 } as const;
+
+// 首屏字符潮汐。它从 logoMark.svg 采样字符轮廓，保留原 LOGO 设计并随指针产生波纹。
+// 不支持 WebGL2、减弱动态效果或触屏设备时，SVG 仍作为无障碍与降级显示。
+function initTide(): void {
+  const hero = document.querySelector<HTMLElement>(".hero");
+  if (!hero) return;
+  const glyphSize = 6.5;
+  GlyphTide.mount(hero, {
+    rest: 0,
+    windSpeed: 112,
+    gustSize: 120,
+    peak: 0.32,
+    flick: 1,
+    friction: 1,
+    ripple: 1,
+    cell: glyphSize,
+    size: (glyphSize * 9) / 6.5,
+    budget: 8,
+    fps: 0,
+    calm: ".heroCopy",
+    figure: ".heroFigure",
+    figureHover: 120,
+  });
+}
 
 // 复制按钮：成功后按钮文字短暂改成“已复制”，失败时提示手动复制，不吞掉错误。
 function initCopy(): void {
@@ -32,6 +57,7 @@ function initCopy(): void {
 }
 
 initLangSwitch();
+initTide();
 initCopy();
 initDownloads();
 initChat();

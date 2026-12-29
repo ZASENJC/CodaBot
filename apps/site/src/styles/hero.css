@@ -10,6 +10,13 @@
   padding: calc(64px + var(--uiSpace48)) max(var(--uiSiteGutter), (100% - var(--uiSiteWidth)) / 2) 0;
   overflow: hidden;
   background: var(--uiBgCanvas);
+  /* 首屏保留原有字符潮汐设计。canvas 由 Glyph Tide 插入首位，内容盖在字符背景之上。 */
+  --tide-glow: var(--uiInfoIcon);
+  --tide-figure: var(--uiTextPrimary);
+  color: var(--uiTextDisabled);
+  font-family: var(--uiFontMono);
+
+  > :not(canvas) { position: relative; z-index: 1; }
 
   .heroCopy {
     align-self: center;
@@ -73,6 +80,9 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* 字符潮汐采样原图后隐藏原图，WebGL 不可用时仍显示 SVG。 */
+  &.glyphTideFigure .heroFigure { opacity: 0; }
+
   /* 形象贴着首屏底边站立，像从画面外探进来。 */
   .heroFigure {
     justify-self: center;
@@ -90,7 +100,7 @@
   }
 
   /* 窄屏让品牌形象跟随内容，避免首屏空白。 */
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (hover: none) and (pointer: coarse) {
     grid-template-columns: minmax(0, 1fr);
     min-height: auto;
     align-items: center;
@@ -98,10 +108,13 @@
     padding-block: calc(64px + var(--uiSpace48)) 0;
 
     .heroCopy { padding-block-end: 0; }
+    color: var(--uiTextPrimary);
+    font-family: var(--uiFontSans);
     h1 { font-size: min(var(--uiFontHero), 13vw); }
     h1:lang(en) { font-size: min(clamp(32px, 9.5vw, 68px), 9.5vw); }
     .heroLead { font-size: var(--uiFontTitle); line-height: var(--uiLineTitle); }
-    .heroFigure { margin-top: var(--uiSpace24); width: min(74%, 320px); }
+    /* 触屏与窄屏沿用原设计，只显示字符潮汐背景，不重复展示线稿形象。 */
+    .heroFigure { display: none; }
   }
 
   @media (max-width: 480px) {
