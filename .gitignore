@@ -10,8 +10,11 @@ target/
 playwright-report/
 test-results/
 /compat/macIntel/generated/
+# 旧检出的本地更新数据与构建产物。
+/apps/desktop/updateServer/data/
 /apps/desktop/updateServer/public/
 /apps/desktop/updateServer/releases/
+/apps/desktop/updateServer/build/
 /.hutch/
 /.cottontail-tmp/
 /.build/
@@ -29,7 +32,6 @@ Thumbs.db
 .dev.vars.*
 /apps/*/.wrangler/
 /apps/relay/worker-configuration.d.ts
-/apps/desktop/updateServer/build/
 /apps/desktop/shell/gen/schemas/
 .vscode
 *.p12

@@ -213,4 +213,4 @@ sequenceDiagram
 
 - **扩展入口**按执行方式划分。原生工具由 Runtime 注册。自定义 v2 工具使用 [QuickJS 插件宿主](../crates/codaPluginHost/readme.md)和[宿主能力接口](../crates/codaHost/readme.md)。节点、文件扩展、团队、技能的目录与模板见[插件目录](../plugins/readme.md)。
 - **跨语言变更**可能影响 Rust 产物。TS 契约经[导出脚本](../packages/contracts/scripts/exportContracts.ts)生成 [Rust 类型](../crates/codaContracts/src/generated.rs)。[Runtime 构建脚本](../crates/codaRuntime/build.rs)还会嵌入模型数据、Bot 配置和部分前端逻辑。改动前按[开发者白皮书](./developerWhitepaper.md)第 2.6、3、6 节核对影响。
-- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端与官网，从[服务目录](../services/readme.md)定位接力、协作空间、资讯、反馈和遥测，从[产品模块](../modules/readme.md)定位四个桌面前端包。[Rust 目录](../crates/readme.md)列出原生职责。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。
+- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端与官网，从[服务目录](../services/readme.md)定位接力、协作空间、资讯、反馈和遥测，从[产品模块](../modules/readme.md)定位四个桌面前端包。[Rust 目录](../crates/readme.md)列出原生职责。[仓库工具](../scripts/readme.md)列出工作区脚本和本地更新服务。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。

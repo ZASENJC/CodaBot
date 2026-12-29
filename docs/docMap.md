@@ -9,7 +9,7 @@
 
 功能定位用 `bun run map 关键词` 或 `rg -n -F 关键词 docs/featureMap.md` 查[功能地图](./featureMap.md)，跨层看[全景](./projectMap.md)。长文按节读，如 `bun run map --section docs/developerWhitepaper.md 2.4`。
 
-改动前读所涉主目录（[apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[plugins](../plugins/readme.md)）、模块的 `readme.md` 及下表相关章节。
+改动前读所涉主目录（[apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[plugins](../plugins/readme.md)、[scripts](../scripts/readme.md)）、模块的 `readme.md` 及下表相关章节。
 
 ### 权威规范
 

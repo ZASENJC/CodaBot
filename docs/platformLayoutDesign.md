@@ -1,6 +1,6 @@
 # 工程目录与平台共享
 
-> **第四阶段已接入，真实设备接力与在线模块安装待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，后续目标见第 2 节。
+> **第五阶段已接入，真实设备接力、在线模块安装和跨平台发布待验收。** 维护范围见[设备支持](./rules/products.md#设备支持)。现行实现按[产品系列](./productFamily.md#5-代码归属)查找，目录分工见第 2 节。
 
 ## 1. 先确定交付对象
 
@@ -12,7 +12,7 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 
 ## 2. 目标目录
 
-下表的目标路径随各阶段落地。预留平台只有目录说明，共享包在具体调用方迁入时建立。
+源码按运行平台和交付单元组织。预留平台只有目录说明，共享包在具体调用方迁入时建立。
 
 | 目标位置 | 代码归属 |
 | --- | --- |
@@ -27,7 +27,7 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 | `packages/` | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
 | `crates/` | Rust 运行时、授权、存储、内核、产品引擎和内置工具 |
 | [`plugins/`](../plugins/readme.md) | 节点、扩展、团队、技能、插件脚手架和独立 MCP 配置。跨节点共享组件归 [nodeShared](../packages/nodeShared/readme.md) |
-| `scripts/`、`deploy/` | 仓库工具与本地更新服务拟归 `scripts/`，用户自部署的基础设施模板归 `deploy/` |
+| [`scripts/`](../scripts/readme.md)、`deploy/` | 查询、版本管理、插件工作区调度和本地更新服务归 `scripts/`。平台构建与签名随桌面外壳维护，用户自部署模板归 `deploy/` |
 
 以 News 为例，文章页面归 `modules/news`，桌面抽屉归 `apps/desktop/ui`，iOS 接力页归 `apps/ios`，离线索引归 `crates/codaNews`，云端聚合归 `services/news`。新增入口时沿用同一条查询路径。[模块边界](./moduleBoundaries.md) · [原生 iOS](../apps/ios/readme.md)
 
@@ -86,7 +86,7 @@ apps/desktop/ui/src/
 1. **平台占位与入口核对。** 登记维护平台和两处预留目录，核对独立 Web 产品、浏览器接力、官网、桌面 WebView 四类引用。迁移前记录性能基线。
 2. **接力与桌面入口。** 选机页由 `services/relayBrowser/ui` 单独构建，桌面界面包为 `@coda/desktop-ui`。保留旧命令语义及 `build/web`、`build/webWorkbench` 消费路径。桌面和进入电脑后的接力界面经 Rust 租约协调工程占用。待实机核对登录、选机、进入电脑、续签、退出、Linux 远控回退及原生接力。
 3. **共享组件与移动适配。** 桌面、接力页与节点已接入通用包。桌面通过原宿主接口向各模块提供控件与对话组件。移动端沿 iOS 现有接口接入共用分块传输。模拟器已核对启动与前后台切换，真机接力、输入法、读屏与长会话性能待验。
-4. **独立服务与产品模块。** 独立服务集中在 [services](../services/readme.md)，四个桌面产品前端包集中在 [modules](../modules/readme.md)。[包目录查询](./featureMap.ts)与工作区按新目录定位。[Rust 构建脚本](../crates/codaWork/build.rs)从协作空间源码嵌入 Worker。桌面沿用[开发、按需安装、News 内置与独立 App 构建档](./rules/modules.md#打包与下载)。交付前核对外部构建根目录和监听路径，实机验收签名包下载、安装与加载。
-5. **插件与工具。** 按插件类型和构建调用方整理，分别验证插件发现、打包、资源定位和更新服务。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。
+4. **独立服务与产品模块。** 独立服务集中在 [services](../services/readme.md)，四个桌面产品前端包集中在 [modules](../modules/readme.md)。[包目录查询](../scripts/workspace/featureMap.ts)与工作区按新目录定位。[Rust 构建脚本](../crates/codaWork/build.rs)从协作空间源码嵌入 Worker。桌面沿用[开发、按需安装、News 内置与独立 App 构建档](./rules/modules.md#打包与下载)。交付前核对外部构建根目录和监听路径，实机验收签名包下载、安装与加载。
+5. **插件与工具。** [插件](../plugins/readme.md)按类型构建，跨节点库留在共享包。开发态从源码同步技能，节点、文件扩展和团队由宿主按构建档装配。[工作区脚本](../scripts/workspace/readme.md)共用包发现逻辑。[本地更新服务](../scripts/updateServer/readme.md)与发布器共用数据目录。平台与打包脚本改动按[交付细则](./rules/release.md#依赖与平台适配)验证。
 
 每批同步调用方、目录说明与地图，以可独立回退的提交承载入口及其路径变更。回退同时还原该批构建配置、调用方和资源定位。安装标识、用户数据目录、工程清单与已有会话沿用原有约定。

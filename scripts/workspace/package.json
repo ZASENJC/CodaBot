@@ -1,0 +1,11 @@
+{
+  "name": "@coda/workspace-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@coda/file": "workspace:*"
+  }
+}

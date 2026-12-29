@@ -191,7 +191,7 @@ flowchart TB
 
 | 归属 | 目录 | 说明 |
 | --- | --- | --- |
-| Coda Bot 宿主 | `apps/ios`、`apps/desktop/{shell,ui,updateServer}`、`crates/{codaCore,codaHost,codaPluginHost,codaContracts,codaRuntime,codaBundler}`、`crates/codaRemoteDesktop`（宿主机桌面远控，仅 `product-bot` 档链接）、`crates/codaDeviceScreen`（设备屏幕，仅桌面 `product-bot` 档链接） | 产品后端也在宿主中常驻（含 `builtinTools::{files,workspace}` 与 `/api/workspace/*` 等）；独立 App 共用同一外壳源码与这些 crate（3.2） |
+| Coda Bot 宿主 | `apps/ios`、`apps/desktop/{shell,ui}`、`crates/{codaCore,codaHost,codaPluginHost,codaContracts,codaRuntime,codaBundler}`、`crates/codaRemoteDesktop`（宿主机桌面远控，仅 `product-bot` 档链接）、`crates/codaDeviceScreen`（设备屏幕，仅桌面 `product-bot` 档链接） | 产品后端也在宿主中常驻（含 `builtinTools::{files,workspace}` 与 `/api/workspace/*` 等）；独立 App 共用同一外壳源码与这些 crate（3.2） |
 | Coda Bot 本体与扩展 | `packages/{bot,host}`、`plugins/{toolScaffold,teams,teamScaffold,skills}` | 人设与权限审查、自定义工具插件、团队、技能、插件宿主契约（内置工具后端在 `crates/codaRuntime/src/builtinTools/`） |
 | Coda for Work | `modules/workbench`（前端包）、`crates/codaWork`（后端引擎）、`services/workspace`（自建 CF Worker 模板）、`plugins/{nodes,nodeScaffold,ext,extScaffold}`、`packages/nodeShared` | 宿主中的常驻部分：工作区文件接口、内置 Agent 接口 `/api/agent/*`（以前的 Harness 会话也经它查看）、`crates/codaRuntime` 的工作台、协作空间（`routes/workspaceCollab/`、`builtinTools/workspace.rs`）与通用模块包路由（`routes/workbench.rs`）、前端 `lib/workbench.ts` 与 `lib/workbenchState.ts` |
 | Coda Harness | `modules/harness`（前端包，含 `src/remote/` 远程侧边栏、`src/acp/` 本机内核会话与 `src/cc/` 远程 Claude Code、Codex 与 Antigravity 会话视图）、`crates/codaHarness`（后端：`harnessSpec` 与 `remote/` 远程 VPS 中枢） | 宿主中的常驻部分：`crates/codaRuntime/src/routes/harnessRemote/`（`/api/harness/remote/*`）与 `routes/harnessRelay/`（手机接力），均仅 `harness` feature；`routes/harnessGit.rs`（`/api/harness/git/*`）、`routes/workbench.rs`（通用模块包分发）、前端 `lib/harness.ts` 与 `lib/harnessState.ts` |
@@ -199,6 +199,7 @@ flowchart TB
 | Coda for Science | `modules/science`（前端包）、`crates/codaScience`（后端，D14） | 宿主侧常驻接入：`crates/codaRuntime/src/routes/science/`（含单聊 `chat/`）、`lib/science.ts`、`lib/scienceState.ts`、`openScience.ts`、`crates/codaRuntime/src/routes/workbench.rs`（通用模块包分发）与 `@coda/bot` `"science"` 工具组 |
 | Coda News | `modules/news`（前端包）、`crates/codaNews`（本机引擎）、`services/news`（CF Worker 公开只读聚合） | 宿主侧常驻接入：`lib/news*.ts`、`components/news/newsDrawerHost.vue`、`components/bot/newsMark.vue`、`crates/codaRuntime/src/routes/news/`（17 条 `/api/news/*` 与只读 `agentPulse`）、`packages/contracts/src/news.ts` |
 | codacli 内核 | [Waitforw1nd/codacli](https://github.com/Waitforw1nd/codacli) | 本仓库的接入面：`packages/agentKernel`、`@coda/contracts` 的 `kernelEvent` 与 `sessionFile`、`crates/codaKernel`（codacli `Engine` 嵌入适配层）、`crates/codaRuntime/src/history/legacy.rs`（旧 pi 格式转换） |
+| 仓库工具 | [工作区脚本](../scripts/workspace/readme.md)、[本地更新服务](../scripts/updateServer/readme.md) | 代码查询、统一版本、插件工作区调度与本地更新文件分发 |
 | 系列共用基础 | [通用控件](../packages/ui/readme.md)、[对话展示](../packages/botUi/readme.md)、`packages/{contracts,docEditors,serverKit,file,providers,media,music,musicServer,asr,ffmpeg,modelIcons,i18n,identity,tokens}` | 契约、通用文档编辑器共享包（仅桌面）、文件、模型与媒体协议、通用身份与 OIDC、多语言与设计 Token |
 | 系列共用服务端 | `services/{relay,relayBrowser,telemetry,feedback,news}`、`apps/site` | 不属于任何单一产品（`services/news` 为公开只读科技/AI 聚合服务） |
 

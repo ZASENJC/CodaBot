@@ -1,10 +1,11 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "@coda/file";
 import { dirname, join, resolve } from "node:path";
+import { storageDirectory } from "../src/storage";
 
 const args = process.argv.slice(2);
 if (args.length !== 1) throw new Error("用法：bun run publish <产物目录>");
 const artifactDir = resolve(args[0]!);
-const serverDir = resolve(import.meta.dir, "..");
+const serverDir = storageDirectory();
 const names = readdirSync(artifactDir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
 const manifests = names.filter((name) => name.endsWith("-update.json"));
 if (manifests.length !== 1) throw new Error("产物目录必须恰好包含一个 *-update.json");

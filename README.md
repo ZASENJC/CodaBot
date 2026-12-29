@@ -310,6 +310,7 @@ bun run dev           # 打开桌面窗口，改前端会即时刷新
 | 浏览器接力选机页 | [`services/relayBrowser/ui`](./services/relayBrowser/readme.md) |
 | 四个模块的界面 | [`workbench`](./modules/workbench/readme.md)（Work）· [`harness`](./modules/harness/readme.md) · [`science`](./modules/science/readme.md) · [`news`](./modules/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
+| 工作区命令与本地更新服务 | [`scripts`](./scripts/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |
 | 对话、工具、记忆和 MCP | [`codaRuntime`](./crates/codaRuntime/readme.md)，内置工具在 `src/builtinTools/` |
 | 节点、文件扩展、团队、技能与脚手架 | [`plugins`](./plugins/readme.md) |

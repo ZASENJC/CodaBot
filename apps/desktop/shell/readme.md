@@ -44,6 +44,8 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 ## 开发、构建与更新
 
+[工作区命令](../../../scripts/workspace/readme.md)负责版本和插件构建调度。[打包脚本](./scripts/build.ts)按产品构建档选择资源，[装配脚本](./scripts/stage.ts)收集产物。[本地更新服务](../../../scripts/updateServer/readme.md)独立运行。
+
 `bun run dev`、`bun run dev:server` 和 `bun run dev:desktop` 共用 `apps/desktop/shell/scripts/dev.ts`：Rust 宿主以 `cargo run --locked -p coda-desktop` 从源码启动（单 Rust 宿主，不起 Bun），Vite 提供前端热更新。`bun run build` 与 `bun run build:desktop` 组装当前平台的 Tauri 应用（macOS 同时生成 DMG）。`bun run package` 与 `bun run package:desktop` 经桌面包的 `scripts/release.ts --packageOnly` 生成本机安装包。
 
 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`）；`apps/desktop/shell/tauri.conf.json` 定义应用名与 bundle ID，`apps/desktop/shell/scripts/desktopConfig.ts` 汇总桌面构建配置。

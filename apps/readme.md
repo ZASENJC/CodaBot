@@ -6,7 +6,7 @@
 
 | 目录 | 定位 | 运行时与职责 | 说明文档 |
 | --- | --- | --- | --- |
-| `desktop/` | 客户端核心 | Tauri 2 单 Rust 桌面外壳、桌面与设备互联的 Vue 3 界面及本地更新测试服 | [desktop/readme.md](./desktop/readme.md) |
+| `desktop/` | 客户端核心 | Tauri 2 单 Rust 桌面外壳和桌面与设备互联的 Vue 3 界面 | [desktop/readme.md](./desktop/readme.md) |
 | `ios/` | 原生 iOS / iPadOS | Swift / UIKit、Rust 本机 Bot、四个接力模块、独立签名和本地导出 | [ios/readme.md](./ios/readme.md) |
 | `site/` | 官网与下载分发 | Cloudflare Worker（静态页、语言分流、只读 R2 更新包下载） | [site/readme.md](./site/readme.md) |
 

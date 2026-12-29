@@ -2,6 +2,7 @@ import { $ } from "bun";
 import { readFileSync, writeAtomicSync } from "@coda/file";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { projectDir } from "./workspaces";
 
 const stageOrder = { dev: 0, alpha: 1, beta: 2, rc: 3, stable: 4 } as const;
 const stageLabels: Record<keyof typeof stageOrder, string> = {
@@ -42,7 +43,7 @@ const { values, positionals } = parseArgs({
   },
 });
 
-const packagePath = resolve(import.meta.dirname, "../../../../package.json");
+const packagePath = resolve(projectDir, "package.json");
 const packageData = JSON.parse(readFileSync(packagePath, "utf8")) as { version: string; [key: string]: unknown };
 const currentVersion = packageData.version;
 const current = parseVersion(currentVersion);
@@ -118,7 +119,7 @@ console.log(`版本已更新：v${currentVersion} → v${nextVersion}（${stageL
 
 if (values.tag) {
   const tagName = `v${nextVersion}`;
-  await $`git tag -a ${tagName} -m ${`Release ${tagName}`}`.cwd(resolve(import.meta.dirname, "../../../.."));
+  await $`git tag -a ${tagName} -m ${`Release ${tagName}`}`.cwd(projectDir);
   console.log(`已创建 Git 标签：${tagName}`);
   console.log(`推送标签触发构建发布：git push --no-follow-tags origin refs/tags/${tagName}:refs/tags/${tagName}`);
 }

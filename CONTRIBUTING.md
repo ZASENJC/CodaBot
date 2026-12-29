@@ -51,7 +51,7 @@ bun install
 
 安装 Rust 工具链与平台依赖。Windows x64 需要 MSVC C++ 工具与 WebView2；macOS arm64 需要 Xcode 工具；Linux x64 需要 GTK 与 WebKitGTK 4.1。账号服务与发布包的 Origin 配置见[开发指南](./docs/development.md)。
 
-浏览器接力入口单独使用 `bun run dev:relayUi` 与 `bun run dev:relayBrowser`。更新服务按需使用 `bun run dev:updateServer`。
+浏览器接力入口单独使用 `bun run dev:relayUi` 与 `bun run dev:relayBrowser`。[本地更新服务](./scripts/updateServer/readme.md)按需使用 `bun run dev:updateServer`。
 
 ## 定位代码与开发扩展
 
@@ -60,6 +60,7 @@ bun install
 | 桌面窗口、设置与模块装配 | `apps/desktop/ui/src/` |
 | Work 画布、Harness、Science 与 News 页面 | [产品模块](./modules/readme.md) |
 | 客户端原生路由、Agent 回合、插件宿主与 MCP | `crates/codaRuntime/`、`crates/codaCore/`、`crates/codaHost/`、`crates/codaPluginHost/`、`crates/codaKernel/` |
+| 功能地图、版本管理与工作区命令 | [仓库工具](./scripts/readme.md) |
 | 桌面外壳、窗口、安装与更新 | `apps/desktop/shell/` |
 | 原生 iOS / iPadOS 与 Rust 宿主 | `apps/ios/`、`crates/codaRuntime/src/mobile/` |
 | 浏览器接力与各独立 Worker | [服务目录](./services/readme.md) |

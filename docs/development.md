@@ -231,7 +231,7 @@ Tauri 沿用已有信任公钥与平面目录，只读写 `stable-<平台>-<架�
 
 归档内 `version.json`、清单与布局 2 签名载荷共用 `layoutVersion`（缺省或 1 是旧版带 Bun 的 sidecar 布局，2 是单 Rust 宿主布局，显式 `null` 与其余值拒绝）决定必需文件。1 验非空的 `app/sidecar.js` 与更新助手；2 验真实宿主（macOS 为 `Contents/MacOS/coda-desktop`，其他平台为 `bin/launcher[.exe]`）、更新助手、`app/web/index.html`（macOS 另验 `Contents/Info.plist`），宿主与助手在 Unix 还须带可执行位，不能以空 JS 占位。内置策略编译进宿主可执行文件，不是独立文件，由 tar 摘要与平台签名覆盖。下载后的归档扫描（含差分重建后的完整 tar，并拒绝越界或非 Normal 路径与 Windows 大小写重复）与安装助手解包后的目录检查共用 `crates/codaCore/src/updateLayout.rs` 的同一份表，`signUpdate.ts`、`release.ts`、`smokeLaunch.ts` 经 `releaseShared.ts` 的 `layoutFiles` 对应（只验存在）。布局 2 签名载荷显式写入 `layoutVersion: 2`，跨布局在检查与安装期一律拦截且跳过跨布局差分补丁；发布切换到布局 2 时发布说明自动附上大版本破坏性更新、建议先卸载旧版再重装，以及 `pi` 切换至 `codacli` 内核与历史对话迁移（自动无损转换与「设置 → 关于 → 开发者选项 → 转换旧会话」一键批量转换）说明。现行打包脚本只产出布局 2（单 Rust 宿主，不含 Bun）。
 
-不上传的发布预演：在本机执行 `selfBuild.ts <版本> <平台> --skipPublish`（或使用已保留的快照）后，执行 `bun apps/desktop/shell/scripts/publishRelease.ts <版本> <平台> --dryRun <尚不存在的本机目录>`。预演用一次性 Ed25519 密钥，或用 `--previewKey <隔离测试私钥文件>` 指定非官方测试密钥；不需要发布凭据，不连 GitHub、R2、工作台更新源或说明服务。`desktop/` 可供本机 `apps/desktop/updateServer` 的 `createApp()` 读取，`release/` 包含选定安装包及 `SHA256SUMS`，`publicKey.txt` 是隔离用的公钥。来源快照与其正式签名不变。预演不验证远端版本闸门、签名凭据或公开 Release，也不取代原生启动检查。旧快照搭配的工作台重新从目前工作树构建，不重现历史工作台字节。指定的预演私钥不能对应内置公钥或目前设置的发布公钥（含轮换中的公钥）。
+不上传的发布预演：在本机执行 `selfBuild.ts <版本> <平台> --skipPublish`（或使用已保留的快照）后，执行 `bun apps/desktop/shell/scripts/publishRelease.ts <版本> <平台> --dryRun <尚不存在的本机目录>`。预演用一次性 Ed25519 密钥，或用 `--previewKey <隔离测试私钥文件>` 指定非官方测试密钥；不需要发布凭据，不连 GitHub、R2、工作台更新源或说明服务。`desktop/` 可供本机 `scripts/updateServer` 的 `createApp()` 读取，`release/` 包含选定安装包及 `SHA256SUMS`，`publicKey.txt` 是隔离用的公钥。来源快照与其正式签名不变。预演不验证远端版本闸门、签名凭据或公开 Release，也不取代原生启动检查。旧快照搭配的工作台重新从目前工作树构建，不重现历史工作台字节。指定的预演私钥不能对应内置公钥或目前设置的发布公钥（含轮换中的公钥）。
 
 GitHub 仓库本身不保存任何发布与签名密钥，GitHub Actions 仅保留 [PR checks](../.github/workflows/pr.yml)（校验开向 `main` 的 PR 必须来自本仓库 `dev` 分支）。多平台构建发布由维护者在自有受控环境完成（编排配置经环境变量注入，不入公开仓库）：
 
@@ -388,7 +388,7 @@ GitHub 仓库与 Actions 不保存任何发布密钥，所有发布凭据与远�
 
 **本机打包与独立更新服务**
 
-独立更新服务与业务 Server 分开运行，默认地址为 `http://127.0.0.1:8091`。其配置、部署与发布规则见 [更新服务说明](../apps/desktop/updateServer/readme.md)。
+[本地更新服务](../scripts/updateServer/readme.md)默认监听 `http://127.0.0.1:8091`。已有更新文件和快照的目录选择见[存储说明](../scripts/updateServer/readme.md#本地数据目录)。
 
 ```sh
 bun run start:updateServer
@@ -421,7 +421,6 @@ apps/
   desktop/
     ui/                桌面 Vue 界面、设备互联与进入电脑后的接力页面
     shell/             Tauri Rust 桌面外壳、构建与发布脚本
-    updateServer/      独立更新文件服务器
   ios/                 Swift / UIKit 客户端与 coda-ios 静态库，复用根 Cargo workspace
   web/                 独立 Web 客户端预留目录
   android/             Android 客户端预留目录
@@ -438,6 +437,9 @@ modules/               Work、Harness、Science 和 News 桌面前端包（见 m
 crates/                客户端原生 Rust 核心模块（见 crates/readme.md）
 packages/              共享包与 Bot 策略（见 packages/readme.md）
 plugins/               节点、扩展、团队、技能、脚手架与 MCP 配置（见 plugins/readme.md）
+scripts/
+  workspace/           代码查询、版本管理与工作区命令
+  updateServer/        本地更新文件服务与发布器
 docs/                  开发文档与白皮书
 build/                 构建产物
 .tauriDev/             桌面开发数据目录（可用 CODA_DEV_ROOT 切换），不提交到仓库

@@ -1,8 +1,9 @@
 import { mkdirSync } from "@coda/file";
 import { join } from "node:path";
 import { createApp } from "@/app";
+import { storageDirectory } from "./storage";
 
-const publicDir = join(import.meta.dir, "..", "public");
+const publicDir = join(storageDirectory(), "public");
 mkdirSync(publicDir, { recursive: true });
 const app = createApp(publicDir);
 const host = "127.0.0.1";

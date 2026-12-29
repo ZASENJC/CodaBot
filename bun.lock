@@ -76,16 +76,6 @@
         "vue-tsc": "^3.3.11",
       },
     },
-    "apps/desktop/updateServer": {
-      "name": "@coda/updateServer",
-      "dependencies": {
-        "@coda/file": "workspace:*",
-        "express": "^5.2.1",
-      },
-      "devDependencies": {
-        "@types/express": "^5.0.6",
-      },
-    },
     "apps/site": {
       "name": "@coda/site",
       "dependencies": {
@@ -968,6 +958,22 @@
         "vue": "^3.5.42",
       },
     },
+    "scripts/updateServer": {
+      "name": "@coda/updateServer",
+      "dependencies": {
+        "@coda/file": "workspace:*",
+        "express": "^5.2.1",
+      },
+      "devDependencies": {
+        "@types/express": "^5.0.6",
+      },
+    },
+    "scripts/workspace": {
+      "name": "@coda/workspace-scripts",
+      "dependencies": {
+        "@coda/file": "workspace:*",
+      },
+    },
     "services/feedback": {
       "name": "@coda/feedback",
     },
@@ -1152,9 +1158,11 @@
 
     "@coda/ui": ["@coda/ui@workspace:packages/ui"],
 
-    "@coda/updateServer": ["@coda/updateServer@workspace:apps/desktop/updateServer"],
+    "@coda/updateServer": ["@coda/updateServer@workspace:scripts/updateServer"],
 
     "@coda/workbench": ["@coda/workbench@workspace:modules/workbench"],
+
+    "@coda/workspace-scripts": ["@coda/workspace-scripts@workspace:scripts/workspace"],
 
     "@coda/workspace-worker": ["@coda/workspace-worker@workspace:services/workspace"],
 

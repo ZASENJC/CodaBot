@@ -1,9 +1,9 @@
 // 仓库导航。功能描述只在 featureMap.md 维护，技术目录按需从已有清单读取。
 import { readFileSync, readdirSync, existsSync, realpathSync, statSync } from "@coda/file";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { projectDir, workspacePackages } from "./workspaces";
 
-const root = resolve(import.meta.dir, "..");
-const read = (file: string) => readFileSync(resolve(root, file), "utf8");
+const read = (file: string) => readFileSync(resolve(projectDir, file), "utf8");
 const args = Bun.argv.slice(2);
 const mode = args[0]?.startsWith("--") ? args.shift() : undefined;
 const sectionFile = mode === "--section" ? args.shift() : undefined;
@@ -13,8 +13,8 @@ const matches = (value: string) => terms.every(term => value.toLowerCase().inclu
 const detailLimit = 10;
 
 function location(file: string, label: string) {
-  if (!existsSync(resolve(root, file))) return file + "（文件已移动）";
-  if (!/^\w+$/.test(label) || statSync(resolve(root, file)).isDirectory()) return file;
+  if (!existsSync(resolve(projectDir, file))) return file + "（文件已移动）";
+  if (!/^\w+$/.test(label) || statSync(resolve(projectDir, file)).isDirectory()) return file;
   const declaration = new RegExp("\\b(?:fn|struct|trait|enum|static|const|function|class)\\s+" + label + "\\b");
   const line = read(file).split(/\r?\n/).findIndex(text => declaration.test(text));
   return line < 0 ? file : file + ":" + (line + 1);
@@ -85,13 +85,13 @@ function crates() {
 }
 
 function packages() {
-  const patterns = ["{apps,services,modules,packages,plugins}/*/package.json", "{apps,plugins}/*/*/package.json"];
-  return patterns.flatMap(pattern => [...new Bun.Glob(pattern).scanSync({ cwd: root })]).sort()
-    .filter(path => !path.includes("node_modules"))
+  return workspacePackages()
+    .map(dir => relative(projectDir, join(dir, "package.json")).replaceAll("\\", "/"))
+    .sort()
     .map(path => {
       const pkg = JSON.parse(read(path));
       const entry = typeof pkg.exports === "string" ? pkg.exports : pkg.exports?.["."] ?? pkg.main;
-      return pkg.name + " → " + path.replaceAll("\\", "/") + (typeof entry === "string" ? " · " + entry : "");
+      return pkg.name + " → " + path + (typeof entry === "string" ? " · " + entry : "");
     });
 }
 
@@ -125,7 +125,7 @@ function crateRefs(source: string) {
 // 从源码现算 codaRuntime 顶层模块的引用。只认 crate:: 路径，不展开宏、相对路径和别名，各平台与特性合并统计。
 function runtimeDeps() {
   const dir = "crates/codaRuntime/src/";
-  const files = (readdirSync(resolve(root, dir), { recursive: true }) as string[])
+  const files = (readdirSync(resolve(projectDir, dir), { recursive: true }) as string[])
     .map(file => file.replaceAll("\\", "/")).filter(file => file.endsWith(".rs") && file !== "lib.rs").sort();
   const moduleOf = (file: string) => file.split("/")[0].replace(/\.rs$/, "");
   const modules = [...new Set(files.map(moduleOf))].sort();
@@ -174,11 +174,11 @@ function runtimeDeps() {
 
 // 只展示唯一命中的章节。目录保留行号，便于在未编号或重名的小节中继续定位。
 function section(file: string) {
-  if (!file.endsWith(".md") || !existsSync(resolve(root, file))) {
+  if (!file.endsWith(".md") || !existsSync(resolve(projectDir, file))) {
     throw Error("请指定仓库中的 Markdown 文件，如 bun run map --section docs/developerWhitepaper.md 2.4");
   }
-  const path = realpathSync(resolve(root, file));
-  const local = relative(realpathSync(root), path);
+  const path = realpathSync(resolve(projectDir, file));
+  const local = relative(realpathSync(projectDir), path);
   if (isAbsolute(local) || local.startsWith(".." + sep) || !local.endsWith(".md")) {
     throw Error("只支持仓库内的 Markdown 文件");
   }

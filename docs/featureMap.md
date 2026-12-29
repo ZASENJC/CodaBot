@@ -30,7 +30,7 @@ bun run map --deps model
 
 没有 Bun 或尚未安装依赖时，用 `rg -n -F '文档保存' docs/featureMap.md`，再按命中文件查具体符号。查长文先用 `rg -n '^#{2,3} ' docs/codaDocsCoreDesign.md` 确定范围。
 
-排查逻辑优先搜具体符号和目录，例如 `rg -n -F selectDisplay apps/desktop/ui/src/components/remoteDesktop`。未知位置可先用 `rg -l -F -g "*.rs" -g "*.ts" -g "*.vue" 关键词 apps services modules crates packages plugins` 列文件，再查看命中行。跨语言调用、样式、字典、人设或清单变更仍需按实际范围补查，不能把筛选结果当作全仓结论。
+排查逻辑优先搜具体符号和目录，例如 `rg -n -F selectDisplay apps/desktop/ui/src/components/remoteDesktop`。未知位置可先用 `rg -l -F -g "*.rs" -g "*.ts" -g "*.vue" 关键词 apps services modules crates packages plugins scripts` 列文件，再查看命中行。跨语言调用、样式、字典、人设或清单变更仍需按实际范围补查，不能把筛选结果当作全仓结论。
 
 ## 如何选入口
 
@@ -66,7 +66,7 @@ flowchart TD
 
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
-| Runtime 模块依赖 反向引用 循环依赖 | [`src/lib.rs`](../crates/codaRuntime/src/lib.rs) → [`runtimeDeps`](../docs/featureMap.ts) | 先用 `bun run map --deps` 看互引与循环，再加模块名定位引用文件，最后核对编译特性 | [Runtime](../crates/codaRuntime/readme.md) |
+| Runtime 模块依赖 反向引用 循环依赖 | [`src/lib.rs`](../crates/codaRuntime/src/lib.rs) → [`runtimeDeps`](../scripts/workspace/featureMap.ts) | 先用 `bun run map --deps` 看互引与循环，再加模块名定位引用文件，最后核对编译特性 | [Runtime](../crates/codaRuntime/readme.md) |
 | 工程目录 平台划分 共享包 桌面 Web iOS Android 预留 | [`vite.config.ts`](../apps/desktop/ui/vite.config.ts) · [`platform.ts`](../apps/desktop/ui/src/lib/platform.ts) · [`MobileHost`](../crates/codaRuntime/src/mobile/mod.rs) · [`productModules.ts`](../packages/contracts/src/productModules.ts) | 核对桌面与浏览器接力的页面来源、移动宿主和模块支持范围。 | [工程目录与平台共享](./platformLayoutDesign.md) |
 | Vue 通用控件 共享按钮 弹窗 焦点 | [actionButton.vue](../packages/ui/src/actionButton.vue) · [modalDialog.vue](../packages/ui/src/modalDialog.vue) · [浮层](../packages/ui/src/floating.ts) → [桌面适配](../apps/desktop/ui/src/lib/floating.ts) | 核对键盘焦点、Escape 顺序、触摸与减弱动效 | [通用控件](../packages/ui/readme.md) |
 | 共享对话展示 Markdown 引用 附件 | [桌面正文](../apps/desktop/ui/src/components/messageMarkdown.vue) → [流式渲染](../packages/botUi/src/messageMarkdown.vue) · [引用](../packages/botUi/src/quoteList.vue) · [附件](../packages/botUi/src/attachmentTile.vue) | 查看长回复的增量显示、展开引用后的行高与预览权限 | [对话展示](../packages/botUi/readme.md) |
@@ -262,7 +262,7 @@ flowchart TD
 | 原生 iOS 单行输入框 附件 内核与模型 Logo 长按语音 | [`conversation.swift`](../apps/ios/app/conversation.swift) · [`modelIcon.swift`](../apps/ios/app/modelIcon.swift) · [`modelAliases.json`](../packages/modelIcons/src/modelAliases.json) · [`bot.swift`](../apps/ios/app/bot.swift) · [`composerLight.swift`](../apps/ios/app/composerLight.swift) | 核对目录预取、缓存刷新、快速切换和 Codex 模型分组、群聊入口、录音结束和草稿 | [原生界面](./designSystem.md#133-原生-ios-与-ipados) |
 | 原生 iOS 对话 Markdown 表格 代码块 复制 | [`conversation.swift`](../apps/ios/app/conversation.swift) → [`messageMarkdown.swift`](../apps/ios/app/messageMarkdown.swift) → [`markdownBody.swift`](../apps/ios/app/markdownBody.swift) | 核对历史和流式消息、原文复制与块内横滑 | [消息正文与复制](./iosNativeDesign.md#消息正文与复制) |
 | 原生 iOS 构建 | [`ios/readme.md`](../apps/ios/readme.md) → [`src/lib.rs`](../apps/ios/src/lib.rs) → [`iosRelease.rs`](../apps/ios/src/bin/iosRelease.rs) | 分开核对模拟器本地签名和真机目标的签名导出。 | [原生 iOS](./iosNativeDesign.md) |
-| 插件发现 脚手架 内置技能 资源装配 | [插件入口](../plugins/readme.md) → [runPluginWorkspace](../apps/desktop/shell/scripts/runPluginWorkspace.ts) → [stage](../apps/desktop/shell/scripts/stage.ts) → [native.rs](../apps/desktop/shell/src/native.rs) | 从构建档核对开发源码、安装资源和首次同步目录。 | [技能](../plugins/skills/readme.md) |
+| 插件发现 脚手架 内置技能 资源装配 | [插件入口](../plugins/readme.md) → [runPluginWorkspace](../scripts/workspace/runPluginWorkspace.ts) → [stage](../apps/desktop/shell/scripts/stage.ts) → [native.rs](../apps/desktop/shell/src/native.rs) | 从构建档核对开发源码、安装资源和首次同步目录。 | [技能](../plugins/skills/readme.md) |
 | 文件扩展 节点 团队模板 | [`ext/readme.md`](../plugins/ext/readme.md) → [`nodes/readme.md`](../plugins/nodes/readme.md) → [`teams/readme.md`](../plugins/teams/readme.md) → [`plugins/mod.rs`](../crates/codaRuntime/src/routes/plugins/mod.rs) | 从各类包清单定位注册入口。核对扩展名、节点类型或团队标识是否可见。 | [developerWhitepaper](./developerWhitepaper.md) |
 
 ## 云端与交付
@@ -276,10 +276,11 @@ flowchart TD
 | Linux 便携版 旧数据目录 无托盘退出 通知 | [安装根](../apps/desktop/shell/src/layout.rs) → [数据目录](../crates/codaCore/src/storage/mod.rs) · [窗口](../apps/desktop/shell/src/window.rs) | 核对产品归属、历史目录、独立窗口离开确认和通知来源。 | [安装约定](../apps/desktop/shell/readme.md#安装约定) |
 | 构建 打包 Windows NSIS 开始菜单 | [`scripts/build.ts`](../apps/desktop/shell/scripts/build.ts) → [`scripts/packageWindows.ts`](../apps/desktop/shell/scripts/packageWindows.ts) → [`installer/installer.nsi`](../apps/desktop/shell/installer/installer.nsi) | 查看 NSIS 如何创建和清理桌面与开始菜单快捷方式，核对目标启动程序。 | [windowsStartMenuShortcutDesign](./windowsStartMenuShortcutDesign.md) |
 | 发布说明 贡献者 Contributors 共同作者 致谢 补写 | [`releaseNotes.ts`](../apps/desktop/shell/scripts/releaseNotes.ts) → [`publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts) | 核对本版提交范围、GitHub 作者归属、中英文致谢和待补标记。 | [发布说明与贡献者](./rules/release.md#发布说明与贡献者) |
-| 版本 发布 更新服务 Linux 格式 包签名 | [`scripts/version.ts`](../apps/desktop/shell/scripts/version.ts) → [`scripts/release.ts`](../apps/desktop/shell/scripts/release.ts) → [`scripts/publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts) → [`updateServer/src/index.ts`](../apps/desktop/updateServer/src/index.ts) | 只读核对版本来源、产物清单和服务入口，定位问题无需执行发布。 | [development](./development.md) |
+| 仓库工具 工作区脚本 包目录查询 | [workspacePackages](../scripts/workspace/workspaces.ts) → [featureMap.ts](../scripts/workspace/featureMap.ts) → [runPluginWorkspace.ts](../scripts/workspace/runPluginWorkspace.ts) | 按根工作区声明定位包与执行入口。 | [仓库工具](../scripts/readme.md) |
+| 版本 发布 更新服务 Linux 格式 包签名 | [`workspace/version.ts`](../scripts/workspace/version.ts) → [`scripts/release.ts`](../apps/desktop/shell/scripts/release.ts) → [`scripts/publishRelease.ts`](../apps/desktop/shell/scripts/publishRelease.ts) → [`updateServer/src/index.ts`](../scripts/updateServer/src/index.ts) · [storageDirectory](../scripts/updateServer/src/storage.ts) · [publish.ts](../scripts/updateServer/scripts/publish.ts) | 只读核对版本来源、产物清单和服务入口，定位问题无需执行发布。 | [development](./development.md) |
 
 ## 维护方式
 
-功能表是[本地查询命令](./featureMap.ts)的唯一人工索引。沿用四列表格，功能列写用户术语和别名，入口列用仓库相对链接，标签写路径末段、源码符号或完整 API 模板。新增功能或迁移入口时同改该行，避免把行号写死。查询时从当前文件解析声明行，未识别声明时只列文件。
+功能表是[本地查询命令](../scripts/workspace/featureMap.ts)的唯一人工索引。沿用四列表格，功能列写用户术语和别名，入口列用仓库相对链接，标签写路径末段、源码符号或完整 API 模板。新增功能或迁移入口时同改该行，避免把行号写死。查询时从当前文件解析声明行，未识别声明时只列文件。
 
-技术目录独立读取 Cargo 工作区的本地依赖、应用、服务、产品模块、共享包与插件的 package.json、原生工具注册表和前端接口清单。Cargo 列出包含可选、构建及平台依赖的声明并集，工具按注册表列出插件组。变更路由时按[共享契约说明](../packages/contracts/readme.md)同步清单。
+技术目录独立读取 Cargo 工作区的本地依赖、[工作区清单](../package.json)中各包的 package.json、原生工具注册表和前端接口清单。Cargo 列出包含可选、构建及平台依赖的声明并集，工具按注册表列出插件组。变更路由时按[共享契约说明](../packages/contracts/readme.md)同步清单。

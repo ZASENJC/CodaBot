@@ -13,6 +13,6 @@
 | 看执行设备和跨层关系 | [项目地图](./projectMap.md) |
 | 讨论桌面与移动端的共享范围及目录迁移 | [工程目录与平台共享](./platformLayoutDesign.md) |
 | 源码运行、扩展、打包与发布 | [开发与扩展指南](./development.md)、[贡献指南](../CONTRIBUTING.md) |
-| 查应用、服务、模块、crate、共享包和插件的职责 | [apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[plugins](../plugins/readme.md)、[brand](../brand/readme.md) |
+| 查应用、服务、模块、crate、共享包、插件和仓库工具的职责 | [apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[plugins](../plugins/readme.md)、[scripts](../scripts/readme.md)、[brand](../brand/readme.md) |
 
 每个应用、服务、产品模块、crate 和包的目录下都有 `readme.md`，说明职责、入口、边界与常用命令。移动或删除文档时必须同步更新全仓 Markdown 相对链接。

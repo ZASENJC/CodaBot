@@ -1,14 +1,22 @@
 # 更新服务器
 
+[仓库工具](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 独立的 Bun + Express 项目（`@coda/updateServer`），只负责更新文件的发布与静态下载，不依赖桌面应用或业务 Server。源码依赖工作区包 `@coda/file`，需在仓库内安装依赖后运行；部署到其他机器时用下文的 `bun run build` 产出已内联依赖的单文件。
 
 ```powershell
-cd apps/desktop/updateServer
+cd scripts/updateServer
 bun install
 bun run start
 ```
 
 默认地址 `http://127.0.0.1:8091`，无需 `.env` 配置；需要对外监听或修改端口时，修改 `src/index.ts` 的 `host`、`port`。桌面构建的更新地址应指向客户端可访问的服务器地址。`bun run dev` 会监视源码。
+
+## 本地数据目录
+
+新检出使用本目录下的 `public/` 和 `releases/`。源码入口、单文件构建与发布器共用[目录选择](./src/storage.ts)。原检出的 `apps/desktop/updateServer/` 下仍有这两个目录之一时，沿用该处的下载文件与版本快照。旧目录无法读取、指向其他位置或新旧两处均有数据目录时会停止，避免拆分版本历史。
+
+手动迁移时先停止本地服务与发布器，核对并备份两处数据，再将下载文件和版本快照一起归入新目录。独立放置的单文件服务使用 `build/` 同级的 `public/`。
 
 ## 应用装配
 
@@ -32,4 +40,4 @@ bun run publish <桌面构建产物目录>
 
 首次发布基线后保持服务运行，再构建下一版本，让 Tauri 发布脚本从该地址读取同平台基线并生成补丁，然后再次发布。此服务不构建桌面程序，不提供 HTTP 上传接口；一次只运行一个发布命令。
 
-类型检查：`bun run typecheck`。构建：`bun run build`，输出到本项目的 `build/index.js`（内联全部依赖），可使用 `bun build/index.js` 启动，仍读取项目根目录的 `public/`。构建不会安装依赖；发布脚本 `scripts/publish.ts` 不在构建产物里，仍需在仓库内运行。
+类型检查：`bun run typecheck`。构建：`bun run build`，输出到本项目的 `build/index.js`（内联全部依赖），可使用 `bun build/index.js` 启动，读取上文选定的 `public/`。构建不会安装依赖；发布脚本 `scripts/publish.ts` 不在构建产物里，仍需在仓库内运行。
