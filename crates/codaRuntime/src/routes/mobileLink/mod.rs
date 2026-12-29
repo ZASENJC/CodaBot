@@ -1,7 +1,6 @@
 //! N4-I：配对、同账号接力与 LAN TLS 数据面（6 条 `/api/mobileLink/*` 原生路由与三路入站转发）。
 //!
 //! 桌面端缺省由 Rust 单一 owner 接管 6 条设备互联路由、2 条接力路由与三路入站转发；
-//! Bun 侧对应路由与 `utils/mobileLink` 运行时仅为 Android 保留。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod forward;

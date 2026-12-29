@@ -39,13 +39,14 @@ pub enum AcpVendorId {
     Dsh,
     Codex,
     Grok,
+    Claude,
     /// 仅供宿主创建，具体标识由本机登记表解析。专用内核的入口无法反序列化它。
     #[serde(skip)]
     Generic,
 }
 
 impl AcpVendorId {
-    pub const BUILTINS: [Self; 4] = [Self::Codex, Self::Agy, Self::Dsh, Self::Grok];
+    pub const BUILTINS: [Self; 5] = [Self::Codex, Self::Agy, Self::Dsh, Self::Grok, Self::Claude];
 
     pub fn asStr(self) -> &'static str {
         match self {
@@ -53,6 +54,7 @@ impl AcpVendorId {
             Self::Dsh => "dsh",
             Self::Codex => "codex",
             Self::Grok => "grok",
+            Self::Claude => "claude",
             Self::Generic => "generic",
         }
     }
@@ -78,6 +80,7 @@ impl AcpVendorId {
             Self::Dsh => "acp:dsh",
             Self::Codex => "acp:codex",
             Self::Grok => "acp:grok",
+            Self::Claude => "acp:claude",
             Self::Generic => "acp:generic",
         }
     }
@@ -89,6 +92,7 @@ impl AcpVendorId {
             Self::Dsh => "dsh",
             Self::Codex => "codex",
             Self::Grok => "grok",
+            Self::Claude => "claude",
             Self::Generic => "generic",
         }
     }
@@ -100,6 +104,7 @@ impl AcpVendorId {
             Self::Dsh => "dsh acp",
             Self::Codex => "codex app-server",
             Self::Grok => "grok agent stdio",
+            Self::Claude => "claude stream-json",
             Self::Generic => "ACP",
         }
     }
@@ -111,6 +116,7 @@ impl AcpVendorId {
             Self::Dsh => "DeepSeek Harness",
             Self::Codex => "Codex",
             Self::Grok => "Grok Build",
+            Self::Claude => "Claude Code",
             Self::Generic => "ACP",
         }
     }

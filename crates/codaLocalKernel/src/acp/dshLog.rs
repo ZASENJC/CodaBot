@@ -428,6 +428,7 @@ fn approxSize(message: &AcpMessage) -> usize {
                 AcpMessagePart::Tool { tool } => {
                     tool.output.as_ref().map_or(0, String::len)
                         + tool.args.to_string().len()
+                        + tool.media.iter().map(|block| block.data.len()).sum::<usize>()
                         + tool
                             .diffs
                             .iter()
@@ -783,7 +784,15 @@ impl Projector {
             }
             return;
         };
+        let media = message["content"].as_array().into_iter().flatten()
+            .filter_map(super::mapper::extractRichContentPart)
+            .filter_map(|part| match part {
+                AcpMessagePart::Media { media } => Some(media),
+                _ => None,
+            });
+        tool.media = media.collect();
         let added = output.len()
+            + tool.media.iter().map(|block| block.data.len()).sum::<usize>()
             + diffs
                 .iter()
                 .map(|d| d.newText.len() + d.oldText.as_ref().map_or(0, String::len))

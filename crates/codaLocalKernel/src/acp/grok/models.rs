@@ -23,6 +23,11 @@ use std::{
 };
 
 pub trait GrokModelHost: Send + Sync {
+    fn issueClaude(&self, ticket: &str, model: &str) -> Result<zeroize::Zeroizing<String>, String>;
+    fn releaseClaude(&self, token: &str);
+    fn registerClaude(&self, directory: String)
+    -> BoxFuture<'_, Result<CodexBridgeTicket, String>>;
+    fn revokeClaude(&self, ticketId: &str);
     fn registerGrok(&self, directory: String) -> BoxFuture<'_, Result<CodexBridgeTicket, String>>;
     fn revokeGrok(&self, ticketId: &str);
 }
@@ -40,6 +45,10 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
+    pub(crate) fn keys(&self) -> Vec<String> {
+        self.source.models.iter().map(modelKey).collect()
+    }
+
     pub(crate) fn project(&self, options: &mut [AcpConfigOption]) {
         let Some(model) = options.iter_mut().find(|opt| opt.isModel()) else {
             return;
@@ -78,19 +87,13 @@ impl Catalog {
     }
 }
 
-fn buildConfig(catalog: &CodexCodaCatalog, base: &str) -> Result<(String, Catalog), AcpError> {
-    let Some(first) = catalog.models.first() else {
+fn bridgeCatalog(catalog: &CodexCodaCatalog, code: &'static str) -> Result<Catalog, AcpError> {
+    if catalog.models.is_empty() {
         return Err(AcpError::unavailable(
-            "GROK_MODELS_UNAVAILABLE",
+            code,
             "没有可用的 Coda 模型，请登录 Coda 或在设置中添加自定义模型",
         ));
-    };
-    let mut config = format!(
-        "[models]\ndefault = \"{}\"\nallowed_models = [\"coda-*\"]\n\
-        [shell_environment_policy]\nexclude = [\"CODA_GROK_BRIDGE_TOKEN\"]\n\
-        [features]\nmanaged_config = false\ntelemetry = false\n",
-        modelKey(first)
-    );
+    }
     let mut choices = HashMap::new();
     for model in &catalog.models {
         let key = modelKey(model);
@@ -106,7 +109,28 @@ fn buildConfig(catalog: &CodexCodaCatalog, base: &str) -> Result<(String, Catalo
             group: Some(model.route.clone()),
             groupName: Some(group.to_owned()),
         };
-        if choices.insert(key.clone(), choice).is_some() {
+        choices.insert(key, choice);
+    }
+    Ok(Catalog {
+        choices,
+        source: catalog.clone(),
+        router: buildRouterStatus(catalog, true),
+    })
+}
+
+fn buildConfig(catalog: &CodexCodaCatalog, base: &str) -> Result<(String, Catalog), AcpError> {
+    let projected = bridgeCatalog(catalog, "GROK_MODELS_UNAVAILABLE")?;
+    let first = &catalog.models[0];
+    let mut config = format!(
+        "[models]\ndefault = \"{}\"\nallowed_models = [\"coda-*\"]\n\
+        [shell_environment_policy]\nexclude = [\"CODA_GROK_BRIDGE_TOKEN\"]\n\
+        [features]\nmanaged_config = false\ntelemetry = false\n",
+        modelKey(first)
+    );
+    let mut seen = std::collections::HashSet::new();
+    for model in &catalog.models {
+        let key = modelKey(model);
+        if !seen.insert(key.clone()) {
             continue;
         }
         let _ = writeln!(
@@ -131,14 +155,7 @@ fn buildConfig(catalog: &CodexCodaCatalog, base: &str) -> Result<(String, Catalo
             let _ = writeln!(config, "reasoning_efforts = [{}]", efforts.join(", "));
         }
     }
-    Ok((
-        config,
-        Catalog {
-            choices,
-            source: catalog.clone(),
-            router: buildRouterStatus(catalog, true),
-        },
-    ))
+    Ok((config, projected))
 }
 
 const index: &str = "grokCodaSessions.json";
@@ -156,17 +173,17 @@ pub(crate) struct SavedSession {
 type History = HashMap<String, SavedSession>;
 
 pub struct GrokModels {
-    pub(super) host: Arc<dyn GrokModelHost>,
+    pub(crate) host: Arc<dyn GrokModelHost>,
     root: PathBuf,
     writing: Mutex<()>,
 }
 
 fn indexError() -> AcpError {
-    AcpError::unavailable("INDEX_WRITE_FAILED", "无法读写 Grok Build 的 Coda 会话索引")
+    AcpError::unavailable("INDEX_WRITE_FAILED", "无法读写本机内核的 Coda 会话索引")
 }
 
 impl GrokModels {
-    pub(super) fn new(root: &Path, host: Arc<dyn GrokModelHost>) -> Self {
+    pub(crate) fn new(root: &Path, host: Arc<dyn GrokModelHost>) -> Self {
         Self {
             host,
             root: root.to_owned(),
@@ -254,6 +271,44 @@ impl GrokModels {
         files
             .write(index, &bytes, mode, revision.as_ref())
             .map_err(|_| indexError())
+    }
+
+    pub(crate) async fn prepareClaude(
+        &self,
+        directory: &str,
+        spec: &mut LaunchSpec,
+    ) -> Result<Arc<Catalog>, AcpError> {
+        let relative = format!("projects/{:x}", Sha256::digest(directory.as_bytes()));
+        self.files()?
+            .mkdir(&relative, true)
+            .map_err(|_| indexError())?;
+        let home = self.root.join(relative);
+        let ticket = self
+            .host
+            .registerClaude(directory.to_owned())
+            .await
+            .map_err(|e| AcpError::unavailable("CLAUDE_MODELS_UNAVAILABLE", e))?;
+        let catalog = bridgeCatalog(&ticket.catalog, "CLAUDE_MODELS_UNAVAILABLE")
+            .inspect_err(|_| self.host.revokeClaude(&ticket.id))?;
+        let base = ticket.baseUrl.trim_end_matches("/v1");
+        spec.env = vec![
+            (
+                "CLAUDE_CONFIG_DIR".into(),
+                home.to_string_lossy().into_owned(),
+            ),
+            ("ANTHROPIC_BASE_URL".into(), base.into()),
+            ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS".into(), "1".into()),
+            (
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".into(),
+                "1".into(),
+            ),
+            ("ENABLE_TOOL_SEARCH".into(), "false".into()),
+            ("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()),
+        ];
+        spec.args
+            .extend(["--setting-sources".into(), String::new()]);
+        spec.ticket = Some(ticket.id);
+        Ok(Arc::new(catalog))
     }
 
     pub(crate) async fn prepare(

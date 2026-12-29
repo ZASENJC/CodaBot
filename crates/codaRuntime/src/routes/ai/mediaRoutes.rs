@@ -197,7 +197,7 @@ pub(super) async fn handleGenerate(
     input: &Map<String, Value>,
 ) -> Result<Out, Fail> {
     guard::appRequest(caller)?;
-    let bg = control.media.backgroundActivity().enter().await?;
+    control.media.backgroundActivity().check()?;
     checkPairedMedia(control, caller, input).await?;
     let directoryRaw = text(input, "directory", 1, 4096)?;
     let mediaType = match input.get("mediaType").and_then(Value::as_str) {
@@ -291,7 +291,6 @@ pub(super) async fn handleGenerate(
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(16);
     let streamCancel = cancel.clone();
     tokio::spawn(async move {
-        let _bgInner = bg;
         let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         heartbeat.tick().await;
@@ -392,7 +391,7 @@ pub(super) async fn handleTasksStatus(
     input: &Map<String, Value>,
 ) -> Result<Out, Fail> {
     guard::appRequest(caller)?;
-    let _bg = control.media.backgroundActivity().enter().await?;
+    control.media.backgroundActivity().check()?;
     let directory = text(input, "directory", 1, 4096)?;
     let taskIds = parseUuidList(input, "taskIds")?;
     let isMusic = match input.get("kind") {
@@ -423,7 +422,7 @@ pub(super) async fn handleTasksRecover(
     input: &Map<String, Value>,
 ) -> Result<Out, Fail> {
     guard::appRequest(caller)?;
-    let _bg = control.media.backgroundActivity().enter().await?;
+    control.media.backgroundActivity().check()?;
     strictObject(input, &["directory", "taskId"])?;
     let directory = text(input, "directory", 1, 4096)?;
     let taskId = input

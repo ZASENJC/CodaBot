@@ -2,7 +2,7 @@
 
 Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成员（详见 [`docs/productFamily.md`](../../docs/productFamily.md) 第 3.2、4.4、5、7.6 节及 [`docs/developerWhitepaper.md`](../../docs/developerWhitepaper.md)）。由 `crates/codaRuntime` 的 `harness` Cargo feature 按构建档可选链接：Coda Bot 与独立 `Coda Harness` App 链接本 crate，不包含 Harness 的独立桌面 App（如 `Coda for Work`、`Coda for Science`）通过 `--no-default-features` 不链接本 crate。
 
-本机外部内核（`agy`、`dsh`、Codex、Grok Build）的探测、进程、会话与额度在 [codaLocalKernel](../codaLocalKernel/readme.md)，本 crate 只用它的额度解析。
+本机外部内核（`agy`、`dsh`、Codex、Claude Code、Grok Build）的探测、进程、会话与额度在 [codaLocalKernel](../codaLocalKernel/readme.md)，本 crate 只用它的额度解析。
 
 手机接力时，远程终端在原有输入闸门中分开跟踪桌面序号和每次接管的设备序号。可信设备的路由、审批与签名验证在 [codaRuntime](../codaRuntime/readme.md)，详见[接管设计](../../docs/iosNativeDesign.md)。
 
@@ -16,13 +16,13 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
   - `mod.rs`：`RemoteHub`、`SecretStore`（凭据存取接口，由宿主以系统钥匙串 `harnessSsh` 作用域实现，明文不出 Rust）与 `RemoteError`。
   - `api.rs`：路由与事件流序列化类型，与 `packages/contracts/src/harnessRemote.ts` 逐字段对应。
   - `hosts.rs`：主机档案 `sshHosts.json` 与指纹 `knownHosts.json` 的原子读写，凭据只存不透明句柄。
-  - `sshConfig.rs`：`~/.ssh/config` 只读解析（按 OpenSSH 规则处理全局指令、`Host` 块内 `Include` 与 `Match all`）、导入预览，以及已存在主机与配置当前导入结果的差异（`changes`，供 `POST /hosts/import` 的 `updates` 按差异更新）；配置未写 `User` 且读不到本机登录名时留空，不猜测 `root`；绝不回写。
+  - `sshConfig.rs`：`~/.ssh/config` 只读解析（按 OpenSSH 规则处理全局指令、`Host` 块内 `Include` 与 `Match all`；Linux 支持 `IdentityAgent` / 多条 `IdentityFile` 的 `~` 与环境变量展开，`keyPath` 优先取磁盘已存在的首项并回退首项兼容）、导入预览，以及已存在主机与配置当前导入结果的差异（`changes`，供 `POST /hosts/import` 的 `updates` 按差异更新）；配置未写 `User` 且读不到本机登录名时留空，不猜测 `root`；绝不回写。
   - `knownHosts.rs`：本机 `~/.ssh/known_hosts` 指纹只读参考，绝不写入。
   - `transport.rs`：TCP 与握手，强制校验服务器公钥，显式拒绝一切服务端发起的通道（转发、agent、X11）。
-  - `auth.rs`：认证（ssh-agent、密钥文件、导入私钥、密码、keyboard-interactive），错误信息不含凭据。
+  - `auth.rs`：认证（ssh-agent、密钥文件、导入私钥、密码、keyboard-interactive），错误信息不含凭据；Linux `connectAgent` 优先 `SSH_AUTH_SOCK`，缺失或不可连时依次回退 `IdentityAgent` 与常见桌面 agent 套接字，遍历多把公钥时单把拒签继续尝试下一把。
   - `connection.rs`：每主机一条连接的连接池，`nodelay`、keepalive、断线指数退避重连（网络类失败一直重试，认证失败、指纹变更与需要交互时停下；`verify` 探活或唤醒退避等待而不打断重连，重连途中手动连接因网络失败时回到重连；连接在独立任务里走完，调用方中途离开也会落到确定状态）与会话通道配额（客户端不对终端数设硬上限，以服务器 `MaxSessions` 为准；服务端拒绝开通道时仅记录观测上限供后台并发退让，重连或后续突破后自动清除，不拦截后续新建终端）；提供 PTY 通道 `openPty()`（通道临时紧张时退避重试）、短命令 `exec()`（每主机最多 4 条并发，通道紧张时退避重试）、辅助通道 `openAux()`（如 SFTP，最多 2 条）、`openDirectTcpip()`、`events()` 与 `epoch()`。
   - `pty.rs`：连接层与终端层之间唯一的 PTY 接口（`PtySpec`、`PtyEvent`、`PtyControl`、`PtyIo`）。
-  - `ptyChannel.rs`：在已认证连接上打开 PTY 会话通道并包装为 `PtyIo`，读循环始终及时读空通道；终端启动脚本统一带 `FORCE_HYPERLINK=0`，让远端 CLI 把网址原样写到屏幕上（受管 tmux 与屏幕快照都不保留 OSC 8 超链接）；并把 `BROWSER` 指向每次原子重写的 `coda-harness/bin/browser`，远端程序要打开的 `http(s)` 网址经私有 OSC 7766 写回本终端（tmux 内包成 DCS 直通，受管 tmux 3.3 起开 `allow-passthrough`），由前端决定直接打开或请用户确认；`sweep.rs` 在会结束受管会话的「清理远端痕迹」里一并删除 `bin/`。
+  - `ptyChannel.rs`：在已认证连接上打开 PTY 会话通道并包装为 `PtyIo`，读循环始终及时读空通道；Linux 客户端发起的远端终端启动先经 `/bin/sh -c` 完成 POSIX 目录切换与环境前导，再按登录 shell 分派启动（兼容 `fish`/`tcsh`/`nushell`/`zsh`/`bash`）；终端启动脚本统一带 `FORCE_HYPERLINK=0`，让远端 CLI 把网址原样写到屏幕上（受管 tmux 与屏幕快照都不保留 OSC 8 超链接）；并把 `BROWSER` 指向每次原子重写的 `coda-harness/bin/browser`，远端程序要打开的 `http(s)` 网址经私有 OSC 7766 写回本终端（tmux 内包成 DCS 直通，受管 tmux 3.3 起开 `allow-passthrough`），由前端决定直接打开或请用户确认；`sweep.rs` 在会结束受管会话的「清理远端痕迹」里一并删除 `bin/`。
   - `screen.rs`：`vt100` 屏幕模型、查询应答器与「自清屏以来绘制文字」扫描器（同步跟踪 DEC 同步输出帧 `CSI ? 2026 h` … `l`）；识别受管 tmux 的回滚模式（首行贴右端的 `[当前行/历史行数]`）。
   - `terminal.rs`：`PtyHub`（唯一终端应答者、now / plain / seen 视图、2000 行回滚、按 `inputSeq` 去重排序写入、`pasteText` 写入前收回控制权、`subscribe` 配合 `resync` / `seq` 重同步）；控制权持有方（我控制 / Harness 接管中，绑定对话回合）、`ControlLease` 与接管期间真人按键收回；tmux 终端断线后的 `reconnecting` 与接回；`setSessionTitle` / `setSessionTitleWith` 按来源优先级（默认占位 < 窄屏截断顶分隔线 < 完整顶分隔线或首条消息兜底 < 会话记录权威标题）刷新未手工命名的 CLI 终端标签标题。
   - `stream.rs`：单条多路复用 NDJSON 事件流，约 16 ms 合批，单终端积压超 1 MiB 时改发快照；`applySubscribe` 在单锁内原子更新终端与中栏订阅、按 `seq` 丢弃乱序过期请求并按 `resync` 为已订阅终端重发快照。
@@ -47,8 +47,8 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
   - `execStream.rs`：长时流式 `exec` 通道（联调直接同步的批量传输，复用同一条 SSH 连接）。
   - `check.rs`：工作流的检查命令。在会话所在的工作树里跑，带回退出码和末尾输出，超时或不要了就停掉整棵进程树。
   - `sync/`（H2a / H2b，同步引擎，对外只经 `RemoteHub` 的同步方法暴露）：
-    - 存储与状态：`store.rs`（`syncBindings/index.json` 与绑定目录布局）、`db.rs`（`state.db` 三方基准索引）、`runtime.rs`（单绑定状态机、脏路径与 `sync.status` 节流）、`lifecycle.rs`（恢复、创建、暂停、更新与删除）、`preflight.rs`（开启前预检：建仓库检出 / 沿用同一仓库 / 无 Git 只供联调 / 不能开启）。
-    - 按 Git 同步（平时唯一的同步方式）：`loops.rs`（后台只检测，5 秒看 `HEAD`、30 秒数未提交的改动）、`gitSync.rs`（检测、取入、推送、开启时的处理）、`gitSides.rs`（两端 `HEAD` 与未提交改动）、`gitLocal.rs`（本机 git 命令；检出用临时索引，会覆盖未提交改动时整体拒绝）、`history.rs`（`git bundle` 收发）、`gitTrust.rs`（信任门的本机 git 例外）、`worktree.rs` / `worktreeProject.rs`（工作树列表、切换与工作树工程）。
+    - 存储与状态：`store.rs`（`syncBindings/index.json` 与绑定目录布局）、`db.rs`（`state.db` 三方基准索引，Linux 网络或 FUSE 挂载卷自动降级为 `DELETE` 日志模式）、`runtime.rs`（单绑定状态机、脏路径与 `sync.status` 节流）、`lifecycle.rs`（恢复、创建、暂停、更新与删除）、`preflight.rs`（开启前预检：建仓库检出 / 沿用同一仓库 / 无 Git 只供联调 / 不能开启）。
+    - 按 Git 同步（平时唯一的同步方式）：`loops.rs`（后台只检测，5 秒看 `HEAD`、30 秒数未提交的改动）、`gitSync.rs`（检测、取入、推送、开启时的处理）、`gitSides.rs`（两端 `HEAD` 与未提交改动）、`gitLocal.rs`（本机 git 命令，Linux 下复用 `augmentedPath` 并在 Flatpak 下剥离 `/app/lib`；检出用临时索引，会覆盖未提交改动时整体拒绝）、`history.rs`（`git bundle` 收发）、`gitTrust.rs`（信任门的本机 git 例外）、`worktree.rs` / `worktreeProject.rs`（工作树列表、切换与工作树工程）。
     - 联调的直接同步：`gitAlign.rs`（开启时写逐文件起点）、`rules.rs`（两端对称过滤）、`localScan.rs` / `remoteScan.rs` / `remoteTools.rs`（两端扫描与远端打包工具探测）、`classify.rs` / `cycle.rs`（三方对账，只拉取）、`pack.rs`（`tar` + `zstd` 打包与 SFTP 小批量，逐条目校验）、`landing.rs`（本机原子落盘，仅替换时持 `WriteQueue` 写锁）、`trash.rs`（回收目录，保留 7 天、2 GiB 配额）、`names.rs`、`merge3.rs` / `base.rs`（三方合并与基准内容库）、`resolve.rs`（熔断、冲突、待审确认与恢复）、`conflictOrigin.rs`、`push.rs`（本机安全打开与远端回收批次恢复）。
     - 入口 `handoff.rs`：`handoff` 只传提交（界面与 `vpsSyncHandoff`），`direct` 只供联调选中的终端执行本机命令前调用；在独立任务里执行，超时只是不再等。用户停止记在状态库 `meta.userPaused`，重启与重连后保持停止。`model.rs` 是内部共用类型。
   - `syncTools.rs`（H2a / H2b）：`vpsSyncStatus` / `vpsSyncHandoff`（`pushPreview` 列出要推送的提交与文件）与同步工作区信任门在 `RemoteHub` 一侧的取数、拼卡与批准（工作目录不在任何绑定内时，取其内有待审项的子目录绑定，卡片注明子目录；绑定的本机目录不能与已有绑定互相包含）；弹卡、拒绝措辞与工具注册在 `coda-runtime`。远端文件名展示前去控制字符并截断。

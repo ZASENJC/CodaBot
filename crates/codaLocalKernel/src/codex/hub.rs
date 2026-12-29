@@ -73,6 +73,11 @@ const controlKey: &str = "__control__";
 const settingsFileName: &str = "codexSettings.json";
 const hiddenFileName: &str = "codexHiddenSessions.json";
 
+/// 原生通道通过浏览器 MCP 提供委派指引，保留线程原有的开发者指令。
+const nativeBrowserDelegation: &str = "Use coda-browser for web pages. Reserve cua_repl for desktop apps. For multi-step browsing delegate once via spawn_agent only if permitted with the same model and fresh context. Pass goal, URL and session ID. Operators use coda-browser primitives only, never delegate and return verified findings and session ID. Otherwise use primitives directly.";
+
+const codaBrowserDelegation: &str = r#"Use coda-browser for web pages. Reserve cua_repl for desktop apps. For multi-step goals call browser once with action="task", task and url or browserSessionId. The controller opens the page. Reuse the session. No subdelegation. Use primitives for single steps or MODEL_UNAVAILABLE. Stop on needsHuman. Verify partial results."#;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Lane {
     Native,
@@ -255,6 +260,9 @@ struct SessionState {
     lane: Option<Lane>,
     conn: Option<Arc<AcpConnection>>,
     modelValue: String,
+    /// 只在给内核发新回合时固定，追加消息与 CLI 自主续轮沿用。
+    turnBrowserModel: Option<String>,
+    browserMixedSources: bool,
     effortValue: String,
     preset: String,
     /// 最近一个回合开始时的权限。回合中途改了权限，它也还按这个跑完。
@@ -328,6 +336,8 @@ impl SessionState {
             lane: None,
             conn: None,
             modelValue: String::new(),
+            turnBrowserModel: None,
+            browserMixedSources: false,
             effortValue: String::new(),
             turnPreset: preset.clone(),
             preset,
@@ -386,6 +396,20 @@ impl SessionState {
     fn settled(&self) -> bool {
         let busy = self.running || self.starting || self.inBackground() || self.goalActive() || !self.commands.is_empty();
         !busy && self.held.is_none() && self.browserSessionId.is_none()
+    }
+
+    /// MCP 授权由主线程和后台子代理共用，无法识别延迟到下一回合的旧调用。
+    /// 同一授权用过不同来源后不再隐式委派，保留单步浏览和主人指定的控制器。
+    fn bindBrowserModel(&mut self, value: &str) {
+        fn provider(id: &str) -> Option<&str> {
+            id.strip_prefix("custom:")?.split(':').next()
+        }
+        let model = super::mapper::codaModelId(value);
+        if self.lane == Some(Lane::Coda) {
+            self.browserMixedSources |= model.is_none() || self.turnBrowserModel.as_deref()
+                .is_some_and(|old| provider(old) != model.as_deref().and_then(provider));
+        }
+        self.turnBrowserModel = model;
     }
 
     /// 准备开始一个新回合。
@@ -515,11 +539,11 @@ impl CodexHub {
         bridge: Option<Arc<dyn CodexModelHost>>,
     ) -> Arc<Self> {
         let (settings, hiddenSessions) = if botLane.is_some() {
-            (AcpSettings::default(), HashSet::new())
+            (AcpSettings { browserToolkit: false, ..Default::default() }, HashSet::new())
         } else {
             // 上次运行留下的模型目录：这时还没有 Codex 进程在用。
             let _ = std::fs::remove_dir_all(harnessDir.join(catalog::dirName));
-            (loadSettings(&harnessDir), loadHiddenSessions(&harnessDir))
+            (AcpSettings::load(&harnessDir.join(settingsFileName)), loadHiddenSessions(&harnessDir))
         };
         let steps = StepSessions::load(&harnessDir, AcpVendorId::Codex.filePrefix());
         Arc::new(Self {
@@ -608,6 +632,16 @@ impl CodexHub {
 
     fn hasModelHost(&self) -> bool {
         self.modelHost.lock().is_some()
+    }
+
+    /// 菜单中下一轮的选择不能改变正在运行的浏览器任务的模型来源。
+    pub fn browserModel(&self, grantId: &str) -> Option<String> {
+        let sessions = self.sessions.lock();
+        let session = sessions.values().find(|s| s.toolkitGrant.as_deref() == Some(grantId))?;
+        if !session.running || session.lane != Some(Lane::Coda) || session.browserMixedSources {
+            return None;
+        }
+        session.turnBrowserModel.clone()
     }
 
     fn onBrowserActivity(&self, grantId: &str, browserSessionId: Option<String>) {
@@ -915,7 +949,7 @@ impl CodexHub {
         };
 
         let cwdPath = directory.map(Path::new);
-        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex) {
+        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex, None) {
             Ok(pair) => pair,
             Err(err) => {
                 if let Some(ticket) = &spec.ticket
@@ -1575,7 +1609,7 @@ impl CodexHub {
 
         let targetConn = self.ensureConnection(lane, Some(&dirStr)).await?;
         let tainted = self.sessionTainted(sessionId);
-        let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted);
+        let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted, lane);
         // 开着的会话因内核进程退出或换新而重新载入：用它自己的权限，不套用之后在别的会话里选的。
         let (kept, held) = {
             let sessions = self.sessions.lock();
@@ -2075,7 +2109,7 @@ impl CodexHub {
 
         let conn = self.ensureConnection(lane, Some(&dirStr)).await?;
         let tainted = self.sessionTainted(sessionId);
-        let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted);
+        let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted, lane);
         let (sandbox, approvalPolicy, _) = presetToCodexPolicy(&forkPreset);
         let mut params = json!({
             "threadId": threadId,
@@ -2218,7 +2252,7 @@ impl CodexHub {
         }
         let fresh = kept.is_none();
         let (grantId, mcpServers) =
-            kept.unwrap_or_else(|| self.issueToolkits(&directory, scope, self.sessionTainted(sessionId)));
+            kept.unwrap_or_else(|| self.issueToolkits(&directory, scope, self.sessionTainted(sessionId), lane));
         let discard = || {
             if fresh {
                 self.revokeGrant(grantId.as_deref());
@@ -2269,6 +2303,10 @@ impl CodexHub {
                 Some(sess) => {
                     rename = std::mem::take(&mut sess.named).then(|| sess.title.clone());
                     sess.threadId = Some(threadId.clone());
+                    if fresh {
+                        sess.turnBrowserModel = None;
+                        sess.browserMixedSources = false;
+                    }
                     sess.lane = Some(lane);
                     sess.conn = Some(conn.clone());
                     sess.parked = false;
@@ -2536,6 +2574,7 @@ impl CodexHub {
             sess.running = true;
             sess.startedAtMs = Some(nowMs() as i64);
             sess.resetTurn();
+            sess.bindBrowserModel(&modelValue);
             sess.messages.extend(message.iter().cloned());
             sess.updatedAt = unixSecToRfc3339(nowSecs());
         }
@@ -2869,12 +2908,22 @@ impl CodexHub {
         exits
     }
 
-    fn issueToolkits(&self, directory: &str, scope: SessionScope, tainted: bool) -> (Option<String>, Vec<Value>) {
+    fn issueToolkits(
+        &self,
+        directory: &str,
+        scope: SessionScope,
+        tainted: bool,
+        lane: Lane,
+    ) -> (Option<String>, Vec<Value>) {
         let injector = self.injector.lock().clone();
         let Some(injector) = injector else {
             return (None, Vec::new());
         };
-        let opts = InjectOptions::new(&self.settings.lock(), self.features().sessions, scope, tainted);
+        let mut opts = InjectOptions::new(&self.settings.lock(), self.features().sessions, scope, tainted);
+        opts.browserDelegation = Some(match lane {
+            Lane::Native => nativeBrowserDelegation,
+            Lane::Coda => codaBrowserDelegation,
+        });
         if opts.isEmpty() {
             return (None, Vec::new());
         }
@@ -4068,14 +4117,6 @@ fn buildCodexInputs(
         blocks.insert(0, json!({ "type": "text", "text": combinedText }));
     }
     Ok((blocks, display))
-}
-
-fn loadSettings(harnessDir: &Path) -> AcpSettings {
-    let path = harnessDir.join(settingsFileName);
-    std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
 }
 
 pub(crate) fn writeJsonAtomic(harnessDir: &Path, fileName: &str, bytes: &[u8]) -> Result<(), AcpError> {

@@ -1,8 +1,8 @@
-//! N4-H2：受控浏览器会话列表（`GET /api/browser/sessions`）、画面流（`GET /api/browser/stream`）、
+//! N4-H2：手动打开（`POST /api/browser/open`）、受控浏览器会话列表（`GET /api/browser/sessions`）、画面流（`GET /api/browser/stream`）、
 //! 人工输入（`POST /api/browser/input`）、交还控制权（`POST /api/browser/handback`）与关闭会话（`POST /api/browser/close`）原生路由。
 //!
 //! 桌面目标下复用 N2-C `executors::browser::NativeBrowserBridge`；
-//! 非桌面目标（如 Android）固定返回 404，与旧路由行为一致。
+//! 非桌面目标固定返回 404，与旧路由行为一致。
 use super::{Caller, Control, Fail, Out, guard};
 use crate::{dispatch::NativeDispatch, turn::TurnError};
 use axum::{
@@ -15,7 +15,7 @@ use super::{input as readInput, invalidField, queryMap, strictObject, unavailabl
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::{
     dispatch::RequestSource,
-    executors::browser::{BrowserOwner, BrowserSessionState, BrowserViewer, Frame, NativeBrowserBridge},
+    executors::browser::{BrowserOwner, BrowserSessionState, BrowserViewer, Frame, NativeBrowserBridge, Viewport},
     registry::control::sameDirectory,
 };
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -47,6 +47,7 @@ use std::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
+    Open,
     Sessions,
     Stream,
     Input,
@@ -59,6 +60,7 @@ impl Op {
         let get = matches!(*method, Method::GET | Method::HEAD);
         let post = *method == Method::POST;
         Some(match path {
+            "/api/browser/open" if post => Self::Open,
             "/api/browser/sessions" if get => Self::Sessions,
             "/api/browser/stream" if get => Self::Stream,
             "/api/browser/input" if post => Self::Input,
@@ -72,9 +74,28 @@ impl Op {
         // Stream 自行携带 `Cache-Control: no-store, no-transform`，避免被外层覆盖掉 `no-transform`。
         matches!(
             self,
-            Self::Sessions | Self::Input | Self::Handback | Self::Close
+            Self::Open | Self::Sessions | Self::Input | Self::Handback | Self::Close
         )
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn streamViewport(query: &Map<String, Value>) -> Result<Option<Viewport>, Fail> {
+    if !query.contains_key("viewportWidth") && !query.contains_key("viewportHeight") && !query.contains_key("pixelRatio") {
+        return Ok(None);
+    }
+    let dimension = |name: &str| {
+        query.get(name).and_then(Value::as_str).and_then(|v| v.parse::<u32>().ok())
+            .filter(|n| (1..=16384).contains(n)).ok_or_else(|| invalidField(name))
+    };
+    let width = dimension("viewportWidth")?;
+    let height = dimension("viewportHeight")?;
+    let ratio = match query.get("pixelRatio") {
+        None => 1.0,
+        Some(raw) => raw.as_str().and_then(|s| s.parse::<f64>().ok())
+            .filter(|v| (1.0..=2.0).contains(v)).ok_or_else(|| invalidField("pixelRatio"))?,
+    };
+    Ok(Some(Viewport::fit(width, height, ratio)))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -196,7 +217,7 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
         "mouse" => {
             strictObject(
                 map,
-                &["type", "event", "x", "y", "button", "clickCount", "modifiers"],
+                &["type", "event", "x", "y", "button", "clickCount", "modifiers", "frameWidth", "frameHeight"],
             )?;
             if !map
                 .get("event")
@@ -212,7 +233,7 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
             checkOptionalModifiers(map)?;
         }
         "click" => {
-            strictObject(map, &["type", "x", "y", "button", "clickCount", "modifiers"])?;
+            strictObject(map, &["type", "x", "y", "button", "clickCount", "modifiers", "frameWidth", "frameHeight"])?;
             checkFiniteRange(map, "x", 0.0, 100_000.0)?;
             checkFiniteRange(map, "y", 0.0, 100_000.0)?;
             checkOptionalButton(map)?;
@@ -220,7 +241,7 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
             checkOptionalModifiers(map)?;
         }
         "wheel" => {
-            strictObject(map, &["type", "x", "y", "deltaX", "deltaY", "modifiers"])?;
+            strictObject(map, &["type", "x", "y", "deltaX", "deltaY", "modifiers", "frameWidth", "frameHeight"])?;
             checkFiniteRange(map, "x", 0.0, 100_000.0)?;
             checkFiniteRange(map, "y", 0.0, 100_000.0)?;
             checkFiniteRange(map, "deltaX", -10_000.0, 10_000.0)?;
@@ -259,6 +280,13 @@ fn validateBrowserInput(raw: &Value) -> Result<Value, Fail> {
             strictObject(map, &["type"])?;
         }
         _ => return Err(invalidField("input.type")),
+    }
+    if map.contains_key("frameWidth") || map.contains_key("frameHeight") {
+        for key in ["frameWidth", "frameHeight"] {
+            if !map.get(key).and_then(Value::as_u64).is_some_and(|v| (1..=4096).contains(&v)) {
+                return Err(invalidField(&format!("input.{key}")));
+            }
+        }
     }
     Ok(raw.clone())
 }
@@ -301,6 +329,9 @@ fn viewerStateValue(state: &BrowserSessionState) -> Value {
     let tabs = serde_json::to_value(&state.tabs).unwrap_or_else(|_| json!([]));
     if let Some(map) = value.as_object_mut() {
         map.insert("tabs".into(), tabs);
+        if state.manual {
+            map.insert("manual".into(), Value::Bool(true));
+        }
     }
     value
 }
@@ -446,13 +477,31 @@ pub(super) async fn handle(
         let _ = (control, dispatch, parts, body);
         let message = match op {
             Op::Sessions | Op::Stream => "浏览器画面仅在桌面客户端中可用",
-            Op::Input | Op::Handback | Op::Close => "浏览器操作仅在桌面客户端中可用",
+            Op::Open | Op::Input | Op::Handback | Op::Close => "浏览器操作仅在桌面客户端中可用",
         };
         return Err(TurnError::new(StatusCode::NOT_FOUND, message).into());
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     match op {
+        #[cfg(not(feature = "harness"))]
+        Op::Open => Err(TurnError::new(StatusCode::NOT_FOUND, "当前应用不提供 Harness 浏览器入口").into()),
+        #[cfg(feature = "harness")]
+        Op::Open => {
+            requireOwner(caller, "仅主人可以手动打开浏览器")?;
+            let payload = readInput(parts, body).await?;
+            strictObject(&payload, &["directory"])?;
+            let directory = parseOptionalDirectory(&payload)?.ok_or_else(|| invalidField("directory"))?;
+            let path = super::resolveWorkspace(&control.data, &control.bots, caller, &directory)?;
+            let directory = path.to_str().ok_or_else(|| invalidField("directory"))?.to_owned();
+            if !crate::productState::isHarnessEnabled(&control.data)
+                || !crate::builtinTools::isEnabled(&control.data, "browser")
+            {
+                return Err(TurnError::forbidden("Harness 或受控浏览器已停用").into());
+            }
+            let state = requireBridge(control)?.openManual(directory).await.map_err(hostFail)?;
+            Ok(Out::Data(viewerStateValue(&state)))
+        }
         Op::Sessions => {
             requireOwner(caller, "当前环境不允许查看宿主机浏览器")?;
             let Some(bridge) = control.browser.get() else {
@@ -497,7 +546,9 @@ pub(super) async fn handle(
                     && dispatch
                         .singleSessions()
                         .isTemporaryBrowserOwner(wsPath, ownerSession);
-                let sourceKind = if isBot {
+                let sourceKind = if record.state.manual {
+                    "manual"
+                } else if isBot {
                     "bot"
                 } else if isTemporary {
                     "temporary"
@@ -531,6 +582,7 @@ pub(super) async fn handle(
         Op::Stream => {
             let query = queryMap(parts);
             let scope = parseScope(&query)?;
+            let viewport = streamViewport(&query)?;
             let sessionId = parseRequiredUuid(&query, "sessionId")?.to_string();
             let bridge = requireBridge(control)?;
             let viewer = resolveViewer(
@@ -544,7 +596,7 @@ pub(super) async fn handle(
             )
             .await?;
             let mut subscription = bridge
-                .subscribe(&viewer, &sessionId)
+                .subscribe(&viewer, &sessionId, viewport)
                 .await
                 .map_err(hostFail)?;
 

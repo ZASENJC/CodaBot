@@ -1,17 +1,10 @@
-//! 手机端（Android 与 iOS）单进程 Rust 宿主装配与生命周期管理。
-//!
-//! 整合 `DesktopAccountAuthority`、`OfflineProviderStore`、`ModelAuthority`、`MediaTaskEngine`、
-//! `DesktopHost`（`Platform::Phone` 纯聊天）、`RemoteClient` 与本机回环网关，替代旧 Bun `server.ts`。
+//! 原生 iOS 宿主通过进程内路由处理本机请求和电脑接力。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod companion;
-mod exports;
-mod gateway;
 mod native;
 mod sessions;
 mod signing;
-mod studio;
-mod update;
 
 use crate::{
     dispatch::NativeDispatch,
@@ -34,13 +27,10 @@ use coda_core::{
     lease::Leases,
     offlineProviders::OfflineProviderStore,
 };
-use exports::ExportStore;
-use gateway::{BoundMobileGateway, GatewayState};
 use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
-use std::{fs, io, path::PathBuf, pin::Pin, sync::Arc, time::Duration};
-use studio::StudioStateStore;
-use tokio::{sync::broadcast, task::JoinHandle};
+use std::{fs, io, path::PathBuf, sync::Arc};
+use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
 const defaultAccountOrigin: &str = "https://auth.codabot.app";
@@ -59,22 +49,15 @@ fn resolveServiceOrigin(envName: &str, baked: Option<&str>, fallback: &str) -> O
     Some(fallback.to_owned())
 }
 
-pub trait MobilePlatformBridge: Send + Sync + 'static {
-    fn prepareForeground(&self) -> Result<bool, String>;
-    fn reportActivityCount(&self, count: i32, revision: i64, acceptingWork: bool);
-}
-
 pub struct MobileHostConfig {
     pub dataDir: PathBuf,
     pub botHome: PathBuf,
-    pub exportDir: PathBuf,
     pub webRoot: PathBuf,
     pub deviceName: String,
     pub deviceUniqueId: Option<String>,
     pub appVersion: String,
     pub initialLifecycleRevision: i64,
     pub initialAttached: bool,
-    pub bridge: Arc<dyn MobilePlatformBridge>,
 }
 
 struct MobileLifecycle {
@@ -101,72 +84,20 @@ impl MobileLifecycle {
         self.state.lock().1 = false;
     }
 
-    fn snapshot(&self) -> (i64, bool) {
-        *self.state.lock()
-    }
-
     fn acceptingWork(&self) -> bool {
         self.state.lock().1
     }
 }
 
-struct MobileActivityHost {
-    media: Arc<MediaTaskEngine>,
-    remoteClient: Arc<RemoteClient>,
-    lifecycle: Arc<MobileLifecycle>,
-    bridge: Arc<dyn MobilePlatformBridge>,
-    native: bool,
-}
-
-impl BackgroundActivityHost for MobileActivityHost {
-    fn acquire(&self) -> Pin<Box<dyn std::future::Future<Output = Result<(), TurnError>> + Send + '_>> {
-        Box::pin(async move {
-            if !self.lifecycle.acceptingWork() {
-                return Err(TurnError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "应用正在关闭，请回到应用后重试",
-                ));
-            }
-            if !self.native && (self.remoteClient.isSwitching() || self.remoteClient.isRemote()) {
-                return Err(TurnError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "正在切换设备连接，请稍后重试",
-                ));
-            }
-            let bridge = Arc::clone(&self.bridge);
-            let confirmed = tokio::time::timeout(
-                Duration::from_secs(5),
-                tokio::task::spawn_blocking(move || bridge.prepareForeground()),
-            )
-            .await;
-            let ready = matches!(confirmed, Ok(Ok(Ok(true))));
-            if !ready {
-                return Err(TurnError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "无法确认后台运行状态，请回到应用后重试",
-                ));
-            }
-            if !self.lifecycle.acceptingWork() {
-                return Err(TurnError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "应用正在关闭，请回到应用后重试",
-                ));
-            }
-            if !self.native && (self.remoteClient.isSwitching() || self.remoteClient.isRemote()) {
-                return Err(TurnError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "正在切换设备连接，请稍后重试",
-                ));
-            }
-            Ok(())
-        })
-    }
-
-    fn changed(&self) {
-        let count = i32::try_from(self.media.countBackgroundActivity()).unwrap_or(i32::MAX);
-        let (revision, acceptingWork) = self.lifecycle.snapshot();
-        self.bridge
-            .reportActivityCount(count, revision, acceptingWork);
+impl BackgroundActivityHost for MobileLifecycle {
+    fn check(&self) -> Result<(), TurnError> {
+        if self.acceptingWork() {
+            return Ok(());
+        }
+        Err(TurnError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "应用正在关闭，请回到应用后重试",
+        ))
     }
 }
 
@@ -225,7 +156,7 @@ impl Shell for MobileShell {
     }
 
     async fn updateCheck(&self, _baseUrl: String) -> Result<UpdateTarget, UpdateFault> {
-        Err(UpdateFault::local("移动端请使用 /api/mobile/update"))
+        Err(UpdateFault::local("移动端不支持桌面包更新"))
     }
 
     async fn updateDownload(
@@ -268,35 +199,23 @@ impl Shell for MobileShell {
 }
 
 pub struct MobileHost {
-    bootstrapUrl: String,
     signer: signing::Signer,
     companion: companion::Companion,
     lifecycle: Arc<MobileLifecycle>,
-    activityHost: Arc<MobileActivityHost>,
     remoteClient: Arc<RemoteClient>,
     controlRoutes: Arc<ControlRoutes>,
     dispatch: Arc<NativeDispatch>,
     shutdownToken: CancellationToken,
-    tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl MobileHost {
-    pub async fn start(config: MobileHostConfig) -> io::Result<Arc<Self>> {
-        Self::assemble(config, false).await
-    }
-
     /// 原生 UI 在进程内调用路由，无需监听 HTTP 或下发浏览器启动票据。
     pub async fn startNative(config: MobileHostConfig) -> io::Result<Arc<Self>> {
-        Self::assemble(config, true).await
-    }
-
-    async fn assemble(config: MobileHostConfig, native: bool) -> io::Result<Arc<Self>> {
         crate::ensureCryptoProvider();
         fs::create_dir_all(&config.dataDir)?;
         fs::create_dir_all(&config.botHome)?;
         #[cfg(target_os = "ios")]
-        if native { crate::history::ios::restore(&config.botHome)?; }
-        // 同一进程里宿主可能多次启动，日志只初始化一次；Android 进程常被系统回收，不记运行中标记。
+        crate::history::ios::restore(&config.botHome)?;
         if coda_core::diagnostics::init(coda_core::diagnostics::Options {
             dir: config.dataDir.join("logs"),
             home: None,
@@ -369,7 +288,7 @@ impl MobileHost {
         let vaultProfile = lanTls::deriveVaultProfile(&config.dataDir, false)
             .map_err(|err| io::Error::other(format!("无法初始化安全存储配置：{}", err.code())))?;
         // 原生 iOS 的本机单聊可用随应用编译的内置工具，不加载插件包，也没有浏览器、FFmpeg 与后台实例。
-        let plugins = (native && cfg!(target_os = "ios")).then(|| {
+        let plugins = cfg!(target_os = "ios").then(|| {
             let runtime = PluginRuntime::new(
                 PluginRuntimeConfig {
                     builtins: crate::builtinTools::catalog,
@@ -433,7 +352,6 @@ impl MobileHost {
         });
 
         let device = Arc::new(RwLock::new(ExecutionDevice::Local));
-        let busyMedia = mediaEngine.clone();
         let remoteClient = RemoteClient::open(RemoteClientConfig {
             dataDir: config.dataDir.clone(),
             vaultProfile,
@@ -444,13 +362,11 @@ impl MobileHost {
             device,
             shell: shell.clone(),
             deviceName: Some(if config.deviceName.trim().is_empty() {
-                "Coda Bot Android".to_owned()
+                "Coda Bot iOS".to_owned()
             } else {
                 config.deviceName.trim().to_owned()
             }),
             deviceUniqueId: config.deviceUniqueId,
-            mobileRestart: true,
-            busyCheck: Some(Arc::new(move || !native && busyMedia.countBackgroundActivity() > 0)),
         })?;
 
         let controlCore = Control::new(
@@ -486,98 +402,23 @@ impl MobileHost {
 
         let lifecycle =
             MobileLifecycle::new(config.initialLifecycleRevision, config.initialAttached);
-        let activityHost = Arc::new(MobileActivityHost {
-            media: mediaEngine.clone(),
-            remoteClient: remoteClient.clone(),
-            lifecycle: lifecycle.clone(),
-            bridge: config.bridge,
-            native,
-        });
-        mediaEngine
-            .backgroundActivity()
-            .setHost(activityHost.clone());
-
-        let shutdownToken = CancellationToken::new();
+        mediaEngine.backgroundActivity().setHost(lifecycle.clone());
         remoteClient.startHeartbeat(&tokio::runtime::Handle::current());
-        if native {
-            return Ok(Arc::new(Self {
-                bootstrapUrl: String::new(),
-                signer: signing::Signer::default(),
-            companion: Default::default(),
-                lifecycle,
-                activityHost,
-                remoteClient,
-                controlRoutes,
-                dispatch,
-                shutdownToken,
-                tasks: Mutex::new(Vec::new()),
-            }));
-        }
-        let exports = ExportStore::new(config.exportDir, shutdownToken.clone())?;
-        let studio = StudioStateStore::new(&config.dataDir);
-        let bound = BoundMobileGateway::bind().await?;
-        let port = bound.port;
-        let publicHost = format!("127.0.0.1:{port}");
-        let publicOrigin = format!("http://{publicHost}");
-        let bootstrapUrl = format!("{publicOrigin}/?token={}", bound.token);
-
-        remoteClient.setLocalGatewayPort(port);
-
-        let gatewayState = Arc::new(GatewayState {
-            publicHost,
-            publicOrigin,
-            token: bound.token.clone(),
-            webRoot: config.webRoot,
-            appVersion: config.appVersion,
-            studio,
-            exports,
-            remoteClient: remoteClient.clone(),
-            controlRoutes: controlRoutes.clone(),
-        });
-
-        let serverToken = shutdownToken.clone();
-        let serverTask = tokio::spawn(async move {
-            let _ = bound.serve(gatewayState, serverToken.cancelled()).await;
-        });
-
-        let pollToken = shutdownToken.clone();
-        let pollActivity = activityHost.clone();
-        let pollTask = tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(1));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            ticker.tick().await;
-            loop {
-                tokio::select! {
-                    _ = pollToken.cancelled() => break,
-                    _ = ticker.tick() => pollActivity.changed(),
-                }
-            }
-        });
-
-        activityHost.changed();
-
         Ok(Arc::new(Self {
-            bootstrapUrl,
             signer: signing::Signer::default(),
             companion: Default::default(),
             lifecycle,
-            activityHost,
             remoteClient,
             controlRoutes,
             dispatch,
-            shutdownToken,
-            tasks: Mutex::new(vec![serverTask, pollTask]),
+            shutdownToken: CancellationToken::new(),
         }))
     }
 
-    pub fn bootstrapUrl(&self) -> &str {
-        &self.bootstrapUrl
-    }
-
     pub fn setLifecycle(&self, revision: i64, attached: bool) {
-        if self.lifecycle.set(revision, attached) {
-            if !attached { self.signer.clear(); self.companion.clear(); }
-            self.activityHost.changed();
+        if self.lifecycle.set(revision, attached) && !attached {
+            self.signer.clear();
+            self.companion.clear();
         }
     }
 
@@ -590,9 +431,5 @@ impl MobileHost {
         self.controlRoutes.control().shutdownMedia().await;
         let _ = self.dispatch.shutdown().await;
         Leases::releaseAll();
-        let handles: Vec<JoinHandle<()>> = std::mem::take(&mut *self.tasks.lock());
-        for handle in handles {
-            let _ = handle.await;
-        }
     }
 }

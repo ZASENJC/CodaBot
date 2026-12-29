@@ -1,4 +1,4 @@
-//! 本机模型桥：回环上的 HTTP 服务，让本机内核进程（`dsh` 模型路由插件、本机 `codex app-server` 与 Harness 的 Grok Build）用 Coda 账号模型与自定义供应商模型生成，
+//! 本机模型桥：回环上的 HTTP 服务，让本机内核进程（`dsh` 模型路由插件、本机 `codex app-server` 与 Harness 的 Claude Code、Grok Build）用 Coda 账号模型与自定义供应商模型生成，
 //! 凭据与上游请求始终留在 Rust 里（设计 `docs/harnessDshDesign.md` §5）。
 //!
 //! - `server`：公共核心——懒启动的 `127.0.0.1:0` 监听、令牌表、`Host` / `Origin` 校验、请求体上限、日志口径；

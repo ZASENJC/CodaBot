@@ -89,14 +89,4 @@ fn main() {
         fs::write(out.join(outputName), js)
             .unwrap_or_else(|e| panic!("写入契约脚本失败 ({outputName})：{e}"));
     }
-
-    let probeRel = "apps/desktop/web/src/lib/browserCapabilities.ts";
-    let probePath = root.join(probeRel);
-    println!("cargo:rerun-if-changed={}", probePath.display());
-    let probeSource = fs::read_to_string(&probePath)
-        .unwrap_or_else(|e| panic!("读取浏览器能力预检源码失败 ({probeRel})：{e}"));
-    let probeJs = coda_bundler::extractBrowserProbe(&probeSource, probeRel)
-        .unwrap_or_else(|e| panic!("提取浏览器能力预检函数失败 ({probeRel})：{e}"));
-    fs::write(out.join("browserProbe.js"), probeJs)
-        .expect("写入浏览器能力预检脚本失败");
 }

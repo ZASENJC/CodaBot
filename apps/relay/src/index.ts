@@ -3,7 +3,7 @@ import { decoder, encoder, errorResponse, fail, fromBase64Url, RelayError, safeM
 export { RelayAccount } from "./relayAccount";
 
 // 跨端接力中继服务：只依赖 SSO，与线上 Web 互不依赖。电脑带 SSO 工作台访问令牌连上所属账号的 Durable Object 并保持；
-// App（安卓或另一台电脑）带同一账号的令牌与 x-coda-relay-device 访问任意路径，请求按帧转给所选电脑，响应边到边回传。
+// App（iOS 或另一台电脑）带同一账号的令牌与 x-coda-relay-device 访问任意路径，请求按帧转给所选电脑，响应边到边回传。
 // 浏览器接力是线上 Web 的可选入口：Web 在线时签发一次性进入票据并负责续签（实时核验工作台会话），Web 下线时只有浏览器入口不可用。
 
 const desktopClient = ["codaDesktop"] as const;

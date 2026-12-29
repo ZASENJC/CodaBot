@@ -32,7 +32,7 @@ pub fn npmPackage(vendor: AcpVendorId) -> Option<&'static str> {
     match vendor {
         AcpVendorId::Codex => Some("@openai/codex"),
         AcpVendorId::Dsh => Some("@deepseek-ai/dsh"),
-        AcpVendorId::Agy | AcpVendorId::Grok | AcpVendorId::Generic => None,
+        AcpVendorId::Agy | AcpVendorId::Claude | AcpVendorId::Grok | AcpVendorId::Generic => None,
     }
 }
 
@@ -80,7 +80,7 @@ pub fn detectSource(vendor: AcpVendorId, binary: &Path, managedRoot: &Path) -> I
         AcpVendorId::Agy => !real.extension().is_some_and(|ext| {
             ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("js")
         }),
-        AcpVendorId::Dsh | AcpVendorId::Grok | AcpVendorId::Generic => false,
+        AcpVendorId::Dsh | AcpVendorId::Claude | AcpVendorId::Grok | AcpVendorId::Generic => false,
     };
     if official { InstallSource::Official } else { InstallSource::Unknown }
 }
@@ -137,18 +137,50 @@ impl Npm {
                 return (node.is_file() && cli.is_file()).then_some(Self { node, cli });
             }
             let node = dir.join("node");
-            let cli = dunce::canonicalize(dir.join("npm")).ok()?;
-            (isExecutableFile(&node) && cli.ends_with("npm-cli.js")).then_some(Self { node, cli })
+            #[cfg(target_os = "linux")]
+            {
+                if !isExecutableFile(&node) {
+                    return None;
+                }
+                if let Ok(cli) = dunce::canonicalize(dir.join("npm"))
+                    && cli.ends_with("npm-cli.js")
+                    && cli.is_file()
+                {
+                    return Some(Self { node, cli });
+                }
+                let fallback = dir.parent()?.join("lib/node_modules/npm/bin/npm-cli.js");
+                fallback.is_file().then_some(Self { node, cli: fallback })
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let cli = dunce::canonicalize(dir.join("npm")).ok()?;
+                (isExecutableFile(&node) && cli.ends_with("npm-cli.js")).then_some(Self { node, cli })
+            }
         })
     }
 }
 
 /// Homebrew 主程序。
 pub fn brewProgram() -> Option<PathBuf> {
-    ["/opt/homebrew/bin/brew", "/usr/local/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew"]
-        .into_iter()
-        .map(PathBuf::from)
-        .find(|path| isExecutableFile(path))
+    #[cfg(target_os = "linux")]
+    {
+        let mut candidates = vec![
+            PathBuf::from("/opt/homebrew/bin/brew"),
+            PathBuf::from("/usr/local/bin/brew"),
+            PathBuf::from("/home/linuxbrew/.linuxbrew/bin/brew"),
+        ];
+        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+            candidates.push(PathBuf::from(home).join(".linuxbrew/bin/brew"));
+        }
+        candidates.into_iter().find(|path| isExecutableFile(path))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        ["/opt/homebrew/bin/brew", "/usr/local/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| isExecutableFile(path))
+    }
 }
 
 /// Coda 自装内核的目录：`<data>/harness/kernels`。

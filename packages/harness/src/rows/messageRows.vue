@@ -145,6 +145,7 @@ const browserLinks = computed(() => {
   let lastSessionId: string | undefined;
   let lastAssistantId: string | undefined;
   let lastSubagentId: string | undefined;
+  let pendingTaskId: string | undefined;
   for (const msg of props.messages) {
     if (msg.role !== "assistant" || msg.note) continue;
     lastAssistantId = msg.id;
@@ -159,11 +160,16 @@ const browserLinks = computed(() => {
       if (hint.closed) lastSessionId = undefined;
       else if (hint.id) lastSessionId = hint.id;
     }
+    const latest = tools.at(-1);
+    pendingTaskId = latest?.status === "running" && latest.args?.action === "task" ? msg.id : undefined;
     withTools.add(msg.id);
     links.latestId = msg.id;
   }
   const delegatedId = props.activeBrowserSessionId?.trim();
-  if (delegatedId && lastSessionId !== delegatedId) {
+  // task 的最终回执可能要等多轮模型调用，首个动作已由宿主关联到当前会话。
+  if (delegatedId && pendingTaskId) {
+    fallbackIds.set(pendingTaskId, delegatedId);
+  } else if (delegatedId && lastSessionId !== delegatedId) {
     const target = lastSubagentId || lastAssistantId;
     if (target && !withTools.has(target)) {
       links.delegatedTo = target;

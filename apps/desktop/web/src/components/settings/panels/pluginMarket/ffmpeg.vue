@@ -71,7 +71,7 @@
     </div>
 
     <inlineAlert v-if="statusError" :title="statusError" type="error" showIcon />
-    <inlineAlert v-if="status && !status.supported" :title="isMobile && !isRemoteMobile ? '移动端暂不提供 FFmpeg 下载，未配置 FFmpeg 时无法执行依赖它的音视频处理。' : '当前平台暂不提供下载，请在高级设置中使用系统安装版。'" type="warning" showIcon />
+    <inlineAlert v-if="status && !status.supported" title="当前平台暂不提供下载，请在高级设置中使用系统安装版。" type="warning" showIcon />
     <inlineAlert v-if="config.mode === 'system'" title="当前使用系统安装版，可在高级设置中切换。" type="info" showIcon />
     <inlineAlert v-if="operationError || download.error" :title="operationError || download.error" type="error" showIcon />
 
@@ -112,7 +112,6 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import axios from "axios";
 import { toast } from "@/components/ui/toast";
-import { isMobile, isRemoteMobile } from "@/lib/platform";
 import { IconDownload, IconExternalLink, IconRefresh } from "@tabler/icons-vue";
 import actionButton from "@/components/ui/actionButton.vue";
 import disclosureSection from "@/components/ui/disclosureSection.vue";

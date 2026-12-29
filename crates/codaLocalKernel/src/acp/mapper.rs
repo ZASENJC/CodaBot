@@ -13,7 +13,7 @@ use coda_core::modelId::displayModelId;
 use serde_json::{Value, json};
 
 /// 单条媒体块（图片/音频 base64）最大保留长度，避免极端大载荷撑爆内存与事件流。
-const maxInlineMediaBase64Bytes: usize = 10 * 1024 * 1024;
+pub(crate) const maxInlineMediaBase64Bytes: usize = 10 * 1024 * 1024;
 
 pub struct ParsedInitialize {
     pub agentName: Option<String>,
@@ -823,7 +823,12 @@ pub fn parseToolCall(obj: &serde_json::Map<String, Value>) -> Option<AcpToolCall
     let mut resourceLinks = Vec::new();
     let mut terminalIds = Vec::new();
 
-    if let Some(arr) = obj.get("content").and_then(Value::as_array) {
+    // 部分内核只在 rawOutput 中保留原生 MCP 结果，尤其是截图。
+    let raw = obj.get("rawOutput");
+    let native = raw.and_then(|value| value["content"].as_array())
+        .filter(|blocks| blocks.iter().any(|b| matches!(b["type"].as_str(), Some("image" | "audio" | "resource" | "resource_link"))));
+    let content = obj.get("content").and_then(Value::as_array);
+    if let Some(arr) = content.filter(|items| !items.is_empty()).or(native) {
         for item in arr {
             let Some(itemObj) = item.as_object() else {
                 continue;
@@ -887,9 +892,27 @@ pub fn parseToolCall(obj: &serde_json::Map<String, Value>) -> Option<AcpToolCall
         }
     }
 
+    if let Some(blocks) = native
+        && content.is_some_and(|items| !items.is_empty())
+    {
+        let needText = textChunks.is_empty();
+        for block in blocks {
+            if needText && let Some(text) = extractContentText(block) {
+                textChunks.push(text);
+            }
+            match extractRichContentPart(block) {
+                Some(AcpMessagePart::Media { media: item }) if !media.contains(&item) => media.push(item),
+                Some(AcpMessagePart::ResourceLink { link }) if !resourceLinks.contains(&link) => resourceLinks.push(link),
+                _ => {}
+            }
+        }
+    }
     let output = if !textChunks.is_empty() {
         Some(textChunks.join("\n"))
-    } else if let Some(rawOut) = obj.get("rawOutput") {
+    } else if native.is_some() {
+        raw.and_then(|value| value.get("structuredContent")).filter(|v| !v.is_null())
+            .and_then(|value| serde_json::to_string_pretty(value).ok())
+    } else if let Some(rawOut) = raw {
         match rawOut {
             Value::Null => None,
             Value::String(s) if !s.is_empty() => Some(s.clone()),
@@ -1074,7 +1097,8 @@ pub(super) fn isReadableHistoryUpdate(kind: &str, update: &serde_json::Map<Strin
         "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => update
             .get("content")
             .is_some_and(|c| {
-                extractContentText(c).is_some_and(|text| !text.trim().is_empty())
+                (kind == "user_message_chunk" && c["type"] == "image")
+                    || extractContentText(c).is_some_and(|text| !text.trim().is_empty())
                     || extractRichContentPart(c).is_some()
             }),
         "tool_call" | "tool_call_update" => parseToolCall(update).is_some(),

@@ -37,21 +37,18 @@ impl ActiveReservation {
             if self.engine.stopped.is_cancelled() {
                 return;
             }
-            let _activity = match self.engine.background.enter().await {
-                Ok(guard) => guard,
-                Err(err) => {
-                    let _ = self
-                        .engine
-                        .finalizeTaskOutcome(
-                            &self.dir,
-                            &self.requestId,
-                            Err(MediaFailure::unavailable(err.message)),
-                            &self.token,
-                        )
-                        .await;
-                    return;
-                }
-            };
+            if let Err(err) = self.engine.background.check() {
+                let _ = self
+                    .engine
+                    .finalizeTaskOutcome(
+                        &self.dir,
+                        &self.requestId,
+                        Err(MediaFailure::unavailable(err.message)),
+                        &self.token,
+                    )
+                    .await;
+                return;
+            }
             let outcome = self.runLocalTask(&project, recovery, allowCustom).await;
             let _ = self
                 .engine

@@ -349,11 +349,9 @@ pub(super) async fn handle(
     let allowOwnerName = !matches!(caller.source, RequestSource::Paired(_));
     let store = control.botRegistry.clone();
     let settings = control.settings.clone();
-    let bgGuard = if matches!(caller.source, RequestSource::Local) {
-        Some(control.media.backgroundActivity().enter().await?)
-    } else {
-        None
-    };
+    if matches!(caller.source, RequestSource::Local) {
+        control.media.backgroundActivity().check()?;
+    }
 
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(64);
     let cancel = CancellationToken::new();
@@ -370,7 +368,6 @@ pub(super) async fn handle(
 
     let streamCancel = cancel.clone();
     tokio::spawn(async move {
-        let _bgGuard = bgGuard;
         let outcome: Result<BotIntro, TurnError> = async {
             let effectiveModelId =
                 resolveRunnableIntroModel(&authority, &settings, &modelId, localOwner).await?;

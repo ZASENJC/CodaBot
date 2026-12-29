@@ -23,7 +23,7 @@
 
 ## 运行边界与安全机制
 
-- **产品归属**：仅在 Coda Bot 桌面、Android、浏览器接力等非独立 App 形态挂载；独立桌面 App（`isStandaloneApp`）与本地配对连接不开放远程桌面。
+- **产品归属**：仅在 Coda Bot 桌面、浏览器接力等非独立 App 形态挂载；独立桌面 App（`isStandaloneApp`）与本地配对连接不开放远程桌面。
 - **双向指纹固定与 PIN 门禁**：查看端在 `GET /api/remoteDesktop/status` 返回非空 `hostDeviceId` 时，将权威固定键锁定为 `host:<hostDeviceId>`；收到 `pinChallenge` 时强校验本会话起点已在本地固定宿主机指纹且一致，未固定或指纹不一致时立即硬阻断并不弹窗、不计算或发送任何 PIN 证明。
 - **Linux Tauri WebView 回退**：通过 `isLinuxDesktop`（仅匹配 Linux Tauri WebKitGTK 内置 WebView，不误判系统浏览器）拦截 WebKitGTK 内建 `RTCPeerConnection`，通过 `openBrowserRelay()` 在系统浏览器打开线上 Web 首页，浏览器单独登录并选择接力设备。
 - **macOS 本机授权**：设备互联面板经 `openRemoteDesktopPrivacy()` 打开对应系统设置，回到应用时仅刷新权限相关字段。

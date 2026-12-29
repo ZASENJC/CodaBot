@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 /// 浏览器工具包会话活动通知：`grantId`（对应会话的 `toolkitGrant`）+ 当前活跃的受控浏览器会话 ID（关闭时为 `None`）。
-/// 即便 `agy` 把 `coda-browser` 委派给 Flash 子代理执行，父 ACP 会话也能借此立即联动内嵌画面与右侧边栏浏览器标签页。
+/// 即便 `agy` 把 `coda-browser` 委派给子代理执行，父 ACP 会话也能借此立即联动内嵌画面与右侧边栏浏览器标签页。
 pub type BrowserActivitySink = Arc<dyn Fn(&str, Option<String>) + Send + Sync>;
 
 /// 一次已签发的注入：`grantId` 用于之后吊销与查询污点（一个会话一个），`entries` 原样放进 `mcpServers`
@@ -33,6 +33,8 @@ pub struct InjectOptions {
     pub remoteToolkit: bool,
     pub workspaceToolkit: bool,
     pub browserToolkit: bool,
+    /// 随内核模型通道选择的静态委派指引，只给本次注入的浏览器工具。
+    pub browserDelegation: Option<&'static str>,
     pub memoryToolkit: bool,
     pub sessionToolkit: bool,
     /// 内核能接受的工具说明总量（字节），空为不限制。
@@ -52,6 +54,7 @@ impl InjectOptions {
             workspaceToolkit: harness && settings.workspaceToolkit,
             // 论文工具包自带浏览器与工作区记忆。再加一份会重名，`dsh` 因此拒绝建会话。
             browserToolkit: harness && settings.browserToolkit,
+            browserDelegation: None,
             memoryToolkit: harness && settings.memoryToolkit,
             // 子会话由主会话指挥，自己不再指挥别人。
             sessionToolkit: harness && scope.step.is_none() && settings.sessionToolkit,

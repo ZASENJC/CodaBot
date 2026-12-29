@@ -33,7 +33,6 @@
 - **与发布版配置一致**，才能支持后续直接升级：
   - 显式设置三个线上地址：`CODA_DESKTOP_ACCOUNT_ORIGIN` 为 `https://auth.codabot.app`，`CODA_DESKTOP_GATEWAY_ORIGIN` 为 `https://gateway.codabot.app`，`CODA_DESKTOP_WORKBENCH_ORIGIN` 为 `https://web.codabot.app`。OIDC issuer 为 `<SSO Origin>/oidc`，`/sso/` 只是页面路径，不能作为 Origin。
   - 保留主更新源 `CODA_DESKTOP_UPDATE_URL=https://dl.codabot.app/desktop` 与官方更新签名公钥 `CODA_DESKTOP_UPDATE_PUBLIC_KEYS`（`desktopConfig.ts` 默认从 `updateKeys.json` 读取，除非用户明确要求隔离测试否则严禁置空）。
-  - Android 真机安装同样以 `androidRelease=1` 使用维护者私有发布密钥签名。
 - 已有同提交正式发布归档时，优先安装该归档并同步 `self-extraction/<hash>.tar` 补丁基线。
 - 桌面安装版的 Work 工作台按应用版本号从主更新源下载。该版本尚未经 `publishRelease.ts` 发布时没有工作台包，验证工作台改用 `bun run dev` 或 `dev:desktop`，不得为此改动验签或更新源。
 - 安装结果才是最终版本。联调用的本地副本与临时进程按上文清理，不作为安装版本。

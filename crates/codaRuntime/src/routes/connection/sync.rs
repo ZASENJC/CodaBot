@@ -258,9 +258,6 @@ impl RemoteClient {
             if st.syncingPrimary {
                 return Ok(json!({ "synced": false, "reason": "syncing" }));
             }
-            if self.busyCheck.as_ref().is_some_and(|check| check()) {
-                return Ok(json!({ "synced": false, "reason": "busy" }));
-            }
             st.syncingPrimary = true;
             (st.changeGeneration, st.manualDisconnect)
         };
@@ -338,9 +335,6 @@ impl RemoteClient {
                 return Ok(json!({ "synced": false, "reason": "superseded" }));
             }
             if directOk {
-                if self.busyCheck.as_ref().is_some_and(|check| check()) {
-                    return Ok(json!({ "synced": false, "reason": "busy" }));
-                }
                 let committed = self
                     .saveConnection(
                         Some(RemoteConnection::Direct(savedDirect.clone())),
@@ -360,7 +354,7 @@ impl RemoteClient {
                     "mode": "remote",
                     "url": savedDirect.url,
                     "name": savedDirect.name,
-                    "restart": self.restartValue(),
+                    "restart": "reload",
                 }));
             }
         }
@@ -434,9 +428,6 @@ impl RemoteClient {
             }));
         }
 
-        if self.busyCheck.as_ref().is_some_and(|check| check()) {
-            return Ok(json!({ "synced": false, "reason": "busy" }));
-        }
         let Some(mut connected) = self
             .connectToRelayDevice(&primaryDevice.deviceId, myGen)
             .await?

@@ -24,37 +24,22 @@
             {{ gitChangedCount > 99 ? "99+" : gitChangedCount }}
           </span>
         </button>
-        <div
-          v-if="browserTabOpen && browserPane && !isGuidePreview"
-          class="browserTabWrap"
-          :class="{ active: activeTab === 'browser' }">
-          <button
-            type="button"
-            class="inspectorTabBtn browserTabBtn"
-            role="tab"
-            title="受控浏览器"
-            :aria-selected="activeTab === 'browser'"
-            @click="emit('update:activeTab', 'browser')">
-            <icon-browser :size="14" aria-hidden="true" />
-            <span>浏览器</span>
-            <span
-              v-if="browserAttention || browserControl === 'human' || browserRunning"
-              class="browserTabDot"
-              :class="{
-                attention: browserAttention,
-                human: !browserAttention && browserControl === 'human',
-              }"
-              aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="browserTabCloseBtn"
-            aria-label="关闭浏览器栏"
-            title="关闭浏览器栏"
-            @click.stop="emit('closeBrowserTab')">
-            <icon-x :size="12" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          v-if="browserPane && !isGuidePreview"
+          type="button"
+          class="inspectorTabBtn"
+          role="tab"
+          title="打开浏览器"
+          :aria-selected="activeTab === 'browser'"
+          @click="selectBrowser">
+          <icon-browser :size="14" aria-hidden="true" />
+          <span>浏览器</span>
+          <span
+            v-if="browserAttention || browserControl === 'human' || browserRunning"
+            class="browserTabDot"
+            :class="{ attention: browserAttention, human: !browserAttention && browserControl === 'human' }"
+            aria-hidden="true" />
+        </button>
       </div>
       <dockActions v-bind="dockProps" v-on="dockEvents" />
     </header>
@@ -96,11 +81,12 @@
         </div>
       </div>
       <div
-        v-if="browserPane && browserTabOpen && !isGuidePreview"
+        v-if="browserPane && !isGuidePreview && (browserRequest || activeTab === 'browser')"
         v-show="activeTab === 'browser'"
         class="browserInspectorPane">
         <component
           :is="browserPane"
+          :openRequest="browserRequest"
           :active="activeTab === 'browser' && Boolean(browserActive)"
           :sessionId="browserSessionId"
           :directory="directory"
@@ -128,7 +114,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
-import { IconBrain, IconBrowser, IconFileCode, IconGitCompare, IconX } from "@tabler/icons-vue";
+import { IconBrain, IconBrowser, IconFileCode, IconGitCompare } from "@tabler/icons-vue";
 import { useHost, type HarnessQuoteItem } from "../host";
 import { fileRevealRequest } from "../remote/files/fileReveal";
 import remotePanel from "../remote/remotePanel.vue";
@@ -137,7 +123,7 @@ import dockActions from "./dockActions.vue";
 import fileInspector from "./fileInspector.vue";
 import gitDiffInspector, { type GitSummary } from "./gitDiffInspector.vue";
 
-// 右栏的标签：检视面的本地文件、Git 变更、工程记忆、按需展开的受控浏览器，以及远程面（终端 remote / 远端文件 remoteFiles）。
+// 右栏的标签：检视面的本地文件、Git 变更、工程记忆、受控浏览器，以及远程面（终端 remote / 远端文件 remoteFiles）。
 export type HarnessInspectorTab = "files" | "git" | "memory" | "browser" | "remote" | "remoteFiles";
 export type InspectorLocalTab = "files" | "git" | "memory";
 
@@ -159,7 +145,6 @@ const { components: { memoryPanel, browserPane } } = useHost();
 const props = defineProps<{
   directory: string;
   activeTab: HarnessInspectorTab;
-  browserTabOpen?: boolean;
   browserSessionId?: string;
   browserActive?: boolean;
   browserAttention?: boolean;
@@ -186,7 +171,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:activeTab": [tab: HarnessInspectorTab];
   "update:browserSessionId": [sessionId: string | undefined];
-  closeBrowserTab: [];
   collapse: [];
   toggleSwap: [];
   toggleMaximize: [];
@@ -194,6 +178,13 @@ const emit = defineEmits<{
   gitSummary: [summary: GitSummary];
   quote: [item: HarnessQuoteItem, done?: (accepted: boolean) => void];
 }>();
+
+// 主动点击可启动空白浏览器。从会话预览跳转只定位原会话。
+const browserRequest = ref(0);
+function selectBrowser() {
+  browserRequest.value++;
+  emit("update:activeTab", "browser");
+}
 
 const remoteFace = computed(() => !props.isGuidePreview && (props.activeTab === "remote" || props.activeTab === "remoteFiles"));
 const dockProps = computed(() => ({
@@ -409,63 +400,15 @@ defineExpose({
         }
       }
 
-      .browserTabWrap {
-        display: inline-flex;
+      .browserTabDot {
         flex-shrink: 0;
-        align-items: center;
-        border-radius: var(--uiRadiusSm);
-        transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+        width: 6px;
+        height: 6px;
+        border-radius: var(--uiRadiusFull);
+        background: var(--uiSuccessIcon);
 
-        &:hover {
-          background: var(--uiFillSubtle);
-        }
-
-        .browserTabBtn {
-          padding-right: var(--uiSpace4);
-
-          &:hover {
-            background: transparent;
-          }
-
-          .browserTabDot {
-            flex-shrink: 0;
-            width: 6px;
-            height: 6px;
-            border-radius: var(--uiRadiusFull);
-            background: var(--uiSuccessIcon);
-
-            &.human { background: var(--uiBrandText); }
-            &.attention { background: var(--uiWarningIcon); }
-          }
-        }
-
-        .browserTabCloseBtn {
-          display: inline-flex;
-          flex-shrink: 0;
-          align-items: center;
-          justify-content: center;
-          width: 18px;
-          height: 18px;
-          margin-right: var(--uiSpace4);
-          padding: 0;
-          border: 0;
-          border-radius: var(--uiRadiusFull);
-          background: transparent;
-          color: var(--uiTextTertiary);
-          cursor: pointer;
-          transition: background-color var(--uiDurationFast) var(--uiEaseStandard), color var(--uiDurationFast) var(--uiEaseStandard);
-
-          &:hover {
-            background: var(--uiFillStrong);
-            color: var(--uiTextPrimary);
-          }
-
-          &:focus-visible {
-            outline: none;
-            background: var(--uiFocusPlate);
-            color: var(--uiTextPrimary);
-          }
-        }
+        &.human { background: var(--uiBrandText); }
+        &.attention { background: var(--uiWarningIcon); }
       }
     }
   }

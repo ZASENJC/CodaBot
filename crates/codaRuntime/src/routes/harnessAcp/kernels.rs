@@ -1,6 +1,6 @@
 //! 每个宿主按供应商惰性装配外部内核。脉搏和停服只能查看已启动的实例。
 use super::super::toolkits::Toolkits;
-use crate::{model::ModelAuthority, modelBridge::ModelBridge};
+use crate::{builtinTools::BrowserModel, model::ModelAuthority, modelBridge::ModelBridge};
 use coda_local_kernel::{
     acp::{AcpHub, AcpVendor, AcpVendorId, KernelHub, agy::AgyVendor, dsh::DshVendor, grok::GrokVendor},
     codex::CodexHub,
@@ -44,6 +44,7 @@ impl Kernels {
             };
             let vendor: Arc<dyn AcpVendor> = match vendor {
                 AcpVendorId::Agy => Arc::new(AgyVendor),
+                AcpVendorId::Claude => Arc::new(coda_local_kernel::acp::claude::ClaudeVendor::new(&root, bridge())),
                 AcpVendorId::Grok => Arc::new(GrokVendor::new(&root, bridge())),
                 AcpVendorId::Dsh => {
                     let vendor = DshVendor::new(root.clone());
@@ -54,12 +55,24 @@ impl Kernels {
                 AcpVendorId::Codex => {
                     let hub = CodexHub::new(root, version);
                     hub.setModelHost(bridge());
-                    hub.setMcpInjector(toolkits.injector());
+                    let weak = Arc::downgrade(&hub);
+                    hub.setMcpInjector(toolkits.injector(move |grant| {
+                        weak.upgrade()?.browserModel(grant).map(BrowserModel::selected)
+                    }));
                     return KernelHub::Codex(hub);
                 }
             };
+            let vendorId = vendor.id();
+            let bridge = self.modelBridge.get().map(Arc::downgrade);
             let hub = AcpHub::new(root, version, vendor);
-            hub.setMcpInjector(toolkits.injector());
+            let weak = Arc::downgrade(&hub);
+            hub.setMcpInjector(toolkits.injector(move |grant| {
+                let (id, ticket) = weak.upgrade()?.browserModel(grant)?;
+                match ticket {
+                    Some(ticket) => bridge.as_ref()?.upgrade()?.browserModel(vendorId, &ticket, id),
+                    None => Some(BrowserModel::selected(id)),
+                }
+            }));
             KernelHub::Acp(hub)
         })
     }
@@ -79,6 +92,9 @@ impl Kernels {
     #[cfg(feature = "harness")]
     pub(in crate::routes) async fn shutdownHarness(&self) {
         if let Some(hub) = self.known(AcpVendorId::Grok) {
+            hub.shutdown().await;
+        }
+        if let Some(hub) = self.known(AcpVendorId::Claude) {
             hub.shutdown().await;
         }
         self.registry.shutdown().await;

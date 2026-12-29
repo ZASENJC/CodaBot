@@ -18,7 +18,7 @@ import { manualReinstallMarker, pendingMarker, reportMissingNotes, writeNotes, t
 import { verifySignedPayload } from "./updateSigning";
 import {
   assertRemoteNotNewer, buildEnvironment, gh, git, isStable, keepLatestOnNewest, nativeLayout, parseLayoutVersion, parseTargets, parseVersion, prebuiltCommitFile, productReleaseDir, projectDir, publishConfig, publishStagingDir, releaseArchive,
-  remoteFileExists, sha256File, shouldBeLatest, fullReleaseTargets, targetsForProduct, type LayoutVersion, type TargetName,
+  linuxPackageStamp, linuxSigningRecord, remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
 } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
@@ -36,12 +36,11 @@ const profile = desktopProductProfiles[product];
 const isStandalone = product !== "bot";
 const productTargets = targetsForProduct(product);
 const version = parseVersion(positionals[0]);
-const selected = parseTargets(positionals[1], product);
+const selected = parseTargets(positionals[1]);
 const tag = isStandalone ? `${product}-v${version}` : `v${version}`;
 const releaseTitle = `${profile.name} v${version}`;
 const commit = values.commit ?? git("rev-parse", "HEAD");
-// 桌面三端齐全即为全平台发布；Android 不计入（见 releaseShared.fullReleaseTargets）。
-const complete = fullReleaseTargets.every(name => selected.includes(name));
+const complete = targetNames.every(name => selected.includes(name));
 
 // 預演一律停在新的本機目錄；不讀正式發布設定、不呼叫 gh/rclone，也不把測試簽名寫回原快照。
 const preview = values.dryRun === undefined ? undefined : resolve(values.dryRun);
@@ -78,36 +77,46 @@ const platforms = selected.map(target => {
     if (!allFiles.includes(installer)) throw new Error(`${productTargets[target].label} 缺少安装包 ${installer}：${dir}`);
   }
   const manifest = productTargets[target].manifest;
-  if (manifest && !allFiles.includes(manifest)) throw new Error(`${productTargets[target].label} 缺少更新清单 ${manifest}：${dir}`);
-  let layoutVersion: LayoutVersion | undefined;
-  let files: string[];
-  if (manifest) {
-    const built = JSON.parse(readFileSync(join(dir, manifest), "utf8"));
-    if (built.version !== version) throw new Error(`${manifest} 的版本是 ${built.version}，不是 ${version}`);
-    layoutVersion = parseLayoutVersion(built.layoutVersion);
-    const prefix = manifest.slice(0, -"update.json".length);
-    if (built.artifact?.file !== releaseArchive(manifest, product) || !allFiles.includes(built.artifact.file)) throw new Error(`${manifest} 的完整包無效`);
-    files = [...installers, manifest, built.artifact.file, ...allFiles.filter(name =>
-      name.startsWith(prefix) && /^[a-zA-Z0-9]{1,64}\.patch$/.test(name.slice(prefix.length)))];
-  } else {
-    files = installers;
-  }
+  if (!allFiles.includes(manifest)) throw new Error(`${productTargets[target].label} 缺少更新清单 ${manifest}：${dir}`);
+  const built = JSON.parse(readFileSync(join(dir, manifest), "utf8"));
+  if (built.version !== version) throw new Error(`${manifest} 的版本是 ${built.version}，不是 ${version}`);
+  const layoutVersion = parseLayoutVersion(built.layoutVersion);
+  const prefix = manifest.slice(0, -"update.json".length);
+  if (built.artifact?.file !== releaseArchive(manifest, product) || !allFiles.includes(built.artifact.file)) throw new Error(`${manifest} 的完整包無效`);
+  const files = [...installers, manifest, built.artifact.file, ...allFiles.filter(name =>
+    name.startsWith(prefix) && /^[a-zA-Z0-9]{1,64}\.patch$/.test(name.slice(prefix.length)))];
   if (preview) {
     const copy = join(preview, target);
     mkdirSync(copy);
     for (const name of files) copyFileSync(join(dir, name), join(copy, name), constants.COPYFILE_EXCL);
+    if (target === "linuxX64" && existsSync(join(dir, linuxSigningRecord))) {
+      copyFileSync(join(dir, linuxSigningRecord), join(copy, linuxSigningRecord), constants.COPYFILE_EXCL);
+    }
     dir = copy;
   }
   return { target, dir, files, installers, manifest, layoutVersion };
 });
-const manifests = platforms.flatMap(p => p.manifest ?? []);
+// 复用快照时，要求启用包签名的构建已完成，且签名步骤之后安装包未被替换。
+for (const platform of platforms) {
+  const keyId = process.env.CODA_LINUX_GPG_KEY_ID?.trim();
+  if (platform.target !== "linuxX64" || !keyId) continue;
+  const recordPath = join(platform.dir, linuxSigningRecord);
+  const signedPackages = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, "utf8")) : null;
+  for (const name of platform.installers) {
+    if (!name.endsWith(".rpm") && !name.endsWith(".flatpak")) continue;
+    if (signedPackages?.[name] !== await linuxPackageStamp(join(platform.dir, name), keyId)) {
+      throw new Error(`${name} 缺少匹配的包签名记录，请用当前签名配置重新生成 Linux 快照。`);
+    }
+  }
+}
+const manifests = platforms.map(p => p.manifest);
 const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests);
 console.log(`发布 ${tag}（${profile.name}）：${selected.join(", ")}${complete ? "" : "（部分平台）"}`);
 
-for (const p of platforms.filter(p => p.manifest)) {
+for (const p of platforms) {
   await $`bun run ${join(projectDir, "apps/desktop/shell/scripts/signUpdate.ts")} ${p.dir}`
     .env({ ...buildEnvironment(), ...productEnv(profile), ...signingEnv });
-  p.files.push(p.manifest!.replace(/\.json$/, ".sig.json"));
+  p.files.push(p.manifest.replace(/\.json$/, ".sig.json"));
 }
 
 // 仅 Coda Bot 发布独立按需下载的 Workbench / Harness / Science 模块包；独立桌面 App 已内嵌对应前端且不含他模块。
@@ -215,24 +224,19 @@ if (!config || !repo) throw new Error("缺少發布設定");
 const { accessKeyId, secretAccessKey, s3Endpoint, bucket, prefix, mirrorRepo } = config;
 const existingHasManualReinstall = existing?.body?.includes(manualReinstallMarker) ?? false;
 const manualReinstallNotice = existingHasManualReinstall
-  || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.get(p.manifest ?? "") !== nativeLayout);
+  || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.get(p.manifest) !== nativeLayout);
 // 向已公开的版本追加平台时沿用现有说明：各平台分批发布不反复改写，人工更正过的内容也不被覆盖。
 const publishedBody = existing && !existing.isDraft && !manualReinstallNotice && !existing.body?.includes(pendingMarker) ? existing.body?.trim() : undefined;
 const notes: ReleaseNotes = publishedBody ? { body: `${publishedBody}\n`, bodyWithoutNotice: `${publishedBody}\n`, complete: true } : await writeNotes({
   repo, version, commit,
   // 其余桌面平台随后追加时沿用这份说明，起点要按全部桌面平台计算，漏过上一版的平台也不缺内容。
-  selected: isStandalone || !platforms.some(p => p.manifest) ? selected : [...new Set([...selected, ...fullReleaseTargets])],
+  selected: isStandalone ? selected : [...new Set([...selected, ...targetNames])],
   buildMarker: "<!-- build:selfBuild -->", manualReinstallNotice, product, tag });
 const notesPath = join(staging, "releaseNotes.md");
 writeAtomicSync(notesPath, notes.body);
-// 安卓没有更新清单，应用内更新弹窗读取 APK 旁的同名说明；只进 R2，不进 Release 附件，且不带桌面手动重装提示。
-const androidNotesPath = !isStandalone && selected.includes("androidArm64") ? join(staging, `coda-${version}-android-arm64.md`) : undefined;
-if (androidNotesPath) writeAtomicSync(androidNotesPath, `${notes.bodyWithoutNotice.replace(/<!--[\s\S]*?-->/g, "").trim()}\n`);
 // 桌面“更新已就绪”弹窗读取同版本说明：各平台共用一份，只进 R2；保留中文分段标记，由宿主按界面语言取英文或中文部分。
-const desktopNotesPath = platforms.some(p => p.manifest)
-  ? join(staging, isStandalone ? `coda-${product}-${version}-notes.md` : `coda-${version}-notes.md`)
-  : undefined;
-if (desktopNotesPath) writeAtomicSync(desktopNotesPath, `${notes.bodyWithoutNotice.replace(/<!--(?! lang:zh -->)[\s\S]*?-->/g, "").trim()}\n`);
+const desktopNotesPath = join(staging, isStandalone ? `coda-${product}-${version}-notes.md` : `coda-${version}-notes.md`);
+writeAtomicSync(desktopNotesPath, `${notes.bodyWithoutNotice.replace(/<!--(?! lang:zh -->)[\s\S]*?-->/g, "").trim()}\n`);
 
 // 先建草稿：R2 上传失败时不会出现缺文件的公开发布。
 if (existing) {
@@ -252,10 +256,8 @@ function upload(path: string, cacheControl: string) {
     "--retries", "3", "--low-level-retries", "10", "--quiet"], { stdio: "inherit" });
   console.log(`已上传 ${basename(path)}`);
 }
-// 官网按 APK 文件名发现安卓新版，说明须先于 APK 就位。
-if (androidNotesPath) upload(androidNotesPath, "no-cache");
 // 桌面说明先于清单就位，检查到新版的客户端总能读到。
-if (desktopNotesPath) upload(desktopNotesPath, "no-cache");
+upload(desktopNotesPath, "no-cache");
 for (const path of beforeManifest) upload(path, path.endsWith(".sig.json") ? "no-store" : "no-cache");
 // 上传前最后核对一次，防止另一路发布在构建期间已推上更高版本。
 await assertRemoteNotNewer(version, manifests);
@@ -282,7 +284,7 @@ if (!mirrorRepo) {
 }
 
 if (!notes.complete) reportMissingNotes(repo, tag, notes.reason ?? "未知原因");
-const uploadedCount = beforeManifest.length + all.filter(isManifest).length + (androidNotesPath ? 1 : 0) + (desktopNotesPath ? 1 : 0);
+const uploadedCount = beforeManifest.length + all.filter(isManifest).length + 1;
 console.log(`完成：${tag}，${uploadedCount} 个文件已上传 s3://${bucket}/${prefix}`);
 
 function withToken<T>(token: string, run: () => T) {

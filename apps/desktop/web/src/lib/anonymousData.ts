@@ -3,7 +3,7 @@ import router from "@/router";
 import { privacySettings, settings } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { isWeb } from "./host";
-import { isCloudRelay, isDesktop, isMobile } from "./platform";
+import { isCloudRelay, isDesktop } from "./platform";
 
 type UsageEvent = "workspace.canvas" | "workspace.document";
 type AgentScope = "coda" | "work";
@@ -14,7 +14,7 @@ const reportUrl = "https://telemetry.codabot.app/report";
 const nodeTypes = ["textNode", "imageNode", "videoNode", "audioNode", "imageGenerationNode", "videoGenerationNode", "audioGenerationNode", "director3dNode", "canvasGroup"];
 const pageEvents: Record<string, string> = { "/coda": "page.coda", "/work": "page.home", "/workbench": "page.workspace" };
 // 客户端类型与浏览器标识也用于问题反馈（lib/feedback.ts），两个收集端登记的取值一致。
-export const clientKind = isDesktop ? "desktop" : isMobile ? "mobile" : isWeb ? "web" : isCloudRelay ? "relay" : "browser";
+export const clientKind = isDesktop ? "desktop" : isWeb ? "web" : isCloudRelay ? "relay" : "browser";
 export function browserLabel(ua = navigator.userAgent): string {
   return ua.match(/Edg(?:A|iOS)?\/\d+/)?.[0] ?? ua.match(/(?:Firefox|FxiOS|Chrome|CriOS)\/\d+/)?.[0] ?? ua.match(/Version\/\d+/)?.[0] ?? "other";
 }

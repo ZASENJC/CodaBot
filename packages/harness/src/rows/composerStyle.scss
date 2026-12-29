@@ -488,7 +488,7 @@
     cursor: not-allowed;
   }
 
-  :global(.#{$p}OptionMenu .#{$p}OptionFoot) {
+  :global(.#{$p}OptionFoot) {
     margin: var(--uiSpace4) 0 0;
     padding: var(--uiSpace6) var(--uiSpace8) var(--uiSpace2);
     border-top: 1px solid var(--uiBorderSubtle);

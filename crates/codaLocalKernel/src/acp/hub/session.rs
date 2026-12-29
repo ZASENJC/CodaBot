@@ -1,7 +1,7 @@
 //! 单个 ACP 会话的状态和事件投影。连接配对、会话锁、广播和收尾计时由 Hub 负责。
 use crate::acp::{
     api::{
-        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessagePart, AcpNotice,
+        AcpConfigOption, AcpContextUsage, AcpGoal, AcpLiveKind, AcpMessage, AcpMessageAttachment, AcpMessagePart, AcpNotice,
         AcpPlanEntry, AcpRetry, AcpSessionSummary, AcpSlashCommand, AcpStreamEvent, AcpTask, AcpTaskStatus,
         AcpTierInfo, AcpToolCall, AcpUsage,
     },
@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 /// 同一回合的追加输入共享首条用户消息的 UUID。独立保存，不受历史裁剪与回放替换影响。
 struct ActiveTurn {
+    modelValue: Option<String>,
     id: Uuid,
     startedAtMs: i64,
     pending: usize,
@@ -280,6 +281,10 @@ impl SessionState {
         self.dsh.as_ref().is_some_and(|dsh| dsh.running.is_some())
     }
 
+    pub(super) fn turnModel(&self) -> Option<&str> {
+        self.turn.as_ref()?.modelValue.as_deref()
+    }
+
     fn openTurn(&mut self, id: Uuid) -> &mut ActiveTurn {
         if self.turn.is_none()
             && let Some(dsh) = self.dsh.as_mut()
@@ -293,7 +298,16 @@ impl SessionState {
         // 未完成的后台命令继续跟踪，回合结束时再决定是否显示为后台运行。
         self.autonomous = false;
         self.background = false;
+        let modelValue = if self.turn.is_some() {
+            None
+        } else if self.grokCatalog.is_some() {
+            self.confirmedGrokModel().map(str::to_owned)
+        } else {
+            self.configOptions.iter().find(|option| option.isModel())
+                .and_then(|option| option.current()).map(|choice| choice.value.clone())
+        };
         self.turn.get_or_insert_with(|| ActiveTurn {
+            modelValue,
             id,
             startedAtMs: i64::try_from(nowMs()).unwrap_or(i64::MAX),
             pending: 0,
@@ -732,8 +746,24 @@ impl SessionState {
                 }
             }
             "user_message_chunk" if self.replaying => {
-                if let Some(text) = update.get("content").and_then(extractContentText) {
-                    self.pushUserChunk(&text, time);
+                if let Some(content) = update.get("content") {
+                    if let Some(text) = extractContentText(content) {
+                        self.pushUserChunk(&text, time);
+                    } else if content["type"] == "image" {
+                        // 与首发投影一致，历史只保留附件信息，不展开原始图片。
+                        let mime = content["mimeType"].as_str().filter(|value| {
+                            matches!(*value, "image/png" | "image/jpeg" | "image/gif" | "image/webp")
+                        });
+                        self.pushUserChunk("", time);
+                        if let Some(user) = self.messages.last_mut() {
+                            user.attachments.push(AcpMessageAttachment {
+                                name: "image".to_owned(),
+                                kind: "image".to_owned(),
+                                path: None,
+                                mimeType: mime.map(str::to_owned),
+                            });
+                        }
+                    }
                 }
             }
             "agent_message_chunk" | "agent_thought_chunk" => {

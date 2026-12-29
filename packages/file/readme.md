@@ -1,6 +1,6 @@
 # 文件基础能力
 
-`@coda/file` 是仓库内所有 TypeScript / Bun 代码（云端服务端、本地更新服务与构建发布脚本）唯一允许使用的文件操作原语，负责原子提交与进程内文件队列；客户端（Tauri 桌面与 Android）运行时不含 Bun，文件队列由原生 Rust `coda_core::storage::WriteQueue` 单一持有（见 [`docs/developerWhitepaper.md` 第 2.4 节](../../docs/developerWhitepaper.md#24-存储根工程租约与-writequeue-锁规范)）。全局文件由所属模块决定路径；工作区文件须先经过宿主的工作区边界校验、业务租约和接口权限核验。模块保留安装事务、回滚、数据格式及错误提示。
+`@coda/file` 是仓库内所有 TypeScript / Bun 代码（云端服务端、本地更新服务与构建发布脚本）唯一允许使用的文件操作原语，负责原子提交与进程内文件队列；客户端（Tauri 桌面与原生 iOS）运行时不含 Bun，文件队列由原生 Rust `coda_core::storage::WriteQueue` 单一持有（见 [`docs/developerWhitepaper.md` 第 2.4 节](../../docs/developerWhitepaper.md#24-存储根工程租约与-writequeue-锁规范)）。全局文件由所属模块决定路径；工作区文件须先经过宿主的工作区边界校验、业务租约和接口权限核验。模块保留安装事务、回滚、数据格式及错误提示。
 
 ```ts
 import { readFile, writeAtomic } from "@coda/file";

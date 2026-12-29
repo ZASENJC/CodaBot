@@ -38,7 +38,7 @@
 | `G-D8` | 运行中不接受控制写入 | 续跑进行中（含轮间窗口）对目标的 HTTP 写入一律返回 `409 GOAL_RUNNING`；暂停就是停止当前回复（Bot 与 Work 手动点「停止」均发 `stop: true` 记 `userStopped`，Work 断页/离开则中止流记 `pageDetached`），循环退出时由执行器自己写 `paused`。Bot 轮间窗口的插话沿用现有 409，作为已知限制，前端不自动重试 | §4.4、§7.1 |
 | `G-D9` | 权限审查与污点 | 每轮新建 `TurnApproval`，不继承上一轮「本轮都允许」；续跑提示不写入 `ownerWords`，只有主人在当轮的实时插话按现有 `pushOwnerWords` 记入；一段续跑内某轮带污点后，后续各轮的 `TurnApproval` 以带污点状态开始，直到这段续跑结束；初始污点经 `ApprovalOptions.initialGuard`（`InitialTurnGuard`，与 `subagentFork` 分叉子回合共用）传入，不另写一份 | §5.2 |
 | `G-D10` | 断页、停止与重启 | Bot 单聊断页沿用现行规则在后台继续；Work 断页即中止（`TurnSignals::detach`）并暂停。主人停止一律暂停。应用退出或崩溃后不自动续跑：磁盘上残留的 `active` 在读取时投影为「已中断」，只能由主人点「继续」或「终止」 | §4.5 |
-| `G-D11` | 适用范围与分期 | **G1** 只做桌面本机与同账号接力的 **Coda Bot 单聊**（`BotSeat::Default` / `BotSeat::Solo` 的页面通道）；**G2** 扩展到 Work 顶层会话（`Entry::Work { child: false }`）。群聊、子代理、例行任务、外部连接器、本地配对设备、Android 本机、线上 Web 一律不启用 | §6 |
+| `G-D11` | 适用范围与分期 | **G1** 只做桌面本机与同账号接力的 **Coda Bot 单聊**（`BotSeat::Default` / `BotSeat::Solo` 的页面通道）；**G2** 扩展到 Work 顶层会话（`Entry::Work { child: false }`）。群聊、子代理、例行任务、外部连接器、本地配对设备、iOS 本机、线上 Web 一律不启用 | §6 |
 | `G-D12` | 控制面与入口 | 新增 `GET /api/agent/goal` 与 `POST /api/agent/goal`（`cancel`、`resolve`）两条管理路由，NDJSON 新增 `goalEvent` 帧；前端输入框上方显示单行目标条。入口不设预览开关，宿主不读任何客户端预览标志 | §7 |
 | `G-D13` | 一段续跑只有一个终态帧 | 整段续跑共用一条 NDJSON 流与一个 `TurnOutput`：`Execution::run` 拦截非末轮的 `done`，只在续跑循环退出时向 `TurnOutput` 交出一次；任一轮的 `error` 立即结束循环并照常下发；每轮落盘后清空 `Execution::tracker`。未带 `goal` 的单轮路径不经这层拦截，行为不变 | §4.1、§7.2 |
 
@@ -377,7 +377,7 @@ Work 主线程不能插话。
 | **子代理（`WorkChild`、`subAgent`、`subagentFork`）** | 不支持 | 子代理只向父代理汇报 |
 | **例行任务、转达、外部连接器** | 不支持 | 非主人页面通道 |
 | **本地配对设备（`Device::Paired`）** | 不支持 | `/api/agent/goal` 列入 `pairedLocalOnly`，`goal` 字段返回 403 |
-| **Android 本机（`Platform::Phone`）与线上 Web** | 不支持 | 连接电脑接力时复用桌面宿主 |
+| **iOS 本机（`Platform::Phone`）与线上 Web** | 不支持 | 连接电脑接力时复用桌面宿主 |
 
 ### 6.2 模块离开守卫与租约协同（G2）
 

@@ -155,8 +155,6 @@ pub struct RemoteClientConfig {
     pub shell: Arc<dyn Shell>,
     pub deviceName: Option<String>,
     pub deviceUniqueId: Option<String>,
-    pub mobileRestart: bool,
-    pub busyCheck: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 pub(crate) struct MutableClientState {
@@ -185,8 +183,6 @@ pub struct RemoteClient {
     pub(crate) localDeviceId: String,
     pub(crate) deviceName: Option<String>,
     pub(crate) appVersion: Option<String>,
-    pub(crate) mobileRestart: bool,
-    pub(crate) busyCheck: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub(crate) settings: Arc<SettingsStore>,
     pub(crate) account: Option<Arc<DesktopAccountAuthority>>,
     pub(crate) mobileLink: Option<Arc<NativeLink>>,
@@ -249,8 +245,6 @@ impl RemoteClient {
             localDeviceId,
             deviceName,
             appVersion,
-            mobileRestart: config.mobileRestart,
-            busyCheck: config.busyCheck,
             settings: config.settings,
             account: config.account,
             mobileLink: config.mobileLink,
@@ -325,14 +319,6 @@ impl RemoteClient {
     pub fn isSwitching(&self) -> bool {
         let st = self.state.lock();
         st.changing || st.committing || st.syncingPrimary
-    }
-
-    pub(crate) fn restartValue(&self) -> &'static str {
-        if self.mobileRestart {
-            "mobile"
-        } else {
-            "reload"
-        }
     }
 
     pub fn startHeartbeat(self: &Arc<Self>, runtime: &tokio::runtime::Handle) {
@@ -811,7 +797,7 @@ impl RemoteClient {
         }
         Ok(json!({
             "mode": "local",
-            "restart": self.restartValue(),
+            "restart": "reload",
         }))
     }
 

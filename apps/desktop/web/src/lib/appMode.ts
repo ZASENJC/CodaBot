@@ -10,7 +10,7 @@ import {
   type ProductModuleMeta,
 } from "@coda/contracts/productModules";
 import { hostCapabilities, isWeb } from "@/lib/host";
-import { isCloudRelay, isMobile, isRemoteConnection } from "@/lib/platform";
+import { isCloudRelay, isRemoteConnection } from "@/lib/platform";
 import { clientApi } from "@coda/contracts/clientApi";
 import { clientSchemas, type ClientCapabilities } from "@coda/contracts/clientPolicy";
 import { appProduct, isStandaloneApp } from "@/lib/appProduct";
@@ -67,7 +67,7 @@ export function saveMode(value: AppMode | undefined) {
 const relayState = shallowRef<ClientCapabilities>();
 // 接力先以当前执行端为准。旧电脑没有此入口时沿用原来的设置和模块状态。
 export async function refreshRelayCapabilities() {
-  if (isWeb || isMobile || !(isRemoteConnection || isCloudRelay)) return;
+  if (isWeb || !(isRemoteConnection || isCloudRelay)) return;
   const { path, method } = clientApi.clientCapabilities;
   const response = await fetch(path, { method, headers: { "x-coda-workspace": "1" }, cache: "no-store" });
   if (!response.ok) return;
@@ -88,23 +88,23 @@ export const workbenchEnabled = computed(() => isStandaloneApp ? appProduct === 
 // 工作台可用：开关开启且本机有工作台（桌面客户端须已下载与本版本一致的工作台）。
 export const workbenchAvailable = computed(() => workbenchEnabled.value && workbenchInstalled.value);
 
-// Coda Harness 仅在桌面且非 Web / 非移动端可用；桌面正式构建须已下载与本版本一致的 Harness 包。
+// Coda Harness 由桌面宿主提供；桌面正式构建须已下载与本版本一致的 Harness 包。
 export const harnessInstalled = computed(() =>
-  !isMobile && !isWeb && !harnessDisabled && hostCapabilities.agent && (!harnessDownloadable || harnessBundleInstalled.value),
+  !isWeb && !harnessDisabled && hostCapabilities.agent && (!harnessDownloadable || harnessBundleInstalled.value),
 );
 export const harnessEnabled = computed(() => isStandaloneApp ? appProduct === "harness" : isModuleEnabled("harness"));
 export const harnessAvailable = computed(() => harnessEnabled.value && harnessInstalled.value);
 
-// Coda for Science 仅在桌面且非 Web / 非移动端可用；桌面正式构建须已下载与本版本一致的 Science 包。
+// Coda for Science 由桌面宿主提供；桌面正式构建须已下载与本版本一致的 Science 包。
 export const scienceInstalled = computed(() =>
-  !isMobile && !isWeb && !scienceDisabled && hostCapabilities.agent && (!scienceDownloadable || scienceBundleInstalled.value),
+  !isWeb && !scienceDisabled && hostCapabilities.agent && (!scienceDownloadable || scienceBundleInstalled.value),
 );
 export const scienceEnabled = computed(() => isStandaloneApp ? appProduct === "science" : isModuleEnabled("science"));
 export const scienceAvailable = computed(() => scienceEnabled.value && scienceInstalled.value);
 
 // Coda News 在 N1 阶段仅作为桌面 Coda Bot 内置模块提供，移动端与线上 Web 停用。
 export const newsInstalled = computed(() =>
-  !isMobile && !isWeb && !newsDisabled && hostCapabilities.agent && (!newsDownloadable || newsBundleInstalled.value),
+  !isWeb && !newsDisabled && hostCapabilities.agent && (!newsDownloadable || newsBundleInstalled.value),
 );
 export const newsEnabled = computed(() => isStandaloneApp ? appProduct === "news" : isModuleEnabled("news"));
 export const newsAvailable = computed(() => newsEnabled.value && newsInstalled.value);
@@ -137,7 +137,7 @@ export function isModuleAvailable(id: ProductModuleId): boolean {
 
 // 手机端与独立桌面 App 不显示模块切换栏；桌面/Web Coda Bot 按产品模块注册表固定顺序返回当前可用模块。
 export const availableProductModules = computed<readonly ProductModuleMeta[]>(() =>
-  isMobile || isStandaloneApp ? [] : productModuleList.filter(item => isModuleAvailable(item.id)),
+  isStandaloneApp ? [] : productModuleList.filter(item => isModuleAvailable(item.id)),
 );
 export const hasAvailableModules = computed(() => availableProductModules.value.length > 0);
 export const primaryEntries = computed(() =>

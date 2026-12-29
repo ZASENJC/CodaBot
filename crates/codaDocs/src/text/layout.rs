@@ -4,6 +4,8 @@ use crate::text::{
     fontProvider::{FontDataRef, FontDescriptor, FontProvider},
     shaper::{ShapedRun, Shaper},
 };
+#[cfg(target_os = "linux")]
+use crate::text::fontProvider::{fontSupportsAllChars, fontSupportsChar, shouldVerifySampleChar};
 use unicode_bidi::{BidiInfo, Level};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
@@ -149,6 +151,20 @@ pub fn layoutParagraph(
         opportunities.push((text.len(), true));
     }
 
+    // Linux 混排时按最终视觉行的字体回退和标点挤压测宽。
+    let measure = |start: usize, end: usize| {
+        let segment = trimTrailingLineBreak(&text[start..end]);
+        #[cfg(target_os = "linux")]
+        {
+            shapeVisualLine(
+                text, &(start..start + segment.len()), &bidiInfo, fontDesc,
+                &baseFont, fonts, shaper, opts,
+            ).width
+        }
+        #[cfg(not(target_os = "linux"))]
+        measureSegmentWidth(segment, &baseFont, shaper, opts)
+    };
+
     // 2. 贪心行切分（利用整形宽度精确测量）
     let mut lineRanges: Vec<std::ops::Range<usize>> = Vec::new();
     let mut lineStart = 0usize;
@@ -158,8 +174,7 @@ pub fn layoutParagraph(
         if breakPos <= lineStart {
             continue;
         }
-        let candidate = trimTrailingLineBreak(&text[lineStart..breakPos]);
-        let measured = measureSegmentWidth(candidate, &baseFont, shaper, opts);
+        let measured = measure(lineStart, breakPos);
 
         if measured <= maxWidth || lastGoodBreak <= lineStart {
             lastGoodBreak = breakPos;
@@ -172,8 +187,7 @@ pub fn layoutParagraph(
             lineRanges.push(lineStart..lastGoodBreak);
             lineStart = lastGoodBreak;
             // 若当前块自身就超过一行宽度，至少按断点推进，避免死循环
-            let retryText = trimTrailingLineBreak(&text[lineStart..breakPos]);
-            let retryWidth = measureSegmentWidth(retryText, &baseFont, shaper, opts);
+            let retryWidth = measure(lineStart, breakPos);
             if mandatory || retryWidth > maxWidth {
                 lineRanges.push(lineStart..breakPos);
                 lineStart = breakPos;
@@ -229,6 +243,7 @@ fn trimTrailingLineBreak(s: &str) -> &str {
     s.trim_end_matches(['\r', '\n'])
 }
 
+#[cfg(not(target_os = "linux"))]
 fn measureSegmentWidth(
     segment: &str,
     font: &FontDataRef,
@@ -295,7 +310,32 @@ fn shapeVisualLine(
 
     for (runRange, dir) in visualRuns {
         let slice = &fullText[runRange.clone()];
-        let runFont = resolveFontForText(slice, fontDesc, fonts).unwrap_or_else(|| defaultFont.clone());
+        let runFont =
+            resolveFontForText(slice, fontDesc, fonts).unwrap_or_else(|| defaultFont.clone());
+        #[cfg(target_os = "linux")]
+        if !fontSupportsAllChars(&runFont, slice) {
+            let mut subRuns = splitRunByFontCoverage(slice, fontDesc, &runFont, fonts);
+            if dir == TextDirection::Rtl {
+                subRuns.reverse();
+            }
+            for (localRange, segFont) in subRuns {
+                let segSlice = &slice[localRange.clone()];
+                let mut shaped = shaper.shapeRun(segSlice, &segFont, opts.fontSize, dir);
+                if opts.enablePunctuationCompression {
+                    applyCjkPunctuationCompression(segSlice, &mut shaped, opts.fontSize);
+                }
+                maxAscent = maxAscent.max(shaped.metrics.ascent);
+                minDescent = minDescent.min(shaped.metrics.descent);
+                let width = shaped.totalAdvance;
+                runs.push(LayoutRun {
+                    textRange: (runRange.start + localRange.start)..(runRange.start + localRange.end),
+                    xOffset: cursorX,
+                    shaped,
+                });
+                cursorX += width;
+            }
+            continue;
+        }
         let mut shaped = shaper.shapeRun(slice, &runFont, opts.fontSize, dir);
         if opts.enablePunctuationCompression {
             applyCjkPunctuationCompression(slice, &mut shaped, opts.fontSize);
@@ -320,6 +360,61 @@ fn shapeVisualLine(
         height: opts.lineHeight.max(naturalHeight),
         runs,
     }
+}
+
+/// 当同一视觉段内存在主字体缺失字形的字符时，按字形覆盖将文本拆分为连续子段并分别匹配回退字体，避免混排豆腐块。
+#[cfg(target_os = "linux")]
+fn splitRunByFontCoverage(
+    slice: &str,
+    fontDesc: &FontDescriptor,
+    primaryFont: &FontDataRef,
+    fonts: &dyn FontProvider,
+) -> Vec<(std::ops::Range<usize>, FontDataRef)> {
+    let mut segments: Vec<(std::ops::Range<usize>, FontDataRef)> = Vec::new();
+    let mut active: Option<(usize, usize, FontDataRef)> = None;
+
+    for (charStart, ch) in slice.char_indices() {
+        let charEnd = charStart + ch.len_utf8();
+        if !shouldVerifySampleChar(ch) {
+            if let Some((_, end, _)) = active.as_mut() {
+                *end = charEnd;
+            } else {
+                active = Some((charStart, charEnd, primaryFont.clone()));
+            }
+            continue;
+        }
+
+        let chosenFont = if fontSupportsChar(primaryFont, ch) {
+            primaryFont.clone()
+        } else if let Some((_, _, curFont)) = active.as_ref()
+            && curFont.fontId != primaryFont.fontId
+            && fontSupportsChar(curFont, ch)
+        {
+            curFont.clone()
+        } else {
+            let mut perCharDesc = fontDesc.clone();
+            perCharDesc.sampleChar = Some(ch);
+            fonts
+                .resolveFont(&perCharDesc)
+                .unwrap_or_else(|| primaryFont.clone())
+        };
+
+        if let Some((start, end, curFont)) = active.take() {
+            if curFont.fontId == chosenFont.fontId {
+                active = Some((start, charEnd, curFont));
+            } else {
+                segments.push((start..end, curFont));
+                active = Some((charStart, charEnd, chosenFont));
+            }
+        } else {
+            active = Some((charStart, charEnd, chosenFont));
+        }
+    }
+
+    if let Some((start, end, font)) = active {
+        segments.push((start..end, font));
+    }
+    segments
 }
 
 /// 相邻全角中文标点挤压（如 `》，`、`）。`、`（《` 收紧约 0.45em）。
@@ -351,6 +446,10 @@ fn charAtCluster(text: &str, cluster: u32) -> Option<char> {
 /// 判断字符是否为强非拉丁文字（CJK / 假名 / 韩文 / 希腊 / 西里尔 / 阿拉伯 / 希伯来 / 天城文 / 泰文等），
 /// 排除通用标点（如 `•`、`—`、`“`）与拉丁扩展字母，避免符号/拉丁字符抢占中文字体探测。
 pub fn isStrongNonLatinChar(ch: char) -> bool {
+    #[cfg(target_os = "linux")]
+    if ch.is_whitespace() || ch.is_control() {
+        return false;
+    }
     let cp = ch as u32;
     matches!(
         cp,
@@ -371,11 +470,28 @@ pub fn hasStrongNonLatinScript(text: &str) -> bool {
 /// 为整段文本挑选最具代表性的字体探测样例字符：
 /// 强非拉丁文字（汉字/假名/韩文/阿拉伯文等）> 非 ASCII 字母 > 其他非 ASCII 符号 > 首个非空白字符。
 pub fn pickFontSampleChar(text: &str) -> Option<char> {
-    text.chars()
-        .find(|c| isStrongNonLatinChar(*c))
-        .or_else(|| text.chars().find(|c| !c.is_ascii() && c.is_alphabetic()))
-        .or_else(|| text.chars().find(|c| !c.is_ascii()))
-        .or_else(|| text.chars().find(|c| !c.is_ascii_whitespace()))
+    #[cfg(target_os = "linux")]
+    {
+        text.chars()
+            .find(|c| isStrongNonLatinChar(*c))
+            .or_else(|| text.chars().find(|c| !c.is_ascii() && c.is_alphabetic()))
+            .or_else(|| {
+                text.chars()
+                    .find(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control())
+            })
+            .or_else(|| {
+                text.chars()
+                    .find(|c| !c.is_whitespace() && !c.is_control())
+            })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        text.chars()
+            .find(|c| isStrongNonLatinChar(*c))
+            .or_else(|| text.chars().find(|c| !c.is_ascii() && c.is_alphabetic()))
+            .or_else(|| text.chars().find(|c| !c.is_ascii()))
+            .or_else(|| text.chars().find(|c| !c.is_ascii_whitespace()))
+    }
 }
 
 fn resolveFontForText(

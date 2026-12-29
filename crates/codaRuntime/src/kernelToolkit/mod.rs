@@ -13,7 +13,7 @@ pub(crate) mod science;
 pub(crate) mod sessions;
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-use crate::browserToolkit::BrowserToolkit;
+use crate::browserToolkit::{BrowserToolkit, BrowserModelLookup};
 #[cfg(feature = "harness")]
 use crate::harnessToolkit::Toolkit;
 #[cfg(feature = "work")]
@@ -58,6 +58,8 @@ pub(crate) struct Injector {
     workspace: Arc<WorkspaceToolkit>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     browser: Arc<BrowserToolkit>,
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    browserModel: BrowserModelLookup,
     memory: Arc<MemoryToolkit>,
     #[cfg(feature = "science")]
     science: Arc<science::ScienceToolkit>,
@@ -73,7 +75,7 @@ impl Injector {
         #[cfg(feature = "harness")] remote: Arc<Toolkit>,
         #[cfg(feature = "harness")] sessions: Arc<sessions::SessionsToolkit>,
         #[cfg(feature = "work")] workspace: Arc<WorkspaceToolkit>,
-        #[cfg(any(target_os = "linux", target_os = "macos", windows))] browser: Arc<BrowserToolkit>,
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))] browser: (Arc<BrowserToolkit>, BrowserModelLookup),
         memory: Arc<MemoryToolkit>,
         #[cfg(feature = "science")] science: Arc<science::ScienceToolkit>,
     ) -> Arc<Self> {
@@ -85,7 +87,9 @@ impl Injector {
             #[cfg(feature = "work")]
             workspace,
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-            browser,
+            browser: browser.0,
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            browserModel: browser.1,
             memory,
             #[cfg(feature = "science")]
             science,
@@ -108,8 +112,8 @@ impl Injector {
             tools.extend(crate::workspaceToolkit::grantTools(&grant));
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-        if issued.browser.is_some() {
-            tools.push(crate::browserToolkit::browserTool());
+        if let Some(id) = &issued.browser {
+            tools.extend(self.browser.tool(id));
         }
         tools.extend(issued.memory.as_ref().and_then(|id| self.memory.grantTool(id)));
         sessions::toolBytes(&tools)
@@ -124,7 +128,7 @@ impl McpInjector for Injector {
         // Science 会话只带论文工具包，工具的审查与执行都在进行中的研讨回合里。
         #[cfg(feature = "science")]
         if let Some(owner) = options.owner {
-            (issued.science, entries) = self.science.issue(owner)?;
+            (issued.science, entries) = self.science.issue(owner, options.browserDelegation)?;
         }
         #[cfg(feature = "harness")]
         if options.remoteToolkit
@@ -142,7 +146,7 @@ impl McpInjector for Injector {
         }
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if options.browserToolkit
-            && let Some((id, entry)) = self.browser.issueAcp(cwd)
+            && let Some((id, entry)) = self.browser.issueAcp(cwd, &grantId, self.browserModel.clone(), options.browserDelegation)
         {
             entries.push(entry);
             issued.browser = Some(id);

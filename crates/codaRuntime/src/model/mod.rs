@@ -243,6 +243,11 @@ pub struct BoundModel {
 }
 
 impl BoundModel {
+    #[cfg(feature = "localKernel")]
+    pub(crate) fn matchesAccount(&self, expected: &DesktopAccountSnapshot) -> bool {
+        matches!(&self.identity, Identity::Account { snapshot, .. } if snapshot == expected)
+    }
+
     pub fn selectedModel(&self) -> coda_kernel::embedded::Model {
         coda_kernel::embedded::Model {
             id: self.description.modelId.clone(),
@@ -263,9 +268,6 @@ impl BoundModel {
     }
     pub(crate) fn authority(&self) -> &ModelAuthority {
         &self.authority
-    }
-    pub(crate) fn relayTenant(&self) -> Option<Tenant> {
-        self.inputs.relayIdentity().map(|(tenant, _)| tenant)
     }
     /// 保留原会话的工程绑定、设备访问级别、原账号快照、接力身份与目录表，只替换 modelId 重新授权绑定。
     pub(crate) async fn rebind(&self, modelId: &str, cancel: &CancellationToken) -> Result<Self> {

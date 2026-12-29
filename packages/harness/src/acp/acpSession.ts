@@ -1273,7 +1273,7 @@ export function createAcpSessionStore(options: {
       loadedLimitByDirectory[directory] = limit;
       if (wasUnknown || status.value?.authState === "unknown") {
         justLoadedUnknownDirs.set(directory, Date.now());
-        if (vendor !== "grok" && status.value && status.value.authState === "unknown") {
+        if (vendor !== "grok" && vendor !== "claude" && status.value && status.value.authState === "unknown") {
           status.value = { ...status.value, authState: "authenticated", connected: true };
         }
         start();
@@ -1864,7 +1864,7 @@ export function createAcpSessionStore(options: {
       dropMeter(current.sessionId);
       markDraft(current.sessionId, false);
       selectSession("");
-      await createSession(current.directory || directory, vendor === "grok" && Boolean(current.router));
+      await createSession(current.directory || directory, (vendor === "grok" || vendor === "claude") && Boolean(current.router));
       return;
     }
     await openSession(current.directory || directory, current.sessionId);

@@ -48,7 +48,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::Ordering,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -58,70 +58,26 @@ use uuid::Uuid;
 
 const autoRecoveryCooldown: Duration = Duration::from_secs(30);
 
-/// 移动端前台服务保活回调；桌面端不安装，保持原路径无额外开销。
+/// 原生宿主按生命周期控制本机任务准入。桌面沿用自己的停机流程。
 pub trait BackgroundActivityHost: Send + Sync {
-    fn acquire(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<(), TurnError>> + Send + '_>,
-    >;
-    fn changed(&self);
+    fn check(&self) -> Result<(), TurnError>;
 }
 
 #[derive(Default)]
 pub struct BackgroundActivity {
-    host: parking_lot::RwLock<Option<std::sync::Weak<dyn BackgroundActivityHost>>>,
-    pendingRequests: AtomicUsize,
+    host: std::sync::OnceLock<std::sync::Weak<dyn BackgroundActivityHost>>,
 }
 
 impl BackgroundActivity {
-    /// MobileHost 持有保活回调，回调本身持有媒体引擎，反向引用只在本次调用时升级。
-    pub fn setHost(&self, host: Arc<dyn BackgroundActivityHost>) {
-        *self.host.write() = Some(Arc::downgrade(&host));
+    pub(crate) fn setHost(&self, host: Arc<dyn BackgroundActivityHost>) {
+        let _ = self.host.set(Arc::downgrade(&host));
     }
 
-    pub fn notifyChanged(&self) {
-        let host = self.host.read().as_ref().and_then(std::sync::Weak::upgrade);
-        if let Some(h) = host {
-            h.changed();
-        }
-    }
-
-    pub fn pendingCount(&self) -> usize {
-        self.pendingRequests.load(Ordering::Acquire)
-    }
-
-    pub async fn enter(
-        self: &Arc<Self>,
-    ) -> Result<BackgroundActivityGuard, TurnError> {
-        let host = self.host.read().as_ref()
-            .map(|host| host.upgrade().ok_or_else(TurnError::stopping))
-            .transpose()?;
-        let tracked = host.is_some();
-        let guard = BackgroundActivityGuard {
-            activity: Arc::clone(self),
-            tracked,
+    pub(crate) fn check(&self) -> Result<(), TurnError> {
+        let Some(host) = self.host.get() else {
+            return Ok(());
         };
-        if let Some(ref h) = host {
-            self.pendingRequests.fetch_add(1, Ordering::AcqRel);
-            h.changed();
-            h.acquire().await?;
-        }
-        Ok(guard)
-    }
-}
-
-pub struct BackgroundActivityGuard {
-    activity: Arc<BackgroundActivity>,
-    tracked: bool,
-}
-
-impl Drop for BackgroundActivityGuard {
-    fn drop(&mut self) {
-        if self.tracked {
-            self.activity.pendingRequests.fetch_sub(1, Ordering::AcqRel);
-            self.activity.notifyChanged();
-        }
+        host.upgrade().ok_or_else(TurnError::stopping)?.check()
     }
 }
 
@@ -828,14 +784,6 @@ impl MediaTaskEngine {
         &self.background
     }
 
-    pub fn countActiveTasks(&self) -> usize {
-        self.activeTasks.lock().len()
-    }
-
-    pub fn countBackgroundActivity(&self) -> usize {
-        self.background.pendingCount() + self.countActiveTasks()
-    }
-
     /// 先封住写入与新预留，再取消本实例的上游等待。只等待已进入磁盘的工作，不等待网络。
     pub(crate) async fn shutdown(&self) {
         self.stopped.cancel();
@@ -1212,7 +1160,6 @@ impl MediaTaskEngine {
                 token,
             }
         };
-        self.background.notifyChanged();
         Ok(reservation)
     }
 
@@ -1237,16 +1184,9 @@ impl MediaTaskEngine {
 
     fn releaseActive(&self, dir: &Path, requestId: &str, expectedId: u64) {
         let key = (dir.to_path_buf(), requestId.to_owned());
-        let removed = {
-            let mut guard = self.activeTasks.lock();
-            if guard.get(&key).is_some_and(|t| t.id == expectedId) {
-                guard.remove(&key).is_some()
-            } else {
-                false
-            }
-        };
-        if removed {
-            self.background.notifyChanged();
+        let mut guard = self.activeTasks.lock();
+        if guard.get(&key).is_some_and(|task| task.id == expectedId) {
+            guard.remove(&key);
         }
     }
 

@@ -81,6 +81,7 @@ export const kernelLabels: Readonly<Record<AcpVendor | "claudeCode", string>> = 
   codex: "Codex",
   dsh: "DeepSeek Harness",
   grok: "Grok Build",
+  claude: "Claude Code（本机）",
 };
 
 /** 界面偏好：切换条隐藏哪些内核、打开工程和新建对话时用哪个（空串为沿用上次使用的）。 */

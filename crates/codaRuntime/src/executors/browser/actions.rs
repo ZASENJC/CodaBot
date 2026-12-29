@@ -179,8 +179,8 @@ fn childFrames(tree: &Value, frames: &mut Vec<String>) {
     }
 }
 
-async fn snapshot(session: &Session, offset: usize) -> Result<Value, HostFailure> {
-    let tab = session.current()?;
+async fn snapshot(session: &Session, tab: &Tab, args: &Map<String, Value>) -> Result<Value, HostFailure> {
+    let offset = offset(args)?;
     let changed = || failure(409, "PAGE_CHANGED", "页面已变化，请重新读取快照");
     if offset == 0 {
         let version = {
@@ -189,7 +189,7 @@ async fn snapshot(session: &Session, offset: usize) -> Result<Value, HostFailure
             state.snapshotVersion
         };
         let main = session
-            .send(&tab, "Accessibility.getFullAXTree", json!({}))
+            .send(tab, "Accessibility.getFullAXTree", json!({}))
             .await?;
         let mut entries = Vec::new();
         walk(
@@ -198,12 +198,12 @@ async fn snapshot(session: &Session, offset: usize) -> Result<Value, HostFailure
         );
         // ACT: 只包含同进程子框架；跨进程 iframe 需按其独立 CDP 会话读取。
         let mut frames = Vec::new();
-        let tree = session.send(&tab, "Page.getFrameTree", json!({})).await?;
+        let tree = session.send(tab, "Page.getFrameTree", json!({})).await?;
         childFrames(&tree["frameTree"], &mut frames);
         for frame in frames.into_iter().take(32) {
             if let Ok(child) = session
                 .send(
-                    &tab,
+                    tab,
                     "Accessibility.getFullAXTree",
                     json!({"frameId": frame}),
                 )
@@ -214,6 +214,10 @@ async fn snapshot(session: &Session, offset: usize) -> Result<Value, HostFailure
                     &mut entries,
                 );
             }
+        }
+        // 在建立分页和引用之前裁剪，续页沿用相同的快照。
+        if let Some(depth) = args.get("depth").and_then(Value::as_u64) {
+            entries.retain(|entry| entry.depth as u64 <= depth);
         }
         let mut state = session.lock();
         if state.snapshotVersion != version {
@@ -261,8 +265,7 @@ async fn snapshot(session: &Session, offset: usize) -> Result<Value, HostFailure
     }))
 }
 
-async fn read(session: &Session, offset: usize) -> Result<Value, HostFailure> {
-    let tab = session.current()?;
+async fn read(session: &Session, tab: &Tab, offset: usize) -> Result<Value, HostFailure> {
     let expression = format!(
         "(offset => {{ const text = document.body?.innerText ?? ''; if (offset > text.length) return null; \
          let end = Math.min(offset + 12000, text.length); const last = text.charCodeAt(end - 1); \
@@ -271,7 +274,7 @@ async fn read(session: &Session, offset: usize) -> Result<Value, HostFailure> {
     );
     let mut result = session
         .send(
-            &tab,
+            tab,
             "Runtime.evaluate",
             json!({"expression": expression, "returnByValue": true}),
         )
@@ -719,6 +722,11 @@ pub(super) async fn perform(
         return Ok(toolResult(session, Value::Null, None));
     }
     let tab = session.current()?;
+    if matches!(action, Action::Snapshot | Action::Read)
+        && args.contains_key("tabId") && text(args, "tabId", 100)? != tab.id
+    {
+        return Err(failure(409, "PAGE_CHANGED", "指定的标签页不是当前页，请先用 tabs 核对并 selectTab"));
+    }
     session.published.send_modify(|state| state.error = None);
     if matches!(
         action,
@@ -750,8 +758,8 @@ pub(super) async fn perform(
                     None => {}
                 }
             }
-            Action::Snapshot => data = snapshot(session, offset(args)?).await?,
-            Action::Read => data = read(session, offset(args)?).await?,
+            Action::Snapshot => data = snapshot(session, &tab, args).await?,
+            Action::Read => data = read(session, &tab, offset(args)?).await?,
             Action::Click | Action::Hover | Action::Type => {
                 element(session, policy, action, args).await?;
             }
@@ -772,26 +780,41 @@ pub(super) async fn perform(
                     "down" => (0, amount),
                     _ => return Err(invalid("direction 必须是 up/down/left/right 之一")),
                 };
+                let (width, height) = session.lock().frameSize();
+                let (cx, cy) = (width / 2.0, height / 2.0);
                 mouse(
                     session,
                     &tab,
-                    json!({"type": "mouseMoved", "x": 640, "y": 400}),
+                    json!({"type": "mouseMoved", "x": cx, "y": cy}),
                 )
                 .await?;
                 mouse(
                     session,
                     &tab,
-                    json!({"type": "mouseWheel", "x": 640, "y": 400, "deltaX": x, "deltaY": y}),
+                    json!({"type": "mouseWheel", "x": cx, "y": cy, "deltaX": x, "deltaY": y}),
                 )
                 .await?;
             }
             Action::Screenshot => {
+                // 侧栏的高清显示不放大传给模型的截图，保持当前可见区域的 CSS 像素尺寸。
+                let ratio = session.lock().viewport.pixelRatio;
+                let mut params = json!({"format": "jpeg"});
+                if ratio > 1.0 {
+                    let metrics = session.send(&tab, "Page.getLayoutMetrics", json!({})).await?;
+                    let view = &metrics["cssVisualViewport"];
+                    params["clip"] = json!({
+                        "x": view["pageX"], "y": view["pageY"],
+                        "width": view["clientWidth"], "height": view["clientHeight"],
+                        "scale": 1.0 / ratio,
+                    });
+                }
                 for quality in [80, 50, 30] {
+                    params["quality"] = json!(quality);
                     let mut shot = session
                         .send(
                             &tab,
                             "Page.captureScreenshot",
-                            json!({"format": "jpeg", "quality": quality}),
+                            params.clone(),
                         )
                         .await?;
                     image = shot["data"].take().as_str().map(str::to_owned);
@@ -934,9 +957,15 @@ pub(super) async fn manual(
             let low = if kind == "mouse" { -100_000.0 } else { 0.0 };
             let x = coordinate(input, "x", low, 100_000.0)?;
             let y = coordinate(input, "y", low, 100_000.0)?;
-            let (width, height) = session.lock().frameSize(&tab.id);
+            let (width, height) = session.lock().frameSize();
             if !free && (x < 0.0 || y < 0.0 || x >= width || y >= height) {
                 return Err(invalid("输入坐标超出浏览器画面"));
+            }
+            // 观看端已把落点还原到 CSS 视口。滚轮直接在落点分发，避免先移动鼠标触发悬浮菜单。
+            if kind == "wheel" {
+                let dx = coordinate(input, "deltaX", -10_000.0, 10_000.0)?;
+                let dy = coordinate(input, "deltaY", -10_000.0, 10_000.0)?;
+                return mouse(session, tab, json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": mask})).await;
             }
             let metrics = session
                 .send(tab, "Page.getLayoutMetrics", json!({}))
@@ -950,11 +979,6 @@ pub(super) async fn manual(
                 json!({"type": "mouseMoved", "x": x, "y": y, "modifiers": mask}),
             )
             .await?;
-            if kind == "wheel" {
-                let dx = coordinate(input, "deltaX", -10_000.0, 10_000.0)?;
-                let dy = coordinate(input, "deltaY", -10_000.0, 10_000.0)?;
-                return mouse(session, tab, json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": mask})).await;
-            }
             let button = match input["button"].as_str().unwrap_or("left") {
                 name @ ("left" | "right" | "middle") => name,
                 _ => return Err(invalid("button 无效")),

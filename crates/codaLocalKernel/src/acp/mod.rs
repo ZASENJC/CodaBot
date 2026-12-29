@@ -17,6 +17,7 @@ pub mod dshHost;
 pub mod dshLog;
 mod dshRouter;
 mod dshView;
+pub mod claude;
 pub mod grok;
 pub mod hub;
 pub mod inject;

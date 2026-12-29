@@ -642,18 +642,13 @@ impl Turns {
         } else {
             None
         };
-        let bgGuard = if entry == Entry::Bot && matches!(context.source, RequestSource::Local) {
-            if let Some(bg) = self.background.get() {
-                match bg.enter().await {
-                    Ok(guard) => Some(guard),
-                    Err(err) => return context.error(err),
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        if entry == Entry::Bot
+            && matches!(context.source, RequestSource::Local)
+            && let Some(bg) = self.background.get()
+            && let Err(err) = bg.check()
+        {
+            return context.error(err);
+        }
         let request = TurnRequest {
             background: None,
             entry,
@@ -665,7 +660,7 @@ impl Turns {
         let pending = botKey
             .or(workKey)
             .map(|key| self.register(key, &context, &signals));
-        self.start(request, signals, pending, appendTarget, bgGuard)
+        self.start(request, signals, pending, appendTarget)
             .await
     }
     async fn start(
@@ -674,7 +669,6 @@ impl Turns {
         signals: TurnSignals,
         pending: Option<Registration>,
         appendTarget: Option<Arc<Running>>,
-        bgGuard: Option<crate::media::tasks::BackgroundActivityGuard>,
     ) -> Response {
         let entry = request.entry;
         let background = request.background.is_some();
@@ -699,7 +693,6 @@ impl Turns {
         let turns = self.clone();
         tokio::spawn(async move {
             let _worker = worker;
-            let _bgGuard = bgGuard;
             // 已批准的手机回合独立于响应连接存活，但只能在同一份设备授权下运行。
             let revoked = request
                 .context

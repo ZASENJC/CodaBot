@@ -1,6 +1,6 @@
 //! Coda Bot 宿主机桌面远程控制的媒体面工作进程入口（采集、编码、WebRTC 与控制通道）。
 //!
-//! 仅由桌面 Coda Bot 构建档（`product-bot`，排除 Android / iOS）链接；
+//! 仅由桌面 Coda Bot 构建档（`product-bot`）链接；
 //! 无会话时不启动，以隐藏命令行参数作为受管子进程按需运行。
 #![allow(non_snake_case, non_upper_case_globals)]
 // 采集编码循环曾因 `Duration` 相减下溢 panic 而永久冻结画面（ac0987ae），时间相减一律用饱和或 checked 写法。
@@ -20,6 +20,14 @@ pub mod webrtc;
 pub mod worker;
 #[cfg(target_os = "linux")]
 mod wayland;
+
+/// 远控独立子进程无 tracing 订阅器，统一经 stderr 写入脱敏诊断行。
+#[cfg(target_os = "linux")]
+pub(crate) fn diagStderr(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ = writeln!(err, "{args}");
+}
 
 /// 启动媒体工作进程的隐藏命令行参数。
 pub const workerArg: &str = "--coda-remote-desktop-worker";

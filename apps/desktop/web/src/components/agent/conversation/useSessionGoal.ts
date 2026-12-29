@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch, type ComputedRef, type Ref } from "vu
 import { toast } from "@/components/ui/toast";
 import { isWeb } from "@/lib/host";
 import { mobileConnection } from "@/lib/mobile";
-import { isMobile, isRemoteConnection } from "@/lib/platform";
+import { isRemoteConnection } from "@/lib/platform";
 import { clientId, confirmLeaseLost } from "@/lib/projectLease";
 import {
   clampGoalRounds,
@@ -105,7 +105,6 @@ export default function useSessionGoal(deps: SessionGoalDeps) {
 
   const sessionGoalEligible = computed(() =>
     !isWeb
-    && (!isMobile || mobileConnection.value.kind === "relay")
     && (!isRemoteConnection || mobileConnection.value.kind === "relay")
     && !deps.initialSession()?.parentFile
     && (scope.kind === "project" || !scope.group?.()),

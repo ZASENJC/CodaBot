@@ -12,6 +12,6 @@
 | 按功能、接口或文件找源码 | [功能架构地图](./featureMap.md)，在仓库根目录运行 `bun run map 文档保存` |
 | 看执行设备和跨层关系 | [项目地图](./projectMap.md) |
 | 源码运行、扩展、打包与发布 | [开发与扩展指南](./development.md)、[贡献指南](../CONTRIBUTING.md) |
-| 看应用、crate 或包的职责 | [apps](../apps/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[compat](../compat/readme.md)、[brand](../brand/readme.md) |
+| 看应用、crate 或包的职责 | [apps](../apps/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[brand](../brand/readme.md) |
 
 每个应用、crate 和包的目录下都有 `readme.md`，说明职责、入口、边界与常用命令。移动或删除文档时必须同步更新全仓 Markdown 相对链接。

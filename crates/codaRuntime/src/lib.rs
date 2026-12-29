@@ -1,6 +1,6 @@
 //! Coda 客户端的原生产品运行时（模块边界见 `crates/codaRuntime/readme.md`）。
 //!
-//! 由桌面外壳装配（Android 仍走 Bun，N1-H 接线前不链接本 crate），向下依赖 `coda-kernel`、`coda-plugin-host`、`coda-host`、
+//! 由桌面外壳与原生 iOS 装配，向下依赖 `coda-kernel`、`coda-plugin-host`、`coda-host`、
 //! `coda-core` 与 `coda-contracts`，不得被它们反向依赖。产品回合、入口分派、工具注册与业务 I/O
 //! 编排放在这里；C3 适配留在 `codaKernel`，存储、授权代理与进程原语留在 `codaCore`。
 //! 各批次只在自己的子模块内实现，跨模块接口经本文件的 `pub mod` 公开。
@@ -60,9 +60,9 @@ pub(crate) mod request;
 pub mod routes;
 pub mod plugins;
 pub mod registry;
-#[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
 pub mod deviceScreen;
-#[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
 pub mod remoteDesktop;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod executors;

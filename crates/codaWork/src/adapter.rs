@@ -183,6 +183,28 @@ impl WorkspaceAdapter {
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let mut conn = Connection::open_with_flags(&dbPath, flags)?;
+        #[cfg(target_os = "linux")]
+        {
+            let networkOrFuse = coda_core::linuxEnv::isNetworkOrFuseFs(&dbPath);
+            let wanted = if networkOrFuse { "delete" } else { "wal" };
+            let mode: String = conn.query_row(
+                &format!("pragma journal_mode = {wanted}"),
+                [],
+                |r| r.get(0),
+            )?;
+            if !mode.eq_ignore_ascii_case(wanted) {
+                return Err(WorkError::unavailable(
+                    "离线缓存库无法切换到安全的 SQLite 日志模式",
+                ));
+            }
+            conn.execute_batch(
+                "
+                PRAGMA synchronous = NORMAL;
+                PRAGMA busy_timeout = 5000;
+                ",
+            )?;
+        }
+        #[cfg(not(target_os = "linux"))]
         conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;

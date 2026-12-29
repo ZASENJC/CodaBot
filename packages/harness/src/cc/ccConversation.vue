@@ -6,9 +6,10 @@
         v-if="!session"
         :kernel="effectiveAdapter"
         :name="brandName"
+        :switchable="switchable"
         remote
         :localTitle="isAgy && !localAgyAvailable ? '配置本机 Antigravity' : `切换到本机 ${brandName}`"
-        @switchLocation="isCodex ? emit('switchToLocalCodex') : emit('switchToLocalAgy')">
+        @switchLocation="emit('switchLocation')">
         <div v-if="!remote.hosts.value.length" class="ccDraftEmpty">
           <actionButton variant="ink" size="medium" @click="emit('openRemote')">
             <icon-plus :size="16" aria-hidden="true" />
@@ -357,8 +358,8 @@
                       trigger="click"
                       placement="top-start"
                       :offset="10"
-                      :width="268"
-                      :popperStyle="{ padding: 'var(--uiSpace6)' }"
+                      :width="296"
+                      :popperStyle="{ padding: 'var(--uiSpace8)' }"
                       :panelLabel="`选择 ${brandName} 模型`">
                       <template #reference>
                         <button
@@ -375,24 +376,12 @@
                           <icon-chevron-down v-else :size="13" class="ccModelChevron" aria-hidden="true" />
                         </button>
                       </template>
-                      <div class="ccOptionMenu" role="radiogroup" :aria-label="`${brandName} 模型列表`">
-                        <button
-                          v-for="choice in models"
-                          :key="choice.value"
-                          type="button"
-                          role="radio"
-                          class="ccOptionRow"
-                          :aria-checked="choice.value === currentModel"
-                          @click="pickModelChoice(choice.value)">
-                          <modelIcon v-if="modelIcon" :model="modelIconName(choice.value)" :size="15" class="ccOptionLeadIcon" />
-                          <span class="ccOptionText">
-                            <strong>{{ choice.label }}</strong>
-                            <span v-if="choice.description">{{ choice.description }}</span>
-                          </span>
-                          <icon-check v-if="choice.value === currentModel" class="ccOptionCheck" :size="15" aria-hidden="true" />
-                        </button>
-                        <p class="ccOptionFoot">{{ modelFoot }}</p>
-                      </div>
+                      <kernelModelList
+                        :option="terminalModelOption"
+                        :iconFor="modelIconName"
+                        :ariaLabel="`${brandName} 模型列表`"
+                        @pick="pickModelChoice" />
+                      <p class="ccOptionFoot">{{ modelFoot }}</p>
                     </popoverPanel>
                   </div>
                 </div>
@@ -572,8 +561,6 @@ import { useFileTransfers } from "../remote/files/fileTransfers";
 import transferList from "../remote/files/transferList.vue";
 import { errorMessage, isTransferCancelled, uploadFiles } from "../remote/remoteApi";
 import { useRemoteSession } from "../remote/remoteSession";
-import { normalizePath, pathWithin } from "../remote/sync/syncFormat";
-import { useSyncStore } from "../remote/sync/syncStore";
 import { dirsOf } from "../remote/terminalTree";
 import { blobUploadLimitBytes, useTerminalUploads } from "../remote/terminalUpload";
 import { insertTextareaText, replaceTextareaText, useAutoGrowTextarea, useComposerExpand } from "../rows/composerExpand";
@@ -595,6 +582,8 @@ import type { AcpMessagePart, AcpToolCall } from "@coda/contracts/harnessAcp";
 import { formatTokens, type RowMessage } from "../rows/toolMeta";
 import { buildCcMessages, isLiveTextCommitted, isLiveToolSettled, letterText, mergeLiveTasks, normalizeText, share, type CcConversationView, type CcTaskItem } from "./ccMessages";
 import {
+  ccDraftKey,
+  ccLocationKey,
   modelChoices,
   modelEffortLevels,
   modelLabel,
@@ -616,6 +605,7 @@ const props = withDefaults(
     /** 本机工程目录（左栏归属）。 */
     directory: string;
     store: CcStore;
+    switchable: boolean;
     /** 草稿态目标 CLI（已有会话按会话自身 `adapter` 决定）。 */
     adapter?: HarnessCcAdapter;
     /** 草稿态本机位置的按钮提示。 */
@@ -631,9 +621,7 @@ const emit = defineEmits<{
   openRemote: [];
   /** 打开右栏的「远端文件」（看哪里由 `requestFileReveal` 决定）。 */
   showRemoteFiles: [];
-  /** 从远程 Antigravity 草稿态切换到本机 Antigravity (ACP)。 */
-  switchToLocalAgy: [];
-  switchToLocalCodex: [];
+  switchLocation: [];
   sessionCreated: [sessionId: string];
   /** 草稿态选中的远程主机变化，供顶栏账号额度控件同步。 */
   draftHostChange: [hostId: string];
@@ -641,10 +629,9 @@ const emit = defineEmits<{
 
 const {
   toast,
-  components: { spinnerIcon, glowField, dropdownMenu, dropdownItem, actionButton, popoverPanel, thinkingSlider, modelIcon },
+  components: { spinnerIcon, glowField, dropdownMenu, dropdownItem, actionButton, popoverPanel, thinkingSlider, modelIcon, kernelModelList },
 } = useHost();
 const remote = useRemoteSession();
-const syncStore = useSyncStore();
 const connector = useConnectFlow(remote);
 const sessionLinks = inject(sessionLinksKey, null)?.links;
 
@@ -665,8 +652,16 @@ const modePopOpen = ref(false);
 const sending = computed(() => props.store.sendingKeys.has(props.store.activeSessionId.value));
 const pickerOpen = ref(false);
 // 草稿的执行位置（主机与远端目录）。模型与思考强度的 computed 会在 setup 中被 watch 立即求值并读到它，必须先于这些声明
-const draftHostId = ref("");
+const selectedDraftHost = ref("");
 const draftCwd = ref("");
+const draftHostId = computed({
+  // 原主机还没加载或已被删除时，等待它出现或由主人另选，避免把草稿发到其他主机。
+  get: () => remote.hosts.value.some(host => host.hostId === selectedDraftHost.value) ? selectedDraftHost.value : "",
+  set(hostId: string) {
+    selectedDraftHost.value = hostId;
+    draftCwd.value = props.store.defaultCwd(props.directory, hostId);
+  },
+});
 /** 一次中栏发送：`terminalId` 在发起时定下，`uploaded` 是已传到远端的附件（冲突后重发不再上传）。 */
 interface CcOutgoing {
   text: string;
@@ -709,7 +704,7 @@ const brandName = computed(() => (isCodex.value ? "Codex" : isAgy.value ? "Antig
 const brandLogo = computed(() => (isCodex.value ? codexLogo : isAgy.value ? antigravityLogo : claudeCodeLogo));
 const historySectionLabel = computed(() => (isAgy.value ? "主机上的最近会话" : "目录中的最近会话"));
 const historyEmptyText = computed(() => (isAgy.value ? "这台主机暂无历史会话" : "此目录暂无历史会话"));
-const draftSlotKey = computed(() => props.store.activeSessionId.value || (effectiveAdapter.value === "claudeCode" ? "" : `draft:${effectiveAdapter.value}`));
+const draftSlotKey = computed(() => props.store.activeSessionId.value || ccDraftKey(props.adapter, props.directory));
 const terminal = computed(() => props.store.activeTerminal.value);
 const conv = computed(() => props.store.activeConversation.value);
 const view = computed<CcConversationView>(previous => buildCcMessages(conv.value?.entries ?? [], previous));
@@ -1172,6 +1167,12 @@ function findModel(target: string | undefined) {
 
 const liveModelRaw = computed(() => conv.value?.live?.model || meta.value.model);
 const currentModel = computed(() => (liveSession.value ? findModel(liveModelRaw.value) : findModel(launch.model))?.value ?? "");
+const terminalModelOption = computed(() => ({
+  id: "model",
+  name: "模型",
+  currentValue: currentModel.value,
+  options: models.value.map(({ value, label, description }) => ({ value, name: label, description })),
+}));
 const modelName = computed(() => {
   if (liveSession.value) return modelLabel(liveModelRaw.value, effectiveAdapter.value) || modelLabel(session.value?.model, effectiveAdapter.value) || "模型";
   const choice = findModel(launch.model);
@@ -1412,7 +1413,7 @@ const placeholder = computed(() => {
     return "针对引用内容输入回复，或在上方逐条填写…";
   }
   if (!session.value) {
-    if (!draftHostId.value) return "先添加远程主机";
+    if (!draftHostId.value) return remote.hosts.value.length ? "请选择远程主机" : "先添加远程主机";
     if (!hostConnected(draftHostId.value)) return "连接主机后即可发送";
     if (!draftCwd.value.startsWith("/")) return "先选择远程目录";
     return `向 ${brandName.value} 发送指令…`;
@@ -1431,8 +1432,6 @@ const sendLabel = computed(() => {
 
 // —— 草稿：执行位置 ——
 
-const locationKey = (directory: string) => `coda.harness.cc.location:${directory}`;
-
 function hostConnected(hostId: string) {
   return remote.hostStates.value[hostId]?.status === "connected";
 }
@@ -1441,47 +1440,16 @@ function hostLabel(hostId: string | undefined) {
   return remote.hosts.value.find(item => item.hostId === hostId)?.alias ?? "";
 }
 
-function findOuterBinding(hostId?: string) {
-  return syncStore.list.value
-    .filter(item => (!hostId || item.binding.hostId === hostId) && pathWithin(props.directory, item.binding.localDirectory))
-    .sort((a, b) => normalizePath(b.binding.localDirectory).length - normalizePath(a.binding.localDirectory).length)[0]?.binding;
+function restoreLocation(location?: CcDraft["location"]) {
+  const { hostId, cwd } = props.store.draftLocation(props.directory, location);
+  selectedDraftHost.value = hostId;
+  draftCwd.value = cwd;
 }
 
-/** 当前工程在该主机上的同步绑定远端路径，没有就用主机的默认远端目录。 */
-function defaultCwd(hostId: string): string {
-  const binding = findOuterBinding(hostId);
-  if (binding) {
-    const dirNorm = normalizePath(props.directory);
-    const localNorm = normalizePath(binding.localDirectory);
-    const rest = dirNorm.slice(localNorm.length).replace(/^\/+/, "");
-    return rest ? `${binding.remotePath.replace(/\/+$/, "")}/${rest}` : binding.remotePath;
-  }
-  return remote.hosts.value.find(item => item.hostId === hostId)?.defaultRemoteDir ?? "";
-}
-
-function restoreLocation() {
-  let saved: { hostId?: string; cwd?: string } = {};
-  try {
-    saved = JSON.parse(localStorage.getItem(locationKey(props.directory)) ?? "{}");
-  } catch {
-    saved = {};
-  }
-  const hosts = remote.hosts.value;
-  const bound = findOuterBinding()?.hostId ?? syncStore.forProject(props.directory)[0]?.binding.hostId;
-  const hostId = [saved.hostId, bound, remote.selectedHostId.value, hosts[0]?.hostId].find(id => id && hosts.some(item => item.hostId === id)) ?? "";
-  draftHostId.value = hostId;
-  draftCwd.value = saved.hostId === hostId && saved.cwd ? saved.cwd : defaultCwd(hostId);
-}
-
-watch(() => [props.directory, remote.hosts.value.length] as const, restoreLocation, { immediate: true });
-watch(
-  draftHostId,
-  (hostId, previous) => {
-    if (previous && hostId !== previous) draftCwd.value = defaultCwd(hostId);
-    emit("draftHostChange", hostId);
-  },
-  { immediate: true },
-);
+watch(() => remote.hosts.value.length, () => {
+  if (!selectedDraftHost.value) restoreLocation();
+});
+watch(draftHostId, hostId => emit("draftHostChange", hostId), { immediate: true });
 
 const draftReady = computed(() => hostConnected(draftHostId.value) && draftCwd.value.startsWith("/"));
 const draftHint = computed(() =>
@@ -1535,7 +1503,7 @@ watch(
 );
 
 function rememberLocation() {
-  localStorage.setItem(locationKey(props.directory), JSON.stringify({ hostId: draftHostId.value, cwd: draftCwd.value }));
+  localStorage.setItem(ccLocationKey(props.directory), JSON.stringify({ hostId: draftHostId.value, cwd: draftCwd.value }));
 }
 
 async function attachExisting(terminalId: string) {
@@ -1689,7 +1657,7 @@ async function submit(clearPrompt = false, pending?: CcOutgoing) {
   }
 }
 
-// 草稿按会话分开（§6.4）：切会话时存下输入框里的文字、附件与引用，切回来还原；新建草稿的键为空串。存在 store 里，切内核卸掉本组件也不丢
+// 已有会话按会话号保存，新对话按内核和工程保存，切换位置时一并还原主机和目录。
 const drafts = props.store.drafts;
 
 // 组件已卸掉（左栏选了本机内核的会话，CC 的当前会话不变）：之后到达的失败回调只能存进 store 里的草稿
@@ -1703,8 +1671,14 @@ watch(hasInput, present => {
   if (!present) deliveryUnknown.value = false;
 }, { flush: "sync" });
 
-function currentDraft(): CcDraft {
-  return { text: text.value, files: [...attachments.value], quotes: draftQuotes.value.map(item => ({ ...item })), deliveryUnknown: deliveryUnknown.value };
+function currentDraft(key = draftSlotKey.value): CcDraft {
+  return {
+    text: text.value,
+    files: [...attachments.value],
+    quotes: draftQuotes.value.map(item => ({ ...item })),
+    deliveryUnknown: deliveryUnknown.value,
+    location: key.startsWith("draft:") ? { hostId: selectedDraftHost.value, cwd: draftCwd.value } : undefined,
+  };
 }
 
 function editableDraft(pending: CcOutgoing): CcDraft {
@@ -1712,6 +1686,7 @@ function editableDraft(pending: CcOutgoing): CcDraft {
 }
 
 function loadDraft(draft?: CcDraft) {
+  if (!props.store.activeSessionId.value) restoreLocation(draft?.location);
   text.value = draft?.text ?? "";
   attachments.value = [...(draft?.files ?? [])];
   draftQuotes.value = draft?.quotes?.map(item => ({ ...item })) ?? [];
@@ -1750,25 +1725,25 @@ function leaveDraft(key: string) {
   const next = props.store.draftTarget(key);
   if (next === undefined) return;
   if (next !== key) {
-    if (hasInput.value) queueDraft(next, currentDraft());
+    if (hasInput.value) queueDraft(next, currentDraft(key));
     if (conflict.value) queueDraft(next, editableDraft(conflict.value));
     return;
   }
-  if (hasInput.value) drafts.set(key, currentDraft());
+  if (hasInput.value) drafts.set(key, currentDraft(key));
   if (conflict.value) queueDraft(key, editableDraft(conflict.value));
 }
 
 async function createAndSend(message: string, rawText: string, quotes: HarnessQuoteItem[], files: CcAttachment[]) {
   if (!draftReady.value) return;
   const sessionKey = draftSlotKey.value;
+  const location = { hostId: draftHostId.value, cwd: draftCwd.value };
   rememberLocation();
   text.value = "";
   attachments.value = [];
   draftQuotes.value = [];
   stickToBottom.value = true;
   const sessionId = await props.store.create({
-    hostId: draftHostId.value,
-    cwd: draftCwd.value,
+    ...location,
     adapter: effectiveAdapter.value,
     project: props.directory,
     text: message,
@@ -1777,7 +1752,7 @@ async function createAndSend(message: string, rawText: string, quotes: HarnessQu
     onUnsent: (created, deliveryUnknown) => restoreDraft(created, { text: rawText, files, quotes, deliveryUnknown }),
   });
   if (sessionId) emit("sessionCreated", sessionId);
-  else restoreDraft(sessionKey, { text: rawText, files, quotes });
+  else restoreDraft(sessionKey, { text: rawText, files, quotes, location });
 }
 
 /** 续接已结束的会话（§6.2）：在原主机与目录续接，带上当前选的模型与思考强度；原会话还在远端运行时由 store 改为接回。有消息就在就绪后发出。 */
@@ -2236,10 +2211,8 @@ onMounted(() => {
   // 切内核回来：还原这个会话离开时的草稿
   const key = draftSlotKey.value;
   const saved = drafts.get(key);
-  if (saved) {
-    drafts.delete(key);
-    loadDraft(saved);
-  }
+  if (saved) drafts.delete(key);
+  loadDraft(saved);
   autoGrow();
 });
 

@@ -23,6 +23,7 @@ use std::{
 };
 
 pub(super) struct Toolkits {
+    #[cfg(any(feature = "harness", feature = "work"))]
     data: PathBuf,
     host: Weak<DesktopHost>,
     #[cfg(feature = "harness")]
@@ -44,7 +45,10 @@ pub(super) struct Toolkits {
 
 impl Toolkits {
     pub(super) fn new(data: PathBuf, host: &Arc<DesktopHost>) -> Self {
+        #[cfg(not(any(feature = "harness", feature = "work")))]
+        let _ = data;
         Self {
+            #[cfg(any(feature = "harness", feature = "work"))]
             data,
             host: Arc::downgrade(host),
             #[cfg(feature = "harness")]
@@ -95,19 +99,7 @@ impl Toolkits {
         any(target_os = "linux", target_os = "macos", windows)
     ))]
     fn browser(&self) -> &Arc<BrowserToolkit> {
-        self.browser.get_or_init(|| {
-            let host = self.host.clone();
-            let owner = host.clone();
-            let data = self.data.clone();
-            BrowserToolkit::new(
-                move || host.upgrade()?.activeToolkit().ok()?.target.browser(),
-                move || {
-                    owner.upgrade().is_some_and(|host| !host.isMobile())
-                        && crate::builtinTools::isEnabled(&data, "browser")
-                },
-                self.port(),
-            )
-        })
+        self.browser.get_or_init(|| BrowserToolkit::new(self.host.clone()))
     }
 
     #[cfg(feature = "localKernel")]
@@ -146,7 +138,12 @@ impl Toolkits {
 
     /// 每个内核独立记录自己签发的组合授权，同一宿主复用底层工具包。
     #[cfg(feature = "localKernel")]
-    pub(super) fn injector(&self) -> Arc<Injector> {
+    pub(super) fn injector(
+        &self,
+        browserModel: impl Fn(&str) -> Option<crate::builtinTools::BrowserModel> + Send + Sync + 'static,
+    ) -> Arc<Injector> {
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        let _ = browserModel;
         Injector::new(
             #[cfg(feature = "harness")]
             self.harness().clone(),
@@ -155,7 +152,7 @@ impl Toolkits {
             #[cfg(feature = "work")]
             self.workspace().clone(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-            self.browser().clone(),
+            (self.browser().clone(), Arc::new(browserModel)),
             self.memory().clone(),
             #[cfg(feature = "science")]
             self.science().clone(),

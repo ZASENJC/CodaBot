@@ -10,11 +10,12 @@ use std::path::Path;
 
 /// 每个工程最多记多少条，超出时丢掉最早归档的。
 const listLimit: usize = 2000;
-const prefixes: [&str; 7] = [
+const prefixes: [&str; 8] = [
     "acp:agy:",
     "acp:dsh:",
     "acp:codex:",
     "acp:grok:",
+    "acp:claude:",
     "tui:claudeCode:",
     "tui:agy:",
     "tui:codex:",

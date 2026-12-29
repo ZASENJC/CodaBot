@@ -1,16 +1,17 @@
 <template>
-  <div class="acpConversation">
+  <div ref="rootRef" class="acpConversation">
     <!-- 主内容区域：引导卡 / 消息流 -->
     <div ref="scrollRef" class="acpScroll" @scroll.passive="onScroll">
       <sessionStart
         v-if="!session?.messages.length || needsSetup"
         :kernel="store.vendor"
-        :name="vendorLabel"
+        :name="isClaude ? 'Claude Code' : vendorLabel"
+        :switchable="switchable"
         :directory="needsSetup ? undefined : directory"
         :version="status?.binaryVersion || status?.agyVersion"
         :tier="needsSetup ? undefined : activeTierName"
-        @switchLocation="switchRemote">
-        <div v-if="store.loadingStatus.value && !status" class="acpProgress" role="status">
+        @switchLocation="emit('switchLocation')">
+        <div v-if="store.loadingStatus.value && (!status || awaitingClaudeAuth)" class="acpProgress" role="status">
           <component :is="spinnerIcon" :size="16" />
           正在检测…
         </div>
@@ -57,15 +58,16 @@
           </div>
 
           <p v-if="isGrok" class="acpCardDesc">也可以在终端运行 <code>grok login</code>，完成后刷新状态。</p>
+          <p v-else-if="isClaude" class="acpCardDesc">请在终端运行 <code>claude auth login</code>，完成后刷新状态。</p>
           <p v-else-if="isGeneric && !primaryOauthMethod" class="acpCardDesc">请在终端完成 {{ vendorLabel }} 登录，再刷新状态。</p>
           <div class="acpAuthPrimaryList">
             <actionButton
-              v-if="canCreateGrokCoda"
+              v-if="canCreateBridgeSession"
               class="acpAuthMethodBtn"
               variant="secondary"
               size="medium"
               :disabled="store.loadingSession.value || store.authenticating.value"
-              @click="newGrokSession(true)">
+              @click="newSourceSession(true)">
               使用 Coda 模型
             </actionButton>
             <actionButton
@@ -127,7 +129,7 @@
           @login="onAuthenticate('chatgpt')"
           @openSettings="onOpenSettings"
           @recheck="recheckModels" />
-        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked && !isGrok" class="acpPermissions">
+        <div v-else-if="session && isReady && !noUsableModels && !permissionLocked && !isGrok && !isClaude" class="acpPermissions">
           <actionButton
             variant="ghost"
             size="small"
@@ -433,8 +435,8 @@
                         <span class="harnessPlusShortcut acpToolkitState">{{ status?.workspaceToolkit ? "开" : "关" }}</span>
                       </dropdownItem>
                       <dropdownItem v-if="!isGeneric" command="browserToolkit" :icon="IconBrowser">
-                        <span class="harnessPlusItemLabel">受控浏览器工具包</span>
-                        <span class="harnessPlusShortcut acpToolkitState">{{ (status?.browserToolkit ?? true) ? "开" : "关" }}</span>
+                        <span class="harnessPlusItemLabel">Coda 浏览器工具包</span>
+                        <span class="harnessPlusShortcut acpToolkitState">{{ browserToolkitEnabled ? "自动" : "关" }}</span>
                       </dropdownItem>
                       <dropdownItem v-if="!isGeneric" command="memoryToolkit" :icon="IconBrain">
                         <span class="harnessPlusItemLabel">工程记忆</span>
@@ -484,6 +486,8 @@
                         </button>
                       </template>
                       <kernelModelList
+                        :key="session?.sessionId"
+                        :showSource="canCreateBridgeSession"
                         :option="modelOption"
                         :router="session?.router"
                         :vendor="store.vendor"
@@ -493,14 +497,15 @@
                         @pick="pickConfigOption(modelOption.id, $event, 'model')"
                         @openSettings="onOpenSettings"
                         @login="onCodexQuickLogin" />
-                      <actionButton
-                        v-if="canCreateGrokCoda"
-                        variant="secondary"
-                        size="small"
+                      <button
+                        v-if="canCreateBridgeSession"
+                        type="button"
+                        class="grokModelSource"
                         :disabled="store.loadingSession.value"
-                        @click="newGrokSession(!isGrokCoda)">
-                        {{ isGrokCoda ? "用 Grok 原生模型新建对话" : "用 Coda 模型新建对话" }}
-                      </actionButton>
+                        @click="newSourceSession(!isBridgeSession)">
+                        <span>{{ isBridgeSession ? (isClaude ? "用 Claude 原生模型新建对话" : "用 Grok 原生模型新建对话") : "用 Coda 账号或自定义模型新建对话" }}</span>
+                        <icon-chevron-right :size="15" aria-hidden="true" />
+                      </button>
                     </popoverPanel>
                   </div>
                 </div>
@@ -684,7 +689,7 @@
                   <icon-shield-lock :size="18" aria-hidden="true" />
                 </span>
                 <popoverPanel
-                  v-else-if="!isGrok"
+                  v-else-if="!isGrok && !isClaude"
                   v-model:visible="modePopOpen"
                   trigger="click"
                   placement="top-end"
@@ -905,6 +910,7 @@ import {
   IconBrowser,
   IconCheck,
   IconChevronDown,
+  IconChevronRight,
   IconGitFork,
   IconHistory,
   IconListCheck,
@@ -930,7 +936,7 @@ import {
   IconTerminal2,
   IconX,
 } from "@tabler/icons-vue";
-import { useHost, type HarnessQuoteItem } from "../host";
+import { useHost, type HarnessFileDropEvent, type HarnessQuoteItem } from "../host";
 import type { AcpSessionStore } from "./acpSession";
 import { samePath } from "../remote/sync/syncFormat";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
@@ -968,25 +974,28 @@ import { extractThinkingSnippet, formatTokens, toolTargetInfo, type RowMessage }
 const props = defineProps<{
   directory: string;
   store: AcpSessionStore;
+  switchable: boolean;
   slashActions: readonly SlashActionItem[];
 }>();
 
 const emit = defineEmits<{
   /** 这个内核现在用不了，回到内核选择页。 */
   chooseKernel: [];
-  switchToRemoteAgy: [];
-  switchToRemoteCodex: [];
+  switchLocation: [];
   sessionCreated: [sessionId: string];
   /** 去设置的对应分类：`account`（登录 Coda 账号）或 `providers`（添加自定义供应商）。 */
   openSettings: [panel: "account" | "providers" | "kernels"];
 }>();
 
 const {
+  remote,
+  useWorkspaceFiles,
   toast,
   confirmDialog,
   components: { spinnerIcon, actionButton, dropdownMenu, dropdownItem, modalDialog, textInput, popoverPanel, thinkingSlider, modelIcon, kernelModelList, glowField, imageEditor },
 } = useHost();
 
+const rootRef = ref<HTMLElement>();
 const scrollRef = ref<HTMLElement>();
 const messageListRef = ref<HTMLElement>();
 const composerRef = ref<HTMLElement>();
@@ -1046,28 +1055,28 @@ async function saveEditedDraftImage(payload: { blob: Blob; mimeType: string }) {
 }
 
 const status = computed(() => props.store.status.value);
+const browserToolkitEnabled = computed(() => status.value?.browserToolkit ?? true);
 const session = computed(() => props.store.activeSession.value);
 const stepAsks = useStepAsks();
 // 供应商的界面名与可执行文件名：同一个会话视图按 `store.vendor` 显示对应文案。
 const isGeneric = computed(() => props.store.vendor.startsWith("ext-"));
 const isAgy = computed(() => props.store.vendor === "agy");
+const isClaude = computed(() => props.store.vendor === "claude");
 const isGrok = computed(() => props.store.vendor === "grok");
 const isDsh = computed(() => props.store.vendor === "dsh");
-function switchRemote() {
-  if (isCodex.value) emit("switchToRemoteCodex");
-  else emit("switchToRemoteAgy");
-}
 const isCodex = computed(() => props.store.vendor === "codex");
-const isGrokCoda = computed(() => isGrok.value && Boolean(session.value?.router));
-const canCreateGrokCoda = computed(() => isGrok.value && status.value?.capabilities?.grokCodaModels);
-const isGroupedModels = computed(() => isCodex.value || isDsh.value || isGrokCoda.value);
+const isBridgeSession = computed(() => (isGrok.value || isClaude.value) && Boolean(session.value?.router));
+const canCreateBridgeSession = computed(() => (isGrok.value || isClaude.value) && status.value?.capabilities?.grokCodaModels);
+const isGroupedModels = computed(() => isCodex.value || isDsh.value || isBridgeSession.value);
 const isPresetPermissions = computed(() => !isAgy.value);
 const vendorLabel = computed(() => props.store.label);
 const binaryName = computed(() => props.store.vendor);
 // 供应商能力（缺省当 agy 全有）：没有的部件（计划、提问表单、分叉、登录与退出登录等）不显示。
 const features = computed(() => props.store.features.value);
 const can = (name: KernelActionName) => features.value.actions.includes(name);
-const needsLogin = computed(() => !isGrokCoda.value && features.value.auth && status.value?.authState === "authRequired");
+const awaitingClaudeAuth = computed(() => isClaude.value && !session.value && status.value?.authState === "unknown");
+const needsLogin = computed(() => !isBridgeSession.value && features.value.auth
+  && (status.value?.authState === "authRequired" || awaitingClaudeAuth.value));
 // 会话里已有内容时失败原因只在输入框上方提示，不把可读的对话换成整页卡片；再发消息会重新启动内核。
 const startBlocked = computed(() => Boolean(props.store.startError.value && !session.value?.messages.length));
 const needsSetup = computed(() => {
@@ -1080,9 +1089,9 @@ const setupTitle = computed(() => status.value && !status.value.available
   : `无法连接 ${vendorLabel.value}`);
 const setupReason = computed(() => (status.value && !status.value.available ? status.value.error : props.store.startError.value) ?? "");
 
-async function newGrokSession(codaModels: boolean) {
+async function newSourceSession(codaModels: boolean) {
   modelPopOpen.value = false;
-  if (!props.directory || props.store.loadingSession.value || !canCreateGrokCoda.value) return;
+  if (!props.directory || props.store.loadingSession.value || !canCreateBridgeSession.value) return;
   if (!codaModels && status.value?.authState === "authRequired") {
     props.store.clearActiveDraft();
     return;
@@ -1092,7 +1101,9 @@ async function newGrokSession(codaModels: boolean) {
     && props.store.isDraft(item.sessionId) && !item.messages.length && !item.running,
   );
   if (draft) props.store.selectSession(draft.sessionId);
-  else await props.store.createSession(props.directory, codaModels);
+  const target = draft ?? await props.store.createSession(props.directory, codaModels);
+  await nextTick();
+  if (target && session.value?.sessionId === target.sessionId && modelOption.value) modelPopOpen.value = true;
 }
 
 async function retryLogin() {
@@ -1259,7 +1270,7 @@ const noUsableModels = computed(() =>
 );
 const modelNamer = computed(() => modelOption.value && createChoiceNamer(modelOption.value));
 const currentModelText = computed(() => {
-  if (isGrokCoda.value && !modelOption.value?.currentValue) return "重新选择模型";
+  if (isBridgeSession.value && !modelOption.value?.currentValue) return "重新选择模型";
   return currentModelIssue.value?.gone ? offlineModelHint : modelNamer.value?.(modelOption.value!.currentValue).text ?? "";
 });
 /** 子代理用的模型只有编号，不带来源：先对回模型列表，找不到按编号写。 */
@@ -1710,7 +1721,7 @@ const sendBlock = computed(() => {
   if (session.value?.codexWriterBusy) return "只读历史，重新连接后可发送消息";
   if (!isGroupedModels.value || !isReady.value || !session.value || props.store.loadingSession.value) return "";
   if (noUsableModels.value) return session.value.router?.state === "pending" ? "正在连接 Coda 模型路由…" : "还没有可用的模型";
-  if (isGrokCoda.value && !modelOption.value?.currentValue) return "原模型已不可用，请重新选择 Coda 模型";
+  if (isBridgeSession.value && !modelOption.value?.currentValue) return "原模型已不可用，请重新选择 Coda 模型";
   if (currentModelIssue.value) return currentModelIssue.value.reason;
   return "";
 });
@@ -1765,7 +1776,7 @@ const draftTarget = computed<AcpDraftTarget>(() => {
     vendor: props.store.vendor,
     directory: current?.directory || props.directory,
     sessionId,
-    grokCoda: isGrokCoda.value,
+    grokCoda: isBridgeSession.value,
     fresh: !sessionId || (props.store.isDraft(sessionId) && !current?.messages.length),
   };
 });
@@ -1792,8 +1803,14 @@ function restoreInputDraft(target: AcpDraftTarget) {
 
 watch(draftTarget, (next, previous) => {
   if (sameDraftSession(next, previous)) return;
+  // 登录页尚无会话。首次选用模型桥时只移交接续记录，文字和附件留在各自来源。
+  const continuation = !previous.sessionId && next.fresh && next.grokCoda
+    && next.vendor === previous.vendor && samePath(next.directory, previous.directory)
+    ? continueFrom.value : undefined;
+  if (continuation) continueFrom.value = undefined;
   keepInputDraft(previous);
   restoreInputDraft(next);
+  if (continuation) continueFrom.value = continuation;
 });
 
 onMounted(() => restoreInputDraft(draftTarget.value));
@@ -2039,7 +2056,7 @@ function toggleSessionToolkit() {
 // 受控浏览器工具包注入（`coda-browser`）：只影响之后新建或载入的会话；调用后自动触发会话污点护栏，
 // 会话内嵌小窗展示实时画面、点击可在右侧边栏打开「浏览器」栏。
 function toggleBrowserToolkit() {
-  return props.store.saveSettings({ browserToolkit: !(status.value?.browserToolkit ?? true) });
+  return props.store.saveSettings({ browserToolkit: !browserToolkitEnabled.value });
 }
 
 // Coda for Work 协作空间工具包注入（workWorkspaceToolkitDesign §6）：同样只影响之后新建或载入的会话；
@@ -2089,6 +2106,95 @@ function onDropFiles(event: DragEvent) {
   expandComposer(true);
 }
 
+const imageMimeByExt: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  avif: "image/avif",
+  apng: "image/apng",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+};
+
+function isShellDropTarget(event: HarnessFileDropEvent): boolean {
+  if (!isReady.value || !status.value?.promptCapabilities?.image || !rootRef.value) return false;
+  const ratio = window.devicePixelRatio || 1;
+  const element = document.elementFromPoint(event.x / ratio, event.y / ratio);
+  return Boolean(element && rootRef.value.contains(element));
+}
+
+async function attachDroppedPaths(paths: string[]) {
+  if (!status.value?.promptCapabilities?.image) return;
+  const target = draftTarget.value;
+  const workspaceDir = target.directory;
+  if (!workspaceDir) return;
+  const files = useWorkspaceFiles(workspaceDir);
+  if (!files.importLocal) return;
+  let added = 0;
+  for (const rawPath of paths) {
+    if (unmounted || !sameDraftSession(draftTarget.value, target)) return;
+    const name = rawPath.split(/[\\/]/).filter(Boolean).pop() ?? rawPath;
+    const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+    const imgMime = imageMimeByExt[ext];
+    if (!imgMime) continue;
+    const tempDir = `codaDropTmp-${crypto.randomUUID()}`;
+    let created = false;
+    try {
+      await files.mkdir(tempDir);
+      created = true;
+      const copied = await files.importLocal(rawPath, `${tempDir}/${crypto.randomUUID()}.${ext}`);
+      if (!copied.size || copied.size > 12 * 1024 * 1024) {
+        toast.error(copied.size > 12 * 1024 * 1024 ? "图片超过 12 MiB 上限" : `无法读取图片：${name}`);
+        continue;
+      }
+      const buf = await files.read(copied.path);
+      if (unmounted || !sameDraftSession(draftTarget.value, target)) return;
+      readImageFile(new File([buf], name, { type: imgMime }));
+      added += 1;
+    } catch {
+      if (!unmounted) toast.error(`无法读取图片：${name}`);
+    } finally {
+      if (created) await files.remove(tempDir, true).catch(() => {});
+    }
+  }
+  if (added > 0) expandComposer(true);
+}
+
+let shellDropPaths: string[] = [];
+
+function handleShellFileDrop(event: HarnessFileDropEvent) {
+  if (event.phase === "enter") shellDropPaths = event.paths;
+  if (event.phase === "leave") {
+    shellDropPaths = [];
+    resetDrag();
+    return;
+  }
+  if (event.phase === "drop") {
+    const hit = isShellDropTarget(event);
+    const paths = event.paths.length ? event.paths : shellDropPaths;
+    shellDropPaths = [];
+    resetDrag();
+    if (hit && paths.length) void attachDroppedPaths(paths);
+    return;
+  }
+  draggingAttachments.value = isShellDropTarget(event);
+}
+
+let stopFileDrop: (() => void) | undefined;
+const navUa = typeof navigator !== "undefined" ? `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}` : "";
+const isLinux = !/mac|win|android|iphone|ipad|ipod/i.test(navUa) && /linux|x11/i.test(navUa);
+const searchParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : undefined;
+const isLinuxWindow = isLinux && searchParams?.get("desktop") === "1" && searchParams.get("remote") !== "1";
+
+onMounted(() => {
+  if (isLinuxWindow) {
+    stopFileDrop = remote?.onFileDrop?.(handleShellFileDrop);
+  }
+});
+
 function onSendClusterClick() {
   if (busy.value && session.value && !hasSendableDraft.value) {
     void props.store.cancelTurn(session.value.sessionId);
@@ -2105,6 +2211,8 @@ let unmounted = false;
 
 onBeforeUnmount(() => {
   unmounted = true;
+  stopFileDrop?.();
+  stopFileDrop = undefined;
   keepInputDraft(draftTarget.value);
 });
 
@@ -2261,8 +2369,10 @@ function readImageFile(file: File) {
     toast.error("图片超过 12 MiB 上限");
     return;
   }
+  const target = draftTarget.value;
   const reader = new FileReader();
   reader.onload = () => {
+    if (unmounted || !sameDraftSession(draftTarget.value, target)) return;
     const dataUrl = typeof reader.result === "string" ? reader.result : "";
     const comma = dataUrl.indexOf(",");
     if (comma < 0) return;
@@ -2472,7 +2582,7 @@ async function submitDraft(typed: boolean): Promise<boolean> {
     vendor: props.store.vendor,
     directory: session.value?.directory || props.directory,
     sessionId: targetSessionId,
-    grokCoda: isGrok.value && Boolean(props.store.openSessions[targetSessionId]?.router),
+    grokCoda: (isGrok.value || isClaude.value) && Boolean(props.store.openSessions[targetSessionId]?.router),
     fresh: props.store.isDraft(targetSessionId) && !session.value?.messages.length,
   };
 
@@ -2541,6 +2651,26 @@ defineExpose({ focusInput, fillPrompt, send, addQuote, scrollToBottom: pinToBott
 <style lang="scss" scoped>
 @use "../rows/rowStyle" as *;
 @use "../rows/composerStyle" as composer;
+
+.grokModelSource {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: var(--uiSpace4);
+  padding: var(--uiSpace8);
+  border: 0;
+  border-radius: var(--uiRadiusMd);
+  background: transparent;
+  color: var(--uiBrandText);
+  font: inherit;
+  font-size: var(--uiFontBodySm);
+  cursor: pointer;
+
+  &:hover { background: var(--uiFillSubtle); }
+  &:focus-visible { background: var(--uiFocusPlate); }
+  &:disabled { color: var(--uiTextDisabled); cursor: default; }
+}
 
 .acpConversation {
   display: flex;

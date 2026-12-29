@@ -47,6 +47,13 @@ pub fn buildWorkspaceArgs(settings: &AcpSettings, processPerSession: bool) -> Ve
 }
 
 /// 补齐桌面 GUI 启动时可能缺失的常见用户二进制目录，不覆写用户现有顺序。
+/// Linux 委托 `coda_core::linuxEnv::augmentedPath(None)` 覆盖用户工具目录；非 Linux 保持原行为。
+#[cfg(target_os = "linux")]
+pub fn augmentedPathEnv() -> OsString {
+    coda_core::linuxEnv::augmentedPath(None)
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn augmentedPathEnv() -> OsString {
     let existing = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs: Vec<PathBuf> = std::env::split_paths(&existing).collect();
@@ -58,21 +65,13 @@ pub fn augmentedPathEnv() -> OsString {
     std::env::join_paths(dirs).unwrap_or(existing)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn extraSearchDirs() -> Vec<PathBuf> {
     let mut list = Vec::new();
     #[cfg(target_os = "macos")]
     {
         list.push(PathBuf::from("/opt/homebrew/bin"));
         list.push(PathBuf::from("/usr/local/bin"));
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            list.push(home.join(".local/bin"));
-            list.push(home.join(".antigravity/bin"));
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        list.push(PathBuf::from("/usr/local/bin"));
-        list.push(PathBuf::from("/usr/bin"));
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
             list.push(home.join(".local/bin"));
             list.push(home.join(".antigravity/bin"));
@@ -247,9 +246,8 @@ const toolBytesLimit: u32 = 45 * 1024;
 pub struct AgyVendor;
 
 /// 注入 `coda-browser` 时经 ACP `_meta.antigravity.systemPrompt.append` 附加的静态策略（零动态字段，不破坏前缀缓存）：
-/// 引导主会话把网页浏览/多步交互委派给 `Model: "flash"` 子代理（`gemini-4-hydrogen`）执行，避免重型主模型直接吞入大段 DOM 快照与截图；
-/// 子代理自身直接调用 `coda-browser` 而不递归。
-const agyBrowserDelegationAppend: &str = "When web browsing or interactive page inspection via the `coda-browser` MCP server (`browser` tool) is needed: if you are the main agent, delegate the browsing task using `invoke_subagent` with `TypeName: \"self\"`, `Role: \"Browser Operator\"`, and `Model: \"flash\"` (which runs on the fast `gemini-4-hydrogen` model), passing the target URL, goal, and any existing `browserSessionId`, and instructing the subagent to call `coda-browser` directly and return concise findings plus the `browserSessionId` (leave the browser open unless closing is requested). If you are already running as a delegated Browser Operator subagent, call the `coda-browser` `browser` tool directly and do NOT invoke another subagent. For a single quick `close` action, you may call `coda-browser` directly.";
+/// 原生通道只在能沿用当前模型时委派。指定执行模型时遵循浏览器工具的 task 指引。
+pub(super) const agyBrowserDelegationAppend: &str = r#"Follow coda-browser's task instructions if a controller is configured. Otherwise use the current session model: for multi-step browsing delegate once via invoke_subagent only if it can inherit this model. Pass just the goal, URL and browserSessionId. Operators use primitives only, never delegate, and return findings and session ID. For single steps or unavailable delegation use primitives directly. Leave the browser open unless asked to close it."#;
 
 impl AcpVendor for AgyVendor {
     fn id(&self) -> AcpVendorId {

@@ -52,6 +52,7 @@ pub(super) enum Kind {
     Dsh,
     Codex,
     Grok,
+    Claude,
 }
 
 impl Kind {
@@ -59,6 +60,7 @@ impl Kind {
         match self {
             Self::Dsh => "/dsh/v1/",
             Self::Codex => "/codex/v1/",
+            Self::Claude => "/claude/v1/",
             Self::Grok => "/grok/v1/",
         }
     }
@@ -69,6 +71,7 @@ impl Kind {
 pub(super) struct Grant {
     pub kind: Kind,
     pub owner: String,
+    pub model: Option<String>,
     permits: Arc<Semaphore>,
     queue: Arc<Semaphore>,
     pub cancel: CancellationToken,
@@ -76,7 +79,7 @@ pub(super) struct Grant {
 
 impl Grant {
     pub fn new(kind: Kind, owner: String) -> Self {
-        Self { kind, owner, permits: Arc::new(Semaphore::new(maxGenerating)), queue: Arc::new(Semaphore::new(maxQueued)), cancel: CancellationToken::new() }
+        Self { kind, owner, model: None, permits: Arc::new(Semaphore::new(maxGenerating)), queue: Arc::new(Semaphore::new(maxQueued)), cancel: CancellationToken::new() }
     }
 
     /// 取一个生成名额：占满时排队，排不上才回 429。
@@ -159,6 +162,14 @@ impl Server {
     /// 吊销属主名下的全部令牌（取消授权上的在途请求由调用方触发 `grant.cancel`）。
     pub fn revoke(&self, owner: &str) {
         self.tokens.lock().retain(|(_, grant)| grant.owner != owner);
+    }
+
+    pub fn revokeChild(&self, token: &str) {
+        self.tokens.lock().retain(|(key, grant)| {
+            if !sameToken(key, token) { return true; }
+            grant.cancel.cancel();
+            false
+        });
     }
 
     /// 校验 `Authorization: Bearer`：逐个常量时间比较、不提前退出；令牌只认自己入口的路径前缀。

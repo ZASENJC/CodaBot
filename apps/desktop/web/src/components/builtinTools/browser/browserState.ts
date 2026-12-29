@@ -19,37 +19,6 @@ export const browserLatestFrames = shallowReactive<Record<string, string>>({});
 export const browserSidebarVisible = ref(false);
 export const browserSidebarSessionId = ref<string>();
 export const browserSidebarRequest = ref<BrowserSidebarRequest>();
-const inlineVisibleBrowserViewers = shallowRef<ReadonlyMap<string, string>>(new Map());
-
-export const allBrowserSessionsVisibleInline = computed(() => {
-  const sessions = browserSessions.value;
-  if (!sessions.length) return false;
-  const visible = inlineVisibleBrowserViewers.value;
-  if (!visible.size) return false;
-  let hasWildcard = false;
-  const visibleIds = new Set<string>();
-  for (const id of visible.values()) {
-    if (id === "*") hasWildcard = true;
-    else visibleIds.add(id);
-  }
-  if (hasWildcard && sessions.length === 1) return true;
-  return sessions.every(item => visibleIds.has(item.browserSessionId));
-});
-
-export function setInlineBrowserVisible(viewerId: string, sessionId?: string) {
-  const normalized = sessionId?.trim() || "*";
-  if (inlineVisibleBrowserViewers.value.get(viewerId) === normalized) return;
-  const next = new Map(inlineVisibleBrowserViewers.value);
-  next.set(viewerId, normalized);
-  inlineVisibleBrowserViewers.value = next;
-}
-
-export function clearInlineBrowserVisible(viewerId: string) {
-  if (!inlineVisibleBrowserViewers.value.has(viewerId)) return;
-  const next = new Map(inlineVisibleBrowserViewers.value);
-  next.delete(viewerId);
-  inlineVisibleBrowserViewers.value = next;
-}
 
 let sidebarRequestSeq = 0;
 
@@ -86,6 +55,7 @@ export function resolveBrowserSourceLabel(
     }
     return "Coda";
   }
+  if (item.sourceKind === "manual") return "手动浏览";
   if (item.sourceKind === "temporary") return "临时会话";
   return item.workspaceName?.trim() || "工作区";
 }
@@ -95,7 +65,6 @@ function nextPollDelay(): number {
     browserSessions.value.length > 0
     || browserModalOpen.value
     || browserSidebarVisible.value
-    || inlineVisibleBrowserViewers.value.size > 0
     || bots.value.some(isBotRunning)
   ) {
     return activePollIntervalMs;
@@ -255,6 +224,21 @@ export function closeBrowserModal() {
   scheduleNextPoll();
 }
 
+export async function openManualBrowser(directory: string): Promise<string> {
+  const response = await fetch("/api/browser/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-coda-workspace": "1" },
+    body: JSON.stringify({ directory }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.code !== 200 || body?.data?.manual !== true
+      || body.data.status !== "running" || typeof body.data.browserSessionId !== "string") {
+    throw new Error(body?.message || "打开浏览器失败");
+  }
+  notifyBrowserActivity();
+  return body.data.browserSessionId;
+}
+
 export async function closeRemoteBrowserSession(sessionId: string): Promise<void> {
   const response = await fetch("/api/browser/close", {
     method: "POST",
@@ -315,6 +299,9 @@ export function startBrowserPolling() {
 
 export function stopBrowserPolling() {
   pollingActive = false;
+  browserModalOpen.value = false;
+  browserSessions.value = [];
+  activeBrowserSessionId.value = undefined;
   clearTimeout(pollTimer);
   pollTimer = undefined;
   fetchController?.abort();

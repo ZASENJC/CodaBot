@@ -1,5 +1,4 @@
 import { isWeb } from "@/lib/host";
-import { isMobile } from "@/lib/platform";
 
 // 当前版本桌面端原生内嵌预览器支持的文档后缀（D1 PDF + D2 Word + D3 Excel/CSV + D5 PPT）。
 const nativePreviewExtensions = new Set([
@@ -37,7 +36,7 @@ export function documentExtensionOf(pathOrName: string): string {
 }
 
 export function canPreviewDocumentInDrawer(pathOrName: string): boolean {
-  if (isWeb || isMobile) return false;
+  if (isWeb) return false;
   const ext = documentExtensionOf(pathOrName);
   return Boolean(ext && nativePreviewExtensions.has(ext));
 }

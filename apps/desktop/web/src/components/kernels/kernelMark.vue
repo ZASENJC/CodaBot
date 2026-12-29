@@ -17,7 +17,7 @@ import { darkTheme } from "@/stores/settings";
 withDefaults(defineProps<{ kernel: HarnessKernelFamily; size?: number }>(), { size: 16 });
 
 const logos: Partial<Record<HarnessKernelFamily, string>> = {
-  agy: antigravityLogo, claudeCode: claudeCodeLogo, codex: codexLogo, dsh: deepseekLogo,
+  agy: antigravityLogo, claude: claudeCodeLogo, claudeCode: claudeCodeLogo, codex: codexLogo, dsh: deepseekLogo,
 };
 </script>
 

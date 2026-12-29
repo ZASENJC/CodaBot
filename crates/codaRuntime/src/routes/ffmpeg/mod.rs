@@ -1,5 +1,4 @@
 //! N4-E2：FFmpeg 状态、下载、进度、取消、事件流与工作区流式执行的 6 条原生路由。
-//! 旧 Bun 处理器（`routes/ffmpeg/*.ts`）为 Android 保留。
 pub(crate) mod catalog;
 pub(crate) mod download;
 mod execute;

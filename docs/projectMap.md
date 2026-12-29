@@ -18,14 +18,13 @@
 
 ## 全景
 
-图中按请求或调用方向连线，双向线代表已建立的连接。桌面和 Android 复用页面与部分 Rust 能力，线上 Web、接力和远控有各自的执行路径。
+图中按请求或调用方向连线，双向线代表已建立的连接。桌面和 iOS 共用 Rust 业务，分别使用 Vue 和 UIKit，线上 Web、接力和远控有各自的执行路径。
 
 ```mermaid
 flowchart TB
   subgraph client["用户设备"]
     ui["Vue 页面与产品包"]
     desktop["桌面 Tauri 与回环网关"]
-    phone["Android 移动网关"]
     ios["iOS / iPadOS UIKit 与 Rust 宿主"]
     routes["ControlRoutes 与 NativeDispatch"]
     turn["回合与驱动"]
@@ -44,12 +43,10 @@ flowchart TB
     sync["协作空间 / News"]
   end
   ui -->|桌面| desktop
-  ui -->|Android 本机| phone
   ui -->|线上 Web| lite
   ui -->|跨端接力| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
-  phone -->|本机允许的端点| routes
   ios -->|本机 Bot| localBot
   localBot -->|在线请求| model
   ios -->|设备接力| relay
@@ -78,7 +75,6 @@ flowchart TB
 | --- | --- | --- |
 | 桌面本机 | WebView 经回环网关访问进程内路由，开发时页面可由 Vite 提供 | [网关](../crates/codaCore/src/gateway.rs)、[宿主装配](../apps/desktop/shell/src/native.rs) |
 | 桌面连接另一台电脑 | 本机网关按执行设备转发，远端持有工程与会话 | [连接路由](../crates/codaRuntime/src/routes/connection)、[跨设备交接](./crossDeviceHandoff.md) |
-| Android 本机 | 手机网关托管页面和手机专用接口，部分请求进入共享路由 | [移动网关](../crates/codaRuntime/src/mobile/gateway.rs)、[平台桥](../crates/codaMobile/readme.md) |
 | iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
 | iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
 | Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |

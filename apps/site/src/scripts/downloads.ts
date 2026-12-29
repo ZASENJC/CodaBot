@@ -2,19 +2,18 @@
 // 接口失败时按钮仍指向 /download/<平台>，由 Worker 当场重定向到最新安装包；只有接口明确说某平台没有安装包时才藏起按钮。
 import { currentLocale } from "./locale";
 
-type PlatformId = "macArm64" | "windowsX64" | "linuxX64" | "androidArm64";
+type PlatformId = "macArm64" | "windowsX64" | "linuxX64";
 type LinuxPackageFormat = "deb" | "rpm" | "flatpak";
 type Installer = { version: string; size: number; uploaded: string; url: string; formats?: Partial<Record<LinuxPackageFormat, Installer>> };
 type Latest = { platforms: Partial<Record<PlatformId, Installer>> };
 
-const platformNames: Record<PlatformId, string> = { macArm64: "Mac", windowsX64: "Windows", linuxX64: "Linux", androidArm64: "Android" };
+const platformNames: Record<PlatformId, string> = { macArm64: "Mac", windowsX64: "Windows", linuxX64: "Linux" };
 const megabyte = 1024 * 1024;
 
 // ACT: 只按 User-Agent 粗分平台，不区分 Intel Mac（Safari 的 UA 里两者一样）；猜错只影响排序与主按钮，各平台按钮都在。
 function detectPlatform(): PlatformId | undefined {
   const agent = navigator.userAgent;
-  if (/Android/i.test(agent)) return "androidArm64";
-  if (/iPhone|iPad|iPod/i.test(agent)) return undefined;
+  if (/Android|iPhone|iPad|iPod/i.test(agent) || (/Macintosh/i.test(agent) && navigator.maxTouchPoints > 1)) return undefined;
   if (/Mac OS X|Macintosh/i.test(agent)) return "macArm64";
   if (/Windows/i.test(agent)) return "windowsX64";
   if (/Linux|X11/i.test(agent)) return "linuxX64";
@@ -49,11 +48,11 @@ function fillHero(current: PlatformId | undefined, latest: Latest | undefined): 
   link.href = `/download/${current}`;
   if (currentLocale === "en") {
     label.textContent = `Download for ${platformNames[current]}`;
-    if (installer) meta.textContent = `Latest beta ${installer.version}, updated ${formatDate(installer.uploaded)}. Also on other platforms.`;
+    if (installer) meta.textContent = `${current === "macArm64" ? "Apple silicon · " : ""}Beta ${describe(installer)}`;
     return;
   }
   label.textContent = `下载 ${platformNames[current]} 版`;
-  if (installer) meta.textContent = `最新内测版 ${installer.version}，${formatDate(installer.uploaded)}更新。也支持其他平台。`;
+  if (installer) meta.textContent = `${current === "macArm64" ? "Apple 芯片 · " : ""}内测版 ${describe(installer)}`;
 }
 
 function fillRows(latest: Latest): void {

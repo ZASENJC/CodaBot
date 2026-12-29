@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     approval::{ApprovalHost, ApprovalOptions, Asker, ToolCall, TurnApproval, redactSecrets},
-    builtinTools::{BrowserTurnCall, callBrowser, hostFailureToResult},
+    builtinTools::{BrowserTurnCall, callKernelBrowser, hostFailureToResult},
     driver::toolResult,
     kernelToolkit::science::ScienceToolkit,
     kernelTurn::Turn,
@@ -541,6 +541,7 @@ impl SingleChat {
     async fn toolbox(
         &self,
         host: &ChatHost,
+        detail: &coda_local_kernel::acp::api::AcpSessionDetail,
         memory: Option<ScienceWorkspaceMemory>,
         records: mpsc::UnboundedSender<Record>,
     ) -> Option<Arc<Toolbox>> {
@@ -589,6 +590,19 @@ impl SingleChat {
             local: host.local,
             memory,
             browser: host.browser.clone(),
+            browserActions: tokio::sync::Mutex::new(()),
+            desktop: host.desktop.clone(),
+            browserModel: detail.configOptions.iter().find(|option| option.isModel())
+                .and_then(|option| option.current())
+                .and_then(|choice| {
+                    use coda_local_kernel::codex::mapper::{codaModelId, registeredCodaModelId};
+                    match self.vendor {
+                        AcpVendorId::Codex => codaModelId(&choice.value),
+                        AcpVendorId::Dsh => registeredCodaModelId(&choice.value, detail.router.as_ref()?),
+                        _ => None,
+                    }
+                })
+                .map(crate::builtinTools::BrowserModel::selected),
             asker: Some(asker),
             approval,
             records,
@@ -634,7 +648,7 @@ impl SingleChat {
             || instructions(&memory),
         );
         let (records, mut queue) = mpsc::unbounded_channel();
-        let toolbox = self.toolbox(host, memory.ok().flatten(), records).await;
+        let toolbox = self.toolbox(host, &opened.detail, memory.ok().flatten(), records).await;
         let active = toolbox
             .clone()
             .map(|tools| host.toolkit.begin(kernel::ownerKey(&session.dir, &session.sessionId), tools));

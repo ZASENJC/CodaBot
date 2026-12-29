@@ -144,6 +144,10 @@ const menuItemHeight = 42;
 // 输出里的链接（网址与文件路径）：悬停提示与点开后的查看框。
 const viewing = ref<PathTarget | null>(null);
 const linkTip = ref<{ x: number; y: number; text: string } | null>(null);
+const navUa = `${navigator.platform} ${navigator.userAgent}`;
+const isLinux = !isMac && !/mac|win|android|iphone|ipad|ipod/i.test(navUa) && /linux|x11/i.test(navUa);
+const searchParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : undefined;
+const isLinuxWindow = isLinux && searchParams?.get("desktop") === "1" && searchParams.get("remote") !== "1";
 const openKey = isMac ? "⌘" : "Ctrl";
 const tipWidth = 220;
 // 停留一会儿才出提示，鼠标扫过整屏输出时不闪。
@@ -167,6 +171,8 @@ let wantedSize: { cols: number; rows: number } | undefined;
 let resizing = false;
 let resizeAgain = false;
 let pasting = false;
+let pasteQueue: Promise<boolean> | undefined;
+let inputGeneration = 0;
 // 快照写入前需先取历史：期间到达的事件排队，写完后按序处理。
 let applying = false;
 const queuedEvents: TerminalFeedEvent[] = [];
@@ -201,10 +207,14 @@ function openMenu(event: MouseEvent, text: string) {
   };
 }
 
-// 点菜单时 WebView 不会给粘贴事件，文字经宿主剪贴板读取；宿主读不到图片，图片仍用粘贴键。
+// 点菜单时 WebView 不会给粘贴事件，文字经宿主剪贴板读取；Linux 桌面宿主另支持原生图片剪贴板，没有文字时一并读取图片粘贴。
 async function pasteFromMenu() {
   closeSelectionMenu();
   closeFind();
+  if (isLinuxWindow) {
+    if (!inputBlocked()) await queueClipboardPaste(true);
+    return;
+  }
   const key = isMac ? "⌘V" : "Ctrl+V";
   let text: string;
   try {
@@ -223,13 +233,17 @@ async function pasteFromMenu() {
 function pasteText(text: string) {
   const clean = cleanPaste(text);
   // 没有可粘贴的内容时不向远端发出一对空的粘贴标记。
-  if (!clean) {
+  if (!clean || !term) {
     toast.info("剪贴板里没有可粘贴的文字或图片");
-    return;
+    return false;
   }
   pasting = true;
-  term?.paste(clean);
-  pasting = false;
+  try {
+    term.paste(clean);
+    return true;
+  } finally {
+    pasting = false;
+  }
 }
 
 function sendCtrlV() {
@@ -289,7 +303,18 @@ function reclaimClick() {
 function routeInput(data: string, encoding: "utf8" | "binary") {
   if (inputBlocked()) return;
   const wheeled = !pasting && Date.now() - lastWheelAt < wheelWindowMs && wheelKeys.has(data);
-  gate.feed(wheeled ? "mouse" : classifyOrigin(data, pasting), encoding, data);
+  const origin = wheeled ? "mouse" : classifyOrigin(data, pasting);
+  if (!pasting && pasteQueue) {
+    const generation = inputGeneration;
+    void pasteQueue.then(pasted => {
+      if (generation !== inputGeneration || disposed || inputBlocked()) return;
+      // 失败后保留后续输入与中断键，但不替用户提交缺少粘贴内容的命令。
+      if (!pasted && (data === "\r" || data === "\n")) return;
+      gate.feed(origin, encoding, data);
+    });
+    return;
+  }
+  gate.feed(origin, encoding, data);
 }
 
 // Ctrl / ⌘ + `=` / `-` / `0` 调整字号（全局，所有终端一起变），按键不送到远端。
@@ -315,6 +340,24 @@ function handleCopyKey(event: KeyboardEvent) {
   return true;
 }
 
+// 粘贴键：Linux 终端标准粘贴 Ctrl+Shift+V 与 Shift+Insert（macOS 的 ⌘V 与 Windows WebView2 继续走原生 paste 事件，保留原图/文本零弹窗体验）。
+// 优先调用宿主原生剪贴板接口，避开 WebKitGTK 拒绝对 navigator.clipboard.readText() 的授权。
+function pasteKey(event: KeyboardEvent) {
+  if (!isLinuxWindow) return false;
+  const key = event.key.toLowerCase();
+  if (event.altKey || event.metaKey || !event.shiftKey) return false;
+  if (key === "v") return event.ctrlKey;
+  return key === "insert" && !event.ctrlKey;
+}
+
+function handlePasteKey(event: KeyboardEvent) {
+  if (!pasteKey(event)) return false;
+  if (event.type !== "keydown") return true;
+  event.preventDefault();
+  if (!event.repeat && !inputBlocked()) void queueClipboardPaste();
+  return true;
+}
+
 // 宿主的原生剪贴板优先：远端写入到达时已不在按键、点击的当下，WebView 自己的剪贴板接口可能拒绝。
 async function copyText(text: string) {
   try {
@@ -322,6 +365,81 @@ async function copyText(text: string) {
   } catch {
     toast.error("复制失败");
   }
+}
+
+async function readBrowserClipboardImages(): Promise<File[]> {
+  if (!navigator.clipboard?.read) return [];
+  try {
+    const files: File[] = [];
+    for (const item of await navigator.clipboard.read()) {
+      for (const type of item.types.filter(t => t.startsWith("image/"))) {
+        const extension = type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+        files.push(new File([await item.getType(type)], `pasted-image-${files.length + 1}.${extension}`, { type }));
+      }
+    }
+    return files;
+  } catch {
+    return [];
+  }
+}
+
+async function readClipboardImages(): Promise<File[]> {
+  let images: File[] = [];
+  if (remote.readClipboardFiles) {
+    try {
+      images = (await remote.readClipboardFiles()).filter(file => file.type.startsWith("image/"));
+    } catch {
+      // 剪贴板里是普通路径文本或无文件读取权限时回退到浏览器接口
+    }
+  }
+  if (!images.length) images = await readBrowserClipboardImages();
+  return images;
+}
+
+// 与原生 paste 事件对齐：表格等同时带文字与截图时有文字优先粘贴文字，文字为空时再读取图片剪贴板上传。
+function queueClipboardPaste(fromMenu = false) {
+  const generation = inputGeneration;
+  const current = () => !disposed && !inputBlocked() && generation === inputGeneration;
+  const previous = pasteQueue ?? Promise.resolve(true);
+  const task = previous.then(async () => {
+    if (!current()) return false;
+    return pasteClipboard(fromMenu, current);
+  }).catch(() => {
+    if (current()) toast.error("读取剪贴板失败");
+    return false;
+  }).finally(() => {
+    if (pasteQueue === task) pasteQueue = undefined;
+  });
+  pasteQueue = task;
+  return task;
+}
+
+async function pasteClipboard(fromMenu: boolean, current: () => boolean): Promise<boolean> {
+  let text = "";
+  let readFailed = false;
+  try {
+    text = await (remote.readClipboard ? remote.readClipboard() : navigator.clipboard.readText());
+  } catch {
+    readFailed = true;
+  }
+  if (!current()) return false;
+  if (text) return pasteText(text);
+  const images = await readClipboardImages();
+  if (!current()) return false;
+  if (images.length) return pasteImages(images, current);
+  if (readFailed) toast.error(fromMenu ? "读取剪贴板失败，请按 Ctrl+Shift+V 粘贴" : "读取剪贴板失败");
+  else toast.info("剪贴板里没有可粘贴的文字或图片");
+  return false;
+}
+
+async function pasteLinuxFallbackImages() {
+  const images = await readClipboardImages();
+  if (disposed || inputBlocked()) return;
+  if (images.length) {
+    await pasteImages(images);
+    return;
+  }
+  toast.info("剪贴板里没有可粘贴的文字或图片");
 }
 
 // 远端程序自己的选中（Claude Code 全屏界面等接管鼠标时不带修饰键拖动、双击选词）：程序在松开鼠标时经 OSC 52 写剪贴板。
@@ -709,11 +827,12 @@ function revealTerminalScrollbar() {
 function bindInput(created: Terminal) {
   imeText = installImeText(created);
   created.attachCustomKeyEventHandler(event => {
-    // 输入法补丁要看到每一个按键事件（含复制键），先调用再判断复制。
+    // 输入法补丁要看到每一个按键事件（含复制、粘贴键），先调用再判断。
     const pass = imeText?.onKey(event) ?? true;
     if (handleFontKey(event)) return false;
     if (handleCopyKey(event)) return false;
     if (isPasteKey(event)) return false;
+    if (handlePasteKey(event)) return false;
     if (handleFindKey(event)) return false;
     // 应用快捷键（如 Ctrl+Tab 切换会话、Ctrl+` 终端面板）交给宿主，不发往远端；不带其他修饰键的 Ctrl+字母等控制字符宿主不认领，照常进终端。
     return event.type === "keydown" && isAppShortcut?.(event) ? false : pass;
@@ -741,16 +860,20 @@ function onPaste(event: ClipboardEvent) {
   const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith("image/"));
   if (images.length && (isMac || !text)) {
     if (!inputBlocked()) void pasteImages(images);
+  } else if (isLinuxWindow && !text && !images.length) {
+    // WebKitGTK 对纯文本 textarea 派发原生 paste 事件时不携带系统内存截图，回退经宿主原生剪贴板读取图片。
+    if (!inputBlocked()) void pasteLinuxFallbackImages();
   } else pasteText(text ?? "");
 }
 
-async function pasteImages(images: File[]) {
+async function pasteImages(images: File[], current = () => !disposed && !inputBlocked()) {
   if (props.terminal.control.kind === "harness" || gate.busy) {
     const ok = await gate.reclaimNow();
-    if (!ok || disposed || inputBlocked()) return;
+    if (!ok || !current()) return false;
   }
   const message = await uploadBlobFiles(props.terminal.terminalId, images);
-  if (message && !disposed) notice.value = message;
+  if (message && current()) notice.value = message;
+  return !message && current();
 }
 
 async function forwardHint(hint: PortHint) {
@@ -805,8 +928,12 @@ watch(terminalFontSize, size => {
 });
 
 watch(() => props.terminal.status, status => {
+  if (inputBlocked()) {
+    inputGeneration++;
+    pasteQueue = undefined;
+  }
   if (term) term.options.disableStdin = status === "ended" || status === "reconnecting";
-});
+}, { flush: "sync" });
 
 onBeforeUnmount(() => {
   disposed = true;

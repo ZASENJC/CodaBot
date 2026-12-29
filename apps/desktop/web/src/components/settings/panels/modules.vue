@@ -77,7 +77,7 @@ import { downloadHarness, harnessDisabled, harnessDownloadable, harnessState, re
 import type { ModuleBundleState } from "@/lib/moduleBundleState";
 import { removeHarness, removeScience, removeWorkbench, setHarnessEnabled, setNewsEnabled, setScienceEnabled, setWorkbenchEnabled } from "@/lib/modeRoute";
 import { deleteNews, downloadNews, newsDisabled, newsDownloadable, newsState, refreshNewsState } from "@/lib/newsState";
-import { isMobile, isRemoteConnection } from "@/lib/platform";
+import { isRemoteConnection } from "@/lib/platform";
 import { downloadScience, refreshScienceState, scienceDisabled, scienceDownloadable, scienceState } from "@/lib/scienceState";
 import { downloadWorkbench, refreshWorkbenchState, workbenchDownloadable, workbenchInstalled, workbenchState } from "@/lib/workbenchState";
 import moduleSettingsDialog, { hasModuleSettings, type ManagedModuleId } from "./moduleSettingsDialog.vue";
@@ -215,9 +215,9 @@ const moduleStatusReaders: Record<ManagedModuleId, () => {
 const moduleEntries = computed<ModuleEntry[]>(() => productModuleList
   .filter((item): item is typeof item & { id: ManagedModuleId } => {
     if (item.id === "work") return true;
-    if (item.id === "harness") return !isMobile && !isWeb && !harnessDisabled && hostCapabilities.agent;
-    if (item.id === "science") return !isMobile && !isWeb && !scienceDisabled && hostCapabilities.agent;
-    if (item.id === "news") return !isMobile && !isWeb && !newsDisabled && hostCapabilities.agent;
+    if (item.id === "harness") return !isWeb && !harnessDisabled && hostCapabilities.agent;
+    if (item.id === "science") return !isWeb && !scienceDisabled && hostCapabilities.agent;
+    if (item.id === "news") return !isWeb && !newsDisabled && hostCapabilities.agent;
     return false;
   })
   .map(item => {

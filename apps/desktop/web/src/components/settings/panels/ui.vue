@@ -67,24 +67,6 @@
       </div>
     </div>
 
-    <div v-if="isMobile" class="settingRow">
-      <div class="settingRowText">
-        <span id="mobileScaleTitle" class="settingRowTitle">横屏界面缩放</span>
-      </div>
-      <div class="settingRowControl sliderControl">
-        <span class="settingTag sliderValue">{{ mobileScale }}%</span>
-        <rangeSlider
-          v-model="mobileScale"
-          class="compactSlider"
-          :min="50"
-          :max="100"
-          :step="5"
-          showStops
-          aria-labelledby="mobileScaleTitle"
-          @change="value => updateUiSettings({ mobileScale: value })" />
-      </div>
-    </div>
-
     <div v-if="hostCapabilities.musicPulse" class="settingRow">
       <div class="settingRowText">
         <span id="musicPulseTitle" class="settingRowTitle">定位条随音乐律动</span>
@@ -130,7 +112,6 @@ import {
   updateUiSettings,
   type UiFontPreset,
 } from "@/stores/settings";
-import { isMobile } from "@/lib/platform";
 import { hostCapabilities } from "@/lib/host";
 import actionButton from "@/components/ui/actionButton.vue";
 import rangeSlider from "@/components/ui/rangeSlider.vue";
@@ -138,12 +119,10 @@ import textInput from "@/components/ui/textInput.vue";
 import toggleSwitch from "@/components/ui/toggleSwitch.vue";
 import languageSelect from "@/components/languageSelect.vue";
 
-const mobileScale = ref(uiSettings.value.mobileScale);
 const fontScale = ref(uiSettings.value.fontScale);
 const customFontInput = ref(uiSettings.value.customFontFamily);
 const customFontInputRef = ref<InstanceType<typeof textInput> | null>(null);
 watchEffect(() => {
-  mobileScale.value = uiSettings.value.mobileScale;
   fontScale.value = uiSettings.value.fontScale;
   customFontInput.value = uiSettings.value.customFontFamily;
 });

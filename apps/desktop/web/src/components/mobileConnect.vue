@@ -14,7 +14,7 @@
       <div class="connectionBody">
       <section v-if="!deviceConnectionSupported" class="connectionInfo" aria-label="设备互联说明">
         <icon-device-desktop :size="40" aria-hidden="true" />
-        <p class="description">请使用桌面端或 Android 客户端连接其他设备。</p>
+        <p class="description">请使用桌面客户端连接其他设备。</p>
       </section>
       <section v-else-if="view === 'current'" class="connectionInfo" aria-label="当前连接">
         <icon-device-desktop :size="40" aria-hidden="true" />
@@ -43,7 +43,7 @@
           >
             切回配对连接
           </actionButton>
-          <actionButton variant="secondary" size="medium" :loading="submitting" @click="disconnect(false)">{{ isMobile ? "断开电脑" : "断开并独立运行" }}</actionButton>
+          <actionButton variant="secondary" size="medium" :loading="submitting" @click="disconnect(false)">断开并独立运行</actionButton>
           <actionButton
             v-if="mobileConnection.kind !== 'relay' || mobileConnection.pairedConnection"
             variant="danger"
@@ -100,8 +100,8 @@
               <icon-refresh :size="16" aria-hidden="true" />
             </actionButton>
           </div>
-          <div v-if="accountState.devices.length || (!isMobile && accountState.selfDevice) || (accountState.clients?.length ?? 0) > 0" class="deviceList" role="list">
-            <div v-if="!isMobile && accountState.selfDevice" class="deviceCard" role="listitem">
+          <div v-if="accountState.devices.length || accountState.selfDevice || (accountState.clients?.length ?? 0) > 0" class="deviceList" role="list">
+            <div v-if="accountState.selfDevice" class="deviceCard" role="listitem">
               <div class="deviceMain">
                 <div class="deviceTitle">
                   <icon-device-desktop :size="20" aria-hidden="true" />
@@ -254,7 +254,7 @@ import {
 } from "@/lib/mobile";
 import { clearBrokenAccountAvatar, useAccountAvatar } from "@/lib/accountAvatar";
 import { hostCapabilities } from "@/lib/host";
-import { isDesktop, isMobile } from "@/lib/platform";
+import { isDesktop } from "@/lib/platform";
 import actionButton from "@/components/ui/actionButton.vue";
 import formField from "@/components/ui/formField.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";

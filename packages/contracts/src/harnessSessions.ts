@@ -1,5 +1,5 @@
 // 会话互通与工作流（`/api/harness/sessions/*`，工具包 `coda-sessions`）前后端共用契约：本机外部内核会话与 VPS 终端会话之间的来往，以及由主会话安排的多步工作。
-// 会话键与左栏相同：`acp:<codex|dsh|agy>:<id>`、`tui:<claudeCode|codex|agy>:<id>`。设计见 docs/harnessSessionToolkitDesign.md。
+// 会话键与左栏相同：`acp:<codex|dsh|agy|claude>:<id>`、`tui:<claudeCode|codex|agy>:<id>`。设计见 docs/harnessSessionToolkitDesign.md。
 
 export const harnessSessionsApiBase = "/api/harness/sessions";
 
@@ -7,7 +7,7 @@ export const harnessSessionsApiBase = "/api/harness/sessions";
 export type SessionPeer = {
   /** 会话键。 */
   key: string;
-  kernel: "codex" | "dsh" | "agy" | "claudeCode";
+  kernel: "codex" | "dsh" | "agy" | "claude" | "claudeCode";
   title: string;
   /** 本机工程目录。 */
   directory: string;

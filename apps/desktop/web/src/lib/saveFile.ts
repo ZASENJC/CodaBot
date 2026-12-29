@@ -1,38 +1,8 @@
 import axios from "axios";
 import { toast } from "@/components/ui/toast";
-import { isMobile, isDesktop } from "./platform";
-
-declare global {
-  interface WindowEventMap {
-    "coda:mobile-save": CustomEvent<{ requestId: string; saved: boolean; error?: string }>;
-  }
-}
+import { isDesktop } from "./platform";
 
 export default async function saveFile(content: Blob | (() => Promise<Blob>), fileName: string): Promise<boolean> {
-  if (isMobile) {
-    const blob = typeof content === "function" ? await content() : content;
-    const { data } = await axios.post<{ url: string }>("/api/mobile/exports", blob, {
-      params: { fileName }, headers: { "Content-Type": "application/octet-stream" },
-    });
-    if (typeof data?.url !== "string" || !/^\/api\/mobile\/exports\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data.url)) {
-      throw new Error("导出接口返回了无效的文件地址");
-    }
-    const requestId = crypto.randomUUID();
-    const target = new URL("coda://save");
-    target.search = new URLSearchParams({ requestId, url: new URL(data.url, window.location.origin).href, fileName }).toString();
-    return new Promise<boolean>((resolve, reject) => {
-      const handleSaved = (event: WindowEventMap["coda:mobile-save"]) => {
-        const detail = event.detail;
-        if (detail?.requestId !== requestId) return;
-        window.removeEventListener("coda:mobile-save", handleSaved);
-        if (detail.error) reject(new Error(detail.error));
-        else if (typeof detail.saved !== "boolean") reject(new Error("保存文件返回了无效结果"));
-        else resolve(detail.saved);
-      };
-      window.addEventListener("coda:mobile-save", handleSaved);
-      window.location.href = target.href;
-    });
-  }
   if (isDesktop) {
     const { data: selectData } = await axios.post<{ code: number; data: { token: string | null }; message?: string }>(
       "/api/desktop/selectSaveFile",
@@ -88,6 +58,6 @@ export function registerDownloads() {
       link.dispatchEvent(new CustomEvent("downloadstate", { detail: false }));
     });
   }
-  if (isDesktop || isMobile) document.addEventListener("click", handleDownload, true);
+  if (isDesktop) document.addEventListener("click", handleDownload, true);
   return () => document.removeEventListener("click", handleDownload, true);
 }

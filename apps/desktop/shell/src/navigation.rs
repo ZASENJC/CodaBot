@@ -10,30 +10,30 @@ pub enum PagePhase {
 }
 
 struct State {
-    allow_app_origin: bool,
     port: u16,
     generation: u64,
     phase: PagePhase,
 }
 
-/// 桌面與行動端共用的 WebView 導航核准與頁面世代狀態。
+/// 桌面 WebView 導航核准與頁面世代狀態。
 /// 僅由可信宿主層呼叫 `approve_loopback`／`revoke`，不接受頁面或日誌傳入任意 URL。
 pub struct NavigationPolicy {
     state: Mutex<State>,
 }
 
-impl NavigationPolicy {
-    pub fn new(allow_app_origin: bool) -> Self {
+impl Default for NavigationPolicy {
+    fn default() -> Self {
         Self {
             state: Mutex::new(State {
-                allow_app_origin,
                 port: 0,
                 generation: 0,
                 phase: PagePhase::Idle,
             }),
         }
     }
+}
 
+impl NavigationPolicy {
     pub fn approve_loopback(&self, port: u16) -> io::Result<u64> {
         if port == 0 {
             return Err(io::Error::other("本機服務缺少有效端口"));
@@ -81,9 +81,6 @@ impl NavigationPolicy {
         if !url.username().is_empty() || url.password().is_some() {
             return false;
         }
-        if state.allow_app_origin && is_app_asset_url(url) {
-            return true;
-        }
         state.port != 0
             && url.scheme() == "http"
             && url.host_str() == Some("127.0.0.1")
@@ -105,14 +102,6 @@ impl NavigationPolicy {
     pub fn phase(&self) -> PagePhase {
         self.state.lock().unwrap().phase
     }
-}
-
-fn is_app_asset_url(url: &Url) -> bool {
-    if url.port().is_some() {
-        return false;
-    }
-    (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
-        || (matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost"))
 }
 
 pub fn loopback_url(port: u16, path_and_query: &str) -> io::Result<Url> {

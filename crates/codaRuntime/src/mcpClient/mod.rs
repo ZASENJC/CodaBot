@@ -1,7 +1,7 @@
 //! 外部 MCP 客户端（N3-A）：在 Rust 宿主里连接用户接入的 MCP 服务，并导入 JSON 与 DXT/MCPB。
 //!
 //! 桌面缺省启用并配合原生 `/api/mcp/servers/*` 路由由 `SettingsStore` 单一写者落盘 `mcpServers`/`mcpBundles`；
-//! stdio 子进程沿用 `coda_core` 的进程群与 Job。Android 继续保留 Bun 侧客户端。
+//! stdio 子进程沿用 `coda_core` 的进程群与 Job。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 pub(crate) mod archive;

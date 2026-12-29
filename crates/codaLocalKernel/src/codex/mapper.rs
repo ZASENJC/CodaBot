@@ -4,7 +4,7 @@
 use super::host::{CodexCodaCatalog, SearchNote, searchItemPrefix};
 use crate::acp::api::{
     AcpAuthMethod, AcpConfigChoice, AcpConfigOption, AcpContextUsage, AcpDiffBlock,
-    AcpElicitRequest, AcpGoal, AcpLocation, AcpMessage, AcpMessageAttachment, AcpMessagePart, AcpNotice, AcpNoticeKind,
+    AcpElicitRequest, AcpGoal, AcpLocation, AcpMediaBlock, AcpMessage, AcpMessageAttachment, AcpMessagePart, AcpNotice, AcpNoticeKind,
     AcpPermissionOption, AcpPermissionRequest, AcpPlanEntry, AcpResourceLink, AcpRetry, AcpRouterReason, AcpRouterRoute,
     AcpRouterRouteId, AcpRouterState, AcpRouterStatus, AcpSlashCommand, AcpTierInfo, AcpToolCall,
     AcpUsage, AcpTask, AcpTaskKind, AcpTaskStatus,
@@ -347,6 +347,24 @@ pub(super) fn modelLabel(id: &Value) -> Option<String> {
 
 pub fn isCodaRoute(route: &str) -> bool {
     route == codaRouteId || route == codaCustomRouteId
+}
+
+/// 从宿主选中的模型值取出可交给 Coda 模型权威复核的编号。
+pub fn codaModelId(value: &str) -> Option<String> {
+    let (route, id) = decodeModelValue(value)?;
+    (isCodaRoute(&route)
+        && !id.trim().is_empty()
+        && (route == codaCustomRouteId) == id.starts_with("custom:"))
+        .then_some(id)
+}
+
+/// dsh 允许用户注册同名路由，仅凭模型选项里的路由名不能判定归属。
+pub fn registeredCodaModelId(value: &str, router: &AcpRouterStatus) -> Option<String> {
+    let id = codaModelId(value)?;
+    let route = if id.starts_with("custom:") { AcpRouterRouteId::CodaCustom } else { AcpRouterRouteId::Coda };
+    (router.state == AcpRouterState::Connected
+        && router.routes.iter().any(|r| r.id == route && r.registered && !r.collision))
+        .then_some(id)
 }
 
 pub fn buildRouterStatus(codaCatalog: &CodexCodaCatalog, hasModelHost: bool) -> AcpRouterStatus {
@@ -844,31 +862,56 @@ fn splitUnifiedDiff(diff: &str) -> (Option<String>, String) {
     (old, newLines.join("\n"))
 }
 
-fn summarizeMcpResult(item: &Value) -> Option<String> {
-    if let Some(err) = item["error"]["message"]
-        .as_str()
-        .or_else(|| item["error"].as_str())
+// 动态工具的多媒体结果只接受内嵌数据，不能让页面去取工具给出的外部地址。
+fn dynamicMedia(block: &Value) -> Option<AcpMediaBlock> {
+    let (kind, field) = match block["type"].as_str()? {
+        "inputImage" => ("image", "imageUrl"),
+        "inputAudio" => ("audio", "audioUrl"),
+        _ => return None,
+    };
+    let (mime, data) = block[field].as_str()?.strip_prefix("data:")?.split_once(";base64,")?;
+    if mime.split_once('/')?.0 != kind || !mime.bytes().all(|c| c.is_ascii_alphanumeric() || b"/+.-".contains(&c))
+        || data.is_empty() || data.len() > crate::acp::mapper::maxInlineMediaBase64Bytes
     {
-        return Some(format!("错误：{err}"));
-    }
-    let result = &item["result"];
-    if result.is_null() {
         return None;
     }
-    if let Some(blocks) = result["content"].as_array() {
-        let texts: Vec<&str> = blocks
-            .iter()
-            .filter_map(|b| b["text"].as_str())
-            .filter(|s| !s.is_empty())
-            .collect();
-        if !texts.is_empty() {
-            return Some(texts.join("\n"));
+    Some(AcpMediaBlock { kind: kind.into(), mimeType: mime.into(), data: data.into() })
+}
+
+fn nativeToolError(error: &str) -> String {
+    let lower = error.to_ascii_lowercase();
+    if lower.contains("browser access host is unavailable") {
+        return "独立 Codex 进程无法使用原生浏览器，请使用 Coda 浏览器工具包。".to_owned();
+    }
+    if lower.contains("native pipe closed") {
+        return "原生操作管道已关闭。网页操作请使用 Coda 浏览器，电脑操作请检查 Computer Use。".to_owned();
+    }
+    format!("错误：{error}")
+}
+
+fn toolResult(mut tool: AcpToolCall, blocks: &Value, item: &Value) -> AcpToolCall {
+    let mut texts = Vec::new();
+    for block in blocks.as_array().into_iter().flatten() {
+        if let Some(text) = crate::acp::mapper::extractContentText(block).filter(|s| !s.is_empty()) {
+            texts.push(text);
+        }
+        match crate::acp::mapper::extractRichContentPart(block) {
+            Some(AcpMessagePart::Media { media }) => tool.media.push(media),
+            Some(AcpMessagePart::ResourceLink { link }) => tool.resourceLinks.push(link),
+            _ => tool.media.extend(dynamicMedia(block)),
         }
     }
-    if let Some(s) = result.as_str() {
-        return Some(s.to_owned());
-    }
-    serde_json::to_string_pretty(result).ok()
+    let result = &item["result"];
+    tool.output = if let Some(err) = item["error"]["message"].as_str().or_else(|| item["error"].as_str()) {
+        Some(nativeToolError(err))
+    } else if !texts.is_empty() {
+        Some(texts.join("\n"))
+    } else if !result["structuredContent"].is_null() {
+        serde_json::to_string_pretty(&result["structuredContent"]).ok()
+    } else {
+        result.as_str().map(str::to_owned)
+    };
+    tool
 }
 
 // 单个工具输出的内存上限：超过时只留开头和结尾。两段合计为上限的一半，流式追加时每多出半个上限才整理一次。
@@ -967,32 +1010,38 @@ fn mapToolItem(item: &Value, completed: bool) -> Option<AcpToolCall> {
         "mcpToolCall" => {
             let (server, tool) = (item["server"].as_str().unwrap_or("mcp"), item["tool"].as_str().unwrap_or("tool"));
             let name = format!("mcp__{server}__{tool}");
-            AcpToolCall {
-                title: format!("{server} · {tool}"),
+            let title = if server == "cua_repl" {
+                let surface = &item["result"]["_meta"]["codex/toolSurface"];
+                let label = match surface["kind"].as_str() {
+                    Some("browserUse") => "浏览器",
+                    Some("computerUse") => "电脑操作",
+                    _ => "浏览器与电脑",
+                };
+                let action = item["arguments"]["title"].as_str().map(str::trim).filter(|v| !v.is_empty()).unwrap_or(tool);
+                format!("{label} · {action}")
+            } else {
+                format!("{server} · {tool}")
+            };
+            let call = AcpToolCall {
+                title,
                 args: item["arguments"].clone(),
-                output: summarizeMcpResult(item),
                 lane: Some(classifyCodexToolLane("other", &name).to_owned()),
                 name,
                 ..base
-            }
+            };
+            toolResult(call, &item["result"]["content"], item)
         }
         "dynamicToolCall" => {
             let tool = item["tool"].as_str().unwrap_or(itemType);
-            let output = item["contentItems"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|block| block["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            AcpToolCall {
+            let call = AcpToolCall {
                 name: tool.to_owned(),
-                title: tool.to_owned(),
+                title: item["namespace"].as_str().filter(|s| !s.is_empty())
+                    .map_or_else(|| tool.to_owned(), |ns| format!("{ns} · {tool}")),
                 args: item["arguments"].clone(),
-                output: (!output.is_empty()).then_some(output),
                 lane: Some(classifyCodexToolLane("other", tool).to_owned()),
                 ..base
-            }
+            };
+            toolResult(call, &item["contentItems"], item)
         }
         "sleep" => {
             let millis = item["durationMs"].as_u64()?;

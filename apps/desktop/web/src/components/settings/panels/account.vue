@@ -1,5 +1,5 @@
 <template>
-  <div class="accountPanel" :class="{ isMobilePanel: isMobile }" :aria-busy="!loaded && busy">
+  <div class="accountPanel" :aria-busy="!loaded && busy">
     <input
       ref="avatarFileInput"
       type="file"
@@ -17,374 +17,172 @@
 
     <template v-else-if="loaded">
       <template v-if="enabled">
-        <!-- 移动端专属排版 -->
-        <template v-if="isMobile">
-          <template v-if="user">
-            <section class="mobileCard mobileProfileCard" aria-label="当前登录账号">
-              <div class="mobileProfileHeader">
-                <button
-                  type="button"
-                  class="mobileAvatar"
-                  :disabled="busy || avatarSaving || !canManageAvatar"
-                  aria-label="更换自定义头像"
-                  @click="triggerAvatarUpload"
-                >
-                  <img
-                    v-if="customAvatarUrl"
-                    class="avatarImage"
-                    :src="customAvatarUrl"
-                    alt=""
-                    @error="clearBrokenAccountAvatar(customAvatarUrl)"
-                  />
-                  <span v-else aria-hidden="true">
-                    {{ (user.displayName || user.username || "U").slice(0, 1).toUpperCase() }}
-                  </span>
-                </button>
-                <div class="mobileProfileMeta">
-                  <div class="mobileProfileNameRow">
-                    <h2 class="mobileProfileName">{{ user.displayName || user.username }}</h2>
-                    <span class="mobileTenantBadge">{{ siteName(actualTenant) }}</span>
-                  </div>
-                  <p class="mobileProfileHandle">{{ user.email || user.username }}</p>
-                </div>
-                <button
-                  type="button"
-                  class="mobileRefreshBtn"
-                  :disabled="busy"
-                  aria-label="刷新账号状态"
-                  @click="refreshStatus"
-                >
-                  <icon-refresh :size="18" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div v-if="entitlement" class="mobileEntitlementList">
-                <div class="mobileInfoRow">
-                  <span class="mobileInfoLabel">当前套餐</span>
-                  <span class="mobileInfoValue">{{ entitlement.plan.name }} · {{ entitlement.status === "active" ? "正常" : entitlement.status }}</span>
-                </div>
-                <div v-if="entitlement.quota" class="mobileInfoRow">
-                  <span class="mobileInfoLabel">剩余额度</span>
-                  <span class="mobileInfoValue">
-                    {{ entitlement.quota.remaining }} {{ entitlement.quota.unit }}
-                  </span>
-                </div>
-                <div class="mobileInfoRow">
-                  <span class="mobileInfoLabel">可用模型</span>
-                  <span class="mobileInfoValue">{{ entitlement.modelIds.length }} 个</span>
-                </div>
-              </div>
-            </section>
-
-            <section v-if="canShowUsageActivity" class="mobileSectionGroup" aria-label="Token 活跃度">
-              <h3 class="mobileSectionHeading">Token 活跃度</h3>
-              <tokenUsageActivity :visible="visible" :refreshKey="usageRefreshKey" @unavailable="usageUnavailable = $event" />
-            </section>
-
-            <section v-if="switcherSites.length" class="mobileSectionGroup" aria-label="切换账号渠道">
-              <h3 class="mobileSectionHeading">切换账号渠道</h3>
-              <div class="mobileCard mobileListCard">
-                <button
-                  v-for="site in switcherSites"
-                  :key="site.id"
-                  type="button"
-                  class="mobileListItem"
-                  :disabled="busy || !site.available"
-                  @click="changeSite(site.id)"
-                >
-                  <img v-if="siteLogos[site.id]" class="mobileSiteLogo" :src="siteLogos[site.id]" alt="" />
-                  <span class="mobileListItemLabel">
-                    {{ site.available ? `切换至 ${siteName(site.id)}` : `${siteName(site.id)}（暂时不可用）` }}
-                  </span>
-                  <icon-chevron-right :size="18" aria-hidden="true" />
-                </button>
-              </div>
-            </section>
-
-            <div class="mobileActionStack">
+        <div class="authContent">
+          <section v-if="user" class="accountInfo">
+            <div class="userIdentity">
               <button
-                v-if="canManageAvatar"
                 type="button"
-                class="mobileSecondaryBtn"
-                :disabled="busy || avatarSaving"
+                class="userAvatar"
+                :class="{ isEditable: canManageAvatar }"
+                :disabled="busy || avatarSaving || !canManageAvatar"
+                :title="canManageAvatar ? '点击上传或更换自定义头像' : undefined"
+                aria-label="上传或更换自定义头像"
                 @click="triggerAvatarUpload"
               >
-                <span>{{ customAvatarUrl ? "更换自定义头像" : "上传自定义头像" }}</span>
+                <img
+                  v-if="customAvatarUrl"
+                  class="avatarImage"
+                  :src="customAvatarUrl"
+                  alt=""
+                  @error="clearBrokenAccountAvatar(customAvatarUrl)"
+                />
+                <span v-else aria-hidden="true">{{ (user.displayName || user.username || "U").slice(0, 1).toUpperCase() }}</span>
               </button>
-              <button
-                v-if="canManageAvatar && customAvatarUrl"
-                type="button"
-                class="mobileSecondaryBtn"
-                :disabled="busy || avatarSaving"
-                @click="handleResetAvatar"
-              >
-                <span>恢复默认头像</span>
-              </button>
-              <button type="button" class="mobileSecondaryBtn" :disabled="busy" @click="switchAccount(actualTenant)">
-                <span>切换其他 {{ siteName(actualTenant) }}</span>
-              </button>
-              <button type="button" class="mobileDangerBtn" :disabled="busy" :aria-busy="busy" @click="logout">
-                <icon-logout :size="18" aria-hidden="true" />
-                <span>退出当前客户端</span>
-              </button>
+              <div class="userSummary">
+                <div class="userTitleRow">
+                  <h3 class="userName">{{ user.displayName }}</h3>
+                  <span class="settingTag">{{ siteName(actualTenant) }}</span>
+                </div>
+                <p class="userHandle">{{ user.username }}</p>
+              </div>
             </div>
-          </template>
-
-          <template v-else>
-            <section class="mobileCard mobileAuthCard" aria-labelledby="mobileAuthTitle">
-              <div v-if="mobileSites.length > 1" class="channelSegment" role="tablist" aria-label="选择登录渠道">
-                <button
-                  v-for="site in mobileSites"
-                  :key="site.id"
-                  type="button"
-                  role="tab"
-                  class="segmentItem"
-                  :class="{ active: siteId === site.id }"
-                  :aria-selected="siteId === site.id"
-                  :disabled="busy || !site.available"
-                  @click="selectMobileSite(site.id)"
-                >
-                  <img v-if="siteLogos[site.id]" class="segmentLogo" :src="siteLogos[site.id]" alt="" />
-                  <span>{{ siteName(site.id) }}</span>
-                </button>
-              </div>
-
-              <div class="mobileAuthHeader">
-                <img v-if="siteLogos[siteId]" class="mobileAuthLogo" :src="siteLogos[siteId]" alt="" />
-                <div class="mobileAuthTitleWrap">
-                  <h2 id="mobileAuthTitle" class="mobileAuthTitle">{{ `登录 ${siteName(siteId)}` }}</h2>
-                  <p class="mobileAuthSub" role="status">{{ pending?.completing ? "浏览器已返回，正在验证账号并保存到本机" : "在浏览器打开账号中心完成登录，完成后回到本应用自动同步" }}</p>
-                </div>
-              </div>
-
-              <div class="mobileForm">
-                <div v-if="pending" class="mobileActionStack">
-                  <button
-                    type="button"
-                    class="mobilePrimaryBtn"
-                    :disabled="busy"
-                    :aria-busy="busy"
-                    @click="poll"
-                  >
-                    <spinnerIcon v-if="busy" class="loadingSpinner btnSpinner" :size="18" />
-                    <span>{{ busy ? "正在同步登录状态…" : "已完成授权，立即同步" }}</span>
-                  </button>
-                  <button
-                    type="button"
-                    v-if="!pending.completing && pending.verificationUri"
-                    class="mobileSecondaryBtn"
-                    :disabled="busy"
-                    @click="openAuthorization(pending.verificationUri)"
-                  >
-                    <span>重新打开浏览器授权页</span>
-                  </button>
-                </div>
-                <div v-else class="mobileActionStack">
-                  <button
-                    type="button"
-                    class="mobilePrimaryBtn"
-                    :disabled="busy || !currentSite?.available"
-                    :aria-busy="busy"
-                    @click="start(siteId)"
-                  >
-                    <spinnerIcon v-if="busy" class="loadingSpinner btnSpinner" :size="18" />
-                    <span>
-                      {{ !currentSite?.available ? "当前渠道不可用" : busy ? "正在发起授权…" : `前往浏览器登录 ${siteName(siteId)}` }}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section v-if="offlineEntry" class="mobileCard mobileListCard" aria-label="离线模式">
-              <button type="button" class="mobileListItem" @click="openOfflineProviders">
-                <span class="mobileOfflineIcon" aria-hidden="true">
-                  <icon-server-cog :size="20" />
-                </span>
-                <span class="mobileListItemText">
-                  <strong>离线模式 · 自定义供应商</strong>
-                  <small>不登录账号，直接配置 API Key 使用模型</small>
-                </span>
-                <icon-chevron-right :size="18" aria-hidden="true" />
-              </button>
-            </section>
-
-            <section v-if="canShowUsageActivity && !pending" class="mobileSectionGroup" aria-label="Token 活跃度">
-              <h3 class="mobileSectionHeading">Token 活跃度</h3>
-              <tokenUsageActivity :visible="visible" :refreshKey="usageRefreshKey" @unavailable="usageUnavailable = $event" />
-            </section>
-          </template>
-        </template>
-
-        <!-- 桌面端原有排版与浏览器授权流程 -->
-        <template v-else>
-          <div class="authContent">
-            <section v-if="user" class="accountInfo">
-              <div class="userIdentity">
-                <button
-                  type="button"
-                  class="userAvatar"
-                  :class="{ isEditable: canManageAvatar }"
-                  :disabled="busy || avatarSaving || !canManageAvatar"
-                  :title="canManageAvatar ? '点击上传或更换自定义头像' : undefined"
-                  aria-label="上传或更换自定义头像"
-                  @click="triggerAvatarUpload"
-                >
-                  <img
-                    v-if="customAvatarUrl"
-                    class="avatarImage"
-                    :src="customAvatarUrl"
-                    alt=""
-                    @error="clearBrokenAccountAvatar(customAvatarUrl)"
-                  />
-                  <span v-else aria-hidden="true">{{ (user.displayName || user.username || "U").slice(0, 1).toUpperCase() }}</span>
-                </button>
-                <div class="userSummary">
-                  <div class="userTitleRow">
-                    <h3 class="userName">{{ user.displayName }}</h3>
-                    <span class="settingTag">{{ siteName(actualTenant) }}</span>
-                  </div>
-                  <p class="userHandle">{{ user.username }}</p>
-                </div>
-              </div>
-              <div class="accountActions">
-                <actionButton v-if="canManageAvatar" variant="secondary" size="medium" compactTouch :loading="avatarSaving" :disabled="busy" @click="triggerAvatarUpload">
-                  <icon-upload v-if="!avatarSaving" :size="16" aria-hidden="true" />
-                  <span>{{ customAvatarUrl ? "更换头像" : "上传头像" }}</span>
-                </actionButton>
-                <actionButton v-if="canManageAvatar && customAvatarUrl" size="medium" compactTouch :disabled="busy || avatarSaving" @click="handleResetAvatar">
-                  <span>恢复默认头像</span>
-                </actionButton>
-                <actionButton size="medium" compactTouch :disabled="busy" @click="refreshStatus">
-                  <icon-refresh :size="16" aria-hidden="true" />
-                  <span>刷新状态</span>
-                </actionButton>
-                <actionButton variant="secondary" size="medium" compactTouch :disabled="busy" @click="switchAccount(actualTenant)">切换账号</actionButton>
-                <actionButton variant="danger" size="medium" compactTouch :loading="busy" @click="logout">
-                  <icon-logout v-if="!busy" :size="16" aria-hidden="true" />
-                  <span>退出当前客户端</span>
-                </actionButton>
-              </div>
-              <div v-if="entitlement" class="entitlementSummary">
-                <div class="settingRow">
-                  <div class="settingRowText">
-                    <span class="settingRowTitle">当前套餐</span>
-                  </div>
-                  <div class="settingRowControl">
-                    <span class="entitlementValue">{{ entitlement.plan.name }} · {{ entitlement.status }}</span>
-                  </div>
-                </div>
-                <div class="settingRow">
-                  <div class="settingRowText">
-                    <span class="settingRowTitle">{{ entitlement.quota ? "额度与模型" : "可用模型" }}</span>
-                  </div>
-                  <div class="settingRowControl">
-                    <span class="entitlementValue">
-                      <template v-if="entitlement.quota">
-                        剩余 {{ entitlement.quota.remaining }} {{ entitlement.quota.unit }} ·
-                      </template>
-                      {{ entitlement.modelIds.length }} 个可用模型
-                    </span>
-                  </div>
-                </div>
-                <div v-if="entitlement.manageUrl || entitlement.rechargeUrl" class="entitlementLinks">
-                  <a v-if="entitlement.manageUrl" class="linkBtn" :href="entitlement.manageUrl" target="_blank" rel="noopener noreferrer">
-                    <span>{{ actualTenant === "coda" ? "安全设置" : "站点控制台" }}</span>
-                    <icon-external-link :size="14" aria-hidden="true" />
-                  </a>
-                  <a v-if="entitlement.rechargeUrl" class="linkBtn" :href="entitlement.rechargeUrl" target="_blank" rel="noopener noreferrer">
-                    <span>{{ actualTenant === "coda" ? "积分充值 / 钱包" : "前往站点充值" }}</span>
-                    <icon-external-link :size="14" aria-hidden="true" />
-                  </a>
-                </div>
-              </div>
-            </section>
-            <section v-else-if="pending" class="authorizationInfo">
-              <div class="authHeader">
-                <spinnerIcon class="loadingSpinner" :size="18" />
-                <h3 class="authTitle" role="status">{{ pending.completing ? "正在完成本机登录" : "等待浏览器完成登录" }}</h3>
-              </div>
-              <p v-if="pending.completing" class="completionHint">浏览器已返回，正在验证账号并安全保存凭据。若系统请求确认，请在本机完成。</p>
-              <div v-if="!pending.completing && pending.userCode" class="settingRow">
+            <div class="accountActions">
+              <actionButton v-if="canManageAvatar" variant="secondary" size="medium" compactTouch :loading="avatarSaving" :disabled="busy" @click="triggerAvatarUpload">
+                <icon-upload v-if="!avatarSaving" :size="16" aria-hidden="true" />
+                <span>{{ customAvatarUrl ? "更换头像" : "上传头像" }}</span>
+              </actionButton>
+              <actionButton v-if="canManageAvatar && customAvatarUrl" size="medium" compactTouch :disabled="busy || avatarSaving" @click="handleResetAvatar">
+                <span>恢复默认头像</span>
+              </actionButton>
+              <actionButton size="medium" compactTouch :disabled="busy" @click="refreshStatus">
+                <icon-refresh :size="16" aria-hidden="true" />
+                <span>刷新状态</span>
+              </actionButton>
+              <actionButton variant="secondary" size="medium" compactTouch :disabled="busy" @click="switchAccount(actualTenant)">切换账号</actionButton>
+              <actionButton variant="danger" size="medium" compactTouch :loading="busy" @click="logout">
+                <icon-logout v-if="!busy" :size="16" aria-hidden="true" />
+                <span>退出当前客户端</span>
+              </actionButton>
+            </div>
+            <div v-if="entitlement" class="entitlementSummary">
+              <div class="settingRow">
                 <div class="settingRowText">
-                  <span class="settingRowTitle">设备验证码</span>
+                  <span class="settingRowTitle">当前套餐</span>
                 </div>
                 <div class="settingRowControl">
-                  <strong class="userCode">{{ pending.userCode }}</strong>
+                  <span class="entitlementValue">{{ entitlement.plan.name }} · {{ entitlement.status }}</span>
                 </div>
               </div>
-              <div v-if="!pending.completing && pending.verificationUri" class="entitlementLinks">
-                <a class="linkBtn" :href="pending.verificationUri" target="_blank" rel="noopener noreferrer">
-                  <span>重新在浏览器打开授权链接</span>
+              <div class="settingRow">
+                <div class="settingRowText">
+                  <span class="settingRowTitle">{{ entitlement.quota ? "额度与模型" : "可用模型" }}</span>
+                </div>
+                <div class="settingRowControl">
+                  <span class="entitlementValue">
+                    <template v-if="entitlement.quota">
+                      剩余 {{ entitlement.quota.remaining }} {{ entitlement.quota.unit }} ·
+                    </template>
+                    {{ entitlement.modelIds.length }} 个可用模型
+                  </span>
+                </div>
+              </div>
+              <div v-if="entitlement.manageUrl || entitlement.rechargeUrl" class="entitlementLinks">
+                <a v-if="entitlement.manageUrl" class="linkBtn" :href="entitlement.manageUrl" target="_blank" rel="noopener noreferrer">
+                  <span>{{ actualTenant === "coda" ? "安全设置" : "站点控制台" }}</span>
+                  <icon-external-link :size="14" aria-hidden="true" />
+                </a>
+                <a v-if="entitlement.rechargeUrl" class="linkBtn" :href="entitlement.rechargeUrl" target="_blank" rel="noopener noreferrer">
+                  <span>{{ actualTenant === "coda" ? "积分充值 / 钱包" : "前往站点充值" }}</span>
                   <icon-external-link :size="14" aria-hidden="true" />
                 </a>
               </div>
-              <div class="accountActions">
-                <actionButton variant="ink" size="medium" compactTouch :loading="busy" @click="poll">检查登录结果</actionButton>
-                <actionButton size="medium" compactTouch :disabled="busy" @click="logout">取消登录</actionButton>
-              </div>
-            </section>
-            <section v-else class="loginEntry" aria-labelledby="loginEntryTitle">
-              <div class="settingRow">
-                <div class="codaIdentity">
-                  <img class="codaLogo" src="/favicon.svg" alt="" />
-                  <span id="loginEntryTitle" class="settingRowTitle">{{ siteName("coda") }}</span>
-                </div>
-                <div class="settingRowControl">
-                  <actionButton variant="ink" size="medium" compactTouch :loading="busy" :disabled="!codaSite?.available" @click="codaSite && quickLogin(codaSite)">
-                    {{ codaSite?.available ? "登录" : "暂时不可用" }}
-                  </actionButton>
-                </div>
-              </div>
-              <div v-if="partnerSites.length" class="loginGroup">
-                <div class="settingSubTitle">其他账号登录</div>
-                <div class="partnerSites" role="group" aria-label="其他账号登录">
-                  <actionButton
-                    v-for="site in partnerSites"
-                    :key="site.id"
-                    variant="secondary"
-                    size="medium"
-                    compactTouch
-                    :disabled="busy || !site.available"
-                    @click="quickLogin(site)"
-                  >
-                    <img v-if="siteLogos[site.id]" class="siteLogo" :src="siteLogos[site.id]" alt="" />
-                    <span>{{ site.available ? siteName(site.id) : `${siteName(site.id)}（暂时不可用）` }}</span>
-                  </actionButton>
-                </div>
-              </div>
-              <div v-if="offlineEntry" class="loginGroup">
-                <div class="settingSubTitle">或离线使用</div>
-                <div class="partnerSites">
-                  <actionButton variant="secondary" size="medium" compactTouch @click="openOfflineProviders">
-                    <icon-server-cog :size="16" aria-hidden="true" />
-                    <span>离线模式 · 自定义供应商</span>
-                  </actionButton>
-                </div>
-              </div>
-            </section>
-          </div>
-          <section v-if="canShowUsageActivity && !pending" class="usageActivitySection" aria-label="Token 活跃度">
-            <div class="settingSubTitle">Token 活跃度</div>
-            <tokenUsageActivity :visible="visible" :refreshKey="usageRefreshKey" @unavailable="usageUnavailable = $event" />
-          </section>
-          <footer v-if="user && switcherSites.length" class="siteFooter">
-            <div class="settingSubTitle">切换账号渠道</div>
-            <div class="siteSwitcher" role="group" aria-label="切换站点">
-              <actionButton
-                v-for="site in switcherSites"
-                :key="site.id"
-                variant="secondary"
-                size="medium"
-                compactTouch
-                :disabled="busy || !site.available"
-                @click="changeSite(site.id)"
-              >
-                <span>{{ site.available ? siteName(site.id) : `${siteName(site.id)}（暂时不可用）` }}</span>
-              </actionButton>
             </div>
-          </footer>
-        </template>
+          </section>
+          <section v-else-if="pending" class="authorizationInfo">
+            <div class="authHeader">
+              <spinnerIcon class="loadingSpinner" :size="18" />
+              <h3 class="authTitle" role="status">{{ pending.completing ? "正在完成本机登录" : "等待浏览器完成登录" }}</h3>
+            </div>
+            <p v-if="pending.completing" class="completionHint">浏览器已返回，正在验证账号并安全保存凭据。若系统请求确认，请在本机完成。</p>
+            <div v-if="!pending.completing && pending.userCode" class="settingRow">
+              <div class="settingRowText">
+                <span class="settingRowTitle">设备验证码</span>
+              </div>
+              <div class="settingRowControl">
+                <strong class="userCode">{{ pending.userCode }}</strong>
+              </div>
+            </div>
+            <div v-if="!pending.completing && pending.verificationUri" class="entitlementLinks">
+              <a class="linkBtn" :href="pending.verificationUri" target="_blank" rel="noopener noreferrer">
+                <span>重新在浏览器打开授权链接</span>
+                <icon-external-link :size="14" aria-hidden="true" />
+              </a>
+            </div>
+            <div class="accountActions">
+              <actionButton variant="ink" size="medium" compactTouch :loading="busy" @click="poll">检查登录结果</actionButton>
+              <actionButton size="medium" compactTouch :disabled="busy" @click="logout">取消登录</actionButton>
+            </div>
+          </section>
+          <section v-else class="loginEntry" aria-labelledby="loginEntryTitle">
+            <div class="settingRow">
+              <div class="codaIdentity">
+                <img class="codaLogo" src="/favicon.svg" alt="" />
+                <span id="loginEntryTitle" class="settingRowTitle">{{ siteName("coda") }}</span>
+              </div>
+              <div class="settingRowControl">
+                <actionButton variant="ink" size="medium" compactTouch :loading="busy" :disabled="!codaSite?.available" @click="codaSite && quickLogin(codaSite)">
+                  {{ codaSite?.available ? "登录" : "暂时不可用" }}
+                </actionButton>
+              </div>
+            </div>
+            <div v-if="partnerSites.length" class="loginGroup">
+              <div class="settingSubTitle">其他账号登录</div>
+              <div class="partnerSites" role="group" aria-label="其他账号登录">
+                <actionButton
+                  v-for="site in partnerSites"
+                  :key="site.id"
+                  variant="secondary"
+                  size="medium"
+                  compactTouch
+                  :disabled="busy || !site.available"
+                  @click="quickLogin(site)"
+                >
+                  <img v-if="siteLogos[site.id]" class="siteLogo" :src="siteLogos[site.id]" alt="" />
+                  <span>{{ site.available ? siteName(site.id) : `${siteName(site.id)}（暂时不可用）` }}</span>
+                </actionButton>
+              </div>
+            </div>
+            <div v-if="offlineEntry" class="loginGroup">
+              <div class="settingSubTitle">或离线使用</div>
+              <div class="partnerSites">
+                <actionButton variant="secondary" size="medium" compactTouch @click="openOfflineProviders">
+                  <icon-server-cog :size="16" aria-hidden="true" />
+                  <span>离线模式 · 自定义供应商</span>
+                </actionButton>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section v-if="canShowUsageActivity && !pending" class="usageActivitySection" aria-label="Token 活跃度">
+          <div class="settingSubTitle">Token 活跃度</div>
+          <tokenUsageActivity :visible="visible" :refreshKey="usageRefreshKey" @unavailable="usageUnavailable = $event" />
+        </section>
+        <footer v-if="user && switcherSites.length" class="siteFooter">
+          <div class="settingSubTitle">切换账号渠道</div>
+          <div class="siteSwitcher" role="group" aria-label="切换站点">
+            <actionButton
+              v-for="site in switcherSites"
+              :key="site.id"
+              variant="secondary"
+              size="medium"
+              compactTouch
+              :disabled="busy || !site.available"
+              @click="changeSite(site.id)"
+            >
+              <span>{{ site.available ? siteName(site.id) : `${siteName(site.id)}（暂时不可用）` }}</span>
+            </actionButton>
+          </div>
+        </footer>
       </template>
       <div v-else class="disabledAccount">
         <div class="statusBanner errorBanner" role="status">
@@ -413,7 +211,6 @@
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
-  IconChevronRight,
   IconExternalLink,
   IconLogout,
   IconRefresh,
@@ -432,7 +229,6 @@ import {
 } from "@/lib/accountAvatar";
 import { accountCacheRevision, currentAccountScopeKey, markDesktopAccountInvalidated, peekDesktopAccount, selectSite, selectedSite, syncDesktopAccountSnapshot } from "@/lib/cloudClient";
 import { isWeb } from "@/lib/host";
-import { isMobile } from "@/lib/platform";
 import actionButton from "@/components/ui/actionButton.vue";
 import inlineAlert from "@/components/ui/inlineAlert.vue";
 import tokenUsageActivity from "./tokenUsageActivity.vue";
@@ -550,12 +346,11 @@ const displaySites = computed<SiteEntry[]>(() => {
   const active = sites.value.filter(item => item.available);
   return active.length ? active : defaultSites;
 });
-const mobileSites = computed<SiteEntry[]>(() => displaySites.value);
 const actualTenant = computed<TenantId>(() => user.value?.tenant ?? siteId.value);
 const currentSite = computed(() => displaySites.value.find(item => item.id === siteId.value) ?? displaySites.value[0]);
 const codaSite = computed(() => displaySites.value.find(item => item.id === "coda"));
 const partnerSites = computed(() => displaySites.value.filter(item => item.id !== "coda" && item.available));
-const switcherSites = computed(() => (isMobile ? mobileSites.value : displaySites.value).filter(item => item.id !== actualTenant.value && item.available));
+const switcherSites = computed(() => displaySites.value.filter(item => item.id !== actualTenant.value && item.available));
 
 function isValidSiteId(value: unknown): value is TenantId {
   return value === "coda" || value === "siteA" || value === "siteB";
@@ -623,14 +418,6 @@ function clearSite() {
   pending.value = null;
 }
 
-function normalizeMobileSiteSelection() {
-  if (!isMobile || user.value) return;
-  if (!displaySites.value.some(item => item.id === siteId.value)) {
-    siteId.value = "coda";
-    selectSite("coda");
-  }
-}
-
 function syncAuthenticatedTenant(authenticatedUser: IdentityUser) {
   const resolved = isValidSiteId(authenticatedUser.tenant) ? authenticatedUser.tenant : siteId.value;
   siteId.value = resolved;
@@ -673,7 +460,6 @@ async function readStatus(current: number) {
       pending.value = result.pending;
       user.value = undefined;
       entitlement.value = null;
-      normalizeMobileSiteSelection();
       selectSite(siteId.value);
     }
     return;
@@ -710,7 +496,6 @@ async function readStatus(current: number) {
       accountCacheRevision(),
       startScope,
     );
-    normalizeMobileSiteSelection();
     selectSite(siteId.value);
   }
 }
@@ -759,13 +544,6 @@ async function quickLogin(site: SiteEntry) {
   if (!busy.value && !disposed && !user.value) await start(site.id);
 }
 
-function selectMobileSite(value: TenantId) {
-  if (busy.value || value === siteId.value) return;
-  resetSite();
-  siteId.value = value;
-  selectSite(value);
-}
-
 function start(targetSiteId: TenantId = siteId.value) {
   return perform(async current => {
     const result = await request<Authorization>("start", true, { siteId: targetSiteId });
@@ -780,13 +558,13 @@ function openAuthorization(url?: string) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-// 本机必须先退出当前账号才能发起新登录；授权页带 select_account，桌面与手机都在浏览器的账号中心完成登录与人机验证。
+// 本机必须先退出当前账号才能发起新登录；授权页带 select_account，在浏览器的账号中心完成登录与人机验证。
 function switchAccount(targetSiteId: TenantId) {
   return perform(async current => {
     const result = await client.logout(actualTenant.value);
     if (current !== generation) return;
     clearSite();
-    siteId.value = isMobile && !mobileSites.value.some(item => item.id === targetSiteId) ? "coda" : targetSiteId;
+    siteId.value = targetSiteId;
     selectSite(siteId.value);
     emitAccountAuthenticated();
     const authorization = await request<Authorization>("start", true, { siteId: siteId.value });
@@ -953,10 +731,6 @@ onBeforeUnmount(() => {
     border-radius: inherit;
   }
 
-  &.isMobilePanel {
-    gap: var(--uiSpace20);
-  }
-
   .loadingState {
     display: flex;
     align-items: center;
@@ -981,427 +755,6 @@ onBeforeUnmount(() => {
     }
   }
 
-  // 移动端卡片与表单版式（全局卡片统一 12px 圆角 + 棱线，D43、D46）
-  .mobileCard {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    min-width: 0;
-    border-radius: var(--uiRadiusMd);
-    background: var(--uiBgElevated);
-    box-shadow: none;
-    overflow: hidden;
-  }
-
-  .mobileAuthCard {
-    gap: var(--uiSpace20);
-    padding: var(--uiSpace20);
-  }
-
-  .channelSegment {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: var(--uiSpace4);
-    padding: var(--uiSpace4);
-    border-radius: var(--uiRadiusFull);
-    background: var(--uiFillDefault);
-
-    .segmentItem {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: var(--uiSpace6);
-      min-height: 40px;
-      padding: 0 var(--uiSpace12);
-      border: 0;
-      border-radius: var(--uiRadiusFull);
-      background: transparent;
-      color: var(--uiTextSecondary);
-      font: inherit;
-      font-size: var(--uiFontBodySm);
-      font-weight: 500;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: background-color var(--uiDurationFast) var(--uiEaseStandard),
-        color var(--uiDurationFast) var(--uiEaseStandard),
-        box-shadow var(--uiDurationFast) var(--uiEaseStandard);
-
-      .segmentLogo {
-        flex-shrink: 0;
-        width: 18px;
-        height: 18px;
-        border-radius: var(--uiRadiusSm);
-        object-fit: cover;
-      }
-
-      &.active {
-        background: var(--uiBgElevated);
-        color: var(--uiTextPrimary);
-        font-weight: 600;
-        box-shadow: none;
-      }
-
-      &:focus-visible {
-        outline: none;
-        background: var(--uiFillStrong);
-      }
-
-      &:disabled {
-        opacity: 0.4;
-        cursor: not-allowed;
-      }
-    }
-  }
-
-  .mobileAuthHeader {
-    display: flex;
-    align-items: center;
-    gap: var(--uiSpace12);
-    min-width: 0;
-
-    .mobileAuthLogo {
-      flex-shrink: 0;
-      width: 44px;
-      height: 44px;
-      border-radius: var(--uiRadiusMd);
-      object-fit: cover;
-    }
-
-    .mobileAuthTitleWrap {
-      display: flex;
-      flex-direction: column;
-      gap: var(--uiSpace2);
-      min-width: 0;
-
-      .mobileAuthTitle {
-        margin: 0;
-        color: var(--uiTextPrimary);
-        font-size: var(--uiFontTitle);
-        font-weight: 600;
-        line-height: var(--uiLineTitle);
-      }
-
-      .mobileAuthSub {
-        margin: 0;
-        color: var(--uiTextTertiary);
-        font-size: var(--uiFontBodySm);
-        line-height: var(--uiLineBodySm);
-      }
-    }
-  }
-
-  .mobileForm {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace16);
-    width: 100%;
-    min-width: 0;
-  }
-
-  .mobileActionStack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace12);
-    width: 100%;
-  }
-
-  .mobilePrimaryBtn,
-  .mobileSecondaryBtn,
-  .mobileDangerBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--uiSpace8);
-    width: 100%;
-    min-height: 46px;
-    padding: 0 var(--uiSpace20);
-    border: 0;
-    border-radius: var(--uiRadiusFull);
-    font: inherit;
-    font-size: var(--uiFontTitle);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color var(--uiDurationFast) var(--uiEaseStandard),
-      transform var(--uiDurationInstant) var(--uiEaseStandard);
-
-    &:active:not(:disabled) {
-      transform: scale(0.98);
-    }
-
-    &:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-  }
-
-  .mobilePrimaryBtn {
-    background: var(--uiInkFill);
-    color: var(--uiTextOnInk);
-
-    &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--uiInkFill) 92%, var(--uiTextOnInk));
-    }
-
-    &:focus-visible {
-      outline: none;
-      background: var(--uiInkFillPressed);
-    }
-  }
-
-  .mobileSecondaryBtn {
-    background: var(--uiBgElevated);
-    color: var(--uiTextPrimary);
-
-    &:focus-visible {
-      outline: none;
-      background: var(--uiFocusPlate);
-    }
-  }
-
-  .mobileAuthCard .mobileSecondaryBtn {
-    background: var(--uiFillDefault);
-  }
-
-  .mobileDangerBtn {
-    background: var(--uiDangerTint);
-    color: var(--uiDangerText);
-
-    svg {
-      color: var(--uiDangerIcon);
-    }
-
-    &:focus-visible {
-      outline: none;
-      background: var(--uiDangerTintHover);
-    }
-  }
-
-  .mobileProfileCard {
-    padding: var(--uiSpace20);
-    gap: var(--uiSpace16);
-
-    .mobileProfileHeader {
-      display: flex;
-      align-items: center;
-      gap: var(--uiSpace12);
-      min-width: 0;
-
-      .mobileAvatar {
-        display: grid;
-        place-items: center;
-        flex-shrink: 0;
-        width: 48px;
-        height: 48px;
-        padding: 0;
-        border: 0;
-        overflow: hidden;
-        border-radius: var(--uiRadiusFull);
-        background: var(--uiBrandFill);
-        color: var(--uiTextOnBrand);
-        font-size: var(--uiFontHeading);
-        font-weight: 600;
-        cursor: pointer;
-
-        &:disabled {
-          cursor: default;
-        }
-      }
-
-      .mobileProfileMeta {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        gap: var(--uiSpace4);
-        min-width: 0;
-
-        .mobileProfileNameRow {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: var(--uiSpace8);
-
-          .mobileProfileName {
-            margin: 0;
-            color: var(--uiTextPrimary);
-            font-size: var(--uiFontTitle);
-            font-weight: 600;
-            overflow-wrap: anywhere;
-          }
-
-          .mobileTenantBadge {
-            padding: 2px var(--uiSpace8);
-            border-radius: var(--uiRadiusFull);
-            background: var(--uiBrandTint);
-            color: var(--uiBrandText);
-            font-size: var(--uiFontLabel);
-            font-weight: 500;
-          }
-        }
-
-        .mobileProfileHandle {
-          margin: 0;
-          color: var(--uiTextTertiary);
-          font-size: var(--uiFontBodySm);
-          overflow-wrap: anywhere;
-        }
-      }
-
-      .mobileRefreshBtn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        width: 40px;
-        height: 40px;
-        padding: 0;
-        border: 0;
-        border-radius: var(--uiRadiusFull);
-        background: var(--uiFillDefault);
-        color: var(--uiTextSecondary);
-        cursor: pointer;
-
-        &:focus-visible {
-          outline: none;
-          background: var(--uiFillStrong);
-        }
-
-        &:disabled {
-          opacity: 0.4;
-          cursor: not-allowed;
-        }
-      }
-    }
-
-    .mobileEntitlementList {
-      display: flex;
-      flex-direction: column;
-      border-top: 1px solid var(--uiBorderSubtle);
-      padding-top: var(--uiSpace8);
-
-      .mobileInfoRow {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--uiSpace12);
-        min-height: 44px;
-
-        & + .mobileInfoRow {
-          border-top: 1px solid var(--uiBorderSubtle);
-        }
-
-        .mobileInfoLabel {
-          color: var(--uiTextSecondary);
-          font-size: var(--uiFontBody);
-        }
-
-        .mobileInfoValue {
-          color: var(--uiTextPrimary);
-          font-size: var(--uiFontBody);
-          font-weight: 500;
-          font-variant-numeric: tabular-nums;
-          text-align: end;
-        }
-      }
-    }
-  }
-
-  .mobileSectionGroup {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace8);
-
-    .mobileSectionHeading {
-      margin: 0 var(--uiSpace16);
-      color: var(--uiTextTertiary);
-      font-size: var(--uiFontBodySm);
-      font-weight: 500;
-    }
-  }
-
-  .mobileListCard {
-    .mobileListItem {
-      display: flex;
-      align-items: center;
-      gap: var(--uiSpace12);
-      width: 100%;
-      min-height: 60px;
-      padding: var(--uiSpace12) var(--uiSpace16);
-      border: 0;
-      background: transparent;
-      color: var(--uiTextPrimary);
-      font: inherit;
-      font-size: var(--uiFontTitle);
-      text-align: start;
-      cursor: pointer;
-
-      & + .mobileListItem {
-        border-top: 1px solid var(--uiBorderSubtle);
-      }
-
-      > svg {
-        flex-shrink: 0;
-        color: var(--uiTextTertiary);
-      }
-
-      .mobileSiteLogo {
-        flex-shrink: 0;
-        width: 24px;
-        height: 24px;
-        border-radius: var(--uiRadiusSm);
-        object-fit: cover;
-      }
-
-      .mobileOfflineIcon {
-        display: grid;
-        place-items: center;
-        flex-shrink: 0;
-        width: 36px;
-        height: 36px;
-        border-radius: var(--uiRadiusMd);
-        background: var(--uiFillDefault);
-        color: var(--uiTextPrimary);
-      }
-
-      .mobileListItemLabel {
-        flex: 1;
-        min-width: 0;
-        font-weight: 500;
-      }
-
-      .mobileListItemText {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-
-        strong {
-          font-size: var(--uiFontBody);
-          font-weight: 600;
-        }
-
-        small {
-          color: var(--uiTextTertiary);
-          font-size: var(--uiFontLabel);
-          line-height: var(--uiLineLabel);
-        }
-      }
-
-      &:focus-visible,
-      &:active:not(:disabled) {
-        outline: none;
-        background: var(--uiFillSubtle);
-      }
-
-      &:disabled {
-        opacity: 0.4;
-        cursor: not-allowed;
-      }
-    }
-  }
-
-  // 桌面端原有样式
   .authContent,
   .accountInfo,
   .authorizationInfo {

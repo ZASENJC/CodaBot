@@ -8,7 +8,7 @@ import { readFileSync } from "@coda/file";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { fullReleaseTargets, gh, git, parseVersion, projectDir, targetNames, targets } from "./releaseShared";
+import { gh, git, parseVersion, projectDir, targetNames, targets } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -99,7 +99,7 @@ async function prepare() {
   const failed = gh(["api", `repos/${repo}/commits/${commit}/status`, "-q", '.statuses[] | select(.context == "coda-ci/candidate") | .state']) === "failure";
   const asked = !failed && comments.some(item => item.body.trim() === command && item.user.login === me && item.created_at === item.updated_at);
   const after = asked ? "" : gh(["api", "--method", "POST", `repos/${repo}/issues/${pull.number}/comments`, "-f", `body=${command}`, "-q", ".created_at"]);
-  log(`${asked ? "已请求过" : "已请求"}提前构建 ${commit.slice(0, 8)}，与审查同时进行。`);
+  log(`${asked ? "已请求过" : "已请求"}提前构建 ${commit.slice(0, 8)}。`);
   if (values.noWait) return;
   const ok = await waitStatus(commit, "coda-ci/candidate", after);
   log(ok ? `三端都已就绪。确认合并后运行：bun run release:ship ${version} --merge` : "有平台没有通过，见上面的状态。修好后推送并重跑本命令，或用 --retry 重试。");
@@ -134,7 +134,7 @@ async function verify() {
   const release = JSON.parse(gh(["release", "view", tag, "--json", "isDraft,assets,url"], { repo })) as { isDraft: boolean; url: string; assets: { name: string }[] };
   const names = release.assets.map(asset => asset.name);
   const base = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
-  for (const target of fullReleaseTargets) {
+  for (const target of targetNames) {
     const missing = targets[target].installers(version).filter(name => !names.includes(name));
     const response = await fetch(`${base}/${targets[target].manifest}?t=${Date.now()}`, { signal: AbortSignal.timeout(30_000) });
     const online = response.ok ? (await response.json() as { version?: string }).version : `HTTP ${response.status}`;
@@ -144,7 +144,7 @@ async function verify() {
 }
 
 if (values.retry) {
-  if (values.retry !== "publish" && !targetNames.includes(values.retry as typeof targetNames[number])) throw new Error(`--retry 须为 publish 或平台名：${fullReleaseTargets.join("、")}`);
+  if (values.retry !== "publish" && !targetNames.includes(values.retry as typeof targetNames[number])) throw new Error(`--retry 须为 publish 或平台名：${targetNames.join("、")}`);
   const pulls = JSON.parse(gh(["pr", "list", "--base", "main", "--head", "dev", "--state", "all", "--limit", "1", "--json", pullFields], { repo })) as Pull[];
   if (!pulls[0]) throw new Error("没有找到 dev → main 的 PR。");
   gh(["pr", "comment", String(pulls[0].number), "--body", `/release-retry ${version} ${values.retry}`], { repo });

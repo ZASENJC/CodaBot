@@ -25,8 +25,40 @@ const controlHuman: u8 = 1;
 /// 轮询浏览器主进程是否退出的间隔。
 const processPollInterval: Duration = Duration::from_millis(500);
 
-fn viewport() -> Value {
-    json!({"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false})
+/// 布局和输入坐标始终使用 CSS 像素。像素倍率只影响栅格化和画面编码。
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Viewport {
+    width: u32,
+    height: u32,
+    pub(super) pixelRatio: f64,
+}
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self { width: 1280, height: 800, pixelRatio: 1.0 }
+    }
+}
+
+impl Viewport {
+    pub(crate) fn fit(width: u32, height: u32, requested: f64) -> Self {
+        // ACT: 编码长边不超过 4096，像素不超过 4 Mi。优先降倍率，超大屏再等比缩小布局。
+        let limit = (4096.0 / f64::from(width.max(height)))
+            .min((4_194_304.0 / (f64::from(width) * f64::from(height))).sqrt());
+        let fit = |n| (f64::from(n) * limit.min(1.0)).floor().max(1.0) as u32;
+        let percent = (requested.min(limit) * 100.0).floor().clamp(100.0, 200.0);
+        Self { width: fit(width), height: fit(height), pixelRatio: percent / 100.0 }
+    }
+
+    fn matches(self, metadata: &Value) -> bool {
+        // CDP 元数据是设备独立像素。不能拿旧视口的逻辑宽高匹配新帧的编码宽高。
+        let near = |name: &str, size| metadata[name].as_f64()
+            .is_some_and(|n| (n - f64::from(size)).abs() < 1.0);
+        near("deviceWidth", self.width) && near("deviceHeight", self.height)
+    }
+}
+
+fn metrics(size: Viewport) -> Value {
+    json!({"width": size.width, "height": size.height, "deviceScaleFactor": size.pixelRatio, "mobile": false})
 }
 
 fn sanitizedUrl(url: &str) -> String {
@@ -70,8 +102,10 @@ pub(super) struct State {
     pub refs: HashMap<String, i64>,
     pub snapshotVersion: u64,
     /// 当前画面流所在的 CDP 会话。
-    streaming: Option<String>,
-    frameSize: Option<(String, f64, f64)>,
+    streaming: Option<(String, Viewport)>,
+    /// 最后接入的侧栏决定视口，普通观看者不参与重排。
+    pub sidebarSizes: Vec<(uuid::Uuid, Viewport)>,
+    pub viewport: Viewport,
 }
 
 impl State {
@@ -85,11 +119,8 @@ impl State {
         self.snapshotVersion += 1;
     }
 
-    pub fn frameSize(&self, tab: &str) -> (f64, f64) {
-        match &self.frameSize {
-            Some((id, width, height)) if id == tab => (*width, *height),
-            _ => (1280.0, 800.0),
-        }
+    pub fn frameSize(&self) -> (f64, f64) {
+        (self.viewport.width.into(), self.viewport.height.into())
     }
 }
 
@@ -176,10 +207,9 @@ async fn userAgent(cdp: &Cdp) -> Result<Value, HostFailure> {
 impl Session {
     pub async fn open(
         executable: Option<&std::path::Path>,
-        allowPrivate: bool,
+        allowPrivate: Arc<AtomicBool>,
         policy: Arc<Policy>,
     ) -> Result<Arc<Self>, HostFailure> {
-        let allowPrivate = Arc::new(AtomicBool::new(allowPrivate));
         let mut filterProxy = ProxyGuard(
             proxy::FilterProxy::startIfDirect(policy.clone(), allowPrivate.clone()).await?,
         );
@@ -465,18 +495,27 @@ impl Session {
 
     /// 释放仍按着的键与鼠标键。
     pub async fn releaseInput(&self, id: &str) {
-        let (tab, keys, buttons) = {
+        let (tab, keys) = {
             let mut state = self.lock();
             let Some(tab) = state.tab(id) else { return };
             let keys = std::mem::take(&mut tab.keys);
-            let buttons = std::mem::take(&mut tab.buttons);
-            (tab.clone(), keys, buttons)
+            (tab.clone(), keys)
         };
         for key in keys {
             if let Ok(event) = super::keys::keyEvent(&key, false, 0) {
                 let _ = self.send(&tab, "Input.dispatchKeyEvent", event).await;
             }
         }
+        self.releaseButtons(id).await;
+    }
+
+    async fn releaseButtons(&self, id: &str) {
+        let (tab, buttons) = {
+            let mut state = self.lock();
+            let Some(tab) = state.tab(id) else { return };
+            let buttons = std::mem::take(&mut tab.buttons);
+            (tab.clone(), buttons)
+        };
         for button in buttons {
             let event =
                 json!({"type": "mouseReleased", "x": 0, "y": 0, "button": button, "clickCount": 1});
@@ -507,7 +546,8 @@ impl Session {
         let tab = self.current()?;
         self.send(&tab, "Page.bringToFront", json!({})).await?;
         // 切换标签页后视口覆盖可能失效，重新下发，画面帧与输入坐标才一致。
-        self.send(&tab, "Emulation.setDeviceMetricsOverride", viewport())
+        let size = self.lock().viewport;
+        self.send(&tab, "Emulation.setDeviceMetricsOverride", metrics(size))
             .await?;
         self.setAttention(None);
         self.refresh().await;
@@ -516,27 +556,66 @@ impl Session {
         Ok(())
     }
 
+    /// 由 actions 串行调用。布局变化后旧元素引用与指针坐标失效，观看本身不接管控制权。
+    pub async fn fitViewport(&self) -> Result<(), HostFailure> {
+        let (tab, previous, next) = {
+            let mut state = self.lock();
+            let next = state.sidebarSizes.last().map(|(_, size)| *size).unwrap_or_default();
+            let previous = state.viewport;
+            if previous == next {
+                return Ok(());
+            }
+            state.viewport = next;
+            state.clearRefs();
+            self.frames.send_replace(None);
+            // 关闭当前页的间隙保留观看订阅，activate 将在下一个标签应用尺寸。
+            let Some(tab) = state.tabs.iter().find(|tab| tab.id == state.current) else {
+                return Ok(());
+            };
+            (tab.clone(), previous, next)
+        };
+        // 仅指针依赖视口。文本、按键、导航仍在同一页上按原顺序执行。
+        self.releaseButtons(&tab.id).await;
+        self.send(&tab, "Emulation.setDeviceMetricsOverride", metrics(next)).await
+            .inspect_err(|_| self.lock().viewport = previous)?;
+        Ok(())
+    }
+
     /// 按订阅者数量启停当前标签页的画面流。
     pub async fn stream(&self) {
         let wanted = match self.subscribers.load(Ordering::Acquire) {
             0 => None,
-            _ => self.current().ok().map(|tab| tab.cdp),
+            _ => self.current().ok().map(|tab| (tab.cdp, self.lock().viewport)),
         };
         let previous = {
             let mut state = self.lock();
             if state.streaming == wanted {
                 return;
             }
-            std::mem::replace(&mut state.streaming, wanted.clone())
+            // 停流应答前不接收任何帧，避免相同 CSS 尺寸换倍率时误用上一次的画面。
+            state.streaming.take()
         };
-        if let Some(previous) = previous {
+        if let Some((previous, _)) = previous {
             let _ = self
                 .cdp
                 .call(Some(&previous), "Page.stopScreencast", json!({}))
                 .await;
         }
-        if let Some(next) = wanted {
-            let params = json!({"format": "jpeg", "quality": 65, "maxWidth": 1280, "maxHeight": 800, "everyNthFrame": 1});
+        if let Some((next, viewport)) = wanted {
+            {
+                let mut state = self.lock();
+                if state.viewport != viewport || self.subscribers.load(Ordering::Acquire) == 0
+                    || !state.tabs.iter().any(|tab| tab.id == state.current && tab.cdp == next)
+                {
+                    return;
+                }
+                state.streaming = Some((next.clone(), viewport));
+            }
+            let pixels = |n| (f64::from(n) * viewport.pixelRatio).floor() as u32;
+            let params = json!({
+                "format": "jpeg", "quality": 84, "everyNthFrame": 1,
+                "maxWidth": pixels(viewport.width), "maxHeight": pixels(viewport.height),
+            });
             if self
                 .cdp
                 .call(Some(&next), "Page.startScreencast", params)
@@ -596,6 +675,7 @@ impl Session {
             title: initialTitle,
             ..Tab::default()
         });
+        let size = self.lock().viewport;
         // 按顺序发出，最后才恢复执行；任一拦截装配失败则关闭页面。
         let (page, fetch, ..) = tokio::join!(
             call("Page.enable", json!({})),
@@ -603,7 +683,7 @@ impl Session {
             call("Network.enable", json!({})),
             call("Network.setBypassServiceWorker", json!({"bypass": true})),
             call("Emulation.setUserAgentOverride", self.userAgent.clone()),
-            call("Emulation.setDeviceMetricsOverride", viewport()),
+            call("Emulation.setDeviceMetricsOverride", metrics(size)),
             call("Target.setAutoAttach", children),
             async {
                 if waiting {
@@ -719,6 +799,7 @@ impl Session {
                     Some(Some(next)) => {
                         let session = self.clone();
                         tokio::spawn(async move {
+                            // closeTab 持有 actions 并等待新标签激活，这里不能重复上锁。
                             let _ = session.activate(&next).await;
                         });
                     }
@@ -805,22 +886,23 @@ impl Session {
                         )
                         .await;
                 });
-                let mut state = self.lock();
-                if state.streaming.as_ref() != Some(&cdp) {
+                let state = self.lock();
+                if state.streaming.as_ref().is_none_or(|(session, size)| session != &cdp || *size != state.viewport) {
                     return;
                 }
                 let tab = state.current.clone();
-                let width = params["metadata"]["deviceWidth"].as_f64().unwrap_or(1280.0);
-                let height = params["metadata"]["deviceHeight"].as_f64().unwrap_or(800.0);
-                state.frameSize = Some((tab.clone(), width.round(), height.round()));
+                let Viewport { width, height, .. } = state.viewport;
+                if !state.viewport.matches(&params["metadata"]) {
+                    return; // 重排前的旧帧已确认，不再发布。
+                }
                 // watch 只保留最新一帧，慢订阅者不积压。
                 self.frames
                     .send_replace(params["data"].as_str().map(|data| Frame {
                         sessionId: self.id.clone(),
                         tabId: tab,
                         data: data.into(),
-                        width: width.round() as u32,
-                        height: height.round() as u32,
+                        width,
+                        height,
                     }));
             }
             _ => {}

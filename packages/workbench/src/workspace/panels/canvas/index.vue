@@ -41,10 +41,10 @@
       :zoomOnPinch="active && !settingsVisible"
       :panOnScroll="active && !settingsVisible && !defaultWheelZoom"
       :panOnScrollSpeed="1"
-      :panOnDrag="handMode || isMobile || touchInput ? true : defaultDragPan ? [0, 1] : [1]"
+      :panOnDrag="handMode || touchInput ? true : defaultDragPan ? [0, 1] : [1]"
       :panOnScrollMode="PanOnScrollMode.Free"
       :deleteKeyCode="null"
-      :selectionKeyCode="active && !settingsVisible && !handMode && !isMobile && !touchInput && selectionKeyPressed"
+      :selectionKeyCode="active && !settingsVisible && !handMode && !touchInput && selectionKeyPressed"
       :selectionMode="SelectionMode.Partial"
       :multiSelectionKeyCode="null"
       :zoomActivationKeyCode="zoomKeyPressed ? true : null"
@@ -203,7 +203,7 @@ import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/minimap/dist/style.css";
 import { useHost, type TextSnapshot, type WorkbenchFileDropEvent } from "../../../host";
 
-const { isMobile, isDesktop, touchInput, isWeb, pane, readClipboardFiles, readClipboardText, writeClipboardImage, effectiveCloudSite, generalSettings, useWorkspaceFiles, prepareCloudProject, anonymousData, ai, onFileDrop, components: { imageEditor } } = useHost();
+const { isDesktop, touchInput, isWeb, pane, readClipboardFiles, readClipboardText, writeClipboardImage, effectiveCloudSite, generalSettings, useWorkspaceFiles, prepareCloudProject, anonymousData, ai, onFileDrop, components: { imageEditor } } = useHost();
 
 const props = withDefaults(defineProps<{
   active?: boolean;

@@ -1,6 +1,6 @@
 # 匿名使用统计收集
 
-`https://telemetry.codabot.app` 是专用于收集匿名使用统计的 Cloudflare Worker，数据存在 D1 数据库 `coda-telemetry`。上报端是 `apps/desktop/web/src/lib/anonymousData.ts`（桌面、Android、设备互联与线上 Web 共用），用户在「设置 → 隐私」里关闭后不再上报。
+`https://telemetry.codabot.app` 是专用于收集匿名使用统计的 Cloudflare Worker，数据存在 D1 数据库 `coda-telemetry`。上报端是 `apps/desktop/web/src/lib/anonymousData.ts`（桌面、设备互联与线上 Web 共用），用户在「设置 → 隐私」里关闭后不再上报。
 
 ```sh
 bun run dev        # 应用本地 D1 迁移后在 http://127.0.0.1:5192 运行（本地数据在 .wrangler/，本地密钥写在 .dev.vars，都不提交）

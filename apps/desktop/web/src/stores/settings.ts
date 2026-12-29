@@ -14,7 +14,7 @@ import { hostCapabilities, isWeb } from "@/lib/host";
 import { mobileConnection } from "@/lib/mobile";
 import { sessionUser } from "@/lib/webSession";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { isCloudRelay, isMacGlassWindow, isMobile, readMacSystemDark } from "@/lib/platform";
+import { isCloudRelay, isLinux, isMacGlassWindow, readMacSystemDark } from "@/lib/platform";
 
 export const settings = ref<Record<string, unknown>>({});
 // ACT: 页面在 loadSettings 完成后才挂载，加载标记仅保留在设置初始化与自动保存内部。
@@ -68,13 +68,17 @@ export const uiFontPresets: readonly {
     value: "kai",
     label: "楷体",
     sample: "Aa 永",
-    stack: '"Kaiti SC", "STKaiti", "LXGW WenKai", "KaiTi", "FangSong", Georgia, serif',
+    stack: isLinux
+      ? '"Kaiti SC", "STKaiti", "LXGW WenKai", "KaiTi", "AR PL UKai CN", "FZKai-Z03", "FangSong", "Noto Serif CJK SC", Georgia, serif'
+      : '"Kaiti SC", "STKaiti", "LXGW WenKai", "KaiTi", "FangSong", Georgia, serif',
   },
   {
     value: "mono",
     label: "等宽字体",
     sample: "Aa 永",
-    stack: 'ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace',
+    stack: isLinux
+      ? 'ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "PingFang SC", "Microsoft YaHei UI", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace'
+      : 'ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace',
   },
   {
     value: "custom",
@@ -109,7 +113,6 @@ export const defaultUiSettings = {
   fontFamily: "default" as UiFontPreset,
   customFontFamily: "",
   fontScale: 100,
-  mobileScale: 100,
   musicPulse: true,
 };
 export const uiSettings = computed(() => {
@@ -120,11 +123,10 @@ export const uiSettings = computed(() => {
     : defaultUiSettings.fontFamily;
   return {
     language: normalizeLocale(ui.language) ?? "system" as const,
-    theme: ui.theme === "light" || ui.theme === "dark" || ui.theme === "system" ? ui.theme : isMobile ? "light" : defaultUiSettings.theme,
+    theme: ui.theme === "light" || ui.theme === "dark" || ui.theme === "system" ? ui.theme : defaultUiSettings.theme,
     fontFamily: rawFont,
     customFontFamily: typeof ui.customFontFamily === "string" ? ui.customFontFamily.slice(0, 200) : defaultUiSettings.customFontFamily,
     fontScale: typeof ui.fontScale === "number" && Number.isFinite(ui.fontScale) ? Math.min(fontScaleRange.max, Math.max(fontScaleRange.min, ui.fontScale)) : defaultUiSettings.fontScale,
-    mobileScale: typeof ui.mobileScale === "number" && Number.isFinite(ui.mobileScale) ? Math.min(100, Math.max(50, ui.mobileScale)) : defaultUiSettings.mobileScale,
     // 默认开启，只有主人手动关闭（false）时不律动。
     musicPulse: ui.musicPulse !== false,
   };
@@ -170,7 +172,8 @@ export function changeTheme(theme: string, _point?: { x: number; y: number }) {
     updateUiSettings({ theme });
     await nextTick();
   });
-  void transition.finished.finally(() => {
+  const finished = isLinux ? transition.finished.catch(() => {}) : transition.finished;
+  void finished.finally(() => {
     root.classList.remove("themeTransitioning");
   });
 }

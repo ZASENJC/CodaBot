@@ -10,7 +10,7 @@
 
 ### 1.2 目标
 
-- **一处落盘**：桌面三端、Android 本机宿主与更新助手的后端事件、前端错误，统一写进数据目录的 `logs/`，跨重启保留、按天切分、总量封顶。
+- **一处落盘**：桌面三端、iOS 本机宿主与更新助手的后端事件、前端错误，统一写进数据目录的 `logs/`，跨重启保留、按天切分、总量封顶。
 - **反馈带上后端日志**：主人提交反馈时，「附带运行日志」带上前后端合并后的最近日志，5xx 能按请求编号对上后端原因。
 - **主人能拿到**：设置里能看占用、打开文件夹、导出、清空、临时开详细日志。
 - **默认安全**：日志只存本机，不自动上传；写盘前统一脱敏；对话内容与凭据绝不进日志。
@@ -19,7 +19,7 @@
 ### 1.3 不做的事
 
 - **不自动上传**：没有后台上报、没有远程日志收集；日志只在主人点「提交反馈」并勾选「附带运行日志」时发出，导出由主人发起。
-- **不做应用内日志查看器**：桌面直接「打开日志文件夹」，Android 走导出分享；查看器以后确有需要再立项。
+- **不做应用内日志查看器**：桌面直接「打开日志文件夹」；查看器以后确有需要再立项。
 - **不抓原生崩溃**：WebView、段错误、`abort` 这类进程级崩溃不做 minidump 与符号化，只记 Rust panic 与「上次异常退出」。
 - **不是模型工具**：日志属于系统设施（`AGENTS.md`「工具化与 MCP」中的纯系统设施），不做 Coda 工具、不进对外 MCP。日志里可能混有外部文本，让模型读日志有提示注入风险。
 - **范围外**：线上 Web 后端 `apps/lite/server`（容器日志）、各 Cloudflare Worker（Workers 日志）、Harness 远端助手 `coda-harness-agent`（stderr 经 SSH 通道回到本机）。
@@ -28,15 +28,15 @@
 
 | 编号 | 决策 |
 | --- | --- |
-| `LG-D1` | 范围为客户端：桌面主进程、其 worker 子进程、更新助手 `codaUpdate` 与 Android 本机 Rust 宿主（§3）。 |
+| `LG-D1` | 范围为客户端：桌面主进程、其 worker 子进程、更新助手 `codaUpdate` 与 iOS 本机 Rust 宿主（§3）。 |
 | `LG-D2` | 日志只存本机数据目录 `<data>/logs/`，不写安装目录与当前工作目录；绝不自动上传（§3.2）。 |
 | `LG-D3` | 后端用 `tracing` 门面；订阅者、三方 `log` 桥接与写盘器都在 `coda_core::diagnostics` 自写，不引入新的三方 crate（`tracing`、`log`、`chrono` 已在依赖树）（§4）。 |
 | `LG-D4` | 一行一条的文本格式，消息内换行转义为 `\n`（§4.2）。 |
-| `LG-D5` | 按天一个文件，单文件 10 MB 后续写 `.1`、`.2`；保留 7 天且总量 ≤ 50 MB（Android ≤ 20 MB）（§4.3）。 |
+| `LG-D5` | 按天一个文件，单文件 10 MB 后续写 `.1`、`.2`；保留 7 天且总量 ≤ 50 MB（iOS ≤ 20 MB）（§4.3）。 |
 | `LG-D6` | 默认 Coda 自有模块（`coda_` 开头）`info`、三方库 `warn`；「详细日志」把自有模块提到 `debug`，24 小时后自动恢复；开发构建默认 `debug` 并同时输出到终端（§4.4）。 |
 | `LG-D7` | 内容红线与写盘前统一脱敏；本机文件保留路径，导出与反馈时主目录替换为 `~`（§5）。 |
 | `LG-D8` | worker 子进程的 stderr 由父进程接管写入主日志；MCP stdio worker 不写文件；`codaUpdate` 单独写 `update.log`（§6）。 |
-| `LG-D9` | panic 钩子记录 panic；桌面启动写「运行中」标记、正常退出删除，下次启动发现残留即记「上次没有正常退出」并提示可反馈；Android 进程常被系统回收，不做此提示（§7）。 |
+| `LG-D9` | panic 钩子记录 panic；桌面启动写「运行中」标记、正常退出删除，下次启动发现残留即记「上次没有正常退出」并提示可反馈；iOS 进程常被系统回收，不做此提示（§7）。 |
 | `LG-D10` | 网关统一中间层记录 5xx 与慢请求；5xx 响应带 `x-coda-request-id`，前端反馈日志记下编号（§8.1）。 |
 | `LG-D11` | 本机页面把前端警告、错误、失败请求与页面切换批量汇入后端日志；接力与配对设备页面不汇入（§8.2）。 |
 | `LG-D12` | 反馈的「附带运行日志」在前端缓冲之外合并后端最近的 `error` / `warn`，反馈契约（含日志级别枚举）不变（§8.3）。 |
@@ -53,9 +53,8 @@
 | 数据目录 | `coda_core::storage::DataRoots::resolve`（外壳 `layout.rs`） | 日志根目录为 `<data>/logs/` |
 | 进程组与 worker | `coda_core::supervisor::processGroup`、各 `tryRun*Worker()` | 父进程接管 stderr |
 | 在文件夹中显示 | `routes/files/openFile.rs`（`FileReveal`） | 「打开日志文件夹」复用同一实现 |
-| Android 导出 | `mobilePlugin.kt` 的导出文件能力 | 导出日志走同一通道 |
 | 路由守卫 | `routes/guard.rs`（`relayLocalOnly`、`pairedLocalOnly`） | `/api/diagnostics/*` 全部列入本机限定 |
-| 保存文件 | `apps/desktop/web/src/lib/saveFile.ts`（桌面系统保存对话框、Android 导出分享） | 导出日志直接复用 |
+| 保存文件 | `apps/desktop/web/src/lib/saveFile.ts`（桌面系统保存对话框） | 导出日志直接复用 |
 | 凭据形态脱敏 | `coda_core::redact`（始终编译；Bearer、`sk-` 类密钥、JWT；`model/redact.rs` 调用它） | 模型错误与日志共用 |
 
 ## 3. 总体结构
@@ -69,7 +68,7 @@
  ├─ POST /api/diagnostics/logs（本机页面汇入）─┤→ 脱敏 → 有界队列 → 写盘线程
  └─ worker 子进程 stderr（按行，带 worker 名）─┘
 更新助手 codaUpdate（唯一写入者：<data>/logs/update.log）
-Android 本机宿主（进程内，同主进程结构）
+iOS 本机宿主（进程内，同主进程结构）
 MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 ```
 
@@ -92,7 +91,7 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 
 ### 4.1 模块与依赖
 
-- `coda_core::diagnostics`（`crates/codaCore/src/diagnostics.rs`，始终编译）提供：`init()`（主进程）、`initStderr()`（worker）、运行时开关详细日志、panic 钩子、运行中标记、读取最近的问题、导出与清空、保留清理、`forwardStderr()` 与 `appendUpdateLog()`。桌面外壳、Android 外壳、各 worker 与 `codaUpdate` 共用。
+- `coda_core::diagnostics`（`crates/codaCore/src/diagnostics.rs`，始终编译）提供：`init()`（主进程）、`initStderr()`（worker）、运行时开关详细日志、panic 钩子、运行中标记、读取最近的问题、导出与清空、保留清理、`forwardStderr()` 与 `appendUpdateLog()`。桌面外壳、iOS 外壳、各 worker 与 `codaUpdate` 共用。
 - 不引入新的三方 crate：`tracing` 订阅者自写（不需要 span 上下文，只实现事件），三方 `log` 记录经自写的 `log::Log` 桥接（只收 `warn` 以上）；`tracing`、`log`、`chrono` 已在依赖树，各 crate 直接声明，根 `Cargo.toml` 不另加。
 - 不用 `tracing-appender`：它只按时间轮换、没有单文件与总量上限。写盘器自写：有界队列（8192 条）+ 单独写盘线程，队列满时丢弃并计数，恢复后补一行「丢弃 N 条」，绝不阻塞异步运行时。
 - 时间用本地时间带时区偏移。
@@ -109,7 +108,7 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 
 ### 4.3 轮换与保留（`LG-D5`）
 
-- 跨天或当前文件超过 10 MB 时换文件；启动时与每次换文件时清理：删除 7 天前的文件，再按从旧到新删到总量 ≤ 50 MB（Android ≤ 20 MB）。
+- 跨天或当前文件超过 10 MB 时换文件；启动时与每次换文件时清理：删除 7 天前的文件，再按从旧到新删到总量 ≤ 50 MB（iOS ≤ 20 MB）。
 - 预估正常使用下 `info` 级每天远低于 1 MB；详细日志开启时上限兜底。
 
 ### 4.4 级别（`LG-D6`）
@@ -165,14 +164,14 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 
 ### 8.1 网关中间层（`LG-D10`）
 
-- 在原生路由总入口 `ControlRoutes`（`handle` 与 `handleVerified`，本机、同账号接力、配对设备与 Android 本机都经过这里）统一记录：响应为 5xx，或返回响应头前耗时超过 10 秒（事件流在返回响应头时即计时结束，不受影响）时记一行：方法、路径（不含查询串）、状态码、耗时、错误码、请求编号。iPhone 的主工作机接力（`/api/bot/relay/*`）不经过这个入口，由 [`mobile/native.rs`](../crates/codaRuntime/src/mobile/native.rs) 调用同一个函数记录。
+- 在原生路由总入口 `ControlRoutes`（`handle` 与 `handleVerified`，本机、同账号接力、配对设备与 iOS 本机都经过这里）统一记录：响应为 5xx，或返回响应头前耗时超过 10 秒（事件流在返回响应头时即计时结束，不受影响）时记一行：方法、路径（不含查询串）、状态码、耗时、错误码、请求编号。iPhone 的主工作机接力（`/api/bot/relay/*`）不经过这个入口，由 [`mobile/native.rs`](../crates/codaRuntime/src/mobile/native.rs) 调用同一个函数记录。
 - 错误码由 `TurnError` 生成响应时随响应扩展带出；更具体的原因由各链路在出错处记录（§5.1 所列关键链路），入口只补上下文。Harness 远程连接只记主机编号、状态码与错误码，不记主机地址与用户名。
 - 5xx 响应附加响应头 `x-coda-request-id`（随机 8 字节十六进制），对外文案仍是「服务暂时不可用，请稍后再试」；前端 `watchFetch` / `watchXhr` 记录失败请求时带上该编号，反馈里的前端行与后端行按编号对上。
 
 ### 8.2 前端汇入（`LG-D11`）
 
 - `feedback.ts` 的内存缓冲与采集点不变（接力页面、线上 Web 也照旧使用）。
-- 本机页面（桌面 WebView、Android 未连接电脑时的本机模式）另把全部条目每 2 秒或满 50 条批量发到 `POST /api/diagnostics/logs`（`error` 记 ERROR，`warn` / `request` 记 WARN，`toast` / `route` 记 INFO）；页面隐藏或卸载时用 `fetch(..., { keepalive: true })` 从最新条目往前补发，不超过 60 KB（不用 `sendBeacon`：它不能带 `application/json`，宿主会当作空正文）。防刷屏：页面每分钟最多 120 条，连续重复的消息合并为「上一条重复 N 次」。用被观察前的原始 `fetch` 发送，发送失败直接丢弃，不重试、不再记录（避免自激）；宿主返回 403 / 404 / 503 时本次会话停止汇入。
+- 本机页面（桌面 WebView）另把全部条目每 2 秒或满 50 条批量发到 `POST /api/diagnostics/logs`（`error` 记 ERROR，`warn` / `request` 记 WARN，`toast` / `route` 记 INFO）；页面隐藏或卸载时用 `fetch(..., { keepalive: true })` 从最新条目往前补发，不超过 60 KB（不用 `sendBeacon`：它不能带 `application/json`，宿主会当作空正文）。防刷屏：页面每分钟最多 120 条，连续重复的消息合并为「上一条重复 N 次」。用被观察前的原始 `fetch` 发送，发送失败直接丢弃，不重试、不再记录（避免自激）；宿主返回 403 / 404 / 503 时本次会话停止汇入。
 - 该路由列入 `relayLocalOnly` 与 `pairedLocalOnly`，只接受本机页面；单次请求 ≤ 64 KB、≤ 100 条，单条截断 4 KB，后端按 `source=web` 写入，并对 `web` 来源再限每分钟 300 条，超出的记一行跳过计数。
 
 ### 8.3 反馈附带日志（`LG-D12`）
@@ -186,9 +185,9 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 设置 →「隐私」在「匿名使用统计」之后新增「诊断日志」分组，一行状态 + 少量按钮，视觉按 `docs/designSystem.md`：
 
 - **状态行**：「诊断日志只保存在本机，保留 7 天」+ 当前占用（如「3.2 MB」）。
-- **操作**：「打开文件夹」（仅桌面）、「导出」（全部日志按时间拼成一个文本文件 `codaLogs<日期>.log`，经现有 `saveFile()`：桌面弹系统保存对话框，Android 走导出分享）、「清空」（二次确认，清空后继续写新文件）。导出内容已把主目录替换为 `~`。
+- **操作**：「打开文件夹」（仅桌面）、「导出」（全部日志按时间拼成一个文本文件 `codaLogs<日期>.log`，经现有 `saveFile()`：桌面弹系统保存对话框）、「清空」（二次确认，清空后继续写新文件）。导出内容已把主目录替换为 `~`。
 - **详细日志**：开关，开启后显示截止时间，24 小时后自动关闭。
-- 对应路由（`/api/diagnostics/*` 共 8 条）：`POST logs`（前端汇入）、`GET recent`（反馈用）、`GET status`、`GET export`、`POST clear`、`POST verbose`、`POST reveal`（仅桌面）、`POST previousExit`（取走上次没有正常退出的记录）。全部要求本机来源的应用页面，并列入 `relayLocalOnly` 与 `pairedLocalOnly`；Android 本机模式经 `mobile/gateway.rs` 的 `mobileLocalApiAllowlist` 放行（`reveal` 除外）。`Route::lookup` 先把路径转成小写再匹配，所以路由表里写 `/api/diagnostics/previousexit`，前端与契约（`packages/contracts/frontendApi.json`）仍写 `previousExit`。
+- 对应路由（`/api/diagnostics/*` 共 8 条）：`POST logs`（前端汇入）、`GET recent`（反馈用）、`GET status`、`GET export`、`POST clear`、`POST verbose`、`POST reveal`（仅桌面）、`POST previousExit`（取走上次没有正常退出的记录）。全部要求本机来源的应用页面，并列入 `relayLocalOnly` 与 `pairedLocalOnly`。`Route::lookup` 先把路径转成小写再匹配，所以路由表里写 `/api/diagnostics/previousexit`，前端与契约（`packages/contracts/frontendApi.json`）仍写 `previousExit`。
 
 ## 10. 拍板记录
 
@@ -197,21 +196,21 @@ MCP stdio worker（不写文件，stderr 归外部 MCP 客户端）
 | 问题 | 结论 |
 | --- | --- |
 | 日志格式 | 一行一条文本（人能直接读，按行可解析） |
-| 保留策略 | 7 天且 ≤ 50 MB（Android 20 MB） |
+| 保留策略 | 7 天且 ≤ 50 MB（iOS 20 MB） |
 | 设置入口位置 | 「隐私」 |
 | 上次没有正常退出的提示 | 做（LG4） |
 
 ## 11. 代码位置
 
 - `crates/codaCore`：`diagnostics.rs`、`redact.rs`；`bin/codaUpdate.rs` 写 `update.log`。
-- `apps/desktop/shell`：`desktop.rs` / `mobile.rs` 初始化日志，`RunEvent::Exit` 删除运行中标记；`update.rs` 给助手传日志路径。
-- `crates/codaRuntime`：`routes/diagnostics.rs`（8 条路由）、`routes/guard.rs` 本机限定、`mobile/gateway.rs` 白名单；`ControlRoutes` 入口（`routes/mod.rs`）记录 5xx 与慢请求。
+- `apps/desktop/shell`：`desktop.rs` 初始化桌面日志，`RunEvent::Exit` 删除运行中标记；`update.rs` 给助手传日志路径。
+- `crates/codaRuntime`：`mobile/mod.rs` 初始化 iOS 日志，`routes/diagnostics.rs`（8 条路由）、`routes/guard.rs` 本机限定；`ControlRoutes` 入口（`routes/mod.rs`）记录 5xx 与慢请求。
 - `apps/desktop/web`：`lib/feedback.ts`（汇入出口、请求编号、反馈合并后端日志、上次没有正常退出的提示）、`components/feedback/feedbackNotice.vue`、`components/settings/panels/privacy.vue`（诊断日志分组）。
 - 根目录 `clippy.toml`。
 
 ## 12. 待实机验收
 
-本机开发服务器缺 GTK，桌面界面部分只能在 macOS / Windows 实机验证。待验收：Windows / macOS 正式版写日志与轮换、强杀后「上次没有正常退出」提示、设置页导出 / 清空 / 打开文件夹 / 详细日志 24 小时到期、Android 本机模式汇入与导出分享、反馈预览里的后端条目与 `~` 替换、接力页面不汇入、各关键链路（断网、令牌过期）的记录。
+本机开发服务器缺 GTK，桌面界面部分只能在 macOS / Windows 实机验证。待验收：Windows / macOS 正式版写日志与轮换、强杀后「上次没有正常退出」提示、设置页导出 / 清空 / 打开文件夹 / 详细日志 24 小时到期、反馈预览里的后端条目与 `~` 替换、接力页面不汇入、各关键链路（断网、令牌过期）的记录。
 
 ## 13. 风险与限制
 

@@ -1,18 +1,17 @@
 // 自构建链路：在固定的几台机器上构建同一提交，每个平台先真正启动一次，产物归回本机后交给 publishRelease.ts。
 // 默认在部分平台构建或启动检查失败时跳过失败平台、自动发布已通过的平台（传入 --strictAll 可恢复任一失败即中止）。
 // 用法：bun apps/desktop/shell/scripts/selfBuild.ts <版本号> [平台,...] [--initial] [--skipPublish] [--strictAll] [--prebuildModules] [--ios]
-//   macOS ARM64 与 Android ARM64 在本机同时构建；Windows x64 与 Linux x64 在远端构建机（Linux 用原生 amd64 容器，不能用本机 Rosetta 模拟）。
+//   macOS ARM64 在本机构建；Windows x64 与 Linux x64 在远端构建机（Linux 用原生 amd64 容器，不能用本机 Rosetta 模拟）。
 //   远端主机与目录经环境变量指定：CODA_SELF_BUILD_WINDOWS_HOST / _WINDOWS_HOME / _WINDOWS_REPO、CODA_SELF_BUILD_LINUX_HOST / _LINUX_REPO；
 //   Windows 签名证书须事先导入 Windows 构建机证书库，指纹写在 CODA_WINDOWS_SIGNING_THUMBPRINT。
 //   远端两台以后台作业构建（remoteJob.ts）：本机断网、休眠或中断都不影响远端，重跑同一命令即接上同一作业；
 //   连不上构建机时默认最多等 30 分钟（CODA_SELF_BUILD_OFFLINE_MINUTES）。
-//   Android 发布构建默认关闭（即使平台列表里写了 androidArm64），设置 CODA_SELF_BUILD_ANDROID=1 才构建。
 // 前提：工作树干净且 HEAD 已打 v<版本号> 标签；本机已能免密 ssh 两台远端构建机；
 //   本机与 Windows 构建机的 bun 等于根 package.json 的 packageManager（Linux 容器镜像按它选取）。
 // Coda Bot 在 Mac 上可用 --ios 或 CODA_SELF_BUILD_IOS=1 同时构建 iOS。该产物不进公开发布目录。
 // 发布所需环境变量见 publishRelease.ts。
 import { $ } from "bun";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeAtomicSync } from "@coda/file";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeAtomicSync } from "@coda/file";
 import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -33,14 +32,7 @@ const product = profile.product;
 const isStandalone = product !== "bot";
 const productTargets = targetsForProduct(product);
 const version = parseVersion(positionals[0]);
-const requested = parseTargets(positionals[1], product);
-// Android 发布构建从 v0.1.2 起一直失败。AGP 9 依赖准备的变体歧义、QuickJS 缺 Android 绑定与桌面专用模块的条件编译已修，
-// Android 目标能编译并打出 debug APK（卡牌舞台 MVP 真机验收中），但发布构建还没在发布机上跑通。现与 macOS 在本机同时构建、
-// 不再排在其后；仍默认跳过，发布构建跑通后设置 CODA_SELF_BUILD_ANDROID=1 纳入。
-const androidEnabled = process.env.CODA_SELF_BUILD_ANDROID?.trim() === "1";
-const selected = androidEnabled ? requested : requested.filter(name => name !== "androidArm64");
-if (!selected.length) throw new Error("Android 发布构建默认关闭，本次没有可构建的平台；确认构建环境就绪后设置 CODA_SELF_BUILD_ANDROID=1 再运行。");
-if (selected.length < requested.length) console.warn("Android 发布构建默认关闭，本次跳过 androidArm64；需要时设置 CODA_SELF_BUILD_ANDROID=1。");
+const selected = parseTargets(positionals[1]);
 const includeIos = values.ios || (process.env.CODA_SELF_BUILD_IOS === "1" && !isStandalone && selected.includes("macArm64"));
 if (includeIos && (process.platform !== "darwin" || isStandalone || !selected.includes("macArm64"))) {
   throw new Error("iOS 随 Coda Bot 的 Mac 构建执行。单独构建使用 build:ios。");
@@ -60,30 +52,6 @@ const origins = {
   CODA_DESKTOP_UPDATE_PUBLIC_KEYS: process.env.CODA_DESKTOP_UPDATE_PUBLIC_KEYS ?? "",
 };
 if (!origins.CODA_DESKTOP_UPDATE_PUBLIC_KEYS) throw new Error("缺少 CODA_DESKTOP_UPDATE_PUBLIC_KEYS：没有它构建出的客户端无法验证更新。");
-function prepareAndroidSigningEnv() {
-  const androidKeystore = process.env.CODA_ANDROID_KEYSTORE?.trim();
-  const androidSigningEnv = androidKeystore ? { CODA_ANDROID_KEYSTORE: resolve(projectDir, androidKeystore) } : {};
-  const keystorePath = androidSigningEnv.CODA_ANDROID_KEYSTORE ?? "";
-  const keystoreBase64 = process.env.CODA_ANDROID_KEYSTORE_BASE64?.trim() ?? "";
-  const missing = [
-    !keystorePath && !keystoreBase64 ? "CODA_ANDROID_KEYSTORE 或 CODA_ANDROID_KEYSTORE_BASE64" : "",
-    !process.env.CODA_ANDROID_KEYSTORE_PASSWORD ? "CODA_ANDROID_KEYSTORE_PASSWORD" : "",
-    !process.env.CODA_ANDROID_KEY_ALIAS?.trim() ? "CODA_ANDROID_KEY_ALIAS" : "",
-    !process.env.CODA_ANDROID_KEY_PASSWORD ? "CODA_ANDROID_KEY_PASSWORD" : "",
-  ].filter(Boolean);
-  if (missing.length) {
-    throw new Error(`缺少 Android 发布签名配置（${missing.join("、")}）：release 构建必须使用私有发布密钥，禁止回退到仓库默认签名。`);
-  }
-  if (keystorePath) {
-    const resolvedKeystore = resolve(keystorePath);
-    if (!existsSync(resolvedKeystore)) throw new Error(`找不到 CODA_ANDROID_KEYSTORE 指定的签名文件：${resolvedKeystore}`);
-    const defaultKeystore = join(projectDir, "apps/desktop/mobile/native/defaultSigning.keystore");
-    if (existsSync(defaultKeystore) && realpathSync(resolvedKeystore) === realpathSync(defaultKeystore)) {
-      throw new Error("Android 发布构建禁止使用仓库内的默认签名密钥 defaultSigning.keystore。");
-    }
-  }
-  return androidSigningEnv;
-}
 
 // Windows 发布包必须签名：签名证书事先导入 Windows 构建机的证书库（私钥不可导出），构建时按指纹取用，
 // 本机不再向远端传证书与口令，远端后台作业也就不经手任何密钥材料。
@@ -164,7 +132,7 @@ for (const target of selected) {
   if (existsSync(productReleaseDir(target, version, product))) throw new Error(`${target} 已有 ${version} 的产物目录；版本号不能重复构建。`);
 }
 // 先挡住回退：线上清单已是更高版本时不必花时间构建。
-if (!values.skipPublish || values.prebuildModules) await assertRemoteNotNewer(version, selected.flatMap(name => productTargets[name].manifest ?? []));
+if (!values.skipPublish || values.prebuildModules) await assertRemoteNotNewer(version, selected.map(name => productTargets[name].manifest));
 
 // 远端前置检查（bun 版本、剩余空间、签名证书）写在各平台的远端构建脚本开头，失败即作业失败，不阻断其余平台。
 const minFreeGb = 5;
@@ -187,24 +155,6 @@ async function buildMac() {
   };
   await $`bun run release:desktop ${version} ${releaseMode}`.cwd(projectDir).env(env);
   await $`bun apps/desktop/shell/scripts/smokeLaunch.ts ${outDir}`.cwd(projectDir).env(env);
-}
-
-async function buildAndroid() {
-  const androidSigningEnv = prepareAndroidSigningEnv();
-  const env = {
-    ...buildEnvironment(), ...origins, ...androidSigningEnv, appVersion: version, androidRelease: "1",
-    ANDROID_HOME: process.env.ANDROID_HOME || "/opt/homebrew/share/android-commandlinetools",
-    JAVA_HOME: process.env.JAVA_HOME_17 || "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
-    // 与同时进行的 macOS 构建分开 Cargo 目标目录（不争 target 锁，即使发布环境设了 CARGO_TARGET_DIR），编译并发取本机一半的核
-    // （mobile/scripts/build.ts 自己默认只用 4 个）；前端输出到 build/mobile/web，不碰 macOS 构建的 build/web。
-    CARGO_TARGET_DIR: join(projectDir, "build/mobile/cargoTarget"),
-    CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(Math.max(4, Math.floor(availableParallelism() / 2))),
-  };
-  await $`bun run --cwd apps/desktop/mobile setup`.cwd(projectDir).env(env);
-  await $`bun run --cwd apps/desktop/mobile build`.cwd(projectDir).env(env);
-  const directory = productReleaseDir("androidArm64", version, product);
-  mkdirSync(directory, { recursive: true });
-  copyFileSync(join(projectDir, "build/mobile/codaMobile.apk"), join(directory, productTargets.androidArm64.installers(version)[0]!));
 }
 
 // Windows 与 Linux 在远端构建机以后台作业构建（见 remoteJob.ts）：本机只上传 bundle 与构建脚本、短连接查进度、
@@ -288,10 +238,33 @@ const smokeMemory = "3g";
 async function buildLinux() {
   const linuxHost = remoteSetting("CODA_SELF_BUILD_LINUX_HOST");
   const linuxRepo = remoteSetting("CODA_SELF_BUILD_LINUX_REPO");
-  const env = Object.entries({ ...origins, appVersion: version }).map(([key, value]) => `-e ${key}=${quoteSh(value)}`).join(" ");
+  const linuxGpgKeyId = process.env.CODA_LINUX_GPG_KEY_ID?.trim() ?? "";
+  const linuxGpgHomeDir = process.env.CODA_LINUX_GPG_HOMEDIR?.trim() ?? "";
+  if (/[\r\n]/.test(linuxGpgKeyId)) throw new Error("CODA_LINUX_GPG_KEY_ID 不能包含换行符。");
+  if (/[\r\n:]/.test(linuxGpgHomeDir)) throw new Error("CODA_LINUX_GPG_HOMEDIR 不能包含换行符或冒号。");
+  const volumes = [["coda-linux-cargo", "/opt/cargo"], ["coda-linux-rustup", "/opt/rustup"], ["coda-linux-nm", "/app/node_modules"]] as const;
+  const envArgs = Object.entries({ ...origins, appVersion: version }).flatMap(([key, value]) => ["-e", quoteSh(`${key}=${value}`)]).join(" ");
+  const volumeArgs = volumes.flatMap(([name, path]) => ["-v", `${name}:${path}`]).join(" ");
+  const gpgSetupLines = [
+    ...(linuxGpgKeyId ? [`if [ -z "\${CODA_LINUX_GPG_KEY_ID:-}" ]; then export CODA_LINUX_GPG_KEY_ID=${quoteSh(linuxGpgKeyId)}; fi`] : []),
+    ...(linuxGpgHomeDir ? [`if [ -z "\${CODA_LINUX_GPG_HOMEDIR:-}" ]; then export CODA_LINUX_GPG_HOMEDIR=${quoteSh(linuxGpgHomeDir)}; fi`] : []),
+    'if [ -n "${CODA_LINUX_GPG_KEY_ID:-}" ]; then',
+    "  signArgs=(-e CODA_LINUX_GPG_KEY_ID)",
+    '  if [ -n "${CODA_LINUX_GPG_PASSPHRASE:-}" ]; then signArgs+=(-e CODA_LINUX_GPG_PASSPHRASE); fi',
+    '  if [ -n "${CODA_LINUX_GPG_HOMEDIR:-}" ]; then',
+    '    case "$CODA_LINUX_GPG_HOMEDIR" in',
+    "      /*) ;;",
+    '      *) echo "CODA_LINUX_GPG_HOMEDIR 须为绝对路径" >&2; exit 1 ;;',
+    "    esac",
+    '    case "$CODA_LINUX_GPG_HOMEDIR" in',
+    '      *:*) echo "CODA_LINUX_GPG_HOMEDIR 不能包含冒号" >&2; exit 1 ;;',
+    "    esac",
+    '    [ -d "$CODA_LINUX_GPG_HOMEDIR" ] || { echo "找不到 CODA_LINUX_GPG_HOMEDIR 指定的 GPG 目录" >&2; exit 1; }',
+    '    signArgs+=(-e CODA_LINUX_GPG_HOMEDIR -v "$CODA_LINUX_GPG_HOMEDIR:$CODA_LINUX_GPG_HOMEDIR:ro")',
+    "  fi",
+  ];
   const output = isStandalone ? `build/desktop/releases/${product}/linuxX64/${version}` : `build/desktop/releases/linuxX64/${version}`;
   const image = `coda-linux-build:${bunVersion}`;
-  const volumes = [["coda-linux-cargo", "/opt/cargo"], ["coda-linux-rustup", "/opt/rustup"], ["coda-linux-nm", "/app/node_modules"]] as const;
   const script = [
     "set -euo pipefail",
     "job=$PWD",
@@ -309,7 +282,7 @@ async function buildLinux() {
     'free=$(df --output=avail -BG "$repo" | tail -1 | tr -dc 0-9)',
     `[ "$free" -ge ${minFreeGb} ] || { echo "剩余空间 $free GB，少于 ${minFreeGb} GB；先清理再发布。" >&2; exit 1; }`,
     // 构建容器可能比上次中断的作业活得久，仍在时不强删，停下交给人确认。
-    `for name in coda-linux coda-linux-smoke; do if docker container inspect "$name" > /dev/null 2>&1; then echo "容器 $name 仍在（可能是上次中断的构建）；确认无人使用后在 ${linuxHost} 上运行 docker rm -f $name。" >&2; exit 1; fi; done`,
+    `for name in coda-linux coda-linux-sign coda-linux-smoke; do if docker container inspect "$name" > /dev/null 2>&1; then echo "容器 $name 仍在（可能是上次中断的构建）；确认无人使用后在 ${linuxHost} 上运行 docker rm -f $name。" >&2; exit 1; fi; done`,
     'uid=$(id -u) gid=$(id -g)',
     `step 检出 ${commit.slice(0, 12)}`,
     'cd "$repo"',
@@ -320,12 +293,17 @@ async function buildLinux() {
     "rm -rf build/desktop/releases",
     "step 构建镜像",
     `docker build --build-arg BUN_VERSION=${bunVersion} -t ${image} - < apps/desktop/shell/scripts/linuxContainer.dockerfile`,
-    `docker run --rm --user 0 ${volumes.map(([name, path]) => `-v ${name}:${path}`).join(" ")} --entrypoint chown ${image} "$uid:$gid" ${volumes.map(([, path]) => path).join(" ")}`,
+    `docker run --rm --user 0 ${volumeArgs} --entrypoint chown ${image} "$uid:$gid" ${volumes.map(([, path]) => path).join(" ")}`,
     "step 构建",
-    `docker run --rm --name coda-linux --user "$uid:$gid" -e HOME=/tmp/home --memory ${linuxMemory} --memory-swap ${linuxMemory} ${env} -v "$repo":/app ${volumes.map(([name, path]) => `-v ${name}:${path}`).join(" ")} -w /app ${image} ${version} ${releaseMode}`,
+    `docker run --rm --name coda-linux --user "$uid:$gid" -e HOME=/tmp/home --memory ${linuxMemory} --memory-swap ${linuxMemory} ${envArgs} -v "$repo":/app ${volumeArgs} -w /app ${image} ${version} ${releaseMode}`,
+    // 编译容器已经退出。独立、断网的打包容器只写本次快照，不挂载 Cargo 缓存。
+    ...gpgSetupLines,
+    "  step Linux安装包签名",
+    `  docker run --rm --name coda-linux-sign --network none --user "$uid:$gid" -e HOME=/tmp/home ${envArgs} "\${signArgs[@]}" -v "$repo":/app:ro -v coda-linux-nm:/app/node_modules:ro -v "$repo"/${quoteSh(output)}:/app/${quoteSh(output)} -w /app ${image} ${version} --sign-packages`,
+    "fi",
     // 启动检查的容器每次都是干净的（只按 deb 的依赖声明安装）；下载过的 deb 与软件源索引留在缓存卷里，不必每次重新下载。
     "step 启动检查",
-    `docker run --rm --name coda-linux-smoke --memory ${smokeMemory} --memory-swap ${smokeMemory} ${env} -v "$repo":/app:ro -v coda-linux-nm:/app/node_modules:ro -v coda-linux-smoke-apt:/var/cache/apt/archives -v coda-linux-smoke-lists:/var/lib/apt/lists -w /app oven/bun:${bunVersion} bash apps/desktop/shell/scripts/linuxSmoke.sh ${version}`,
+    `docker run --rm --name coda-linux-smoke --memory ${smokeMemory} --memory-swap ${smokeMemory} ${envArgs} -v "$repo":/app:ro -v coda-linux-nm:/app/node_modules:ro -v coda-linux-smoke-apt:/var/cache/apt/archives -v coda-linux-smoke-lists:/var/lib/apt/lists -w /app oven/bun:${bunVersion} bash apps/desktop/shell/scripts/linuxSmoke.sh ${version}`,
     "step 生成产物清单",
     `cd ${quoteSh(output)}`,
     `find . -type f -printf '%P\\n' | LC_ALL=C sort | while IFS= read -r file; do printf '%s %s %s\\n' "$(sha256sum -- "$file" | cut -d' ' -f1)" "$(stat -c %s -- "$file")" "$file"; done > "$job/manifest.txt.tmp"`,
@@ -342,7 +320,7 @@ async function buildLinux() {
 }
 
 const builders: Record<TargetName, () => Promise<void>> = {
-  macArm64: buildMac, androidArm64: buildAndroid, windowsX64: buildWindows, linuxX64: buildLinux,
+  macArm64: buildMac, windowsX64: buildWindows, linuxX64: buildLinux,
 };
 // 每个平台单独计时、核验产物并记下成功或失败原因，单个平台失败不阻断其他平台继续构建与发布。
 const passed = new Set<TargetName>();
@@ -414,8 +392,6 @@ async function prebuildPublishModules() {
   }
   if (built.length) console.log(`已提前构建 ${built.join(", ")}，用时 ${minutes(since)}`);
 }
-// 各平台并行：本机的 macOS 与 Android 共用工作树但输出与 Cargo 目标目录互不重叠（见 buildAndroid），远端两台是后台作业；
-// 单个平台失败不阻断其他平台。
 async function buildIos() {
   if (!includeIos) return;
   // 不加入公开 TargetName、版本清单、校验和或上传队列。签名和导出走独立的 Apple 材料。

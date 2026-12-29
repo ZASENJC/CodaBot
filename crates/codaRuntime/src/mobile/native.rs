@@ -23,8 +23,7 @@ impl MobileHost {
 
     async fn dispatchNative(self: &Arc<Self>, req: Request, target: Option<&str>) -> Response {
         let path = req.uri().path();
-        if !self.activityHost.native
-            || path.contains(['%', '\\'])
+        if path.contains(['%', '\\'])
             || path.contains("//")
             || path.split('/').any(|segment| matches!(segment, "." | ".."))
         {

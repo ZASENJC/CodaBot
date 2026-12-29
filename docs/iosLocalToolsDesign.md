@@ -20,7 +20,7 @@
 | `currentLocation`、`nearbyPlaces`、`planRoute`、`localWeather` | 可用 | 见[位置设计](./iosLocationDesign.md) |
 | 命令、浏览器、FFmpeg、技能管理、插件制作、邮箱、QQ、例行任务、跨 Coda 操作 | 不可用，说明原因并提示连接电脑 | — |
 
-群聊、后台回合和 Android 仍是纯对话。模型不支持工具调用时不提供工具，普通聊天不受影响。
+群聊和后台回合仍是纯对话。模型不支持工具调用时不提供工具，普通聊天不受影响。
 
 ## 3. 决策
 

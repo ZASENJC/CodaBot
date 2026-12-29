@@ -20,12 +20,12 @@
             aria-labelledby="defaultKernelTitle"
             @change="value => setDefaultKernel(value as HarnessKernelFamily | '')">
             <selectOption label="沿用上次使用的" value="" />
-            <selectOption v-for="item in shownFamilies" :key="item.id" :label="item.label" :value="item.id" />
+            <selectOption v-for="item in shownFamilies" :key="item.id" :label="item.id === 'claudeCode' ? 'Claude Code（远程）' : item.label" :value="item.id" />
           </selectBox>
         </div>
       </div>
 
-      <div class="settingRow">
+      <div v-if="!kernels.some(item => item.kernel === 'claude')" class="settingRow">
         <div class="settingRowText">
           <span class="settingRowTitle">Claude Code</span>
           <span class="settingRowDesc">在远程主机上使用{{ hiddenNote("claudeCode") }}</span>
@@ -89,7 +89,17 @@
             </template>
           </template>
         </dropdownMenu>
-        <toggleSwitch v-bind="shownSwitch(item.kernel, item.label)" @change="value => setKernelShown(item.kernel, value)" />
+        <template v-if="item.kernel === 'claude' && hasHarness">
+          <label class="locationSwitch">
+            本机
+            <toggleSwitch v-bind="shownSwitch('claude', '本机 Claude Code')" @change="value => setKernelShown('claude', value)" />
+          </label>
+          <label class="locationSwitch">
+            远程主机
+            <toggleSwitch v-bind="shownSwitch('claudeCode', '远程 Claude Code')" @change="value => setKernelShown('claudeCode', value)" />
+          </label>
+        </template>
+        <toggleSwitch v-else v-bind="shownSwitch(item.kernel, item.label)" @change="value => setKernelShown(item.kernel, value)" />
       </div>
     </div>
 
@@ -296,10 +306,11 @@ watch(() => harnessAvailable.value && props.visible !== false, active => {
 
 const isShown = (id: HarnessKernelFamily) => !kernelPrefs.value.hidden.includes(id);
 const shownFamilies = computed(() => [
-  ...kernelFamilies.filter(item => item.id !== "grok" || harnessAvailable.value),
+  ...kernelFamilies.filter(item => (item.id !== "grok" && item.id !== "claude") || harnessAvailable.value),
   ...registered.value.map(item => ({ id: item.kernel, label: item.label })),
 ].filter(item => isShown(item.id)));
-const hiddenNote = (id: HarnessKernelFamily) => (isShown(id) ? "" : "，已在切换条隐藏");
+const hiddenNote = (id: HarnessKernelFamily) =>
+  isShown(id) || (id === "claude" && isShown("claudeCode")) ? "" : "，已在切换条隐藏";
 
 function shownSwitch(id: HarnessKernelFamily, label: string) {
   const shown = isShown(id);
@@ -415,6 +426,14 @@ watch(() => props.visible, async visible => {
   .defaultKernelSelect {
     width: 180px;
     max-width: 100%;
+  }
+
+  .locationSwitch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--uiSpace6);
+    color: var(--uiTextSecondary);
+    font-size: var(--uiFontBodySm);
   }
 
   .kernelVersion {

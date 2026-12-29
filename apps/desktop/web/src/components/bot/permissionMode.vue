@@ -1,18 +1,17 @@
 <template>
-  <popoverPanel v-model:visible="open" :disabled="disabled" trigger="click" :placement="capsule ? 'top-start' : 'top-end'" :width="264" :offset="10" :popperStyle="{ padding: 'var(--uiSpace6)' }" popperClass="botPermissionPopper" panelLabel="权限模式">
+  <popoverPanel v-model:visible="open" :disabled="disabled" trigger="click" placement="top-end" :width="264" :offset="10" :popperStyle="{ padding: 'var(--uiSpace6)' }" popperClass="botPermissionPopper" panelLabel="权限模式">
     <template #reference>
       <actionButton
         class="permissionButton"
-        :class="[mode, { capsule }]"
-        :iconOnly="!capsule"
+        :class="mode"
+        iconOnly
         compactTouch
         :disabled="disabled"
         :aria-label="`权限：${permissionModeLabels[mode].label}`"
         :title="`权限：${permissionModeLabels[mode].label}`"
         :aria-busy="saving">
         <!-- 18px 时盾牌外沿约 15px、线宽 1.5px，与旁边的上下文用量圆环一致。 -->
-        <component :is="icons[mode]" :size="capsule ? 14 : 18" aria-hidden="true" />
-        <span v-if="capsule" class="permissionCapsuleLabel">{{ permissionModeLabels[mode].label }}</span>
+        <component :is="icons[mode]" :size="18" aria-hidden="true" />
       </actionButton>
     </template>
     <div class="permissionMenu" role="radiogroup" aria-label="权限模式" @mouseleave="activeOption = undefined">
@@ -50,7 +49,7 @@ import { saveSettings, settings } from "@/stores/settings";
 import { errorMessage } from "./botState";
 
 // Coda 的权限模式：存在应用设置 botPermissionMode，所有 Coda 共用，服务端每次工具调用时读取，切换后下一次调用即生效。
-const { disabled, capsule } = defineProps<{ disabled: boolean; capsule?: boolean }>();
+const { disabled } = defineProps<{ disabled: boolean }>();
 const icons = { auto: IconShieldCheck, ask: IconShieldQuestion, full: IconShieldOff };
 const open = ref(false);
 const saving = ref(false);
@@ -85,34 +84,16 @@ async function choose(value: PermissionMode) {
   border-radius: var(--uiRadiusFull);
   color: var(--uiTextSecondary);
 
-  &.capsule {
-    width: auto;
-    height: 24px;
-    gap: var(--uiSpace4);
-    padding: 0 var(--uiSpace10);
-    background: var(--uiFillSubtle);
-    font-size: var(--uiFontCaption);
-    line-height: var(--uiLineCaption);
-
-    &:hover:not(:disabled) {
-      background: var(--uiFillStrong);
-      color: var(--uiTextPrimary);
-    }
-
-    .permissionCapsuleLabel {
-      white-space: nowrap;
-    }
-  }
-
   &.full { color: var(--uiWarningIcon); }
   &:focus-visible { outline: none; background: var(--uiFocusPlate); }
   // 窄布局：不分屏时看视口，分屏时看分区宽度（codaPane 容器查询）。
   @media (max-width: 640px) {
-    :where(:root:not(.moduleSplit)) &:not(.capsule) { width: 40px; height: 40px; }
+    :where(:root:not(.moduleSplit)) & { width: 40px; height: 40px; }
   }
 
   @container codaPane (max-width: 640px) {
-    &:not(.capsule) { width: 40px; height: 40px; }
+    width: 40px;
+    height: 40px;
   }
 }
 

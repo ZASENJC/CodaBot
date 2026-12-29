@@ -2,9 +2,6 @@
   "name": "@coda/web",
   "private": true,
   "type": "module",
-  "exports": {
-    "./browserCapabilities": "./src/lib/browserCapabilities.ts"
-  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -1,4 +1,4 @@
-本网站使用了以下第三方作品。
+﻿本网站使用了以下第三方作品。
 
 Tabler Icons（图标）— https://github.com/tabler/tabler-icons
 MIT License

@@ -38,6 +38,15 @@
 
           <div v-if="bottomTabs.length" class="navGroup navGroupBottom">
             <button
+              v-if="priorityBrowserSession"
+              class="settingsTab"
+              type="button"
+              aria-haspopup="dialog"
+              @click="openBrowserModal(priorityBrowserSession.browserSessionId)">
+              <span class="tabIcon"><icon-browser :size="16" aria-hidden="true" /></span>
+              <span class="tabLabel">{{ priorityBrowserSession.attention === "sensitiveInput" ? "浏览器需你输入" : "浏览器会话" }}</span>
+            </button>
+            <button
               v-for="tab in bottomTabs"
               :key="tab.id"
               class="settingsTab"
@@ -107,14 +116,16 @@ import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { appProduct } from "@/lib/appProduct";
 import { hostCapabilities, isWeb } from "@/lib/host";
 import { appMode } from "@/lib/appMode";
-import { hasInsetTitlebar, isDesktop, isMobile, isRemoteConnection } from "@/lib/platform";
+import { hasInsetTitlebar, isDesktop, isRemoteConnection } from "@/lib/platform";
 import { takeSettingsReveal } from "@/lib/settingsReveal";
+import { openBrowserModal, priorityBrowserSession } from "@/components/builtinTools/browser/browserState";
 import dotBadge from "@/components/ui/dotBadge.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
 import {
   IconAdjustments,
   IconBlocks,
   IconBrain,
+  IconBrowser,
   IconInfoCircle,
   IconPlugConnected,
   IconPuzzle,
@@ -160,8 +171,8 @@ const settingsTabs: SettingsTab[] = ([
     parts: [
       part("ui", "界面", () => import("./panels/ui.vue")),
       ...(!isWeb && isDesktop && !isRemoteConnection ? [part("startup", "启动", () => import("./panels/startup.vue"), true)] : []),
-      ...(isMobile ? [] : [part("notifications", "通知与声音", () => import("./panels/notifications.vue"))]),
-      ...(isMobile ? [] : [part("shortcuts", "快捷键", () => import("./panels/shortcuts.vue"))]),
+      part("notifications", "通知与声音", () => import("./panels/notifications.vue")),
+      part("shortcuts", "快捷键", () => import("./panels/shortcuts.vue")),
       ...(showWorkInGeneral ? [part("canvas", "Coda for Work", () => import("./panels/general/index.vue"))] : []),
       part("privacy", "隐私", () => import("./panels/privacy.vue")),
     ],

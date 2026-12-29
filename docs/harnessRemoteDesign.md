@@ -141,7 +141,7 @@ flowchart TB
 | **模块关闭与删除行为** | 关闭界面或删除前端包前，先弹窗提示并优雅断开活跃 SSH 连接、暂停后台同步（受管 tmux 会话在远端继续运行；保留 `<data>/harness/`、钥匙串凭据与本地镜像文件夹）；Work / Science 独立 App 通过 `--no-default-features` 完全裁剪本能力 | 常驻启用，使用独立数据目录（`data-harness`）与独立钥匙串条目 |
 | **同机共存** | 两种形态数据目录不同、各存一套主机档案与同步绑定；同一本地目录的同步绑定由跨 App 绑定锁互斥，后绑定方返回 `409` 并提示占用方 | 同左 |
 | **Work 覆盖层嵌入（`embedded: true`）** | 已移除（2026-12-08）：Work 画布工作台不再内嵌 Harness 覆盖层，`harnessPage` 的 `embedded` 模式一并删除 | 无 Work 覆盖层 |
-| **非本机调用边界** | 线上 Web（`--mode web`）、Android、同账号接力与局域网配对设备均不得直接调用原始路由：`/api/harness/remote` 列入 `routes/guard.rs` 的 `relayLocalOnly` 与 `pairedLocalOnly`，路由再过要求 `RequestSource::Local` 的严格守卫（含 GET 与事件流）；工具组不在这些来源的回合展开，对外 `/mcp` 只认本机签发的作用域授权、全局令牌看不到（§8.1） | 同左，仅限本机桌面主人 |
+| **非本机调用边界** | 线上 Web（`--mode web`）、iOS、同账号接力与局域网配对设备均不得直接调用原始路由：`/api/harness/remote` 列入 `routes/guard.rs` 的 `relayLocalOnly` 与 `pairedLocalOnly`，路由再过要求 `RequestSource::Local` 的严格守卫（含 GET 与事件流）；工具组不在这些来源的回合展开，对外 `/mcp` 只认本机签发的作用域授权、全局令牌看不到（§8.1） | 同左，仅限本机桌面主人 |
 
 ---
 

@@ -78,6 +78,7 @@ impl Drop for PendingGuard<'_> {
 }
 
 pub struct AcpConnection {
+    pub(super) modelTicket: Option<String>,
     pub(super) grokCatalog: std::sync::OnceLock<Arc<super::grok::Catalog>>,
     process: Arc<ManagedAcpProcess>,
     /// 错误消息里指代该进程的称呼（如 `agy acp`）。
@@ -92,16 +93,25 @@ impl AcpConnection {
         spec: &LaunchSpec,
         cwd: Option<&Path>,
         vendor: super::AcpVendorId,
+        models: Option<&super::grok::GrokModels>,
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
         let label = vendor.processLabel();
         let (process, mut stdoutRx) =
-            ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?;
+            if vendor == super::AcpVendorId::Claude {
+                let spec = spec.clone();
+                let host = models.map(|m| m.host.clone());
+                let dir = cwd.map(Path::to_owned);
+                ManagedAcpProcess::adapter(move |rx, tx| super::claude::run(spec, host, dir, rx, tx))?
+            } else {
+                ManagedAcpProcess::spawn(&spec.program, &spec.args, &spec.env, cwd.or(spec.workDir.as_deref()), spec.cleanEnv)?
+            };
         let process = Arc::new(process);
         let pending: PendingMap = Arc::new(Mutex::new(PendingState {
             closed: false,
             waiters: HashMap::new(),
         }));
         let conn = Arc::new(Self {
+            modelTicket: spec.ticket.clone(),
             grokCatalog: Default::default(),
             process: process.clone(),
             label,

@@ -23,9 +23,8 @@
 | 角色 | 平台 | 说明 |
 | --- | --- | --- |
 | **被控端（宿主机）** | 桌面版 Coda Bot：Windows x64、macOS arm64、Linux x64（X11 / Wayland），验收范围见媒体升级设计 | 采集、编码、输入注入都在宿主机本机完成 |
-| **查看端（控制端）** | 桌面版 Coda Bot（三平台）、Android App、iOS 轻客户端、线上 Web 浏览器接力 | 解码与渲染用各端 WebView / 浏览器内置的 WebRTC，不另写解码器 |
+| **查看端（控制端）** | 桌面版 Coda Bot（三平台）、线上 Web 浏览器接力 | 解码与渲染用各端 WebView / 浏览器内置的 WebRTC，不另写解码器 |
 
-Android 与 iOS **只做查看端**：Android 宿主固定为 `Platform::Phone` + `chatOnly`，不执行工具；移动系统也不允许常规应用被全局远控（采集需 MediaProjection 逐次授权，注入需无障碍服务且受商店政策限制）。
 
 ### 1.3 与现有能力的关系
 
@@ -85,7 +84,7 @@ Android 与 iOS **只做查看端**：Android 宿主固定为 `Platform::Phone` 
 | `RD-D13` | **可观测** | 查看端提供统计浮层：路径、RTT、丢包、码率、帧率、编解码耗时，以及（栈支持时的）延迟估算；浮层数值只作参考，验收按 §5.1 的拍屏计时法。宿主机只记会话审计（账号、查看端证书指纹、自报设备名、时间、路径、时长、模式），不记录画面与键入内容。 |
 | `RD-D14` | **Agent 复用（后期）** | RD5 让 Coda Bot `desktop` 内置工具复用同一采集与注入管线，约束如下：<br>• 工具声明 `requireConfirmation`，非主人与定时任务自动拒绝；<br>• 截图登记为回合污点源；<br>• 不进对外 `/mcp`；<br>• 人类物理输入即刻抢占（需系统级输入钩子）；<br>• 人类远控会话进行中时，Agent 桌面操作一律暂停。 |
 | `RD-D15` | **设备身份（双向指纹固定）** | 每个查看端在本地持久保存一份 WebRTC 证书（`RTCPeerConnection.generateCertificate`，ECDSA P-256），每次建连复用；宿主机以「账号 `<tenant>:<userId>` + 查看端证书 SHA-256 指纹」作为信任键。宿主机同样持久化自己的 DTLS 证书（私钥存系统钥匙串，每次建连复用）；查看端在首次短码核对通过后，按「账号 + 宿主机设备」记住宿主机证书指纹。DTLS 握手证明双方各自持有证书私钥：宿主机在核对查看端指纹之前不采集、不推流、不接受输入；查看端在核对宿主机指纹之前不发送任何 PIN 派生值。宿主机证书丢失或重建时，所有查看端须重新经宿主机本机确认。`x-coda-client-id`、设备名等请求头只作展示，审计里标为「自报」。中继转发协议不改。PAKE（如 SPAKE2）作为后续可选增强，不在首期范围。 |
-| `RD-D16` | **构建档归属** | 首期只进 Coda Bot 构建档（`product-bot`）：控制面经 `coda-runtime` 新增 `remoteDesktop` feature 门控，媒体 crate `coda-remote-desktop` 作为 `coda-desktop` 的可选依赖，只由 `product-bot` 启用；独立 App（`product-work` / `product-harness` / `product-science`）不含远控，也不链接媒体 crate。`coda-desktop` 的 `default = ["product-bot"]` 且 Android 共用这个 crate，因此媒体 crate 只登记在 `target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies` 下，控制面模块同时加移动目标排除，Android / iOS 构建不引入远控代码。 |
+| `RD-D16` | **构建档归属** | 首期只进 Coda Bot 构建档（`product-bot`）：控制面经 `coda-runtime` 新增 `remoteDesktop` feature 门控，媒体 crate `coda-remote-desktop` 作为 `coda-desktop` 的可选依赖，只由 `product-bot` 启用；独立 App（`product-work` / `product-harness` / `product-science`）不含远控，也不链接媒体 crate。 |
 | `RD-D17` | **设置分层**（2026-12-09） | 常用开关和必要权限直接显示，自建服务器可粘贴连接串，STUN、选路和固定端口按需展开。直连与中转都失败时引导配置自建服务器。当前分组见 §4.5。 |
 | `RD-D18` | **自建中转落地**（2026-12-09） | 用户在一台公网服务器上部署一次标准 TURN，给账号下所有设备当中转；服务器不装 Coda、不登录账号。被控端各粘贴一次连接串（共享密钥只进本机钥匙串，不经中继同步），查看端零配置。先做 **RD2a 查看端中转**（宿主机只签发短期凭据、公布 STUN 反射候选，不实现 TURN 客户端）；**RD2b 宿主机中转**（媒体工作进程内置 TURN 客户端）在 RD2a 实测出现宿主机侧打不通的场景时再做。2026-12-10 起：TURN 短期凭据改为宿主机确认后、直连失败时按需下发（§4.4.3）；配置了自建服务器的被控端不使用官方中转节点（`RD-D19`）。见 §4.4。 |
 | `RD-D19` | **官方有限中转节点**（2026-12-10） | 对标「同账号登录即可跨网」：维护者部署少量标准 TURN 节点（coturn，只转发 DTLS-SRTP 密文），在未配置自建服务器时兜底。节点地址与共享密钥只在 `apps/relay` Worker 的 secret 中，不进开源客户端与本仓库；被控端以桌面账号令牌经 `POST /__relay/turn` 按会话借用短期凭据，只在直连失败需要中转时借用，未走官方中转或会话结束即归还；账号内并发与时长由 `RelayAccount` DO 计数。资源保护以节点侧硬限速为准，客户端码率封顶只为体验。配置了自建服务器时不使用官方节点。见 §4.6。 |
@@ -98,7 +97,7 @@ Android 与 iOS **只做查看端**：Android 宿主固定为 `Platform::Phone` 
 
 ```mermaid
 flowchart LR
-  subgraph viewer["查看端：桌面 / Android / iOS / 浏览器"]
+  subgraph viewer["查看端：桌面 / 浏览器"]
     V["远控查看器（Vue）<br/>RTCPeerConnection + video"]
   end
   subgraph cf["官方接力 apps/relay"]
@@ -143,7 +142,7 @@ flowchart LR
 | 查看端 | `apps/desktop/web/src/components/remoteDesktop/`：查看器、统计浮层、宿主机确认窗与提示条已落地；工具栏、快捷键面板随 RD1c / RD4 补 | 桌面端以独立窗口打开，便于全屏与捕获系统键；Web 与移动端整页打开 |
 | 设置 | 设置「设备互联」（`settings/panels/deviceLink.vue`）的「远程控制」分区，内容多时拆成独立面板 | 总开关、确认策略、信任设备、选路策略、自建服务器、画质与键位方案、会话审计 |
 | 中继 | `apps/relay` | 转发协议不改；RD2c 新增官方中转凭据签发 `POST /__relay/turn`（§4.6） |
-| 构建档 | `apps/desktop/shell/Cargo.toml` 的 `product-bot`；`crates/codaRuntime/Cargo.toml` 新增 `remoteDesktop` feature | 按 `RD-D16`：`coda-remote-desktop = { optional = true }` 只登记在 `[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]`，由 `product-bot` 以 `dep:coda-remote-desktop` 与 `coda-runtime/remoteDesktop` 启用；`crates/codaRuntime/src/lib.rs` 以 `#[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]` 声明控制面模块。Android 默认构建同样启用 `product-bot`，但不链接媒体 crate、不注册远控路由；独立 App 不含（RD1b 已按此落地） |
+| 构建档 | `apps/desktop/shell/Cargo.toml` 的 `product-bot` | 仅桌面 Bot 链接 `coda-remote-desktop` 并启用 `coda-runtime/remoteDesktop`。原生 iOS 使用独立宿主。 |
 
 ---
 
@@ -470,7 +469,7 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 
 ### 5.7 查看端播放
 
-- **解码与缓冲**：用 `<video>` 播放 WebRTC 轨道，走硬件解码。Chromium 系（WebView2、Android WebView、Chrome / Edge）设置 `RTCRtpReceiver.jitterBufferTarget`，把抖动缓冲压到最小；Safari / WKWebView 目前没有该属性，按默认策略实测，延迟不纳入 RD1 门槛。
+- **解码与缓冲**：用 `<video>` 播放 WebRTC 轨道，走硬件解码。Chromium 系（WebView2、Chrome / Edge）设置 `RTCRtpReceiver.jitterBufferTarget`，把抖动缓冲压到最小；Safari / WKWebView 目前没有该属性，按默认策略实测，延迟不纳入 RD1 门槛。
 - **统计**：用 `requestVideoFrameCallback` 统计实际上屏帧率，交给统计浮层。端到端延迟估算依赖 RTP 头扩展 abs-capture-time：RD1b 已在宿主机 `str0m` 上协商该扩展（`crates/codaRemoteDesktop/src/webrtc.rs`，`ready` 消息带 `absCaptureTime` 标记），查看端浏览器经 `getSynchronizationSources()` 也拿得到捕获时间时，浮层给出端到端参考估算；任一端不支持时只显示 RTT 与解码耗时，不给端到端估算。
 - **窗口**：桌面查看端以独立窗口打开，支持全屏、窗口自适应与 1:1 原始像素模式。
 - **Linux 查看端（已拍板，§11 A6）**：Tauri 在 Linux 上用 WebKitGTK，各发行版构建的 WebRTC 支持不一，不再实测内嵌方案；Linux 桌面查看端直接「在系统浏览器中打开」，走现有的浏览器接力入口。
@@ -490,6 +489,8 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 ---
 
 ## 6. 输入、快捷键映射与周边功能
+
+Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放动作。新帧到达后恢复输入。绝对指针定位失败时忽略依赖该位置的点击和滚动，等待下一次成功定位。Linux 桌面在同账号接力中也通过系统浏览器查看远程桌面。
 
 ### 6.1 数据通道
 
@@ -651,8 +652,6 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 | Windows 桌面（WebView2） | 可用 | 支持压低抖动缓冲与键盘捕获；RD1 延迟门槛的首选验收端 |
 | macOS 桌面（WKWebView） | 可用 | 无 `jitterBufferTarget`，抖动缓冲行为需实测 |
 | Linux 桌面（WebKitGTK） | 不内嵌 | 直接回退系统浏览器（§5.7，§11 A6 已拍板） |
-| Android（WebView） | 可用 | 触控板模式与额外按键行 |
-| iOS 轻客户端（WKWebView） | 可用 | 同 Android；证书持久化需实测 |
 | 浏览器接力 | Chrome / Edge / Safari / Firefox | 键盘锁定仅限 Chromium 系 |
 
 ---
@@ -692,10 +691,10 @@ coda-turn://<共享密钥>@<主机>[:<端口>][?tls=<TLS 主机>:<TLS 端口>][&
 | 阶段 | 范围 | 关键验收 |
 | --- | --- | --- |
 | **RD1a：常驻**（已合入） | • 无窗（仅托盘）启动、三平台开机自启；<br>• 睡眠唤醒与网络变化时即刻触发 `RelayAgent` 重连。<br>不含任何远控代码，对现有接力本身有价值 | • 宿主机休眠唤醒后 10 s 内恢复接力在线；<br>• 无窗启动后接力照常可用 |
-| **RD1b：Windows 局域网仅查看**（已合入，指标待复测） | • 控制面：`/api/remoteDesktop/*` 会话、`pending` 确认与事件流（20 秒心跳，`control` 通道连通后关闭）、查看端候选提交、守卫登记、宿主机本机确认与提示条、双向指纹固定（`RD-D15`：查看端证书指纹信任 + 宿主机持久证书与查看端记住宿主机指纹）、两端指纹派生短码与审计；<br>• 构建：`coda-runtime` 的 `remoteDesktop` feature 与 `lib.rs` 门控、`coda-remote-desktop` 登记为非移动目标的可选依赖（`RD-D16`、§3.3）；<br>• 媒体面：工作进程；DXGI 全屏采集 + 硬件 H.264 + WebRTC 局域网直连（光标合成进画面）；宿主机通知经 `control` 通道下发；<br>• 查看端：Windows 桌面与浏览器，统计浮层；<br>• 实测：各端证书持久化、`str0m` 注入持久证书与读取远端指纹、abs-capture-time 支持 | • 局域网 1080p60 端到端 P50 ≤ 80 ms（拍屏计时法，§5.1）；<br>• 静止 0 fps；<br>• 工作进程崩溃不影响宿主；<br>• 配对设备访问 `/api/remoteDesktop/*` 返回 `403`；<br>• 未确认或任一端指纹不符时不推流；<br>• 经云端中继确认等待超过 120 s 不出现 `504`，事件流不断开；<br>• `control` 通道连通后中继上不残留该会话的 HTTP 流；<br>• Android 目标不引入媒体 crate（`cargo tree -p coda-desktop --target aarch64-linux-android -i coda-remote-desktop` 无匹配，`cargo check -p coda-desktop --target aarch64-linux-android` 通过）；独立 App 构建档同样不含 |
+| **RD1b：Windows 局域网仅查看**（已合入，指标待复测） | • 控制面：`/api/remoteDesktop/*` 会话、`pending` 确认与事件流（20 秒心跳，`control` 通道连通后关闭）、查看端候选提交、守卫登记、宿主机本机确认与提示条、双向指纹固定（`RD-D15`：查看端证书指纹信任 + 宿主机持久证书与查看端记住宿主机指纹）、两端指纹派生短码与审计；<br>• 构建：`coda-runtime` 的 `remoteDesktop` feature 与 `lib.rs` 门控、`coda-remote-desktop` 登记为桌面外壳的可选依赖（`RD-D16`、§3.3）；<br>• 媒体面：工作进程；DXGI 全屏采集 + 硬件 H.264 + WebRTC 局域网直连（光标合成进画面）；宿主机通知经 `control` 通道下发；<br>• 查看端：Windows 桌面与浏览器，统计浮层；<br>• 实测：各端证书持久化、`str0m` 注入持久证书与读取远端指纹、abs-capture-time 支持 | • 局域网 1080p60 端到端 P50 ≤ 80 ms（拍屏计时法，§5.1）；<br>• 静止 0 fps；<br>• 工作进程崩溃不影响宿主；<br>• 配对设备访问 `/api/remoteDesktop/*` 返回 `403`；<br>• 未确认或任一端指纹不符时不推流；<br>• 经云端中继确认等待超过 120 s 不出现 `504`，事件流不断开；<br>• `control` 通道连通后中继上不残留该会话的 HTTP 流；<br>• 独立 App 构建档不含媒体 crate |
 | **RD1c：Windows 键鼠控制**（代码已实现，待实机验收） | • 物理按键与鼠标注入、仅查看 / 控制切换；<br>• 光标分离（RD1c-1 虚拟指针，已合入，见 §10.2）；<br>• 防卡键（断开时释放全部按键）；<br>• 无人值守（双向固定的信任设备 + 6–8 位 PIN，挑战应答、5 次锁 15 分钟、累计 10 次须本机解锁、信任默认 30 天） | • 能在查看端完成登录验证、系统弹窗等操作；<br>• 静止桌面移动鼠标时宿主机编码帧率保持 0，虚拟指针跨缩放/滚动/多屏对位准确且新旧版本互通（RD1c-1，§10.2.4）；<br>• 断开后宿主机无残留按下的键；<br>• PIN 不出现在任何经中继的请求里；<br>• 伪造宿主机指纹（模拟假宿主机 / 篡改 SDP）时查看端拒绝且不发送任何 PIN 派生值；<br>• 锁定与本机解锁按参数生效并记入审计 |
 | **RD1d：macOS 被控端**（已接入，待实机验收） | • ScreenCaptureKit + VideoToolbox + `CGEvent`；<br>• 屏幕录制与辅助功能授权引导与状态检测 | • 达到 RD1b、RD1c 同等验收；<br>• 正式签名版升级后授权保持；<br>• 记录 macOS 15 授权复核的实测周期 |
-| **RD2a：跨网（查看端中转）**（代码已实现，待跨网实机验收） | • 方案 A：媒体工作进程 STUN 反射候选与打洞直连（默认内置可关闭的公共 STUN，设置页写明暴露公网 IP 并可一键关闭）；<br>• 方案 B：连接串解析、钥匙串与凭据句柄、会话级短期凭据与确认后按需申请（`POST …/sessions/{id}/relay`，§4.4.3）、查看端直连超时回退中转的 ICE restart、本机连通性测试（§4.4.5）、部署模板与一键脚本（§4.4.6）；<br>• 媒体路径按候选类型判定（`MediaPath` 补 `OfficialRelay`）与中转流量统计；<br>• 设置三层与失败引导（`RD-D17`）；<br>• 选路策略与 ICE restart；<br>• 带宽估计与抗丢包；<br>• Android / iOS 查看端 | • 家宽 ↔ 4G 经直连或自建中转可用；<br>• 被控端在对称 NAT 后、查看端在封 UDP 的网络（走 TCP）时，经自建中转可用；<br>• 按 §4.4.6 在腾讯云部署时，从拿到服务器到连接成功只需「运行脚本 + 粘贴连接串」两步；<br>• 连通性测试能区分密钥错误、端口不通、缺 `external-ip`；<br>• Wi-Fi ↔ 蜂窝切换 ≤ 3 s 恢复；<br>• 5% 丢包不花屏；<br>• 中继、设置文件与日志里没有共享密钥；<br>• `status` 与待确认阶段的响应不含任何 TURN 凭据，直连成功的会话不申请中转；<br>• 服务器按模板拒绝向内网与 `169.254.0.0/16` 中转 |
+| **RD2a：跨网（查看端中转）**（代码已实现，待跨网实机验收） | • 方案 A：媒体工作进程 STUN 反射候选与打洞直连（默认内置可关闭的公共 STUN，设置页写明暴露公网 IP 并可一键关闭）；<br>• 方案 B：连接串解析、钥匙串与凭据句柄、会话级短期凭据与确认后按需申请（`POST …/sessions/{id}/relay`，§4.4.3）、查看端直连超时回退中转的 ICE restart、本机连通性测试（§4.4.5）、部署模板与一键脚本（§4.4.6）；<br>• 媒体路径按候选类型判定（`MediaPath` 补 `OfficialRelay`）与中转流量统计；<br>• 设置三层与失败引导（`RD-D17`）；<br>• 选路策略与 ICE restart；<br>• 带宽估计与抗丢包；<br>• 触屏浏览器查看端 | • 家宽 ↔ 4G 经直连或自建中转可用；<br>• 被控端在对称 NAT 后、查看端在封 UDP 的网络（走 TCP）时，经自建中转可用；<br>• 按 §4.4.6 在腾讯云部署时，从拿到服务器到连接成功只需「运行脚本 + 粘贴连接串」两步；<br>• 连通性测试能区分密钥错误、端口不通、缺 `external-ip`；<br>• Wi-Fi ↔ 蜂窝切换 ≤ 3 s 恢复；<br>• 5% 丢包不花屏；<br>• 中继、设置文件与日志里没有共享密钥；<br>• `status` 与待确认阶段的响应不含任何 TURN 凭据，直连成功的会话不申请中转；<br>• 服务器按模板拒绝向内网与 `169.254.0.0/16` 中转 |
 | **RD2b：宿主机中转（按需）** | • 媒体工作进程内置 TURN 客户端（UDP / TCP / TLS），relay 候选交给 `str0m`；<br>• 「仅中转」改为双向 | • 被控端所在网络封出站 UDP 时可经 TCP / TLS 中转连通；<br>• 仅中转时 answer 中不含被控端真实地址；<br>• 开工条件：RD2a 实测存在被控端侧打不通的场景 |
 | **RD2c：官方有限中转节点** | • `apps/relay` 新增 `POST /__relay/turn`（借用 / 续借 / 归还），`RelayAccount` 按账号计数与累计时长，节点清单与密钥走 Worker secret；<br>• 被控端借用与归还、续借换发凭据、官方中转码率封顶；<br>• 查看端「节点繁忙 / 额度用完」提示；<br>• 高级区「使用官方中转节点」开关；<br>• 官方节点部署与监控（私有运维仓库，不进本仓库） | • 未配置自建服务器时，家宽 ↔ 4G、对称 NAT 等直连失败的场景经官方节点可用；<br>• 直连成功的会话不占官方名额；<br>• 同账号第二路官方中转被拒且提示明确；<br>• 节点侧限速生效，改过的客户端也无法超出；<br>• 本仓库、客户端、设置文件与日志里没有官方节点密钥；<br>• 配置了自建服务器的被控端从不借用官方凭据；<br>• 开工条件：RD2a 已合入，节点数量与时长上限已拍板（§11 B10） |
 | **RD3：视频流深度优化** | • GPU 零拷贝管线；<br>• 静止补清晰；<br>• 按视口编码与局部放大流；<br>• 帧率自适应；<br>• 帧内刷新与长期参考帧；<br>• 编码能力探测与缓存；<br>• HEVC / AV1 协商、软件 VP9 兜底；<br>• 单窗口采集 | • 局域网端到端 P50 ≤ 40 ms（拍屏计时法）；<br>• 办公文字在停止变化后 300 ms 内清晰；<br>• 手机放大后仍 1:1 清晰；<br>• 无硬编的机器也能用；<br>• 硬编 1080p60 时宿主 CPU ≤ 单核 15% |

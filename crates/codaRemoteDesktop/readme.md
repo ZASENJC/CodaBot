@@ -6,7 +6,7 @@ Coda Bot 宿主机桌面远程控制的独立媒体面工作进程 crate（Cargo
 
 - Windows 沿用 DXGI/GDI、Media Foundation 和 SendInput。
 - macOS 由各子目录的 `macos.rs` 接入 ScreenCaptureKit、VideoToolbox 与 CGEvent，视频帧直接持有 Core Video 像素缓冲，异步编码按提交顺序取回输出，主循环独立监视编码超时。
-- Linux 由各子目录的 `linux.rs` 接入 X11、OpenH264 和 XTEST。编译 OpenH264 需要 C++ 工具链。Wayland 经 `wayland/` 接入 Portal 和系统 PipeWire，仅使用用户本次授权的受限连接。
+- Linux 由各子目录的 `linux.rs` 接入 X11、OpenH264 和 XTEST（动态查询修饰键码，遇到无法映射的字符时拒绝整段输入）。编译 OpenH264 需要 C++ 工具链。Wayland 经 `wayland/` 接入 Portal 和系统 PipeWire，仅使用用户本次授权的受限连接，支持光标模式与协商尺寸回退、有界异步输入派发（暂停控制、断连或切屏时撤回待发输入并保留松键）及 PipeWire 分辨率重协商。暂停后保留释放事件，恢复首帧后接收新输入。定位失败时跳过依赖它的按下和滚轮事件。
 - 授权步骤、能力字段与待实机验收范围见[设计 §8](../../docs/remoteDesktopDesign.md)。以下 Windows 实现细节仅适用于对应后端。
 
 ## 职责与模块
@@ -21,7 +21,7 @@ Coda Bot 宿主机桌面远程控制的独立媒体面工作进程 crate（Cargo
 - `quality.rs`：汇总三端 RTCP 和可选查看端反馈，按媒体路径、丢包、延迟与编解码耗时调节码率目标和帧率上限。调节策略及旧端兼容见[设计 §5.6](../../docs/remoteDesktopDesign.md)。
 - `protocol.rs`：宿主机控制面与工作进程间的 stdin/stdout NDJSON 契约（`HostToWorker` / `WorkerToHost` / `ProbeResult`）、`control` DataChannel 契约（含 `PinChallenge` / `PinProof` / `PinResult` / `SetMode` / `ModeChanged`）、`input` / `pointer` 输入契约（`InputInbound` / `PointerInbound`）以及 `cursor` DataChannel 契约（`CursorOutbound`）。
 - `webrtc.rs`：基于 `str0m` sans-IO 的 WebRTC 封装，负责宿主机持久 DTLS 证书注入、双向 SHA-256 指纹恒定时间校验（`RD-D15`）、局域网 / 回环 / STUN 反射候选与按远端候选类型及凭据来源判定的 `mediaPath()`（含 `selfHostedRelay` / `officialRelay`）、H.264 / HEVC / AV1 RTP 推流、`abs-capture-time` 扩展头、ICE restart、`control` / `cursor` / `input` / `pointer` 四条 DataChannel 收发。
-- `worker.rs`：首个关键帧发出后才报告就绪，重建采集时停用旧帧、暂停输入并释放按键。负责`--coda-remote-desktop-probe` 短生命周期能力探测与 `--coda-remote-desktop-worker` 会话主循环，包含防休眠/防息屏守卫、PIN 认证门禁（`pinVerified` 通过且指纹核对通过前严禁启动采集/推流/接收输入，60 秒 PIN 认证超时）、零整帧拷贝且背压可控（避免积压丢 P 帧触发关键帧风暴）的专用采集编码线程（意外 panic 经 `catch_unwind` 捕获后以 `capture_internal_error` 结束会话）、8 ms 节流合并的 `pumpCursor` 泵、有限补帧后回到静止 0 fps与优雅退出清理。
+- `worker.rs`：首个关键帧发出后才报告就绪，重建采集时停用旧帧、暂停输入并释放按键。负责`--coda-remote-desktop-probe` 短生命周期能力探测与 `--coda-remote-desktop-worker` 会话主循环，包含防休眠/防息屏守卫（Windows `SetThreadExecutionState`、macOS `IOPMAssertion`、Linux `org.freedesktop.portal.Inhibit` 空闲抑制并失败降级）、PIN 认证门禁（`pinVerified` 通过且指纹核对通过前严禁启动采集/推流/接收输入，60 秒 PIN 认证超时）、零整帧拷贝且背压可控（避免积压丢 P 帧触发关键帧风暴）的专用采集编码线程（意外 panic 经 `catch_unwind` 捕获后以 `capture_internal_error` 结束会话，macOS 与 Linux 关停带 join 超时保护）、8 ms 节流合并的 `pumpCursor` 泵、有限补帧后回到静止 0 fps 与优雅退出清理。
 
 ## 进程入口与管道边界
 
@@ -35,7 +35,7 @@ Coda Bot 宿主机桌面远程控制的独立媒体面工作进程 crate（Cargo
 ## 当前范围与构建档门控（RD-D16）
 
 - **当前阶段范围（RD1b + RD1c-1 + RD1c + RD2a 代码已实现，待 Windows 实机与跨网验收）**：Windows 宿主机支持 `viewOnly` / `control` 双模式切换、硬件扫描码与虚拟桌面归一化鼠标注入、防卡键、光标分离、无人值守 PIN 挑战应答，以及媒体面 STUN 反射候选收集与按候选类型判定 `selfHostedRelay`；暂不含音频、剪贴板、文件传输、宿主机侧 TURN 客户端（RD2b）与官方有限中转节点凭据接入（RD2c），分期见设计 §10。
-- **构建档裁剪**：仅桌面 Coda Bot 构建档（`product-bot`，排除 Android / iOS）通过 `target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies` 链接本 crate；独立 App（`product-work` / `product-harness` / `product-science`）与移动端不引入本 crate。
+- **构建档裁剪**　`coda-desktop` 仅在 `product-bot` 构建档启用本 crate。独立 App 和原生 iOS 使用各自的依赖集合。
 
 ## 常用检查命令
 

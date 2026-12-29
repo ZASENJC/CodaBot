@@ -1,7 +1,7 @@
 # Coda Harness 本机内核管理设计（KM0–KM4）
 
 > 状态：KM0–KM3 已实现（2026-12-25，Linux 实测）；KM4 的 macOS、Windows 实机验收待做。
-> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
+> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code) 与[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
 > 相关：[Codex](./harnessCodexDesign.md)、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[外部内核规则](./rules/harness.md)。
 
 ## 1. 目标
@@ -51,7 +51,8 @@
 - 「⋯」菜单：重启内核、查看日志；`dsh` 另有切换来源与删除 Coda 装的版本。检查更新在标题行，指定路径仍在各内核的会话引导页，`dsh` 插件列在下方。
 - 内核切换条末尾加「＋」入口（管理本机内核），顶栏很窄时在切换菜单的末行，没装内核的用户也能找到。
 - 页首可选默认内核，打开工程和新建对话时使用；不选则沿用上次使用的。独立 Science 没有这一项，也没有远程 Claude Code。
-- 每个内核（含远程 Claude Code）有显示开关，只决定切换条上是否出现，不停用内核、不影响已有会话。至少保留一个；隐藏默认内核会同时取消默认；正在使用的内核总是显示。两项偏好存在应用设置 `coda.harness.kernelPrefs`，多个窗口与手机接力共用。
+- Claude Code 在选择页和设置里各占一行。本机与远程主机各有显示开关，默认内核可指定位置。只显示一个位置时直接使用该位置，两个都隐藏时从切换条和选择页移除。正在使用的内核总是显示。
+- 至少保留一个可选内核。隐藏默认项会同时取消默认，已有会话仍可打开。两项偏好存在应用设置 `coda.harness.kernelPrefs`，多个窗口与手机接力共用。
 - 对话区的内核选择页也能直接安装，用同一个确认弹窗。
 - `dsh` 引导卡的安装命令改为按钮，点击直达本页。
 - 安装前弹一次确认，写明来源、版本、安装位置、预计占用，以及是否会改 PATH。
@@ -135,7 +136,7 @@
 - **本机清单**显示当前数据目录下 `harness/kernels/custom.json` 的位置。文件为 JSON 数组。每项的 `id` 以小写字母开头，后续可用小写字母、数字和短横线，总长 1 至 48。`name` 为显示名，`program` 为本机可执行文件绝对路径，Windows 使用 `.exe`。可选 `args` 为最多两个字符串组成的数组，可填 `acp`、`--acp`、`--stdio`、`--experimental-acp`、`--acp-server`。清单保存后重新读取并确认登记。标识为 `ext-local-<id>`。
 - **ACP 官方目录**按需读取 [ACP Registry](https://agentclientprotocol.com/get-started/registry)。宿主筛选 `distribution.npx` 中固定稳定版本、使用受支持参数且无需额外环境变量的候选。确认后由受管 Node.js 的 npm 从官方源安装到独立临时目录，关闭安装脚本，核对包名、版本及包内 JS 入口后挂接。标识为 `ext-acp-<id>`。实际协议兼容性在首次连接时判定。
 - 再次读取来源会显示变更。确认时宿主重新解析来源，核对本次内容指纹和上一份登记的指纹。安装目录按内核 ID 和指纹分开。有待发消息时页面提示先发送或撤回。仍有回合、后台命令或待答复请求时宿主拒绝切换。登记表经 `WriteQueue` 在写锁内复核、原子替换，成功后才退出原进程。移除只撤销登记，程序文件和历史索引保留。关闭或删除 Harness 模块时宿主收回通用内核的连接。
-- 登记表为 `harness/kernels/registry.json`，最多 64 项。轻量探测只查程序文件。选中后连接，按内核声明处理认证、模型和思考强度、对话流、权限、提问与取消。在线列表只在对应工程的已有进程上分页查询，运行状态来自宿主会话表。历史优先使用 `session/list` 和 `session/load`，只声明 `loadSession` 时使用该内核的本机目录索引。缺少回放能力时只列当前仍可用的会话。使用范围见[访问规则](./rules/harness.md#访问范围)。
+- 登记表为 `harness/kernels/registry.json`，最多 64 项。轻量探测只查程序文件。选中后连接，按内核声明处理认证、模型和思考强度、对话流、权限、提问与取消。会话换绑时撤回旧连接的待答卡片，旧连接迟到的授权和提问不会再弹出。在线列表只在对应工程的已有进程上分页查询，运行状态来自宿主会话表。历史优先使用 `session/list` 和 `session/load`，只声明 `loadSession` 时使用该内核的本机目录索引。缺少回放能力时只列当前仍可用的会话。使用范围见[访问规则](./rules/harness.md#访问范围)。
 
 ## 5. dsh 插件
 

@@ -32,8 +32,12 @@ export function wait(ms: number, signal: AbortSignal): Promise<boolean> {
 
 // 元素第一次进入视口时回调一次。
 export function onceVisible(element: Element, callback: () => void, threshold = 0.25): void {
+  if (!("IntersectionObserver" in window)) {
+    callback();
+    return;
+  }
   const observer = new IntersectionObserver(entries => {
-    if (!entries.some(entry => entry.isIntersecting)) return;
+    if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= threshold)) return;
     observer.disconnect();
     callback();
   }, { threshold });

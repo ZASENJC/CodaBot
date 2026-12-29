@@ -186,6 +186,8 @@ flowchart LR
 
 ### 5.1 学术信源获取、Zotero 联动与多模态 OCR 入库
 
+Linux 审校优先读取文献的 `fulltext.md`。只有文件缺失才从源 PDF 补建，期间其他编辑创建了全文时回写会报告冲突。选区中含缺少可读文字的扫描页时，已启用多模态审校且选定可用视觉模型的任务进入逐页识别。仅能部分提取时发出警告，全无可读文本时要求配置识别能力。
+
 #### 内置公开合规信源适配器
 
 所有外部学术请求均走宿主统一受控出站客户端（强制 HTTPS、核验公网单播 DNS、禁止自动跟随跨源重定向、严格超时与响应体积上限，绝不破解反爬或绕过 CAPTCHA）：
@@ -284,7 +286,7 @@ flowchart LR
 | `scienceOcrWorkflow` | 执行或查看可编排三阶段系统 OCR / 多模态标黄标红校对 / 三审三校工作流（`status` / `list` / `read` / `run` / `export`） | 可用（`!= Missing`） | 常驻可用 | 可用 | `status`/`list`/`read` 只读；`run` 启用视觉审校或三审三校时按消耗模型额度审查，纯系统 OCR 与 `export` 按写工作区规则审查 |
 | `openInScience` | 在对话流展示跳转卡片并让前端切入 `/science` 打开目标论文工作区 | 可用（仅 `Enabled` 且有页面时） | — | 对应 `openScienceProject` | 界面导航操作（仅对本机/同账号接力主人开放） |
 
-单聊（`/api/science/chat/stream`）由外部内核执行。上表「Science 工作区内对话」一列经随会话授权的 `coda-science` 提供给内核，另有两项：论文工作区垂直隔离的 `memory`（服务 `coda-memory`，见 §3「记忆」Tab）与宿主内置的受控浏览器 `browser`（服务 `coda-browser`）。三个服务只在进行中的回合里可用（[外部内核设计 §6.2](./externalKernelDesign.md#62-工具)）。内核自带的读写与命令工具不在此表内，由内核自己的权限管。`browser` 只在原生浏览器桥已装配且内置 `browser` 未在设置里停用或卸载时出现，只供桌面本机主人的回合使用；描述、参数与操作规范复用内置工具，执行与 Coda 回合共用同一份实现（含外传闸门，主人卡走研讨会话的内联授权卡），审查沿用 `reviewToolCall()` 的 `browser` 分级。这三个服务的每次工具结果都经 `ApprovedCall::finish` 记回合护栏并脱敏：调用过 `browser` 的回合带网页污点，之后 `runScienceFigure` 等非污点安全的工具按污点规则逐次确认（完全访问模式除外），`memory` 结果记入本机内容指纹供外传闸门比对。浏览器不下载文件，找到的论文经 `scienceKnowledge`（`importPaper`，DOI / arXiv 编号）导入；画面在全局常驻浏览器胶囊里查看与接管，细节见 [`browserUseDesign.md`](./browserUseDesign.md) §3.5。
+单聊（`/api/science/chat/stream`）由外部内核执行。上表「Science 工作区内对话」一列经随会话授权的 `coda-science` 提供给内核，另有两项：论文工作区垂直隔离的 `memory`（服务 `coda-memory`，见 §3「记忆」Tab）与宿主内置的受控浏览器 `browser`（服务 `coda-browser`）。三个服务只在进行中的回合里可用（[外部内核设计 §6.2](./externalKernelDesign.md#62-工具)）。内核自带的读写与命令工具不在此表内，由内核自己的权限管。`browser` 只在原生浏览器桥已装配且内置 `browser` 未在设置里停用或卸载时出现，只供桌面本机主人的回合使用；描述、参数与操作规范复用内置工具，执行与 Coda 回合共用同一份实现（含外传闸门，主人卡走研讨会话的内联授权卡），审查沿用 `reviewToolCall()` 的 `browser` 分级。这三个服务的每次工具结果都经 `ApprovedCall::finish` 记回合护栏并脱敏：调用过 `browser` 的回合带网页污点，之后 `runScienceFigure` 等非污点安全的工具按污点规则逐次确认（完全访问模式除外），`memory` 结果记入本机内容指纹供外传闸门比对。浏览器不下载文件，找到的论文经 `scienceKnowledge`（`importPaper`，DOI / arXiv 编号）导入；通过「设置 → 浏览器会话」查看和接管画面，细节见 [`browserUseDesign.md`](./browserUseDesign.md) §3.5。
 
 ---
 

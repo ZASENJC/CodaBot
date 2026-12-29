@@ -291,7 +291,7 @@ impl Profile {
     }
 
     /// 原生 iOS 本机主人在页面上的单聊：不经电脑，开放手机自己能执行的内置工具。
-    /// 群聊、后台回合与 Android 仍只聊天，插件包、MCP、终端与跨会话操作一律不开放。
+    /// 群聊和后台回合仍只聊天，插件包、MCP、终端与跨会话操作一律不开放。
     pub fn phoneTools(&self) -> bool {
         cfg!(target_os = "ios")
             && self.platform == Platform::Phone

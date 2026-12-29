@@ -66,6 +66,7 @@ const fallbackMethods: Record<AcpVendor, AcpAuthMethod[]> = {
   codex: [{ id: "chatgpt", name: "" }, { id: "chatgptDeviceCode", name: "" }],
   dsh: [],
   grok: [],
+  claude: [],
 };
 const methodLabels: Record<string, string> = {
   "oauth-personal": "使用 Google 登录",

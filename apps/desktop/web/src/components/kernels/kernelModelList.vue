@@ -1,6 +1,6 @@
 <template>
   <div class="kernelModelList">
-    <label v-if="total > 10" class="modelSearch">
+    <label v-if="total > 10 || query" class="modelSearch">
       <icon-search :size="14" aria-hidden="true" />
       <input v-model="query" type="search" placeholder="搜索模型" aria-label="搜索模型" autocomplete="off" spellcheck="false" />
     </label>
@@ -20,7 +20,7 @@
           @click="pick(row, section)">
           <modelRow
             :model="{ modelId: row.choice.value, label: row.choice.name, pricing: pricingOf(row.choice.value) }"
-            :icon="modelIconName(row.choice.value)"
+            :icon="iconFor(row.choice.value)"
             :query="query"
             :hint="nameOf(row.choice.value).id"
             :tag="row.stale && !section.block ? offlineModelTag : ''" />
@@ -51,7 +51,9 @@ import modelRow from "../modelRow.vue";
 // 外部内核的模型列表，Harness 与 Science 的弹层共用：先分来源（Coda 账号、自定义供应商、内核自带），来源里再按分组列。
 const props = defineProps<{
   option: AcpConfigOption;
-  vendor: LocalAcpVendor;
+  vendor?: LocalAcpVendor;
+  iconFor?: (value: string) => string;
+  showSource?: boolean;
   router?: AcpRouterStatus;
   /** Codex 自己的账号还没登录：它自带的模型置灰，并给登录入口。 */
   codexLoginNeeded?: boolean;
@@ -73,7 +75,14 @@ const blockActions: Record<NonNullable<ModelBlock["action"]>, string> = {
 };
 
 const query = ref("");
-const sections = computed(() => groupModelChoices(props.option, props.router, props.vendor, props.codexLoginNeeded));
+const iconFor = (value: string) => props.iconFor?.(value) ?? modelIconName(value);
+const sections = computed<ModelSection[]>(() => {
+  if (props.vendor) return groupModelChoices(props.option, props.router, props.vendor, props.codexLoginNeeded);
+  // 远程终端只提供当前内核自己的选项。
+  return props.option.options.length
+    ? [{ key: "own", title: "", rows: props.option.options.map(choice => ({ choice, stale: false })) }]
+    : [];
+});
 const nameOf = computed(() => createChoiceNamer(props.option));
 const total = computed(() => sections.value.reduce((sum, section) => sum + section.rows.length, 0));
 const shown = computed(() => {
@@ -84,7 +93,7 @@ const shown = computed(() => {
 });
 /** 只有一个来源时不写来源标题。 */
 const severalSources = computed(() => new Set(sections.value.map(section => section.title)).size > 1);
-const newSource = (index: number) => severalSources.value && shown.value[index - 1]?.title !== shown.value[index]?.title;
+const newSource = (index: number) => (props.showSource || severalSources.value) && shown.value[index - 1]?.title !== shown.value[index]?.title;
 
 // 倍率只在账号目录里有，内核给的选项不带。
 const pricing = computed(() => new Map(modelChoices.value.map(model => [model.modelId, model.pricing])));

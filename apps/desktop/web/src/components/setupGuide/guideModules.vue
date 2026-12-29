@@ -89,7 +89,7 @@ import {
   setScienceEnabled,
   setWorkbenchEnabled,
 } from "@/lib/modeRoute";
-import { isMobile, isRemoteConnection } from "@/lib/platform";
+import { isRemoteConnection } from "@/lib/platform";
 import { downloadScience, refreshScienceState, scienceDisabled, scienceDownloadable, scienceState } from "@/lib/scienceState";
 import { downloadWorkbench, refreshWorkbenchState, workbenchDownloadable, workbenchInstalled, workbenchState } from "@/lib/workbenchState";
 
@@ -163,8 +163,8 @@ const moduleEntries = computed<ModuleEntry[]>(() => productModuleList
   .filter((item): item is typeof item & { id: GuideModuleId } => {
     if (item.id === "news") return false;
     if (item.id === "work") return true;
-    if (item.id === "harness") return !isMobile && !isWeb && !harnessDisabled && hostCapabilities.agent;
-    return !isMobile && !isWeb && !scienceDisabled && hostCapabilities.agent;
+    if (item.id === "harness") return !isWeb && !harnessDisabled && hostCapabilities.agent;
+    return !isWeb && !scienceDisabled && hostCapabilities.agent;
   })
   .map(item => {
     const id = item.id;

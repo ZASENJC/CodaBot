@@ -154,7 +154,7 @@ import actionButton from "@/components/ui/actionButton.vue";
 import { locale, translate } from "@coda/i18n/vue";
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { sendWorkbenchResult } from "@/lib/botWorkbench";
-import { isDesktop, isMobile, isRemoteConnection, isTauriShell } from "@/lib/platform";
+import { isDesktop, isRemoteConnection, isTauriShell } from "@/lib/platform";
 import { clientId, confirmLeaseLost } from "@/lib/projectLease";
 import axios from "axios";
 import { toast } from "@/components/ui/toast";
@@ -191,7 +191,7 @@ const workspaceStore = useWorkspaceStore();
 const scope = useAgentScope();
 const readOnly = scope.surface === "harness";
 const directory = scope.directory();
-const kernelKey = computed(() => scope.kind === "bot" && props.sessionFile && isTauriShell && isDesktop && !isMobile && !isRemoteConnection
+const kernelKey = computed(() => scope.kind === "bot" && props.sessionFile && isTauriShell && isDesktop && !isRemoteConnection
   ? props.sessionFile : "");
 const switchingKernel = ref(false);
 const kernel = computed<"codacli" | "codex" | "codexCoda" | "agy">(() => {

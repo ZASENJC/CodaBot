@@ -1,7 +1,6 @@
 <template>
   <section
     v-if="tools.length"
-    ref="panelRoot"
     class="browserPanel"
     :class="{
       isLive: effectiveStatus === 'live',
@@ -22,9 +21,9 @@
         <div class="browserHeadTitle" :title="primaryTitle">{{ primaryTitle }}</div>
         <div class="browserHeadSub" :title="session?.url || secondarySubtitle">{{ secondarySubtitle }}</div>
       </div>
-      <div class="browserHeadActions">
+      <div v-if="!hasSidebarHost" class="browserHeadActions">
         <button
-          v-if="canHandback && !hasSidebarHost"
+          v-if="canHandback"
           type="button"
           class="browserHeadPill"
           :disabled="handbackPending"
@@ -33,17 +32,7 @@
           <span>交还</span>
         </button>
         <button
-          v-if="canOpenInSidebar"
-          type="button"
-          class="browserHeadIconBtn"
-          :class="{ active: inSidebar }"
-          :aria-label="inSidebar ? '已在右侧边栏显示，点击定位' : '在右侧边栏打开浏览器'"
-          :title="inSidebar ? '已在右侧边栏显示，点击定位' : '在右侧边栏打开浏览器'"
-          @click="openInSidebar">
-          <icon-layout-sidebar-right-expand :size="16" aria-hidden="true" />
-        </button>
-        <button
-          v-else-if="!hasSidebarHost && (displayFrame || effectiveStatus === 'live')"
+          v-if="displayFrame || effectiveStatus === 'live'"
           type="button"
           class="browserHeadIconBtn"
           aria-label="放大查看并操控浏览器"
@@ -88,7 +77,7 @@
 
     <p v-if="displayError" class="browserToolError" role="alert">{{ displayError }}</p>
 
-    <div class="browserViewportWrap">
+    <div v-if="!inSidebar" class="browserViewportWrap">
       <teleport :to="dialogScreenTarget || 'body'" :disabled="!expanded || !dialogScreenTarget">
         <div
           class="browserPanelScreen"
@@ -101,7 +90,7 @@
           }"
           :role="canOpenInSidebar && !expanded ? 'button' : undefined"
           :tabindex="canOpenInSidebar && !expanded ? 0 : undefined"
-          :aria-label="canOpenInSidebar && !expanded ? (inSidebar ? '定位侧边栏中的浏览器' : '点击在侧边栏中打开浏览器') : undefined"
+          :aria-label="canOpenInSidebar && !expanded ? '点击在侧边栏中打开浏览器' : undefined"
           :aria-busy="effectiveStatus === 'connecting' || effectiveStatus === 'waiting'"
           @pointerdown="capturePointer"
           @mousedown="onScreenMousedown"
@@ -149,6 +138,20 @@
         </div>
       </teleport>
     </div>
+
+    <details v-if="taskUsage" class="browserUsage tabularNums">
+      <summary>
+        浏览器控制器 · {{ taskUsage.requests }} 次请求
+        <template v-if="taskUsage.total !== undefined"> · {{ taskUsage.total.toLocaleString() }} tokens{{ taskUsage.partial ? "（部分回执）" : "" }}</template>
+      </summary>
+      <div v-if="taskUsage.total !== undefined" class="usageBreakdown">
+        <span>新输入 {{ taskUsage.input.toLocaleString() }}</span>
+        <span>输出 {{ taskUsage.output.toLocaleString() }}</span>
+        <span>缓存读取 {{ taskUsage.cacheRead.toLocaleString() }}</span>
+        <span>缓存写入 {{ taskUsage.cacheWrite.toLocaleString() }}</span>
+      </div>
+      <span v-else>模型未返回 Token 用量</span>
+    </details>
 
     <modalDialog
       v-model="expanded"
@@ -232,10 +235,6 @@
   </section>
 </template>
 
-<script lang="ts">
-let inlineViewerSeq = 0;
-</script>
-
 <script setup lang="ts">
 import actionButton from "@/components/ui/actionButton.vue";
 import modalDialog from "@/components/ui/modalDialog.vue";
@@ -261,6 +260,7 @@ import type { ToolCall } from "@coda/contracts/agent/toolCalls";
 import {
   createBrowserViewer,
   parseBrowserToolSession,
+  parseBrowserUsage,
   type BrowserViewerStatus,
   type ParsedBrowserToolSession,
 } from "./browserClient";
@@ -269,11 +269,9 @@ import {
   browserSessions,
   browserSidebarSessionId,
   browserSidebarVisible,
-  clearInlineBrowserVisible,
   formatBrowserHost,
   notifyBrowserActivity,
   requestBrowserSidebar,
-  setInlineBrowserVisible,
 } from "./browserState";
 import type { BrowserInput } from "./browserTypes";
 
@@ -289,7 +287,6 @@ const props = withDefaults(defineProps<{
 
 type BrowserScope = { directory: string } | { toolSessionId: string };
 
-const viewerId = `inlineBrowser-${++inlineViewerSeq}`;
 const agentScope = useAgentScope();
 const hasSidebarHost = computed(() => Boolean(agentScope.openBrowserInSidebar));
 const browserScope = computed<BrowserScope | undefined>(() => (
@@ -300,8 +297,6 @@ const browserScope = computed<BrowserScope | undefined>(() => (
       : undefined
 ));
 
-const panelRoot = ref<HTMLElement>();
-const isOnScreen = ref(true);
 const latestTool = computed(() => props.tools.at(-1));
 const toolSession = shallowRef<ParsedBrowserToolSession>();
 const expanded = ref(false);
@@ -317,8 +312,9 @@ const directoryBasename = computed(() => {
 
 // 首次调用 `open` 尚未返回 `browserSessionId`（或上游包装结果未携带 ID）时，从当前运行会话里匹配同工作区/同来源会话。
 const inferredLiveSession = computed(() => {
-  if (props.live === false || toolSession.value?.browserSessionId) return undefined;
-  const running = browserSessions.value.filter(item => item.status === "running");
+  // Harness 的多个内核可能同时打开同一目录，等待本会话的活动回执，不能借用其他线程的画面。
+  if (hasSidebarHost.value || props.live === false || toolSession.value?.browserSessionId) return undefined;
+  const running = browserSessions.value.filter(item => item.status === "running" && !item.manual);
   if (!running.length) return undefined;
   if (directoryBasename.value) {
     const matched = running
@@ -332,7 +328,7 @@ const inferredLiveSession = computed(() => {
       .sort((a, b) => b.updatedAt - a.updatedAt);
     if (matched.length === 1) return matched[0];
   }
-  if (running.length === 1 && (latestTool.value?.status === "running" || hasSidebarHost.value)) {
+  if (running.length === 1 && latestTool.value?.status === "running") {
     return running[0];
   }
   return undefined;
@@ -349,7 +345,6 @@ const sharedSession = computed(() => {
 
 const inSidebar = computed(() => Boolean(
   hasSidebarHost.value
-  && props.live !== false
   && browserSidebarVisible.value
   && resolvedSessionId.value
   && browserSidebarSessionId.value === resolvedSessionId.value,
@@ -398,7 +393,7 @@ const {
 const session = computed<ParsedBrowserToolSession | undefined>(() => {
   const base = toolSession.value ?? (resolvedSessionId.value ? { browserSessionId: resolvedSessionId.value } : undefined);
   const merged = sharedSession.value ? { ...(base ?? {}), ...sharedSession.value } : base;
-  if (liveSession.value) return { ...(merged ?? {}), ...liveSession.value };
+  if (!inSidebar.value && liveSession.value) return { ...(merged ?? {}), ...liveSession.value };
   return merged;
 });
 
@@ -407,13 +402,12 @@ const isActionRunning = computed(() => latestTool.value?.status === "running");
 
 const displayFrame = computed(() => {
   const id = session.value?.browserSessionId;
-  if (props.live === false) return frame.value || (id ? browserLatestFrames[id] : "") || "";
-  if (inSidebar.value && id && browserLatestFrames[id]) return browserLatestFrames[id];
+  if (inSidebar.value) return "";
   return frame.value || (id ? browserLatestFrames[id] : "") || "";
 });
 
 const effectiveStatus = computed<BrowserViewerStatus>(() => {
-  if (inSidebar.value && session.value?.status !== "closed") return displayFrame.value ? "live" : "connecting";
+  if (inSidebar.value) return session.value?.status === "closed" ? "ended" : "live";
   if (props.live !== false && sharedSession.value?.status === "closed") return "ended";
   return status.value;
 });
@@ -493,6 +487,7 @@ const showSensitivePrompt = computed(() => (
 const displayError = computed(() => inputError.value || (showSensitivePrompt.value ? "" : toolError.value));
 
 const runningActionLabels: Record<string, string> = {
+  task: "正在执行浏览器任务",
   open: "正在打开网页",
   navigate: "正在访问网页",
   snapshot: "正在读取页面结构",
@@ -511,6 +506,7 @@ const runningActionLabels: Record<string, string> = {
 };
 
 const doneActionLabels: Record<string, string> = {
+  task: "浏览器任务",
   open: "已打开网页",
   navigate: "已访问网页",
   snapshot: "已读取页面",
@@ -538,7 +534,8 @@ const cleanedPageTitle = computed(() => {
 const primaryTitle = computed(() => {
   if (showSensitivePrompt.value) return "需要你亲自输入";
   const tool = latestTool.value;
-  const action = typeof tool?.args?.action === "string" ? tool.args.action : "";
+  const requested = typeof tool?.args?.action === "string" ? tool.args.action : "";
+  const action = requested === "close" && tool?.args?.tabId ? "closeTab" : requested;
   if (tool?.status === "running") {
     if ((action === "open" || action === "navigate" || action === "newTab") && requestedUrl.value) {
       const host = formatBrowserHost(requestedUrl.value);
@@ -548,7 +545,7 @@ const primaryTitle = computed(() => {
   }
   if (tool?.status === "error") return "浏览器操作未完成";
   if (tool?.status === "interrupted") return "浏览器操作已中断";
-  if (action === "close") return "已关闭浏览器";
+  if (action === "close" || action === "closeTab") return doneActionLabels[action];
   if (cleanedPageTitle.value) return cleanedPageTitle.value;
   if (browserAddress.value) return browserAddress.value;
   return doneActionLabels[action] || "应用内浏览器";
@@ -560,7 +557,7 @@ const secondarySubtitle = computed(() => {
   const suffix = host && host !== primaryTitle.value ? ` · ${host}` : "";
   if (showSensitivePrompt.value) return `等待你在浏览器中输入${suffix}`;
   if (inSidebar.value && effectiveStatus.value === "live") {
-    return `${isHumanControl.value ? "我控制中" : "已在右侧边栏同步"}${suffix}`;
+    return `${isHumanControl.value ? "我控制中" : "已在右侧边栏打开"}${suffix}`;
   }
   if (effectiveStatus.value === "live") {
     return `${isHumanControl.value ? "我控制中" : "正在使用应用内浏览器"}${suffix}`;
@@ -592,6 +589,32 @@ function readSession(tool: ToolCall): ParsedBrowserToolSession | undefined {
   return parseBrowserToolSession(tool.result);
 }
 
+// 同一张画面卡可能合并多项任务，逐个读取原始回执，不累计进度事件或主会话用量。
+const taskUsage = computed(() => {
+  let requests = 0, reported = 0, input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
+  let missing = false;
+  for (const tool of props.tools) {
+    if (tool.status === "running" || tool.args?.action !== "task") continue;
+    const usage = parseBrowserUsage(tool.result);
+    if (!usage) {
+      missing = true;
+      continue;
+    }
+    requests += usage.requests;
+    reported += usage.reported;
+    input += usage.input ?? 0;
+    output += usage.output ?? 0;
+    cacheRead += usage.cacheRead ?? 0;
+    cacheWrite += usage.cacheWrite ?? 0;
+  }
+  if (!requests) return;
+  return {
+    requests, input, output, cacheRead, cacheWrite,
+    total: reported ? input + output + cacheRead + cacheWrite : undefined,
+    partial: missing || reported < requests,
+  };
+});
+
 watch(
   () => [
     latestTool.value?.id,
@@ -621,6 +644,9 @@ watch(
           break;
         }
       }
+    }
+    if (!next && tool.status === "running" && tool.args?.action === "task" && props.fallbackSessionId) {
+      next = { browserSessionId: props.fallbackSessionId };
     }
     if (!next && (current[0] !== previous?.[0] || !toolSession.value)) {
       for (let index = props.tools.length - 2; index >= 0; index--) {
@@ -733,10 +759,10 @@ watch(
     () => props.live,
     inSidebar,
   ] as const,
-  ([active, scope, sessionId, closed, live, mirrored]) => {
-    if (!active || live === false) expanded.value = false;
-    if (mirrored) {
-      // 侧边栏已持有该会话的实时流：暂停内嵌卡片独立连接，共享最新帧零重复连接。
+  ([active, scope, sessionId, closed, live, inPane]) => {
+    if (!active || live === false || inPane) expanded.value = false;
+    if (inPane) {
+      // 同一会话只在侧栏展示画面，消息卡保留状态与用量。
       viewer.syncStream(false, sessionId, scope, closed, true);
       return;
     }
@@ -751,41 +777,8 @@ watch(
   { immediate: true },
 );
 
-// 对话内可见且处于活动态时告知全局状态胶囊，避免顶部胶囊与对话内方块重复叠放；滚出视口、切换会话或切走模式时自动恢复胶囊。
-watch(
-  [() => props.active, () => props.live, isOnScreen, effectiveStatus, resolvedSessionId] as const,
-  ([active, live, visible, st, sessionId]) => {
-    if (active && live !== false && visible && st !== "ended") {
-      setInlineBrowserVisible(viewerId, sessionId);
-    } else {
-      clearInlineBrowserVisible(viewerId);
-    }
-  },
-  { immediate: true },
-);
-
-let visibilityObserver: IntersectionObserver | undefined;
-
-onMounted(() => {
-  viewer.bindLifecycle();
-  if (typeof IntersectionObserver !== "undefined" && panelRoot.value) {
-    visibilityObserver = new IntersectionObserver(
-      entries => {
-        const entry = entries[entries.length - 1];
-        if (entry) isOnScreen.value = entry.isIntersecting;
-      },
-      { threshold: 0.05 },
-    );
-    visibilityObserver.observe(panelRoot.value);
-  }
-});
-
-onBeforeUnmount(() => {
-  visibilityObserver?.disconnect();
-  visibilityObserver = undefined;
-  clearInlineBrowserVisible(viewerId);
-  viewer.disposeLifecycle();
-});
+onMounted(() => viewer.bindLifecycle());
+onBeforeUnmount(() => viewer.disposeLifecycle());
 </script>
 
 <style lang="scss">
@@ -820,6 +813,24 @@ onBeforeUnmount(() => {
 
   &.isAttention {
     box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--uiWarningIcon) 46%, var(--uiBorderSubtle));
+  }
+
+  .browserUsage {
+    padding-inline: var(--uiSpace4);
+    color: var(--uiTextSecondary);
+    font-size: var(--uiFontCaption);
+    line-height: var(--uiLineCaption);
+
+    summary {
+      cursor: pointer;
+    }
+
+    .usageBreakdown {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--uiSpace4) var(--uiSpace12);
+      margin-top: var(--uiSpace6);
+    }
   }
 
   .browserCardHead {
@@ -984,10 +995,6 @@ onBeforeUnmount(() => {
           transition-timing-function: var(--uiEaseStandard);
         }
 
-        &.active {
-          background: var(--uiBrandTint);
-          color: var(--uiBrandText);
-        }
       }
     }
   }

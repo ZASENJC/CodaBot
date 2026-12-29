@@ -1,11 +1,11 @@
 # 上下文压缩与记忆系统
 
-本文是 Coda 与 Work 当前已落地的上下文管理和长期记忆说明：目标是长对话不让每次请求的 token 越积越多，同时记忆按作用域隔离，APP 内的群聊里各个 Coda 不串台。Tauri 桌面与 Android（进程内单 Rust 宿主）以及连接电脑的设备互联与 Web 接力统一由原生 Rust `crates/codaRuntime/src/{context,memory}` 承载。各阶段的落地状态见文末；高低熵分层、会话记忆档案、周期整理、独立临时库遗忘机制与 M4 旁路提取（M1–M4b 均已合入 `dev`）的完整设计见 [`docs/tieredMemoryDesign.md`](./tieredMemoryDesign.md)。
+本文是 Coda 与 Work 当前已落地的上下文管理和长期记忆说明：目标是长对话不让每次请求的 token 越积越多，同时记忆按作用域隔离，APP 内的群聊里各个 Coda 不串台。Tauri 桌面与原生 iOS（进程内单 Rust 宿主）以及连接电脑的设备互联与 Web 接力统一由原生 Rust `crates/codaRuntime/src/{context,memory}` 承载。各阶段的落地状态见文末；高低熵分层、会话记忆档案、周期整理、独立临时库遗忘机制与 M4 旁路提取（M1–M4b 均已合入 `dev`）的完整设计见 [`docs/tieredMemoryDesign.md`](./tieredMemoryDesign.md)。
 
 ## 设计依据
 
 - 参考 Hermes Agent、Claude Code、oh-my-pi 与 AstrBot 的记忆插件（LivingMemory、Mnemosyne 等）。共同结论：常驻记忆要小而精，其余按需检索；压缩不能按固定小预算频繁触发，否则反复丢细节，还会打碎提示词缓存，反而更贵。
-- 多平台存储：桌面与 Android 统一使用 `rusqlite`（内置 SQLite + FTS5，`crates/codaRuntime/src/memory/`），共用同一份单文件 SQLite 表结构：中文分词预先切二字一组再交给 FTS5 的 `unicode61`（`trigram` 搜不到两个字的词），向量以 Float32 存在同一张表里计算余弦相似度，不依赖 sqlite-vec、FAISS、Chroma 等动态扩展。
+- 多平台存储：桌面与原生 iOS 统一使用 `rusqlite`（内置 SQLite + FTS5，`crates/codaRuntime/src/memory/`），共用同一份单文件 SQLite 表结构：中文分词预先切二字一组再交给 FTS5 的 `unicode61`（`trigram` 搜不到两个字的词），向量以 Float32 存在同一张表里计算余弦相似度，不依赖 sqlite-vec、FAISS、Chroma 等动态扩展。
 - 实测（deepseek-v4.1-flash 的真实会话）：第一轮输入已有约 1.9 万 token，约六成是 28 个插件工具的定义；前缀缓存命中正常；历史要涨到“窗口 − 16384”才压缩。
 
 ## 上下文压缩（三层）
@@ -72,7 +72,7 @@
 
 - 在第 2 层压缩时顺带提取（不额外每轮调用模型）：只处理主人在场的对话，跳过例行任务与转达；剥掉图片 base64 和大段工具输出；提取结果按上面的规则写入，写前先检索同作用域的候选，按 id 更新或失效。
 - **日常记忆提取模型（M4a，`settings.memory.extractorModelId`）**：在「设置 → 记忆」可单独指定日常提取模型（独立于周期整理模型，默认留空；同账号接力保存不能新选 `custom:` 本机自定义模型，返回 `403`）。留空时压缩提取与既有行为完全一致，且旁路提取不启动；选定后压缩提取改用该模型并以**降级模式**（`ExtractionMode::Restricted`）运行——提示词与 Rust `applyExtraction` 双重约束不产生 `S` 级（`add` 与 `update` 含临时转高熵的 `explicit` 均降为 `A`），已有 `S` 级候选标为只读且指向 `S` 的 `update` / `invalidate` 直接丢弃。若同账号接力回合遇到 `custom:` 提取模型，或主会话为离线 `custom:` 模型而提取模型为在线模型，压缩提取自动回退到主会话模型并保持现行语义；`applyExtraction` 返回 `ExtractionOutcome::{Applied(usize), Skipped(SkipReason)}` 区分正常写入与租约失效、`generation` 变化、存储实例不符、记忆关闭、库未打开等跳过原因。
-- **旁路提取调度器（M4b，`SidecarExtractor`）**：配置 `extractorModelId` 后，仅对 Coda Bot 单聊（桌面与原生 iOS）和 Work 的主人交互回合启用（群聊、Harness 与 Science 会话、例行任务与转达、受限配对设备、Android 与分叉子回合不启用）。回合开始时取消空闲延时，回合结束后非阻塞登记：未提取回合达 6 次立即触发，否则空闲满 3 分钟触发，同会话单飞、25 s 超时、`min(模型上限, 512)` Token 输出上限，不阻塞主回合也不影响主会话前缀缓存。游标按规范化会话文件路径存于 `memory.db` 的 `extractionCursors` 表（首次启用不回扫历史；切分支/重发重置到当前叶子；污点回合（审批护栏回合污点）直接推过游标；Bot 删会话经 `removeBotScopesOnly` 同事务清理、清库整表清空、孤儿行由 `MemoryConsolidator` 每次运行清理）。切片构建器（`memory/slice.rs`）剥离思维链、工具结果、占位行、长代码块、`codaGoalRound` 续跑轮、读过污点来源工具结果的回合以及转达与以前的远程联调来信轮（`codaRelay` / `codaLinkMessage`，用户消息与助手正文均不进切片、不作锚点且不占 2500 字预算；前文锚点 ≤ 300 字），附注主模型同步写入记忆标记并预过滤纯确认短词。`ExtractionMode::Sidecar` 落盘前依次执行 8 道校验：全路径禁产/禁改 S 级、`updatedAt` 并发冲突比对、锁外探测向量新颖度 `≥ 0.92` 拦截、`memory/secret.rs` 专用真实密钥拦截（覆盖 `content` / `why` / 作废 `reason`，识别已知前缀、PEM、Bearer、JWT、网址内嵌口令、按口令 / 强 / 弱三档键名判定的赋值值与高熵长 token；仅丢弃命中单条，不复用外传闸门 `secretLike`），写入来源标为 `（旁路提取）`；仅 `Applied` 推进游标（游标与本批记忆写入在同一 `memory.db` 事务内提交，提交前在状态锁内核对会话 epoch，会话已失效时整批回滚；25 s 超时只覆盖模型推理与向量探测，不覆盖落盘），`Skipped`、非法 JSON、超时、模型失败与接力遇 `custom:` / 离线主会话遇在线提取模型跳过均不推进游标，并在 `GET /api/settings/memory/status` 与「设置 → 记忆」展示最近一次失败或跳过原因。
+- **旁路提取调度器（M4b，`SidecarExtractor`）**：配置 `extractorModelId` 后，仅对 Coda Bot 单聊（桌面与原生 iOS）和 Work 的主人交互回合启用（群聊、Harness 与 Science 会话、例行任务与转达、受限配对设备与分叉子回合不启用）。回合开始时取消空闲延时，回合结束后非阻塞登记：未提取回合达 6 次立即触发，否则空闲满 3 分钟触发，同会话单飞、25 s 超时、`min(模型上限, 512)` Token 输出上限，不阻塞主回合也不影响主会话前缀缓存。游标按规范化会话文件路径存于 `memory.db` 的 `extractionCursors` 表（首次启用不回扫历史；切分支/重发重置到当前叶子；污点回合（审批护栏回合污点）直接推过游标；Bot 删会话经 `removeBotScopesOnly` 同事务清理、清库整表清空、孤儿行由 `MemoryConsolidator` 每次运行清理）。切片构建器（`memory/slice.rs`）剥离思维链、工具结果、占位行、长代码块、`codaGoalRound` 续跑轮、读过污点来源工具结果的回合以及转达与以前的远程联调来信轮（`codaRelay` / `codaLinkMessage`，用户消息与助手正文均不进切片、不作锚点且不占 2500 字预算；前文锚点 ≤ 300 字），附注主模型同步写入记忆标记并预过滤纯确认短词。`ExtractionMode::Sidecar` 落盘前依次执行 8 道校验：全路径禁产/禁改 S 级、`updatedAt` 并发冲突比对、锁外探测向量新颖度 `≥ 0.92` 拦截、`memory/secret.rs` 专用真实密钥拦截（覆盖 `content` / `why` / 作废 `reason`，识别已知前缀、PEM、Bearer、JWT、网址内嵌口令、按口令 / 强 / 弱三档键名判定的赋值值与高熵长 token；仅丢弃命中单条，不复用外传闸门 `secretLike`），写入来源标为 `（旁路提取）`；仅 `Applied` 推进游标（游标与本批记忆写入在同一 `memory.db` 事务内提交，提交前在状态锁内核对会话 epoch，会话已失效时整批回滚；25 s 超时只覆盖模型推理与向量探测，不覆盖落盘），`Skipped`、非法 JSON、超时、模型失败与接力遇 `custom:` / 离线主会话遇在线提取模型跳过均不推进游标，并在 `GET /api/settings/memory/status` 与「设置 → 记忆」展示最近一次失败或跳过原因。
 
 ## 高低熵四档分层与周期整理（M1–M3 已落地，详见 [`tieredMemoryDesign.md`](./tieredMemoryDesign.md)）
 
@@ -91,7 +91,7 @@
 - 默认关闭：主人在「设置 → 记忆」选了专用向量检索模型才启用（应用设置 `settings.memory.embeddingModelId`，向后兼容 `personalization.embeddingModelId`），选项来自自定义供应商里类型为“向量”的模型（线上网关 MVP 暂未开放账号向量模型，设置页只列离线自定义向量模型）。未选模型时高低熵分层、周期整理与跨会话检索均以 SQLite FTS5 完整运行。
 - 向量模型按名称识别（`@coda/providers/compat` 的 `isEmbeddingModelId`：含 `embed`，或 `bge-`、`gte-`、`e5-`、`voyage-` 开头，不含 `rerank`），不进聊天模型列表；自定义供应商获取模型列表时自动标成“向量”类型，也可以手动改。在线模型目录未单独标注向量类型时按名称识别，返回显式类型时优先使用目录字段。
 - 在线网关 `POST /v1/embeddings`：MVP 暂未开放；旧设置里残留的账号向量模型在宿主固定返回不可用（`501`），检索降级为关键词并在 `degraded` 说明原因，开放后恢复经该接口调用。
-- 客户端（桌面与 Android 统一在 `crates/codaRuntime/src/memory/`，模型绑定在 `src/model/embedding.rs`）：自定义供应商直接请求它的 `/v1/embeddings`（仅本机主人可用，禁止重定向）；结果归一化后以 Float32 字节存进记忆库的 `embedding` 列，同时记下生成它的模型 `embeddingModel`（旧库打开时自动补列）。换了模型时旧向量不参与检索，由后台补齐。
+- 客户端（桌面与原生 iOS 统一在 `crates/codaRuntime/src/memory/`，模型绑定在 `src/model/embedding.rs`）：自定义供应商直接请求它的 `/v1/embeddings`（仅本机主人可用，禁止重定向）；结果归一化后以 Float32 字节存进记忆库的 `embedding` 列，同时记下生成它的模型 `embeddingModel`（旧库打开时自动补列）。换了模型时旧向量不参与检索，由后台补齐。
 - 后台补齐：新增或更新记忆、检索、打开设置页时触发，每批 32 条、单次最多 20 批，同一时间只跑一个；失败后一分钟内不再请求。条目在请求向量期间被删除或失效时跳过。
 - 检索：`memory` 工具的 `search` 有查询词且选了模型时，查询词先生成向量（最多等 8 秒），与记忆库里同一模型的向量逐条算余弦（低于 0.2 的不算），关键词与向量各取前 20 名按 RRF（k = 60）融合，再按条数与字数上限返回，结果带 `retrieval: "hybrid"`。没选模型、模型不可用或超时时只用关键词（`retrieval: "keyword"`），并在 `degraded` 里说明原因，不阻塞对话。`add` 返回的相近旧条目、压缩时整理的候选仍只用关键词。
 - 模型的语言能力决定效果：实测本机 LM Studio 的 `nomic-embed-text-v1.5`（英文模型）对英文的近义查询有效（“pet” 找到养狗的记忆、“package manager” 找到 bun），中文与跨语言查询基本无效；中文记忆建议选 bge-m3 这类多语言模型。

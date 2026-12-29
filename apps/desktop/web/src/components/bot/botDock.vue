@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", clearOnEscape);
 });
 
-// 右键、安卓长按或键盘触发：菜单固定在卡牌顶部弹出，不跟随指针位置。
+// 右键或键盘触发：菜单固定在卡牌顶部弹出，不跟随指针位置。
 function menuAt(event: MouseEvent, target: DockMenuTarget) {
   emit("menu", (event.currentTarget as HTMLElement).getBoundingClientRect(), target);
 }

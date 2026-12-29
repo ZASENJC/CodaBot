@@ -14,6 +14,24 @@ use tokio::sync::mpsc;
 
 const maxStderrBytes: usize = 32 * 1024;
 const shutdownGraceTimeout: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
+const shutdownTermTimeout: Duration = Duration::from_millis(1500);
+
+/// 构造外部内核子进程的默认 `PATH`：目标二进制所在目录优先，随后接全量补齐的用户搜索目录。
+#[cfg(target_os = "linux")]
+fn pathForBinary(binary: &Path) -> std::ffi::OsString {
+    let base = augmentedPathEnv();
+    let Some(parent) = binary.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return base;
+    };
+    let mut dirs: Vec<std::path::PathBuf> = vec![parent.to_path_buf()];
+    for dir in std::env::split_paths(&base) {
+        if !dir.as_os_str().is_empty() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    std::env::join_paths(dirs).unwrap_or(base)
+}
 
 #[cfg(all(unix, any(target_os = "macos", target_os = "linux")))]
 struct OwnedChild(coda_core::supervisor::processGroup::ShellChild);
@@ -54,6 +72,18 @@ impl OwnedChild {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn waitExited(&mut self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.exited() {
+                Ok(true) | Err(_) => return true,
+                Ok(false) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+                Ok(false) => return false,
+            }
+        }
+    }
+
     fn terminate(self) {
         #[cfg(unix)]
         {
@@ -87,14 +117,39 @@ pub fn runQuickCommandEnv(
     captureCommand(binary, args, env, timeout, 64 * 1024)
 }
 
-/// 同 [`runQuickCommandEnv`]，标准输出最多收 `limit` 字节。
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+fn cleanEnvironment(cmd: &mut Command) {
+    cmd.env_clear();
+    for name in [
+        "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
+        "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DISPLAY",
+        "WAYLAND_DISPLAY", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+        "PROGRAMDATA", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+}
+
 pub fn captureCommand(
     binary: &Path,
     args: &[&str],
     env: &[(String, String)],
     timeout: Duration,
     limit: u64,
+) -> io::Result<QuickOutput> {
+    captureWithEnvironment(binary, args, env, timeout, limit, false)
+}
+
+/// 同 [`runQuickCommandEnv`]，标准输出最多收 `limit` 字节。
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub(super) fn captureWithEnvironment(
+    binary: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+    timeout: Duration,
+    limit: u64,
+    clean: bool,
 ) -> io::Result<QuickOutput> {
     if kernelHeld(binary) || args.first().is_some_and(|first| kernelHeld(Path::new(first))) {
         return Err(io::Error::new(io::ErrorKind::ResourceBusy, "内核正在更新，请稍后再试"));
@@ -103,8 +158,18 @@ pub fn captureCommand(
     let (errRead, errWrite) = io::pipe()?;
     let mut owned = {
         let mut cmd = Command::new(binary);
+        #[cfg(target_os = "linux")]
+        let defaultPath = {
+            coda_core::linuxEnv::stripFlatpakLibraryPath(&mut cmd);
+            pathForBinary(binary)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let defaultPath = augmentedPathEnv();
+        if clean {
+            cleanEnvironment(&mut cmd);
+        }
         cmd.args(args)
-            .env("PATH", augmentedPathEnv())
+            .env("PATH", defaultPath)
             .envs(env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::null())
             .stdout(outWrite)
@@ -163,12 +228,13 @@ pub fn captureCommand(
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-pub fn captureCommand(
+pub(super) fn captureWithEnvironment(
     _binary: &Path,
     _args: &[&str],
     _env: &[(String, String)],
     _timeout: Duration,
     _limit: u64,
+    _clean: bool,
 ) -> io::Result<QuickOutput> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -191,8 +257,15 @@ pub fn runStreamedCommand(
     let errWrite = outWrite.try_clone()?;
     let mut owned = {
         let mut cmd = Command::new(binary);
+        #[cfg(target_os = "linux")]
+        let defaultPath = {
+            coda_core::linuxEnv::stripFlatpakLibraryPath(&mut cmd);
+            pathForBinary(binary)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let defaultPath = augmentedPathEnv();
         cmd.args(args)
-            .env("PATH", augmentedPathEnv())
+            .env("PATH", defaultPath)
             .envs(env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::null())
             .stdout(outWrite)
@@ -337,6 +410,24 @@ pub struct ManagedAcpProcess {
 }
 
 impl ManagedAcpProcess {
+    pub(super) fn adapter(
+        worker: impl FnOnce(std::sync::mpsc::Receiver<String>, mpsc::UnboundedSender<String>) + Send + 'static,
+    ) -> io::Result<(Self, mpsc::UnboundedReceiver<String>)> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (output, lines) = mpsc::unbounded_channel();
+        let thread = thread::Builder::new()
+            .name("claudeAdapter".into())
+            .spawn(move || worker(rx, output))?;
+        Ok((Self {
+            stdinTx: Mutex::new(Some(tx)),
+            stderrTail: Default::default(),
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            child: Mutex::new(None),
+            threads: Mutex::new(vec![thread]),
+            live: Mutex::new(None),
+        }, lines))
+    }
+
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub fn spawn(
         binary: &Path,
@@ -352,28 +443,23 @@ impl ManagedAcpProcess {
 
         let owned = {
             let mut cmd = Command::new(binary);
+            #[cfg(target_os = "linux")]
+            let defaultPath = {
+                coda_core::linuxEnv::stripFlatpakLibraryPath(&mut cmd);
+                pathForBinary(binary)
+            };
+            #[cfg(not(target_os = "linux"))]
+            let defaultPath = augmentedPathEnv();
             if cleanEnv {
-                cmd.env_clear();
-                for name in [
-                    "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
-                    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DISPLAY",
-                    "WAYLAND_DISPLAY", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
-                    "PROGRAMDATA", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
-                ] {
-                    if let Some(value) = std::env::var_os(name) {
-                        cmd.env(name, value);
-                    }
-                }
+                cleanEnvironment(&mut cmd);
             }
             cmd.args(args)
-                .env("PATH", augmentedPathEnv())
+                .env("PATH", defaultPath)
                 .envs(env.iter().map(|(key, value)| (key, value)))
                 .stdin(childIn)
                 .stdout(childOut)
                 .stderr(childErr);
-            if let Some(dir) = cwd
-                && dir.is_dir()
-            {
+            if let Some(dir) = cwd {
                 cmd.current_dir(dir);
             }
             OwnedChild::spawn(&mut cmd)?
@@ -470,9 +556,19 @@ impl ManagedAcpProcess {
     }
 
     pub fn shutdown(&self) {
-        // 先关闭 stdin，让子进程优雅收到 EOF 并留出短暂宽限期，随后无条件清理整个进程组 / Job Object。
+        // 先关闭 stdin，让子进程优雅收到 EOF 并留出短暂宽限期；
+        // Linux 下若仍未退出先向进程组发送 SIGTERM 让外部内核刷盘并清理自身子进程，再回退强杀整组 / Job Object。
         self.stdinTx.lock().take();
-        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        if let Some(mut child) = self.child.lock().take() {
+            let exited = child.waitExited(shutdownGraceTimeout);
+            if !exited {
+                let _ = child.0.interrupt();
+                let _ = child.waitExited(shutdownTermTimeout);
+            }
+            child.terminate();
+        }
+        #[cfg(all(not(target_os = "linux"), any(target_os = "windows", target_os = "macos")))]
         if let Some(mut child) = self.child.lock().take() {
             let deadline = Instant::now() + shutdownGraceTimeout;
             loop {

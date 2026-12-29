@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import desktopConfig, { productEnv, updatePublicKeys } from "./desktopConfig";
-import { buildEnvironment, bunLayout, compareVersions, desktopTarget, layoutFiles, nativeLayout, parseLayoutVersion, parseVersion, productReleaseDir, projectDir, releaseArchive, targetsForProduct, tauriStage, versionPattern } from "./releaseShared";
+import { buildEnvironment, bunLayout, compareVersions, desktopTarget, layoutFiles, nativeLayout, parseLayoutVersion, parseVersion, linuxPackageFormats, requestedLinuxFormats, productReleaseDir, linuxSigningRecord, projectDir, releaseArchive, targetsForProduct, tauriStage, versionPattern } from "./releaseShared";
 
 const profile = desktopConfig.app;
 const productTargets = targetsForProduct(profile.product);
@@ -22,12 +22,18 @@ const target = desktopTarget();
 const isMac = target === "macArm64";
 const isWin = target === "windowsX64";
 const platform = isMac ? "macos" : isWin ? "win" : "linux";
+const formats = platform === "linux" ? requestedLinuxFormats() : undefined;
+if (!values.packageOnly && formats && formats.length !== linuxPackageFormats.length) {
+  throw new Error("Linux 发布快照需要 deb、rpm 和 flatpak 三种安装包。按格式打包请使用 package:desktop。");
+}
+const installers = productTargets[target].installers(version)
+  .filter(name => !formats || formats.some(format => name.endsWith(`.${format}`)));
 const stage = tauriStage();
 const artifactDir = join(stage, "artifacts");
 const releaseDir = productReleaseDir(target, version, profile.product);
 const releasesDir = join(releaseDir, "..");
 if (!values.packageOnly && existsSync(releaseDir)) throw new Error(`版本已保留，请使用新版本号：${releaseDir}`);
-const manifestName = productTargets[target].manifest!;
+const manifestName = productTargets[target].manifest;
 const archiveName = releaseArchive(manifestName, profile.product);
 const baseUrl = desktopConfig.release.baseUrl.replace(/\/+$/, "");
 
@@ -80,12 +86,21 @@ try {
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
-writeAtomicSync(join(artifactDir, manifestName), JSON.stringify({
+const manifest = {
   schemaVersion: 1, identifier: built.identifier, channel: "stable", version, hash, platform, arch: process.arch, layoutVersion, artifact: { file: archiveName },
-}));
-const installers = productTargets[target].installers(version);
+};
+writeAtomicSync(join(artifactDir, manifestName), JSON.stringify(manifest));
 if (isMac) copyFileSync(join(stage, installers[0]!), join(artifactDir, installers[0]!));
-else await $`${process.execPath} ${isWin ? "apps/desktop/shell/scripts/packageWindows.ts" : "apps/desktop/shell/scripts/packageLinux.ts"}`.cwd(projectDir).env(env);
+else {
+  // Linux 包签名配置只交给打包进程，编译与启动检查使用清理后的环境。
+  const packageEnv = isWin ? env : {
+    ...env,
+    CODA_LINUX_GPG_KEY_ID: process.env.CODA_LINUX_GPG_KEY_ID ?? "",
+    CODA_LINUX_GPG_HOMEDIR: process.env.CODA_LINUX_GPG_HOMEDIR ?? "",
+    CODA_LINUX_GPG_PASSPHRASE: process.env.CODA_LINUX_GPG_PASSPHRASE ?? "",
+  };
+  await $`${process.execPath} ${isWin ? "apps/desktop/shell/scripts/packageWindows.ts" : "apps/desktop/shell/scripts/packageLinux.ts"}`.cwd(projectDir).env(packageEnv);
+}
 
 if (values.packageOnly) {
   console.log(`安装包：${installers.map(name => join(artifactDir, name)).join("、")}`);
@@ -95,6 +110,9 @@ mkdirSync(releasesDir, { recursive: true });
 mkdirSync(releaseDir);
 try {
   for (const item of [manifestName, archiveName, ...installers, ...(patch ? [patch] : [])]) copyFileSync(join(artifactDir, item), join(releaseDir, item));
+  if (platform === "linux" && process.env.CODA_LINUX_GPG_KEY_ID?.trim()) {
+    copyFileSync(join(artifactDir, linuxSigningRecord), join(releaseDir, linuxSigningRecord));
+  }
 } catch (error) {
   rmSync(releaseDir, { recursive: true });
   throw error;

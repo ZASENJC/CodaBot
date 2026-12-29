@@ -90,10 +90,10 @@ struct HarnessRelay {
 /// 工程会话的内核（HD-D4）：电脑上的本机内核，以及在远程主机终端里运行的 TUI（HD2）。
 /// `coda` 只用来列出以前的会话，能查看和整理，不能再选（externalKernelDesign §4.1）。
 enum HarnessKernel: String, CaseIterable {
-    case coda, agy, dsh, codex, grok, claudeCode, tuiCodex, tuiAgy
+    case coda, agy, dsh, codex, grok, claude, claudeCode, tuiCodex, tuiAgy
 
     static let science: [HarnessKernel] = [.agy, .dsh, .codex]
-    static let local = science + [.grok]
+    static let local = science + [.grok, .claude]
     static let remote: [HarnessKernel] = [.claudeCode, .tuiCodex, .tuiAgy]
     var isRemote: Bool { Self.remote.contains(self) }
     /// 接力请求里的 `vendor`：远程 TUI 统一为 `tui`。
@@ -115,7 +115,7 @@ enum HarnessKernel: String, CaseIterable {
         case .dsh: "DeepSeek Harness"
         case .grok: "Grok Build"
         case .codex, .tuiCodex: "Codex"
-        case .claudeCode: "Claude Code"
+        case .claude, .claudeCode: "Claude Code"
         }
     }
 
@@ -126,7 +126,7 @@ enum HarnessKernel: String, CaseIterable {
         case .dsh: "modelDeepseek"
         case .grok: "modelGrok"
         case .codex, .tuiCodex: "kernelCodex"
-        case .claudeCode: "kernelClaudeCode"
+        case .claude, .claudeCode: "kernelClaudeCode"
         }
     }
 
@@ -171,7 +171,7 @@ struct KernelList {
         return info.text("auth") == "authRequired" ? .signedOut : nil
     }
 
-    var supportsGrokCoda: Bool { rows["grok"]?.flag("grokCodaModels") == true }
+    func supportsCoda(_ item: HarnessKernel) -> Bool { rows[item.rawValue]?.flag("grokCodaModels") == true }
     var usable: [HarnessKernel] { HarnessKernel.local.filter { problem($0) == nil } }
 
     /// 依次看给出的选择；都不能用时，只有一个可用内核就用它，否则由用户点选。
@@ -996,7 +996,7 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         let archived = row.flag("archived")
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIMenuElement] = []
-            if kernel != .agy {
+            if kernel != .agy && kernel != .claude {
                 items.append(touchAction(title: "重命名", image: icon("pencil")) { _ in self?.rename(row, kernel) })
             }
             items.append(touchAction(.selection, title: archived ? "恢复" : "归档",
@@ -1043,7 +1043,7 @@ private final class ProjectPage: ListPage, UISearchResultsUpdating {
         case .coda:
             title = "移除历史对话"
             message = "确定要移除历史对话「\(row.text("title", "未命名对话"))」吗？此操作不可撤销。"
-        case .agy, .dsh, .codex, .grok:
+        case .agy, .dsh, .codex, .grok, .claude:
             title = "移除会话"
             message = "是否移除会话？"
         default:
@@ -1124,7 +1124,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     private var launched = false
     /// 窗口已关闭（没开始）：还在途中的预建、套用和开始都作废。
     private var closed = false
-    private let grokSource = UISegmentedControl(items: ["Grok 原生模型", "Coda 模型"])
+    private let modelSource = UISegmentedControl(items: ["Grok 原生模型", "Coda 模型"])
     /// 上次准备失败：允许再点同一个内核重试。
     private var prepareFailed = false
     private var generation = UUID()
@@ -1190,17 +1190,17 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         kernelRow.distribution = .fillEqually
         kernelRow.spacing = 8
         stack.addArrangedSubview(kernelRow)
-        grokSource.selectedSegmentIndex = 0
-        grokSource.addAction(UIAction { [weak self] _ in
-            guard let self, kernel == .grok else { return }
-            if grokSource.selectedSegmentIndex == 0 && kernels?.problem(.grok) == .signedOut {
-                grokSource.selectedSegmentIndex = 1
-                login(.grok)
+        modelSource.selectedSegmentIndex = 0
+        modelSource.addAction(UIAction { [weak self] _ in
+            guard let self, let kernel, kernels?.supportsCoda(kernel) == true else { return }
+            if modelSource.selectedSegmentIndex == 0 && kernels?.problem(kernel) == .signedOut {
+                modelSource.selectedSegmentIndex = 1
+                login(kernel)
                 return
             }
-            select(.grok, initial: true)
+            select(kernel, initial: true)
         }, for: .valueChanged)
-        stack.addArrangedSubview(grokSource)
+        stack.addArrangedSubview(modelSource)
         hint.font = .preferredFont(forTextStyle: .footnote)
         hint.adjustsFontForContentSizeCategory = true
         hint.textColor = .secondaryLabel
@@ -1329,14 +1329,17 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             guard let self, !launched, !closed else { return }
             kernels = list
             listing = false
-            if let kernel, problem(kernel) == nil { return }
+            if let kernel, problem(kernel) == nil {
+                if kernel == .claude || kernel == .grok { select(kernel, initial: true) }
+                return
+            }
             if let next = list?.pick([remembered, preferred]) { select(next, initial: true) } else { unselect() }
         }
     }
 
     private func problem(_ item: HarnessKernel) -> KernelList.Problem? {
         let issue = kernels?.problem(item)
-        if item == .grok, issue == .signedOut, kernels?.supportsGrokCoda == true { return nil }
+        if issue == .signedOut, kernels?.supportsCoda(item) == true { return nil }
         return issue
     }
 
@@ -1346,7 +1349,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
 
     /// 本机没有可用内核时说明怎么办；换内核继续时说明会带上哪段对话。
     private var guide: String? {
-        if !remote, let kernels, kernels.usable.isEmpty, problem(.grok) != nil {
+        if !remote, let kernels, kernels.usable.isEmpty, problem(.grok) != nil, problem(.claude) != nil {
             return HarnessKernel.local.contains { kernels.problem($0) == .signedOut }
                 ? "点按需要登录的内核完成登录" : "请先在电脑的「设置 → 本机内核」安装一个内核"
         }
@@ -1410,9 +1413,9 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
                     refresh()
                     if list.problem(item) == nil {
                         TouchFeedback.play(.success)
-                        if item == .grok && list.supportsGrokCoda {
-                            guard kernel == .grok else { return }
-                            grokSource.selectedSegmentIndex = 0
+                        if list.supportsCoda(item) {
+                            guard kernel == item else { return }
+                            modelSource.selectedSegmentIndex = 0
                             select(item, initial: true)
                         } else if kernel?.isRemote != true {
                             select(item)
@@ -1434,8 +1437,14 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
             place.selectedSegmentIndex = item.isRemote ? 1 : 0
             buildTiles()
         }
-        if item == .grok, kernels?.supportsGrokCoda == true, kernels?.problem(.grok) == .signedOut {
-            grokSource.selectedSegmentIndex = 1
+        if item != kernel { modelSource.selectedSegmentIndex = 0 }
+        // 等电脑返回来源能力和原生登录状态，再按当前选择预建一次。
+        if listing && (item == .claude || item == .grok) {
+            reset(to: item)
+            return
+        }
+        if kernels?.supportsCoda(item) == true, kernels?.problem(item) == .signedOut {
+            modelSource.selectedSegmentIndex = 1
         }
         reset(to: item)
         let token = generation
@@ -1448,7 +1457,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
                 else { try await prepareDraft(item, token) }
             } catch {
                 if token == generation {
-                    if item == .grok, let list = try? await KernelList.load(relay), token == generation {
+                    if kernels?.supportsCoda(item) == true, let list = try? await KernelList.load(relay), token == generation {
                         kernels = list
                     }
                     guard token == generation else { return }
@@ -1501,7 +1510,7 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
     /// 预建会话后，按本工程上次的选择依次套用模型、强度和模式（换模型可能重置强度，所以按顺序来）。
     private func prepareDraft(_ item: HarnessKernel, _ token: UUID) async throws {
         let scope = RelayScope(vendor: item.rawValue, directory: directory, sessionId: "")
-        let coda = item == .grok && kernels?.supportsGrokCoda == true && grokSource.selectedSegmentIndex == 1
+        let coda = kernels?.supportsCoda(item) == true && modelSource.selectedSegmentIndex == 1
         let made = try await relay.call(scope, .create, coda ? ["codaModels": true] : [:])
         guard let id = made.text("sessionId").nilIfEmpty else { throw ServiceError("电脑未创建会话") }
         let session = SessionControl(relay, RelayScope(vendor: item.rawValue, directory: directory, sessionId: id))
@@ -1576,8 +1585,9 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         }
         let busy = loading > 0
         if busy || (listing && kernel == nil) { spinner.startAnimating() } else { spinner.stopAnimating() }
-        grokSource.isHidden = kernel != .grok || kernels?.supportsGrokCoda != true
-        grokSource.isEnabled = !busy && !launched
+        modelSource.setTitle(kernel == .claude ? "Claude 原生模型" : "Grok 原生模型", forSegmentAt: 0)
+        modelSource.isHidden = kernel.flatMap { kernels?.supportsCoda($0) } != true
+        modelSource.isEnabled = !busy && !launched
         place.isEnabled = !launched
         hint.text = guide
         hint.isHidden = hint.text == nil

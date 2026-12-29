@@ -178,7 +178,7 @@ await createToolConfig({
 
 - `askUser`：提问器，通过 `services: ["question"]` 一次发送一个或多个问题，支持单选/多选选项（`multiple` 与 `defaultValue`）或最多 12 项动态表单字段（含字段级 `defaultValue`），等待用户回答或明确跳过后继续执行。
 - `biliEyes`：B 站冲浪，支持扫码登录管理、个性化推荐流、全站热门、分区排行榜、WBI 搜索、视频详情、弹幕热力分析、CC/AI 字幕文稿提取、评论读取、UP 主投稿查询与关键帧截取。
-- `browser`：网页浏览器，操作本机独立 Chrome 或 Edge 并在对话卡片中实时预览与交互；高层动作 `action: "task"` 把多步网页操作交给配置项 `controlModel`（默认 `"auto"`，优先轻量模型）驱动的独立子循环，见 [`docs/browserUseDesign.md`](../../docs/browserUseDesign.md) `B-D13`。
+- `browser`：网页浏览器，操作本机独立 Chrome 或 Edge 并在对话卡片中实时预览与交互；高层动作 `action: "task"` 把多步网页操作交给配置项 `controlModel`（默认 `"inherit"`，沿用会话模型）驱动的独立子循环，见 [`docs/browserUseDesign.md`](../../docs/browserUseDesign.md) `B-D13`。
 - `canvas`：工作台操作，通过 `services: ["canvas"]` 提供 `getCanvas`、`findCanvasNodes`、`getCanvasNodes`、`getCanvasEdges`、`getNodeTools`、`addCanvas`、`switchCanvas`、`renameCanvas`、`addNode`、`deleteNodes`、`moveNodes`、`renameNodes`、`connectNodes`、`deleteEdges`、`selectNodes`、`arrangeCanvas`、`fitCanvas` 与 `nodeTools`。
 - [`documents`](../../crates/codaRuntime/src/builtinTools/documents.rs)：原生文档会话（`docsSession`），提供 `docInspect`、`docRead`、`docRender`、`docEdit`、`docCreate` 与 `docProposeChanges`。
 - `ffmpeg`：FFmpeg 媒体处理，提供 `ffprobe`、`ffmpeg` 与 `transcribeAudio`。

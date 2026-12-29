@@ -94,6 +94,7 @@
         </actionButton>
       </div>
       <textInput
+        ref="addressField"
         v-model="addressDraft"
         size="small"
         class="sidebarAddressInput"
@@ -105,7 +106,7 @@
         @keydown.enter="submitAddress" />
     </div>
 
-    <div class="sidebarControlBar">
+    <div v-if="displaySession" class="sidebarControlBar">
       <div class="sidebarControlInfo">
         <span
           class="sidebarControlChip"
@@ -167,16 +168,12 @@
       <span>检测到密码、支付卡或验证码输入框，已交由你亲自输入，完成后点击上方「交还」。若经跨端接力访问，建议在电脑本机输入。</span>
     </div>
 
-    <div v-if="controlHint && !bannerErrorText" class="sidebarNotice infoNotice" role="status" aria-live="polite">
-      <span>{{ controlHint }}</span>
-    </div>
-
     <div v-if="bannerErrorText" class="sidebarNotice errorNotice" role="alert">
       <icon-alert-circle :size="14" aria-hidden="true" />
       <span>{{ bannerErrorText }}</span>
     </div>
 
-    <div class="sidebarViewportStage">
+    <div ref="viewportStage" class="sidebarViewportStage">
       <div
         class="sidebarScreenFrame"
         :class="{ interactive: canInteract && !closingSession }"
@@ -215,20 +212,20 @@
           :src="displayFrame"
           :alt="displayTitle"
           draggable="false"
+          @load="rememberResolution"
           @error="frameError" />
         <div v-if="!displayFrame || status === 'ended' || status === 'error'" class="sidebarPlaceholder" role="status" aria-live="polite">
           <spinnerIcon v-if="status === 'connecting' || status === 'waiting'" :size="20" />
           <icon-alert-circle v-else-if="status === 'error'" :size="20" aria-hidden="true" />
           <icon-browser v-else :size="22" aria-hidden="true" />
           <span class="placeholderTitle">{{ placeholderText }}</span>
-          <span v-if="!effectiveSessionId" class="placeholderHint">Agent 打开受控浏览器后，画面将在这里实时呈现</span>
         </div>
       </div>
     </div>
 
     <footer class="sidebarFooter">
-      <span class="footerHint">{{ footerStatusText }}</span>
-      <span class="footerSize tabularNums">1280 × 800</span>
+      <span class="footerHint" role="status">{{ footerStatusText }}</span>
+      <span v-if="resolution && displayFrame" class="footerSize tabularNums" :title="`网页视口 ${frameViewport.width} × ${frameViewport.height} CSS px`">{{ resolution }}</span>
     </footer>
   </section>
 </template>
@@ -254,7 +251,6 @@ import actionButton from "@/components/ui/actionButton.vue";
 import spinnerIcon from "@/components/ui/spinnerIcon.vue";
 import textInput from "@/components/ui/textInput.vue";
 import { toast } from "@/components/ui/toast";
-import { isMobile } from "@/lib/platform";
 import { createBrowserViewer } from "./browserClient";
 import {
   activeBrowserSessionId,
@@ -264,6 +260,7 @@ import {
   closeRemoteBrowserSession,
   formatBrowserHost,
   notifyBrowserActivity,
+  openManualBrowser,
   priorityBrowserSession,
   refreshBrowserSessions,
   resolveBrowserSourceLabel,
@@ -273,6 +270,7 @@ import type { BrowserSessionSummary, BrowserTabSummary } from "./browserTypes";
 
 const props = defineProps<{
   active: boolean;
+  openRequest?: number;
   sessionId?: string;
   directory?: string;
 }>();
@@ -284,7 +282,14 @@ const emit = defineEmits<{
 const selectedSessionId = ref<string | undefined>(
   props.sessionId || activeBrowserSessionId.value || priorityBrowserSession.value?.browserSessionId,
 );
+const addressField = ref<InstanceType<typeof textInput>>();
 const addressDraft = ref("");
+const opening = ref(false);
+const resolution = ref("");
+function rememberResolution() {
+  const image = frameImage.value;
+  if (image) resolution.value = `${image.naturalWidth} × ${image.naturalHeight}`;
+}
 const addressFocused = ref(false);
 const closingSession = ref(false);
 
@@ -294,12 +299,47 @@ const effectiveSessionId = computed(() => (
   || priorityBrowserSession.value?.browserSessionId
 ));
 
-const streamActive = computed(() => props.active && !browserModalOpen.value);
+const viewportStage = ref<HTMLElement>();
+const viewportSize = ref<{ width: number; height: number; pixelRatio: number }>();
+const streamActive = computed(() => props.active && !browserModalOpen.value && Boolean(viewportSize.value));
+let observer: ResizeObserver | undefined;
+let screenDensity: MediaQueryList | undefined;
+
+function watchScreenDensity() {
+  screenDensity?.removeEventListener("change", watchScreenDensity);
+  screenDensity = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  screenDensity.addEventListener("change", watchScreenDensity);
+  measureViewport();
+}
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function measureViewport() {
+  clearTimeout(resizeTimer);
+  const width = viewportStage.value?.clientWidth;
+  const height = viewportStage.value?.clientHeight;
+  if (!width || !height) {
+    viewportSize.value = undefined;
+    return;
+  }
+  const pixelRatio = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+  const previous = viewportSize.value;
+  if (!previous) {
+    viewportSize.value = { width, height, pixelRatio };
+    return;
+  }
+  if (width === previous.width && height === previous.height && pixelRatio === previous.pixelRatio) return;
+  // 拖拽分栏时继续等比展示上一帧，停下后再让网页重排。
+  resizeTimer = setTimeout(() => {
+    viewportSize.value = { width, height, pixelRatio };
+    resizeStream();
+  }, 120);
+}
 
 const {
   liveSession,
   frame,
   frameImage,
+  frameViewport,
   keyboardInput,
   inputError,
   navigationPending,
@@ -314,6 +354,7 @@ const {
   isHumanControl,
   canHandback,
   syncStream,
+  resizeStream,
   resetInput,
   navigateBrowser,
   selectTab,
@@ -338,6 +379,7 @@ const {
   disposeLifecycle,
 } = createBrowserViewer({
   getSessionId: () => effectiveSessionId.value,
+  getViewport: () => viewportSize.value,
   isActive: () => streamActive.value,
   isInteractive: () => streamActive.value && !closingSession.value,
   onClosed: closedId => {
@@ -404,7 +446,7 @@ const controlBadgeText = computed(() => {
 });
 
 const showTouchKeyboardButton = computed(() => (
-  isMobile || (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)
+  (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)
 ));
 
 const bannerErrorText = computed(() => (
@@ -412,7 +454,8 @@ const bannerErrorText = computed(() => (
 ));
 
 const placeholderText = computed(() => {
-  if (!effectiveSessionId.value) return "当前没有运行中的浏览器";
+  if (opening.value) return "正在打开浏览器…";
+  if (!effectiveSessionId.value) return "点击上方「浏览器」打开新页面";
   if (status.value === "connecting") return "正在连接浏览器画面…";
   if (status.value === "waiting") return "正在等待浏览器画面…";
   if (status.value === "error") return connectionMessage.value || "浏览器画面连接失败";
@@ -423,13 +466,38 @@ const placeholderText = computed(() => {
 
 const footerStatusText = computed(() => {
   if (status.value === "ended") return "该浏览器会话已结束";
+  if (controlHint.value && !bannerErrorText.value) return controlHint.value;
   if (status.value === "live") {
+    if (displaySession.value?.manual) return "手动浏览";
     return isHumanControl.value
       ? "你正在直接操控页面，完成后点击上方「交还」"
       : "实时画面中，点击或输入即可接管控制";
   }
   return connectionMessage.value || "等待画面同步";
 });
+
+watch(() => props.openRequest, async (request, _, onCleanup) => {
+  if (!request || !props.active || !props.directory) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  const directory = props.directory;
+  const initial = props.sessionId;
+  const stillActive = () => current && props.active && directory === props.directory && initial === props.sessionId;
+  opening.value = true;
+  inputError.value = "";
+  try {
+    await refreshBrowserSessions();
+    if (!stillActive()) return;
+    const running = browserSessions.value.find(item => item.browserSessionId === effectiveSessionId.value)
+      ?? priorityBrowserSession.value;
+    const id = running?.browserSessionId ?? await openManualBrowser(directory);
+    if (stillActive()) switchSession(id);
+  } catch (error) {
+    if (stillActive()) inputError.value = error instanceof Error ? error.message : "打开浏览器失败";
+  } finally {
+    if (current) opening.value = false;
+  }
+}, { immediate: true });
 
 watch(() => props.sessionId, nextId => {
   if (nextId) {
@@ -449,16 +517,22 @@ watch(browserSessions, list => {
   }
 });
 
-watch(() => displaySession.value?.url, url => {
-  if (!addressFocused.value) addressDraft.value = url || "";
+const displayedUrl = computed(() => displaySession.value?.url === "about:blank" ? "" : displaySession.value?.url || "");
+
+watch(displayedUrl, url => {
+  if (!addressFocused.value) addressDraft.value = url;
 }, { immediate: true });
+
+watch(canNavigate, ready => {
+  if (ready && displaySession.value?.manual && !displayedUrl.value) addressField.value?.focus();
+}, { flush: "post" });
 
 watch(
   [streamActive, effectiveSessionId, () => summarySession.value?.status === "closed"] as const,
   ([active, sessionId, closed], previous) => {
     setBrowserSidebarState(active, active ? sessionId : undefined);
     addressFocused.value = false;
-    addressDraft.value = displaySession.value?.url || "";
+    addressDraft.value = displayedUrl.value;
     if (!active || sessionId !== previous?.[1]) {
       cancelHandbackConfirm();
     }
@@ -490,7 +564,7 @@ function onAddressFocus() {
 
 function onAddressBlur() {
   addressFocused.value = false;
-  addressDraft.value = displaySession.value?.url || "";
+  addressDraft.value = displayedUrl.value;
 }
 
 function submitAddress(event: Event | KeyboardEvent) {
@@ -530,10 +604,18 @@ async function handleCloseBrowserSession() {
 
 onMounted(() => {
   bindLifecycle();
+  window.addEventListener("resize", measureViewport);
+  observer = new ResizeObserver(measureViewport);
+  if (viewportStage.value) observer.observe(viewportStage.value);
+  watchScreenDensity();
   if (props.active) notifyBrowserActivity();
 });
 
 onBeforeUnmount(() => {
+  screenDensity?.removeEventListener("change", watchScreenDensity);
+  window.removeEventListener("resize", measureViewport);
+  observer?.disconnect();
+  clearTimeout(resizeTimer);
   setBrowserSidebarState(false, undefined);
   disposeLifecycle();
 });
@@ -842,11 +924,6 @@ onBeforeUnmount(() => {
       color: var(--uiWarningText);
     }
 
-    &.infoNotice {
-      background: var(--uiBrandTint);
-      color: var(--uiBrandText);
-    }
-
     &.errorNotice {
       background: var(--uiDangerTint);
       color: var(--uiDangerText);
@@ -859,7 +936,7 @@ onBeforeUnmount(() => {
     align-items: center;
     justify-content: center;
     min-width: 0;
-    min-height: 180px;
+    min-height: 0;
     overflow: hidden;
     border-radius: var(--uiRadiusMd);
     background: var(--uiFillSubtle);
@@ -919,12 +996,6 @@ onBeforeUnmount(() => {
           font-weight: 500;
         }
 
-        .placeholderHint {
-          max-width: 260px;
-          color: var(--uiTextTertiary);
-          font-size: var(--uiFontCaption);
-          line-height: 1.5;
-        }
       }
     }
   }

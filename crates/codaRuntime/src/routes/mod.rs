@@ -58,9 +58,9 @@ mod harnessSessions;
 mod science;
 #[cfg(feature = "news")]
 mod news;
-#[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
 mod deviceScreen;
-#[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
 mod remoteDesktop;
 mod settings;
 mod workspace;
@@ -309,10 +309,10 @@ pub struct Control {
     #[cfg(feature = "bot")]
     backgroundPlugins: std::sync::OnceLock<Arc<crate::plugins::BackgroundPlugins>>,
     /// 设备屏幕：桌面启动时创建，退出时由 `shutdownDeviceScreen` 关闭。
-    #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
     deviceScreen: std::sync::OnceLock<Arc<crate::deviceScreen::Manager>>,
     /// 宿主机桌面远程控制中枢：首次使用时创建，应用退出时由 `shutdownRemoteDesktop` 关闭。
-    #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
     remoteDesktop: std::sync::OnceLock<Arc<remoteDesktop::Hub>>,
     /// 通用文档引擎会话管理器：首次打开 `/api/docs/*` 时创建，应用退出时由 `shutdownDocs` 关闭。
     #[cfg(feature = "docsSession")]
@@ -418,9 +418,9 @@ impl Control {
             convertingHistories: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(feature = "bot")]
             backgroundPlugins: std::sync::OnceLock::new(),
-            #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
             deviceScreen: std::sync::OnceLock::new(),
-            #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
             remoteDesktop: std::sync::OnceLock::new(),
             #[cfg(feature = "docsSession")]
             docs: std::sync::OnceLock::new(),
@@ -487,7 +487,7 @@ impl Control {
     }
 
     /// 取得设备屏幕管理器，首次调用时读取设置，已启用则启动工作进程。
-    #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
     pub fn deviceScreen(&self) -> &Arc<crate::deviceScreen::Manager> {
         self.deviceScreen.get_or_init(|| {
             crate::deviceScreen::Manager::new(self.data.join("deviceScreen"), self.shell.clone())
@@ -496,7 +496,7 @@ impl Control {
 
     /// 撤掉虚拟屏、还原窗口并结束工作进程。
     pub async fn shutdownDeviceScreen(&self) {
-        #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+        #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
         if let Some(manager) = self.deviceScreen.get().cloned() {
             let _ = tokio::task::spawn_blocking(move || manager.shutdown()).await;
         }
@@ -504,13 +504,13 @@ impl Control {
 
     /// 优雅关闭远程桌面活跃会话与媒体工作进程；未启用远控或中枢尚未创建时无事可做。
     pub async fn shutdownRemoteDesktop(&self) {
-        #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+        #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
         if let Some(hub) = self.remoteDesktop.get() {
             hub.shutdown().await;
         }
     }
 
-    #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
     #[allow(dead_code)]
     pub(crate) fn remoteDesktopHub(&self) -> Arc<remoteDesktop::Hub> {
         self.remoteDesktop
@@ -935,10 +935,10 @@ enum Route {
     #[cfg(feature = "work")]
     A2aServer,
     /// 设备屏幕路由（`/api/deviceScreen/*`，仅桌面 `deviceScreen` feature）。
-    #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
     DeviceScreen(deviceScreen::Op),
     /// 宿主机桌面远程控制路由（`/api/remoteDesktop/*`，仅桌面 `remoteDesktop` feature）。
-    #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
     RemoteDesktop(remoteDesktop::Op),
 }
 impl Route {
@@ -1101,11 +1101,11 @@ impl Route {
                     if teams::a2aServer::matchesPath(method, other) {
                         return Some(Self::A2aServer);
                     }
-                    #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+                    #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
                     if let Some(op) = deviceScreen::Op::lookup(method, other) {
                         return Some(Self::DeviceScreen(op));
                     }
-                    #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+                    #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
                     if let Some(op) = remoteDesktop::Op::lookup(method, other) {
                         return Some(Self::RemoteDesktop(op));
                     }
@@ -1152,11 +1152,11 @@ impl Route {
         if matches!(self, Self::HarnessRemote(_) | Self::HarnessRelay(_) | Self::HarnessSessions(_)) {
             return false;
         }
-        #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+        #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
         if matches!(self, Self::DeviceScreen(_)) {
             return false;
         }
-        #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+        #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
         if matches!(self, Self::RemoteDesktop(_)) {
             return false;
         }
@@ -1229,9 +1229,9 @@ impl Route {
             Self::Connection(_) => true,
             #[cfg(feature = "work")]
             Self::A2aServer => true,
-            #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
             Self::DeviceScreen(_) => true,
-            #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
             Self::RemoteDesktop(op) => op.noStore(),
             _ => matches!(
                 self,
@@ -1481,9 +1481,9 @@ impl ControlRoutes {
             Route::Connection(op) => connection::handle(op, control, &parts, body, caller).await,
             #[cfg(feature = "work")]
             Route::A2aServer => teams::a2aServer::handle(control, &parts, body, caller).await,
-            #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
             Route::DeviceScreen(op) => deviceScreen::handle(op, control, caller, body).await,
-            #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
             Route::RemoteDesktop(op) => {
                 remoteDesktop::handle(op, control, caller, &parts, body).await
             }
@@ -1579,9 +1579,9 @@ impl ControlRoutes {
             Route::HarnessRemote(_) | Route::HarnessRelay(_) | Route::HarnessSessions(_) => Err(unavailable()),
             #[cfg(feature = "docsSession")]
             Route::Docs(_) => Err(unavailable()),
-            #[cfg(all(feature = "deviceScreen", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "deviceScreen", not(target_os = "ios")))]
             Route::DeviceScreen(_) => Err(unavailable()),
-            #[cfg(all(feature = "remoteDesktop", not(any(target_os = "android", target_os = "ios"))))]
+            #[cfg(all(feature = "remoteDesktop", not(target_os = "ios")))]
             Route::RemoteDesktop(_) => Err(unavailable()),
         }
     }

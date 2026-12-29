@@ -14,12 +14,30 @@
 
 桌面 Bot 复用 Rust 连接适配，独立执行边界见[单聊本地内核](./botLocalKernelsDesign.md)。本文的工程会话、权限预设与顶栏行为只适用于 Harness，Science 单聊的界面与工具见[外部内核设计 §6](./externalKernelDesign.md#6-science)。
 
+## 本机 Claude Code
+
+桌面首次进入时单独探测原生认证状态。工具包切换后，同连接内尚未首发的草稿可刷新授权。已有会话仍核对工程和原生历史。接续记录随用户选择的模型来源进入首条消息，历史用户图片保留附件信息和问答边界。关闭运行中的会话会向等待方返回取消回执。模型桥的排队错误沿用 Messages 错误事件。
+
+桌面和 iOS 接力可在新建时选择原生或 Coda 模型。Coda 通道无需 Claude 原生登录，按工程隔离 CLI 配置与历史，重新打开时恢复来源和模型。原模型不可用时须重新选择。宿主[转换 Messages 流](../crates/codaRuntime/src/modelBridge/codex/messages.rs)，复用账号快照、模型目录和工具映射。Claude Code 只接收回环地址、短期令牌和目录键。
+
+两个通道按设置注入远程、协作空间、受控浏览器、工程记忆和会话互通。收到其他会话的消息后需主人点击投递，不作为工作流步骤。Rust 经 stdin 的 `mcp_set_servers` 传入会话授权，确认后才发送提示词。受控浏览器按需自动使用。工具包可用性取决于相应宿主模块。
+
+在电脑安装官方 Claude Code CLI，原生通道在终端运行 `claude auth login`。桌面 Harness 选择「Claude Code」后在新对话里选「本机」，可指定可执行文件绝对路径。选择「远程主机」时通过 SSH 使用 `tui:claudeCode`。接力设备通过电脑执行。
+
+[专用 Rust 适配器](../crates/codaLocalKernel/src/acp/claude.rs)以 `acp:claude` 接入会话中枢。工程连接负责转换双向 stream-json，每轮启动受管进程，首次指定 UUID，后续用原生历史续接。只加载所选通道内、工程目录和会话编号相符的主会话 JSONL。CLI 接管登录、模型访问与工具执行。登录状态不代表账号有可用额度。
+
+适配正文、思考、图片、文件引用、工具结果、逐次授权、提问、取消和用量。模型、思考强度（含 xhigh 和 max）、计划模式与 Claude in Chrome 在下轮生效。Chrome 默认跟随 CLI，也可在会话中明确开关。计划模式使用原生 `--permission-mode plan`。支持范围取决于 CLI、扩展和账号。工具结果中的文字与内嵌截图沿用 ACP 工具卡。暂不接入完全访问、联调、Bot 或 Science。
+
+## 原生工具结果
+
+Antigravity、Grok Build 与 DeepSeek Harness 的 ACP 工具卡读取标准内容块，也从原始 MCP 结果补充缺失的图片、音频和资源链接。DeepSeek 读日志回放时将内嵌媒体计入历史大小限制。桌面展开工具可查看截图，手机接力仍只发送摘要、脱敏详情与允许的链接。
+
 ## Grok Build
 
 [专用 Rust 适配器](../crates/codaLocalKernel/src/acp/grok.rs)使用内核标识 `acp:grok`。本机安装官方 Grok Build CLI 后，在 Harness 内核选择页选「Grok Build」。未检测到时选「指定路径」，填写 `grok` 可执行文件的绝对路径。更新由 CLI 的 `grok update` 负责。适用范围见[内核规则](./rules/harness.md#grok-build)。
 
 - **连接与登录**　探测 `--version` 和 stdio 帮助。宿主按工程启动 `grok --no-auto-update agent --no-leader stdio`。每个进程单独握手，按 CLI 通告的现有登录方式调用 `authenticate`。登录卡可发起电脑浏览器登录，也可以在终端运行 `grok login` 再刷新。未登录的 CLI 也能列出会话，登录态由握手与认证回执决定。终端重新登录后刷新时，空闲的工程与管理连接重新握手。
-- **Coda 模型**　未登录 Grok 时在登录卡选「使用 Coda 模型」。已登录时从模型菜单选「用 Coda 模型新建对话」。手机新建窗口选 Grok Build 后可在「Grok 原生模型」和「Coda 模型」之间切换。一次会话固定一个通道，两种通道分别保留未发送的草稿。Coda 会话内可切换支持流式工具调用的账号模型和自定义模型。电脑通过 `grokCodaModels` 声明能力，新建时传 `codaModels: true`。原生认证态独立保留。
+- **Coda 模型**　未登录 Grok 时在登录卡选「使用 Coda 模型」。已登录时从模型菜单选「用 Coda 账号或自定义模型新建对话」。桌面端会打开同工程对应来源的草稿并展开模型列表。原生列表仅列 CLI 提供的选项，可用 `grok models` 核对。手机新建窗口选 Grok Build 后可在「Grok 原生模型」和「Coda 模型」之间切换。一次会话固定一个通道，两种通道分别保留未发送的草稿。Coda 会话内可切换支持流式工具调用的账号模型和自定义模型。电脑通过 `grokCodaModels` 声明能力，新建时传 `codaModels: true`。原生认证态独立保留。
 - **进程与目录**　[适配器](../crates/codaLocalKernel/src/acp/grok/models.rs)在宿主数据目录按工程分配独立 `GROK_HOME`，按官方[自定义模型配置](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/11-custom-models.md)生成启动目录。只将运行令牌传入子进程环境，使用 `env_key` 引用，在子 shell 中排除该变量，注入的工具包显式清空它。Coda 通道限制 MCP 到宿主程序，并禁用非受管钩子。CLI 看到的模型键与[本机桥](../crates/codaRuntime/src/modelBridge/codex.rs)的登记表一一对应。`/grok/v1/responses` 与 Codex 共用协议转换，路径、令牌和取消信号独立。每个流式事件带递增的 `sequence_number`，创建与终态的 `response.created_at` 使用同一 Unix 秒值，首帧前失败也遵循这一格式。Coda 模型目录随进程启动加载，账号模型绑定登记时的登录会话。账号或目录变更后，重启宿主可重新加载。
 - **历史**　首次发送前记录 Coda 通道会话的工程、标题和所选模型，原生列表与本机索引合并展示，打开历史按原工程与通道回放。旧账号分组编号按当前目录对回。原模型无法恢复或旧索引缺少所选模型时，须先重新选择模型才能发送。未登录 Grok 时只列 Coda 通道的会话。
 - **会话**　原生通道按工程分页读取 `session/list`，查验外部历史的目录归属后用 `session/load` 回放。从左栏移除会关闭会话并隐藏条目。按编号重开原生会话时，从 CLI 的工程列表核对会话编号与非空工程目录，成功载入后才恢复显示。模型和思考强度来自会话的 `configOptions`，计划开关走 `session/set_mode`，改名走 Grok 会话扩展。原生通道中，CLI 恢复历史时更换模型会显示原模型与新模型。若本轮只收到 `end_turn`，没有回合元数据、用量或任何输出，宿主将其视为请求未被接收。开始回合后再发送的消息先排队。停止、归档、工具授权、文件和图片沿用共用中枢。
@@ -40,10 +58,10 @@ Coda Harness 是三栏编程工作台（左栏多工程与历史会话、中栏�
 
 | 编号 | 议题 | 决定 | 落实章节 |
 | --- | --- | --- | --- |
-| `A-D1` | 适用范围与产品边界 | 桌面端 **Coda Harness** 与 **Coda for Science** 单聊（Coda Bot 内置模块与独立 App 都可用，Science 自 2026-12-26 起）；不进入 Work、Android 与线上 Web，Coda Bot 单聊另有独立授权（[单聊本地内核](./botLocalKernelsDesign.md)）；不接入对外 `/mcp` | §2、§3、§5 |
+| `A-D1` | 适用范围与产品边界 | 桌面端 **Coda Harness** 与 **Coda for Science** 单聊（Coda Bot 内置模块与独立 App 都可用，Science 自 2026-12-26 起）；不进入 Work、iOS 本机与线上 Web，Coda Bot 单聊另有独立授权（[单聊本地内核](./botLocalKernelsDesign.md)）；不接入对外 `/mcp` | §2、§3、§5 |
 | `A-D2` | Rust 分层与依赖策略 | 后端落在 `crates/codaLocalKernel/src/acp/`（`localKernel` Cargo feature，由 `harness` 与 `science` 打开），分为「通用 ACP v1 客户端核心 + `agy` 官方供应商适配」两层；复用 workspace 既有 `tokio`、`serde_json` 与 `coda_core::supervisor`，不引入重型第三方 ACP SDK | §3、§4 |
 | `A-D3` | 子进程托管与清理 | 托管本机官方 `agy acp` 子进程（支持可选 `--sandbox` 与按工程目录隔离连接池），统一纳入 `coda_core::supervisor` 跨平台进程组 / Windows Job Object，`Control::shutdownHarness()` 停服时确保无残留进程。按规范化工程目录隔离托管各自的 `agy acp` 子进程且启动 `cwd` 绑定为对应工程目录，避免单进程累积跨工程 Active Workspaces 或将宿主启动目录混入工作区与规则；无目录探测/认证/列举优先复用已有连接，必要时使用临时控制连接并在建立工程连接后自动退休；支持时启用 `--process-per-session`，同工程空闲会话 worker 超过 4 个时回收最久未访问的；连接级空闲超时尚未接入（§4.1） | §4.1 |
-| `A-D4` | 会话级内核绑定与顶栏切换 | **单会话固定绑定单内核**（`acp:agy`、`acp:dsh`、`acp:codex`、`acp:ext-*`、`tui:claudeCode`、`tui:agy` 或 `tui:codex`）。**中栏顶栏 `stageTopBar` 右侧分支选择旁**常驻同高无边框滑块胶囊 `[ Antigravity 标志 \| Claude Code 标志 \| Codex 标志 \| DeepSeek 标志 ]`（远程 TUI 段见 `harnessTermViewDesign.md` `TV-D10`，DeepSeek 由本机轻量探测决定，Codex 的本机和远程共用图标，探测到本机 CLI 或有已配置的远端主机时可见）：草稿态点击即时无损切换内核；已有历史会话点击另一侧直接以目标内核开启新对话，不混写各内核会话历史 | §6.1 |
+| `A-D4` | 会话级内核绑定与顶栏切换 | 单会话固定绑定单内核。Antigravity、Claude Code、Codex 各占[顶栏切换条](./harnessTermViewDesign.md#61-顶栏内核切换条tv-d10)一格，草稿可切换执行位置。已有历史会话点击其他内核时直接以目标内核开启新对话。 | §6.1 |
 | `A-D5` | 左栏会话列表合流 | 同一工程下合并展示本机 `agy` / `dsh` / `codex`、已连接远程主机 `tui:claudeCode` / `tui:agy` / `tui:codex` 与以前的 Coda 会话（C3 v2 JSONL，只能查看）的可读历史会话，以轻量内核徽章区分；置顶的在最前，其后进行中的在前，其余按最近活动倒序（一轮开始或结束即算活动，不等下次读取列表）；仅展示能读取到历史信息的会话，自动过滤无历史信息的空对话；外部 CLI 未安装或未登录时不影响既有功能 | §6.1 |
 | `A-D6` | 探测与官方登录引导 | 切换至 `Antigravity` 时探测本机 `agy`（支持 `PATH` 自动探测与设置页指定绝对路径）并校验 `agy acp` 可用性；未登录收到 ACP `-32000` 时在会话面板直接展示官方登录引导卡，调用 ACP 官方认证方法（`oauth-personal` / `oauth-business` / `terminal-login`） | §2、§4.2、§6.2 |
 | `A-D7` | 回环事件流复用 | 遵循 `crates/codaCore/src/gateway.rs` HTTP/1.1 边界（同 `harnessRemote` 的 `H-D11`），提供单条多路复用 NDJSON 事件流 `GET /api/harness/acp/events`（含空行心跳），承载所有 ACP 会话的流式输出、状态与待决交互 | §4.3、§5.1 |
@@ -51,7 +69,7 @@ Coda Harness 是三栏编程工作台（左栏多工程与历史会话、中栏�
 | `A-D9` | 本机工具边界与隔离（「不桥接」部分由 `A-D11`、`A-D13`、`A-D14` 取代） | 本机文件与终端**使用 `agy` 原生工具与本机 Antigravity 权限规则**，Coda 只经 `mcpServers` 注入 Coda 的工具包（清单见 §5.2，另有工程记忆 [`coda-memory`](./externalKernelDesign.md#44-工程记忆)与[会话互通](./harnessSessionToolkitDesign.md) `coda-sessions`），不桥接其他内部工具；工作区位于远端 VPS 镜像绑定且存在待审远端改动时，审阅前不能发送消息，顶栏镜像标签旁的「待审 N」胶囊给出说明与直达审阅入口（§5.2）；`agy` 回合结束后自动刷新右栏 Git Diff | §5.2、§6.2 |
 | `A-D11` | 注入 Harness 远程工具包（2026-12-06 追加，取代 `A-D9` 的「不桥接」） | 设置项 `remoteToolkit`（默认开启）打开时，`session/new` 与 `session/load` 的 ACP 公开字段 `mcpServers` 注入一条 stdio 条目 `coda-remote`：Coda 自身可执行文件的 `--coda-mcp-stdio` 桥，带一枚随会话签发的 `coda_hrt_` 授权令牌（经子进程环境变量交付，不落盘）连回本机 `/mcp`，只开放远程 VPS 工具包（终端、文件、端口、Git、同步）。会话关闭、载入失败、重新载入与断开（含 `agy` 进程意外退出）时吊销令牌；开关只影响之后新建或载入的会话，切换开关不重启 `agy`、不动已打开的会话；需主人授权的操作只在 Coda Harness 页面弹卡，`agy` 自己的确认不算数；本会话一旦读过远端不可信内容，`agy` 的权限卡标出提示并去掉「总是允许」类选项。其余本机工具仍按 `A-D9` 使用 `agy` 原生能力。设计见 [`harnessRemoteToolkitDesign.md`](./harnessRemoteToolkitDesign.md) `T-D9`、`T-D10` | §5.2 |
 | `A-D13` | 注入 Coda for Work 协作空间工具包（2026-12-07 追加） | 设置项 `workspaceToolkit`（默认开启）打开且本机已下载 Work 时，`mcpServers` 另注入一条 stdio 条目 `coda-workspace`（同一 `--coda-mcp-stdio` 桥，随会话签发的 `coda_wst_` 授权令牌经子进程环境变量交付），开放协作空间工具包（全部可授权子集、全部空间、本机目录为会话工作目录）；`McpInjector::issue` 按 `InjectOptions` 组合签发、返回多条条目，运行时的 `kernelToolkit::Injector` 以组合 ID 统一吊销与查询污点。删除、覆盖恢复、公开分享、开放调研、CSV 导入与本机文件上传由执行器弹卡，进入 Coda 桌面的协作空间外部授权收件箱；读过调研样本、附件或待审提案后同样标出污点并去掉「总是允许」。开关语义同 `A-D11`（「+」菜单「协作空间工具包」）。设计见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md) §6 | §5.2 |
-| `A-D14` | 注入 Coda 受控浏览器工具包（2026-12-10 追加） | 设置项 `browserToolkit`（默认开启）打开、运行于桌面端且内置 `browser` 工具未被禁用或卸载时，`mcpServers` 另注入一条 stdio 条目 `coda-browser`（同一 `--coda-mcp-stdio` 桥，随会话签发内存态 `coda_brt_` 授权令牌经环境变量 `CODA_BROWSER_TOKEN` 交付），复用宿主 `NativeBrowserBridge` 与 `builtinTools::browser` 参数校验/结果规范化，开放单一 `browser` 工具。当 `agy` 声明支持 `_meta.antigravity.systemPrompt.append` 时，建/载会话附带静态无动态变量的提示片段（配合 `BrowserMcpSource` 的 MCP 说明）引导主模型通过 `invoke_subagent(..., Model="flash")` 将网页浏览委派给轻量浏览器子代理（实测运行于 `gemini-4-hydrogen-*` 并直接继承 `coda-browser`，带防递归护栏，零动态内容不破坏主会话前缀缓存）。会话关闭、重载、断连或停服吊销授权时自动关闭该会话打开的受控浏览器进程；除纯 `close` 外每次调用均标记会话污点（B1 网页内容即污点），使 `agy` 后续本机工具权限卡带 `tainted` 提示并去除「总是允许」；同时经 `BrowserActivitySink` 将活跃 `browserSessionId` 回传 `AcpHub` 并经 `acp.session.updated` 广播，使子代理间接调用浏览器时前端同样能于助手消息内嵌套实时浏览器预览小窗、点击在 Harness 右侧边栏动态新增并切至「浏览器」栏（零重复流共享帧同步）。开关语义同 `A-D11`（「+」菜单「受控浏览器工具包」） | §5.2 |
+| `A-D14` | 注入 Coda 受控浏览器工具包（2026-12-10 追加） | 桌面专用内核的 `browserToolkit` 默认开启。设置缺失时自动提供，读取时兼容 `codaBrowserOptIn` 与旧名 `browserToolkit`，已保存的关闭值继续生效，配置损坏时暂停注入。内置 `browser` 工具可用且当前会话允许时，`mcpServers` 注入一条 stdio 条目 `coda-browser`（同一 `--coda-mcp-stdio` 桥，随会话签发内存态 `coda_brt_` 授权令牌经环境变量 `CODA_BROWSER_TOKEN` 交付），复用宿主 `NativeBrowserBridge` 与 `builtinTools::browser` 参数校验/结果规范化，开放单步动作和[多步浏览器任务](./browserUseDesign.md#37-会话模型与高层浏览器任务委派)。当 `agy` 声明支持 `_meta.antigravity.systemPrompt.append` 时，建/载会话附带静态无动态变量的提示片段（配合 `BrowserMcpSource` 的 MCP 说明）引导主模型仅在可以沿用会话模型时委派子代理，子代理只做单步动作。会话关闭、重载、断连或停服吊销授权时自动关闭该会话打开的受控浏览器进程；除纯 `close` 外每次调用均标记会话污点（B1 网页内容即污点），使 `agy` 后续本机工具权限卡带 `tainted` 提示并去除「总是允许」；同时经 `BrowserActivitySink` 将活跃 `browserSessionId` 回传 `AcpHub` 并经 `acp.session.updated` 广播，使子代理间接调用浏览器时前端同样能于助手消息内嵌套实时浏览器预览小窗、点击画面切至 Harness 右侧边栏固定的「浏览器」栏（同一会话只在侧栏显示画面）。开关语义同 `A-D11`（「+」菜单「Coda 浏览器工具包」） | §5.2 |
 | `A-D12` | 权限菜单与模式记忆（2026-12-07 追加） | 输入浮岛的盾牌按钮是 `agy` 的完整权限菜单：上半部是会话模式，按 `agy` 实际提供的选项列出（官方 CLI 文档列出 `default`、`accept-edits`、`auto`（需终端沙盒与个人账号）、`plan`；`agy` 只给旧版 ACP `modes` 时由后端合成为模式配置项，切换走 `session/set_mode`），下半部是两项进程参数：终端沙盒（`--sandbox`）与**完全访问**（`--dangerously-skip-permissions`，所有工具调用直接放行、系统黑名单命令仍会拦下）。主人选定的模式存入 `acpSettings.json` 的 `mode`，之后新建与载入的会话若当前模式不同且提供该模式就切过去（修复切页回来被 `agy` 默认值覆盖）；名字像跳过审批的模式不记。两项进程参数存为 `sandbox` / `fullAccess`（都默认关闭），切换需确认并重启 `agy`，之后正在看的会话重新载入（空草稿换新会话）。完全访问的确认框如实说明：不再弹授权卡、读过远端内容后的提醒失效、官方建议只在沙盒或可丢弃环境使用；远程工具包需主人授权的操作仍走 Coda 授权卡（`T-D3`）。开启后盾牌换为 `warningIcon` 色的盾牌关闭图标 | §2 `C-1`、`C-6`，§5.2，§6.1 |
 | `A-D10` | 开放方式 | 不设预览开关，正式构建按本机 `agy` 探测结果开放入口 | §8 |
 
@@ -253,7 +271,7 @@ sequenceDiagram
 3. **文件修改与右栏同步**：
    - `agy` 独立使用原生文件与终端工具（`A-D9`），不走 Coda 的 `WriteQueue`；每个 `agy` 回合结束（`done` / `cancelled`）与后台运行态结束（§4.3）都触发 Harness 的 `turnSettled` 回调，自动刷新右栏 Git 状态与变更 Diff（已打开文本文件保存时已有 CAS `revision` 校验防止静默覆写）。
 4. **非机密设置落盘**：
-   - 全部 ACP 设置由 `AcpHub` 存在 Harness 数据目录的 `acpSettings.json`，不写 `settings.json`，只含非机密项：`agyPath`（默认空串，自动探测）、`sandbox`（默认 `false`）、远程工具包注入开关 `remoteToolkit`（默认 `true`，`A-D11`）、协作空间工具包注入开关 `workspaceToolkit`（默认 `true`，`A-D13`）、受控浏览器工具包注入开关 `browserToolkit`（默认 `true`，`A-D14`）、工程记忆注入开关 `memoryToolkit`（默认 `true`）、[会话互通](./harnessSessionToolkitDesign.md)注入开关 `sessionToolkit`（默认 `true`）、完全访问 `fullAccess`（默认 `false`）与记住的会话模式 `mode`（默认空串，沿用 `agy` 自己的默认，`A-D12`）。新草稿用哪个内核见[选择内核](./externalKernelDesign.md#3-选择内核)。
+   - 全部 ACP 设置由 `AcpHub` 存在 Harness 数据目录的 `acpSettings.json`，不写 `settings.json`，只含非机密项：`agyPath`（默认空串，自动探测）、`sandbox`（默认 `false`）、远程工具包注入开关 `remoteToolkit`（默认 `true`，`A-D11`）、协作空间工具包注入开关 `workspaceToolkit`（默认 `true`，`A-D13`）、受控浏览器工具包注入开关 `codaBrowserOptIn`（默认 `true`，`A-D14`）、工程记忆注入开关 `memoryToolkit`（默认 `true`）、[会话互通](./harnessSessionToolkitDesign.md)注入开关 `sessionToolkit`（默认 `true`）、完全访问 `fullAccess`（默认 `false`）与记住的会话模式 `mode`（默认空串，沿用 `agy` 自己的默认，`A-D12`）。新草稿用哪个内核见[选择内核](./externalKernelDesign.md#3-选择内核)。
 
 ---
 
@@ -323,6 +341,6 @@ sequenceDiagram
 | **A1：Rust ACP 引擎与合规后端** | `crates/codaLocalKernel/src/acp/*`、`crates/codaRuntime/src/routes/harnessAcp/*`、守卫登记与停服清理；`--no-default-features`（不含 `harness`）与全特性均可编译 | 已合入；macOS 上以真实 `agy 1.5.0` 验证 `strictLocal` 403、状态与事件流、会话创建与配置、写文件授权与 Diff、`session/load` 回放、`session/list` 与停服零残留 |
 | **A2：会话面板内核切换 UI** | `packages/contracts/src/harnessAcp.ts`、`HarnessHost` v6（现为 v8）、顶栏切换胶囊、引导卡、模型与思考档位、授权卡 / 提问卡、左栏合流、Diff / 终端卡片、右栏 Git 刷新 | 已合入并默认开放；界面实机点测待补 |
 | **A3：交互补齐** | 回合中 Steering（同一回合的在途输入计数）、图片与工作区 `@` 文件、Slash Commands、镜像目录待审胶囊、`--sandbox` 与运行参数面板 | 已合入；macOS 界面点测与 Windows x64 专项（路径探测与 Job Object 清理）待实机复验 |
-| **`A-D11`～`A-D14`、进程隔离与性能** | 远程 / 协作空间 / 受控浏览器工具包注入与污点；权限菜单与模式记忆；按工程目录隔离连接池、`--process-per-session` 与空闲 worker 回收、本地 `transcript.jsonl` 快检；浏览器 Flash 子代理委派与 `browserSessionId` 预览联动；按帧增量合批与分块缓存；`agy` 按工程模型记忆 | 已合入；Windows 双工程隔离已实测；默认忽略的真机测试 `realAgyIsolatesWorkspacesAcrossProjects` 与 `realAgyProcessPerSessionAndFlashBrowserDelegation`（`hub.rs`）记为在 macOS 通过；Windows / Linux 实机复验与 `A-D12` / `A-D13` 双平台完整复验待做 |
+| **`A-D11`～`A-D14`、进程隔离与性能** | 远程 / 协作空间 / 受控浏览器工具包注入与污点；权限菜单与模式记忆；按工程目录隔离连接池、`--process-per-session` 与空闲 worker 回收、本地 `transcript.jsonl` 快检；浏览器同模型委派与 `browserSessionId` 预览联动；按帧增量合批与分块缓存；`agy` 按工程模型记忆 | 已合入；Windows 双工程隔离已实测；默认忽略的真机测试 `realAgyIsolatesWorkspacesAcrossProjects` 与 `realAgyProcessPerSessionAndFlashBrowserDelegation`（`hub.rs`）记为在 macOS 通过；Windows / Linux 实机复验与 `A-D12` / `A-D13` 双平台完整复验待做 |
 
 检验边界遵循 [`CONTRIBUTING.md`](../CONTRIBUTING.md)：以类型检查、编译检查与真机端到端验证为准。

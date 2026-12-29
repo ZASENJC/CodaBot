@@ -60,7 +60,7 @@ bun install
 | 页面、画布、设置与前端状态 | `apps/desktop/web/src/`、`packages/workbench/` |
 | 客户端原生路由、Agent 回合、插件宿主与 MCP | `crates/codaRuntime/`、`crates/codaCore/`、`crates/codaHost/`、`crates/codaPluginHost/`、`crates/codaKernel/` |
 | 桌面外壳、窗口、安装与更新 | `apps/desktop/shell/` |
-| Android 客户端壳与原生桥接 | `apps/desktop/mobile/`、`crates/codaMobile/`、`crates/codaRuntime/src/mobile/` |
+| 原生 iOS / iPadOS 与 Rust 宿主 | `apps/ios/`、`crates/codaRuntime/src/mobile/` |
 | 画布节点 | `packages/nodes/`、[节点脚手架](./packages/nodeScaffold/readme.md) |
 | 文档页文件扩展 | `packages/ext/`、[扩展脚手架](./packages/extScaffold/readme.md) |
 | 团队 | `packages/teams/`、[团队脚手架](./packages/teamScaffold/readme.md) |

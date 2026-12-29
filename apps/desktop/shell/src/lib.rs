@@ -1,41 +1,25 @@
 #![allow(non_snake_case)]
 pub mod navigation;
 
-#[cfg(desktop)]
 mod autoStart;
-#[cfg(desktop)]
 mod child;
-#[cfg(desktop)]
 mod clipboard;
-#[cfg(desktop)]
 mod desktop;
-#[cfg(all(desktop, any(target_os = "macos", windows)))]
+#[cfg(any(target_os = "macos", windows))]
 mod fileDrag;
-#[cfg(desktop)]
 mod handoff;
-#[cfg(desktop)]
 mod layout;
-#[cfg(desktop)]
 mod native;
-#[cfg(desktop)]
 mod overlay;
-#[cfg(desktop)]
 mod page;
-#[cfg(desktop)]
 mod update;
-#[cfg(desktop)]
 mod window;
 
-#[cfg(mobile)]
-mod mobile;
-
-#[cfg(desktop)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LaunchOptions {
     pub startHidden: bool,
 }
 
-#[cfg(desktop)]
 impl LaunchOptions {
     pub fn fromArgs<I, S>(args: I) -> Self
     where
@@ -53,20 +37,9 @@ impl LaunchOptions {
     }
 }
 
-#[cfg(desktop)]
 pub fn runDesktop(options: LaunchOptions) {
     #[cfg(unix)]
     coda_core::supervisor::raiseFileLimit();
     coda_runtime::ensureCryptoProvider();
     desktop::run(options);
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    #[cfg(desktop)]
-    runDesktop(LaunchOptions::fromCurrentArgs());
-    #[cfg(mobile)]
-    coda_runtime::ensureCryptoProvider();
-    #[cfg(mobile)]
-    mobile::run();
 }

@@ -825,8 +825,8 @@ pub(super) fn storeToolConfig(
     name: &str,
     validated: &Map<String, Value>,
 ) -> Result<(), Fail> {
-    let name = name.to_owned();
-    let validated = validated.clone();
+    let key = name.to_owned();
+    let config = validated.clone();
     control
         .settings
         .update(|map| {
@@ -837,7 +837,7 @@ pub(super) fn storeToolConfig(
                 *entry = Value::Object(Map::new());
             }
             if let Some(configs) = entry.as_object_mut() {
-                configs.insert(name, Value::Object(validated));
+                configs.insert(key, Value::Object(config));
             }
             Ok(())
         })
@@ -846,7 +846,12 @@ pub(super) fn storeToolConfig(
                 StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                 e.message,
             )
-        })
+        })?;
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    if name == "browser" && let Some(bridge) = control.browser.get() {
+        bridge.updateManualNetwork(validated.get("allowPrivateNetwork") == Some(&Value::Bool(true)));
+    }
+    Ok(())
 }
 
 /// 与 Bun `routes/tools/save.ts` 的原生分支同一流程：QQ 新密钥先经后台实例存入钥匙串（失败即报错、不保存），

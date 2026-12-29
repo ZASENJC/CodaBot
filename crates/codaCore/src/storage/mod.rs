@@ -76,28 +76,48 @@ fn installedData(
     let product = crate::update::AppTarget::current()
         .map(|app| app.product())
         .unwrap_or("bot");
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let data = install.join(match product {
         "work" => "data-work",
         "harness" => "data-harness",
         "science" => "data-science",
         _ => "data",
     });
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let data = install.join("data");
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     {
         use rustix::fs::{Access, AtFlags, CWD, accessat};
-        // This is the trusted shell layout, not a scoped plugin path. Keep
-        // following an existing data mount/symlink exactly as the shell does.
+        // Linux 系统包目录（`/opt`、`/usr`、`/app`）即使在容器或 root 会话下可写，
+        // 若未预先挂载专用 data 目录也一律落入 XDG 用户数据目录，避免污染系统包安装树。
+        let systemInstall = !data.exists()
+            && (install.starts_with("/opt")
+                || install.starts_with("/usr")
+                || install.starts_with("/app"));
+        let mut legacyReadOnly = false;
+        if !systemInstall && !data.try_exists()? {
+            // 便携包的旧版以程序目录的上一级为安装根，自更新布局始终以 app 的上一级为根。
+            let legacyInstall = if install.join("bin/launcher").is_file() && install.join("Resources/version.json").is_file() {
+                install.parent().ok_or(StorageError::Invalid)?
+            } else {
+                install
+            };
+            let legacy = legacyInstall.join("data");
+            if legacy != data && legacy.try_exists()? && linuxDataBelongsToApp(&legacy, product)? {
+                // 原位沿用旧路径，避免分裂历史和依赖绝对路径的钥匙串绑定。
+                if accessat(CWD, &legacy, Access::WRITE_OK, AtFlags::empty()).is_ok() {
+                    return Ok(legacy);
+                }
+                legacyReadOnly = true;
+            }
+        }
         let candidate = if data.exists() { &data } else { install };
-        if accessat(CWD, candidate, Access::WRITE_OK, AtFlags::empty()).is_err() {
-            #[cfg(target_os = "macos")]
-            let base = _home.join("Library/Application Support");
-            #[cfg(target_os = "linux")]
-            let base = match _xdg.filter(|p| !p.as_os_str().is_empty()) {
-                Some(path) => absolute(path)?.to_owned(),
-                None => _home.join(".local/share"),
+        if systemInstall || legacyReadOnly || accessat(CWD, candidate, Access::WRITE_OK, AtFlags::empty()).is_err() {
+            let base = match _xdg.filter(|p| p.is_absolute()) {
+                Some(path) => path.to_path_buf(),
+                // Freedesktop XDG 规范要求仅接受绝对路径的 XDG_DATA_HOME；
+                // 未传入或为相对路径时直接回退显式 `home/.local/share`，不绕过调用方读取进程环境变量。
+                None => _home.join(".local").join("share"),
             };
             let dirName = match product {
                 "work" => "coda-work/data",
@@ -108,7 +128,49 @@ fn installedData(
             return Ok(base.join(dirName));
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        use rustix::fs::{Access, AtFlags, CWD, accessat};
+        // This is the trusted shell layout, not a scoped plugin path. Keep
+        // following an existing data mount/symlink exactly as the shell does.
+        let candidate = if data.exists() { &data } else { install };
+        if accessat(CWD, candidate, Access::WRITE_OK, AtFlags::empty()).is_err() {
+            let base = _home.join("Library/Application Support");
+            let dirName = match product {
+                "work" => "coda-work/data",
+                "harness" => "coda-harness/data",
+                "science" => "coda-science/data",
+                _ => "coda-bot/data",
+            };
+            return Ok(base.join(dirName));
+        }
+    }
     Ok(data)
+}
+
+#[cfg(target_os = "linux")]
+fn linuxDataBelongsToApp(data: &Path, product: &str) -> Result<bool, StorageError> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = data.symlink_metadata()?;
+    // SAFETY: geteuid 不接收入参，只读取当前进程的有效用户。
+    let owner = unsafe { libc::geteuid() };
+    if !meta.is_dir() || meta.uid() != owner || meta.mode() & 0o002 != 0 {
+        return Ok(false);
+    }
+    // 旧版多个产品曾共用 data。存在其他产品时不能把共用目录自动交给其中一个。
+    let parent = data.parent().ok_or(StorageError::Invalid)?;
+    for name in ["bot", "work", "harness", "science"] {
+        if name == product {
+            continue;
+        }
+        let target = crate::update::AppTarget::forProduct(name).map_err(|_| StorageError::Invalid)?;
+        if parent.join(target.topDir("linux")).join("Resources/version.json").try_exists()? {
+            return Ok(false);
+        }
+    }
+    Ok(data.join("toolsV2").is_dir() || data.join("offlineProviders").is_dir()
+        || (data.join("settings.json").is_file()
+            && ["account", "nodes", "agents", "skills", "ext"].iter().any(|dir| data.join(dir).is_dir())))
 }
 
 pub(crate) fn absolute(path: &Path) -> Result<&Path, StorageError> {

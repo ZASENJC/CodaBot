@@ -160,7 +160,7 @@
                   :disabled="switchingDirectory"
                   :aria-label="`在 ${project.name} 新建对话`"
                   title="新建对话"
-                  @click="onNewChatInProject(project.directory)">
+                  @click="emit('newChatInProject', project.directory)">
                   <icon-plus :size="14" stroke="1.9" aria-hidden="true" />
                 </button>
               </div>
@@ -218,11 +218,11 @@
                             alt="Antigravity"
                             title="Antigravity (ACP)">
                           <launchIcon
-                            v-else-if="sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
+                            v-else-if="sess.kernel === 'acp:claude' || sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
                             class="kernelLogo"
                             :launch="sess.kernel.slice(4)"
                             :size="14"
-                            :title="sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
+                            :title="sess.kernel === 'acp:claude' ? 'Claude Code（本机）' : sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
                           <img
                             v-else-if="sess.kernel === 'acp:codex'"
                             class="kernelLogo monochrome"
@@ -382,7 +382,7 @@
                     v-else
                     type="button"
                     class="emptyNewChatBtn"
-                    @click="onNewChatInProject(project.directory)">
+                    @click="emit('newChatInProject', project.directory)">
                     <icon-plus :size="12" aria-hidden="true" />
                     <span>新建对话</span>
                   </button>
@@ -439,11 +439,11 @@
                             alt="Antigravity"
                             title="Antigravity (ACP)">
                           <launchIcon
-                            v-else-if="sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
+                            v-else-if="sess.kernel === 'acp:claude' || sess.kernel === 'acp:dsh' || sess.kernel === 'acp:grok'"
                             class="kernelLogo"
                             :launch="sess.kernel.slice(4)"
                             :size="14"
-                            :title="sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
+                            :title="sess.kernel === 'acp:claude' ? 'Claude Code（本机）' : sess.kernel === 'acp:grok' ? 'Grok Build（本机）' : 'DeepSeek Harness（本机）'" />
                           <img
                             v-else-if="sess.kernel === 'acp:codex'"
                             class="kernelLogo monochrome"
@@ -696,6 +696,7 @@ const props = defineProps<{
   isGuidePreview?: boolean;
   currentDirectory: string;
   projects: readonly HarnessProject[];
+  expandedProjects: ReadonlySet<string>;
   pinnedProjects?: readonly string[];
   pinnedSessions?: Readonly<Record<string, readonly string[]>>;
   sessionsByDirectory?: Readonly<Record<string, readonly HarnessAgentHistory[]>>;
@@ -731,6 +732,7 @@ const emit = defineEmits<{
   removeProject: [directory: string];
   archiveProject: [directory: string];
   reorderProject: [dragDirectory: string, targetDirectory: string, position: "before" | "after"];
+  toggleProjectFold: [directory: string];
   togglePinProject: [directory: string];
   togglePinSession: [directory: string, file: string];
   newChat: [];
@@ -771,7 +773,6 @@ type PendingProjectDrag = {
 };
 
 const defaultVisibleSessions = 10;
-const collapsedProjects = ref<Set<string>>(new Set());
 const expandedMoreProjects = ref<Set<string>>(new Set());
 const expandedArchivedProjects = ref<Set<string>>(new Set());
 const openMenuKey = ref<string | null>(null);
@@ -1033,39 +1034,19 @@ function sessionMenuKey(directory: string, file: string): string {
 }
 
 function isProjectExpanded(directory: string): boolean {
-  return !collapsedProjects.value.has(directory);
-}
-
-function expandProject(directory: string) {
-  if (!collapsedProjects.value.has(directory)) return;
-  const next = new Set(collapsedProjects.value);
-  next.delete(directory);
-  collapsedProjects.value = next;
-}
-
-function toggleProjectFold(directory: string) {
-  const next = new Set(collapsedProjects.value);
-  if (next.has(directory)) next.delete(directory);
-  else next.add(directory);
-  collapsedProjects.value = next;
+  return props.expandedProjects.has(directory);
 }
 
 function onClickProject(directory: string) {
   if (performance.now() < suppressClickUntil) return;
-  toggleProjectFold(directory);
-}
-
-function onNewChatInProject(directory: string) {
-  expandProject(directory);
-  emit("newChatInProject", directory);
+  emit("toggleProjectFold", directory);
 }
 
 watch(
   () => props.currentDirectory,
-  dir => {
+  () => {
     itemMenuRef.value?.handleClose?.();
     openMenuKey.value = null;
-    if (dir) expandProject(dir);
   },
 );
 
@@ -1209,11 +1190,11 @@ function onItemMenuCommand(command: unknown) {
   if (target.kind === "project") {
     const dir = target.project.directory;
     if (command === "newChat") {
-      onNewChatInProject(dir);
+      emit("newChatInProject", dir);
     } else if (command === "togglePin") {
       emit("togglePinProject", dir);
     } else if (command === "toggleFold") {
-      toggleProjectFold(dir);
+      emit("toggleProjectFold", dir);
     } else if (command === "removeProject") {
       emit("removeProject", dir);
     } else if (command === "archiveWorktree") {

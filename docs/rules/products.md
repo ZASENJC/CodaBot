@@ -31,7 +31,7 @@
 | 对话 | 使用的内核 |
 | --- | --- |
 | Bot、Work、团队、News、手机本机 | codacli |
-| Harness 与 Science 单聊 | 用户选定的外部内核：官方 `agy acp`、本机 DeepSeek Harness `dsh --profile acp`、本机 Codex CLI `codex app-server --stdio`。Harness 还可选择本机 [Grok Build](./harness.md#grok-build)，桌面 Harness 另可选择主人[登记的标准 ACP 内核](./harness.md#访问范围) |
+| Harness 与 Science 单聊 | 用户选定的外部内核：官方 `agy acp`、本机 DeepSeek Harness `dsh --profile acp`、本机 Codex CLI `codex app-server --stdio`。Harness 还可选择本机 [Claude Code](../harnessAcpDesign.md#本机-claude-code) 或 [Grok Build](./harness.md#grok-build)，桌面 Harness 另可选择主人[登记的标准 ACP 内核](./harness.md#访问范围) |
 | [桌面主人与主工作机可信接力的 Bot 单聊](./bot.md#单聊本地内核) | 默认 codacli，可改选 Codex 或 agy |
 
 ### codacli
@@ -55,12 +55,11 @@
 ## 设备支持
 
 - iOS / iPadOS 26 起使用 `apps/ios` 原生 UIKit 和单 Rust 宿主，本机支持独立对话、群聊与记忆。电脑上的会话从会话一览直接打开，仍由电脑执行。四个模块入口只访问电脑，Work 限协作空间。详见[原生 iOS 设计](../iosNativeDesign.md)。
-- Android 保持卡牌舞台与本机单聊。
 
 ## Rust 优先
 
 - 遗留 Bun 后端（`apps/desktop/server`、`packages/mcp`、`packages/dshHarness` 及 v1 工具插件构建）与桌面 DSH 兼容层已退役，不得恢复。
-- 客户端各产品（Tauri 桌面、Android 与原生 iOS）的后端、内核与内置工具统一用原生 Rust 实现，新增能力一律写在 Rust crate。内置工具的位置见[工具规则](./tools.md#内置工具与插件)。
+- 客户端各产品（Tauri 桌面与原生 iOS）的后端、内核与内置工具统一用原生 Rust 实现，新增能力一律写在 Rust crate。内置工具的位置见[工具规则](./tools.md#内置工具与插件)。
 - 上条唯一的例外是随桌面内嵌的 `dsh` 插件「Coda 模型路由」（`crates/codaLocalKernel/assets/dsh/`），因为 `dsh` 只认 JS 插件，而 Rust 原生扩展须随 `dsh` 版本逐平台编译。它运行在用户自己的 `dsh` 进程里，只做与模型桥之间的传输，并补上 ACP 没有、只能在 `dsh` 进程内完成的会话操作与逐项确认，不含模型协议代码与上游凭据，不读写磁盘（见[设计 §5.2](../harnessDshDesign.md#52-插件形态与覆盖层)）。
 - 宿主无关的纯策略 TS（`packages/bot`）与用户自定义、第三方 v2 工具插件（`.tool.js`）在 `crates/codaPluginHost` 的 QuickJS 中运行。
 - 客户端运行时与独立 App 均不打包 Bun。客户端代码、脚本与 `build.rs` 严禁新增 `Bun.*`、`bun:*`、`@coda/file/bun`、`@types/bun` 或调用 `bun`。现有的客户端开发、构建与发版脚本在[去 Bun 路线](../nativeToolsAndRustBuildDesign.md) R4–R5 落地前仍由 Bun 运行。

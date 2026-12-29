@@ -18,6 +18,7 @@ export function buildEnvironment(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of ["CODA_UPDATE_SIGNING_KEY", "CODA_UPDATE_SIGNING_KEY_FILE", "CODA_UPDATE_S3_ACCESS_KEY_ID",
     "CODA_UPDATE_S3_SECRET_ACCESS_KEY", "CODA_UPDATE_GITHUB_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+    "CODA_LINUX_GPG_PASSPHRASE", "CODA_LINUX_GPG_HOMEDIR", "CODA_LINUX_GPG_KEY_ID",
     "AWS_SESSION_TOKEN", "DEEPSEEK_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"]) env[name] = "";
   // 与 tauri build（tauri.conf.json 的 minimumSystemVersion）保持同一 MACOSX_DEPLOYMENT_TARGET，
   // 避免 codaUpdate / pack 与 tauri build 之间反复失效 ring / zstd-sys 缓存。
@@ -78,17 +79,30 @@ export function layoutFiles(layoutVersion: unknown, platform: "macos" | "win" | 
 }
 export const versionPattern =/^\d+\.\d+\.\d+(?:-(?:dev|alpha|beta|rc)\.[1-9]\d*)?$/;
 
-export const targetNames = ["windowsX64", "macArm64", "linuxX64", "androidArm64"] as const;
+export const targetNames = ["windowsX64", "macArm64", "linuxX64"] as const;
 export type TargetName = typeof targetNames[number];
-export type TargetMeta = { label: string; installers: (version: string) => string[]; isInstaller: (name: string) => boolean; manifest?: string };
+export type TargetMeta = { label: string; installers: (version: string) => string[]; isInstaller: (name: string) => boolean; manifest: string };
 
-// 「全平台」指桌面三端：Windows、macOS、Linux 都发布即算完整发布，决定 latest、GitHub 备源与已公开发布的整版重发保护；
-// Android 另行构建与补发，不计入。
-export const fullReleaseTargets: readonly TargetName[] = ["windowsX64", "macArm64", "linuxX64"];
-export const targetNamesForProduct = (product: DesktopAppProduct): TargetName[] =>
-  product === "bot" ? [...targetNames] : [...fullReleaseTargets];
 
 export const linuxPackageFormats = ["deb", "rpm", "flatpak"] as const;
+export type LinuxPackageFormat = (typeof linuxPackageFormats)[number];
+
+export function requestedLinuxFormats(raw = process.env.CODA_LINUX_PACKAGE_FORMATS): LinuxPackageFormat[] {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return [...linuxPackageFormats];
+  const requested = trimmed.split(",").map(item => item.trim()).filter(Boolean);
+  const selected: LinuxPackageFormat[] = [];
+  for (const item of requested) {
+    if (!(linuxPackageFormats as readonly string[]).includes(item)) {
+      throw new Error(`不支持的 CODA_LINUX_PACKAGE_FORMATS：${item}（仅允许 deb、rpm、flatpak）`);
+    }
+    const format = item as LinuxPackageFormat;
+    if (!selected.includes(format)) selected.push(format);
+  }
+  if (!selected.length) throw new Error("CODA_LINUX_PACKAGE_FORMATS 不能为空。");
+  return selected;
+}
+
 export const linuxInstallers = (version: string, architecture = "x64", product: DesktopAppProduct = "bot") =>
   linuxPackageFormats.map(format => `${desktopProductProfiles[product].slug}-${version}-linux-${architecture}.${format}`);
 
@@ -110,13 +124,8 @@ export function targetsForProduct(product: DesktopAppProduct = resolveDesktopPro
     linuxX64: {
       label: "Linux x64",
       installers: version => linuxInstallers(version, "x64", product),
-      isInstaller: name => name.endsWith(".deb"),
+      isInstaller: name => linuxPackageFormats.some(format => name.endsWith(`.${format}`)),
       manifest: `${productUpdatePrefix(product, "stable", "linux", "x64")}update.json`,
-    },
-    androidArm64: {
-      label: "Android ARM64",
-      installers: version => [`coda-${version}-android-arm64.apk`],
-      isInstaller: name => name.endsWith(".apk"),
     },
   };
 }
@@ -129,13 +138,12 @@ export function parseVersion(raw: string | undefined) {
   return version;
 }
 
-export function parseTargets(raw: string | undefined, product: DesktopAppProduct = "bot"): TargetName[] {
-  const allowed = targetNamesForProduct(product);
+export function parseTargets(raw: string | undefined): TargetName[] {
   const names = (raw || "all").split(",").map(name => name.trim()).filter(Boolean);
-  if (names.includes("all")) return allowed;
-  const unknown = names.filter(name => !allowed.includes(name as TargetName));
+  if (names.includes("all")) return [...targetNames];
+  const unknown = names.filter(name => !targetNames.includes(name as TargetName));
   if (!names.length || unknown.length) throw new Error(`不支持的平台：${unknown.join(",") || "（空）"}`);
-  return allowed.filter(name => names.includes(name));
+  return targetNames.filter(name => names.includes(name));
 }
 
 // semver 中数字预发布标识低于字母标识，dev 映射为 0 后顺序为 dev < alpha < beta < rc < 正式版。
@@ -191,6 +199,13 @@ export async function sha256File(path: string) {
   const hash = createHash("sha256");
   for await (const chunk of file(path).stream()) hash.update(chunk);
   return hash.digest("hex");
+}
+
+// 随构建快照记录签名配置与对应包内容的绑定。记录只留在构建目录，不进入发布清单。
+export const linuxSigningRecord = "linuxSigning.json";
+export async function linuxPackageStamp(path: string, keyId: string) {
+  const digest = await sha256File(path);
+  return createHash("sha256").update(keyId.trim()).update("\0").update(digest).digest("hex");
 }
 
 export function git(...args: string[]) {
@@ -259,7 +274,7 @@ export function listReleases(repo: string): ReleaseInfo[] {
 
 export const currentRepo = () => gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
 
-const isComplete = (release: ReleaseInfo) => fullReleaseTargets.every(name => release.assets.some(targets[name].isInstaller));
+const isComplete = (release: ReleaseInfo) => targetNames.every(name => release.assets.some(targets[name].isInstaller));
 
 // 主仓库只有正式版能设为 latest；GitHub 备源靠 releases/latest/download 分发更新，预发布版也要设。
 // 两者都要求全平台齐全，且仓库里没有更高的已发布版本（重跑的旧版本晚发布时不能抢走 latest）。

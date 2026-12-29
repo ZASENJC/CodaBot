@@ -404,7 +404,7 @@ export function isBotRunning(bot: Pick<BotSummary, "file" | "running">): boolean
   return Boolean(liveBotActivityLabel(bot.file));
 }
 
-// 当前正在查看的 Coda 会话文件（桌面由 botMode 同步，手机由 mobileStage 同步；切走页面或停在新建页时为 undefined）。
+// 当前正在查看的 Coda 会话文件（由 botMode 同步；切走页面或停在新建页时为 undefined）。
 export const activeBotFile = ref<string>();
 const unreadBotFiles = ref<Set<string>>(new Set());
 

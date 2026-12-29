@@ -2,7 +2,7 @@ import { clientApi } from "@coda/contracts/clientApi";
 import { computed, ref } from "vue";
 import axios from "axios";
 import { t, translate } from "@coda/i18n/vue";
-import { isMobile, isDesktop, isRemoteConnection } from "./platform";
+import { isDesktop, isRemoteConnection } from "./platform";
 import { hostCapabilities } from "./host";
 
 export type PairedConnectionSummary = {
@@ -114,7 +114,7 @@ export async function refreshMobileConnection() {
       let data: MobileConnection = { mode: "local" };
       if (deviceConnectionSupported.value) {
         const response = await fetch(clientApi.connectionConnection.path, { cache: "no-store", signal: request.signal });
-        if (response.status === 404 && !isMobile && !isDesktop) deviceConnectionSupported.value = false;
+        if (response.status === 404 && !isDesktop) deviceConnectionSupported.value = false;
         else {
           if (!response.ok) throw new Error("无法读取设备连接状态，请重试");
           data = await response.json() as MobileConnection;
@@ -122,7 +122,7 @@ export async function refreshMobileConnection() {
       }
       if (data.mode !== "local" && data.mode !== "remote") throw new Error("设备连接状态无效，请重试");
       mobileConnection.value = data;
-      if (!isMobile && data.mode === "local") {
+      if (data.mode === "local") {
         const status = await fetch("/api/mobileLink/status", { headers: { "x-coda-mobile-link": "1" }, cache: "no-store", signal: request.signal });
         if (status.ok) {
           const body = await status.json() as { code?: number; data?: { enabled?: boolean; hubEnabled?: boolean } };
@@ -155,9 +155,7 @@ function reloadTarget(remote: boolean) {
   const next = new URL("/", window.location.origin);
   const current = new URLSearchParams(window.location.search);
   const desktop = current.get("desktop");
-  const mobile = current.get("mobile");
   if (desktop) next.searchParams.set("desktop", desktop);
-  if (mobile) next.searchParams.set("mobile", mobile);
   if (remote) next.searchParams.set("remote", "1");
   return `${next.pathname}${next.search}`;
 }
@@ -178,12 +176,11 @@ export async function changeDeviceConnection(
     try { sessionStorage.setItem(skipAutoSyncKey, "1"); } catch { /* 忽略 */ }
   }
   if (!deviceConnectionSupported.value) throw new Error("请使用 Coda Bot 客户端连接其他设备");
-  const { data } = await axios.post<{ restart: "mobile" | "host" | "reload"; message?: string }>(`/api/connection/${action}`, body ?? {}, { headers: { "x-coda-workspace": "1" } });
-  if (data?.restart !== "mobile" && data?.restart !== "host" && data?.restart !== "reload") {
+  const { data } = await axios.post<{ restart: "host" | "reload"; message?: string }>(`/api/connection/${action}`, body ?? {}, { headers: { "x-coda-workspace": "1" } });
+  if (data?.restart !== "host" && data?.restart !== "reload") {
     throw new Error(data?.message || "设备未返回有效的切换方式，请重试");
   }
-  if (data.restart === "mobile") window.location.href = "coda://restart";
-  else if (data.restart === "reload") window.location.href = reloadTarget(action === "connect");
+  if (data.restart === "reload") window.location.href = reloadTarget(action === "connect");
 }
 
 let syncingPrimary = false;
@@ -213,12 +210,11 @@ export async function syncPrimaryWorkspace(force = false, forceRelay = false): P
     };
     const { data } = await axios.post<{
       synced?: boolean;
-      restart?: "mobile" | "host" | "reload";
+      restart?: "host" | "reload";
       message?: string;
     }>("/api/connection/syncPrimary", requestBody, { headers: { "x-coda-workspace": "1" }, timeout: 15000 });
     if (data?.synced) {
-      if (data.restart === "mobile") window.location.href = "coda://restart";
-      else if (data.restart === "reload") window.location.href = reloadTarget(true);
+      if (data.restart === "reload") window.location.href = reloadTarget(true);
       return true;
     }
     return false;

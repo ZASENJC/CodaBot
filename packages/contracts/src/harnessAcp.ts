@@ -7,7 +7,7 @@ export type { TrajectoryLane };
 export const harnessAcpApiBase = "/api/harness/acp";
 
 /** 外部内核供应商：每个供应商一个后端中枢、一条事件流；所有 `/api/harness/acp/*` 请求用查询参数 `vendor` 选中枢，缺省 `agy`。 */
-export const builtinAcpVendors = ["agy", "dsh", "codex", "grok"] as const;
+export const builtinAcpVendors = ["agy", "dsh", "codex", "grok", "claude"] as const;
 export type AcpVendor = typeof builtinAcpVendors[number];
 export type GenericAcpVendor = `ext-${"local" | "acp"}-${string}`;
 export type LocalAcpVendor = AcpVendor | GenericAcpVendor;
@@ -191,7 +191,7 @@ export type AcpStatusResponse = {
   remoteToolkit: boolean;
   /** 新建与载入的会话是否注入 Coda for Work 协作空间工具包（workWorkspaceToolkitDesign §6，默认开启）。 */
   workspaceToolkit: boolean;
-  /** 新建与载入的会话是否注入 Coda 受控浏览器工具包（`coda-browser`，默认开启）。 */
+  /** 新建与载入的会话是否注入 Coda 受控浏览器工具包（`coda-browser`，默认自动按需使用）。 */
   browserToolkit?: boolean;
   /** 新建与载入的会话是否注入当前工程的记忆（`coda-memory`，默认开启）。 */
   memoryToolkit?: boolean;

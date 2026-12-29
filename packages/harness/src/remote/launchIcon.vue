@@ -18,7 +18,7 @@ import claudeCodeLogo from "../cc/claudeCodeLogo.svg";
 // 终端里跑的程序或会话所用内核的标志：CLI Agent 用官方标志，其余用终端图标。
 const props = withDefaults(defineProps<{ launch: string; size?: number }>(), { size: 16 });
 const modelIcon = tryUseHost()?.components.modelIcon;
-const logos: Partial<Record<HarnessRemoteLaunch | AcpVendor, string>> = { claudeCode: claudeCodeLogo, codex: codexLogo, agy: antigravityLogo, dsh: deepseekLogo };
+const logos: Partial<Record<HarnessRemoteLaunch | AcpVendor, string>> = { claude: claudeCodeLogo, claudeCode: claudeCodeLogo, codex: codexLogo, agy: antigravityLogo, dsh: deepseekLogo };
 const logo = computed(() => logos[props.launch as HarnessRemoteLaunch | AcpVendor]);
 </script>
 
