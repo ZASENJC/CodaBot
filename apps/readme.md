@@ -16,6 +16,8 @@
 | `telemetry/` | 匿名使用统计 | Cloudflare Worker + D1（覆盖索引、读副本与每小时预汇总快照，可在隐私设置中关闭） | [telemetry/readme.md](./telemetry/readme.md) |
 | `news/` | 科技/AI 资讯聚合 | Cloudflare Worker + APAC D1（读副本）+ Workflows + Cron（零 `@coda/*` 依赖，公开只读早晚报/快讯与合规 X 入库，支持离线确定性回退） | [news/readme.md](./news/readme.md) |
 
+独立客户端预留目录见 [Web](./web/readme.md) 与 [Android](./android/readme.md)。维护范围见[设备支持](../docs/rules/products.md#设备支持)。
+
 ## 硬性边界摘要
 
 - **禁止跨应用穿透导入**：`apps/*` 之间绝不直接导入彼此源码，共享类型放 [`packages/contracts`](../packages/contracts/readme.md)，路由生成与校验放 [`packages/serverKit`](../packages/serverKit/readme.md)。
