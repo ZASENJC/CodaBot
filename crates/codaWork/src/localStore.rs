@@ -252,22 +252,25 @@ fn openWorkspaceDb(root: &Path) -> WorkResult<WorkspaceDbConn> {
     let conn = Connection::open_with_flags(&dbPath, flags)?;
     #[cfg(target_os = "linux")]
     {
-        let pragmaBatch = if coda_core::linuxEnv::isNetworkOrFuseFs(&dbPath) {
+        let networkOrFuse = coda_core::linuxEnv::isNetworkOrFuseFs(&dbPath);
+        let wanted = if networkOrFuse { "delete" } else { "wal" };
+        let mode: String = conn.query_row(
+            &format!("pragma journal_mode = {wanted}"),
+            [],
+            |r| r.get(0),
+        )?;
+        if !mode.eq_ignore_ascii_case(wanted) {
+            return Err(WorkError::unavailable(
+                "本地协作空间数据库无法切换到安全的 SQLite 日志模式",
+            ));
+        }
+        conn.execute_batch(
             "
-            PRAGMA journal_mode = DELETE;
             PRAGMA synchronous = NORMAL;
             PRAGMA busy_timeout = 5000;
             PRAGMA foreign_keys = ON;
-            "
-        } else {
-            "
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
-            PRAGMA foreign_keys = ON;
-            "
-        };
-        conn.execute_batch(pragmaBatch)?;
+            ",
+        )?;
     }
     #[cfg(not(target_os = "linux"))]
     conn.execute_batch(

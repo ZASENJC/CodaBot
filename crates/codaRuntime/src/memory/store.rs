@@ -150,9 +150,7 @@ pub(super) fn setJournalMode(
         let wanted = if networkOrFuse { "delete" } else { "wal" };
         let mode: String =
             db.query_row(&format!("pragma journal_mode = {wanted}"), [], |r| r.get(0))?;
-        if mode.eq_ignore_ascii_case(wanted)
-            || (share.is_none() && networkOrFuse && mode.eq_ignore_ascii_case("wal"))
-        {
+        if mode.eq_ignore_ascii_case(wanted) {
             Ok(())
         } else if networkOrFuse {
             Err(MemoryError::new(500, format!("{label}无法切换到网络共享可用的日志模式")))

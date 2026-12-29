@@ -263,7 +263,7 @@ fn openIndexDb(workspace: &Path) -> ScienceResult<(IndexDbConn, bool)> {
         db.busy_timeout(Duration::from_secs(5))?;
         if coda_core::linuxEnv::isNetworkOrFuseFs(&dbPath) {
             let mode: String = db.query_row("pragma journal_mode = delete", [], |r| r.get(0))?;
-            if !mode.eq_ignore_ascii_case("delete") && !mode.eq_ignore_ascii_case("wal") {
+            if !mode.eq_ignore_ascii_case("delete") {
                 return Err(ScienceError::internal("科研索引库无法设置日志模式"));
             }
         } else {

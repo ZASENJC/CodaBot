@@ -100,9 +100,23 @@ impl Db {
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW;
             let conn = Connection::open_with_flags(path, flags).map_err(dbError)?;
             conn.busy_timeout(Duration::from_secs(5)).map_err(dbError)?;
-            let journal = if coda_core::linuxEnv::isNetworkOrFuseFs(path) { "DELETE" } else { "WAL" };
+            let journal = if coda_core::linuxEnv::isNetworkOrFuseFs(path) {
+                "DELETE"
+            } else {
+                "WAL"
+            };
+            let mode: String = conn
+                .query_row(&format!("pragma journal_mode={journal}"), [], |r| r.get(0))
+                .map_err(dbError)?;
+            if !mode.eq_ignore_ascii_case(journal) {
+                return Err(RemoteError::new(
+                    500,
+                    None,
+                    "同步状态库无法切换到安全的 SQLite 日志模式",
+                ));
+            }
             conn.execute_batch(&format!(
-                "PRAGMA journal_mode={journal}; PRAGMA synchronous=NORMAL;
+                "PRAGMA synchronous=NORMAL;
                  CREATE TABLE IF NOT EXISTS files(
                    relPath TEXT PRIMARY KEY, kind TEXT NOT NULL, baseSha TEXT, size INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 420,
                    linkTarget TEXT, localMtime INTEGER, localSize INTEGER, remoteMtime INTEGER, remoteSize INTEGER,

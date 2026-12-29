@@ -1,5 +1,5 @@
 //! Linux 专属环境原语（非 Linux 目标下全部退化为空操作或原样透传，不影响 Windows / macOS / iOS / Android 行为）：
-//! - 隔离工作子进程环境变量白名单透传（保护 Flatpak `LD_LIBRARY_PATH` 与 Linux `HOME`/字体目录）
+//! - 隔离工作子进程环境变量白名单透传（仅保留 Flatpak 运行所需的安全动态库目录）
 //! - Linux 桌面启动器下的用户工具 `PATH` 补全（覆盖 nvm/fnm/volta/pnpm/mise/asdf/pyenv/uv/bun/cargo/snap/linuxbrew）
 //! - Linux 网络与 FUSE 挂载卷检测（`statfs`，供 SQLite WAL 降级复用）
 //! - Freedesktop XDG 目录规范解析（`XDG_DATA_HOME` 绝对路径校验、`user-dirs.dirs` 本地化目录解析）
@@ -12,7 +12,7 @@ use std::{
     process::Command,
 };
 
-/// 对执行了 `env_clear()` 的隔离工作子进程，在 Linux 下恢复动态库与字体目录最小白名单；
+/// 对执行了 `env_clear()` 的隔离工作子进程，在 Linux Flatpak 下仅恢复 `/app/lib` 动态库目录；
 /// 非 Linux 平台保持原有清空环境行为（Windows 仅保留系统根目录变量）。
 pub fn applyIsolatedWorkerEnv(cmd: &mut Command) {
     cmd.env_clear();
@@ -26,19 +26,23 @@ pub fn applyIsolatedWorkerEnv(cmd: &mut Command) {
     }
     #[cfg(target_os = "linux")]
     {
-        for key in [
-            "LD_LIBRARY_PATH",
-            "HOME",
-            "XDG_DATA_HOME",
-            "XDG_DATA_DIRS",
-            "FONTCONFIG_FILE",
-            "FONTCONFIG_PATH",
-            "TZ",
-        ] {
-            if let Some(val) = std::env::var_os(key)
-                && !val.is_empty()
-            {
-                cmd.env(key, val);
+        // Flatpak 启动器可能依赖 `/app/lib` 才能重新加载当前应用。只复制这个
+        // 固定前缀下的目录，拒绝父进程可控的 HOME、XDG 与任意动态库路径，避免
+        // 文档解析和插件编译子进程重新获得用户配置、凭据或恶意库加载能力。
+        let inFlatpak = std::env::var_os("FLATPAK_ID").is_some_and(|v| !v.is_empty());
+        if inFlatpak {
+            if let Some(raw) = std::env::var_os("LD_LIBRARY_PATH") {
+                let safe: Vec<PathBuf> = std::env::split_paths(&raw)
+                    .filter(|path| {
+                        path == Path::new("/app/lib")
+                            || path.starts_with(Path::new("/app/lib"))
+                    })
+                    .collect();
+                if let Ok(joined) = std::env::join_paths(safe)
+                    && !joined.is_empty()
+                {
+                    cmd.env("LD_LIBRARY_PATH", joined);
+                }
             }
         }
     }
