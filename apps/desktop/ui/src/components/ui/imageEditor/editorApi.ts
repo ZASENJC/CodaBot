@@ -187,7 +187,7 @@ export async function generateEditedImage(options: {
   }
 }
 
-// 对齐 packages/nodes/imageNode/src/imageInpaint.ts：
+// 对齐 plugins/nodes/imageNode/src/imageInpaint.ts：
 // 上传原图与红色涂抹引导图，调用图片模型后再用本地蒙版严格保留区域外原像素。
 export async function generateInpaintImage(options: {
   directory: string;

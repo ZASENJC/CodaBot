@@ -92,7 +92,7 @@ xtask = "run --package coda-task --"
 | `cargo xtask` 子命令 | 替代的 Bun 脚本 | 核心职责与复用原语 |
 | --- | --- | --- |
 | `cargo xtask dev` | `apps/desktop/shell/scripts/dev.ts`、`webviewSdk.ts` | 启动前端 Vite 开发服务并拉起 `cargo run -p coda-desktop`（支持 `CODA_DEV_ROOT` 与 `CODA_APP_PRODUCT`），进程组统一回收 |
-| `cargo xtask build-assets` | 根 `build:nodes` / `build:ext` / `build:teams` 与 `packages/teamScaffold` | 编排内置画布节点与扩展 Vite 构建，并用原生 `zip` + JSON 校验打包内置团队（`build/agents/*.agent.zip`） |
+| `cargo xtask build-assets` | 根 `build:nodes` / `build:ext` / `build:teams` 与 `plugins/teamScaffold` | 编排内置画布节点与扩展 Vite 构建，并用原生 `zip` + JSON 校验打包内置团队（`build/agents/*.agent.zip`） |
 | `cargo xtask build` / `package` | `shell/scripts/{build,desktopConfig,stage,packageTauri,packageWindows,packageLinux,windowsSigning}.ts` | 解析 `appVersion` 与产品构建档（`bot` / `work` / `harness` / `science`），组装布局 2 目录树，驱动 Tauri 产出 macOS `.app`/`.dmg`、Windows NSIS、Linux `.deb`/`.rpm`/Flatpak 及平台签名 |
 | `cargo xtask pack-module` | `shell/scripts/{packModule,packWorkbench,packHarness,packScience}.ts` | 构建并签名按需下载模块（`kind: "workbench" \| "harness" \| "science"`），直接调用 `coda_core::update` 的 tar SHA-256 与 Ed25519 签名格式 |
 | `cargo xtask sign-update` | `shell/scripts/{signUpdate,updateSigning,releaseShared}.ts` | 调用 `coda_core::updateLayout::inspectArchiveAnyApp` 校验未压缩 tar 与必需文件，生成 Ed25519 `.sig.json` |

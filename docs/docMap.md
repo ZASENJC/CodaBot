@@ -9,7 +9,7 @@
 
 功能定位用 `bun run map 关键词` 或 `rg -n -F 关键词 docs/featureMap.md` 查[功能地图](./featureMap.md)，跨层看[全景](./projectMap.md)。长文按节读，如 `bun run map --section docs/developerWhitepaper.md 2.4`。
 
-改动前读所涉主目录（[apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)）、模块的 `readme.md` 及下表相关章节。
+改动前读所涉主目录（[apps](../apps/readme.md)、[services](../services/readme.md)、[modules](../modules/readme.md)、[crates](../crates/readme.md)、[packages](../packages/readme.md)、[plugins](../plugins/readme.md)）、模块的 `readme.md` 及下表相关章节。
 
 ### 权威规范
 
@@ -29,7 +29,7 @@
 | --- | --- |
 | 工程目录、平台划分与共享包 | [工程目录与平台共享](./platformLayoutDesign.md)、[通用控件](../packages/ui/readme.md)、[对话展示](../packages/botUi/readme.md)、[设备支持](./rules/products.md#设备支持) |
 | 原生工具、MCP | 白皮书 §3.2、4–6 章、[Runtime](../crates/codaRuntime/readme.md)、[原生工具与构建](./nativeToolsAndRustBuildDesign.md)、[宿主](../crates/codaHost/readme.md)与[接口](../packages/host/readme.md) |
-| 插件 | 白皮书第 4–6 章、对应脚手架或规范（[工具](../packages/toolScaffold/readme.md)、[节点](../packages/nodeScaffold/readme.md)、[扩展](../packages/extScaffold/readme.md)、[团队](../packages/teamScaffold/readme.md)、[技能](../packages/skills/readme.md)） |
+| 插件 | 白皮书第 4–6 章、对应脚手架或规范（[工具](../plugins/toolScaffold/readme.md)、[节点](../plugins/nodeScaffold/readme.md)、[扩展](../plugins/extScaffold/readme.md)、[团队](../plugins/teamScaffold/readme.md)、[技能](../plugins/skills/readme.md)） |
 | 对话、权限 | [权限管理中心](./permissionCenterDesign.md)、[Bot](./botMode.md)、[审查链路](./corePluginBotArchitecture.md)、[上下文](./memoryAndContext.md)、[分层记忆](./tieredMemoryDesign.md) |
 | 移动端（原生 iOS / iPadOS）、跨端接口与可信接力 | [iOS 原生客户端](./iosNativeDesign.md)、[Harness 接力直达](./harnessRelayDirectDesign.md)、[手机本机工具](./iosLocalToolsDesign.md)、[位置与周边](./iosLocationDesign.md)、[原生界面](./designSystem.md#133-原生-ios-与-ipados)、[跨端交接](./crossDeviceHandoff.md)、[原生应用](../apps/ios/readme.md)、[共享契约](../packages/contracts/readme.md)、[白皮书 §3.4](./developerWhitepaper.md) |
 | Bot 主工作机、历史同步与单聊接力 | [对话同步](./botContinuity.md)、[会话一览](./botRelaySessionsDesign.md)、[设备规则](./rules/bot.md#主工作机与对话同步)、[iOS](./iosNativeDesign.md) |

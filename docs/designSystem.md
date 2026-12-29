@@ -957,7 +957,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 | 原生壳层色值镜像 | `apps/desktop/shell/src/{macChrome.rs,macSplash.rs,winChrome.js}`、`apps/desktop/ui/index.html` 启动底色、`apps/site/src/{,en/}index.html` 的 `theme-color` |
 | 自有 UI 原语、§11.13 共用动效组件与状态层 mixin | `packages/ui/src/`、`packages/botUi/src/`，桌面专用的确认与通知在 `apps/desktop/ui/src/components/ui/` |
 | 官网专有样式扩展 | `apps/site/src/styles/tokens.css` |
-| 节点底座（内缩 3px 进度槽）与画布编号 | `packages/nodeScaffold/src/nodeSkeleton.vue`、`modules/workbench/src/workspace/panels/canvas/index.vue` |
+| 节点底座（内缩 3px 进度槽）与画布编号 | `plugins/nodeScaffold/src/nodeSkeleton.vue`、`modules/workbench/src/workspace/panels/canvas/index.vue` |
 | 左侧垂直居中竖向一级入口、产品 Mark 与头像 | `apps/desktop/ui/src/components/bot/{modeSwitch,botAvatar,workMark,harnessMark,scienceMark,newsMark}.vue`、`src/components/layout/moduleMark.vue`、`src/assets/moduleLogos/`、`src/assets/codaAvatar.svg` |
 | G2 对话输入框 | `packages/botUi/src/composerLight.vue` 供 Bot 桌面的 `agent/conversation/messageInput.vue`、Harness 的 `acp/acpConversation.vue` 与 `cc/ccConversation.vue`、Science 的 `workspace/centerStage/composerBox.vue` 共用。iOS 见 `apps/ios/app/composerLight.swift` |
 | News 光云、思考光点与 G3 绽放 | `packages/ui/src/glowField.vue`、`thinkingOrb.vue`、`glowBloom.ts`、`glowBreath.ts` |

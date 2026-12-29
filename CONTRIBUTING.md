@@ -9,7 +9,7 @@
 - **报告问题**：在 [GitHub Issues](https://github.com/ZASENJC/codabot/issues) 搜索已有记录，再补充信息或提交新问题。
 - **提出建议**：说明创作场景、遇到的限制和期望结果；较大的功能或架构调整建议先讨论范围与影响。
 - **改进文档**：修正错误、补全步骤，或提供能够复现的操作说明。
-- **开发扩展**：参考 [节点脚手架](./packages/nodeScaffold/readme.md)、[工具脚手架](./packages/toolScaffold/readme.md) 和现有实现。
+- **开发扩展**：参考 [节点脚手架](./plugins/nodeScaffold/readme.md)、[工具脚手架](./plugins/toolScaffold/readme.md) 和现有实现。
 - **贡献代码**：选择一个明确的问题，提交范围集中的 Pull Request（PR）。
 
 不必等到能修改代码才参与。清晰的复现步骤、经过脱敏的截图和实际使用反馈同样有价值。
@@ -63,14 +63,14 @@ bun install
 | 桌面外壳、窗口、安装与更新 | `apps/desktop/shell/` |
 | 原生 iOS / iPadOS 与 Rust 宿主 | `apps/ios/`、`crates/codaRuntime/src/mobile/` |
 | 浏览器接力与各独立 Worker | [服务目录](./services/readme.md) |
-| 画布节点 | `packages/nodes/`、[节点脚手架](./packages/nodeScaffold/readme.md) |
-| 文档页文件扩展 | `packages/ext/`、[扩展脚手架](./packages/extScaffold/readme.md) |
-| 团队 | `packages/teams/`、[团队脚手架](./packages/teamScaffold/readme.md) |
+| 画布节点 | `plugins/nodes/`、[节点脚手架](./plugins/nodeScaffold/readme.md) |
+| 文档页文件扩展 | `plugins/ext/`、[扩展脚手架](./plugins/extScaffold/readme.md) |
+| 团队 | `plugins/teams/`、[团队脚手架](./plugins/teamScaffold/readme.md) |
 | 内置原生工具与交互组件 | `crates/codaRuntime/src/builtinTools/`、`apps/desktop/ui/src/components/builtinTools/` |
-| 自定义工具插件（v2） | [工具脚手架](./packages/toolScaffold/readme.md) |
-| 内部站点模型协议与技能 | `packages/providers/src/`、`packages/skills/` |
+| 自定义工具插件（v2） | [工具脚手架](./plugins/toolScaffold/readme.md) |
+| 内部站点模型协议与技能 | `packages/providers/src/`、`plugins/skills/` |
 
-修改画布节点、文档扩展或团队插件时，编辑 `packages/` 中的源码，再运行 `bun run dev:plugins`。开发窗口读取 `build/` 下的构建产物（节点与扩展取自 `build/{nodes,ext}/`）。该命令不清理旧产物，改名或删除插件后需检查开发目录中的残留文件。
+修改画布节点、文档扩展或团队插件时，编辑 [`plugins/`](./plugins/readme.md) 中的源码，再运行 `bun run dev:plugins`。开发窗口读取 `build/` 下的构建产物（节点与扩展取自 `build/{nodes,ext}/`）。该命令不清理旧产物，改名或删除插件后需检查开发目录中的残留文件。
 
 `bun run build:nodes`、`build:ext`、`build:teams` 只构建到 `build/`，不同步到 `data/`；前两者会先清空对应子目录。不要把生产构建当作开发插件同步。Rust 模块边界、契约重生成、插件清单规则与宿主登记见 [开发者规则与架构白皮书](./docs/developerWhitepaper.md)。
 

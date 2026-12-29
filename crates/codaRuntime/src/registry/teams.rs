@@ -419,7 +419,7 @@ fn parseNamesList(value: Option<&Value>, field: &str) -> Result<Option<Vec<Strin
     Ok(Some(out))
 }
 
-/// 完整移植 `packages/teamScaffold/src/runtime.ts::teamSchema`。
+/// 完整移植 `plugins/teamScaffold/src/runtime.ts::teamSchema`。
 pub fn parseTeamManifest(raw: &[u8]) -> Result<TeamManifest, TeamError> {
     let text = decodeUtf8(raw)?;
     let parsed: Value = serde_json::from_str(&text)

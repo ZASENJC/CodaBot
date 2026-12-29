@@ -9,7 +9,7 @@
 1. **规则唯一性**：
    - 全仓硬性红线（命名、模块边界、三租户身份、本地测试与桌面落地、审查轮次）以 [`AGENTS.md`](../AGENTS.md) 为唯一总纲。
    - 客户端 Rust 模块边界、C1–C4 跨语言契约、内置原生工具规范、自定义插件清单与沙箱门禁、宿主登记以**本白皮书**为唯一权威规范。
-   - 各主文件夹（`apps/`、`services/`、`modules/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
+   - 各主文件夹（`apps/`、`services/`、`modules/`、`plugins/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
 2. **变更闭环铁律**：进行任何功能新增、重构或契约/路由修改前，必须先按 [`docs/docMap.md`](./docMap.md) 阅读本白皮书与目标目录 `readme.md`；修改完成后必须在同一次改动中实时同步对应文档并清理过期描述。
 3. **当前多端运行形态**：
    - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot、Work、团队与 News 的对话内核进程内链接 `codacli`（`crates/codaKernel`），Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
@@ -166,10 +166,10 @@ bun run typecheck
 | **内置工具**（原生） | `crates/codaRuntime/src/builtinTools/*` + `apps/desktop/ui/src/components/builtinTools/*` | 宿主原生 `BuiltinToolPlugin` | `id`: `/^[a-z][a-zA-Z0-9]*$/` | 后端随 Rust 宿主编译；`.vue` 卡片/面板随 Vite 异步分块 | 配置与启停：`data/toolData/<id>/`、`data/tools/<id>.*` | 桌面 `codaRuntime` 原生执行；前端按需懒加载 |
 | `tool`（自定义 v2 插件） | `pluginBuilder` / `@coda/tools-scaffold` | `schemaVersion: 2`<br>`apiVersion: 2` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁遮蔽内置名） | 单文件 `.tool.js` | `data/toolsV2/<name>.tool.js` | 桌面 `codaPluginHost` QuickJS（经 C1 门禁） |
 | `module`（v2，已停用） | 受限模块历史格式（M2 已随 `/api/modules/*` 与 `ModuleRuntime` 移除） | `schemaVersion: 2`<br>`apiVersion: 2` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | 首行 `/*! codaModule:<JSON> */` ESM | — | 仅保留清单 schema，桌面端不再加载 |
-| `node` | `@coda/nodes-scaffold` · `packages/nodes/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | `build/nodes/<name>.umd.js` | `data/nodes/<name>.umd.js` | Work 画布页面（WebView / 浏览器） |
-| `ext` | `@coda/ext-scaffold` · `packages/ext/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `id`: `/^ext-[a-z][a-zA-Z0-9]*$/` | `build/ext/<id>.umd.js` | `data/ext/<id>.umd.js` | Work 文档页（Dockview） |
-| `team` | `@coda/teams-scaffold` · `packages/teams/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁保留字） | `build/agents/<name>/` 与 `.agent.zip` | `data/agents/<name>/` | 桌面 `codaRuntime::delegation` |
-| `skill` | `packages/skills/*` | `SKILL.md` frontmatter | 小驼峰目录与 `name` | 安装包资源 `app/skills/<name>/`（由 `stage.ts` 复制，开发态直读源码） | `data/skills/<name>/` 或工作区 `skill/` | 流程说明注入，不承载工具代码 |
+| `node` | `@coda/nodes-scaffold` · `plugins/nodes/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | `build/nodes/<name>.umd.js` | `data/nodes/<name>.umd.js` | Work 画布页面（WebView / 浏览器） |
+| `ext` | `@coda/ext-scaffold` · `plugins/ext/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `id`: `/^ext-[a-z][a-zA-Z0-9]*$/` | `build/ext/<id>.umd.js` | `data/ext/<id>.umd.js` | Work 文档页（Dockview） |
+| `team` | `@coda/teams-scaffold` · `plugins/teams/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁保留字） | `build/agents/<name>/` 与 `.agent.zip` | `data/agents/<name>/` | 桌面 `codaRuntime::delegation` |
+| `skill` | `plugins/skills/*` | `SKILL.md` frontmatter | 小驼峰目录与 `name` | 安装包资源 `app/skills/<name>/`（由 `stage.ts` 复制，开发态直读源码） | `data/skills/<name>/` 或工作区 `skill/` | 流程说明注入，不承载工具代码 |
 
 - 文件名或目录名必须与清单中的 `name`（扩展为 `id`）逐字一致，不一致时拒绝构建或返回 HTTP `400`；自定义 v2 工具插件不得使用与任何内置原生工具相同的 `name` 或导出的工具名。
 - 单文件插件（`.tool.js`、`.umd.js`）最大 `20 MiB`；团队包（`.agent.zip`）与技能包单文件、压缩包及解压总大小均不超过 `20 MiB`，条目数不超过 `2000`。
@@ -241,14 +241,14 @@ bun run typecheck
 
 ### 5.2 节点、文件扩展、团队与技能规范
 
-- **工作台节点（`packages/nodes/<name>`）**：基于 `@coda/nodes-scaffold`（`createNodeConfig`）与跨节点共享包 `@coda/node-shared` 构建；文本生成统一经宿主接口 v4 `useNode().ai.generate()` 调用，FFmpeg 经 `await useNode().ffmpeg(signal?)` 流式调用。节点对外能力一律声明为**节点函数**，由 Agent 经原生 `canvas` 工具的 `nodeTools` / `workbench` 调用，**禁止为单个节点另建工具**。
-- **文件扩展（`packages/ext/<name>`）**：在 `src/metadata.ts` 声明 `ExtMetadata`，经 `@coda/ext-scaffold` 构建为 `ext-<小驼峰>.umd.js`，只接收宿主注入的 `context`，不导入 `apps/desktop/ui` 源码。
-- **团队（`packages/teams/<name>`）**：维护 `team.json`、`members/*.md`、可选 `skills/` 与 `knowledge/`，校验打包为 `.agent.zip`（R4 起由 `cargo xtask build-assets` 原生打包），统一经宿主 `runTeam`（及 Work `subAgent` / `/a2a/:name`）调用。
-- **技能（`packages/skills/<name>`）**：仅在 `SKILL.md`（frontmatter 含 `name`、`description` 与 `metadata.{version,displayName,author,repository,license}`）与 `references/` 中编写多步流程与领域规范，**不承载工具执行逻辑**。
+- **工作台节点（`plugins/nodes/<name>`）**：基于 `@coda/nodes-scaffold`（`createNodeConfig`）与跨节点共享包 `@coda/node-shared` 构建；文本生成统一经宿主接口 v4 `useNode().ai.generate()` 调用，FFmpeg 经 `await useNode().ffmpeg(signal?)` 流式调用。节点对外能力一律声明为**节点函数**，由 Agent 经原生 `canvas` 工具的 `nodeTools` / `workbench` 调用，**禁止为单个节点另建工具**。
+- **文件扩展（`plugins/ext/<name>`）**：在 `src/metadata.ts` 声明 `ExtMetadata`，经 `@coda/ext-scaffold` 构建为 `ext-<小驼峰>.umd.js`，只接收宿主注入的 `context`，不导入 `apps/desktop/ui` 源码。
+- **团队（`plugins/teams/<name>`）**：维护 `team.json`、`members/*.md`、可选 `skills/` 与 `knowledge/`，校验打包为 `.agent.zip`（R4 起由 `cargo xtask build-assets` 原生打包），统一经宿主 `runTeam`（及 Work `subAgent` / `/a2a/:name`）调用。
+- **技能（`plugins/skills/<name>`）**：仅在 `SKILL.md`（frontmatter 含 `name`、`description` 与 `metadata.{version,displayName,author,repository,license}`）与 `references/` 中编写多步流程与领域规范，**不承载工具执行逻辑**。
 
 ### 5.3 独立插件子包 7 章节 `readme.md` 硬性模板
 
-所有独立插件子包（`packages/nodes/*`、`packages/ext/*`、`packages/teams/*`），其 `readme.md` 必须完整包含以下 7 个一级或二级标准章节：
+所有独立插件子包（`plugins/nodes/*`、`plugins/ext/*`、`plugins/teams/*`），其 `readme.md` 必须完整包含以下 7 个一级或二级标准章节：
 1. `清单与标识`
 2. `功能职责`
 3. `接口与能力`
@@ -282,7 +282,7 @@ bun run typecheck
 | `packages/contracts/src/nodeMenu.ts` | 按需 | 节点在画布添加菜单中的默认排序 |
 | `apps/desktop/ui/src/components/settings/panels/general/nodeMenuSettings.vue` | 按需 | 设置页节点图标映射 |
 | `apps/desktop/ui/src/lib/anonymousData.ts` 与 `services/telemetry/src/worker.ts`（`nodeTypes`） | 按需 | 匿名统计识别的节点类型（两端同时登记） |
-| `packages/{nodes,ext,teams,skills}/readme.md` | **必须** | 更新对应集合目录索引 |
+| `plugins/{nodes,ext,teams,skills}/readme.md` | **必须** | 更新对应集合目录索引 |
 
 ### 6.3 交付验证清单
 

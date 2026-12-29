@@ -163,7 +163,7 @@ Harness 的主人消息经 [ownerPrompt](./src/routes/harnessAcp/mod.rs) 发出�
 
 [文件策略](./src/files/mod.rs) 在执行前通过 `FilePolicyProvider` 取得当前快照，文件执行器通过 `asPolicy()` 借用路径、打开文档和内置技能集合。普通回合和对外 MCP 共用 [Review::filePolicy](./src/desktop/catalog/state.rs) 从审查结果取得这些集合，仍按各自入口实时检查工作区模式。旧的 `driver::DriverFilePolicy` 导出指向同一类型。
 
-安装器、保护路径、节点、扩展及团队管理共用 `packages/bot/data/builtinNames.json` 保留名。动态发行目录仍由各入口合并。外部源码与系统保留 ID 冲突时拒绝覆盖，已有文件和配置不做自动迁移。内置工具恢复继续按当前构建已注册的 ID 处理。
+安装器、保护路径、节点、扩展及团队管理共用 `packages/bot/data/builtinNames.json` 保留名。开发态从 [plugins/skills](../../plugins/skills/readme.md) 同步内置技能，节点、文件扩展和团队从构建产物识别。外部源码与系统保留 ID 冲突时拒绝覆盖，已有文件和配置不做自动迁移。内置工具恢复继续按当前构建已注册的 ID 处理。
 
 `policy/dto.rs` 定义 `BotToolPolicy` 和 `ToolGroup` 的序列化形状，`tools` 保留原导出、运行时来源核对、绑定过滤和分组展开。策略只提供候选范围。
 

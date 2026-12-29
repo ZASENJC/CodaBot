@@ -72,7 +72,7 @@
 
 - `bun run dev`：启动 Vite 开发服务器，只监听本机（默认代理本地 `127.0.0.1:3000` 的 `/api`、`/mcp`、`/a2a`）；需要让其他设备打开开发页面时手动加 `--host`，此时接口也会经代理对局域网开放
 - `bun run build`：构建桌面前端产物到 `build/web`
-- `bun run dev:web` 和 `bun run build:web` 兼容原有的接力页面命令，通过 npm 工作区调用接力包的 `dev:ui` 和 `build:ui`。桌面开发服务经 [`@coda/desktop-ui/dev`](./desktopDev.ts) 提供给原生壳。两个 Vite 入口共用源码访问范围，包含[产品模块](../../../modules/readme.md)和[共享包](../../../packages/readme.md)。
+- `bun run dev:web` 和 `bun run build:web` 兼容原有的接力页面命令，通过 npm 工作区调用接力包的 `dev:ui` 和 `build:ui`。桌面开发服务经 [`@coda/desktop-ui/dev`](./desktopDev.ts) 提供给原生壳。两个 Vite 入口共用源码访问范围，包含[产品模块](../../../modules/readme.md)、[共享包](../../../packages/readme.md)和[插件脚手架](../../../plugins/readme.md)。
 - `bun run preview`：执行 `vite preview` 预览构建产物
 - `bun run typecheck`：运行 `vue-tsc` 进行类型检查
 

@@ -191,7 +191,7 @@ Excel 读写系统剪贴板前记录会话、工作表和选区，完成后重�
 - **剪贴板**：`Ctrl/Cmd+C/V/X` 与 Excel / WPS / Numbers 经 TSV + HTML 互通。
 - **撤销**：`Ctrl/Cmd+Z/Y` 走 Rust 会话的操作日志。
 - 只读查看（聊天附件、协作空间附件）用 `viewer` 里的只读网格。
-- **薄扩展**：`packages/ext/excel`（扩展 ID `ext-excel`，后缀 `["xlsx", "xlsm", "xltx", "xlsb", "xls", "ods", "csv", "tsv"]`）；`.csv` 可在表格视图与纯文本视图间切换。
+- **薄扩展**：`plugins/ext/excel`（扩展 ID `ext-excel`，后缀 `["xlsx", "xlsm", "xltx", "xlsb", "xls", "ods", "csv", "tsv"]`）；`.csv` 可在表格视图与纯文本视图间切换。
 
 ---
 

@@ -40,9 +40,10 @@
     "services/*",
     "modules/*",
     "packages/*",
-    "packages/nodes/*",
-    "packages/teams/*",
-    "packages/ext/*"
+    "plugins/*",
+    "plugins/nodes/*",
+    "plugins/teams/*",
+    "plugins/ext/*"
   ],
   "scripts": {
     "map": "bun docs/featureMap.ts",
@@ -65,7 +66,7 @@
     "build": "bun run build:desktop",
     "package": "bun run package:desktop",
     "build:nodes": "bun apps/desktop/shell/scripts/runPluginWorkspace.ts --nodeEnv production --clean nodes",
-    "create:ext": "bun packages/extScaffold/create.ts",
+    "create:ext": "bun plugins/extScaffold/create.ts",
     "build:ext": "bun apps/desktop/shell/scripts/runPluginWorkspace.ts --nodeEnv production --clean ext",
     "build:ios": "cargo run --locked -p coda-ios --bin iosRelease --",
     "build:desktop": "bun run --cwd apps/desktop/shell build",

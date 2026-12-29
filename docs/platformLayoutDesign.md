@@ -26,7 +26,7 @@ Windows、macOS、Linux 共享一个桌面应用工程，iPhone 和 iPad 共享�
 | [Work、Harness、Science 和 News](../modules/readme.md) | 四个桌面产品前端包，沿用各自包名、公开入口、版本和装配方式 |
 | `packages/` | 跨应用的契约、设计资源、Vue 组件、Bot 策略、身份及协议库 |
 | `crates/` | Rust 运行时、授权、存储、内核、产品引擎和内置工具 |
-| `plugins/` | 独立插件。节点、扩展、团队、技能和脚手架按构建单元评估迁移，共用库归 `packages/` |
+| [`plugins/`](../plugins/readme.md) | 节点、扩展、团队、技能、插件脚手架和独立 MCP 配置。跨节点共享组件归 [nodeShared](../packages/nodeShared/readme.md) |
 | `scripts/`、`deploy/` | 仓库工具与本地更新服务拟归 `scripts/`，用户自部署的基础设施模板归 `deploy/` |
 
 以 News 为例，文章页面归 `modules/news`，桌面抽屉归 `apps/desktop/ui`，iOS 接力页归 `apps/ios`，离线索引归 `crates/codaNews`，云端聚合归 `services/news`。新增入口时沿用同一条查询路径。[模块边界](./moduleBoundaries.md) · [原生 iOS](../apps/ios/readme.md)

@@ -27,7 +27,7 @@ export type AspectOption = {
   iconH: number;
 };
 
-// 对齐 packages/nodes/imageNode/src/imageInpaint.ts 的既有局部重绘指令协议
+// 对齐 plugins/nodes/imageNode/src/imageInpaint.ts 的既有局部重绘指令协议
 export const inpaintInstruction =
   "对父节点提供的第一张原图片进行局部重绘。第二张图片是同一原图的标注图，红色涂抹标出了需要修改的区域；红色仅用于指示选区，不要把标注画进结果。只修改标注区域，保留原图的构图、尺寸比例和区域外内容，返回完整图片。";
 
@@ -38,7 +38,7 @@ export function buildInpaintPrompt(prompt: string): string {
     : `${inpaintInstruction}\n\n重绘要求：\n${trimmed}`;
 }
 
-// 对齐 packages/nodes/imageNode/src/imageLighting.ts 的 8 组真实光影预设
+// 对齐 plugins/nodes/imageNode/src/imageLighting.ts 的 8 组真实光影预设
 export const lightingPresets = [
   {
     id: "film",
@@ -195,7 +195,7 @@ export function buildLightingPrompt(settings: LightingSettings): string {
   ].filter(Boolean).join(", ");
 }
 
-// 对齐 packages/nodes/imageNode/src/imageMultiAngle.ts 的 10 组真实视角预设
+// 对齐 plugins/nodes/imageNode/src/imageMultiAngle.ts 的 10 组真实视角预设
 export const multiAnglePresets = [
   { id: "front", label: "正面", settings: { azimuth: 0, elevation: 0 } },
   { id: "back", label: "背面", settings: { azimuth: -180, elevation: 0 } },

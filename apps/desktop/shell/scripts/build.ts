@@ -78,7 +78,7 @@ if (isLinux) {
   if (groups.length) {
     tasks.push((async () => {
       for (const group of groups) {
-        const groupDir = resolve(projectDir, "packages", group);
+        const groupDir = resolve(projectDir, "plugins", group);
         const outputDirectory = group === "teams" ? "agents" : group;
         rmSync(resolve(projectDir, "build", outputDirectory), { recursive: true, force: true });
         for (const entry of readdirSync(groupDir, { withFileTypes: true })) {

@@ -12,6 +12,10 @@ const desktopSources = [
   resolve(root, "node_modules"),
   resolve(repo, "modules"),
   resolve(repo, "packages"),
+  resolve(repo, "plugins", "nodeScaffold"),
+  resolve(repo, "plugins", "extScaffold"),
+  resolve(repo, "plugins", "teamScaffold"),
+  resolve(repo, "plugins", "toolScaffold"),
   resolve(repo, "node_modules"),
 ];
 

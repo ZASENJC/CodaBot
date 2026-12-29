@@ -307,191 +307,6 @@
         "vue": "^3.5.42",
       },
     },
-    "packages/ext/canvasNode": {
-      "name": "@coda/ext-canvas-node",
-      "version": "0.0.1",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/excel": {
-      "name": "@coda/ext-excel",
-      "version": "0.1.0",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@coda/doc-editors": "workspace:*",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/image": {
-      "name": "@coda/ext-image",
-      "version": "0.0.1",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/md": {
-      "name": "@coda/ext-md",
-      "version": "0.0.1",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-        "@coda/i18n": "workspace:*",
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "sass": "^1.104.0",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@tiptap/core": "3.31.3",
-        "@tiptap/extension-find-and-replace": "3.31.3",
-        "@tiptap/extension-highlight": "3.31.3",
-        "@tiptap/extension-image": "3.31.3",
-        "@tiptap/extension-list": "3.31.3",
-        "@tiptap/extension-subscript": "3.31.3",
-        "@tiptap/extension-superscript": "3.31.3",
-        "@tiptap/extension-table": "3.31.3",
-        "@tiptap/extension-text-align": "3.31.3",
-        "@tiptap/markdown": "3.31.3",
-        "@tiptap/pm": "3.31.3",
-        "@tiptap/starter-kit": "3.31.3",
-        "@tiptap/vue-3": "3.31.3",
-        "dompurify": "3.4.17",
-        "element-plus": "^2.14.5",
-        "marked": "18.0.13",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/media": {
-      "name": "@coda/ext-media",
-      "version": "0.0.1",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/pdf": {
-      "name": "@coda/ext-pdf",
-      "version": "0.1.0",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@coda/doc-editors": "workspace:*",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/ppt": {
-      "name": "@coda/ext-ppt",
-      "version": "0.1.0",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@coda/doc-editors": "workspace:*",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/txt": {
-      "name": "@coda/ext-txt",
-      "version": "0.0.1",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ext/word": {
-      "name": "@coda/ext-word",
-      "version": "0.1.0",
-      "dependencies": {
-        "@coda/ext-scaffold": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@coda/doc-editors": "workspace:*",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/extScaffold": {
-      "name": "@coda/ext-scaffold",
-      "version": "0.0.0",
-      "dependencies": {
-        "@coda/contracts": "workspace:*",
-        "@coda/file": "workspace:*",
-        "@vitejs/plugin-vue": "^6.0.8",
-        "sass": "^1.104.0",
-        "vite": "^8.2.4",
-        "zod": "^4.6.6",
-      },
-      "devDependencies": {
-        "@form-create/element-ui": "^3",
-        "typescript": "~6.0.3",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "vue": "^3.5.42",
-      },
-    },
     "packages/ffmpeg": {
       "name": "@coda/ffmpeg",
       "version": "0.0.0",
@@ -596,34 +411,6 @@
         "zod": "^4.6.6",
       },
     },
-    "packages/nodeScaffold": {
-      "name": "@coda/nodes-scaffold",
-      "version": "0.0.0",
-      "dependencies": {
-        "@coda/asr": "workspace:*",
-        "@coda/contracts": "workspace:*",
-        "@coda/ffmpeg": "workspace:*",
-        "@coda/file": "workspace:*",
-        "@coda/media": "workspace:*",
-        "@coda/ui": "workspace:*",
-        "@tabler/icons-vue": "^3.46.0",
-        "@vitejs/plugin-vue": "^6.0.8",
-        "sass": "^1.104.0",
-        "vite": "^8.2.4",
-        "zod": "^4.6.6",
-      },
-      "devDependencies": {
-        "@coda/tools-scaffold": "workspace:*",
-        "@form-create/element-ui": "^3",
-        "typescript": "~6.0.3",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
     "packages/nodeShared": {
       "name": "@coda/node-shared",
       "version": "0.0.0",
@@ -635,229 +422,6 @@
         "x-sender": "^1.4.6",
       },
       "devDependencies": {
-        "@coda/nodes-scaffold": "workspace:*",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/audioGenerationNode": {
-      "name": "@coda/node-audio-generation",
-      "version": "0.0.1",
-      "dependencies": {
-        "@coda/media": "workspace:*",
-        "@coda/music": "workspace:*",
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/node-audio": "workspace:*",
-        "@coda/node-shared": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/audioNode": {
-      "name": "@coda/node-audio",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/ffmpeg": "workspace:*",
-        "@coda/node-shared": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/director3dNode": {
-      "name": "@coda/node-director3d",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-        "@tweenjs/tween.js": "25.0.0",
-        "html2canvas-pro": "2.0.2",
-        "three": "0.184.0",
-        "threejson": "0.1.0-alpha.9",
-        "vue-draggable-plus": "^0.6.1",
-      },
-      "devDependencies": {
-        "@coda/node-shared": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "@types/three": "0.184.0",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/fileNode": {
-      "name": "@coda/node-file",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/contracts": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "sass": "^1.104.0",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/frameAnalysisNode": {
-      "name": "@coda/node-frame-analysis",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/node-shared": "workspace:*",
-        "@coda/node-video": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "sass": "^1.104.0",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/imageGenerationNode": {
-      "name": "@coda/node-image-generation",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/node-image": "workspace:*",
-        "@coda/node-shared": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/imageNode": {
-      "name": "@coda/node-image",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-        "three": "0.184.0",
-      },
-      "devDependencies": {
-        "@coda/node-shared": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "@types/three": "0.184.0",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/textNode": {
-      "name": "@coda/node-text",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/node-shared": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@tiptap/core": "3.31.3",
-        "@tiptap/extension-find-and-replace": "3.31.3",
-        "@tiptap/extension-highlight": "3.31.3",
-        "@tiptap/extension-image": "3.31.3",
-        "@tiptap/extension-list": "3.31.3",
-        "@tiptap/extension-subscript": "3.31.3",
-        "@tiptap/extension-superscript": "3.31.3",
-        "@tiptap/extension-table": "3.31.3",
-        "@tiptap/extension-text-align": "3.31.3",
-        "@tiptap/markdown": "3.31.3",
-        "@tiptap/pm": "3.31.3",
-        "@tiptap/starter-kit": "3.31.3",
-        "@tiptap/vue-3": "3.31.3",
-        "@vue-flow/core": "^1.48.2",
-        "dompurify": "3.4.17",
-        "element-plus": "^2.14.5",
-        "marked": "18.0.13",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/videoGenerationNode": {
-      "name": "@coda/node-video-generation",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/node-shared": "workspace:*",
-        "@coda/node-video": "workspace:*",
-        "@coda/nodes-scaffold": "workspace:*",
-        "typescript": "~6.0.3",
-        "vite": "^8.2.4",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
-        "@vue-flow/core": "^1.48.2",
-        "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/nodes/videoNode": {
-      "name": "@coda/node-video",
-      "version": "0.0.1",
-      "dependencies": {
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "@coda/ffmpeg": "workspace:*",
-        "@coda/node-shared": "workspace:*",
         "@coda/nodes-scaffold": "workspace:*",
         "typescript": "~6.0.3",
         "vite": "^8.2.4",
@@ -896,7 +460,468 @@
         "express": "^5.2.1",
       },
     },
-    "packages/teamScaffold": {
+    "packages/tokens": {
+      "name": "@coda/tokens",
+      "version": "0.0.0",
+    },
+    "packages/ui": {
+      "name": "@coda/ui",
+      "version": "0.0.0",
+      "dependencies": {
+        "@coda/i18n": "workspace:*",
+        "@coda/tokens": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/amapMaps": {
+      "name": "@coda/amap-maps-mcp",
+      "version": "0.1.0",
+    },
+    "plugins/ext/canvasNode": {
+      "name": "@coda/ext-canvas-node",
+      "version": "0.0.1",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/excel": {
+      "name": "@coda/ext-excel",
+      "version": "0.1.0",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@coda/doc-editors": "workspace:*",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/image": {
+      "name": "@coda/ext-image",
+      "version": "0.0.1",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/md": {
+      "name": "@coda/ext-md",
+      "version": "0.0.1",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+        "@coda/i18n": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@tiptap/core": "3.31.3",
+        "@tiptap/extension-find-and-replace": "3.31.3",
+        "@tiptap/extension-highlight": "3.31.3",
+        "@tiptap/extension-image": "3.31.3",
+        "@tiptap/extension-list": "3.31.3",
+        "@tiptap/extension-subscript": "3.31.3",
+        "@tiptap/extension-superscript": "3.31.3",
+        "@tiptap/extension-table": "3.31.3",
+        "@tiptap/extension-text-align": "3.31.3",
+        "@tiptap/markdown": "3.31.3",
+        "@tiptap/pm": "3.31.3",
+        "@tiptap/starter-kit": "3.31.3",
+        "@tiptap/vue-3": "3.31.3",
+        "dompurify": "3.4.17",
+        "element-plus": "^2.14.5",
+        "marked": "18.0.13",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/media": {
+      "name": "@coda/ext-media",
+      "version": "0.0.1",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/pdf": {
+      "name": "@coda/ext-pdf",
+      "version": "0.1.0",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@coda/doc-editors": "workspace:*",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/ppt": {
+      "name": "@coda/ext-ppt",
+      "version": "0.1.0",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@coda/doc-editors": "workspace:*",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/txt": {
+      "name": "@coda/ext-txt",
+      "version": "0.0.1",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/ext/word": {
+      "name": "@coda/ext-word",
+      "version": "0.1.0",
+      "dependencies": {
+        "@coda/ext-scaffold": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@coda/doc-editors": "workspace:*",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/extScaffold": {
+      "name": "@coda/ext-scaffold",
+      "version": "0.0.0",
+      "dependencies": {
+        "@coda/contracts": "workspace:*",
+        "@coda/file": "workspace:*",
+        "@vitejs/plugin-vue": "^6.0.8",
+        "sass": "^1.104.0",
+        "vite": "^8.2.4",
+        "zod": "^4.6.6",
+      },
+      "devDependencies": {
+        "@form-create/element-ui": "^3",
+        "typescript": "~6.0.3",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodeScaffold": {
+      "name": "@coda/nodes-scaffold",
+      "version": "0.0.0",
+      "dependencies": {
+        "@coda/asr": "workspace:*",
+        "@coda/contracts": "workspace:*",
+        "@coda/ffmpeg": "workspace:*",
+        "@coda/file": "workspace:*",
+        "@coda/media": "workspace:*",
+        "@coda/ui": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
+        "@vitejs/plugin-vue": "^6.0.8",
+        "sass": "^1.104.0",
+        "vite": "^8.2.4",
+        "zod": "^4.6.6",
+      },
+      "devDependencies": {
+        "@coda/tools-scaffold": "workspace:*",
+        "@form-create/element-ui": "^3",
+        "typescript": "~6.0.3",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/audioGenerationNode": {
+      "name": "@coda/node-audio-generation",
+      "version": "0.0.1",
+      "dependencies": {
+        "@coda/media": "workspace:*",
+        "@coda/music": "workspace:*",
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/node-audio": "workspace:*",
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/audioNode": {
+      "name": "@coda/node-audio",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/ffmpeg": "workspace:*",
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/director3dNode": {
+      "name": "@coda/node-director3d",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+        "@tweenjs/tween.js": "25.0.0",
+        "html2canvas-pro": "2.0.2",
+        "three": "0.184.0",
+        "threejson": "0.1.0-alpha.9",
+        "vue-draggable-plus": "^0.6.1",
+      },
+      "devDependencies": {
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "@types/three": "0.184.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/fileNode": {
+      "name": "@coda/node-file",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/contracts": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/frameAnalysisNode": {
+      "name": "@coda/node-frame-analysis",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/node-shared": "workspace:*",
+        "@coda/node-video": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "sass": "^1.104.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/imageGenerationNode": {
+      "name": "@coda/node-image-generation",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/node-image": "workspace:*",
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/imageNode": {
+      "name": "@coda/node-image",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+        "three": "0.184.0",
+      },
+      "devDependencies": {
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "@types/three": "0.184.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/textNode": {
+      "name": "@coda/node-text",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@tiptap/core": "3.31.3",
+        "@tiptap/extension-find-and-replace": "3.31.3",
+        "@tiptap/extension-highlight": "3.31.3",
+        "@tiptap/extension-image": "3.31.3",
+        "@tiptap/extension-list": "3.31.3",
+        "@tiptap/extension-subscript": "3.31.3",
+        "@tiptap/extension-superscript": "3.31.3",
+        "@tiptap/extension-table": "3.31.3",
+        "@tiptap/extension-text-align": "3.31.3",
+        "@tiptap/markdown": "3.31.3",
+        "@tiptap/pm": "3.31.3",
+        "@tiptap/starter-kit": "3.31.3",
+        "@tiptap/vue-3": "3.31.3",
+        "@vue-flow/core": "^1.48.2",
+        "dompurify": "3.4.17",
+        "element-plus": "^2.14.5",
+        "marked": "18.0.13",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/videoGenerationNode": {
+      "name": "@coda/node-video-generation",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/node-shared": "workspace:*",
+        "@coda/node-video": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/nodes/videoNode": {
+      "name": "@coda/node-video",
+      "version": "0.0.1",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@coda/ffmpeg": "workspace:*",
+        "@coda/node-shared": "workspace:*",
+        "@coda/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.4",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "plugins/teamScaffold": {
       "name": "@coda/teams-scaffold",
       "version": "0.0.0",
       "dependencies": {
@@ -913,18 +938,14 @@
         "express": "^5.2.1",
       },
     },
-    "packages/teams/storyboardTeam": {
+    "plugins/teams/storyboardTeam": {
       "name": "@coda/team-storyboard",
       "version": "0.0.1",
       "devDependencies": {
         "@coda/teams-scaffold": "workspace:*",
       },
     },
-    "packages/tokens": {
-      "name": "@coda/tokens",
-      "version": "0.0.0",
-    },
-    "packages/toolScaffold": {
+    "plugins/toolScaffold": {
       "name": "@coda/tools-scaffold",
       "version": "0.0.0",
       "dependencies": {
@@ -944,23 +965,6 @@
         "@form-create/element-ui": "^3",
         "axios": "^1.20.0",
         "element-plus": "^2.14.5",
-        "vue": "^3.5.42",
-      },
-    },
-    "packages/ui": {
-      "name": "@coda/ui",
-      "version": "0.0.0",
-      "dependencies": {
-        "@coda/i18n": "workspace:*",
-        "@coda/tokens": "workspace:*",
-        "@tabler/icons-vue": "^3.46.0",
-      },
-      "devDependencies": {
-        "sass": "^1.104.0",
-        "typescript": "~6.0.3",
-        "vue-tsc": "^3.3.11",
-      },
-      "peerDependencies": {
         "vue": "^3.5.42",
       },
     },
@@ -1040,6 +1044,8 @@
 
     "@coda/agent-kernel": ["@coda/agent-kernel@workspace:packages/agentKernel"],
 
+    "@coda/amap-maps-mcp": ["@coda/amap-maps-mcp@workspace:plugins/amapMaps"],
+
     "@coda/asr": ["@coda/asr@workspace:packages/asr"],
 
     "@coda/bot": ["@coda/bot@workspace:packages/bot"],
@@ -1054,25 +1060,25 @@
 
     "@coda/doc-editors": ["@coda/doc-editors@workspace:packages/docEditors"],
 
-    "@coda/ext-canvas-node": ["@coda/ext-canvas-node@workspace:packages/ext/canvasNode"],
+    "@coda/ext-canvas-node": ["@coda/ext-canvas-node@workspace:plugins/ext/canvasNode"],
 
-    "@coda/ext-excel": ["@coda/ext-excel@workspace:packages/ext/excel"],
+    "@coda/ext-excel": ["@coda/ext-excel@workspace:plugins/ext/excel"],
 
-    "@coda/ext-image": ["@coda/ext-image@workspace:packages/ext/image"],
+    "@coda/ext-image": ["@coda/ext-image@workspace:plugins/ext/image"],
 
-    "@coda/ext-md": ["@coda/ext-md@workspace:packages/ext/md"],
+    "@coda/ext-md": ["@coda/ext-md@workspace:plugins/ext/md"],
 
-    "@coda/ext-media": ["@coda/ext-media@workspace:packages/ext/media"],
+    "@coda/ext-media": ["@coda/ext-media@workspace:plugins/ext/media"],
 
-    "@coda/ext-pdf": ["@coda/ext-pdf@workspace:packages/ext/pdf"],
+    "@coda/ext-pdf": ["@coda/ext-pdf@workspace:plugins/ext/pdf"],
 
-    "@coda/ext-ppt": ["@coda/ext-ppt@workspace:packages/ext/ppt"],
+    "@coda/ext-ppt": ["@coda/ext-ppt@workspace:plugins/ext/ppt"],
 
-    "@coda/ext-scaffold": ["@coda/ext-scaffold@workspace:packages/extScaffold"],
+    "@coda/ext-scaffold": ["@coda/ext-scaffold@workspace:plugins/extScaffold"],
 
-    "@coda/ext-txt": ["@coda/ext-txt@workspace:packages/ext/txt"],
+    "@coda/ext-txt": ["@coda/ext-txt@workspace:plugins/ext/txt"],
 
-    "@coda/ext-word": ["@coda/ext-word@workspace:packages/ext/word"],
+    "@coda/ext-word": ["@coda/ext-word@workspace:plugins/ext/word"],
 
     "@coda/feedback": ["@coda/feedback@workspace:services/feedback"],
 
@@ -1100,29 +1106,29 @@
 
     "@coda/news-worker": ["@coda/news-worker@workspace:services/news"],
 
-    "@coda/node-audio": ["@coda/node-audio@workspace:packages/nodes/audioNode"],
+    "@coda/node-audio": ["@coda/node-audio@workspace:plugins/nodes/audioNode"],
 
-    "@coda/node-audio-generation": ["@coda/node-audio-generation@workspace:packages/nodes/audioGenerationNode"],
+    "@coda/node-audio-generation": ["@coda/node-audio-generation@workspace:plugins/nodes/audioGenerationNode"],
 
-    "@coda/node-director3d": ["@coda/node-director3d@workspace:packages/nodes/director3dNode"],
+    "@coda/node-director3d": ["@coda/node-director3d@workspace:plugins/nodes/director3dNode"],
 
-    "@coda/node-file": ["@coda/node-file@workspace:packages/nodes/fileNode"],
+    "@coda/node-file": ["@coda/node-file@workspace:plugins/nodes/fileNode"],
 
-    "@coda/node-frame-analysis": ["@coda/node-frame-analysis@workspace:packages/nodes/frameAnalysisNode"],
+    "@coda/node-frame-analysis": ["@coda/node-frame-analysis@workspace:plugins/nodes/frameAnalysisNode"],
 
-    "@coda/node-image": ["@coda/node-image@workspace:packages/nodes/imageNode"],
+    "@coda/node-image": ["@coda/node-image@workspace:plugins/nodes/imageNode"],
 
-    "@coda/node-image-generation": ["@coda/node-image-generation@workspace:packages/nodes/imageGenerationNode"],
+    "@coda/node-image-generation": ["@coda/node-image-generation@workspace:plugins/nodes/imageGenerationNode"],
 
     "@coda/node-shared": ["@coda/node-shared@workspace:packages/nodeShared"],
 
-    "@coda/node-text": ["@coda/node-text@workspace:packages/nodes/textNode"],
+    "@coda/node-text": ["@coda/node-text@workspace:plugins/nodes/textNode"],
 
-    "@coda/node-video": ["@coda/node-video@workspace:packages/nodes/videoNode"],
+    "@coda/node-video": ["@coda/node-video@workspace:plugins/nodes/videoNode"],
 
-    "@coda/node-video-generation": ["@coda/node-video-generation@workspace:packages/nodes/videoGenerationNode"],
+    "@coda/node-video-generation": ["@coda/node-video-generation@workspace:plugins/nodes/videoGenerationNode"],
 
-    "@coda/nodes-scaffold": ["@coda/nodes-scaffold@workspace:packages/nodeScaffold"],
+    "@coda/nodes-scaffold": ["@coda/nodes-scaffold@workspace:plugins/nodeScaffold"],
 
     "@coda/providers": ["@coda/providers@workspace:packages/providers"],
 
@@ -1134,15 +1140,15 @@
 
     "@coda/site": ["@coda/site@workspace:apps/site"],
 
-    "@coda/team-storyboard": ["@coda/team-storyboard@workspace:packages/teams/storyboardTeam"],
+    "@coda/team-storyboard": ["@coda/team-storyboard@workspace:plugins/teams/storyboardTeam"],
 
-    "@coda/teams-scaffold": ["@coda/teams-scaffold@workspace:packages/teamScaffold"],
+    "@coda/teams-scaffold": ["@coda/teams-scaffold@workspace:plugins/teamScaffold"],
 
     "@coda/telemetry": ["@coda/telemetry@workspace:services/telemetry"],
 
     "@coda/tokens": ["@coda/tokens@workspace:packages/tokens"],
 
-    "@coda/tools-scaffold": ["@coda/tools-scaffold@workspace:packages/toolScaffold"],
+    "@coda/tools-scaffold": ["@coda/tools-scaffold@workspace:plugins/toolScaffold"],
 
     "@coda/ui": ["@coda/ui@workspace:packages/ui"],
 

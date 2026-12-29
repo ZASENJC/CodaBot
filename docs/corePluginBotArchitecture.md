@@ -44,7 +44,7 @@ flowchart TB
 | Bot 宿主 | 登记、独立目录、协作、定时任务；把身份与工具装配为 profile | `crates/codaRuntime` 的 `profile.rs`、`bot/registry.rs`（`BotRegistryStore`）、`routes/bot/`（管理与 `BotScheduler`）、`registry/collab/` | `crates/codaRuntime/src/mobile/` 处理本机对话、群聊与电脑接力 |
 | 共享执行内核 | 运行模型循环，维护会话、上下文、取消和流式输出 | codacli（`crates/codaKernel`）+ `crates/codaRuntime` 的 `turn`、`driver`、`history`、`context` | 同左（UIKit 在进程内调用） |
 | 工具装配 | 汇聚原生内置工具与自定义 v2 插件，Bot 再应用绑定与审查 | `crates/codaRuntime` 的 `registry/tools.rs`、`builtinTools/` 与 `plugins/`（`PluginRuntime` 自定义 v2） | 本机单聊使用[手机内置工具](./iosLocalToolsDesign.md)，电脑任务按接力授权执行 |
-| 扩展能力 | 内置原生工具、自定义工具插件、画布节点、团队各自实现业务 | `codaRuntime::builtinTools`、`data/toolsV2`、`packages/nodes`、`packages/teams` | 手机本机不加载插件 |
+| 扩展能力 | 内置原生工具、自定义工具插件、画布节点、团队各自实现业务 | `codaRuntime::builtinTools`、`data/toolsV2`、`plugins/nodes`、`plugins/teams` | 手机本机不加载插件 |
 
 `packages/bot` 不访问磁盘或网络，模型循环由宿主中的共享运行时执行。本仓库没有独立的 `packages/kernel`，内核能力在 codacli 仓库实现。文档编辑器与预览器属于前端扩展，由 Work 页面加载，详见下方插件接入表。
 
@@ -84,10 +84,10 @@ flowchart LR
 | --- | --- | --- | --- |
 | 内置工具（原生） | `crates/codaRuntime/src/builtinTools/` + `apps/desktop/ui/src/components/builtinTools/`（原 `packages/tools/*` 已于 R1–R3 迁入并退役） | 原生注册至 `ToolCatalog`，专属 `.vue` 卡片/配置面板在前端按需懒加载 | Bot 按绑定过滤，统一经 `toolsForSender` 与 `reviewToolCall` 审查 |
 | 自定义工具插件（v2） | `pluginBuilder` / `@coda/tools-scaffold`，单文件 `.tool.js` 存于 `data/toolsV2/` | `createTools` 返回工具定义，在 `crates/codaPluginHost` QuickJS 中运行，I/O 只经 `@coda/host` C1 门禁 | 同上；安装带宿主能力的插件须主人授权写入 `grants.json` |
-| 节点插件 | `packages/nodes` + `nodeScaffold`，产物 `.umd.js` | Work 页面加载 UI，注册节点函数 | Bot 通过 `workbench` 向页面发出操作，再调用实际节点函数 |
-| 团队 | `packages/teams` + `teamScaffold`，产物 `.agent.zip` | 统一 `runTeam` 供 Coda、Work 与 MCP 使用，Work 另有 `subAgent`；成员按团队清单获得能力 | Bot 团队调用受插件绑定与工具审查约束；Bot 之间的 `messageBot` 协作是另一条链路 |
-| 文档扩展 | `packages/ext` + `extScaffold` | 前端通过宿主 context 加载编辑器、预览器 | 属于界面扩展；文档操作使用既有工具与页面控制链路 |
-| Skill | `packages/skills` 及宿主支持的技能目录 | 作为流程说明和领域规则加载 | 可按单个 Bot 的技能绑定过滤；不承担工具执行实现 |
+| 节点插件 | `plugins/nodes` + `nodeScaffold`，产物 `.umd.js` | Work 页面加载 UI，注册节点函数 | Bot 通过 `workbench` 向页面发出操作，再调用实际节点函数 |
+| 团队 | `plugins/teams` + `teamScaffold`，产物 `.agent.zip` | 统一 `runTeam` 供 Coda、Work 与 MCP 使用，Work 另有 `subAgent`；成员按团队清单获得能力 | Bot 团队调用受插件绑定与工具审查约束；Bot 之间的 `messageBot` 协作是另一条链路 |
+| 文档扩展 | `plugins/ext` + `extScaffold` | 前端通过宿主 context 加载编辑器、预览器 | 属于界面扩展；文档操作使用既有工具与页面控制链路 |
+| Skill | `plugins/skills` 及宿主支持的技能目录 | 作为流程说明和领域规则加载 | 可按单个 Bot 的技能绑定过滤；不承担工具执行实现 |
 
 内置工具与自定义工具插件均可提供后端工具、对话结果卡片与配置面板（内置工具 `.vue` 视图由 `apps/desktop/ui` 动态 `import()` 懒加载，自定义第三方插件回退经 `/api/tools/renderers` 与 `/api/tools/client` 下发客户端脚本，绝不暴露后端代码与凭据）。`qqOfficial`、`biliEyes`、`fishPet`、`mailbox` 等内置能力在 `codaRuntime` 内生实现并保持可独立启停、配置与卸载。
 
@@ -181,6 +181,6 @@ flowchart LR
 | 调用审查、授权卡与模型选择 | [approval/](../crates/codaRuntime/src/approval/mod.rs)、[interactions.rs](../crates/codaRuntime/src/interactions.rs) |
 | 工作台页面桥接 | [interactions.rs](../crates/codaRuntime/src/interactions.rs)、[pageControl.rs](../crates/codaRuntime/src/pageControl.rs)（连接与命令）、[mcpServer/control.rs](../crates/codaRuntime/src/mcpServer/control.rs)（HTTP 适配）、[registry/control.rs](../crates/codaRuntime/src/registry/control.rs)（画布适配） |
 | 对外 MCP 复用工具注册 | [mcpServer/](../crates/codaRuntime/src/mcpServer/mod.rs)、[共享目录](../crates/codaRuntime/src/registry/discovery.rs)、[MCP 清单](../crates/codaRuntime/src/registry/mcpSource.rs)、[目标与租约](../crates/codaRuntime/src/registry/mcpTarget.rs)、[桌面来源](../crates/codaRuntime/src/desktop/mcpSource.rs)、[harnessToolkit/](../crates/codaRuntime/src/harnessToolkit/mod.rs)（远程工具包）、[harnessAccess/](../crates/codaRuntime/src/harnessAccess/mod.rs)（作用域授权） |
-| 内置工具、自定义插件、节点、团队与扩展规范 | [白皮书](./developerWhitepaper.md)、[原生工具与构建去 Bun 设计](./nativeToolsAndRustBuildDesign.md)、[工具脚手架](../packages/toolScaffold/readme.md)、[节点](../packages/nodeScaffold/readme.md)、[团队](../packages/teamScaffold/readme.md)、[界面扩展](../packages/extScaffold/readme.md) |
+| 内置工具、自定义插件、节点、团队与扩展规范 | [白皮书](./developerWhitepaper.md)、[原生工具与构建去 Bun 设计](./nativeToolsAndRustBuildDesign.md)、[工具脚手架](../plugins/toolScaffold/readme.md)、[节点](../plugins/nodeScaffold/readme.md)、[团队](../plugins/teamScaffold/readme.md)、[界面扩展](../plugins/extScaffold/readme.md) |
 
 详细行为参见 [Coda 本体与模块入口](./botMode.md)、[记忆与上下文](./memoryAndContext.md) 与 [跨端接力](./crossDeviceHandoff.md)。

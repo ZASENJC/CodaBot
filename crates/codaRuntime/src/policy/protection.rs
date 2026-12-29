@@ -52,14 +52,12 @@ pub(crate) fn collectProtectedPaths(
         let source = bundle.and_then(|p| p.parent()).map(|p| p.join(folder));
         let mut sources: Vec<_> = source.into_iter().collect();
         for root in extraProtected {
-            if root.file_name().is_some_and(|n| n == folder) {
-                sources.push(root.clone());
-            } else if root.file_name().is_some_and(|n| n == "packages") {
-                if kind == BuiltinKind::Skill {
-                    sources.push(root.join("skills"));
-                }
-            } else {
-                sources.push(root.join(folder));
+            match root.file_name().and_then(|name| name.to_str()) {
+                Some(name) if name == folder => sources.push(root.clone()),
+                // 开发态只有技能直接取源码，其他插件从构建产物识别。
+                Some("plugins") if kind == BuiltinKind::Skill => sources.push(root.join("skills")),
+                Some("plugins" | "packages") => {}
+                _ => sources.push(root.join(folder)),
             }
         }
         for root in &sources {

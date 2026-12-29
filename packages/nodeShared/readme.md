@@ -27,7 +27,7 @@
 ## 职责与边界
 
 - **内部依赖**：`@coda/model-icons`、`@coda/music`（开发依赖含 `@coda/nodes-scaffold`；`vue`、`@vue-flow/core`、`element-plus` 为 `peerDependencies`）。
-- **使用方**：`packages/nodes/*` 下的全部工作台节点插件；宿主 `apps/desktop/ui` 复用 `qrCode` 与 `xSenderComposition`。
+- **使用方**：`plugins/nodes/*` 下的全部工作台节点插件；宿主 `apps/desktop/ui` 复用 `qrCode` 与 `xSenderComposition`。
 - **明确不做**：
   - 不存放单一插件专属的组件、提示词、预设或业务逻辑（留在所属插件目录内）。
   - 不承担通用节点宿主接口与插件打包构建配置（由 `@coda/nodes-scaffold` 负责）。
@@ -43,4 +43,4 @@ bun --cwd packages/nodeShared run typecheck
 
 - [AGENTS.md · 模块边界](../../AGENTS.md#模块边界)
 - [双端模块边界 · 当前共享边界](../../docs/moduleBoundaries.md#当前共享边界)
-- [节点脚手架说明](../nodeScaffold/readme.md)
+- [节点脚手架说明](../../plugins/nodeScaffold/readme.md)

@@ -8,7 +8,7 @@
 - 内置工具的对话卡片与设置面板放 `apps/desktop/ui/src/components/builtinTools/`，经动态 `import()` 按需懒加载。画布共享类型与 Schema 收口至 `@coda/contracts`。
 - 工作区文件工具的标识为 `"files"`，`"workspace"` 归 Coda for Work 协作空间工具组。
 - 用户导入或经 `pluginBuilder` 构建的自定义、第三方工具插件，统一用 v2 单文件 ESM 格式（`<data>/toolsV2/<name>.tool.js`），在 `crates/codaPluginHost` 的 QuickJS 中经 `@coda/host` C1 门禁运行。v1 工具插件已全面移除。
-- 节点、扩展、团队专属的组件、提示词、预设和业务逻辑放在所属插件包内。跨节点共享的放 `packages/nodeShared`（`@coda/node-shared`），`packages/nodeScaffold` 只放通用节点能力、构建配置和宿主接口。三者仍按 v1 清单契约运行。
+- 节点、扩展、团队专属的组件、提示词、预设和业务逻辑放在所属插件包内。跨节点共享的放 `packages/nodeShared`（`@coda/node-shared`），`plugins/nodeScaffold` 只放通用节点能力、构建配置和宿主接口。三者仍按 v1 清单契约运行。
 
 ## 工具化与 MCP
 
@@ -42,7 +42,7 @@
 - 音乐、语音转写、FFmpeg、媒体生成、联网搜索、受控浏览器、社交与邮箱连接器、Work 协作空间等客户端内置能力，统一在 `crates/codaRuntime` 的原生工具层实现，支持按工具启停与配置。
 - 用户自建的扩展能力做成 v2 `.tool.js` 插件。
 - `appOperations` 对 Coda 只开放给主人。
-- 纯界面扩展（`packages/ext`）不要求工具化。浏览器接力入口沿用上文的设备接力例外。
+- 纯界面扩展（`plugins/ext`）不要求工具化。浏览器接力入口沿用上文的设备接力例外。
 
 ### 协作空间工具包
 

@@ -144,18 +144,18 @@ macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装�
 
 | 想做什么 | 用哪种 | 从哪开始 |
 | --- | --- | --- |
-| 给 Coda 加一个新本事，比如查你公司的接口 | **工具插件** | [工具脚手架](./packages/toolScaffold/readme.md)，或直接在对话里让 Coda 帮你写 |
-| 给 Work 画布加一种节点 | **画布节点** | [节点脚手架](./packages/nodeScaffold/readme.md) · [内置节点](./packages/nodes/readme.md) |
-| 让 Work 打开一种新的文件格式 | **文件扩展** | `bun run create:ext 名称` · [扩展脚手架](./packages/extScaffold/readme.md) |
-| 教 Coda 按固定步骤做一件事 | **技能** | 写一份 `SKILL.md`，参考[内置技能](./packages/skills/readme.md) |
-| 定几个角色，分工合作 | **Agent 团队**（测试中，设置里还不能导入） | [团队脚手架](./packages/teamScaffold/readme.md) · [内置团队](./packages/teams/readme.md) |
+| 给 Coda 加一个新本事，比如查你公司的接口 | **工具插件** | [工具脚手架](./plugins/toolScaffold/readme.md)，或直接在对话里让 Coda 帮你写 |
+| 给 Work 画布加一种节点 | **画布节点** | [节点脚手架](./plugins/nodeScaffold/readme.md) · [内置节点](./plugins/nodes/readme.md) |
+| 让 Work 打开一种新的文件格式 | **文件扩展** | `bun run create:ext 名称` · [扩展脚手架](./plugins/extScaffold/readme.md) |
+| 教 Coda 按固定步骤做一件事 | **技能** | 写一份 `SKILL.md`，参考[内置技能](./plugins/skills/readme.md) |
+| 定几个角色，分工合作 | **Agent 团队**（测试中，设置里还不能导入） | [团队脚手架](./plugins/teamScaffold/readme.md) · [内置团队](./plugins/teams/readme.md) |
 | 接入现成的 MCP 服务，或让 Claude Code、Cursor 调用 Coda | **MCP** | 「设置 → 插件与 MCP」，[说明](./docs/development.md#-插件与模型扩展) |
 
 自己写的工具插件能用在 Coda 对话、Work 和对外 MCP 里，Harness 与 Science 的会话暂时用不到。
 
 ### 写一个工具插件
 
-下面这个插件统计一段文字的字数和行数。脚手架没有发布到 npm，所以先[克隆本仓库](#在本地跑起来)，再建 `packages/textStats/`，放进这四个文件：
+下面这个插件统计一段文字的字数和行数。脚手架没有发布到 npm，所以先[克隆本仓库](#在本地跑起来)，再建 `plugins/textStats/`，放进这四个文件：
 
 ```ts
 // src/v2.ts
@@ -226,8 +226,8 @@ await createToolConfig({
 
 ```sh
 bun install
-bun run --cwd packages/textStats typecheck
-bun run --cwd packages/textStats build      # 生成 build/toolsV2/textStats.tool.js
+bun run --cwd plugins/textStats typecheck
+bun run --cwd plugins/textStats build      # 生成 build/toolsV2/textStats.tool.js
 ```
 
 然后在「设置 → 插件与 MCP → 插件市场 → 安装插件」里选这个文件，就能在对话里用了。
@@ -291,21 +291,6 @@ bun run dev:plugins   # 第一次运行，或改过画布节点、文件扩展�
 bun run dev           # 打开桌面窗口，改前端会即时刷新
 ```
 
-<details>
-<summary>Linux 上 <code>dev:plugins</code> 报 <code>FileNotFound</code></summary>
-
-这是 Bun 的 `--filter` 在 Linux 上的问题，`typecheck` 也一样。换成逐个包构建：
-
-```sh
-for dir in packages/{nodes,ext,teams}/*/; do
-  [ -f "$dir/package.json" ] && NODE_ENV=dev bun run --cwd "$dir" build
-done
-```
-
-类型检查同理，例如 `bun run --cwd apps/desktop/ui typecheck`。
-
-</details>
-
 开发数据放在 `.tauriDev/`，和你平时用的 Coda 分开。没有账号也能开发：在「设置 → 模型供应商」里填一个 OpenAI 或 Anthropic 兼容的接口就行。Harness 和 Science 的单聊还要在电脑上装一个外部内核。
 
 | 命令 | 用途 |
@@ -327,6 +312,7 @@ done
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |
 | 对话、工具、记忆和 MCP | [`codaRuntime`](./crates/codaRuntime/readme.md)，内置工具在 `src/builtinTools/` |
+| 节点、文件扩展、团队、技能与脚手架 | [`plugins`](./plugins/readme.md) |
 | 权限审查和提示词 | [`packages/bot`](./packages/bot/readme.md) |
 | 其他 Rust 模块和依赖关系 | [`crates`](./crates/readme.md) |
 | 前后端接口类型、设计变量 | [`packages/contracts`](./packages/contracts/readme.md) · [`packages/tokens`](./packages/tokens/readme.md) |

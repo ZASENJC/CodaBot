@@ -189,7 +189,7 @@ pub enum WordInline {
 - `wordToolbar.vue`：标题样式、字体字号、加粗 / 斜体 / 颜色 / 高亮、对齐与列表、表格、插图、修订模式开关、视图切换、导出。
 - `wordReviewRail.vue`：大纲、修订列表（逐条或全部接受 / 拒绝）、批注线程（回复、标记已解决）。
 - 只读查看（聊天附件、协作空间附件）用 `viewer` 里的流式只读视图，不加载 TipTap。
-- **薄扩展**：`packages/ext/word`（扩展 ID `ext-word`，后缀 `["docx", "docm", "dotx", "doc", "rtf", "odt"]`），只做宿主桥接（`DocHost`、脏态与冲突提示），组件懒加载自 `@coda/doc-editors/word`。
+- **薄扩展**：`plugins/ext/word`（扩展 ID `ext-word`，后缀 `["docx", "docm", "dotx", "doc", "rtf", "odt"]`），只做宿主桥接（`DocHost`、脏态与冲突提示），组件懒加载自 `@coda/doc-editors/word`。
 
 ---
 

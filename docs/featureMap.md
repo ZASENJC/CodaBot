@@ -30,7 +30,7 @@ bun run map --deps model
 
 没有 Bun 或尚未安装依赖时，用 `rg -n -F '文档保存' docs/featureMap.md`，再按命中文件查具体符号。查长文先用 `rg -n '^#{2,3} ' docs/codaDocsCoreDesign.md` 确定范围。
 
-排查逻辑优先搜具体符号和目录，例如 `rg -n -F selectDisplay apps/desktop/ui/src/components/remoteDesktop`。未知位置可先用 `rg -l -F -g "*.rs" -g "*.ts" -g "*.vue" 关键词 apps services modules crates packages` 列文件，再查看命中行。跨语言调用、样式、字典、人设或清单变更仍需按实际范围补查，不能把筛选结果当作全仓结论。
+排查逻辑优先搜具体符号和目录，例如 `rg -n -F selectDisplay apps/desktop/ui/src/components/remoteDesktop`。未知位置可先用 `rg -l -F -g "*.rs" -g "*.ts" -g "*.vue" 关键词 apps services modules crates packages plugins` 列文件，再查看命中行。跨语言调用、样式、字典、人设或清单变更仍需按实际范围补查，不能把筛选结果当作全仓结论。
 
 ## 如何选入口
 
@@ -139,7 +139,7 @@ flowchart TD
 | QQ IM 邮箱 连接器 | [`builtinTools/qqOfficial.rs`](../crates/codaRuntime/src/builtinTools/qqOfficial.rs) → [`runInboundTurn`](../crates/codaRuntime/src/plugins/background/qqOfficial.rs) → [`builtinTools/mailbox.rs`](../crates/codaRuntime/src/builtinTools/mailbox.rs) → [`builtinTools/permissionConnector.rs`](../crates/codaRuntime/src/builtinTools/permissionConnector.rs) | 区分工具注册与后台消息，核对会话归属、重复投递及授权状态。 | [imConnectorDesign](./imConnectorDesign.md) |
 | 技能 团队 子代理 | [`/api/skills/list`](../crates/codaRuntime/src/routes/skills/mod.rs) → [`registry/skills.rs`](../crates/codaRuntime/src/registry/skills.rs) → [`registry/teams.rs`](../crates/codaRuntime/src/registry/teams.rs) → [`desktop/children.rs`](../crates/codaRuntime/src/desktop/children.rs) | 从目录发现追到子任务状态。父会话切换后检查子任务归属，不据设计稿推断已开放功能。 | [corePluginBotArchitecture](./corePluginBotArchitecture.md) |
 | B 站解析 提取音频 resolveMusicBilibili extractMusicBilibili | [媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/operations.rs) → [公开音源](../crates/codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs) → [音乐来源收据](../crates/codaRuntime/src/routes/music/upload.rs) | 检查分 P、音频权限、工程及账号绑定和原请求续查。 | [媒体兼容](./mediaCompatibilityLayer.md) |
-| 画布音乐生成 账号音乐模型 | [音乐选择器](../packages/nodes/audioGenerationNode/src/components/musicComposer.vue) → [媒体路由](../crates/codaRuntime/src/routes/ai/mediaRoutes.rs) → [目录和任务](../crates/codaRuntime/src/media/tasks.rs) | 核对当前账号目录、操作能力与工程绑定。 | [媒体兼容层](./mediaCompatibilityLayer.md) |
+| 画布音乐生成 账号音乐模型 | [音乐选择器](../plugins/nodes/audioGenerationNode/src/components/musicComposer.vue) → [媒体路由](../crates/codaRuntime/src/routes/ai/mediaRoutes.rs) → [目录和任务](../crates/codaRuntime/src/media/tasks.rs) | 核对当前账号目录、操作能力与工程绑定。 | [媒体兼容层](./mediaCompatibilityLayer.md) |
 | 媒体生成 图片 视频 音频 音乐 | [`/api/ai/generate`](../crates/codaRuntime/src/routes/ai/generate.rs) → [`builtinTools/mediaGeneration.rs`](../crates/codaRuntime/src/builtinTools/mediaGeneration.rs) → [`music/mod.rs`](../crates/codaRuntime/src/routes/music/mod.rs) → [`media/musicCatalog.rs`](../crates/codaRuntime/src/media/musicCatalog.rs) | 模型入口和音乐目录分别排查，核对任务状态、取消和最终素材引用。 | [mediaCompatibilityLayer](./mediaCompatibilityLayer.md) |
 | 转码 语音识别 FFmpeg ASR | [`builtinTools/ffmpeg.rs`](../crates/codaRuntime/src/builtinTools/ffmpeg.rs) → [`codaHost/src/ffmpeg.rs`](../crates/codaHost/src/ffmpeg.rs) → [`executors/ffmpeg`](../crates/codaRuntime/src/executors/ffmpeg/mod.rs) · [`codaHost/src/asr.rs`](../crates/codaHost/src/asr.rs) → [`workbench/src/audioTranscription.ts`](../modules/workbench/src/audioTranscription.ts) | 核对当前工作区、转码结果 `outputs` 的路径和字节数、字幕和时长 | [Bot](./botMode.md) · [mediaCompatibilityLayer](./mediaCompatibilityLayer.md) |
 
@@ -147,7 +147,7 @@ flowchart TD
 
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
-| 文档打开 只读预览 缩略图 | [`fileNode/src/index.vue`](../packages/nodes/fileNode/src/index.vue) → [`lib/docHost.ts`](../apps/desktop/ui/src/lib/docHost.ts) → [`docEditors/src/transport.ts`](../packages/docEditors/src/transport.ts) → [`/api/docs/open`](../crates/codaRuntime/src/routes/docs/mod.rs) → [`openWorkspaceFile`](../crates/codaDocs/src/session/manager.rs) | 文件节点和编辑器可能复用同一会话。对照预览与编辑引用，关闭缩略图不应关闭编辑器。 | [codaDocsCoreDesign](./codaDocsCoreDesign.md) |
+| 文档打开 只读预览 缩略图 | [`fileNode/src/index.vue`](../plugins/nodes/fileNode/src/index.vue) → [`lib/docHost.ts`](../apps/desktop/ui/src/lib/docHost.ts) → [`docEditors/src/transport.ts`](../packages/docEditors/src/transport.ts) → [`/api/docs/open`](../crates/codaRuntime/src/routes/docs/mod.rs) → [`openWorkspaceFile`](../crates/codaDocs/src/session/manager.rs) | 文件节点和编辑器可能复用同一会话。对照预览与编辑引用，关闭缩略图不应关闭编辑器。 | [codaDocsCoreDesign](./codaDocsCoreDesign.md) |
 | 文档保存 Word 保存 另存为 冲突 | [`docEditors/src/transport.ts`](../packages/docEditors/src/transport.ts) → [`/api/docs/save`](../crates/codaRuntime/src/routes/docs/mod.rs) → [`saveSession`](../crates/codaDocs/src/session/manager.rs) → [`saveStagedFileToWorkspace`](../crates/codaDocs/src/session/safeWrite.rs) → [`session/backup.rs`](../crates/codaDocs/src/session/backup.rs) | 从请求版本查到文件写入与原件备份。外部修改后保存应报告冲突，原文件内容不被覆盖。 | [codaDocsCoreDesign](./codaDocsCoreDesign.md) |
 | 文档编辑 撤销 关闭 子进程 | [`/api/docs/patch`](../crates/codaRuntime/src/routes/docs/mod.rs) → [`session/opLog.rs`](../crates/codaDocs/src/session/opLog.rs) → [`sandbox/sessionWorker.rs`](../crates/codaDocs/src/sandbox/sessionWorker.rs) → [`/api/docs/close`](../crates/codaRuntime/src/routes/docs/mod.rs) → [`closeSessionRef`](../crates/codaDocs/src/session/manager.rs) | 检查版本、操作日志及预览引用。关闭最后一个编辑器前核对未保存提示。 | [codaDocsCoreDesign](./codaDocsCoreDesign.md) |
 | AI 文档工具 docEdit docInspect docRead docRender docCreate docProposeChanges | [`executeDocEdit`](../crates/codaRuntime/src/builtinTools/documents.rs) → [`patchSession`](../crates/codaDocs/src/session/manager.rs) → [`saveSession`](../crates/codaDocs/src/session/manager.rs) | 工具直接调用会话管理器。只读预览下写回后重开，已有脏编辑时确认工具不会代为保存。 | [codaDocsDesign](./codaDocsDesign.md) |
@@ -262,7 +262,8 @@ flowchart TD
 | 原生 iOS 单行输入框 附件 内核与模型 Logo 长按语音 | [`conversation.swift`](../apps/ios/app/conversation.swift) · [`modelIcon.swift`](../apps/ios/app/modelIcon.swift) · [`modelAliases.json`](../packages/modelIcons/src/modelAliases.json) · [`bot.swift`](../apps/ios/app/bot.swift) · [`composerLight.swift`](../apps/ios/app/composerLight.swift) | 核对目录预取、缓存刷新、快速切换和 Codex 模型分组、群聊入口、录音结束和草稿 | [原生界面](./designSystem.md#133-原生-ios-与-ipados) |
 | 原生 iOS 对话 Markdown 表格 代码块 复制 | [`conversation.swift`](../apps/ios/app/conversation.swift) → [`messageMarkdown.swift`](../apps/ios/app/messageMarkdown.swift) → [`markdownBody.swift`](../apps/ios/app/markdownBody.swift) | 核对历史和流式消息、原文复制与块内横滑 | [消息正文与复制](./iosNativeDesign.md#消息正文与复制) |
 | 原生 iOS 构建 | [`ios/readme.md`](../apps/ios/readme.md) → [`src/lib.rs`](../apps/ios/src/lib.rs) → [`iosRelease.rs`](../apps/ios/src/bin/iosRelease.rs) | 分开核对模拟器本地签名和真机目标的签名导出。 | [原生 iOS](./iosNativeDesign.md) |
-| 文件扩展 节点 团队模板 | [`ext/readme.md`](../packages/ext/readme.md) → [`nodes/readme.md`](../packages/nodes/readme.md) → [`teams/readme.md`](../packages/teams/readme.md) → [`plugins/mod.rs`](../crates/codaRuntime/src/routes/plugins/mod.rs) | 从各类包清单定位注册入口。核对扩展名、节点类型或团队标识是否可见。 | [developerWhitepaper](./developerWhitepaper.md) |
+| 插件发现 脚手架 内置技能 资源装配 | [插件入口](../plugins/readme.md) → [runPluginWorkspace](../apps/desktop/shell/scripts/runPluginWorkspace.ts) → [stage](../apps/desktop/shell/scripts/stage.ts) → [native.rs](../apps/desktop/shell/src/native.rs) | 从构建档核对开发源码、安装资源和首次同步目录。 | [技能](../plugins/skills/readme.md) |
+| 文件扩展 节点 团队模板 | [`ext/readme.md`](../plugins/ext/readme.md) → [`nodes/readme.md`](../plugins/nodes/readme.md) → [`teams/readme.md`](../plugins/teams/readme.md) → [`plugins/mod.rs`](../crates/codaRuntime/src/routes/plugins/mod.rs) | 从各类包清单定位注册入口。核对扩展名、节点类型或团队标识是否可见。 | [developerWhitepaper](./developerWhitepaper.md) |
 
 ## 云端与交付
 
@@ -281,4 +282,4 @@ flowchart TD
 
 功能表是[本地查询命令](./featureMap.ts)的唯一人工索引。沿用四列表格，功能列写用户术语和别名，入口列用仓库相对链接，标签写路径末段、源码符号或完整 API 模板。新增功能或迁移入口时同改该行，避免把行号写死。查询时从当前文件解析声明行，未识别声明时只列文件。
 
-技术目录独立读取 Cargo 工作区的本地依赖、应用、服务、产品模块与共享包的 package.json、原生工具注册表和前端接口清单。Cargo 列出包含可选、构建及平台依赖的声明并集，工具按注册表列出插件组。变更路由时按[共享契约说明](../packages/contracts/readme.md)同步清单。
+技术目录独立读取 Cargo 工作区的本地依赖、应用、服务、产品模块、共享包与插件的 package.json、原生工具注册表和前端接口清单。Cargo 列出包含可选、构建及平台依赖的声明并集，工具按注册表列出插件组。变更路由时按[共享契约说明](../packages/contracts/readme.md)同步清单。

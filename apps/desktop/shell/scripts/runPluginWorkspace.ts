@@ -1,4 +1,4 @@
-// 逐包执行插件工作区或全仓工作区脚本（packages/nodes、packages/ext、packages/teams 或 --allWorkspaces），
+// 逐包执行插件工作区或全仓工作区脚本（plugins/nodes、plugins/ext、plugins/teams 或 --allWorkspaces），
 // 规避 Linux 大小写敏感文件系统下 `bun run --filter` 无法匹配含大写字母小驼峰目录的问题。
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve } from "node:path";
@@ -51,7 +51,7 @@ if (process.platform !== "linux") {
         rmSync(resolve(projectDir, "build", outputDir), { recursive: true, force: true });
       }
     }
-    filterArgs = groups.flatMap(group => ["--filter", `./packages/${group}/*`]);
+    filterArgs = groups.flatMap(group => ["--filter", `./plugins/${group}/*`]);
   }
   const result = spawnSync(process.execPath, ["run", ...filterArgs, scriptName], {
     cwd: projectDir,
@@ -141,7 +141,7 @@ if (values.allWorkspaces) {
       const outputDir = group === "teams" ? "agents" : group;
       rmSync(join(projectDir, "build", outputDir), { recursive: true, force: true });
     }
-    const groupDir = join(projectDir, "packages", group);
+    const groupDir = join(projectDir, "plugins", group);
     if (!existsSync(groupDir)) {
       throw new Error(`插件工作区目录不存在：${groupDir}`);
     }

@@ -10,11 +10,11 @@
 
 | 扩展类型 | 用途 | 开发入口 |
 | --- | --- | --- |
-| 节点 | 为工作台增加交互组件、输入输出端口与节点操作。 | [节点脚手架](../packages/nodeScaffold/readme.md) · [内置节点](../packages/nodes) |
-| 工具 | 为 Agent 增加工作区操作、搜索、媒体生成、协作空间等能力（内置工具组在 `crates/codaRuntime/src/builtinTools/` 原生实现，含 R3a 改名后的 `files`（原 `workspace`）、协作空间 `workspace` 与仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`；前端视图于 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载；自定义第三方插件运行于 v2 QuickJS 沙箱）。 | [工具脚手架](../packages/toolScaffold/readme.md) · [`codaRuntime`](../crates/codaRuntime/readme.md) |
-| 技能 | 用 `SKILL.md` 和附属资料描述创作流程、方法与操作约定。 | [内置技能](../packages/skills) |
-| 文件扩展 | 为工作区增加可识别的文件格式与打开方式。 | [扩展脚手架](../packages/extScaffold/readme.md) · [内置扩展](../packages/ext) |
-| 团队 | 组织多成员协作提示词、技能、知识与私有工具，支持 `runTeam` 与 A2A 调用。 | [团队脚手架](../packages/teamScaffold/readme.md) · [内置团队](../packages/teams) |
+| 节点 | 为工作台增加交互组件、输入输出端口与节点操作。 | [节点脚手架](../plugins/nodeScaffold/readme.md) · [内置节点](../plugins/nodes) |
+| 工具 | 为 Agent 增加工作区操作、搜索、媒体生成、协作空间等能力（内置工具组在 `crates/codaRuntime/src/builtinTools/` 原生实现，含 R3a 改名后的 `files`（原 `workspace`）、协作空间 `workspace` 与仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`；前端视图于 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载；自定义第三方插件运行于 v2 QuickJS 沙箱）。 | [工具脚手架](../plugins/toolScaffold/readme.md) · [`codaRuntime`](../crates/codaRuntime/readme.md) |
+| 技能 | 用 `SKILL.md` 和附属资料描述创作流程、方法与操作约定。 | [内置技能](../plugins/skills) |
+| 文件扩展 | 为工作区增加可识别的文件格式与打开方式。 | [扩展脚手架](../plugins/extScaffold/readme.md) · [内置扩展](../plugins/ext) |
+| 团队 | 组织多成员协作提示词、技能、知识与私有工具，支持 `runTeam` 与 A2A 调用。 | [团队脚手架](../plugins/teamScaffold/readme.md) · [内置团队](../plugins/teams) |
 
 插件清单统一由 `@coda/contracts/pluginManifest` 严格校验（桌面 v2 工具与受限模块使用 `schemaVersion: 2, apiVersion: 2, backend: "esm", capabilities`；节点、文件扩展与团队使用 `schemaVersion: 1, apiVersion: 1`；统一要求严格 SemVer 2.0.0 `version`、无凭据 `https://` `repository`、`license`）：单文件插件由脚手架在产物首行写入 `/*! codaTool:<JSON> */`、`/*! codaNode:<JSON> */` 或 `/*! codaExt:<JSON> */`，团队由包内 `team.json` 与 `readme.md` 声明，技能在 `SKILL.md` frontmatter 的 `metadata` 中声明 `version`、`displayName`、`author`、`repository` 与 `license`。旧 `github` 字段（含 `github:` 与技能 `metadata.github`）已移除、不兼容，系统也不再提供无文件头或旧版清单的自动兼容回退；旧格式、缺少文件头、头部损坏或 `schemaVersion` / `apiVersion` 高于宿主支持版本时直接加载失败（在已安装列表中显示 `loadError`）或拒绝安装并返回 HTTP `400`。
 
@@ -99,7 +99,7 @@ Work 首页版式见[设计规范](./designSystem.md) §11.8：项目分排列�
 
 工作台实时保存：改动后 500ms 写盘，窗口隐藏或关闭时立刻写出，退出项目不再确认。还有任务在运行时提醒一次，主人仍可退出：带 `requestId` 的媒体与音乐任务在服务端继续，重新打开节点时续查原任务；文本、局部重绘和 Agent 回复依赖页面，退出后中止。
 
-工作台与节点文本生成经 `WorkbenchHost.ai.run`／`NodeAiHost.run` 调用宿主。浏览器端的 SSE 与节点工具循环在 `apps/desktop/ui/src/lib/workbenchAi.ts`。TS 与 Rust 均核对宿主接口 v4，依赖旧 AI 全局的节点须改用 `useNode().ai.generate()` 并重建，见[节点脚手架说明](../packages/nodeScaffold/readme.md)。工作台工具的节点摘要包含 `serial`，支持用 `#4` 等画面编号精确查找；连线仍使用真实节点 ID 与端口方向。Coda 的工作台操作说明保留完整 JSON Schema（含 required）。
+工作台与节点文本生成经 `WorkbenchHost.ai.run`／`NodeAiHost.run` 调用宿主。浏览器端的 SSE 与节点工具循环在 `apps/desktop/ui/src/lib/workbenchAi.ts`。TS 与 Rust 均核对宿主接口 v4，依赖旧 AI 全局的节点须改用 `useNode().ai.generate()` 并重建，见[节点脚手架说明](../plugins/nodeScaffold/readme.md)。工作台工具的节点摘要包含 `serial`，支持用 `#4` 等画面编号精确查找；连线仍使用真实节点 ID 与端口方向。Coda 的工作台操作说明保留完整 JSON Schema（含 required）。
 
 图片像素尺寸（如 `1024x1024`）已决定比例，节点只展示与当前尺寸相符的比例；服务端拒绝同时携带冲突尺寸和比例的请求。K 单位模型仍支持独立选比例。通用目录的图片默认比例与像素尺寸一致，明确的图片模型名称优先于视频或音乐计费分组，避免把图片模型送入视频接口。
 
@@ -169,7 +169,9 @@ bun run build:desktop
 | `bun run typecheck` | 单独执行各工作区的类型检查。 |
 | `bun run --cwd packages/i18n extract` | 手动抽取中文源文案和来源索引，不生成其他语言的译文。 |
 
-构建与类型检查分别执行。注意：Linux 上 Bun 的 `--filter` 遇到含大写字母的工作区目录（如 `apps/desktop/updateServer`）会报 `ENOENT`（1.3.14 与 1.4.4 均可复现），所以 `build:nodes`、`build:ext`、`build:teams`、`typecheck` 等基于 `--filter` 的脚本目前只能在 macOS、Windows 上运行；Linux 容器内改用 `--cwd` 逐包执行（Linux 桌面构建 `apps/desktop/shell/scripts/build.ts` 同理）；逐包时只构建有 `package.json` 的目录，已删除插件被 Git 忽略的残留（如 `node_modules`）检出后仍在，不跳过会向上落到根 `build` 脚本而失败。音频工作台前端采用标准 Vue 3 + Web Audio 实时试听，导出、变速变调与格式转换统一交由宿主 FFmpeg 执行，不再需要单独编译 WASM。日文歌词词典从源码的 `packages/music/assets/lyrics/` 加载；桌面宿主将 `CODA_LYRICS_ROOT` 指向随包的 `app/lyrics/`。词典加载失败可重试，依赖词典的处理需等资源就绪。
+构建与类型检查分别执行。Linux 下的工作区命令用 `--cwd` 逐包运行，避开 `--filter` 匹配小驼峰目录时的兼容问题。只有含 `package.json` 的插件目录会参与构建。
+
+音频工作台前端采用标准 Vue 3 + Web Audio 实时试听，导出、变速变调与格式转换统一交由宿主 FFmpeg 执行，不再需要单独编译 WASM。日文歌词词典从源码的 `packages/music/assets/lyrics/` 加载；桌面宿主将 `CODA_LYRICS_ROOT` 指向随包的 `app/lyrics/`。词典加载失败可重试，依赖词典的处理需等资源就绪。
 
 音频工具写回工作区前会校验文件签名，并使用 FFprobe 验证容器和音频流；FFmpeg/FFprobe 缺失时沿用安装引导，不自动安装或重试，工具不可用时不会写入结果。真实桌面 GUI 全流程仍需单独验收。新增或修改桌面原生路由按[开发者规则与架构白皮书](./developerWhitepaper.md)第 2.5 节在 `crates/codaRuntime/src/routes/mod.rs` 登记并同步 `packages/contracts/frontendApi.json`；`services/relayBrowser` 路由变更后执行 `bun run --cwd services/relayBrowser routes`。
 
@@ -434,7 +436,8 @@ services/
   telemetry/           匿名使用统计（Cloudflare Worker）
 modules/               Work、Harness、Science 和 News 桌面前端包（见 modules/readme.md）
 crates/                客户端原生 Rust 核心模块（见 crates/readme.md）
-packages/              共享包、插件、脚手架与 Bot 本体（见 packages/readme.md）
+packages/              共享包与 Bot 策略（见 packages/readme.md）
+plugins/               节点、扩展、团队、技能、脚手架与 MCP 配置（见 plugins/readme.md）
 docs/                  开发文档与白皮书
 build/                 构建产物
 .tauriDev/             桌面开发数据目录（可用 CODA_DEV_ROOT 切换），不提交到仓库

@@ -178,8 +178,8 @@ PDF 增量保存走现有 `WriteMode::Append`（CAS 同样适用于追加），�
 
 ## 5. D0b 画布 `fileNode` 基础版
 
-- **节点**：新增内置节点 `packages/nodes/fileNode`（类型 `remote-fileNode`，包名 `@coda/node-file`，`environments: ["desktop"]`），遵循白皮书第 4–6 章与 [`packages/nodeScaffold/readme.md`](../packages/nodeScaffold/readme.md)：
-  - 输出端口 `out`（`source`，`dataType: "FILE"`，见 [`nodeScaffold/src/values.ts`](../packages/nodeScaffold/src/values.ts)），值为 `{ url: "assets/<nodeId>/<file>", mimeType }`，可连到 [`textNode`](../packages/nodes/textNode/src/index.vue) 的 `in` 端口与接受 `FILE` 参考的 AI 生成节点（经 `/api/ai/generate` 抽取正文）；
+- **节点**：新增内置节点 `plugins/nodes/fileNode`（类型 `remote-fileNode`，包名 `@coda/node-file`，`environments: ["desktop"]`），遵循白皮书第 4–6 章与 [`plugins/nodeScaffold/readme.md`](../plugins/nodeScaffold/readme.md)：
+  - 输出端口 `out`（`source`，`dataType: "FILE"`，见 [`nodeScaffold/src/values.ts`](../plugins/nodeScaffold/src/values.ts)），值为 `{ url: "assets/<nodeId>/<file>", mimeType }`，可连到 [`textNode`](../plugins/nodes/textNode/src/index.vue) 的 `in` 端口与接受 `FILE` 参考的 AI 生成节点（经 `/api/ai/generate` 抽取正文）；
   - 卡片显示格式图标（Word / Excel / PDF / PPT）、文件名、大小与修改时间；双击在 Work 文件面板打开（对应格式的查看器尚未落地时用系统默认应用打开）。
 - **拖放**：[`canvasDrop.ts`](../modules/workbench/src/workspace/panels/canvas/canvasDrop.ts) 的 `CanvasFileKind` 增加 `"file"`，`resolveCanvasFile` 接受 [`documentFormats.ts`](../packages/contracts/src/documentFormats.ts) 列出的格式；系统拖放沿用 `importLocalCanvasFiles`，经 `files.importLocal` 复制进 `assets/<节点 ID>/` 后创建 `fileNode`；应用内拖入沿用现有处理；保持现有边界（单文件体积校验、拒绝无扩展名与目录、删除节点后清理不再引用的资产目录）。
 - **缩略图**：PDF 首页随 D1、PPT 首张幻灯片随 D5 补齐（由 `render` 生成并缓存）；Word 与 Excel 保持格式图标。
