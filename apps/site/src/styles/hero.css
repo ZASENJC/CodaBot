@@ -1,4 +1,4 @@
-/* 原色线稿贴齐首屏下沿，浅蓝光晕衬出轮廓。 */
+/* 字符画与原色线稿共用一个轮廓，贴齐首屏下沿。 */
 .hero {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -93,6 +93,25 @@
   width: min(100%, max(500px, 66svh));
   isolation: isolate;
 
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  canvas, .heroFigure {
+    transition: opacity var(--uiGlowLevelDuration) var(--uiEaseInOut);
+  }
+
+  /* 原图可能比入口脚本先到。首帧只留字符层，禁用脚本时使用原图。 */
+  @media (scripting: enabled) {
+    &:not(.staticHero, :hover) .heroFigure { opacity: 0; }
+  }
+  &:not(:hover) canvas + .heroFigure { opacity: 0; }
+  &:hover canvas { opacity: 0; }
+
   &::before {
     position: absolute;
     z-index: -1;
@@ -123,7 +142,7 @@
   .heroLead { animation-delay: var(--uiDurationFast); }
   .heroActions, .heroMeta { animation-delay: var(--uiDurationBase); }
 
-  .heroFigure {
+  .heroArt {
     animation: revealRise var(--uiGlowLevelDuration) var(--uiEaseOutExpo) backwards;
   }
 }
@@ -133,7 +152,7 @@
   .heroActions .heroCta { height: var(--uiControlLg); padding-inline: var(--uiSpace16); font-size: var(--uiFontBody); }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (hover: none), (pointer: coarse) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
@@ -142,7 +161,7 @@
 
   .heroCopy {
     text-align: center;
-    padding-block: var(--uiSpace40) var(--uiSpace32);
+    padding-block: var(--uiSpace64);
 
     h1 { letter-spacing: -0.035em; }
     h1:lang(en) { font-size: calc(var(--uiFontHero) * 0.82); }
@@ -154,11 +173,11 @@
   .heroActions, .heroMeta { justify-content: center; }
   .heroActions { margin-block-start: var(--uiSpace24); }
   .heroMeta { margin-block-start: var(--uiSpace12); }
-  .heroArt { width: min(90%, 430px); }
+  .heroArt { display: none; }
 }
 
 @media (max-width: 480px) {
-  .heroCopy { padding-block: var(--uiSpace32) var(--uiSpace24); }
+  .heroCopy { padding-block: var(--uiSpace48); }
   .heroLead { font-size: var(--uiFontProse); }
   .heroActions {
     gap: var(--uiSpace8);

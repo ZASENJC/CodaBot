@@ -2,7 +2,7 @@ import { initCanvas } from "./canvas";
 import { initChat } from "./chat";
 import { initDownloads } from "./downloads";
 import { currentLocale, initLangSwitch } from "./locale";
-import { onceVisible, reducedMotion } from "./motion";
+import { onceVisible, reducedMotion, token } from "./motion";
 
 const copiedMs = 1600;
 
@@ -53,6 +53,67 @@ function initNavigation(): void {
   update();
   window.addEventListener("scroll", update, { passive: true });
   window.addEventListener("resize", update);
+}
+
+// 按品牌线稿的黑色覆盖率排字，悬停只切换两层透明度。
+function initHero(): void {
+  const art = document.querySelector<HTMLElement>(".heroArt");
+  const figure = art?.querySelector<HTMLImageElement>(".heroFigure");
+  if (!art || !figure) return;
+
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  const context = canvas.getContext("2d");
+  if (!context) {
+    art.classList.add("staticHero");
+    return;
+  }
+
+  const render = () => {
+    if (!figure.naturalWidth) return;
+    // 先把原图缩到字符网格，再将每格放大为一个等宽字。固定网格使两层在缩放时始终对齐。
+    const columns = 132;
+    const cellWidth = 12;
+    const cellHeight = 16;
+    const rows = Math.round(columns * cellWidth / cellHeight * figure.naturalHeight / figure.naturalWidth);
+    canvas.width = columns;
+    canvas.height = rows;
+    let pixels: Uint8ClampedArray;
+    try {
+      context.drawImage(figure, 0, 0, columns, rows);
+      pixels = context.getImageData(0, 0, columns, rows).data;
+    } catch {
+      // 浏览器限制画布像素读取时直接展示原图。
+      canvas.remove();
+      art.classList.add("staticHero");
+      return;
+    }
+
+    canvas.width = columns * cellWidth;
+    canvas.height = rows * cellHeight;
+    context.font = `600 19px ${token("--uiFontMono")}`;
+    context.textBaseline = "middle";
+    context.fillStyle = token("--uiTextPrimary");
+    const letters = "CodaBot01";
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const offset = (row * columns + col) * 4;
+        const ink = (1 - pixels[offset] / 255) * pixels[offset + 3] / 255;
+        if (ink < 0.06) continue;
+        const glyph = letters[(col + row * 5) % letters.length];
+        context.globalAlpha = Math.min(1, ink * 1.6);
+        context.fillText(glyph, col * cellWidth, (row + 0.5) * cellHeight);
+      }
+    }
+    art.classList.remove("staticHero");
+    if (!canvas.isConnected) art.prepend(canvas);
+  };
+
+  onceVisible(art, () => {
+    if (figure.complete) render();
+    else figure.addEventListener("load", render, { once: true });
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+  }, 0);
 }
 
 function initGallery(): void {
@@ -115,6 +176,7 @@ function initCopy(): void {
 
 initLangSwitch();
 initNavigation();
+initHero();
 initGallery();
 initReveal();
 initCopy();
