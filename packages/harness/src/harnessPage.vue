@@ -62,6 +62,7 @@
               :isGuidePreview="isGuidePreview && !currentDirectory"
               :currentDirectory="displayDirectory"
               :projects="displayProjects"
+              :expandedProjects="expandedProjects"
               :pinnedProjects="pinnedProjects"
               :pinnedSessions="pinnedSessions"
               :sessionsByDirectory="displaySessionsByDirectory"
@@ -90,6 +91,7 @@
               @removeProject="onRemoveProject"
               @archiveProject="onArchiveProject"
               @reorderProject="onReorderProject"
+              @toggleProjectFold="toggleProjectFold"
               @togglePinProject="onTogglePinProject"
               @togglePinSession="onTogglePinSession"
               @newChat="onNewChat"
@@ -138,6 +140,7 @@
                 :isGuidePreview="isGuidePreview && !currentDirectory"
                 :currentDirectory="displayDirectory"
                 :projects="displayProjects"
+                :expandedProjects="expandedProjects"
                 :pinnedProjects="pinnedProjects"
                 :pinnedSessions="pinnedSessions"
                 :sessionsByDirectory="displaySessionsByDirectory"
@@ -167,6 +170,7 @@
                 @removeProject="onRemoveProject"
                 @archiveProject="onArchiveProject"
                 @reorderProject="onReorderProject"
+                @toggleProjectFold="toggleProjectFold"
                 @togglePinProject="onTogglePinProject"
                 @togglePinSession="onTogglePinSession"
                 @newChat="onNewChatFromDrawer"
@@ -981,8 +985,24 @@ function consumePendingDirectory(): string {
   return dir;
 }
 
-const initialPendingDirectory = consumePendingDirectory();
-const currentDirectory = ref(initialPendingDirectory || workspaceStore.project?.directory || projectList.value[0]?.directory || "");
+function recentProjectDirectory() {
+  const saved = workspaceStore.project?.directory;
+  let recent: HarnessProject | undefined;
+  for (const project of projectList.value) {
+    if (project.directory === saved) return saved;
+    if ((project.lastOpenedAt ?? 0) > (recent?.lastOpenedAt ?? 0)) recent = project;
+  }
+  return recent?.directory;
+}
+
+// 没有记录时留在工程选择页，避免启动校验把列表首项写成最近使用的工程。
+const initialDirectory = consumePendingDirectory() || recentProjectDirectory() || "";
+const currentDirectory = ref(initialDirectory);
+const expandedProjects = reactive(new Set(initialDirectory ? [initialDirectory] : []));
+
+function toggleProjectFold(directory: string) {
+  if (!expandedProjects.delete(directory)) expandedProjects.add(directory);
+}
 
 watch(
   [projectList, currentDirectory],
@@ -2318,6 +2338,7 @@ function onNewChatFromDrawer() {
 }
 
 function onNewChatInProject(directory: string) {
+  if (directory === currentDirectory.value) expandedProjects.add(directory);
   void navigate({ kind: "newChat", directory });
 }
 
@@ -2462,6 +2483,7 @@ async function openDirectory(directory: string, silent: boolean, signal: AbortSi
   try {
     const opened = await workspaceStore.addProject(directory, undefined, signal);
     if (signal.aborted) return "cancelled";
+    expandedProjects.add(opened.project.directory);
     // 先换内核再换工程：外部内核的草稿由工程变化时统一准备。
     if (fresh && opened.project.directory !== currentDirectory.value) enterFreshKernel();
     currentDirectory.value = opened.project.directory;
@@ -2585,6 +2607,7 @@ function onSelectProjectFromDrawer(value: string) {
 
 function removeProjectRecord(directory: string) {
   workspaceStore.removeProject?.(directory);
+  expandedProjects.delete(directory);
   forgetSessions(directory);
   // 输入框切走时才存下草稿，等它存完再清。
   void nextTick(() => forgetNewAcpDrafts(directory));
@@ -2978,7 +3001,9 @@ onMounted(() => {
     pendingNewsDraft?.value?.directory
     && pendingNewsDraft.value.directory !== currentDirectory.value,
   );
-  if (currentDirectory.value && !initialPulseHasOtherLocalDir && !initialDraftHasOtherDir) {
+  if (initialPulseHasOtherLocalDir || initialDraftHasOtherDir) {
+    expandedProjects.clear();
+  } else if (currentDirectory.value) {
     void activateDirectory(currentDirectory.value, true);
   }
   mountedReady.value = true;
