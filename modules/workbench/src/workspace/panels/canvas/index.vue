@@ -16,7 +16,7 @@
     @pointerleave="pointerPosition = undefined"
     @dragover="dragFilesOver"
     @drop="dropFiles">
-    <canvasSurface :flow="flow"
+    <canvasSurface :controller="canvas"
       :onlyRenderVisibleElements="false"
       :nodesDraggable="true"
       :nodeTypes="nodeTypes"
@@ -111,7 +111,7 @@
         title="断开连接"
         :style="{ left: `${edgeDisconnect.x}px`, top: `${edgeDisconnect.y}px` }"
         @click.stop="
-          removeEdges(edgeDisconnect.id);
+          canvas.disconnect(edgeDisconnect.id);
           edgeDisconnect = undefined;
         "
         @mouseleave="edgeDisconnect = undefined">
@@ -159,6 +159,7 @@ import {
   type NodeTypesObject,
   type XYPosition,
 } from "@vue-flow/core";
+import { useCanvasHost } from "@coda/canvas/host";
 import canvasSurface from "@coda/canvas/surface";
 import { canvasAction } from "@coda/canvas/shortcuts";
 import { useCanvasTools } from "./useCanvasTools";
@@ -275,9 +276,18 @@ const canvasHistory = useCanvasHistory(
   () => canvasMenuRef.value?.openCanvasList(),
 );
 const { canUndo, canRedo } = canvasHistory;
+const canvas = useCanvasHost({
+  flow,
+  changed: canvasHistory.record,
+  savePending: () => saveCanvas.flush(),
+  flush: flushCanvasSave,
+  history: changeHistory,
+  arrange: () => { void canvasControlsRef.value?.arrangeNodes(); },
+  fit: () => { void flow.fitView(); },
+});
 provide("batchCanvasHistory", canvasHistory.batch);
 const getNodeTools = useNodeToolsContext();
-const { addNodes, addEdges, removeEdges, findEdge, findNode, toObject, viewport, screenToFlowCoordinate } = flow;
+const { addNodes, addEdges, findEdge, findNode, toObject, viewport, screenToFlowCoordinate } = flow;
 provide("copyNodeToClipboard", async (node: Parameters<typeof copyNodeToClipboard>[0]) => {
   const directory = project.value?.directory;
   if (!directory) throw new Error("请先选择工作目录");
@@ -481,7 +491,7 @@ function observeDocumentNode(directory: string, canvasPath: string, nodeId: stri
     async flushSave() {
       checkDocumentDirectory(directory);
       if (!findNode(nodeId)) throw new Error("节点已删除，请刷新文件树");
-      await flushCanvasSave();
+      await canvas.flush();
     },
   };
 }
@@ -785,17 +795,6 @@ const saveCanvas = debounce((directory: string, fileName: string) => {
     }
   });
 }, 500);
-
-// 实时保存：任何改动 500ms 后写盘；窗口隐藏或关闭时把还在等待的改动立刻写出，不留到下次防抖。
-function flushOnHide() {
-  if (document.visibilityState === "hidden") saveCanvas.flush();
-}
-document.addEventListener("visibilitychange", flushOnHide);
-window.addEventListener("pagehide", saveCanvas.flush);
-onBeforeUnmount(() => {
-  document.removeEventListener("visibilitychange", flushOnHide);
-  window.removeEventListener("pagehide", saveCanvas.flush);
-});
 
 function scheduleCanvasSave() {
   if (saveCancelled || !activeCanvasBinding.directory || !activeCanvasBinding.fileName) return;
@@ -1280,14 +1279,12 @@ function updateCanvasKeys(event: KeyboardEvent) {
   }
   if (action === "copy") void copySelectedNodes();
   else if (action === "paste") void pasteNodeAtCenter();
-  else if (action === "undo" || action === "redo") void changeHistory(action);
   else if (action === "group" || action === "mergeGroup" || action === "ungroup") {
     void selectionToolbarRef.value?.operate(action);
   } else if (action === "addNode") addNodeAtPointer();
   else if (action === "moveTool" || action === "handTool") selectedTool.value = action === "handTool" ? "hand" : "move";
-  else if (action === "arrange") void canvasControlsRef.value?.arrangeNodes();
   else if (action === "search") nodeSearchRef.value?.open();
-  else void flow[action]();
+  else canvas.run(action);
 }
 
 function resetCanvasKeys() {

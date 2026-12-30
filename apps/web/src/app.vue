@@ -1,7 +1,7 @@
 <template>
   <main>
     <canvasBoard v-if="board" :key="key" ref="editor" :initial="board" :ownerKey="key"
-      :account="account" :models="models" :loading="loadingModels" :recovered="pendingBoards.has(key)"
+      :account="account" :media="media" :models="models" :loading="loadingModels" :recovered="pendingBoards.has(key)"
       @saved="forgetSnapshot" @login="openLogin" @notice="warn" />
     <header class="identityBar">
       <div class="brand">
@@ -53,6 +53,7 @@ import { tenantLabels } from "@coda/identity/types";
 import { api, ApiError } from "./api";
 import { loadBoard, owner, saveBoard, type Board } from "./board";
 import type { Account, Model, Site } from "./types";
+import { webMediaClient, type WebMediaClient } from "./canvasHost";
 import canvasBoard from "./canvasBoard.vue";
 
 const editor = ref<InstanceType<typeof canvasBoard>>();
@@ -74,6 +75,7 @@ const platform = computed(() => {
   const tenant = account.value?.tenant;
   if (tenant) return sites.value.find(item => item.tenant === tenant)?.label ?? platformNames[tenant];
 });
+const media = shallowRef<WebMediaClient>();
 const models = shallowRef<Model[]>([]);
 const busy = ref(false);
 const hasGuestNodes = ref(false);
@@ -184,6 +186,7 @@ function detach() {
   const previousKey = key.value;
   account.value = null;
   board.value = undefined;
+  media.value = undefined;
   models.value = [];
   key.value = "";
   loginDialog.value?.close();
@@ -211,7 +214,8 @@ async function showBoard(user: Account | null, ticket: number, importGuest: bool
   loadingModels.value = !!user;
   if (user) {
     try {
-      const items = await api<Model[]>("media/models", user);
+      media.value = webMediaClient(user);
+      const items = await media.value.listModels();
       if (ticket === revision) models.value = items;
     } catch (cause) {
       if (ticket === revision) warn(cause);

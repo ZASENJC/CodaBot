@@ -4,7 +4,7 @@
 
 ## 共享画布
 
-桌面 Work 与独立 Web 共用 [Vue 画布](../packages/canvas/readme.md)、结构历史、选区、布局、音乐编辑器和视频参数控件。桌面节点按操作装配完整参数，Web 只提交歌曲创作和视频所支持的参数。各自宿主负责节点来源、保存、会话与任务调用。沿用原有桌面工程与浏览器数据结构，媒体文件留在各自存储中。布局通过独立导出加载，Web 仅渲染可见节点，结构操作覆盖整张图。
+桌面 Work 与独立 Web 共用 [Vue 画布](../packages/canvas/readme.md)、结构历史、选区、布局、音乐编辑器和视频参数控件。桌面节点按操作装配完整参数，Web 只提交歌曲创作和视频所支持的参数。[画布宿主](../packages/canvas/src/host.ts)接入各端的保存、历史与交互操作。[媒体接口](../packages/canvas/src/mediaHost.ts)分别绑定[桌面节点](../packages/nodeShared/src/canvasMedia.ts)和[浏览器会话](../apps/web/src/canvasHost.ts)。沿用原有桌面工程与浏览器数据结构，媒体文件留在各自存储中。布局通过独立导出加载，Web 仅渲染可见节点，结构操作覆盖整张图。
 
 ## 运行边界
 

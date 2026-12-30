@@ -102,6 +102,7 @@ import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
+import { videoClient } from "@coda/node-shared/canvasMedia";
 import { usePendingMediaTask, type PendingMediaTask } from "@coda/node-shared/usePendingMediaTask";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
 import promptInput from "@coda/node-shared/promptInput";
@@ -143,6 +144,7 @@ const player = ref<InstanceType<typeof videoPlayer>>();
 const actions = ref<InstanceType<typeof videoActions>>();
 const videoWidth = ref(0);
 let generationController: AbortController | undefined;
+const media = videoClient(ai);
 const pendingTask = usePendingMediaTask("video", () => data.value, ai);
 const generationState = useNodeGeneration(outputs, stopGeneration);
 const { generating } = generationState;
@@ -271,7 +273,7 @@ async function replaceOutput(event: Event) {
 function loadModels() {
   if (modelsRequest) return modelsRequest;
   modelsLoading.value = true;
-  modelsRequest = ai.getMediaModels().then((items) => {
+  modelsRequest = media.listModels().then((items) => {
     if (disposed || generating.value || deleting.value) return;
     models.value = items.filter((item) => item.type === "video");
     // ACT: 只给空配置选默认模型，保留暂时不可用的旧选择及其参数。
@@ -305,7 +307,7 @@ async function startGeneration() {
     .then(({ directory }) => {
       controller.signal.throwIfAborted();
       const task = pendingTask.begin(directory, input.modelId, input.prompt);
-      return pendingTask.track(task, controller.signal, async () => applyResult(await ai.generateVideo({ ...input, directory }, controller.signal, task.requestId)));
+      return pendingTask.track(task, controller.signal, async () => applyResult(await media.submit(task, input, controller.signal)));
     }))
     .catch((error) => showNodeError(error, "视频生成失败"))
     .finally(() => {
@@ -324,7 +326,7 @@ function resumeGeneration() {
   if (!task || generating.value || disposed) return;
   const controller = new AbortController();
   generationController = controller;
-  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyResult(await ai.resumeMedia("video", task, controller.signal))))
+  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyResult(await media.resume(task, controller.signal))))
     .catch((error) => showNodeError(error, "视频生成失败"))
     .finally(() => {
       if (generationController === controller) generationController = undefined;

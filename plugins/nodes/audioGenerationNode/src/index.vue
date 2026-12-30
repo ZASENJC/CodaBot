@@ -123,6 +123,7 @@ import { invalidateNodeModels, modelGroupTitle, offlineModelHint, resolveModelCh
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
+import { musicClient, speechClient } from "@coda/node-shared/canvasMedia";
 import { usePendingMediaTask, type PendingMediaTask } from "@coda/node-shared/usePendingMediaTask";
 import { useAudioTranscription } from "@coda/node-shared/useAudioTranscription";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
@@ -346,6 +347,8 @@ let recoveryController: AbortController | undefined;
 let recoveryTaskId: string | undefined;
 let stoppingTaskId: string | undefined;
 const musicQueries = new Map<string, { revision: number; controllers: Set<AbortController> }>();
+const media = musicClient(ai);
+const speech = speechClient(ai);
 const pendingTask = usePendingMediaTask("audio", () => data.value, ai);
 const generationState = useNodeGeneration(outputs, stopGeneration);
 const { generating } = generationState;
@@ -611,7 +614,7 @@ async function refreshProviderModels(event?: Event) {
 function loadModels() {
   if (modelsRequest) return modelsRequest;
   modelsLoading.value = true;
-  modelsRequest = ai.getMediaModels().then(items => {
+  modelsRequest = media.listModels().then(items => {
     if (disposed) return;
     if (busy.value) {
       modelsRefreshPending = true;
@@ -897,7 +900,7 @@ async function startMusic() {
     generationController = controller;
     musicController = controller;
     generation = generationState.run(async () => {
-      const result = await ai.generateMusic(directory, { kind: "music", input, requestId }, controller.signal);
+      const result = await media.submit({ directory, requestId }, input, controller.signal);
       if (!await musicIdentityCurrent(identityRevision) || data.value.musicTaskId !== requestId) return;
       musicTask(requestId).state = "succeeded";
       data.value.musicResult = result;
@@ -995,7 +998,7 @@ async function recoverMusic(requestId = data.value.musicTaskId) {
     controller.signal.throwIfAborted();
     if (revision !== musicRevision || activeAtStart !== data.value.musicTaskId) throw new Error("音乐任务上下文已变化");
     recoverySent = true;
-    const result = await ai.recoverMusic(task.directory, task.requestId, controller.signal);
+    const result = await media.resume(task, controller.signal);
     controller.signal.throwIfAborted();
     if (!await musicIdentityCurrent(identityRevision) || revision !== musicRevision || activeAtStart !== data.value.musicTaskId) {
       controller.abort();
@@ -1091,7 +1094,7 @@ async function startGeneration() {
     const { directory } = await workspace.list();
     controller.signal.throwIfAborted();
     const task = pendingTask.begin(directory, input.modelId, input.prompt);
-    await pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await ai.generateAudio({ ...input, directory }, controller.signal, task.requestId)));
+    await pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await speech.submit(task, input, controller.signal)));
   }).catch(error => showNodeError(error, "音频生成失败")).finally(() => {
     if (generationController === controller) generationController = undefined;
   });
@@ -1108,7 +1111,7 @@ function resumeGeneration() {
   if (!task || generating.value || disposed) return;
   const controller = new AbortController();
   generationController = controller;
-  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await ai.resumeMedia("audio", task, controller.signal))))
+  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await speech.resume(task, controller.signal))))
     .catch(error => showNodeError(error, "音频生成失败"))
     .finally(() => {
       if (generationController === controller) generationController = undefined;

@@ -13,7 +13,9 @@
     "./videoSettings": "./src/videoSettings.vue",
     "./mediaPreview": "./src/mediaPreview.vue",
     "./video": "./src/video.ts",
-    "./music": "./src/music.ts"
+    "./music": "./src/music.ts",
+    "./host": "./src/host.ts",
+    "./mediaHost": "./src/mediaHost.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

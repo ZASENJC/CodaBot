@@ -1,8 +1,8 @@
 <template>
   <section class="canvas" aria-label="媒体画布" @dblclick="openAt" @dragover.prevent @drop.prevent="drop">
-    <canvasSurface :flow="flow" :snapToGrid="snap" :onlyRenderVisibleElements="true"
-      :defaultViewport="initial.viewport" :isValidConnection="valid" :prepareEdge="prepareEdge"
-      @connected="commit" @paneClick="menu = undefined"
+    <canvasSurface :controller="canvas" :snapToGrid="snap" :onlyRenderVisibleElements="true"
+      :defaultViewport="initial.viewport" :isValidConnection="valid"
+      @paneClick="menu = undefined"
       @moveStart="menu = undefined" @moveEnd="schedule" @nodeDragStop="commit"
       @init="ready" @nodesInitialized="afterMeasure" @edgeDoubleClick="disconnect">
       <template #node-card="{ id, data }">
@@ -19,7 +19,7 @@
               rows="5" maxlength="16000" aria-label="文本" @input="schedule" />
             <assetView v-else-if="data.file || data.image" :blob="data.file ?? data.image" />
             <generationForm v-else :card="data" :sources="sources(id)" :account="account" :models="models" :loading="loading"
-              @edit="schedule" @login="emit('login')" @generate="generate(id, $event)" @recover="follow(data, true)" @retry="send(data)" />
+              @edit="schedule" @login="emit('login')" @generate="generate(id, $event)" @recover="track(data, 'recover')" @retry="track(data, 'submit')" />
           </div>
           <handle v-if="data.kind === 'text' || sourceBlob(data)" type="source" :position="Position.Right" aria-label="连接到生成节点" />
           <handle v-if="data.kind === 'video' || data.kind === 'music'" type="target" :position="Position.Left" aria-label="输入" />
@@ -62,6 +62,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import { useCanvasHost } from "@coda/canvas/host";
 import canvasSurface from "@coda/canvas/surface";
 import { useHistory } from "@coda/canvas/history";
 import { canvasAction } from "@coda/canvas/shortcuts";
@@ -70,14 +71,14 @@ import { Handle, Position, useVueFlow,
 import { IconMusic, IconMovie, IconPhoto, IconVolume, IconTextSize, IconArrowBackUp, IconArrowForwardUp, IconCopy,
   IconMinus, IconPlus, IconGridDots, IconLayoutDistributeHorizontal, IconMaximize, IconClick, IconX } from "@tabler/icons-vue";
 import { nodeColorIndex } from "@coda/tokens";
-import { api, ApiError, request } from "./api";
+import type { WebMediaClient } from "./canvasHost";
 import { sourceBlob, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
 import { referenceFormats, referenceError, referenceKind } from "./references";
 import type { Account, Model, Parameters, Task } from "./types";
 import generationForm from "./generationForm.vue";
 import assetView from "./assetView.vue";
 
-const props = defineProps<{ initial: Board; ownerKey: string; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
+const props = defineProps<{ initial: Board; ownerKey: string; media?: WebMediaClient; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
 const emit = defineEmits<{ login: []; notice: [cause: unknown]; saved: [key: string, revision: number] }>();
 const flow = useVueFlow({ id: crypto.randomUUID() });
 const generators = ["music", "video"] as const;
@@ -95,7 +96,7 @@ const active = computed(() => flow.nodes.value.some(node => node.data.task?.stat
 const controller = new AbortController();
 const { signal } = controller;
 const key = props.ownerKey;
-const account = props.account;
+const media = props.media;
 let nextSerial = props.initial.nextSerial;
 let revision = props.initial.revision;
 let selectedPoint: XYPosition | undefined;
@@ -163,7 +164,17 @@ function flush() {
   }).finally(() => { writes--; });
   return saving;
 }
-defineExpose({ flush, snapshot, hasNodes: () => flow.nodes.value.length > 0 });
+const canvas = useCanvasHost({
+  flow,
+  prepareEdge,
+  changed: commit,
+  flush,
+  savePending: () => { void flush().catch(cause => emit("notice", cause)); },
+  history: direction => restore(direction === "undo" ? -1 : 1),
+  arrange,
+  fit,
+});
+defineExpose({ flush: canvas.flush, snapshot, hasNodes: () => flow.nodes.value.length > 0 });
 
 const history = useHistory<Graph>();
 const { canUndo, canRedo } = history;
@@ -193,7 +204,7 @@ async function ready() {
   initialized.value = true;
   if (props.recovered) schedule();
   for (const node of flow.nodes.value) {
-    if (node.data.task?.state === "running") void follow(node.data);
+    if (node.data.task?.state === "running") void track(node.data, "resume");
   }
 }
 
@@ -267,8 +278,7 @@ function remove(id?: string) {
 }
 
 function disconnect({ edge }: { edge: Edge }) {
-  flow.removeEdges([edge]);
-  commit();
+  canvas.disconnect(edge.id);
 }
 
 function valid(connection: Connection) {
@@ -310,66 +320,39 @@ function update(card: Card, task: Task) {
 
 function generate(id: string, params: Parameters) {
   const card = flow.findNode<Card>(id)?.data;
-  if (!account || !card || card.task?.state === "running") return;
+  if (!media || !card || card.task?.state === "running") return;
   const references = sources(id).filter(item => item.kind !== "text").map(sourceBlob);
   if (references.some(file => !file)) return emit("notice", "请检查已连接的参考素材");
   const error = referenceError(references);
   if (error) return emit("notice", error);
   card.params.modelId = params.modelId;
   card.pending = { requestId: crypto.randomUUID(), params: { ...params }, files: references };
-  void send(card);
+  void track(card, "submit");
 }
 
-async function send(card: Card) {
-  if (!account || !card.pending || card.task?.state === "running") return;
-  const { requestId, params, files: references } = card.pending;
+async function track(card: Card, action: "submit" | "recover" | "resume") {
+  if (!media || signal.aborted || (card.kind !== "music" && card.kind !== "video")) return;
+  if (action !== "resume" && card.task?.state === "running") return;
+  const pending = action === "submit" ? card.pending : undefined;
+  const requestId = pending?.requestId ?? card.task?.requestId;
+  if (!requestId || (action === "submit" && !pending)) return;
   update(card, { requestId, state: "running" });
-  let submitted = false;
+  let waitingForSave = !!pending;
   try {
-    const payload = { requestId, params, kind: card.kind };
-    let body: FormData | typeof payload = payload;
-    if (references.length) {
-      body = new FormData();
-      body.append("payload", JSON.stringify(payload));
-      for (const blob of references) body.append("reference", blob, "reference");
+    if (pending) await canvas.flush();
+    waitingForSave = false;
+    const { task, outputs } = pending
+      ? await media.submit({ requestId }, { params: pending.params, files: pending.files, kind: card.kind }, signal)
+      : await media.resume({ requestId, recover: action === "recover" }, signal);
+    if (signal.aborted || card.task?.requestId !== requestId) return;
+    if (outputs.length) {
+      card.outputIndex = card.outputs.length;
+      card.outputs.push(...outputs);
     }
-    await flush();
-    signal.throwIfAborted();
-    submitted = true;
-    const task = await api<Task>("media/generate", account, body, signal);
     update(card, task);
-    await follow(card);
   } catch (cause) {
-    if (signal.aborted) return;
-    const rejected = !submitted || (cause instanceof ApiError && [400, 401, 403, 413, 429].includes(cause.status));
-    update(card, { requestId, state: rejected ? "failed" : "unknown", message: (cause as Error).message });
-  }
-}
-
-async function follow(card: Card, recover = false) {
-  if (!card.task || !account || signal.aborted) return;
-  const { requestId } = card.task;
-  update(card, { requestId, state: "running" });
-  try {
-    while (!signal.aborted) {
-      const task = await api<Task>("media/status", account, { requestId, recover }, signal);
-      recover = false;
-      if (task.state === "done") {
-        const outputs: Blob[] = [];
-        for (let index = 0; index < (task.count ?? 0); index++) {
-          const response = await request("media/asset", account, { requestId, index }, signal);
-          outputs.push(await response.blob());
-        }
-        card.outputIndex = card.outputs.length;
-        card.outputs.push(...outputs);
-        update(card, task);
-        return;
-      }
-      if (task.state !== "running") return update(card, task);
-      await new Promise(resolve => window.setTimeout(resolve, document.hidden ? 12000 : 3000));
-    }
-  } catch (cause) {
-    if (!signal.aborted) update(card, { requestId, state: "unknown", message: (cause as Error).message });
+    if (signal.aborted || card.task?.requestId !== requestId) return;
+    update(card, { requestId, state: waitingForSave ? "failed" : "unknown", message: (cause as Error).message });
   }
 }
 
@@ -383,13 +366,8 @@ function shortcuts(event: KeyboardEvent) {
   }
   if ((event.target as HTMLElement).closest("textarea,input,select,[contenteditable=true]")) return;
   const action = event.key === "Delete" ? "delete" : canvasAction(event);
-  if (action === "undo") restore(-1);
-  else if (action === "redo") restore(1);
-  else if (action === "zoomIn" || action === "zoomOut") void flow[action]();
-  else if (action === "fitView") fit();
-  else if (action === "arrange") void arrange();
-  else if (action === "delete") remove();
-  else return;
+  if (action === "delete") remove();
+  else if (!action || !canvas.run(action)) return;
   event.preventDefault();
 }
 
@@ -400,20 +378,14 @@ function beforeLeave(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
-function saveOnHide() {
-  if (document.hidden) void flush().catch(cause => emit("notice", cause));
-}
-
 onMounted(() => {
   window.addEventListener("keydown", shortcuts);
   window.addEventListener("beforeunload", beforeLeave);
-  document.addEventListener("visibilitychange", saveOnHide);
 });
 onScopeDispose(() => {
   controller.abort();
   window.clearTimeout(timer);
   window.removeEventListener("keydown", shortcuts);
   window.removeEventListener("beforeunload", beforeLeave);
-  document.removeEventListener("visibilitychange", saveOnHide);
 });
 </script>

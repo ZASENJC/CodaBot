@@ -453,6 +453,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@coda/canvas": "workspace:*",
+        "@coda/media": "workspace:*",
         "@coda/model-icons": "workspace:*",
         "@coda/music": "workspace:*",
         "@tabler/icons-vue": "^3.46.0",

@@ -16,6 +16,7 @@
 | `@coda/node-shared/showNodeError` | `src/showNodeError.ts` | 使用 `ElNotification` 渲染 `src/components/nodeError.vue` 错误通知，自动忽略 `AbortError` |
 | `@coda/node-shared/useNodeReferences` | `src/useNodeReferences.ts` | 监听节点输入句柄事件，维护参考顺序、`{{ref N}}` 提及项、预览图、视频时长与连线删除 |
 | `@coda/node-shared/useNodeGeneration` | `src/useNodeGeneration.ts` | 管理节点生成状态（`idle` / `running` / `succeeded` / `failed`），并向 `nodeTools` 注册 `getGenerationStatus` 与 `cancelGeneration` |
+| `@coda/node-shared/canvasMedia` | 将视频、音乐和语音的目录、提交和续查绑定到当前节点的宿主接口 |
 | `@coda/node-shared/usePendingMediaTask` | `src/usePendingMediaTask.ts` | 在节点 `data.pendingTask` 中保存进行中的媒体请求标识，支持重开节点后只查恢复及显式停止取消 |
 | `@coda/node-shared/useAudioTranscription` | `src/useAudioTranscription.ts` | 调用 `useNodeAsr().transcribe` 识别音频文本，并在画布右侧自动创建 `remote-textNode` 文本节点 |
 | `@coda/node-shared/groupNodeModels` | `src/groupNodeModels.ts` | 提供 `buildModelTooltipDetail` 并重导出 `readNodeModelId` |

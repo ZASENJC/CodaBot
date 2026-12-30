@@ -13,6 +13,7 @@
     "./showNodeError": "./src/showNodeError.ts",
     "./useNodeReferences": "./src/useNodeReferences.ts",
     "./useNodeGeneration": "./src/useNodeGeneration.ts",
+    "./canvasMedia": "./src/canvasMedia.ts",
     "./usePendingMediaTask": "./src/usePendingMediaTask.ts",
     "./useAudioTranscription": "./src/useAudioTranscription.ts",
     "./groupNodeModels": "./src/groupNodeModels.ts",
@@ -32,6 +33,7 @@
   },
   "dependencies": {
     "@coda/canvas": "workspace:*",
+    "@coda/media": "workspace:*",
     "@coda/model-icons": "workspace:*",
     "@coda/music": "workspace:*",
     "@tabler/icons-vue": "^3.46.0",
