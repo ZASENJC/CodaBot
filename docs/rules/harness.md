@@ -11,6 +11,7 @@
 - `/api/harness/remote/*` 全部路由（含 GET 与事件流）过 `routes/guard.rs` 的 `strictLocal`，接力与配对设备一律 `403`，不进对外 `/mcp`。
 - 连接层显式拒绝服务端发起的转发、agent 与 X11 通道，不实现 `-A` / `-R`。
 - 服务器指纹变更硬阻断。
+- 远端 CLI Agent 只经远程终端里的原生交互 TUI 操控（`H-D13`），不用 `claude -p`、`agy -p`、`codex exec --json` 等无头模式，经 `vpsExec` 也不行。Coda 在本机启动 Claude Code 内核时可以用 `claude -p`，该内核操作远端时仍守本条。
 
 ### 远程工具组 `harnessRemote`
 
