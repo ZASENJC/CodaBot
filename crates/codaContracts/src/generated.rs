@@ -610,6 +610,18 @@ pub struct ClientClearScope {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub unsynced_records: ::std::option::Option<i64>,
+    #[serde(
+        rename = "walletLinks",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_links: ::std::option::Option<i64>,
+    #[serde(
+        rename = "walletVersions",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_versions: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub wallets: ::std::option::Option<i64>,
 }
 #[doc = "`ClientContracts`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -889,6 +901,18 @@ pub struct ClientContracts {
     pub life_transfer_peer: LifeTransferPeer,
     #[serde(rename = "lifeUpload")]
     pub life_upload: LifeUpload,
+    #[serde(rename = "lifeWallet")]
+    pub life_wallet: LifeWallet,
+    #[serde(rename = "lifeWalletChoice")]
+    pub life_wallet_choice: LifeWalletChoice,
+    #[serde(rename = "lifeWalletCondition")]
+    pub life_wallet_condition: LifeWalletCondition,
+    #[serde(rename = "lifeWalletGroup")]
+    pub life_wallet_group: LifeWalletGroup,
+    #[serde(rename = "lifeWalletMatch")]
+    pub life_wallet_match: LifeWalletMatch,
+    #[serde(rename = "lifeWalletSummary")]
+    pub life_wallet_summary: LifeWalletSummary,
     #[serde(rename = "newsCompanion")]
     pub news_companion: NewsCompanion,
     #[serde(rename = "pluginManifestV2")]
@@ -4761,6 +4785,30 @@ pub struct LifeCommand {
     pub transfer_for: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub upload: ::std::option::Option<LifeUpload>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub wallet: ::std::option::Option<LifeWallet>,
+    #[serde(
+        rename = "walletChoices",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub wallet_choices: ::std::vec::Vec<LifeWalletChoice>,
+    #[serde(
+        rename = "walletIds",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub wallet_ids: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        rename = "walletRemoved",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_removed: ::std::option::Option<bool>,
+    #[serde(
+        rename = "walletToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_token: ::std::option::Option<::std::string::String>,
 }
 #[doc = "`LifeEntry`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -4825,6 +4873,11 @@ pub struct LifeEntry {
     pub pinned: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub purpose: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "refundOf",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub refund_of: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub revision: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -4972,6 +5025,24 @@ pub struct LifeResult {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub undo_id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "walletMatches",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub wallet_matches: ::std::vec::Vec<LifeWalletMatch>,
+    #[serde(
+        rename = "walletSummary",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_summary: ::std::option::Option<LifeWalletSummary>,
+    #[serde(
+        rename = "walletToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_token: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub wallets: ::std::vec::Vec<LifeWallet>,
 }
 #[doc = "`LifeTransferPeer`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -5012,6 +5083,94 @@ pub struct LifeTransferPeer {
 pub struct LifeUpload {
     pub content: ::std::string::String,
     pub name: ::std::string::String,
+}
+#[doc = "`LifeWallet`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWallet {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub exclude: ::std::vec::Vec<LifeWalletGroup>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub id: ::std::option::Option<::std::string::String>,
+    pub include: ::std::vec::Vec<LifeWalletGroup>,
+    pub mode: ::std::string::String,
+    pub name: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub revision: ::std::option::Option<::std::string::String>,
+    pub scope: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub start: ::std::option::Option<i64>,
+    #[serde(
+        rename = "timeZone",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub time_zone: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "updatedAt",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub updated_at: ::std::option::Option<i64>,
+}
+#[doc = "`LifeWalletChoice`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletChoice {
+    pub choice: ::std::string::String,
+    pub revision: ::std::string::String,
+    #[serde(rename = "walletId")]
+    pub wallet_id: ::std::string::String,
+}
+#[doc = "`LifeWalletCondition`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletCondition {
+    pub field: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub max: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub min: ::std::option::Option<i64>,
+    pub op: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub value: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeWalletGroup`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletGroup {
+    pub conditions: ::std::vec::Vec<LifeWalletCondition>,
+    pub mode: ::std::string::String,
+}
+#[doc = "`LifeWalletMatch`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletMatch {
+    pub choice: ::std::string::String,
+    pub included: bool,
+    pub reason: ::std::string::String,
+    pub revision: ::std::string::String,
+    #[serde(rename = "walletId")]
+    pub wallet_id: ::std::string::String,
+}
+#[doc = "`LifeWalletSummary`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletSummary {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub added: ::std::option::Option<i64>,
+    #[serde(
+        rename = "firstAt",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub first_at: ::std::option::Option<i64>,
+    #[serde(
+        rename = "lastAt",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub last_at: ::std::option::Option<i64>,
+    pub net: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub removed: ::std::option::Option<i64>,
 }
 #[doc = "`NewsCompanion`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

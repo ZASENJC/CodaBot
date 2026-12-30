@@ -3,10 +3,15 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coda_contracts::{LifePeer, LifeUpload};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // 修改同步授权与签发、撤销设备共用这个互斥区。每次传输仍逐次检查本机授权。
 pub(crate) static changes: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+// 旧手机只能显示原有同步状态。电脑在本机设备列表提示本人，按已授权的账号和设备隔离。
+static upgradePeers: parking_lot::Mutex<BTreeSet<String>> =
+    parking_lot::Mutex::new(BTreeSet::new());
+const upgradeRevision: &str = "upgrade";
 
 fn permit(peer: &str) -> String {
     format!("lifePermit{peer}")
@@ -31,12 +36,32 @@ pub(crate) struct Head {
     pub confirmed: Option<String>,
 }
 
+impl Head {
+    // 旧协调端遇到缺项会反向上传。保留标识并声明整包不可用，非 UUID 修订使同名记录
+    // 也无法通过读写、冲突分叉或确认校验。该标记只在旧索引中传递。
+    fn deferred() -> Self {
+        Self {
+            missing: true,
+            revision: upgradeRevision.to_owned(),
+            deleted: false,
+            confirmed: None,
+        }
+    }
+
+    pub(crate) fn needsUpgrade(&self) -> bool {
+        self.missing && self.revision == upgradeRevision
+    }
+}
+
 pub(crate) type Index = BTreeMap<String, Head>;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Request {
+    #[serde(rename = "indexV2")]
     Index,
+    #[serde(rename = "index")]
+    LegacyIndex,
     Read {
         id: String,
         revision: String,
@@ -106,6 +131,11 @@ pub(crate) fn settings(
     for device in &mut devices {
         device.enabled = allowed(data, &device.id);
         device.name = format!("{} · {}", device.name, &device.id[..8]);
+        if device.enabled && upgradePeers.lock().contains(&device.id) {
+            device
+                .name
+                .push_str(" · 请升级对端 Coda 以同步剩余生活记录");
+        }
     }
     let mut result = query::result(&Book::default(), Access::Page, Vec::new());
     result.peers = devices;
@@ -113,6 +143,7 @@ pub(crate) fn settings(
 }
 
 pub(crate) fn revoke(data: &Path, peer: &str) -> Result<()> {
+    upgradePeers.lock().remove(peer);
     let files = crate::continuity::storage(data)?;
     match files.remove(&permit(peer), false) {
         Ok(()) => Ok(()),
@@ -129,47 +160,64 @@ fn version(db: &Connection, id: &str) -> Result<Option<String>> {
 }
 
 fn checkId(id: &str) -> Result<()> {
-    if Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id) {
-        Ok(())
-    } else {
-        Err(stale())
-    }
+    if validId(id) { Ok(()) } else { Err(stale()) }
 }
 
-fn inventory(db: &Connection, files: &ScopedFiles, peer: &str) -> Result<Vec<u8>> {
+fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, legacy: bool) -> Result<Vec<u8>> {
     let mut index = Index::new();
+    let mut upgrade = false;
+    // 上一版索引已支持分类与双侧互转。仅暂缓旧版无法还原的新增字段。
     let mut stmt = db
         .prepare(
-            "select items.id,items.revision,items.deleted,items.assetDigest,confirmed.revision
-         from (select id,revision,0 as deleted,assetDigest from lifeEntries
-               union all select id,revision,1,null from lifeDeleted) items
-         left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?",
+            "select items.id,items.revision,items.deleted,items.assetDigest,confirmed.revision,
+                    items.needsUpgrade,items.peerId
+             from (select id,revision,0 as deleted,assetDigest,
+                      case when ?2 then json_type(lifeEntries.entry,'$.refundOf') is not null
+                      else 0 end as needsUpgrade,case when ?2 then peerId end as peerId
+                   from lifeEntries
+                   union all select id,revision,1,null,0,null from lifeDeleted) items
+             left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?1",
         )
         .map_err(database::error)?;
     let rows = stmt
-        .query_map([peer], |r| {
+        .query_map(rusqlite::params![peer, legacy], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, bool>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, Option<String>>(4)?,
+                r.get::<_, bool>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })
         .map_err(database::error)?;
     for row in rows {
-        let (id, revision, deleted, digest, confirmed) = row.map_err(database::error)?;
-        index.insert(
-            id,
-            Head {
-                missing: digest.is_some_and(|d| !assets::validFile(files, &d)),
-                revision,
-                deleted,
-                confirmed,
-            },
-        );
+        let (id, revision, deleted, digest, confirmed, deferred, incoming) =
+            row.map_err(database::error)?;
+        if deferred {
+            upgrade = true;
+            index.insert(id, Head::deferred());
+            // 互转主账暂缓时，转入原账或它的删除标记也须暂缓，与索引顺序无关。
+            if let Some(incoming) = incoming {
+                index.insert(incoming, Head::deferred());
+            }
+            continue;
+        }
+        index.entry(id).or_insert_with(|| Head {
+            missing: digest.is_some_and(|d| !assets::validFile(files, &d)),
+            revision,
+            deleted,
+            confirmed,
+        });
     }
-    serde_json::to_vec(&index).map_err(|_| serviceError())
+    let bytes = serde_json::to_vec(&index).map_err(|_| serviceError())?;
+    if upgrade {
+        upgradePeers.lock().insert(peer.to_owned());
+    } else {
+        upgradePeers.lock().remove(peer);
+    }
+    Ok(bytes)
 }
 
 fn packet(db: &Connection, files: &ScopedFiles, id: &str, revision: &str) -> Result<Vec<u8>> {
@@ -258,9 +306,10 @@ pub(crate) fn exchange(
 ) -> Result<Vec<u8>> {
     // exchange 在传输层的阻塞任务内运行，持有授权锁直至记录和附件均提交。
     let _permission = changes.blocking_lock();
-    let reading = matches!(request, Request::Read { .. } | Request::Index);
+    let indexing = matches!(request, Request::Index | Request::LegacyIndex);
+    let reading = indexing || matches!(request, Request::Read { .. });
     if !allowed(data, peer) {
-        return if matches!(request, Request::Index) {
+        return if indexing {
             Ok(b"null".to_vec())
         } else {
             Err(stale())
@@ -268,6 +317,8 @@ pub(crate) fn exchange(
     }
     // 分片读取和原件解码置于 SQLite 写事务之外，提交前按修订重新核对。
     let packetData = match &request {
+        // 旧手机已有同一标识时仍可能请求补件，直接拒绝不可用的修订。
+        Request::Read { revision, .. } if revision == upgradeRevision => return Err(stale()),
         Request::Apply { id, digest, .. } => Some(receive(&load(digest)?, id)?),
         _ => None,
     };
@@ -283,14 +334,15 @@ pub(crate) fn exchange(
         )
         .map_err(database::error)?;
     if !exists {
-        return if matches!(request, Request::Index) {
+        return if indexing {
             Ok(b"null".to_vec())
         } else {
             Err(stale())
         };
     }
     let changed = match request {
-        Request::Index => return inventory(&tx, files, peer),
+        Request::Index => return inventory(&tx, files, peer, false),
+        Request::LegacyIndex => return inventory(&tx, files, peer, true),
         Request::Read { id, revision } => return packet(&tx, files, &id, &revision),
         Request::Apply { id, expected, .. } => {
             if version(&tx, &id)? != expected {

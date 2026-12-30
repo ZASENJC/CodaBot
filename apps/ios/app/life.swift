@@ -26,14 +26,18 @@ final class LifeWriter {
     private var saving = false
     private var previous: (body: Data, id: String)?
 
+    static func encoded(_ value: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(value)
+    }
+
     func run(_ input: LifeCommand) async throws -> LifeResult {
         guard !saving else { throw ServiceError("正在保存") }
         saving = true
         defer { saving = false }
         var command = input
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let body = try encoder.encode(input)
+        let body = try Self.encoded(input)
         if previous?.body != body { previous = (body, input.requestId ?? UUID().uuidString) }
         command.requestId = previous?.id
         let result = try await Life.run(command)
@@ -176,6 +180,9 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         quick.append(Item("账单分类与生活偏好", symbol: "tag") { [weak self] in
             self?.push(LifeCategoryPage { [weak self] in self?.reload() })
         })
+        quick.append(Item("主钱包与子钱包", symbol: "wallet.bifold") { [weak self] in
+            self?.push(LifeWalletPage { [weak self] entry in self?.edit(entry) })
+        })
         if let related {
             quick.append(Item("清除关联筛选", related.title, symbol: "link") { [weak self] in
                 self?.related = nil
@@ -184,7 +191,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         if let id = data.undoId {
             quick.append(Item("撤销上次操作", symbol: "arrow.uturn.backward") { [weak self] in
-                self?.confirm("撤销最近一次更改？", "同批次记录和对应的分类反馈将一起撤销。已开启生活同步的设备会收到记录变更。", button: "撤销") {
+                self?.confirm("撤销最近一次更改？", "同批次记录、子钱包关联和对应的分类反馈将一起撤销。已开启生活同步的设备会收到记录变更。", button: "撤销") {
                     self?.apply(LifeCommand(action: "undo", text: id))
                 }
             })
@@ -310,6 +317,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     private func commit(_ command: LifeCommand) async throws {
         let response = try await writer.run(command)
         reload()
+        (navigationController?.topViewController as? LifeWalletPage)?.reload()
         LifeNotifications.refresh(request: response.items.contains { $0.alert != nil || $0.kind == "reminder" })
         if !response.conflicts.isEmpty {
             let message = "已保存，时间冲突：" + response.conflicts.joined(separator: "、")

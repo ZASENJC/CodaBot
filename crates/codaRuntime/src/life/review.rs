@@ -96,7 +96,8 @@ fn history(db: &Connection, months: &mut [LifeBucket], mut until: i64) -> Result
     let mut statement = db
         .prepare(
             "SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -cents ELSE cents END), 0), COUNT(*)
-             FROM lifeEntries WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND pending = 0
+             FROM lifeAmounts WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND pending = 0
+               AND resolved
                AND kind IN ('expense','refund') AND cents IS NOT NULL",
         )
         .map_err(error)?;
@@ -120,11 +121,11 @@ fn summarize(db: &Connection, report: &mut LifeReport, nextDay: i64, end: i64) -
     let mut statement = db
         .prepare(
             "SELECT CASE WHEN kind = 'refund' THEN 'expense' ELSE kind END AS direction,
-                    CASE WHEN kind IN ('expense','refund') THEN category END AS label,
+                    CASE WHEN kind IN ('expense','refund') THEN expenseCategory END AS label,
                     SUM(CASE WHEN kind = 'refund' THEN -cents ELSE cents END), COUNT(*)
-             FROM lifeEntries
+             FROM lifeAmounts
              WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND pending = 0
-               AND cents IS NOT NULL
+               AND resolved AND cents IS NOT NULL
                AND (kind IN ('expense','refund','income','budget') OR (kind = 'subscription' AND done = 0))
              GROUP BY direction, label",
         )
@@ -147,8 +148,9 @@ fn summarize(db: &Connection, report: &mut LifeReport, nextDay: i64, end: i64) -
     let day = report.overview.day;
     let mut cycles = db
         .prepare(
-            "SELECT at, json_extract(entry, '$.anchor'), cycle, kind, category, cents
-             FROM lifeEntries WHERE cycle IS NOT NULL AND at < ? AND conflict = 0 AND pending = 0
+            "SELECT at, json_extract(entry, '$.anchor'), cycle, kind, expenseCategory, cents
+             FROM lifeAmounts WHERE cycle IS NOT NULL AND at < ? AND conflict = 0 AND pending = 0
+               AND resolved
                AND (kind IN ('income','expense','refund','budget')
                     OR (done = 0 AND kind IN ('reminder','event','deadline','subscription')))",
         )

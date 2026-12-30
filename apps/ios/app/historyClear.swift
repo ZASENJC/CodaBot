@@ -199,6 +199,7 @@ final class HistoryClearPage: ListPage {
                 Item("角色登记与 Bot 私有数据", "\(scope.roles) 项登记，\(scope.privateStores) 个私有目录"),
                 Item("Bot 私有记忆", "清理 \(scope.privateMemories) 条，保留主人的通用记忆（owner）"),
                 Item("主账及其他生活记录", records + "，" + attachments),
+                Item("子钱包、规则与账单关联", "子钱包 \(scope.wallets.map(String.init) ?? "未知") 个，规则版本 \(scope.walletVersions.map(String.init) ?? "未知") 个，关联 \(scope.walletLinks.map(String.init) ?? "未知") 条"),
                 Item("自定义分类与生活偏好", "分类 \(scope.categories.map(String.init) ?? "未知") 项，偏好 \(scope.preferences.map(String.init) ?? "未知") 项"),
                 Item("学习反馈和可撤销记录", "反馈 \(scope.feedback.map(String.init) ?? "未知") 条，撤销 \(scope.undoRecords.map(String.init) ?? "未知") 条"),
                 Item("生活通知", "待发送 \(phone.notices.pending.count) 条，已送达 \(phone.notices.delivered.count) 条"),

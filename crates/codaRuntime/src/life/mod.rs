@@ -12,6 +12,7 @@ mod query;
 mod review;
 pub(crate) mod sync;
 mod transfers;
+mod wallet;
 
 use crate::turn::TurnError;
 use axum::http::StatusCode;
@@ -123,6 +124,10 @@ fn newId() -> String {
     Uuid::new_v4().to_string()
 }
 
+fn validId(id: &str) -> bool {
+    Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
+}
+
 pub(crate) fn agendaCopy(data: &Path, item: &LifeEntry) -> Result<LifeEntry> {
     let store = database::open(data, true)?;
     database::get(&store.db, item.id.as_deref().unwrap_or_default())?
@@ -141,10 +146,47 @@ pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
 
 pub(crate) use database::{ClearSummary, clearChecked, clearSummary};
 
+fn checkWalletEntry(db: &rusqlite::Connection, item: &LifeEntry, access: Access) -> Result<()> {
+    if access != Access::Page
+        && let Some(id) = &item.id
+        && database::transferPeerId(db, id)?.is_some()
+    {
+        transfers::checkPage(access)?;
+    }
+    // 同步尚未收齐时，转入侧原文仍在库里，只能按合并后的主账调整归属。
+    for id in item.id.iter().chain(&item.refund_of) {
+        if database::linked(db, id)? {
+            return Err(TurnError::busy("流水已关联本人互转，请刷新后核对主账"));
+        }
+    }
+    // 恢复跟随规则的预览去掉了主账标识。先核对提交的两侧资料和已生效的关联。
+    if item.id.is_none()
+        && item.revision.is_none()
+        && let Some(peer) = &item.transfer_peer
+    {
+        transfers::validateDetails(item, peer)?;
+        if !database::linked(db, &peer.id)? {
+            return Err(TurnError::busy("本人互转已变化，请刷新后核对主账"));
+        }
+    }
+    Ok(())
+}
+
 fn validate(entry: &mut LifeEntry) -> Result<()> {
     daily::validate(entry)?;
     category::validate(entry)?;
-    transfers::validate(entry)?;
+    if entry.id.is_none()
+        && entry.revision.is_none()
+        && let Some(peer) = &entry.transfer_peer
+    {
+        // 仅 walletMatch 会传入已由 checkWalletEntry 核对的无标识互转草稿。
+        // 还原自动分类前的确认状态。实际合并和同步都强制核对标识和修订。
+        entry.pending = None;
+        transfers::validateDetails(entry, peer)?;
+    } else {
+        transfers::validate(entry)?;
+    }
+    wallet::validateRefund(entry)?;
     if entry.kind == "later" {
         if !matches!(
             entry.target.as_deref(),
@@ -232,21 +274,22 @@ fn transact(
     cancel: Option<&CancellationToken>,
 ) -> Result<LifeResult> {
     let action = command.action.as_str();
-    let categoryAction = category::reading(action);
+    let walletAction = wallet::reading(&command, access)?;
+    let special = category::reading(action).or(walletAction);
     let paired = command
         .items
         .iter()
         .any(|item| item.transfer_peer.is_some());
     if paired || command.transfer_for.is_some() {
         transfers::checkPage(access)?;
-        if paired && !matches!(action, "save" | "delete")
+        if paired && !matches!(action, "save" | "delete" | "walletMatch" | "walletChoose")
             || command.transfer_for.is_some() && action != "list"
         {
             return Err(TurnError::bad("请单独核对本人互转"));
         }
     }
     if access == Access::Review
-        && categoryAction != Some(true)
+        && special != Some(true)
         && !matches!(action, "list" | "report" | "related")
     {
         return Err(TurnError::forbidden("回顾工具仅能查阅生活记录"));
@@ -260,7 +303,7 @@ fn transact(
     if !command.pages.is_empty() {
         return Err(TurnError::bad("请使用扫描入口"));
     }
-    let reading = categoryAction == Some(true)
+    let reading = special == Some(true)
         || matches!(
             action,
             "list"
@@ -274,7 +317,7 @@ fn transact(
                 | "related"
         );
     if !reading
-        && categoryAction.is_none()
+        && special.is_none()
         && !matches!(action, "save" | "capture" | "delete" | "complete" | "undo")
     {
         return Err(TurnError::bad("未知生活操作"));
@@ -346,10 +389,22 @@ fn transact(
         let rows = transfers::candidates(&tx, id)?;
         return Ok(query::result(&book, access, rows));
     }
-    if categoryAction == Some(true) {
+    let runSpecial = || -> Result<LifeResult> {
         let mut response = query::result(&book, access, Vec::new());
-        category::handle(&tx, &command, access, &mut response)?;
-        return Ok(response);
+        if walletAction.is_some() {
+            if matches!(action, "walletMatch" | "walletChoose")
+                && let [item] = command.items.as_slice()
+            {
+                checkWalletEntry(&tx, item, access)?;
+            }
+            wallet::run(&tx, &command, access, &mut response, cancel)?;
+        } else {
+            category::handle(&tx, &command, access, &mut response)?;
+        }
+        Ok(response)
+    };
+    if special == Some(true) {
+        return runSpecial();
     }
     if action == "report" {
         return review::report(&tx, &book, command, access);
@@ -453,9 +508,8 @@ fn transact(
         }
         return Ok(query::result(&book, access, Vec::new()));
     }
-    if categoryAction == Some(false) {
-        let mut result = query::result(&book, access, Vec::new());
-        category::handle(&tx, &command, access, &mut result)?;
+    if special == Some(false) {
+        let mut result = runSpecial()?;
         if action != "backfillCategory" {
             result.stamp = newId();
             database::recordRequest(&tx, request, &digest)?;
@@ -471,7 +525,7 @@ fn transact(
         )?;
     }
     let mut changed = Vec::new();
-
+    let mut expenses = HashSet::new();
     let mut conflicts = Vec::new();
     if action == "undo" {
         let undo = book
@@ -490,9 +544,13 @@ fn transact(
             let current = book.entries.remove(&id);
             for item in current.iter().chain(before.iter()) {
                 access.check(&item.kind)?;
+                if item.kind == "expense" {
+                    expenses.insert(id.clone());
+                }
             }
             if let Some(mut item) = before {
                 item.revision = Some(newId());
+                wallet::restore(&tx, &undo.id, &id)?;
                 database::put(&tx, &item)?;
                 category::feedback(&tx, current.as_ref(), Some(&item), category::Feedback::Undo)?;
                 book.entries.insert(id, item.clone());
@@ -514,9 +572,11 @@ fn transact(
             )?;
         }
         let mut before = BTreeMap::new();
+        let undoId = newId();
         if paired && action == "save" {
             let (outgoing, incoming) = transfers::merge(&tx, &command, access)?;
             let id = incoming.id.clone().ok_or_else(serviceError)?;
+            wallet::snapshot(&tx, &undoId, &id)?;
             database::remove(&tx, &id, &newId())?;
             category::feedback(&tx, Some(&incoming), None, category::Feedback::Update)?;
             before.insert(id, Some(incoming));
@@ -553,13 +613,8 @@ fn transact(
                 {
                     return Err(TurnError::bad("已有流水标识与渠道需沿用原账，请核对交易"));
                 }
-                if old.transfer_peer.is_some() || database::linked(&tx, &id)? {
-                    transfers::checkPage(access)?;
-                    if action != "delete" {
-                        return Err(TurnError::busy(
-                            "已关联的流水请先核对主账，撤销合并后再修改",
-                        ));
-                    }
+                if old.kind == "expense" {
+                    expenses.insert(id.clone());
                 }
             } else if item.id.is_some()
                 || item.revision.is_some()
@@ -567,7 +622,19 @@ fn transact(
             {
                 return Err(TurnError::busy("原记录已不存在，请刷新"));
             }
+            // 同渠道重投可重建已合并的转入标识，只有同步允许两侧短暂重叠。
+            if old.is_some_and(|row| row.transfer_peer.is_some()) || database::linked(&tx, &id)? {
+                transfers::checkPage(access)?;
+                if action != "delete" {
+                    return Err(TurnError::busy(
+                        "已关联的流水请先核对主账，撤销合并后再修改",
+                    ));
+                }
+            }
             before.insert(id.clone(), old.cloned());
+            if action != "preview" && old.is_some_and(wallet::isRoot) {
+                wallet::snapshot(&tx, &undoId, &id)?;
+            }
             if action == "delete" {
                 book.entries.remove(&id);
                 database::remove(&tx, &id, &newId())?;
@@ -658,7 +725,7 @@ fn transact(
                     let mut identity = [0; 16];
                     identity.copy_from_slice(&key[..16]);
                     let billId = Uuid::from_bytes(identity).to_string();
-                    if database::get(&tx, &billId)?.is_some() {
+                    if !ids.insert(billId.clone()) || database::get(&tx, &billId)?.is_some() {
                         return Err(TurnError::busy("本期已经记账，请核对账本"));
                     }
                     let mut bill = capture::base(
@@ -689,6 +756,7 @@ fn transact(
             if action != "preview" {
                 item.id = Some(id.clone());
                 item.revision = Some(newId());
+                wallet::choose(&tx, &item, &command.wallet_choices)?;
                 database::put(&tx, &item)?;
                 let feedback = if remember {
                     category::Feedback::Remember
@@ -703,13 +771,14 @@ fn transact(
             changed.push(item);
         }
         if action != "preview" {
-            book.undo = Some(Undo {
-                id: newId(),
-                before,
-            });
+            book.undo = Some(Undo { id: undoId, before });
         }
     }
     if action != "preview" {
+        wallet::validateRefunds(&tx, expenses, &changed)?;
+        for item in &mut changed {
+            wallet::resolveRefund(&tx, item)?;
+        }
         book.stamp = newId();
         database::replaceUndo(&tx, book.undo.as_ref())?;
         database::recordRequest(&tx, request, &digest)?;

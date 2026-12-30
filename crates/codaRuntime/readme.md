@@ -10,6 +10,8 @@
 
 [生活偏好](./src/life/category/preference.rs)在主账传入的 SQLite 事务内按领域、对象、用途和收付方向查询。初始化用 `category::initialize`，清理本机生活数据用 `category::clearLocal`。主账保存前调用 `classify`，确定新修订后将前后版本传给 `feedback`。自动处理、导入和同步用 `Update`，本人单笔确认用 `Confirm`，明确固定用 `Remember`，撤销用 `Undo`。固定规则独立保存，学习开关由本机页面管理。
 
+[主钱包与子钱包](./src/life/wallet.rs)在生活库事务内维护规则版本、单笔选择和主账引用。[匹配规则](./src/life/wallet/rules.rs)按字段和区间索引筛选候选，[预览和汇总](./src/life/wallet/views.rs)按原账标识合并归属，关联退款按退款日期抵减。主账变更调用 `changed`，可撤销批次用 `snapshot` 和 `restore` 同步手动选择。对话与 MCP 共用[生活工具](./src/builtinTools/life.rs)。
+
 [日常管理](./src/life/daily.rs)为五类[工具插件](./src/builtinTools/life.rs)提供订阅到期、清单快递、地点停车、物品和收集箱操作。入口及设备支持见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
 [生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。

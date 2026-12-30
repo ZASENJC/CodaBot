@@ -4,7 +4,7 @@ import { appMode } from "@/lib/appMode";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { clientApi } from "@coda/contracts/clientApi";
-import type { LifeCategory, LifeCommand, LifeEntry, LifeResult } from "@coda/contracts/clientPolicy";
+import type { LifeCategory, LifeCommand, LifeEntry, LifeResult, LifeWallet } from "@coda/contracts/clientPolicy";
 import { isDesktop, isModuleWindow, isRemoteConnection } from "@/lib/platform";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { dispatchSystemNotification } from "@/lib/notifications";
@@ -39,10 +39,18 @@ export function categoryLabel(categories: LifeCategory[], id?: string) {
   return parent ? parent.name + " / " + category.name : category.name;
 }
 
-export function billLabel(item: LifeEntry, categories: LifeCategory[]) {
-  const original = [item.category, item.subcategory].filter(Boolean).join(" / ");
-  const category = categoryLabel(categories, item.categoryId) || original;
-  return [item.pending && "待确认", kinds[item.kind], category, item.counterparty, item.purpose].filter(Boolean).join(" · ");
+export function billCategoryLabel(item: LifeEntry, categories: LifeCategory[]) {
+  return categoryLabel(categories, item.categoryId) || [item.category, item.subcategory].filter(Boolean).join(" / ");
+}
+
+export function billLabel(item: LifeEntry, categories: LifeCategory[], rows?: LifeEntry[]) {
+  // 退款保存的分类可能早于原支出的修订。原支出不在本页时，打开详情再读取。
+  const source = item.refundOf
+    ? rows?.find(row => row.id === item.refundOf && row.kind === "expense" && !row.pending && !row.conflict)
+    : item;
+  const category = source && billCategoryLabel(source, categories);
+  return [item.pending && "待确认", kinds[item.kind], item.refundOf && "分类跟随原支出",
+    category, item.counterparty, item.purpose].filter(Boolean).join(" · ");
 }
 
 export function lifeError(error: unknown) {
@@ -79,6 +87,28 @@ export function createLifeWriter() {
     previous = undefined;
     return result;
   };
+}
+
+export type SavedWallet = LifeWallet & { id: string; revision: string };
+
+export async function listWallets() {
+  const wallets: SavedWallet[] = [];
+  const limit = 1000;
+  for (;;) {
+    const data = await lifeRequest({ action: "walletList", offset: wallets.length, limit });
+    for (const wallet of data.wallets ?? []) {
+      if (!wallet.id || !wallet.revision) throw new Error("子钱包版本不完整，请刷新");
+      wallets.push({ ...wallet, id: wallet.id, revision: wallet.revision });
+    }
+    if (wallets.length >= data.total) return wallets;
+    if (!data.wallets?.length) throw new Error("子钱包列表已变化，请刷新");
+  }
+}
+
+export function localDateTime(time?: number) {
+  if (time == null || !Number.isFinite(time)) return "";
+  const date = new Date(time);
+  return new Date(time - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1);
 }
 
 export function observeReminders() {

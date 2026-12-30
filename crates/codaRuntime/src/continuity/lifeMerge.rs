@@ -4,6 +4,12 @@ use crate::life::sync::{Head, Index, Request};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeSet;
 
+enum LifeChange {
+    Synced,
+    Conflict,
+    Missing,
+}
+
 impl Pair<'_> {
     fn sharing(&self) -> bool {
         crate::life::sync::allowed(self.host.dataDir(), &self.peer)
@@ -11,14 +17,14 @@ impl Pair<'_> {
 
     async fn life(&self, side: Side, request: Request) -> Result<Vec<u8>, TurnError> {
         if !self.sharing() {
-            return Err(invalid());
+            return Err(TurnError::busy("本机生活同步授权已变化"));
         }
         self.send(side, Command::Life { request }).await
     }
 
-    async fn lifeIndex(&self, side: Side) -> Result<Option<Index>, TurnError> {
-        let response = self.life(side, Request::Index).await?;
-        serde_json::from_slice(&response).map_err(|_| invalid())
+    async fn lifeIndex(&self, side: Side, request: Request) -> Result<Option<Index>, TurnError> {
+        let response = self.life(side, request).await?;
+        serde_json::from_slice(&response).map_err(|_| TurnError::bad("生活同步索引无效"))
     }
 
     async fn copyLife(
@@ -82,8 +88,8 @@ impl Pair<'_> {
         id: &str,
         phone: Option<&Head>,
         desktop: Option<&Head>,
-    ) -> Result<bool, TurnError> {
-        let mut conflict = false;
+    ) -> Result<LifeChange, TurnError> {
+        let mut change = LifeChange::Synced;
         let revision = match (phone, desktop) {
             (Some(p), Some(d)) if p.revision == d.revision && p.deleted == d.deleted => {
                 if p.missing {
@@ -93,7 +99,7 @@ impl Pair<'_> {
                 }
                 &p.revision
             }
-            (Some(p), Some(d)) if p.deleted && d.deleted => return Ok(false),
+            (Some(p), Some(d)) if p.deleted && d.deleted => return Ok(change),
             (Some(p), Some(d)) => {
                 // 接收内容与接收方基线已在同一事务落盘。即使回执丢失，后续编辑仍可沿该版本前进。
                 let mut phoneChanged = p.confirmed.as_ref() != Some(&p.revision)
@@ -106,6 +112,20 @@ impl Pair<'_> {
                     phoneChanged = true;
                     desktopChanged = true;
                 }
+                let usePhone = if phoneChanged && desktopChanged {
+                    d.deleted
+                } else {
+                    phoneChanged
+                };
+                let (from, source, target) = if usePhone {
+                    (Side::Phone, p, d)
+                } else {
+                    (Side::Desktop, d, p)
+                };
+                // 只有来源明确缺件才能跳过。接收端待补件时，传输或授权失败仍须上报。
+                if source.missing {
+                    return Ok(LifeChange::Missing);
+                }
                 if phoneChanged && desktopChanged && !p.deleted && !d.deleted {
                     // 先在手机保存冲突副本。中断后同一对修订仍推导出相同的副本标识。
                     self.life(
@@ -117,20 +137,10 @@ impl Pair<'_> {
                         },
                     )
                     .await?;
-                    conflict = true;
+                    change = LifeChange::Conflict;
                 }
-                let usePhone = if phoneChanged && desktopChanged {
-                    d.deleted
-                } else {
-                    phoneChanged
-                };
-                if usePhone {
-                    self.copyLife(Side::Phone, id, p, Some(d)).await?;
-                    &p.revision
-                } else {
-                    self.copyLife(Side::Desktop, id, d, Some(p)).await?;
-                    &d.revision
-                }
+                self.copyLife(from, id, source, Some(target)).await?;
+                &source.revision
             }
             (Some(p), None) if !p.deleted => {
                 self.copyLife(Side::Phone, id, p, None).await?;
@@ -140,7 +150,7 @@ impl Pair<'_> {
                 self.copyLife(Side::Desktop, id, d, None).await?;
                 &d.revision
             }
-            _ => return Ok(false),
+            _ => return Ok(change),
         };
         for side in [Side::Desktop, Side::Phone] {
             self.life(
@@ -152,26 +162,42 @@ impl Pair<'_> {
             )
             .await?;
         }
-        Ok(conflict)
+        Ok(change)
     }
 
     pub(super) async fn syncLife(&self) -> Result<Option<String>, TurnError> {
         if !self.sharing() {
             return Ok(None);
         }
-        let Some(phone) = self.lifeIndex(Side::Phone).await? else {
-            return Ok(None);
+        // 旧电脑在解析未知 action 时即返回固定的 400，尚未读取索引。
+        // 仅此时改用旧请求，仍须取得已签名通道上的有效响应，手机按协商结果只建一次索引。
+        let (desktop, request) = match self.lifeIndex(Side::Desktop, Request::Index).await {
+            Ok(index) => (index, Request::Index),
+            Err(error) if error.status.as_u16() == 400 && error.message == invalid().message => (
+                self.lifeIndex(Side::Desktop, Request::LegacyIndex).await?,
+                Request::LegacyIndex,
+            ),
+            Err(error) => return Err(error),
         };
-        let Some(desktop) = self.lifeIndex(Side::Desktop).await? else {
+        let Some(desktop) = desktop else {
             return Ok(Some("生活同步待电脑开启".into()));
+        };
+        let Some(phone) = self.lifeIndex(Side::Phone, request).await? else {
+            return Ok(None);
         };
         let ids = phone.keys().chain(desktop.keys()).collect::<BTreeSet<_>>();
         let mut conflicts = 0;
         let mut changes = 0;
         let mut missing = 0;
+        let mut upgrade = false;
+        let mut notices = Vec::new();
         for id in ids {
             let p = phone.get(id);
             let d = desktop.get(id);
+            if p.is_some_and(Head::needsUpgrade) {
+                upgrade = true;
+                continue;
+            }
             match (p, d) {
                 (Some(p), Some(d)) if p.deleted && d.deleted => continue,
                 (Some(p), Some(d)) if p.missing && d.missing => {
@@ -198,29 +224,31 @@ impl Pair<'_> {
             }
             // ACT: 生活记录与前台对话共用通道，每轮最多交换 32 条；余下条目在后续同步继续。
             if changes == 32 {
-                return Ok(Some("生活记录分批同步中".into()));
+                notices.push("生活记录分批同步中".to_owned());
+                break;
             }
-            match self.lifePair(id, p, d).await {
-                Ok(true) => conflicts += 1,
-                Ok(false) => (),
-                Err(_) if p.is_some_and(|r| r.missing) || d.is_some_and(|r| r.missing) => {
-                    self.link.verify().await?;
-                    if !self.sharing() {
-                        return Ok(None);
-                    }
+            match self.lifePair(id, p, d).await? {
+                LifeChange::Conflict => conflicts += 1,
+                LifeChange::Synced => (),
+                LifeChange::Missing => {
                     missing += 1;
                     continue;
                 }
-                Err(error) => return Err(error),
             }
             changes += 1;
         }
-        Ok(Some(if missing > 0 {
-            format!("生活有 {missing} 条记录缺少原件")
-        } else if conflicts > 0 {
-            format!("生活保留 {conflicts} 个冲突副本，待同步")
-        } else {
-            "生活已同步".to_owned()
-        }))
+        if upgrade {
+            notices.push("部分生活记录已保留，请升级电脑端 Coda 后同步".to_owned());
+        }
+        if missing > 0 {
+            notices.push(format!("生活有 {missing} 条记录缺少原件"));
+        }
+        if conflicts > 0 {
+            notices.push(format!("生活保留 {conflicts} 个冲突副本，待同步"));
+        }
+        if notices.is_empty() {
+            notices.push("生活已同步".to_owned());
+        }
+        Ok(Some(notices.join(" · ")))
     }
 }

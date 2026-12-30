@@ -124,7 +124,6 @@ final class LifeBillFields {
     private func rebuild() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if let linked = original.transferPeer {
-            editor?.navigationItem.rightBarButtonItem?.isEnabled = false
             detail("本人转出 · " + (original.account ?? ""), summary(original))
             let time = Life.date(linked.at).formatted(date: .abbreviated, time: .standard)
             detail("本人转入 · " + linked.account, [time, Life.money(linked.cents), linked.channel,
@@ -298,9 +297,28 @@ final class LifeBillFields {
         selected.subcategory = parent == nil ? nil : category?.name
     }
 
+    func linkRefund(to expense: LifeEntry?) {
+        selected.refundOf = expense?.id
+        if let expense {
+            selected.category = expense.category
+            selected.categoryId = expense.categoryId
+            selected.subcategory = expense.subcategory
+        }
+        renderCategories()
+    }
+
     private func renderCategories() {
         categoryPanel.arrangedSubviews.forEach { $0.removeFromSuperview() }
         guard let kind else { return }
+        if selected.refundOf != nil {
+            let label = UILabel()
+            label.font = .preferredFont(forTextStyle: .body)
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+            label.text = ["跟随原支出", selected.category, selected.subcategory].compactMap { $0 }.joined(separator: " · ")
+            categoryPanel.addArrangedSubview(label)
+            return
+        }
         let current = categories.first { $0.id == selected.categoryId }
         let rootId = current?.parentId ?? current?.id
         let roots = categories.filter { $0.kind == kind && $0.parentId == nil }

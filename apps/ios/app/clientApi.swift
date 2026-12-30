@@ -198,6 +198,55 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct LifeWalletCondition: Codable {
+    var field: String
+    var op: String
+    var value: String? = nil
+    var min: Int? = nil
+    var max: Int? = nil
+}
+
+struct LifeWalletGroup: Codable {
+    var mode: String
+    var conditions: [LifeWalletCondition]
+}
+
+struct LifeWallet: Codable {
+    var id: String? = nil
+    var revision: String? = nil
+    var name: String
+    var enabled: Bool
+    var scope: String
+    var start: Int? = nil
+    var timeZone: String? = nil
+    var mode: String
+    var include: [LifeWalletGroup]
+    var exclude: [LifeWalletGroup]? = nil
+    var updatedAt: Int? = nil
+}
+
+struct LifeWalletChoice: Codable {
+    var walletId: String
+    var revision: String
+    var choice: String
+}
+
+struct LifeWalletMatch: Codable {
+    var walletId: String
+    var revision: String
+    var choice: String
+    var included: Bool
+    var reason: String
+}
+
+struct LifeWalletSummary: Codable {
+    var net: Int
+    var firstAt: Int? = nil
+    var lastAt: Int? = nil
+    var added: Int? = nil
+    var removed: Int? = nil
+}
+
 struct ClientClearRequest: Codable {
     var action: String
     var ticket: String? = nil
@@ -224,6 +273,9 @@ struct ClientClearScope: Codable {
     var preferences: Int? = nil
     var feedback: Int? = nil
     var undoRecords: Int? = nil
+    var wallets: Int? = nil
+    var walletVersions: Int? = nil
+    var walletLinks: Int? = nil
 }
 
 struct ClientClearResult: Codable {
@@ -351,6 +403,7 @@ struct LifeEntry: Codable {
     var channel: String? = nil
     var pending: Bool? = nil
     var transferPeer: LifeTransferPeer? = nil
+    var refundOf: String? = nil
     var destination: String? = nil
     var cycle: String? = nil
     var until: Int? = nil
@@ -393,6 +446,11 @@ struct LifeCommand: Codable {
     var confirmed: Bool? = nil
     var remember: Bool? = nil
     var confirmedRows: [Int]? = nil
+    var wallet: LifeWallet? = nil
+    var walletIds: [String]? = nil
+    var walletChoices: [LifeWalletChoice]? = nil
+    var walletToken: String? = nil
+    var walletRemoved: Bool? = nil
 }
 
 struct LifeBucket: Codable {
@@ -440,6 +498,10 @@ struct LifeResult: Codable {
     var undoId: String? = nil
     var conflicts: [String]
     var stamp: String
+    var wallets: [LifeWallet]? = nil
+    var walletMatches: [LifeWalletMatch]? = nil
+    var walletSummary: LifeWalletSummary? = nil
+    var walletToken: String? = nil
 }
 
 struct AcpRegistryEntry: Codable {

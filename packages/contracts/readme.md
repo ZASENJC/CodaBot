@@ -18,6 +18,8 @@
 - `previewCategory` 使用目标二级 `id` 和用途，可指定 `start`（含）与 `end`（不含）。`categoryPreview` 给出本批首末交易时刻、笔数、合计分和 `token`。`backfillCategory` 重传相同条件并用 `text` 传递该值。撤销沿用 `undoId`。
 - `preferences` 按 `domain` 分页，传 `LifePreference` 可精确匹配 `subject` 和 `scene`。商户用 `ledger`，对外转账用 `transfer`，另支持 `reminder`、`shopping`、`belonging`。`savePreference` 固定或按原标识修改规则，本机页面通过 `previewClearPreferences` 预览后携带票据与本人确认，用 `forgetPreference` 遗忘指定偏好，或 `clearPreferences` 按领域清理。`setLearning` 按领域传 `enabled`，查询返回 `learningEnabled`。
 
+[子钱包](../../docs/lifeAssistantDesign.md#主钱包与子钱包)用 `LifeWallet` 表示规则及历史范围，`LifeWalletGroup` 组合 `LifeWalletCondition`。在 `walletPreview` 之后，`walletSave` 或 `walletRebuild` 回传预览的 `wallets[0]` 和 `walletToken`。`walletView` 按 `walletIds` 合并，留空查看主钱包，`walletSummary` 补充净额和实际日期范围。`walletMatch` 返回单笔匹配原因，`walletChoose` 和单笔 `save` 接收 `walletChoices`，每项携带钱包修订。`LifeEntry.refundOf` 引用原支出的主账标识。
+
 [权限管理](../../docs/permissionCenterDesign.md)的本机读写入口登记在 C4。原生权限目录、对话工具选择、角色覆盖和记录来自 `clientPolicy.ts`。
 
 Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分开。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。

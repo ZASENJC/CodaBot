@@ -1229,28 +1229,68 @@ export function reviewToolCall(name: string, params: unknown, mode: PermissionMo
       ? { allow: false, reason: permissionProposalReason(args), requireConfirmation: true }
       : { allow: true };
   }
+  const lifeTool = name.startsWith("life") && builtinToolPlugins[name]?.includes(name);
+  if (lifeTool) {
+    if (args.action === "clearPreferences" || args.action === "forgetPreference"
+        || args.action === "previewClearPreferences" || args.action === "setLearning") {
+      return { allow: false, reason: "清理生活偏好和调整学习开关仅限本人在本机生活页操作", blocked: true };
+    }
+    if (args.action === "peers" || args.peer !== undefined || args.enabled !== undefined) {
+      return { allow: false, reason: "生活同步仅限本人在本机生活页设置", blocked: true };
+    }
+    if (args.transferFor !== undefined || Array.isArray(args.items)
+        && args.items.some(item => item && typeof item === "object" && "transferPeer" in item)) {
+      return { allow: false, reason: "本人互转的两侧流水仅限本人在本机生活页核对合并", blocked: true };
+    }
+  }
   // 回合污点须在 autoTools 的提前放行之前判断，write、web_fetch 等也不例外；完全访问免检（见 reviewTaintedTurn）。
   const taintReview = reviewTaintedTurn(name, args, mode, options);
   if (taintReview) return taintReview;
   const vpsReview = reviewVpsTool(name, args, mode);
   if (vpsReview) return vpsReview;
-  if (name.startsWith("life") && builtinToolPlugins[name]?.includes(name)) {
-    if (name === "lifeReview" && args.action === "preferences") {
-      return { allow: false, reason: "会读取本机生活偏好和固定规则", requireConfirmation: true };
+  if (lifeTool) {
+    if (name === "lifeReview") {
+      if (args.action === "categories") {
+        return { allow: false, reason: "会读取主账分类和二级分类建议", requireConfirmation: true };
+      }
+      if (args.action === "preferences") {
+        return { allow: false, reason: "会读取本机生活偏好和固定规则", requireConfirmation: true };
+      }
+      if (args.action === "previewCategory") {
+        return { allow: false, reason: "会读取历史账单并预览二级分类回填范围和金额", requireConfirmation: true };
+      }
+      if (typeof args.action === "string" && args.action.startsWith("wallet")) {
+        return { allow: false, reason: "会读取钱包规则、账单归属或收支明细与汇总", requireConfirmation: true };
+      }
+      return { allow: false, reason: "会跨分类读取个人生活记录与收支汇总", requireConfirmation: true };
     }
-    if (name === "lifeReview") return { allow: false, reason: "会跨分类读取个人生活记录与收支汇总", requireConfirmation: true };
     if (name === "lifeLedger") {
       if (args.action === "backfillCategory") {
         return { allow: false, reason: "会按预览批量修改历史账单的二级分类", requireConfirmation: true };
       }
-      if (args.action === "savePreference" || args.remember === true) {
+      if (args.action === "savePreference") {
         return { allow: false, reason: "会修改记账偏好或转账自动归类规则", requireConfirmation: true };
       }
       if (args.action === "saveCategory" || args.action === "mergeCategory" || args.action === "ignoreCategory") {
         return { allow: false, reason: "会修改二级分类或处理分类建议", requireConfirmation: true };
       }
-      if (args.confirmed === true) {
-        return { allow: false, reason: "会确认本笔账单并按学习设置更新分类偏好", requireConfirmation: true };
+      if (args.action === "walletDelete") {
+        return { allow: false, reason: "会删除子钱包、规则历史和单笔归属，主账保留", requireConfirmation: true };
+      }
+      if (args.action === "walletSave" || args.action === "walletRebuild") {
+        return { allow: false, reason: "会按预览的规则和时间范围更新子钱包及历史账单关联", requireConfirmation: true };
+      }
+      const effects: string[] = [];
+      if (args.remember === true) {
+        effects.push("确认本笔账单并固定记账或转账自动归类规则");
+      } else if (args.confirmed === true) {
+        effects.push("确认本笔账单并按学习设置更新分类偏好");
+      }
+      if (args.action === "walletChoose" || Array.isArray(args.walletChoices) && args.walletChoices.length > 0) {
+        effects.push("修改这笔账在所选子钱包的手动归属");
+      }
+      if (effects.length) {
+        return { allow: false, reason: `会${effects.join("，同时")}`, requireConfirmation: true };
       }
     }
     if (args.action === "delete" || args.action === "undo") {

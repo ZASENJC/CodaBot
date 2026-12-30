@@ -28,6 +28,8 @@
 
 [账单编辑](./src/components/life/entryEditor.vue)按宿主分类目录选择收支和二级类，支持保留待确认、核对转账用途和主动记住规则。[分类与记忆](./src/components/life/categoryPanel.vue)管理二级分类与建议，历史回填按预览令牌单独确认。[生活偏好](./src/components/life/preferencePanel.vue)按领域查看、固定、修改、遗忘和开关学习。见[分类与生活记忆](../../../docs/lifeAssistantDesign.md#二级分类与生活记忆)。
 
+生活页的「钱包」按期间查询主账或多个子钱包的去重汇总。选中一个子钱包可[编辑规则](./src/components/life/walletEditor.vue)、预览匹配和移出明细，确认后按钱包修订及预览令牌保存。单笔录入可[查看匹配原因和调整归属](./src/components/life/walletChoices.vue)，[关联退款](./src/components/life/refundSource.vue)跟随原支出。见[主钱包与子钱包](../../../docs/lifeAssistantDesign.md#主钱包与子钱包)。
+
 `src/` 下的一级目录与入口文件：
 
 | 路径 | 职责 |

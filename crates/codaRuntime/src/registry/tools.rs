@@ -114,58 +114,61 @@ pub fn registrationFromRaw(source: Source, raw: &Value) -> Result<Registration> 
 #[cfg(feature = "bot")]
 pub(crate) fn lifeActions(id: &str) -> &'static [&'static str] {
     match id {
-        "lifeReview" => &["report", "list", "related", "categories", "previewCategory", "preferences"],
+        "lifeReview" => &[
+            "report", "list", "related", "categories", "previewCategory", "preferences",
+            "walletList", "walletView", "walletHistory", "walletMatch", "walletPreview",
+        ],
         "lifeLedger" => &[
             "list", "capture", "save", "complete", "delete", "undo",
-            "saveCategory", "mergeCategory", "ignoreCategory", "backfillCategory",
-            "savePreference",
+            "saveCategory", "mergeCategory", "ignoreCategory", "backfillCategory", "savePreference",
+            "walletSave", "walletRebuild", "walletChoose", "walletDelete",
         ],
         _ => &["list", "capture", "save", "complete", "delete", "undo"],
     }
 }
 
 #[cfg(feature = "bot")]
-pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> coda_contracts::ToolDescriptor {
+fn walletSchema() -> Value {
     let text = json!({"type":"string"});
-    let direction = json!({"type":"string","enum":["income","expense"]});
-    let categoryChange = json!({
-        "type":"object","required":["parentId","name"],"additionalProperties":false,
+    let mode = json!({"type":"string","enum":["all","any"]});
+    let condition = json!({
+        "type":"object","additionalProperties":false,"required":["field","op"],
         "properties":{
-            "parentId":text,"name":text,"id":text,"purpose":text,
-            "hidden":{"type":"boolean"},"sort":{"type":"integer"}
+            "field":{"type":"string","enum":["kind","direction","account","category","categoryId",
+                "subcategory","merchant","counterparty","purpose","channel","tag","cents","at"]},
+            "op":{"type":"string","enum":["eq","contains","range"],
+                "description":"文本用 eq 或 contains 加 value。金额分和日期毫秒用 range，至少提供一个界限"},
+            "value":{"type":"string","maxLength":160},
+            "min":{"type":"integer","description":"包含下界"},
+            "max":{"type":"integer","description":"金额含上界，日期不含上界"}
         }
     });
-    let domains: &[&str] = if id == "lifeReview" {
-        &["ledger", "transfer", "reminder", "shopping", "belonging"]
-    } else {
-        &["ledger", "transfer"]
-    };
-    let preference = json!({
-        "type":"object","required":["domain","subject","scene"],"additionalProperties":false,
-        "properties":{
-            "id":text,"domain":{"type":"string","enum":domains},
-            "subject":text,"scene":text,"direction":direction,"categoryId":text,"fixed":{"type":"boolean"}
-        }
-    });
-    if id == "lifeReview" {
-        return serde_json::from_value(json!({
-            "name":id, "description":description,
-            "parameters":{"type":"object","required":["action"],"additionalProperties":false,
-                "properties":{
-                    "action":{"type":"string","enum":lifeActions(id)},
-                    "categoryChange":categoryChange,"preference":preference,
-                    "domain":{"type":"string","enum":domains},
-                    "start":{"type":"integer","description":"Unix 毫秒。日报日期或查询开始时间"},
-                    "end":{"type":"integer","description":"查询截止时间，不含当前值"},
-                    "text":{"type":"string","description":"related 使用原始记录 id"},
-                    "query":{"type":"string","description":"多词用空格分隔，精确标签用 #标签"},
-                    "offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}
-                }
+    let groups = json!({
+        "type":"array","maxItems":32,"items":{
+            "type":"object","additionalProperties":false,"required":["mode","conditions"],
+            "properties":{
+                "mode":mode,"conditions":{"type":"array","minItems":1,"maxItems":64,"items":condition}
             }
-        })).expect("生活回顾描述");
-    }
+        }
+    });
+    json!({
+        "type":"object","additionalProperties":false,
+        "required":["name","enabled","scope","mode","include"],
+        "description":"mode 组合包含组，include 为空时只手动加入。任一排除组优先。合计最多 32 组、64 个条件",
+        "properties":{
+            "id":text,"revision":text,"name":{"type":"string","maxLength":80},
+            "enabled":{"type":"boolean"},"scope":{"type":"string","enum":["all","date","now"]},
+            "start":{"type":"integer","description":"date 传所选日期本机零点毫秒，now 由宿主按确认时刻确定"},
+            "timeZone":text,"mode":mode,"include":groups,"exclude":groups,"updatedAt":{"type":"integer"}
+        }
+    })
+}
+
+#[cfg(feature = "bot")]
+pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> coda_contracts::ToolDescriptor {
     let kind = json!({"type":"string","enum":kinds});
     let time = json!({"type":"integer","description":"Unix 毫秒，按用户所在时区换算"});
+    let text = json!({"type":"string"});
     let mut fields = json!({
         "kind":kind,"title":text,"at":time,"anchor":time,"until":time,"body":text,
         "id":text,"revision":text,"source":text,"group":text,
@@ -183,39 +186,85 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
     }
     fields["accuracy"] = json!({"type":"integer","description":"定位误差米数"});
     fields["conflict"] = json!({"type":"boolean"});
-    if id == "lifeLedger" {
-        for field in ["subcategory", "categoryId", "merchant", "counterparty", "purpose", "transactionId", "channel"] {
+    let mut properties = json!({
+        "action":{"type":"string","enum":lifeActions(id)},
+        "query":{"type":"string","description":"多词用空格分隔，精确标签用 #标签"},
+        "start":time,"end":{"type":"integer","description":"Unix 毫秒，查询截止时间，不含当前值"},
+        "offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}
+    });
+    let domains: &[&str] = if id == "lifeReview" {
+        &["ledger", "transfer", "reminder", "shopping", "belonging"]
+    } else {
+        &["ledger", "transfer"]
+    };
+    if matches!(id, "lifeLedger" | "lifeReview") {
+        let direction = json!({"type":"string","enum":["income","expense"]});
+        properties["categoryChange"] = json!({
+            "type":"object","required":["parentId","name"],"additionalProperties":false,
+            "properties":{
+                "parentId":text,"name":text,"id":text,"purpose":text,
+                "hidden":{"type":"boolean"},"sort":{"type":"integer"}
+            }
+        });
+        properties["preference"] = json!({
+            "type":"object","required":["domain","subject","scene"],"additionalProperties":false,
+            "properties":{
+                "id":text,"domain":{"type":"string","enum":domains},
+                "subject":text,"scene":text,"direction":direction,"categoryId":text,"fixed":{"type":"boolean"}
+            }
+        });
+        for field in [
+            "categoryId", "subcategory", "merchant", "counterparty", "purpose",
+            "transactionId", "channel",
+        ] {
             fields[field] = text.clone();
         }
         fields["direction"] = direction;
         fields["pending"] = json!({"type":"boolean"});
+        fields["refundOf"] = json!({"type":"string","description":"关联退款填写原支出的主账 id"});
+        properties["wallet"] = walletSchema();
     }
-    let mut descriptor = json!({
+    if id == "lifeReview" {
+        fields["kind"] = json!({"type":"string","enum":["expense","income","refund","transfer"]});
+        properties["domain"] = json!({"type":"string","enum":domains});
+        properties["text"] = json!({"type":"string","description":"related 使用原始记录 id"});
+        properties["walletIds"] = json!({"type":"array","items":text,
+            "description":"walletView 留空看主钱包，多选合并去重。walletHistory 只填一个子钱包 id"});
+        properties["walletRemoved"] = json!({"type":"boolean","description":"预览将移出的明细"});
+    } else {
+        properties["kind"] = kind;
+        let usage = if id == "lifeLedger" {
+            "capture 原文、undo 的 undoId 或 backfillCategory 的预览 token"
+        } else {
+            "capture 原文，或 undo 指定刚才返回的 undoId"
+        };
+        properties["text"] = json!({"type":"string","description":usage});
+    }
+    if id == "lifeLedger" {
+        properties["confirmed"] = json!({"type":"boolean","description":"主人已核对单笔交易和分类"});
+        properties["remember"] = json!({"type":"boolean","description":"主人明确要求固定此笔匹配规则，须同时传 confirmed=true"});
+        properties["walletToken"] = json!({"type":"string","description":"本人确认后原样传回 walletPreview 返回的标识"});
+        properties["walletChoices"] = json!({
+            "type":"array","description":"walletChoose 或单笔 save 时传入，revision 为子钱包当前修订",
+            "items":{"type":"object","additionalProperties":false,"required":["walletId","revision","choice"],
+                "properties":{"walletId":text,"revision":text,
+                    "choice":{"type":"string","enum":["include","exclude","auto"]}}}
+        });
+    }
+    let maxItems = if id == "lifeReview" { 1 } else { 50 };
+    properties["items"] = json!({
+        "type":"array","maxItems":maxItems,
+        "items":{"type":"object","required":["kind","title","at"],"additionalProperties":false,
+            "properties":fields}
+    });
+    serde_json::from_value(json!({
         "name": id,
         "description": description,
         "parameters": {
             "type":"object","required":["action"],"additionalProperties":false,
-            "properties": {
-                "action":{"type":"string","enum":lifeActions(id)},
-                "kind":kind, "query":text, "start":time, "end":time,
-                "text":{"type":"string","description":"capture 原文，或 undo 指定刚才返回的 undoId"},
-                "offset":{"type":"integer","minimum":0}, "limit":{"type":"integer","minimum":1,"maximum":50},
-                "items":{"type":"array","maxItems":50,"items":{
-                    "type":"object","required":["kind","title","at"],"additionalProperties":false,
-                    "properties":fields
-                }}
-            }
+            "properties":properties
         }
-    });
-    if id == "lifeLedger" {
-        let properties = &mut descriptor["parameters"]["properties"];
-        properties["categoryChange"] = categoryChange;
-        properties["preference"] = preference;
-        properties["confirmed"] = json!({"type":"boolean","description":"主人已核对单笔交易和分类"});
-        properties["remember"] = json!({"type":"boolean","description":"主人明确要求固定此笔匹配规则"});
-        properties["text"]["description"] = json!("capture 原文、undo 的 undoId 或 backfillCategory 的预览 token");
-    }
-    serde_json::from_value(descriptor).expect("生活工具描述")
+    })).expect("生活工具描述")
 }
 
 pub fn runtimeInfoDescriptor() -> Value {

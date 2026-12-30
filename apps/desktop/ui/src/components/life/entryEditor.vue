@@ -1,12 +1,18 @@
 <template>
-  <form v-if="item.transferPeer || pairing" class="entryEditor" :inert="busy || confirming" @submit.prevent="mergeTransfer">
+  <form v-if="item.transferPeer || pairing" class="entryEditor" :inert="busy || confirming"
+    @submit.prevent="item.transferPeer ? saveChoices() : mergeTransfer()">
     <span v-if="item.conflict" class="wide">冲突副本</span>
     <template v-if="item.transferPeer">
       <div class="wide transferDetail">本人转出 · {{ item.account }}<br />{{ transferLabel(item) }}</div>
       <div class="wide transferDetail">本人转入 · {{ item.transferPeer.account }}<br />{{ transferLabel(item.transferPeer) }}</div>
       <div v-if="item.body" class="wide transferDetail">转出原文<br />{{ item.body }}</div>
       <div v-if="item.transferPeer.body" class="wide transferDetail">转入原文<br />{{ item.transferPeer.body }}</div>
-      <div class="wide actions"><actionButton @click="emit('cancel')">返回</actionButton></div>
+      <walletChoices v-if="confirmedRoot" v-model="choices" class="wide" :entry="item" />
+      <div class="wide actions">
+        <actionButton @click="emit('cancel')">返回</actionButton>
+        <actionButton v-if="confirmedRoot" nativeType="submit" size="medium" variant="ink"
+          :loading="busy" :disabled="!onlyChoices">保存归属</actionButton>
+      </div>
     </template>
     <template v-else>
       <div class="wide transferDetail">{{ fromIncome ? "转入" : "转出" }} · {{ transferLabel(item) }}</div>
@@ -33,6 +39,7 @@
   <form v-else class="entryEditor" :inert="busy || finding" @submit.prevent="submit(false)">
     <span v-if="item.conflict" class="wide">冲突副本，保存后将作为独立记录参与统计和提醒。</span>
     <span v-if="item.pending" class="wide" role="status">待确认 · 核对这笔账后再计入收支，也可以稍后处理。</span>
+    <span v-if="bill && item.id" class="wide">正在编辑主账，修改会同步反映在所有引用此账单的子钱包。</span>
     <label>类型
       <selectBox v-model="draft.kind" :disabled="!!draft.id && !item.pending" @change="changeKind">
         <selectGroup v-for="section in availableSections" :key="section.label" :label="section.label">
@@ -74,7 +81,9 @@
           {{ option.label }}
         </actionButton>
       </div>
-      <categoryPicker v-if="direction && !internal" v-model="selection" class="wide" bill
+      <refundSource v-if="draft.kind === 'refund'" class="wide" :sourceId="refundOf"
+        :repeating="cycle !== 'once'" :categories="categories" @select="selectSource" />
+      <categoryPicker v-if="direction && !internal && !refundOf" v-model="selection" class="wide" bill
         :categories="categories" :direction="direction" :original="original" />
       <checkBox v-if="canRemember" v-model="remember" class="wide">
         记住此{{ external ? "对方" : "商户" }}、方向和用途的分类规则
@@ -108,19 +117,23 @@
     </template>
     <label v-else-if="agenda || ledger">重复
       <selectBox v-model="cycle">
-        <selectOption v-for="(label, key) in cycles" :key="key" :value="key" :label="label" />
+        <selectOption v-for="(label, key) in cycles" :key="key" :value="key" :label="label"
+          :disabled="!!refundOf && key !== 'once'" />
       </selectBox>
     </label>
     <label>标签（逗号分隔）<textInput v-model="tags" /></label>
     <label class="wide">正文<textInput v-model="body" type="textarea" :rows="5" /></label>
     <actionButton v-if="draft.kind === 'scan' && body" @click="table">提取表格为 CSV</actionButton>
     <label class="pin"><toggleSwitch v-model="pinned" />置顶</label>
+    <walletChoices v-if="bill && !batch && !item.conflict" v-model="choices" class="wide"
+      :entry="matchOriginal ? item : entry" />
+    <span v-if="bill && batch" class="wide">批量录入按规则关联，保存后可逐笔调整子钱包。</span>
     <div class="wide actions">
       <actionButton variant="secondary" :disabled="busy" @click="emit('cancel')">取消</actionButton>
       <actionButton v-if="bill && (item.pending || !item.id)" size="medium" :disabled="busy || !draft.title.trim()"
         @click="submit(true)">稍后处理</actionButton>
       <actionButton nativeType="submit" size="medium" variant="ink" :loading="busy" :disabled="!draft.title.trim()">
-        {{ bill ? "确认本笔" : "保存" }}
+        {{ onlyChoices ? "保存归属" : bill ? "确认本笔" : "保存" }}
       </actionButton>
     </div>
   </form>
@@ -128,7 +141,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { LifeCategory, LifeEntry, LifeTransferPeer } from "@coda/contracts/clientPolicy";
+import type { LifeCategory, LifeEntry, LifeTransferPeer, LifeWalletChoice } from "@coda/contracts/clientPolicy";
 import actionButton from "@coda/ui/actionButton";
 import checkBox from "@coda/ui/checkBox";
 import numberInput from "@coda/ui/numberInput";
@@ -140,11 +153,30 @@ import toggleSwitch from "@coda/ui/toggleSwitch";
 import { toast } from "@/components/ui/toast";
 import { confirmLife, kinds, sections, cycles, isBill, lifeError, lifeRequest, money } from "./records";
 import categoryPicker from "./categoryPicker.vue";
+import refundSource from "./refundSource.vue";
+import walletChoices from "./walletChoices.vue";
 import { saveDownload } from "./collect";
 
-const props = defineProps<{ item: LifeEntry; busy: boolean; categories: LifeCategory[]; batch?: boolean }>();
-const emit = defineEmits<{ save: [entry: LifeEntry, remember: boolean]; cancel: [] }>();
+const props = defineProps<{
+  item: LifeEntry; busy: boolean; categories: LifeCategory[]; batch?: boolean;
+  initialChoices?: LifeWalletChoice[]; initialRemember?: boolean;
+}>();
+const emit = defineEmits<{
+  save: [entry: LifeEntry, remember: boolean, choices: LifeWalletChoice[]];
+  choose: [item: LifeEntry, choices: LifeWalletChoice[]];
+  cancel: [];
+}>();
 const draft = ref({ ...props.item });
+const choices = ref(props.initialChoices?.slice() ?? []);
+const refundOf = ref(props.item.refundOf);
+const source = ref<LifeEntry>();
+async function selectSource(row?: LifeEntry) {
+  if (row && (choices.value.length || props.item.id && !props.item.refundOf)
+    && !await confirmLife("关联后退款跟随原支出，将清除该笔退款的独立钱包归属。", "确认关联")) return;
+  source.value = row;
+  refundOf.value = row?.id;
+  if (row) choices.value = [];
+}
 const availableSections = props.item.id && props.item.pending
   ? [{ label: "账本", types: sections[0].types.filter(isBill) }] : sections;
 const target = ref(props.item.target ?? "desktop");
@@ -181,7 +213,7 @@ const original = computed(() => {
 });
 const selection = ref(props.item.categoryId ?? (original.value ? "original" : props.item.category === "待分类" ? "unclassified" : ""));
 const selected = computed(() => props.categories.find(row => row.id === selection.value));
-const remember = ref(false);
+const remember = ref(!!props.initialRemember);
 const canRemember = computed(() => !props.batch && !internal.value && draft.value.kind !== "refund"
   && selected.value && !selected.value.hidden && !!purpose.value.trim() && purpose.value.trim() !== "其他用途"
   && !!(external.value ? counterparty.value : merchant.value).trim());
@@ -266,6 +298,10 @@ const at = ref(dateField(props.item.at));
 const until = ref(dateField(props.item.until ?? props.item.at + 3600000));
 function changeKind() {
   changeDirection();
+  if (draft.value.kind !== "refund") {
+    refundOf.value = undefined;
+    source.value = undefined;
+  }
   category.value = "";
   if (draft.value.kind === "subscription" && cycle.value === "once") cycle.value = "monthly";
   if (draft.value.kind === "event") until.value = dateField(new Date(at.value).getTime() + 3600000);
@@ -287,11 +323,15 @@ const entry = computed<LifeEntry>(() => {
     category: billCategory(),
     categoryId: bill.value ? (preserve ? props.item.categoryId : selected.value?.id) : undefined,
     subcategory: bill.value ? (preserve ? props.item.subcategory : selected.value?.parentId ? selected.value.name : undefined) : undefined,
+    refundOf: refundOf.value,
+    ...(source.value && {
+      category: source.value.category, categoryId: source.value.categoryId, subcategory: source.value.subcategory,
+    }),
     direction: internal.value || draft.value.kind === "refund" ? props.item.direction
       : bill.value && (external.value || props.item.direction) && direction.value || undefined,
     merchant: bill.value && merchant.value.trim() || undefined,
     counterparty: (external.value || internal.value || draft.value.kind === "refund") && counterparty.value.trim() || undefined,
-    purpose: internal.value && pendingBill ? "本人互转" : bill.value && purpose.value.trim() || undefined,
+    purpose: internal.value ? purpose.value.trim() || "本人互转" : bill.value && purpose.value.trim() || undefined,
     transactionId: bill.value ? props.item.transactionId ?? (transactionId.value.trim() || undefined) : undefined,
     channel: bill.value && (channelLocked ? props.item.channel : channel.value.trim()) || undefined,
     pending: undefined,
@@ -369,14 +409,28 @@ async function mergeTransfer() {
     emit("save", {
       ...outgoing, kind: "transfer", purpose: "本人互转", direction: "expense", pending: undefined,
       account: from, destination: to, transferPeer,
-    }, false);
+    }, false, []);
   } finally { confirming.value = false; }
 }
 
-function submit(later: boolean) {
+// 仅改归属时按原账匹配。待确认和已编辑的转账交给宿主按保存时的草稿分类。
+const confirmedRoot = !!props.item.id && !!props.item.revision && isBill(props.item.kind)
+  && !props.item.pending && !props.item.conflict && !props.item.refundOf && !props.batch;
+const originalEntry = JSON.stringify(entry.value);
+const matchOriginal = computed(() => confirmedRoot && !remember.value && JSON.stringify(entry.value) === originalEntry);
+const onlyChoices = computed(() => matchOriginal.value && choices.value.length > 0);
+function saveChoices() {
+  if (onlyChoices.value && !props.busy) emit("choose", props.item, choices.value);
+}
+async function submit(later: boolean) {
   if (props.busy || finding.value || !draft.value.title.trim()) return;
   if (pendingBill && !props.item.transactionId && transactionId.value.trim() && !channel.value.trim()) {
     toast.error("补录流水号时请填写对应渠道");
+    return;
+  }
+  if (onlyChoices.value && !later) return saveChoices();
+  if (source.value && (source.value.cycle || cycle.value !== "once")) {
+    toast.error("关联时，退款和原支出都须设为「不重复」");
     return;
   }
   if (!Number.isFinite(entry.value.at)) {
@@ -396,7 +450,9 @@ function submit(later: boolean) {
     toast.error("本人互转需要不同的转出和转入账户");
     return;
   }
-  emit("save", { ...entry.value, pending: later || undefined }, !later && !!canRemember.value && remember.value);
+  if ((later || !bill.value) && choices.value.length && !await confirmLife("本次无法关联子钱包，放弃手动归属调整？", "继续")) return;
+  const links = bill.value && !later && !refundOf.value ? choices.value : [];
+  emit("save", { ...entry.value, pending: later || undefined }, !later && !!canRemember.value && remember.value, links);
 }
 </script>
 

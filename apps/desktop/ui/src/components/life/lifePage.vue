@@ -3,7 +3,10 @@
     <div class="lifePage">
       <handoff v-if="continuing" :item="continuing" @back="continuing = undefined" />
       <entryEditor v-else-if="editor" :item="editor" :busy="busy" :categories="categories"
-        :batch="!!incoming && incoming.rows.length > 1" @cancel="discard(cancel)" @save="save" />
+        :initialChoices="incoming?.choices" :initialRemember="incoming?.remember"
+        :batch="!!incoming && incoming.rows.length > 1" @cancel="discard(cancel)" @save="save" @choose="chooseWallets" />
+      <walletEditor v-else-if="editingWallet" ref="walletForm" v-model:busy="busy" :wallet="editingWallet" :categories="categories"
+        @cancel="editingWallet = undefined" @saved="walletSaved" @deleted="walletSaved()" />
       <categoryPanel v-else-if="classifying" ref="panel" v-model:busy="busy" v-model:deferred="deferred" :categories="categories"
         :suggestions="suggestions" :refresh="loadCategories" @changed="reload" @back="classifying = false" />
       <template v-else-if="incoming">
@@ -11,6 +14,8 @@
         <span v-if="incoming.matches.length">{{ incoming.upload ? "已有同一附件" : "时间冲突" }}：{{ incoming.matches.join("、") }}</span>
         <div v-for="(row, index) in incoming.rows" :key="index" class="toolbar">
           <span>{{ billLabel(row, categories) }} · {{ row.title }} {{ row.cents ? money(row.cents) : "" }}</span>
+          <span v-if="incoming.remember">将记住此分类规则</span>
+          <span v-if="incoming.choices?.length">已调整 {{ incoming.choices.length }} 个子钱包</span>
           <actionButton :disabled="busy" @click="editIncoming(index)">编辑</actionButton>
           <actionButton v-if="incoming.rows.length > 1" :disabled="busy" @click="incoming.rows.splice(index, 1)">移除</actionButton>
         </div>
@@ -43,17 +48,32 @@
           <actionButton variant="secondary" :disabled="busy || recording" @click="openCategories">
             分类与记忆
           </actionButton>
-          <actionButton :variant="reporting ? 'ink' : 'secondary'" @click="toggleReport">{{ reporting ? "返回记录" : "日报与分析" }}</actionButton>
+          <actionButton v-if="!reporting" :disabled="busy" :variant="walletMode ? 'ink' : 'secondary'" @click="toggleWallets">
+            {{ walletMode ? "返回记录" : "钱包" }}
+          </actionButton>
+          <actionButton v-if="!walletMode" :variant="reporting ? 'ink' : 'secondary'" @click="toggleReport">{{ reporting ? "返回记录" : "日报与分析" }}</actionButton>
           <input v-if="reporting" type="date" v-model="date" min="1970-01-02" max="2099-12-30" aria-label="回顾日期" />
-          <selectBox v-if="!reporting" v-model="kind" aria-label="记录分类">
+          <selectBox v-if="!reporting && !walletMode" v-model="kind" aria-label="记录分类">
             <selectOption value="all" label="全部记录" />
             <selectGroup v-for="section in sections" :key="section.label" :label="section.label">
               <selectOption v-for="key in section.types" :key="key" :value="key" :label="kinds[key]" />
             </selectGroup>
           </selectBox>
           <segmentedRadio v-if="!reporting" v-model="period" :options="periods" />
-          <textInput v-if="!reporting" v-model="query" aria-label="查找生活记录" placeholder="输入关键词或 #标签" clearable />
+          <textInput v-if="!reporting && !walletMode" v-model="query" aria-label="查找生活记录" placeholder="输入关键词或 #标签" clearable />
+          <actionButton v-if="walletMode" :disabled="busy || recording" variant="secondary" @click="newWallet">新建子钱包</actionButton>
+          <actionButton v-if="selectedWallet" :disabled="busy || recording" variant="secondary" @click="editingWallet = selectedWallet">
+            编辑钱包规则
+          </actionButton>
           <actionButton iconOnly aria-label="刷新" @click="reload"><icon-refresh :size="16" /></actionButton>
+        </div>
+        <div v-if="walletMode" class="walletFilter" role="group" aria-label="选择钱包">
+          <actionButton :variant="walletIds.length ? 'secondary' : 'ink'" :aria-pressed="!walletIds.length"
+            :disabled="busy" @click="walletIds = []">主钱包</actionButton>
+          <checkBox v-for="wallet in wallets" :key="wallet.id" :modelValue="walletIds.includes(wallet.id)"
+            :disabled="busy" @change="selectWallet(wallet.id, $event)">
+            {{ wallet.name }}{{ wallet.enabled ? "" : "（规则已停用）" }}
+          </checkBox>
         </div>
         <div v-if="related" class="toolbar">
           <span>与「{{ related.title }}」关联</span>
@@ -61,8 +81,10 @@
         </div>
         <lifeReport v-if="reporting && result?.report" :report="result.report" />
         <div v-else-if="result" class="totals">
+          <strong v-if="walletMode">{{ walletIds.length > 1 ? "合并去重" : selectedWallet?.name || "主钱包" }}</strong>
           <span>收入 <b>{{ money(result.income) }}</b></span>
           <span>净支出 <b>{{ money(result.expense) }}</b></span>
+          <span v-if="result.walletSummary">净收支 <b>{{ money(result.walletSummary.net) }}</b></span>
           <span v-if="result.budget">预算剩余 <b>{{ money(result.budget - result.expense) }}</b></span>
           <span>{{ result.total }} 条</span>
         </div>
@@ -88,7 +110,9 @@
             <actionButton v-if="item.kind === 'subscription'" variant="secondary" :disabled="busy" @click="complete(item)">续费记账</actionButton>
             <actionButton v-if="item.kind === 'later'" variant="secondary" :disabled="busy" @click="continueWith(item)">继续处理</actionButton>
             <actionButton v-if="item.asset" iconOnly :aria-label="'下载' + item.asset.name" @click="downloadAsset(item)"><icon-paperclip :size="16" /></actionButton>
-            <actionButton iconOnly :aria-label="'删除' + item.title" :disabled="busy" @click="remove(item)"><icon-trash :size="16" /></actionButton>
+            <actionButton v-if="selectedWallet && !item.refundOf" :disabled="busy" @click="exclude(item)">移出子钱包</actionButton>
+            <actionButton v-if="!walletMode || !walletIds.length" iconOnly :aria-label="'删除' + item.title"
+              :disabled="busy" @click="remove(item)"><icon-trash :size="16" /></actionButton>
           </div>
         </div>
         <div v-if="result && result.total > size" class="pager">
@@ -98,11 +122,13 @@
         </div>
         <input ref="fileInput" type="file" accept=".csv,.xlsx" hidden @change="loadBills" />
         <footer>
-          <actionButton :disabled="busy" @click="fileInput?.click()">导入账单</actionButton>
-          <actionButton v-for="format in ['csv', 'xlsx', 'ics']" :key="format" :disabled="busy" @click="download(format)">
-            {{ format === "ics" ? "导出日历" : "导出 " + format.toUpperCase() }}
-          </actionButton>
-          <actionButton v-if="result?.undoId" :disabled="busy" variant="secondary" @click="undo">撤销上次操作</actionButton>
+          <template v-if="!walletMode">
+            <actionButton :disabled="busy" @click="fileInput?.click()">导入账单</actionButton>
+            <actionButton v-for="format in ['csv', 'xlsx', 'ics']" :key="format" :disabled="busy" @click="download(format)">
+              {{ format === "ics" ? "导出日历" : "导出 " + format.toUpperCase() }}
+            </actionButton>
+          </template>
+          <actionButton v-if="result?.undoId" :disabled="busy" variant="secondary" @click="undo">撤销最近一批生活记录</actionButton>
         </footer>
       </template>
     </div>
@@ -112,10 +138,13 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { IconCircle, IconCircleCheck, IconPaperclip, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
-import type { LifeCategory, LifeCategorySuggestion, LifeCommand, LifeEntry, LifeResult, LifeUpload } from "@coda/contracts/clientPolicy";
+import type {
+  LifeCategory, LifeCategorySuggestion, LifeCommand, LifeEntry, LifeResult, LifeUpload, LifeWallet, LifeWalletChoice,
+} from "@coda/contracts/clientPolicy";
 import { downloadAsset, readBase64, saveDownload, useCollection } from "./collect";
 import textInput from "@coda/ui/textInput";
 import actionButton from "@coda/ui/actionButton";
+import checkBox from "@coda/ui/checkBox";
 import modalDialog from "@coda/ui/modalDialog";
 import selectBox from "@coda/ui/selectBox";
 import selectOption from "@coda/ui/selectOption";
@@ -124,8 +153,12 @@ import segmentedRadio from "@coda/ui/segmentedRadio";
 import { toast } from "@/components/ui/toast";
 import { requestSystemNotificationPermission } from "@/lib/notifications";
 import { isMacWindow } from "@/lib/platform";
-import { billLabel, confirmLife, createLifeWriter, cycles, isBill, kinds, lifeError, lifeRequest, momentLabel, money, sections } from "./records";
+import {
+  billLabel, confirmLife, createLifeWriter, cycles, isBill, kinds, lifeError, lifeRequest, listWallets,
+  momentLabel, money, sections, type SavedWallet,
+} from "./records";
 import categoryPanel from "./categoryPanel.vue";
+import walletEditor from "./walletEditor.vue";
 import dailyCapture from "./dailyCapture.vue";
 import lifeReport from "./lifeReport.vue";
 import entryEditor from "./entryEditor.vue";
@@ -140,11 +173,41 @@ const period = ref("day");
 const reporting = ref(false);
 const date = ref(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
 const related = ref<LifeEntry>();
+const walletMode = ref(false);
+const walletIds = ref<string[]>([]);
+const wallets = ref<SavedWallet[]>([]);
+const editingWallet = ref<LifeWallet>();
+const walletForm = ref<InstanceType<typeof walletEditor>>();
+const selectedWallet = computed(() => walletMode.value && walletIds.value.length === 1
+  ? wallets.value.find(wallet => wallet.id === walletIds.value[0]) : undefined);
+function toggleWallets() {
+  related.value = undefined;
+  walletMode.value = !walletMode.value;
+}
+function selectWallet(id: string, include: boolean) {
+  walletIds.value = include ? [...walletIds.value, id] : walletIds.value.filter(value => value !== id);
+}
+function newWallet() {
+  editingWallet.value = { name: "", enabled: true, scope: "all", mode: "any", include: [], exclude: [] };
+}
+function walletSaved(id?: string) {
+  editingWallet.value = undefined;
+  walletIds.value = id ? [id] : [];
+}
+async function exclude(item: LifeEntry) {
+  const wallet = selectedWallet.value;
+  if (!wallet || item.refundOf || !await confirmLife("从「" + wallet.name + "」排除「" + item.title + "」及关联退款？主账会保留。", "移出")) return;
+  await chooseWallets(item, [{ walletId: wallet.id, revision: wallet.revision, choice: "exclude" }]);
+}
+function chooseWallets(item: LifeEntry, walletChoices: LifeWalletChoice[]) {
+  return change({ action: "walletChoose", items: [item], walletChoices });
+}
 function toggleReport() {
   related.value = undefined;
   reporting.value = !reporting.value;
 }
 function findRelated(item: LifeEntry) {
+  walletMode.value = false;
   reporting.value = false;
   kind.value = "all";
   period.value = "all";
@@ -174,6 +237,7 @@ function openCategories() {
   void loadCategories();
 }
 const title = computed(() => {
+  if (editingWallet.value) return editingWallet.value.id ? "编辑子钱包" : "新建子钱包";
   if (classifying.value) return "分类与记忆";
   if (editor.value?.pending) return "确认账单";
   return editor.value ? (editor.value.id ? "编辑记录" : "新建记录") : "生活";
@@ -186,14 +250,16 @@ const busy = ref(false);
 const peers = ref<LifePeer[]>();
 const continuing = ref<LifeEntry>();
 const collectionInput = ref<HTMLInputElement>();
-const incoming = ref<{ rows: LifeEntry[]; upload?: LifeUpload; matches: string[]; origin?: string; remember?: boolean }>();
+const incoming = ref<{
+  rows: LifeEntry[]; upload?: LifeUpload; matches: string[]; origin?: string; remember?: boolean; choices?: LifeWalletChoice[];
+}>();
 function acceptScan(rows: LifeEntry[], upload: LifeUpload) {
   incoming.value = { rows, upload, matches: [] };
 }
 let editing = 0;
 const collect = useCollection((rows, upload, matches) => {
   incoming.value = { rows, upload, matches };
-}, () => !busy.value && !editor.value && !incoming.value && !continuing.value && !classifying.value);
+}, () => !busy.value && !editor.value && !incoming.value && !continuing.value && !classifying.value && !editingWallet.value);
 function pick() {
   const input = collectionInput.value;
   if (!input?.files?.length) return;
@@ -254,13 +320,13 @@ async function share(peer: LifePeer) {
   finally { busy.value = false; }
 }
 function info(item: LifeEntry) {
-  return [billLabel(item, categories.value), item.address, item.account, item.destination, momentLabel(item.at),
+  return [billLabel(item, categories.value, result.value?.items), item.address, item.account, item.destination, momentLabel(item.at),
     item.until && "至 " + momentLabel(item.until),
     item.cycle && cycles[item.cycle], item.source, ...(item.tags ?? [])].filter(Boolean).join(" · ");
 }
 async function reload() {
   const current = ++sequence;
-  if (reporting.value || result.value?.report) result.value = undefined;
+  if (reporting.value || result.value?.report || walletMode.value || result.value?.walletSummary) result.value = undefined;
   if (reporting.value && !date.value) return;
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -269,9 +335,24 @@ async function reload() {
   if (period.value === "month") end.setMonth(end.getMonth() + 1);
   else end.setDate(end.getDate() + 1);
   try {
+    if (walletMode.value) {
+      const list = await listWallets();
+      if (current !== sequence) return;
+      wallets.value = list;
+      const available = walletIds.value.filter(id => list.some(wallet => wallet.id === id));
+      if (available.length !== walletIds.value.length) {
+        walletIds.value = available;
+        toast.info("子钱包列表已变化，已更新选择");
+        return;
+      }
+    }
+    const page = { offset: offset.value, limit: size };
+    const range = period.value === "all" ? {} : { start: start.getTime(), end: end.getTime() };
     const request: LifeCommand = reporting.value ? {
       action: "report", start: date.value ? new Date(date.value + "T12:00:00").getTime() : Date.now(),
-      offset: offset.value, limit: size,
+      ...page,
+    } : walletMode.value ? {
+      action: "walletView", walletIds: walletIds.value, ...page, ...range,
     } : {
       action: related.value ? "related" : "list", text: related.value?.id,
       query: query.value, kind: kind.value === "all" ? undefined : kind.value,
@@ -287,7 +368,7 @@ async function reload() {
 }
 watch(kind, value => { if (value !== "all" && !sections[0].types.includes(value)) period.value = "all"; });
 watch(query, value => { if (value && !related.value) period.value = "all"; });
-watch([kind, period, query, date, reporting, related], () => {
+watch([kind, period, query, date, reporting, related, walletMode, walletIds], () => {
   if (offset.value) offset.value = 0;
   else void reload();
 }, { immediate: true });
@@ -296,16 +377,19 @@ window.addEventListener("focus", reload);
 onBeforeUnmount(() => window.removeEventListener("focus", reload));
 
 function create() {
-  editor.value = { kind: kind.value === "all" ? "expense" : kind.value, title: "", at: Date.now() };
+  editor.value = { kind: walletMode.value || kind.value === "all" ? "expense" : kind.value, title: "", at: Date.now() };
 }
-function cancel() { editor.value = undefined; }
+function cancel() {
+  editor.value = undefined;
+  if (incoming.value && !incoming.value.upload && incoming.value.rows.length === 1) incoming.value = undefined;
+}
 async function continueWith(item: LifeEntry) {
   if ((text.value || voice.value) && !await confirmLife("继续到其他模块会放弃当前未提交的快捷录入。", "放弃并继续")) return;
   continuing.value = item;
 }
 async function discard(done: () => void) {
   if (busy.value) return;
-  if ((!editor.value && !text.value && !incoming.value && !voice.value && !panel.value?.editing)
+  if ((!editor.value && !text.value && !incoming.value && !voice.value && !panel.value?.editing && !walletForm.value?.dirty)
     || await confirmLife("放弃未保存的内容？", "放弃")) done();
 }
 async function change(command: LifeCommand) {
@@ -332,7 +416,7 @@ async function change(command: LifeCommand) {
   finally { busy.value = false; }
 }
 function quick() {
-  if (text.value.trim()) void previewQuick(text.value, undefined, reporting.value || kind.value === "all" ? undefined : kind.value);
+  if (text.value.trim()) void previewQuick(text.value, undefined, walletMode.value || reporting.value || kind.value === "all" ? undefined : kind.value);
 }
 async function previewQuick(input: string, origin?: string, kind?: string) {
   if (busy.value) return;
@@ -357,29 +441,31 @@ function saveIncoming() {
     action: "save", items: batch.rows, upload: batch.upload, origin: batch.origin,
     confirmed: single || undefined, remember: single && batch.remember || undefined,
     confirmedRows: single || !confirmedRows.length ? undefined : confirmedRows,
+    walletChoices: single && batch.choices?.length ? batch.choices : undefined,
   });
 }
-function save(entry: LifeEntry, remember: boolean) {
-  if (incoming.value) {
-    incoming.value.rows[editing] = entry;
-    if (isBill(entry.kind) && !entry.pending) reviewed.add(incoming.value.rows[editing]);
-    incoming.value.remember = remember;
-    if (!incoming.value.upload && incoming.value.rows.length === 1) {
-      saveIncoming();
-      return;
-    }
+function save(entry: LifeEntry, remember: boolean, choices: LifeWalletChoice[]) {
+  const batch = incoming.value;
+  if (batch && (batch.upload || batch.rows.length > 1)) {
+    batch.rows[editing] = entry;
+    if (isBill(entry.kind) && !entry.pending) reviewed.add(batch.rows[editing]);
+    batch.remember = remember;
+    batch.choices = choices;
     cancel();
     return;
   }
-  void change({ action: "save", items: [entry], confirmed: isBill(entry.kind) && !entry.pending || undefined, remember: remember || undefined });
+  void change({
+    action: "save", items: [entry], origin: batch?.origin, confirmed: isBill(entry.kind) && !entry.pending || undefined,
+    remember: remember || undefined, walletChoices: choices.length ? choices : undefined,
+  });
 }
 async function remove(item: LifeEntry) {
-  const effect = isBill(item.kind) ? "相应的分类反馈将一并移除。已开启生活同步的设备也会收到删除。" : "";
+  const effect = isBill(item.kind) ? "所有子钱包引用和分类反馈将一并移除。已开启生活同步的设备也会收到删除。" : "";
   if (await confirmLife("删除「" + item.title + "」？" + effect, "删除")) await change({ action: "delete", items: [item] });
 }
 async function undo() {
   const id = result.value?.undoId;
-  if (id && await confirmLife("撤销最近一批生活记录和相关分类反馈？已开启生活同步的设备也会收到变更。", "撤销")) {
+  if (id && await confirmLife("撤销最近一批生活记录、子钱包关联和分类反馈？已开启生活同步的设备也会收到变更。", "撤销")) {
     await change({ action: "undo", text: id });
   }
 }
@@ -415,7 +501,7 @@ async function loadBills() {
   color: var(--uiTextPrimary);
   font-size: var(--uiFontBodySm);
 
-  .toolbar, .totals, .pager, footer {
+  .toolbar, .totals, .walletFilter, .pager, footer {
     display: flex;
     align-items: center;
     gap: var(--uiSpace8);
@@ -426,8 +512,17 @@ async function loadBills() {
     > .textInput { flex: 1; min-width: 150px; }
     > .selectBox { width: 130px; }
   }
+  .walletFilter {
+    gap: var(--uiSpace12);
+    max-height: 20dvh;
+    overflow: auto;
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+    .checkBox { min-height: var(--uiControlSm); min-width: 0; }
+  }
 
   .totals {
+    overflow-wrap: anywhere;
     padding: var(--uiSpace12) var(--uiSpace16);
     background: var(--uiFillDefault);
     border-radius: var(--uiRadiusControl);
@@ -444,6 +539,7 @@ async function loadBills() {
     .record {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: var(--uiSpace8);
       padding: var(--uiSpace8);
       border-radius: var(--uiRadiusControl);
@@ -452,7 +548,7 @@ async function loadBills() {
 
       .details {
         display: grid;
-        flex: 1;
+        flex: 1 1 180px;
         min-width: 0;
         gap: var(--uiSpace4);
         background: transparent;

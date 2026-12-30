@@ -1,7 +1,7 @@
 //! 生活记录与个人记忆共用 SQLite 文件。只迁移一次旧快照，此后按记录读写。
 use super::{
     Access, Book, LifeEntry, Result, TurnError, Undo, assets, category, serviceError, storageError,
-    transfers,
+    transfers, wallet,
 };
 use coda_core::storage::{
     FileKind, LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue,
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
 const snapshot: &str = "life.json";
-const currentVersion: i64 = 4;
+const currentVersion: i64 = 7;
 const schema: &str = "
 create table lifeState (
     singleton integer primary key check(singleton = 1),
@@ -184,8 +184,26 @@ fn upgradeCategories(tx: &Connection) -> Result<()> {
             }
         }
     }
-    tx.execute("update lifeState set version=2 where singleton=1", [])
-        .map_err(error)?;
+    Ok(())
+}
+
+fn upgrade(tx: &Connection, previous: i64) -> Result<()> {
+    if previous < 2 {
+        upgradeCategories(tx)?;
+    }
+    if previous < 4 {
+        upgradeTransfers(tx, previous)?;
+    }
+    if previous >= 5 {
+        tx.execute_batch("drop view if exists lifeRefunds")
+            .map_err(error)?;
+    }
+    wallet::init(tx)?;
+    tx.execute(
+        "update lifeState set version=? where singleton=1",
+        [currentVersion],
+    )
+    .map_err(error)?;
     Ok(())
 }
 
@@ -224,8 +242,7 @@ fn upgradeTransfers(tx: &Connection, previous: i64) -> Result<()> {
          end;
          update lifeEntries set conflict=1 where id in
              (select peerId from lifeEntries where peerId is not null)
-             and kind in ('income','expense','transfer','refund') and peerId is null;
-         update lifeState set version=4 where singleton=1;",
+             and kind in ('income','expense','transfer','refund') and peerId is null;",
     )
     .map_err(error)
 }
@@ -237,13 +254,10 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    let existing = version(&tx)?;
-    if existing > 0 {
-        if existing == 1 {
-            upgradeCategories(&tx)?;
-        }
-        if existing < currentVersion {
-            upgradeTransfers(&tx, existing)?;
+    let previous = version(&tx)?;
+    if previous > 0 {
+        if previous < currentVersion {
+            upgrade(&tx, previous)?;
         }
         return tx.commit().map_err(error);
     }
@@ -258,8 +272,7 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
         [&legacy.stamp],
     )
     .map_err(error)?;
-    upgradeCategories(&tx)?;
-    upgradeTransfers(&tx, 0)?;
+    upgrade(&tx, 1)?;
     if let Some(undo) = &mut legacy.undo {
         for row in undo.before.values_mut().flatten() {
             category::migrate(row);
@@ -270,7 +283,8 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
         if row.id.as_deref() != Some(id) || legacy.deleted.contains_key(id) {
             return Err(serviceError());
         }
-        put(&tx, row)?;
+        // 旧快照没有子钱包，迁移时只写入原账。
+        writeEntry(&tx, id, row)?;
     }
     for (id, revision) in &legacy.deleted {
         tx.execute("insert into lifeDeleted values(?,?)", [id, revision])
@@ -349,6 +363,15 @@ pub(super) fn get(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
     .map_err(error)
 }
 
+// 同步重叠时冲突仅记在索引中。页面和钱包读取生效状态，接力仍交换原修订的原文。
+pub(super) fn visibleEntry(row: &rusqlite::Row<'_>) -> rusqlite::Result<LifeEntry> {
+    let mut item = decode(row.get(0)?)?;
+    if row.get::<_, bool>(1)? {
+        item.conflict = Some(true);
+    }
+    Ok(item)
+}
+
 // 仅用于跟随原账引用。编辑、撤销和同步必须严格按各自的 ID 取原记录。
 pub(super) fn referenced(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
     db.query_row(
@@ -382,8 +405,32 @@ pub(super) fn loadRows(db: &Connection, book: &mut Book, sql: &str) -> Result<()
     Ok(())
 }
 
-pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
-    let id = item.id.as_deref().ok_or_else(serviceError)?;
+pub(super) fn transferPeerId(db: &Connection, id: &str) -> Result<Option<String>> {
+    db.prepare_cached("select peerId from lifeEntries where id=? and peerId is not null")
+        .map_err(error)?
+        .query_row([id], |row| row.get(0))
+        .optional()
+        .map_err(error)
+}
+
+// 合并账会遮蔽或释放另一条流水。按触发器生效后的状态重算该笔，保留手动选择。
+fn refreshTransferSide(db: &Connection, id: &str) -> Result<()> {
+    let mut stmt = db
+        .prepare_cached("select entry,conflict from lifeEntries where id=?1 or peerId=?1")
+        .map_err(error)?;
+    let rows = stmt.query_map([id], visibleEntry).map_err(error)?;
+    for row in rows {
+        let item = row.map_err(error)?;
+        wallet::changed(
+            db,
+            item.id.as_deref().ok_or_else(serviceError)?,
+            Some(&item),
+        )?;
+    }
+    Ok(())
+}
+
+fn writeEntry(db: &Connection, id: &str, item: &LifeEntry) -> Result<bool> {
     let revision = item.revision.as_deref().ok_or_else(serviceError)?;
     let text = serde_json::to_string(item).map_err(|_| serviceError())?;
     let transactionKey = category::transactionKey(item);
@@ -404,7 +451,7 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
     if !conflict && let Some(key) = &transactionKey {
         // 改配时，新旧转出账可能乱序到达。按相同转入 ID 选取一个有效版本，释放后恢复下一条。
         if let Some(incoming) = peerId {
-            db.execute(
+            let hidden = db.execute(
                 "update lifeEntries set conflict=1 where (id=?1 and peerKey is null
                      and kind in ('income','expense','transfer','refund') or peerId=?1 and id>?2) and conflict=0",
                 params![incoming, id],
@@ -417,6 +464,9 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
                     |r| r.get(0),
                 )
                 .map_err(error)?;
+            if hidden > 0 {
+                refreshTransferSide(db, incoming)?;
+            }
         }
         let (duplicate, linked): (bool, bool) = db
             .query_row(
@@ -466,6 +516,7 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
         .execute(fields)
         .map_err(error)?;
     if inserted == 0 {
+        let previous = transferPeerId(db, id)?;
         db.prepare_cached(
             "update lifeEntries set revision=?,kind=?,at=?,until=?,cents=?,category=?,account=?,
                 cycle=?,pinned=?,done=?,conflict=?,alert=?,pending=?,transactionKey=?,peerKey=?,peerId=?,
@@ -474,18 +525,35 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
         .map_err(error)?
         .execute(fields)
         .map_err(error)?;
+        if let Some(previous) = previous {
+            refreshTransferSide(db, &previous)?;
+        }
     }
     db.execute("delete from lifeDeleted where id=?", [id])
         .map_err(error)?;
-    Ok(())
+    Ok(conflict)
+}
+
+// 主账、订阅续费、设备同步和撤销共用同一条写入路径。
+pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
+    let id = item.id.as_deref().ok_or_else(serviceError)?;
+    let conflict = writeEntry(db, id, item)?;
+    if conflict && item.conflict != Some(true) {
+        return refreshTransferSide(db, id);
+    }
+    wallet::changed(db, id, Some(item))
 }
 
 pub(super) fn remove(db: &Connection, id: &str, revision: &str) -> Result<()> {
+    let previous = transferPeerId(db, id)?;
     db.execute("delete from lifeEntries where id=?", [id])
         .map_err(error)?;
+    if let Some(previous) = previous {
+        refreshTransferSide(db, &previous)?;
+    }
     db.execute("insert into lifeDeleted values(?,?) on conflict(id) do update set revision=excluded.revision",
         [id,revision]).map_err(error)?;
-    Ok(())
+    wallet::changed(db, id, None)
 }
 
 pub(super) fn requestDigest(db: &Connection, id: &str) -> Result<Option<String>> {
@@ -590,12 +658,12 @@ pub(super) fn state(db: &Connection, access: Access, loadUndo: bool) -> Result<B
 }
 
 pub(super) fn replaceUndo(db: &Connection, undo: Option<&Undo>) -> Result<()> {
+    let undoId = undo.map(|u| u.id.as_str());
     db.execute("delete from lifeUndo", []).map_err(error)?;
-    db.execute(
-        "update lifeState set undoId=? where singleton=1",
-        [undo.map(|u| u.id.as_str())],
-    )
-    .map_err(error)?;
+    db.execute("delete from lifeWalletUndo where undoId is not ?", [undoId])
+        .map_err(error)?;
+    db.execute("update lifeState set undoId=? where singleton=1", [undoId])
+        .map_err(error)?;
     if let Some(undo) = undo {
         let mut stmt = db
             .prepare_cached("insert into lifeUndo(id,kind,assetDigest,entry) values (?,?,?,?)")
@@ -732,6 +800,9 @@ pub(crate) struct ClearSummary {
     pub preferences: Option<i64>,
     pub feedback: Option<i64>,
     pub undo: Option<i64>,
+    pub wallets: Option<i64>,
+    pub walletVersions: Option<i64>,
+    pub walletLinks: Option<i64>,
 }
 
 fn scope(db: &Connection, files: &ScopedFiles) -> Result<ClearSummary> {
@@ -742,11 +813,14 @@ fn scope(db: &Connection, files: &ScopedFiles) -> Result<ClearSummary> {
             "select stamp, (select count(*) from lifeEntries),
              (select count(*) from lifeEntries where kind in ('expense','income','transfer','refund','budget')),
              (select count(*) from lifeCategories), (select count(*) from lifePreferences),
-             (select count(*) from lifeFeedback), (select count(*) from lifeUndo)
+             (select count(*) from lifeFeedback), (select count(*) from lifeUndo),
+             (select count(*) from lifeWallets), (select count(*) from lifeWalletHistory),
+             (select count(*) from lifeWalletLinks)
              from lifeState where singleton=1", [], |row| Ok(ClearSummary {
                 stamp: row.get(0)?, records: row.get(1)?, ledger: row.get(2)?,
                 categories: row.get(3)?, preferences: row.get(4)?,
                 feedback: row.get(5)?, undo: row.get(6)?, attachments: None,
+                wallets: row.get(7)?, walletVersions: row.get(8)?, walletLinks: row.get(9)?,
              })).map_err(error)?;
         hash.update(summary.stamp.as_bytes());
     } else {
@@ -809,6 +883,7 @@ pub(crate) fn clearChecked(
         return Err(TurnError::busy("生活数据或附件已变化，请重新预览"));
     }
     if initialized(&tx)? {
+        wallet::clear(&tx)?;
         category::clearLocal(&tx)?;
         tx.execute_batch("delete from lifeEntries; delete from lifeDeleted; delete from lifeRequests;
         delete from lifeUndo; delete from lifeRetiredAssets; delete from lifePeers; delete from lifeConfirmed;
@@ -821,8 +896,7 @@ pub(crate) fn clearChecked(
             [],
         )
         .map_err(error)?;
-        upgradeCategories(&tx)?;
-        upgradeTransfers(&tx, 0)?;
+        upgrade(&tx, 1)?;
     }
     record(&tx)?;
     authorize()?;

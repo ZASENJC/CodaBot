@@ -1,7 +1,7 @@
 //! 调用方在同一读事务中加载撤销范围并查询。rowid 只在该快照内回查，跨页排序用记录标识。
 use super::{
     Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, calendar,
-    database::{decode, error, referenced},
+    database::{decode, error, referenced, visibleEntry},
     review,
 };
 use rusqlite::{Connection, params_from_iter, types::Value};
@@ -22,6 +22,10 @@ pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> Life
         preferences: Vec::new(),
         preference_preview: None,
         learning_enabled: None,
+        wallets: Vec::new(),
+        wallet_matches: Vec::new(),
+        wallet_summary: None,
+        wallet_token: None,
         report: None,
         total: items.len() as i64,
         items,
@@ -84,7 +88,8 @@ impl Filter {
         }
         self.and(
             "id <> ? AND (
-                EXISTS (SELECT 1 FROM json_each(?) WHERE value IN
+                id = ? OR json_extract(entry, '$.refundOf') = ?
+                OR EXISTS (SELECT 1 FROM json_each(?) WHERE value IN
                     (lifeEntries.id,peerId,json_extract(entry,'$.group'),json_extract(entry,'$.transferPeer.group')))
                 OR assetDigest = ?
                 OR json_extract(entry, '$.link') = ? OR json_extract(entry, '$.address') = ?
@@ -94,6 +99,8 @@ impl Filter {
             )",
             [
                 base.id.ok_or_else(super::serviceError)?.into(),
+                base.refund_of.map_or(Value::Null, Value::Text),
+                id.to_owned().into(),
                 links.into(),
                 base.asset
                     .map_or(Value::Null, |asset| Value::Text(asset.digest)),
@@ -194,8 +201,9 @@ fn period(
     let mut extra = Vec::new();
     if expand {
         let sql = format!(
-            "SELECT rowid, at, json_extract(entry, '$.anchor'), cycle, kind, cents, conflict, pending
-             FROM lifeEntries WHERE cycle IS NOT NULL AND at < ?{}",
+            "SELECT rowid, at, json_extract(entry, '$.anchor'), cycle, kind, cents,
+                    conflict, pending OR NOT resolved
+             FROM lifeAmounts WHERE cycle IS NOT NULL AND at < ?{}",
             filter.sql
         );
         let mut statement = db.prepare(&sql).map_err(error)?;
@@ -275,11 +283,11 @@ fn page(
         "SELECT COUNT(*),
                 COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND pending = 0 AND kind = 'income'), 0),
                 COALESCE(SUM(CASE kind WHEN 'expense' THEN cents WHEN 'refund' THEN -cents END)
-                         FILTER (WHERE conflict = 0 AND pending = 0), 0),
+                         FILTER (WHERE conflict = 0 AND pending = 0 AND resolved), 0),
                 COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND pending = 0 AND kind = 'budget'), 0),
-                COUNT(*) FILTER (WHERE conflict = 0 AND pending = 1),
-                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND pending = 1), 0)
-         FROM lifeEntries WHERE 1{}",
+                COUNT(*) FILTER (WHERE conflict = 0 AND (pending = 1 OR NOT resolved)),
+                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND (pending = 1 OR NOT resolved)), 0)
+         FROM lifeAmounts WHERE 1{}",
         filter.sql
     );
     let [count, income, expense, budget, pendingCount, pendingCents] = db
@@ -328,13 +336,7 @@ fn page(
         .extend([Value::Integer(limit), Value::Integer(offset)]);
     let mut statement = db.prepare(&sql).map_err(error)?;
     result.items = statement
-        .query_map(params_from_iter(&filter.args), |row| {
-            let mut item = decode(row.get(0)?)?;
-            if row.get::<_, bool>(1)? {
-                item.conflict = Some(true);
-            }
-            Ok(item)
-        })
+        .query_map(params_from_iter(&filter.args), visibleEntry)
         .map_err(error)?
         .collect::<rusqlite::Result<_>>()
         .map_err(error)?;
@@ -432,7 +434,7 @@ pub(super) fn list(
             [],
         );
     } else if let Some(pending) = command.pending {
-        filter.and("pending = ?", [i64::from(pending).into()]);
+        filter.and("(pending = 1 OR (kind='refund' AND id IN (SELECT id FROM lifeRefunds WHERE NOT valid))) = ?", [i64::from(pending).into()]);
         if pending {
             filter.and("conflict = 0", []);
         }
@@ -469,6 +471,9 @@ pub(super) fn list(
             &mut result,
         )?;
         page(db, filter, &extra, offset, limit, &mut result)?;
+        for item in &mut result.items {
+            super::wallet::resolveRefund(db, item)?;
+        }
     }
     Ok(result)
 }

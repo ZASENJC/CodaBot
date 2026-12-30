@@ -64,6 +64,7 @@ const clientClearScope = z.strictObject({
   records: z.int().optional(), ledgerRecords: z.int().optional(), attachments: z.int().optional(),
   unsyncedRecords: z.int().optional(), categories: z.int().optional(), preferences: z.int().optional(),
   feedback: z.int().optional(), undoRecords: z.int().optional(),
+  wallets: z.int().optional(), walletVersions: z.int().optional(), walletLinks: z.int().optional(),
 }).meta({ id: "ClientClearScope" });
 const clientClearResult = z.strictObject({
   ticket: z.string().optional(), scope: clientClearScope.optional(),
@@ -180,6 +181,30 @@ const lifeTransferPeer = z.strictObject({
   merchant: z.string().optional(), counterparty: z.string().optional(), purpose: z.string().optional(),
   assetDigest: z.string().optional(),
 }).meta({ id: "LifeTransferPeer" });
+const lifeWalletCondition = z.strictObject({
+  field: z.string(), op: z.string(), value: z.string().optional(),
+  min: z.int().optional(), max: z.int().optional(),
+}).meta({ id: "LifeWalletCondition" });
+const lifeWalletGroup = z.strictObject({
+  mode: z.string(), conditions: z.array(lifeWalletCondition),
+}).meta({ id: "LifeWalletGroup" });
+const lifeWallet = z.strictObject({
+  id: z.string().optional(), revision: z.string().optional(),
+  name: z.string(), enabled: z.boolean(), scope: z.string(),
+  start: z.int().optional(), timeZone: z.string().optional(),
+  mode: z.string(), include: z.array(lifeWalletGroup), exclude: z.array(lifeWalletGroup).optional(),
+  updatedAt: z.int().optional(),
+}).meta({ id: "LifeWallet" });
+const lifeWalletChoice = z.strictObject({
+  walletId: z.string(), revision: z.string(), choice: z.string(),
+}).meta({ id: "LifeWalletChoice" });
+const lifeWalletMatch = z.strictObject({
+  ...lifeWalletChoice.shape, included: z.boolean(), reason: z.string(),
+}).meta({ id: "LifeWalletMatch" });
+const lifeWalletSummary = z.strictObject({
+  net: z.int(), firstAt: z.int().optional(), lastAt: z.int().optional(),
+  added: z.int().optional(), removed: z.int().optional(),
+}).meta({ id: "LifeWalletSummary" });
 const lifeEntry = z.strictObject({
   kind: z.string(), title: z.string(), at: z.int(),
   anchor: z.int().optional(),
@@ -191,6 +216,7 @@ const lifeEntry = z.strictObject({
   direction: z.string().optional(), purpose: z.string().optional(),
   transactionId: z.string().optional(), channel: z.string().optional(), pending: z.boolean().optional(),
   transferPeer: lifeTransferPeer.optional(),
+  refundOf: z.string().optional(),
   destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
   alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
   asset: lifeAsset.optional(),
@@ -234,6 +260,9 @@ const lifeCommand = z.strictObject({
   transferFor: z.string().optional(),
   domain: z.string().optional(), confirmed: z.boolean().optional(), remember: z.boolean().optional(),
   confirmedRows: z.array(z.int()).optional(),
+  wallet: lifeWallet.optional(), walletIds: z.array(z.string()).optional(),
+  walletChoices: z.array(lifeWalletChoice).optional(), walletToken: z.string().optional(),
+  walletRemoved: z.boolean().optional(),
 }).meta({ id: "LifeCommand" });
 const lifeBucket = z.strictObject({
   label: z.string(), cents: z.int(), count: z.int(), start: z.int().optional(),
@@ -255,7 +284,15 @@ const lifeResult = z.strictObject({
   peers: z.array(lifePeer).optional(),
   items: z.array(lifeEntry), total: z.int(), income: z.int(), expense: z.int(), budget: z.int(),
   undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
+  wallets: z.array(lifeWallet).optional(), walletMatches: z.array(lifeWalletMatch).optional(),
+  walletSummary: lifeWalletSummary.optional(), walletToken: z.string().optional(),
 }).meta({ id: "LifeResult" });
+export type LifeWalletCondition = z.infer<typeof lifeWalletCondition>;
+export type LifeWalletGroup = z.infer<typeof lifeWalletGroup>;
+export type LifeWallet = z.infer<typeof lifeWallet>;
+export type LifeWalletChoice = z.infer<typeof lifeWalletChoice>;
+export type LifeWalletMatch = z.infer<typeof lifeWalletMatch>;
+export type LifeWalletSummary = z.infer<typeof lifeWalletSummary>;
 export type LifeEntry = z.infer<typeof lifeEntry>;
 export type LifeTransferPeer = z.infer<typeof lifeTransferPeer>;
 export type LifeCategory = z.infer<typeof lifeCategory>;
@@ -274,6 +311,7 @@ export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
+  lifeWalletCondition, lifeWalletGroup, lifeWallet, lifeWalletChoice, lifeWalletMatch, lifeWalletSummary,
   clientClearRequest, clientClearScope, clientClearResult,
   lifeCategory, lifeCategoryChange, lifeCategorySuggestion, lifeCategoryPreview, lifePreference, lifePreferencePreview,
   lifePeer, lifeAsset, lifeUpload, lifeTransferPeer, lifeEntry, lifeCommand, lifeBucket, lifeOverview, lifeReport, lifeResult,

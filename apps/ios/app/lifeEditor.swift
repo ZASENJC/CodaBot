@@ -6,6 +6,10 @@ final class LifeEditor: UIViewController {
     private var entry: LifeEntry
     private let direct: Bool
     private var billFields: LifeBillFields?
+    private var initialBill: Data?
+    private var walletChoices: [LifeWalletChoice] = []
+    private let walletButton = UIButton(configuration: .tinted())
+    private var refundTitle: String?
     private let write: (LifeCommand) async throws -> Void
     private let stack = UIStackView()
     private let name = UITextField()
@@ -15,6 +19,7 @@ final class LifeEditor: UIViewController {
     private let category = UITextField()
     private let tags = UITextField()
     private let at = UIDatePicker()
+    private var timeEdited = false
     private let until = UIDatePicker()
     private let advance = UITextField()
     private let pin = UISwitch()
@@ -40,6 +45,7 @@ final class LifeEditor: UIViewController {
         super.init(nibName: nil, bundle: nil)
         title = entry.id == nil ? "新建记录" : "编辑记录"
         if entry.pending == true { title = "核对待确认账单" }
+        if direct && entry.id != nil && Life.isBill(entry.kind) { navigationItem.prompt = "编辑原账会更新所有引用它的子钱包" }
         if entry.conflict == true { navigationItem.prompt = "保存后将作为独立记录参与统计和提醒" }
         navigationItem.leftBarButtonItem = buttonItem("xmark", "取消") { [weak self] in
             self?.confirm("放弃这次编辑？", button: "放弃", destructive: true) { self?.dismiss(animated: true) }
@@ -102,11 +108,34 @@ final class LifeEditor: UIViewController {
         pin.isOn = entry.pinned ?? false
         for picker in [at, until] { picker.datePickerMode = .dateAndTime }
         at.date = Life.date(entry.at)
+        at.addAction(UIAction { [weak self] _ in self?.timeEdited = true }, for: .valueChanged)
         until.date = Life.date(entry.until ?? entry.at + 3600000)
         type.showsMenuAsPrimaryAction = true
         type.isEnabled = entry.id == nil
         cycle.showsMenuAsPrimaryAction = true
+        walletButton.addAction(touchAction { [weak self] _ in self?.pickWallets() }, for: .touchUpInside)
+        if entry.transferPeer != nil {
+            for control in [name, amount, tags, at, cycle, pin] as [UIControl] { control.isEnabled = false }
+            body.isEditable = false
+            navigationItem.rightBarButtonItem?.isEnabled = false
+            if entry.conflict != true { navigationItem.prompt = "已合并的本人互转仅可调整子钱包归属" }
+        }
         rebuild()
+        if direct, entry.id != nil, Life.isBill(entry.kind), entry.pending != true,
+           entry.conflict != true, entry.refundOf == nil, entry.transferPeer == nil {
+            // 与初次填好的表单比较，避免把默认值或格式化当作主账修改。
+            initialBill = try? LifeWriter.encoded(draft())
+        }
+        if let id = entry.refundOf {
+            performTask { [weak self] in
+                let expense = try await Life.refundExpense(id)
+                guard let self, entry.refundOf == id, refundTitle == nil else { return }
+                billFields?.linkRefund(to: expense)
+                if expense.cycle != nil {
+                    throw ServiceError("原支出按周期重复，无法确定退款对应哪一期。请解除关联，改选单笔支出。")
+                }
+            }
+        }
     }
 
     private func field(_ title: String, _ control: UIView) {
@@ -126,6 +155,9 @@ final class LifeEditor: UIViewController {
                     entry.direction = nil
                     entry.destination = nil
                     entry.pending = nil
+                    entry.refundOf = nil
+                    refundTitle = nil
+                    walletChoices = []
                     category.text = nil
                 }
                 billFields = nil
@@ -141,6 +173,13 @@ final class LifeEditor: UIViewController {
             if Life.isBill(entry.kind) {
                 if billFields == nil { billFields = LifeBillFields(entry, editor: self, direct: direct) }
                 if let billFields { stack.addArrangedSubview(billFields.stack) }
+                if direct {
+                    if entry.kind == "refund" { refundControls() }
+                    if entry.refundOf == nil && (entry.transferPeer == nil || entry.conflict != true) {
+                        updateWalletButton()
+                        stack.addArrangedSubview(walletButton)
+                    }
+                }
             } else {
                 field("分类", category)
                 field("账户", account)
@@ -178,8 +217,13 @@ final class LifeEditor: UIViewController {
             cycle.setTitle(Life.cycles.first { $0.0 == (entry.cycle ?? "") }?.1, for: .normal)
             cycle.menu = UIMenu(children: Life.cycles.map { key, title in
                 touchAction(title: title, state: key == (entry.cycle ?? "") ? .on : .off) { [weak self] _ in
-                    self?.entry.cycle = key.nilIfEmpty
-                    self?.rebuild()
+                    guard let self else { return }
+                    if entry.refundOf != nil && !key.isEmpty {
+                        showError(ServiceError("关联退款仅支持单笔。请先解除原支出关联，再设置重复。"))
+                        return
+                    }
+                    entry.cycle = key.nilIfEmpty
+                    rebuild()
                 }
             })
             field("重复", cycle)
@@ -240,7 +284,7 @@ final class LifeEditor: UIViewController {
         }
         let delete = UIButton(primaryAction: touchAction(title: "删除记录") { [weak self] _ in
             guard let self else { return }
-            let message = Life.isBill(entry.kind) ? "将移除这笔账单和关联的分类反馈。已开启生活同步的设备会收到删除。" : nil
+            let message = Life.isBill(entry.kind) ? "将删除主钱包原账、所有子钱包中的引用和关联的分类反馈。已开启生活同步的设备会收到删除。" : nil
             confirm("删除「\(entry.title)」？", message, button: "删除", destructive: true) { [weak self] in
                 guard let self else { return }
                 submit("delete", entry)
@@ -248,6 +292,68 @@ final class LifeEditor: UIViewController {
         })
         delete.tintColor = .systemRed
         stack.addArrangedSubview(delete)
+    }
+
+    private func updateWalletButton() {
+        let detail = walletChoices.isEmpty ? "" : " · 已调整 \(walletChoices.count) 个"
+        walletButton.setTitle("同步到子钱包" + detail, for: .normal)
+        if entry.transferPeer != nil {
+            navigationItem.rightBarButtonItem?.isEnabled = !walletChoices.isEmpty
+        }
+    }
+
+    private func unchangedBill(_ item: LifeEntry) throws -> Bool {
+        if entry.transferPeer != nil { return true }
+        guard let initialBill, item.pending != true, billFields?.remembersRule != true else { return false }
+        return try LifeWriter.encoded(item) == initialBill
+    }
+
+    private func pickWallets() {
+        do {
+            view.endEditing(true)
+            var item = try draft()
+            guard item.pending != true else { throw ServiceError("请先选择确认入账，再调整子钱包归属") }
+            if try unchangedBill(item) { item = entry }
+            item.conflict = nil
+            sheet(LifeWalletPicker(entry: item, changes: walletChoices, standalone: false) { [weak self] choices in
+                self?.walletChoices = choices
+                self?.updateWalletButton()
+            })
+        } catch { showError(error) }
+    }
+
+    private func refundControls() {
+        if let id = entry.refundOf {
+            let unlink = touchAction(title: "解除原支出关联", image: icon("link.badge.minus")) { [weak self] _ in
+                self?.confirm("解除这笔退款的关联？", "保存后按退款自身的信息匹配子钱包。", button: "解除") { [weak self] in
+                    self?.entry.refundOf = nil
+                    self?.refundTitle = nil
+                    self?.billFields?.linkRefund(to: nil)
+                    self?.rebuild()
+                }
+            }
+            field("关联原支出 · " + (refundTitle ?? id), UIButton(primaryAction: unlink))
+        } else {
+            let link = touchAction(title: "关联原支出", image: icon("link")) { [weak self] _ in
+                guard let self else { return }
+                guard entry.cycle == nil else {
+                    showError(ServiceError("周期退款无法对应单笔支出。请先将重复设为「不重复」，再关联原支出。"))
+                    return
+                }
+                sheet(LifeRefundPicker { [weak self] expense in
+                    guard let self else { return }
+                    let info = expense.title + (expense.cents.map { " · " + Life.money($0) } ?? "")
+                    confirm("关联「\(info)」？", "退款将跟随原支出的分类和子钱包归属，替换这笔退款的单独选择。", button: "关联") { [weak self] in
+                        self?.entry.refundOf = expense.id
+                        self?.refundTitle = info
+                        self?.walletChoices = []
+                        self?.billFields?.linkRefund(to: expense)
+                        self?.rebuild()
+                    }
+                })
+            }
+            stack.addArrangedSubview(UIButton(primaryAction: link))
+        }
     }
 
     private func locationControls() {
@@ -290,14 +396,27 @@ final class LifeEditor: UIViewController {
 
     private func save(_ action: String = "save") {
         do {
+            view.endEditing(true)
             let item = try draft()
+            if action == "save", !walletChoices.isEmpty, try unchangedBill(item) {
+                submit("walletChoose", entry)
+                return
+            }
+            if item.pending == true && !walletChoices.isEmpty {
+                confirm("保留为待确认账单？", "本次未保存的子钱包选择将丢弃。", button: "保留待确认") { [weak self] in
+                    self?.submit(action, item)
+                }
+                return
+            }
             if action == "save" && direct && Life.isBill(item.kind) && item.pending != true &&
                 (entry.pending == true || entry.conflict == true || billFields?.remembersRule == true) {
-                let detail = [Life.label(item.kind), item.cents.map(Life.money), item.purpose, item.category, item.subcategory]
+                let detail = [Life.label(item.kind), item.cents.map(Life.money), item.counterparty ?? item.merchant,
+                              item.account, item.destination, item.purpose, item.category, item.subcategory]
                     .compactMap { $0 }.joined(separator: " · ")
                 let rule = billFields?.remembersRule == true ? "\n同时记住本次分类规则。" : ""
                 let warning = entry.conflict == true ? "\n冲突副本将单独入账。" : ""
-                confirm("确认这笔账单？", detail + rule + warning, button: "确认入账") { [weak self] in
+                let wallets = walletChoices.isEmpty ? "" : "\n同时调整 \(walletChoices.count) 个子钱包的归属。"
+                confirm("确认这笔账单？", detail + rule + wallets + warning, button: "确认入账") { [weak self] in
                     self?.submit(action, item)
                 }
             } else {
@@ -307,6 +426,11 @@ final class LifeEditor: UIViewController {
     }
 
     private func draft() throws -> LifeEntry {
+        // 保留已合并流水的方向和两侧原文。待确认账单由 applyPair 组装转出主账。
+        if entry.transferPeer != nil { return entry }
+        if entry.refundOf != nil && entry.cycle != nil {
+            throw ServiceError("关联退款仅支持单笔。请将重复设为「不重复」或解除原支出关联。")
+        }
         var item = entry
         if !ledger {
             item.cents = nil
@@ -330,8 +454,10 @@ final class LifeEditor: UIViewController {
         item.title = name.text?.trimmed ?? ""
         item.body = body.text.nilIfEmpty
         item.pinned = pin.isOn
-        item.tags = tags.text?.components(separatedBy: CharacterSet(charactersIn: ",，")).compactMap { $0.trimmed.nilIfEmpty }
-        item.at = Life.millis(at.date)
+        if tags.text != (entry.tags ?? []).joined(separator: "，") {
+            item.tags = tags.text?.components(separatedBy: CharacterSet(charactersIn: ",，")).compactMap { $0.trimmed.nilIfEmpty }
+        }
+        if timeEdited { item.at = Life.millis(at.date) }
         if ledger {
             item.cents = try Life.cents(amount.text ?? "")
             if billFields == nil {
@@ -364,6 +490,10 @@ final class LifeEditor: UIViewController {
             }
             var command = LifeCommand(action: action, items: [item])
             billFields?.configure(&command)
+            if action == "save" || action == "walletChoose",
+               item.pending != true, item.refundOf == nil, !walletChoices.isEmpty {
+                command.walletChoices = walletChoices
+            }
             try await write(command)
             dismiss(animated: true)
         }
