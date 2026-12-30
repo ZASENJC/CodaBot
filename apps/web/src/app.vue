@@ -25,12 +25,18 @@
         </template>
         <template v-else>
           <label v-if="hasGuestNodes"><input type="checkbox" v-model="carry">登录后复制当前画布到账号</label>
-          <button v-for="site in sites" :key="site.tenant" class="choice" @click="login(site)" :disabled="busy">
-            <icon-user-circle v-if="site.tenant === 'coda'" /><icon-building-community v-else />
-            {{ site.label }} 账号<icon-arrow-up-right />
-          </button>
-          <button v-if="siteError" class="choice" @click="loadSites"><icon-refresh />重新获取登录平台</button>
+          <div class="loginSites" aria-live="polite" :aria-busy="loadingSites">
+            <span v-if="loadingSites" role="status">正在获取登录平台…</span>
+            <button v-for="site in sites" :key="site.tenant" class="choice" @click="login(site)" :disabled="busy">
+              <icon-user-circle v-if="site.tenant === 'coda'" /><icon-building-community v-else />
+              {{ site.label }} 账号<icon-arrow-up-right />
+            </button>
+            <div v-for="name in unavailablePartners" :key="name" class="partnerState">
+              <icon-building-community />{{ name }}<span>当前 SSO 未开放</span>
+            </div>
+          </div>
         </template>
+        <button v-if="siteError" class="choice" @click="loadSites" :disabled="busy"><icon-refresh />重新获取登录平台</button>
         <span v-if="loginMessage" role="alert">{{ loginMessage }}</span>
       </div>
     </dialog>
@@ -43,6 +49,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { IconArrowUpRight, IconBuildingCommunity, IconLogout, IconRefresh, IconUserCircle, IconX } from "@tabler/icons-vue";
+import { tenantLabels } from "@coda/identity/types";
 import { api, ApiError } from "./api";
 import { loadBoard, owner, saveBoard, type Board } from "./board";
 import type { Account, Model, Site } from "./types";
@@ -53,8 +60,20 @@ const loginDialog = ref<HTMLDialogElement>();
 const board = shallowRef<Board>();
 const key = ref("");
 const sites = shallowRef<Site[]>([]);
+const loadingSites = ref(false);
+const platformNames = { ...tenantLabels, coda: "Coda", siteB: "PeachCode" };
+// 未开放的租户只显示状态。登录按钮与提交参数均取自 SSO 发布的列表。
+const unavailablePartners = computed(() => {
+  if (!sites.value.length) return [];
+  return Object.entries(platformNames)
+    .filter(([tenant]) => tenant !== "coda" && !sites.value.some(site => site.tenant === tenant))
+    .map(([, label]) => label);
+});
 const account = shallowRef<Account | null>(null);
-const platform = computed(() => sites.value.find(item => item.tenant === account.value?.tenant)?.label ?? account.value?.tenant);
+const platform = computed(() => {
+  const tenant = account.value?.tenant;
+  if (tenant) return sites.value.find(item => item.tenant === tenant)?.label ?? platformNames[tenant];
+});
 const models = shallowRef<Model[]>([]);
 const busy = ref(false);
 const hasGuestNodes = ref(false);
@@ -70,12 +89,17 @@ function warn(reason: unknown) {
 }
 
 async function loadSites() {
+  if (loadingSites.value) return;
+  loadingSites.value = true;
+  sites.value = [];
   siteError.value = false;
   loginMessage.value = "";
   try { sites.value = await api<Site[]>("cloud/auth/sites"); }
   catch {
     siteError.value = true;
     loginMessage.value = "登录服务暂时不可用";
+  } finally {
+    loadingSites.value = false;
   }
 }
 

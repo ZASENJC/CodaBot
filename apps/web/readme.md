@@ -26,7 +26,7 @@ docker run --rm --env-file "$webEnv" -p "$webPort:3000" coda-web
 | `CODA_GATEWAY_ORIGIN` | 模型网关根地址，与 SSO 公布的地址一致 |
 | `CODA_WORKBENCH_CLIENT_SECRET` | 已启用并登记上述精确回调的 `codaWorkbench` 机密客户端凭据，仅启动时注入 |
 
-本机调试显式设 `NODE_ENV=development` 时可用 HTTP 回环地址。浏览器与容器都要能按配置地址访问 SSO。合作渠道由 SSO 的 `GET /api/meta` 发布。模型与操作由网关按当前账号提供。
+本机调试显式设 `NODE_ENV=development` 时可用 HTTP 回环地址。浏览器与容器都要能按配置地址访问 SSO。合作渠道由 SSO 的 `GET /api/meta` 发布。合作平台需登记 SSO 根地址下的 `/api/auth/sites/callback`，Web 自身的回调单独登记在 SSO。登录弹窗对已发布的渠道提供登录入口，其余合作租户显示未开放状态，查询失败时可重新获取列表。模型与操作由网关按当前账号提供。
 
 ## 运行边界
 
