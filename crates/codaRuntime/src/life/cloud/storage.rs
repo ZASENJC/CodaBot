@@ -258,7 +258,10 @@ pub(super) fn bump(db: &Connection) -> Result<()> {
 pub(super) fn touch(db: &Connection) -> Result<()> {
     db.execute("update lifeState set stamp=? where singleton=1", [newId()])
         .map_err(error)?;
-    bump(db)
+    bump(db)?;
+    // 只传递失效信号。若当前事务回滚，订阅方也只会读到最后提交的记录。
+    let _ = super::localChanges.send(());
+    Ok(())
 }
 
 /// 切换云账户时只切换本机规则的运行状态。旧账户的冲突副本仍由原账户持有。

@@ -64,6 +64,7 @@ pub struct MobileHostConfig {
     pub appVersion: String,
     pub initialLifecycleRevision: i64,
     pub initialAttached: bool,
+    pub lifeChanged: extern "C" fn(),
 }
 
 struct MobileLifecycle {
@@ -432,9 +433,11 @@ impl MobileHost {
         {
             host.refreshLifeActivity();
             let weak = Arc::downgrade(&host);
+            let lifeChanged = config.lifeChanged;
             tokio::spawn(Control::watchLifeCloud(
                 Arc::downgrade(host.controlRoutes.control()),
                 move || weak.upgrade()?.admitLifeSync(),
+                move || lifeChanged(),
             ));
         }
         Ok(host)

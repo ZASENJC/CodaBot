@@ -30,6 +30,8 @@ pub(crate) use storage::{changed, clear, pausePreferences, rulePaused};
 static wake: Notify = Notify::const_new();
 static running: Mutex<()> = Mutex::const_new(());
 static revoked: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::Sender::new(()));
+// 一轮合并可提交许多笔，界面只需在本轮结束时重新读取一次。
+static localChanges: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::Sender::new(()));
 
 // 清理从核对清单到移除原件都持有同一把锁，避免在途合并或冲突处理回填。
 pub(super) fn exclusive() -> Result<tokio::sync::MutexGuard<'static, ()>> {
@@ -612,7 +614,7 @@ pub(crate) async fn run(host: Host, command: LifeCommand) -> Result<LifeResult> 
 }
 
 /// 关闭或授权失效后仅等设置变化。退到后台时连合并等待和限流等待一起中止。
-pub(crate) async fn watch<T>(mut host: Host, admit: impl Fn() -> Option<T>) {
+pub(crate) async fn watch<T>(mut host: Host, admit: impl Fn() -> Option<T>, refresh: impl Fn()) {
     let mut retry = Some(Duration::ZERO);
     let mut limited = false;
     loop {
@@ -649,7 +651,12 @@ pub(crate) async fn watch<T>(mut host: Host, admit: impl Fn() -> Option<T>) {
             continue;
         };
         // 运行中的交换自行响应撤销，让账号模块完成已开始的令牌轮换。
+        let changes = localChanges.subscribe();
         let result = host.synchronize(None).await;
+        // 后续类别失败时，前面已经合并的记录也需要展示。
+        if changes.has_changed().unwrap_or(false) && host.activity.check().is_ok() {
+            refresh();
+        }
         limited = result
             .as_ref()
             .is_err_and(|err| err.status == StatusCode::TOO_MANY_REQUESTS);

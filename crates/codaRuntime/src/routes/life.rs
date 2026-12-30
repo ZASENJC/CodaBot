@@ -90,7 +90,11 @@ impl Control {
         })
     }
 
-    pub(crate) async fn watchLifeCloud<T>(weak: Weak<Self>, admit: impl Fn() -> Option<T>) {
+    pub(crate) async fn watchLifeCloud<T>(
+        weak: Weak<Self>,
+        admit: impl Fn() -> Option<T>,
+        refresh: impl Fn(),
+    ) {
         let Some(control) = weak.upgrade() else { return };
         if !control.nativeBot || control.account.is_none() {
             return;
@@ -99,12 +103,12 @@ impl Control {
             return;
         };
         drop(control);
-        life::cloud::watch(host, admit).await;
+        life::cloud::watch(host, admit, refresh).await;
     }
 
     pub async fn watchLife(weak: Weak<Self>) {
         tokio::join!(
-            Self::watchLifeCloud(weak.clone(), || Some(())),
+            Self::watchLifeCloud(weak.clone(), || Some(()), || ()),
             Self::watchReminders(weak)
         );
     }

@@ -37,6 +37,7 @@ private struct PhoneHistory: Encodable {
 final class HistoryClearPage: ListPage {
     private let root: RootTabs
     private let close: (Bool) -> Void
+    private let generation = Native.generation
     private var ticket: String?
     private var operation = UUID()
     private enum Execution { case idle, checking, committing, committed }
@@ -110,6 +111,10 @@ final class HistoryClearPage: ListPage {
 
     private func endReview(finished: Bool) {
         root.reviewHistory(false)
+        // 预览会打断自动同步，取消后重新读取此前已提交的部分。
+        if !finished, unresolvedCommit == nil, generation == Native.generation {
+            Life.refreshAfterMerge()
+        }
         close(finished)
     }
 

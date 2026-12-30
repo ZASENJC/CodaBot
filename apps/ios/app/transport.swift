@@ -39,6 +39,10 @@ private func receiveBytes(_ raw: UnsafeMutableRawPointer?, _ bytes: UnsafePointe
     Unmanaged<Packet>.fromOpaque(raw).takeUnretainedValue().data = Data(bytes: bytes, count: size)
 }
 
+private func receiveLifeChange() {
+    Task { @MainActor in Life.refreshAfterMerge() }
+}
+
 private func offMain<T>(_ body: @escaping () throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {
@@ -117,7 +121,7 @@ enum Native {
             let error = Packet()
             let ok = input.withUnsafeBytes {
                 codaIosStart($0.bindMemory(to: UInt8.self).baseAddress, input.count,
-                             Unmanaged.passUnretained(error).toOpaque(), receiveBytes)
+                             Unmanaged.passUnretained(error).toOpaque(), receiveBytes, receiveLifeChange)
             }
             if !ok { throw ServiceError(String(data: error.data, encoding: .utf8) ?? "启动失败") }
         }

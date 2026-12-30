@@ -12,7 +12,7 @@ final class LifeCloudPage: ListPage {
     private var draft = LifeCloudPage.off
     private var status: LifeCloudStatus?
     private var generation = Native.generation
-    private let changed: (_ awaitingSync: Bool) -> Void
+    private let changed: () -> Void
     private var previewHint: String {
         status?.settings.provider == "off"
             ? "预览有效期为 5 分钟，过期后请重新预览。"
@@ -22,7 +22,7 @@ final class LifeCloudPage: ListPage {
         draft.provider == "coda" && status?.settings.provider != "icloud" && status?.account?.trimmed.nilIfEmpty == nil
     }
 
-    init(changed: @escaping (_ awaitingSync: Bool) -> Void) {
+    init(changed: @escaping () -> Void) {
         self.changed = changed
         super.init("生活云同步")
     }
@@ -41,7 +41,7 @@ final class LifeCloudPage: ListPage {
     override func didMove(toParent parent: UIViewController?) {
         super.didMove(toParent: parent)
         if parent == nil && generation == Native.generation {
-            changed(false)
+            changed()
             Task { await LifeSnapshot.refresh() }
         }
     }
@@ -102,7 +102,7 @@ final class LifeCloudPage: ListPage {
                 }
             }
             if ["cloudSave", "cloudSync", "cloudResolve"].contains(command.action) && generation == Native.generation {
-                changed(command.action == "cloudSave" && command.cloudToken != nil && status != nil && status?.lastSync == nil)
+                changed()
                 LifeNotifications.refresh()
             }
         }

@@ -2,6 +2,15 @@ import UIKit
 import UniformTypeIdentifiers
 
 enum Life {
+    static let cloudChanged = Notification.Name("lifeCloudChanged")
+
+    @MainActor
+    static func refreshAfterMerge() {
+        guard !Native.clearingHistory, UIApplication.shared.applicationState == .active else { return }
+        NotificationCenter.default.post(name: cloudChanged, object: nil)
+        Task { await LifeSnapshot.refresh() }
+    }
+
     static let kinds = [
         ("expense", "支出"), ("income", "收入"), ("transfer", "转账"), ("refund", "退款"), ("budget", "预算"),
         ("note", "备忘录"), ("reminder", "提醒"), ("event", "日程"), ("later", "稍后处理"),
@@ -62,6 +71,8 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
 
     func open(_ target: LifeDestination, id: String? = nil) {
         if let id {
+            // 从其他标签页直达某笔账时，关闭编辑器后仍要看到最新列表。
+            reload()
             performTask { [weak self] in
                 let result = try await Life.run(LifeCommand(action: "list", query: id))
                 guard let item = result.items.first(where: { $0.id == id }) else { throw ServiceError("记录已移除") }
@@ -88,7 +99,6 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     private var offset = 0
     private let writer = LifeWriter()
     private var filterButton = UIBarButtonItem()
-    private var cloudRefresh: Task<Void, Never>?
 
     init() {
         super.init("生活")
@@ -109,24 +119,14 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         navigationItem.rightBarButtonItems = [filterButton]
         NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: ReceiptNotice.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: Life.cloudChanged, object: nil)
     }
 
     @objc private func refreshInbox() {
-        if navigationController?.viewIfLoaded?.window != nil { reload() }
-    }
-
-    private func refreshAfterCloud(awaitingSync: Bool) {
+        guard let navigationController, navigationController.viewIfLoaded?.window != nil else { return }
         reload()
-        guard awaitingSync else { return }
-        // 保存授权后宿主异步合并。即使马上返回，也在首轮启动后补刷一次。
-        cloudRefresh?.cancel()
-        cloudRefresh = Task { [weak self, generation = Native.generation] in
-            do { try await Task.sleep(for: .seconds(6)) } catch { return }
-            guard let self, generation == Native.generation, !Native.clearingHistory,
-                  UIApplication.shared.applicationState == .active else { return }
-            if navigationController?.topViewController === self && presentedViewController == nil { reload() }
-            await LifeSnapshot.refresh()
-        }
+        (navigationController.topViewController as? LifeReportPage)?.reload()
+        (navigationController.topViewController as? LifeWalletPage)?.reload()
     }
 
     private func resetPage() {
@@ -152,9 +152,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
                 self?.push(ReceiptPage { [weak self] item in self?.edit(item) })
             },
             touchAction(title: "云同步设置", image: icon("cloud")) { [weak self] _ in
-                self?.push(LifeCloudPage { [weak self] awaitingSync in
-                    self?.refreshAfterCloud(awaitingSync: awaitingSync)
-                })
+                self?.push(LifeCloudPage { [weak self] in self?.reload() })
             },
             touchAction(title: "设备直连", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() },
             touchAction(title: "查找记录", image: icon("magnifyingglass")) { [weak self] _ in

@@ -14,7 +14,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 「生活 → [主钱包与子钱包](./app/lifeWallet.swift)」按期间查看主账或多个子钱包的去重汇总。[子钱包编辑器](./app/lifeWalletEditor.swift)支持修改[包含与排除条件组](./app/lifeWalletRules.swift)、启停自动匹配和选择历史范围，由宿主预览后确认保存。单笔快捷录入和编辑原账可通过[同步到子钱包](./app/lifeWalletPicker.swift)核对命中原因、手动加入、排除或恢复跟随规则。钱包归属和设备同步分别管理。
 
-[生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
+[生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。自动云同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
 
 [日常采集](./app/dailyCapture.swift)使用文档相机和系统语音。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
