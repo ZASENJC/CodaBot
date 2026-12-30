@@ -1,5 +1,5 @@
 import type { CompatHttpTransport, CompatModelSpec, EndpointStyle, ImageRequest, MediaAsset, MediaInput } from "./types";
-import { encodeCompatMultipart, invalid, malformed, resultUrl } from "./endpoints";
+import { encodeCompatMultipart, invalid, isAllowedRelativeMediaPath, isExternalAsset, malformed, resultUrl } from "./endpoints";
 
 const dataUriPattern = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i;
 
@@ -69,7 +69,7 @@ function optionalString(value: unknown): string {
   return value.trim();
 }
 
-export function parseCompatImageResponse(raw: unknown, limit = 1): MediaAsset[] {
+function extractCompatImageAssets(raw: unknown, limit: number, allowRelative: boolean): MediaAsset[] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) malformed();
   const data = (raw as { data?: unknown }).data;
   const entries = Array.isArray(data) ? data : data && typeof data === "object" ? [data] : [];
@@ -98,10 +98,65 @@ export function parseCompatImageResponse(raw: unknown, limit = 1): MediaAsset[] 
       continue;
     }
     if (rawUrl.length > 16384) malformed();
+    if (allowRelative && isAllowedRelativeMediaPath(rawUrl)) {
+      assets.push({ mediaType: "image", type: "url", url: rawUrl, mimeType: fallbackMime });
+      continue;
+    }
     assets.push({ mediaType: "image", type: "url", url: resultUrl(rawUrl) });
   }
   if (assets.length) return assets;
   return malformed("上游图片响应缺少图片内容，结果待确认，请勿重复提交");
+}
+
+export function parseCompatImageResponse(raw: unknown, limit = 1): MediaAsset[] {
+  return extractCompatImageAssets(raw, limit, false);
+}
+
+async function readImageBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) { await response.body?.cancel(); invalid("图片结果超过大小限制", 413); }
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) invalid("图片结果超过大小限制", 413);
+      chunks.push(value);
+    }
+  } finally { await reader.cancel(); }
+  return Buffer.concat(chunks, size);
+}
+
+async function resolveCompatImageAssets(transport: CompatHttpTransport, raw: unknown, limit: number): Promise<MediaAsset[]> {
+  const allowRelative = Boolean(transport.isCustom && transport.downloadCustom);
+  const assets = extractCompatImageAssets(raw, limit, allowRelative);
+  if (!allowRelative) return assets;
+  const resolved: MediaAsset[] = [];
+  for (const asset of assets) {
+    if (asset.type !== "url" || isExternalAsset(asset.url, transport.customOrigin)) {
+      resolved.push(asset);
+      continue;
+    }
+    const response = await transport.downloadCustom!(asset.url);
+    const respMime = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (respMime === "application/json" || respMime.startsWith("text/")) {
+      await response.body?.cancel().catch(() => {});
+      malformed("图片接口返回了无效内容");
+    }
+    const bytes = await readImageBytes(response, transport.outputSizeLimit);
+    if (!bytes.byteLength) malformed("图片接口返回了空内容");
+    resolved.push({
+      mediaType: "image",
+      type: "binary",
+      data: bytes,
+      mimeType: respMime.startsWith("image/") ? respMime : (asset.mimeType ?? "image/png"),
+    });
+  }
+  return resolved;
 }
 
 const skippedOtherKeys = new Set(["model", "prompt", "image", "image[]", "images", "mask", "ratio", "n", "size", "quality", "output_format"]);
@@ -130,7 +185,7 @@ export async function executeCompatImage(transport: CompatHttpTransport, model: 
       }
     }
     const raw = await transport.json("/v1/images/edits", false, encodeCompatMultipart(fields, files));
-    return parseCompatImageResponse(raw, Math.max(1, request.n ?? 1));
+    return resolveCompatImageAssets(transport, raw, Math.max(1, request.n ?? 1));
   }
 
   const other: Record<string, unknown> = {};
@@ -148,5 +203,5 @@ export async function executeCompatImage(transport: CompatHttpTransport, model: 
     ...(request.quality === undefined ? {} : { quality: request.quality }),
     ...(request.outputFormat === undefined ? {} : { output_format: request.outputFormat }),
   });
-  return parseCompatImageResponse(raw, Math.max(1, request.n ?? 1));
+  return resolveCompatImageAssets(transport, raw, Math.max(1, request.n ?? 1));
 }

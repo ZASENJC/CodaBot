@@ -68,6 +68,62 @@ fn bounded(value: &Value, max: u64, field: &str) -> Result<(), Fail> {
     }
 }
 
+fn validateVideoCaps(value: &Value) -> Result<(), Fail> {
+    if value.is_null() {
+        return Ok(());
+    }
+    let Some(map) = value.as_object() else {
+        return Err(super::invalidField("videoCapabilities"));
+    };
+    strictObject(
+        map,
+        &[
+            "resolutions",
+            "durations",
+            "ratios",
+            "maxReferenceImages",
+            "audio",
+        ],
+    )?;
+    if let Some(v) = map.get("resolutions") {
+        let Some(list) = v.as_array() else {
+            return Err(super::invalidField("videoCapabilities.resolutions"));
+        };
+        if list.len() > 16 || !list.iter().all(Value::is_string) {
+            return Err(super::invalidField("videoCapabilities.resolutions"));
+        }
+    }
+    if let Some(v) = map.get("durations") {
+        let Some(list) = v.as_array() else {
+            return Err(super::invalidField("videoCapabilities.durations"));
+        };
+        if list.len() > 64
+            || !list
+                .iter()
+                .all(|x| x.as_u64().is_some_and(|n| (1..=3600).contains(&n)))
+        {
+            return Err(super::invalidField("videoCapabilities.durations"));
+        }
+    }
+    if let Some(v) = map.get("ratios") {
+        let Some(list) = v.as_array() else {
+            return Err(super::invalidField("videoCapabilities.ratios"));
+        };
+        if list.len() > 16 || !list.iter().all(Value::is_string) {
+            return Err(super::invalidField("videoCapabilities.ratios"));
+        }
+    }
+    if let Some(v) = map.get("maxReferenceImages")
+        && !v.as_u64().is_some_and(|n| n <= 30)
+    {
+        return Err(super::invalidField("videoCapabilities.maxReferenceImages"));
+    }
+    if let Some(v) = map.get("audio") {
+        oneOf(v, &["optional", "true", "false"], "videoCapabilities.audio")?;
+    }
+    Ok(())
+}
+
 fn model(item: &Value) -> Result<(), Fail> {
     let Some(map) = item.as_object() else {
         return Err(super::invalidField("models"));
@@ -83,6 +139,7 @@ fn model(item: &Value) -> Result<(), Fail> {
             "contextWindow",
             "maxOutputTokens",
             "reasoningLevels",
+            "videoCapabilities",
         ],
     )?;
     let id = super::trimmed(map, "id", 1, maxModelIdChars)?;
@@ -123,6 +180,9 @@ fn model(item: &Value) -> Result<(), Fail> {
                 return Err(super::invalidField("reasoningLevels"));
             }
         }
+    }
+    if let Some(v) = map.get("videoCapabilities") {
+        validateVideoCaps(v)?;
     }
     Ok(())
 }

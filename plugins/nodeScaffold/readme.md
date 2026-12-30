@@ -7,7 +7,7 @@ plugins/nodeScaffold/
   index.ts                 共享构建配置 createNodeConfig（仅供 vite.config.ts 导入）
   src/runtime.ts           浏览器组件、组合式函数、类型和工具的统一入口
   src/useNode.ts           当前节点状态、端口、输出、事件和文件能力
-  src/nodeSkeleton.vue     共用标题栏、内容 Card、左右连接点与上下浮层
+  src/nodeSkeleton.vue     通过 `@coda/canvas` 接入共用卡片、端口与浮层。脚手架负责插件事件、工作区文件、文档挂载和节点菜单
   src/nodeSpinner.vue      节点加载图标，复用 @coda/ui/spinnerIcon 并保留 nodeSpinner 类名
   src/values.ts            固定输出结构与类型校验
   src/nodeInputs.ts        按目标节点、输入端口读取上游值
@@ -26,6 +26,8 @@ data/nodes/imageNode.umd.js    脚手架的开发同步副本
 ```
 
 运行时能力一律从 `@coda/nodes-scaffold/runtime` 导入；根入口只供 Vite 配置使用，不要在浏览器组件中引用。脚手架只放通用节点能力；插件专属组件、提示词、预设与业务逻辑放在所属插件，跨插件共享的放 `packages/nodeShared`。
+
+运行时从 `@coda/media/types` 导出 `compareVideoResolutions`，用于视频规格排序。
 
 `nodeAi.musicRequest` 提取 B 站来源时传递当前页面的工程租约，接入[宿主音乐服务](../../crates/codaRuntime/src/routes/music/service.rs)。
 

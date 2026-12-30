@@ -1,5 +1,5 @@
 //! 模型桥公共核心：懒启动的 `127.0.0.1:0` 监听、令牌表、`Host` / `Origin` 校验、请求体上限与日志口径。
-//! 不是 WebView 入口、不挂任何 `/api` 路由；各入口（`dsh`，将来的本机 CC）实现 `Entrance`，各自只认自己路径前缀下的令牌。
+//! 不是 WebView 入口、不挂任何 `/api` 路由；各入口（`dsh`、Codex、Claude Code 与 Grok Build）实现 `Entrance`，各自只认自己路径前缀下的令牌。
 //! 日志只记路由、状态码与耗时，绝不记令牌与请求体。
 
 use super::failure::Failure;

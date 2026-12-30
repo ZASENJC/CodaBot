@@ -1,5 +1,5 @@
 import type { GraphNode, useVueFlow } from "@vue-flow/core";
-import { fitGroupBounds, getSelectionRoots } from "./selectionNodes";
+import { fitGroupBounds, getSelectionRoots } from "@coda/canvas/selectionNodes";
 
 export type ArrangeSelectionMode = "horizontal" | "vertical" | "grid";
 

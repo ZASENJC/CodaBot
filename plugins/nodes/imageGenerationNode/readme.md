@@ -42,7 +42,7 @@
 
 - `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。
 - 生成结果保存至当前工作区 `assets/generated/<assetId>.<ext>`；局部重绘、宫格切分、打光、多角度与全景组件复用 `@coda/node-image` 的公开子路径导出。
-- 线上账号暂未开放图片生成。模型列表为空时，节点提示在「设置 → 模型供应商」添加离线自定义供应商（见 [媒体兼容层规范](../../../docs/mediaCompatibilityLayer.md)）。
+- 图片模型按账号网关目录与可用的自定义供应商展示。模型列表为空时，节点提示登录账号或在「设置 → 模型供应商」添加（见 [媒体兼容层规范](../../../docs/mediaCompatibilityLayer.md)）。
 
 ## 构建与开发
 

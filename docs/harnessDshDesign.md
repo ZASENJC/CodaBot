@@ -31,7 +31,7 @@
   - 开发文档公开了插件扩展方式：适配器注册、服务注入，以及用 `--patch` 按绝对路径插入本地插件。
   - 以 MIT 许可开源。
 - **Harness 已有 ACP 内核**：`agy` 接入时就按「通用 ACP v1 客户端核心 + 供应商适配」两层设计（`A-D2`）。`dsh` 是第二个供应商，不恢复旧兼容层的任何部分。
-- **模型桥可共用**：本机 CC 立项（只在未合入 `dev` 的 `plan/localClaudeCode` 分支上，设计文档也只在该分支）规划了 Rust 宿主内的「模型桥」。本立项先落地了模型桥的公共核心，CC 立项落地时复用（§5.10）。
+- **模型桥可共用**：本立项先落地了 Rust 宿主内「模型桥」的公共核心，[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code)接入时复用（§5.10）。
 
 ### 1.2 目标
 
@@ -101,7 +101,7 @@
 | `DS-D9` | 历史展示 | ACP 的 `session/resume` 不回放历史。打开旧会话时，Coda 只读 `dsh` 自己的会话日志生成展示，不另存内容 | §4.5 |
 | `DS-D10` | 工具 | `dsh` 用自己的原生工具。Coda 只经 ACP `mcpServers` 注入远程、协作空间、受控浏览器、工程记忆与[会话互通](./harnessSessionToolkitDesign.md)工具包，前三个的规则同 `A-D11`、`A-D13`、`A-D14` | §4.7 |
 | `DS-D11` | 权限 | 用 `dsh` 自己的权限预设：插件上报预设表与会话当前预设，按 Coda 指令按会话切换。后端把预设合成为会话模式类配置项，盾牌菜单与 `agy` 共用。完全访问即 `dsh` 的 `danger-full-access` 预设，须主人确认 | §4.6、§5.7 |
-| `DS-D12` | 与本机 CC 共用模型桥 | 同一个回环监听与令牌表。公共核心已由本立项实现（`crates/codaRuntime/src/modelBridge/`），本机 CC 立项落地时复用并只加自己的入口 | §5.10 |
+| `DS-D12` | 与本机 CC 共用模型桥 | 同一个回环监听与令牌表。公共核心由本立项实现（`crates/codaRuntime/src/modelBridge/`），本机 CC 复用并只加自己的入口 | §5.10 |
 | `DS-D13` | 开放方式 | 不设预览开关，入口随 DS3 开放 | §10 |
 
 ## 2. 现状与可复用件
@@ -510,15 +510,15 @@ flowchart LR
 
 ### 5.10 与本机 CC 模型桥的关系
 
-本机 CC 立项只在未合入 `dev` 的 `plan/localClaudeCode` 分支上。模型桥的公共核心已由本立项实现在 `crates/codaRuntime/src/modelBridge/`，CC 立项落地时复用，只加自己的入口：
+[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code)已接入。模型桥的公共核心由本立项实现在 `crates/codaRuntime/src/modelBridge/`，CC 复用它，只加自己的入口：
 
 | 部分 | 归属 |
 | --- | --- |
 | 回环监听、令牌表、`Host` / `Origin` 校验、并发与体积上限、日志口径、用量记账、错误映射框架 | **公共核心**（已实现） |
 | 引导令牌换取、控制通道（`events` / `report` / `live`）、目录计算与推送、`generate` 入口（`dsh` 请求 ↔ `ModelRequest` 映射）、模型路由插件 | `dsh` 入口（已实现） |
-| 单模型绑定与改绑、`/v1/messages` 入口、`BoundModel` 原样转发与 Anthropic → 其他协议的转换分支、`count_tokens` | CC 入口（未合入） |
+| 按轮签发并绑定单个模型的令牌、`/claude/v1/messages` 入口、Messages 请求与流式事件的转换 | CC 入口（已实现） |
 
-约定：两种令牌放在同一张表里，各自只能访问自己入口的路径（`dsh` 令牌只认 `/dsh/v1/*`，CC 令牌只认 `/v1/messages*`）；CC 复用同一种宿主接口，开子进程前申请令牌（CC 附单模型绑定），子进程结束时吊销。
+约定：两种令牌放在同一张表里，各自只能访问自己入口的路径（`dsh` 令牌只认 `/dsh/v1/*`，CC 令牌只认 `/claude/v1/*`）；CC 每轮启动子进程前申请绑定当前模型的令牌，该轮结束时吊销。
 
 ## 6. 中栏与前端（DS3）
 

@@ -30,7 +30,13 @@
       <!-- 所选模型目录声明的生成参数；换模型时换成新模型的选项与默认值。 -->
       <div v-for="field in paramFields" :key="`${selected}:${field.field}`" class="paramItem">
         <span class="paramTitle">{{ field.title }}</span>
-        <selectBox v-model="paramValues[field.field]" class="paramSelect" popperClass="modelChoicePopper" :disabled="submitting || isParamDisabled(field.field)" :aria-label="field.title">
+        <selectBox
+          v-model="paramValues[field.field]"
+          class="paramSelect"
+          popperClass="modelChoicePopper"
+          :filterable="!touchInput && (field.options?.length ?? 0) > 10"
+          :disabled="submitting || isParamDisabled(field.field)"
+          :aria-label="field.title">
           <selectOption v-for="option in field.options" :key="option" :label="option" :value="option" />
         </selectBox>
       </div>
@@ -346,7 +352,7 @@ async function answer(cancel: boolean) {
         font-size: var(--uiFontLabel);
       }
 
-      .paramSelect { width: 140px; }
+      .paramSelect { width: 156px; }
     }
   }
 

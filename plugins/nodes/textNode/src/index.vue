@@ -9,16 +9,15 @@
     :downloadName="`${nodeProps.label || '文本'}.md`"
     :bottomWidth="660"
     @fullscreen="fullscreen = true; editing = true">
-    <div class="textContent" :class="{ empty: !outputs.text.value.trim() }">
-      <el-alert v-if="documentState.error" :title="documentState.error" type="error" :closable="false" showIcon>
-        <el-button text size="small" :disabled="generating || textReloading" @click="editing = true">查看并复制当前正文</el-button>
-        <el-button text size="small" :disabled="generating" :loading="textReloading" @click="reloadText">重新读取磁盘</el-button>
-      </el-alert>
-      <div v-if="outputs.text.value.trim() && previewReady" class="textPreview nopan nowheel" aria-label="文本内容">
-        <markdownPreview :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
-      </div>
-      <el-button class="editButton nodrag nopan" :icon="IconEdit" :disabled="generating || !textReady" text @dblclick.stop @click.stop="editing = true">编辑</el-button>
-    </div>
+    <textContent :empty="!outputs.text.value.trim()" :ready="previewReady" :disabled="generating || !textReady" @edit="editing = true">
+      <template #error>
+        <el-alert v-if="documentState.error" :title="documentState.error" type="error" :closable="false" showIcon>
+          <el-button text size="small" :disabled="generating || textReloading" @click="editing = true">查看并复制当前正文</el-button>
+          <el-button text size="small" :disabled="generating" :loading="textReloading" @click="reloadText">重新读取磁盘</el-button>
+        </el-alert>
+      </template>
+      <markdownPreview :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
+    </textContent>
     <template #bottom>
       <el-card class="promptCard" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }">
         <div class="promptHeader" v-if="refList.length">
@@ -53,7 +52,8 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { ElAlert, ElButton, ElCard, ElDialog, ElMessage, ElMessageBox } from "element-plus";
-import { IconEdit, IconFileText, IconSparkles, IconArrowUp } from "@tabler/icons-vue";
+import textContent from "@coda/canvas/textContent";
+import { IconFileText, IconSparkles, IconArrowUp } from "@tabler/icons-vue";
 import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeAiModel, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
@@ -272,37 +272,6 @@ nodeTools.register({
 
   &.fullscreen {
     height: calc(100dvh - 112px);
-  }
-}
-
-.textContent {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: calc(110px * var(--nodeCardScale, 1));
-
-  &.empty {
-    align-items: center;
-    justify-content: center;
-
-    .editButton {
-      margin: 0;
-    }
-  }
-
-  .textPreview {
-    flex: 1;
-    min-height: calc(110px * var(--nodeCardScale, 1));
-    max-height: var(--nodeMediaMaxHeight, 240px);
-    overflow: auto;
-    overflow-wrap: anywhere;
-    user-select: none;
-  }
-
-  .editButton {
-    display: flex;
-    margin-top: auto;
-    margin-left: auto;
   }
 }
 

@@ -1,0 +1,207 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--uiBgCanvas);
+  color: var(--uiTextPrimary);
+  font: 500 var(--uiFontControl)/1.45 var(--uiFontSans);
+}
+button, input, textarea, select, a {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  &:focus-visible { outline: 2px solid var(--uiBrand); outline-offset: 2px; }
+}
+button, a {
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 9px;
+  gap: 7px;
+  border-radius: var(--uiRadiusFull);
+  cursor: pointer;
+  &:hover { background: var(--uiFillDefault); }
+  &:active, &[aria-pressed=true] { background: var(--uiBrandContainer); color: var(--uiBrandText); }
+  &:disabled { color: var(--uiTextDisabled); cursor: default; background: transparent; opacity: .55; }
+  &:focus-visible { outline: none; background: var(--uiFocusPlate); }
+}
+svg.tabler-icon { flex: none; }
+main .identityBar, main dialog, main .notice {
+  button { min-width: 36px; min-height: 36px; }
+  svg.tabler-icon { width: 18px; height: 18px; stroke-width: 1.75; }
+}
+main {
+  height: 100dvh;
+  overflow: hidden;
+  .identityBar {
+    position: fixed;
+    z-index: 10;
+    top: max(18px, env(safe-area-inset-top));
+    left: 20px;
+    right: 20px;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: var(--uiFontBody);
+      strong { font-size: 20px; letter-spacing: -0.8px; }
+      span { color: var(--uiTextSecondary); border-left: 1px solid var(--uiBorderDefault); padding-left: 12px; }
+    }
+    .accountButton {
+      max-width: 45vw;
+      white-space: nowrap;
+      overflow: hidden;
+      pointer-events: auto;
+      padding: 0 16px;
+      color: var(--uiTextOnInk);
+      background: var(--uiInkFill);
+      &:hover { background: var(--uiInkFillPressed); }
+    }
+  }
+  .canvas {
+    height: 100%;
+    user-select: none;
+    position: relative;
+    container: canvasWorkspace / inline-size;
+    --userMenuCanvasOffset: 16px;
+    --canvasMapMargin: 16px 16px 74px;
+    .canvasSurface.edgesHidden .vue-flow__edges { visibility: hidden; pointer-events: none; }
+    .vue-flow__node-card {
+      width: auto;
+      font-size: var(--uiFontBodySm);
+      .nodeBodySlot { min-width: 0; }
+      .assetView {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--uiSpace4);
+        min-height: 0;
+        img, video, audio {
+          border-radius: var(--uiRadiusSm);
+          width: 100%;
+          min-width: 0;
+          max-height: var(--nodeMediaMaxHeight, 240px);
+          object-fit: contain;
+        }
+        audio { height: 36px; }
+      }
+    }
+    .controls {
+      position: fixed;
+      bottom: max(20px, env(safe-area-inset-bottom));
+      display: flex;
+      align-items: center;
+      padding: 4px;
+      border-radius: var(--uiRadiusFull);
+      background: var(--uiMaterialGlass);
+      backdrop-filter: blur(20px) saturate(180%);
+      box-shadow: var(--uiShadowFloat);
+      z-index: 7;
+      height: 40px;
+      gap: var(--uiSpace2);
+      button {
+        min-width: 32px;
+        min-height: 32px;
+        font-size: var(--uiFontBodySm);
+        svg { width: 17px; height: 17px; }
+      }
+      &.history { right: 16px; }
+      &.tools {
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+        button { padding: 0 12px; }
+      }
+      &.menu {
+        height: auto;
+        flex-direction: column;
+        bottom: auto;
+        padding: 6px;
+        width: 144px;
+        background: var(--uiBgElevated);
+        border-radius: var(--uiRadiusMd);
+        button { width: 100%; justify-content: flex-start; }
+      }
+    }
+  }
+  dialog {
+    color: inherit;
+    padding: 0;
+    border: 0;
+    border-radius: var(--uiRadiusXl);
+    background: var(--uiBgElevated);
+    box-shadow: var(--uiShadowModal);
+    &::backdrop { background: var(--uiFillStrong); }
+    .loginPanel {
+      width: min(345px, 86vw);
+      padding: 20px;
+      display: grid;
+      gap: 12px;
+      .titleRow {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: var(--uiFontTitle);
+      }
+      .loginSites {
+        display: grid;
+        gap: 8px;
+        .partnerState {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          padding: 0 16px;
+          min-height: 40px;
+          color: var(--uiTextSecondary);
+          span {
+            margin-left: auto;
+            font-size: var(--uiFontLabel);
+          }
+        }
+      }
+      .choice {
+        background: var(--uiFillSubtle);
+        justify-content: flex-start;
+        min-height: 46px;
+        padding: 0 16px;
+        &:hover { background: var(--uiFillStrong); }
+        svg:nth-child(2) { margin-left: auto; }
+      }
+    }
+  }
+  .notice {
+    z-index: 30;
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: 90vw;
+    background: var(--uiBgElevated);
+    padding: 4px 6px 4px 15px;
+    border-radius: var(--uiRadiusMd);
+    box-shadow: var(--uiShadowFloat);
+  }
+}
+@media (max-width: 960px) {
+  main .canvas { --canvasToolsLift: 64px; }
+  main .canvas .controls {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    &.history { right: 12px; }
+    &.tools {
+      height: auto;
+      bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
+      button { padding: 0 8px; flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: 64px; min-height: 50px; }
+    }
+  }
+}

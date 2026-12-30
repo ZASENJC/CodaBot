@@ -8,11 +8,11 @@
 
 - 在线身份认证服务只经 HTTP / OIDC 接入，三种接入方：
   - 客户端（`crates/codaCore::desktopAccount`）是公开原生 OIDC 客户端（授权码 + PKCE `S256`），服务地址为 `CODA_DESKTOP_ACCOUNT_ORIGIN`。
-  - `services/relayBrowser` 是 OIDC 机密客户端（BFF），服务地址为 `CODA_SSO_ORIGIN`。
+  - `services/relayBrowser` 与[独立 Web 画布](../../apps/web/readme.md) 均以 OIDC 机密客户端（BFF）接入，服务地址为 `CODA_SSO_ORIGIN`。
   - `services/relay` 直接通过远端 JWKS 公钥与内省接口核验工作台访问令牌。
 - 只识别 `coda`、`siteA`、`siteB` 三个租户，用户唯一约束为 `tenant + subject`。**严禁合并账号**或跨租户使用会话、令牌与资源。
 - 客户端只能传 `tenant_hint` 预选登录页，不能提交站点地址、issuer、用户 ID 或角色。
-- 当前开放的合作站点登录渠道一律以 SSO 公开 `GET /api/meta` 的 `sites` 为准，不在客户端写死（MVP 阶段仅开放 `coda` 与 `siteA`）。
+- 当前开放的合作站点登录渠道一律以 SSO 公开 `GET /api/meta` 的 `sites` 为准，不在客户端写死。
 
 ### 在线网关
 
@@ -22,8 +22,10 @@
 - 展示模型目录按 `isPrimary` 去重并优先主条目。已保存的旧编号仅在内存对回主条目，不擅自批量改写用户文件，找不到时提示「模型已下线，请重选」：旧 `<模型 ID>@<UUID>` 计费分组条目归到 `isPrimary` 或裸模型 ID 条目，所在分组已成为主分组的 `<模型 ID>@<分组>` 归到该分组的 `isPrimary` 条目。
 - 只支持 Anthropic / Gemini 的条目按声明协议选路。
 - 客户端任何生成、展示或注入 Claude Code 连接 Coda 网关的配置，须同时设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` 并优先使用主分组裸模型 ID。
-- 桌面画布音乐生成按当前账号的网关目录与操作权限开放，见[媒体兼容层](../mediaCompatibilityLayer.md)。
-- 线上图片、视频与语音生成、线上向量模型、音乐伙伴连接、钱包额度 / 充值与注册 / 找回密码 / 改密入口，由客户端隐藏或明确提示暂未开放（离线自定义供应商不受影响）。
+- 桌面画布图片、视频、语音与音乐生成按当前账号的网关目录与操作权限开放，见[媒体兼容层](../mediaCompatibilityLayer.md)。
+- 独立 Web 画布只按当前账号的网关目录开放音乐和视频生成。
+- 原生移动端本机的线上图片、视频和语音生成继续隐藏或提示暂未开放，离线自定义供应商不受影响。
+- 线上向量模型、音乐伙伴连接、钱包额度 / 充值与注册 / 找回密码 / 改密入口，由客户端隐藏或明确提示暂未开放（离线自定义供应商不受影响）。
 
 ### 本机模型桥
 

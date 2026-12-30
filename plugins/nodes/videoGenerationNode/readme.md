@@ -20,6 +20,8 @@
 
 ## 功能职责
 
+参数面板使用[共享提示词卡片](../../../packages/canvas/src/promptCard.vue)与[共享视频设置](../../../packages/canvas/src/videoSettings.vue)。面板、节点工具与 Web 使用[同一套参考和规格规则](../../../packages/canvas/src/video.ts)。
+
 根据提示词与参考素材（文本、图片、视频、音频）调用视频模型生成视频，支持模型声明的文生视频、单图、首尾帧及多模态参考模式，并支持播放、把当前帧/首帧/尾帧截取为图片节点或创建逐帧拉片节点。
 
 ## 接口与能力
@@ -29,7 +31,7 @@
    - `video`（`source`，`"VIDEO"`）：输出生成的视频 `{ url, mimeType }`。
 2. **注册的节点函数（`nodeTools.register`）**：
    - `getConfig`：读取当前配置、可选视频模型能力及适配当前引用的模式与 `durationResolutionMap`。
-   - `setConfig`：修改节点的 `modelId`、`duration`、`resolution`、`mode` 或 `generateAudio`。
+   - `setConfig`：修改节点的 `modelId`、`duration`、`resolution`、`ratio`、`mode` 或 `generateAudio`。
    - `setPrompt`：修改视频生成提示词（支持 `{{ref 1}}` 等参考标记）。
    - `generateVideo`：启动后台视频生成。
    - `getGenerationStatus`、`cancelGeneration`：由 `@coda/node-shared` 的 `useNodeGeneration` 统一注册，用于查询生成状态或请求停止。
@@ -42,7 +44,7 @@
 
 - `environments` 声明为 `["desktop", "web"]`。桌面工作台加载该插件，`"web"` 保留清单兼容。
 - 播放器与操作栏复用 `@coda/node-video/videoPlayer` 与 `@coda/node-video/videoActions`；视频画面截帧需启用 `imageNode` 插件。
-- 线上账号暂未开放视频生成。模型列表为空时，节点提示在「设置 → 模型供应商」添加离线自定义供应商（见 [媒体兼容层规范](../../../docs/mediaCompatibilityLayer.md)）。
+- 视频模型来自当前账号网关目录与「设置 → 模型供应商」中已启用的自定义供应商（见 [媒体兼容层规范](../../../docs/mediaCompatibilityLayer.md)）；列表为空时提示登录账号或添加自定义供应商。
 
 ## 构建与开发
 
