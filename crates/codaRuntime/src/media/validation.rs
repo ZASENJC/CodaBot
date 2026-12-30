@@ -615,6 +615,29 @@ pub(super) fn videoAudioValue(raw: &str) -> Value {
     }
 }
 
+fn restrictChannelDurations(map: &mut Value, modes: &mut Value, durations: &[u32]) {
+    let Some(mut entries) = map.as_array().cloned() else {
+        return;
+    };
+    entries.retain_mut(|entry| {
+        let Some(seconds) = entry["duration"].as_array_mut() else {
+            return false;
+        };
+        seconds.retain(|value| durations.iter().any(|&d| value.as_u64() == Some(u64::from(d))));
+        !seconds.is_empty()
+    });
+    // 覆写与固定规格完全冲突时沿用渠道原表，避免列出必定被拒绝的时长。
+    if entries.is_empty() {
+        return;
+    }
+    if let Some(choices) = modes.as_array_mut() {
+        choices.retain(|mode| entries.iter().any(|entry| {
+            entry["modes"].as_array().is_none_or(|supported| supported.contains(mode))
+        }));
+    }
+    *map = Value::Array(entries);
+}
+
 fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> (Value, bool) {
     let Value::Array(items) = modes else {
         return (modes, true);
@@ -628,12 +651,14 @@ fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> (Va
             Value::Array(tuple) => {
                 let mut nextTuple = Vec::with_capacity(tuple.len());
                 for elem in tuple {
-                    if let Some(s) = elem.as_str()
-                        && s.starts_with("imageReference:")
+                    if let Some(limit) = elem.as_str()
+                        .and_then(|s| s.strip_prefix("imageReference:"))
+                        .and_then(|n| n.parse::<u32>().ok())
                     {
                         sawImageRef = true;
                         if maxRef > 0 {
-                            nextTuple.push(json!(format!("imageReference:{maxRef}")));
+                            let count = if allowNewMode { maxRef } else { limit.min(maxRef) };
+                            nextTuple.push(json!(format!("imageReference:{count}")));
                         }
                     } else {
                         nextTuple.push(elem.clone());
@@ -735,41 +760,11 @@ pub fn buildCustomMediaModelEntry(
 
             if let Some(caps) = videoCaps {
                 if let Some(durs) = caps.durations.as_ref().filter(|v| !v.is_empty()) {
-                    let intersected =
-                        if isChannelAdapter && let Value::Array(entries) = &durResMap {
-                            let allowedValues: Vec<Value> =
-                                durs.iter().map(|d| json!(d)).collect();
-                            let next: Vec<Value> = entries
-                                .iter()
-                                .filter_map(|entry| {
-                                    let mut obj = entry.as_object()?.clone();
-                                    let entryDurs = obj.get("duration").and_then(Value::as_array)?;
-                                    let kept: Vec<Value> = entryDurs
-                                        .iter()
-                                        .filter(|val| {
-                                            allowedValues.iter().any(|allowed| {
-                                                match (val.as_f64(), allowed.as_f64()) {
-                                                    (Some(a), Some(b)) => a == b,
-                                                    _ => *val == allowed,
-                                                }
-                                            })
-                                        })
-                                        .cloned()
-                                        .collect();
-                                    if kept.is_empty() {
-                                        return None;
-                                    }
-                                    obj.insert("duration".into(), Value::Array(kept));
-                                    Some(Value::Object(obj))
-                                })
-                                .collect();
-                            (!next.is_empty()).then_some(Value::Array(next))
-                        } else {
-                            None
-                        };
-                    durResMap = intersected.unwrap_or_else(|| {
-                        overrideDurationResolutionField(durResMap, "duration", json!(durs))
-                    });
+                    if isChannelAdapter {
+                        restrictChannelDurations(&mut durResMap, &mut modes, durs);
+                    } else {
+                        durResMap = overrideDurationResolutionField(durResMap, "duration", json!(durs));
+                    }
                     strictDurations = true;
                 }
                 if let Some(resList) = caps.resolutions.as_ref().filter(|v| !isFlow && !v.is_empty()) {
@@ -778,8 +773,15 @@ pub fn buildCustomMediaModelEntry(
                     strictResolutions = true;
                 }
                 if let Some(ratioList) = caps.ratios.as_ref().filter(|v| !v.is_empty()) {
-                    ratios = json!(ratioList);
-                    strictRatios = true;
+                    let allowed: Vec<_> = ratioList.iter().filter(|ratio| {
+                        !isChannelAdapter || ratios.as_array().is_some_and(|list| {
+                            list.iter().any(|item| item.as_str() == Some(ratio.as_str()))
+                        })
+                    }).collect();
+                    if !allowed.is_empty() {
+                        ratios = json!(allowed);
+                        strictRatios = true;
+                    }
                 }
                 if let Some(maxRef) = caps.maxReferenceImages {
                     let (nextModes, applied) =
@@ -789,7 +791,7 @@ pub fn buildCustomMediaModelEntry(
                         entry.insert("maxReferences".into(), json!(maxRef));
                     }
                 }
-                if !isFlow && let Some(a) = caps.audio.as_deref() {
+                if (!isChannelAdapter || audio.is_some()) && let Some(a) = caps.audio.as_deref() {
                     audio = Some(a);
                 }
             }

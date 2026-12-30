@@ -30,4 +30,6 @@ docker run --rm --env-file "$webEnv" -p "$webPort:3000" coda-web
 
 ## 运行边界
 
+[模型目录](server/catalog.ts)优先显示网关提供的有效名称，缺省时使用预设名称或上游模型 ID。视频提交按账号目录选择端点，按请求编号恢复时使用原任务回执里的端点。两者共用[视频适配器](../../packages/providers/src/compat/videoAdapters.ts)。
+
 [登录](server/auth.ts)使用授权码和 PKCE。单实例在进程内保存短期登录流程、会话、令牌与任务句柄。重启后需要重新登录。页面只接收 HttpOnly 会话 Cookie。[生成服务](server/media.ts)经账号网关提交音乐创作和视频任务。状态未确认时查询原请求。仅在同源服务和网关都查不到任务时，可手动沿用原请求编号，重传提交时保存的素材与参数。参考素材以二进制表单发送。支持 PNG、JPEG、WebP 图片（单张至多 8 MiB）、MP3、M4A、AAC、WAV、FLAC、OGG、Opus 音频（单段至多 20 MiB）和 MP4、MOV、WebM 视频。单次合计至多 25 MiB，实际数量与组合还受模型声明限制。参考音频经网关的 `/v1/music/sources` 上传，网关启用音源存储时才可用。单个返回文件上限 100 MiB。画布与已取回的产物只存浏览器本地。

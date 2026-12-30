@@ -172,14 +172,20 @@ function canUseAdaptiveRatio(choice: NodeMediaModel) {
   const { image, video, audio } = mediaCounts.value;
   return !choice.adaptiveRequiresInput || image + video + audio > 0;
 }
+
+function preferredMode(choice: NodeMediaModel, matches: ReturnType<typeof getMatchingModes>) {
+  const current = data.value.mode;
+  if (matches.some(item => JSON.stringify(item) === current)) return current;
+  const modes = choice.mode ?? [];
+  const mode = matches.find(Array.isArray) ?? matches.find(item => item === "singleImage")
+    ?? matches.find(item => item === "endFrameOptional") ?? matches[0]
+    ?? modes.find(item => JSON.stringify(item) === current) ?? modes.find(Array.isArray) ?? modes[0];
+  return mode === undefined ? "" : JSON.stringify(mode);
+}
+
 // ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
 watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
-  if (!choice || matches.some((item) => JSON.stringify(item) === data.value.mode)) return;
-  const modes = choice.mode ?? [];
-  const mode = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
-    ?? matches.find((item) => item === "endFrameOptional") ?? matches[0]
-    ?? modes.find((item) => JSON.stringify(item) === data.value.mode) ?? modes.find(Array.isArray) ?? modes[0];
-  data.value.mode = mode === undefined ? "" : JSON.stringify(mode);
+  if (choice) data.value.mode = preferredMode(choice, matches);
 }, { flush: "sync" });
 // ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
 watch([selectedModel, () => data.value.duration, () => data.value.mode, mediaCounts], ([choice]) => {
@@ -432,18 +438,9 @@ nodeTools.register({
       }
     }
     const matches = getMatchingModes(choice);
-    let mode: string;
-    if (args.mode !== undefined) {
-      if (!matches.some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
-      mode = JSON.stringify(args.mode);
-    } else if (matches.some((item) => JSON.stringify(item) === data.value.mode)) {
-      mode = data.value.mode;
-    } else {
-      const modes = choice.mode ?? [];
-      const fallbackMode = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
-        ?? matches.find((item) => item === "endFrameOptional") ?? matches[0]
-        ?? modes.find((item) => JSON.stringify(item) === data.value.mode) ?? modes.find(Array.isArray) ?? modes[0];
-      mode = fallbackMode === undefined ? "" : JSON.stringify(fallbackMode);
+    const mode = args.mode === undefined ? preferredMode(choice, matches) : JSON.stringify(args.mode);
+    if (args.mode !== undefined && !matches.some(item => JSON.stringify(item) === mode)) {
+      throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
     }
     const entries = modeEntries(choice, mode);
     const durations = videoDurations(entries);
@@ -454,10 +451,10 @@ nodeTools.register({
     const resolution = args.resolution ?? (resolutions.includes(data.value.resolution) ? data.value.resolution : resolutions[0] ?? "");
     if (args.generateAudio !== undefined && choice.audio !== "optional" && (choice.audio !== true || !args.generateAudio)) throw new Error("当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力");
     data.value.model = choice.modelId;
+    data.value.mode = mode;
     data.value.duration = duration;
     data.value.resolution = resolution;
     if (args.ratio !== undefined) data.value.ratio = args.ratio || undefined;
-    data.value.mode = mode;
     if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
     return getConfig();
   },

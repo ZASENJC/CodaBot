@@ -126,7 +126,7 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
   const explicitVideoMarker = ["video", "-t2v", "_t2v", "/t2v", "-i2v", "_i2v", "/i2v", "-r2v", "_r2v", "/r2v"].some(part => lower.includes(part));
   const explicitImageOnly = !explicitVideoMarker && ["image", "photon", "-t2i", "_t2i", "/t2i", "-i2i", "_i2i", "/i2i"].some(part => lower.includes(part));
   // 计费分组可能同时包含图片、视频与音乐，明确的图片模型名称优先于分组名称。
-  const imageModel = explicitImageOnly || ["image", "photon", "imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
+  const imageModel = explicitImageOnly || ["imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
   const videoId = videoAdapterId(id);
   const exactPreset = hasCompatVideoPreset(videoId) ? compatVideoPresets[videoId] : undefined;
   if (exactPreset) {
@@ -151,15 +151,17 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
   if (lower.includes("seed-audio") || lower.includes("seedaudio")) {
     return { id, label: id === "seed-audio-1.0" ? "Seed Audio 1.0" : id, type: "audio", protocol: "openaiSpeech", vendor: "seedAudio", sampleRates: [8000, 16000, 22050, 24000, 32000, 44100, 48000] };
   }
-  if (lower.startsWith("music-") || ["suno", "chirp", "lyria"].some(part => lower.includes(part)) || (!imageModel && category.includes("音乐"))) {
+  const inferAudioFromGroup = !imageModel && !explicitVideoMarker;
+  if (lower.startsWith("music-") || ["suno", "chirp", "lyria"].some(part => lower.includes(part)) || (inferAudioFromGroup && category.includes("音乐"))) {
     const vendor = resolveModelVendor(id, "audio", "newApiMusicAsync");
     return { id, label: compatAudioLabels[id] ?? id, type: "audio", protocol: "newApiMusicAsync", vendor };
   }
-  if (["tts", "speech", "audio", "whisper", "voice"].some(part => lower.includes(part)) || (!imageModel && (category.includes("语音") || category.includes("音频")))) {
+  if (["tts", "speech", "audio", "whisper", "voice"].some(part => lower.includes(part)) || (inferAudioFromGroup && (category.includes("语音") || category.includes("音频")))) {
     const vendor = resolveModelVendor(id, "audio", "openaiSpeech");
     return { id, label: id, type: "audio", protocol: "openaiSpeech", vendor };
   }
-  if (!explicitImageOnly && (["seedance", "hailuo", "minimax-h3", "minimaxh3", "video", "sora", "kling", "veo", "wan", "runway", "pika", "pixverse", "vidu", "luma", "cogvideo", "omni-1"].some(part => lower.includes(part)) || (!imageModel && category.includes("视频")))) {
+  const videoFamily = ["seedance", "hailuo", "minimax-h3", "minimaxh3", "sora", "kling", "veo", "wan", "runway", "pika", "pixverse", "vidu", "luma", "cogvideo", "omni-1"].some(part => lower.includes(part));
+  if (explicitVideoMarker || (!explicitImageOnly && videoFamily) || (!imageModel && category.includes("视频"))) {
     const vendor = resolveModelVendor(videoId, "video", "newApiVideoAsync");
     return {
       id, label: id, type: "video", protocol: "newApiVideoAsync", vendor, endpointStyle: "auto",

@@ -10,7 +10,6 @@ pub struct Inferred {
 }
 
 const imageWords: &[&str] = &[
-    "image",
     "imagine",
     "banana",
     "dall",
@@ -20,7 +19,6 @@ const imageWords: &[&str] = &[
     "midjourney",
     "seedream",
     "imagen",
-    "photon",
     "stable-diffusion",
     "novelai",
 ];
@@ -36,7 +34,6 @@ const videoWords: &[&str] = &[
     "hailuo",
     "minimax-h3",
     "minimaxh3",
-    "video",
     "sora",
     "kling",
     "veo",
@@ -138,6 +135,12 @@ pub fn resolve(modelId: &str) -> Inferred {
     if let Some(label) = lookup(videoLabels, id) {
         return make("video", label);
     }
+    if let Some((model, group)) = id.rsplit_once('@')
+        && !group.is_empty()
+        && let Some(label) = lookup(videoLabels, model.trim())
+    {
+        return make("video", label);
+    }
     if lower.contains("seed-audio") || lower.contains("seedaudio") {
         let label = if id == "seed-audio-1.0" {
             "Seed Audio 1.0"
@@ -155,7 +158,10 @@ pub fn resolve(modelId: &str) -> Inferred {
     if any(&lower, speechWords) {
         return make("audio", id.to_owned());
     }
-    if any(&lower, explicitImageMarkers) && !any(&lower, explicitVideoMarkers) {
+    if any(&lower, explicitVideoMarkers) {
+        return make("video", id.to_owned());
+    }
+    if any(&lower, explicitImageMarkers) {
         return make("image", id.to_owned());
     }
     if any(&lower, videoWords) {
@@ -213,20 +219,7 @@ pub fn mediaKindByEndpoints(entry: &Value) -> Option<&'static str> {
     if eps
         .iter()
         .any(|e| matches!(e.as_str(), "audio-speech" | "audio-generation"))
-        && !eps.iter().any(|e| {
-            matches!(
-                e.as_str(),
-                "openai"
-                    | "openai-chat"
-                    | "openai-completions"
-                    | "openai-response"
-                    | "openai-responses"
-                    | "chat"
-                    | "chat/completions"
-                    | "responses"
-                    | "response"
-            )
-        })
+        && !eps.iter().any(|e| textProtocol(e).is_some())
     {
         return Some("audio");
     }
@@ -393,6 +386,17 @@ pub fn reasoningLevels(entry: &Value) -> Option<Vec<&'static str>> {
     (item.get("reasoning") == Some(&Value::Bool(false))).then(|| vec!["off"])
 }
 
+fn textProtocol(token: &str) -> Option<&'static str> {
+    match token {
+        "openai" | "openai-chat" | "openai-completions" | "chat" | "chat/completions"
+        | "/v1/chat/completions" => Some("openai-completions"),
+        "openai-response" | "openai-responses" | "responses" | "response" | "/v1/responses" => {
+            Some("openai-responses")
+        }
+        _ => None,
+    }
+}
+
 pub fn supportedProtocols(entry: &Value) -> Option<Vec<&'static str>> {
     let item = entry.as_object()?;
     let rawList = [
@@ -416,16 +420,9 @@ pub fn supportedProtocols(entry: &Value) -> Option<Vec<&'static str>> {
     let (mut completions, mut responses) = (false, false);
     for raw in tokens {
         let token = raw.trim().to_lowercase().replace('_', "-");
-        match token.as_str() {
-            "openai"
-            | "openai-chat"
-            | "openai-completions"
-            | "chat"
-            | "chat/completions"
-            | "/v1/chat/completions" => completions = true,
-            "openai-response" | "openai-responses" | "responses" | "response" | "/v1/responses" => {
-                responses = true
-            }
+        match textProtocol(&token) {
+            Some("openai-completions") => completions = true,
+            Some("openai-responses") => responses = true,
             _ => {}
         }
     }

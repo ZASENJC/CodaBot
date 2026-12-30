@@ -3954,7 +3954,10 @@ impl DesktopAccountAuthority {
             Duration::from_secs(120)
         };
         let deadline = tokio::time::Instant::now() + requestTimeout;
-        let accept = if payload.is_none() && pathAndQuery.starts_with("/v1/videos/") {
+        let accept = if payload.is_none()
+            && (url.path().starts_with("/v1/videos/") || url.path().starts_with("/v1/video/generations/"))
+            && !url.path().ends_with("/content")
+        {
             "application/json"
         } else {
             "*/*"
@@ -4487,6 +4490,7 @@ fn synthesizeCodaModelSpec(
                 "durationResolutionMap",
                 "resolutions",
                 "ratio",
+                "adaptiveRequiresInput",
                 "audio",
             ] {
                 if let Some(val) = specObj.and_then(|o| o.get(key))

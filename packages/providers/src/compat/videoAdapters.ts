@@ -86,6 +86,9 @@ function assertDeclaredVideoRequest(model: CompatModelSpec, request: VideoReques
   const strictResolutions = hasChannelAdapter || model.strictResolutions !== false;
   const ratios = model.ratio ?? model.imageRatios;
   if (request.ratio !== undefined) {
+    if (request.ratio === "adaptive" && model.adaptiveRequiresInput && !hasReferences && !first && !last) {
+      invalid("自适应比例需要参考素材");
+    }
     const ratioOk = strictRatios
       ? (ratios ? ratios.includes(request.ratio) : hasChannelAdapter)
       : (/^[1-9]\d{0,3}:[1-9]\d{0,3}$/.test(request.ratio) || request.ratio === "adaptive");

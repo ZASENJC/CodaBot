@@ -66,6 +66,8 @@ Magpie 也能反过来把 Coda Bot 当作自己的 Agent（Magpie 插件 `@magpi
 
 ## 4. 离线自定义 Provider 接入约定
 
+[自定义视频能力](../crates/codaRuntime/src/media/validation.rs)按模型配置。专用渠道的时长按生成模式取交集，画幅按支持列表取交集，某项完全冲突时沿用该项渠道规格。仅支持参考图的渠道保留必需的参考模式。Flow 由画幅决定尺寸，音频开关由渠道能力决定。通用预设与专用渠道分别见[兼容层](../packages/providers/src/compat/endpoints.ts)与[渠道登记](../packages/providers/src/compat/videoChannels/index.ts)。
+
 `CompatAuthContext` 以互斥模式区分：`mode: "site"` 由调用方显式传入网关 `origin` 与 `authorize()`，不回退内置站点地址；`mode: "custom"` 由受信宿主注入用户配置的 `baseUrl`、`apiKey`，以及可选的 `endpointStyle: "auto" | "unified" | "official"` 与 `vendor`。节点和任务流只使用固定通用请求，两种模式复用同一流程，无需修改节点；具体能力仍须由对应适配器支持。
 
 客户端实现位于 `crates/codaCore/src/offlineProviders.rs`（供应商存储与探测）、`crates/codaCore/src/modelProxy.rs` 与 `modelProxy/`（本机受信代发与 Magpie 桥接）及 `crates/codaRuntime/src/model/`（模型路由）：Tauri 桌面将 API Key 存入 OS 钥匙串（`data/offlineProviders/vaultState.json` 仅保留非机密 metadata 与 opaque handle，原有旧加密文件在用户同意清理前保留），并由 Rust 本机宿主代发请求，供应商管理接口仅本机页面可调用。供应商协议可选 `openai`（OpenAI 自适应）、`openaiCompletions`（Chat Completions）、`openaiResponses`（文本对话使用 Responses 接口，媒体与向量走标准 OpenAI 接口）或 `anthropic`（Anthropic Messages，仅文本；拉取模型列表使用 `x-api-key` 与 `anthropic-version`，Base URL 末尾的 `/v1` 会被去掉）。Agent 与文本节点由客户端宿主自有的 Anthropic Messages 协议驱动从原始上下文转换，不使用调用方预转换的 OpenAI 消息。自定义异步任务未记录上游任务标识时不做恢复重发；按请求标识恢复音乐任务对自定义供应商不开放。不能把浏览器自报地址或用户身份作为授权依据。当前登录会话链路、伙伴音乐来源限制和历史任务只查规则仍按现有文档执行。

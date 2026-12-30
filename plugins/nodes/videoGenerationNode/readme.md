@@ -31,7 +31,7 @@
    - `video`（`source`，`"VIDEO"`）：输出生成的视频 `{ url, mimeType }`。
 2. **注册的节点函数（`nodeTools.register`）**：
    - `getConfig`：读取当前配置、可选视频模型能力及适配当前引用的模式与 `durationResolutionMap`。
-   - `setConfig`：修改节点的 `modelId`、`duration`、`resolution`、`ratio`、`mode` 或 `generateAudio`。
+   - `setConfig` 可修改 `modelId`、`duration`、`resolution`、`ratio`、`mode` 或 `generateAudio`。切换模型时若省略模式，先按当前素材匹配模式，再校验时长与分辨率。要求素材的自适应比例在断开最后一份媒体引用时清除。
    - `setPrompt`：修改视频生成提示词（支持 `{{ref 1}}` 等参考标记）。
    - `generateVideo`：启动后台视频生成。
    - `getGenerationStatus`、`cancelGeneration`：由 `@coda/node-shared` 的 `useNodeGeneration` 统一注册，用于查询生成状态或请求停止。
