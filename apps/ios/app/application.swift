@@ -92,7 +92,8 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     private let dock = ModuleDock()
     private lazy var sidebar = SessionSidebar(self)
     private(set) weak var sessionOwner: BotPage?
-    private var selectedIndex = 0 { didSet { display() } }
+    private var lifeNavigation = PageNavigation(rootViewController: LifePage())
+    private weak var activeNavigation: UINavigationController?
     private var active: UIViewController?
     private var terminalVisible = false
     private var keyboardVisible = false
@@ -155,10 +156,15 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         dock.frame = view.bounds
         dock.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         dock.presenter = self
-        dock.select = { [weak self] product in self?.chooseModule(product) }
+        dock.select = { [weak self] tab in
+            switch tab {
+            case .life: self?.showLife()
+            case .product(let product): self?.chooseModule(product)
+            }
+        }
         view.addSubview(dock)
         sidebar.attach(to: view)
-        display()
+        displayProduct(0)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         continuity.changed = { [weak self] merged, all in
@@ -207,9 +213,8 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
 
     /// 只给当前模块的一级导航区域挂接侧栏。分栏详情、模态页和返回转场交给 UIKit。
     var sessionEntryView: UIView? {
-        guard pages.indices.contains(selectedIndex), presentedViewController == nil,
+        guard let navigation = activeNavigation, presentedViewController == nil,
               transitionCoordinator == nil, active?.transitionCoordinator == nil else { return nil }
-        let navigation = pages[selectedIndex]
         guard navigation.viewControllers.count == 1, navigation.transitionCoordinator == nil,
               navigation.presentedViewController == nil, let view = navigation.viewIfLoaded,
               view.window != nil else { return nil }
@@ -606,9 +611,36 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         syncSessionColumn()
     }
 
-    private func display() {
-        let next: UIViewController = columns.isEmpty ? pages[selectedIndex] : columns[selectedIndex]
-        dock.selected = ClientProduct.allCases[selectedIndex]
+    private func displayProduct(_ index: Int) {
+        let navigation = pages[index]
+        let next: UIViewController = columns.isEmpty ? navigation : columns[index]
+        display(next, navigation: navigation, tab: .product(ClientProduct.allCases[index]))
+    }
+
+    var hasCollectionDraft: Bool {
+        lifeNavigation.viewControllers.contains { $0 is CollectionReview }
+    }
+
+    func showLife(_ action: LifeDestination? = nil, id: String? = nil) {
+        openingModule?.cancel()
+        guard let page = lifeNavigation.viewControllers.first as? LifePage else { return }
+        if let action {
+            lifeNavigation.popToRootViewController(animated: false)
+            if page.viewIfLoaded?.window != nil {
+                page.open(action, id: id)
+            } else {
+                page.startingAt = action
+                page.startingRecord = id
+            }
+        } else if page.isViewLoaded {
+            page.reload()
+            (lifeNavigation.topViewController as? LifeReportPage)?.reload()
+        }
+        display(lifeNavigation, navigation: lifeNavigation, tab: .life)
+    }
+
+    private func display(_ next: UIViewController, navigation: UINavigationController, tab: DockTab) {
+        dock.selected = tab
         if active === next { return }
         if let old = active {
             old.willMove(toParent: nil)
@@ -616,6 +648,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
             old.removeFromParent()
         }
         active = next
+        activeNavigation = navigation
         addChild(next)
         setTerminalVisible(false)
         next.view.frame = view.bounds
@@ -644,7 +677,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     private func chooseModule(_ product: ClientProduct) {
         openingModule?.cancel()
         guard let index = ClientProduct.allCases.firstIndex(of: product) else { return }
-        if product == .bot { selectedIndex = index; return }
+        if product == .bot { displayProduct(index); return }
         guard remote != nil else {
             if product == .harness, let primary = continuity.primaryDevice {
                 openPrimary(primary, index)
@@ -660,6 +693,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     /// 任务放在 connectionRefresh：切换电脑会取消 openingModule。
     private func openPrimary(_ primary: String, _ index: Int) {
         pauseReconnect()
+        let previousTab = dock.selected
         connectionRefresh = performTask(feedbackOnError: false) { [weak self] in
             guard let self else { return }
             do {
@@ -676,6 +710,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
                 if Task.isCancelled { return }
                 refreshConnection()
             }
+            guard dock.selected == previousTab else { return }
             if remote != nil {
                 openModule(index)
             } else {
@@ -721,8 +756,9 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
                 if product == .harness { throw ServiceError("请更新电脑端 Coda") }
             }
             try api.validate()
+            guard !Task.isCancelled else { return }
             prepareModule(index)
-            selectedIndex = index
+            displayProduct(index)
         }
     }
 
@@ -737,7 +773,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         computer = device.text("kind") == "relay" ? device : [:]
         continuity.connect(remote, status: device)
         if !fromRefresh { pauseReconnect() }
-        if selectedIndex != 0 { selectedIndex = 0 }
+        if case .product(let product) = dock.selected, product != .bot { displayProduct(0) }
         if computerBot != nil {
             showBot(botPage)
             computerBot?.stopWatching()
@@ -748,6 +784,11 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         botPage.updateLocation()
         syncSessionColumn()
         reloadSessions()
+    }
+
+    func resetLifeAfterClear() {
+        if dock.selected == .life { displayProduct(0) }
+        lifeNavigation = PageNavigation(rootViewController: LifePage())
     }
 
     func resetAccount() {

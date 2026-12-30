@@ -6,13 +6,36 @@ extension ClientProduct {
     }
 }
 
-private final class ModuleButton: UIButton {
-    let product: ClientProduct
+/// 生活属于本机导航，产品列表仍由跨端契约提供。
+enum DockTab: Hashable {
+    case product(ClientProduct)
+    case life
 
-    init(_ product: ClientProduct) {
-        self.product = product
+    static let bot = DockTab.product(.bot)
+    static let allCases: [DockTab] = [.bot, .life] + ClientProduct.allCases.filter { $0 != .bot }.map(DockTab.product)
+
+    var id: String {
+        switch self {
+        case .product(let product): product.rawValue
+        case .life: "life"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .product(let product): product.title
+        case .life: "生活"
+        }
+    }
+}
+
+private final class ModuleButton: UIButton {
+    let tab: DockTab
+
+    init(_ tab: DockTab) {
+        self.tab = tab
         super.init(frame: .zero)
-        accessibilityLabel = product.title
+        accessibilityLabel = tab.title
     }
     required init?(coder: NSCoder) { nil }
 }
@@ -22,20 +45,20 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
     static let height: CGFloat = 62
     /// 底栏下沉到底部安全区内的距离，最多 24 点。无底部安全区的设备不下沉。
     static func sink(_ home: CGFloat) -> CGFloat { min(24, home) }
-    private let storageKey = "coda.ios.pinnedModules"
-    private var pinned: [ClientProduct] = []
+    private let storageKey = "coda.ios.pinnedTabs"
+    private var pinned: [DockTab] = []
     private let bar = UITabBar()
     private let launcher = UpperMenuAnchor()
     private let grid = icon("circle.grid.2x2")
     private lazy var more = UITabBarItem(title: nil, image: grid, selectedImage: nil)
-    private var items: [ClientProduct: UITabBarItem] = [:]
-    private var images: [ClientProduct: UIImage] = [:]
-    private var faded: [ClientProduct: UIImage] = [:]
-    private var dragOrder: [ClientProduct]?
+    private var items: [DockTab: UITabBarItem] = [:]
+    private var images: [DockTab: UIImage] = [:]
+    private var faded: [DockTab: UIImage] = [:]
+    private var dragOrder: [DockTab]?
     private weak var editor: DockEditor?
     weak var presenter: UIViewController?
-    var select: ((ClientProduct) -> Void)?
-    var selected: ClientProduct = .bot {
+    var select: ((DockTab) -> Void)?
+    var selected: DockTab = .bot {
         didSet {
             if selected != oldValue { configureMenu() }
             syncSelection()
@@ -44,10 +67,16 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for raw in UserDefaults.standard.stringArray(forKey: storageKey) ?? [] {
-            if let id = ClientProduct(rawValue: raw), !pinned.contains(id) { pinned.append(id) }
+        let defaults = UserDefaults.standard
+        let saved = defaults.stringArray(forKey: storageKey)
+        for raw in saved ?? defaults.stringArray(forKey: "coda.ios.pinnedModules") ?? [] {
+            if let tab = DockTab.allCases.first(where: { $0.id == raw }), !pinned.contains(tab) { pinned.append(tab) }
         }
         if !pinned.contains(.bot) { pinned.insert(.bot, at: 0) }
+        // 旧版排列只补入生活，用户主动收纳后按新版排列恢复。
+        if saved == nil, !pinned.contains(.life), let bot = pinned.firstIndex(of: .bot) {
+            pinned.insert(.life, at: bot + 1)
+        }
         // 点按收纳入口时系统会先选中它，菜单关闭后选中项回到实际打开的页面。
         launcher.onClose = { [weak self] in self?.syncSelection() }
         addSubview(launcher)
@@ -78,12 +107,40 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
     }
     required init?(coder: NSCoder) { nil }
 
+    private func lifeLogo() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 25, height: 25)).image { _ in
+            let house = UIBezierPath()
+            house.move(to: CGPoint(x: 1.5, y: 10.8))
+            house.addLine(to: CGPoint(x: 11, y: 3))
+            house.addQuadCurve(to: CGPoint(x: 14, y: 3), controlPoint: CGPoint(x: 12.5, y: 1.8))
+            house.addLine(to: CGPoint(x: 23.5, y: 10.8))
+            house.move(to: CGPoint(x: 4, y: 9))
+            house.addLine(to: CGPoint(x: 4, y: 19.5))
+            house.addQuadCurve(to: CGPoint(x: 7, y: 22.5), controlPoint: CGPoint(x: 4, y: 22.5))
+            house.addLine(to: CGPoint(x: 18, y: 22.5))
+            house.addQuadCurve(to: CGPoint(x: 21, y: 19.5), controlPoint: CGPoint(x: 21, y: 22.5))
+            house.addLine(to: CGPoint(x: 21, y: 9))
+            house.lineWidth = 2.5
+            house.lineCapStyle = .round
+            UIColor.label.resolvedColor(with: traitCollection).setStroke()
+            house.stroke()
+            let blue = UIColor.systemBlue.resolvedColor(with: traitCollection)
+            UIImage(systemName: "heart.fill")?.withTintColor(blue, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: 7.5, y: 10, width: 10, height: 9))
+        }
+    }
+
     private func prepareImages() {
-        for id in ClientProduct.allCases {
-            let size: CGFloat = id == .bot ? 29 : 25
-            guard let original = id.logo else { continue }
-            let thumb = original.preparingThumbnail(of: CGSize(width: size, height: size)) ?? original
-            let image = thumb.cgImage.map { UIImage(cgImage: $0, scale: CGFloat($0.width) / size, orientation: .up) } ?? thumb
+        for id in DockTab.allCases {
+            let image: UIImage
+            switch id {
+            case .life: image = lifeLogo()
+            case .product(let product):
+                let size: CGFloat = product == .bot ? 29 : 25
+                guard let original = product.logo else { continue }
+                let thumb = original.preparingThumbnail(of: CGSize(width: size, height: size)) ?? original
+                image = thumb.cgImage.map { UIImage(cgImage: $0, scale: CGFloat($0.width) / size, orientation: .up) } ?? thumb
+            }
             let full = image.withRenderingMode(.alwaysOriginal)
             // 原色标识不受标签栏着色影响，未选中时用预先减淡的副本。
             let dim = UIGraphicsImageRenderer(size: full.size).image { _ in
@@ -133,13 +190,13 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
         }
     }
 
-    private func activate(_ id: ClientProduct) {
+    private func activate(_ id: DockTab) {
         if let editor { editor.dismiss(animated: true) { [weak self] in self?.select?(id) } }
         else { select?(id) }
     }
 
     private func configureMenu() {
-        let modules = ClientProduct.allCases.filter { !pinned.contains($0) }
+        let modules = DockTab.allCases.filter { !pinned.contains($0) }
         var rows: [UIMenuElement] = []
         // 使用原生菜单的横排分组，菜单位置、材质、转场和点外部关闭都由系统处理。
         let columns = modules.count == 4 ? 2 : 3
@@ -174,8 +231,8 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
         presenter.present(panel, animated: true)
     }
 
-    fileprivate var order: [ClientProduct] { pinned }
-    fileprivate func toggle(_ id: ClientProduct) {
+    fileprivate var order: [DockTab] { pinned }
+    fileprivate func toggle(_ id: DockTab) {
         guard id != .bot else { return }
         commit(pinned.contains(id) ? pinned.filter { $0 != id } : pinned + [id])
     }
@@ -212,6 +269,8 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
         super.layoutSubviews()
         let safe = bounds.inset(by: safeAreaInsets)
         let width = min(max(0, safe.width - 16), 560)
+        let positioning: UITabBar.ItemPositioning = CGFloat(pinned.count + 1) * (bar.itemWidth + bar.itemSpacing) > width ? .fill : .centered
+        if bar.itemPositioning != positioning { bar.itemPositioning = positioning }
         let originY = safe.maxY - Self.height + Self.sink(safeAreaInsets.bottom)
         bar.frame = CGRect(x: safe.midX - width / 2, y: originY, width: width, height: Self.height)
         bar.layoutIfNeeded()
@@ -222,11 +281,11 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
         launcher.frame = CGRect(origin: CGPoint(x: center - size.width / 2, y: bar.frame.minY - 14 - size.height), size: size)
     }
 
-    private func commit(_ next: [ClientProduct]) {
+    private func commit(_ next: [DockTab]) {
         guard next != pinned, next.contains(.bot), Set(next).count == next.count else { return }
         TouchFeedback.play(.selection)
         pinned = next
-        UserDefaults.standard.set(next.map(\.rawValue), forKey: storageKey)
+        UserDefaults.standard.set(next.map(\.id), forKey: storageKey)
         refreshItems(animated: true)
         editor?.refresh()
     }
@@ -250,12 +309,12 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
 
     func dragInteraction(_ interaction: UIDragInteraction, sessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool { true }
     func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
-        let id: ClientProduct?
+        let id: DockTab?
         if interaction.view === bar {
             let index = slot(at: session.location(in: bar))
             guard pinned.indices.contains(index) else { return [] }
             id = pinned[index]
-        } else { id = (interaction.view as? ModuleButton)?.product }
+        } else { id = (interaction.view as? ModuleButton)?.tab }
         guard let id, id != .bot || pinned.count > 1 else { return [] }
         let item = UIDragItem(itemProvider: NSItemProvider(object: id.title as NSString))
         item.localObject = id
@@ -277,8 +336,8 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
         session.localDragSession?.localContext as? ModuleDock === self && session.items.count == 1
     }
 
-    private func proposedOrder(_ interaction: UIDropInteraction, _ session: UIDropSession) -> [ClientProduct]? {
-        guard let id = session.items.first?.localObject as? ClientProduct else { return nil }
+    private func proposedOrder(_ interaction: UIDropInteraction, _ session: UIDropSession) -> [DockTab]? {
+        guard let id = session.items.first?.localObject as? DockTab else { return nil }
         var order = pinned.filter { $0 != id }
         let index = slot(at: session.location(in: bar))
         if interaction.view !== bar || (pinned.contains(id) && index == pinned.count) {
@@ -306,7 +365,7 @@ final class ModuleDock: UIView, UITabBarDelegate, UIDragInteractionDelegate, UID
 /// UIMenu 的原生菜单项不能作为拖放源。仅在选择“编辑底栏”后用系统弹出框提供可拖动的控件。
 private final class DockEditor: UIViewController, UIPopoverPresentationControllerDelegate {
     weak var dock: ModuleDock?
-    private var buttons: [ClientProduct: ModuleButton] = [:]
+    private var buttons: [DockTab: ModuleButton] = [:]
     private let rows = UIStackView()
 
     override func viewDidLoad() {
@@ -341,7 +400,7 @@ private final class DockEditor: UIViewController, UIPopoverPresentationControlle
             content.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
         ])
         var row: UIStackView!
-        for (i, id) in ClientProduct.allCases.filter({ $0 != .bot }).enumerated() {
+        for (i, id) in DockTab.allCases.filter({ $0 != .bot }).enumerated() {
             if i.isMultiple(of: 2) {
                 row = UIStackView()
                 row.distribution = .fillEqually
@@ -386,5 +445,5 @@ private final class DockEditor: UIViewController, UIPopoverPresentationControlle
 }
 
 private extension ModuleDock {
-    func image(for id: ClientProduct) -> UIImage? { images[id] }
+    func image(for id: DockTab) -> UIImage? { images[id] }
 }

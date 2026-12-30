@@ -84,7 +84,9 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
-    @objc private func refreshInbox() { reload() }
+    @objc private func refreshInbox() {
+        if navigationController?.viewIfLoaded?.window != nil { reload() }
+    }
 
     private func resetPage() {
         offset = 0

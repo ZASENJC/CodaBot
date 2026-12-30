@@ -130,7 +130,6 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         }
         navigationItem.rightBarButtonItems = [
             buttonItem("square.and.pencil", "新建角色或群聊") { [weak self] in self?.create() },
-            buttonItem("calendar.badge.clock", "生活") { [weak self] in self?.sheet(LifePage()) },
             buttonItem("ellipsis", "会话选项") { [weak self] in self?.options() }
         ]
         titleWidth = placeHeading(location, in: self, width: 190)

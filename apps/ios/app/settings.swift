@@ -162,7 +162,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
             guard let self else { return }
             if clearHistory {
                 guard let root else { throw ServiceError("无法访问本机接力状态") }
-                try await root.continuity.clearLocalHistory()
+                try await root.continuity.clearLocalHistory { root.resetLifeAfterClear() }
             }
             _ = try await api.json(.desktopAccountLogout, [:])
             changed()

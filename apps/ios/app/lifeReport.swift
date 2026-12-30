@@ -27,6 +27,14 @@ enum LifeLaunch {
         let reference = record
         record = nil
         pending = nil
+        if root.presentedViewController == nil {
+            if !root.hasCollectionDraft {
+                root.showLife(action, id: reference)
+                return
+            }
+            root.showLife()
+        }
+        // 保留未提交的收纳原件和表单，快捷入口临时呈现在上方。
         var front: UIViewController = root
         while let next = front.presentedViewController { front = next }
         if let navigation = front as? UINavigationController, let page = navigation.topViewController as? LifePage {
