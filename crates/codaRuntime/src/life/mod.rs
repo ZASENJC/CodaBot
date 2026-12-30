@@ -5,6 +5,7 @@ mod calendar;
 mod capture;
 mod collect;
 mod daily;
+mod database;
 mod exchange;
 mod query;
 mod review;
@@ -13,8 +14,9 @@ pub(crate) mod sync;
 use crate::turn::TurnError;
 use axum::http::StatusCode;
 use coda_contracts::{LifeCommand, LifeEntry, LifeResult};
-use coda_core::storage::{LockKind, ScopedFiles, StorageError, WriteGuard, WriteMode, WriteQueue};
+use coda_core::storage::{ScopedFiles, StorageError, WriteMode};
 use coda_kernel::embedded::CancellationToken;
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -23,10 +25,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const fileName: &str = "life.json";
 pub(crate) static remindersChanged: tokio::sync::Notify = tokio::sync::Notify::const_new();
-// ACT: 个人记录采用 32 MiB 原子快照，附件独立保存。超出时先导出，扩容可迁至分表存储。
-const maxBytes: usize = 32 * 1024 * 1024;
 type Result<T> = std::result::Result<T, TurnError>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,18 +123,15 @@ fn newId() -> String {
 }
 
 pub(crate) fn agendaCopy(data: &Path, item: &LifeEntry) -> Result<LifeEntry> {
-    let (_guard, _, book) = open(data, true)?;
-    let original = book
-        .entries
-        .get(item.id.as_deref().unwrap_or_default())
+    let store = database::open(data, true)?;
+    database::get(&store.db, item.id.as_deref().unwrap_or_default())?
         .filter(|row| {
             row.revision == item.revision
                 && Access::Agenda.allows(&row.kind)
                 && row.conflict != Some(true)
                 && row.done != Some(true)
         })
-        .ok_or_else(|| TurnError::busy("请刷新后选择待办提醒或日程"))?;
-    Ok(original.clone())
+        .ok_or_else(|| TurnError::busy("请刷新后选择待办提醒或日程"))
 }
 
 pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
@@ -143,18 +139,7 @@ pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
 }
 
 pub(crate) fn clearLocal(data: &Path) -> Result<()> {
-    let scope = newId();
-    let scoped = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
-    let key = scoped.rootKey().joinParts(&[fileName]);
-    let _guard = WriteQueue::global()
-        .acquireLocal(&[key], LockKind::Write, false, Some(&scope), None)
-        .map_err(storageError)?;
-    match scoped.remove(fileName, false) {
-        Ok(()) => (),
-        Err(error) if error.code() == "ENOENT" => (),
-        Err(error) => return Err(storageError(error)),
-    }
-    assets::clear(&scoped)
+    database::clear(data)
 }
 
 fn validate(entry: &mut LifeEntry) -> Result<()> {
@@ -289,16 +274,22 @@ fn transact(
     if attachment.is_some() && !matches!(action, "save" | "suggest") {
         return Err(TurnError::bad("请先确认附件"));
     }
-    let (_guard, files, mut book) = open(data, reading)?;
+    let mut store = database::open(data, reading)?;
     checkCancel(cancel)?;
+    let (tx, files) = store.begin(reading, attachment.as_ref())?;
+    let mut book = database::state(&tx, access, action == "undo")?;
     if action == "report" {
-        return review::report(&book, command, access);
+        return review::report(&tx, &book, command, access);
     }
     if matches!(action, "list" | "alerts" | "related") {
-        return query::list(&book, &command, access);
+        return query::list(&tx, &book, &command, access);
     }
     if action == "attachment" {
-        return assets::read(&files, &book, &command);
+        let id = command.text.as_deref().unwrap_or_default();
+        if let Some(row) = database::get(&tx, id)? {
+            book.entries.insert(id.to_owned(), row);
+        }
+        return assets::read(files, &book, &command);
     }
     if action == "suggest" {
         let name = attachment.as_ref().map(|a| a.meta.name.as_str());
@@ -306,17 +297,16 @@ fn transact(
         let rows = collect::suggestions(text, name)?;
         let mut response = query::result(&book, access, rows);
         if let Some(file) = &attachment {
-            response.conflicts = book
-                .entries
-                .values()
-                .filter(|row| {
-                    row.asset
-                        .as_ref()
-                        .is_some_and(|a| a.digest == file.meta.digest)
+            let mut stmt = tx
+                .prepare("select entry from lifeEntries where assetDigest=? order by id limit 10")
+                .map_err(database::error)?;
+            response.conflicts = stmt
+                .query_map([&file.meta.digest], |r| {
+                    Ok(database::decode(r.get(0)?)?.title)
                 })
-                .take(10)
-                .map(|row| row.title.clone())
-                .collect();
+                .map_err(database::error)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(database::error)?;
         }
         return Ok(response);
     }
@@ -324,6 +314,12 @@ fn transact(
         if access != Access::Page {
             return Err(TurnError::forbidden("请在生活页面导入导出"));
         }
+        let sql = if command.format.as_deref() == Some("ics") {
+            "select entry from lifeEntries where kind='event' and done=0 and conflict=0"
+        } else {
+            "select entry from lifeEntries where kind in ('expense','refund','income','budget','transfer')"
+        };
+        database::loadRows(&tx, &mut book, sql)?;
         return exchange::transfer(&book, &command);
     }
     let request = command.request_id.as_deref().unwrap_or_default();
@@ -346,9 +342,16 @@ fn transact(
     .map_err(|_| serviceError())?;
     let digest = format!("{:x}", Sha256::digest(input));
     if action != "preview"
-        && let Some(previous) = book.requests.get(request)
+        && let Some(previous) = tx
+            .query_row(
+                "select digest from lifeRequests where id=?",
+                [request],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(database::error)?
     {
-        if previous != &digest {
+        if previous != digest {
             return Err(TurnError::busy("请求已处理，请刷新后核对"));
         }
         return Ok(query::result(&book, access, Vec::new()));
@@ -360,7 +363,7 @@ fn transact(
         )?;
     }
     let mut changed = Vec::new();
-    let previousAssets = assets::referenced(&book);
+
     let mut conflicts = Vec::new();
     if action == "undo" {
         let undo = book
@@ -375,16 +378,23 @@ fn transact(
             }
             if let Some(mut item) = before {
                 item.revision = Some(newId());
-                book.deleted.remove(&id);
+                database::put(&tx, &item)?;
                 book.entries.insert(id, item.clone());
                 changed.push(item);
             } else {
-                book.deleted.insert(id, newId());
+                database::remove(&tx, &id, &newId())?;
             }
         }
     } else {
         if command.items.is_empty() || command.items.len() > 1000 {
             return Err(TurnError::bad("请提交 1 至 1000 条记录"));
+        }
+        if access == Access::Page && command.items.iter().any(|row| row.kind == "event") {
+            database::loadRows(
+                &tx,
+                &mut book,
+                "select entry from lifeEntries where kind='event' and done=0",
+            )?;
         }
         let mut before = BTreeMap::new();
         let mut ids = HashSet::new();
@@ -395,7 +405,8 @@ fn transact(
             if !ids.insert(id.clone()) {
                 return Err(TurnError::bad("同一批次中有重复记录"));
             }
-            let old = book.entries.get(&id);
+            let original = database::get(&tx, &id)?;
+            let old = original.as_ref();
             if let Some(old) = old {
                 access.check(&old.kind)?;
                 if old.revision != item.revision {
@@ -410,7 +421,7 @@ fn transact(
             before.insert(id.clone(), old.cloned());
             if action == "delete" {
                 book.entries.remove(&id);
-                book.deleted.insert(id, newId());
+                database::remove(&tx, &id, &newId())?;
                 continue;
             }
             if action == "complete" && access != Access::Page {
@@ -458,10 +469,9 @@ fn transact(
                     let mut identity = [0; 16];
                     identity.copy_from_slice(&key[..16]);
                     let billId = Uuid::from_bytes(identity).to_string();
-                    if book.entries.contains_key(&billId) {
+                    if database::get(&tx, &billId)?.is_some() {
                         return Err(TurnError::busy("本期已经记账，请核对账本"));
                     }
-                    book.deleted.remove(&billId);
                     let mut bill = capture::base(
                         "expense",
                         &item.title,
@@ -476,6 +486,7 @@ fn transact(
                     bill.revision = Some(newId());
                     validate(&mut bill)?;
                     before.insert(billId.clone(), None);
+                    database::put(&tx, &bill)?;
                     book.entries.insert(billId, bill.clone());
                     changed.push(bill);
                 }
@@ -488,6 +499,7 @@ fn transact(
             if action != "preview" {
                 item.id = Some(id.clone());
                 item.revision = Some(newId());
+                database::put(&tx, &item)?;
                 book.entries.insert(id, item.clone());
             }
             changed.push(item);
@@ -501,63 +513,15 @@ fn transact(
     }
     if action != "preview" {
         book.stamp = newId();
-        book.requests.insert(request.to_owned(), digest);
-        save(&files, &book, attachment.as_ref(), previousAssets, cancel)?;
+        database::replaceUndo(&tx, book.undo.as_ref())?;
+        tx.execute(
+            "insert into lifeRequests(id,digest) values(?,?)",
+            [request, digest.as_str()],
+        )
+        .map_err(database::error)?;
+        database::commit(tx, files, &book.stamp, attachment.as_ref(), cancel)?;
     }
     let mut response = query::result(&book, access, changed);
     response.conflicts = conflicts;
     Ok(response)
-}
-
-fn open(data: &Path, reading: bool) -> Result<(WriteGuard, ScopedFiles, Book)> {
-    let scope = newId();
-    let files = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
-    let key = files.rootKey().joinParts(&[fileName]);
-    let kind = if reading {
-        LockKind::Read
-    } else {
-        LockKind::Write
-    };
-    let guard = WriteQueue::global()
-        .acquireLocal(&[key], kind, reading, Some(&scope), None)
-        .map_err(storageError)?;
-    let book = match files.read(fileName, maxBytes) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
-        Err(error) if error.code() == "ENOENT" => Book::default(),
-        Err(error) => return Err(storageError(error)),
-    };
-    Ok((guard, files, book))
-}
-
-fn save(
-    files: &ScopedFiles,
-    book: &Book,
-    attachment: Option<&assets::Attachment>,
-    previous: HashSet<String>,
-    cancel: Option<&CancellationToken>,
-) -> Result<()> {
-    let bytes = serde_json::to_vec(book).map_err(|_| serviceError())?;
-    if bytes.len() > maxBytes {
-        return Err(storageError(StorageError::TooLarge));
-    }
-    checkCancel(cancel)?;
-    if let Some(asset) = attachment {
-        asset.save(files)?;
-    }
-    let commit = checkCancel(cancel).and_then(|()| {
-        files
-            .write(fileName, &bytes, WriteMode::Atomic, None)
-            .map_err(storageError)
-    });
-    if let Err(error) = commit {
-        if let Some(asset) = attachment
-            && !previous.contains(&asset.meta.digest)
-        {
-            assets::remove(files, &asset.meta.digest);
-        }
-        return Err(error);
-    }
-    assets::discardUnused(files, book, previous);
-    remindersChanged.notify_one();
-    Ok(())
 }

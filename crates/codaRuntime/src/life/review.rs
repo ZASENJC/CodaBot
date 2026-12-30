@@ -1,7 +1,10 @@
-//! 日报、连续六个自然月的收支和关联记录都使用本机时区。
-use super::{Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, calendar, query};
+//! 日报与连续六个自然月的收支使用本机时区。
+use super::{
+    Access, Book, LifeCommand, LifeResult, Result, TurnError, calendar, database::error, query,
+};
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate, TimeZone};
 use coda_contracts::{LifeBucket, LifeOverview, LifeReport};
+use rusqlite::Connection;
 use std::collections::BTreeMap;
 
 fn badDate() -> TurnError {
@@ -38,23 +41,166 @@ fn bucket(label: String, start: Option<i64>) -> LifeBucket {
     }
 }
 
-fn pending(item: &LifeEntry) -> bool {
-    item.done != Some(true)
-        && item.conflict != Some(true)
-        && (matches!(
-            item.kind.as_str(),
-            "reminder"
-                | "event"
-                | "later"
-                | "shopping"
-                | "parcel"
-                | "deadline"
-                | "subscription"
-                | "parking"
-        ) || item.kind == "belonging" && item.until.is_some())
+fn pending(db: &Connection, day: i64, nextDay: i64) -> Result<i64> {
+    // 快递、停车在记录日和到期日都可待办，物品只在保修到期日待办。
+    db.query_row(
+        "SELECT COUNT(*) FROM lifeEntries
+         WHERE cycle IS NULL AND done = 0 AND conflict = 0 AND (
+             (at >= ?1 AND at < ?2 AND kind IN (
+                 'reminder','event','later','shopping','parcel','deadline','subscription','parking'
+             ))
+             OR (until >= ?1 AND until < ?2 AND kind IN ('parking','parcel','belonging'))
+         )",
+        [day, nextDay],
+        |row| row.get(0),
+    )
+    .map_err(error)
 }
 
-pub(super) fn report(book: &Book, mut command: LifeCommand, access: Access) -> Result<LifeResult> {
+fn accumulate(
+    report: &mut LifeReport,
+    categories: &mut BTreeMap<String, LifeBucket>,
+    index: usize,
+    kind: &str,
+    category: Option<&str>,
+    cents: i64,
+    count: i64,
+) -> Result<()> {
+    let current = index + 1 == report.months.len();
+    if matches!(kind, "expense" | "refund") {
+        let delta = if kind == "refund" { -cents } else { cents };
+        let total = &mut report.months[index];
+        add(&mut total.cents, delta)?;
+        total.count += count;
+        if current {
+            let name = category.unwrap_or("其他");
+            let group = categories
+                .entry(name.to_owned())
+                .or_insert_with(|| bucket(name.to_owned(), None));
+            add(&mut group.cents, delta)?;
+            group.count += count;
+        }
+    } else if current {
+        match kind {
+            "income" => add(&mut report.monthly_income, cents)?,
+            "budget" => add(&mut report.budget, cents)?,
+            "subscription" => add(&mut report.recurring, cents)?,
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
+// 前五个月只取净支出和笔数，逐月走互不重叠的时间范围。
+fn history(db: &Connection, months: &mut [LifeBucket], mut until: i64) -> Result<i64> {
+    let mut statement = db
+        .prepare(
+            "SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -cents ELSE cents END), 0), COUNT(*)
+             FROM lifeEntries WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0
+               AND kind IN ('expense','refund') AND cents IS NOT NULL",
+        )
+        .map_err(error)?;
+    for month in months.iter_mut().rev().skip(1) {
+        let start = month.start.ok_or_else(badDate)?;
+        let (cents, count) = statement
+            .query_row([start, until], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(error)?;
+        add(&mut month.cents, cents)?;
+        month.count = count;
+        until = start;
+    }
+    Ok(until)
+}
+
+fn summarize(db: &Connection, report: &mut LifeReport, nextDay: i64, end: i64) -> Result<()> {
+    let current = report.months.len() - 1;
+    let month = report.months[current].start.ok_or_else(badDate)?;
+    let since = history(db, &mut report.months, month)?;
+    let mut categories = BTreeMap::new();
+    let mut statement = db
+        .prepare(
+            "SELECT CASE WHEN kind = 'refund' THEN 'expense' ELSE kind END AS direction,
+                    CASE WHEN kind IN ('expense','refund') THEN COALESCE(category, '其他') END AS label,
+                    SUM(CASE WHEN kind = 'refund' THEN -cents ELSE cents END), COUNT(*)
+             FROM lifeEntries
+             WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND cents IS NOT NULL
+               AND (kind IN ('expense','refund','income','budget') OR (kind = 'subscription' AND done = 0))
+             GROUP BY direction, label",
+        )
+        .map_err(error)?;
+    let mut rows = statement.query([month, end]).map_err(error)?;
+    while let Some(row) = rows.next().map_err(error)? {
+        let kind: String = row.get(0).map_err(error)?;
+        let category: Option<String> = row.get(1).map_err(error)?;
+        accumulate(
+            report,
+            &mut categories,
+            current,
+            &kind,
+            category.as_deref(),
+            row.get(2).map_err(error)?,
+            row.get(3).map_err(error)?,
+        )?;
+    }
+
+    let day = report.overview.day;
+    let mut cycles = db
+        .prepare(
+            "SELECT at, json_extract(entry, '$.anchor'), cycle, kind, category, cents
+             FROM lifeEntries WHERE cycle IS NOT NULL AND at < ? AND conflict = 0
+               AND (kind IN ('income','expense','refund','budget')
+                    OR (done = 0 AND kind IN ('reminder','event','deadline','subscription')))",
+        )
+        .map_err(error)?;
+    let mut rows = cycles.query([end]).map_err(error)?;
+    while let Some(row) = rows.next().map_err(error)? {
+        let at = row.get(0).map_err(error)?;
+        let anchor = row.get(1).map_err(error)?;
+        let cycle: String = row.get(2).map_err(error)?;
+        let kind: String = row.get(3).map_err(error)?;
+        if matches!(
+            kind.as_str(),
+            "reminder" | "event" | "deadline" | "subscription"
+        ) && calendar::dates(at, anchor, Some(&cycle), day, nextDay)
+            .next()
+            .is_some()
+        {
+            report.overview.pending += 1;
+        }
+        let Some(cents) = row.get::<_, Option<i64>>(5).map_err(error)? else {
+            continue;
+        };
+        let category: Option<String> = row.get(4).map_err(error)?;
+        for date in calendar::dates(at, anchor, Some(&cycle), since, end) {
+            let index = report
+                .months
+                .partition_point(|m| m.start.is_some_and(|start| start <= date))
+                .saturating_sub(1);
+            accumulate(
+                report,
+                &mut categories,
+                index,
+                &kind,
+                category.as_deref(),
+                cents,
+                1,
+            )?;
+        }
+    }
+    report.monthly_expense = report.months[current].cents;
+    report.categories = categories.into_values().collect();
+    report
+        .categories
+        .sort_by_key(|bucket| std::cmp::Reverse(bucket.cents));
+    Ok(())
+}
+
+pub(super) fn report(
+    db: &Connection,
+    book: &Book,
+    mut command: LifeCommand,
+    access: Access,
+) -> Result<LifeResult> {
     let at = command
         .start
         .unwrap_or_else(|| Local::now().timestamp_millis());
@@ -68,7 +214,6 @@ pub(super) fn report(book: &Book, mut command: LifeCommand, access: Access) -> R
     let day = midnight(date)?.max(0);
     let nextDay = midnight(date.succ_opt().ok_or_else(badDate)?)?.min(4_102_444_800_000);
     let first = date.with_day(1).ok_or_else(badDate)?;
-    let month = midnight(first)?;
     let end = midnight(
         first
             .checked_add_months(Months::new(1))
@@ -78,7 +223,7 @@ pub(super) fn report(book: &Book, mut command: LifeCommand, access: Access) -> R
     command.query = None;
     command.start = Some(day);
     command.end = Some(nextDay);
-    let mut result = query::list(book, &command, access)?;
+    let mut result = query::list(db, book, &command, access)?;
     let mut months = Vec::new();
     for n in (0..6).rev() {
         let start = first
@@ -89,14 +234,13 @@ pub(super) fn report(book: &Book, mut command: LifeCommand, access: Access) -> R
             Some(midnight(start)?),
         ));
     }
-    let mut categories = BTreeMap::<String, LifeBucket>::new();
     let mut report = LifeReport {
         overview: LifeOverview {
             day,
             expense: result.expense,
             income: result.income,
             count: result.total,
-            pending: 0,
+            pending: pending(db, day, nextDay)?,
         },
         monthly_expense: 0,
         monthly_income: 0,
@@ -105,86 +249,7 @@ pub(super) fn report(book: &Book, mut command: LifeCommand, access: Access) -> R
         months,
         categories: Vec::new(),
     };
-    let since = report.months[0].start.ok_or_else(badDate)?;
-    for item in book
-        .entries
-        .values()
-        .filter(|row| row.conflict != Some(true))
-    {
-        let due = if item.kind == "belonging" {
-            item.until
-                .is_some_and(|until| (day..nextDay).contains(&until))
-        } else {
-            query::count(item, day, nextDay, true)? > 0
-        };
-        if pending(item) && due {
-            report.overview.pending += 1;
-        }
-        let Some(cents) = item.cents else { continue };
-        if item.kind == "subscription" && item.done == Some(true) {
-            continue;
-        }
-        for date in calendar::occurrences(item, since, end) {
-            if matches!(item.kind.as_str(), "expense" | "refund") {
-                let delta = if item.kind == "refund" { -cents } else { cents };
-                let index = report
-                    .months
-                    .partition_point(|m| m.start.is_some_and(|start| start <= date))
-                    .saturating_sub(1);
-                let total = &mut report.months[index];
-                add(&mut total.cents, delta)?;
-                total.count += 1;
-                if date >= month {
-                    let name = item.category.as_deref().unwrap_or("其他");
-                    let group = categories
-                        .entry(name.to_owned())
-                        .or_insert_with(|| bucket(name.to_owned(), None));
-                    add(&mut group.cents, delta)?;
-                    group.count += 1;
-                    add(&mut report.monthly_expense, delta)?;
-                }
-            } else if date >= month {
-                match item.kind.as_str() {
-                    "income" => add(&mut report.monthly_income, cents)?,
-                    "budget" => add(&mut report.budget, cents)?,
-                    "subscription" => add(&mut report.recurring, cents)?,
-                    _ => (),
-                }
-            }
-        }
-    }
-    report.categories = categories.into_values().collect();
-    report
-        .categories
-        .sort_by_key(|bucket| std::cmp::Reverse(bucket.cents));
+    summarize(db, &mut report, nextDay, end)?;
     result.report = Some(report);
     Ok(result)
-}
-
-pub(super) fn related(item: &LifeEntry, other: &LifeEntry) -> bool {
-    if item.id == other.id {
-        return false;
-    }
-    item.group
-        .as_ref()
-        .is_some_and(|id| other.group.as_ref() == Some(id) || other.id.as_ref() == Some(id))
-        || other
-            .group
-            .as_ref()
-            .is_some_and(|id| item.id.as_ref() == Some(id))
-        || item.asset.as_ref().is_some_and(|asset| {
-            other
-                .asset
-                .as_ref()
-                .is_some_and(|b| b.digest == asset.digest)
-        })
-        || item.tags.iter().any(|tag| other.tags.contains(tag))
-        || item
-            .link
-            .as_ref()
-            .is_some_and(|link| other.link.as_ref() == Some(link))
-        || item
-            .address
-            .as_ref()
-            .is_some_and(|address| !address.is_empty() && other.address.as_ref() == Some(address))
 }

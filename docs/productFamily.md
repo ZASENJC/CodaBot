@@ -203,7 +203,7 @@ Harness 前端在 [modules/harness](../modules/harness/readme.md)，由[桌面�
 
 | 范围 | 已落地 | 待验收或后续工作 |
 | --- | --- | --- |
-| [Bot 生活助手](./lifeAssistantDesign.md) | 五阶段已在立项分支接入，iOS 开发版已签名安装。[智能记账与生活记忆](./lifeAssistantDesign.md#智能记账与生活记忆)已确定子钱包历史预览和按内容选择云同步，预算系统暂缓 | 跨设备和平台联验，SQLite 迁移、钱包、生活云同步、本机清理保护与自动记账校准待实现 |
+| [Bot 生活助手](./lifeAssistantDesign.md) | 五阶段与后续 [SQLite 迁移](./lifeAssistantDesign.md#sqlite-存储与迁移)已在立项分支接入，预算系统暂缓 | 跨设备和平台联验，钱包、生活云同步、本机清理保护与自动记账校准待实现 |
 | [工程目录与平台共享](./platformLayoutDesign.md) | 五阶段迁移已合入 `dev`，包括应用入口、共享界面与移动宿主、服务、产品模块、插件和工程工具 | [各交付场景](./platformLayoutDesign.md#5-分期与验收) |
 | M0–M2、M7 | 模块登记、独立 Harness 前端与浏览器接力入口见 7.1、7.2、7.7 | 真实设备登录、选机与续签 |
 | M3–M5 | 进程内 codacli 与旧会话转换见 7.3、7.4。终端发行已停止，见 7.5 | 旧会话无损转换和只读保护 |

@@ -177,8 +177,15 @@ pub(super) fn open(dataRoot: &Path) -> MemoryResult<Opened> {
     openIn(dataRoot, "memories")
 }
 
-/// 在 `<dataRoot>/<dirName>/` 打开记忆库；主库与论文工作区用 `memories`，QQ 会话独立库用 `.memory`。
-pub(super) fn openIn(dataRoot: &Path, dirName: &str) -> MemoryResult<Opened> {
+struct MainConnection {
+    db: Connection,
+    root: PathBuf,
+    directory: PathBuf,
+    share: Option<UncSqliteShare>,
+    access: Option<UncSqliteAccess>,
+}
+
+fn connect(dataRoot: &Path, dirName: &str) -> MemoryResult<MainConnection> {
     if !dataRoot.is_absolute() {
         return Err(MemoryError::new(400, "记忆数据目录必须是绝对路径"));
     }
@@ -199,13 +206,26 @@ pub(super) fn openIn(dataRoot: &Path, dirName: &str) -> MemoryResult<Opened> {
     }
     let dbPath = directory.join("memory.db");
     let share = uncShare(&root, &dbPath)?;
-    let _access = share
+    let access = share
         .as_ref()
         .map(UncSqliteShare::enter)
         .transpose()
         .map_err(shareError)?;
-    let mut db = openConnection(&dbPath, share.as_ref())?;
+    let db = openConnection(&dbPath, share.as_ref())?;
     setJournalMode(&db, share.as_ref(), "记忆库")?;
+    Ok(MainConnection { db, root, directory, share, access })
+}
+
+/// 生活数据只用个人主库，独立连接与 UNC 访问锁在同一阻塞任务内释放。
+#[cfg(feature = "bot")]
+pub(crate) fn personalConnection(dataRoot: &Path) -> MemoryResult<(Connection, Option<UncSqliteAccess>)> {
+    let main = connect(dataRoot, "memories")?;
+    Ok((main.db, main.access))
+}
+
+/// 在 `<dataRoot>/<dirName>/` 打开记忆库；主库与论文工作区用 `memories`，QQ 会话独立库用 `.memory`。
+pub(super) fn openIn(dataRoot: &Path, dirName: &str) -> MemoryResult<Opened> {
+    let MainConnection { mut db, root, directory, share, access: _access } = connect(dataRoot, dirName)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let hadIndex: bool = tx.query_row(
         "select exists(select 1 from sqlite_master where name = 'memoriesFts')",

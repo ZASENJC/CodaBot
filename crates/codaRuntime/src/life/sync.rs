@@ -2,6 +2,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coda_contracts::{LifePeer, LifeUpload};
+use rusqlite::{Connection, TransactionBehavior};
 use std::collections::BTreeMap;
 
 // 修改同步授权与签发、撤销设备共用这个互斥区。每次传输仍逐次检查本机授权。
@@ -18,7 +19,7 @@ pub(crate) fn allowed(data: &Path, peer: &str) -> bool {
 
 #[derive(Serialize, Deserialize, Default)]
 pub(super) struct Sharing {
-    confirmed: BTreeMap<String, String>,
+    pub(super) confirmed: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -83,10 +84,17 @@ pub(crate) fn settings(
             return Err(stale());
         }
         if enabled {
-            let (_guard, files, mut book) = open(data, false)?;
             if !allowed(data, &id) {
-                book.peers.insert(id.clone(), Sharing::default());
-                save(&files, &book, None, HashSet::new(), None)?;
+                let mut store = database::open(data, false)?;
+                let tx = store
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(database::error)?;
+                tx.execute("insert or ignore into lifePeers values(?)", [&id])
+                    .map_err(database::error)?;
+                tx.execute("delete from lifeConfirmed where peer=?", [&id])
+                    .map_err(database::error)?;
+                tx.commit().map_err(database::error)?;
                 permits
                     .write(&permit(&id), &[1], WriteMode::Atomic, None)
                     .map_err(storageError)?;
@@ -115,11 +123,9 @@ pub(crate) fn revoke(data: &Path, peer: &str) -> Result<()> {
     }
 }
 
-fn version<'a>(book: &'a Book, id: &str) -> Option<&'a str> {
-    book.entries
-        .get(id)
-        .and_then(|row| row.revision.as_deref())
-        .or_else(|| book.deleted.get(id).map(String::as_str))
+fn version(db: &Connection, id: &str) -> Result<Option<String>> {
+    db.query_row("select revision from lifeEntries where id=?1 union all select revision from lifeDeleted where id=?1",
+        [id], |r| r.get(0)).optional().map_err(database::error)
 }
 
 fn checkId(id: &str) -> Result<()> {
@@ -130,40 +136,44 @@ fn checkId(id: &str) -> Result<()> {
     }
 }
 
-fn missing(files: &ScopedFiles, entry: &LifeEntry) -> bool {
-    entry.asset.as_ref().is_some_and(|asset| {
-        let Ok(path) = assets::path(&asset.digest) else {
-            return true;
-        };
-        !files.sha256(&path).is_ok_and(|bytes| {
-            bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() == asset.digest
-        })
-    })
-}
-
-fn inventory(files: &ScopedFiles, book: &Book, sharing: &Sharing) -> Result<Vec<u8>> {
+fn inventory(db: &Connection, files: &ScopedFiles, peer: &str) -> Result<Vec<u8>> {
     let mut index = Index::new();
-    for id in book.entries.keys().chain(book.deleted.keys()) {
+    let mut stmt = db
+        .prepare(
+            "select items.id,items.revision,items.deleted,items.assetDigest,confirmed.revision
+         from (select id,revision,0 as deleted,assetDigest from lifeEntries
+               union all select id,revision,1,null from lifeDeleted) items
+         left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?",
+        )
+        .map_err(database::error)?;
+    let rows = stmt
+        .query_map([peer], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, bool>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })
+        .map_err(database::error)?;
+    for row in rows {
+        let (id, revision, deleted, digest, confirmed) = row.map_err(database::error)?;
         index.insert(
-            id.clone(),
+            id,
             Head {
-                missing: book
-                    .entries
-                    .get(id)
-                    .is_some_and(|entry| missing(files, entry)),
-                revision: version(book, id).ok_or_else(stale)?.to_owned(),
-                deleted: book.deleted.contains_key(id),
-                confirmed: sharing.confirmed.get(id).cloned(),
+                missing: digest.is_some_and(|d| !assets::validFile(files, &d)),
+                revision,
+                deleted,
+                confirmed,
             },
         );
     }
     serde_json::to_vec(&index).map_err(|_| serviceError())
 }
 
-fn packet(files: &ScopedFiles, book: &Book, id: &str, revision: &str) -> Result<Vec<u8>> {
-    let row = book
-        .entries
-        .get(id)
+fn packet(db: &Connection, files: &ScopedFiles, id: &str, revision: &str) -> Result<Vec<u8>> {
+    let row = database::get(db, id)?
         .filter(|row| row.revision.as_deref() == Some(revision))
         .ok_or_else(stale)?;
     let upload = if let Some(asset) = &row.asset {
@@ -180,11 +190,7 @@ fn packet(files: &ScopedFiles, book: &Book, id: &str, revision: &str) -> Result<
     } else {
         None
     };
-    serde_json::to_vec(&Packet {
-        entry: row.clone(),
-        upload,
-    })
-    .map_err(|_| serviceError())
+    serde_json::to_vec(&Packet { entry: row, upload }).map_err(|_| serviceError())
 }
 
 fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachment>)> {
@@ -219,27 +225,23 @@ fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachme
     Ok((entry, attachment))
 }
 
-fn fork(book: &mut Book, id: &str, revision: &str, other: &str) -> Result<()> {
+fn fork(db: &Connection, id: &str, revision: &str, other: &str) -> Result<()> {
     checkId(other)?;
-    let mut row = book
-        .entries
-        .get(id)
+    let mut row = database::get(db, id)?
         .filter(|row| row.revision.as_deref() == Some(revision))
-        .ok_or_else(stale)?
-        .clone();
+        .ok_or_else(stale)?;
     let seed = Sha256::digest(format!("{id}:{revision}:{other}").as_bytes());
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&seed[..16]);
     let copy = Uuid::from_bytes(bytes).to_string();
-    if version(book, &copy).is_some() {
+    if version(db, &copy)?.is_some() {
         return Ok(());
     }
     row.conflict = Some(true);
     row.id = Some(copy.clone());
     row.revision = Some(copy.clone());
     row.group = row.group.or_else(|| Some(id.to_owned()));
-    book.entries.insert(copy, row);
-    Ok(())
+    database::put(db, &row)
 }
 
 pub(crate) fn exchange(
@@ -259,48 +261,49 @@ pub(crate) fn exchange(
             Err(stale())
         };
     }
-    let (_guard, files, mut book) = open(data, reading)?;
+    // 分片读取和原件解码置于 SQLite 写事务之外，提交前按修订重新核对。
+    let packetData = match &request {
+        Request::Apply { id, digest, .. } => Some(receive(&load(digest)?, id)?),
+        _ => None,
+    };
+    let mut store = database::open(data, reading)?;
+    let attachment = packetData.as_ref().and_then(|(_, file)| file.as_ref());
+    let (tx, files) = store.begin(reading, attachment)?;
     checkCancel(Some(cancel))?;
-    let Some(sharing) = book.peers.get(peer) else {
+    let exists: bool = tx
+        .query_row(
+            "select exists(select 1 from lifePeers where peer=?)",
+            [peer],
+            |r| r.get(0),
+        )
+        .map_err(database::error)?;
+    if !exists {
         return if matches!(request, Request::Index) {
             Ok(b"null".to_vec())
         } else {
             Err(stale())
         };
-    };
-    let previous = assets::referenced(&book);
-    let mut attachment = None;
-    let mut changed = None;
-    match request {
-        Request::Index => return inventory(&files, &book, sharing),
-        Request::Read { id, revision } => return packet(&files, &book, &id, &revision),
-        Request::Apply {
-            id,
-            expected,
-            digest,
-        } => {
-            if version(&book, &id) != expected.as_deref() {
+    }
+    let changed = match request {
+        Request::Index => return inventory(&tx, files, peer),
+        Request::Read { id, revision } => return packet(&tx, files, &id, &revision),
+        Request::Apply { id, expected, .. } => {
+            if version(&tx, &id)? != expected {
                 return Err(stale());
             }
-            let (row, file) = receive(&load(&digest)?, &id)?;
+            let (row, _) = packetData.as_ref().ok_or_else(stale)?;
             if row.revision == expected {
-                let old = book.entries.get(&id).ok_or_else(stale)?;
+                let old = database::get(&tx, &id)?.ok_or_else(stale)?;
                 let original = old.asset.as_ref().ok_or_else(stale)?;
-                let restored = file.as_ref().ok_or_else(stale)?;
+                let restored = attachment.ok_or_else(stale)?;
                 if original.digest != restored.meta.digest || !allowed(data, peer) {
                     return Err(stale());
                 }
-                if !missing(&files, old) {
-                    return Ok(Vec::new());
-                }
-                checkCancel(Some(cancel))?;
-                restored.save(&files)?;
+                restored.save(files, Some(cancel))?;
                 return Ok(Vec::new());
             }
-            attachment = file;
-            book.deleted.remove(&id);
-            book.entries.insert(id.clone(), row);
-            changed = Some(id);
+            database::put(&tx, row)?;
+            Some(id)
         }
         Request::Remove {
             id,
@@ -308,55 +311,51 @@ pub(crate) fn exchange(
             revision,
         } => {
             checkId(&revision)?;
-            if !book.entries.contains_key(&id)
-                || version(&book, &id) != Some(&expected)
-                || sharing.confirmed.get(&id) != Some(&expected)
-                || revision == expected
-            {
+            let confirmed:bool=tx.query_row(
+                "select exists(select 1 from lifeConfirmed c join lifeEntries e on e.id=c.id and e.revision=c.revision
+                    where c.peer=? and c.id=? and c.revision=?)",
+                [peer,&id,&expected],|r|r.get(0)).map_err(database::error)?;
+            if !confirmed || revision == expected {
                 return Err(stale());
             }
-            book.entries.remove(&id);
-            book.deleted.insert(id.clone(), revision);
-            changed = Some(id);
+            database::remove(&tx, &id, &revision)?;
+            Some(id)
         }
         Request::Confirm { id, revision } => {
-            if version(&book, &id) != Some(&revision) {
+            if version(&tx, &id)?.as_ref() != Some(&revision) || !allowed(data, peer) {
                 return Err(stale());
             }
-            book.peers
-                .get_mut(peer)
-                .ok_or_else(stale)?
-                .confirmed
-                .insert(id, revision);
+            database::confirm(&tx, peer, &id, &revision)?;
+            checkCancel(Some(cancel))?;
+            tx.commit().map_err(database::error)?;
+            return Ok(Vec::new());
         }
         Request::Preserve {
             id,
             revision,
             other,
         } => {
-            fork(&mut book, &id, &revision, &other)?;
-            book.stamp = newId();
+            fork(&tx, &id, &revision, &other)?;
+            None
         }
-    }
+    };
     if let Some(id) = changed {
-        let revision = version(&book, &id).ok_or_else(stale)?.to_owned();
-        book.peers
-            .get_mut(peer)
-            .ok_or_else(stale)?
-            .confirmed
-            .insert(id.clone(), revision);
-        if book
-            .undo
-            .as_ref()
-            .is_some_and(|undo| undo.before.contains_key(&id))
-        {
-            book.undo = None;
+        let revision = version(&tx, &id)?.ok_or_else(stale)?;
+        database::confirm(&tx, peer, &id, &revision)?;
+        let touchesUndo: bool = tx
+            .query_row(
+                "select exists(select 1 from lifeUndo where id=?)",
+                [&id],
+                |r| r.get(0),
+            )
+            .map_err(database::error)?;
+        if touchesUndo {
+            database::replaceUndo(&tx, None)?;
         }
-        book.stamp = newId();
     }
     if !allowed(data, peer) {
         return Err(stale());
     }
-    save(&files, &book, attachment.as_ref(), previous, Some(cancel))?;
+    database::commit(tx, files, &newId(), attachment, Some(cancel))?;
     Ok(Vec::new())
 }

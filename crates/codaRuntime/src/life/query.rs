@@ -1,7 +1,11 @@
+//! 调用方在同一读事务中加载撤销范围并查询。rowid 只在该快照内回查，跨页排序用记录标识。
 use super::{
-    Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, calendar, review,
+    Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, calendar,
+    database::{decode, error},
+    review,
 };
-use std::cmp::Reverse;
+use rusqlite::{Connection, OptionalExtension, params_from_iter, types::Value};
+use std::collections::BinaryHeap;
 
 pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> LifeResult {
     let undo = book.undo.as_ref().filter(|undo| {
@@ -26,43 +30,320 @@ pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> Life
     }
 }
 
-fn matchesText(item: &LifeEntry, query: &str) -> bool {
-    if let Some(tag) = query.strip_prefix('#') {
-        return item.tags.iter().any(|value| value.to_lowercase() == tag);
-    }
-    query.is_empty()
-        || std::iter::once(&item.title)
-            .chain(item.body.iter())
-            .chain(item.source.iter())
-            .chain(item.category.iter())
-            .chain(item.account.iter())
-            .chain(item.destination.iter())
-            .chain(item.tags.iter())
-            .chain(item.group.iter())
-            .chain(item.link.iter())
-            .chain(item.code.iter())
-            .chain(item.address.iter())
-            .chain(item.asset.iter().map(|file| &file.name))
-            .chain(item.id.iter())
-            .any(|s| s.to_lowercase().contains(query))
+// 只拼接固定的筛选条件，记录内容、权限范围和分页参数都走绑定。
+#[derive(Clone, Default)]
+struct Filter {
+    sql: String,
+    args: Vec<Value>,
 }
 
-pub(super) fn count(item: &LifeEntry, start: i64, end: i64, expand: bool) -> Result<i64> {
-    if item.cycle.is_some() && expand {
-        let since = start.max(item.at);
-        if end - since > 3660 * 86_400_000 {
-            return Err(TurnError::bad("周期统计每次最多查询十年"));
+impl Filter {
+    fn and<const N: usize>(&mut self, clause: &'static str, args: [Value; N]) {
+        self.sql.push_str(" AND ");
+        self.sql.push_str(clause);
+        self.args.extend(args);
+    }
+
+    fn scope(command: &LifeCommand, access: Access) -> Result<Self> {
+        let mut filter = Self::default();
+        if let Some(kind) = &command.kind {
+            access.check(kind)?;
+            filter.and("kind = ?", [kind.clone().into()]);
+        } else if !matches!(access, Access::Page | Access::Review) {
+            filter.and(
+                "kind IN (SELECT value FROM json_each(?))",
+                [serde_json::json!(access.kinds()).to_string().into()],
+            );
         }
-        return Ok(calendar::occurrences(item, since, end).count() as i64);
+        Ok(filter)
     }
-    let expiry = matches!(item.kind.as_str(), "parking" | "parcel" | "belonging")
-        && item
-            .until
-            .is_some_and(|until| (start..end).contains(&until));
-    Ok(i64::from(expiry || (start..end).contains(&item.at)))
+
+    fn related(&mut self, db: &Connection, id: &str, access: Access) -> Result<()> {
+        let base = db
+            .query_row("SELECT entry FROM lifeEntries WHERE id = ?", [id], |row| {
+                decode(row.get(0)?)
+            })
+            .optional()
+            .map_err(error)?
+            .filter(|item| access.allows(&item.kind))
+            .ok_or_else(|| TurnError::busy("原记录已变化"))?;
+        let group = base.group.map_or(Value::Null, Value::Text);
+        self.and(
+            "id <> ? AND (
+                id = ? OR assetDigest = ? OR json_extract(entry, '$.group') IN (?, ?)
+                OR json_extract(entry, '$.link') = ? OR json_extract(entry, '$.address') = ?
+                OR EXISTS (SELECT 1 FROM json_each(entry, '$.tags')
+                           WHERE value IN (SELECT value FROM json_each(?)))
+            )",
+            [
+                id.to_owned().into(),
+                group.clone(),
+                base.asset
+                    .map_or(Value::Null, |asset| Value::Text(asset.digest)),
+                group,
+                id.to_owned().into(),
+                base.link.map_or(Value::Null, Value::Text),
+                base.address
+                    .filter(|s| !s.is_empty())
+                    .map_or(Value::Null, Value::Text),
+                serde_json::json!(base.tags).to_string().into(),
+            ],
+        );
+        Ok(())
+    }
+
+    // SQLite 内置 lower 只转换 ASCII。按需投影可检索字段，用 Rust 处理 Unicode。
+    fn search(&self, db: &Connection, terms: &[&str]) -> Result<Vec<i64>> {
+        let fields = if terms.is_empty() {
+            ""
+        } else if terms.iter().all(|term| term.starts_with('#')) {
+            ", json_extract(entry, '$.tags')"
+        } else {
+            ", json_extract(entry, '$.tags'), json_extract(entry, '$.title'), json_extract(entry, '$.body'),
+               json_extract(entry, '$.source'), category, account, json_extract(entry, '$.destination'),
+               json_extract(entry, '$.group'), json_extract(entry, '$.link'), json_extract(entry, '$.code'),
+               json_extract(entry, '$.address'), json_extract(entry, '$.asset.name'), id"
+        };
+        let sql = format!("SELECT rowid{fields} FROM lifeEntries WHERE 1{}", self.sql);
+        let mut statement = db.prepare(&sql).map_err(error)?;
+        let mut rows = statement.query(params_from_iter(&self.args)).map_err(error)?;
+        let mut ids = Vec::<i64>::new();
+        while let Some(row) = rows.next().map_err(error)? {
+            if terms.is_empty() || matchesText(row, terms).map_err(error)? {
+                ids.push(row.get(0).map_err(error)?);
+            }
+        }
+        Ok(ids)
+    }
 }
 
-pub(super) fn list(book: &Book, command: &LifeCommand, access: Access) -> Result<LifeResult> {
+fn matchesText(row: &rusqlite::Row<'_>, terms: &[&str]) -> rusqlite::Result<bool> {
+    let mut tags = Vec::<String>::new();
+    if let Some(text) = row.get::<_, Option<String>>(1)? {
+        tags = serde_json::from_str(&text).map_err(|cause| {
+            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(cause))
+        })?;
+        for tag in &mut tags {
+            *tag = tag.to_lowercase();
+        }
+    }
+    let mut remaining = terms.to_vec();
+    remaining.retain(|term| {
+        if let Some(tag) = term.strip_prefix('#') {
+            !tags.iter().any(|value| value == tag)
+        } else {
+            !tags.iter().any(|value| value.contains(*term))
+        }
+    });
+    if remaining.iter().any(|term| term.starts_with('#')) {
+        return Ok(false);
+    }
+    for index in 2..row.as_ref().column_count() {
+        if remaining.is_empty() {
+            break;
+        }
+        if let Some(text) = row.get::<_, Option<String>>(index)? {
+            let text = text.to_lowercase();
+            remaining.retain(|term| !text.contains(*term));
+        }
+    }
+    Ok(remaining.is_empty())
+}
+
+// 期限跨入本期的旧记录按原时间排序。周期记录只占一个列表位置，金额按命中次数计。
+fn period(
+    db: &Connection,
+    filter: &mut Filter,
+    start: i64,
+    end: i64,
+    expand: bool,
+    result: &mut LifeResult,
+) -> Result<Vec<i64>> {
+    let mut extra = Vec::new();
+    if expand {
+        let sql = format!(
+            "SELECT rowid, at, json_extract(entry, '$.anchor'), cycle, kind,
+                    CASE WHEN conflict = 0 THEN cents END
+             FROM lifeEntries WHERE cycle IS NOT NULL AND at < ?{}",
+            filter.sql
+        );
+        let mut statement = db.prepare(&sql).map_err(error)?;
+        let endValue = Value::Integer(end);
+        let args = std::iter::once(&endValue).chain(&filter.args);
+        let mut rows = statement.query(params_from_iter(args)).map_err(error)?;
+        while let Some(row) = rows.next().map_err(error)? {
+            let at = row.get(1).map_err(error)?;
+            if end - start.max(at) > 3660 * 86_400_000 {
+                return Err(TurnError::bad("周期统计每次最多查询十年"));
+            }
+            let anchor = row.get(2).map_err(error)?;
+            let cycle: String = row.get(3).map_err(error)?;
+            let mut dates = calendar::dates(at, anchor, Some(&cycle), start, end);
+            if dates.next().is_none() {
+                continue;
+            }
+            extra.push(row.get::<_, i64>(0).map_err(error)?);
+            let Some(cents) = row.get::<_, Option<i64>>(5).map_err(error)? else {
+                continue;
+            };
+            let kind: String = row.get(4).map_err(error)?;
+            let (total, delta) = match kind.as_str() {
+                "income" => (&mut result.income, cents),
+                "expense" => (&mut result.expense, cents),
+                "refund" => (&mut result.expense, -cents),
+                "budget" => (&mut result.budget, cents),
+                _ => continue,
+            };
+            review::add(total, delta * (1 + dates.count() as i64))?;
+        }
+        filter.and("cycle IS NULL", []);
+    }
+    if start > 0 {
+        let sql = format!(
+            "SELECT rowid FROM lifeEntries
+             WHERE kind IN ('parking','parcel','belonging') AND until >= ? AND until < ? AND at < ?{}",
+            filter.sql
+        );
+        let mut statement = db.prepare(&sql).map_err(error)?;
+        let bounds = [
+            Value::Integer(start),
+            Value::Integer(end),
+            Value::Integer(start),
+        ];
+        let args = bounds.iter().chain(&filter.args);
+        let rows = statement
+            .query_map(params_from_iter(args), |row| row.get::<_, i64>(0))
+            .map_err(error)?;
+        for row in rows {
+            extra.push(row.map_err(error)?);
+        }
+    }
+    if start > 0 || expand {
+        filter.and("at >= ? AND at < ?", [start.into(), end.into()]);
+    }
+    Ok(extra)
+}
+
+fn page(
+    db: &Connection,
+    mut filter: Filter,
+    extra: &[i64],
+    offset: i64,
+    limit: i64,
+    result: &mut LifeResult,
+) -> Result<()> {
+    let totals = format!(
+        "SELECT COUNT(*),
+                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND kind = 'income'), 0),
+                COALESCE(SUM(CASE kind WHEN 'expense' THEN cents WHEN 'refund' THEN -cents END)
+                         FILTER (WHERE conflict = 0), 0),
+                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND kind = 'budget'), 0)
+         FROM lifeEntries WHERE 1{}",
+        filter.sql
+    );
+    let (count, income, expense, budget): (i64, i64, i64, i64) = db
+        .query_row(&totals, params_from_iter(&filter.args), |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .map_err(error)?;
+    result.total = count + extra.len() as i64;
+    review::add(&mut result.income, income)?;
+    review::add(&mut result.expense, expense)?;
+    review::add(&mut result.budget, budget)?;
+    if offset >= result.total {
+        return Ok(());
+    }
+
+    // 按置顶两档分别定位时间范围，按标识打破同刻并列，分页后才取正文。
+    let mut keys = format!(
+        "SELECT rowid AS record, pinned, at, id FROM lifeEntries WHERE pinned IN (0, 1){}",
+        filter.sql
+    );
+    if !extra.is_empty() {
+        keys.push_str(
+            " UNION ALL SELECT rowid, pinned, at, id FROM lifeEntries
+              WHERE rowid IN (SELECT value FROM json_each(?))",
+        );
+        filter.args.push(serde_json::json!(extra).to_string().into());
+    }
+    let sql = format!(
+        "WITH page AS ({keys} ORDER BY pinned DESC, at DESC, id LIMIT ? OFFSET ?)
+         SELECT e.entry FROM page JOIN lifeEntries e ON e.rowid = page.record
+         ORDER BY page.pinned DESC, page.at DESC, page.id"
+    );
+    filter
+        .args
+        .extend([Value::Integer(limit), Value::Integer(offset)]);
+    let mut statement = db.prepare(&sql).map_err(error)?;
+    result.items = statement
+        .query_map(params_from_iter(&filter.args), |row| decode(row.get(0)?))
+        .map_err(error)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(error)?;
+    Ok(())
+}
+
+fn reminders(
+    db: &Connection,
+    filter: Filter,
+    start: i64,
+    end: i64,
+    offset: i64,
+    limit: i64,
+    result: &mut LifeResult,
+) -> Result<()> {
+    let sql = format!(
+        "SELECT record, ahead, due, cycle, anchor FROM (
+             SELECT rowid AS record, id, COALESCE(alert, 0) * 60000 AS ahead, cycle,
+                    CASE WHEN kind IN ('parking','parcel','belonging') THEN until ELSE at END AS due,
+                    CASE WHEN cycle IS NOT NULL THEN json_extract(entry, '$.anchor') END AS anchor
+             FROM lifeEntries WHERE 1{}
+         ) WHERE due - ahead < ? AND (cycle IS NOT NULL OR due - ahead >= ?)
+         ORDER BY id",
+        filter.sql
+    );
+    let mut statement = db.prepare(&sql).map_err(error)?;
+    let bounds = [Value::Integer(end), Value::Integer(start)];
+    let mut rows = statement
+        .query(params_from_iter(filter.args.iter().chain(&bounds)))
+        .map_err(error)?;
+    // 周期提醒可能一次产生很多时刻。按触发时间保留前 offset + limit 项，同刻按标识排序。
+    let mut earliest = BinaryHeap::new();
+    let capacity = offset.saturating_add(limit) as usize;
+    while let Some(row) = rows.next().map_err(error)? {
+        let key: i64 = row.get(0).map_err(error)?;
+        let ahead: i64 = row.get(1).map_err(error)?;
+        let due = row.get(2).map_err(error)?;
+        let cycle: Option<String> = row.get(3).map_err(error)?;
+        let anchor = row.get(4).map_err(error)?;
+        let dates = calendar::dates(due, anchor, cycle.as_deref(), start + ahead, end + ahead);
+        for at in dates.take(limit as usize) {
+            earliest.push((at - ahead, result.total, key, at));
+            result.total += 1;
+            if earliest.len() > capacity {
+                earliest.pop();
+            }
+        }
+    }
+    let mut lookup = db
+        .prepare("SELECT entry FROM lifeEntries WHERE rowid = ?")
+        .map_err(error)?;
+    for (_, _, key, at) in earliest.into_sorted_vec().into_iter().skip(offset as usize) {
+        let mut item = lookup
+            .query_row([key], |row| decode(row.get(0)?))
+            .map_err(error)?;
+        calendar::shift(&mut item, at);
+        result.items.push(item);
+    }
+    Ok(())
+}
+
+pub(super) fn list(
+    db: &Connection,
+    book: &Book,
+    command: &LifeCommand,
+    access: Access,
+) -> Result<LifeResult> {
     let start = command.start.unwrap_or(0);
     let end = command.end.unwrap_or(4_102_444_800_000);
     let offset = command.offset.unwrap_or(0);
@@ -80,99 +361,51 @@ pub(super) fn list(book: &Book, command: &LifeCommand, access: Access) -> Result
     if alerts && (access != Access::Page || end - start > 366 * 86_400_000) {
         return Err(TurnError::bad("请指定本机提醒的起止时间"));
     }
-    let query = command
-        .query
-        .as_deref()
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
-    let mut result = result(book, access, Vec::new());
+    let query = command.query.as_deref().unwrap_or_default().to_lowercase();
     let terms: Vec<_> = query.split_whitespace().collect();
     if terms.len() > 16 {
         return Err(TurnError::bad("搜索关键词过多"));
     }
-    let reference = if command.action == "related" {
-        Some(
-            book.entries
-                .get(command.text.as_deref().unwrap_or_default())
-                .filter(|row| access.allows(&row.kind))
-                .ok_or_else(|| TurnError::busy("原记录已变化"))?,
-        )
-    } else {
-        None
-    };
-    let mut rows = Vec::new();
-    for item in book.entries.values() {
-        if !access.allows(&item.kind)
-            || command.kind.as_ref().is_some_and(|kind| kind != &item.kind)
-            || !terms.iter().all(|term| matchesText(item, term))
-            || reference.is_some_and(|base| !review::related(base, item))
-        {
-            continue;
-        }
-        if alerts {
-            let Some(minutes) = item
-                .alert
-                .or_else(|| (item.kind == "reminder").then_some(0))
-            else {
-                continue;
-            };
-            if item.done == Some(true) || item.conflict == Some(true) {
-                continue;
-            }
-            let ahead = minutes * 60_000;
-            if matches!(item.kind.as_str(), "belonging" | "parking" | "parcel") {
-                if let Some(endAt) = item.until
-                    && (start..end).contains(&(endAt - ahead))
-                {
-                    rows.push((endAt - ahead, item));
-                }
-                continue;
-            }
-            for at in calendar::occurrences(item, start + ahead, end + ahead).take(limit as usize) {
-                rows.push((at - ahead, item));
-            }
-            continue;
-        }
-        let count = count(item, start, end, command.end.is_some())?;
-        if count == 0 {
-            continue;
-        }
-        let value = item
-            .cents
-            .filter(|_| item.conflict != Some(true))
-            .unwrap_or_default()
-            * count;
-        let (sum, delta) = match item.kind.as_str() {
-            "income" => (&mut result.income, value),
-            "refund" => (&mut result.expense, -value),
-            "expense" => (&mut result.expense, value),
-            "budget" => (&mut result.budget, value),
-            _ => {
-                rows.push((item.at, item));
-                continue;
-            }
-        };
-        review::add(sum, delta)?;
-        rows.push((item.at, item));
-    }
+
+    let mut filter = Filter::scope(command, access)?;
     if alerts {
-        rows.sort_by_key(|(at, _)| *at);
-    } else {
-        rows.sort_by_key(|(at, item)| Reverse((item.pinned.unwrap_or(false), *at)));
+        filter.and(
+            "done = 0 AND conflict = 0 AND (alert IS NOT NULL OR kind = 'reminder')",
+            [],
+        );
     }
-    result.total = rows.len() as i64;
-    result.items = rows
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
-        .map(|(at, item)| {
-            let mut row = item.clone();
-            if alerts {
-                calendar::shift(&mut row, at + item.alert.unwrap_or_default() * 60_000);
-            }
-            row
-        })
-        .collect();
+    if !terms.is_empty() || command.action == "related" {
+        let mut candidates = filter.clone();
+        if command.action == "related" {
+            candidates.related(db, command.text.as_deref().unwrap_or_default(), access)?;
+        }
+        if !alerts && (start > 0 || command.end.is_some()) {
+            candidates.and(
+                "at < ? AND (at >= ? OR until >= ? OR cycle IS NOT NULL)",
+                [end.into(), start.into(), start.into()],
+            );
+        }
+        // 汇总和分页复用同一批命中行，并保留分类和提醒权限条件。
+        let ids = candidates.search(db, &terms)?;
+        filter.and(
+            "rowid IN (SELECT value FROM json_each(?))",
+            [serde_json::json!(ids).to_string().into()],
+        );
+    }
+
+    let mut result = result(book, access, Vec::new());
+    if alerts {
+        reminders(db, filter, start, end, offset, limit, &mut result)?;
+    } else {
+        let extra = period(
+            db,
+            &mut filter,
+            start,
+            end,
+            command.end.is_some(),
+            &mut result,
+        )?;
+        page(db, filter, &extra, offset, limit, &mut result)?;
+    }
     Ok(result)
 }

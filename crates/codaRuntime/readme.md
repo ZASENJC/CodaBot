@@ -8,7 +8,7 @@
 
 [生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。
 
-生活助手的[附件](./src/life/assets.rs)按内容保存在本机，随[收纳候选](./src/life/collect.rs)确认后写入。原件经本机记录标识读取。
+生活助手的[附件](./src/life/assets.rs)随[收纳候选](./src/life/collect.rs)确认后写入本机，按内容摘要共用原件，经本机记录标识读取。本机保存和设备同步在写入原件前先登记回收候选，主事务提交时撤销登记。回滚或中断后，[回收逻辑](./src/life/database.rs)在写锁内核对当前记录和撤销记录，只删除两者都未引用的原件，删除失败的留待后续写入时处理。
 
 [生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。
 
@@ -224,6 +224,8 @@ Work 工具包只保存查询协作空间的回调。装配层弱持有当前宿
 媒体实例只接收已解析的音乐操作。`routes/music/service.rs` 在宿主装配时注入当前账号与工具配置，复用工程绑定、上传和作品目录操作。插件入口仍从 `ServiceContext` 取得已授权工作区。
 
 ## 记忆和持久化
+
+[生活数据库](./src/life/database.rs)复用个人记忆主库的连接与共享盘锁逻辑。生活表独立迁移和清理，查询、保存、撤销和设备交换各自使用一致的事务视图。附件原件沿用受控文件存储。见[账本存储](../../docs/lifeAssistantDesign.md#sqlite-存储与迁移)。
 
 ### 记忆与模型
 

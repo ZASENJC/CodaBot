@@ -1,11 +1,11 @@
 use super::{
-    Access, Book, LifeCommand, LifeResult, Result, TurnError, query, serviceError, storageError,
+    Access, Book, CancellationToken, LifeCommand, LifeResult, Result, TurnError, checkCancel, query,
+    serviceError, storageError,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coda_contracts::{LifeAsset, LifeUpload};
 use coda_core::storage::{ScopedFiles, WriteMode};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
 
 const limit: usize = 16 * 1024 * 1024;
 const folder: &str = "lifeAssets";
@@ -80,7 +80,11 @@ impl Attachment {
         Ok(Self { meta, bytes })
     }
 
-    pub fn save(&self, files: &ScopedFiles) -> Result<()> {
+    pub fn save(&self, files: &ScopedFiles, cancel: Option<&CancellationToken>) -> Result<()> {
+        if validFile(files, &self.meta.digest) {
+            return Ok(());
+        }
+        checkCancel(cancel)?;
         files.mkdir(folder, true).map_err(storageError)?;
         files
             .write(
@@ -98,6 +102,15 @@ pub(super) fn path(digest: &str) -> Result<String> {
         return Err(serviceError());
     }
     Ok(format!("{folder}/{digest}"))
+}
+
+pub(super) fn validFile(files: &ScopedFiles, digest: &str) -> bool {
+    let Ok(path) = path(digest) else {
+        return false;
+    };
+    files
+        .sha256(&path)
+        .is_ok_and(|bytes| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() == digest)
 }
 
 pub(super) fn read(files: &ScopedFiles, book: &Book, command: &LifeCommand) -> Result<LifeResult> {
@@ -118,27 +131,11 @@ pub(super) fn read(files: &ScopedFiles, book: &Book, command: &LifeCommand) -> R
     Ok(result)
 }
 
-pub(super) fn referenced(book: &Book) -> HashSet<String> {
-    let undo = book
-        .undo
-        .iter()
-        .flat_map(|undo| undo.before.values().flatten());
-    book.entries
-        .values()
-        .chain(undo)
-        .filter_map(|item| item.asset.as_ref().map(|a| a.digest.clone()))
-        .collect()
-}
-
-pub(super) fn discardUnused(files: &ScopedFiles, book: &Book, before: HashSet<String>) {
-    for digest in before.difference(&referenced(book)) {
-        remove(files, digest);
-    }
-}
-
-pub(super) fn remove(files: &ScopedFiles, digest: &str) {
-    if let Ok(file) = path(digest) {
-        let _ = files.remove(&file, false);
+pub(super) fn remove(files: &ScopedFiles, digest: &str) -> bool {
+    let Ok(file) = path(digest) else { return false };
+    match files.remove(&file, false) {
+        Ok(()) => true,
+        Err(e) => e.code() == "ENOENT",
     }
 }
 

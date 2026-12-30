@@ -14,6 +14,8 @@ pub mod secret;
 pub mod sidecar;
 pub mod slice;
 mod store;
+#[cfg(feature = "bot")]
+pub(crate) use store::personalConnection;
 mod tool;
 mod vector;
 

@@ -1,0 +1,524 @@
+//! 生活记录与个人记忆共用 SQLite 文件。只迁移一次旧快照，此后按记录读写。
+use super::{Access, Book, LifeEntry, Result, TurnError, Undo, assets, serviceError, storageError};
+use coda_core::storage::{LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use std::{collections::BTreeMap, path::Path};
+
+const snapshot: &str = "life.json";
+const schema: &str = "
+create table lifeState (
+    singleton integer primary key check(singleton = 1),
+    version integer not null,
+    stamp text not null,
+    undoId text
+);
+create table lifeEntries (
+    id text primary key, revision text not null, kind text not null, at integer not null,
+    until integer, cents integer, category text, account text, cycle text,
+    pinned integer not null, done integer not null, conflict integer not null,
+    alert integer, assetDigest text, entry text not null
+);
+create index lifeTimeline on lifeEntries(pinned desc, at desc, id, cycle);
+create index lifeKindTime on lifeEntries(kind, pinned desc, at desc, id, cycle);
+create index lifeTotals on lifeEntries(at, cycle, kind, conflict, cents, done, category);
+create index lifeCategoryTime on lifeEntries(category, at) where cents is not null;
+create index lifeExpiry on lifeEntries(until, at, kind) where until is not null;
+create index lifeAlerts on lifeEntries(id) where done=0 and conflict=0 and (alert is not null or kind='reminder');
+create index lifeRecurring on lifeEntries(at) where cycle is not null;
+create index lifeAssets on lifeEntries(assetDigest) where assetDigest is not null;
+create table lifeDeleted (id text primary key, revision text not null);
+create table lifeRequests (id text primary key, digest text not null);
+create table lifeUndo (id text primary key, kind text, assetDigest text, entry text);
+create table lifeRetiredAssets (digest text primary key);
+create trigger lifeDeleteAsset after delete on lifeEntries when old.assetDigest is not null begin
+    insert or ignore into lifeRetiredAssets values(old.assetDigest);
+end;
+create trigger lifeReplaceAsset after update of assetDigest on lifeEntries
+when old.assetDigest is not null and old.assetDigest is not new.assetDigest begin
+    insert or ignore into lifeRetiredAssets values(old.assetDigest);
+end;
+create trigger lifeUndoAsset after delete on lifeUndo when old.assetDigest is not null begin
+    insert or ignore into lifeRetiredAssets values(old.assetDigest);
+end;
+create table lifePeers (peer text primary key);
+create table lifeConfirmed (
+    peer text not null, id text not null, revision text not null, primary key(peer, id)
+) without rowid;
+";
+
+pub(super) fn error(err: rusqlite::Error) -> TurnError {
+    match err.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+            TurnError::busy("生活记录正在更新，请稍后重试")
+        }
+        _ => serviceError(),
+    }
+}
+
+pub(super) fn decode(text: String) -> rusqlite::Result<LifeEntry> {
+    serde_json::from_str(&text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+pub(super) struct Store {
+    pub db: Connection,
+    pub files: ScopedFiles,
+    collectAssets: bool,
+    _access: Option<UncSqliteAccess>,
+    _guard: WriteGuard,
+}
+
+fn connect(data: &Path, reading: bool) -> Result<Store> {
+    let scope = super::newId();
+    let files = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
+    // 继续用旧快照的队列键互斥清理、文件操作和迁移。跨进程写入由 SQLite 串行化。
+    let kind = if reading {
+        LockKind::Read
+    } else {
+        LockKind::Write
+    };
+    let guard = WriteQueue::global()
+        .acquireLocal(
+            &[files.rootKey().joinParts(&[snapshot])],
+            kind,
+            false,
+            Some(&scope),
+            None,
+        )
+        .map_err(storageError)?;
+    let (db, access) = crate::memory::personalConnection(data).map_err(|e| {
+        if e.status == 403 {
+            TurnError::forbidden("无法访问生活数据库")
+        } else {
+            serviceError()
+        }
+    })?;
+    Ok(Store {
+        db,
+        files,
+        collectAssets: false,
+        _access: access,
+        _guard: guard,
+    })
+}
+
+pub(super) fn open(data: &Path, reading: bool) -> Result<Store> {
+    let mut store = connect(data, reading)?;
+    migrate(&mut store.db, &store.files)?;
+    Ok(store)
+}
+
+fn initialized(db: &Connection) -> Result<bool> {
+    let present: bool = db.query_row(
+        "select exists(select 1 from sqlite_master where type = 'table' and name = 'lifeState')",
+        [], |r| r.get(0)
+    ).map_err(error)?;
+    if present {
+        let version: i64 = db
+            .query_row(
+                "select version from lifeState where singleton = 1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(error)?;
+        if version != 1 {
+            return Err(TurnError::busy("生活数据版本已更新，请升级应用"));
+        }
+    }
+    Ok(present)
+}
+
+fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
+    if initialized(db)? {
+        return Ok(());
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(error)?;
+    if initialized(&tx)? {
+        return Ok(());
+    }
+    let legacy: Book = match files.read(snapshot, 32 * 1024 * 1024) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
+        Err(e) if e.code() == "ENOENT" => Book::default(),
+        Err(e) => return Err(storageError(e)),
+    };
+    tx.execute_batch(schema).map_err(error)?;
+    tx.execute(
+        "insert into lifeState(singleton,version,stamp) values(1,1,?)",
+        [&legacy.stamp],
+    )
+    .map_err(error)?;
+    for (id, row) in &legacy.entries {
+        if row.id.as_deref() != Some(id) || legacy.deleted.contains_key(id) {
+            return Err(serviceError());
+        }
+        put(&tx, row)?;
+    }
+    for (id, revision) in &legacy.deleted {
+        tx.execute("insert into lifeDeleted values(?,?)", [id, revision])
+            .map_err(error)?;
+    }
+    for (id, digest) in &legacy.requests {
+        tx.execute("insert into lifeRequests values(?,?)", [id, digest])
+            .map_err(error)?;
+    }
+    for (peer, state) in &legacy.peers {
+        tx.execute("insert into lifePeers values(?)", [peer])
+            .map_err(error)?;
+        for (id, revision) in &state.confirmed {
+            confirm(&tx, peer, id, revision)?;
+        }
+    }
+    replaceUndo(&tx, legacy.undo.as_ref())?;
+    verifyMigration(&tx, &legacy)?;
+    tx.commit().map_err(error)
+}
+
+/// 逐笔回读核对原文、金额、修订和附件引用。缺失原件仍保留索引，以便对端补件。
+fn verifyMigration(db: &Connection, legacy: &Book) -> Result<()> {
+    let mut stmt = db
+        .prepare("select id,entry,kind,cents,revision,assetDigest from lifeEntries")
+        .map_err(error)?;
+    let mut rows = stmt.query([]).map_err(error)?;
+    let mut count = 0;
+    while let Some(row) = rows.next().map_err(error)? {
+        let id: String = row.get(0).map_err(error)?;
+        let original = legacy.entries.get(&id).ok_or_else(serviceError)?;
+        let text: String = row.get(1).map_err(error)?;
+        if text != serde_json::to_string(original).map_err(|_| serviceError())?
+            || row.get::<_, String>(2).map_err(error)? != original.kind
+            || row.get::<_, Option<i64>>(3).map_err(error)? != original.cents
+            || row.get::<_, Option<String>>(4).map_err(error)? != original.revision
+            || row.get::<_, Option<String>>(5).map_err(error)?.as_deref() != digest(original)
+        {
+            return Err(serviceError());
+        }
+        count += 1;
+    }
+    let (peers, confirmed, deleted, requests): (usize, usize, usize, usize) = db
+        .query_row(
+            "select (select count(*) from lifePeers), (select count(*) from lifeConfirmed),
+                (select count(*) from lifeDeleted), (select count(*) from lifeRequests)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(error)?;
+    let baseline: usize = legacy.peers.values().map(|v| v.confirmed.len()).sum();
+    let restored = state(db, Access::Page, true)?;
+    if count != legacy.entries.len()
+        || peers != legacy.peers.len()
+        || confirmed != baseline
+        || deleted != legacy.deleted.len()
+        || requests != legacy.requests.len()
+        || restored.stamp != legacy.stamp
+        || serde_json::to_vec(&restored.undo).map_err(|_| serviceError())?
+            != serde_json::to_vec(&legacy.undo).map_err(|_| serviceError())?
+    {
+        return Err(serviceError());
+    }
+    Ok(())
+}
+
+fn digest(item: &LifeEntry) -> Option<&str> {
+    item.asset.as_ref().map(|asset| asset.digest.as_str())
+}
+
+pub(super) fn get(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
+    db.query_row("select entry from lifeEntries where id=?", [id], |row| {
+        decode(row.get(0)?)
+    })
+    .optional()
+    .map_err(error)
+}
+
+pub(super) fn loadRows(db: &Connection, book: &mut Book, sql: &str) -> Result<()> {
+    let mut stmt = db.prepare(sql).map_err(error)?;
+    let rows = stmt
+        .query_map([], |row| decode(row.get(0)?))
+        .map_err(error)?;
+    for row in rows {
+        let item = row.map_err(error)?;
+        book.entries
+            .insert(item.id.clone().ok_or_else(serviceError)?, item);
+    }
+    Ok(())
+}
+
+pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
+    let id = item.id.as_deref().ok_or_else(serviceError)?;
+    let revision = item.revision.as_deref().ok_or_else(serviceError)?;
+    let text = serde_json::to_string(item).map_err(|_| serviceError())?;
+    let fields = params![
+        revision,
+        item.kind,
+        item.at,
+        item.until,
+        item.cents,
+        item.category,
+        item.account,
+        item.cycle,
+        item.pinned.unwrap_or(false),
+        item.done.unwrap_or(false),
+        item.conflict.unwrap_or(false),
+        item.alert,
+        digest(item),
+        text,
+        id
+    ];
+    // UPSERT 的 DO UPDATE 会把 ABORT 传给回收触发器。普通 UPDATE 允许同一摘要重复入队。
+    let inserted = db
+        .prepare_cached(
+            "insert into lifeEntries (revision,kind,at,until,cents,category,account,cycle,
+                pinned,done,conflict,alert,assetDigest,entry,id)
+             values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do nothing",
+        )
+        .map_err(error)?
+        .execute(fields)
+        .map_err(error)?;
+    if inserted == 0 {
+        db.prepare_cached(
+            "update lifeEntries set revision=?,kind=?,at=?,until=?,cents=?,category=?,account=?,
+                cycle=?,pinned=?,done=?,conflict=?,alert=?,assetDigest=?,entry=? where id=?",
+        )
+        .map_err(error)?
+        .execute(fields)
+        .map_err(error)?;
+    }
+    db.execute("delete from lifeDeleted where id=?", [id])
+        .map_err(error)?;
+    Ok(())
+}
+
+pub(super) fn remove(db: &Connection, id: &str, revision: &str) -> Result<()> {
+    db.execute("delete from lifeEntries where id=?", [id])
+        .map_err(error)?;
+    db.execute("insert into lifeDeleted values(?,?) on conflict(id) do update set revision=excluded.revision",
+        [id,revision]).map_err(error)?;
+    Ok(())
+}
+
+pub(super) fn confirm(db: &Connection, peer: &str, id: &str, revision: &str) -> Result<()> {
+    db.execute("insert into lifeConfirmed values(?,?,?) on conflict(peer,id) do update set revision=excluded.revision",
+        [peer,id,revision]).map_err(error)?;
+    Ok(())
+}
+
+pub(super) fn state(db: &Connection, access: Access, loadUndo: bool) -> Result<Book> {
+    let (stamp, undoId): (String, Option<String>) = db
+        .query_row(
+            "select stamp, undoId from lifeState where singleton=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(error)?;
+    let mut book = Book {
+        stamp,
+        ..Default::default()
+    };
+    let Some(id) = undoId else { return Ok(book) };
+    // 查询只需判断撤销批次的可见性。原记录和当前记录在真正撤销时才读入。
+    if !loadUndo && access != Access::Page {
+        let mut stmt = db.prepare("select distinct u.kind,e.kind from lifeUndo u left join lifeEntries e on u.id=e.id").map_err(error)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok([row.get::<_, Option<String>>(0)?, row.get(1)?])
+            })
+            .map_err(error)?;
+        for kinds in rows {
+            if kinds
+                .map_err(error)?
+                .iter()
+                .flatten()
+                .any(|kind| !access.allows(kind))
+            {
+                return Ok(book);
+            }
+        }
+    }
+    let mut before = BTreeMap::new();
+    if loadUndo {
+        let mut stmt = db
+            .prepare(
+                "select u.id,u.entry,e.entry from lifeUndo u left join lifeEntries e on u.id=e.id",
+            )
+            .map_err(error)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(error)?;
+        for row in rows {
+            let (key, old, current) = row.map_err(error)?;
+            if let Some(text) = current {
+                book.entries
+                    .insert(key.clone(), decode(text).map_err(error)?);
+            }
+            let original = old.map(decode).transpose().map_err(error)?;
+            if original.as_ref().is_some_and(|e| e.id.as_ref() != Some(&key)) {
+                return Err(serviceError());
+            }
+            before.insert(key, original);
+        }
+    }
+    book.undo = Some(Undo { id, before });
+    Ok(book)
+}
+
+pub(super) fn replaceUndo(db: &Connection, undo: Option<&Undo>) -> Result<()> {
+    db.execute("delete from lifeUndo", []).map_err(error)?;
+    db.execute(
+        "update lifeState set undoId=? where singleton=1",
+        [undo.map(|u| u.id.as_str())],
+    )
+    .map_err(error)?;
+    if let Some(undo) = undo {
+        let mut stmt = db
+            .prepare_cached("insert into lifeUndo(id,kind,assetDigest,entry) values (?,?,?,?)")
+            .map_err(error)?;
+        for (id, before) in &undo.before {
+            let entry = before.as_ref();
+            let text = entry
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|_| serviceError())?;
+            stmt.execute(params![
+                id,
+                entry.map(|e| &e.kind),
+                entry.and_then(digest),
+                text
+            ])
+            .map_err(error)?;
+        }
+    }
+    Ok(())
+}
+
+impl Store {
+    pub(super) fn begin(
+        &mut self,
+        reading: bool,
+        attachment: Option<&assets::Attachment>,
+    ) -> Result<(Transaction<'_>, &ScopedFiles)> {
+        if reading {
+            return Ok((self.db.transaction().map_err(error)?, &self.files));
+        }
+        // 先单独提交回收候选。主事务回滚时，候选随之恢复，进程中断后仍能回收。
+        let digest = attachment.map(|file| file.meta.digest.as_str());
+        if let Some(digest) = digest {
+            self.db
+                .execute("insert or ignore into lifeRetiredAssets values(?)", [digest])
+                .map_err(error)?;
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(error)?;
+        self.collectAssets = true;
+        // 两次事务之间其他进程可能已消费候选。持写锁确认后才能落盘。
+        if let Some(digest) = digest {
+            let claimed = tx
+                .execute("delete from lifeRetiredAssets where digest=?", [digest])
+                .map_err(error)?;
+            if claimed == 0 {
+                return Err(TurnError::busy("生活记录正在更新，请稍后重试"));
+            }
+        }
+        Ok((tx, &self.files))
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // 借用连接的事务已提交或回滚，提前返回也会经过这里。此时仍持有目录和共享盘锁。
+        if self.collectAssets {
+            collectUnused(&mut self.db, &self.files);
+        }
+    }
+}
+
+pub(super) fn commit(
+    tx: Transaction<'_>,
+    files: &ScopedFiles,
+    stamp: &str,
+    attachment: Option<&assets::Attachment>,
+    cancel: Option<&coda_kernel::embedded::CancellationToken>,
+) -> Result<()> {
+    tx.execute("update lifeState set stamp=? where singleton=1", [stamp])
+        .map_err(error)?;
+    super::checkCancel(cancel)?;
+    if let Some(attachment) = attachment {
+        attachment.save(files, cancel)?;
+    }
+    super::checkCancel(cancel)?;
+    tx.commit().map_err(error)?;
+    super::remindersChanged.notify_one();
+    Ok(())
+}
+
+/// 主事务结束后重新取得写锁，按已提交的记录和撤销引用回收原件。
+fn collectUnused(db: &mut Connection, files: &ScopedFiles) {
+    if !db
+        .query_row("select exists(select 1 from lifeRetiredAssets)", [], |r| {
+            r.get::<_, bool>(0)
+        })
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Ok(tx) = db.transaction_with_behavior(TransactionBehavior::Immediate) else {
+        return;
+    };
+    let retired = tx
+        .prepare(
+            "select digest, exists(select 1 from lifeEntries where assetDigest=digest)
+             or exists(select 1 from lifeUndo where assetDigest=digest)
+         from lifeRetiredAssets order by rowid limit 256",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        });
+    let Ok(retired) = retired else { return };
+    for (digest, referenced) in retired {
+        let sql = if referenced || assets::remove(files, &digest) {
+            "delete from lifeRetiredAssets where digest=?"
+        } else {
+            // 暂时无法删除的原件移到队尾，避免占满整个批次。
+            "insert or replace into lifeRetiredAssets values(?)"
+        };
+        if tx.execute(sql, [digest]).is_err() {
+            // 写入错误可能已让 SQLite 回滚并释放了写锁。
+            return;
+        }
+    }
+    let _ = tx.commit();
+}
+
+pub(super) fn clear(data: &Path) -> Result<()> {
+    // 明确清理时只检查已存在的表。损坏的旧快照不应阻止用户移除本机数据。
+    let mut store = connect(data, false)?;
+    let tx = store
+        .db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(error)?;
+    if initialized(&tx)? {
+        tx.execute_batch("delete from lifeEntries; delete from lifeDeleted; delete from lifeRequests;
+        delete from lifeUndo; delete from lifeRetiredAssets; delete from lifePeers; delete from lifeConfirmed;
+        update lifeState set stamp='',undoId=null where singleton=1;").map_err(error)?;
+    }
+    match store.files.remove(snapshot, false) {
+        Ok(()) => (),
+        Err(e) if e.code() == "ENOENT" => (),
+        Err(e) => return Err(storageError(e)),
+    }
+    tx.commit().map_err(error)?;
+    assets::clear(&store.files)?;
+    super::remindersChanged.notify_one();
+    Ok(())
+}

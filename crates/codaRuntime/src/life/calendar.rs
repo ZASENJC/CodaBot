@@ -33,13 +33,12 @@ pub(super) fn validate(item: &LifeEntry) -> Result<()> {
 }
 
 // 使用本地日历运算，跨夏令时保留钟面时间。按原始日期推月，避免月底逐次漂移。
-fn occurrence(item: &LifeEntry, n: u32) -> Option<i64> {
-    let anchor = item.anchor.unwrap_or(item.at);
+fn occurrence(anchor: i64, cycle: Option<&str>, n: u32) -> Option<i64> {
     if n == 0 {
         return Some(anchor);
     }
     let at = DateTime::from_timestamp_millis(anchor)?.with_timezone(&Local);
-    let next = match item.cycle.as_deref()? {
+    let next = match cycle? {
         "daily" => at.checked_add_days(Days::new(n.into())),
         "weekly" => at.checked_add_days(Days::new(u64::from(n) * 7)),
         "monthly" => at.checked_add_months(Months::new(n)),
@@ -49,10 +48,10 @@ fn occurrence(item: &LifeEntry, n: u32) -> Option<i64> {
     Some(next.timestamp_millis())
 }
 
-fn firstIndex(item: &LifeEntry, start: i64) -> u32 {
-    let elapsed = start.saturating_sub(item.anchor.unwrap_or(item.at)).max(0) as u64;
+fn firstIndex(anchor: i64, cycle: Option<&str>, start: i64) -> u32 {
+    let elapsed = start.saturating_sub(anchor).max(0) as u64;
     let days = elapsed / 86_400_000;
-    let period = match item.cycle.as_deref() {
+    let period = match cycle {
         Some("daily") => 1,
         Some("weekly") => 7,
         Some("monthly") => 31,
@@ -67,9 +66,20 @@ pub(super) fn occurrences(
     start: i64,
     end: i64,
 ) -> impl Iterator<Item = i64> + '_ {
-    let start = start.max(item.at);
-    (firstIndex(item, start)..=50000)
-        .map_while(|n| occurrence(item, n))
+    dates(item.at, item.anchor, item.cycle.as_deref(), start, end)
+}
+
+pub(super) fn dates(
+    at: i64,
+    anchor: Option<i64>,
+    cycle: Option<&str>,
+    start: i64,
+    end: i64,
+) -> impl Iterator<Item = i64> + '_ {
+    let start = start.max(at);
+    let anchor = anchor.unwrap_or(at);
+    (firstIndex(anchor, cycle, start)..=50000)
+        .map_while(move |n| occurrence(anchor, cycle, n))
         .skip_while(move |&at| at < start)
         .take_while(move |&at| at < end)
 }
