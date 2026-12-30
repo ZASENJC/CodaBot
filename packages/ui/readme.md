@@ -6,6 +6,7 @@
 
 - [按钮](./src/actionButton.vue)与[开关](./src/toggleSwitch.vue)使用同一个[加载图标](./src/spinnerIcon.vue)。节点脚手架沿用 `nodeSpinner` 入口。
 - [浮层](./src/floating.ts)管理当前页面的层级、定位和 Escape 顺序。桌面[适配入口](../../apps/desktop/ui/src/lib/floating.ts)接入协作窗口优先级、触摸判定和 Ctrl 单击行为。
+- [缓动跟随](./src/easedFollow.ts)由 Coda 卡牌栏和画布幻灯片共用。44 圆形悬浮按钮的样式在 `@coda/ui/interaction` 的 `floatButton`，桌面全局类 `.floatButton` 与画布列表的新建按钮都取自这里。
 - 桌面经既有宿主接口向产品包提供控件。接力选机页直接消费按钮和行内提示。账号、网络、工程及文件访问由调用方处理。
 
 在仓库根目录执行 `bun run --cwd packages/ui typecheck`。界面与交互约定见[设计规范](../../docs/designSystem.md)。

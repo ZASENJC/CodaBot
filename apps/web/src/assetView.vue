@@ -1,6 +1,6 @@
 <template>
   <div ref="container" class="assetView nodrag nopan nowheel">
-    <mediaPreview :src="url" :kind="kind" alt="参考图" />
+    <mediaPreview :src="url" :kind="kind" :alt="alt" />
   </div>
 </template>
 
@@ -8,7 +8,7 @@
 import { computed, ref, watch } from "vue";
 import mediaPreview from "@coda/canvas/mediaPreview";
 
-const props = defineProps<{ blob: Blob; name?: string }>();
+const props = defineProps<{ blob: Blob; name?: string; alt?: string }>();
 const container = ref<HTMLElement>();
 const kind = computed(() => {
   if (props.blob.type.startsWith("image/")) return "image";

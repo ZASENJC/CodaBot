@@ -6,7 +6,7 @@
 
 四层架构依次为：**在线网关鉴权层（外部服务） → 本项目固定通用端口层（`fixedCanonicalPorts`） → 独立兼容层模块 `@coda/providers/compat` → 上游官方端口层**。兼容层负责上游地址解析、请求结构转换、上游鉴权注入、响应校验、状态映射和产物归一，不负责用户身份会话、S3 素材持久化或工作台节点 UI。
 
-- **在线模式（经模型网关）**：客户端的在线生成一律调用在线 `/v1` 网关（见[在线网关](./rules/identity.md#在线网关)），不持有站点会话或上游 Key，也不直连上游站点；模型目录消费经 `modelCatalogEntrySchema` 校验的声明，视频参数预检与请求组装复用 `videoChannels/` 适配器（Rust 侧镜像为 `crates/codaRuntime/src/media/videoChannels.rs`，登记规则见[兼容层适配器登记](./rules/identity.md#兼容层适配器登记)），生成产物由桌面下载到本地工作区 `assets/generated/` 并登记 `.coda.json`。[独立 Web 画布](../apps/web/readme.md) 的同源服务以 `mode: "site"` 访问账号模型网关，使用统一的音乐创作和视频通道适配器，结果由浏览器保存。桌面端从 `/v1/models` 读取类型为 `image`、`video` 与 `audio`（含协议为 `newApiMusicAsync` 且音乐能力有效的条目）的账号模型。视频按目录选择统一端点，显式声明的时长、分辨率和比例参与预检。按请求编号续查时核对原模型及任务绑定。画布音乐按操作筛选，提交时核对账号、租户与工程绑定，通过 `/v1/music/tasks` 提交和查询，下载前校验任务与来源白名单。画布区分音乐参数拒绝和无详情的 502，精简排除风格仅作建议，不截断输入，也不据此判定未扣费或重发。
+- **在线模式（经模型网关）**：客户端的在线生成一律调用在线 `/v1` 网关（见[在线网关](./rules/identity.md#在线网关)），不持有站点会话或上游 Key，也不直连上游站点；模型目录消费经 `modelCatalogEntrySchema` 校验的声明，视频参数预检与请求组装复用 `videoChannels/` 适配器（Rust 侧镜像为 `crates/codaRuntime/src/media/videoChannels.rs`，登记规则见[兼容层适配器登记](./rules/identity.md#兼容层适配器登记)），生成产物由桌面下载到本地工作区 `assets/generated/` 并登记 `.coda.json`。[独立 Web 画布](../apps/web/readme.md) 的同源服务以 `mode: "site"` 访问账号模型网关，使用统一的图片、音乐创作和视频通道适配器，结果由浏览器保存。桌面端从 `/v1/models` 读取类型为 `image`、`video` 与 `audio`（含协议为 `newApiMusicAsync` 且音乐能力有效的条目）的账号模型。视频按目录选择统一端点，显式声明的时长、分辨率和比例参与预检。按请求编号续查时核对原模型及任务绑定。画布音乐按操作筛选，提交时核对账号、租户与工程绑定，通过 `/v1/music/tasks` 提交和查询，下载前校验任务与来源白名单。画布区分音乐参数拒绝和无详情的 502，精简排除风格仅作建议，不截断输入，也不据此判定未扣费或重发。
 - **离线自定义 Provider 模式（`mode: "custom"`，桌面端已开放）**：兼容层 `CompatAuthContext` 原生支持传入 `{ mode: "custom", baseUrl, apiKey, endpointStyle, vendor }`。桌面端在任何登录状态下（未登录、已登录、断网、网关故障）都可直接使用已启用的自定义供应商。模型目录先列账号模型，再追加全部自定义模型；自定义模型的目录标识为 `custom:<供应商 ID>:<上游模型 ID>`（`@coda/contracts/customModel`），与网关模型 ID 互不重叠，同名模型并列显示、互不顶替，选中即决定路由与计费来源，网关故障时不会静默切换。选中自定义模型时只读本机供应商配置，不读取账号会话、不请求网关，也不受工程绑定限制；发往供应商的请求使用上游模型 ID，界面与图标也只显示上游模型 ID。旧媒体任务记录的是上游模型 ID，凭任务保存的 `customProviderId` 恢复。图片、视频、语音与音乐统一走同一媒体提交与任务流程；音频模型带音乐能力档案（`@coda/music`）时按音乐任务执行，否则按语音处理。自定义模型 ID 上限 256 字符，不能含逗号或空白（`crates/codaCore/src/offlineProviders.rs` 的 `validateModel`）。
 
 「设置 → 模型供应商」中新建与编辑自定义供应商在宽 560 的工作窗中进行（手机为底部弹层）：「连接」区是名称、接口协议（下方说明所选协议的行为）、Base URL 与 API Key；「模型」区可手动添加，也可点击「获取模型」在带搜索与全选的勾选弹窗中拉取并静默补全上下文窗口与思考程度，已选模型可在行内改类型（仅文本协议下固定为文本：主人主动切换到文本协议时统一改为文本，编辑回填已有配置时保留原分类）并支持经 `/api/desktop/providers/testModel` 执行单模型或批量连通测试。「获取模型」与连通测试的探测请求会携带 API Key，公网地址必须使用 `https`（`http` 直接返回 400），本机与内网服务仍可使用 `http`。供应商未填 API Key 时，拉取模型列表、Agent 对话（OpenAI 兼容与 Anthropic Messages）与媒体请求都不带 `Authorization` / `x-api-key` 头；需要 Key 的上游会直接拒绝（如 HTTP 401），不会收到占位凭据。
@@ -21,8 +21,8 @@ Magpie 也能反过来把 Coda Bot 当作自己的 Agent（Magpie 插件 `@magpi
 
 | 能力 | 方法与路径 | 契约 |
 | --- | --- | --- |
-| 图片提交（文生图） | `POST /v1/images/generations` | JSON 请求：`model`、`prompt`；可选 `n`、`size`、`quality`、`output_format`（本地按 `ratio` 核对像素尺寸后不向接口透传非标准 `ratio`）；兼容数组或对象形 `data`、同条同时含 `url` 与 `b64_json`、单图拆分为 `url` 与 `b64_json` 两项、`revised_prompt` 附加项及 `data:image/*;base64,...` 内联地址，同时存在时优先使用 Base64 |
-| 图片编辑（参考图/蒙版） | `POST /v1/images/edits` | `multipart/form-data` 请求：`model`、`prompt`；单张参考图用文件字段 `image`，多张参考图用 `image[]`（PNG/JPG/WebP 魔数校验并配对应文件扩展名），可选 PNG 蒙版 `mask`，以及可选 `n`、`size`、`quality`、`output_format`；响应解析与文生图一致 |
+| 图片提交（文生图） | `POST /v1/images/generations` | JSON 请求：`model`、`prompt`；可选 `n`、`size`、`quality`、`output_format`（`size` 是按所选档位与比例换算出的像素尺寸，见[图片尺寸登记](#图片尺寸登记)，不向接口透传非标准 `ratio`）；兼容数组或对象形 `data`、同条同时含 `url` 与 `b64_json`、单图拆分为 `url` 与 `b64_json` 两项、`revised_prompt` 附加项及 `data:image/*;base64,...` 内联地址，同时存在时优先使用 Base64 |
+| 图片编辑（参考图/蒙版） | `POST /v1/images/edits` | `multipart/form-data` 请求：`model`、`prompt`；单张参考图用文件字段 `image`，多张参考图用 `image[]`（PNG/JPG/WebP 魔数校验并配对应文件扩展名），可选 PNG 蒙版 `mask`，以及可选 `n`、`size`、`quality`、`output_format`，`size` 的换算和响应解析与文生图一致 |
 | 视频提交 | `POST /v1/video/generations` | `requestId`、`model`、`prompt`；可选 `duration`（秒）、`resolution`、`aspectRatio`、首尾帧及参考素材、音频选项；返回 `taskId` 和状态 |
 | 视频查询 | `GET /v1/video/generations/:taskId` | 返回任务状态、可选进度和脱敏错误 |
 | 视频产物 | `GET /v1/video/generations/:taskId/artifacts` | 返回 `artifacts` 数组；每项含稳定标识、`type: "video"`、MIME，以及受控的 URL 或内联字节引用，可附封面、时长和尺寸 |
@@ -33,6 +33,18 @@ Magpie 也能反过来把 Coda Bot 当作自己的 Agent（Magpie 插件 `@magpi
 | 音频取消 | `POST /v1/audio/generations/:taskId/cancel` | 与视频取消相同，上游不支持时明确返回不支持 |
 
 状态统一为 `queued | running | succeeded | failed | cancelled`，未知或无法解析的上游状态不得猜成成功；同步响应可由兼容层归一为已完成任务，具体任务保存由宿主负责。URL 的下载、来源授权、大小和 MIME 校验由宿主执行；日志和对外错误不得泄露密钥或完整签名 URL。上游成功但所需媒体或文本缺失时不得返回完整成功。
+
+### 图片尺寸登记
+
+图片接口没有通用的比例字段。OpenAI 与火山方舟的接口都接受像素尺寸，[`imagePresets.json`](../packages/providers/src/compat/imagePresets.json) 按精确的上游模型 ID 登记可选的分辨率档位、比例和对应的像素尺寸。网页由 [TypeScript](../packages/providers/src/compat/imagePresets.ts) 读取，桌面和手机由 [Rust](../crates/codaRuntime/src/media/imagePresets.rs) 读取，用的是同一份文件。
+
+- 模型目录没有声明时，可选项来自这份登记。提交文生图和图片编辑前，把档位与比例换算成 `size`。只给比例时用最低一档，只给档位时按 1:1，都不给时不发 `size`。
+- Seedream 的尺寸以火山方舟的推荐表为准。GPT Image 按 OpenAI 的限制计算：边长是 16 的倍数，总像素在规定范围内，最宽到 3:1，所以没有 4:1。
+- Seedream 1K 档的 3:2 与 2:3 不用推荐值，沿用 `1536x1024` 和 `1024x1536`，旧画布的出图尺寸不变。2:1 和 4:1 不在推荐表里，供全景图使用，按允许的像素范围取整。
+- 没登记的型号只开放 1:1、3:2、2:3，对应 `1024x1024`、`1536x1024`、`1024x1536`。
+- 新型号上线后在文件里补上它的 ID，旧 ID 保留。目前每个型号只登记了最低一档。
+- 目录自己声明的尺寸或比例不在登记里时，尺寸原样提交，不附带比例。
+- 桌面接受代理直接写出的已登记像素尺寸。[模型选择卡](../crates/codaRuntime/src/approval/media.rs)会换成对应的档位与比例再给主人确认。没登记的尺寸只按宽高比对应，用最低一档出图。
 
 ### B 站音源
 

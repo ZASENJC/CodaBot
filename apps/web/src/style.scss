@@ -45,19 +45,44 @@ main {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    button { pointer-events: auto; }
     .brand {
       display: flex;
       align-items: center;
       gap: 9px;
+      min-width: 0;
       font-size: var(--uiFontBody);
       strong { font-size: 20px; letter-spacing: -0.8px; }
       span { color: var(--uiTextSecondary); border-left: 1px solid var(--uiBorderDefault); padding-left: 12px; }
+      .homeButton { padding: 0; }
+      .boardName {
+        display: block;
+        max-width: 28vw;
+        overflow: hidden;
+        font-size: var(--uiFontTitleSm);
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .barActions {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 8px;
+    }
+    .localButton {
+      padding: 0 14px;
+      background: var(--uiMaterialGlass);
+      box-shadow: var(--uiShadowFloat);
+      backdrop-filter: blur(20px) saturate(180%);
+      &:hover { background: var(--uiFillDefault); }
     }
     .accountButton {
       max-width: 45vw;
       white-space: nowrap;
       overflow: hidden;
-      pointer-events: auto;
       padding: 0 16px;
       color: var(--uiTextOnInk);
       background: var(--uiInkFill);
@@ -131,6 +156,26 @@ main {
       }
     }
   }
+  .popupMenu {
+    position: fixed;
+    inset: auto;
+    width: 160px;
+    margin: 0;
+    padding: 6px;
+    border: 0;
+    border-radius: var(--uiRadiusMd);
+    background: var(--uiBgElevated);
+    color: inherit;
+    box-shadow: var(--uiShadowFloat);
+    button {
+      width: 100%;
+      justify-content: flex-start;
+      border-radius: var(--uiRadiusSm);
+      font-size: var(--uiFontBodySm);
+      svg { width: 16px; height: 16px; }
+      &.danger { color: var(--uiDangerText); }
+    }
+  }
   dialog {
     color: inherit;
     padding: 0;
@@ -201,7 +246,18 @@ main {
     &.tools {
       height: auto;
       bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
-      button { padding: 0 8px; flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: 64px; min-height: 50px; }
+      button { padding: 0 min(8px, 1.2vw); flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: min(64px, 18vw); min-height: 50px; }
     }
   }
+}
+@media (max-width: 640px) {
+  main .identityBar {
+    left: 12px;
+    right: 12px;
+    .localButton { padding: 0 9px; span { display: none; } }
+  }
+}
+// 手机和平板没有本地画布可打开。
+@media (hover: none) and (pointer: coarse) {
+  main .identityBar .localButton { display: none; }
 }

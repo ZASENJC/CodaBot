@@ -1,0 +1,49 @@
+[
+  {
+    "models": [
+      "gpt-image-2", "gpt-image-2-2026-04-21", "gpt-image-2.0-01-aitreez",
+      "gpt-image-2.5-flare", "gpt-image-2.5-flare-2026-09-08", "gpt-image-2.5-flare-01-aitreez",
+      "gpt-image-2.5-sunburst", "gpt-image-2.5-sunburst-2026-09-08", "gpt-image-2.5-sunburst-01-aitreez",
+      "gpt-image-2.5-raw-01-aitreez",
+      "gpt-image-2.6-flare", "gpt-image-2.6-flare-01-aitreez",
+      "gpt-image-2.6-sunburst", "gpt-image-2.6-sunburst-01-aitreez",
+      "gpt-image-2.6-raw-01-aitreez"
+    ],
+    "sizes": {
+      "1K": { "1:1": "1024x1024", "4:3": "1280x960", "3:4": "960x1280", "16:9": "1536x864", "9:16": "864x1536", "3:2": "1536x1024", "2:3": "1024x1536", "21:9": "1680x720", "2:1": "1536x768" }
+    }
+  },
+  {
+    "models": [
+      "doubao-seedream-5.0-pro", "doubao-seedream-5-0-pro-260628", "dola-seedream-5-0-pro-260628",
+      "doubao-seedream-5.0-flash", "doubao-seedream-5-0-flash-260915", "dola-seedream-5-0-flash-260915",
+      "doubao-seedream-5-5-261028", "dola-seedream-5-5-261028"
+    ],
+    "sizes": {
+      "1K": { "1:1": "1024x1024", "4:3": "1152x864", "3:4": "864x1152", "16:9": "1424x800", "9:16": "800x1424", "3:2": "1536x1024", "2:3": "1024x1536", "21:9": "1568x672", "2:1": "1440x720", "4:1": "2048x512" }
+    }
+  },
+  {
+    "models": [
+      "doubao-seedream-4.5", "doubao-seedream-4-5-251128", "seedream-4-5-251128",
+      "doubao-seedream-5-0-260128", "doubao-seedream-5-0-lite-260128", "seedream-5-0-260128", "seedream-5-0-lite-260128"
+    ],
+    "sizes": {
+      "2K": { "1:1": "2048x2048", "4:3": "2304x1728", "3:4": "1728x2304", "16:9": "2848x1600", "9:16": "1600x2848", "3:2": "2496x1664", "2:3": "1664x2496", "21:9": "3136x1344", "2:1": "2880x1440", "4:1": "4096x1024" }
+    }
+  },
+  {
+    "models": [
+      "doubao-seedream-4.0", "doubao-seedream-4-0-250828", "doubao-seedream-4-0-260415", "doubao-seedream-4-0-20260415", "seedream-4-0-250828"
+    ],
+    "sizes": {
+      "1K": { "1:1": "1024x1024", "4:3": "1152x864", "3:4": "864x1152", "16:9": "1280x720", "9:16": "720x1280", "3:2": "1536x1024", "2:3": "1024x1536", "21:9": "1512x648", "2:1": "1440x720", "4:1": "2048x512" }
+    }
+  },
+  {
+    "models": [],
+    "sizes": {
+      "1K": { "1:1": "1024x1024", "3:2": "1536x1024", "2:3": "1024x1536" }
+    }
+  }
+]

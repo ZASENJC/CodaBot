@@ -185,7 +185,7 @@ fn hasExtendedControlChars(text: &str) -> bool {
         .any(|c| matches!(c, '\u{0000}'..='\u{001f}' | '\u{007f}'..='\u{009f}'))
 }
 
-/// 严格校验 `coda://login` 与 `coda://install` 协议链接（对照 `apps/desktop/shell/src/protocol.ts`）。
+/// 严格校验 `coda://login`、`coda://canvas` 与 `coda://install` 协议链接。
 pub fn parseProtocolUrl(value: &str) -> Result<ProtocolRequest, String> {
     if value.encode_utf16().count() <= 8192
         && !hasControlChars(value)
@@ -228,7 +228,58 @@ pub fn parseProtocolUrl(value: &str) -> Result<ProtocolRequest, String> {
             detail: json!({ "siteId": siteId.unwrap(), "id": id }),
         });
     }
+    if let Some(request) = parseCanvasUrl(value) {
+        return request;
+    }
     parseInstallUrl(value)
+}
+
+/// `coda://canvas?url=<HTTPS 项目包地址>&name=<画布名称>`：网页画布请求在本机 Work 中打开。
+/// 不是画布链接时返回 `None`。下载前由页面向主人展示来源并确认，公网地址在下载时再校验。
+fn parseCanvasUrl(value: &str) -> Option<Result<ProtocolRequest, String>> {
+    let link = Url::parse(value).ok()?;
+    if link.scheme() != "coda" || link.host_str() != Some("canvas") {
+        return None;
+    }
+    let invalid = || Err("画布链接无效，请在网页重新打开".to_owned());
+    if value.encode_utf16().count() > 8192
+        || hasControlChars(value)
+        || !matches!(link.path(), "" | "/")
+        || !link.username().is_empty()
+        || link.password().is_some()
+        || link.port().is_some()
+        || link.fragment().is_some()
+    {
+        return Some(invalid());
+    }
+    let mut pairs: Vec<(String, String)> = link
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    pairs.sort();
+    let [(nameKey, name), (urlKey, source)] = pairs.as_slice() else {
+        return Some(invalid());
+    };
+    let name = name.trim();
+    let Ok(address) = Url::parse(source) else {
+        return Some(invalid());
+    };
+    if nameKey != "name"
+        || urlKey != "url"
+        || !(1..=200).contains(&name.encode_utf16().count())
+        || hasExtendedControlChars(name)
+        || hasControlChars(source)
+        || address.scheme() != "https"
+        || !address.username().is_empty()
+        || address.password().is_some()
+        || address.fragment().is_some()
+    {
+        return Some(invalid());
+    }
+    Some(Ok(ProtocolRequest {
+        action: "canvas",
+        detail: json!({ "url": address.as_str(), "name": name }),
+    }))
 }
 
 fn parseInstallUrl(value: &str) -> Result<ProtocolRequest, String> {

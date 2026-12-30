@@ -4,7 +4,8 @@ import type { MusicModelCapabilities } from "@coda/music/types";
 
 export type Account = { id: string; issuer: string; tenant: TenantId; name: string };
 export type Site = { tenant: TenantId; label: string };
-export type Kind = "music" | "video";
+// 画布里 image 已用来表示参考图，生成图片的节点另叫 picture。
+export type Kind = "music" | "video" | "picture";
 export type VideoOptions = {
   mode: VideoMode;
   duration: number[];
@@ -21,6 +22,9 @@ export type Model = {
   music?: MusicModelCapabilities;
   options?: VideoOptions[];
   audio?: boolean | "optional";
+  // 图片尺寸，以及可以带几张参考图。
+  sizes?: string[];
+  references?: { min: number; max: number };
   ratios?: string[];
   adaptiveRequiresInput?: boolean;
 };
@@ -38,6 +42,7 @@ export type Parameters = {
   vocalGender?: "m" | "f";
   duration?: number;
   resolution?: string;
+  size?: string;
   ratio?: string;
   generateAudio?: boolean;
 };

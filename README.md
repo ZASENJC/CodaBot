@@ -248,7 +248,7 @@ bun run --cwd plugins/textStats build      # 生成 build/toolsV2/textStats.tool
 
 桌面和 iOS 各自在本机运行一个 Rust 宿主。iPhone 和 iPad 可以独立聊天，也可以通过接力操作电脑上的会话和模块。工程文件留在电脑上。
 
-浏览器先打开[接力选机页](./services/relayBrowser/readme.md)，选定电脑后再加载这台电脑提供的桌面界面。[独立 Web 画布](./apps/web/readme.md) 可单独构建为 Docker 镜像，用浏览器编辑画布并通过账号网关生成音乐和视频。[Android](./apps/android/readme.md) 目前只预留目录。
+浏览器先打开[接力选机页](./services/relayBrowser/readme.md)，选定电脑后再加载这台电脑提供的桌面界面。[独立 Web 画布](./apps/web/readme.md) 可单独构建为 Docker 镜像，用浏览器编辑画布并通过账号网关生成图片、音乐和视频。[Android](./apps/android/readme.md) 目前只预留目录。
 
 ```mermaid
 flowchart TB

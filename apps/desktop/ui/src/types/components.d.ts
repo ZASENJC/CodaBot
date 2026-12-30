@@ -175,6 +175,7 @@ declare module 'vue' {
     UsageReceipt: typeof import('./../components/bot/usageReceipt.vue')['default']
     UserMenu: typeof import('./../components/bot/userMenu.vue')['default']
     VideoPlayer: typeof import('./../components/videoPlayer.vue')['default']
+    WebCanvasPrompt: typeof import('./../components/webCanvasPrompt.vue')['default']
     WindowControls: typeof import('./../components/windowControls.vue')['default']
     WorkMark: typeof import('./../components/bot/workMark.vue')['default']
     WorkspaceApprovalStack: typeof import('./../components/builtinTools/workspace/workspaceApprovalStack.vue')['default']

@@ -3,6 +3,7 @@
 //! `packages/providers/src/compat/{imageAdapters,videoAdapters,audioAdapters,endpoints}.ts`。
 #![allow(non_snake_case, non_upper_case_globals)]
 use super::{
+    imagePresets::{imagePixels, imageTier},
     musicCatalog::{matchStemName, resolveMusicVariant, validateMusicInputForModel},
     storage::{MediaFailure, RawMediaAsset, maxMediaSize},
     validation::{isValidVideoRatio, resolveModelVendor},
@@ -468,12 +469,17 @@ pub fn assertCompatImageRequest(model: &Value, req: &Map<String, Value>) -> Resu
         return Err(MediaFailure::bad("图片生成数量无效"));
     }
     if let Some(size) = req.get("size").and_then(Value::as_str) {
+        let listed = imageTier(model, size);
         if let Some(sizes) = model["imageSizes"].as_array().filter(|a| !a.is_empty())
-            && !sizes.iter().any(|v| v.as_str() == Some(size))
+            && !sizes.iter().filter_map(Value::as_str).any(|item| {
+                item == size || listed.is_some_and(|(tier, _)| item == tier)
+            })
         {
             return Err(MediaFailure::bad("所选图片尺寸未在模型目录中声明"));
         }
         if let Some(ratio) = req.get("ratio").and_then(Value::as_str)
+            // 官方推荐的个别像素尺寸与比例差一点点，成对登记过的直接认可。
+            && listed.is_none_or(|(_, value)| value != ratio)
             && let Some((ws, hs)) = size.split_once('x')
             && let (Ok(w), Ok(h)) = (ws.parse::<u64>(), hs.parse::<u64>())
             && let Some((rws, rhs)) = ratio.split_once(':')
@@ -1123,6 +1129,10 @@ pub async fn executeCompatImage(
     let n = req.get("n").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
     let modelId = req["modelId"].as_str().unwrap_or_default();
     let prompt = req["prompt"].as_str().unwrap_or_default();
+    // 档位与比例换算成像素尺寸。表里没有的尺寸来自目录，原样提交。
+    let declared = req.get("size").and_then(Value::as_str);
+    let ratio = req.get("ratio").and_then(Value::as_str);
+    let size = imagePixels(model, declared, ratio).or(declared);
     if !images.is_empty() || mask.is_some() {
         let imageField = if images.len() > 1 { "image[]" } else { "image" };
         let mut files = Vec::new();
@@ -1160,7 +1170,7 @@ pub async fn executeCompatImage(
         if let Some(v) = req.get("n").and_then(Value::as_i64) {
             fields.push(("n", v.to_string()));
         }
-        if let Some(v) = req.get("size").and_then(Value::as_str) {
+        if let Some(v) = size {
             fields.push(("size", v.to_owned()));
         }
         if let Some(v) = req.get("quality").and_then(Value::as_str) {
@@ -1180,8 +1190,8 @@ pub async fn executeCompatImage(
     if let Some(v) = req.get("n") {
         payload.insert("n".into(), v.clone());
     }
-    if let Some(v) = req.get("size") {
-        payload.insert("size".into(), v.clone());
+    if let Some(v) = size {
+        payload.insert("size".into(), json!(v));
     }
     if let Some(v) = req.get("quality") {
         payload.insert("quality".into(), v.clone());

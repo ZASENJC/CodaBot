@@ -1,10 +1,10 @@
 <template>
   <section
     ref="carousel"
-    class="projectCarousel"
+    class="galleryCarousel"
     :style="layout.style"
     aria-roledescription="carousel"
-    aria-label="项目"
+    :aria-label="labels.noun"
     @keydown="handleKeydown"
     @wheel="handleWheel"
     @pointerdown="press"
@@ -13,43 +13,47 @@
     @pointercancel="release">
     <div class="track">
       <div
-        v-for="(project, index) in projects"
+        v-for="(item, index) in items"
         v-show="index - active >= -layout.leftReach && index - active <= layout.rightReach"
-        :key="project.directory"
+        :key="item.id"
         class="slide"
         :class="{ active: index === active }"
         :data-index="index"
         role="group"
         aria-roledescription="slide"
-        :aria-label="`${index + 1} / ${projects.length}`">
-        <projectCard
-          :project="project"
+        :aria-label="`${index + 1} / ${items.length}`">
+        <galleryCard
+          :item="item"
+          :labels="labels"
           :disabled="disabled"
           :tabbable="index === active"
-          @open="openCard(index, project)"
-          @rename="emit('rename', project)"
-          @remove="emit('remove', project)"
-          @menu="emit('menu', $event, project)" />
+          @open="openCard(index, item)"
+          @rename="emit('rename', item)"
+          @remove="emit('remove', item)"
+          @menu="emit('menu', $event, item)">
+          <slot name="cover" :item="item" />
+        </galleryCard>
       </div>
     </div>
-    <button class="createButton floatButton" type="button" :disabled="disabled" :aria-busy="busy" aria-label="新建项目" title="选择空文件夹新建，或打开已有项目" @click="emit('create')">
-      <component :is="spinnerIcon" v-if="busy" class="isLoading" :size="20" />
+    <button class="createButton floatButton" type="button" :disabled="disabled" :aria-busy="busy" :aria-label="`新建${labels.noun}`" :title="labels.createHint" @click="emit('create')">
+      <spinnerIcon v-if="busy" class="isLoading" :size="20" />
       <icon-plus v-else :size="20" aria-hidden="true" />
     </button>
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends GalleryItem">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useHost, type WorkbenchProject } from "../host";
-import projectCard from "./projectCard.vue";
+import { IconPlus } from "@tabler/icons-vue";
+import { createEasedFollow } from "@coda/ui/easedFollow";
+import spinnerIcon from "@coda/ui/spinnerIcon";
+import galleryCard from "./galleryCard.vue";
+import type { GalleryItem, GalleryLabels } from "./galleryTypes";
 
-const { createEasedFollow, components: { spinnerIcon } } = useHost();
-
-const props = defineProps<{ projects: WorkbenchProject[]; disabled?: boolean; busy?: boolean }>();
-const emit = defineEmits<{ open: [project: WorkbenchProject]; create: []; rename: [project: WorkbenchProject]; remove: [project: WorkbenchProject]; menu: [event: MouseEvent, project: WorkbenchProject] }>();
+const props = defineProps<{ items: T[]; labels: GalleryLabels; disabled?: boolean; busy?: boolean }>();
+const emit = defineEmits<{ open: [item: T]; create: []; rename: [item: T]; remove: [item: T]; menu: [event: MouseEvent, item: T] }>();
 const carousel = ref<HTMLElement>();
-// 最接近正中的项目；位置本身是小数，每帧直接写进 CSS 变量，不触发组件重渲染。
+// 最接近正中的一项；位置本身是小数，每帧直接写进 CSS 变量，不触发组件重渲染。
 const active = ref(0);
 const rowWidth = ref(0);
 // 「+」按钮 44px 加 8px 间距，固定在行右侧，不计入卡片格位。
@@ -78,7 +82,7 @@ const layout = computed(() => {
   };
 });
 
-const lastIndex = computed(() => Math.max(0, props.projects.length - 1));
+const lastIndex = computed(() => Math.max(0, props.items.length - 1));
 const clamp = (value: number) => Math.max(0, Math.min(lastIndex.value, value));
 
 // 卡片以当前位置为基准排成一行：只改 transform 与 opacity；层级只用 0 / 1 / 2（正中、相邻、其余）。
@@ -105,8 +109,8 @@ onBeforeUnmount(() => {
   resizeObserver.disconnect();
   follow.stop();
 });
-// 项目增删后新卡片还没有位置变量，按当前位置重排一次。
-watch(() => props.projects.length, () => {
+// 增删后新卡片还没有位置变量，按当前位置重排一次。
+watch(() => props.items.length, () => {
   follow.stop();
   place(clamp(position));
 }, { flush: "post" });
@@ -145,10 +149,10 @@ function release() {
 }
 
 // 鼠标点哪张开哪张；触屏先把点到的卡片滑到正中，再点才打开；横滑结束时的点击不算。
-function openCard(index: number, project: WorkbenchProject) {
+function openCard(index: number, item: T) {
   if (dragged) return;
   if (touching && index !== active.value) return follow.to(index);
-  emit("open", project);
+  emit("open", item);
 }
 
 // 左右方向键切换居中卡片，焦点跟随新的居中卡片。
@@ -174,7 +178,12 @@ function handleWheel(event: WheelEvent) {
 </script>
 
 <style lang="scss" scoped>
-.projectCarousel {
+@use "@coda/ui/interaction" as *;
+
+// 单独一条、只用一个类：桌面 macGlass 对 .floatButton 的改写要能盖过它。
+.createButton { @include floatButton; }
+
+.galleryCarousel {
   --cardWidth: clamp(220px, 24cqw, 300px);
   --cardStride: calc(var(--cardWidth) * 0.92);
   --rowMargin: 24px;

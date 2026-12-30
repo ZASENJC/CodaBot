@@ -1,26 +1,26 @@
 <template>
-  <article class="projectCard">
+  <article class="galleryCard">
     <button
       class="cardFace"
       type="button"
       :disabled="disabled"
       :tabindex="tabbable === false ? -1 : 0"
-      :aria-label="`打开项目 ${project.name}`"
-      :title="project.directory"
+      :aria-label="`打开${labels.noun} ${item.name}`"
+      :title="item.hint"
       @click="emit('open')"
       @contextmenu.prevent.stop="emit('menu', $event)">
-      <projectCover :directory="project.directory" />
+      <span class="cardCover" aria-hidden="true"><slot /></span>
       <span class="cardInfo">
-        <span class="cardName">{{ project.name }}</span>
-        <span class="cardTime">最近打开 {{ new Date(project.lastOpenedAt).toLocaleString(locale, { hour12: false }) }}</span>
+        <span class="cardName">{{ item.name }}</span>
+        <span class="cardDetail">{{ item.detail }}</span>
       </span>
     </button>
     <!-- 幻灯片跟随指针滑动；指针移到操作按钮上时不再滑动，按钮才点得到。 -->
     <div class="cardActions" @pointermove.stop>
-      <button class="cardAction" type="button" :disabled="disabled" :tabindex="tabbable === false ? -1 : 0" :aria-label="`重命名项目 ${project.name}`" title="重命名" @click="emit('rename')">
+      <button class="cardAction" type="button" :disabled="disabled" :tabindex="tabbable === false ? -1 : 0" :aria-label="`重命名${labels.noun} ${item.name}`" title="重命名" @click="emit('rename')">
         <icon-edit :size="16" aria-hidden="true" />
       </button>
-      <button class="cardAction danger" type="button" :disabled="disabled" :tabindex="tabbable === false ? -1 : 0" :aria-label="`移除项目 ${project.name}`" title="从列表移除，不删除文件" @click="emit('remove')">
+      <button class="cardAction danger" type="button" :disabled="disabled" :tabindex="tabbable === false ? -1 : 0" :aria-label="`移除${labels.noun} ${item.name}`" :title="labels.removeHint" @click="emit('remove')">
         <icon-trash :size="16" aria-hidden="true" />
       </button>
     </div>
@@ -28,18 +28,16 @@
 </template>
 
 <script setup lang="ts">
-import { locale } from "@coda/i18n/vue";
 import { IconEdit, IconTrash } from "@tabler/icons-vue";
-import type { WorkbenchProject } from "../host";
-import projectCover from "./projectCover.vue";
+import type { GalleryItem, GalleryLabels } from "./galleryTypes";
 
-// 幻灯片与排列共用的竖向项目卡片；封面比例由父级经 --coverAspect 决定。
-defineProps<{ project: WorkbenchProject; disabled?: boolean; tabbable?: boolean }>();
+// 幻灯片与排列共用的竖向卡片；封面由宿主经插槽提供，比例由父级经 --coverAspect 决定。
+defineProps<{ item: GalleryItem; labels: GalleryLabels; disabled?: boolean; tabbable?: boolean }>();
 const emit = defineEmits<{ open: []; rename: []; remove: []; menu: [event: MouseEvent] }>();
 </script>
 
 <style scoped lang="scss">
-.projectCard {
+.galleryCard {
   position: relative;
   border-radius: var(--uiRadiusMd);
   background: var(--uiBgNode);
@@ -60,6 +58,8 @@ const emit = defineEmits<{ open: []; rename: []; remove: []; menu: [event: Mouse
   .cardFace {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
     gap: var(--uiSpace8);
     box-sizing: border-box;
     width: 100%;
@@ -76,6 +76,19 @@ const emit = defineEmits<{ open: []; rename: []; remove: []; menu: [event: Mouse
     &:active:not(:disabled) { transform: scale(0.97); }
     &:focus-visible { outline: none; background: var(--uiFocusPlate); }
     &:disabled { opacity: 0.4; cursor: not-allowed; }
+  }
+
+  .cardCover {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 100%;
+    aspect-ratio: var(--coverAspect, 4 / 3);
+    overflow: hidden;
+    border-radius: var(--uiRadiusSm);
+    background: var(--uiFillSubtle);
+    color: var(--uiTextTertiary);
   }
 
   .cardInfo {
@@ -95,7 +108,7 @@ const emit = defineEmits<{ open: []; rename: []; remove: []; menu: [event: Mouse
     white-space: nowrap;
   }
 
-  .cardTime {
+  .cardDetail {
     overflow: hidden;
     color: var(--uiTextTertiary);
     font-size: var(--uiFontLabel);
@@ -121,7 +134,9 @@ const emit = defineEmits<{ open: []; rename: []; remove: []; menu: [event: Mouse
     display: grid;
     place-items: center;
     width: 28px;
+    min-width: 0;
     height: 28px;
+    min-height: 0;
     padding: 0;
     border: 0;
     border-radius: var(--uiRadiusFull);

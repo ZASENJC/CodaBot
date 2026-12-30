@@ -45,8 +45,8 @@
         <div class="plainText">{{ card.params.prompt }}</div>
       </textContent>
     </template>
-    <assetView v-else-if="blob" ref="asset" :blob="blob" :name="generator ? (card.params.title || label) + '-' + (outputIndex + 1) : undefined" />
-    <mediaEmpty v-else-if="generator" :audio="card.kind === 'music'" />
+    <assetView v-else-if="blob" ref="asset" :blob="blob" :alt="generator ? '生成图片' : '参考图'" :name="generator ? (card.params.title || label) + '-' + (outputIndex + 1) : undefined" />
+    <mediaEmpty v-else-if="generator" :audio="card.kind === 'music'" :image="card.kind === 'picture'" />
     <span v-if="card.task?.message" class="taskError" role="alert">{{ card.task.message }}</span>
   </nodeCard>
 </template>
@@ -63,7 +63,7 @@ import textContent from "@coda/canvas/textContent";
 import mediaToolbar from "@coda/canvas/mediaToolbar";
 import mediaEmpty from "@coda/canvas/mediaEmpty";
 import assetView from "./assetView.vue";
-import { sourceBlob, type Card } from "./board";
+import { isGenerator, sourceBlob, type Card } from "./board";
 
 const props = defineProps<{ card: Card; name: string; icon: Component; preview: boolean; single: boolean;
   incoming: boolean; outgoing: boolean }>();
@@ -71,7 +71,7 @@ const emit = defineEmits<{ edit: []; change: []; copy: []; remove: []; error: [m
 const { node } = useNode();
 const flow = useVueFlow();
 const label = computed(() => typeof node.label === "string" && node.label || props.name);
-const generator = computed(() => props.card.kind === "music" || props.card.kind === "video");
+const generator = computed(() => isGenerator(props.card.kind));
 const running = computed(() => props.card.task?.state === "running");
 const blob = computed(() => sourceBlob(props.card));
 const hasOutput = computed(() => props.card.kind === "text" || !!blob.value);

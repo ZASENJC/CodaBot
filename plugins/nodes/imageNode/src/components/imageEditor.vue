@@ -59,6 +59,7 @@ import { ElButton, ElMessage } from "element-plus";
 import { IconBrush, IconEraser, IconSquare, IconCircle, IconTypography, IconArrowBackUp, IconArrowForwardUp, IconTrash, IconCheck, IconX } from "@tabler/icons-vue";
 import { uploadNodeFile, useNodeFiles } from "@coda/nodes-scaffold/runtime";
 import { showNodeError } from "@coda/node-shared/showNodeError";
+import { commonRatios, nearestRatio } from "../nearestRatio";
 import { useImageVariationNode } from "../useImageVariationNode";
 import { buildInpaintPrompt, type InpaintDraftInput } from "../imageInpaint";
 
@@ -383,7 +384,8 @@ async function createInpaint(input: InpaintDraftInput, signal: AbortSignal) {
       label: "局部重绘", nodeId, prompt: buildInpaintPrompt(input.prompt),
       model: typeof node.data.model === "string" ? node.data.model : "",
       size: typeof node.data.size === "string" ? node.data.size : "",
-      ratio: typeof node.data.ratio === "string" ? node.data.ratio : "16:9",
+      // 重绘结果会铺满原图再合成，比例要跟着原图，不能用节点上的设置。
+      ratio: nearestRatio(canvas.width / canvas.height, commonRatios),
       inpaint: { source: node.data.outputs?.image?.value?.url ?? "", original: paths[0]!, guide: paths[1]!, mask: paths[2]!, images: input.images ?? [] },
     }, requestSignal);
     committed = true;

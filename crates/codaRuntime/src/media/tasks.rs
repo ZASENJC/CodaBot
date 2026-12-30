@@ -16,6 +16,7 @@ use super::{
         assertCompatVideoRequest, executeCompatAudio, executeCompatImage, executeCompatMusic,
         executeCompatVideo, recoverCompatAudio, recoverCompatMusic, recoverCompatVideo,
     },
+    imagePresets::imageOptions,
     musicCatalog::{resolveMusicVariant, validateMusicCapabilities, validateMusicInput},
     storage::{
         AssetFetcher, MediaFailure, RawMediaAsset, WorkspaceOutput, decodeMediaAsset,
@@ -415,15 +416,12 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                         entry.insert(key.into(), val.clone());
                     }
                 }
-                if !entry.contains_key("imageSizes") {
-                    entry.insert(
-                        "imageSizes".into(),
-                        json!(["1024x1024", "1536x1024", "1024x1536"]),
-                    );
-                }
-                if !entry.contains_key("imageRatios") {
-                    entry.insert("imageRatios".into(), json!(["1:1", "3:2", "2:3"]));
-                }
+                let (sizes, ratios) = imageOptions(&resolveAdapterModelId(
+                    &id,
+                    meta.get("upstreamModelId").and_then(Value::as_str),
+                ));
+                entry.entry("imageSizes").or_insert_with(|| json!(sizes));
+                entry.entry("imageRatios").or_insert_with(|| json!(ratios));
             }
             "video" => {
                 if supports("video-generation") && !supports("openai-video") {

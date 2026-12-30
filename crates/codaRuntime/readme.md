@@ -6,7 +6,7 @@ Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages �
 
 桌面画布的账号图片、视频、语音与音乐目录及任务选择在 [media/tasks.rs](./src/media/tasks.rs)，移动宿主只开放原有的在线音乐能力。网关轮询和产物下载见[媒体兼容层](../../docs/mediaCompatibilityLayer.md)。
 
-自定义供应商的[模型分类](./src/routes/compat.rs)先匹配已登记模型，再按标记和端点判断。视频能力由[参数校验](./src/media/validation.rs)结合[渠道规格](./src/media/videoChannels.rs)生成。
+自定义供应商的[模型分类](./src/routes/compat.rs)先匹配已登记模型，再按标记和端点判断。视频能力由[参数校验](./src/media/validation.rs)结合[渠道规格](./src/media/videoChannels.rs)生成，图片的分辨率与比例来自[尺寸登记](./src/media/imagePresets.rs)。
 
 本机用量账本仅按目录提供的单价估算文本用量，各类 Token 缺价时分别计入未计价量，详见 [用量说明](../../docs/botMode.md)。
 

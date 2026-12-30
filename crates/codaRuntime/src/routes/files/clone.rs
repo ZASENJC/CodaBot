@@ -1,9 +1,10 @@
-//! `POST /api/workspaces/clone`：下载项目 ZIP，校验后展开到所选位置的新目录。
+//! `POST /api/workspaces/clone`：下载网页画布的项目 ZIP，校验后展开到所选位置的新目录。
 use super::{
     super::{Fail, guard, strictObject, text, trimmed},
     Out, Scope, blocking,
     fsPath::{self, badRequest, fail},
     outbound::{self, DownloadError},
+    webCanvas,
 };
 use crate::mcpClient::archive::{self, File};
 use axum::http::StatusCode;
@@ -21,57 +22,56 @@ use uuid::Uuid;
 const maxBytes: usize = 512 * 1024 * 1024;
 const maxEntries: usize = 20000;
 const maxCanvasBytes: usize = 20 * 1024 * 1024;
-const budget: Duration = Duration::from_secs(300);
+// 与 `@coda/contracts/projectManifest` 的素材扩展名一致。
+const mediaExtensions: [&str; 19] = [
+    "png", "jpg", "webp", "gif", "avif", "bmp", "tiff", "mp4", "webm", "mov", "ogv", "mp3", "wav",
+    "ogg", "flac", "aac", "m4a", "opus", "pcm",
+];
+// 网页边上传边下载，速度取决于用户的上行带宽：500 MB 在 3 Mbps 下约 22 分钟。中途停顿由网页的服务端断开。
+const budget: Duration = Duration::from_secs(30 * 60);
 
 fn timedOut() -> Fail {
     fail(
         StatusCode::GATEWAY_TIMEOUT,
-        "项目克隆超时（5 分钟），请检查网络后重试",
+        "项目下载超时（30 分钟），请检查网络后重试",
     )
 }
 
-fn canvas(content: &[u8]) -> bool {
-    let content = content.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(content);
-    let Ok(value) = serde_json::from_slice::<Value>(content) else {
-        return false;
-    };
-    let number = |key: &str| value["viewport"][key].as_f64().filter(|n| n.is_finite());
-    let (Some(nodes), Some(edges)) = (value["nodes"].as_array(), value["edges"].as_array()) else {
-        return false;
-    };
-    if value["codaCanvas"] != true
-        || number("x").is_none()
-        || number("y").is_none()
-        || number("zoom").is_none_or(|zoom| zoom <= 0.0)
-    {
-        return false;
-    }
-    let mut ids = HashSet::new();
-    nodes.iter().all(|node| {
-        node["id"]
-            .as_str()
-            .is_some_and(|id| !id.is_empty() && ids.insert(id))
-    }) && edges.iter().all(|edge| {
-        ["source", "target"]
-            .iter()
-            .all(|key| edge[*key].as_str().is_some_and(|id| ids.contains(id)))
-    })
-}
-
+/// 项目包来自网页：只收根目录的工作台 JSON 与 `assets/` 媒体，不带入智能体指令、技能、内核配置等会改变本机行为的文件。
 fn unpack(bytes: &[u8]) -> Result<Vec<File>, Fail> {
-    let files = archive::unzip(bytes, maxBytes, maxEntries).map_err(|error| {
+    let mut files = archive::unzip(bytes, maxBytes, maxEntries).map_err(|error| {
         fail(
             StatusCode::from_u16(error.status).unwrap_or(StatusCode::BAD_REQUEST),
             error.message.replace("DXT 包", "项目包"),
         )
     })?;
-    let hasCanvas = files.iter().any(|file| {
-        let lower = file.path.to_ascii_lowercase();
-        lower.ends_with(".json")
-            && file.bytes.len() <= maxCanvasBytes
-            && !lower.split('/').any(|part| part == "assets")
-            && canvas(&file.bytes)
-    });
+    let isAsset = |path: &str| {
+        path.starts_with("assets/")
+            && path
+                .rsplit_once('.')
+                .is_some_and(|(_, extension)| mediaExtensions.contains(&extension))
+    };
+    let assets: HashSet<String> = files
+        .iter()
+        .filter(|file| isAsset(&file.path))
+        .map(|file| file.path.clone())
+        .collect();
+    let mut hasCanvas = false;
+    for file in &mut files {
+        if assets.contains(&file.path) {
+            continue;
+        }
+        if file.path.contains('/')
+            || file.path.starts_with('.')
+            || !file.path.ends_with(".json")
+            || file.bytes.len() > maxCanvasBytes
+        {
+            return Err(badRequest("项目包只能包含工作台 JSON 和 assets 里的图片、音频、视频"));
+        }
+        file.bytes = webCanvas::rebuild(&file.bytes, &assets)
+            .ok_or_else(|| badRequest("项目包里有当前版本不认识的内容，请更新 Coda Bot 后重试"))?;
+        hasCanvas = true;
+    }
     if !hasCanvas {
         return Err(badRequest("项目包必须包含有效的 Coda Bot 工作台 JSON 文件"));
     }
@@ -211,7 +211,8 @@ async fn run(
 ) -> Result<PathBuf, Fail> {
     let deadline = Instant::now() + budget;
     let url = outbound::remoteAddress(&url, true)?;
-    let download = outbound::download(url, maxBytes, "项目包", true, "*/*");
+    // 确认框向主人显示的是这个地址的域名，不跟随重定向到别处。
+    let download = outbound::download(url, maxBytes, "项目包", true, "*/*", 0);
     let bytes = tokio::select! {
         _ = cancel.cancelled() => return Err(fail(StatusCode::CONFLICT, "项目克隆已取消")),
         result = tokio::time::timeout(budget, download) => match result {

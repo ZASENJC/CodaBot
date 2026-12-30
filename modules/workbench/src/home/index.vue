@@ -30,26 +30,10 @@
     <template v-if="activeTrack === 'canvas'">
       <homeHero v-if="!displayProjects.length" :busy="creating || relocationPicker?.selecting" @create="createProject" />
       <template v-else>
-        <div class="viewSwitch" role="group" aria-label="项目展示方式">
-          <button
-            v-for="option in viewOptions"
-            :key="option.value"
-            type="button"
-            class="viewButton"
-            :class="{ active: displayHomeView === option.value }"
-            :aria-label="option.label"
-            :aria-pressed="displayHomeView === option.value"
-            :title="option.label"
-            @click="homeView = option.value">
-            <component :is="option.icon" :size="18" aria-hidden="true" />
-          </button>
-        </div>
-        <transition name="homeView" mode="out-in">
-          <div v-if="displayHomeView === 'film'" key="film" class="homeStage">
-            <projectCarousel :projects="displayProjects" :disabled="creating || opening || relocationPicker?.selecting" :busy="creating || relocationPicker?.selecting" @open="openProject" @create="createProject()" @rename="renameProject" @remove="removeProject" @menu="openProjectMenu" />
-          </div>
-          <projectGrid v-else key="grid" :projects="displayProjects" :disabled="creating || opening || relocationPicker?.selecting" :busy="creating || relocationPicker?.selecting" @open="openProject" @create="createProject()" @rename="renameProject" @remove="removeProject" @menu="openProjectMenu" />
-        </transition>
+        <gallerySwitch class="viewSwitch" label="项目展示方式" :modelValue="displayHomeView" @update:modelValue="homeView = $event" />
+        <canvasGallery :mode="displayHomeView" :items="galleryProjects" :labels="galleryLabels" :disabled="creating || opening || relocationPicker?.selecting" :busy="creating || relocationPicker?.selecting" @open="openProject" @create="createProject()" @rename="renameProject" @remove="removeProject" @menu="openProjectMenu">
+          <template #cover="{ item }"><projectCover :directory="item.directory" /></template>
+        </canvasGallery>
       </template>
     </template>
 
@@ -195,18 +179,16 @@
 
 <script setup lang="ts">
 import axios from "axios";
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, toRef, watch, type Component } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   IconAlertTriangle,
-  IconCarouselHorizontal,
   IconCloud,
   IconCloudPlus,
   IconDeviceDesktop,
   IconEdit,
   IconFolderOpen,
   IconFolderPlus,
-  IconLayoutBoard,
   IconLink,
   IconPlus,
   IconRefresh,
@@ -216,10 +198,13 @@ import {
   IconUsersGroup,
   IconVector,
 } from "@tabler/icons-vue";
+import { locale } from "@coda/i18n/vue";
+import canvasGallery from "@coda/canvas/gallery";
+import gallerySwitch from "@coda/canvas/gallerySwitch";
+import type { GalleryMode } from "@coda/canvas/galleryTypes";
 import { useHost, type WorkbenchProject, type WorkspacePickerHandle } from "../host";
 import homeHero from "./homeHero.vue";
-import projectCarousel from "./projectCarousel.vue";
-import projectGrid from "./projectGrid.vue";
+import projectCover from "./projectCover.vue";
 import collabSetupDialog, { type SetupTab } from "./collabSetupDialog.vue";
 import floatingAgent from "../workspace/components/floatingAgent.vue";
 import {
@@ -380,16 +365,11 @@ function roleLabel(role: WorkspaceRole): string {
 }
 
 // 项目的两种展示方式：默认排列，也可切到幻灯片，按安装记住上次的选择。
-type HomeView = "film" | "grid";
 const homeViewKey = "coda:homeView";
-const viewOptions: { value: HomeView; label: string; icon: Component }[] = [
-  { value: "grid", label: "排列", icon: IconLayoutBoard },
-  { value: "film", label: "幻灯片", icon: IconCarouselHorizontal },
-];
-function savedHomeView(): HomeView {
+function savedHomeView(): GalleryMode {
   return settingsStorage.getItem(homeViewKey) === JSON.stringify("film") ? "film" : "grid";
 }
-const homeView = ref<HomeView>(savedHomeView());
+const homeView = ref<GalleryMode>(savedHomeView());
 watch(homeView, value => settingsStorage.setItem(homeViewKey, JSON.stringify(value)));
 
 // 首次引导预览模式（?guidePreview=1）：仅在用户尚未创建任何项目或协作空间时呈现只读示例卡片，绝不落盘。
@@ -444,7 +424,7 @@ const previewCollabWorkspaces: WorkspaceSummary[] = [
     updatedAt: Date.now() - 5 * 3600_000,
   },
 ];
-const displayHomeView = computed<HomeView>(() => (isGuidePreview.value && !sortedProjects.value.length ? "grid" : homeView.value));
+const displayHomeView = computed<GalleryMode>(() => (isGuidePreview.value && !sortedProjects.value.length ? "grid" : homeView.value));
 const displayCollabWorkspaces = computed(() =>
   collabWorkspaces.value.length ? collabWorkspaces.value : isGuidePreview.value ? previewCollabWorkspaces : [],
 );
@@ -477,6 +457,13 @@ watch([creating, opening], ([creating, opening]) => {
 
 const sortedProjects = computed(() => [...projectList.value].sort((left, right) => right.lastOpenedAt - left.lastOpenedAt));
 const displayProjects = computed(() => (sortedProjects.value.length ? sortedProjects.value : isGuidePreview.value ? previewCanvasProjects : []));
+const galleryLabels = { noun: "项目", createHint: "选择空文件夹新建，或打开已有项目", removeHint: "从列表移除，不删除文件" };
+const galleryProjects = computed(() => displayProjects.value.map(project => ({
+  ...project,
+  id: project.directory,
+  hint: project.directory,
+  detail: `最近打开 ${new Date(project.lastOpenedAt).toLocaleString(locale.value, { hour12: false })}`,
+})));
 
 // 项目右键菜单：幻灯片与排列共用，操作与卡片右上角按钮一致。
 type DropdownMenuHandle = { handleOpen: () => void; handleClose: () => void };
@@ -678,56 +665,13 @@ async function createProject(name?: string) {
     }
   }
 
-  .homeStage {
-    position: absolute;
-    inset: calc(var(--uiSpace64) + var(--windowInsetTop)) max(clamp(12px, 3cqw, 40px), var(--modeSwitchRailOffset, 0px)) var(--uiSpace64);
-    z-index: 1;
-    display: grid;
-    place-items: center;
-  }
+  .homeHero { z-index: 1; }
 
-  .projectGrid, .homeHero { z-index: 1; }
-
-  // 右上角的独立胶囊（规范 §11.2）：当前方式用 fillStrong 底板。
   .viewSwitch {
     position: absolute;
     top: calc(var(--uiSpace16) + var(--windowInsetTop));
     right: max(var(--uiSpace16), env(safe-area-inset-right));
     z-index: 2;
-    display: flex;
-    gap: var(--uiSpace2);
-    box-sizing: border-box;
-    height: 40px;
-    padding: var(--uiSpace4);
-    border-radius: var(--uiRadiusFull);
-    background: var(--uiMaterialGlass);
-    box-shadow: var(--uiShadowFloat);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
-
-    @media (prefers-reduced-transparency: reduce) {
-      background: var(--uiBgElevated);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-
-    .viewButton {
-      display: grid;
-      place-items: center;
-      width: 32px;
-      height: 32px;
-      padding: 0;
-      border: 0;
-      border-radius: var(--uiRadiusFull);
-      background: transparent;
-      color: var(--uiTextSecondary);
-      cursor: pointer;
-      transition: background-color var(--uiDurationFast) var(--uiEaseStandard), color var(--uiDurationFast) var(--uiEaseStandard);
-
-      &:hover { background: var(--uiFillSubtle); color: var(--uiTextPrimary); }
-      &.active { background: var(--uiFillStrong); color: var(--uiTextPrimary); }
-      &:focus-visible { outline: none; background: var(--uiFocusPlate); }
-    }
   }
 
   .collabTrack {
@@ -1092,8 +1036,4 @@ async function createProject(name?: string) {
 @keyframes homeSpin {
   to { transform: rotate(360deg); }
 }
-
-.homeView-enter-active { transition: opacity var(--uiDurationBase) var(--uiEaseOutExpo); }
-.homeView-leave-active { transition: opacity var(--uiDurationFast) var(--uiEaseExit); }
-.homeView-enter-from, .homeView-leave-to { opacity: 0; }
 </style>

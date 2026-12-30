@@ -18,6 +18,7 @@ pub(super) mod outbound;
 pub(super) mod pairedGuard;
 pub(super) mod sendFile;
 mod textSnapshot;
+mod webCanvas;
 mod workspaceFiles;
 
 use super::{Caller, Control, Fail, Out, invalidField, text};

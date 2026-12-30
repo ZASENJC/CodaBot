@@ -97,6 +97,7 @@
         "@tabler/icons-vue": "^3.46.0",
         "@vue-flow/core": "^1.48.2",
         "express": "^5.2.1",
+        "fflate": "^0.8.3",
         "vue": "^3.5.42",
         "zod": "^4.6.6",
       },
@@ -302,6 +303,7 @@
         "@coda/media": "workspace:*",
         "@coda/music": "workspace:*",
         "@coda/tokens": "workspace:*",
+        "@coda/ui": "workspace:*",
         "@dagrejs/dagre": "^3.1.1",
         "@tabler/icons-vue": "^3.46.0",
         "@vue-flow/minimap": "^1.5.4",
@@ -858,6 +860,7 @@
         "@tabler/icons-vue": "^3.46.0",
       },
       "devDependencies": {
+        "@coda/canvas": "workspace:*",
         "@coda/node-image": "workspace:*",
         "@coda/node-shared": "workspace:*",
         "@coda/nodes-scaffold": "workspace:*",

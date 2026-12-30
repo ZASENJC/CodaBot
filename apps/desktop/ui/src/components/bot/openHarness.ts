@@ -13,23 +13,29 @@ import { inWindow } from "@/lib/windowHandoff";
 
 const workSettingsPath = hostCapabilities.modules ? "设置 → 模块 → Coda for Work 设置" : "设置 → 通用 → Coda for Work";
 
-// 从 Coda 切到 Work：按首页同样的规则打开工程（单端占用由用户决定），再交给工程的 Agent 面板打开会话。
-export async function openHarness(target: { directory: string; sessionFile?: string }) {
+// 画布工作台现在能不能打开；不能时提示去哪里开启。
+export function workCanvasReady() {
   if (!workbenchAvailable.value) {
     toast.warning("工作台已关闭或尚未下载，可在「设置 → 模块」中开启或下载");
-    return;
+    return false;
   }
   if (!generalSettings.value.workCanvasVisible) {
     toast.warning(`画布显示已关闭，可在「${workSettingsPath}」中开启`);
-    return;
+    return false;
   }
+  return true;
+}
+
+// 从 Coda 切到 Work：按首页同样的规则打开工程（单端占用由用户决定），再交给工程的 Agent 面板打开会话。name 是首次打开时登记的工程名称。
+export async function openHarness(target: { directory: string; sessionFile?: string; name?: string }) {
+  if (!workCanvasReady()) return;
   const workspaceStore = useWorkspaceStore();
   try {
     // Work 在独立窗口里（docs/moduleSplitDesign.md MS3）：交给窗口打开工程（领取占用用窗口自己的客户端身份）与会话，并把它带到前台。
     if (inWindow("work")) {
       // 先带到前台：占用被别的客户端持有时，接管确认弹在 Work 窗口里。
       await focusWindow("work").catch(() => {});
-      await callWindow("work", "workbench.openProject", { directory: target.directory, sessionFile: target.sessionFile });
+      await callWindow("work", "workbench.openProject", { directory: target.directory, sessionFile: target.sessionFile, name: target.name });
       return;
     }
     // 后台留着工作台时先回到它，之后切换工程由它的离开守卫保存并释放占用。
@@ -38,6 +44,7 @@ export async function openHarness(target: { directory: string; sessionFile?: str
       // 先离开当前工作区，由其离开守卫保存并释放占用；未取得目标工程的占用时不再回到原工作区编辑。
       if (router.currentRoute.value.path === "/workbench" && isNavigationFailure(await router.push("/work"))) return;
       const opened = await workspaceStore.openProject(target.directory);
+      if (target.name) workspaceStore.renameProject(opened.project.directory, target.name);
       if (!await acquireLease(opened.project.directory)) return;
       await router.push("/workbench");
     }

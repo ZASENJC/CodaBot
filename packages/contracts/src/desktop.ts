@@ -21,8 +21,11 @@ export type AudioTranscriptionStatus = {
 export type PluginInstallType = "node" | "tool" | "skill" | "agent" | "ext";
 export type PluginInstallRequest = { type: PluginInstallType; url: string; fileName: string };
 export type AccountLoginRequest = { siteId: TenantId; id: string };
+// 网页画布请求在本机 Work 中打开：url 是 HTTPS 项目包地址，name 是画布名称。
+export type CanvasOpenRequest = { url: string; name: string };
 export type DesktopProtocolRequest =
   | ({ action: "install" } & PluginInstallRequest)
+  | ({ action: "canvas" } & CanvasOpenRequest)
   | ({ action: "login" } & AccountLoginRequest);
 
 export type desktopUpdateAttempt = {

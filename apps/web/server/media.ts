@@ -6,19 +6,19 @@ import { createSafeOutboundFetch } from "@coda/identity/oidc";
 import { detectMimeType, isSupportedMediaMime, maxMediaSize } from "@coda/media/assets";
 import type { MusicSource } from "@coda/music/types";
 import { buildMusicInput } from "@coda/music/validation";
-import type { MediaAsset, MediaInput, VideoRequest, MusicResult, MusicRequest } from "@coda/providers/types";
+import type { ImageRequest, MediaAsset, MediaInput, VideoRequest, MusicResult, MusicRequest } from "@coda/providers/types";
 import { createNewApiMediaProvider, validateNewApiMediaRequest, type NewApiMediaModel } from "@coda/providers/media/newApi";
 import { safeReason } from "@coda/providers/compat";
 import { access, gateway, reject, type Session } from "./auth";
-import { catalog, fetchGateway, query, type Choice } from "./catalog";
+import { catalog, fetchGateway, fetchPicture, query, type Choice } from "./catalog";
 import { uploadAudio, type Reference } from "./references";
 import { videoFrames } from "@coda/canvas/video";
-import { videoOptions, musicReferenceError, type ReferenceKind } from "../src/references";
+import { videoOptions, musicReferenceError, pictureReferenceError, type ReferenceKind } from "../src/references";
 import type { Task, Submission, Kind } from "../src/types";
 
 export const submission = {
   requestId: z.uuid(),
-  kind: z.enum(["music", "video"]),
+  kind: z.enum(["music", "video", "picture"]),
   params: z.strictObject({
     modelId: z.string().min(1).max(256), prompt: z.string().max(16000),
     custom: z.boolean().optional(), instrumental: z.boolean().optional(),
@@ -28,6 +28,7 @@ export const submission = {
     negativeTags: z.string().max(1000).optional(), vocalGender: z.enum(["m", "f"]).optional(),
     duration: z.number().int().positive().max(3600).optional(),
     resolution: z.string().max(32).optional(), ratio: z.string().max(16).optional(),
+    size: z.string().max(64).optional(),
     generateAudio: z.boolean().optional(),
   }),
   images: z.array(z.string().max(12 * 1024 * 1024)).max(30).optional(),
@@ -60,6 +61,14 @@ function videoRequest({ params, images = [] }: Submission, choice: Choice, files
   return { ...request, ...videoFrames(mode, frames) };
 }
 
+function pictureRequest({ params, images = [] }: Submission, choice: Choice, files: Reference[]): ImageRequest {
+  const { modelId, prompt, size, ratio } = params;
+  const inputs = [...images.map(reference), ...files];
+  const error = pictureReferenceError(choice.view, [...images.map(() => "image" as const), ...files.map(file => file.kind)]);
+  if (error) reject(400, error);
+  return { model: modelId, prompt, size, ratio, images: inputs };
+}
+
 function musicRequest({ params, requestId }: Submission, model: NewApiMediaModel, sources?: MusicSource[]) {
   const music = model.music;
   if (!music) reject(400, "所选模型不支持音乐创作");
@@ -84,9 +93,59 @@ type Job = {
   task: Task;
   taskId?: string;
   assets?: MediaAsset[];
+  // 图片占用的内存。
+  held: number;
   updated: number;
 };
 const queues = new WeakMap<Session, Map<string, Job>>();
+const keepTime = 15 * 60000;
+const mediaTypes = { music: "audio", video: "video", picture: "image" } as const;
+
+// 网关不保存图片，内容只在生成响应里出现一次，先放在内存里等网页取走，保留到任务过期。
+// 单个会话和全站各有上限，生成中的任务先按 16 MiB 预占，拿到结果后按实际大小计。
+const reservedBytes = 16 * 1024 * 1024;
+const sessionLimit = 128 * 1024 * 1024;
+const totalLimit = 512 * 1024 * 1024;
+const lostPicture = "这次的图片没有取回，网关不保存图片。请核对用量后重新生成";
+let heldBytes = 0;
+const taken = new Set<Job>();
+
+function hold(job: Job, size: number) {
+  heldBytes += size - job.held;
+  job.held = size;
+}
+
+function dropImages(job: Job) {
+  hold(job, 0);
+  taken.delete(job);
+  job.assets = [];
+  job.task = { requestId: job.task.requestId, state: "failed", message: lostPicture };
+}
+
+// 内存不够时，从最早被网页取走的图片开始释放。
+function reserve(jobs: Map<string, Job>) {
+  const own = new Set(jobs.values());
+  const ownFull = () => [...own].reduce((sum, job) => sum + job.held, reservedBytes) > sessionLimit;
+  const full = () => heldBytes + reservedBytes > totalLimit;
+  for (const job of taken) if (full() || (own.has(job) && ownFull())) dropImages(job);
+  if (ownFull()) reject(429, "图片任务较多，请等前面的完成后再试");
+  if (full()) reject(429, "使用的人较多，请稍后再试");
+}
+
+function holdImages(job: Job, assets: MediaAsset[]) {
+  let size = 0;
+  const images = assets.map((asset): MediaAsset => {
+    if (asset.type !== "base64") return asset;
+    const data = Buffer.from(asset.data, "base64");
+    const mimeType = detectMimeType(data, "");
+    if (!isSupportedMediaMime(mimeType, "image")) reject(502, "图片格式无效");
+    size += data.length;
+    return { type: "binary", mediaType: "image", mimeType, data };
+  });
+  hold(job, size);
+  setTimeout(() => dropImages(job), keepTime).unref();
+  return images;
+}
 
 function queue(session: Session) {
   let jobs = queues.get(session);
@@ -95,7 +154,7 @@ function queue(session: Session) {
     queues.set(session, jobs);
   }
   for (const [id, job] of jobs) {
-    if (job.task.state !== "running" && Date.now() - job.updated > 15 * 60000) jobs.delete(id);
+    if (job.task.state !== "running" && Date.now() - job.updated > keepTime) jobs.delete(id);
   }
   return jobs;
 }
@@ -105,7 +164,7 @@ function start(session: Session, requestId: string, kind: Kind) {
   if (jobs.size >= 256 || [...jobs.values()].filter(item => item.task.state === "running").length >= 16) {
     reject(429, "任务较多，请稍后再试");
   }
-  const job: Job = { kind, task: { requestId, state: "running" }, updated: Date.now() };
+  const job: Job = { kind, task: { requestId, state: "running" }, held: 0, updated: Date.now() };
   jobs.set(requestId, job);
   return job;
 }
@@ -113,7 +172,7 @@ function start(session: Session, requestId: string, kind: Kind) {
 function provider(session: Session, job: Job, model: NewApiMediaModel) {
   const send: typeof fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    const response = await fetchGateway(url, init);
+    const response = await (job.kind === "picture" ? fetchPicture : fetchGateway)(url, init);
     if (response.status === 401) session.lifetime.abort();
     return response;
   }, { preconnect: fetch.preconnect });
@@ -129,13 +188,16 @@ async function track(job: Job, result: Promise<MusicResult | MediaAsset[]>) {
   try {
     const output = await result;
     const assets = Array.isArray(output) ? output : output.kind === "media" ? output.assets : [];
-    const type = job.kind === "music" ? "audio" : "video";
-    job.assets = assets.filter(asset => asset.mediaType === type && asset.type === "url");
-    if (!job.taskId || !job.assets.length) reject(502, "产物暂不可用，请查询原任务");
+    const found = assets.filter(asset => asset.mediaType === mediaTypes[job.kind]);
+    job.assets = job.kind === "picture" ? holdImages(job, found) : found.filter(asset => asset.type === "url");
+    if ((job.kind !== "picture" && !job.taskId) || !job.assets.length) reject(502, "产物暂不可用，请查询原任务");
     job.task = { requestId: job.task.requestId, state: "done", count: job.assets.length };
   } catch (cause) {
-    const info = cause as Error & { code?: string; upstreamTerminal?: boolean; upstreamRejected?: boolean; noCharge?: boolean };
-    const terminal = info.code !== "E_RESULT_MISSING" && (info.upstreamTerminal || info.upstreamRejected || info.noCharge);
+    const info = cause as Error & { code?: string; httpStatus?: number; upstreamTerminal?: boolean; upstreamRejected?: boolean; noCharge?: boolean };
+    // 图片同步返回，网关答复失败就不会再有结果。520 以上是网关前面的代理超时，网关可能还在生成。
+    const answered = job.kind === "picture" && !!info.httpStatus && info.httpStatus < 520;
+    const terminal = info.code !== "E_RESULT_MISSING" && (info.upstreamTerminal || info.upstreamRejected || info.noCharge || answered);
+    hold(job, 0);
     job.task = {
       requestId: job.task.requestId, state: terminal ? "failed" : "unknown",
       message: safeReason(info.message || "任务状态未确认") + (info.noCharge ? "（未扣费）" : ""),
@@ -183,6 +245,15 @@ export async function generate(session: Session, body: Submission, files: Refere
       : provider(session, job, model).generateMusic(request));
     return job.task;
   }
+  if (kind === "picture") {
+    const request = pictureRequest(body, item, files);
+    validateNewApiMediaRequest(model, "image", request);
+    reserve(jobs);
+    const job = start(session, requestId, kind);
+    hold(job, reservedBytes);
+    void track(job, provider(session, job, model).generateImage(request));
+    return job.task;
+  }
   const request = videoRequest(body, item, files);
   validateNewApiMediaRequest(model, "video", request);
   const job = start(session, requestId, kind);
@@ -190,10 +261,15 @@ export async function generate(session: Session, body: Submission, files: Refere
   return job.task;
 }
 
+// 图片同步返回，没有异步任务。提交时就失败的音乐和视频也没有。这时网关不给 mediaType，按接口识别。
+const endpointTypes: Record<string, "image" | "video" | "music"> = {
+  "image-generation": "image", "image-edit": "image", "openai-video": "video", "video-generation": "video", music: "music",
+};
 const record = z.union([
   z.object({
     requestId: z.uuid(), taskId: z.uuid().nullable(), entryId: z.string().min(1), endpoint: z.string(),
-    mediaType: z.enum(["video", "music"]), taskState: z.string().nullish(),
+    mediaType: z.enum(["video", "music"]).nullable(), taskState: z.string().nullish(),
+    outcome: z.string().nullish(), finishedAt: z.string().nullish(),
   }),
   z.object({
     object: z.literal("request"), requestId: z.uuid(), id: z.uuid(), modelId: z.string().min(1),
@@ -201,7 +277,7 @@ const record = z.union([
     state: z.enum(["running", "succeeded", "unknown", "failed", "cancelled"]),
   }).transform(item => ({
     requestId: item.requestId, taskId: item.taskBound ? item.id : null, entryId: item.modelId,
-    mediaType: item.mediaType, taskState: item.state, endpoint: "openai-video",
+    mediaType: item.mediaType, taskState: item.state, endpoint: "openai-video", outcome: null, finishedAt: null,
   })),
 ]);
 
@@ -209,25 +285,36 @@ export async function status(session: Session, requestId: string, recover = fals
   const jobs = queue(session);
   const known = jobs.get(requestId);
   if (known && (!recover || known.task.state === "running" || known.task.state === "failed")) return known.task;
+  // 图片只有这里存着，网页下载中断后仍从内存取。
+  if (known?.kind === "picture" && known.assets?.length) return known.task;
   let saved: z.infer<typeof record>;
   try {
     saved = record.parse(await query(session, `/v1/requests/${requestId}`));
   } catch (cause) {
-    if (!known && !jobs.has(requestId) && (cause as { status?: number }).status === 404) {
+    if ((cause as { status?: number }).status !== 404) throw cause;
+    if (known?.kind === "picture") return { requestId, state: "failed", message: "网关没有收到这次提交，可以重新生成" };
+    if (!known && !jobs.has(requestId)) {
       return { requestId, state: "unknown", missing: true, message: "网关未查到该提交，可沿用原编号重新上传" };
     }
     throw cause;
   }
-  if (saved.requestId !== requestId || (known && known.kind !== saved.mediaType)) reject(409, "任务信息不一致");
+  const mediaType = saved.mediaType ?? endpointTypes[saved.endpoint];
+  if (!mediaType) reject(409, "任务信息不一致");
+  const kind = mediaType === "image" ? "picture" : mediaType;
+  if (saved.requestId !== requestId || (known && known.kind !== kind)) reject(409, "任务信息不一致");
   if (saved.taskState === "failed" || saved.taskState === "cancelled") {
     return { requestId, state: "failed", message: "原任务未成功" };
   }
+  if (!saved.taskId && saved.finishedAt && saved.outcome !== "completed") {
+    return { requestId, state: "failed", message: "原任务未成功" };
+  }
+  if (kind === "picture") return { requestId, state: "failed", message: lostPicture };
   if (!saved.taskId) reject(409, "尚未确认任务编号，请稍后查询");
   const other = jobs.get(requestId);
   if (other && other !== known) return other.task;
-  const job = start(session, requestId, saved.mediaType);
+  const job = start(session, requestId, kind);
   job.taskId = saved.taskId;
-  const music = saved.mediaType === "music";
+  const music = kind === "music";
   const model: NewApiMediaModel = {
     modelId: saved.entryId, type: music ? "audio" : "video", protocol: music ? "newApiMusicAsync" : "newApiVideoAsync",
     videoEndpoint: saved.endpoint === "video-generation" ? "video-generation" : undefined,
@@ -245,12 +332,29 @@ const policySchema = z.strictObject({
 export async function asset(session: Session, requestId: string, index: number, res: Response) {
   const job = queue(session).get(requestId);
   const item = job?.assets?.[index];
-  if (!job || job.task.state !== "done" || !item || item.type !== "url") reject(404, "请先查询任务");
-  const policy = policySchema.parse(await query(session, `/v1/requests/${requestId}/downloadPolicy`));
+  if (!job || job.task.state !== "done" || !item) reject(404, "请先查询任务");
+  if (item.type === "binary") {
+    const { data, mimeType } = item;
+    const step = 256 * 1024;
+    async function* parts() {
+      for (let offset = 0; offset < data.length; offset += step) yield data.subarray(offset, offset + step);
+    }
+    // 代理不缓冲，全部写完才算取走。下载中断的图片要留着，不能先让位。
+    res.set({ "Content-Type": mimeType, "Content-Length": String(data.length), "X-Accel-Buffering": "no" });
+    await pipeline(parts(), res);
+    if (job.held) taken.add(job);
+    return;
+  }
+  if (item.type !== "url") reject(404, "请先查询任务");
   const url = new URL(item.url);
-  if (policy.requestId !== requestId || policy.taskId !== job.taskId || policy.userId !== session.account.id ||
-      policy.tenant !== session.account.tenant || policy.sessionId !== session.sid || policy.mediaType !== job.kind ||
-      url.protocol !== "https:" || !policy.origins.includes(url.origin)) reject(403, "产物下载授权无效");
+  // 图片地址由网关核对过来源后随响应给出，没有单独的下载授权。
+  if (job.kind !== "picture") {
+    const policy = policySchema.parse(await query(session, `/v1/requests/${requestId}/downloadPolicy`));
+    if (policy.requestId !== requestId || policy.taskId !== job.taskId || policy.userId !== session.account.id ||
+        policy.tenant !== session.account.tenant || policy.sessionId !== session.sid || policy.mediaType !== job.kind ||
+        !policy.origins.includes(url.origin)) reject(403, "产物下载授权无效");
+  }
+  if (url.protocol !== "https:") reject(403, "产物下载授权无效");
   const stop = new AbortController();
   res.once("close", () => stop.abort());
   const download = createSafeOutboundFetch([url.origin], maxMediaSize, { timeoutMs: 120000 });

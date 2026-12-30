@@ -67,6 +67,7 @@ handleWindowCall("workbench.openProject", async (args, signal) => {
   const directory = typeof args.directory === "string" ? args.directory : "";
   if (!directory.trim()) throw new Error("缺少工作目录");
   const opened = await openHere(directory, signal, true);
+  if (typeof args.name === "string") useWorkspaceStore().renameProject(opened.directory, args.name);
   if (typeof args.sessionFile === "string" && args.sessionFile) harnessSession.value = { directory: opened.directory, file: args.sessionFile };
   return opened.directory;
 });

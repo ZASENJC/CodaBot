@@ -13,6 +13,8 @@
     "./videoSettings": "./src/videoSettings.vue",
     "./mediaPreview": "./src/mediaPreview.vue",
     "./video": "./src/video.ts",
+    "./imageSettings": "./src/imageSettings.vue",
+    "./image": "./src/image.ts",
     "./music": "./src/music.ts",
     "./host": "./src/host.ts",
     "./mediaHost": "./src/mediaHost.ts",
@@ -29,7 +31,10 @@
     "./musicComposer": "./src/musicComposer.vue",
     "./referenceTile": "./src/referenceTile.vue",
     "./textContent": "./src/textContent.vue",
-    "./mediaToolbar": "./src/mediaToolbar.vue"
+    "./mediaToolbar": "./src/mediaToolbar.vue",
+    "./gallery": "./src/galleryView.vue",
+    "./gallerySwitch": "./src/gallerySwitch.vue",
+    "./galleryTypes": "./src/galleryTypes.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -43,6 +48,7 @@
     "@coda/media": "workspace:*",
     "@coda/music": "workspace:*",
     "@coda/tokens": "workspace:*",
+    "@coda/ui": "workspace:*",
     "@tabler/icons-vue": "^3.46.0",
     "@vue-flow/minimap": "^1.5.4",
     "vue-draggable-plus": "^0.6.1",

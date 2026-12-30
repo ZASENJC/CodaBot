@@ -1,5 +1,5 @@
 <template>
-  <span ref="element" class="projectCover" aria-hidden="true">
+  <span ref="element" class="projectCover">
     <svg v-if="previewKind === 'canvas-1'" class="previewArt" viewBox="0 0 160 120" fill="none">
       <rect width="160" height="120" fill="var(--uiBgSurface)" />
       <path d="M24 96 L64 30 L104 96 Z" fill="var(--uiTextPrimary)" />
@@ -93,17 +93,12 @@ watch([visible, () => props.directory], async ([visible, directory], _previous, 
 </script>
 
 <style lang="scss" scoped>
+// 底板、圆角与比例由共享卡片提供，这里只铺满封面内容。
 .projectCover {
-  position: relative;
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
-  width: 100%;
-  aspect-ratio: var(--coverAspect, 4 / 3);
-  overflow: hidden;
-  border-radius: var(--uiRadiusSm);
-  background: var(--uiFillSubtle);
-  color: var(--uiTextTertiary);
 
   img,
   .previewArt {

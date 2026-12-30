@@ -18,6 +18,7 @@
     "@tabler/icons-vue": "^3.46.0"
   },
   "devDependencies": {
+    "@coda/canvas": "workspace:*",
     "@coda/node-shared": "workspace:*",
     "@coda/node-image": "workspace:*",
     "@coda/nodes-scaffold": "workspace:*",
