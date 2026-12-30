@@ -1,3 +1,4 @@
+import { supportsMode, referenceCounts, type ReferenceKind } from "@coda/canvas/video";
 import type { VideoMode } from "@coda/providers/types";
 import type { Model, VideoOptions } from "./types";
 
@@ -8,7 +9,7 @@ export const referenceFormats = {
   audio: ["audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav", "audio/flac", "audio/ogg", "audio/opus"],
   video: ["video/mp4", "video/quicktime", "video/webm"],
 };
-export type ReferenceKind = keyof typeof referenceFormats;
+export type { ReferenceKind };
 
 export function referenceKind(type: string): ReferenceKind | undefined {
   if (referenceFormats.image.includes(type)) return "image";
@@ -29,25 +30,9 @@ export function referenceError(files: readonly Blob[]) {
   if (size > totalReferenceLimit) return "参考素材合计不能超过 25 MiB";
 }
 
-function supports(mode: VideoMode, counts: Record<ReferenceKind, number>) {
-  const { image, video, audio } = counts;
-  if (Array.isArray(mode)) {
-    return image + video + audio > 0 && Object.entries(counts).every(([kind, count]) => {
-      const limit = mode.find(item => item.startsWith(kind + "Reference:"));
-      return count <= Number(limit?.split(":")[1] ?? 0);
-    });
-  }
-  if (video || audio) return false;
-  if (mode === "text") return image === 0;
-  if (mode === "singleImage") return image === 1;
-  if (mode === "startEndRequired") return image === 2;
-  return image === 1 || image === 2;
-}
-
 export function videoOptions(model: Model, kinds: ReferenceKind[], preferred?: string) {
-  const counts = { image: 0, video: 0, audio: 0 };
-  for (const kind of kinds) counts[kind]++;
-  const choices = (model.options ?? []).filter(item => supports(item.mode, counts));
+  const counts = referenceCounts(kinds);
+  const choices = (model.options ?? []).filter(item => supportsMode(item.mode, counts));
   const names = new Map<string, VideoOptions["mode"]>();
   for (const item of choices) names.set(JSON.stringify(item.mode), item.mode);
   const mode = (preferred && names.get(preferred)) || choices[0]?.mode;

@@ -299,6 +299,8 @@
       "version": "0.0.0",
       "dependencies": {
         "@coda/contracts": "workspace:*",
+        "@coda/media": "workspace:*",
+        "@coda/music": "workspace:*",
         "@dagrejs/dagre": "^3.1.1",
       },
       "devDependencies": {
@@ -450,6 +452,7 @@
       "name": "@coda/node-shared",
       "version": "0.0.0",
       "dependencies": {
+        "@coda/canvas": "workspace:*",
         "@coda/model-icons": "workspace:*",
         "@coda/music": "workspace:*",
         "@tabler/icons-vue": "^3.46.0",
@@ -742,6 +745,7 @@
         "@tabler/icons-vue": "^3.46.0",
       },
       "devDependencies": {
+        "@coda/canvas": "workspace:*",
         "@coda/node-audio": "workspace:*",
         "@coda/node-shared": "workspace:*",
         "@coda/nodes-scaffold": "workspace:*",
@@ -923,6 +927,7 @@
         "@tabler/icons-vue": "^3.46.0",
       },
       "devDependencies": {
+        "@coda/canvas": "workspace:*",
         "@coda/node-shared": "workspace:*",
         "@coda/node-video": "workspace:*",
         "@coda/nodes-scaffold": "workspace:*",

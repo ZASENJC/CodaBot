@@ -12,13 +12,10 @@
       draggable="false"
       @click.stop
       @error="mediaError" />
-    <video
+    <mediaPreview kind="video" thumbnail
       v-else-if="item.dataType === 'VIDEO' && previewUrl && !previewError"
       class="preview"
       :src="previewUrl"
-      preload="auto"
-      muted
-      playsinline
       aria-hidden="true"
       @loadedmetadata="readDuration"
       @loadeddata="readVideoPreview"
@@ -44,6 +41,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import mediaPreview from "@coda/canvas/mediaPreview";
 import { ElButton, ElImage } from "element-plus";
 import { IconX, IconFileText, IconPhoto, IconVideo, IconMusic, IconPlayerPlay } from "@tabler/icons-vue";
 import { useNodeFiles } from "@coda/nodes-scaffold/workspaceFiles";

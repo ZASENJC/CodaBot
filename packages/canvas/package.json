@@ -8,7 +8,12 @@
     "./arrangeCanvas": "./src/arrangeCanvas.ts",
     "./selectionNodes": "./src/selectionNodes.ts",
     "./history": "./src/history.ts",
-    "./shortcuts": "./src/shortcuts.ts"
+    "./shortcuts": "./src/shortcuts.ts",
+    "./musicEditor": "./src/musicEditor.vue",
+    "./videoSettings": "./src/videoSettings.vue",
+    "./mediaPreview": "./src/mediaPreview.vue",
+    "./video": "./src/video.ts",
+    "./music": "./src/music.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -19,6 +24,8 @@
   },
   "dependencies": {
     "@coda/contracts": "workspace:*",
+    "@coda/media": "workspace:*",
+    "@coda/music": "workspace:*",
     "@dagrejs/dagre": "^3.1.1"
   },
   "devDependencies": {

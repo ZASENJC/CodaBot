@@ -1,16 +1,14 @@
 <template>
   <div class="assetView nodrag nowheel">
-    <img v-if="blob.type.startsWith('image/')" :src="url" alt="参考图" draggable="false">
-    <template v-else>
-      <video v-if="blob.type.startsWith('video/')" :src="url" controls playsinline preload="metadata" />
-      <audio v-else :src="url" controls preload="metadata" />
-      <a v-if="name" :href="url" :download="fileName" aria-label="下载生成结果" title="下载生成结果"><icon-download /></a>
-    </template>
+    <mediaPreview :src="url" :kind="referenceKind(blob.type) ?? 'audio'" alt="参考图" />
+    <a v-if="name" :href="url" :download="fileName" aria-label="下载生成结果" title="下载生成结果"><icon-download /></a>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import mediaPreview from "@coda/canvas/mediaPreview";
+import { referenceKind } from "./references";
 import { IconDownload } from "@tabler/icons-vue";
 
 const props = defineProps<{ blob: Blob; name?: string }>();

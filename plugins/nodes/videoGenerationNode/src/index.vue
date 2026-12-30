@@ -96,7 +96,8 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElButton, ElCard, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
-import { compareVideoResolutions, nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { defaultDuration, modeEntries, supportsMode, videoDurations, videoFrames, videoRatios, videoResolutions } from "@coda/canvas/video";
+import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
@@ -158,39 +159,11 @@ const mediaCounts = computed(() => ({
 const matchingModes = computed(() => getMatchingModes(selectedModel.value));
 
 function getMatchingModes(choice?: NodeMediaModel) {
-  return (choice?.mode ?? []).filter((mode) => {
-    const { image, video, audio } = mediaCounts.value;
-    if (choice?.maxReferences !== undefined && image > choice.maxReferences) return false;
-    if (Array.isArray(mode)) return image + video + audio > 0 && Object.entries(mediaCounts.value).every(([type, count]) =>
-      count <= Number(mode.find((item) => item.startsWith(`${type}Reference:`))?.split(":")[1] ?? 0)
-    );
-    if (mode === "text") return image + video + audio === 0;
-    if (video || audio) return false;
-    if (mode === "singleImage") return image === 1;
-    if (mode === "startEndRequired") return image === 2;
-    return ["endFrameOptional", "startFrameOptional"].includes(mode) && image >= 1 && image <= 2;
-  });
-}
-
-// 条目声明 modes 时只适用于这些生成方式（如 Veo 文生 8 秒、图生 4/6 秒）；mode 为节点保存的 JSON 字符串。
-function getModeEntries(choice: NodeMediaModel, mode: string) {
-  return (choice.durationResolutionMap ?? []).filter((item) => !item.modes || item.modes.some((value) => JSON.stringify(value) === mode));
-}
-
-function getDurations(choice: NodeMediaModel, mode: string) {
-  return [...new Set(getModeEntries(choice, mode).flatMap((item) => item.duration))].sort((a, b) => a - b);
+  return (choice?.mode ?? []).filter(mode => supportsMode(mode, mediaCounts.value, choice?.maxReferences));
 }
 
 function getRatios(choice: NodeMediaModel) {
-  const ratios = choice.ratio ?? choice.imageRatios ?? [];
-  const { image, video, audio } = mediaCounts.value;
-  return choice.adaptiveRequiresInput && !image && !video && !audio
-    ? ratios.filter(item => item !== "adaptive") : ratios;
-}
-
-function getResolutions(choice: NodeMediaModel, mode: string, duration?: number) {
-  return [...new Set(getModeEntries(choice, mode).filter((item) => item.duration.includes(duration!)).flatMap((item) => item.resolution))]
-    .sort(compareVideoResolutions);
+  return videoRatios(choice.ratio ?? choice.imageRatios ?? [], choice.adaptiveRequiresInput, mediaCounts.value);
 }
 // ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
 watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
@@ -204,9 +177,10 @@ watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches])
 // ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
 watch([selectedModel, () => data.value.duration, () => data.value.mode, mediaCounts], ([choice]) => {
   if (!choice) return;
-  const durations = getDurations(choice, data.value.mode);
-  if (!durations.includes(data.value.duration!)) data.value.duration = durations.includes(5) ? 5 : durations[0];
-  const resolutions = getResolutions(choice, data.value.mode, data.value.duration);
+  const entries = modeEntries(choice, data.value.mode);
+  const durations = videoDurations(entries);
+  data.value.duration = defaultDuration(durations, data.value.duration);
+  const resolutions = videoResolutions(entries, data.value.duration);
   if (!resolutions.includes(data.value.resolution)) data.value.resolution = resolutions[0] ?? "";
   const ratios = getRatios(choice);
   const validCustomRatio = choice.strictRatios === false && /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(data.value.ratio ?? "");
@@ -234,9 +208,7 @@ const generationInput = computed<Omit<NodeVideoRequest, "directory"> | undefined
     ratio: data.value.ratio || undefined,
     generateAudio: choice.audio === "optional" ? data.value.generateAudio : choice.audio === true ? true : undefined,
     outputDirectory: `assets/${id}`,
-    images: frameMode.value || selectedMode.value === "singleImage" ? undefined : images,
-    firstFrame: selectedMode.value === "singleImage" || (frameMode.value && (selectedMode.value !== "startFrameOptional" || images.length > 1)) ? images[0] : undefined,
-    lastFrame: frameMode.value ? images[selectedMode.value === "startFrameOptional" && images.length === 1 ? 0 : 1] : undefined,
+    ...videoFrames(selectedMode.value, images),
     videos: refList.value.flatMap(item => item.dataType === "VIDEO" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
     audios: refList.value.flatMap(item => item.dataType === "AUDIO" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
   };
@@ -449,10 +421,11 @@ nodeTools.register({
     }
     if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
     const mode = args.mode !== undefined ? JSON.stringify(args.mode) : data.value.mode;
-    const durations = getDurations(choice, mode);
+    const entries = modeEntries(choice, mode);
+    const durations = videoDurations(entries);
     if (args.duration !== undefined && !durations.includes(args.duration)) throw new Error(`当前模型与生成方式不支持时长 ${args.duration}，可选：${durations.join("、")}`);
-    const duration = args.duration ?? (durations.includes(data.value.duration!) ? data.value.duration : (durations.includes(5) ? 5 : durations[0]));
-    const resolutions = getResolutions(choice, mode, duration);
+    const duration = args.duration ?? defaultDuration(durations, data.value.duration);
+    const resolutions = videoResolutions(entries, duration);
     if (args.resolution !== undefined && !resolutions.includes(args.resolution)) throw new Error(`当前时长不支持分辨率 ${args.resolution}，可选：${resolutions.join("、")}`);
     const resolution = args.resolution ?? (resolutions.includes(data.value.resolution) ? data.value.resolution : resolutions[0] ?? "");
     if (args.generateAudio !== undefined && choice.audio !== "optional" && (choice.audio !== true || !args.generateAudio)) throw new Error("当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力");

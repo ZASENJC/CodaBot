@@ -12,6 +12,7 @@ import { safeReason } from "@coda/providers/compat";
 import { access, gateway, reject, type Session } from "./auth";
 import { catalog, fetchGateway, query, type Choice } from "./catalog";
 import { uploadAudio, type Reference } from "./references";
+import { videoFrames } from "@coda/canvas/video";
 import { videoOptions, musicReferenceError, type ReferenceKind } from "../src/references";
 import type { Task, Submission, Kind } from "../src/types";
 
@@ -56,8 +57,7 @@ function videoRequest({ params, images = [] }: Submission, choice: Choice, files
       audios: files.filter(file => file.kind === "audio"),
     };
   }
-  if (mode === "startFrameOptional" && frames.length === 1) return { ...request, lastFrame: frames[0] };
-  return { ...request, firstFrame: frames[0], lastFrame: frames[1] };
+  return { ...request, ...videoFrames(mode, frames) };
 }
 
 function musicRequest({ params, requestId }: Submission, model: NewApiMediaModel, sources?: MusicSource[]) {
