@@ -30,6 +30,7 @@ const entrySchema = z.object({
     isPrimary: z.boolean(), group: z.string(), groupLabel: z.string().optional(),
     supportedEndpoints: z.array(z.string()), endpointConstrained: z.boolean(),
     spec: z.object({
+      label: z.string().trim().min(1).max(128).optional(),
       protocol: z.string().optional(), music: z.unknown().optional(),
       modes: z.unknown().optional(), mode: z.unknown().optional(),
       durationResolutionMap: z.unknown().optional(), audio: z.unknown().optional(),
@@ -49,7 +50,7 @@ function choice(raw: unknown): Choice | undefined {
   const { upstreamModelId, isPrimary, group, spec, supportedEndpoints, endpointConstrained } = coda;
   const base = { modelId: id, upstreamModelId, group, category: coda.groupLabel || group, isPrimary };
   const preset = resolveUpstreamCompatModel(upstreamModelId);
-  const label = preset.label || upstreamModelId;
+  const label = spec?.label || preset.label || upstreamModelId;
   if (coda.mediaType === "audio") {
     if (spec?.protocol !== "newApiMusicAsync" || (endpointConstrained && !supportedEndpoints.includes("music"))) return;
     const audio = modelCatalogEntrySchema.safeParse({
