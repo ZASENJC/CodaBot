@@ -31,6 +31,7 @@ const excluded: &[&str] = &[
     "lifeLedger",
     "lifeNotes",
     "lifeAgenda",
+    "lifeInbox",
     "subAgent",
     "runTeam",
     "report",

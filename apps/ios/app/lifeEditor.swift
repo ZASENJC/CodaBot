@@ -16,6 +16,8 @@ final class LifeEditor: UIViewController {
     private let advance = UITextField()
     private let pin = UISwitch()
     private let type = UIButton(type: .system)
+    private let target = UIButton(type: .system)
+    private let link = UITextField()
     private let cycle = UIButton(type: .system)
     private var saving = false
     private var ledger: Bool { ["expense", "income", "transfer", "refund", "budget"].contains(entry.kind) }
@@ -26,6 +28,7 @@ final class LifeEditor: UIViewController {
         self.write = write
         super.init(nibName: nil, bundle: nil)
         title = entry.id == nil ? "新建记录" : "编辑记录"
+        if entry.conflict == true { navigationItem.prompt = "保存后将作为独立记录参与统计和提醒" }
         navigationItem.leftBarButtonItem = buttonItem("xmark", "取消") { [weak self] in
             self?.confirm("放弃这次编辑？", button: "放弃", destructive: true) { self?.dismiss(animated: true) }
         }
@@ -67,7 +70,9 @@ final class LifeEditor: UIViewController {
         amount.keyboardType = .decimalPad
         advance.text = String(entry.alert ?? 0)
         advance.keyboardType = .numberPad
-        for field in [name, category, account, destination, amount, advance, tags] {
+        link.text = entry.link
+        link.keyboardType = .URL
+        for field in [name, category, account, destination, amount, advance, tags, link] {
             field.borderStyle = .roundedRect
             field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true
@@ -120,7 +125,19 @@ final class LifeEditor: UIViewController {
         field("时间", at)
         if entry.kind == "event" { field("结束时间", until) }
         if agenda { field("提前提醒（分钟）", advance) }
-        if entry.kind != "note" {
+        if entry.kind == "later" {
+            target.showsMenuAsPrimaryAction = true
+            let current = entry.target ?? "desktop"
+            target.setTitle(Life.destinations.first { $0.0 == current }?.1, for: .normal)
+            target.menu = UIMenu(children: Life.destinations.map { key, label in
+                touchAction(title: label, state: current == key ? .on : .off) { [weak self] _ in
+                    self?.entry.target = key
+                    self?.rebuild()
+                }
+            })
+            field("在电脑上提醒", target)
+            field("网页链接", link)
+        } else if entry.kind != "note" {
             cycle.setTitle(Life.cycles.first { $0.0 == (entry.cycle ?? "") }?.1, for: .normal)
             cycle.menu = UIMenu(children: Life.cycles.map { key, title in
                 touchAction(title: title, state: key == (entry.cycle ?? "") ? .on : .off) { [weak self] _ in
@@ -148,12 +165,14 @@ final class LifeEditor: UIViewController {
         })
         stack.addArrangedSubview(share)
         guard entry.id != nil else { return }
-        if agenda {
+        if agenda || entry.kind == "later" {
             let title = entry.done == true ? "恢复" : entry.cycle == nil ? "完成" : "完成并推进到下一次"
             stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: title) { [weak self] _ in
                 guard let self else { return }
                 save("complete")
             }))
+        }
+        if agenda {
             stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "添加到系统" + (entry.kind == "event" ? "日历" : "提醒事项")) { [weak self] _ in
                 guard let self else { return }
                 performTask { [self] in
@@ -212,7 +231,9 @@ final class LifeEditor: UIViewController {
             item.alert = minutes
             if item.kind == "event" { item.until = Life.millis(until.date) }
         }
-        if entry.kind == "note" { item.cycle = nil }
+        if ["note", "later"].contains(entry.kind) { item.cycle = nil }
+        item.target = item.kind == "later" ? (entry.target ?? "desktop") : nil
+        item.link = link.text?.trimmed.nilIfEmpty
         submit(action, item)
     }
 

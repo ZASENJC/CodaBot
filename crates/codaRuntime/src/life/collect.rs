@@ -90,6 +90,12 @@ pub(super) fn suggestions(text: &str, name: Option<&str>) -> Result<Vec<LifeEntr
     } else if has(&["地址：", "地址:", "营业时间", "地图导航"]) {
         "地点"
     } else if has(&["https://", "http://"]) {
+        note.kind = "later".into();
+        note.target = Some("desktop".into());
+        note.link = text
+            .split_whitespace()
+            .find(|word| word.starts_with("https://") || word.starts_with("http://"))
+            .map(str::to_owned);
         "稍后阅读"
     } else if has(&["提醒我"]) {
         if let Ok(mut parsed) = capture::parse(text, Some("reminder"))

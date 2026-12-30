@@ -322,9 +322,13 @@ impl MobileHost {
         let bound = binding.device()?.as_deref() == Some(target);
         if path == "/api/bot/relay/pair" {
             if forget {
+                #[cfg(feature = "bot")]
+                let _change = crate::life::sync::changes.lock().await;
                 if !bound {
                     return Err(changed());
                 }
+                #[cfg(feature = "bot")]
+                let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target));
                 binding.forget()?;
                 self.companion.clear();
                 self.companion.cache.clear();
@@ -359,6 +363,14 @@ impl MobileHost {
                     .ok_or_else(unbound)?;
                 connection.check().await?;
                 if !bound {
+                    #[cfg(feature = "bot")]
+                    let _change = crate::life::sync::changes.lock().await;
+                    #[cfg(feature = "bot")]
+                    if let Some(previous) = binding.device()? {
+                        let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, &previous));
+                    }
+                    #[cfg(feature = "bot")]
+                    let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target));
                     binding.save(target)?;
                 }
                 *self.companion.session.lock() =

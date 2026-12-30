@@ -514,6 +514,11 @@ pub struct ClientBotSync {
     pub changed_keys: ::std::vec::Vec<::std::string::String>,
     pub conflicts: i64,
     #[serde(
+        rename = "lifeStatus",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub life_status: ::std::option::Option<::std::string::String>,
+    #[serde(
         rename = "missingAttachments",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
@@ -782,6 +787,8 @@ pub struct ClientContracts {
     pub life_command: LifeCommand,
     #[serde(rename = "lifeEntry")]
     pub life_entry: LifeEntry,
+    #[serde(rename = "lifePeer")]
+    pub life_peer: LifePeer,
     #[serde(rename = "lifeResult")]
     pub life_result: LifeResult,
     #[serde(rename = "lifeUpload")]
@@ -4535,6 +4542,8 @@ pub struct LifeAsset {
 pub struct LifeCommand {
     pub action: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub enabled: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub end: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub format: ::std::option::Option<::std::string::String>,
@@ -4548,6 +4557,8 @@ pub struct LifeCommand {
     pub offset: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub origin: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub peer: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub query: ::std::option::Option<::std::string::String>,
     #[serde(
@@ -4582,6 +4593,8 @@ pub struct LifeEntry {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub cents: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub conflict: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub cycle: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub destination: ::std::option::Option<::std::string::String>,
@@ -4593,6 +4606,8 @@ pub struct LifeEntry {
     pub id: ::std::option::Option<::std::string::String>,
     pub kind: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub link: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub pinned: ::std::option::Option<bool>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub revision: ::std::option::Option<::std::string::String>,
@@ -4600,9 +4615,19 @@ pub struct LifeEntry {
     pub source: ::std::option::Option<::std::string::String>,
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub tags: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub target: ::std::option::Option<::std::string::String>,
     pub title: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub until: ::std::option::Option<i64>,
+}
+#[doc = "`LifePeer`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifePeer {
+    pub enabled: bool,
+    pub id: ::std::string::String,
+    pub name: ::std::string::String,
 }
 #[doc = "`LifeResult`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -4615,6 +4640,8 @@ pub struct LifeResult {
     pub file: ::std::option::Option<::std::string::String>,
     pub income: i64,
     pub items: ::std::vec::Vec<LifeEntry>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub peers: ::std::vec::Vec<LifePeer>,
     pub stamp: ::std::string::String,
     pub total: i64,
     #[serde(

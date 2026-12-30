@@ -89,6 +89,7 @@ flowchart TD
 
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
+| Bot 生活同步 可信设备 稍后处理 回电脑提醒 | [本机授权](../crates/codaRuntime/src/routes/life.rs) → [手机协调](../crates/codaRuntime/src/continuity/lifeMerge.rs) → [记录交换](../crates/codaRuntime/src/life/sync.rs) · [继续处理](../apps/desktop/ui/src/components/life/handoff.vue) | 双端开启，核对账号、设备撤销、版本冲突、分片和删除 | [生活同步](./lifeAssistantDesign.md#第三阶段可信同步与稍后处理) |
 | Bot 授权卡 一次授权 设备恢复与停止 | [`conversation.swift`](../apps/ios/app/conversation.swift) → [`interactions.rs`](../crates/codaRuntime/src/interactions.rs) | iOS 授权卡下方的「允许…」打开授权选项，普通读取和签名快照沿用各自权限 | [授权卡恢复](./botContinuity.md#授权卡恢复) |
 | Bot 主机画布 接力工作台 | [`botWorkbench.ts`](../apps/desktop/ui/src/lib/botWorkbench.ts) · [`workWindowControl.ts`](../apps/desktop/ui/src/lib/workWindowControl.ts) → [`interactions.rs`](../crates/codaRuntime/src/interactions.rs) → [`modeRoute.ts`](../apps/desktop/ui/src/lib/modeRoute.ts) | 核对本机身份、授权有效性与回执 | [工作台操作](./botContinuity.md#工作台操作) |
 | Bot 双向删除 记忆保留 多选 批量管理会话 | [`botRemoveDialog.vue`](../apps/desktop/ui/src/components/bot/botRemoveDialog.vue) · [`selectionBar.vue`](../apps/desktop/ui/src/components/bot/selectionBar.vue) · [`bot.swift`](../apps/ios/app/bot.swift) · [`sessionCards.swift`](../apps/ios/app/sessionCards.swift) → [`crud.rs`](../crates/codaRuntime/src/routes/bot/crud.rs) · [`delete.rs`](../crates/codaRuntime/src/history/work/delete.rs) | 核对消息范围、侧滑确认与保留选项 | [双向删除](./botContinuity.md#双向删除) |

@@ -25,6 +25,12 @@ pub(super) static ledger: LifePlugin = LifePlugin {
     access: Access::Ledger,
     description: "管理个人收支、退款、转账和预算。capture 可一次记多笔明确的消费，转账填写 account 和 destination。list 的统计按起止区间计入周期项目并扣除退款。",
 };
+pub(super) static inbox: LifePlugin = LifePlugin {
+    id: "lifeInbox",
+    name: "生活 · 稍后处理",
+    access: Access::Inbox,
+    description: "保存待处理内容和网页，kind 填 later，target 为 desktop、work 或 harness。桌面打开相应入口时提示主人，后续操作由主人选择。跨设备需双方单独开启生活同步。",
+};
 pub(super) static notes: LifePlugin = LifePlugin {
     id: "lifeNotes",
     name: "生活 · 备忘录",

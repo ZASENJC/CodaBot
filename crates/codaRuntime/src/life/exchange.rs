@@ -130,7 +130,7 @@ fn ical(book: &Book) -> Result<Vec<u8>> {
             .ok_or_else(invalid)
     };
     for (id, item) in &book.entries {
-        if item.kind != "event" || item.done == Some(true) {
+        if item.kind != "event" || item.done == Some(true) || item.conflict == Some(true) {
             continue;
         }
         let title = item
@@ -162,7 +162,7 @@ fn encode(book: &Book, format: &str) -> Result<Vec<u8>> {
     let mut items: Vec<_> = book
         .entries
         .values()
-        .filter(|i| Access::Ledger.allows(&i.kind))
+        .filter(|i| Access::Ledger.allows(&i.kind) && i.conflict != Some(true))
         .collect();
     items.sort_by_key(|i| i.at);
     let rows = items.into_iter().map(columns).collect::<Result<Vec<_>>>()?;

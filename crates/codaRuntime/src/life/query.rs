@@ -16,6 +16,7 @@ pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> Life
         expense: 0,
         budget: 0,
         file: None,
+        peers: Vec::new(),
         conflicts: Vec::new(),
         stamp: book.stamp.clone(),
         undo_id: undo.map(|u| u.id.clone()),
@@ -31,6 +32,7 @@ fn matchesText(item: &LifeEntry, query: &str) -> bool {
             .chain(item.destination.iter())
             .chain(item.tags.iter())
             .chain(item.group.iter())
+            .chain(item.link.iter())
             .chain(item.asset.iter().map(|file| &file.name))
             .chain(item.id.iter())
             .any(|s| s.to_lowercase().contains(query))
@@ -76,7 +78,7 @@ pub(super) fn list(book: &Book, command: &LifeCommand, access: Access) -> Result
             else {
                 continue;
             };
-            if item.done == Some(true) {
+            if item.done == Some(true) || item.conflict == Some(true) {
                 continue;
             }
             let ahead = minutes * 60_000;
@@ -97,7 +99,11 @@ pub(super) fn list(book: &Book, command: &LifeCommand, access: Access) -> Result
         if count == 0 {
             continue;
         }
-        let value = item.cents.unwrap_or_default() * count;
+        let value = item
+            .cents
+            .filter(|_| item.conflict != Some(true))
+            .unwrap_or_default()
+            * count;
         let (sum, delta) = match item.kind.as_str() {
             "income" => (&mut result.income, value),
             "refund" => (&mut result.expense, -value),

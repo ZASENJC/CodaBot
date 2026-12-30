@@ -108,6 +108,8 @@ const registeredBuiltinTools: &[&'static dyn BuiltinToolPlugin] = &[
     &life::notes,
     #[cfg(feature = "bot")]
     &life::agenda,
+    #[cfg(feature = "bot")]
+    &life::inbox,
     &browser::plugin,
     &canvas::plugin,
     &webSearch::plugin,

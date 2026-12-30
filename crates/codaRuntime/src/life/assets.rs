@@ -93,7 +93,7 @@ impl Attachment {
     }
 }
 
-fn path(digest: &str) -> Result<String> {
+pub(super) fn path(digest: &str) -> Result<String> {
     if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(serviceError());
     }

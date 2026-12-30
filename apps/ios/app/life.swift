@@ -4,9 +4,10 @@ import UniformTypeIdentifiers
 enum Life {
     static let kinds = [
         ("expense", "支出"), ("income", "收入"), ("transfer", "转账"), ("refund", "退款"), ("budget", "预算"),
-        ("note", "备忘录"), ("reminder", "提醒"), ("event", "日程")
+        ("note", "备忘录"), ("reminder", "提醒"), ("event", "日程"), ("later", "稍后处理")
     ]
     static let cycles = [("", "不重复"), ("daily", "每天"), ("weekly", "每周"), ("monthly", "每月"), ("yearly", "每年")]
+    static let destinations = [("desktop", "打开电脑上的 Coda"), ("harness", "进入 Harness"), ("work", "进入 Work")]
 
     static func label(_ kind: String) -> String { kinds.first { $0.0 == kind }?.1 ?? kind }
     static func date(_ millis: Int) -> Date { Date(timeIntervalSince1970: Double(millis) / 1000) }
@@ -58,6 +59,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         let filters = ([("", "全部记录")] + Life.kinds).map { key, name in
             touchAction(.selection, title: name, state: key == (category ?? "") ? .on : .off) { [weak self] _ in
                 self?.category = key.nilIfEmpty
+                if key == "later" { self?.period.selectedSegmentIndex = 2 }
                 self?.resetPage()
             }
         }
@@ -66,6 +68,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         return UIMenu(children: [
             UIMenu(title: "分类", children: filters),
+            touchAction(title: "生活同步", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() },
             touchAction(title: "查找记录", image: icon("magnifyingglass")) { [weak self] _ in
                 self?.ask("查找记录", value: self?.keyword ?? "", button: "查找") { text in
                     self?.keyword = text
@@ -115,7 +118,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         var summary = "收入 " + Life.money(data.income) + "    净支出 " + Life.money(data.expense)
         if data.budget > 0 { summary += "\n预算剩余 " + Life.money(data.budget - data.expense) }
         let items = data.items.map { item in
-            let title = item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
+            let title = (item.conflict == true ? "冲突副本 · " : "") + item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
             let time = Life.date(item.at).formatted(date: .abbreviated, time: .shortened)
             let info = [Life.label(item.kind), item.category, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
             let symbol = item.pinned == true ? "pin.fill" : item.done == true ? "checkmark.circle.fill" : nil
@@ -137,6 +140,21 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         return [Section(category.map(Life.label) ?? "生活", quick, footer: summary),
                 Section("待收纳", shared), Section("\(data.total) 条记录", items), Section("", pages)]
+    }
+
+    private func configureSync() {
+        performTask { [weak self] in
+            let result = try await Life.run(LifeCommand(action: "peers"))
+            guard let peer = result.peers?.first else { throw ServiceError("请先绑定主工作机") }
+            let action = peer.enabled ? "停止" : "开启"
+            let message = peer.enabled ? "已同步的生活记录保留在各自设备。" : "在绑定的电脑上也开启后，前台同步会双向交换全部生活记录和附件，删除也会同步。"
+            self?.confirm(action + "生活同步？", message, button: action) { [weak self] in
+                self?.performTask { [weak self] in
+                    _ = try await Life.run(LifeCommand(action: "peers", peer: peer.id, enabled: !peer.enabled))
+                    self?.navigationItem.prompt = "手机端已" + action + "生活同步"
+                }
+            }
+        }
     }
 
     private func capture(_ text: String = "") {

@@ -1,5 +1,7 @@
 # 共享契约
 
+生活同步的设备选择使用 `LifePeer`，前台结果由 `ClientBotSync.lifeStatus` 给出。见[可信同步与稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)。
+
 生活收纳的 `LifeUpload` 传输文件名与内容，`LifeAsset` 保存记录的附件元数据。见[快捷录入](../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
 
 [生活助手](../../docs/lifeAssistantDesign.md)的本机 `life` 通道使用 [clientPolicy](./src/clientPolicy.ts) 的 `LifeEntry`、`LifeCommand` 和 `LifeResult`。

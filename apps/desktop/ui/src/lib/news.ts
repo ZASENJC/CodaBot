@@ -57,7 +57,7 @@ async function openExternal(url: string) {
   if (opened) opened.opener = null;
 }
 
-async function askCoda(draft: { prompt: string; botFile?: string }) {
+export async function askCoda(draft: { prompt: string; botFile?: string }) {
   const pending = { ...draft, requestId: crypto.randomUUID() };
   pendingBotNewsDraft.value = pending;
   newsDrawerOpen.value = false;
@@ -76,7 +76,7 @@ async function askCoda(draft: { prompt: string; botFile?: string }) {
   }
 }
 
-async function sendToHarness(draft: { directory?: string; prompt: string }) {
+export async function sendToHarness(draft: { directory?: string; prompt: string }) {
   if (!harnessAvailable.value) {
     toast.warning("Coda Harness 已关闭或不可用，可在「设置 → 模块」中开启");
     return;

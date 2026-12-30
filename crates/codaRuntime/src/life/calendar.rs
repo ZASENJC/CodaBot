@@ -21,7 +21,7 @@ pub(super) fn validate(item: &LifeEntry) -> Result<()> {
     }
     if item.kind != "event" && item.until.is_some()
         || !Access::Agenda.allows(&item.kind) && item.alert.is_some()
-        || item.kind == "note" && item.cycle.is_some()
+        || matches!(item.kind.as_str(), "note" | "later") && item.cycle.is_some()
     {
         return Err(TurnError::bad("此类型不支持指定的时间设置"));
     }

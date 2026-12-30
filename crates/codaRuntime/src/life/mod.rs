@@ -6,11 +6,12 @@ mod capture;
 mod collect;
 mod exchange;
 mod query;
+pub(crate) mod sync;
 
 use crate::turn::TurnError;
 use axum::http::StatusCode;
 use coda_contracts::{LifeCommand, LifeEntry, LifeResult};
-use coda_core::storage::{LockKind, ScopedFiles, StorageError, WriteMode, WriteQueue};
+use coda_core::storage::{LockKind, ScopedFiles, StorageError, WriteGuard, WriteMode, WriteQueue};
 use coda_kernel::embedded::CancellationToken;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -31,6 +32,7 @@ pub(crate) enum Access {
     Ledger,
     Notes,
     Agenda,
+    Inbox,
 }
 
 impl Access {
@@ -39,6 +41,7 @@ impl Access {
             Self::Ledger => &["expense", "income", "refund", "transfer", "budget"],
             Self::Notes => &["note"],
             Self::Agenda => &["reminder", "event"],
+            Self::Inbox => &["later"],
             Self::Page => &[],
         }
     }
@@ -48,7 +51,7 @@ impl Access {
     }
 
     fn check(self, kind: &str) -> Result<()> {
-        if ![Self::Ledger, Self::Notes, Self::Agenda]
+        if ![Self::Ledger, Self::Notes, Self::Agenda, Self::Inbox]
             .iter()
             .any(|group| group.allows(kind))
         {
@@ -64,6 +67,8 @@ impl Access {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Book {
+    #[serde(default)]
+    peers: BTreeMap<String, sync::Sharing>,
     stamp: String,
     entries: BTreeMap<String, LifeEntry>,
     deleted: BTreeMap<String, String>,
@@ -114,6 +119,26 @@ pub(crate) fn clearLocal(data: &Path) -> Result<()> {
 }
 
 fn validate(entry: &mut LifeEntry) -> Result<()> {
+    if entry.kind == "later" {
+        if !matches!(
+            entry.target.as_deref(),
+            Some("desktop" | "harness" | "work")
+        ) {
+            return Err(TurnError::bad("请选择处理位置"));
+        }
+    } else if entry.target.is_some() {
+        return Err(TurnError::bad("仅稍后处理支持指定桌面入口"));
+    }
+    if let Some(link) = &entry.link {
+        let url = url::Url::parse(link).map_err(|_| TurnError::bad("请检查网页链接"))?;
+        if link.len() > 4096
+            || !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(TurnError::bad("请提供有效的 HTTP 或 HTTPS 网页链接"));
+        }
+    }
     entry.title = entry.title.trim().to_owned();
     if entry.title.is_empty()
         || entry.title.chars().count() > 300
@@ -204,22 +229,7 @@ fn transact(
     if attachment.is_some() && !matches!(action, "save" | "suggest") {
         return Err(TurnError::bad("请先确认附件"));
     }
-    let scope = newId();
-    let files = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
-    let key = files.rootKey().joinParts(&[fileName]);
-    let kind = if reading {
-        LockKind::Read
-    } else {
-        LockKind::Write
-    };
-    let _guard = WriteQueue::global()
-        .acquireLocal(&[key], kind, reading, Some(&scope), None)
-        .map_err(storageError)?;
-    let mut book: Book = match files.read(fileName, maxBytes) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
-        Err(error) if error.code() == "ENOENT" => Book::default(),
-        Err(error) => return Err(storageError(error)),
-    };
+    let (_guard, files, mut book) = open(data, reading)?;
     checkCancel(cancel)?;
     if action == "list" || action == "alerts" {
         return query::list(&book, &command, access);
@@ -343,6 +353,11 @@ fn transact(
             if action == "complete" && access != Access::Page {
                 item = old.cloned().ok_or_else(serviceError)?;
             }
+            item.conflict = if action == "save" && access == Access::Page {
+                None
+            } else {
+                old.and_then(|entry| entry.conflict)
+            };
             // 快捷录入的首次跨月推进已由宿主计算，外部提交的锚点一律从旧记录恢复。
             if !matches!(action, "capture" | "preview") {
                 item.anchor = old
@@ -393,25 +408,61 @@ fn transact(
     if action != "preview" {
         book.stamp = newId();
         book.requests.insert(request.to_owned(), digest);
-        let bytes = serde_json::to_vec(&book).map_err(|_| serviceError())?;
-        if bytes.len() > maxBytes {
-            return Err(storageError(StorageError::TooLarge));
-        }
-        checkCancel(cancel)?;
-        if let Some(asset) = &attachment {
-            asset.save(&files)?;
-        }
-        if let Err(error) = files.write(fileName, &bytes, WriteMode::Atomic, None) {
-            if let Some(asset) = &attachment
-                && !previousAssets.contains(&asset.meta.digest)
-            {
-                assets::remove(&files, &asset.meta.digest);
-            }
-            return Err(storageError(error));
-        }
-        assets::discardUnused(&files, &book, previousAssets);
+        save(&files, &book, attachment.as_ref(), previousAssets, cancel)?;
     }
     let mut response = query::result(&book, access, changed);
     response.conflicts = conflicts;
     Ok(response)
+}
+
+fn open(data: &Path, reading: bool) -> Result<(WriteGuard, ScopedFiles, Book)> {
+    let scope = newId();
+    let files = ScopedFiles::openUnleasedScoped(data, &scope).map_err(storageError)?;
+    let key = files.rootKey().joinParts(&[fileName]);
+    let kind = if reading {
+        LockKind::Read
+    } else {
+        LockKind::Write
+    };
+    let guard = WriteQueue::global()
+        .acquireLocal(&[key], kind, reading, Some(&scope), None)
+        .map_err(storageError)?;
+    let book = match files.read(fileName, maxBytes) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
+        Err(error) if error.code() == "ENOENT" => Book::default(),
+        Err(error) => return Err(storageError(error)),
+    };
+    Ok((guard, files, book))
+}
+
+fn save(
+    files: &ScopedFiles,
+    book: &Book,
+    attachment: Option<&assets::Attachment>,
+    previous: HashSet<String>,
+    cancel: Option<&CancellationToken>,
+) -> Result<()> {
+    let bytes = serde_json::to_vec(book).map_err(|_| serviceError())?;
+    if bytes.len() > maxBytes {
+        return Err(storageError(StorageError::TooLarge));
+    }
+    checkCancel(cancel)?;
+    if let Some(asset) = attachment {
+        asset.save(files)?;
+    }
+    let commit = checkCancel(cancel).and_then(|()| {
+        files
+            .write(fileName, &bytes, WriteMode::Atomic, None)
+            .map_err(storageError)
+    });
+    if let Err(error) = commit {
+        if let Some(asset) = attachment
+            && !previous.contains(&asset.meta.digest)
+        {
+            assets::remove(files, &asset.meta.digest);
+        }
+        return Err(error);
+    }
+    assets::discardUnused(files, book, previous);
+    Ok(())
 }

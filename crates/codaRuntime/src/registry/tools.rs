@@ -124,7 +124,8 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
         "cycle":{"type":"string","enum":["daily","weekly","monthly","yearly"]},
         "alert":{"type":"integer","description":"提前分钟数，当时提醒填 0"},
         "cents":{"type":"integer","minimum":1,"description":"人民币分，退款也填正数"},
-        "category":text,"account":text,"destination":text
+        "category":text,"account":text,"destination":text,
+        "link":text,"target":{"type":"string","enum":["desktop","work","harness"]}
     });
     serde_json::from_value(json!({
         "name": id,

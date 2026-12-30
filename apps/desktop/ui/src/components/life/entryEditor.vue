@@ -1,5 +1,6 @@
 <template>
   <form class="entryEditor" @submit.prevent="submit">
+    <span v-if="item.conflict" class="wide">冲突副本，保存后将作为独立记录参与统计和提醒。</span>
     <label>类型
       <selectBox v-model="draft.kind" :disabled="!!draft.id" @change="changeKind">
         <selectOption v-for="(label, key) in kinds" :key="key" :value="key" :label="label" />
@@ -15,7 +16,17 @@
     </template>
     <label v-if="draft.kind === 'event'">结束时间<input v-model="until" type="datetime-local" required /></label>
     <label v-if="agenda">提前提醒（分钟）<numberInput v-model="alert" :min="0" :max="525600" /></label>
-    <label v-if="draft.kind !== 'note'">重复
+    <template v-if="draft.kind === 'later'">
+      <label>电脑提醒位置
+        <selectBox v-model="target">
+          <selectOption value="desktop" label="打开 Coda" />
+          <selectOption value="harness" label="进入 Harness" />
+          <selectOption value="work" label="进入 Work" />
+        </selectBox>
+      </label>
+      <label>网页链接<textInput v-model="link" /></label>
+    </template>
+    <label v-else-if="draft.kind !== 'note'">重复
       <selectBox v-model="cycle">
         <selectOption v-for="(label, key) in cycles" :key="key" :value="key" :label="label" />
       </selectBox>
@@ -45,6 +56,8 @@ import { kinds, cycles } from "./records";
 const props = defineProps<{ item: LifeEntry; busy: boolean }>();
 const emit = defineEmits<{ save: [entry: LifeEntry]; cancel: [] }>();
 const draft = ref({ ...props.item });
+const target = ref(props.item.target ?? "desktop");
+const link = ref(props.item.link ?? "");
 const amount = ref(props.item.cents ? (props.item.cents / 100).toFixed(2) : "");
 const category = ref(props.item.category ?? "");
 const account = ref(props.item.account ?? "");
@@ -72,7 +85,9 @@ function submit() {
   const item: LifeEntry = {
     ...draft.value, at: at.value === dateField(props.item.at) ? props.item.at : new Date(at.value).getTime(),
     body: body.value || undefined, tags: tags.value.split(/[,，]/).map(s => s.trim()).filter(Boolean),
-    pinned: pinned.value, cycle: cycle.value !== "once" && draft.value.kind !== "note" ? cycle.value : undefined,
+    target: draft.value.kind === "later" ? target.value : undefined,
+    link: link.value.trim() || undefined,
+    pinned: pinned.value, cycle: cycle.value !== "once" && !["note", "later"].includes(draft.value.kind) ? cycle.value : undefined,
     alert: agenda.value ? alert.value : undefined,
     until: draft.value.kind === "event" ? new Date(until.value).getTime() : undefined,
     cents: ledger.value ? Math.round(Number(amount.value) * 100) : undefined,

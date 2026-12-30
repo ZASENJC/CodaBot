@@ -1,5 +1,7 @@
 # `coda-contracts`（`crates/codaContracts`）
 
+生活授权与前台结果使用 `LifePeer`、`ClientBotSync`，设备标识由 Rust 路由按账号和绑定关系给出。
+
 生活附件沿用 C4 生成的 `LifeUpload` 和 `LifeAsset`，由[生活宿主](../codaRuntime/src/life/assets.rs)校验。
 
 [生活助手](../../docs/lifeAssistantDesign.md)经生成的 `LifeCommand`、`LifeEntry`、`LifeResult` 和本机通道对接桌面及移动端。

@@ -128,6 +128,7 @@ const toolActions: Record<string, [verb: string, object: string]> = {
   lifeLedger: ["管理", "账本"],
   lifeNotes: ["管理", "备忘录"],
   lifeAgenda: ["管理", "提醒与日程"],
+  lifeInbox: ["管理", "稍后处理"],
   web_fetch: ["读取", "网页"],
   memory: ["查看", "记忆"],
   loadTools: ["加载", "工具"],

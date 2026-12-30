@@ -77,6 +77,7 @@ declare module 'vue' {
     GuideModules: typeof import('./../components/setupGuide/guideModules.vue')['default']
     GuidePermission: typeof import('./../components/setupGuide/guidePermission.vue')['default']
     GuideReady: typeof import('./../components/setupGuide/guideReady.vue')['default']
+    Handoff: typeof import('./../components/life/handoff.vue')['default']
     Harness: typeof import('./../components/settings/panels/harness.vue')['default']
     HarnessMark: typeof import('./../components/bot/harnessMark.vue')['default']
     HarnessMarkdown: typeof import('./../components/harnessMarkdown.vue')['default']

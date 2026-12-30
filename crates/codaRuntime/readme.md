@@ -1,5 +1,7 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+[生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。
+
 生活助手的[附件](./src/life/assets.rs)按内容保存在本机，随[收纳候选](./src/life/collect.rs)确认后写入。原件经本机记录标识读取。
 
 [生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。

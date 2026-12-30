@@ -236,12 +236,32 @@ pub(super) async fn handle(
         .await
         .map_err(|_| denied())?;
     if manage {
+        #[cfg(feature = "bot")]
+        let _change = crate::life::sync::changes.lock().await;
         let decision: Option<Decision> = matches!(op, Op::Manage | Op::BotManage)
             .then(|| serde_json::from_slice(&bytes))
             .transpose()
             .map_err(|_| bad())?;
         if !active && matches!(decision, Some(Decision::Approve { .. })) {
             return Err(denied());
+        }
+        #[cfg(feature = "bot")]
+        if bot {
+            match &decision {
+                Some(Decision::Revoke { key }) => {
+                    let peer = crate::continuity::home::peer(&snapshot, key);
+                    let _ = crate::life::sync::revoke(&control.data, &peer);
+                }
+                Some(Decision::Approve { id }) => {
+                    if let Some(key) = manager.pendingKey(*id) {
+                        let peer = crate::continuity::home::peer(&snapshot, &key);
+                        if crate::life::sync::allowed(&control.data, &peer) {
+                            crate::life::sync::revoke(&control.data, &peer)?;
+                        }
+                    }
+                }
+                _ => (),
+            }
         }
         return manager.manage(&vault, &snapshot, decision).await;
     }

@@ -18,6 +18,8 @@
 
 ## 职责与边界
 
+`lifeInbox` 适用个人生活记录权限，稍后处理的设备授权和跨模块操作由本机主人管理。
+
 [生活助手](../../docs/lifeAssistantDesign.md)的分类工具和个人记录读写审查登记在 [permissions.ts](./src/permissions.ts)。
 
 - **内部依赖**：`./src/index.ts` 及 QuickJS 策略入口 `policyAdapter.js` 零外部依赖（默认卡/预设静态镜像位于 `./data/botCards.json`）；`./src/operationSpecs.ts` 依赖 `@coda/contracts/modelReasoning`、`@coda/tools-scaffold/runtime` 与 `zod`。

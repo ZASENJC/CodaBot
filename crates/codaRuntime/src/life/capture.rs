@@ -193,6 +193,7 @@ fn agenda(text: &str, kind: &str) -> Result<LifeEntry> {
         super::calendar::complete(&mut item)?;
         if day.is_empty() {
             item.cycle = None;
+            item.anchor = None;
         }
     }
     Ok(item)
@@ -204,6 +205,23 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
         return Err(TurnError::bad("请填写有效的记录内容"));
     }
     let now = Local::now().timestamp_millis();
+    if requested == Some("later") {
+        let target = if text.contains("Harness") || text.contains("编程时") {
+            "harness"
+        } else if text.contains("Work") {
+            "work"
+        } else {
+            "desktop"
+        };
+        let mut item = base("later", &text.chars().take(100).collect::<String>(), now)?;
+        item.body = Some(text.to_owned());
+        item.target = Some(target.into());
+        item.link = text
+            .split_whitespace()
+            .find(|word| word.starts_with("https://") || word.starts_with("http://"))
+            .map(str::to_owned);
+        return Ok(vec![item]);
+    }
     let mut output = Vec::new();
     let mut normalized = text.to_string();
     if requested != Some("note") {
@@ -232,6 +250,21 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
     for part in pieces {
         if output.len() >= 100 {
             return Err(TurnError::bad("一次最多解析 100 条记录"));
+        }
+        if requested.is_none()
+            && [
+                "回到电脑",
+                "回电脑",
+                "打开电脑",
+                "打开 Harness",
+                "打开 Work",
+                "稍后处理",
+            ]
+            .iter()
+            .any(|phrase| part.contains(phrase))
+        {
+            output.extend(parse(part, Some("later"))?);
+            continue;
         }
         if requested.is_some_and(|s| Access::Agenda.allows(s))
             || requested.is_none() && part.contains("提醒我")

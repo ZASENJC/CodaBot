@@ -54,6 +54,7 @@ const clientBotRevision = z.strictObject({
 }).meta({ id: "ClientBotRevision" });
 
 const clientBotSync = z.strictObject({
+  lifeStatus: z.string().optional(),
   changed: z.int(), pending: z.int(), total: z.int(), conflicts: z.int(),
   changedKeys: z.array(z.string()), pendingKeys: z.array(z.string()), missingAttachments: z.int().optional(),
 }).meta({ id: "ClientBotSync" });
@@ -148,6 +149,9 @@ const newsCompanion = z.strictObject({
 const lifeAsset = z.strictObject({
   digest: z.string(), name: z.string(), mime: z.string(), size: z.int(),
 }).meta({ id: "LifeAsset" });
+const lifePeer = z.strictObject({
+  id: z.string(), name: z.string(), enabled: z.boolean(),
+}).meta({ id: "LifePeer" });
 const lifeUpload = z.strictObject({
   name: z.string(), content: z.string(),
 }).meta({ id: "LifeUpload" });
@@ -160,6 +164,8 @@ const lifeEntry = z.strictObject({
   destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
   alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
   asset: lifeAsset.optional(),
+  target: z.string().optional(), link: z.string().optional(),
+  conflict: z.boolean().optional(),
 }).meta({ id: "LifeEntry" });
 const lifeCommand = z.strictObject({
   format: z.string().optional(),
@@ -167,20 +173,23 @@ const lifeCommand = z.strictObject({
   text: z.string().optional(), kind: z.string().optional(), query: z.string().optional(),
   start: z.int().optional(), end: z.int().optional(), offset: z.int().optional(), limit: z.int().optional(),
   upload: lifeUpload.optional(), origin: z.string().optional(),
+  peer: z.string().optional(), enabled: z.boolean().optional(),
 }).meta({ id: "LifeCommand" });
 const lifeResult = z.strictObject({
   file: z.string().optional(),
+  peers: z.array(lifePeer).optional(),
   items: z.array(lifeEntry), total: z.int(), income: z.int(), expense: z.int(), budget: z.int(),
   undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
 }).meta({ id: "LifeResult" });
 export type LifeEntry = z.infer<typeof lifeEntry>;
+export type LifePeer = z.infer<typeof lifePeer>;
 export type LifeUpload = z.infer<typeof lifeUpload>;
 export type LifeAsset = z.infer<typeof lifeAsset>;
 export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
-  lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeResult,
+  lifePeer, lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,

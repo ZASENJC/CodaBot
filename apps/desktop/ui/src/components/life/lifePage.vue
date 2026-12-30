@@ -1,7 +1,8 @@
 <template>
   <modalDialog :modelValue="true" class="workDialog" width="840px" :title="title" :beforeClose="discard" @close="emit('close')">
     <div class="lifePage">
-      <entryEditor v-if="editor" :item="editor" :busy="busy" @cancel="discard(cancel)" @save="save" />
+      <handoff v-if="continuing" :item="continuing" @back="continuing = undefined" />
+      <entryEditor v-else-if="editor" :item="editor" :busy="busy" @cancel="discard(cancel)" @save="save" />
       <template v-else-if="incoming">
         <strong>{{ incoming.upload.name }}</strong>
         <span v-if="incoming.matches.length">已有同一附件：{{ incoming.matches.join("、") }}</span>
@@ -22,7 +23,13 @@
           <actionButton iconOnly aria-label="收纳截图或文件" :disabled="busy" @click="collectionInput?.click()"><icon-paperclip :size="18" /></actionButton>
           <actionButton nativeType="submit" variant="ink" :disabled="!text.trim()" :loading="busy">记录</actionButton>
           <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
+          <actionButton :disabled="busy" @click="togglePeers">生活同步</actionButton>
         </form>
+        <div v-if="peers" class="toolbar">
+          <actionButton v-for="peer in peers" :key="peer.id" variant="secondary" :disabled="busy" @click="share(peer)">
+            {{ peer.name }} · {{ peer.enabled ? "停止同步" : "开启同步" }}
+          </actionButton>
+        </div>
         <div class="toolbar">
           <selectBox v-model="kind" aria-label="记录分类">
             <selectOption value="all" label="全部记录" />
@@ -45,10 +52,11 @@
               <icon-circle v-else :size="19" />
             </actionButton>
             <button type="button" class="details" :disabled="busy" @click="editor = item">
-              <span class="label"><icon-pin v-if="item.pinned" :size="14" />{{ item.title }}</span>
+              <span class="label"><icon-pin v-if="item.pinned" :size="14" />{{ item.conflict ? "冲突副本 · " : "" }}{{ item.title }}</span>
               <span class="meta">{{ info(item) }}</span>
             </button>
             <b v-if="item.cents">{{ money(item.cents) }}</b>
+            <actionButton v-if="item.kind === 'later'" variant="secondary" :disabled="busy" @click="continueWith(item)">继续处理</actionButton>
             <actionButton v-if="item.asset" iconOnly :aria-label="'下载' + item.asset.name" @click="downloadAsset(item)"><icon-paperclip :size="16" /></actionButton>
             <actionButton iconOnly :aria-label="'删除' + item.title" :disabled="busy" @click="remove(item)"><icon-trash :size="16" /></actionButton>
           </div>
@@ -87,6 +95,8 @@ import { toast } from "@/components/ui/toast";
 import { requestSystemNotificationPermission } from "@/lib/notifications";
 import { cycles, kinds, lifeRequest, momentLabel, money } from "./records";
 import entryEditor from "./entryEditor.vue";
+import handoff from "./handoff.vue";
+import type { LifePeer } from "@coda/contracts/clientPolicy";
 
 const emit = defineEmits<{ close: [] }>();
 const periods = [{ label: "今日", value: "day" }, { label: "本月", value: "month" }, { label: "全部", value: "all" }];
@@ -99,12 +109,14 @@ const title = computed(() => editor.value ? (editor.value.id ? "编辑记录" : 
 const query = ref("");
 const text = ref("");
 const busy = ref(false);
+const peers = ref<LifePeer[]>();
+const continuing = ref<LifeEntry>();
 const collectionInput = ref<HTMLInputElement>();
 const incoming = ref<{ rows: LifeEntry[]; upload: LifeUpload; matches: string[] }>();
 let editing = 0;
 const collect = useCollection((rows, upload, matches) => {
   incoming.value = { rows, upload, matches };
-}, () => !busy.value && !editor.value && !incoming.value);
+}, () => !busy.value && !editor.value && !incoming.value && !continuing.value);
 function pick() {
   const input = collectionInput.value;
   if (!input?.files?.length) return;
@@ -120,7 +132,24 @@ const offset = ref(0);
 let sequence = 0;
 let previous: { key: string; id: string } | undefined;
 
-const canComplete = (item: LifeEntry) => item.kind === "reminder" || item.kind === "event";
+const canComplete = (item: LifeEntry) => ["reminder", "event", "later"].includes(item.kind);
+async function togglePeers() {
+  if (peers.value) { peers.value = undefined; return; }
+  try {
+    const result = await lifeRequest({ action: "peers" });
+    if (!result.peers?.length) { toast.info("请先在设备互联中批准手机绑定"); return; }
+    peers.value = result.peers;
+  } catch (e) { error(e); }
+}
+async function share(peer: LifePeer) {
+  const message = peer.enabled ? "停止后两端保留已同步记录。" : "手机端同时开启后，双向交换全部生活记录和附件。删除也会同步。";
+  if (!await confirm(peer.name + " · " + message, peer.enabled ? "停止" : "开启")) return;
+  busy.value = true;
+  try {
+    peers.value = (await lifeRequest({ action: "peers", peer: peer.id, enabled: !peer.enabled })).peers;
+  } catch (e) { error(e); }
+  finally { busy.value = false; }
+}
 function info(item: LifeEntry) {
   return [kinds[item.kind], item.category, item.account, item.destination, momentLabel(item.at),
     item.cycle && cycles[item.cycle], item.source, ...(item.tags ?? [])].filter(Boolean).join(" · ");
@@ -153,6 +182,7 @@ async function reload() {
     else result.value = data;
   } catch (e) { if (current === sequence) error(e); }
 }
+watch(kind, value => { if (value === "later") period.value = "all"; });
 watch([kind, period, query], () => {
   if (offset.value) offset.value = 0;
   else void reload();
@@ -165,6 +195,10 @@ function create() {
   editor.value = { kind: kind.value === "all" ? "expense" : kind.value, title: "", at: Date.now() };
 }
 function cancel() { editor.value = undefined; }
+async function continueWith(item: LifeEntry) {
+  if (text.value && !await confirm("继续到其他模块会放弃当前未提交的快捷录入。", "放弃并继续")) return;
+  continuing.value = item;
+}
 async function discard(done: () => void) {
   if (busy.value) return;
   if ((!editor.value && !text.value && !incoming.value) || await confirm("放弃未保存的内容？", "放弃")) done();

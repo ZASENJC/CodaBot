@@ -239,6 +239,7 @@ pub(crate) fn phonePlugin(plugin: &str) -> bool {
             | "lifeLedger"
             | "lifeNotes"
             | "lifeAgenda"
+            | "lifeInbox"
             | "webSearch"
             | "webFetch"
             | "biliEyes"
@@ -255,7 +256,7 @@ fn pluginVisible(profile: &Profile, name: &str, plugin: &str, readOnly: bool) ->
     match plugin {
         "canvas" => profile.hasCanvas(),
         "askUser" => profile.hasQuestion(),
-        "lifeLedger" | "lifeNotes" | "lifeAgenda" => {
+        "lifeLedger" | "lifeNotes" | "lifeAgenda" | "lifeInbox" => {
             profile.isLocalHost() && !profile.restricted()
                 && (matches!(profile.entry(), Entry::Mcp | Entry::Work { child: false, .. })
                     || matches!(profile.channel(), Some(BotChannel::Page { .. })))

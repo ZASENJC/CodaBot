@@ -12,6 +12,7 @@
 
 | 工具 | 手机本机 | 授权 |
 | --- | --- | --- |
+| `lifeInbox` | [稍后处理](./lifeAssistantDesign.md#第三阶段可信同步与稍后处理) | 按个人记录审查，设备授权由主人在界面选择 |
 | `lifeLedger`、`lifeNotes`、`lifeAgenda` | [本机账本、备忘和日程](./lifeAssistantDesign.md) | 个人记录按分类审查，删除与撤销单次确认 |
 | `web_search`、`web_fetch`、`biliEyes` | 可用 | 只读，直接执行 |
 | `askUser` | 可用，单题用弹窗，多题用表单页 | 用户自己作答 |

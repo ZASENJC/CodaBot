@@ -85,6 +85,9 @@ pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String
     }
     let command: coda_contracts::LifeCommand = serde_json::from_value(Value::Object(input))
         .map_err(|_| TurnError::bad("生活操作参数无效"))?;
+    if command.action == "peers" {
+        return peers(control, command).await;
+    }
     if matches!(command.action.as_str(), "acceptDrops" | "endDrops") {
         let token = command
             .text
@@ -126,6 +129,69 @@ pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String
         command
     };
     let result = life::run(control.data.clone(), command, life::Access::Page, None).await?;
+    Ok((
+        serde_json::to_value(result).map_err(|_| unavailable())?,
+        "成功",
+    ))
+}
+
+async fn peers(control: &Control, command: coda_contracts::LifeCommand) -> Reply {
+    let _change = life::sync::changes.lock().await;
+    use crate::continuity::{Binding, home::peer};
+    use coda_contracts::LifePeer;
+    use coda_core::credentials::harnessDevice::Grants;
+    let authority = control.account.as_ref().ok_or_else(unavailable)?;
+    let snapshot = authority
+        .currentAccount()
+        .await
+        .map_err(|_| unavailable())?
+        .snapshot
+        .ok_or_else(|| TurnError::forbidden("请先登录并绑定主工作机"))?;
+    let devices = if control.desktopHost.isMobile() {
+        let id = Binding::open(&control.data, &snapshot)?
+            .device()?
+            .ok_or_else(|| TurnError::bad("请先绑定主工作机"))?;
+        vec![LifePeer {
+            id: peer(&snapshot, &id),
+            name: "主工作机".into(),
+            enabled: false,
+        }]
+    } else {
+        let link = control.mobileLink.as_ref().ok_or_else(unavailable)?;
+        let vault = Grants::forBot(control.vaultProfile(), &snapshot, link.localDeviceId())
+            .map_err(|_| unavailable())?;
+        vault
+            .list()
+            .await
+            .map_err(|_| unavailable())?
+            .into_iter()
+            .map(|grant| LifePeer {
+                id: peer(&snapshot, &grant.key),
+                name: grant.name,
+                enabled: false,
+            })
+            .collect()
+    };
+    let change = match (command.peer, command.enabled) {
+        (Some(id), Some(flag)) => Some((id, flag)),
+        (None, None) => None,
+        _ => return Err(TurnError::bad("请指定已绑定设备和同步状态").into()),
+    };
+    authority
+        .assertAccountSnapshot(&snapshot)
+        .await
+        .map_err(|_| TurnError::forbidden("登录状态已变化"))?;
+    let data = control.data.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let _changeGuard = _change;
+        life::sync::settings(&data, devices, change)
+    })
+    .await
+    .map_err(|_| unavailable())??;
+    authority
+        .assertAccountSnapshot(&snapshot)
+        .await
+        .map_err(|_| TurnError::forbidden("登录状态已变化"))?;
     Ok((
         serde_json::to_value(result).map_err(|_| unavailable())?,
         "成功",

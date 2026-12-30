@@ -368,6 +368,7 @@ pub(crate) fn reservedHostToolNames() -> BTreeSet<String> {
         "lifeLedger",
         "lifeNotes",
         "lifeAgenda",
+        "lifeInbox",
         "webSearch",
         "web_fetch",
         "webFetch",
