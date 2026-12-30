@@ -45,19 +45,37 @@ main {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    button { pointer-events: auto; }
     .brand {
       display: flex;
       align-items: center;
       gap: 9px;
+      min-width: 0;
       font-size: var(--uiFontBody);
       strong { font-size: 20px; letter-spacing: -0.8px; }
       span { color: var(--uiTextSecondary); border-left: 1px solid var(--uiBorderDefault); padding-left: 12px; }
+      .homeButton { padding: 0; }
+      .boardName {
+        display: block;
+        max-width: 28vw;
+        overflow: hidden;
+        font-size: var(--uiFontTitleSm);
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .barActions {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 8px;
     }
     .accountButton {
       max-width: 45vw;
       white-space: nowrap;
       overflow: hidden;
-      pointer-events: auto;
       padding: 0 16px;
       color: var(--uiTextOnInk);
       background: var(--uiInkFill);
@@ -129,6 +147,26 @@ main {
         border-radius: var(--uiRadiusMd);
         button { width: 100%; justify-content: flex-start; }
       }
+    }
+  }
+  .popupMenu {
+    position: fixed;
+    inset: auto;
+    width: 160px;
+    margin: 0;
+    padding: 6px;
+    border: 0;
+    border-radius: var(--uiRadiusMd);
+    background: var(--uiBgElevated);
+    color: inherit;
+    box-shadow: var(--uiShadowFloat);
+    button {
+      width: 100%;
+      justify-content: flex-start;
+      border-radius: var(--uiRadiusSm);
+      font-size: var(--uiFontBodySm);
+      svg { width: 16px; height: 16px; }
+      &.danger { color: var(--uiDangerText); }
     }
   }
   dialog {
@@ -203,5 +241,11 @@ main {
       bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
       button { padding: 0 8px; flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: 64px; min-height: 50px; }
     }
+  }
+}
+@media (max-width: 640px) {
+  main .identityBar {
+    left: 12px;
+    right: 12px;
   }
 }

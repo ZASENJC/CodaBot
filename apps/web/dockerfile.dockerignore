@@ -27,6 +27,7 @@
 !packages/providers/types.d.ts
 !packages/serverKit/src
 !packages/tokens/src
+!packages/ui/src
 **/node_modules
 **/.env*
 **/.dev.vars*

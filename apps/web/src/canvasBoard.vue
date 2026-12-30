@@ -19,7 +19,7 @@
         </boardNode>
       </template>
       <canvasEmpty v-if="initialized && !flow.nodes.value.length" :actions="emptyActions" @create="add($event as NodeKind)" />
-      <canvasControls ref="tools" :controller="canvas" :binding="key" :arrange="arrange" :batchHistory="batchHistory"
+      <canvasControls ref="tools" :controller="canvas" :binding="key[1]" :arrange="arrange" :batchHistory="batchHistory"
         v-model:snapEnabled="snap" v-model:showEdges="showEdges" @error="emit('notice', $event)" />
     </canvasSurface>
     <div class="controls history">
@@ -54,13 +54,13 @@ import canvasEmpty from "@coda/canvas/canvasEmpty";
 import boardNode from "./boardNode.vue";
 import { nodeColorIndex } from "@coda/tokens";
 import type { WebMediaClient } from "./canvasHost";
-import { sourceBlob, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
+import { sourceBlob, saveBoard, type Board, type BoardKey, type Card, type Graph, type NodeKind } from "./board";
 import { referenceFormats, referenceError, referenceKind } from "./references";
 import type { Account, Model, Parameters, Task } from "./types";
 import type { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
 
-const props = defineProps<{ initial: Board; ownerKey: string; media?: WebMediaClient; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
-const emit = defineEmits<{ login: []; notice: [cause: unknown]; saved: [key: string, revision: number] }>();
+const props = defineProps<{ initial: Board; boardKey: BoardKey; media?: WebMediaClient; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
+const emit = defineEmits<{ login: []; notice: [cause: unknown]; saved: [key: BoardKey, revision: number] }>();
 const flow = useVueFlow({ id: crypto.randomUUID() });
 const generators = ["music", "video"] as const;
 const kinds = ["text", "image", ...generators] as const;
@@ -88,7 +88,7 @@ const distant = computed(() => flow.viewport.value.zoom < 0.4);
 const active = computed(() => flow.nodes.value.some(node => node.data.task?.state === "running"));
 const controller = new AbortController();
 const { signal } = controller;
-const key = props.ownerKey;
+const key = props.boardKey;
 const media = props.media;
 let nextSerial = props.initial.nextSerial;
 let revision = props.initial.revision;
