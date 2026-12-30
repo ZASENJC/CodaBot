@@ -14,6 +14,8 @@
 
 ## 目录结构
 
+桌面生活页按系统投递状态补发通知，macOS 可主动将单个提醒或日程添加到系统。见[桌面计划](../../../docs/lifeAssistantDesign.md#第一阶段入口与边界)。
+
 [生活回顾](./src/components/life/lifeReport.vue)展示日报与消费趋势，关联检索从记录列表进入。统计口径见[回顾与检索](../../../docs/lifeAssistantDesign.md#第五阶段回顾与检索)。
 
 [生活采集](./src/components/life/dailyCapture.vue)使用系统语音识别和选定的扫描页，记录分类及平台边界见[日常管理](../../../docs/lifeAssistantDesign.md#第四阶段日常管理)。

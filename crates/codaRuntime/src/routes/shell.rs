@@ -134,6 +134,16 @@ const nativeNotificationUnsupported: &str = "当前外壳没有原生系统通�
 /// 外壳提供的窗口、剪贴板、对话框、更新与账号变更通知。
 #[async_trait]
 pub trait Shell: Send + Sync {
+    #[cfg(feature = "bot")]
+    async fn planLife(&self, _scope: String, _notices: Vec<super::LifeNotice>) -> Result<Vec<String>, String> {
+        Err(nativeNotificationUnsupported.to_owned())
+    }
+
+    #[cfg(feature = "bot")]
+    async fn copyAgenda(&self, _entry: coda_contracts::LifeEntry) -> Result<(), String> {
+        Err("此平台可使用日历文件导出".into())
+    }
+
     fn activateWindow(&self);
     /// 登录完成或退出后通知接力代理重新核验账号。
     async fn accountChanged(&self);

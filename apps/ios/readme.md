@@ -18,7 +18,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 [快捷指令](./app/lifeIntents.swift)可在本机直接记录。[分享扩展](./share/lifeShare.swift)写入[共享队列](./lifeQueue/pending.swift)，从[生活收纳](./app/lifeCollection.swift)确认。主应用与扩展签名均需配置 [App Group](./life.entitlements)，开发和正式标识见 Xcode 工程的 `LIFE_HOST_ID`。
 
-Bot 导航栏打开[生活](./app/life.swift)，使用[记录编辑器](./app/lifeEditor.swift)和[系统日程与通知](./app/systemAgenda.swift)。本机能力、工具与平台范围见[生活助手](../../docs/lifeAssistantDesign.md)。
+Bot 导航栏打开[生活](./app/life.swift)，使用[记录编辑器](./app/lifeEditor.swift)和[系统日程与通知](./app/systemAgenda.swift)。系统日程副本通过当前应用标识对应的[回链入口](./app/lifeReport.swift)打开本机原记录。本机能力、工具与平台范围见[生活助手](../../docs/lifeAssistantDesign.md)。
 
 [开场](./app/welcome.swift)将角色建议填入草稿。[Bot 对话](./app/bot.swift)在输入框左侧放附件，右侧共用一个内核与模型菜单。本机单聊选中模型后可按模型目录选择思考强度。主工作机单聊选中内核后，在同一菜单内直接切换到模型列表。打开内核菜单时预取账号模型，已授权的主工作机同时读取两种原生目录。点选后先展示缓存，后台刷新，电脑确认前暂不能选模型或发送。快速切换时顺序写回，等待中的选择只保留最后一项。Codex 只有一个入口，原生模型和 Coda 模型在模型菜单分组列出，选择对应模型时切换通道。本机群聊选择成员。主工作机单聊的原生选项和媒体能力来自[签名目录查询与宿主事件](../../docs/botLocalKernelsDesign.md#原生模型与对话)。
 

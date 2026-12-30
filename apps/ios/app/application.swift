@@ -34,6 +34,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.tintColor = .label
         window.rootViewController = StartupPage()
         window.makeKeyAndVisible()
+        if let url = options.urlContexts.first?.url { LifeLaunch.route(url) }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        if let url = contexts.first?.url { LifeLaunch.route(url) }
     }
 
     private func active(_ value: Bool) {

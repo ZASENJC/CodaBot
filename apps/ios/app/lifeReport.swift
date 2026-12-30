@@ -4,8 +4,17 @@ import WidgetKit
 @MainActor
 enum LifeLaunch {
     private static var pending: LifeDestination?
+    private static var record: String?
 
-    static func open(_ target: LifeDestination) {
+    static func route(_ url: URL) {
+        guard let bundle = Bundle.main.bundleIdentifier, url.scheme == bundle + ".life",
+              url.host == "record", url.pathComponents.count == 2, url.query == nil,
+              let id = UUID(uuidString: url.lastPathComponent) else { return }
+        open(.overview, id: id.uuidString.lowercased())
+    }
+
+    static func open(_ target: LifeDestination, id: String? = nil) {
+        record = id
         pending = target
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let root = scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow?.rootViewController as? RootTabs
@@ -15,14 +24,17 @@ enum LifeLaunch {
 
     static func present(on root: RootTabs) {
         guard let action = pending, root.viewIfLoaded?.window != nil else { return }
+        let reference = record
+        record = nil
         pending = nil
         var front: UIViewController = root
         while let next = front.presentedViewController { front = next }
         if let navigation = front as? UINavigationController, let page = navigation.topViewController as? LifePage {
-            page.open(action)
+            page.open(action, id: reference)
         } else {
             let page = LifePage()
             page.startingAt = action
+            page.startingRecord = reference
             front.sheet(page)
         }
     }

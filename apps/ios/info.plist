@@ -4,6 +4,15 @@
 <dict>
 	<key>lifeGroup</key>
 	<string>group.$(LIFE_HOST_ID).life</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).life</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).life</string></array>
+		</dict>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

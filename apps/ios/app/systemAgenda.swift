@@ -148,14 +148,21 @@ final class SystemAgenda: ListPage, EKEventEditViewDelegate {
             let value = EKReminder(eventStore: store)
             guard let calendar = store.defaultCalendarForNewReminders() else { throw ServiceError("没有可写清单") }
             value.calendar = calendar
-            value.dueDateComponents = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: Life.date(item.at))
+            value.dueDateComponents = Calendar(identifier: .gregorian).dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: Life.date(item.at))
             target = value
         }
         target.title = item.title
         target.notes = item.body
-        if let id = item.id { target.url = URL(string: "coda://life/" + id) }
+        if let id = item.id, let bundle = Bundle.main.bundleIdentifier {
+            target.url = URL(string: bundle + ".life://record/" + id)
+        }
         let frequencies: [String: EKRecurrenceFrequency] = ["daily": .daily, "weekly": .weekly, "monthly": .monthly, "yearly": .yearly]
-        if let frequency = frequencies[item.cycle ?? ""] {
+        if item.cycle == "monthly" || item.cycle == "yearly" {
+            let day = Calendar(identifier: .gregorian).component(.day, from: Life.date(item.anchor ?? item.at))
+            target.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .monthly, interval: item.cycle == "yearly" ? 12 : 1,
+                daysOfTheWeek: nil, daysOfTheMonth: [NSNumber(value: day), -1], monthsOfTheYear: nil,
+                weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: [1], end: nil))
+        } else if let frequency = frequencies[item.cycle ?? ""] {
             target.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: frequency, interval: 1, end: nil))
         }
         if let value = target as? EKEvent { try store.save(value, span: .thisEvent) }

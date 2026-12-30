@@ -167,6 +167,8 @@ impl Backend {
                     // 撤销全部插件实例并等待 QuickJS worker 回收。
                     runtime.block_on(plugins.shutdown());
                 }
+                #[cfg(feature = "product-bot")]
+                runtime.block_on(native.control.control().flushLife());
                 self.stopStep.store(12, Ordering::Release);
                 native.remoteClient.shutdown();
                 self.stopStep.store(13, Ordering::Release);

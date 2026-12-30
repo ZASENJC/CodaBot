@@ -73,7 +73,7 @@ pub fn install(app: &AppHandle) {
     let _ = center(app);
 }
 
-fn inAppBundle() -> bool {
+pub(crate) fn inAppBundle() -> bool {
     std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
 
@@ -157,6 +157,64 @@ pub async fn permission(app: &AppHandle, request: bool) -> Result<&'static str, 
         Ok(Err(_)) => Err("系统通知授权查询失败".to_owned()),
         Err(_) => Ok("default"),
     }
+}
+
+#[cfg(feature = "product-bot")]
+pub async fn planLife(app: &AppHandle, scope: &str, notices: Vec<coda_runtime::routes::LifeNotice>) -> Result<Vec<String>, String> {
+    use objc2_foundation::NSArray;
+    use objc2_user_notifications::UNTimeIntervalNotificationTrigger;
+    use std::{ptr::NonNull, time::SystemTime};
+
+    let prefix = format!("life.{scope}.");
+    let pending = {
+        let owned = prefix.clone();
+        let center = center(app)?;
+        let (tx, rx) = oneshot::channel();
+        let slot = Mutex::new(Some(tx));
+        let block = RcBlock::new(move |list: NonNull<NSArray<UNNotificationRequest>>| {
+            // SAFETY: 系统回调保证列表在本次调用内存活，只带出标识字符串。
+            let list = unsafe { list.as_ref() };
+            let keys: Vec<_> = (0..list.count()).map(|i| list.objectAtIndex(i).identifier().to_string())
+                .filter_map(|id| id.strip_prefix(&owned).map(str::to_owned)).collect();
+            reply(&slot, keys);
+        });
+        center.getPendingNotificationRequestsWithCompletionHandler(&block);
+        rx
+    };
+    let keys = tokio::time::timeout(permissionWait, pending).await
+        .map_err(|_| unavailable.to_owned())?.map_err(|_| unavailable.to_owned())?;
+    {
+        let obsolete: Vec<_> = keys.iter().filter(|id| !notices.iter().any(|n| &n.key == *id))
+            .map(|id| NSString::from_str(&format!("{prefix}{id}"))).collect();
+        if !obsolete.is_empty() {
+            center(app)?.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&obsolete));
+        }
+    }
+    if notices.is_empty() || permission(app, false).await? != "granted" { return Ok(Vec::new()); }
+    let mut accepted = Vec::new();
+    for notice in notices {
+        if keys.contains(&notice.key) { accepted.push(notice.key); continue; }
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        let after = notice.fire as f64 / 1000. - now;
+        if after < 1. { continue; }
+        let rx = {
+            let content = UNMutableNotificationContent::new();
+            content.setTitle(&NSString::from_str(&notice.title));
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+            let trigger = UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(after, false);
+            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+                &NSString::from_str(&format!("{prefix}{}", notice.key)), &content, Some(&trigger));
+            let (tx, rx) = oneshot::channel();
+            let slot = Mutex::new(Some(tx));
+            let block = RcBlock::new(move |error: *mut NSError| reply(&slot, error.is_null()));
+            center(app)?.addNotificationRequest_withCompletionHandler(&request, Some(&block));
+            rx
+        };
+        if matches!(tokio::time::timeout(permissionWait, rx).await, Ok(Ok(true))) {
+            accepted.push(notice.key);
+        }
+    }
+    Ok(accepted)
 }
 
 /// 弹出一条系统通知，`silent` 为真时不带系统提示音。尚未决定授权时只弹出授权框、不等作答，这一条不发。

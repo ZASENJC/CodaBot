@@ -7,6 +7,81 @@ use std::{
     time::Instant,
 };
 
+pub struct LifeNotice {
+    pub key: String,
+    pub title: String,
+    pub fire: i64,
+}
+
+impl LifeNotice {
+    pub fn window(&self) -> Option<(String, String)> {
+        let stamp = |ms| {
+            chrono::DateTime::from_timestamp_millis(ms)
+                .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        };
+        Some((stamp(self.fire)?, stamp(self.fire + 600_000)?))
+    }
+
+    fn fromEntry(row: &coda_contracts::LifeEntry) -> Self {
+        use sha2::{Digest, Sha256};
+        let fire = row.at - row.alert.unwrap_or_default() * 60_000;
+        let input = format!("{}:{fire}", row.revision.as_deref().unwrap_or_default());
+        let digest = format!("{:x}", Sha256::digest(input.as_bytes()));
+        Self {
+            key: format!("CL{}", &digest[..14]),
+            title: row.title.chars().take(200).collect(),
+            fire,
+        }
+    }
+}
+
+impl Control {
+    /// 只调度宿主从生活库查到的未来提醒。保留已投递标识一天，防止前台补发。
+    async fn planLife(&self) {
+        use sha2::{Digest, Sha256};
+        let mut scheduled = self.plannedLife.lock().await;
+        let scope = format!(
+            "{:x}",
+            Sha256::digest(self.data.as_os_str().as_encoded_bytes())
+        );
+        let now = chrono::Utc::now().timestamp_millis();
+        let Ok(command) = serde_json::from_value(serde_json::json!({
+            "action":"alerts","start":now,"end":now+365*86_400_000_i64,"limit":48
+        })) else {
+            return;
+        };
+        let Ok(result) = life::run(self.data.clone(), command, life::Access::Page, None).await
+        else {
+            return;
+        };
+        let notices: Vec<_> = result.items.iter().map(LifeNotice::fromEntry).collect();
+        let times: std::collections::BTreeMap<_, _> =
+            notices.iter().map(|n| (n.key.clone(), n.fire)).collect();
+        let Ok(accepted) = self.shell.planLife(scope[..20].to_owned(), notices).await else {
+            return;
+        };
+        scheduled.retain(|_, time| *time < now && *time >= now - 86_400_000);
+        scheduled.extend(times.into_iter().filter(|(key, _)| accepted.contains(key)));
+    }
+
+    pub async fn flushLife(&self) {
+        // 按外壳统一的关停时限排空，在旧任务释放互斥锁后重新读取最终版本。
+        self.planLife().await;
+    }
+
+    pub async fn watchLife(weak: std::sync::Weak<Self>) {
+        loop {
+            let Some(control) = weak.upgrade() else { break };
+            control.planLife().await;
+            drop(control);
+            tokio::select! {
+                _ = life::remindersChanged.notified() => (),
+                _ = tokio::time::sleep(std::time::Duration::from_secs(1800)) => (),
+            }
+        }
+    }
+}
+
 struct DropGrant {
     ticket: String,
     source: PathBuf,
@@ -88,6 +163,22 @@ pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String
     if command.action == "peers" {
         return peers(control, command).await;
     }
+    if command.action == "copyAgenda" {
+        let [row] = command.items.as_slice() else {
+            return Err(TurnError::bad("请选择一条记录").into());
+        };
+        let copy = life::agendaCopy(&control.data, row)?;
+        control
+            .shell
+            .copyAgenda(copy)
+            .await
+            .map_err(|message| TurnError::bad(&message))?;
+        return Ok((Value::Null, "已添加系统副本"));
+    }
+    if command.action == "refreshReminders" {
+        control.planLife().await;
+        return Ok((Value::Null, "成功"));
+    }
     if matches!(command.action.as_str(), "acceptDrops" | "endDrops") {
         let token = command
             .text
@@ -145,7 +236,23 @@ pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String
         }
         command
     };
-    let result = life::run(control.data.clone(), command, life::Access::Page, None).await?;
+    let active = command.action == "alerts" && !control.desktopHost.isMobile();
+    let update = !control.desktopHost.isMobile()
+        && matches!(
+            command.action.as_str(),
+            "save" | "capture" | "delete" | "complete" | "undo"
+        );
+    let mut result = life::run(control.data.clone(), command, life::Access::Page, None).await?;
+    if update {
+        control.planLife().await;
+    }
+    if active {
+        let scheduled = control.plannedLife.lock().await;
+        result
+            .items
+            .retain(|row| !scheduled.contains_key(&LifeNotice::fromEntry(row).key));
+        result.total = result.items.len() as i64;
+    }
     Ok((
         serde_json::to_value(result).map_err(|_| unavailable())?,
         "成功",

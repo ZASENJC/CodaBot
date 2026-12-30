@@ -18,7 +18,7 @@ required-features = ["forwarder"]
 
 [features]
 default = ["product-bot"]
-product-bot = ["coda-runtime/bot", "coda-runtime/work", "coda-runtime/harness", "coda-runtime/science", "coda-runtime/news", "coda-runtime/remoteDesktop", "coda-runtime/deviceScreen", "dep:coda-remote-desktop", "dep:coda-device-screen", "dep:tauri-plugin-global-shortcut"]
+product-bot = ["coda-runtime/bot", "coda-runtime/work", "coda-runtime/harness", "coda-runtime/science", "coda-runtime/news", "coda-runtime/remoteDesktop", "coda-runtime/deviceScreen", "dep:coda-remote-desktop", "dep:coda-device-screen", "dep:tauri-plugin-global-shortcut", "dep:objc2-event-kit", "dep:windows"]
 product-work = ["coda-runtime/work"]
 product-harness = ["coda-runtime/harness"]
 product-science = ["coda-runtime/science"]
@@ -60,6 +60,7 @@ tokio = { version = "1", features = ["signal"] }
 webkit2gtk = "2"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_System_TaskScheduler", "Win32_UI_WindowsAndMessaging"], optional = true }
 winreg = "0.56"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
@@ -100,6 +101,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFDate"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor"] }
+objc2-event-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "EKObject", "EKEventStore", "EKEvent", "EKReminder", "EKCalendarItem", "EKCalendar", "EKTypes", "EKRecurrenceRule", "EKRecurrenceEnd", "EKRecurrenceDayOfWeek"], optional = true }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "std",
   "block2",
@@ -108,6 +110,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "NSArray",
   "NSAttributedString",
   "NSDate",
+  "NSCalendar",
   "NSDictionary",
   "NSDistributedNotificationCenter",
   "NSGeometry",

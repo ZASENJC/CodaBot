@@ -16,6 +16,8 @@ macOS 上由系统发起的退出（程序坞「退出」、注销关机、脚�
 
 ## 目录结构
 
+生活助手的系统计划分布在 [macOS](./src/macNotify.rs)、[Windows](./src/winReminders.rs)、[Linux](./src/linuxReminders.rs)。Windows 计划只调用本程序的 `--coda-life-reminder` 入口，按交互用户身份显示通用到期提示。macOS 另提供 [EventKit 添加系统副本](./src/macAgenda.rs)。适用条件见[生活助手](../../../docs/lifeAssistantDesign.md#第一阶段入口与边界)。
+
 Bot 的[生活快捷键和托盘](./src/window.rs)通过已有主窗口事件通道打开[生活助手](../../../docs/lifeAssistantDesign.md)。快捷键由 Rust 外壳登记。
 
 ### Rust 宿主

@@ -72,6 +72,8 @@
             </button>
             <b v-if="item.code">{{ item.code }}</b>
             <b v-if="item.cents">{{ money(item.cents) }}</b>
+            <actionButton v-if="isMacWindow && ['reminder', 'event'].includes(item.kind) && !item.done && !item.conflict"
+              variant="secondary" :disabled="busy" @click="addToSystem(item)">添加到系统</actionButton>
             <actionButton v-if="item.group || item.tags?.length || item.link || item.asset || item.address" :disabled="busy" @click="findRelated(item)">关联</actionButton>
             <actionButton v-if="item.kind === 'subscription'" variant="secondary" :disabled="busy" @click="complete(item)">续费记账</actionButton>
             <actionButton v-if="item.kind === 'later'" variant="secondary" :disabled="busy" @click="continueWith(item)">继续处理</actionButton>
@@ -112,6 +114,7 @@ import segmentedRadio from "@coda/ui/segmentedRadio";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { requestSystemNotificationPermission } from "@/lib/notifications";
+import { isMacWindow } from "@/lib/platform";
 import { cycles, kinds, lifeRequest, momentLabel, money, sections } from "./records";
 import dailyCapture from "./dailyCapture.vue";
 import lifeReport from "./lifeReport.vue";
@@ -176,6 +179,16 @@ const canComplete = (item: LifeEntry) => ["reminder", "event", "later", "deadlin
 async function complete(item: LifeEntry) {
   if (item.kind === "subscription" && !await confirm("记录本期支出 " + money(item.cents ?? 0) + " 并推进到下次续费？", "记账")) return;
   await change({ action: "complete", items: [item] });
+}
+async function addToSystem(item: LifeEntry) {
+  const target = item.kind === "event" ? "日历" : "提醒事项";
+  if (!await confirm("将「" + item.title + "」复制到系统" + target + "？", "添加")) return;
+  busy.value = true;
+  try {
+    await lifeRequest({ action: "copyAgenda", items: [item] });
+    toast.success("已添加到系统" + target);
+  } catch (e) { error(e); }
+  finally { busy.value = false; }
 }
 async function togglePeers() {
   if (peers.value) { peers.value = undefined; return; }
@@ -269,8 +282,12 @@ async function change(command: LifeCommand) {
     cancel();
     if (result.conflicts.length) toast.warning("日程已保存，时间冲突：" + result.conflicts.join("、"));
     else toast.success(command.action === "capture" ? "已记录 " + result.items.length + " 条" : "已更新");
-    if (result.items.some(item => item.alert != null || item.kind === "reminder") && await requestSystemNotificationPermission() !== "granted") {
-      toast.warning("系统通知未开启，请在生活页面查看提醒");
+    if (result.items.some(item => item.alert != null || item.kind === "reminder")) {
+      if (await requestSystemNotificationPermission() === "granted") {
+        await lifeRequest({ action: "refreshReminders" }).catch(() => toast.warning("提醒已保存，请核对系统通知"));
+      } else {
+        toast.warning("系统通知未开启，请在生活页面查看提醒");
+      }
     }
     await reload();
   } catch (e) { error(e); }

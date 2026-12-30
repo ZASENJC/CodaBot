@@ -26,7 +26,7 @@ mod lease;
 #[cfg(feature = "bot")]
 mod life;
 #[cfg(feature = "bot")]
-pub use life::grantLifeDrop;
+pub use life::{LifeNotice, grantLifeDrop};
 #[cfg(feature = "localKernel")]
 pub(crate) use lease::desktopLabel;
 pub mod mobileLink;
@@ -304,6 +304,8 @@ pub struct Control {
     botRegistry: Arc<BotRegistryStore>,
     #[cfg_attr(not(feature = "bot"), allow(dead_code))]
     nativeBot: bool,
+    #[cfg(feature = "bot")]
+    plannedLife: tokio::sync::Mutex<std::collections::BTreeMap<String, i64>>,
     pageControl: std::sync::OnceLock<Arc<PageControl>>,
     mcpAccess: std::sync::OnceLock<Arc<Access>>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -414,6 +416,8 @@ impl Control {
             desktopHost,
             botRegistry,
             nativeBot,
+            #[cfg(feature = "bot")]
+            plannedLife: Default::default(),
             pageControl: std::sync::OnceLock::new(),
             mcpAccess: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]

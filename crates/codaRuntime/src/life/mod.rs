@@ -24,6 +24,7 @@ use std::{
 use uuid::Uuid;
 
 const fileName: &str = "life.json";
+pub(crate) static remindersChanged: tokio::sync::Notify = tokio::sync::Notify::const_new();
 // ACT: 个人记录采用 32 MiB 原子快照，附件独立保存。超出时先导出，扩容可迁至分表存储。
 const maxBytes: usize = 32 * 1024 * 1024;
 type Result<T> = std::result::Result<T, TurnError>;
@@ -120,6 +121,21 @@ fn storageError(error: StorageError) -> TurnError {
 
 fn newId() -> String {
     Uuid::new_v4().to_string()
+}
+
+pub(crate) fn agendaCopy(data: &Path, item: &LifeEntry) -> Result<LifeEntry> {
+    let (_guard, _, book) = open(data, true)?;
+    let original = book
+        .entries
+        .get(item.id.as_deref().unwrap_or_default())
+        .filter(|row| {
+            row.revision == item.revision
+                && Access::Agenda.allows(&row.kind)
+                && row.conflict != Some(true)
+                && row.done != Some(true)
+        })
+        .ok_or_else(|| TurnError::busy("请刷新后选择待办提醒或日程"))?;
+    Ok(original.clone())
 }
 
 pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
@@ -542,5 +558,6 @@ fn save(
         return Err(error);
     }
     assets::discardUnused(files, book, previous);
+    remindersChanged.notify_one();
     Ok(())
 }

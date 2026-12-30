@@ -9,6 +9,12 @@ mod desktop;
 mod fileDrag;
 mod handoff;
 mod layout;
+#[cfg(all(feature = "product-bot", target_os = "macos"))]
+mod macAgenda;
+#[cfg(all(feature = "product-bot", windows))]
+mod winReminders;
+#[cfg(all(feature = "product-bot", target_os = "linux"))]
+mod linuxReminders;
 mod native;
 mod overlay;
 mod page;

@@ -22,17 +22,27 @@ enum Life {
 
 final class LifePage: ListPage, UIDocumentPickerDelegate {
     var startingAt: LifeDestination?
+    var startingRecord: String?
     private var related: LifeEntry?
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if let action = startingAt {
             startingAt = nil
-            open(action)
+            open(action, id: startingRecord)
+            startingRecord = nil
         }
     }
 
-    func open(_ target: LifeDestination) {
+    func open(_ target: LifeDestination, id: String? = nil) {
+        if let id {
+            performTask { [weak self] in
+                let result = try await Life.run(LifeCommand(action: "list", query: id))
+                guard let item = result.items.first(where: { $0.id == id }) else { throw ServiceError("记录已移除") }
+                self?.edit(item)
+            }
+            return
+        }
         switch target {
         case .overview: reload()
         case .capture:

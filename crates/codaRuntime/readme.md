@@ -1,5 +1,7 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+[生活通知计划](./src/routes/life.rs)按宿主实际记录安排未来提醒，通过桌面 Shell 交给系统。前台补发排除已由系统接收的标识。
+
 [回顾汇总](./src/life/review.rs)及标签、时间、关联检索由 `lifeReview` 和本机生活页复用，跨分类对话入口只读。
 
 [日常管理](./src/life/daily.rs)为五类[工具插件](./src/builtinTools/life.rs)提供订阅到期、清单快递、地点停车、物品和收集箱操作。入口及设备支持见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
