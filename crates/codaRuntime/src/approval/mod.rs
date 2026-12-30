@@ -89,7 +89,7 @@ pub trait ApprovalHost: Send + Sync {
     ) -> anyhow::Result<ApprovedCall> {
         anyhow::bail!("当前回合未开放媒体工具授权")
     }
-    /// 用本轮对话的模型跑一次意图复核（最多 200 个输出 token），返回文字部分。任何失败都返回 Err。
+    /// 用本轮对话的模型跑一次意图复核（设置见 `BoundModel::judgeSettings`），返回文字部分。任何失败都返回 Err。
     async fn intentModel(
         &self,
         systemPrompt: String,

@@ -683,7 +683,7 @@ Wayland 采集暂停或重新协商格式时撤销待发输入，只保留释放
 **跨立项落地顺序**（与同期立项协调，避免热文件冲突）：
 
 - 第一批（互不冲突）：`memorySidecarExtractor` 的 M4a 与本立项的 **RD1a**；
-- 第二批：`subagentFork` F1 → `sessionGoal` G1（共用 `TurnApproval` 初始污点入口，须与 `plan/codabotAndCliHardening` 改 `approval/mod.rs` 的 PR 串行），本立项不参与；
+- 第二批：`subagentFork` F1 → `sessionGoal` G1（共用 `TurnApproval` 初始污点入口），本立项不参与；
 - 第三批：`memorySidecarExtractor` 的 M4b；`browserUse` B4（远程状态与接管浮窗）与本立项 **RD1a / RD1b** 随 `v0.2.1` 同批合入 `dev`；**RD1c-1**（虚拟指针，§10.2）已随 PR #85 合入 `dev`。
 - 第四批（下一阶段，2026-12-09 维护者确认）：**RD1c** 其余部分（Windows 键鼠控制与无人值守 PIN，见 §10.1）与 **RD2a**（跨网查看端 TURN 中转，见 §4.4）；**RD2c**（官方有限中转节点，见 §4.6，2026-12-10 补充）在 RD2a 合入后开工；RD2b 按 §4.4.4 的开工条件另行决定。各段分别合入 `dev`。
 

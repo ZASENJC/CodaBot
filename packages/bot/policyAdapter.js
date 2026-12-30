@@ -102,7 +102,7 @@ export function callBot(op, input) {
     case "buildIntentReview":
       return buildIntentReview(input.owner, input.call);
     case "parseIntentReview":
-      return parseIntentReview(input.text);
+      return parseIntentReview(stripThinkingChain(input.text));
     case "buildLinkReview":
       return buildLinkReview(input);
     case "parseLinkReview":

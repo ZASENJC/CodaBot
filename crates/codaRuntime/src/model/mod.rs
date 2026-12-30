@@ -28,14 +28,20 @@ use coda_core::{
 use coda_kernel::{
     KernelError,
     embedded::{
-        BoxFuture, CancellationToken, ModelDelta, ModelReply, ModelRequest, ModelTransport,
+        BoxFuture, CancellationToken, ModelDelta, ModelReply, ModelRequest, ModelSettings,
+        ModelTransport,
     },
-    transport::{DesktopModelGrant, DesktopModelProxy, DesktopModelTransport, Target},
+    transport::{
+        DesktopModelGrant, DesktopModelProxy, DesktopModelTransport, Target, minimumModelOutput,
+    },
 };
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+
+/// 授权复核与命令判断的输出上限，思考也计入其中。回答只有一行 JSON，其余留给思考。
+const judgeMaxOutput: usize = 2048;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModelDescription {
@@ -256,6 +262,25 @@ impl BoundModel {
     }
     pub fn description(&self) -> &ModelDescription {
         &self.description
+    }
+    /// 授权复核与命令判断共用的请求设置。思考取模型支持的最低一档，协议要求的思考预算放不下时不带档位。
+    /// 不优先选关闭：部分上游在关闭或不带档位时按默认深度推理，会耗尽输出而没有正文。
+    pub(crate) fn judgeSettings(&self) -> ModelSettings {
+        use RunOptionsThinkingLevel::{High, Low, Max, Medium, Minimal, Ultra, Xhigh};
+        let model = &self.description;
+        let output = model.maxOutputTokens.min(judgeMaxOutput);
+        let thinking = [Minimal, Low, Medium, High, Xhigh, Max, Ultra]
+            .into_iter()
+            .find(|level| model.reasoningLevels.contains(level))
+            .map(|level| level.to_string())
+            .filter(|level| {
+                output >= minimumModelOutput(model.protocol, &model.modelId, Some(level.as_str()))
+            });
+        ModelSettings {
+            thinking_level: thinking,
+            context_window: None,
+            max_output_tokens: Some(output),
+        }
     }
     pub(crate) fn workspace(&self) -> &str {
         &self.workspace

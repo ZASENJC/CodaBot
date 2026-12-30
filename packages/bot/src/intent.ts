@@ -1,6 +1,7 @@
 // 自动模式的意图复核，参照 Hermes 的 smart 模式：规则判定需要授权时，先按主人本轮亲口说的话判断这是不是主人明确要的事，
 // 是就直接执行，不再弹授权卡；拿不准、模型出错或回答无效都按需要授权处理（宿主负责调用模型）。
 // 主人的原话包括本轮发来的消息、主人设置的例行任务内容，以及主人在本轮提问卡上填的回答。工具参数与工具返回的内容都只是资料。
+import { parseLinkReview } from "./linkReview.ts";
 import { remoteHosts } from "./shell.ts";
 
 // 连服务器时只差“会连接远程服务器”这一条、且要连的主机都是主人原话里点过名的，不必再问模型：
@@ -50,8 +51,8 @@ export function buildIntentReview(owner: readonly string[], call: IntentCall) {
   return { systemPrompt, prompt };
 }
 
+// 与联调判断模型用同一解析（宿主先去掉思考链）：整段回答恰好是一个 JSON 对象且 `decision` 为 `allow` 才放行，
+// 不从夹带文字的回答里挑 JSON，免得把模型复述的参数内容当成结论。
 export function parseIntentReview(text: string): boolean {
-  const json = text.match(/\{[\s\S]*?\}/)?.[0];
-  try { return Boolean(json) && (JSON.parse(json!) as { decision?: unknown }).decision === "allow"; }
-  catch { return false; }
+  return parseLinkReview(text).allow;
 }
