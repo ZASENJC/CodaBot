@@ -1,9 +1,10 @@
 import path from "node:path";
-import express, { type ErrorRequestHandler } from "express";
+import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { z } from "zod";
 import { error } from "@coda/server-kit/response";
 import { createConcurrencyLimiter } from "@coda/server-kit/rateLimit";
 import { http, requireAccount, reject } from "./auth";
+import { partSize, watchPart } from "./handoff";
 import routes from "./router";
 
 const app = express();
@@ -27,13 +28,16 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
-app.use("/api/media", requireAccount, (req, res, next) => {
-  const release = limits.acquire(res.locals.session.sid, 12);
+const limited = (name: string, max: number): RequestHandler => (_req, res, next) => {
+  const release = limits.acquire(name + res.locals.session.sid, max);
   res.once("close", release);
   next();
-});
+};
+app.use("/api/media", requireAccount, limited("media", 12));
 app.use("/api/media/generate", express.raw({ type: "multipart/form-data", limit: "26mb", inflate: false }));
 app.use("/api/media/generate", express.json({ limit: "16mb", inflate: false }));
+app.use("/api/handoff/wait", requireAccount, limited("wait", 4));
+app.use("/api/handoff/part", requireAccount, limited("part", 2), watchPart, express.raw({ type: "application/octet-stream", limit: partSize, inflate: false }));
 app.use("/api", express.json({ limit: "16kb", inflate: false }));
 routes(app);
 app.use("/api", (_req, res) => res.status(404).json(error("接口不存在", null, 404)));

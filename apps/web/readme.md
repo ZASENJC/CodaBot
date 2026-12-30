@@ -6,6 +6,15 @@
 
 [浏览器存储](src/board.ts)在当前 Origin 的 IndexedDB 按身份分区，保存每张画布的名称、内容、素材和视口。旧版每个身份只有一张画布，首次打开新版页面时自动转成列表里的一张。转换后旧版页面打不开这份数据，回滚镜像会让已升级的浏览器无法使用。访客画布独立，登录时可以选择复制到账号，访客原件保留。同一张画布的并发写入校验修订号。清除站点数据会删除本机内容。
 
+## 在本地 Coda 中打开
+
+登录后，画布顶栏的「在本地 Coda 中打开」经 `coda://canvas` 唤起 Coda Bot。桌面确认来源网站和保存位置后，网页才开始传输，完成后桌面存成新工程并进入 Work 画布。
+
+- [打包](src/projectPackage.ts)把画布换成桌面工作台 JSON 和 `assets/` 素材。文本、参考素材、生成参数、全部生成结果、连线、编号、配色和位置都会带过去，进行中的任务留在网页。连到音乐节点的文本并入音乐草稿，与网页提交时一致。单张画布的素材合计至多 500 MB。桌面只认约定的字段，增减时见[设计](../../docs/webCanvasDesign.md#在本地-coda-中打开)。
+- [交接服务](server/handoff.ts)凭一次性票据把网页上传的分块转给桌面的下载响应，每块 4 MiB，不落盘也不留存。票据绑定登录会话，等待桌面确认至多 10 分钟，同一会话只保留最近一次。任一端中断时另一端立即收到失败。
+- 桌面只从公网 HTTPS 地址下载，本机调试地址和内网部署不能交接。反向代理的请求体上限须不小于 26 MiB（与生成接口相同）。
+- 每次打开都存成一份新工程，之后两端各自编辑，不互相同步。手机和平板不显示这个入口。
+
 ## 构建和配置
 
 在仓库根目录运行 `bun install --frozen-lockfile`。`bun run --cwd apps/web typecheck` 检查类型，`bun run --cwd apps/web build` 通过 Vite 同步构建页面和同源服务，生成 `build/webCanvas/ui` 和 `build/webCanvas/server`。配置环境后用 `bun run --cwd apps/web start` 启动。改动 [API 文件](server/routes)后用 `bun run --cwd apps/web routes` 更新[路由表](server/router.ts)。

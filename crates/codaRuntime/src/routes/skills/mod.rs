@@ -877,7 +877,14 @@ pub(super) async fn downloadRemotePackage(rawUrl: &str, label: &str) -> Result<(
     let parsed = outbound::remoteAddress(rawUrl, false)?;
     let bytes = tokio::time::timeout(
         remoteTimeout,
-        outbound::download(parsed.clone(), maxArtifactBytes, label, false, "*/*"),
+        outbound::download(
+            parsed.clone(),
+            maxArtifactBytes,
+            label,
+            false,
+            "*/*",
+            outbound::redirectLimit,
+        ),
     )
     .await
     .map_err(|_| {

@@ -3,7 +3,7 @@ import type { ClientLoginProgress } from "@coda/contracts/clientPolicy";
 import axios from "axios";
 import { t, translate } from "@coda/i18n/vue";
 import { h } from "vue";
-import type { AccountLoginRequest, PluginInstallRequest, PluginInstallType } from "@coda/contracts/desktop";
+import type { AccountLoginRequest, CanvasOpenRequest, PluginInstallRequest, PluginInstallType } from "@coda/contracts/desktop";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { selectSite } from "./cloudClient";
@@ -13,6 +13,7 @@ declare global {
     "coda:install-plugin": CustomEvent<PluginInstallRequest>;
     "coda:plugin-installed": CustomEvent<{ type: PluginInstallType; name: string }>;
     "coda:account-login": CustomEvent<AccountLoginRequest>;
+    "coda:open-canvas": CustomEvent<CanvasOpenRequest>;
   }
 }
 
@@ -37,6 +38,20 @@ export function registerDesktopProtocol() {
       toast.error(error instanceof Error ? error.message : "安装插件失败");
     }).finally(() => pending.delete(key));
   };
+  // 网页画布与安装请求共用一个队列，确认框逐个出现；网页再次唤起同一张画布时不重复询问。
+  const handleCanvas = (event: WindowEventMap["coda:open-canvas"]) => {
+    const request = event.detail;
+    if (!request || typeof request.url !== "string" || typeof request.name !== "string") return;
+    const key = `canvas:${request.url}`;
+    if (pending.has(key) || pending.size >= 20) return;
+    pending.add(key);
+    queue = queue.then(async () => {
+      const { openWebCanvas } = await import("./webCanvas");
+      await openWebCanvas(request);
+    }).catch(error => {
+      toast.error(error instanceof Error ? error.message : "没能打开网页画布");
+    }).finally(() => pending.delete(key));
+  };
   const handleLogin = (event: WindowEventMap["coda:account-login"]) => {
     const request = event.detail;
     if (!request || !["coda", "siteA", "siteB"].includes(request.siteId) || typeof request.id !== "string") return;
@@ -51,6 +66,7 @@ export function registerDesktopProtocol() {
   };
   window.addEventListener("coda:install-plugin", handleInstall);
   window.addEventListener("coda:account-login", handleLogin);
+  window.addEventListener("coda:open-canvas", handleCanvas);
 
   async function completeLogin(request: AccountLoginRequest, generation: number) {
     // 设置面板未挂载时接续协议回调，不阻塞独立的插件安装队列。
@@ -123,5 +139,6 @@ export function registerDesktopProtocol() {
     loginGeneration++;
     window.removeEventListener("coda:install-plugin", handleInstall);
     window.removeEventListener("coda:account-login", handleLogin);
+    window.removeEventListener("coda:open-canvas", handleCanvas);
   };
 }

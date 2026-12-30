@@ -12,7 +12,7 @@ use rustls_platform_verifier::BuilderVerifierExt;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use url::{Host, Url};
 
-const redirectLimit: usize = 5;
+pub(in crate::routes) const redirectLimit: usize = 5;
 
 pub(in crate::routes) enum DownloadError {
     /// 带明确状态码与提示的拒绝。
@@ -95,16 +95,17 @@ pub(in crate::routes) async fn addresses(host: &str, port: u16) -> Result<Vec<So
         })
 }
 
-/// `label` 用于面向用户的提示；整体期限由调用方控制。
+/// `label` 用于面向用户的提示，`redirects` 是允许的重定向次数；整体期限由调用方控制。
 pub(in crate::routes) async fn download(
     mut url: Url,
     maxBytes: usize,
     label: &str,
     httpsOnly: bool,
     accept: &str,
+    redirects: usize,
 ) -> Result<Vec<u8>, DownloadError> {
     let upstream = |message: String| fail(StatusCode::BAD_GATEWAY, message);
-    for hop in 0..=redirectLimit {
+    for hop in 0..=redirects {
         let pinned = match url.host() {
             Some(Host::Domain(domain)) => {
                 let port = url.port_or_known_default().unwrap_or(443);
@@ -128,9 +129,9 @@ pub(in crate::routes) async fn download(
                 .headers()
                 .get(header::LOCATION)
                 .and_then(|v| v.to_str().ok())
-                .filter(|_| hop < redirectLimit)
+                .filter(|_| hop < redirects)
                 .and_then(|location| url.join(location).ok())
-                .ok_or_else(|| upstream("下载重定向无效或超过 5 次，请使用文件直接地址".into()))?;
+                .ok_or_else(|| upstream("下载重定向无效或次数过多，请使用文件直接地址".into()))?;
             url = remoteAddress(next.as_str(), httpsOnly)?;
             continue;
         }

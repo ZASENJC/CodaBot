@@ -254,6 +254,7 @@ fn sendProtocolEvent(app: &AppHandle, action: &str, detail: &Value) -> tauri::Re
     let eventName = match action {
         "login" => "coda:account-login",
         "install" => "coda:install-plugin",
+        "canvas" => "coda:open-canvas",
         _ => return Ok(()),
     };
     if let Some(main) = app.get_webview_window("main") {

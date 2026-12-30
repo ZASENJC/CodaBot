@@ -13,7 +13,10 @@
         <template v-else><strong>Coda</strong><span>画布</span></template>
       </div>
       <div class="barActions">
-        <gallerySwitch v-if="!entry && entries.length && !opening" v-model="mode" label="画布展示方式" />
+        <button v-if="entry" class="localButton" title="在本地 Coda 中打开" aria-label="在本地 Coda 中打开" @click="openLocal">
+          <icon-device-desktop-share /><span>在本地 Coda 中打开</span>
+        </button>
+        <gallerySwitch v-else-if="entries.length && !opening" v-model="mode" label="画布展示方式" />
         <button class="accountButton" :disabled="busy" @click="openLogin()">
           <icon-user-circle :size="19" />
           {{ account?.name || "登录" }}
@@ -21,6 +24,7 @@
       </div>
     </header>
     <boardDialog ref="prompt" />
+    <localHandoff ref="handoff" />
     <dialog ref="loginDialog" aria-label="账号" @click.self="loginDialog?.close()">
       <div class="loginPanel">
         <div class="titleRow">
@@ -56,7 +60,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
-import { IconArrowUpRight, IconBuildingCommunity, IconLayoutGrid, IconLogout, IconRefresh,
+import { IconArrowUpRight, IconBuildingCommunity, IconDeviceDesktopShare, IconLayoutGrid, IconLogout, IconRefresh,
   IconUserCircle, IconX } from "@tabler/icons-vue";
 import { tenantLabels } from "@coda/identity/types";
 import gallerySwitch from "@coda/canvas/gallerySwitch";
@@ -69,9 +73,11 @@ import { webMediaClient, type WebMediaClient } from "./canvasHost";
 import canvasBoard from "./canvasBoard.vue";
 import boardHome from "./boardHome.vue";
 import boardDialog from "./boardDialog.vue";
+import localHandoff from "./localHandoff.vue";
 
 const editor = ref<InstanceType<typeof canvasBoard>>();
 const prompt = ref<InstanceType<typeof boardDialog>>();
+const handoff = ref<InstanceType<typeof localHandoff>>();
 const loginDialog = ref<HTMLDialogElement>();
 // 当前身份的画布分区，身份确认前为空。
 const space = ref("");
@@ -127,13 +133,15 @@ async function loadSites() {
   }
 }
 
-function openLogin() {
+// reason 说明为什么需要登录，此时默认带上正在编辑的画布。
+function openLogin(reason = "") {
   if (account.value) guestBoards.value = [];
   else if (current.value) guestBoards.value = editor.value?.hasNodes() ? [current.value.key[1]] : [];
   else guestBoards.value = entries.value.map(item => item.id);
-  carry.value = false;
+  carry.value = !!reason;
   loginDialog.value?.showModal();
   void loadSites();
+  loginMessage.value = reason;
 }
 
 async function identityChange(change: () => Promise<void>) {
@@ -212,6 +220,7 @@ function closeBoard() {
   const previous = editor.value;
   const key = current.value?.key;
   current.value = undefined;
+  handoff.value?.close();
   if (previous && key) {
     const snapshot = previous.snapshot();
     unsettled++;
@@ -304,6 +313,33 @@ async function remove(target: BoardEntry) {
   });
 }
 
+function openLocal() {
+  if (!account.value) return openLogin("登录后可以在本地 Coda 中打开");
+  const key = current.value?.key;
+  if (!key || !entry.value) return;
+  void handoff.value?.start({
+    account: account.value, name: entry.value.name,
+    async load() {
+      await editor.value?.flush();
+      // 模型目录决定音乐参数怎么换成桌面的写法，还在读就等它。读不到时按已填的内容带过去。
+      await modelsLoaded;
+      return { board: await loadBoard(key), models: models.value };
+    },
+  });
+}
+
+let modelsLoaded = Promise.resolve();
+async function loadModels(client: WebMediaClient, ticket: number) {
+  try {
+    const items = await client.listModels();
+    if (ticket === revision) models.value = items;
+  } catch (cause) {
+    if (ticket === revision) warn(cause);
+  } finally {
+    if (ticket === revision) loadingModels.value = false;
+  }
+}
+
 // 账号还没确认时先按访客显示，此时没有画布也不急着建。
 let guessed = false;
 async function showSpace(user: Account | null, ticket: number, guests: string[] = [], waiting = false) {
@@ -336,16 +372,8 @@ async function showSpace(user: Account | null, ticket: number, guests: string[] 
   loadingModels.value = !!client;
   if (first) history.replaceState(null, "", boardAddress(first.id));
   space.value = next;
+  modelsLoaded = client ? loadModels(client, ticket) : Promise.resolve();
   await follow();
-  if (!client) return;
-  try {
-    const items = await client.listModels();
-    if (ticket === revision) models.value = items;
-  } catch (cause) {
-    if (ticket === revision) warn(cause);
-  } finally {
-    if (ticket === revision) loadingModels.value = false;
-  }
 }
 
 async function updateAccount(guests: string[] = []) {

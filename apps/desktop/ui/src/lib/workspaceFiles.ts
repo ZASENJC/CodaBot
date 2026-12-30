@@ -94,7 +94,8 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
   }
 
   async function cloneProject(project: { url: string; name: string }, signal?: AbortSignal) {
-    const { data } = await client.post<{ data: { directory: string } }>("/clone", { directory: getDirectory(), ...project }, { baseURL: "/api/workspaces", signal });
+    // 下载期间没有响应。macOS 的 WebView 对没写超时的请求 60 秒就断开，这里要写明，并略长于宿主的 30 分钟限时。
+    const { data } = await client.post<{ data: { directory: string } }>("/clone", { directory: getDirectory(), ...project }, { baseURL: "/api/workspaces", signal, timeout: 31 * 60_000 });
     return data.data;
   }
 

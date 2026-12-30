@@ -133,6 +133,7 @@ pub(super) async fn handle(scope: Scope, input: Map<String, Value>) -> Result<Ou
         "聊天图片",
         false,
         "image/avif,image/webp,image/png,image/jpeg,image/gif,image/bmp",
+        outbound::redirectLimit,
     );
     let bytes = match tokio::time::timeout(Duration::from_secs(30), download).await {
         Err(_) => {

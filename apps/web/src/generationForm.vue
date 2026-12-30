@@ -84,10 +84,11 @@ import mediaPreview from "@coda/canvas/mediaPreview";
 import musicEditor from "@coda/canvas/musicEditor";
 import { songFields } from "@coda/canvas/music";
 import { IconAdjustmentsHorizontal, IconArrowUp, IconFileText, IconMusic, IconRefresh, IconX } from "@tabler/icons-vue";
-import { resolveModelChoice, offlineModelHint } from "@coda/contracts/modelCatalog";
+import { offlineModelHint } from "@coda/contracts/modelCatalog";
 import videoSettings from "@coda/canvas/videoSettings";
 import { defaultDuration, referenceCounts, videoDurations, videoRatios, videoResolutions } from "@coda/canvas/video";
 import { sourceBlob, type Card } from "./board";
+import { modelOf, usesCustom, withTexts } from "./generation";
 import { referenceKind, musicReferenceError, videoOptions } from "./references";
 import type { Account, Model, Parameters } from "./types";
 
@@ -138,9 +139,7 @@ const params = computed(() => props.card.params);
 const running = computed(() => props.card.task?.state === "running");
 const music = computed(() => props.card.kind === "music");
 const choices = computed(() => props.models.filter(item => item.kind === props.card.kind));
-const choice = computed(() => params.value.modelId
-  ? resolveModelChoice(params.value.modelId, choices.value)
-  : choices.value[0]);
+const choice = computed(() => modelOf(props.card, props.models));
 const modelHint = computed(() => {
   if (props.loading) return "加载模型中";
   if (params.value.modelId) return offlineModelHint;
@@ -150,9 +149,8 @@ const unknown = computed(() => props.card.task?.state === "unknown");
 const blocked = computed(() => running.value || !!inputError.value || (!!props.account && !choice.value));
 const videoAction = computed(() => running.value ? "生成中" : props.account ? "生成视频" : "登录后生成视频");
 const caps = computed(() => choice.value?.music);
-const canToggle = computed(() => !caps.value?.customOnly && caps.value?.simpleMode !== false);
-const custom = computed(() => music.value && (!canToggle.value || params.value.custom));
-const fields = computed(() => songFields(caps.value, !!custom.value, params.value.instrumental));
+const custom = computed(() => usesCustom(props.card, choice.value));
+const fields = computed(() => songFields(caps.value, custom.value, params.value.instrumental));
 watch(params, () => emit("edit"), { deep: true, flush: "sync" });
 const inputs = computed(() => props.sources.map(card => {
   const file = sourceBlob(card);
@@ -179,7 +177,7 @@ const available = computed(() => choice.value && !music.value
 const options = computed(() => available.value?.entries ?? []);
 const inputError = computed(() => {
   if (!choice.value) return;
-  if (music.value) return musicReferenceError(choice.value, !!custom.value, references.value);
+  if (music.value) return musicReferenceError(choice.value, custom.value, references.value);
   if (!options.value.length) return references.value.length ? "当前模型不支持此参考素材组合" : "当前模型需要参考素材";
 });
 
@@ -204,10 +202,8 @@ function submit() {
   if (!props.account) return emit("login");
   if (!choice.value || running.value || inputError.value) return;
   const input = { ...params.value, modelId: choice.value.modelId };
-  const text = props.sources.filter(item => item.kind === "text").map(item => item.params.prompt);
-  if (custom.value) {
-    input.style = [...text, input.style].filter(Boolean).join("\n");
-  } else input.prompt = [...text, input.prompt].filter(Boolean).join("\n");
+  if (custom.value) input.style = withTexts(input.style, props.sources);
+  else input.prompt = withTexts(input.prompt, props.sources);
   if (music.value) {
     if (!fields.value.some(field => field.key === "duration")) delete input.duration;
   } else {

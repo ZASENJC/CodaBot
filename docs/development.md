@@ -60,6 +60,15 @@ Windows 安装器负责注册协议；macOS 需要将应用放入 `/Applications
 
 </details>
 
+<details>
+<summary><strong>通过网页在本机 Work 中打开画布</strong></summary>
+
+`coda://canvas?url=<HTTPS 项目包地址>&name=<画布名称>` 请求把一份画布项目包存成本机新工程并在 Work 中打开，[独立 Web 画布](./webCanvasDesign.md#在本地-coda-中打开)用它交接。应用先显示名称、来源网站和保存位置，主人确认后才下载。Work 须已下载并开启画布显示。
+
+两个参数都必填且只能各出现一次，名称至多 200 个字符。地址只接受不含账号密码和 `#` 片段的公网 HTTPS，不跟随重定向。项目包是普通 ZIP，根目录放工作台 JSON，`assets/<节点 ID>/` 放图片、音频和视频，压缩前后各至多 512 MB，须在 30 分钟内下载完。工作台 JSON 只接受[网页画布会产出的节点和字段](../crates/codaRuntime/src/routes/files/webCanvas.rs)，其他文件或字段都会被拒绝。
+
+</details>
+
 ---
 
 ## 🛠️ 开发与构建

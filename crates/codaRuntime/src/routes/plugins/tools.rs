@@ -1432,6 +1432,7 @@ pub(super) async fn downloadRemoteBytes(
             label,
             false,
             "*/*",
+            crate::routes::files::outbound::redirectLimit,
         ),
     )
     .await

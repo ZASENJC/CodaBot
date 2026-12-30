@@ -72,6 +72,13 @@ main {
       align-items: center;
       gap: 8px;
     }
+    .localButton {
+      padding: 0 14px;
+      background: var(--uiMaterialGlass);
+      box-shadow: var(--uiShadowFloat);
+      backdrop-filter: blur(20px) saturate(180%);
+      &:hover { background: var(--uiFillDefault); }
+    }
     .accountButton {
       max-width: 45vw;
       white-space: nowrap;
@@ -247,5 +254,10 @@ main {
   main .identityBar {
     left: 12px;
     right: 12px;
+    .localButton { padding: 0 9px; span { display: none; } }
   }
+}
+// 手机和平板没有本地画布可打开。
+@media (hover: none) and (pointer: coarse) {
+  main .identityBar .localButton { display: none; }
 }
