@@ -17,7 +17,7 @@ export function referenceKind(type: string): ReferenceKind | undefined {
   if (referenceFormats.video.includes(type)) return "video";
 }
 
-export function referenceError(files: readonly Blob[]) {
+export function referenceError(files: readonly Pick<Blob, "type" | "size">[]) {
   if (files.length > 30) return "单次最多使用 30 份参考素材";
   let size = 0;
   for (const file of files) {

@@ -61,8 +61,7 @@ export const readReferences: RequestHandler = async (req, res, next) => {
     return item;
   });
   if (!files.length) reject(400, "请选择参考素材");
-  const error = referenceError(files);
-  if (error) reject(400, error);
+  // Bun 解析表单时不保留素材声明的类型，一律按内容识别。
   const references: Reference[] = [];
   for (const file of files) {
     const data = new Uint8Array(await file.arrayBuffer());
@@ -70,9 +69,11 @@ export const readReferences: RequestHandler = async (req, res, next) => {
     const mp4 = detected === "video/mp4" || detected === "audio/mp4";
     const mimeType = mp4 && audioOnlyMp4(data) ? "audio/mp4" : mp4 ? "video/mp4" : detected;
     const kind = referenceKind(mimeType);
-    if (!kind || kind !== referenceKind(file.type)) reject(400, "参考素材内容与类型不符");
+    if (!kind) reject(400, "请选择支持的图片、音频或视频文件");
     references.push({ type: "binary", mimeType, data, kind });
   }
+  const error = referenceError(references.map(({ mimeType, data }) => ({ type: mimeType, size: data.length })));
+  if (error) reject(400, error);
   res.locals.references = references;
   next();
 };
