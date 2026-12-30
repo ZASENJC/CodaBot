@@ -615,7 +615,7 @@ pub(super) fn videoAudioValue(raw: &str) -> Value {
     }
 }
 
-fn applyMaxReferenceImages(modes: Value, maxRef: u32) -> Value {
+fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> Value {
     let Value::Array(items) = modes else {
         return modes;
     };
@@ -623,6 +623,8 @@ fn applyMaxReferenceImages(modes: Value, maxRef: u32) -> Value {
     let mut sawImageRef = false;
     for item in items {
         match item {
+            Value::String(mode) if maxRef == 0 && mode != "text" => continue,
+            Value::String(mode) if maxRef == 1 && mode == "startEndRequired" => continue,
             Value::Array(tuple) => {
                 let mut nextTuple = Vec::with_capacity(tuple.len());
                 for elem in tuple {
@@ -644,7 +646,7 @@ fn applyMaxReferenceImages(modes: Value, maxRef: u32) -> Value {
             other => out.push(other),
         }
     }
-    if maxRef > 0 && !sawImageRef {
+    if maxRef > 0 && !sawImageRef && allowNewMode {
         out.push(json!([format!("imageReference:{maxRef}")]));
     }
     Value::Array(out)
@@ -691,6 +693,10 @@ pub fn buildCustomMediaModelEntry(
             let preset = compatVideoPreset(&resolvedId);
             let adapter = findVideoChannelAdapter(&resolvedId);
             let isChannelAdapter = adapter.is_some();
+            let isFlow = adapter.as_ref().is_some_and(|a| a.kind == super::videoChannels::AdapterKind::Flow2Api);
+            if adapter.as_ref().is_some_and(|a| a.kind == super::videoChannels::AdapterKind::Botcf) {
+                entry.insert("adaptiveRequiresInput".into(), json!(true));
+            }
             let spec = preset.or_else(|| adapter.map(|a| a.spec));
             let hasSpec = spec.is_some();
             let vendor = spec
@@ -729,7 +735,7 @@ pub fn buildCustomMediaModelEntry(
                     durResMap = overrideDurationResolutionField(durResMap, "duration", json!(durs));
                     strictDurations = true;
                 }
-                if let Some(resList) = caps.resolutions.as_ref().filter(|v| !v.is_empty()) {
+                if let Some(resList) = caps.resolutions.as_ref().filter(|v| !isFlow && !v.is_empty()) {
                     durResMap =
                         overrideDurationResolutionField(durResMap, "resolution", json!(resList));
                     strictResolutions = true;
@@ -739,7 +745,8 @@ pub fn buildCustomMediaModelEntry(
                     strictRatios = true;
                 }
                 if let Some(maxRef) = caps.maxReferenceImages {
-                    modes = applyMaxReferenceImages(modes, maxRef);
+                    modes = applyMaxReferenceImages(modes, maxRef, !isChannelAdapter);
+                    entry.insert("maxReferences".into(), json!(maxRef));
                 }
                 if let Some(a) = caps.audio.as_deref() {
                     audio = Some(a);

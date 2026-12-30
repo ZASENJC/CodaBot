@@ -2771,29 +2771,12 @@ impl OfflineProviderStore {
             }
             None => None,
         };
-        let requestTimeout = if queryOnly {
-            std::time::Duration::from_secs(30)
-        } else {
-            std::time::Duration::from_secs(120)
-        };
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .connect_timeout(std::time::Duration::from_secs(30))
-            .timeout(requestTimeout)
-            .build()
-            .map_err(|_| {
-                OfflineProviderError::unavailable("HTTP_CLIENT_INIT", "服务暂时不可用，请稍后再试")
-            })?;
-        let pathOnly = pathAndQuery.split('?').next().unwrap_or(pathAndQuery);
-        let accept = if payload.is_none()
-            && pathAndQuery.starts_with("/v1/videos/")
-            && !pathOnly.ends_with("/content")
-        {
-            "application/json"
-        } else {
-            "*/*"
-        };
+        let videoRead = payload.is_none() && pathAndQuery.starts_with("/v1/videos/");
+        let content = videoRead && targetUrl.path().ends_with("/content");
+        let requestTimeout = std::time::Duration::from_secs(if queryOnly && !content { 30 } else { 120 });
+        let pinned = buildPinnedProbeClient(targetUrl.as_str(), requestTimeout).await?;
+        let client = pinned.client;
+        let accept = if videoRead && !content { "application/json" } else { "*/*" };
         let mut req = client
             .request(httpMethod, targetUrl)
             .header(reqwest::header::ACCEPT, accept);
@@ -2816,6 +2799,9 @@ impl OfflineProviderStore {
         let mut resp = req.send().await.map_err(|_| {
             OfflineProviderError::unavailable("UPSTREAM_UNREACHABLE", "站点媒体服务暂时不可用")
         })?;
+        if !matchesPinnedAddr(resp.remote_addr(), &pinned.addresses) {
+            return Err(OfflineProviderError::forbidden("上游连接地址校验失败"));
+        }
         let status = resp.status().as_u16();
         if (300..400).contains(&status) {
             return Err(OfflineProviderError::unavailable(
@@ -2927,11 +2913,7 @@ impl OfflineProviderStore {
         }
     }
 
-    /// 受控下载自定义供应商关联的生成素材：
-    /// - 手动跟随最多 3 跳 `301|302|303|307|308`；
-    /// - 同源复用供应商连接策略（公网强制 HTTPS + 公网 DNS 绑定，内网/回环允许同源 HTTP）并携带 `Authorization: Bearer <key>`；
-    /// - 跨源强制 HTTPS、无账密/fragment、强制公网 DNS 解析并绑定 IP，绝不携带 `Authorization`；
-    /// - 流式读取严格限制不超过 `maxBytes`，API Key 始终留在本模块 `Zeroizing` 内。
+    /// 仅同源下载带供应商授权，跨源限固定公网 HTTPS。两种下载均拒绝重定向。
     pub async fn downloadMediaAsset(
         &self,
         providerId: &str,
@@ -2961,12 +2943,11 @@ impl OfflineProviderStore {
         };
 
         let trimmedUrl = rawUrl.trim();
-        let mut currentUrl = if trimmedUrl.starts_with('/') && !trimmedUrl.starts_with("//") {
+        let currentUrl = if trimmedUrl.starts_with('/') && !trimmedUrl.starts_with("//") {
             if !allowedCustomMediaPath(trimmedUrl) {
                 return Err(OfflineProviderError::badRequest("生成素材下载地址无效"));
             }
-            let rootBase = stripTrailingV1(&normalizedBase);
-            let target = Url::parse(&format!("{rootBase}{trimmedUrl}"))
+            let target = baseOriginUrl.join(trimmedUrl)
                 .map_err(|_| OfflineProviderError::badRequest("生成素材下载地址无效"))?;
             if target.origin() != providerOrigin {
                 return Err(OfflineProviderError::badRequest("生成素材下载地址无效"));
@@ -2978,91 +2959,65 @@ impl OfflineProviderStore {
         };
         validateDownloadUrl(&currentUrl)?;
 
-        const maxRedirects: usize = 3;
         let timeout = std::time::Duration::from_secs(120);
-        let mut crossedOrigin = false;
-        for hop in 0..=maxRedirects {
-            if currentUrl.origin() != providerOrigin {
-                crossedOrigin = true;
-            }
-            let sameOrigin = !crossedOrigin;
-            let pinned = if sameOrigin {
-                buildPinnedProbeClient(currentUrl.as_str(), timeout).await?
+        let sameOrigin = currentUrl.origin() == providerOrigin;
+        let pinned = if sameOrigin {
+            buildPinnedProbeClient(currentUrl.as_str(), timeout).await?
+        } else {
+            buildPinnedPublicHttpsClient(&currentUrl, timeout).await?
+        };
+        let mut req = pinned
+            .client
+            .get(currentUrl)
+            .header(reqwest::header::ACCEPT, "*/*");
+        if sameOrigin
+            && let Some(ref k) = key
+        {
+            let (name, value) = providerAuthHeader(false, k.as_str())?;
+            req = req.header(name, value);
+        }
+        let mut resp = req.send().await.map_err(|err| {
+            if err.is_timeout() {
+                OfflineProviderError::unavailable("UPSTREAM_TIMEOUT", "下载生成素材超时")
             } else {
-                buildPinnedPublicHttpsClient(&currentUrl, timeout).await?
-            };
-            let mut req = pinned
-                .client
-                .get(currentUrl.clone())
-                .header(reqwest::header::ACCEPT, "*/*");
-            if sameOrigin
-                && let Some(ref k) = key
-            {
-                let (name, value) = providerAuthHeader(false, k.as_str())?;
-                req = req.header(name, value);
+                OfflineProviderError::unavailable("UPSTREAM_UNREACHABLE", "下载生成素材失败")
             }
-            let mut resp = req.send().await.map_err(|err| {
-                if err.is_timeout() {
-                    OfflineProviderError::unavailable("UPSTREAM_TIMEOUT", "下载生成素材超时")
-                } else {
-                    OfflineProviderError::unavailable("UPSTREAM_UNREACHABLE", "下载生成素材失败")
-                }
-            })?;
-            if !matchesPinnedAddr(resp.remote_addr(), &pinned.addresses) {
-                return Err(OfflineProviderError::forbidden("上游连接地址校验失败"));
-            }
-            let status = resp.status().as_u16();
-            if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                if hop == maxRedirects {
-                    return Err(OfflineProviderError::badGateway("生成素材下载重定向次数过多"));
-                }
-                let location = resp
-                    .headers()
-                    .get(reqwest::header::LOCATION)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| OfflineProviderError::badGateway("生成素材重定向缺少地址"))?;
-                let nextUrl = currentUrl
-                    .join(location)
-                    .map_err(|_| OfflineProviderError::badGateway("生成素材重定向地址无效"))?;
-                validateDownloadUrl(&nextUrl)?;
-                currentUrl = nextUrl;
-                continue;
-            }
-            if (300..400).contains(&status) {
-                return Err(OfflineProviderError::unavailable(
-                    "UPSTREAM_REDIRECT_REJECTED",
-                    "生成素材下载拒绝非标准重定向",
-                ));
-            }
-            if !(200..300).contains(&status) {
-                return Err(OfflineProviderError::upstreamStatus(
-                    status,
-                    format!("下载生成素材失败（HTTP {status}）"),
-                ));
-            }
-            if resp.content_length().is_some_and(|n| n > maxBytes as u64) {
+        })?;
+        if !matchesPinnedAddr(resp.remote_addr(), &pinned.addresses) {
+            return Err(OfflineProviderError::forbidden("上游连接地址校验失败"));
+        }
+        let status = resp.status().as_u16();
+        if (300..400).contains(&status) {
+            return Err(OfflineProviderError::unavailable(
+                "UPSTREAM_REDIRECT_REJECTED",
+                "生成素材下载禁止重定向",
+            ));
+        }
+        if !(200..300).contains(&status) {
+            return Err(OfflineProviderError::upstreamStatus(
+                status,
+                format!("下载生成素材失败（HTTP {status}）"),
+            ));
+        }
+        if resp.content_length().is_some_and(|n| n > maxBytes as u64) {
+            return Err(OfflineProviderError::badGateway("生成文件超过大小限制"));
+        }
+        let contentType = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|_| {
+            OfflineProviderError::unavailable("UPSTREAM_STREAM_FAILED", "下载生成素材中断")
+        })? {
+            if body.len() + chunk.len() > maxBytes {
                 return Err(OfflineProviderError::badGateway("生成文件超过大小限制"));
             }
-            let contentType = resp
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
-            let mut body = Vec::new();
-            while let Some(chunk) = resp.chunk().await.map_err(|_| {
-                OfflineProviderError::unavailable("UPSTREAM_STREAM_FAILED", "下载生成素材中断")
-            })? {
-                if body.len() + chunk.len() > maxBytes {
-                    return Err(OfflineProviderError::badGateway("生成文件超过大小限制"));
-                }
-                body.extend_from_slice(&chunk);
-            }
-            return Ok((body, contentType));
+            body.extend_from_slice(&chunk);
         }
-        Err(OfflineProviderError::badGateway("生成素材下载重定向次数过多"))
+        Ok((body, contentType))
     }
 }
 

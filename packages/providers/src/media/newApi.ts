@@ -113,7 +113,8 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
     const idempotencyKey = !queryOnly ? requestId ?? generationRequestId : requestId;
     const { apiKey } = auth.mode === "site" ? await auth.authorize(queryOnly) : auth;
     signal?.throwIfAborted();
-    const timeout = AbortSignal.timeout(queryOnly ? 30000 : 120000);
+    const content = path.startsWith("/v1/videos/") && path.endsWith("/content");
+    const timeout = AbortSignal.timeout(queryOnly && !content ? 30000 : 120000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const partner = auth.mode === "site" && !!musicRequest && (path.startsWith("/music/v1/") || path.startsWith("/api/partner/coda/v1/tasks?"));
     const useGatewayMusic = auth.mode === "site" && gateway && !partner;
@@ -199,7 +200,7 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
     if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
       if (!isAllowedRelativeMediaPath(trimmed)) throw failure("生成结果下载地址无效", 502);
       try {
-        currentUrl = site.pathname !== "/" ? new URL(trimmed.replace(/^\/+/, ""), site) : new URL(trimmed, site);
+        currentUrl = new URL(trimmed, site);
       } catch {
         throw failure("生成结果下载地址无效", 502);
       }
@@ -216,66 +217,40 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
         throw failure("生成结果下载地址无效", 502);
       }
     }
-    let crossedOrigin = currentUrl.origin !== site.origin;
-    if (crossedOrigin && currentUrl.protocol !== "https:") {
-      throw failure("跨源媒体地址必须使用 HTTPS", 400);
-    }
+    if (currentUrl.origin !== site.origin) throw failure("供应商授权只可用于同源素材", 403);
     const timeout = AbortSignal.timeout(120000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    for (let hop = 0; ; hop++) {
-      signal?.throwIfAborted();
-      let response: Response;
-      try {
-        response = await fetchRequest(currentUrl, {
-          method: "GET",
-          headers: {
-            Accept: "*/*",
-            ...(!crossedOrigin && auth.apiKey ? { Authorization: `Bearer ${auth.apiKey}` } : {}),
-          },
-          signal: requestSignal,
-          redirect: "manual",
-        });
-      } catch (cause) {
-        if (signal?.aborted) throw signal.reason;
-        throw failure("站点媒体服务暂时不可用", 503, { cause });
-      }
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        await response.body?.cancel().catch(() => {});
-        if (hop >= 3) throw failure("生成结果重定向次数过多", 502);
-        const location = response.headers.get("location")?.trim();
-        if (!location) throw failure("生成结果重定向地址无效", 502);
-        let nextUrl: URL;
-        try {
-          nextUrl = new URL(location, currentUrl);
-        } catch {
-          throw failure("生成结果重定向地址无效", 502);
-        }
-        if (!["http:", "https:"].includes(nextUrl.protocol) || nextUrl.username || nextUrl.password || nextUrl.hash) {
-          throw failure("生成结果重定向地址无效", 502);
-        }
-        if (nextUrl.origin !== site.origin) crossedOrigin = true;
-        if (crossedOrigin && nextUrl.protocol !== "https:") {
-          throw failure("跨源媒体地址必须使用 HTTPS", 400);
-        }
-        currentUrl = nextUrl;
-        continue;
-      }
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        const status = [401, 402, 403, 404].includes(response.status) ? response.status : response.status === 429 ? 429 : response.status >= 500 ? 503 : 502;
-        throw failure(`媒体资源下载被拒绝（HTTP ${response.status}）`, status, {
-          httpStatus: response.status,
-          upstreamAuth: response.status === 401,
-        });
-      }
-      return response;
+    signal?.throwIfAborted();
+    let response: Response;
+    try {
+      response = await fetchRequest(currentUrl, {
+        method: "GET",
+        headers: {
+          Accept: "*/*",
+          ...(auth.apiKey ? { Authorization: `Bearer ${auth.apiKey}` } : {}),
+        },
+        signal: requestSignal,
+        redirect: "error",
+      });
+    } catch (cause) {
+      if (signal?.aborted) throw signal.reason;
+      throw failure("站点媒体服务暂时不可用", 503, { cause });
     }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      const status = [401, 402, 403, 404].includes(response.status) ? response.status : response.status === 429 ? 429 : response.status >= 500 ? 503 : 502;
+      throw failure(`媒体资源下载被拒绝（HTTP ${response.status}）`, status, {
+        httpStatus: response.status,
+        upstreamAuth: response.status === 401,
+      });
+    }
+    return response;
   }
 
   const transport: CompatHttpTransport = {
     send, json, wait, isTransientPollError, reportTask, signal, outputSizeLimit,
     isCustom: auth.mode === "custom",
-    ...(auth.mode === "custom" ? { downloadCustom } : {}),
+    ...(auth.mode === "custom" ? { downloadCustom, customOrigin: site.origin } : {}),
   };
   return {
     generateImage: request => executeCompatImage(transport, compatModel, request, endpointStyle),

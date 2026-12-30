@@ -283,7 +283,7 @@ impl MobileHost {
             .map_err(|err| io::Error::other(err.message))?;
         let memory = crate::desktop::memory::open(&config.dataDir).map_err(io::Error::other)?;
 
-        let mediaEngine = MediaTaskEngine::new(account.clone(), providers.clone());
+        let mediaEngine = MediaTaskEngine::forMobile(account.clone(), providers.clone());
         let mediaService = NativeMediaTasks::new(
             mediaEngine.clone(),
             Some((config.dataDir.clone(), settings.clone())),

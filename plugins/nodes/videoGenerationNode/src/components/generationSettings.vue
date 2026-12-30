@@ -44,9 +44,9 @@
 import { computed, ref } from "vue";
 import { ElButton, ElPopover, ElSelect, ElOption, ElSwitch } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
-import type { NodeMediaModel } from "@coda/nodes-scaffold/runtime";
+import { compareVideoResolutions, type NodeMediaModel } from "@coda/nodes-scaffold/runtime";
 
-const props = defineProps<{ model?: NodeMediaModel; disabled?: boolean }>();
+const props = defineProps<{ model?: NodeMediaModel; ratios: string[]; disabled?: boolean }>();
 const settingsVisible = ref(false);
 const duration = defineModel<number | undefined>("duration", { required: true });
 const resolution = defineModel<string>("resolution", { required: true });
@@ -63,30 +63,14 @@ const modes = computed(() => (props.model?.mode ?? []).map(item => ({
 const mappings = computed(() => (props.model?.durationResolutionMap ?? []).filter(item => !item.modes || item.modes.some(value => JSON.stringify(value) === mode.value)));
 const durations = computed(() => [...new Set(mappings.value.flatMap(item => item.duration))].sort((a, b) => a - b));
 const resolutions = computed(() => resolutionsFor(duration.value));
-const ratios = computed(() => props.model?.ratio ?? props.model?.imageRatios ?? []);
 const ratioValue = computed<string>({
   get: () => ratio.value ?? "",
   set: (value) => { ratio.value = value || undefined; },
 });
 
-function resolutionRank(value: string) {
-  const trimmed = value.trim().toLowerCase();
-  const kMatch = trimmed.match(/^(\d+(?:\.\d+)?)k$/);
-  if (kMatch) {
-    const k = Number.parseFloat(kMatch[1]!);
-    if (k === 2) return 1440;
-    if (k === 4) return 2160;
-    if (k === 8) return 4320;
-    return k * 540;
-  }
-  const pMatch = trimmed.match(/^(\d+(?:\.\d+)?)p$/);
-  if (pMatch) return Number.parseFloat(pMatch[1]!);
-  return Number.parseFloat(trimmed) || Infinity;
-}
-
 function resolutionsFor(value: number | undefined) {
   return [...new Set(mappings.value.filter(item => value !== undefined && item.duration.includes(value)).flatMap(item => item.resolution))]
-    .sort((left, right) => resolutionRank(left) - resolutionRank(right));
+    .sort(compareVideoResolutions);
 }
 
 </script>

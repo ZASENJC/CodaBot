@@ -1,5 +1,5 @@
 import type { CompatHttpTransport, CompatModelSpec, EndpointStyle, ImageRequest, MediaAsset, MediaInput } from "./types";
-import { encodeCompatMultipart, invalid, isAllowedRelativeMediaPath, malformed, resultUrl } from "./endpoints";
+import { encodeCompatMultipart, invalid, isAllowedRelativeMediaPath, isExternalAsset, malformed, resultUrl } from "./endpoints";
 
 const dataUriPattern = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i;
 
@@ -137,7 +137,7 @@ async function resolveCompatImageAssets(transport: CompatHttpTransport, raw: unk
   if (!allowRelative) return assets;
   const resolved: MediaAsset[] = [];
   for (const asset of assets) {
-    if (asset.type !== "url") {
+    if (asset.type !== "url" || isExternalAsset(asset.url, transport.customOrigin)) {
       resolved.push(asset);
       continue;
     }

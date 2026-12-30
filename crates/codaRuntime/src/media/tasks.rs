@@ -25,7 +25,7 @@ use super::{
     validation::{
         buildCustomMediaModelEntry, defaultVideoDurations, defaultVideoModes,
         defaultVideoRatiosForVendor, defaultVideoResolutions, estimateMediaPrice,
-        hasMediaModelPrice, isValidUuid, overrideDurationResolutionField, resolveModelVendor,
+        hasMediaModelPrice, isValidUuid, resolveModelVendor,
         videoAudioValue,
     },
     videoChannels::{
@@ -184,6 +184,7 @@ type WritePermit = Arc<tokio::sync::OwnedRwLockReadGuard<()>>;
 pub struct MediaTaskEngine {
     account: Option<Arc<DesktopAccountAuthority>>,
     providers: Arc<OfflineProviderStore>,
+    onlineMusicOnly: bool,
     background: Arc<BackgroundActivity>,
     stopped: CancellationToken,
     writes: Arc<tokio::sync::RwLock<()>>,
@@ -299,6 +300,15 @@ pub fn readProjectManifestAllowOffline(directory: &Path) -> Result<DesktopProjec
     })
 }
 
+fn videoSizes(value: Option<&Value>) -> Vec<Value> {
+    value.and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|size| !size.is_empty() && !size.eq_ignore_ascii_case("auto"))
+        .map(|size| json!(size))
+        .collect()
+}
+
 pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Value>, MediaFailure> {
     let mut seen = HashSet::new();
     let mut items: Vec<(String, Value)> = Vec::new();
@@ -326,6 +336,21 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
             .get("protocol")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let endpoints = meta.get("supportedEndpoints").and_then(Value::as_array);
+        let supports = |name: &str| endpoints.is_some_and(|list| list.iter().any(|v| v == name));
+        let constrained = meta.get("endpointConstrained").and_then(Value::as_bool) == Some(true);
+        if constrained {
+            let allowed = match kind {
+                "image" => supports("image-generation") || supports("image-edit"),
+                "video" => supports("openai-video") || supports("video-generation"),
+                "audio" if protocol == "newApiMusicAsync" => supports("music"),
+                "audio" => supports("audio-speech"),
+                _ => false,
+            };
+            if !allowed {
+                continue;
+            }
+        }
         let mut entry = Map::new();
         entry.insert("providerLabel".into(), json!(gatewayGroupTitle(Some(meta))));
         entry.insert("modelId".into(), json!(id));
@@ -366,7 +391,12 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
         }
         match kind {
             "image" => {
-                if let Some(modes) = spec.get("modes").filter(|v| !v.is_null()) {
+                if constrained && !supports("image-generation") {
+                    entry.insert("requiresImage".into(), json!(true));
+                }
+                if constrained && !supports("image-edit") {
+                    entry.insert("mode".into(), json!(["text"]));
+                } else if let Some(modes) = spec.get("modes").filter(|v| !v.is_null()) {
                     entry.insert("mode".into(), modes.clone());
                 } else {
                     entry.insert("mode".into(), json!(["text", "singleImage", "multiReference"]));
@@ -396,6 +426,9 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                 }
             }
             "video" => {
+                if supports("video-generation") && !supports("openai-video") {
+                    entry.insert("videoEndpoint".into(), json!("video-generation"));
+                }
                 let resolvedId = resolveAdapterModelId(
                     &id,
                     meta.get("upstreamModelId").and_then(Value::as_str),
@@ -403,6 +436,11 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                 let preset = compatVideoPreset(&resolvedId);
                 let adapter = findVideoChannelAdapter(&resolvedId);
                 let isChannelAdapter = adapter.is_some();
+                let isFlow2Api =
+                    matches!(adapter.as_ref().map(|a| a.kind), Some(AdapterKind::Flow2Api));
+                if adapter.as_ref().is_some_and(|a| a.kind == AdapterKind::Botcf) {
+                    entry.insert("adaptiveRequiresInput".into(), json!(true));
+                }
                 let presetSpec = preset.or_else(|| adapter.map(|a| a.spec));
                 let hasPresetOrAdapter = presetSpec.is_some();
                 let ownedVendor = entry
@@ -431,6 +469,8 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                     .unwrap_or_else(|| defaultVideoModes(&ownedVendor));
                 entry.insert("mode".into(), modes);
 
+                let declaredMap = spec.get("durationResolutionMap")
+                    .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()));
                 let mut durResMap = spec
                     .get("durationResolutionMap")
                     .filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))
@@ -442,46 +482,51 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                             "resolution": defaultVideoResolutions,
                         }])
                     });
-                let isFlow2Api =
-                    matches!(adapter.as_ref().map(|a| a.kind), Some(AdapterKind::Flow2Api));
-                let gatewayResolutions: Option<Vec<Value>> = if isFlow2Api {
-                    None
-                } else {
-                    spec.get("resolutions")
-                        .and_then(Value::as_array)
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|v| {
-                                    v.as_str()
-                                        .map(str::trim)
-                                        .filter(|s| {
-                                            !s.is_empty() && !s.eq_ignore_ascii_case("auto")
-                                        })
-                                        .map(|s| json!(s))
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                        .filter(|list| !list.is_empty())
-                };
-                let hasGatewayResolutions = gatewayResolutions.is_some();
-                if let Some(resList) = gatewayResolutions {
-                    durResMap = overrideDurationResolutionField(
-                        durResMap,
-                        "resolution",
-                        Value::Array(resList),
-                    );
+                // 显式的逐时长规格和网关总表取交集；总表可覆盖本地预设。Flow 只按比例选尺寸。
+                let gatewayResolutions = videoSizes(spec.get("resolutions"));
+                let hasGatewayResolutions = !gatewayResolutions.is_empty();
+                if let Some(entries) = durResMap.as_array_mut() {
+                    entries.retain_mut(|item| {
+                        if !item.is_object() {
+                            return false;
+                        }
+                        let mut sizes = videoSizes(item.get("resolution"));
+                        if isFlow2Api {
+                            sizes.clear();
+                        } else if hasGatewayResolutions {
+                            if declaredMap && !sizes.is_empty() {
+                                sizes.retain(|size| gatewayResolutions.iter().any(|allowed| {
+                                    allowed.as_str().unwrap_or_default().eq_ignore_ascii_case(size.as_str().unwrap_or_default())
+                                }));
+                                if sizes.is_empty() {
+                                    return false;
+                                }
+                            } else {
+                                sizes.clone_from(&gatewayResolutions);
+                            }
+                        } else if sizes.is_empty() && isChannelAdapter {
+                            sizes = presetSpec.as_ref()
+                                .and_then(|preset| preset.durationResolutionMap.as_array()?.first())
+                                .map(|entry| videoSizes(entry.get("resolution")))
+                                .unwrap_or_default();
+                        }
+                        item["resolution"] = Value::Array(sizes);
+                        true
+                    });
+                    if entries.is_empty() {
+                        continue;
+                    }
                 }
                 entry.insert("durationResolutionMap".into(), durResMap);
 
-                let ratio = spec
-                    .get("ratio")
-                    .filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+                let declaredRatios = spec.get("ratio").filter(|v| v.as_array().is_some_and(|a| !a.is_empty()));
+                let ratio = declaredRatios
                     .cloned()
                     .or_else(|| presetSpec.as_ref().and_then(|s| s.ratios.clone()))
                     .unwrap_or_else(|| json!(defaultVideoRatiosForVendor(&ownedVendor)));
                 entry.insert("ratio".into(), ratio);
 
-                if let Some(audio) = spec.get("audio").filter(|v| !v.is_null()) {
+                if let Some(audio) = spec.get("audio").filter(|v| !isFlow2Api && !v.is_null()) {
                     entry.insert("audio".into(), audio.clone());
                 } else if let Some(a) = presetSpec.as_ref().and_then(|s| s.audio) {
                     entry.insert("audio".into(), videoAudioValue(a));
@@ -489,12 +534,12 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                     entry.insert("audio".into(), json!("optional"));
                 }
 
-                entry.insert("strictDurations".into(), json!(isChannelAdapter));
+                entry.insert("strictDurations".into(), json!(isChannelAdapter || declaredMap));
                 entry.insert(
                     "strictResolutions".into(),
-                    json!(isChannelAdapter || hasGatewayResolutions || hasPresetOrAdapter),
+                    json!(isChannelAdapter || declaredMap || hasGatewayResolutions || hasPresetOrAdapter),
                 );
-                entry.insert("strictRatios".into(), json!(isChannelAdapter));
+                entry.insert("strictRatios".into(), json!(isChannelAdapter || declaredRatios.is_some()));
             }
             "audio" => {
                 for key in ["voices", "formats", "sampleRates", "maxReferences"] {
@@ -867,9 +912,25 @@ impl MediaTaskEngine {
         account: Option<Arc<DesktopAccountAuthority>>,
         providers: Arc<OfflineProviderStore>,
     ) -> Arc<Self> {
+        Self::create(account, providers, false)
+    }
+
+    pub(crate) fn forMobile(
+        account: Option<Arc<DesktopAccountAuthority>>,
+        providers: Arc<OfflineProviderStore>,
+    ) -> Arc<Self> {
+        Self::create(account, providers, true)
+    }
+
+    fn create(
+        account: Option<Arc<DesktopAccountAuthority>>,
+        providers: Arc<OfflineProviderStore>,
+        onlineMusicOnly: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             account,
             providers,
+            onlineMusicOnly,
             background: Arc::new(BackgroundActivity::default()),
             stopped: CancellationToken::new(),
             writes: Arc::new(tokio::sync::RwLock::new(())),
@@ -1096,13 +1157,13 @@ impl MediaTaskEngine {
         let stale = result.stale == Some(true);
         let mut models = projectGatewayMediaModels(result)?;
         models.retain(|m| match m["type"].as_str() {
-            Some("image" | "video") => true,
+            Some("image" | "video") => !self.onlineMusicOnly,
             Some("audio") => {
                 if m["protocol"] == "newApiMusicAsync" {
                     m["music"]["modelId"] == m["modelId"]
                         && validateMusicCapabilities(&m["music"]).is_ok()
                 } else {
-                    true
+                    !self.onlineMusicOnly
                 }
             }
             _ => false,

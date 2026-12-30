@@ -355,37 +355,6 @@ impl CompatTransport {
             .map_err(|_| MediaFailure::badGateway("站点媒体服务响应不是有效 JSON"))
     }
 
-    pub async fn downloadCustom(
-        &self,
-        rawUrlOrPath: &str,
-    ) -> Result<Option<RawHttpReply>, MediaFailure> {
-        let CompatBackend::Custom {
-            providers,
-            providerId,
-        } = &self.backend
-        else {
-            return Ok(None);
-        };
-        if self.cancel.is_cancelled() {
-            return Err(MediaFailure::new(499, "任务已取消"));
-        }
-        let res = tokio::select! {
-            biased;
-            _ = self.cancel.cancelled() => return Err(MediaFailure::new(499, "任务已取消")),
-            res = providers.downloadMediaAsset(providerId, rawUrlOrPath, self.outputSizeLimit) => res,
-        };
-        let (body, contentType) = res.map_err(|err| {
-            let status = err.status();
-            let msg = if status >= 500 {
-                "生成素材下载失败"
-            } else {
-                err.message()
-            };
-            MediaFailure::new(status, msg)
-        })?;
-        Ok(Some(RawHttpReply { contentType, body }))
-    }
-
     pub fn isTransientPollError(&self, err: &MediaFailure) -> bool {
         if self.cancel.is_cancelled() || err.upstreamTerminal || err.upstreamAuth {
             return false;
@@ -455,6 +424,9 @@ pub fn assertCompatImageRequest(model: &Value, req: &Map<String, Value>) -> Resu
         .get("images")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
+    if imagesLen == 0 && model["requiresImage"] == true {
+        return Err(MediaFailure::bad("该图片模型需要参考图"));
+    }
     if imagesLen > 0 {
         let modes = model["mode"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         let allowsRef = modes.is_empty()
@@ -656,6 +628,11 @@ fn assertDeclaredVideoRequest(
     let hasRefs = imgLen > 0 || vidLen > 0 || audLen > 0;
     let first = req.contains_key("firstFrame");
     let last = req.contains_key("lastFrame");
+    if model["maxReferences"].as_u64().is_some_and(|limit| {
+        (imgLen + usize::from(first) + usize::from(last)) as u64 > limit
+    }) {
+        return Err(MediaFailure::bad("参考图片数量超出模型声明"));
+    }
     let declaredRefTuples: Vec<&Vec<Value>> = modes.iter().filter_map(Value::as_array).collect();
     let defaultRefMode = declaredRefTuples
         .iter()
@@ -718,11 +695,11 @@ fn assertDeclaredVideoRequest(
         return Err(MediaFailure::bad("参考生视频需要至少提供一个参考素材"));
     }
     let strictDurations = hasChannelAdapter
-        || model.get("strictDurations").and_then(Value::as_bool) == Some(true);
+        || model.get("strictDurations").and_then(Value::as_bool) != Some(false);
     let strictResolutions = hasChannelAdapter
-        || model.get("strictResolutions").and_then(Value::as_bool) == Some(true);
+        || model.get("strictResolutions").and_then(Value::as_bool) != Some(false);
     let strictRatios = hasChannelAdapter
-        || model.get("strictRatios").and_then(Value::as_bool) == Some(true);
+        || model.get("strictRatios").and_then(Value::as_bool) != Some(false);
     let ratios = model
         .get("ratio")
         .or_else(|| model.get("imageRatios"))
@@ -1270,20 +1247,29 @@ fn parseVideoResponse(
     {
         return Err(MediaFailure::badGateway("视频任务响应或标识无效"));
     }
-    let statusVal = task
-        .get("status")
-        .or_else(|| task.get("state"))
-        .or_else(|| dataObj.and_then(|d| d.get("status").or_else(|| d.get("state"))));
-    if submission && allowMissingStatus && statusVal.is_none() {
+    let statusOf = |obj: &Map<String, Value>| {
+        [obj.get("status"), obj.get("state")].into_iter().flatten()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .find(|s| !s.is_empty() && *s != "200")
+            .map(str::to_ascii_lowercase)
+    };
+    let outer = statusOf(task);
+    let inner = dataObj.and_then(statusOf);
+    // success 也常用作接口信封，内部的任务状态才能决定是否开始取产物。
+    let statusVal = match outer.as_deref() {
+        None | Some("success") => inner.or(outer),
+        _ => outer,
+    };
+    if submission && allowMissingStatus && statusVal.is_none()
+        && !task.contains_key("status") && !task.contains_key("state")
+        && dataObj.is_none_or(|d| !d.contains_key("status") && !d.contains_key("state"))
+    {
         return Ok((id, false));
     }
-    let Some(statusRaw) = statusVal
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty() && s.len() <= 64)
-    else {
+    let Some(status) = statusVal.filter(|s| s.len() <= 64) else {
         return Err(MediaFailure::badGateway("视频任务返回了异常状态"));
     };
-    let status = statusRaw.to_ascii_lowercase();
     if matches!(
         status.as_str(),
         "failed"
@@ -1351,32 +1337,27 @@ async fn videoArtifacts(
     taskId: &str,
     task: &Value,
 ) -> Result<Vec<RawMediaAsset>, MediaFailure> {
-    let direct = {
-        const keys: &[&str] = &["video_url", "videoUrl", "url", "download_url", "result_url"];
+    let findUrl = |keys: &[&str]| {
         let firstData = task
             .get("data")
             .and_then(Value::as_array)
             .and_then(|a| a.first());
         let containers = [
             task.get("content"),
-            Some(task),
             task.get("output"),
             task.get("data").filter(|v| v.is_object()),
             firstData,
             task.get("file"),
+            Some(task),
         ];
-        containers
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
-            .find_map(|obj| {
-                keys.iter()
-                    .filter_map(|k| obj.get(*k).and_then(Value::as_str))
-                    .map(str::trim)
-                    .find(|s| !s.is_empty())
-            })
+        keys.iter().find_map(|key| {
+            containers.iter().flatten()
+                .filter_map(|obj| obj.get(*key).and_then(Value::as_str))
+                .map(str::trim)
+                .find(|s| !s.is_empty())
+        })
     };
-    if let Some(u) = direct {
+    if let Some(u) = findUrl(&["video_url", "videoUrl", "download_url", "result_url"]) {
         return Ok(vec![RawMediaAsset::Url {
             mediaType: "video".into(),
             url: resultUrlFor(u, !transport.isGateway())?,
@@ -1410,7 +1391,9 @@ async fn videoArtifacts(
             music: None,
         }]);
     }
-    if let Some(fileId) = task.get("file_id").filter(|v| !v.is_null()) {
+    if let Some(fileId) = task.get("file_id").filter(|v| {
+        !v.is_null() && !v.as_str().is_some_and(|id| id.trim().is_empty())
+    }) {
         let fid = fileId
             .as_str()
             .filter(|s| validTaskId(s))
@@ -1441,6 +1424,15 @@ async fn videoArtifacts(
         return Ok(vec![RawMediaAsset::Url {
             mediaType: "video".into(),
             url: resultUrlFor(dl, !transport.isGateway())?,
+            mimeType: Some("video/mp4".into()),
+            artifactId: None,
+            music: None,
+        }]);
+    }
+    if let Some(u) = findUrl(&["url"]) {
+        return Ok(vec![RawMediaAsset::Url {
+            mediaType: "video".into(),
+            url: resultUrlFor(u, !transport.isGateway())?,
             mimeType: Some("video/mp4".into()),
             artifactId: None,
             music: None,
@@ -1493,30 +1485,21 @@ async fn videoArtifacts(
                 && !err.upstreamAuth
                 && !matches!(err.status, 401 | 403 | 429 | 499);
             if canFallback {
-                match transport
-                    .downloadCustom(&format!(
-                        "/v1/videos/{}/content",
-                        percentEncodeSegment(taskId)
-                    ))
-                    .await
-                {
-                    Ok(Some(reply)) => {
-                        let baseCt = reply
-                            .contentType
-                            .split(';')
-                            .next()
-                            .unwrap_or_default()
-                            .trim()
-                            .to_ascii_lowercase();
-                        if !reply.body.is_empty()
-                            && baseCt != "application/json"
-                            && !baseCt.starts_with("text/")
-                        {
-                            let mime = if baseCt.is_empty() || baseCt == "application/octet-stream" {
-                                "video/mp4".to_owned()
-                            } else {
-                                baseCt
-                            };
+                let path = format!("/v1/videos/{}/content", percentEncodeSegment(taskId));
+                match transport.send(&path, true, None, None, Some("GET")).await {
+                    Ok(reply) => {
+                        let declared = super::storage::normalizeMediaMime(&reply.contentType);
+                        let validType = declared.is_empty() || declared == "application/octet-stream"
+                            || declared.starts_with("video/");
+                        let atom = reply.body.get(4..8);
+                        let quickTime = declared == "video/quicktime"
+                            && matches!(atom, Some(b"moov" | b"mdat" | b"wide"));
+                        let mime = if quickTime {
+                            declared
+                        } else {
+                            super::storage::detectMimeType(&reply.body, "video/unknown")
+                        };
+                        if validType && reply.body.len() >= 12 && super::storage::isSupportedMediaMime(&mime, "video") {
                             return Ok(vec![RawMediaAsset::Binary {
                                 mediaType: "video".into(),
                                 data: reply.body,
@@ -1526,7 +1509,6 @@ async fn videoArtifacts(
                             }]);
                         }
                     }
-                    Ok(None) => {}
                     Err(contentErr) if contentErr.status == 499 => {
                         return Err(contentErr);
                     }
@@ -1540,6 +1522,9 @@ async fn videoArtifacts(
 
 fn videoRoutePaths(model: &Value, endpointStyle: Option<&str>) -> Result<(&'static str, &'static str), MediaFailure> {
     if endpointStyle != Some("official") {
+        if model["videoEndpoint"] == "video-generation" {
+            return Ok(("/v1/video/generations", "video-generation"));
+        }
         return Ok(("/v1/videos", "unified"));
     }
     let adapterId = resolveAdapterModelId(
@@ -1564,6 +1549,7 @@ fn videoStatusPath(vendor: &str, taskId: &str) -> String {
     match vendor {
         "seedance" => format!("/api/v3/contents/generations/tasks/{enc}"),
         "hailuo" => format!("/v1/query/video_generation?task_id={enc}"),
+        "video-generation" => format!("/v1/video/generations/{enc}"),
         _ => format!("/v1/videos/{enc}"),
     }
 }

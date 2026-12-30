@@ -79,6 +79,21 @@ export function hasCompatVideoPreset(modelId: string): boolean {
   return Object.hasOwn(compatVideoPresets, modelId.trim());
 }
 
+function knownVideoModel(id: string): boolean {
+  return hasCompatVideoPreset(id) || !!findVideoChannelAdapter(id);
+}
+
+export function videoAdapterId(modelId: string, upstreamModelId?: string): string {
+  if (upstreamModelId?.trim()) return upstreamModelId.trim();
+  const id = modelId.trim();
+  const at = id.lastIndexOf("@");
+  if (knownVideoModel(id) || at < 1 || at === id.length - 1) return id;
+  const prefix = id.slice(0, at).trim();
+  const group = id.slice(at + 1);
+  const legacy = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(group);
+  return knownVideoModel(prefix) || legacy ? prefix : id;
+}
+
 const compatAudioLabels: Record<string, string> = {
   "music-v6-generate": "Suno V6",
   "music-v6mini-generate": "Suno V6 Mini",
@@ -109,7 +124,8 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
   const category = [metadata?.category, metadata?.group, ...(metadata?.groups ?? [])].filter(Boolean).join(" ").toLowerCase();
   // 计费分组可能同时包含图片、视频与音乐，明确的图片模型名称优先于分组名称。
   const imageModel = ["image", "imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
-  const exactPreset = compatVideoPresets[id];
+  const videoId = videoAdapterId(id);
+  const exactPreset = hasCompatVideoPreset(videoId) ? compatVideoPresets[videoId] : undefined;
   if (exactPreset) {
     return {
       id, type: "video", protocol: "newApiVideoAsync", ...exactPreset,
@@ -117,7 +133,7 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
       strictResolutions: true, strictDurations: false, strictRatios: false,
     };
   }
-  const channelModel = findVideoChannelAdapter(id)?.models[id];
+  const channelModel = findVideoChannelAdapter(videoId)?.models[videoId];
   if (channelModel) {
     const { ratios, ...rest } = channelModel;
     return {
@@ -182,6 +198,15 @@ export function safeReason(value: string, apiKey?: string): string {
   return (apiKey ? value.replaceAll(apiKey, "") : value).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
     .replace(/\bsk-[A-Za-z0-9_-]+\b/g, "").replace(/Bearer\s+\S+/gi, "")
     .replace(/https?:\/\/\S+/gi, "").replace(/\b[A-Za-z0-9]{32,}\b/g, "").trim().slice(0, 200);
+}
+
+// 跨源产物交给宿主的受控公网下载器，供应商请求仅用于同源文件。
+export function isExternalAsset(url: string, origin?: string) {
+  if (url.startsWith("/") || !origin) return false;
+  const target = new URL(url);
+  if (target.origin === origin) return false;
+  if (target.protocol !== "https:") invalid("跨源媒体地址必须使用 HTTPS");
+  return true;
 }
 
 export function isAllowedRelativeMediaPath(value: string): boolean {

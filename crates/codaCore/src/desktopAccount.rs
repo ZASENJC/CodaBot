@@ -3229,6 +3229,20 @@ impl DesktopAccountAuthority {
             ));
         }
         let bytes = readResponseBytesLimited(response, defaultBodyLimit).await?;
+        // 当前网关按调用和异步任务分别返回状态，旧网关沿用 request 对象。
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum VideoReceipt {
+            Gateway {
+                requestId: String,
+                entryId: String,
+                mediaType: String,
+                callId: String,
+                taskId: Option<String>,
+                taskState: Option<String>,
+            },
+            Legacy(VideoReqPayload),
+        }
         #[derive(Deserialize)]
         struct VideoReqPayload {
             object: String,
@@ -3240,9 +3254,27 @@ impl DesktopAccountAuthority {
             #[serde(default)]
             taskBound: Option<bool>,
         }
-        let parsed: VideoReqPayload = serde_json::from_slice(&bytes).map_err(|_| {
-            DesktopAccountError::unavailable("VIDEO_REQ_INVALID", serviceUnavailableMessage)
-        })?;
+        let invalid = || DesktopAccountError::unavailable("VIDEO_REQ_INVALID", serviceUnavailableMessage);
+        let parsed = match serde_json::from_slice(&bytes).map_err(|_| invalid())? {
+            VideoReceipt::Gateway {
+                requestId: original, entryId, mediaType, callId, taskId, taskState,
+            } => {
+                if original != requestId || entryId != modelId || mediaType != "video"
+                    || uuid::Uuid::parse_str(&callId).is_err()
+                    || taskId.as_ref().is_some_and(|id| id != &callId)
+                {
+                    return Err(invalid());
+                }
+                return match taskState.as_deref() {
+                    Some("failed" | "cancelled") =>
+                        Err(DesktopAccountError::conflictTerminal("原视频任务未成功")),
+                    Some("queued" | "running" | "succeeded" | "unknown") => Ok(taskId),
+                    None if taskId.is_none() => Ok(None),
+                    _ => Err(invalid()),
+                };
+            }
+            VideoReceipt::Legacy(value) => value,
+        };
         if parsed.object != "request"
             || parsed.mediaType != "video"
             || parsed.requestId != requestId
@@ -4460,6 +4492,11 @@ fn synthesizeCodaModelSpec(
                 {
                     spec.insert(key.to_owned(), val.clone());
                 }
+            }
+            if !spec.get("ratio").and_then(serde_json::Value::as_array).is_some_and(|list| !list.is_empty())
+                && let Some(ratios) = specObj.and_then(|o| o.get("ratios")).filter(|v| v.is_array())
+            {
+                spec.insert("ratio".into(), ratios.clone());
             }
         }
         "audio" => {

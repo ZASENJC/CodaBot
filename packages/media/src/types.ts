@@ -3,6 +3,25 @@ import type { MusicInput, MusicModelCapabilities } from "@coda/music";
 
 export type MediaType = "image" | "video" | "audio";
 
+function resolutionRank(value: string) {
+  const trimmed = value.trim().toLowerCase();
+  const kMatch = trimmed.match(/^(\d+(?:\.\d+)?)k$/);
+  if (kMatch) {
+    const k = Number.parseFloat(kMatch[1]!);
+    if (k === 2) return 1440;
+    if (k === 4) return 2160;
+    if (k === 8) return 4320;
+    return k * 540;
+  }
+  const pMatch = trimmed.match(/^(\d+(?:\.\d+)?)p$/);
+  if (pMatch) return Number.parseFloat(pMatch[1]!);
+  return Number.parseFloat(trimmed) || Infinity;
+}
+
+export function compareVideoResolutions(left: string, right: string) {
+  return resolutionRank(left) - resolutionRank(right);
+}
+
 // 单位均为 货币/百万 Token，未乘分组倍率；数值由在线网关目录下发，客户端只做展示。
 export interface MediaModelPriceRates {
   input: number;
@@ -170,6 +189,7 @@ export interface MediaModel {
   strictDurations?: boolean;
   strictResolutions?: boolean;
   strictRatios?: boolean;
+  adaptiveRequiresInput?: boolean;
   audio?: boolean | "optional";
   voices?: { title: string; voice: string }[];
   music?: MusicModelCapabilities;

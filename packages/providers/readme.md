@@ -25,7 +25,7 @@
 - **使用方**：`@coda/media`、`@coda/music-server`、`@coda/tools-scaffold`。桌面媒体任务由 Rust 宿主 `crates/codaRuntime/src/media/`（`compat.rs`、`videoChannels.rs`）对照本包实现，改动协议须两侧同步。
 - **明确不做**：
   - 不管理用户身份会话、OIDC 流程、自定义供应商凭据存储或 S3/磁盘文件落盘。
-  - 出站请求强制 `redirect: "error"`，不跟随重定向；`safeReason` 在对外错误信息中剥离 `sk-`、Bearer 令牌、API Key 与 URL。
+  - 出站请求强制 `redirect: "error"`。自定义供应商只对同源素材附加授权，跨源 HTTPS 素材交由宿主的受控下载器处理；`safeReason` 在对外错误信息中剥离 `sk-`、Bearer 令牌、API Key 与 URL。
   - 上游返回未知状态或缺失必需媒体/文本产物时不猜测为成功，也不自动重发付费请求或静默切换厂商与站点。
 
 ## 常用命令
