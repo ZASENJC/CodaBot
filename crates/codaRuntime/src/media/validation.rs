@@ -2,6 +2,7 @@
 //! 对照 `packages/media/src/{validation,types}.ts` 与 `packages/providers/src/compat/endpoints.ts`。
 #![allow(non_snake_case, non_upper_case_globals)]
 use super::{
+    imagePresets::imageOptions,
     musicCatalog::getDirectMusicCapabilities,
     videoChannels::{compatVideoPreset, findVideoChannelAdapter, resolveAdapterModelId},
 };
@@ -709,11 +710,9 @@ pub fn buildCustomMediaModelEntry(
             entry.insert("protocol".into(), json!("openaiImages"));
             entry.insert("vendor".into(), json!("openaiImages"));
             entry.insert("mode".into(), json!(["text", "singleImage", "multiReference"]));
-            entry.insert(
-                "imageSizes".into(),
-                json!(["1024x1024", "1536x1024", "1024x1536"]),
-            );
-            entry.insert("imageRatios".into(), json!(["1:1", "3:2", "2:3"]));
+            let (sizes, ratios) = imageOptions(&resolveAdapterModelId(upstreamModelId, None));
+            entry.insert("imageSizes".into(), json!(sizes));
+            entry.insert("imageRatios".into(), json!(ratios));
         }
         "video" => {
             entry.insert("protocol".into(), json!("newApiVideoAsync"));

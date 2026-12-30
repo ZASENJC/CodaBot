@@ -1,5 +1,6 @@
 import type { CompatHttpTransport, CompatModelSpec, EndpointStyle, ImageRequest, MediaAsset, MediaInput } from "./types";
 import { encodeCompatMultipart, invalid, isAllowedRelativeMediaPath, isExternalAsset, malformed, resultUrl } from "./endpoints";
+import { imagePixels } from "./imagePresets";
 
 const dataUriPattern = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i;
 
@@ -163,6 +164,8 @@ const skippedOtherKeys = new Set(["model", "prompt", "image", "image[]", "images
 
 export async function executeCompatImage(transport: CompatHttpTransport, model: CompatModelSpec, request: ImageRequest, _endpointStyle?: EndpointStyle): Promise<MediaAsset[]> {
   assertCompatImageRequest(model, request);
+  // 档位与比例换算成像素尺寸。表里没有的尺寸来自目录，原样提交。
+  const size = imagePixels(model.upstreamModelId ?? model.modelId, request.size, request.ratio) ?? request.size;
   const hasEditInputs = Boolean(request.images?.length || request.mask);
   if (hasEditInputs) {
     const imageField = (request.images?.length ?? 0) > 1 ? "image[]" : "image";
@@ -172,7 +175,7 @@ export async function executeCompatImage(transport: CompatHttpTransport, model: 
       ["model", request.model],
       ["prompt", request.prompt],
       ...(request.n === undefined ? [] : [["n", String(request.n)] as [string, string]]),
-      ...(request.size === undefined ? [] : [["size", request.size] as [string, string]]),
+      ...(size === undefined ? [] : [["size", size] as [string, string]]),
       ...(request.quality === undefined ? [] : [["quality", request.quality] as [string, string]]),
       ...(request.outputFormat === undefined ? [] : [["output_format", request.outputFormat] as [string, string]]),
     ];
@@ -199,7 +202,7 @@ export async function executeCompatImage(transport: CompatHttpTransport, model: 
     model: request.model,
     prompt: request.prompt,
     ...(request.n === undefined ? {} : { n: request.n }),
-    ...(request.size === undefined ? {} : { size: request.size }),
+    ...(size === undefined ? {} : { size }),
     ...(request.quality === undefined ? {} : { quality: request.quality }),
     ...(request.outputFormat === undefined ? {} : { output_format: request.outputFormat }),
   });

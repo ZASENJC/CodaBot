@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { CompatAuthContext, CompatModelSpec, CompatMultipartBody, EndpointStyle, MediaInput, MediaVendorFamily, VideoRequest } from "./types";
+import { imageOptions } from "./imagePresets";
 import { findVideoChannelAdapter } from "./videoChannels";
 import type { reasoningLevelsSchema } from "./catalog";
 
@@ -180,8 +181,7 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
     return {
       id, label: id, type: "image", protocol: "openaiImages", vendor: "openaiImages",
       modes: ["text", "singleImage", "multiReference"],
-      imageSizes: ["1024x1024", "1536x1024", "1024x1536"],
-      imageRatios: ["1:1", "3:2", "2:3"],
+      ...imageOptions(id),
     };
   }
   return { id, label: id, type: "text", protocol: "openaiChatCompletions", streaming: true, toolCalls: true, maxOutputTokens: 32768 };

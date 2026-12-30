@@ -7,6 +7,7 @@ use coda_core::modelId::splitModelId;
 use serde_json::{Map, Value, json};
 
 use crate::context::jsJson;
+use crate::media::imagePresets::{imageShape, imageTier};
 
 // ---------- JS 语义工具 ----------
 
@@ -475,39 +476,60 @@ fn supportsAdvancedAudio(model: &Value) -> bool {
 fn specsFor(tool: &str, model: &Value, params: &Obj) -> Vec<Spec> {
     match tool {
         "generateVideo" => videoSpecs(model, params),
-        "generateImage" => [
-            listSpec(
-                "size",
-                "尺寸",
-                params,
-                listValues(model.get("imageSizes")),
-                jsString,
-            ),
-            listSpec(
-                "ratio",
-                "比例",
-                params,
-                listValues(model.get("imageRatios")),
-                jsString,
-            ),
-            listSpec(
-                "quality",
-                "画质",
-                params,
-                listValues(model.get("qualities")),
-                jsString,
-            ),
-            listSpec(
-                "outputFormat",
-                "格式",
-                params,
-                listValues(model.get("outputFormats")),
-                jsString,
-            ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
+        "generateImage" => {
+            // 直接写像素尺寸时换成档位与比例，否则卡上显示成默认，确认后这个尺寸就丢了。
+            let mut args = params.clone();
+            let declared = |field: &str, options: &str| {
+                list(model.get(options))
+                    .is_some_and(|items| items.iter().any(|item| Some(item) == get(params, field)))
+            };
+            if let Some(size) = get(params, "size")
+                .and_then(Value::as_str)
+                .filter(|_| !declared("size", "imageSizes"))
+            {
+                let tier = imageTier(model, size);
+                if let Some((tier, _)) = tier {
+                    set(&mut args, "size", Some(tier.into()));
+                }
+                let ratio = tier.map(|(_, ratio)| ratio).or_else(|| imageShape(model, size));
+                if let Some(ratio) = ratio.filter(|_| !declared("ratio", "imageRatios")) {
+                    set(&mut args, "ratio", Some(ratio.into()));
+                }
+            }
+            [
+                listSpec(
+                    "size",
+                    "尺寸",
+                    &args,
+                    listValues(model.get("imageSizes")),
+                    jsString,
+                ),
+                listSpec(
+                    "ratio",
+                    "比例",
+                    &args,
+                    listValues(model.get("imageRatios")),
+                    jsString,
+                ),
+                listSpec(
+                    "quality",
+                    "画质",
+                    &args,
+                    listValues(model.get("qualities")),
+                    jsString,
+                ),
+                listSpec(
+                    "outputFormat",
+                    "格式",
+                    &args,
+                    listValues(model.get("outputFormats")),
+                    jsString,
+                ),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        }
         "generateAudio" => {
             let voices = list(nullish(model.get("voices")))
                 .cloned()
@@ -1063,7 +1085,11 @@ impl MediaChoices {
                 ownerWords,
             });
         }
-        let picked = if sameModel {
+        // 主人没动参数时，变化只来自换算写法或去掉不支持的参数。
+        let (untouched, _) = applyMediaParams(&self.name, &option.model, &withId, None)?;
+        let picked = if sameModel && jsJson(&params) == jsJson(&untouched) {
+            "参数已换成所选模型支持的写法".to_string()
+        } else if sameModel {
             "主人在模型选择卡上调整了参数".to_string()
         } else {
             format!(

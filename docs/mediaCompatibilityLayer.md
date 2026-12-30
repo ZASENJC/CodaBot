@@ -21,8 +21,8 @@ Magpie 也能反过来把 Coda Bot 当作自己的 Agent（Magpie 插件 `@magpi
 
 | 能力 | 方法与路径 | 契约 |
 | --- | --- | --- |
-| 图片提交（文生图） | `POST /v1/images/generations` | JSON 请求：`model`、`prompt`；可选 `n`、`size`、`quality`、`output_format`（本地按 `ratio` 核对像素尺寸后不向接口透传非标准 `ratio`）；兼容数组或对象形 `data`、同条同时含 `url` 与 `b64_json`、单图拆分为 `url` 与 `b64_json` 两项、`revised_prompt` 附加项及 `data:image/*;base64,...` 内联地址，同时存在时优先使用 Base64 |
-| 图片编辑（参考图/蒙版） | `POST /v1/images/edits` | `multipart/form-data` 请求：`model`、`prompt`；单张参考图用文件字段 `image`，多张参考图用 `image[]`（PNG/JPG/WebP 魔数校验并配对应文件扩展名），可选 PNG 蒙版 `mask`，以及可选 `n`、`size`、`quality`、`output_format`；响应解析与文生图一致 |
+| 图片提交（文生图） | `POST /v1/images/generations` | JSON 请求：`model`、`prompt`；可选 `n`、`size`、`quality`、`output_format`（`size` 是按所选档位与比例换算出的像素尺寸，见[图片尺寸登记](#图片尺寸登记)，不向接口透传非标准 `ratio`）；兼容数组或对象形 `data`、同条同时含 `url` 与 `b64_json`、单图拆分为 `url` 与 `b64_json` 两项、`revised_prompt` 附加项及 `data:image/*;base64,...` 内联地址，同时存在时优先使用 Base64 |
+| 图片编辑（参考图/蒙版） | `POST /v1/images/edits` | `multipart/form-data` 请求：`model`、`prompt`；单张参考图用文件字段 `image`，多张参考图用 `image[]`（PNG/JPG/WebP 魔数校验并配对应文件扩展名），可选 PNG 蒙版 `mask`，以及可选 `n`、`size`、`quality`、`output_format`，`size` 的换算和响应解析与文生图一致 |
 | 视频提交 | `POST /v1/video/generations` | `requestId`、`model`、`prompt`；可选 `duration`（秒）、`resolution`、`aspectRatio`、首尾帧及参考素材、音频选项；返回 `taskId` 和状态 |
 | 视频查询 | `GET /v1/video/generations/:taskId` | 返回任务状态、可选进度和脱敏错误 |
 | 视频产物 | `GET /v1/video/generations/:taskId/artifacts` | 返回 `artifacts` 数组；每项含稳定标识、`type: "video"`、MIME，以及受控的 URL 或内联字节引用，可附封面、时长和尺寸 |
@@ -33,6 +33,18 @@ Magpie 也能反过来把 Coda Bot 当作自己的 Agent（Magpie 插件 `@magpi
 | 音频取消 | `POST /v1/audio/generations/:taskId/cancel` | 与视频取消相同，上游不支持时明确返回不支持 |
 
 状态统一为 `queued | running | succeeded | failed | cancelled`，未知或无法解析的上游状态不得猜成成功；同步响应可由兼容层归一为已完成任务，具体任务保存由宿主负责。URL 的下载、来源授权、大小和 MIME 校验由宿主执行；日志和对外错误不得泄露密钥或完整签名 URL。上游成功但所需媒体或文本缺失时不得返回完整成功。
+
+### 图片尺寸登记
+
+图片接口没有通用的比例字段。OpenAI 与火山方舟的接口都接受像素尺寸，[`imagePresets.json`](../packages/providers/src/compat/imagePresets.json) 按精确的上游模型 ID 登记可选的分辨率档位、比例和对应的像素尺寸。网页由 [TypeScript](../packages/providers/src/compat/imagePresets.ts) 读取，桌面和手机由 [Rust](../crates/codaRuntime/src/media/imagePresets.rs) 读取，用的是同一份文件。
+
+- 模型目录没有声明时，可选项来自这份登记。提交文生图和图片编辑前，把档位与比例换算成 `size`。只给比例时用最低一档，只给档位时按 1:1，都不给时不发 `size`。
+- Seedream 的尺寸以火山方舟的推荐表为准。GPT Image 按 OpenAI 的限制计算：边长是 16 的倍数，总像素在规定范围内，最宽到 3:1，所以没有 4:1。
+- Seedream 1K 档的 3:2 与 2:3 不用推荐值，沿用 `1536x1024` 和 `1024x1536`，旧画布的出图尺寸不变。2:1 和 4:1 不在推荐表里，供全景图使用，按允许的像素范围取整。
+- 没登记的型号只开放 1:1、3:2、2:3，对应 `1024x1024`、`1536x1024`、`1024x1536`。
+- 新型号上线后在文件里补上它的 ID，旧 ID 保留。目前每个型号只登记了最低一档。
+- 目录自己声明的尺寸或比例不在登记里时，尺寸原样提交，不附带比例。
+- 桌面接受代理直接写出的已登记像素尺寸。[模型选择卡](../crates/codaRuntime/src/approval/media.rs)会换成对应的档位与比例再给主人确认。没登记的尺寸只按宽高比对应，用最低一档出图。
 
 ### B 站音源
 

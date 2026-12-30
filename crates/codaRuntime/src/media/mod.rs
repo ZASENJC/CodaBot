@@ -8,6 +8,7 @@
 mod artifacts;
 pub mod compat;
 mod credentials;
+pub mod imagePresets;
 pub mod musicCatalog;
 pub mod service;
 pub mod storage;

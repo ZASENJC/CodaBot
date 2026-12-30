@@ -124,6 +124,7 @@ import { buildInpaintRequest, useImageInpaint, type ImageInpaint } from "@coda/n
 import imageLighting from "@coda/node-image/imageLighting";
 import imagePanorama from "@coda/node-image/imagePanorama";
 import imageMultiAngle from "@coda/node-image/imageMultiAngle";
+import { nearestRatio } from "@coda/node-image/nearestRatio";
 import generationSettings from "./components/generationSettings.vue";
 
 defineOptions({
@@ -198,14 +199,20 @@ watch(
   (choice) => {
     if (!choice) return;
     data.value.size = defaultImageSize(sizeOptions.value, data.value.size);
-    data.value.ratio = defaultImageRatio(ratioOptions.value, data.value.ratio);
+    data.value.ratio = fitRatio(ratioOptions.value);
   },
   { flush: "sync" }
 );
-// 像素尺寸已经决定比例，不能同时发送与它冲突的独立比例。
-watch(ratioOptions, ratios => {
-  if (!ratios.includes(data.value.ratio)) data.value.ratio = ratios[0] ?? "";
-}, { flush: "sync" });
+// 像素尺寸已经决定比例，不能同时发送与它冲突的独立比例。型号暂时不在目录里时保留所选比例。
+watch(ratioOptions, ratios => { if (selectedModel.value) data.value.ratio = fitRatio(ratios); }, { flush: "sync" });
+
+// 重绘结果要铺回原图，型号没有原图的比例时取形状最接近的，其他情况用默认比例。
+function fitRatio(ratios: string[]) {
+  const { ratio, inpaint } = data.value;
+  if (!inpaint || !ratios.length || ratios.includes(ratio)) return defaultImageRatio(ratios, ratio);
+  const [width = 0, height = 0] = ratio.split(":").map(Number);
+  return nearestRatio(width / height, ratios);
+}
 const generationPrompt = computed(() =>
   [
     (editor.value?.mode === "inpaint" ? data.value.inpaintPrompt : data.value.prompt).trim(),

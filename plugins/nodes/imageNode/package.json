@@ -11,7 +11,8 @@
     "./imageMultiAngle": "./src/components/imageMultiAngle.vue",
     "./imageEditor": "./src/components/imageEditor.vue",
     "./imageGridSplit": "./src/components/imageGridSplit.vue",
-    "./imageInpaintPrompt": "./src/components/imageInpaintPrompt.vue"
+    "./imageInpaintPrompt": "./src/components/imageInpaintPrompt.vue",
+    "./nearestRatio": "./src/nearestRatio.ts"
   },
   "scripts": {
     "build": "vite build",

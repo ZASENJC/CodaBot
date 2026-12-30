@@ -21,6 +21,7 @@ import { resolveModelChoice, useNodeAi, useNodeToolsContext, type NodeMediaModel
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
+import { nearestRatio } from "../nearestRatio";
 import { useImageVariationNode } from "../useImageVariationNode";
 
 const props = defineProps<{
@@ -50,19 +51,14 @@ let disposed = false;
 let inheritModelConfig = true;
 let ratioFromSource = !props.settings.ratio;
 
-function nearestRatio() {
-  const numeric = ratioOptions.value.map(value => ({ value, number: value.split(":").map(Number).reduce((width, height) => width / height) })).filter(item => Number.isFinite(item.number) && item.number > 0);
-  return props.aspectRatio && numeric.length ? numeric.sort((left, right) => Math.abs(Math.log(left.number / props.aspectRatio)) - Math.abs(Math.log(right.number / props.aspectRatio)))[0]!.value : ratioOptions.value[0]!;
-}
-
 watch(selectedModel, choice => {
   if (!choice) return;
   if (!sizeOptions.value.includes(props.settings.size)) props.settings.size = sizeOptions.value.toSorted((left, right) => (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity))[0]!;
-  if (!ratioOptions.value.includes(props.settings.ratio)) props.settings.ratio = nearestRatio();
-  if (ratioFromSource && props.aspectRatio) { props.settings.ratio = nearestRatio(); ratioFromSource = false; }
+  if (!ratioOptions.value.includes(props.settings.ratio)) props.settings.ratio = nearestRatio(props.aspectRatio, ratioOptions.value);
+  if (ratioFromSource && props.aspectRatio) { props.settings.ratio = nearestRatio(props.aspectRatio, ratioOptions.value); ratioFromSource = false; }
 }, { flush: "sync" });
 watch(() => props.aspectRatio, value => {
-  if (value && ratioFromSource && selectedModel.value) { props.settings.ratio = nearestRatio(); ratioFromSource = false; }
+  if (value && ratioFromSource && selectedModel.value) { props.settings.ratio = nearestRatio(props.aspectRatio, ratioOptions.value); ratioFromSource = false; }
 });
 watch(() => [props.source?.url, props.source?.mimeType], () => generationController?.abort(), { flush: "sync" });
 onMounted(refreshModels);

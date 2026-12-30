@@ -30,7 +30,7 @@
 2. **注册的节点函数（`nodeTools.register`）**：
    - `setImage`：接收工作区相对路径 `path` 与 `mimeType`（`/^image\/[a-zA-Z0-9.+-]+$/`），校验文件存在且不超过 `100 MB` 后设为当前节点的 `IMAGE` 输出。
 3. **公开子路径导出（供 `imageGenerationNode` 等复用）**：
-   - `./imageInpaint`、`./imagePanorama`、`./imageLighting`、`./imageMultiAngle`、`./imageEditor`、`./imageGridSplit`、`./imageInpaintPrompt`。
+   - `./imageInpaint`、`./imagePanorama`、`./imageLighting`、`./imageMultiAngle`、`./imageEditor`、`./imageGridSplit`、`./imageInpaintPrompt`、`./nearestRatio`。
 
 ## 配置规则
 
