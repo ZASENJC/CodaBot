@@ -7,7 +7,7 @@ plugins/nodeScaffold/
   index.ts                 共享构建配置 createNodeConfig（仅供 vite.config.ts 导入）
   src/runtime.ts           浏览器组件、组合式函数、类型和工具的统一入口
   src/useNode.ts           当前节点状态、端口、输出、事件和文件能力
-  src/nodeSkeleton.vue     共用标题栏、内容 Card、左右连接点与上下浮层
+  src/nodeSkeleton.vue     通过 `@coda/canvas` 接入共用卡片、端口与浮层。脚手架负责插件事件、工作区文件、文档挂载和节点菜单
   src/nodeSpinner.vue      节点加载图标，复用 @coda/ui/spinnerIcon 并保留 nodeSpinner 类名
   src/values.ts            固定输出结构与类型校验
   src/nodeInputs.ts        按目标节点、输入端口读取上游值

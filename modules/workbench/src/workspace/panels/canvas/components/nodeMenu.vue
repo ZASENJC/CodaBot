@@ -134,7 +134,7 @@ import selectionHandle from "./selectionHandle.vue";
 import nodeMenuItems from "./nodeMenuItems.vue";
 import { filterNodeMenu, resolveNodeMenu } from "@coda/contracts/nodeMenu";
 import { getSelectionConnections } from "../selectionConnections";
-import { getSelectionRoots, getSelectionTree } from "../selectionNodes";
+import { getSelectionRoots, getSelectionTree } from "@coda/canvas/selectionNodes";
 import { arrangeSelection } from "../arrangeSelection";
 import {
   IconClipboard,

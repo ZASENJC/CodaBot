@@ -1,0 +1,56 @@
+{
+  "name": "@coda/canvas",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./surface": "./src/canvasSurface.vue",
+    "./arrangeCanvas": "./src/arrangeCanvas.ts",
+    "./selectionNodes": "./src/selectionNodes.ts",
+    "./history": "./src/history.ts",
+    "./shortcuts": "./src/shortcuts.ts",
+    "./musicEditor": "./src/musicEditor.vue",
+    "./videoSettings": "./src/videoSettings.vue",
+    "./mediaPreview": "./src/mediaPreview.vue",
+    "./video": "./src/video.ts",
+    "./music": "./src/music.ts",
+    "./host": "./src/host.ts",
+    "./mediaHost": "./src/mediaHost.ts",
+    "./layout": "./src/layout.ts",
+    "./nodeCard": "./src/nodeCard.vue",
+    "./nodePort": "./src/nodePort.vue",
+    "./nodeColors": "./src/nodeColors.vue",
+    "./canvasEmpty": "./src/canvasEmpty.vue",
+    "./canvasControls": "./src/canvasControls.vue",
+    "./mediaEmpty": "./src/mediaEmpty.vue",
+    "./promptCard": "./src/promptCard.vue",
+    "./modelPicker": "./src/modelPicker.vue",
+    "./referenceList": "./src/referenceList.vue",
+    "./musicComposer": "./src/musicComposer.vue",
+    "./referenceTile": "./src/referenceTile.vue",
+    "./textContent": "./src/textContent.vue",
+    "./mediaToolbar": "./src/mediaToolbar.vue"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@vue-flow/core": "^1.48.2",
+    "vue": "^3.5.42"
+  },
+  "dependencies": {
+    "@coda/contracts": "workspace:*",
+    "@coda/media": "workspace:*",
+    "@coda/music": "workspace:*",
+    "@coda/tokens": "workspace:*",
+    "@tabler/icons-vue": "^3.46.0",
+    "@vue-flow/minimap": "^1.5.4",
+    "vue-draggable-plus": "^0.6.1",
+    "@dagrejs/dagre": "^3.1.1"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vite": "^8.2.4",
+    "vue-tsc": "^3.3.11"
+  }
+}

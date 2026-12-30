@@ -154,6 +154,7 @@ Xcode 可从已忽略的 `apps/ios/xcuserdata/signing.xcconfig` 读取本机的 
 | `bun run dev:desktopUi`（兼容 `dev:web`） | 单独启动桌面界面。 |
 | `bun run build:desktopUi` | 构建桌面界面到 `build/web/`。 |
 | `bun run dev`、`bun run dev:server`、`bun run dev:desktop` | 启动 Vite 与源码运行的 Tauri 单 Rust 宿主。 |
+| `bun run --cwd apps/web build`、`bun run --cwd apps/web start` | 构建[独立 Web 画布](../apps/web/readme.md)到 `build/webCanvas/`，按同源服务配置启动。 |
 | `bun run dev:relayUi`（兼容 `dev:webWorkbench`） | 启动接力选机页。使用 Vite 输出的实际 Origin 配置登录回调。 |
 | `bun run dev:relayBrowser` | 启动浏览器接力登录服务，默认监听 `3000`。 |
 | `bun run dev:plugins` | 构建节点、扩展、团队的开发产物。 |

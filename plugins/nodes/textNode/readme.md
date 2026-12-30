@@ -20,7 +20,7 @@
 
 ## 功能职责
 
-使用 Markdown 编写、自动保存（工作区节点目录下的 `content.md`）和调用语言模型流式生成正文，支持连接文本、图片、视频与文件参考，可用于剧本、分镜说明或素材分析。同时公开导出 `./markdownPreview`。
+[文本预览与编辑入口](../../../packages/canvas/src/textContent.vue)与 Web 共用。桌面使用 Markdown 编写、自动保存（工作区节点目录下的 `content.md`）和调用语言模型流式生成正文，支持连接文本、图片、视频与文件参考，可用于剧本、分镜说明或素材分析。同时公开导出 `./markdownPreview`。
 
 ## 接口与能力
 

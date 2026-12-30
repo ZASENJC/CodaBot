@@ -38,12 +38,10 @@
         :src="previewUrl"
         label="生成视频"
         @loadedmetadata="resizeVideo" />
-      <div v-else class="videoEmpty" role="img" aria-label="暂无生成视频">
-        <icon-camera-ai :size="48" stroke="1.25" aria-hidden="true" />
-      </div>
+      <mediaEmpty v-else class="videoEmpty" />
     </div>
     <template #bottom>
-      <el-card class="promptCard" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }">
+      <promptCard>
         <referenceItem
           v-if="refList.length"
           v-model="refList"
@@ -86,21 +84,25 @@
               @click="generating ? stopGeneration() : startGeneration().catch((error) => showNodeError(error, '视频生成失败'))" />
           </div>
         </div>
-      </el-card>
+      </promptCard>
     </template>
   </nodeSkeleton>
   <videoActions ref="actions" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading" />
 </template>
 
 <script setup lang="ts">
+import mediaEmpty from "@coda/canvas/mediaEmpty";
+import promptCard from "@coda/canvas/promptCard";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
-import { ElButton, ElCard, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
+import { ElButton, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
-import { compareVideoResolutions, nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { defaultDuration, modeEntries, supportsMode, videoDurations, videoFrames, videoRatios, videoResolutions } from "@coda/canvas/video";
+import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
+import { videoClient } from "@coda/node-shared/canvasMedia";
 import { usePendingMediaTask, type PendingMediaTask } from "@coda/node-shared/usePendingMediaTask";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
 import promptInput from "@coda/node-shared/promptInput";
@@ -142,6 +144,7 @@ const player = ref<InstanceType<typeof videoPlayer>>();
 const actions = ref<InstanceType<typeof videoActions>>();
 const videoWidth = ref(0);
 let generationController: AbortController | undefined;
+const media = videoClient(ai);
 const pendingTask = usePendingMediaTask("video", () => data.value, ai);
 const generationState = useNodeGeneration(outputs, stopGeneration);
 const { generating } = generationState;
@@ -158,39 +161,11 @@ const mediaCounts = computed(() => ({
 const matchingModes = computed(() => getMatchingModes(selectedModel.value));
 
 function getMatchingModes(choice?: NodeMediaModel) {
-  return (choice?.mode ?? []).filter((mode) => {
-    const { image, video, audio } = mediaCounts.value;
-    if (choice?.maxReferences !== undefined && image > choice.maxReferences) return false;
-    if (Array.isArray(mode)) return image + video + audio > 0 && Object.entries(mediaCounts.value).every(([type, count]) =>
-      count <= Number(mode.find((item) => item.startsWith(`${type}Reference:`))?.split(":")[1] ?? 0)
-    );
-    if (mode === "text") return image + video + audio === 0;
-    if (video || audio) return false;
-    if (mode === "singleImage") return image === 1;
-    if (mode === "startEndRequired") return image === 2;
-    return ["endFrameOptional", "startFrameOptional"].includes(mode) && image >= 1 && image <= 2;
-  });
-}
-
-// 条目声明 modes 时只适用于这些生成方式（如 Veo 文生 8 秒、图生 4/6 秒）；mode 为节点保存的 JSON 字符串。
-function getModeEntries(choice: NodeMediaModel, mode: string) {
-  return (choice.durationResolutionMap ?? []).filter((item) => !item.modes || item.modes.some((value) => JSON.stringify(value) === mode));
-}
-
-function getDurations(choice: NodeMediaModel, mode: string) {
-  return [...new Set(getModeEntries(choice, mode).flatMap((item) => item.duration))].sort((a, b) => a - b);
+  return (choice?.mode ?? []).filter(mode => supportsMode(mode, mediaCounts.value, choice?.maxReferences));
 }
 
 function getRatios(choice: NodeMediaModel) {
-  const ratios = choice.ratio ?? choice.imageRatios ?? [];
-  const { image, video, audio } = mediaCounts.value;
-  return choice.adaptiveRequiresInput && !image && !video && !audio
-    ? ratios.filter(item => item !== "adaptive") : ratios;
-}
-
-function getResolutions(choice: NodeMediaModel, mode: string, duration?: number) {
-  return [...new Set(getModeEntries(choice, mode).filter((item) => item.duration.includes(duration!)).flatMap((item) => item.resolution))]
-    .sort(compareVideoResolutions);
+  return videoRatios(choice.ratio ?? choice.imageRatios ?? [], choice.adaptiveRequiresInput, mediaCounts.value);
 }
 // ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
 watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
@@ -204,9 +179,10 @@ watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches])
 // ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
 watch([selectedModel, () => data.value.duration, () => data.value.mode, mediaCounts], ([choice]) => {
   if (!choice) return;
-  const durations = getDurations(choice, data.value.mode);
-  if (!durations.includes(data.value.duration!)) data.value.duration = durations.includes(5) ? 5 : durations[0];
-  const resolutions = getResolutions(choice, data.value.mode, data.value.duration);
+  const entries = modeEntries(choice, data.value.mode);
+  const durations = videoDurations(entries);
+  data.value.duration = defaultDuration(durations, data.value.duration);
+  const resolutions = videoResolutions(entries, data.value.duration);
   if (!resolutions.includes(data.value.resolution)) data.value.resolution = resolutions[0] ?? "";
   const ratios = getRatios(choice);
   const validCustomRatio = choice.strictRatios === false && /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(data.value.ratio ?? "");
@@ -234,9 +210,7 @@ const generationInput = computed<Omit<NodeVideoRequest, "directory"> | undefined
     ratio: data.value.ratio || undefined,
     generateAudio: choice.audio === "optional" ? data.value.generateAudio : choice.audio === true ? true : undefined,
     outputDirectory: `assets/${id}`,
-    images: frameMode.value || selectedMode.value === "singleImage" ? undefined : images,
-    firstFrame: selectedMode.value === "singleImage" || (frameMode.value && (selectedMode.value !== "startFrameOptional" || images.length > 1)) ? images[0] : undefined,
-    lastFrame: frameMode.value ? images[selectedMode.value === "startFrameOptional" && images.length === 1 ? 0 : 1] : undefined,
+    ...videoFrames(selectedMode.value, images),
     videos: refList.value.flatMap(item => item.dataType === "VIDEO" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
     audios: refList.value.flatMap(item => item.dataType === "AUDIO" && item.value ? [{ path: item.value.url, mimeType: item.value.mimeType }] : []),
   };
@@ -299,7 +273,7 @@ async function replaceOutput(event: Event) {
 function loadModels() {
   if (modelsRequest) return modelsRequest;
   modelsLoading.value = true;
-  modelsRequest = ai.getMediaModels().then((items) => {
+  modelsRequest = media.listModels().then((items) => {
     if (disposed || generating.value || deleting.value) return;
     models.value = items.filter((item) => item.type === "video");
     // ACT: 只给空配置选默认模型，保留暂时不可用的旧选择及其参数。
@@ -333,7 +307,7 @@ async function startGeneration() {
     .then(({ directory }) => {
       controller.signal.throwIfAborted();
       const task = pendingTask.begin(directory, input.modelId, input.prompt);
-      return pendingTask.track(task, controller.signal, async () => applyResult(await ai.generateVideo({ ...input, directory }, controller.signal, task.requestId)));
+      return pendingTask.track(task, controller.signal, async () => applyResult(await media.submit(task, input, controller.signal)));
     }))
     .catch((error) => showNodeError(error, "视频生成失败"))
     .finally(() => {
@@ -352,7 +326,7 @@ function resumeGeneration() {
   if (!task || generating.value || disposed) return;
   const controller = new AbortController();
   generationController = controller;
-  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyResult(await ai.resumeMedia("video", task, controller.signal))))
+  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyResult(await media.resume(task, controller.signal))))
     .catch((error) => showNodeError(error, "视频生成失败"))
     .finally(() => {
       if (generationController === controller) generationController = undefined;
@@ -449,10 +423,11 @@ nodeTools.register({
     }
     if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
     const mode = args.mode !== undefined ? JSON.stringify(args.mode) : data.value.mode;
-    const durations = getDurations(choice, mode);
+    const entries = modeEntries(choice, mode);
+    const durations = videoDurations(entries);
     if (args.duration !== undefined && !durations.includes(args.duration)) throw new Error(`当前模型与生成方式不支持时长 ${args.duration}，可选：${durations.join("、")}`);
-    const duration = args.duration ?? (durations.includes(data.value.duration!) ? data.value.duration : (durations.includes(5) ? 5 : durations[0]));
-    const resolutions = getResolutions(choice, mode, duration);
+    const duration = args.duration ?? defaultDuration(durations, data.value.duration);
+    const resolutions = videoResolutions(entries, duration);
     if (args.resolution !== undefined && !resolutions.includes(args.resolution)) throw new Error(`当前时长不支持分辨率 ${args.resolution}，可选：${resolutions.join("、")}`);
     const resolution = args.resolution ?? (resolutions.includes(data.value.resolution) ? data.value.resolution : resolutions[0] ?? "");
     if (args.generateAudio !== undefined && choice.audio !== "optional" && (choice.audio !== true || !args.generateAudio)) throw new Error("当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力");
@@ -507,75 +482,12 @@ nodeTools.register({
 
     :deep(.videoPlayer) { width: 100%; height: 100%; }
     .videoEmpty { min-height: 0; }
-    .videoEmpty svg { width: clamp(var(--uiSpace32), 30cqmin, 96px); height: auto; }
-  }
-
-  .videoEmpty {
-    display: grid;
-    place-items: center;
-    min-height: calc(144px * var(--nodeCardScale, 1));
-    color: var(--uiTextTertiary);
+    .videoEmpty :deep(svg) { width: clamp(var(--uiSpace32), 30cqmin, 96px); height: auto; }
   }
 
   :deep(.el-loading-mask) {
     pointer-events: none;
   }
 
-}
-
-.promptCard {
-  .referenceHint {
-    margin: var(--uiSpace8) 0;
-    color: var(--uiTextSecondary);
-    font-size: var(--uiFontLabel);
-  }
-
-  .promptFooter {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--uiSpace12);
-
-    .modelSelect {
-      width: 190px;
-      min-width: 0;
-
-      &:deep(.el-select__wrapper) {
-        gap: var(--uiSpace6);
-        padding: 0;
-        box-shadow: none;
-        background: transparent;
-      }
-    }
-
-    .generationActions {
-      display: flex;
-      align-items: center;
-      gap: var(--uiSpace8);
-      margin-left: auto;
-
-      .sendButton {
-        width: 32px;
-        height: 32px;
-        margin-left: 0;
-        padding: 0;
-        border-radius: var(--uiRadiusFull);
-        background: var(--uiBrandFill) !important;
-        color: var(--uiTextOnBrand) !important;
-        box-shadow: none !important;
-
-        &:hover:not(:disabled):not(.is-disabled) {
-          background: color-mix(in srgb, var(--uiBrandFill) 92%, var(--uiTextOnBrand)) !important;
-          color: var(--uiTextOnBrand) !important;
-        }
-
-        &:active:not(:disabled):not(.is-disabled),
-        &:focus-visible:not(:disabled):not(.is-disabled) {
-          background: var(--uiBrandFillPressed) !important;
-          color: var(--uiTextOnBrand) !important;
-        }
-      }
-    }
-  }
 }
 </style>

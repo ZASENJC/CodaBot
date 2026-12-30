@@ -37,6 +37,7 @@
   "workspaces": [
     "apps/desktop/*",
     "apps/site",
+    "apps/web",
     "services/*",
     "modules/*",
     "scripts/*",

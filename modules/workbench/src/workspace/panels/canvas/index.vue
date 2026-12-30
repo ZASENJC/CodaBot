@@ -16,41 +16,30 @@
     @pointerleave="pointerPosition = undefined"
     @dragover="dragFilesOver"
     @drop="dropFiles">
-    <vue-flow
-      :id="runtimeKey"
+    <canvasSurface :controller="canvas"
       :onlyRenderVisibleElements="false"
       :nodesDraggable="true"
       :nodeTypes="nodeTypes"
       :snapToGrid="snapEnabled"
-      :snapGrid="[16, 16]"
-      :minZoom="0.2"
-      :maxZoom="8"
       :nodesConnectable="true"
-      :connectionMode="ConnectionMode.Strict"
       :nodesFocusable="false"
       :edgesFocusable="false"
       :edgesUpdatable="false"
-      :elevateNodesOnSelect="true"
       :elevateEdgesOnSelect="false"
       :disable-keyboard-a11y="true"
-      :selectNodesOnDrag="false"
       :autoPanOnNodeDrag="false"
       :autoPanOnConnect="false"
-      :zoomOnDoubleClick="false"
       :zoomOnScroll="false"
       :zoomOnPinch="active && !settingsVisible"
       :panOnScroll="active && !settingsVisible && !defaultWheelZoom"
       :panOnScrollSpeed="1"
       :panOnDrag="handMode || touchInput ? true : defaultDragPan ? [0, 1] : [1]"
       :panOnScrollMode="PanOnScrollMode.Free"
-      :deleteKeyCode="null"
       :selectionKeyCode="active && !settingsVisible && !handMode && !touchInput && selectionKeyPressed"
-      :selectionMode="SelectionMode.Partial"
       :multiSelectionKeyCode="null"
       :zoomActivationKeyCode="zoomKeyPressed ? true : null"
       :panActivationKeyCode="null"
       v-model="flowData"
-      @connect="addEdges"
       @edgeClick="showEdgeDisconnect"
       @paneClick="edgeDisconnect = undefined"
       @moveStart="edgeDisconnect = undefined"
@@ -62,7 +51,6 @@
           :error="nodeErrors[type]"
           :loading="nodeLoads.has(type) || (nodeListLoading && !nodeTypes[type] && !nodeErrors[type])" />
       </template>
-      <div class="canvasDots vue-flow__container" :style="canvasDotsStyle" aria-hidden="true" />
       <div v-if="fileDropCount" class="fileDropHint vue-flow__container" role="status">
         <span>松开导入 {{ fileDropCount }} 个文件到画布</span>
       </div>
@@ -85,6 +73,7 @@
       </canvasMenu>
       <canvasControls
         ref="canvasControlsRef"
+        :controller="canvas"
         v-model:snapEnabled="snapEnabled"
         v-model:showEdges="showEdges"
         :canvasId="canvasId"
@@ -103,8 +92,8 @@
         :batchHistory="canvasHistory.batch"
         @duplicateSelection="selectionToolbarRef?.operate('duplicate')"
         @history="canvasHistory.commit"
-        @undo="changeHistory('undo')"
-        @redo="changeHistory('redo')" />
+        @undo="canvas.run('undo')"
+        @redo="canvas.run('redo')" />
       <selectionToolbar
         :key="JSON.stringify(['selectionToolbar', project?.directory, canvasId])"
         ref="selectionToolbarRef"
@@ -112,7 +101,7 @@
         :getSignal="() => canvasController.signal"
         :disabled="!canvasId || !project?.directory" />
       <nodeSearch ref="nodeSearchRef" :disabled="!active || settingsVisible || !canvasId || !project?.directory" />
-    </vue-flow>
+    </canvasSurface>
     <teleport to="body">
       <el-button
         v-if="edgeDisconnect && findEdge(edgeDisconnect.id)"
@@ -123,7 +112,7 @@
         title="断开连接"
         :style="{ left: `${edgeDisconnect.x}px`, top: `${edgeDisconnect.y}px` }"
         @click.stop="
-          removeEdges(edgeDisconnect.id);
+          canvas.disconnect(edgeDisconnect.id);
           edgeDisconnect = undefined;
         "
         @mouseleave="edgeDisconnect = undefined">
@@ -159,10 +148,7 @@ import * as threeRuntime from "three";
 import * as modelIconsRuntime from "@coda/model-icons";
 import "element-plus/dist/index.css";
 import {
-  VueFlow,
   PanOnScrollMode,
-  ConnectionMode,
-  SelectionMode,
   useVueFlow,
   wheelDelta,
   isMacOs,
@@ -174,6 +160,10 @@ import {
   type NodeTypesObject,
   type XYPosition,
 } from "@vue-flow/core";
+import { nodeColorIndex } from "@coda/tokens";
+import { useCanvasHost } from "@coda/canvas/host";
+import canvasSurface from "@coda/canvas/surface";
+import { canvasAction } from "@coda/canvas/shortcuts";
 import { useCanvasTools } from "./useCanvasTools";
 import type { CanvasContext } from "@coda/contracts/canvas";
 import { loadNodeComponent, rejectObsoleteNodeAi } from "./loadNodeComponent";
@@ -188,7 +178,7 @@ import libraryPanel from "./components/libraryPanel.vue";
 import groupNode from "./components/groupNode.vue";
 import selectionToolbar from "./components/selectionToolbar.vue";
 import nodeSearch from "./components/nodeSearch.vue";
-import { finishGroupDrag, getSelectionTree } from "./selectionNodes";
+import { finishGroupDrag, getSelectionTree } from "@coda/canvas/selectionNodes";
 import type { NodeOutput } from "@coda/nodes-scaffold/values";
 import type { NodeConnectionFeedback, NodeHandle } from "@coda/nodes-scaffold/connection";
 import { useNodeEvent } from "@coda/nodes-scaffold/nodeEvent";
@@ -196,11 +186,10 @@ import type { NodeDocumentContext, NodeDocumentState } from "@coda/nodes-scaffol
 import { useNodeToolsContext } from "@coda/nodes-scaffold/nodeTools";
 import { setNodeAiHostFallback, type NodeAiHost } from "@coda/nodes-scaffold/nodeAi";
 import { workspaceAudioTranscription } from "../../../audioTranscription";
-import { getShortcutBindings, shortcutLabel, shortcutMatches, shortcutPressed } from "../../../canvasShortcuts";
+import { getShortcutBindings, shortcutLabel, shortcutPressed } from "../../../canvasShortcuts";
 import { createClipboardMediaFile, dropCanvasFiles, getClipboardMediaFiles, importCanvasFiles, importLocalCanvasFiles, isCanvasFileDrag } from "./canvasDrop";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
-import "@vue-flow/minimap/dist/style.css";
 import { useHost, type TextSnapshot, type WorkbenchFileDropEvent } from "../../../host";
 
 const { isDesktop, touchInput, isWeb, pane, readClipboardFiles, readClipboardText, writeClipboardImage, effectiveCloudSite, generalSettings, useWorkspaceFiles, prepareCloudProject, anonymousData, ai, onFileDrop, components: { imageEditor } } = useHost();
@@ -288,20 +277,18 @@ const canvasHistory = useCanvasHistory(
   () => canvasMenuRef.value?.openCanvasList(),
 );
 const { canUndo, canRedo } = canvasHistory;
+const canvas = useCanvasHost({
+  flow,
+  changed: canvasHistory.record,
+  savePending: () => saveCanvas.flush(),
+  flush: flushCanvasSave,
+  history: changeHistory,
+  arrange: () => { void canvasControlsRef.value?.arrangeNodes(); },
+  fit: () => { void flow.fitView(); },
+});
 provide("batchCanvasHistory", canvasHistory.batch);
 const getNodeTools = useNodeToolsContext();
-const { addNodes, addEdges, removeEdges, findEdge, findNode, toObject, viewport, screenToFlowCoordinate } = flow;
-// 以 CSS radial-gradient 平铺替代全屏 SVG pattern，拉动窗口大小时不触发整窗 SVG 重光栅化。
-const canvasDotsStyle = computed(() => {
-  const { x, y, zoom } = viewport.value;
-  const gap = Math.max(1, 20 * zoom);
-  const radius = Math.max(0.5, 0.5 * zoom);
-  return {
-    backgroundImage: `radial-gradient(circle, var(--uiCanvasDot) ${radius.toFixed(2)}px, transparent ${(radius + 0.35).toFixed(2)}px)`,
-    backgroundSize: `${gap.toFixed(2)}px ${gap.toFixed(2)}px`,
-    backgroundPosition: `${(x % gap).toFixed(2)}px ${(y % gap).toFixed(2)}px`,
-  };
-});
+const { addNodes, addEdges, findEdge, findNode, toObject, viewport, screenToFlowCoordinate } = flow;
 provide("copyNodeToClipboard", async (node: Parameters<typeof copyNodeToClipboard>[0]) => {
   const directory = project.value?.directory;
   if (!directory) throw new Error("请先选择工作目录");
@@ -505,7 +492,7 @@ function observeDocumentNode(directory: string, canvasPath: string, nodeId: stri
     async flushSave() {
       checkDocumentDirectory(directory);
       if (!findNode(nodeId)) throw new Error("节点已删除，请刷新文件树");
-      await flushCanvasSave();
+      await canvas.flush();
     },
   };
 }
@@ -809,17 +796,6 @@ const saveCanvas = debounce((directory: string, fileName: string) => {
     }
   });
 }, 500);
-
-// 实时保存：任何改动 500ms 后写盘；窗口隐藏或关闭时把还在等待的改动立刻写出，不留到下次防抖。
-function flushOnHide() {
-  if (document.visibilityState === "hidden") saveCanvas.flush();
-}
-document.addEventListener("visibilitychange", flushOnHide);
-window.addEventListener("pagehide", saveCanvas.flush);
-onBeforeUnmount(() => {
-  document.removeEventListener("visibilitychange", flushOnHide);
-  window.removeEventListener("pagehide", saveCanvas.flush);
-});
 
 function scheduleCanvasSave() {
   if (saveCancelled || !activeCanvasBinding.directory || !activeCanvasBinding.fileName) return;
@@ -1278,12 +1254,7 @@ function updateCanvasKeys(event: KeyboardEvent) {
     }
   }
   if (event.type === "keyup" || event.defaultPrevented || event.isComposing || !inCanvas || editing) return;
-  const action = ([
-    "group", "mergeGroup", "ungroup", "addNode", "moveTool", "handTool", "arrange", "search",
-    "delete", "copy", "paste", "undo", "redo", "zoomIn", "zoomOut", "fitView",
-  ] as const).find((action) =>
-    shortcutMatches(event, shortcuts[action])
-  );
+  const action = canvasAction(event, shortcuts);
   if (!action) {
     const nativeClipboardKey = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
       && (event.code === "KeyV" || event.code === "KeyC" && flow.getSelectedNodes.value.length && !window.getSelection()?.toString());
@@ -1309,14 +1280,12 @@ function updateCanvasKeys(event: KeyboardEvent) {
   }
   if (action === "copy") void copySelectedNodes();
   else if (action === "paste") void pasteNodeAtCenter();
-  else if (action === "undo" || action === "redo") void changeHistory(action);
   else if (action === "group" || action === "mergeGroup" || action === "ungroup") {
     void selectionToolbarRef.value?.operate(action);
   } else if (action === "addNode") addNodeAtPointer();
   else if (action === "moveTool" || action === "handTool") selectedTool.value = action === "handTool" ? "hand" : "move";
-  else if (action === "arrange") void canvasControlsRef.value?.arrangeNodes();
   else if (action === "search") nodeSearchRef.value?.open();
-  else void flow[action]();
+  else canvas.run(action);
 }
 
 function resetCanvasKeys() {
@@ -1506,10 +1475,8 @@ async function loadRemoteNodes(reloadName?: string) {
 }
 
 function getNodeColorIndex(node?: { serial?: unknown; colorIndex?: unknown }) {
-  const colorIndex = Number(node?.colorIndex);
-  if (Number.isInteger(colorIndex) && colorIndex >= 0 && colorIndex < 12) return colorIndex;
   const serial = Number(node?.serial);
-  return Number.isInteger(serial) && serial > 0 ? ((serial - 1) * 5) % 12 : 0;
+  return nodeColorIndex(Number.isInteger(serial) && serial > 0 ? serial : 1, Number(node?.colorIndex));
 }
 
 const defaultEdgeOptions = markRaw({
@@ -1570,12 +1537,6 @@ const defaultEdgeOptions = markRaw({
     visibility: hidden !important;
   }
 
-  // 桌面 WebKit 在框选时可能触发原生文本选择绘制；工作台内容除少数输入控件外整体不可选。
-  .canvasDots {
-    z-index: 0;
-    pointer-events: none;
-  }
-
   // 系统文件拖到画布空白处时的轻提示：整块淡蓝铺底加居中说明，不拦截命中测试。
   .fileDropHint {
     z-index: 4;
@@ -1605,58 +1566,8 @@ const defaultEdgeOptions = markRaw({
     user-select: text;
   }
 
-  @for $i from 0 through 11 {
-    :deep(.vue-flow__edge.edgeColor#{$i}) {
-      --edgeSourceColor: var(--uiNode#{$i}Mid);
-    }
-  }
-
-  :deep(.vue-flow__edge .vue-flow__edge-path) {
-    stroke: var(--edgeSourceColor, var(--uiBorderControl));
-    stroke-width: 1.5px;
-    transition: stroke-width var(--uiDurationFast) var(--uiEaseStandard);
-  }
-
-  &[data-edge-mode="custom"] :deep(.vue-flow__edge .vue-flow__edge-path) {
-    stroke: var(--canvasEdgeColor);
-  }
-
-  &[data-edge-mode="none"] :deep(.vue-flow__edge .vue-flow__edge-path) {
-    stroke: var(--uiBorderControl);
-  }
-
-  :deep(.vue-flow__edge:hover .vue-flow__edge-path),
-  :deep(.vue-flow__edge.edgeNodeActive .vue-flow__edge-path) {
-    stroke-width: 2.5px;
-  }
-
-  :deep(.vue-flow__edge.animated .vue-flow__edge-path) {
-    stroke-dasharray: 6 6;
-  }
-
-  :deep(.vue-flow__connection-path) {
-    stroke: var(--uiBrand);
-    stroke-width: 1.5px;
-    stroke-dasharray: 4 4;
-  }
-
   &:has(.selectionConnection) :deep(.vue-flow__node:not(.selected) .nodeHandle.target .handleDot) {
     transform: scale(1.25);
-  }
-
-  :deep(.vue-flow__selection) {
-    border: 1px solid var(--uiBrand);
-    border-radius: var(--uiRadiusSm);
-    background: color-mix(in oklch, var(--uiBrand) 6%, transparent);
-  }
-
-  :deep(.vue-flow__nodesselection-rect) {
-    box-sizing: content-box;
-    padding: 8px;
-    margin: -8px;
-    border: 0;
-    border-radius: var(--uiRadiusMd);
-    background: transparent;
   }
 
   &.multiSelectionMode :deep(.vue-flow__nodesselection-rect) {

@@ -7,11 +7,12 @@ export async function arrangeCanvas(flow: ReturnType<typeof useVueFlow>, signal?
   signal?.throwIfAborted();
   await nextTick();
   signal?.throwIfAborted();
-  flow.updateNodeInternals(flow.getNodes.value.map((node) => node.id));
+  // 可见性裁剪仅影响渲染。布局需要包含视口外的节点和连线。
+  flow.updateNodeInternals(flow.nodes.value.map((node) => node.id));
   await nextTick();
   signal?.throwIfAborted();
 
-  const nodes = flow.getNodes.value.filter((node) => !node.parentNode);
+  const nodes = flow.nodes.value.filter((node) => !node.parentNode);
   const snapshot = nodes.map((node) => ({ id: node.id, position: { ...node.position } }));
   if (!nodes.length) return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: [] };
   for (const node of nodes) {
@@ -35,11 +36,11 @@ export async function arrangeCanvas(flow: ReturnType<typeof useVueFlow>, signal?
   graph.setDefaultEdgeLabel(() => ({}));
   nodes.forEach((node) => graph.setNode(node.id, { width: node.dimensions.width, height: node.dimensions.height }));
   const rootIds = new Map<string, string>();
-  for (const node of getSelectionTree(flow.getNodes.value, flow.getNodes.value)) {
+  for (const node of getSelectionTree(flow.nodes.value, flow.nodes.value)) {
     const rootId = node.parentNode ? rootIds.get(node.parentNode) : node.id;
     if (rootId) rootIds.set(node.id, rootId);
   }
-  flow.getEdges.value.forEach((edge) => {
+  flow.edges.value.forEach((edge) => {
     const source = rootIds.get(edge.source);
     const target = rootIds.get(edge.target);
     if (source && target && source !== target) graph.setEdge(source, target);

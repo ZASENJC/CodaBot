@@ -1,6 +1,6 @@
 # 应用主目录（`apps`）
 
-本目录存放桌面、原生移动应用和官网。独立部署的后端与自建协作空间见[服务目录](../services/readme.md)。客户端架构见[开发白皮书](../docs/developerWhitepaper.md)。
+本目录存放桌面、独立 Web、原生移动应用和官网。独立部署的后端与自建协作空间见[服务目录](../services/readme.md)。客户端架构见[开发白皮书](../docs/developerWhitepaper.md)。
 
 ## 目录索引与边界
 
@@ -8,9 +8,10 @@
 | --- | --- | --- | --- |
 | `desktop/` | 客户端核心 | Tauri 2 单 Rust 桌面外壳和桌面与设备互联的 Vue 3 界面 | [desktop/readme.md](./desktop/readme.md) |
 | `ios/` | 原生 iOS / iPadOS | Swift / UIKit、Rust 本机 Bot、四个接力模块、独立签名和本地导出 | [ios/readme.md](./ios/readme.md) |
+| `web/` | 独立 Web 客户端 | 浏览器媒体画布、同源登录与音乐和视频生成服务 | [web/readme.md](./web/readme.md) |
 | `site/` | 官网与下载分发 | Cloudflare Worker（静态页、语言分流、只读 R2 更新包下载） | [site/readme.md](./site/readme.md) |
 
-独立客户端预留目录见 [Web](./web/readme.md) 与 [Android](./android/readme.md)。维护范围见[设备支持](../docs/rules/products.md#设备支持)。
+独立客户端预留目录见 [Android](./android/readme.md)。维护范围见[设备支持](../docs/rules/products.md#设备支持)。
 
 ## 硬性边界摘要
 

@@ -5,7 +5,7 @@ import { canvasSchemas, type CanvasContext, type CanvasToolCall } from "@coda/co
 import { asrRequestSchema } from "@coda/tools-scaffold/runtime";
 import { isBrowserAudioAsrSupported, transcribeBrowserAudio } from "@coda/asr";
 import { workspaceAudioTranscription } from "../../../audioTranscription";
-import { arrangeCanvas } from "./arrangeCanvas";
+import { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
 import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead } from "./canvasQueries";
 import { useHost } from "../../../host";
 

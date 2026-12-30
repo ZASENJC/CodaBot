@@ -27,14 +27,14 @@
         <musicResults v-for="(asset, index) in audioAssets" :key="asset.path" :result="data.musicResult" :asset="asset" :cover="findCoverAsset(asset)" :index="index" :selected="data.musicSelected ?? 0" :files="files" :downloadStem="musicDownloadStems[index]" @select="selectMusicResult" @play="pauseOtherPlayers" @loadedmetadata="updateNodeInternals" />
       </div>
       <audioPlayer v-else-if="previewUrl" ref="player" class="audioPreview" :src="previewUrl" @loadedmetadata="updateNodeInternals" />
-      <div v-else class="audioEmpty" role="img" aria-label="暂无生成音频"><icon-music-bolt :size="48" stroke="1.25" aria-hidden="true" /></div>
+      <mediaEmpty v-else audio />
     </div>
     <musicResults v-if="data.musicResult?.kind === 'text'" :result="data.musicResult" :selected="data.musicSelected ?? 0" :files="files" @select="selectMusicResult" />
     <div v-if="actionableTask" class="taskBar nodrag nopan" role="status">
       <div><strong>{{ taskStateLabel(actionableTask.state) }}</strong><p v-if="actionableTask.error">{{ musicErrorText(actionableTask) }}</p></div>
     </div>
     <template #bottom>
-      <el-card class="promptCard" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }">
+      <promptCard>
         <div class="promptHeaderBar">
           <div class="audioModes nodrag" role="group" aria-label="音频类型">
             <button v-for="tab in audioTabs" :key="tab.id" type="button" :class="{ selected: audioTab === tab.id }" :aria-pressed="audioTab === tab.id" :disabled="busy || !!data.musicTaskId || (tab.id === 'music' && hasVisualReference)" @click="setAudioTab(tab.id)">{{ tab.label }}</button>
@@ -107,15 +107,17 @@
         </div>
         </template>
         <neteaseDialog :modelValue="neteaseVisible" endpoint="/api/ai/music" :directory="workspaceDirectory" :request="neteaseRequest" :hasLyrics="!!data.musicDraft.lyrics?.trim()" @close="closeNetease" @import="importNetease" />
-      </el-card>
+      </promptCard>
     </template>
   </nodeSkeleton>
   <audioActions ref="actions" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading || transcribing" @pause="pauseOtherPlayers()" />
 </template>
 
 <script setup lang="ts">
+import mediaEmpty from "@coda/canvas/mediaEmpty";
+import promptCard from "@coda/canvas/promptCard";
 import { computed, inject, onMounted, onScopeDispose, ref, watch } from "vue";
-import { ElButton, ElCard, ElLoading } from "element-plus";
+import { ElButton, ElLoading } from "element-plus";
 import { IconArrowUp, IconMusicBolt, IconPlayerStop, IconTransfer, IconTextRecognition, IconWaveSine } from "@tabler/icons-vue";
 import { getTargetValues, isTypeCompatible, nodeSkeleton, nodeTools, useNode, z, type NodeAiHost, type NodeAiModel, type NodeAudioRequest, type NodeHandle, type NodeInputValue, type NodeMediaModel, type NodeMediaValue, type NodeMusicAction, type NodeMusicUpload, type NodeOutput } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
@@ -123,6 +125,7 @@ import { invalidateNodeModels, modelGroupTitle, offlineModelHint, resolveModelCh
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
+import { musicClient, speechClient } from "@coda/node-shared/canvasMedia";
 import { usePendingMediaTask, type PendingMediaTask } from "@coda/node-shared/usePendingMediaTask";
 import { useAudioTranscription } from "@coda/node-shared/useAudioTranscription";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
@@ -346,6 +349,8 @@ let recoveryController: AbortController | undefined;
 let recoveryTaskId: string | undefined;
 let stoppingTaskId: string | undefined;
 const musicQueries = new Map<string, { revision: number; controllers: Set<AbortController> }>();
+const media = musicClient(ai);
+const speech = speechClient(ai);
 const pendingTask = usePendingMediaTask("audio", () => data.value, ai);
 const generationState = useNodeGeneration(outputs, stopGeneration);
 const { generating } = generationState;
@@ -611,7 +616,7 @@ async function refreshProviderModels(event?: Event) {
 function loadModels() {
   if (modelsRequest) return modelsRequest;
   modelsLoading.value = true;
-  modelsRequest = ai.getMediaModels().then(items => {
+  modelsRequest = media.listModels().then(items => {
     if (disposed) return;
     if (busy.value) {
       modelsRefreshPending = true;
@@ -897,7 +902,7 @@ async function startMusic() {
     generationController = controller;
     musicController = controller;
     generation = generationState.run(async () => {
-      const result = await ai.generateMusic(directory, { kind: "music", input, requestId }, controller.signal);
+      const result = await media.submit({ directory, requestId }, input, controller.signal);
       if (!await musicIdentityCurrent(identityRevision) || data.value.musicTaskId !== requestId) return;
       musicTask(requestId).state = "succeeded";
       data.value.musicResult = result;
@@ -995,7 +1000,7 @@ async function recoverMusic(requestId = data.value.musicTaskId) {
     controller.signal.throwIfAborted();
     if (revision !== musicRevision || activeAtStart !== data.value.musicTaskId) throw new Error("音乐任务上下文已变化");
     recoverySent = true;
-    const result = await ai.recoverMusic(task.directory, task.requestId, controller.signal);
+    const result = await media.resume(task, controller.signal);
     controller.signal.throwIfAborted();
     if (!await musicIdentityCurrent(identityRevision) || revision !== musicRevision || activeAtStart !== data.value.musicTaskId) {
       controller.abort();
@@ -1091,7 +1096,7 @@ async function startGeneration() {
     const { directory } = await workspace.list();
     controller.signal.throwIfAborted();
     const task = pendingTask.begin(directory, input.modelId, input.prompt);
-    await pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await ai.generateAudio({ ...input, directory }, controller.signal, task.requestId)));
+    await pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await speech.submit(task, input, controller.signal)));
   }).catch(error => showNodeError(error, "音频生成失败")).finally(() => {
     if (generationController === controller) generationController = undefined;
   });
@@ -1108,7 +1113,7 @@ function resumeGeneration() {
   if (!task || generating.value || disposed) return;
   const controller = new AbortController();
   generationController = controller;
-  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await ai.resumeMedia("audio", task, controller.signal))))
+  generation = generationState.run(() => pendingTask.track(task, controller.signal, async () => applyGeneratedAudio(await speech.resume(task, controller.signal))))
     .catch(error => showNodeError(error, "音频生成失败"))
     .finally(() => {
       if (generationController === controller) generationController = undefined;
@@ -1286,7 +1291,6 @@ nodeTools.register({
 
   .musicAssets { display: grid; gap: var(--uiSpace8); width: 100%; min-width: 0; }
   .audioPreview { display: block; width: 100%; border-radius: var(--uiRadiusSm); }
-  .audioEmpty { display: grid; place-items: center; width: 100%; min-height: calc(144px * var(--nodeCardScale, 1)); color: var(--uiTextTertiary); }
   :deep(.el-loading-mask) { pointer-events: none; }
 }
 .taskBar {
@@ -1455,44 +1459,6 @@ nodeTools.register({
       }
     }
   }
-  .promptFooter {
-    display: flex;
-    align-items: center;
-    gap: var(--uiSpace12);
 
-    .modelSelect {
-      width: 190px;
-      min-width: 0;
-      &:deep(.el-select__wrapper) { gap: var(--uiSpace6); padding: 0; box-shadow: none; background: transparent; }
-    }
-    .generationActions {
-      display: flex;
-      align-items: center;
-      gap: var(--uiSpace8);
-      margin-left: auto;
-
-      .sendButton {
-        width: 32px;
-        height: 32px;
-        margin-left: 0;
-        padding: 0;
-        border-radius: var(--uiRadiusFull);
-        background: var(--uiBrandFill) !important;
-        color: var(--uiTextOnBrand) !important;
-        box-shadow: none !important;
-
-        &:hover:not(:disabled):not(.is-disabled) {
-          background: color-mix(in srgb, var(--uiBrandFill) 92%, var(--uiTextOnBrand)) !important;
-          color: var(--uiTextOnBrand) !important;
-        }
-
-        &:active:not(:disabled):not(.is-disabled),
-        &:focus-visible:not(:disabled):not(.is-disabled) {
-          background: var(--uiBrandFillPressed) !important;
-          color: var(--uiTextOnBrand) !important;
-        }
-      }
-    }
-  }
 }
 </style>

@@ -25,7 +25,7 @@ import { getBezierPath, getRectOfNodes, Position, useVueFlow, type GraphNode } f
 import { IconCircleDashed } from "@tabler/icons-vue";
 import type { NodeConnectionFeedback, NodeHandle } from "@coda/nodes-scaffold/connection";
 import { getSelectionConnections } from "../selectionConnections";
-import { getSelectionTree } from "../selectionNodes";
+import { getSelectionTree } from "@coda/canvas/selectionNodes";
 
 const props = defineProps<{ nodes?: GraphNode[] }>();
 const emit = defineEmits<{

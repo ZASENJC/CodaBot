@@ -36,7 +36,7 @@ import {
   IconLayoutGrid, IconLayoutColumns, IconLayoutRows,
 } from "@tabler/icons-vue";
 import { useNodeEvent } from "@coda/nodes-scaffold/nodeEvent";
-import { finishGroupDrag, getSelectionRoots, getSelectionTree } from "../selectionNodes";
+import { finishGroupDrag, getSelectionRoots, getSelectionTree } from "@coda/canvas/selectionNodes";
 import { arrangeSelection, type ArrangeSelectionMode } from "../arrangeSelection";
 
 const props = defineProps<{

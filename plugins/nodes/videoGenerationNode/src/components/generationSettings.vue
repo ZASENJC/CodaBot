@@ -7,35 +7,18 @@
       </el-button>
     </template>
     <div class="generationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
-      <div v-if="modes.length" class="sectionLabel">生成模式</div>
-      <el-select v-if="modes.length" v-model="mode" :disabled="disabled" :teleported="false" aria-label="视频生成模式">
-        <el-option v-for="item in modes" :key="item.value" :value="item.value" :label="item.label" />
-      </el-select>
-      <div v-if="durations.length || resolutions.length" class="outputOptions">
-        <div v-if="durations.length" class="outputField">
-          <div class="sectionLabel">时长</div>
-          <el-select v-model="duration" :disabled="disabled" :teleported="false" aria-label="视频时长">
-            <el-option v-for="item in durations" :key="item" :value="item" :label="`${item}秒`" />
+      <videoSettings v-model:mode="mode" v-model:duration="duration" v-model:resolution="resolution"
+        v-model:ratio="ratio" :modes="model?.mode ?? []" :entries="entries" :ratios="ratios" :audio="model?.audio">
+        <template #select="{ items, value, label, change }">
+          <el-select :modelValue="value" :disabled="disabled" :teleported="false" :ariaLabel="label" @update:modelValue="change">
+            <el-option v-for="item in items" :key="item.value" :value="item.value" :label="item.label" />
           </el-select>
-        </div>
-        <div v-if="resolutions.length" class="outputField">
-          <div class="sectionLabel">分辨率</div>
-          <el-select v-model="resolution" :disabled="disabled" :teleported="false" aria-label="视频分辨率">
-            <el-option v-for="item in resolutions" :key="item" :value="item" :label="item" />
-          </el-select>
-        </div>
-      </div>
-      <template v-if="ratios.length">
-        <div class="sectionLabel">画面比例</div>
-        <el-select v-model="ratioValue" :disabled="disabled" :teleported="false" aria-label="视频画面比例">
-          <el-option value="" label="默认" />
-          <el-option v-for="item in ratios" :key="item" :value="item" :label="item" />
-        </el-select>
-      </template>
-      <div v-if="model?.audio === 'optional'" class="audioOption">
-        <span class="sectionLabel">生成音频</span>
-        <el-switch v-model="generateAudio" :disabled="disabled" aria-label="生成音频" />
-      </div>
+        </template>
+        <template #audio>
+          <span class="sectionLabel">生成音频</span>
+          <el-switch v-model="generateAudio" :disabled="disabled" aria-label="生成音频" />
+        </template>
+      </videoSettings>
     </div>
   </el-popover>
 </template>
@@ -44,7 +27,9 @@
 import { computed, ref } from "vue";
 import { ElButton, ElPopover, ElSelect, ElOption, ElSwitch } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
-import { compareVideoResolutions, type NodeMediaModel } from "@coda/nodes-scaffold/runtime";
+import videoSettings from "@coda/canvas/videoSettings";
+import { modeEntries } from "@coda/canvas/video";
+import type { NodeMediaModel } from "@coda/nodes-scaffold/runtime";
 
 const props = defineProps<{ model?: NodeMediaModel; ratios: string[]; disabled?: boolean }>();
 const settingsVisible = ref(false);
@@ -53,37 +38,10 @@ const resolution = defineModel<string>("resolution", { required: true });
 const ratio = defineModel<string | undefined>("ratio", { default: undefined });
 const mode = defineModel<string>("mode", { required: true });
 const generateAudio = defineModel<boolean>("generateAudio", { required: true });
-const modeLabels: Record<string, string> = {
-  text: "文生视频", singleImage: "单图参考", startEndRequired: "首尾帧必填", endFrameOptional: "尾帧可选", startFrameOptional: "首帧可选",
-};
-const modes = computed(() => (props.model?.mode ?? []).map(item => ({
-  value: JSON.stringify(item),
-  label: Array.isArray(item) ? "混合参考" : modeLabels[item] ?? item,
-})));
-const mappings = computed(() => (props.model?.durationResolutionMap ?? []).filter(item => !item.modes || item.modes.some(value => JSON.stringify(value) === mode.value)));
-const durations = computed(() => [...new Set(mappings.value.flatMap(item => item.duration))].sort((a, b) => a - b));
-const resolutions = computed(() => resolutionsFor(duration.value));
-const ratioValue = computed<string>({
-  get: () => ratio.value ?? "",
-  set: (value) => { ratio.value = value || undefined; },
-});
-
-function resolutionsFor(value: number | undefined) {
-  return [...new Set(mappings.value.filter(item => value !== undefined && item.duration.includes(value)).flatMap(item => item.resolution))]
-    .sort(compareVideoResolutions);
-}
-
+const entries = computed(() => props.model ? modeEntries(props.model, mode.value) : []);
 </script>
 
 <style scoped lang="scss">
-.ratioShape {
-  display: inline-block;
-  flex-shrink: 0;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-  box-sizing: border-box;
-}
-
 .settingsButton {
   flex-shrink: 0;
   :deep(> span) { gap: var(--uiSpace6); }
@@ -92,23 +50,24 @@ function resolutionsFor(value: number | undefined) {
 .generationSettings {
   text-align: left;
 
-  .sectionLabel {
+  :deep(.sectionLabel) {
     margin-bottom: var(--uiSpace8);
     color: var(--uiTextSecondary);
     font-size: var(--uiFontLabel);
     font-weight: 500;
   }
 
-  > .el-select { margin-bottom: var(--uiSpace16); }
+  :deep(> .outputField) { margin-bottom: var(--uiSpace16); }
 
-  .outputOptions {
+  :deep(.outputOptions) {
     display: flex;
     gap: var(--uiSpace12);
     margin-bottom: var(--uiSpace16);
-    .outputField { flex: 1; min-width: 0; }
+    flex-wrap: wrap;
+    .outputField { flex: 1 1 110px; min-width: 0; }
   }
 
-  .audioOption {
+  :deep(.audioOption) {
     display: flex;
     align-items: center;
     justify-content: space-between;

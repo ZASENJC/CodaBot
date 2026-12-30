@@ -1,4 +1,5 @@
 <template>
+  <modelPicker :models="models" v-slot="{ groups }">
   <el-select
     ref="selectRef"
     v-model="selectValue"
@@ -25,7 +26,7 @@
         <span ref="selectedTextRef" class="modelScrollText">{{ selectedText }}</span>
       </span>
     </template>
-    <el-option-group v-for="group in modelGroups" :key="group.id" :label="group.label">
+    <el-option-group v-for="group in groups" :key="group.id" :label="group.label">
       <el-option
         v-for="{ model, id, ratio } in group.rows"
         :key="model.modelId"
@@ -50,6 +51,7 @@
       </el-option>
     </el-option-group>
   </el-select>
+  </modelPicker>
   <teleport to="body">
     <div
       v-if="detailVisible && hoveredDetail"
@@ -91,7 +93,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElOption, ElOptionGroup, ElSelect } from "element-plus";
 import { modelIcon } from "@coda/model-icons";
-import { createModelNamer, groupModels, isModelOffline, modelRatio, offlineModelHint, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
+import modelPicker from "@coda/canvas/modelPicker";
+import { createModelNamer, isModelOffline, offlineModelHint, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
 import { buildModelTooltipDetail, readNodeModelId, type SelectableModelItem } from "../groupNodeModels";
 
 const props = withDefaults(defineProps<{
@@ -121,12 +124,6 @@ const selectedTextRef = ref<HTMLElement>();
 const detailPanelRef = ref<HTMLElement>();
 const selectPopperOptions = { strategy: "fixed" as const };
 const modelNamer = computed(() => createModelNamer(props.models));
-const modelGroups = computed(() => groupModels(props.models).map(({ id, label, models }) => ({
-  id,
-  label,
-  // 同组重名的在名称下面一行补模型 ID。
-  rows: models.map(model => ({ model, id: modelNamer.value(model.modelId).id, ratio: modelRatio(model.pricing) })),
-})));
 const selectedChoice = computed(() => resolveModelChoice(readNodeModelId(selectedModel.value), props.models));
 // 旧编号在列表里对到新条目时选中那一条，节点里存的编号等重新选择才改。
 const selectValue = computed({
