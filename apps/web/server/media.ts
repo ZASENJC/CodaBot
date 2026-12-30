@@ -110,12 +110,9 @@ function start(session: Session, requestId: string, kind: Kind) {
   return job;
 }
 
-function provider(session: Session, job: Job, model: NewApiMediaModel, videoPath?: string) {
+function provider(session: Session, job: Job, model: NewApiMediaModel) {
   const send: typeof fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (videoPath && /^\/v1\/videos(?:\/|$)/.test(url.pathname)) {
-      url.pathname = url.pathname.replace("/v1/videos", videoPath);
-    }
     const response = await fetchGateway(url, init);
     if (response.status === 401) session.lifetime.abort();
     return response;
@@ -189,7 +186,7 @@ export async function generate(session: Session, body: Submission, files: Refere
   const request = videoRequest(body, item, files);
   validateNewApiMediaRequest(model, "video", request);
   const job = start(session, requestId, kind);
-  void track(job, provider(session, job, model, item.videoPath).generateVideo(request));
+  void track(job, provider(session, job, model).generateVideo(request));
   return job.task;
 }
 
@@ -233,8 +230,9 @@ export async function status(session: Session, requestId: string, recover = fals
   const music = saved.mediaType === "music";
   const model: NewApiMediaModel = {
     modelId: saved.entryId, type: music ? "audio" : "video", protocol: music ? "newApiMusicAsync" : "newApiVideoAsync",
+    videoEndpoint: saved.endpoint === "video-generation" ? "video-generation" : undefined,
   };
-  const client = provider(session, job, model, saved.endpoint === "video-generation" ? "/v1/video/generations" : undefined);
+  const client = provider(session, job, model);
   void track(job, music ? client.recoverMusic({ taskId: saved.taskId }) : client.recoverVideo(saved.taskId));
   return job.task;
 }

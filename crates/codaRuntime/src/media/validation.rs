@@ -615,41 +615,69 @@ pub(super) fn videoAudioValue(raw: &str) -> Value {
     }
 }
 
-fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> Value {
+fn restrictChannelDurations(map: &mut Value, modes: &mut Value, durations: &[u32]) {
+    let Some(mut entries) = map.as_array().cloned() else {
+        return;
+    };
+    entries.retain_mut(|entry| {
+        let Some(seconds) = entry["duration"].as_array_mut() else {
+            return false;
+        };
+        seconds.retain(|value| durations.iter().any(|&d| value.as_u64() == Some(u64::from(d))));
+        !seconds.is_empty()
+    });
+    // 覆写与固定规格完全冲突时沿用渠道原表，避免列出必定被拒绝的时长。
+    if entries.is_empty() {
+        return;
+    }
+    if let Some(choices) = modes.as_array_mut() {
+        choices.retain(|mode| entries.iter().any(|entry| {
+            entry["modes"].as_array().is_none_or(|supported| supported.contains(mode))
+        }));
+    }
+    *map = Value::Array(entries);
+}
+
+fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> (Value, bool) {
     let Value::Array(items) = modes else {
-        return modes;
+        return (modes, true);
     };
     let mut out = Vec::with_capacity(items.len());
     let mut sawImageRef = false;
-    for item in items {
+    for item in &items {
         match item {
-            Value::String(mode) if maxRef == 0 && mode != "text" => continue,
-            Value::String(mode) if maxRef == 1 && mode == "startEndRequired" => continue,
+            Value::String(mode) if maxRef == 0 && mode.as_str() != "text" => continue,
+            Value::String(mode) if maxRef == 1 && mode.as_str() == "startEndRequired" => continue,
             Value::Array(tuple) => {
                 let mut nextTuple = Vec::with_capacity(tuple.len());
                 for elem in tuple {
-                    if let Some(s) = elem.as_str()
-                        && s.starts_with("imageReference:")
+                    if let Some(limit) = elem.as_str()
+                        .and_then(|s| s.strip_prefix("imageReference:"))
+                        .and_then(|n| n.parse::<u32>().ok())
                     {
                         sawImageRef = true;
                         if maxRef > 0 {
-                            nextTuple.push(json!(format!("imageReference:{maxRef}")));
+                            let count = if allowNewMode { maxRef } else { limit.min(maxRef) };
+                            nextTuple.push(json!(format!("imageReference:{count}")));
                         }
                     } else {
-                        nextTuple.push(elem);
+                        nextTuple.push(elem.clone());
                     }
                 }
                 if !nextTuple.is_empty() {
                     out.push(Value::Array(nextTuple));
                 }
             }
-            other => out.push(other),
+            other => out.push(other.clone()),
         }
     }
     if maxRef > 0 && !sawImageRef && allowNewMode {
         out.push(json!([format!("imageReference:{maxRef}")]));
     }
-    Value::Array(out)
+    if !allowNewMode && maxRef == 0 && out.is_empty() && !items.is_empty() {
+        return (Value::Array(items), false);
+    }
+    (Value::Array(out), true)
 }
 
 /// 为自定义离线供应商中的媒体模型构建精确能力声明（接入视频渠道适配器、用户覆写与音乐档案，对齐 `providers.ts`）。
@@ -732,7 +760,11 @@ pub fn buildCustomMediaModelEntry(
 
             if let Some(caps) = videoCaps {
                 if let Some(durs) = caps.durations.as_ref().filter(|v| !v.is_empty()) {
-                    durResMap = overrideDurationResolutionField(durResMap, "duration", json!(durs));
+                    if isChannelAdapter {
+                        restrictChannelDurations(&mut durResMap, &mut modes, durs);
+                    } else {
+                        durResMap = overrideDurationResolutionField(durResMap, "duration", json!(durs));
+                    }
                     strictDurations = true;
                 }
                 if let Some(resList) = caps.resolutions.as_ref().filter(|v| !isFlow && !v.is_empty()) {
@@ -741,14 +773,25 @@ pub fn buildCustomMediaModelEntry(
                     strictResolutions = true;
                 }
                 if let Some(ratioList) = caps.ratios.as_ref().filter(|v| !v.is_empty()) {
-                    ratios = json!(ratioList);
-                    strictRatios = true;
+                    let allowed: Vec<_> = ratioList.iter().filter(|ratio| {
+                        !isChannelAdapter || ratios.as_array().is_some_and(|list| {
+                            list.iter().any(|item| item.as_str() == Some(ratio.as_str()))
+                        })
+                    }).collect();
+                    if !allowed.is_empty() {
+                        ratios = json!(allowed);
+                        strictRatios = true;
+                    }
                 }
                 if let Some(maxRef) = caps.maxReferenceImages {
-                    modes = applyMaxReferenceImages(modes, maxRef, !isChannelAdapter);
-                    entry.insert("maxReferences".into(), json!(maxRef));
+                    let (nextModes, applied) =
+                        applyMaxReferenceImages(modes, maxRef, !isChannelAdapter);
+                    modes = nextModes;
+                    if applied {
+                        entry.insert("maxReferences".into(), json!(maxRef));
+                    }
                 }
-                if let Some(a) = caps.audio.as_deref() {
+                if (!isChannelAdapter || audio.is_some()) && let Some(a) = caps.audio.as_deref() {
                     audio = Some(a);
                 }
             }

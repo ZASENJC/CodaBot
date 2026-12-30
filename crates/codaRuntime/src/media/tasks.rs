@@ -438,7 +438,9 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                 let isChannelAdapter = adapter.is_some();
                 let isFlow2Api =
                     matches!(adapter.as_ref().map(|a| a.kind), Some(AdapterKind::Flow2Api));
-                if adapter.as_ref().is_some_and(|a| a.kind == AdapterKind::Botcf) {
+                if spec.get("adaptiveRequiresInput").and_then(Value::as_bool) == Some(true)
+                    || adapter.as_ref().is_some_and(|a| a.kind == AdapterKind::Botcf)
+                {
                     entry.insert("adaptiveRequiresInput".into(), json!(true));
                 }
                 let presetSpec = preset.or_else(|| adapter.map(|a| a.spec));

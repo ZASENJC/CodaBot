@@ -67,12 +67,13 @@ const compatVideoPresets: Record<string, VideoPreset> = {
   "MiniMax-H3": { label: "MiniMax-H3", vendor: "hailuo", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional"], durationResolutionMap: [{ duration: [5, 10], resolution: ["768p", "2K"] }], ratio: [...defaultVideoRatios] },
   "seedance-2-0-pro-fast": { label: "Seedance 2.0 Pro Fast", vendor: "seedance", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:9", "videoReference:3", "audioReference:3"]], durationResolutionMap: [{ duration: [5, 10], resolution: ["1080p"] }], ratio: [...adaptiveVideoRatios], audio: "optional" },
   "minimax-hailuo-video": { label: "海螺 Hailuo 视频", vendor: "hailuo", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional"], durationResolutionMap: [{ duration: [6, 10], resolution: ["768p", "1080p"] }], ratio: [...defaultVideoRatios], audio: true },
-  "kling-4.5-preview": { label: "Kling 4.5 Preview", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 42 }, (_, i) => i + 4), resolution: ["480p", "1080p"] }], ratio: [...defaultVideoRatios], audio: "optional" },
-  "kling-4.5-preview-draft": { label: "Kling 4.5 Preview Draft", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 42 }, (_, i) => i + 4), resolution: ["480p"] }], ratio: [...defaultVideoRatios], audio: "optional" },
-  "seedance-2.5": { label: "Seedance 2.5", vendor: "seedance", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:9", "videoReference:3", "audioReference:3"]], durationResolutionMap: [{ duration: Array.from({ length: 27 }, (_, i) => i + 4), resolution: ["480p", "720p", "1080p"] }], ratio: [...adaptiveVideoRatios], audio: "optional" },
-  "pixverse-v7": { label: "PixVerse V7", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: [4, 5, 6, 8, 10, 15, 30, 60], resolution: ["480p", "720p", "1080p", "2k"] }], ratio: [...defaultVideoRatios], audio: "optional" },
-  "wan3.0-video": { label: "Wan 3.0 Video", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 29 }, (_, i) => i + 2), resolution: ["480P", "720P", "1080P"] }], ratio: [...defaultVideoRatios], audio: "optional" },
-  "minimaxH3": { label: "MiniMax H3", vendor: "openaiVideo", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 29 }, (_, i) => i + 2), resolution: [] }], ratio: [...defaultVideoRatios] },
+  "kling-4.5-preview": { label: "kling-4.5-preview", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 42 }, (_, i) => i + 4), resolution: ["480p", "1080p"] }], ratio: [...defaultVideoRatios], audio: "optional" },
+  "kling-4.5-preview-draft": { label: "kling-4.5-preview-draft", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 42 }, (_, i) => i + 4), resolution: ["480p"] }], ratio: [...defaultVideoRatios], audio: "optional" },
+  "happywan": { label: "happywan", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 42 }, (_, i) => i + 4), resolution: ["480p", "720p", "1080p"] }], ratio: [...defaultVideoRatios], audio: "optional" },
+  "seedance-2.5": { label: "seedance-2.5", vendor: "seedance", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:9", "videoReference:3", "audioReference:3"]], durationResolutionMap: [{ duration: Array.from({ length: 27 }, (_, i) => i + 4), resolution: ["480p", "720p", "1080p"] }], ratio: [...adaptiveVideoRatios], audio: "optional" },
+  "pixverse-v7": { label: "pixverse-v7", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: [4, 5, 6, 8, 10, 15, 30, 60], resolution: ["480p", "720p", "1080p", "2k"] }], ratio: [...defaultVideoRatios], audio: "optional" },
+  "wan3.0-video": { label: "wan3.0-video", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 29 }, (_, i) => i + 2), resolution: ["480P", "720P", "1080P"] }], ratio: [...defaultVideoRatios], audio: "optional" },
+  "minimaxH3": { label: "minimaxH3", vendor: "openaiVideo", endpointStyle: "auto", modes: ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional", ["imageReference:4"]], durationResolutionMap: [{ duration: Array.from({ length: 29 }, (_, i) => i + 2), resolution: [] }], ratio: [...defaultVideoRatios] },
 };
 
 export function hasCompatVideoPreset(modelId: string): boolean {
@@ -122,23 +123,27 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
   const id = modelId.trim();
   const lower = id.toLowerCase();
   const category = [metadata?.category, metadata?.group, ...(metadata?.groups ?? [])].filter(Boolean).join(" ").toLowerCase();
+  const explicitVideoMarker = ["video", "-t2v", "_t2v", "/t2v", "-i2v", "_i2v", "/i2v", "-r2v", "_r2v", "/r2v"].some(part => lower.includes(part));
+  const explicitImageOnly = !explicitVideoMarker && ["image", "photon", "-t2i", "_t2i", "/t2i", "-i2i", "_i2i", "/i2i"].some(part => lower.includes(part));
   // 计费分组可能同时包含图片、视频与音乐，明确的图片模型名称优先于分组名称。
-  const imageModel = ["image", "imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
+  const imageModel = explicitImageOnly || ["imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
   const videoId = videoAdapterId(id);
   const exactPreset = hasCompatVideoPreset(videoId) ? compatVideoPresets[videoId] : undefined;
   if (exactPreset) {
     return {
       id, type: "video", protocol: "newApiVideoAsync", ...exactPreset,
-      vendor: exactPreset.vendor ?? resolveModelVendor(id, "video", "newApiVideoAsync"),
+      vendor: exactPreset.vendor ?? resolveModelVendor(videoId, "video", "newApiVideoAsync"),
       strictResolutions: true, strictDurations: false, strictRatios: false,
     };
   }
-  const channelModel = findVideoChannelAdapter(videoId)?.models[videoId];
+  const channelAdapter = findVideoChannelAdapter(videoId);
+  const channelModel = channelAdapter?.models[videoId];
   if (channelModel) {
     const { ratios, ...rest } = channelModel;
     return {
       id, type: "video", protocol: "newApiVideoAsync", ...rest,
-      vendor: channelModel.vendor ?? resolveModelVendor(id, "video", "newApiVideoAsync"),
+      vendor: channelModel.vendor ?? resolveModelVendor(videoId, "video", "newApiVideoAsync"),
+      ...(channelAdapter?.id === "video-botcf01" ? { adaptiveRequiresInput: true } : {}),
       ...(ratios ? { ratio: ratios } : {}),
       strictResolutions: true, strictDurations: true, strictRatios: true,
     };
@@ -146,16 +151,18 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
   if (lower.includes("seed-audio") || lower.includes("seedaudio")) {
     return { id, label: id === "seed-audio-1.0" ? "Seed Audio 1.0" : id, type: "audio", protocol: "openaiSpeech", vendor: "seedAudio", sampleRates: [8000, 16000, 22050, 24000, 32000, 44100, 48000] };
   }
-  if (lower.startsWith("music-") || ["suno", "chirp", "lyria"].some(part => lower.includes(part)) || (!imageModel && category.includes("音乐"))) {
+  const inferAudioFromGroup = !imageModel && !explicitVideoMarker;
+  if (lower.startsWith("music-") || ["suno", "chirp", "lyria"].some(part => lower.includes(part)) || (inferAudioFromGroup && category.includes("音乐"))) {
     const vendor = resolveModelVendor(id, "audio", "newApiMusicAsync");
     return { id, label: compatAudioLabels[id] ?? id, type: "audio", protocol: "newApiMusicAsync", vendor };
   }
-  if (["tts", "speech", "audio", "whisper", "voice"].some(part => lower.includes(part)) || (!imageModel && (category.includes("语音") || category.includes("音频")))) {
+  if (["tts", "speech", "audio", "whisper", "voice"].some(part => lower.includes(part)) || (inferAudioFromGroup && (category.includes("语音") || category.includes("音频")))) {
     const vendor = resolveModelVendor(id, "audio", "openaiSpeech");
     return { id, label: id, type: "audio", protocol: "openaiSpeech", vendor };
   }
-  if (["seedance", "hailuo", "minimax-h3", "minimaxh3", "video", "sora", "kling", "veo", "wan", "runway", "pika", "pixverse", "vidu", "luma", "cogvideo", "omni-1"].some(part => lower.includes(part)) || (!imageModel && category.includes("视频"))) {
-    const vendor = resolveModelVendor(id, "video", "newApiVideoAsync");
+  const videoFamily = ["seedance", "hailuo", "minimax-h3", "minimaxh3", "sora", "kling", "veo", "wan", "runway", "pika", "pixverse", "vidu", "luma", "cogvideo", "omni-1"].some(part => lower.includes(part));
+  if (explicitVideoMarker || (!explicitImageOnly && videoFamily) || (!imageModel && category.includes("视频"))) {
+    const vendor = resolveModelVendor(videoId, "video", "newApiVideoAsync");
     return {
       id, label: id, type: "video", protocol: "newApiVideoAsync", vendor, endpointStyle: "auto",
       modes: vendor === "seedance"

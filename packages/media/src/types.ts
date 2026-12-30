@@ -190,6 +190,7 @@ export interface MediaModel {
   strictResolutions?: boolean;
   strictRatios?: boolean;
   adaptiveRequiresInput?: boolean;
+  videoEndpoint?: "video-generation";
   audio?: boolean | "optional";
   voices?: { title: string; voice: string }[];
   music?: MusicModelCapabilities;

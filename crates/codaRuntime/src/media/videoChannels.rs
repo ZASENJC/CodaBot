@@ -550,7 +550,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             audio: Some("true"),
         }),
         "kling-4.5-preview" => Some(VideoChannelModel {
-            label: "Kling 4.5 Preview",
+            label: "kling-4.5-preview",
             vendor: None,
             modes: json!([
                 "text",
@@ -565,7 +565,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             audio: Some("optional"),
         }),
         "kling-4.5-preview-draft" => Some(VideoChannelModel {
-            label: "Kling 4.5 Preview Draft",
+            label: "kling-4.5-preview-draft",
             vendor: None,
             modes: json!([
                 "text",
@@ -579,8 +579,23 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             ratios: Some(json!(standardVideo03Ratios)),
             audio: Some("optional"),
         }),
+        "happywan" => Some(VideoChannelModel {
+            label: "happywan",
+            vendor: None,
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(4, 45), "resolution": ["480p", "720p", "1080p"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: Some("optional"),
+        }),
         "seedance-2.5" => Some(VideoChannelModel {
-            label: "Seedance 2.5",
+            label: "seedance-2.5",
             vendor: Some("seedance"),
             modes: json!([
                 "text",
@@ -595,7 +610,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             audio: Some("optional"),
         }),
         "pixverse-v7" => Some(VideoChannelModel {
-            label: "PixVerse V7",
+            label: "pixverse-v7",
             vendor: None,
             modes: json!([
                 "text",
@@ -610,7 +625,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             audio: Some("optional"),
         }),
         "wan3.0-video" => Some(VideoChannelModel {
-            label: "Wan 3.0 Video",
+            label: "wan3.0-video",
             vendor: None,
             modes: json!([
                 "text",
@@ -625,7 +640,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             audio: Some("optional"),
         }),
         "minimaxH3" => Some(VideoChannelModel {
-            label: "MiniMax H3",
+            label: "minimaxH3",
             vendor: Some("openaiVideo"),
             modes: json!([
                 "text",
