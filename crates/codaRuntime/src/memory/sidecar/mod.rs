@@ -203,13 +203,13 @@ impl SidecarExtractor {
         if scopes.is_empty() {
             return;
         }
+        self.invalidateMatchingScopes(|key| scopes.iter().any(|scope| scope == key));
+    }
+
+    pub(super) fn invalidateMatchingScopes(&self, matches: impl Fn(&str) -> bool) {
         let mut sessions = self.sessions.lock();
         for slot in sessions.values_mut() {
-            if slot
-                .scopeKey
-                .as_deref()
-                .is_some_and(|key| scopes.iter().any(|scope| scope == key))
-            {
+            if slot.scopeKey.as_deref().is_some_and(&matches) {
                 invalidateSlotLocked(slot);
             }
         }
@@ -245,19 +245,25 @@ impl SidecarExtractor {
 
     /// 主人交互回合结束时登记（同步非阻塞，不拖慢主回合）。
     pub fn registerTurn(self: &Arc<Self>, turn: SidecarTurnEnd) {
-        let Ok(config) = turn.store.currentConfig() else {
-            return;
-        };
-        if !config.enabled || config.extractorModel.is_none() {
-            return;
-        }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
 
         let sessionKey = turn.sessionKey;
         let immediateWork = {
-            let mut sessions = self.sessions.lock();
+            // 与清理同序取得状态锁和槽位锁，避免检查配置后、登记前错过失效通知。
+            let mut sessions = {
+                let Ok(state) = turn.store.lock() else {
+                    return;
+                };
+                if state.db.is_none()
+                    || !state.settings.enabled
+                    || state.settings.extractorModel.is_none()
+                {
+                    return;
+                }
+                self.sessions.lock()
+            };
             let slot = sessions.entry(sessionKey.clone()).or_default();
             slot.scopeKey = Some(turn.scopeKey.clone());
 

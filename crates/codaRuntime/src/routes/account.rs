@@ -3,7 +3,7 @@ use super::{Control, Fail, Reply, Shared, strictObject};
 use crate::{dispatch::RequestSource, turn::TurnError};
 use axum::http::StatusCode;
 use coda_core::{
-    desktopAccount::{DesktopAccountAuthority, DesktopAccountError, PollOutcome},
+    desktopAccount::{DesktopAccountAuthority, DesktopAccountError, DesktopAccountSnapshot, LogoutResult, PollOutcome},
     oidc::Tenant,
 };
 use serde_json::{Map, Value};
@@ -67,6 +67,23 @@ fn view<T: serde::Serialize>(value: &T) -> Result<Value, Fail> {
     serde_json::to_value(value).map_err(|_| super::unavailable())
 }
 
+impl Control {
+    pub(crate) async fn logoutAccount(
+        &self,
+        expected: Option<&DesktopAccountSnapshot>,
+    ) -> Result<LogoutResult, Fail> {
+        let account = authority(self)?;
+        #[cfg(feature = "harness")]
+        { self.harnessRelay.reset(); self.botRelay.reset(); }
+        let result = account.logoutChecked(expected).await;
+        self.shell.accountChanged().await;
+        if let Some(rc) = self.remoteClient() {
+            rc.onAccountChanged(self.desktopHost.isMobile()).await;
+        }
+        result.map_err(fail)
+    }
+}
+
 pub(super) async fn handle(
     op: Op,
     control: &Control,
@@ -106,16 +123,7 @@ pub(super) async fn handle(
             }
             view(&outcome)?
         }
-        Op::Logout => {
-            #[cfg(feature = "harness")]
-            { control.harnessRelay.reset(); control.botRelay.reset(); }
-            let result = account.logout().await;
-            control.shell.accountChanged().await;
-            if let Some(rc) = control.remoteClient() {
-                rc.onAccountChanged(control.desktopHost.isMobile()).await;
-            }
-            view(&result.map_err(fail)?)?
-        }
+        Op::Logout => view(&control.logoutAccount(None).await?)?,
         Op::Entitlement => {
             // 接力与配对设备只看自己登录的租户，不能指定站点。
             let site = matches!(shared.context.source, RequestSource::Local)

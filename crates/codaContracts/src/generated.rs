@@ -541,6 +541,65 @@ pub struct ClientCapabilities {
     #[serde(rename = "nativeRelay")]
     pub native_relay: bool,
 }
+#[doc = "`ClientClearRequest`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientClearRequest {
+    pub action: ::std::string::String,
+    #[serde(
+        rename = "nativeStamp",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub native_stamp: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ticket: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`ClientClearResult`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientClearResult {
+    pub completed: ::std::vec::Vec<::std::string::String>,
+    pub pending: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub scope: ::std::option::Option<ClientClearScope>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ticket: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`ClientClearScope`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientClearScope {
+    pub account: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub attachments: ::std::option::Option<i64>,
+    pub bindings: i64,
+    #[serde(rename = "chatAttachments")]
+    pub chat_attachments: i64,
+    pub cursors: i64,
+    pub device: ::std::string::String,
+    #[serde(
+        rename = "ledgerRecords",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub ledger_records: ::std::option::Option<i64>,
+    #[serde(rename = "lifeSync")]
+    pub life_sync: bool,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub primary: ::std::option::Option<::std::string::String>,
+    #[serde(rename = "privateMemories")]
+    pub private_memories: i64,
+    #[serde(rename = "privateStores")]
+    pub private_stores: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub records: ::std::option::Option<i64>,
+    pub roles: i64,
+    pub sessions: i64,
+    #[serde(
+        rename = "unsyncedRecords",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub unsynced_records: ::std::option::Option<i64>,
+}
 #[doc = "`ClientContracts`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -563,6 +622,12 @@ pub struct ClientContracts {
     pub client_bot_sync: ClientBotSync,
     #[serde(rename = "clientCapabilities")]
     pub client_capabilities: ClientCapabilities,
+    #[serde(rename = "clientClearRequest")]
+    pub client_clear_request: ClientClearRequest,
+    #[serde(rename = "clientClearResult")]
+    pub client_clear_result: ClientClearResult,
+    #[serde(rename = "clientClearScope")]
+    pub client_clear_scope: ClientClearScope,
     #[serde(rename = "clientKernelAccess")]
     pub client_kernel_access: ClientKernelAccess,
     #[serde(rename = "clientKernelCatalog")]

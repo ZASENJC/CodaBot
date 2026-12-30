@@ -10,6 +10,8 @@
 
 生活助手的[附件](./src/life/assets.rs)随[收纳候选](./src/life/collect.rs)确认后写入本机，按内容摘要共用原件，经本机记录标识读取。本机保存和设备同步在写入原件前先登记回收候选，主事务提交时撤销登记。回滚或中断后，[回收逻辑](./src/life/database.rs)在写锁内核对当前记录和撤销记录，只删除两者都未引用的原件，删除失败的留待后续写入时处理。
 
+iOS [退出清理](./src/mobile/clear.rs)只经[本机真人入口](./src/routes/bot/crud.rs)执行。预览与提交共用[清单和内容版本](./src/mobile/clearScope.rs)，旧快照数量未知时仍核对原始版本。清单锁覆盖 Bot 根和接力子目录，生活库自行锁定快照与原件。本机写入、对话同步、补传与预取共用准入锁。账本和首步进度在同一事务提交，宿主随后移除原件、接力基线、角色私有记忆、会话、私有目录和聊天附件。主库与临时库的私有记忆在写入前复核，旧的提取与归档任务失效。UIKit 回执共享目录和通知后，宿主按原账号快照退出。进度留在本机，中断后须重新核对当前范围。
+
 [生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。
 
 Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流和排队失败事件，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。

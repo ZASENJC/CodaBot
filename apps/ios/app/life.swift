@@ -203,7 +203,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             let result = try await Life.run(LifeCommand(action: "peers"))
             guard let peer = result.peers?.first else { throw ServiceError("请先绑定主工作机") }
             let action = peer.enabled ? "停止" : "开启"
-            let message = peer.enabled ? "已同步的生活记录保留在各自设备。" : "在绑定的电脑上也开启后，前台同步会双向交换全部生活记录和附件，删除也会同步。"
+            let message = peer.enabled ? "已同步的生活记录保留在各自设备。" : "两端开启后会双向合并全部生活记录、账单和附件原件，包括换号前留在本机的内容。电脑上的副本可能重新同步到本机，后续删除也会同步。"
             self?.confirm(action + "生活同步？", message, button: action) { [weak self] in
                 self?.performTask { [weak self] in
                     _ = try await Life.run(LifeCommand(action: "peers", peer: peer.id, enabled: !peer.enabled))
@@ -309,17 +309,34 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     }
 
     private func download(_ format: String) {
+        shareLifeExport(format, anchor: filterButton)
+    }
+}
+
+extension UIViewController {
+    func shareLifeExport(_ format: String, anchor: UIBarButtonItem? = nil, returned: (() -> Void)? = nil) {
         performTask { [weak self] in
+            var presented = false
+            defer { if !presented { returned?() } }
             let result = try await Life.run(LifeCommand(format: format, action: "export"))
-            guard let self, let file = result.file, let data = Data(base64Encoded: file) else { throw ServiceError("导出失败") }
+            guard let self, viewIfLoaded?.window != nil, let file = result.file,
+                  let data = Data(base64Encoded: file) else { throw ServiceError("导出失败") }
             let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             let url = folder.appendingPathComponent((format == "ics" ? "日历." : "账本.") + format)
             do { try data.write(to: url, options: [.atomic, .completeFileProtection]) }
             catch { try? FileManager.default.removeItem(at: folder); throw error }
             let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            share.popoverPresentationController?.barButtonItem = filterButton
-            share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: folder) }
+            if let anchor { share.popoverPresentationController?.barButtonItem = anchor }
+            else {
+                share.popoverPresentationController?.sourceView = view
+                share.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+            }
+            share.completionWithItemsHandler = { _, _, _, _ in
+                try? FileManager.default.removeItem(at: folder)
+                Task { @MainActor in returned?() }
+            }
+            presented = true
             present(share, animated: true)
         }
     }

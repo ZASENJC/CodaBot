@@ -8,7 +8,7 @@ use coda_core::storage::{ScopedFiles, WriteMode};
 use sha2::{Digest, Sha256};
 
 const limit: usize = 16 * 1024 * 1024;
-const folder: &str = "lifeAssets";
+pub(super) const folder: &str = "lifeAssets";
 
 pub(super) struct Attachment {
     pub meta: LifeAsset,

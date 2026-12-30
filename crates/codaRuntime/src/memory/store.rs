@@ -2,6 +2,8 @@ use super::*;
 use coda_core::storage::UncSqliteShare;
 use rusqlite::{OpenFlags, OptionalExtension, Row, params};
 use serde::Serialize;
+#[cfg(feature = "bot")]
+use std::collections::BTreeSet;
 use std::{collections::HashSet, fs, io::ErrorKind, path::PathBuf, time::Duration};
 
 // 与旧库共用表、外部内容 FTS5 索引和触发器。失效属于历史记录，不从 FTS 单独删除。
@@ -407,6 +409,22 @@ pub(super) fn bumpClearEpoch(db: &Connection) -> MemoryResult<u64> {
         [next.to_string()],
     )?;
     Ok(next)
+}
+
+fn markClearedTargets<'a>(
+    db: &Connection,
+    targets: impl IntoIterator<Item = &'a String>,
+) -> MemoryResult<u64> {
+    let epoch = bumpClearEpoch(db)?;
+    let epochI64 = i64::try_from(epoch).unwrap_or(i64::MAX);
+    let mut stmt = db.prepare(
+        "insert into clearedTargets (botFile, clearedEpoch) values (?, ?)
+         on conflict(botFile) do update set clearedEpoch = excluded.clearedEpoch",
+    )?;
+    for key in targets {
+        stmt.execute(params![key, epochI64])?;
+    }
+    Ok(epoch)
 }
 
 pub(super) fn readTargetClearedEpoch(db: &Connection, botFile: &str) -> MemoryResult<Option<u64>> {
@@ -964,34 +982,7 @@ impl MemoryStore {
 
     /// 彻底清理指定 Bot 会话的私有与临时记忆、摘要、技能索引与旁路提取游标。
     pub fn removeBotScopesOnly(&self, botFile: &str) -> MemoryResult<usize> {
-        let mut state = self.lock()?;
-        let agentScope = format!("agent:{botFile}");
-        let roomScope = format!("room:{botFile}");
-        let removedMain = {
-            let db = state.db.as_mut().ok_or_else(closed)?;
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let scopesJson = serde_json::json!([agentScope, roomScope]).to_string();
-            let removed = tx.execute(
-                "delete from memories where scope in (select value from json_each(?))",
-                [&scopesJson],
-            )?;
-            tx.execute("delete from sessionDigests where botFile = ?", [botFile])?;
-            tx.execute("delete from skillIndex where botFile = ?", [botFile])?;
-            tx.execute(
-                "delete from extractionCursors where scopeKey in (select value from json_each(?))",
-                [&scopesJson],
-            )?;
-            tx.commit()?;
-            removed
-        };
-        let scopeList = [agentScope, roomScope];
-        let removedEph = {
-            let ephDb = state.ephDb.as_mut().ok_or_else(closed)?;
-            super::ephemeral::removeScopes(ephDb, &scopeList)?
-        };
-        state.settings.generation += 1;
-        self.sidecar.invalidateScopes(&scopeList);
-        Ok(removedMain + removedEph)
+        self.removeMemoryScopes(&[format!("agent:{botFile}"), format!("room:{botFile}")])
     }
 
     /// 删除会话时原子保留已勾选的 S 级核心记忆至 `owner` 全局共享层，并彻底清理该会话剩余私有与临时记忆。
@@ -1036,24 +1027,7 @@ impl MemoryStore {
                 .ok_or_else(closed)?
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (removed, epoch) = match scopes {
-                Some(scopes) => {
-                    for scope in scopes {
-                        if let Some(botFile) = scope.strip_prefix("agent:") {
-                            tx.execute("delete from sessionDigests where botFile = ?", [botFile])?;
-                            tx.execute("delete from skillIndex where botFile = ?", [botFile])?;
-                        }
-                    }
-                    let scopesJson = serde_json::json!(scopes).to_string();
-                    tx.execute(
-                        "delete from extractionCursors where scopeKey in (select value from json_each(?))",
-                        [&scopesJson],
-                    )?;
-                    let count = tx.execute(
-                        "delete from memories where scope in (select value from json_each(?))",
-                        [&scopesJson],
-                    )?;
-                    (count, readClearEpoch(&tx)?)
-                }
+                Some(scopes) => (removeScopeRows(&tx, scopes)?, readClearEpoch(&tx)?),
                 None => {
                     let mut targetKeys: HashSet<String> = knownTargets
                         .iter()
@@ -1100,15 +1074,7 @@ impl MemoryStore {
                     tx.execute("delete from skillIndex", [])?;
                     tx.execute("delete from extractionCursors", [])?;
                     let count = tx.execute("delete from memories", [])?;
-                    let nextEpoch = bumpClearEpoch(&tx)?;
-                    let epochI64 = i64::try_from(nextEpoch).unwrap_or(i64::MAX);
-                    for key in targetKeys {
-                        tx.execute(
-                            "insert into clearedTargets (botFile, clearedEpoch) values (?, ?) on conflict(botFile) do update set clearedEpoch = excluded.clearedEpoch",
-                            params![key, epochI64],
-                        )?;
-                    }
-                    (count, nextEpoch)
+                    (count, markClearedTargets(&tx, &targetKeys)?)
                 }
             };
             tx.commit()?;
@@ -1130,5 +1096,246 @@ impl MemoryStore {
             self.sidecar.invalidateScopes(scopes);
         }
         Ok((removedMain + removedEph, clearEpoch))
+    }
+}
+
+fn removeScopeRows(db: &Connection, scopes: &[String]) -> MemoryResult<usize> {
+    let files: Vec<_> = scopes
+        .iter()
+        .filter_map(|s| s.strip_prefix("agent:"))
+        .collect();
+    let files = serde_json::json!(files).to_string();
+    let scopes = serde_json::json!(scopes).to_string();
+    db.execute(
+        "delete from sessionDigests where botFile in (select value from json_each(?))",
+        [&files],
+    )?;
+    db.execute(
+        "delete from skillIndex where botFile in (select value from json_each(?))",
+        [&files],
+    )?;
+    db.execute(
+        "delete from extractionCursors where scopeKey in (select value from json_each(?))",
+        [&scopes],
+    )?;
+    Ok(db.execute(
+        "delete from memories where scope in (select value from json_each(?))",
+        [&scopes],
+    )?)
+}
+
+/// 宿主从登记表、会话文件和即将移除的私有目录确定范围。清理清单只公开行数和版本。
+#[cfg(feature = "bot")]
+pub(crate) struct BotMemoryClear {
+    pub(crate) count: i64,
+    pub(crate) version: [u8; 32],
+    files: BTreeSet<String>,
+    stores: BTreeSet<String>,
+}
+
+#[cfg(feature = "bot")]
+impl BotMemoryClear {
+    fn scopeFile(scope: &str) -> Option<&str> {
+        scope
+            .strip_prefix("agent:")
+            .or_else(|| scope.strip_prefix("room:"))
+    }
+
+    fn scopes(&self) -> Vec<String> {
+        self.files
+            .iter()
+            .flat_map(|file| [format!("agent:{file}"), format!("room:{file}")])
+            .collect()
+    }
+
+    // 旧版清理可能仅留下数据库行。个人库里只纳入合法角色、群聊标识。
+    fn resolveFiles(&mut self, db: &Connection, ephDb: &Connection) -> MemoryResult<()> {
+        for (conn, query) in [
+            (
+                db,
+                "select scope from memories
+                 union select scopeKey from extractionCursors
+                 union select 'agent:' || botFile from sessionDigests where botFile is not null
+                 union select 'agent:' || botFile from skillIndex where botFile is not null",
+            ),
+            (ephDb, "select distinct scope from ephemeralMemories"),
+        ] {
+            let mut stmt = conn.prepare(query)?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let scope: String = row.get(0)?;
+                if let Some(file) = Self::scopeFile(&scope)
+                    && crate::bot::registry::isValidBotFile(file)
+                {
+                    self.files.insert(file.to_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // 按列类型和长度分隔，避免同毫秒改写或拼接歧义。向量直接按原始字节参与版本计算。
+    fn hashRow(hash: &mut sha2::Sha256, row: &Row<'_>) -> MemoryResult<()> {
+        use rusqlite::types::ValueRef;
+        use sha2::Digest;
+
+        for index in 0..row.as_ref().column_count() {
+            let value = row.get_ref(index)?;
+            hash.update([value.data_type() as u8]);
+            match value {
+                ValueRef::Null => {}
+                ValueRef::Integer(n) => hash.update(n.to_le_bytes()),
+                ValueRef::Real(n) => hash.update(n.to_le_bytes()),
+                ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+                    hash.update((bytes.len() as u64).to_le_bytes());
+                    hash.update(bytes);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn snapshot(
+        store: &MemoryStore,
+        db: &Connection,
+        ephDb: &Connection,
+        files: BTreeSet<String>,
+        stores: BTreeSet<String>,
+    ) -> MemoryResult<Self> {
+        use sha2::{Digest, Sha256};
+
+        let mut result = Self {
+            count: 0,
+            version: [0; 32],
+            files,
+            stores,
+        };
+        result.resolveFiles(db, ephDb)?;
+        let files = serde_json::json!(result.files).to_string();
+        let scopes = serde_json::json!(result.scopes()).to_string();
+        let mut hash = Sha256::new();
+        hash.update(store.identity.as_bytes());
+        hash.update(serde_json::json!(result.stores).to_string());
+        hash.update(&files);
+        // 预览与物理删除的范围一致，包括已失效、已过期的行。
+        for (conn, table, column, keys) in [
+            (db, "memories", "scope", &scopes),
+            (ephDb, "ephemeralMemories", "scope", &scopes),
+            (db, "sessionDigests", "botFile", &files),
+            (db, "skillIndex", "botFile", &files),
+            (db, "extractionCursors", "scopeKey", &scopes),
+            (db, "clearedTargets", "botFile", &files),
+        ] {
+            hash.update(table);
+            let mut stmt = conn.prepare(&format!(
+                "select * from {table} where {column} in (select value from json_each(?)) order by rowid"
+            ))?;
+            let mut rows = stmt.query([keys])?;
+            while let Some(row) = rows.next()? {
+                Self::hashRow(&mut hash, row)?;
+                // 清空代次仅参与复核，不计入实际删除的行数。
+                if table != "clearedTargets" {
+                    result.count += 1;
+                }
+            }
+        }
+        result.version = hash.finalize().into();
+        Ok(result)
+    }
+
+    fn check(&self, store: &MemoryStore, db: &Connection, ephDb: &Connection) -> MemoryResult<()> {
+        let current = Self::snapshot(store, db, ephDb, self.files.clone(), self.stores.clone())?;
+        if current.version != self.version || current.count != self.count {
+            return Err(MemoryError::new(
+                409,
+                "角色私有记忆已变化，请重新预览本机清理范围",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "bot")]
+impl MemoryStore {
+    pub(crate) fn previewBotMemoryClear(
+        &self,
+        botFiles: &[String],
+        storeIds: &[String],
+    ) -> MemoryResult<BotMemoryClear> {
+        if botFiles
+            .iter()
+            .any(|file| !crate::bot::registry::isValidBotFile(file))
+            || storeIds.iter().any(|id| !crate::botIdentity::isBotStoreId(id))
+        {
+            return Err(MemoryError::new(400, "角色私有记忆清理范围无效"));
+        }
+        let state = self.lock()?;
+        BotMemoryClear::snapshot(
+            self,
+            state.db()?,
+            state.ephDb()?,
+            botFiles.iter().cloned().collect(),
+            storeIds.iter().map(|id| id.to_ascii_lowercase()).collect(),
+        )
+    }
+
+    /// 在宿主持有 Bot 根写锁、首次变更前复核。生活表另开主库连接，故此时只持状态锁。
+    pub(crate) fn lockBotMemoryClear<'a>(
+        &'a self,
+        preview: &'a BotMemoryClear,
+    ) -> MemoryResult<BotMemoryClearGuard<'a>> {
+        let state = self.lock()?;
+        preview.check(self, state.db()?, state.ephDb()?)?;
+        Ok(BotMemoryClearGuard {
+            store: self,
+            state,
+            preview,
+        })
+    }
+}
+
+#[cfg(feature = "bot")]
+pub(crate) struct BotMemoryClearGuard<'a> {
+    store: &'a MemoryStore,
+    state: StateGuard<'a>,
+    preview: &'a BotMemoryClear,
+}
+
+#[cfg(feature = "bot")]
+impl BotMemoryClearGuard<'_> {
+    pub(crate) fn clear(mut self, authorize: impl FnOnce() -> bool) -> MemoryResult<()> {
+        let preview = self.preview;
+        let State {
+            db, ephDb, settings, ..
+        } = &mut *self.state;
+        let tx = db
+            .as_mut()
+            .ok_or_else(closed)?
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ephTx = ephDb
+            .as_mut()
+            .ok_or_else(closed)?
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        preview.check(self.store, &tx, &ephTx)?;
+        let scopes = preview.scopes();
+        removeScopeRows(&tx, &scopes)?;
+        ephemeral::removeScopes(&ephTx, &scopes)?;
+        if !preview.files.is_empty() {
+            markClearedTargets(&tx, &preview.files)?;
+        }
+
+        // 两库都仍在事务内，授权失效时一起回滚，也不取消原有的提取任务。
+        if !authorize() {
+            return Err(MemoryError::new(409, "确认已失效，请重新预览本机清理范围"));
+        }
+        tx.commit()?;
+        let result = ephTx.commit();
+        // 仍持有状态锁。即使临时库提交失败，旧批次也不能向已清理的主库回写。
+        settings.generation += 1;
+        settings.disableOrClearGeneration += 1;
+        self.store.sidecar.invalidateMatchingScopes(|scope| {
+            BotMemoryClear::scopeFile(scope).is_some_and(crate::bot::registry::isValidBotFile)
+        });
+        result.map_err(MemoryError::from)
     }
 }

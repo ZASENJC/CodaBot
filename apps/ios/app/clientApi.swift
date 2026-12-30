@@ -198,6 +198,37 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct ClientClearRequest: Codable {
+    var action: String
+    var ticket: String? = nil
+    var nativeStamp: String? = nil
+}
+
+struct ClientClearScope: Codable {
+    var account: String
+    var device: String
+    var primary: String? = nil
+    var lifeSync: Bool
+    var roles: Int
+    var sessions: Int
+    var chatAttachments: Int
+    var privateStores: Int
+    var privateMemories: Int
+    var bindings: Int
+    var cursors: Int
+    var records: Int? = nil
+    var ledgerRecords: Int? = nil
+    var attachments: Int? = nil
+    var unsyncedRecords: Int? = nil
+}
+
+struct ClientClearResult: Codable {
+    var ticket: String? = nil
+    var scope: ClientClearScope? = nil
+    var completed: [String]
+    var pending: [String]
+}
+
 struct LifePeer: Codable {
     var id: String
     var name: String

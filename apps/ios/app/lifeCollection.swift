@@ -78,7 +78,7 @@ extension LifePage: PHPickerViewControllerDelegate {
         menu.addAction(dialogAction(title: "打开", style: .default) { [weak self] _ in self?.loadPending(url) })
         menu.addAction(dialogAction(title: "丢弃这次分享", style: .destructive) { [weak self] _ in
             self?.confirm("丢弃这次分享？", button: "丢弃", destructive: true) { [weak self] in
-                do { try FileManager.default.removeItem(at: url); self?.reload() }
+                do { try LifeQueue.remove(url); self?.reload() }
                 catch { self?.showError(error) }
             }
         })
@@ -146,7 +146,7 @@ final class CollectionReview: ListPage {
         if let pending {
             actions.append(Item("丢弃这次分享", symbol: "trash") { [weak self] in
                 self?.confirm("丢弃这次分享？", button: "丢弃", destructive: true) { [weak self] in
-                    do { try FileManager.default.removeItem(at: pending); self?.finish() }
+                    do { try LifeQueue.remove(pending); self?.finish() }
                     catch { self?.showError(error) }
                 }
             })
@@ -173,7 +173,7 @@ final class CollectionReview: ListPage {
             if let pending { try LifeQueue.confirm(save, at: pending) }
             let result = try await Life.run(save)
             LifeNotifications.refresh(request: result.items.contains { $0.alert != nil })
-            if let pending { try FileManager.default.removeItem(at: pending) }
+            if let pending { try LifeQueue.remove(pending) }
             finish()
         }
     }

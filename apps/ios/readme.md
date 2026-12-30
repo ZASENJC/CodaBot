@@ -24,7 +24,9 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 [对话页](./app/conversation.swift)支持快速置底和展开[工具调用参数与结果，含 JSON 格式化](../../docs/iosNativeDesign.md#消息正文与复制)，高德地图工具结果显示原生地图、路线叠加、地点标记、横向地点图片卡和天气预报卡。地点图片直接从高德返回的在线 URL 加载，使用进程内图片缓存和仅内存的 URL 缓存，不把图片写入会话目录。按消息标识提供[查找定位](./app/chatFind.swift)、左滑删除和长按菜单。工具、提问、附件和报错共用[消息卡片](./app/messageCard.swift)，正文图片由[在线图片](./app/onlineImage.swift)加载。[手机查询](./app/phoneQuery.swift)在回合中提供[当前位置、附近地点和天气](../../docs/iosLocationDesign.md)。[Markdown 解析](./app/messageMarkdown.swift)和[气泡排版](./app/markdownBody.swift)负责[消息正文与复制](../../docs/iosNativeDesign.md#消息正文与复制)。角色和群聊移除走[双向删除](../../docs/botContinuity.md#双向删除)。
 
-[账号设置](./app/settings.swift)显示浏览器回调后的[登录进度](../../docs/botContinuity.md#登录处理)，退出登录时可选择仅退出或[切换账号并清理本机历史](../../docs/botContinuity.md#切换账号与接力权限)。
+[账号设置](./app/settings.swift)显示浏览器回调后的[登录进度](../../docs/botContinuity.md#登录处理)。仅退出登录和同账号换主工作机保留本机历史。切换账号并清理时，在[范围预览](./app/historyClear.swift)核对本机账号、设备、同步范围、未保存内容与数量，可先导出 CSV 账单。返回后重新预览，核对范围和不可撤销操作分别确认。
+
+[手机宿主](../../crates/codaRuntime/src/mobile/clear.rs)处理本机记录、接力绑定、会话和附件。[共享队列](./lifeQueue/pending.swift)从最终复核到退出持有跨进程锁，主应用清除待收纳项和汇总，再核对[生活通知](./app/systemAgenda.swift)。设置页可查看中断进度并重新确认。清理范围见[本机清理设计](../../docs/lifeAssistantDesign.md#数据生命周期与本机清理)。
 
 [主工作机](./app/botContinuity.swift)负责[按账号绑定](../../docs/botContinuity.md#切换账号与接力权限)、[离线与手动断开](../../docs/botContinuity.md#离线和手动断开)、前台同步、[缺失附件提示](../../docs/botContinuity.md#存量对话与附件)和切换前对齐，[执行端选择](./app/application.swift)按稳定角色标识接续。已绑定设备使用签名接口操作主工作机的三种单聊内核，Rust 维护授权与合并。见[对话同步](../../docs/botContinuity.md)。
 

@@ -1468,7 +1468,7 @@ impl ControlRoutes {
             #[cfg(feature = "bot")]
             Route::Bot(op) => {
                 let map = input(&parts, body).await?;
-                bot::handle(op, control, caller, &map).await
+                bot::handle(op, control, caller, &map, parts.extensions.get()).await
             }
             Route::Mcp(op) if op.isRaw() => {
                 mcp::handleRaw(op, control, caller, &*self.locale, parts, body).await

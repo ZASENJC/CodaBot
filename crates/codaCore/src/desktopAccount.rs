@@ -1450,6 +1450,14 @@ impl DesktopAccountAuthority {
         &self,
         expected: &DesktopAccountSnapshot,
     ) -> Result<(), DesktopAccountError> {
+        self.lockAccountSnapshot(expected).await.map(drop)
+    }
+
+    /// 保持本机身份稳定直到本地提交完成。持有期间不可重入账号接口或等待网络。
+    pub async fn lockAccountSnapshot(
+        &self,
+        expected: &DesktopAccountSnapshot,
+    ) -> Result<impl Drop + '_, DesktopAccountError> {
         let mut inner = self.stateLock.lock().await;
         self.ensureLoadedLocked(&mut inner).await?;
         if self.signingOutCount.load(Ordering::SeqCst) > 0
@@ -1465,7 +1473,7 @@ impl DesktopAccountAuthority {
         if !sameAccountSnapshot(expected, &actual) {
             return Err(DesktopAccountError::conflict("登录账号已变化，请重新操作"));
         }
-        Ok(())
+        Ok(inner)
     }
 
     pub async fn start(
@@ -2016,9 +2024,21 @@ impl DesktopAccountAuthority {
     }
 
     pub async fn logout(&self) -> Result<LogoutResult, DesktopAccountError> {
+        self.logoutChecked(None).await
+    }
+
+    pub async fn logoutChecked(
+        &self,
+        expected: Option<&DesktopAccountSnapshot>,
+    ) -> Result<LogoutResult, DesktopAccountError> {
+        let snapshot = match expected {
+            Some(expected) => Some(self.lockAccountSnapshot(expected).await?),
+            None => None,
+        };
         tracing::info!("退出登录");
         self.signingOutCount.fetch_add(1, Ordering::SeqCst);
         self.authEpoch.fetch_add(1, Ordering::SeqCst);
+        drop(snapshot);
 
         let priorUncertain = {
             let mut inner = self.stateLock.lock().await;

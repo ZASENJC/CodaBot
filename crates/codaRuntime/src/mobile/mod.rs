@@ -1,6 +1,8 @@
 //! 原生移动宿主通过进程内路由处理本机请求和电脑接力。
 #![allow(non_snake_case, non_upper_case_globals)]
 
+#[cfg(feature = "bot")]
+mod clear;
 mod companion;
 mod native;
 mod platform;
@@ -203,6 +205,9 @@ impl Shell for MobileShell {
 }
 
 pub struct MobileHost {
+    historyGate: Arc<tokio::sync::RwLock<()>>,
+    #[cfg(feature = "bot")]
+    historyClear: clear::HistoryClear,
     signer: signing::Signer,
     companion: companion::Companion,
     lifecycle: Arc<MobileLifecycle>,
@@ -407,7 +412,14 @@ impl MobileHost {
             MobileLifecycle::new(config.initialLifecycleRevision, config.initialAttached);
         mediaEngine.backgroundActivity().setHost(lifecycle.clone());
         remoteClient.startHeartbeat(&tokio::runtime::Handle::current());
+        #[cfg(feature = "bot")]
+        let historyClear = clear::HistoryClear::default();
+        #[cfg(feature = "bot")]
+        historyClear.restore(&config.dataDir);
         Ok(Arc::new(Self {
+            historyGate: Default::default(),
+            #[cfg(feature = "bot")]
+            historyClear,
             signer: signing::Signer::default(),
             companion: Default::default(),
             lifecycle,
@@ -420,6 +432,8 @@ impl MobileHost {
 
     pub fn setLifecycle(&self, revision: i64, attached: bool) {
         if self.lifecycle.set(revision, attached) && !attached {
+            #[cfg(feature = "bot")]
+            self.historyClear.interrupt();
             self.signer.clear();
             self.companion.clear();
         }

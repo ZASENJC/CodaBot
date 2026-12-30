@@ -8,18 +8,34 @@ enum LifeNotifications {
     private static var current: Task<Void, Never>?
     private static let prefix = "life."
 
-    static func clearLocal() async {
+    struct Snapshot: Encodable, Equatable {
+        let pending: [String]
+        let delivered: [String]
+    }
+
+    static func snapshot() async -> Snapshot {
         await current?.value
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
         let delivered = await center.deliveredNotifications().map { $0.request.identifier }.filter { $0.hasPrefix(prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: pending)
-        center.removeDeliveredNotifications(withIdentifiers: delivered)
+        return Snapshot(pending: pending.sorted(), delivered: delivered.sorted())
+    }
+
+    static func clearLocal(_ expected: Snapshot) async throws {
+        let center = UNUserNotificationCenter.current()
+        let targets = Array(Set(expected.pending + expected.delivered))
+        center.removePendingNotificationRequests(withIdentifiers: targets)
+        center.removeDeliveredNotifications(withIdentifiers: targets)
+        let remaining = await snapshot()
+        guard remaining.pending.isEmpty, remaining.delivered.isEmpty else {
+            throw ServiceError("仍有生活通知，请重新核对范围")
+        }
     }
 
     // 等待上一轮完成后再取快照，避免较早的调度覆盖编辑或删除。
     @discardableResult
     static func refresh(request: Bool = false, afterTurn: Bool = false) -> Task<Void, Never> {
+        guard !Native.clearingHistory else { return Task {} }
         let previous = current
         let task = Task {
             await previous?.value

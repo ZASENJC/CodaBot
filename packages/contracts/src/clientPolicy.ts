@@ -53,6 +53,22 @@ const clientBotRevision = z.strictObject({
   file: z.string(), revision: z.string(),
 }).meta({ id: "ClientBotRevision" });
 
+// UIKit 只提交本机附加范围的摘要。账号、设备、宿主版本与一次性授权均由手机宿主管理。
+const clientClearRequest = z.strictObject({
+  action: z.string(), ticket: z.string().optional(), nativeStamp: z.string().optional(),
+}).meta({ id: "ClientClearRequest" });
+const clientClearScope = z.strictObject({
+  account: z.string(), device: z.string(), primary: z.string().optional(), lifeSync: z.boolean(),
+  roles: z.int(), sessions: z.int(), chatAttachments: z.int(), privateStores: z.int(), privateMemories: z.int(),
+  bindings: z.int(), cursors: z.int(),
+  records: z.int().optional(), ledgerRecords: z.int().optional(), attachments: z.int().optional(),
+  unsyncedRecords: z.int().optional(),
+}).meta({ id: "ClientClearScope" });
+const clientClearResult = z.strictObject({
+  ticket: z.string().optional(), scope: clientClearScope.optional(),
+  completed: z.array(z.string()), pending: z.array(z.string()),
+}).meta({ id: "ClientClearResult" });
+
 const clientBotSync = z.strictObject({
   lifeStatus: z.string().optional(),
   changed: z.int(), pending: z.int(), total: z.int(), conflicts: z.int(),
@@ -206,6 +222,7 @@ export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
+  clientClearRequest, clientClearScope, clientClearResult,
   lifePeer, lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeBucket, lifeOverview, lifeReport, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
@@ -237,6 +254,9 @@ export type ClientReadState = z.infer<typeof clientReadState>;
 export type ClientModel = z.infer<typeof clientModel>;
 export type ClientLoginProgress = z.infer<typeof clientLoginProgress>;
 export type ClientBotRevision = z.infer<typeof clientBotRevision>;
+export type ClientClearRequest = z.infer<typeof clientClearRequest>;
+export type ClientClearScope = z.infer<typeof clientClearScope>;
+export type ClientClearResult = z.infer<typeof clientClearResult>;
 export type ClientBotSync = z.infer<typeof clientBotSync>;
 export type AcpRegistryEntry = z.infer<typeof acpRegistryEntry>;
 export type AcpRegistry = z.infer<typeof acpRegistry>;

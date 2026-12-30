@@ -176,6 +176,10 @@ pub(super) enum Remote<'a> {
 
 impl MobileHost {
     pub(super) async fn companionState(&self) -> Remote<'_> {
+        #[cfg(feature = "bot")]
+        if self.historyClear.paused() {
+            return Remote::Unbound;
+        }
         let Some(authority) = self.remoteClient.account.as_ref() else {
             return Remote::Unbound;
         };
@@ -222,6 +226,7 @@ impl MobileHost {
         let Some(files) = files else {
             return;
         };
+        let Ok(admission) = self.historyGate.clone().try_read_owned() else { return };
         {
             let mut uploads = self.companion.uploads.lock();
             match &mut uploads.next {
@@ -235,6 +240,7 @@ impl MobileHost {
         let host = Arc::clone(self);
         let stop = self.shutdownToken.clone();
         tokio::spawn(async move {
+            let _admission = admission;
             loop {
                 let batch = {
                     let mut uploads = host.companion.uploads.lock();
@@ -270,6 +276,10 @@ impl MobileHost {
         req: Request,
         target: &str,
     ) -> Result<Response, TurnError> {
+        #[cfg(feature = "bot")]
+        if self.historyClear.paused() {
+            return Err(TurnError::busy("本机清理中断，请在设置中重新核对清理范围"));
+        }
         let (parts, body) = req.into_parts();
         if parts.method != Method::POST
             || parts.uri.query().is_some()

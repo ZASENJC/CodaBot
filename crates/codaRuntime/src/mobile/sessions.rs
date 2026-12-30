@@ -449,6 +449,7 @@ impl MobileHost {
 
     /// 前台空闲时取最近几个远端单聊的历史尾部，点开时先显示缓存。
     fn prefetch(self: &Arc<Self>, peer: &str, sessions: &[Value]) {
+        let Ok(admission) = self.historyGate.clone().try_read_owned() else { return };
         let cache = &self.companion.cache;
         let wanted = sessions
             .iter()
@@ -468,6 +469,7 @@ impl MobileHost {
         let peer = peer.to_owned();
         let stop = self.shutdownToken.clone();
         tokio::spawn(async move {
+            let _admission = admission;
             tokio::select! {
                 () = stop.cancelled() => {}
                 () = host.prefetchTails(&peer, wanted) => {}

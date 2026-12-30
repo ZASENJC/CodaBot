@@ -23,7 +23,7 @@ enum LifeLaunch {
     }
 
     static func present(on root: RootTabs) {
-        guard let action = pending, root.viewIfLoaded?.window != nil else { return }
+        guard let action = pending, !root.reviewingHistory, root.viewIfLoaded?.window != nil else { return }
         let reference = record
         record = nil
         pending = nil
@@ -55,6 +55,7 @@ enum LifeSnapshot {
     private static var needsReload = true
 
     static func refresh(force: Bool = false) async {
+        guard !Native.clearingHistory else { return }
         needsReload = needsReload || force
         version += 1
         let current = version

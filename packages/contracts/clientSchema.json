@@ -56,6 +56,15 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "clientClearRequest": {
+      "$ref": "#/definitions/ClientClearRequest"
+    },
+    "clientClearScope": {
+      "$ref": "#/definitions/ClientClearScope"
+    },
+    "clientClearResult": {
+      "$ref": "#/definitions/ClientClearResult"
+    },
     "lifePeer": {
       "$ref": "#/definitions/LifePeer"
     },
@@ -445,6 +454,9 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "clientClearRequest",
+    "clientClearScope",
+    "clientClearResult",
     "lifePeer",
     "lifeAsset",
     "lifeUpload",
@@ -5008,6 +5020,141 @@
       },
       "required": [
         "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "ClientClearRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "ticket": {
+          "type": "string"
+        },
+        "nativeStamp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "ClientClearScope": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string"
+        },
+        "primary": {
+          "type": "string"
+        },
+        "lifeSync": {
+          "type": "boolean"
+        },
+        "roles": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "sessions": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "chatAttachments": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "privateStores": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "privateMemories": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "bindings": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "cursors": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "records": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "ledgerRecords": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "attachments": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "unsyncedRecords": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "account",
+        "device",
+        "lifeSync",
+        "roles",
+        "sessions",
+        "chatAttachments",
+        "privateStores",
+        "privateMemories",
+        "bindings",
+        "cursors"
+      ],
+      "additionalProperties": false
+    },
+    "ClientClearResult": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string"
+        },
+        "scope": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClientClearScope"
+            }
+          ]
+        },
+        "completed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "completed",
+        "pending"
       ],
       "additionalProperties": false
     },

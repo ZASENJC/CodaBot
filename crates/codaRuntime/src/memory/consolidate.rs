@@ -711,21 +711,21 @@ impl MemoryStore {
         openModel: impl Future<Output = Option<BoundModel>> + Send,
         cancel: &CancellationToken,
     ) -> MemoryResult<bool> {
-        if cancel.is_cancelled() || !targetStillExistsOnDisk(target, botHome) {
-            return Ok(false);
-        }
-        if target.requiresWorkspaceLease() {
-            target.assertWriteLease()?;
-        }
-
-        let diskExists = ScopedFiles::openUnleased(&target.rootDir)
-            .ok()
-            .is_some_and(|sc| sc.stat(&target.archiveRelPath).is_ok());
-        if diskExists {
-            self.reconcileTargetArchive(target)?;
-        }
-
         let (prevAbstract, entries, snapshot) = {
+            let _session = target.lockBotSession()?;
+            if cancel.is_cancelled() || !targetStillExistsOnDisk(target, botHome) {
+                return Ok(false);
+            }
+            if target.requiresWorkspaceLease() {
+                target.assertWriteLease()?;
+            }
+            let diskExists = ScopedFiles::openUnleased(&target.rootDir)
+                .ok()
+                .is_some_and(|sc| sc.stat(&target.archiveRelPath).is_ok());
+            if diskExists {
+                self.reconcileTargetArchive(target)?;
+            }
+
             let state = self.lock()?;
             if !state.settings.enabled {
                 return Ok(false);
@@ -780,10 +780,15 @@ impl MemoryStore {
             return Ok(false);
         }
 
-        if !cancel.is_cancelled()
-            && targetStillExistsOnDisk(target, botHome)
-            && self.matchesConsolidationSnapshot(&snapshot)
-            && let Some(ref out) = llmOut
+        // 归档事务已释放文件锁。重新核对后再落技能，避免清理后重建私有目录。
+        let _session = target.lockBotSession()?;
+        if cancel.is_cancelled()
+            || !targetStillExistsOnDisk(target, botHome)
+            || !self.matchesConsolidationSnapshot(&snapshot)
+        {
+            return Ok(true);
+        }
+        if let Some(ref out) = llmOut
             && let Some(ref skillDraft) = out.skill
             && let Err(err) = maybeWriteTargetSopSkill(target, skillDraft)
             && target.requiresWorkspaceLease()

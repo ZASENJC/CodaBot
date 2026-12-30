@@ -105,12 +105,26 @@ impl MobileHost {
         let (tx, rx) = mpsc::channel(8);
         let cancel = self.shutdownToken.child_token();
         let stop = cancel.clone();
-        let host = Arc::clone(self);
+        let path = request.uri().path();
+        let drain = envelope.device.is_none()
+            && path != "/api/bot/sessions/location"
+            && (path.starts_with("/api/bot")
+                || path.starts_with("/api/agent/")
+                || path.starts_with("/api/workspaces/files/")
+                || matches!(path, "/api/desktop/life" | "/api/desktop/account/logout"));
+        let dispatch = self.requestNative(request, envelope.device.as_deref());
         runtime.spawn(async move {
+            // Swift 取消接收不代表阻塞写入已经结束。保留准入直到宿主返回响应头；
+            // 流式正文仍可立即取消，已启动的本机回合另由活动表保护。
+            if stop.is_cancelled() {
+                return;
+            }
+            let response = tokio::select! {
+                biased;
+                _ = stop.cancelled(), if !drain => return,
+                response = dispatch => response,
+            };
             let send = async {
-                let response = host
-                    .requestNative(request, envelope.device.as_deref())
-                    .await;
                 if tx
                     .send(Part::Headers(response.status().as_u16()))
                     .await

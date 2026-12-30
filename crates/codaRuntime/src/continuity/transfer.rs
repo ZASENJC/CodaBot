@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 pub(super) const chunk: usize = 512 * 1024;
 pub(super) const maxSession: usize = 128 * 1024 * 1024;
 const maxAsset: usize = 100 * 1024 * 1024;
-static writes: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static writes: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

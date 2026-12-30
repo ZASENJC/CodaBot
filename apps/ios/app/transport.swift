@@ -82,6 +82,15 @@ private final class Call: @unchecked Sendable {
 enum Native {
     private(set) static var generation = 0
     private(set) static var remoteRevision = 0
+    fileprivate static var opening = 0
+    static var clearingHistory = false
+
+    // 异步编码中的请求尚未进入 Rust 的准入锁，必须先等它取得宿主句柄。
+    static func beginHistoryClear() throws {
+        guard !clearingHistory, opening == 0 else { throw ServiceError("还有请求正在提交，请重新核对范围") }
+        clearingHistory = true
+    }
+
     static func invalidate() { generation &+= 1 }
     static func disconnect() { remoteRevision &+= 1 }
 
@@ -154,9 +163,17 @@ struct API: Equatable {
         envelope["device"] = device
         envelope["lease"] = lease
         let info = try JSONSerialization.data(withJSONObject: envelope)
-        let call = try await offMain {
-            let payload = try bytes ?? body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
-            return try Call(info: info, body: payload)
+        guard !Native.clearingHistory || path == Endpoint.botClearLocalHistory.path else {
+            throw ServiceError("正在清理本机历史")
+        }
+        let call: Call
+        do {
+            Native.opening += 1
+            defer { Native.opening -= 1 }
+            call = try await offMain {
+                let payload = try bytes ?? body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
+                return try Call(info: info, body: payload)
+            }
         }
         let (status, _) = try await call.next()
         try validate()

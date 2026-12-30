@@ -233,6 +233,18 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         }
     }
 
+    func historyDrafts() throws -> [HistoryDraft] {
+        guard !preparingMessage, !removing, sending.isEmpty else {
+            throw ServiceError("请先结束录音、导入或发送，再核对本机历史")
+        }
+        var saved = draft
+        saved[currentFile] = (field.text, files)
+        return saved.keys.sorted().compactMap { key in
+            guard let (text, attachments) = saved[key], !text.isEmpty || !attachments.isEmpty else { return nil }
+            return HistoryDraft(file: key, text: text, attachments: attachments.map(\.path))
+        }
+    }
+
     var canHandoff: Bool {
         !removing && !currentFile.isEmpty && !busy && !posting && !importing && attachmentPicker == nil
             && dictation == nil && presentedViewController == nil

@@ -125,6 +125,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     /// 只决定界面是否先引导登录；nil 表示尚未读取。绑定与授权仍以宿主为准。
     private(set) var signedIn: Bool?
     private var accountRefresh: Task<Void, Never>?
+    private(set) var reviewingHistory = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -539,6 +540,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     }
 
     @objc fileprivate func refreshConnection() {
+        guard !reviewingHistory else { return }
         pauseReconnect()
         connectionRefresh = Task { [weak self] in
             let api = API()
@@ -619,6 +621,18 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
 
     var hasCollectionDraft: Bool {
         lifeNavigation.viewControllers.contains { $0 is CollectionReview }
+    }
+
+    func reviewHistory(_ reviewing: Bool) {
+        reviewingHistory = reviewing
+        if reviewing { pauseSync() }
+        else { refreshConnection() }
+    }
+
+    func historyDrafts() throws -> HistoryDrafts {
+        let reviews = lifeNavigation.viewControllers.compactMap { $0 as? CollectionReview }
+        return try HistoryDrafts(local: botPage.historyDrafts(), remote: computerBot?.historyDrafts() ?? [],
+                                 collection: reviews.map(\.rows))
     }
 
     func showLife(_ action: LifeDestination? = nil, id: String? = nil) {
@@ -786,7 +800,13 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         reloadSessions()
     }
 
-    func resetLifeAfterClear() {
+    func resetAfterHistoryClear() {
+        // 即使绑定状态相同，也要让 iPad 会话栏使用新页面的列表和头像。
+        columnBound = nil
+        remotePortraits = nil
+        portraitsAPI = nil
+        announcedRevision = nil
+        resetAccount()
         if dock.selected == .life { displayProduct(0) }
         lifeNavigation = PageNavigation(rootViewController: LifePage())
     }

@@ -15,7 +15,7 @@ pub mod sidecar;
 pub mod slice;
 mod store;
 #[cfg(feature = "bot")]
-pub(crate) use store::personalConnection;
+pub(crate) use store::{BotMemoryClear, personalConnection};
 mod tool;
 mod vector;
 

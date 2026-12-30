@@ -1,3 +1,5 @@
+import CryptoKit
+import Darwin
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -24,11 +26,38 @@ enum LifeQueue {
         return LifeUpload(name: "图片." + ext, content: data.base64EncodedString())
     }
 
+    // NSFileCoordinator 只覆盖同步回调。跨宿主提交期间保留文件锁，进程退出时由系统释放。
+    final class Reservation: Sendable {
+        let directory: URL
+        private let descriptor: Int32
+
+        fileprivate init(_ directory: URL) throws {
+            let path = directory.appendingPathComponent("historyLock").path
+            let fd = Darwin.open(path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw CocoaError(.fileLocking) }
+            self.directory = directory
+            descriptor = fd
+        }
+
+        deinit { Darwin.close(descriptor) }
+
+        func clear() throws {
+            let epoch = directory.appendingPathComponent("generation")
+            try Data(UUID().uuidString.utf8).write(to: epoch, options: [.atomic, .completeFileProtection])
+            for file in try LifeQueue.targets(directory) {
+                try FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     private static func coordinated<T>(_ block: (URL) throws -> T) throws -> T {
         var failure: NSError?
         var result: Result<T, Error>?
         NSFileCoordinator().coordinate(writingItemAt: try folder(), options: .forMerging, error: &failure) { directory in
-            result = Result { try block(directory) }
+            result = Result {
+                let lock = try Reservation(directory)
+                return try withExtendedLifetime(lock) { try block(directory) }
+            }
         }
         if let failure { throw failure }
         guard let result else { throw CocoaError(.fileWriteUnknown) }
@@ -88,12 +117,43 @@ enum LifeQueue {
             }
     }
 
-    static func clear() throws {
+    static func remove(_ url: URL) throws {
         try coordinated { directory in
-            let epoch = directory.appendingPathComponent("generation")
-            try Data(UUID().uuidString.utf8).write(to: epoch, options: [.atomic, .completeFileProtection])
-            for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            where url.pathExtension == "json" { try FileManager.default.removeItem(at: url) }
+            try FileManager.default.removeItem(at: directory.appendingPathComponent(url.lastPathComponent))
         }
+    }
+
+    struct Snapshot: Encodable, Equatable {
+        let stamp: String
+        let pending: Int
+        let overview: Int
+    }
+
+    private static func targets(_ directory: URL) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent == "overview.json" ||
+                ($0.pathExtension == "json" && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    private static func snapshot(_ directory: URL) throws -> Snapshot {
+        var digest = SHA256()
+        digest.update(data: try generation(directory))
+        let files = try targets(directory)
+        for file in files {
+            digest.update(data: Data(file.lastPathComponent.utf8))
+            digest.update(data: Data(SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe))))
+        }
+        let overview = files.contains { $0.lastPathComponent == "overview.json" } ? 1 : 0
+        return Snapshot(stamp: Data(digest.finalize()).base64EncodedString(),
+                        pending: files.count - overview, overview: overview)
+    }
+
+    static func snapshot() throws -> Snapshot { try coordinated(snapshot) }
+
+    static func reserve(_ expected: Snapshot) throws -> Reservation {
+        let lock = try Reservation(folder())
+        guard try snapshot(lock.directory) == expected else { throw CocoaError(.fileWriteFileExists) }
+        return lock
     }
 }

@@ -138,9 +138,7 @@ pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
     assets::Attachment::decode(upload).map(|_| ())
 }
 
-pub(crate) fn clearLocal(data: &Path) -> Result<()> {
-    database::clear(data)
-}
+pub(crate) use database::{clearChecked, clearSummary};
 
 fn validate(entry: &mut LifeEntry) -> Result<()> {
     daily::validate(entry)?;

@@ -1,7 +1,10 @@
 //! 生活记录与个人记忆共用 SQLite 文件。只迁移一次旧快照，此后按记录读写。
 use super::{Access, Book, LifeEntry, Result, TurnError, Undo, assets, serviceError, storageError};
-use coda_core::storage::{LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue};
+use coda_core::storage::{
+    FileKind, LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
 const snapshot: &str = "life.json";
@@ -360,7 +363,10 @@ pub(super) fn state(db: &Connection, access: Access, loadUndo: bool) -> Result<B
                     .insert(key.clone(), decode(text).map_err(error)?);
             }
             let original = old.map(decode).transpose().map_err(error)?;
-            if original.as_ref().is_some_and(|e| e.id.as_ref() != Some(&key)) {
+            if original
+                .as_ref()
+                .is_some_and(|e| e.id.as_ref() != Some(&key))
+            {
                 return Err(serviceError());
             }
             before.insert(key, original);
@@ -412,7 +418,10 @@ impl Store {
         let digest = attachment.map(|file| file.meta.digest.as_str());
         if let Some(digest) = digest {
             self.db
-                .execute("insert or ignore into lifeRetiredAssets values(?)", [digest])
+                .execute(
+                    "insert or ignore into lifeRetiredAssets values(?)",
+                    [digest],
+                )
                 .map_err(error)?;
         }
         let tx = self
@@ -500,25 +509,94 @@ fn collectUnused(db: &mut Connection, files: &ScopedFiles) {
     let _ = tx.commit();
 }
 
-pub(super) fn clear(data: &Path) -> Result<()> {
+fn scope(db: &Connection, files: &ScopedFiles) -> Result<(String, usize, usize)> {
+    let mut hash = Sha256::new();
+    let records =
+        if initialized(db)? {
+            let (stamp,count):(String,usize)=db.query_row(
+            "select stamp,(select count(*) from lifeEntries) from lifeState where singleton=1",[],
+            |r|Ok((r.get(0)?,r.get(1)?))
+        ).map_err(error)?;
+            hash.update(stamp.as_bytes());
+            count
+        } else {
+            // 旧库无法迁移时仍可由用户确认清理，界面明确说明条数未知。
+            hash.update(b"legacy");
+            usize::MAX
+        };
+    match files.sha256(snapshot) {
+        Ok(digest) => hash.update(digest),
+        Err(e) if e.code() == "ENOENT" => (),
+        Err(e) => return Err(storageError(e)),
+    }
+    let mut originals = match files.list(assets::folder) {
+        Ok(rows) => rows,
+        Err(e) if e.code() == "ENOENT" => Vec::new(),
+        Err(e) => return Err(storageError(e)),
+    };
+    originals.sort_by(|a, b| a.name.cmp(&b.name));
+    for file in &originals {
+        if file.kind != FileKind::File {
+            return Err(serviceError());
+        }
+        hash.update(file.name.as_bytes());
+        hash.update(
+            files
+                .sha256(&assets::path(&file.name)?)
+                .map_err(storageError)?,
+        );
+    }
+    Ok((format!("{:x}", hash.finalize()), records, originals.len()))
+}
+
+pub(crate) fn clearSummary(data: &Path) -> Result<(String, usize, usize)> {
+    let mut store = connect(data, true)?;
+    // 已有表读取失败仍须报错。只有未建表的旧快照才允许按原文件摘要预览。
+    if !initialized(&store.db)? {
+        let _ = migrate(&mut store.db, &store.files);
+    }
+    let tx = store.db.transaction().map_err(error)?;
+    scope(&tx, &store.files)
+}
+
+pub(crate) fn clearChecked(
+    data: &Path,
+    expected: &str,
+    record: impl FnOnce(&Connection) -> Result<()>,
+    authorize: impl Fn() -> Result<()>,
+) -> Result<()> {
     // 明确清理时只检查已存在的表。损坏的旧快照不应阻止用户移除本机数据。
     let mut store = connect(data, false)?;
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
+    if scope(&tx, &store.files)?.0 != expected {
+        return Err(TurnError::busy("生活数据或附件已变化，请重新预览"));
+    }
     if initialized(&tx)? {
         tx.execute_batch("delete from lifeEntries; delete from lifeDeleted; delete from lifeRequests;
         delete from lifeUndo; delete from lifeRetiredAssets; delete from lifePeers; delete from lifeConfirmed;
         update lifeState set stamp='',undoId=null where singleton=1;").map_err(error)?;
+    } else {
+        // 损坏的快照也要先切到空库，避免提交后中断时重新导入。
+        tx.execute_batch(schema).map_err(error)?;
+        tx.execute(
+            "insert into lifeState(singleton,version,stamp) values(1,1,'')",
+            [],
+        )
+        .map_err(error)?;
     }
+    record(&tx)?;
+    authorize()?;
+    tx.commit().map_err(error)?;
+    super::remindersChanged.notify_one();
+    authorize()?;
     match store.files.remove(snapshot, false) {
         Ok(()) => (),
         Err(e) if e.code() == "ENOENT" => (),
         Err(e) => return Err(storageError(e)),
     }
-    tx.commit().map_err(error)?;
-    assets::clear(&store.files)?;
-    super::remindersChanged.notify_one();
-    Ok(())
+    authorize()?;
+    assets::clear(&store.files)
 }
