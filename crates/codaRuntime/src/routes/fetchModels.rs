@@ -56,14 +56,14 @@ fn parse(raw: &str) -> Result<Vec<Value>, Fail> {
                 label
             }),
         );
-        model.insert(
-            "type".into(),
-            json!(if compat::isEmbedding(id) {
-                "embedding"
-            } else {
-                inferred.kind
-            }),
-        );
+        let kind = if compat::isEmbedding(id) {
+            "embedding"
+        } else if inferred.kind == "text" {
+            compat::mediaKindByEndpoints(entry).unwrap_or("text")
+        } else {
+            inferred.kind
+        };
+        model.insert("type".into(), json!(kind));
         if let Some(cw) = compat::contextWindow(entry) {
             model.insert("contextWindow".into(), json!(cw));
         }
@@ -147,11 +147,8 @@ pub(super) async fn handle(control: &Control, input: &Map<String, Value>) -> Rep
         .await
         .map_err(|e| failWith(e, true))?;
     let mut models = parse(&fetched.body)?;
-    // Anthropic Messages 与固定 Responses 协议只承载文本模型。
-    if matches!(
-        fetched.protocol,
-        Some(OfflineProviderProtocol::Anthropic | OfflineProviderProtocol::OpenaiResponses)
-    ) {
+    // Anthropic Messages 协议只承载文本模型。
+    if fetched.protocol == Some(OfflineProviderProtocol::Anthropic) {
         for model in models.iter_mut().filter_map(Value::as_object_mut) {
             model.insert("type".into(), json!("text"));
         }

@@ -6,7 +6,7 @@
 
 | 入口 | 源文件 | 职责 |
 | --- | --- | --- |
-| `@coda/media/types` | `src/types.ts` | `MediaModel`、纯 `modelId` 的 `MediaGenerationRequest`、`MusicGenerationRequest`、`MediaStorage` / `MediaOutput` 存储接口，以及 `hasMediaModelPrice`、`buildModelPricingRows`、`estimateMediaPrice` 定价计算函数 |
+| `@coda/media/types` | `src/types.ts` | `MediaModel`、纯 `modelId` 的 `MediaGenerationRequest`、`MusicGenerationRequest`、`MediaStorage` / `MediaOutput` 存储接口，按画幅等级排序的 `compareVideoResolutions`，以及 `hasMediaModelPrice`、`buildModelPricingRows`、`estimateMediaPrice` 定价计算函数 |
 | `@coda/media/validation` | `src/validation.ts` | 图片、视频、音频与音乐生成请求的 Zod 校验（`imageGenerationSchema`、`videoGenerationSchema`、`audioGenerationSchema`、`musicGenerationSchema` 及云端输入变体），强制工作区内相对路径与参考数量上限 |
 | `@coda/media/assets` | `src/assets.ts` | `maxMediaSize`（100 MiB）、MIME 别名归一 `normalizeMediaMime`、文件头魔数识别 `detectMimeType`、受支持格式判定 `isSupportedMediaMime`，以及 URL / Base64 / 二进制结果解码与受控下载 `decodeMediaAsset` |
 | `@coda/media/generation` | `src/generation.ts` | `createMediaGenerator`：顺序读取参考素材、调用宿主注入的 `MediaProvider`（图片/视频/音频/音乐）、校验解码生成结果并经 `MediaOutput` 保存，异常时调用 `rollback()` 回滚本次输出 |

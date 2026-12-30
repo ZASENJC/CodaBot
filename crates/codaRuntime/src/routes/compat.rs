@@ -21,12 +21,14 @@ const imageWords: &[&str] = &[
     "seedream",
     "imagen",
     "stable-diffusion",
+    "novelai",
 ];
 const speechWords: &[&str] = &["tts", "speech", "audio", "whisper", "voice"];
 const videoWords: &[&str] = &[
     "seedance",
     "hailuo",
     "minimax-h3",
+    "minimaxh3",
     "video",
     "sora",
     "kling",
@@ -34,6 +36,11 @@ const videoWords: &[&str] = &[
     "wan",
     "runway",
     "pika",
+    "pixverse",
+    "vidu",
+    "luma",
+    "cogvideo",
+    "omni-1",
 ];
 // ACT: 下面两张表抄自 packages/providers/src/compat（endpoints.ts 的通用预设与 videoChannels 登记）。
 // 抄录时间点之后新增的视频渠道模型需同步补到这里；以后由 SSO 的能力登记接管时删除。
@@ -41,8 +48,14 @@ const videoLabels: &[(&str, &str)] = &[
     ("MiniMax-H3-768P", "MiniMax-H3-768P"),
     ("MiniMax-H3-2K", "MiniMax-H3-2K"),
     ("MiniMax-H3", "MiniMax-H3"),
+    ("minimaxH3", "MiniMax H3"),
     ("seedance-2-0-pro-fast", "Seedance 2.0 Pro Fast"),
+    ("seedance-2.5", "Seedance 2.5"),
     ("minimax-hailuo-video", "海螺 Hailuo 视频"),
+    ("kling-4.5-preview", "Kling 4.5 Preview"),
+    ("kling-4.5-preview-draft", "Kling 4.5 Preview Draft"),
+    ("pixverse-v7", "PixVerse V7"),
+    ("wan3.0-video", "Wan 3.0 Video"),
     ("veo-3.1-lite-aitreez", "Veo 3.1 Lite"),
     ("veo-3.1-fast-aitreez", "Veo 3.1 Fast"),
     ("veo-3.1-quality-aitreez", "Veo 3.1 Quality"),
@@ -101,6 +114,7 @@ fn lookup(table: &[(&str, &str)], id: &str) -> Option<String> {
     table
         .iter()
         .find(|(k, _)| *k == id)
+        .or_else(|| table.iter().find(|(k, _)| k.eq_ignore_ascii_case(id)))
         .map(|(_, v)| (*v).to_owned())
 }
 
@@ -136,10 +150,63 @@ pub fn resolve(modelId: &str) -> Inferred {
     if any(&lower, videoWords) {
         return make("video", id.to_owned());
     }
-    if any(&lower, imageWords) {
+    if any(&lower, imageWords) || lower.starts_with("nai-") || lower.contains("/nai-") {
         return make("image", id.to_owned());
     }
     make("text", id.to_owned())
+}
+
+pub fn mediaKindByEndpoints(entry: &Value) -> Option<&'static str> {
+    let obj = entry.as_object()?;
+    const endpointKeys: &[&str] = &[
+        "supported_endpoint_types",
+        "supportedEndpointTypes",
+        "supported_endpoints",
+        "endpoints",
+    ];
+    let mut eps: Vec<String> = Vec::new();
+    for key in endpointKeys {
+        let Some(arr) = obj.get(*key).and_then(Value::as_array) else {
+            continue;
+        };
+        for item in arr {
+            let Some(raw) = item.as_str() else {
+                continue;
+            };
+            let norm = raw.trim().replace('_', "-").to_ascii_lowercase();
+            if !norm.is_empty() {
+                eps.push(norm);
+            }
+        }
+    }
+    if eps.is_empty() {
+        return None;
+    }
+    if eps
+        .iter()
+        .any(|e| matches!(e.as_str(), "openai-video" | "video-generation"))
+    {
+        return Some("video");
+    }
+    if eps.iter().any(|e| {
+        matches!(
+            e.as_str(),
+            "openai-image" | "openai-images" | "image-generation" | "image-edit"
+        )
+    }) {
+        return Some("image");
+    }
+    if eps.iter().any(|e| e.contains("music")) {
+        return Some("audio");
+    }
+    if eps
+        .iter()
+        .any(|e| matches!(e.as_str(), "audio-speech" | "audio-generation"))
+        && !eps.iter().any(|e| e == "openai")
+    {
+        return Some("audio");
+    }
+    None
 }
 
 static embedding: LazyLock<Regex> =

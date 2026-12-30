@@ -1,6 +1,6 @@
 # coda-core
 
-[账号模块](./src/desktopAccount.rs)通过模型网关提供音乐来源上传与续查，B 站公开音源处理归属 [Runtime 媒体插件](../codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)。
+[账号模块](./src/desktopAccount.rs)通过模型网关提供音乐来源上传与续查，按请求编号核对视频任务及模型归属，B 站公开音源处理归属 [Runtime 媒体插件](../codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)。
 
 [Chat Completions 流式解析](./src/model/frames.rs)兼容同一增量中的 `reasoning_content` 与 `reasoning`。跳过空串，两者均有内容时须一致，合并后仍由同一条推理通道检查凭据回显。
 

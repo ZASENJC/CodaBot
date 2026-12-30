@@ -9,6 +9,7 @@ export type VideoChannelModel = {
   vendor?: "seedance" | "hailuo";
   modes: unknown[];
   durationResolutionMap: { duration: number[]; resolution: string[]; modes?: string[] }[];
+  ratios?: string[];
   audio?: boolean | "optional";
 };
 

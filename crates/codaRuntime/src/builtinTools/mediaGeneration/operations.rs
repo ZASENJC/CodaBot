@@ -171,7 +171,7 @@ pub fn mediaDescriptors(perms: MediaPermissions) -> Vec<Value> {
             perms.allowVideo,
             "generateVideo",
             "生成视频",
-            "Generate a video from a prompt and optional workspace images, videos, audio, and first/last frames. Set mode, duration, resolution, and audio within the model's capabilities.",
+            "Generate a video from a prompt and optional workspace images, videos, audio, and first/last frames. Set mode, duration, resolution, ratio, and audio within the model's capabilities.",
             "video",
         ),
         (

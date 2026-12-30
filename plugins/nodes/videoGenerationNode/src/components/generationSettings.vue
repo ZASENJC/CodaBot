@@ -2,7 +2,7 @@
   <el-popover v-model:visible="settingsVisible" trigger="click" placement="top-start" width="min(340px, calc(100vw - 24px))" :disabled="disabled" :showArrow="false" :popperStyle="{ padding: '14px' }">
     <template #reference>
       <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="视频生成设置">
-        <span>{{ [resolution, duration ? `${duration}秒` : ''].filter(Boolean).join(' · ') }}</span>
+        <span>{{ [resolution, duration ? `${duration}秒` : '', ratio].filter(Boolean).join(' · ') }}</span>
         <component :is="settingsVisible ? IconChevronDown : IconChevronUp" :size="14" aria-hidden="true" />
       </el-button>
     </template>
@@ -25,6 +25,13 @@
           </el-select>
         </div>
       </div>
+      <template v-if="ratios.length">
+        <div class="sectionLabel">画面比例</div>
+        <el-select v-model="ratioValue" :disabled="disabled" :teleported="false" aria-label="视频画面比例">
+          <el-option value="" label="默认" />
+          <el-option v-for="item in ratios" :key="item" :value="item" :label="item" />
+        </el-select>
+      </template>
       <div v-if="model?.audio === 'optional'" class="audioOption">
         <span class="sectionLabel">生成音频</span>
         <el-switch v-model="generateAudio" :disabled="disabled" aria-label="生成音频" />
@@ -37,12 +44,13 @@
 import { computed, ref } from "vue";
 import { ElButton, ElPopover, ElSelect, ElOption, ElSwitch } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
-import type { NodeMediaModel } from "@coda/nodes-scaffold/runtime";
+import { compareVideoResolutions, type NodeMediaModel } from "@coda/nodes-scaffold/runtime";
 
-const props = defineProps<{ model?: NodeMediaModel; disabled?: boolean }>();
+const props = defineProps<{ model?: NodeMediaModel; ratios: string[]; disabled?: boolean }>();
 const settingsVisible = ref(false);
 const duration = defineModel<number | undefined>("duration", { required: true });
 const resolution = defineModel<string>("resolution", { required: true });
+const ratio = defineModel<string | undefined>("ratio", { default: undefined });
 const mode = defineModel<string>("mode", { required: true });
 const generateAudio = defineModel<boolean>("generateAudio", { required: true });
 const modeLabels: Record<string, string> = {
@@ -55,9 +63,14 @@ const modes = computed(() => (props.model?.mode ?? []).map(item => ({
 const mappings = computed(() => (props.model?.durationResolutionMap ?? []).filter(item => !item.modes || item.modes.some(value => JSON.stringify(value) === mode.value)));
 const durations = computed(() => [...new Set(mappings.value.flatMap(item => item.duration))].sort((a, b) => a - b));
 const resolutions = computed(() => resolutionsFor(duration.value));
+const ratioValue = computed<string>({
+  get: () => ratio.value ?? "",
+  set: (value) => { ratio.value = value || undefined; },
+});
 
 function resolutionsFor(value: number | undefined) {
-  return [...new Set(mappings.value.filter(item => value !== undefined && item.duration.includes(value)).flatMap(item => item.resolution))];
+  return [...new Set(mappings.value.filter(item => value !== undefined && item.duration.includes(value)).flatMap(item => item.resolution))]
+    .sort(compareVideoResolutions);
 }
 
 </script>

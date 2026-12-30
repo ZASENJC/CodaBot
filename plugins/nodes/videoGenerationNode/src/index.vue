@@ -61,7 +61,7 @@
             :disabled="generating || deleting"
             placeholder="选择模型"
             ariaLabel="生成模型"
-            noDataText="线上账号暂未开放视频生成，可在「设置 → 模型供应商」添加离线模型"
+            noDataText="暂无可用视频模型，请登录账号或在「设置 → 模型供应商」添加"
             placement="top-start"
             @visibleChange="(visible) => visible && loadModels().catch((error) => showNodeError(error, '模型读取失败'))">
             <template #prefix><icon-sparkles :size="17" /></template>
@@ -73,6 +73,7 @@
             v-model:mode="data.mode"
             v-model:generateAudio="data.generateAudio"
             :model="selectedModel"
+            :ratios="selectedModel ? getRatios(selectedModel) : []"
             :disabled="generating || deleting || !selectedModel" />
           <div class="generationActions">
             <mediaPrice v-if="generationInput" :input="{ ...generationInput, mediaType: 'video' }" :supported="selectedModel?.supportsPrice === true || !!selectedModel?.pricing" />
@@ -95,7 +96,7 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElButton, ElCard, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
-import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { compareVideoResolutions, nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
@@ -159,6 +160,7 @@ const matchingModes = computed(() => getMatchingModes(selectedModel.value));
 function getMatchingModes(choice?: NodeMediaModel) {
   return (choice?.mode ?? []).filter((mode) => {
     const { image, video, audio } = mediaCounts.value;
+    if (choice?.maxReferences !== undefined && image > choice.maxReferences) return false;
     if (Array.isArray(mode)) return image + video + audio > 0 && Object.entries(mediaCounts.value).every(([type, count]) =>
       count <= Number(mode.find((item) => item.startsWith(`${type}Reference:`))?.split(":")[1] ?? 0)
     );
@@ -179,10 +181,16 @@ function getDurations(choice: NodeMediaModel, mode: string) {
   return [...new Set(getModeEntries(choice, mode).flatMap((item) => item.duration))].sort((a, b) => a - b);
 }
 
+function getRatios(choice: NodeMediaModel) {
+  const ratios = choice.ratio ?? choice.imageRatios ?? [];
+  const { image, video, audio } = mediaCounts.value;
+  return choice.adaptiveRequiresInput && !image && !video && !audio
+    ? ratios.filter(item => item !== "adaptive") : ratios;
+}
+
 function getResolutions(choice: NodeMediaModel, mode: string, duration?: number) {
-  // ACT: 当前视频分辨率使用 p 单位；出现其他单位时再统一换算。
   return [...new Set(getModeEntries(choice, mode).filter((item) => item.duration.includes(duration!)).flatMap((item) => item.resolution))]
-    .sort((left, right) => (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity));
+    .sort(compareVideoResolutions);
 }
 // ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
 watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
@@ -194,13 +202,15 @@ watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches])
   data.value.mode = mode === undefined ? "" : JSON.stringify(mode);
 }, { flush: "sync" });
 // ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
-watch([selectedModel, () => data.value.duration, () => data.value.mode], ([choice]) => {
+watch([selectedModel, () => data.value.duration, () => data.value.mode, mediaCounts], ([choice]) => {
   if (!choice) return;
   const durations = getDurations(choice, data.value.mode);
-  if (!durations.includes(data.value.duration!)) data.value.duration = durations[0];
+  if (!durations.includes(data.value.duration!)) data.value.duration = durations.includes(5) ? 5 : durations[0];
   const resolutions = getResolutions(choice, data.value.mode, data.value.duration);
   if (!resolutions.includes(data.value.resolution)) data.value.resolution = resolutions[0] ?? "";
-  delete data.value.ratio;
+  const ratios = getRatios(choice);
+  const validCustomRatio = choice.strictRatios === false && /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(data.value.ratio ?? "");
+  if (data.value.ratio && !validCustomRatio && (!ratios.length || !ratios.includes(data.value.ratio))) data.value.ratio = undefined;
   if (choice.audio !== "optional") data.value.generateAudio = choice.audio === true;
 }, { flush: "sync" });
 const generationPrompt = computed(() =>
@@ -221,6 +231,7 @@ const generationInput = computed<Omit<NodeVideoRequest, "directory"> | undefined
     mode: selectedMode.value,
     duration: data.value.duration,
     resolution: data.value.resolution || undefined,
+    ratio: data.value.ratio || undefined,
     generateAudio: choice.audio === "optional" ? data.value.generateAudio : choice.audio === true ? true : undefined,
     outputDirectory: `assets/${id}`,
     images: frameMode.value || selectedMode.value === "singleImage" ? undefined : images,
@@ -239,6 +250,7 @@ const previewUrl = files.useFileUrl(
 onMounted(() => {
   window.addEventListener("coda:plugin-installed", refreshProviderModels);
   window.addEventListener("coda:cloud-site-changed", refreshProviderModels);
+  window.addEventListener("coda:providers-updated", refreshProviderModels);
   void loadModels().catch(error => { if (!disposed) showNodeError(error, "模型读取失败"); });
   resumeGeneration();
 });
@@ -246,6 +258,7 @@ onScopeDispose(() => {
   disposed = true;
   window.removeEventListener("coda:plugin-installed", refreshProviderModels);
   window.removeEventListener("coda:cloud-site-changed", refreshProviderModels);
+  window.removeEventListener("coda:providers-updated", refreshProviderModels);
   generationController?.abort();
 });
 
@@ -383,6 +396,7 @@ function getConfig() {
       modelId: selectedModel.value?.modelId ?? "",
       duration: data.value.duration,
       resolution: data.value.resolution,
+      ratio: data.value.ratio || undefined,
       mode: selectedMode.value,
       generateAudio: generationInput.value?.generateAudio,
     },
@@ -393,7 +407,7 @@ function getConfig() {
 
 nodeTools.register({
   name: "getConfig",
-  description: "读取此视频生成节点的当前配置、可选视频模型能力及适合当前引用的模式，不含密钥；时长与分辨率须符合 durationResolutionMap（条目带 modes 时仅适用于这些生成方式），当前协议不接受比例参数",
+  description: "读取此视频生成节点的当前配置、可选视频模型能力及适合当前引用的模式，不含密钥；时长与分辨率须符合 durationResolutionMap（条目带 modes 时仅适用于这些生成方式），ratio 可选且须符合模型声明比例（非严格模式允许 W:H 或 adaptive）",
   parameters: z.object({}),
   async execute(_args, { signal }) {
     signal?.throwIfAborted();
@@ -405,7 +419,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "setConfig",
-  description: "修改此视频生成节点的模型、时长、分辨率、模式或声音；先用 getConfig 查询能力，modelId 必须来自当前目录；mode 使用返回的原始字符串或数组，须匹配当前引用；不接受比例参数，不修改提示词、不启动生成",
+  description: "修改此视频生成节点的模型、时长、分辨率、画面比例、模式或声音；先用 getConfig 查询能力，modelId 必须来自当前目录；mode 使用返回的原始字符串或数组，须匹配当前引用；ratio 传空字符串可恢复默认；不修改提示词、不启动生成",
   parameters: z.object({
     modelId: z.string().min(1).optional(),
     duration: z.number().positive().optional(),
@@ -423,12 +437,21 @@ nodeTools.register({
     const choice = args.modelId === undefined ? selectedModel.value
       : resolveModelChoice(args.modelId, models.value);
     if (!choice) throw new Error("请选择 getConfig 返回的有效视频模型");
-    if (args.ratio !== undefined) throw new Error("当前视频协议不支持比例设置，请移除 ratio 参数");
+    const ratios = getRatios(choice);
+    if (args.ratio !== undefined && args.ratio !== "") {
+      const validFormat = /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(args.ratio);
+      if (choice.strictRatios !== false) {
+        if (!ratios.length) throw new Error("当前模型未声明可用的画面比例");
+        if (!ratios.includes(args.ratio)) throw new Error(`当前模型不支持画面比例 ${args.ratio}，可选：${ratios.join("、")}`);
+      } else if (!validFormat && !ratios.includes(args.ratio)) {
+        throw new Error(`画面比例格式无效：${args.ratio}，请使用 W:H（如 16:9）或 adaptive`);
+      }
+    }
     if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
     const mode = args.mode !== undefined ? JSON.stringify(args.mode) : data.value.mode;
     const durations = getDurations(choice, mode);
     if (args.duration !== undefined && !durations.includes(args.duration)) throw new Error(`当前模型与生成方式不支持时长 ${args.duration}，可选：${durations.join("、")}`);
-    const duration = args.duration ?? (durations.includes(data.value.duration!) ? data.value.duration : durations[0]);
+    const duration = args.duration ?? (durations.includes(data.value.duration!) ? data.value.duration : (durations.includes(5) ? 5 : durations[0]));
     const resolutions = getResolutions(choice, mode, duration);
     if (args.resolution !== undefined && !resolutions.includes(args.resolution)) throw new Error(`当前时长不支持分辨率 ${args.resolution}，可选：${resolutions.join("、")}`);
     const resolution = args.resolution ?? (resolutions.includes(data.value.resolution) ? data.value.resolution : resolutions[0] ?? "");
@@ -436,6 +459,7 @@ nodeTools.register({
     data.value.model = choice.modelId;
     data.value.duration = duration;
     data.value.resolution = resolution;
+    if (args.ratio !== undefined) data.value.ratio = args.ratio || undefined;
     if (args.mode !== undefined) data.value.mode = JSON.stringify(args.mode);
     if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
     return getConfig();
@@ -456,7 +480,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "generateVideo",
-  description: "启动此节点的后台视频生成，使用当前提示词、模型、模式、时长、分辨率和参考素材；不接受比例参数；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
+  description: "启动此节点的后台视频生成，使用当前提示词、模型、模式、时长、分辨率、画面比例和参考素材；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
   parameters: z.object({}),
   execute(_args, { signal }) {
     signal?.throwIfAborted();

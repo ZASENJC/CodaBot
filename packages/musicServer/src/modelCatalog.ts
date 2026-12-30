@@ -178,8 +178,15 @@ function toMediaModel(model: MediaCatalogModel, meta?: SiteModelMetadata): Media
       ...(model.maxReferences === undefined ? {} : { maxReferences: model.maxReferences }),
       ...(model.supportsMask === undefined ? {} : { supportsMask: model.supportsMask }),
     } : {}),
-    ...(model.type === "video" ? { ...(model.modes ? { mode: model.modes } : {}), ...(model.durationResolutionMap ? { durationResolutionMap: model.durationResolutionMap } : {}),
-      ...(model.audio === undefined ? {} : { audio: model.audio }) } : {}),
+    ...(model.type === "video" ? {
+      ...(model.modes ? { mode: model.modes } : {}),
+      ...(model.durationResolutionMap ? { durationResolutionMap: model.durationResolutionMap } : {}),
+      ...(model.ratio ? { ratio: model.ratio } : {}),
+      ...(model.strictDurations === undefined ? {} : { strictDurations: model.strictDurations }),
+      ...(model.strictResolutions === undefined ? {} : { strictResolutions: model.strictResolutions }),
+      ...(model.strictRatios === undefined ? {} : { strictRatios: model.strictRatios }),
+      ...(model.audio === undefined ? {} : { audio: model.audio }),
+    } : {}),
     ...(model.type === "audio" ? {
       ...(model.voices ? { voices: model.voices } : {}),
       ...(model.formats ? { formats: model.formats } : {}),
