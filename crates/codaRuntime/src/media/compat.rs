@@ -1287,10 +1287,25 @@ fn parseVideoResponse(
         let msg = task
             .get("error")
             .and_then(|e| e.get("message"))
-            .or_else(|| task.get("fail_reason"))
-            .or_else(|| dataObj.and_then(|d| d.get("error").and_then(|e| e.get("message"))))
-            .or_else(|| dataObj.and_then(|d| d.get("fail_reason")))
             .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                task.get("fail_reason")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| {
+                dataObj
+                    .and_then(|d| d.get("error").and_then(|e| e.get("message")))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| {
+                dataObj
+                    .and_then(|d| d.get("fail_reason"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
             .unwrap_or_default();
         let reason = safeReason(msg);
         let suffix = if reason.is_empty() {

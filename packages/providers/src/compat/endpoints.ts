@@ -122,23 +122,27 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
   const id = modelId.trim();
   const lower = id.toLowerCase();
   const category = [metadata?.category, metadata?.group, ...(metadata?.groups ?? [])].filter(Boolean).join(" ").toLowerCase();
+  const explicitVideoMarker = ["video", "-t2v", "_t2v", "/t2v", "-i2v", "_i2v", "/i2v", "-r2v", "_r2v", "/r2v"].some(part => lower.includes(part));
+  const explicitImageOnly = !explicitVideoMarker && ["image", "photon", "-t2i", "_t2i", "/t2i", "-i2i", "_i2i", "/i2i"].some(part => lower.includes(part));
   // 计费分组可能同时包含图片、视频与音乐，明确的图片模型名称优先于分组名称。
-  const imageModel = ["image", "imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
+  const imageModel = explicitImageOnly || ["image", "photon", "imagine", "banana", "dall", "flux", "ideogram", "recraft", "midjourney", "seedream", "imagen", "stable-diffusion", "novelai"].some(part => lower.includes(part)) || lower.startsWith("nai-") || lower.includes("/nai-");
   const videoId = videoAdapterId(id);
   const exactPreset = hasCompatVideoPreset(videoId) ? compatVideoPresets[videoId] : undefined;
   if (exactPreset) {
     return {
       id, type: "video", protocol: "newApiVideoAsync", ...exactPreset,
-      vendor: exactPreset.vendor ?? resolveModelVendor(id, "video", "newApiVideoAsync"),
+      vendor: exactPreset.vendor ?? resolveModelVendor(videoId, "video", "newApiVideoAsync"),
       strictResolutions: true, strictDurations: false, strictRatios: false,
     };
   }
-  const channelModel = findVideoChannelAdapter(videoId)?.models[videoId];
+  const channelAdapter = findVideoChannelAdapter(videoId);
+  const channelModel = channelAdapter?.models[videoId];
   if (channelModel) {
     const { ratios, ...rest } = channelModel;
     return {
       id, type: "video", protocol: "newApiVideoAsync", ...rest,
-      vendor: channelModel.vendor ?? resolveModelVendor(id, "video", "newApiVideoAsync"),
+      vendor: channelModel.vendor ?? resolveModelVendor(videoId, "video", "newApiVideoAsync"),
+      ...(channelAdapter?.id === "video-botcf01" ? { adaptiveRequiresInput: true } : {}),
       ...(ratios ? { ratio: ratios } : {}),
       strictResolutions: true, strictDurations: true, strictRatios: true,
     };
@@ -154,8 +158,8 @@ export function resolveUpstreamCompatModel(modelId: string, metadata?: { categor
     const vendor = resolveModelVendor(id, "audio", "openaiSpeech");
     return { id, label: id, type: "audio", protocol: "openaiSpeech", vendor };
   }
-  if (["seedance", "hailuo", "minimax-h3", "minimaxh3", "video", "sora", "kling", "veo", "wan", "runway", "pika", "pixverse", "vidu", "luma", "cogvideo", "omni-1"].some(part => lower.includes(part)) || (!imageModel && category.includes("视频"))) {
-    const vendor = resolveModelVendor(id, "video", "newApiVideoAsync");
+  if (!explicitImageOnly && (["seedance", "hailuo", "minimax-h3", "minimaxh3", "video", "sora", "kling", "veo", "wan", "runway", "pika", "pixverse", "vidu", "luma", "cogvideo", "omni-1"].some(part => lower.includes(part)) || (!imageModel && category.includes("视频")))) {
+    const vendor = resolveModelVendor(videoId, "video", "newApiVideoAsync");
     return {
       id, label: id, type: "video", protocol: "newApiVideoAsync", vendor, endpointStyle: "auto",
       modes: vendor === "seedance"

@@ -3238,7 +3238,9 @@ impl DesktopAccountAuthority {
                 entryId: String,
                 mediaType: String,
                 callId: String,
+                #[serde(default)]
                 taskId: Option<String>,
+                #[serde(default)]
                 taskState: Option<String>,
             },
             Legacy(VideoReqPayload),
@@ -3268,7 +3270,7 @@ impl DesktopAccountAuthority {
                 return match taskState.as_deref() {
                     Some("failed" | "cancelled") =>
                         Err(DesktopAccountError::conflictTerminal("原视频任务未成功")),
-                    Some("queued" | "running" | "succeeded" | "unknown") => Ok(taskId),
+                    Some("queued" | "running" | "succeeded" | "unknown") => taskId.map(Some).ok_or_else(invalid),
                     None if taskId.is_none() => Ok(None),
                     _ => Err(invalid()),
                 };

@@ -20,8 +20,15 @@ const imageWords: &[&str] = &[
     "midjourney",
     "seedream",
     "imagen",
+    "photon",
     "stable-diffusion",
     "novelai",
+];
+const explicitImageMarkers: &[&str] = &[
+    "image", "photon", "-t2i", "_t2i", "/t2i", "-i2i", "_i2i", "/i2i",
+];
+const explicitVideoMarkers: &[&str] = &[
+    "video", "-t2v", "_t2v", "/t2v", "-i2v", "_i2v", "/i2v", "-r2v", "_r2v", "/r2v",
 ];
 const speechWords: &[&str] = &["tts", "speech", "audio", "whisper", "voice"];
 const videoWords: &[&str] = &[
@@ -147,6 +154,9 @@ pub fn resolve(modelId: &str) -> Inferred {
     if any(&lower, speechWords) {
         return make("audio", id.to_owned());
     }
+    if any(&lower, explicitImageMarkers) && !any(&lower, explicitVideoMarkers) {
+        return make("image", id.to_owned());
+    }
     if any(&lower, videoWords) {
         return make("video", id.to_owned());
     }
@@ -202,7 +212,20 @@ pub fn mediaKindByEndpoints(entry: &Value) -> Option<&'static str> {
     if eps
         .iter()
         .any(|e| matches!(e.as_str(), "audio-speech" | "audio-generation"))
-        && !eps.iter().any(|e| e == "openai")
+        && !eps.iter().any(|e| {
+            matches!(
+                e.as_str(),
+                "openai"
+                    | "openai-chat"
+                    | "openai-completions"
+                    | "openai-response"
+                    | "openai-responses"
+                    | "chat"
+                    | "chat/completions"
+                    | "responses"
+                    | "response"
+            )
+        })
     {
         return Some("audio");
     }

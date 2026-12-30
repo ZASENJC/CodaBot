@@ -36,7 +36,7 @@
           popperClass="modelChoicePopper"
           :filterable="!touchInput && (field.options?.length ?? 0) > 10"
           :disabled="submitting || isParamDisabled(field.field)"
-          :aria-label="field.title">
+          :ariaLabel="field.title">
           <selectOption v-for="option in field.options" :key="option" :label="option" :value="option" />
         </selectBox>
       </div>

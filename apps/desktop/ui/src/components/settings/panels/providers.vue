@@ -825,7 +825,7 @@ const videoCapabilitiesToDraft = (caps?: ProviderVideoCapabilities): VideoCapDra
 });
 
 const hasVideoCapConfig = (item: ProviderModelItem): boolean => {
-  const draft = videoCapDrafts.value[item.id];
+  const draft = Object.hasOwn(videoCapDrafts.value, item.id) ? videoCapDrafts.value[item.id] : undefined;
   if (draft) {
     return Boolean(
       draft.resolutions.trim()
@@ -922,7 +922,7 @@ const clearVideoCapStateFor = (ids: Iterable<string>) => {
   const nextDrafts = { ...videoCapDrafts.value };
   for (const id of ids) {
     if (nextExpanded.delete(id)) expandedChanged = true;
-    if (id in nextDrafts) {
+    if (Object.hasOwn(nextDrafts, id)) {
       delete nextDrafts[id];
       draftsChanged = true;
     }
@@ -936,7 +936,7 @@ const toggleVideoCaps = (modelId: string) => {
   if (nextExpanded.has(modelId)) {
     nextExpanded.delete(modelId);
   } else {
-    if (!(modelId in videoCapDrafts.value)) {
+    if (!Object.hasOwn(videoCapDrafts.value, modelId)) {
       const model = formModels.value.find(m => m.id === modelId);
       videoCapDrafts.value = {
         ...videoCapDrafts.value,
@@ -950,7 +950,8 @@ const toggleVideoCaps = (modelId: string) => {
 
 const updateVideoCapField = (modelId: string, field: keyof VideoCapDraft, value: string) => {
   const model = formModels.value.find(m => m.id === modelId);
-  const current = videoCapDrafts.value[modelId] ?? videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities));
+  const existingDraft = Object.hasOwn(videoCapDrafts.value, modelId) ? videoCapDrafts.value[modelId] : undefined;
+  const current = existingDraft ?? videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities));
   const nextDraft: VideoCapDraft = { ...current };
   if (field === "audio") {
     nextDraft.audio = value === "optional" || value === "true" || value === "false" ? value : "";
@@ -1372,7 +1373,7 @@ const handleSaveProvider = async () => {
   for (const m of formModels.value) {
     let videoCapabilities: ProviderVideoCapabilities | undefined;
     if (m.type === "video") {
-      const draft = videoCapDrafts.value[m.id];
+      const draft = Object.hasOwn(videoCapDrafts.value, m.id) ? videoCapDrafts.value[m.id] : undefined;
       if (draft) {
         const parsed = parseVideoCapabilitiesDraft(m.id, draft);
         if (!parsed.ok) {

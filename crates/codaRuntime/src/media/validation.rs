@@ -615,16 +615,16 @@ pub(super) fn videoAudioValue(raw: &str) -> Value {
     }
 }
 
-fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> Value {
+fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> (Value, bool) {
     let Value::Array(items) = modes else {
-        return modes;
+        return (modes, true);
     };
     let mut out = Vec::with_capacity(items.len());
     let mut sawImageRef = false;
-    for item in items {
+    for item in &items {
         match item {
-            Value::String(mode) if maxRef == 0 && mode != "text" => continue,
-            Value::String(mode) if maxRef == 1 && mode == "startEndRequired" => continue,
+            Value::String(mode) if maxRef == 0 && mode.as_str() != "text" => continue,
+            Value::String(mode) if maxRef == 1 && mode.as_str() == "startEndRequired" => continue,
             Value::Array(tuple) => {
                 let mut nextTuple = Vec::with_capacity(tuple.len());
                 for elem in tuple {
@@ -636,20 +636,23 @@ fn applyMaxReferenceImages(modes: Value, maxRef: u32, allowNewMode: bool) -> Val
                             nextTuple.push(json!(format!("imageReference:{maxRef}")));
                         }
                     } else {
-                        nextTuple.push(elem);
+                        nextTuple.push(elem.clone());
                     }
                 }
                 if !nextTuple.is_empty() {
                     out.push(Value::Array(nextTuple));
                 }
             }
-            other => out.push(other),
+            other => out.push(other.clone()),
         }
     }
     if maxRef > 0 && !sawImageRef && allowNewMode {
         out.push(json!([format!("imageReference:{maxRef}")]));
     }
-    Value::Array(out)
+    if !allowNewMode && maxRef == 0 && out.is_empty() && !items.is_empty() {
+        return (Value::Array(items), false);
+    }
+    (Value::Array(out), true)
 }
 
 /// 为自定义离线供应商中的媒体模型构建精确能力声明（接入视频渠道适配器、用户覆写与音乐档案，对齐 `providers.ts`）。
@@ -732,7 +735,41 @@ pub fn buildCustomMediaModelEntry(
 
             if let Some(caps) = videoCaps {
                 if let Some(durs) = caps.durations.as_ref().filter(|v| !v.is_empty()) {
-                    durResMap = overrideDurationResolutionField(durResMap, "duration", json!(durs));
+                    let intersected =
+                        if isChannelAdapter && let Value::Array(entries) = &durResMap {
+                            let allowedValues: Vec<Value> =
+                                durs.iter().map(|d| json!(d)).collect();
+                            let next: Vec<Value> = entries
+                                .iter()
+                                .filter_map(|entry| {
+                                    let mut obj = entry.as_object()?.clone();
+                                    let entryDurs = obj.get("duration").and_then(Value::as_array)?;
+                                    let kept: Vec<Value> = entryDurs
+                                        .iter()
+                                        .filter(|val| {
+                                            allowedValues.iter().any(|allowed| {
+                                                match (val.as_f64(), allowed.as_f64()) {
+                                                    (Some(a), Some(b)) => a == b,
+                                                    _ => *val == allowed,
+                                                }
+                                            })
+                                        })
+                                        .cloned()
+                                        .collect();
+                                    if kept.is_empty() {
+                                        return None;
+                                    }
+                                    obj.insert("duration".into(), Value::Array(kept));
+                                    Some(Value::Object(obj))
+                                })
+                                .collect();
+                            (!next.is_empty()).then_some(Value::Array(next))
+                        } else {
+                            None
+                        };
+                    durResMap = intersected.unwrap_or_else(|| {
+                        overrideDurationResolutionField(durResMap, "duration", json!(durs))
+                    });
                     strictDurations = true;
                 }
                 if let Some(resList) = caps.resolutions.as_ref().filter(|v| !isFlow && !v.is_empty()) {
@@ -745,10 +782,14 @@ pub fn buildCustomMediaModelEntry(
                     strictRatios = true;
                 }
                 if let Some(maxRef) = caps.maxReferenceImages {
-                    modes = applyMaxReferenceImages(modes, maxRef, !isChannelAdapter);
-                    entry.insert("maxReferences".into(), json!(maxRef));
+                    let (nextModes, applied) =
+                        applyMaxReferenceImages(modes, maxRef, !isChannelAdapter);
+                    modes = nextModes;
+                    if applied {
+                        entry.insert("maxReferences".into(), json!(maxRef));
+                    }
                 }
-                if let Some(a) = caps.audio.as_deref() {
+                if !isFlow && let Some(a) = caps.audio.as_deref() {
                     audio = Some(a);
                 }
             }

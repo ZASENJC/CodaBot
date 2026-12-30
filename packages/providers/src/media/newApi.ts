@@ -15,6 +15,8 @@ export type NewApiMediaModel = {
   protocol: "openaiImages" | "newApiVideoAsync" | "openaiSpeech" | "newApiMusicAsync";
   vendor?: MediaVendorFamily;
   endpointStyle?: "auto" | "unified" | "official";
+  adaptiveRequiresInput?: boolean;
+  videoEndpoint?: "video-generation";
   imageSizes?: string[];
   imageRatios?: string[];
   qualities?: string[];
@@ -138,7 +140,7 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
       response = partner ? await musicRequest!(path, queryOnly, body, idempotencyKey) : await fetchRequest(requestUrl, {
         method: method ?? (body === undefined ? "GET" : "POST"),
         headers: {
-          Accept: body === undefined && path.startsWith("/v1/videos/") && !path.endsWith("/content") ? "application/json" : "*/*",
+          Accept: body === undefined && (path.startsWith("/v1/videos/") || path.startsWith("/v1/video/generations/")) && !path.split("?")[0]!.endsWith("/content") ? "application/json" : "*/*",
           ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           ...(body === undefined ? {} : { "Content-Type": multipart ? body.contentType : "application/json" }),
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
@@ -222,12 +224,13 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     signal?.throwIfAborted();
     let response: Response;
+    const apiKey = auth.apiKey.trim();
     try {
       response = await fetchRequest(currentUrl, {
         method: "GET",
         headers: {
           Accept: "*/*",
-          ...(auth.apiKey ? { Authorization: `Bearer ${auth.apiKey}` } : {}),
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         },
         signal: requestSignal,
         redirect: "error",

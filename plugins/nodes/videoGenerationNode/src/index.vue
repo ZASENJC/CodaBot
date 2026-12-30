@@ -167,6 +167,11 @@ function getMatchingModes(choice?: NodeMediaModel) {
 function getRatios(choice: NodeMediaModel) {
   return videoRatios(choice.ratio ?? choice.imageRatios ?? [], choice.adaptiveRequiresInput, mediaCounts.value);
 }
+
+function canUseAdaptiveRatio(choice: NodeMediaModel) {
+  const { image, video, audio } = mediaCounts.value;
+  return !choice.adaptiveRequiresInput || image + video + audio > 0;
+}
 // ACT: 引用改变时只替换不适用的模式；普通媒体优先作为参考，避免自动变成首尾帧。
 watch([selectedModel, matchingModes, () => data.value.mode], ([choice, matches]) => {
   if (!choice || matches.some((item) => JSON.stringify(item) === data.value.mode)) return;
@@ -185,7 +190,9 @@ watch([selectedModel, () => data.value.duration, () => data.value.mode, mediaCou
   const resolutions = videoResolutions(entries, data.value.duration);
   if (!resolutions.includes(data.value.resolution)) data.value.resolution = resolutions[0] ?? "";
   const ratios = getRatios(choice);
-  const validCustomRatio = choice.strictRatios === false && /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(data.value.ratio ?? "");
+  const validCustomRatio = choice.strictRatios === false
+    && (data.value.ratio !== "adaptive" || canUseAdaptiveRatio(choice))
+    && /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(data.value.ratio ?? "");
   if (data.value.ratio && !validCustomRatio && (!ratios.length || !ratios.includes(data.value.ratio))) data.value.ratio = undefined;
   if (choice.audio !== "optional") data.value.generateAudio = choice.audio === true;
 }, { flush: "sync" });
@@ -413,6 +420,9 @@ nodeTools.register({
     if (!choice) throw new Error("请选择 getConfig 返回的有效视频模型");
     const ratios = getRatios(choice);
     if (args.ratio !== undefined && args.ratio !== "") {
+      if (args.ratio === "adaptive" && !canUseAdaptiveRatio(choice)) {
+        throw new Error("当前模型仅在已连接参考素材时支持 adaptive 画面比例");
+      }
       const validFormat = /^(?:[1-9]\d{0,3}:[1-9]\d{0,3}|adaptive)$/.test(args.ratio);
       if (choice.strictRatios !== false) {
         if (!ratios.length) throw new Error("当前模型未声明可用的画面比例");
@@ -421,8 +431,20 @@ nodeTools.register({
         throw new Error(`画面比例格式无效：${args.ratio}，请使用 W:H（如 16:9）或 adaptive`);
       }
     }
-    if (args.mode !== undefined && !getMatchingModes(choice).some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
-    const mode = args.mode !== undefined ? JSON.stringify(args.mode) : data.value.mode;
+    const matches = getMatchingModes(choice);
+    let mode: string;
+    if (args.mode !== undefined) {
+      if (!matches.some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持或不适用于当前引用，请根据模型能力及已连接素材选择");
+      mode = JSON.stringify(args.mode);
+    } else if (matches.some((item) => JSON.stringify(item) === data.value.mode)) {
+      mode = data.value.mode;
+    } else {
+      const modes = choice.mode ?? [];
+      const fallbackMode = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
+        ?? matches.find((item) => item === "endFrameOptional") ?? matches[0]
+        ?? modes.find((item) => JSON.stringify(item) === data.value.mode) ?? modes.find(Array.isArray) ?? modes[0];
+      mode = fallbackMode === undefined ? "" : JSON.stringify(fallbackMode);
+    }
     const entries = modeEntries(choice, mode);
     const durations = videoDurations(entries);
     if (args.duration !== undefined && !durations.includes(args.duration)) throw new Error(`当前模型与生成方式不支持时长 ${args.duration}，可选：${durations.join("、")}`);
@@ -435,7 +457,7 @@ nodeTools.register({
     data.value.duration = duration;
     data.value.resolution = resolution;
     if (args.ratio !== undefined) data.value.ratio = args.ratio || undefined;
-    if (args.mode !== undefined) data.value.mode = JSON.stringify(args.mode);
+    data.value.mode = mode;
     if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
     return getConfig();
   },

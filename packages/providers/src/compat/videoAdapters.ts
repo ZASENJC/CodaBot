@@ -106,6 +106,8 @@ function assertDeclaredVideoRequest(model: CompatModelSpec, request: VideoReques
       || (Number.isInteger(request.duration) && request.duration >= 1 && request.duration <= 3600);
     const resolutionValid = request.resolution === undefined
       || (request.resolution.trim().length >= 1 && request.resolution.trim().length <= 64);
+    if (!strictDurations && !durationValid) invalid("视频时长须为 1 到 3600 秒的整数");
+    if (!strictResolutions && !resolutionValid) invalid("视频分辨率无效");
     if (strictDurations || strictResolutions) {
       if (!model.durationResolutionMap?.length) invalid("当前视频模型未声明时长或分辨率能力");
       // 条目声明 modes 时只适用于这些生成方式。
@@ -115,9 +117,6 @@ function assertDeclaredVideoRequest(model: CompatModelSpec, request: VideoReques
         && (request.resolution === undefined || (strictResolutions ? entry.resolution.includes(request.resolution) : resolutionValid)),
       );
       if (!matched) invalid("所选视频时长与分辨率组合未在模型目录中声明");
-    } else {
-      if (!durationValid) invalid("视频时长须为 1 到 3600 秒的整数");
-      if (!resolutionValid) invalid("视频分辨率无效");
     }
   }
   if (request.generateAudio !== undefined && model.audio !== "optional" && (model.audio !== true || !request.generateAudio)) invalid("当前视频模型未声明可选音频能力");
@@ -254,7 +253,7 @@ async function readVideoBytes(response: Response, maxBytes: number): Promise<Uin
       if (size > maxBytes) invalid("视频结果超过大小限制", 413);
       chunks.push(value);
     }
-  } finally { await reader.cancel(); }
+  } finally { try { await reader.cancel(); } catch {} }
   return Buffer.concat(chunks, size);
 }
 
@@ -308,7 +307,8 @@ async function videoArtifacts(transport: CompatHttpTransport, taskId: string, ta
       const reason = safeReason(typeof raw.base_resp.status_msg === "string" ? raw.base_resp.status_msg : "");
       throw failure(`上游视频生成未成功${reason ? `：${reason}` : ""}`, 400, { upstreamTerminal: true });
     }
-    return videoAssetFromValue(transport, raw?.file?.download_url ?? raw?.download_url);
+    const downloadUrl = [raw?.file?.download_url, raw?.download_url].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+    return videoAssetFromValue(transport, downloadUrl);
   }
   const generic = findVideoUrl(containers, ["url"]);
   if (generic) return videoAssetFromValue(transport, generic);
@@ -370,7 +370,12 @@ async function videoArtifacts(transport: CompatHttpTransport, taskId: string, ta
 }
 
 function paths(model: CompatModelSpec, endpointStyle?: EndpointStyle) {
-  if (endpointStyle !== "official") return { submit: "/v1/videos", status: (id: string) => `/v1/videos/${encodeURIComponent(id)}`, vendor: "unified" };
+  if (endpointStyle !== "official") {
+    if (model.videoEndpoint === "video-generation") {
+      return { submit: "/v1/video/generations", status: (id: string) => `/v1/video/generations/${encodeURIComponent(id)}`, vendor: "video-generation" };
+    }
+    return { submit: "/v1/videos", status: (id: string) => `/v1/videos/${encodeURIComponent(id)}`, vendor: "unified" };
+  }
   const vendor = resolveModelVendor(videoAdapterId(model.modelId, model.upstreamModelId), model.type, model.protocol, model.vendor);
   if (vendor === "seedance") return { submit: "/api/v3/contents/generations/tasks", status: (id: string) => `/api/v3/contents/generations/tasks/${encodeURIComponent(id)}`, vendor };
   if (vendor === "hailuo") return { submit: "/v1/video_generation", status: (id: string) => `/v1/query/video_generation?task_id=${encodeURIComponent(id)}`, vendor };
