@@ -747,7 +747,7 @@ fn pushHighPrecision(token: &str, out: &mut Vec<HighPrecisionPrint>) {
     });
 }
 
-/// 高精度凭据子集指纹（对齐 PR-CB-15 与 browserUseDesign §8 第 3 项）：
+/// 高精度凭据子集指纹（见 browserUseDesign §8 第 3 项）：
 /// 显式排除标准 UUID 与纯十六进制串，仅收录明确凭据前缀/格式、Bearer/Basic 高熵令牌、
 /// 键值对凭据赋值，以及敏感来源文件中的高熵词。
 pub(super) fn highPrecisionPrintsOf(text: &str, sensitiveSource: bool) -> Vec<HighPrecisionPrint> {

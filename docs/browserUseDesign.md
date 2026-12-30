@@ -151,7 +151,6 @@ Harness 的 `coda-browser` 与 Science 研讨回合的同名服务都接受 `{"a
 
 | 立项 | 交叉点 | 约定 |
 | --- | --- | --- |
-| `plan/codabotAndCliHardening` | `PR-CB-15` 把**高精度凭据子集**外传闸门扩到 `web_fetch`、`browser`、`mcp_*` 与外发 `bash` | 与 `B-D3` 有重叠但不完全相同：`B-D3` 的网址比对用高精度凭据子集，`type` 文本另用整行与片段指纹。高精度子集只实现一份，已随 B1 落在 `approval/guard.rs`，`PR-CB-15` 实施时直接引用 |
 | [`sessionGoalDesign.md`](./sessionGoalDesign.md)（`G-D9`）、[`subagentForkDesign.md`](./subagentForkDesign.md)（`F-D8`） | 污点跨轮与分叉继承 | 浏览器带来的污点作为普通回合污点，同样适用段内续跑与分叉的继承规则，不另设规则。普通相邻回合之间污点不继承，上一回合读过的网页留在历史中而本回合不带污点，与 `vps*` 现状相同，列为已知限制 |
 | [`remoteDesktopDesign.md`](./remoteDesktopDesign.md)（`RD-D14`） | 人机控制权 | 共用「人类输入即刻抢占、Agent 不能自行恢复、交还后先复检再操作」的语义（`B-D7`）。差异只在缺省持有者：浏览器缺省 `agent`，远端终端缺省「我控制」，`RD-D14` 的桌面工具逐次授权；差异原因在 `B-D7` 写明 |
 
