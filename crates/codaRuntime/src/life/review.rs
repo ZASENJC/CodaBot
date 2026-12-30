@@ -41,11 +41,11 @@ fn bucket(label: String, start: Option<i64>) -> LifeBucket {
     }
 }
 
-fn pending(db: &Connection, day: i64, nextDay: i64) -> Result<i64> {
+fn pendingTasks(db: &Connection, day: i64, nextDay: i64) -> Result<i64> {
     // 快递、停车在记录日和到期日都可待办，物品只在保修到期日待办。
     db.query_row(
         "SELECT COUNT(*) FROM lifeEntries
-         WHERE cycle IS NULL AND done = 0 AND conflict = 0 AND (
+         WHERE cycle IS NULL AND done = 0 AND conflict = 0 AND pending = 0 AND (
              (at >= ?1 AND at < ?2 AND kind IN (
                  'reminder','event','later','shopping','parcel','deadline','subscription','parking'
              ))
@@ -73,7 +73,7 @@ fn accumulate(
         add(&mut total.cents, delta)?;
         total.count += count;
         if current {
-            let name = category.unwrap_or("其他");
+            let name = super::category::expenseLabel(category.unwrap_or("待分类"));
             let group = categories
                 .entry(name.to_owned())
                 .or_insert_with(|| bucket(name.to_owned(), None));
@@ -96,7 +96,7 @@ fn history(db: &Connection, months: &mut [LifeBucket], mut until: i64) -> Result
     let mut statement = db
         .prepare(
             "SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -cents ELSE cents END), 0), COUNT(*)
-             FROM lifeEntries WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0
+             FROM lifeEntries WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND pending = 0
                AND kind IN ('expense','refund') AND cents IS NOT NULL",
         )
         .map_err(error)?;
@@ -120,10 +120,11 @@ fn summarize(db: &Connection, report: &mut LifeReport, nextDay: i64, end: i64) -
     let mut statement = db
         .prepare(
             "SELECT CASE WHEN kind = 'refund' THEN 'expense' ELSE kind END AS direction,
-                    CASE WHEN kind IN ('expense','refund') THEN COALESCE(category, '其他') END AS label,
+                    CASE WHEN kind IN ('expense','refund') THEN category END AS label,
                     SUM(CASE WHEN kind = 'refund' THEN -cents ELSE cents END), COUNT(*)
              FROM lifeEntries
-             WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND cents IS NOT NULL
+             WHERE at >= ? AND at < ? AND cycle IS NULL AND conflict = 0 AND pending = 0
+               AND cents IS NOT NULL
                AND (kind IN ('expense','refund','income','budget') OR (kind = 'subscription' AND done = 0))
              GROUP BY direction, label",
         )
@@ -147,7 +148,7 @@ fn summarize(db: &Connection, report: &mut LifeReport, nextDay: i64, end: i64) -
     let mut cycles = db
         .prepare(
             "SELECT at, json_extract(entry, '$.anchor'), cycle, kind, category, cents
-             FROM lifeEntries WHERE cycle IS NOT NULL AND at < ? AND conflict = 0
+             FROM lifeEntries WHERE cycle IS NOT NULL AND at < ? AND conflict = 0 AND pending = 0
                AND (kind IN ('income','expense','refund','budget')
                     OR (done = 0 AND kind IN ('reminder','event','deadline','subscription')))",
         )
@@ -221,6 +222,7 @@ pub(super) fn report(
     )?;
     command.kind = None;
     command.query = None;
+    command.pending = Some(false);
     command.start = Some(day);
     command.end = Some(nextDay);
     let mut result = query::list(db, book, &command, access)?;
@@ -240,7 +242,7 @@ pub(super) fn report(
             expense: result.expense,
             income: result.income,
             count: result.total,
-            pending: pending(db, day, nextDay)?,
+            pending: pendingTasks(db, day, nextDay)?,
         },
         monthly_expense: 0,
         monthly_income: 0,

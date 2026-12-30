@@ -2,7 +2,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coda_contracts::{LifePeer, LifeUpload};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::collections::BTreeMap;
 
 // 修改同步授权与签发、撤销设备共用这个互斥区。每次传输仍逐次检查本机授权。
@@ -204,6 +204,7 @@ fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachme
     if entry.cycle.is_none() {
         entry.anchor = None;
     }
+    super::category::migrate(&mut entry);
     validate(&mut entry)?;
     if entry
         .anchor
@@ -302,7 +303,14 @@ pub(crate) fn exchange(
                 restored.save(files, Some(cancel))?;
                 return Ok(Vec::new());
             }
+            let old = database::get(&tx, &id)?;
             database::put(&tx, row)?;
+            super::category::feedback(
+                &tx,
+                old.as_ref(),
+                Some(row),
+                super::category::Feedback::Update,
+            )?;
             Some(id)
         }
         Request::Remove {
@@ -318,7 +326,9 @@ pub(crate) fn exchange(
             if !confirmed || revision == expected {
                 return Err(stale());
             }
+            let old = database::get(&tx, &id)?;
             database::remove(&tx, &id, &revision)?;
+            super::category::feedback(&tx, old.as_ref(), None, super::category::Feedback::Update)?;
             Some(id)
         }
         Request::Confirm { id, revision } => {

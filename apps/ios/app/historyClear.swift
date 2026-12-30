@@ -199,7 +199,8 @@ final class HistoryClearPage: ListPage {
                 Item("角色登记与 Bot 私有数据", "\(scope.roles) 项登记，\(scope.privateStores) 个私有目录"),
                 Item("Bot 私有记忆", "清理 \(scope.privateMemories) 条，保留主人的通用记忆（owner）"),
                 Item("主账及其他生活记录", records + "，" + attachments),
-                Item("子钱包和规则、分类与偏好、撤销记录", "各项数量未知"),
+                Item("自定义分类与生活偏好", "分类 \(scope.categories.map(String.init) ?? "未知") 项，偏好 \(scope.preferences.map(String.init) ?? "未知") 项"),
+                Item("学习反馈和可撤销记录", "反馈 \(scope.feedback.map(String.init) ?? "未知") 条，撤销 \(scope.undoRecords.map(String.init) ?? "未知") 条"),
                 Item("生活通知", "待发送 \(phone.notices.pending.count) 条，已送达 \(phone.notices.delivered.count) 条"),
                 Item("组件汇总", queue.map { "\($0.overview) 份" } ?? "数量未知"),
                 Item("接力绑定、同步游标与列表缓存", "\(scope.bindings) 份绑定，\(scope.cursors) 份对话同步游标")
@@ -210,7 +211,7 @@ final class HistoryClearPage: ListPage {
         }
         groups.append(Section("先保存账单", [
             Item("导出 CSV 账单", symbol: "square.and.arrow.up") { [weak self] in self?.exportBills() }
-        ], footer: "仅导出无冲突的账本记录及其表格字段。原始附件、规则、偏好、其他生活记录和对话需另行保存。返回后重新核对范围。"))
+        ], footer: "导出无冲突的账单及其表格字段，包含待确认交易。原始附件、规则、偏好、其他生活记录和对话需另行保存。返回后重新核对范围。"))
         var actions = [Item("返回并保留本机内容", symbol: "arrow.backward") { [weak self] in self?.leave() }]
         if let queue {
             actions.append(Item("已核对以上范围，继续", symbol: "chevron.forward") { [weak self] in

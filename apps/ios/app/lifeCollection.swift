@@ -115,6 +115,7 @@ final class CollectionReview: ListPage {
     var changed: (() -> Void)?
     private var saving = false
     private var requestId: String
+    private var confirmedRows: Set<Int>
 
     init(command: LifeCommand, rows: [LifeEntry], conflicts: [String], pending: URL?) {
         self.command = command
@@ -122,6 +123,7 @@ final class CollectionReview: ListPage {
         self.conflicts = conflicts
         self.rows = rows
         self.requestId = command.requestId ?? UUID().uuidString
+        self.confirmedRows = Set(command.confirmedRows ?? [])
         super.init("确认收纳")
         updateRows()
     }
@@ -158,6 +160,8 @@ final class CollectionReview: ListPage {
         let editor = LifeEditor(rows[index]) { [weak self] change in
             guard let self, let item = change.items?.first else { throw CancellationError() }
             self.rows[index] = item
+            if change.confirmed == true { self.confirmedRows.insert(index) }
+            else { self.confirmedRows.remove(index) }
             self.updateRows()
         }
         sheet(editor)
@@ -169,7 +173,8 @@ final class CollectionReview: ListPage {
         tableView.isUserInteractionEnabled = false
         performTask { [self] in
             defer { saving = false; tableView.isUserInteractionEnabled = true }
-            let save = LifeCommand(action: "save", items: rows, requestId: requestId, upload: command.upload, origin: command.origin)
+            var save = LifeCommand(action: "save", items: rows, requestId: requestId, upload: command.upload, origin: command.origin)
+            if !confirmedRows.isEmpty { save.confirmedRows = confirmedRows.sorted() }
             if let pending { try LifeQueue.confirm(save, at: pending) }
             let result = try await Life.run(save)
             LifeNotifications.refresh(request: result.items.contains { $0.alert != nil })

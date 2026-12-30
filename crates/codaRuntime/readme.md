@@ -4,6 +4,10 @@
 
 [回顾汇总](./src/life/review.rs)及标签、时间、关联检索由 `lifeReview` 和本机生活页复用，跨分类对话入口只读。
 
+[账本分类](./src/life/category.rs)提供九类支出、五类收入、旧名映射和转账核对。[二级分类](./src/life/category/suggestions.rs)按确认交易统计用途，回填预览绑定目标、期间和各笔修订，每批最多 1,000 笔。确认回填后由主账保存并生成撤销记录。
+
+[生活偏好](./src/life/category/preference.rs)在主账传入的 SQLite 事务内按领域、对象、用途和收付方向查询。初始化用 `category::initialize`，清理本机生活数据用 `category::clearLocal`。主账保存前调用 `classify`，确定新修订后将前后版本传给 `feedback`。自动处理、导入和同步用 `Update`，本人单笔确认用 `Confirm`，明确固定用 `Remember`，撤销用 `Undo`。固定规则独立保存，学习开关由本机页面管理。
+
 [日常管理](./src/life/daily.rs)为五类[工具插件](./src/builtinTools/life.rs)提供订阅到期、清单快递、地点停车、物品和收集箱操作。入口及设备支持见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
 [生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。

@@ -1,4 +1,4 @@
-use super::{Access, LifeEntry, Result, TurnError};
+use super::{Access, LifeEntry, Result, TurnError, category};
 use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 use regex::Regex;
 use serde_json::json;
@@ -29,24 +29,6 @@ static groupedNumber: LazyLock<Regex> = LazyLock::new(|| {
         .expect("grouped number")
 });
 
-fn category(text: &str) -> &'static str {
-    for (name, keys) in [
-        (
-            "餐饮",
-            &["饭", "餐", "咖啡", "奶茶", "外卖", "早餐", "火锅"][..],
-        ),
-        ("交通", &["打车", "地铁", "加油", "公交", "高铁", "停车"]),
-        ("居家", &["房租", "水费", "电费", "物业"]),
-        ("购物", &["超市", "网购", "衣服"]),
-        ("薪资", &["工资", "奖金"]),
-    ] {
-        if keys.iter().any(|key| text.contains(key)) {
-            return name;
-        }
-    }
-    "其他"
-}
-
 pub(super) fn base(kind: &str, title: &str, at: i64) -> Result<LifeEntry> {
     serde_json::from_value(json!({"kind":kind,"title":title,"at":at}))
         .map_err(|_| super::serviceError())
@@ -56,22 +38,14 @@ fn bill(text: &str, requested: Option<&str>, now: i64) -> Result<Option<LifeEntr
     let Some(parts) = money.captures(text) else {
         return Ok(None);
     };
-    let kind = requested.unwrap_or_else(|| {
-        if text.contains("退款") {
-            "refund"
-        } else if ["收入", "入账", "工资", "奖金", "收了"]
-            .iter()
-            .any(|key| text.contains(key))
-        {
-            "income"
-        } else {
-            "expense"
-        }
-    });
+    let kind = requested.unwrap_or_else(|| category::billKind(text));
+    let transfer =
+        kind == "transfer" || matches!(kind, "expense" | "income") && category::transferText(text);
     let title = parts["title"].trim();
     if title.is_empty()
         || requested.is_none()
-            && category(text) == "其他"
+            && !transfer
+            && category::semantic(kind, text).is_none()
             && ![
                 "花了", "支付", "元", "块", "¥", "￥", "收入", "退款", "消费", "入账", "支出",
             ]
@@ -88,7 +62,20 @@ fn bill(text: &str, requested: Option<&str>, now: i64) -> Result<Option<LifeEntr
         .parse::<i64>()
         .map_err(|_| TurnError::bad("金额错误"))?;
     item.cents = Some(cents);
-    item.category = Some(category(text).into());
+    // 快捷文本没有核实账户与对方，保留方向线索供本笔确认。普通收支交给事务内偏好匹配。
+    if transfer {
+        item.pending = Some(true);
+        item.direction = match requested {
+            Some("expense" | "income") => Some(kind.into()),
+            _ if ["转入", "转出", "转给", "收到", "支付", "收入", "支出"]
+                .iter()
+                .any(|word| text.contains(word)) =>
+            {
+                Some(category::billKind(text).into())
+            }
+            _ => None,
+        };
+    }
     item.body = Some(text.to_owned());
     Ok(Some(item))
 }

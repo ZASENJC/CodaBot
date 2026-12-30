@@ -1235,7 +1235,24 @@ export function reviewToolCall(name: string, params: unknown, mode: PermissionMo
   const vpsReview = reviewVpsTool(name, args, mode);
   if (vpsReview) return vpsReview;
   if (name.startsWith("life") && builtinToolPlugins[name]?.includes(name)) {
+    if (name === "lifeReview" && args.action === "preferences") {
+      return { allow: false, reason: "会读取本机生活偏好和固定规则", requireConfirmation: true };
+    }
     if (name === "lifeReview") return { allow: false, reason: "会跨分类读取个人生活记录与收支汇总", requireConfirmation: true };
+    if (name === "lifeLedger") {
+      if (args.action === "backfillCategory") {
+        return { allow: false, reason: "会按预览批量修改历史账单的二级分类", requireConfirmation: true };
+      }
+      if (args.action === "savePreference" || args.remember === true) {
+        return { allow: false, reason: "会修改记账偏好或转账自动归类规则", requireConfirmation: true };
+      }
+      if (args.action === "saveCategory" || args.action === "mergeCategory" || args.action === "ignoreCategory") {
+        return { allow: false, reason: "会修改二级分类或处理分类建议", requireConfirmation: true };
+      }
+      if (args.confirmed === true) {
+        return { allow: false, reason: "会确认本笔账单并按学习设置更新分类偏好", requireConfirmation: true };
+      }
+    }
     if (args.action === "delete" || args.action === "undo") {
       return { allow: false, reason: "会删除或撤销个人生活记录", requireConfirmation: true };
     }

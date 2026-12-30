@@ -4,6 +4,8 @@ import MapKit
 final class LifeEditor: UIViewController {
     var related: ((LifeEntry) -> Void)?
     private var entry: LifeEntry
+    private let direct: Bool
+    private var billFields: LifeBillFields?
     private let write: (LifeCommand) async throws -> Void
     private let stack = UIStackView()
     private let name = UITextField()
@@ -11,7 +13,6 @@ final class LifeEditor: UIViewController {
     private let amount = UITextField()
     private let account = UITextField()
     private let category = UITextField()
-    private let destination = UITextField()
     private let tags = UITextField()
     private let at = UIDatePicker()
     private let until = UIDatePicker()
@@ -32,11 +33,13 @@ final class LifeEditor: UIViewController {
     private var ledger: Bool { ["expense", "income", "transfer", "refund", "budget", "subscription"].contains(entry.kind) }
     private var agenda: Bool { ["event", "reminder"].contains(entry.kind) }
 
-    init(_ entry: LifeEntry, write: @escaping (LifeCommand) async throws -> Void) {
+    init(_ entry: LifeEntry, direct: Bool = false, write: @escaping (LifeCommand) async throws -> Void) {
         self.entry = entry
+        self.direct = direct
         self.write = write
         super.init(nibName: nil, bundle: nil)
         title = entry.id == nil ? "新建记录" : "编辑记录"
+        if entry.pending == true { title = "核对待确认账单" }
         if entry.conflict == true { navigationItem.prompt = "保存后将作为独立记录参与统计和提醒" }
         navigationItem.leftBarButtonItem = buttonItem("xmark", "取消") { [weak self] in
             self?.confirm("放弃这次编辑？", button: "放弃", destructive: true) { self?.dismiss(animated: true) }
@@ -73,7 +76,6 @@ final class LifeEditor: UIViewController {
         name.text = entry.title
         category.text = entry.category
         account.text = entry.account
-        destination.text = entry.destination
         tags.text = entry.tags?.joined(separator: "，")
         amount.text = entry.cents.map { String(format: "%.2f", Double($0) / 100) }
         amount.keyboardType = .decimalPad
@@ -87,7 +89,7 @@ final class LifeEditor: UIViewController {
         expires.isOn = entry.until == nil || entry.alert != nil
         expires.addAction(UIAction { [weak self] _ in self?.rebuild() }, for: .valueChanged)
         link.keyboardType = .URL
-        for field in [name, category, account, destination, amount, advance, tags, link, code, address] {
+        for field in [name, category, account, amount, advance, tags, link, code, address] {
             field.borderStyle = .roundedRect
             field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true
@@ -108,16 +110,7 @@ final class LifeEditor: UIViewController {
     }
 
     private func field(_ title: String, _ control: UIView) {
-        let label = UILabel()
-        label.text = title
-        label.textColor = .secondaryLabel
-        label.font = .preferredFont(forTextStyle: .footnote)
-        label.adjustsFontForContentSizeCategory = true
-        label.isAccessibilityElement = false
-        control.accessibilityLabel = title
-        stack.addArrangedSubview(label)
-        stack.setCustomSpacing(4, after: label)
-        stack.addArrangedSubview(control)
+        stack.lifeField(title, control)
     }
 
     private func rebuild() {
@@ -125,18 +118,33 @@ final class LifeEditor: UIViewController {
         type.setTitle(Life.label(entry.kind), for: .normal)
         type.menu = UIMenu(children: Life.kinds.map { key, title in
             touchAction(.selection, title: title, state: key == entry.kind ? .on : .off) { [weak self] _ in
-                self?.entry.kind = key
-                if key == "subscription" && self?.entry.cycle == nil { self?.entry.cycle = "monthly" }
-                self?.rebuild()
+                guard let self, key != entry.kind else { return }
+                if Life.isBill(entry.kind) {
+                    entry.category = nil
+                    entry.subcategory = nil
+                    entry.categoryId = nil
+                    entry.direction = nil
+                    entry.destination = nil
+                    entry.pending = nil
+                    category.text = nil
+                }
+                billFields = nil
+                entry.kind = key
+                if key == "subscription" && entry.cycle == nil { entry.cycle = "monthly" }
+                rebuild()
             }
         })
         stack.addArrangedSubview(type)
         field("标题", name)
         if ledger {
             field("金额（元）", amount)
-            field("分类", category)
-            field(entry.kind == "transfer" ? "转出账户" : "账户", account)
-            if entry.kind == "transfer" { field("转入账户", destination) }
+            if Life.isBill(entry.kind) {
+                if billFields == nil { billFields = LifeBillFields(entry, editor: self, direct: direct) }
+                if let billFields { stack.addArrangedSubview(billFields.stack) }
+            } else {
+                field("分类", category)
+                field("账户", account)
+            }
         }
         if entry.kind == "deadline" { field("到期类型", category) }
         if hasExpiry || canLocate { field("位置", address) }
@@ -232,7 +240,8 @@ final class LifeEditor: UIViewController {
         }
         let delete = UIButton(primaryAction: touchAction(title: "删除记录") { [weak self] _ in
             guard let self else { return }
-            confirm("删除「\(entry.title)」？", button: "删除", destructive: true) { [weak self] in
+            let message = Life.isBill(entry.kind) ? "将移除这笔账单和关联的分类反馈。已开启生活同步的设备会收到删除。" : nil
+            confirm("删除「\(entry.title)」？", message, button: "删除", destructive: true) { [weak self] in
                 guard let self else { return }
                 submit("delete", entry)
             }
@@ -280,11 +289,36 @@ final class LifeEditor: UIViewController {
     }
 
     private func save(_ action: String = "save") {
+        do {
+            let item = try draft()
+            if action == "save" && direct && Life.isBill(item.kind) && item.pending != true &&
+                (entry.pending == true || entry.conflict == true || billFields?.remembersRule == true) {
+                let detail = [Life.label(item.kind), item.cents.map(Life.money), item.purpose, item.category, item.subcategory]
+                    .compactMap { $0 }.joined(separator: " · ")
+                let rule = billFields?.remembersRule == true ? "\n同时记住本次分类规则。" : ""
+                let warning = entry.conflict == true ? "\n冲突副本将单独入账。" : ""
+                confirm("确认这笔账单？", detail + rule + warning, button: "确认入账") { [weak self] in
+                    self?.submit(action, item)
+                }
+            } else {
+                submit(action, item)
+            }
+        } catch { showError(error) }
+    }
+
+    private func draft() throws -> LifeEntry {
         var item = entry
         if !ledger {
             item.cents = nil
             item.account = nil
             item.category = nil
+        }
+        if !Life.isBill(item.kind) {
+            item.merchant = nil
+            item.counterparty = nil
+            item.purpose = nil
+            item.channel = nil
+            item.transactionId = nil
         }
         if item.kind != "transfer" { item.destination = nil }
         if item.kind != "event" { item.until = nil }
@@ -299,26 +333,23 @@ final class LifeEditor: UIViewController {
         item.tags = tags.text?.components(separatedBy: CharacterSet(charactersIn: ",，")).compactMap { $0.trimmed.nilIfEmpty }
         item.at = Life.millis(at.date)
         if ledger {
-            let text = (amount.text ?? "").replacingOccurrences(of: ",", with: ".")
-            guard text.range(of: #"^[0-9]{1,10}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
-                  let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else {
-                showError(ServiceError("请输入最多两位小数的金额"))
-                return
+            item.cents = try Life.cents(amount.text ?? "")
+            if let billFields {
+                try billFields.apply(to: &item)
+            } else {
+                item.account = account.text?.trimmed.nilIfEmpty
+                item.category = category.text?.trimmed.nilIfEmpty
             }
-            item.cents = NSDecimalNumber(decimal: value * 100).intValue
-            item.account = account.text?.trimmed.nilIfEmpty
-            item.category = category.text?.trimmed.nilIfEmpty
-            if item.kind == "transfer" { item.destination = destination.text?.trimmed.nilIfEmpty }
         }
         if item.kind == "event" || hasExpiry && hasDate.isOn { item.until = Life.millis(until.date) }
         if due || hasExpiry && hasDate.isOn && expires.isOn {
-            guard let minutes = Int(advance.text ?? "") else { showError(ServiceError("请填写提前分钟数")); return }
+            guard let minutes = Int(advance.text ?? "") else { throw ServiceError("请填写提前分钟数") }
             item.alert = minutes
         }
         if !ledger && !due { item.cycle = nil }
         item.target = item.kind == "later" ? (entry.target ?? "desktop") : nil
         item.link = link.text?.trimmed.nilIfEmpty
-        submit(action, item)
+        return item
     }
 
     private func submit(_ action: String, _ item: LifeEntry) {
@@ -331,8 +362,21 @@ final class LifeEditor: UIViewController {
                 saving = false
                 navigationController?.view.isUserInteractionEnabled = true
             }
-            try await write(LifeCommand(action: action, items: [item]))
+            var command = LifeCommand(action: action, items: [item])
+            billFields?.configure(&command)
+            try await write(command)
             dismiss(animated: true)
         }
+    }
+}
+
+extension Life {
+    static func cents(_ input: String) throws -> Int {
+        let text = input.trimmed.replacingOccurrences(of: ",", with: ".")
+        guard text.range(of: #"^[0-9]{1,10}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
+              let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), value > 0 else {
+            throw ServiceError("请输入大于零、最多两位小数的金额")
+        }
+        return NSDecimalNumber(decimal: value * 100).intValue
     }
 }

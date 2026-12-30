@@ -18,7 +18,7 @@
 
 ## 职责与边界
 
-`lifeReview` 单独审查跨分类读取，与[个人记录写入](../../docs/lifeAssistantDesign.md)分开授权。
+`lifeReview` 逐次确认跨分类读取、生活偏好查询与历史回填预览。`lifeLedger` 逐次确认[二级分类与生活偏好](../../docs/lifeAssistantDesign.md#二级分类与生活记忆)修改、回填、单笔学习和规则固定。学习开关归本机生活页。
 
 [日常管理工具](../../docs/lifeAssistantDesign.md#第四阶段日常管理)按插件名及导出名称登记个人数据风险。
 

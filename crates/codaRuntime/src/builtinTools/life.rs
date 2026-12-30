@@ -5,7 +5,7 @@ use super::{
 use crate::{
     driver::toolResult,
     life::{self, Access},
-    registry::tools::lifeDescriptor,
+    registry::tools::{lifeActions, lifeDescriptor},
 };
 use coda_contracts::{HostFailure, LifeCommand};
 use coda_host::BoxFuture;
@@ -23,13 +23,13 @@ pub(super) static review: LifePlugin = LifePlugin {
     id: "lifeReview",
     name: "生活 · 回顾与检索",
     access: Access::Review,
-    description: "按本机日期查看个人日报、月度收支、分类净支出、预算、本月计划续费与六个月趋势。金额单位为分，report 可用 start 指定日期，list 支持跨分类搜索，related 用 text 指定原记录标识。只读。",
+    description: "只读。report 按本机日期 start 查日报、月度收支、预算、续费和趋势，金额为分。list 跨分类检索，related 的 text 为原记录标识。categories 查分类和建议，preferences 按 domain 或 preference 精确查偏好，previewCategory 用 categoryChange 的 parentId、目标 id 和用途名 name 预览历史回填。",
 };
 pub(super) static ledger: LifePlugin = LifePlugin {
     id: "lifeLedger",
     name: "生活 · 账本",
     access: Access::Ledger,
-    description: "管理个人收支、退款、转账和预算。capture 可一次记多笔明确的消费，转账填写 account 和 destination。list 的统计按起止区间计入周期项目并扣除退款。",
+    description: "管理收支、退款、转账和预算。capture 可记多笔，内部划转填 account、destination，对外转账填 counterparty、direction、purpose。save 单笔经本人确认可填 confirmed，明确记住才填 remember。saveCategory 新建或修改二级类，mergeCategory 将建议名并入目标 id，ignoreCategory 忽略建议。向主人展示 lifeReview 预览的范围和金额，确认后 backfillCategory 沿用条件并在 text 传预览 token。savePreference 固定或修改商户 ledger 和转账 transfer 规则。遗忘偏好请在本机生活页预览确认。",
 };
 pub(super) static plans: LifePlugin = LifePlugin {
     id: "lifePlans",
@@ -121,10 +121,17 @@ impl BuiltinToolPlugin for LifePlugin {
             let invalid = || hostFailure(400, "INVALID_INPUT", "请检查生活操作参数");
             let mut command: LifeCommand =
                 serde_json::from_value(Value::Object(args)).map_err(|_| invalid())?;
-            if !matches!(
-                command.action.as_str(),
-                "list" | "save" | "capture" | "complete" | "delete" | "undo" | "report" | "related"
-            ) || command.items.len() > 50
+            if !lifeActions(self.id).contains(&command.action.as_str())
+                || command.items.len() > 50
+                || (command.confirmed == Some(true) || command.remember == Some(true))
+                    && (self.access != Access::Ledger
+                        || command.action != "save"
+                        || command.items.len() != 1
+                        || command.confirmed != Some(true))
+                || !matches!(self.access, Access::Ledger | Access::Review)
+                    && (command.category_change.is_some()
+                        || command.preference.is_some()
+                        || command.domain.is_some())
             {
                 return Err(invalid());
             }
@@ -136,7 +143,8 @@ impl BuiltinToolPlugin for LifePlugin {
                 "tool-{:x}",
                 Sha256::digest(key.to_string().as_bytes())
             ));
-            let output = life::run(
+            let backfill = command.action == "backfillCategory";
+            let mut output = life::run(
                 ctx.dataRoot.to_owned(),
                 command,
                 self.access,
@@ -144,6 +152,9 @@ impl BuiltinToolPlugin for LifePlugin {
             )
             .await
             .map_err(|e| hostFailure(i64::from(e.status.as_u16()), "LIFE_OPERATION", e.message))?;
+            if backfill {
+                output.items.clear();
+            }
             let text = serde_json::to_string(&output).map_err(|_| invalid())?;
             let response = toolResult(json!({
                 "content":[{"type":"text","text":text}],

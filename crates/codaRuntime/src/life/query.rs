@@ -16,12 +16,20 @@ pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> Life
         })
     });
     LifeResult {
+        categories: Vec::new(),
+        category_suggestions: Vec::new(),
+        category_preview: None,
+        preferences: Vec::new(),
+        preference_preview: None,
+        learning_enabled: None,
         report: None,
         total: items.len() as i64,
         items,
         income: 0,
         expense: 0,
         budget: 0,
+        pending_count: 0,
+        pending_cents: 0,
         file: None,
         peers: Vec::new(),
         conflicts: Vec::new(),
@@ -101,12 +109,18 @@ impl Filter {
         } else {
             ", json_extract(entry, '$.tags'), json_extract(entry, '$.title'), json_extract(entry, '$.body'),
                json_extract(entry, '$.source'), category, account, json_extract(entry, '$.destination'),
+               json_extract(entry, '$.subcategory'), json_extract(entry, '$.categoryId'),
+               json_extract(entry, '$.merchant'), json_extract(entry, '$.counterparty'),
+               json_extract(entry, '$.direction'), json_extract(entry, '$.purpose'),
+               json_extract(entry, '$.transactionId'), json_extract(entry, '$.channel'),
                json_extract(entry, '$.group'), json_extract(entry, '$.link'), json_extract(entry, '$.code'),
                json_extract(entry, '$.address'), json_extract(entry, '$.asset.name'), id"
         };
         let sql = format!("SELECT rowid{fields} FROM lifeEntries WHERE 1{}", self.sql);
         let mut statement = db.prepare(&sql).map_err(error)?;
-        let mut rows = statement.query(params_from_iter(&self.args)).map_err(error)?;
+        let mut rows = statement
+            .query(params_from_iter(&self.args))
+            .map_err(error)?;
         let mut ids = Vec::<i64>::new();
         while let Some(row) = rows.next().map_err(error)? {
             if terms.is_empty() || matchesText(row, terms).map_err(error)? {
@@ -121,7 +135,11 @@ fn matchesText(row: &rusqlite::Row<'_>, terms: &[&str]) -> rusqlite::Result<bool
     let mut tags = Vec::<String>::new();
     if let Some(text) = row.get::<_, Option<String>>(1)? {
         tags = serde_json::from_str(&text).map_err(|cause| {
-            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(cause))
+            rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Text,
+                Box::new(cause),
+            )
         })?;
         for tag in &mut tags {
             *tag = tag.to_lowercase();
@@ -162,8 +180,7 @@ fn period(
     let mut extra = Vec::new();
     if expand {
         let sql = format!(
-            "SELECT rowid, at, json_extract(entry, '$.anchor'), cycle, kind,
-                    CASE WHEN conflict = 0 THEN cents END
+            "SELECT rowid, at, json_extract(entry, '$.anchor'), cycle, kind, cents, conflict, pending
              FROM lifeEntries WHERE cycle IS NOT NULL AND at < ?{}",
             filter.sql
         );
@@ -183,9 +200,17 @@ fn period(
                 continue;
             }
             extra.push(row.get::<_, i64>(0).map_err(error)?);
-            let Some(cents) = row.get::<_, Option<i64>>(5).map_err(error)? else {
+            if row.get::<_, bool>(6).map_err(error)? {
                 continue;
-            };
+            }
+            let cents: Option<i64> = row.get(5).map_err(error)?;
+            if row.get::<_, bool>(7).map_err(error)? {
+                // 待确认按命中的原账计一次，确认后再按周期展开收支。
+                result.pending_count += 1;
+                review::add(&mut result.pending_cents, cents.unwrap_or_default())?;
+                continue;
+            }
+            let Some(cents) = cents else { continue };
             let kind: String = row.get(4).map_err(error)?;
             let (total, delta) = match kind.as_str() {
                 "income" => (&mut result.income, cents),
@@ -234,22 +259,33 @@ fn page(
 ) -> Result<()> {
     let totals = format!(
         "SELECT COUNT(*),
-                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND kind = 'income'), 0),
+                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND pending = 0 AND kind = 'income'), 0),
                 COALESCE(SUM(CASE kind WHEN 'expense' THEN cents WHEN 'refund' THEN -cents END)
-                         FILTER (WHERE conflict = 0), 0),
-                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND kind = 'budget'), 0)
+                         FILTER (WHERE conflict = 0 AND pending = 0), 0),
+                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND pending = 0 AND kind = 'budget'), 0),
+                COUNT(*) FILTER (WHERE conflict = 0 AND pending = 1),
+                COALESCE(SUM(cents) FILTER (WHERE conflict = 0 AND pending = 1), 0)
          FROM lifeEntries WHERE 1{}",
         filter.sql
     );
-    let (count, income, expense, budget): (i64, i64, i64, i64) = db
+    let [count, income, expense, budget, pendingCount, pendingCents] = db
         .query_row(&totals, params_from_iter(&filter.args), |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok([
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ])
         })
         .map_err(error)?;
     result.total = count + extra.len() as i64;
     review::add(&mut result.income, income)?;
     review::add(&mut result.expense, expense)?;
     review::add(&mut result.budget, budget)?;
+    result.pending_count += pendingCount;
+    review::add(&mut result.pending_cents, pendingCents)?;
     if offset >= result.total {
         return Ok(());
     }
@@ -264,7 +300,9 @@ fn page(
             " UNION ALL SELECT rowid, pinned, at, id FROM lifeEntries
               WHERE rowid IN (SELECT value FROM json_each(?))",
         );
-        filter.args.push(serde_json::json!(extra).to_string().into());
+        filter
+            .args
+            .push(serde_json::json!(extra).to_string().into());
     }
     let sql = format!(
         "WITH page AS ({keys} ORDER BY pinned DESC, at DESC, id LIMIT ? OFFSET ?)
@@ -370,9 +408,14 @@ pub(super) fn list(
     let mut filter = Filter::scope(command, access)?;
     if alerts {
         filter.and(
-            "done = 0 AND conflict = 0 AND (alert IS NOT NULL OR kind = 'reminder')",
+            "done = 0 AND conflict = 0 AND pending = 0 AND (alert IS NOT NULL OR kind = 'reminder')",
             [],
         );
+    } else if let Some(pending) = command.pending {
+        filter.and("pending = ?", [i64::from(pending).into()]);
+        if pending {
+            filter.and("conflict = 0", []);
+        }
     }
     if !terms.is_empty() || command.action == "related" {
         let mut candidates = filter.clone();

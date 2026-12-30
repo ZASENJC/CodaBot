@@ -94,60 +94,14 @@ fn unsynced(data: &Path, peer: &str, records: i64) -> Option<i64> {
     i64::try_from(pending).ok()
 }
 
-// 损坏的旧快照用 usize::MAX 表示该项未知。保留原始版本，不能把损坏视为空库。
-fn known(count: usize) -> Option<i64> {
-    if count == usize::MAX {
-        None
-    } else {
-        i64::try_from(count).ok()
-    }
-}
-
-pub(super) struct LifeScope {
-    stamp: String,
-    records: Option<i64>,
-    attachments: Option<i64>,
-    ledger: Option<i64>,
-}
-
-impl LifeScope {
-    pub async fn read(host: &DesktopHost) -> Result<Self, TurnError> {
-        let root = host.dataDir().to_owned();
-        let (stamp, records, attachments) = tokio::task::spawn_blocking(move || {
-            let _changes = life::sync::changes.blocking_lock();
-            life::clearSummary(&root)
-        })
-        .await
-        .map_err(turnError)??;
-        let records = known(records);
-        let attachments = known(attachments);
-        let ledger = match (records, attachments) {
-            (Some(0), _) => Some(0),
-            (Some(total), Some(_)) => {
-                // 只取账本第一页的总数，不展开周期记录。
-                let command =
-                    serde_json::from_value(serde_json::json!({"action": "list", "limit": 1}))
-                        .map_err(turnError)?;
-                life::run(
-                    host.dataDir().to_owned(),
-                    command,
-                    life::Access::Ledger,
-                    None,
-                )
-                .await
-                .ok()
-                .map(|page| page.total)
-                .filter(|count| (0..=total).contains(count))
-            }
-            _ => None,
-        };
-        Ok(Self {
-            stamp,
-            records,
-            attachments,
-            ledger,
-        })
-    }
+pub(super) async fn readLife(host: &DesktopHost) -> Result<life::ClearSummary, TurnError> {
+    let root = host.dataDir().to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _changes = life::sync::changes.blocking_lock();
+        life::clearSummary(&root)
+    })
+    .await
+    .map_err(turnError)?
 }
 
 impl Inventory {
@@ -157,7 +111,7 @@ impl Inventory {
         label: String,
         device: String,
         lock: LockKind,
-        summary: LifeScope,
+        summary: life::ClearSummary,
     ) -> Result<Self, TurnError> {
         let root = host.dataDir();
         let primary = Binding::preview(root, account)?;
@@ -221,6 +175,10 @@ impl Inventory {
             records: summary.records,
             ledger_records: summary.ledger,
             attachments: summary.attachments,
+            categories: summary.categories,
+            preferences: summary.preferences,
+            feedback: summary.feedback,
+            undo_records: summary.undo,
             unsynced_records: unsyncedRecords,
             private_stores: stores.len() as i64,
             private_memories: 0,

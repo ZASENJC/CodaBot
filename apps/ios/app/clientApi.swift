@@ -220,6 +220,10 @@ struct ClientClearScope: Codable {
     var ledgerRecords: Int? = nil
     var attachments: Int? = nil
     var unsyncedRecords: Int? = nil
+    var categories: Int? = nil
+    var preferences: Int? = nil
+    var feedback: Int? = nil
+    var undoRecords: Int? = nil
 }
 
 struct ClientClearResult: Codable {
@@ -227,6 +231,63 @@ struct ClientClearResult: Codable {
     var scope: ClientClearScope? = nil
     var completed: [String]
     var pending: [String]
+}
+
+struct LifeCategory: Codable {
+    var id: String
+    var kind: String
+    var name: String
+    var parentId: String? = nil
+    var hidden: Bool? = nil
+    var sort: Int? = nil
+}
+
+struct LifeCategoryChange: Codable {
+    var parentId: String
+    var name: String
+    var id: String? = nil
+    var purpose: String? = nil
+    var hidden: Bool? = nil
+    var sort: Int? = nil
+}
+
+struct LifeCategorySuggestion: Codable {
+    var parentId: String
+    var name: String
+    var count: Int
+    var cents: Int
+    var start: Int
+    var end: Int
+}
+
+struct LifeCategoryPreview: Codable {
+    var count: Int
+    var cents: Int
+    var start: Int
+    var end: Int
+    var token: String
+}
+
+struct LifePreference: Codable {
+    var id: String? = nil
+    var domain: String
+    var subject: String
+    var scene: String
+    var direction: String? = nil
+    var categoryId: String? = nil
+    var value: String? = nil
+    var fixed: Bool? = nil
+    var count: Int? = nil
+    var lastUsed: Int? = nil
+}
+
+struct LifePreferencePreview: Codable {
+    var token: String
+    var learned: Int
+    var fixed: Int
+    var feedback: Int
+    var undoFeedback: Int
+    var suggestions: Int
 }
 
 struct LifePeer: Codable {
@@ -261,6 +322,15 @@ struct LifeEntry: Codable {
     var cents: Int? = nil
     var category: String? = nil
     var account: String? = nil
+    var subcategory: String? = nil
+    var categoryId: String? = nil
+    var merchant: String? = nil
+    var counterparty: String? = nil
+    var direction: String? = nil
+    var purpose: String? = nil
+    var transactionId: String? = nil
+    var channel: String? = nil
+    var pending: Bool? = nil
     var destination: String? = nil
     var cycle: String? = nil
     var until: Int? = nil
@@ -295,6 +365,13 @@ struct LifeCommand: Codable {
     var peer: String? = nil
     var enabled: Bool? = nil
     var pages: [LifeUpload]? = nil
+    var pending: Bool? = nil
+    var categoryChange: LifeCategoryChange? = nil
+    var preference: LifePreference? = nil
+    var domain: String? = nil
+    var confirmed: Bool? = nil
+    var remember: Bool? = nil
+    var confirmedRows: [Int]? = nil
 }
 
 struct LifeBucket: Codable {
@@ -323,6 +400,14 @@ struct LifeReport: Codable {
 }
 
 struct LifeResult: Codable {
+    var pendingCount: Int
+    var pendingCents: Int
+    var categories: [LifeCategory]? = nil
+    var categorySuggestions: [LifeCategorySuggestion]? = nil
+    var categoryPreview: LifeCategoryPreview? = nil
+    var preferences: [LifePreference]? = nil
+    var preferencePreview: LifePreferencePreview? = nil
+    var learningEnabled: Bool? = nil
     var report: LifeReport? = nil
     var file: String? = nil
     var peers: [LifePeer]? = nil

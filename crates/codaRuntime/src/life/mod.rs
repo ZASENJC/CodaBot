@@ -3,6 +3,7 @@
 pub(crate) mod assets;
 mod calendar;
 mod capture;
+mod category;
 mod collect;
 mod daily;
 mod database;
@@ -16,7 +17,6 @@ use axum::http::StatusCode;
 use coda_contracts::{LifeCommand, LifeEntry, LifeResult};
 use coda_core::storage::{ScopedFiles, StorageError, WriteMode};
 use coda_kernel::embedded::CancellationToken;
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -138,10 +138,11 @@ pub(crate) fn validateDrop(upload: &coda_contracts::LifeUpload) -> Result<()> {
     assets::Attachment::decode(upload).map(|_| ())
 }
 
-pub(crate) use database::{clearChecked, clearSummary};
+pub(crate) use database::{ClearSummary, clearChecked, clearSummary};
 
 fn validate(entry: &mut LifeEntry) -> Result<()> {
     daily::validate(entry)?;
+    category::validate(entry)?;
     if entry.kind == "later" {
         if !matches!(
             entry.target.as_deref(),
@@ -183,6 +184,7 @@ fn validate(entry: &mut LifeEntry) -> Result<()> {
             return Err(TurnError::bad("金额需大于零，最多保留两位小数"));
         }
         if entry.kind == "transfer"
+            && entry.pending != Some(true)
             && (entry.account.is_none()
                 || entry.destination.is_none()
                 || entry.account.as_deref().map(str::trim)
@@ -224,7 +226,11 @@ fn transact(
     cancel: Option<&CancellationToken>,
 ) -> Result<LifeResult> {
     let action = command.action.as_str();
-    if access == Access::Review && !matches!(action, "list" | "report" | "related") {
+    let categoryAction = category::reading(action);
+    if access == Access::Review
+        && categoryAction != Some(true)
+        && !matches!(action, "list" | "report" | "related")
+    {
         return Err(TurnError::forbidden("回顾工具仅能查阅生活记录"));
     }
     if matches!(action, "report" | "related") && !matches!(access, Access::Page | Access::Review) {
@@ -236,19 +242,23 @@ fn transact(
     if !command.pages.is_empty() {
         return Err(TurnError::bad("请使用扫描入口"));
     }
-    let reading = matches!(
-        action,
-        "list"
-            | "preview"
-            | "alerts"
-            | "export"
-            | "importPreview"
-            | "suggest"
-            | "attachment"
-            | "report"
-            | "related"
-    );
-    if !reading && !matches!(action, "save" | "capture" | "delete" | "complete" | "undo") {
+    let reading = categoryAction == Some(true)
+        || matches!(
+            action,
+            "list"
+                | "preview"
+                | "alerts"
+                | "export"
+                | "importPreview"
+                | "suggest"
+                | "attachment"
+                | "report"
+                | "related"
+        );
+    if !reading
+        && categoryAction.is_none()
+        && !matches!(action, "save" | "capture" | "delete" | "complete" | "undo")
+    {
         return Err(TurnError::bad("未知生活操作"));
     }
     if let Some(kind) = &command.kind {
@@ -264,6 +274,44 @@ fn transact(
     {
         return Err(TurnError::forbidden("附件请在生活页面处理"));
     }
+    let confirmed = command.confirmed == Some(true)
+        && !matches!(action, "clearPreferences" | "forgetPreference");
+    let remember = command.remember == Some(true);
+    let confirmedRows: HashSet<_> = command.confirmed_rows.iter().copied().collect();
+    if !confirmedRows.is_empty()
+        && (access != Access::Page
+            || action != "save"
+            || confirmed
+            || remember
+            || confirmedRows.len() != command.confirmed_rows.len()
+            || confirmedRows.iter().any(|&index| {
+                usize::try_from(index)
+                    .ok()
+                    .and_then(|i| command.items.get(i))
+                    .is_none_or(|row| {
+                        row.pending == Some(true)
+                            || !matches!(
+                                row.kind.as_str(),
+                                "expense" | "income" | "transfer" | "refund"
+                            )
+                    })
+            }))
+    {
+        return Err(TurnError::bad("请核对本批次中已确认的账单"));
+    }
+    if (confirmed || remember)
+        && (!confirmed
+            || !matches!(access, Access::Page | Access::Ledger)
+            || action != "save"
+            || command.items.len() != 1
+            || !matches!(
+                command.items[0].kind.as_str(),
+                "expense" | "income" | "refund" | "transfer"
+            )
+            || command.items[0].pending == Some(true))
+    {
+        return Err(TurnError::bad("请逐笔确认账单及记忆选项"));
+    }
     let attachment = command
         .upload
         .as_ref()
@@ -276,6 +324,11 @@ fn transact(
     checkCancel(cancel)?;
     let (tx, files) = store.begin(reading, attachment.as_ref())?;
     let mut book = database::state(&tx, access, action == "undo")?;
+    if categoryAction == Some(true) {
+        let mut response = query::result(&book, access, Vec::new());
+        category::handle(&tx, &command, access, &mut response)?;
+        return Ok(response);
+    }
     if action == "report" {
         return review::report(&tx, &book, command, access);
     }
@@ -292,7 +345,10 @@ fn transact(
     if action == "suggest" {
         let name = attachment.as_ref().map(|a| a.meta.name.as_str());
         let text = command.text.as_deref().unwrap_or_default();
-        let rows = collect::suggestions(text, name)?;
+        let mut rows = collect::suggestions(text, name)?;
+        for row in &mut rows {
+            category::classify(&tx, row, false)?;
+        }
         let mut response = query::result(&book, access, rows);
         if let Some(file) = &attachment {
             let mut stmt = tx
@@ -333,6 +389,26 @@ fn transact(
         // 同一钱包交易重投时，快捷指令生成的接收时间会发生变化。
         let mut stable = command.clone();
         stable.items[0].at = 0;
+        if let Some(transaction) = &stable.items[0].transaction_id {
+            // 旧快捷指令仅按流水号登记请求，原账没有渠道。补填渠道重投时仍核对旧请求。
+            let legacyId = format!(
+                "shortcut-{:x}",
+                Sha256::digest(transaction.trim().as_bytes())
+            );
+            if let Some(previous) = database::requestDigest(&tx, &legacyId)? {
+                let mut legacy = stable.clone();
+                legacy.request_id = Some(legacyId);
+                legacy.items[0].channel = None;
+                legacy.items[0].transaction_id = None;
+                let bytes = serde_json::to_vec(&legacy).map_err(|_| serviceError())?;
+                if previous == format!("{:x}", Sha256::digest(bytes)) {
+                    return Ok(query::result(&book, access, Vec::new()));
+                }
+                if legacy.request_id != stable.request_id {
+                    return Err(TurnError::busy("原快捷指令处理过该流水号，请先核对原账"));
+                }
+            }
+        }
         serde_json::to_vec(&stable)
     } else {
         serde_json::to_vec(&command)
@@ -340,19 +416,23 @@ fn transact(
     .map_err(|_| serviceError())?;
     let digest = format!("{:x}", Sha256::digest(input));
     if action != "preview"
-        && let Some(previous) = tx
-            .query_row(
-                "select digest from lifeRequests where id=?",
-                [request],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(database::error)?
+        && let Some(previous) = database::requestDigest(&tx, request)?
     {
         if previous != digest {
             return Err(TurnError::busy("请求已处理，请刷新后核对"));
         }
         return Ok(query::result(&book, access, Vec::new()));
+    }
+    if categoryAction == Some(false) {
+        let mut result = query::result(&book, access, Vec::new());
+        category::handle(&tx, &command, access, &mut result)?;
+        if action != "backfillCategory" {
+            result.stamp = newId();
+            database::recordRequest(&tx, request, &digest)?;
+            database::commit(tx, files, &result.stamp, None, cancel)?;
+            return Ok(result);
+        }
+        command.items = result.items;
     }
     if matches!(action, "capture" | "preview") {
         command.items = capture::parse(
@@ -377,10 +457,12 @@ fn transact(
             if let Some(mut item) = before {
                 item.revision = Some(newId());
                 database::put(&tx, &item)?;
+                category::feedback(&tx, current.as_ref(), Some(&item), category::Feedback::Undo)?;
                 book.entries.insert(id, item.clone());
                 changed.push(item);
             } else {
                 database::remove(&tx, &id, &newId())?;
+                category::feedback(&tx, current.as_ref(), None, category::Feedback::Undo)?;
             }
         }
     } else {
@@ -397,9 +479,10 @@ fn transact(
         let mut before = BTreeMap::new();
         let mut ids = HashSet::new();
         let group = (command.items.len() > 1).then(newId);
-        for mut item in command.items {
+        for (index, mut item) in command.items.into_iter().enumerate() {
+            let confirmed = confirmed || confirmedRows.contains(&(index as i64));
             access.check(&item.kind)?;
-            let id = item.id.clone().unwrap_or_else(newId);
+            let id = item.id.clone().unwrap_or_else(|| category::entryId(&item));
             if !ids.insert(id.clone()) {
                 return Err(TurnError::bad("同一批次中有重复记录"));
             }
@@ -407,8 +490,17 @@ fn transact(
             let old = original.as_ref();
             if let Some(old) = old {
                 access.check(&old.kind)?;
+                if item.id.is_none() {
+                    return Err(TurnError::busy("相同渠道和交易号的记录已存在，请核对原账"));
+                }
                 if old.revision != item.revision {
                     return Err(TurnError::busy("记录已修改，请刷新后核对"));
+                }
+                if action == "save"
+                    && (old.transaction_id.is_some() || old.pending != Some(true))
+                    && category::transactionKey(old) != category::transactionKey(&item)
+                {
+                    return Err(TurnError::bad("已有流水标识与渠道需沿用原账，请核对交易"));
                 }
             } else if item.id.is_some()
                 || item.revision.is_some()
@@ -420,6 +512,7 @@ fn transact(
             if action == "delete" {
                 book.entries.remove(&id);
                 database::remove(&tx, &id, &newId())?;
+                category::feedback(&tx, old, None, category::Feedback::Update)?;
                 continue;
             }
             if action == "complete" && access != Access::Page {
@@ -454,7 +547,35 @@ fn transact(
                     .into(),
                 )
             });
-            item.group = item.group.or_else(|| group.clone());
+            if action != "backfillCategory" {
+                item.group = item.group.or_else(|| group.clone());
+            }
+            if old.is_some_and(|old| old.pending == Some(true))
+                && item.pending != Some(true)
+                && !confirmed
+            {
+                return Err(TurnError::bad("请先确认本笔金额、方向和用途"));
+            }
+            let selected = category::hasSelection(&item);
+            if !matches!(action, "backfillCategory" | "complete") {
+                let importing =
+                    access == Access::Page && command.origin.as_deref() == Some("import");
+                if !importing
+                    && item.category.is_some()
+                    && !selected
+                    && item.category.as_deref() != Some("待分类")
+                    && matches!(
+                        item.kind.as_str(),
+                        "expense" | "income" | "refund" | "transfer"
+                    )
+                    && old.is_none_or(|row| row.category != item.category || row.kind != item.kind)
+                {
+                    return Err(TurnError::bad("请选择与收支方向一致的固定一级分类"));
+                }
+                if !old.is_some_and(|old| category::sameBill(old, &item)) {
+                    category::classify(&tx, &mut item, confirmed)?;
+                }
+            }
             validate(&mut item)?;
             if action == "complete" {
                 if item.kind == "subscription" && access == Access::Page {
@@ -482,6 +603,7 @@ fn transact(
                     bill.source = Some("订阅续费".into());
                     bill.id = Some(billId.clone());
                     bill.revision = Some(newId());
+                    category::classify(&tx, &mut bill, true)?;
                     validate(&mut bill)?;
                     before.insert(billId.clone(), None);
                     database::put(&tx, &bill)?;
@@ -498,6 +620,14 @@ fn transact(
                 item.id = Some(id.clone());
                 item.revision = Some(newId());
                 database::put(&tx, &item)?;
+                let feedback = if remember {
+                    category::Feedback::Remember
+                } else if confirmed && selected {
+                    category::Feedback::Confirm
+                } else {
+                    category::Feedback::Update
+                };
+                category::feedback(&tx, old, Some(&item), feedback)?;
                 book.entries.insert(id, item.clone());
             }
             changed.push(item);
@@ -512,11 +642,7 @@ fn transact(
     if action != "preview" {
         book.stamp = newId();
         database::replaceUndo(&tx, book.undo.as_ref())?;
-        tx.execute(
-            "insert into lifeRequests(id,digest) values(?,?)",
-            [request, digest.as_str()],
-        )
-        .map_err(database::error)?;
+        database::recordRequest(&tx, request, &digest)?;
         database::commit(tx, files, &book.stamp, attachment.as_ref(), cancel)?;
     }
     let mut response = query::result(&book, access, changed);

@@ -1,9 +1,10 @@
 import axios from "axios";
 import { ref, watch } from "vue";
 import { appMode } from "@/lib/appMode";
+import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { clientApi } from "@coda/contracts/clientApi";
-import type { LifeCommand, LifeResult } from "@coda/contracts/clientPolicy";
+import type { LifeCategory, LifeCommand, LifeEntry, LifeResult } from "@coda/contracts/clientPolicy";
 import { isDesktop, isModuleWindow, isRemoteConnection } from "@/lib/platform";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { dispatchSystemNotification } from "@/lib/notifications";
@@ -29,13 +30,55 @@ export const cycles: Record<string, string> = {
 };
 export const money = (cents: number) => (cents / 100).toLocaleString("zh-CN", { style: "currency", currency: "CNY" });
 export const momentLabel = (time: number) => new Date(time).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+export const isBill = (kind: string) => ["expense", "income", "refund", "transfer"].includes(kind);
+
+export function categoryLabel(categories: LifeCategory[], id?: string) {
+  const category = categories.find(row => row.id === id);
+  if (!category) return "";
+  const parent = categories.find(row => row.id === category.parentId);
+  return parent ? parent.name + " / " + category.name : category.name;
+}
+
+export function billLabel(item: LifeEntry, categories: LifeCategory[]) {
+  const original = [item.category, item.subcategory].filter(Boolean).join(" / ");
+  const category = categoryLabel(categories, item.categoryId) || original;
+  return [item.pending && "待确认", kinds[item.kind], category, item.counterparty, item.purpose].filter(Boolean).join(" · ");
+}
+
+export function lifeError(error: unknown) {
+  toast.error(error instanceof Error ? error.message : "生活操作失败");
+}
+
+export async function confirmLife(message: string, action: string) {
+  try {
+    await confirmDialog.confirm(message, "生活", { confirmButtonText: action, cancelButtonText: "取消" });
+    return true;
+  } catch { return false; }
+}
 
 export async function lifeRequest(command: LifeCommand): Promise<LifeResult> {
-  const { data } = await axios.post<{ code: number; data: LifeResult; message: string }>(
-    clientApi.life.path, command, { headers: { "x-coda-workspace": "1", "x-coda-desktop": "1" } },
-  );
-  if (data.code !== 200) throw new Error(data.message);
-  return data.data;
+  try {
+    const { data } = await axios.post<{ code: number; data: LifeResult; message: string }>(
+      clientApi.life.path, command, { headers: { "x-coda-workspace": "1", "x-coda-desktop": "1" } },
+    );
+    if (data.code !== 200) throw new Error(data.message);
+    return data.data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.data?.message) throw new Error(error.response.data.message);
+    throw error;
+  }
+}
+
+// 按表单保留未收到成功回执的请求，原样重试时复用标识。
+export function createLifeWriter() {
+  let previous: { key: string; id: string } | undefined;
+  return async (command: LifeCommand) => {
+    const key = JSON.stringify(command);
+    if (previous?.key !== key) previous = { key, id: crypto.randomUUID() };
+    const result = await lifeRequest({ ...command, requestId: previous.id });
+    previous = undefined;
+    return result;
+  };
 }
 
 export function observeReminders() {

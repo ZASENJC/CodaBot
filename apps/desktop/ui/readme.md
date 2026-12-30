@@ -26,6 +26,8 @@
 
 用户菜单的[生活页面](./src/components/life/lifePage.vue)在本机 Bot 主窗口打开，读写、提醒与导入导出经[共享宿主](../../../docs/lifeAssistantDesign.md)。
 
+[账单编辑](./src/components/life/entryEditor.vue)按宿主分类目录选择收支和二级类，支持保留待确认、核对转账用途和主动记住规则。[分类与记忆](./src/components/life/categoryPanel.vue)管理二级分类与建议，历史回填按预览令牌单独确认。[生活偏好](./src/components/life/preferencePanel.vue)按领域查看、固定、修改、遗忘和开关学习。见[分类与生活记忆](../../../docs/lifeAssistantDesign.md#二级分类与生活记忆)。
+
 `src/` 下的一级目录与入口文件：
 
 | 路径 | 职责 |

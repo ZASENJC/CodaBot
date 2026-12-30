@@ -2,7 +2,7 @@ import { onBeforeUnmount } from "vue";
 import type { LifeEntry, LifeUpload } from "@coda/contracts/clientPolicy";
 import { onFileDrop } from "@/lib/fileDrop";
 import { toast } from "@/components/ui/toast";
-import { lifeRequest } from "./records";
+import { createLifeWriter, lifeRequest } from "./records";
 
 const maxSize = 16 * 1024 * 1024;
 export function readBase64(file: File): Promise<string> {
@@ -57,7 +57,8 @@ export function useCollection(accept: (rows: LifeEntry[], upload: LifeUpload, ma
   }
   window.addEventListener("paste", paste, true);
   const token = crypto.randomUUID();
-  const refresh = () => lifeRequest({ action: "acceptDrops", text: token }).catch(() => undefined);
+  const write = createLifeWriter();
+  const refresh = () => write({ action: "acceptDrops", text: token }).catch(() => undefined);
   void refresh();
   const timer = window.setInterval(refresh, 15000);
   const stop = onFileDrop(async event => {
@@ -77,7 +78,7 @@ export function useCollection(accept: (rows: LifeEntry[], upload: LifeUpload, ma
   onBeforeUnmount(() => {
     closed = true;
     window.clearInterval(timer);
-    void lifeRequest({ action: "endDrops", text: token }).catch(() => undefined);
+    void write({ action: "endDrops", text: token }).catch(() => undefined);
     stop();
     window.removeEventListener("paste", paste, true);
   });

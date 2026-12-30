@@ -65,6 +65,24 @@
     "clientClearResult": {
       "$ref": "#/definitions/ClientClearResult"
     },
+    "lifeCategory": {
+      "$ref": "#/definitions/LifeCategory"
+    },
+    "lifeCategoryChange": {
+      "$ref": "#/definitions/LifeCategoryChange"
+    },
+    "lifeCategorySuggestion": {
+      "$ref": "#/definitions/LifeCategorySuggestion"
+    },
+    "lifeCategoryPreview": {
+      "$ref": "#/definitions/LifeCategoryPreview"
+    },
+    "lifePreference": {
+      "$ref": "#/definitions/LifePreference"
+    },
+    "lifePreferencePreview": {
+      "$ref": "#/definitions/LifePreferencePreview"
+    },
     "lifePeer": {
       "$ref": "#/definitions/LifePeer"
     },
@@ -457,6 +475,12 @@
     "clientClearRequest",
     "clientClearScope",
     "clientClearResult",
+    "lifeCategory",
+    "lifeCategoryChange",
+    "lifeCategorySuggestion",
+    "lifeCategoryPreview",
+    "lifePreference",
+    "lifePreferencePreview",
     "lifePeer",
     "lifeAsset",
     "lifeUpload",
@@ -5110,6 +5134,26 @@
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
+        },
+        "categories": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "preferences": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "feedback": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "undoRecords": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -5155,6 +5199,230 @@
       "required": [
         "completed",
         "pending"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCategory": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "sort": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCategoryChange": {
+      "type": "object",
+      "properties": {
+        "parentId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "sort": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "parentId",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCategorySuggestion": {
+      "type": "object",
+      "properties": {
+        "parentId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "cents": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "start": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "end": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "parentId",
+        "name",
+        "count",
+        "cents",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCategoryPreview": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "cents": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "start": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "end": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "cents",
+        "start",
+        "end",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "LifePreference": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string"
+        },
+        "categoryId": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "lastUsed": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "domain",
+        "subject",
+        "scene"
+      ],
+      "additionalProperties": false
+    },
+    "LifePreferencePreview": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "learned": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "fixed": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "feedback": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "undoFeedback": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "suggestions": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "token",
+        "learned",
+        "fixed",
+        "feedback",
+        "undoFeedback",
+        "suggestions"
       ],
       "additionalProperties": false
     },
@@ -5270,6 +5538,33 @@
         },
         "account": {
           "type": "string"
+        },
+        "subcategory": {
+          "type": "string"
+        },
+        "categoryId": {
+          "type": "string"
+        },
+        "merchant": {
+          "type": "string"
+        },
+        "counterparty": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "transactionId": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "pending": {
+          "type": "boolean"
         },
         "destination": {
           "type": "string"
@@ -5406,6 +5701,40 @@
           "items": {
             "$ref": "#/definitions/LifeUpload"
           }
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "categoryChange": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeCategoryChange"
+            }
+          ]
+        },
+        "preference": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifePreference"
+            }
+          ]
+        },
+        "domain": {
+          "type": "string"
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "remember": {
+          "type": "boolean"
+        },
+        "confirmedRows": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
         }
       },
       "required": [
@@ -5533,6 +5862,51 @@
     "LifeResult": {
       "type": "object",
       "properties": {
+        "pendingCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "pendingCents": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeCategory"
+          }
+        },
+        "categorySuggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeCategorySuggestion"
+          }
+        },
+        "categoryPreview": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeCategoryPreview"
+            }
+          ]
+        },
+        "preferences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifePreference"
+          }
+        },
+        "preferencePreview": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifePreferencePreview"
+            }
+          ]
+        },
+        "learningEnabled": {
+          "type": "boolean"
+        },
         "report": {
           "allOf": [
             {
@@ -5589,6 +5963,8 @@
         }
       },
       "required": [
+        "pendingCount",
+        "pendingCents",
         "items",
         "total",
         "income",

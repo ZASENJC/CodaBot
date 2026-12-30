@@ -1,5 +1,7 @@
 //! 生活记录与个人记忆共用 SQLite 文件。只迁移一次旧快照，此后按记录读写。
-use super::{Access, Book, LifeEntry, Result, TurnError, Undo, assets, serviceError, storageError};
+use super::{
+    Access, Book, LifeEntry, Result, TurnError, Undo, assets, category, serviceError, storageError,
+};
 use coda_core::storage::{
     FileKind, LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue,
 };
@@ -112,7 +114,7 @@ pub(super) fn open(data: &Path, reading: bool) -> Result<Store> {
     Ok(store)
 }
 
-fn initialized(db: &Connection) -> Result<bool> {
+fn version(db: &Connection) -> Result<i64> {
     let present: bool = db.query_row(
         "select exists(select 1 from sqlite_master where type = 'table' and name = 'lifeState')",
         [], |r| r.get(0)
@@ -125,11 +127,64 @@ fn initialized(db: &Connection) -> Result<bool> {
                 |r| r.get(0),
             )
             .map_err(error)?;
-        if version != 1 {
+        if !(1..=2).contains(&version) {
             return Err(TurnError::busy("生活数据版本已更新，请升级应用"));
         }
+        return Ok(version);
     }
-    Ok(present)
+    Ok(0)
+}
+
+fn initialized(db: &Connection) -> Result<bool> {
+    Ok(version(db)? == 2)
+}
+
+fn upgradeCategories(tx: &Connection) -> Result<()> {
+    tx.execute_batch(
+        "drop index lifeTotals;
+         alter table lifeEntries add column pending integer not null default 0;
+         alter table lifeEntries add column transactionKey text;
+         create index lifeTotals on lifeEntries(at,cycle,kind,conflict,pending,cents,done,category);
+         create unique index lifeTransaction on lifeEntries(transactionKey)
+            where transactionKey is not null and conflict=0;
+         create index lifePending on lifeEntries(at desc,id) where pending=1 and conflict=0;",
+    )
+    .map_err(error)?;
+    category::initialize(tx)?;
+    // 旧库按 rowid 分批读取。只补充分类标识，保留原名、修订和设备确认基线。
+    for table in ["lifeEntries", "lifeUndo"] {
+        let mut stmt = tx
+            .prepare(&format!(
+                "select rowid,entry from {table} where rowid>? and entry is not null
+             and kind in ('expense','income','refund') order by rowid limit 256"
+            ))
+            .map_err(error)?;
+        let mut update = tx
+            .prepare(&format!("update {table} set entry=? where rowid=?"))
+            .map_err(error)?;
+        let mut cursor = 0_i64;
+        loop {
+            let batch = stmt
+                .query_map([cursor], |r| Ok((r.get::<_, i64>(0)?, decode(r.get(1)?)?)))
+                .map_err(error)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(error)?;
+            if batch.is_empty() {
+                break;
+            }
+            for (row, mut item) in batch {
+                cursor = row;
+                category::migrate(&mut item);
+                if item.category_id.is_some() {
+                    let entry = serde_json::to_string(&item).map_err(|_| serviceError())?;
+                    update.execute(params![entry, row]).map_err(error)?;
+                }
+            }
+        }
+    }
+    tx.execute("update lifeState set version=2 where singleton=1", [])
+        .map_err(error)?;
+    Ok(())
 }
 
 fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
@@ -139,10 +194,15 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    if initialized(&tx)? {
-        return Ok(());
+    match version(&tx)? {
+        2 => return Ok(()),
+        1 => {
+            upgradeCategories(&tx)?;
+            return tx.commit().map_err(error);
+        }
+        _ => (),
     }
-    let legacy: Book = match files.read(snapshot, 32 * 1024 * 1024) {
+    let mut legacy: Book = match files.read(snapshot, 32 * 1024 * 1024) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
         Err(e) if e.code() == "ENOENT" => Book::default(),
         Err(e) => return Err(storageError(e)),
@@ -153,7 +213,14 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
         [&legacy.stamp],
     )
     .map_err(error)?;
-    for (id, row) in &legacy.entries {
+    upgradeCategories(&tx)?;
+    if let Some(undo) = &mut legacy.undo {
+        for row in undo.before.values_mut().flatten() {
+            category::migrate(row);
+        }
+    }
+    for (id, row) in &mut legacy.entries {
+        category::migrate(row);
         if row.id.as_deref() != Some(id) || legacy.deleted.contains_key(id) {
             return Err(serviceError());
         }
@@ -253,6 +320,7 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
     let id = item.id.as_deref().ok_or_else(serviceError)?;
     let revision = item.revision.as_deref().ok_or_else(serviceError)?;
     let text = serde_json::to_string(item).map_err(|_| serviceError())?;
+    let transactionKey = category::transactionKey(item);
     let fields = params![
         revision,
         item.kind,
@@ -266,16 +334,29 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
         item.done.unwrap_or(false),
         item.conflict.unwrap_or(false),
         item.alert,
+        item.pending.unwrap_or(false),
+        transactionKey,
         digest(item),
         text,
         id
     ];
+    if item.conflict != Some(true)
+        && let Some(key) = &transactionKey
+    {
+        let duplicate: bool = db.query_row(
+            "select exists(select 1 from lifeEntries where transactionKey=? and conflict=0 and id<>?)",
+            params![key, id], |row| row.get(0)
+        ).map_err(error)?;
+        if duplicate {
+            return Err(TurnError::busy("相同渠道和交易号的记录已存在，请核对原账"));
+        }
+    }
     // UPSERT 的 DO UPDATE 会把 ABORT 传给回收触发器。普通 UPDATE 允许同一摘要重复入队。
     let inserted = db
         .prepare_cached(
             "insert into lifeEntries (revision,kind,at,until,cents,category,account,cycle,
-                pinned,done,conflict,alert,assetDigest,entry,id)
-             values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do nothing",
+                pinned,done,conflict,alert,pending,transactionKey,assetDigest,entry,id)
+             values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do nothing",
         )
         .map_err(error)?
         .execute(fields)
@@ -283,7 +364,7 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
     if inserted == 0 {
         db.prepare_cached(
             "update lifeEntries set revision=?,kind=?,at=?,until=?,cents=?,category=?,account=?,
-                cycle=?,pinned=?,done=?,conflict=?,alert=?,assetDigest=?,entry=? where id=?",
+                cycle=?,pinned=?,done=?,conflict=?,alert=?,pending=?,transactionKey=?,assetDigest=?,entry=? where id=?",
         )
         .map_err(error)?
         .execute(fields)
@@ -299,6 +380,23 @@ pub(super) fn remove(db: &Connection, id: &str, revision: &str) -> Result<()> {
         .map_err(error)?;
     db.execute("insert into lifeDeleted values(?,?) on conflict(id) do update set revision=excluded.revision",
         [id,revision]).map_err(error)?;
+    Ok(())
+}
+
+pub(super) fn requestDigest(db: &Connection, id: &str) -> Result<Option<String>> {
+    db.query_row("select digest from lifeRequests where id=?", [id], |row| {
+        row.get(0)
+    })
+    .optional()
+    .map_err(error)
+}
+
+pub(super) fn recordRequest(db: &Connection, id: &str, digest: &str) -> Result<()> {
+    db.execute(
+        "insert into lifeRequests(id,digest) values(?,?)",
+        [id, digest],
+    )
+    .map_err(error)?;
     Ok(())
 }
 
@@ -509,21 +607,36 @@ fn collectUnused(db: &mut Connection, files: &ScopedFiles) {
     let _ = tx.commit();
 }
 
-fn scope(db: &Connection, files: &ScopedFiles) -> Result<(String, usize, usize)> {
+#[derive(Default)]
+pub(crate) struct ClearSummary {
+    pub stamp: String,
+    pub records: Option<i64>,
+    pub ledger: Option<i64>,
+    pub attachments: Option<i64>,
+    pub categories: Option<i64>,
+    pub preferences: Option<i64>,
+    pub feedback: Option<i64>,
+    pub undo: Option<i64>,
+}
+
+fn scope(db: &Connection, files: &ScopedFiles) -> Result<ClearSummary> {
     let mut hash = Sha256::new();
-    let records =
-        if initialized(db)? {
-            let (stamp,count):(String,usize)=db.query_row(
-            "select stamp,(select count(*) from lifeEntries) from lifeState where singleton=1",[],
-            |r|Ok((r.get(0)?,r.get(1)?))
-        ).map_err(error)?;
-            hash.update(stamp.as_bytes());
-            count
-        } else {
-            // 旧库无法迁移时仍可由用户确认清理，界面明确说明条数未知。
-            hash.update(b"legacy");
-            usize::MAX
-        };
+    let mut summary = ClearSummary::default();
+    if initialized(db)? {
+        summary = db.query_row(
+            "select stamp, (select count(*) from lifeEntries),
+             (select count(*) from lifeEntries where kind in ('expense','income','transfer','refund','budget')),
+             (select count(*) from lifeCategories), (select count(*) from lifePreferences),
+             (select count(*) from lifeFeedback), (select count(*) from lifeUndo)
+             from lifeState where singleton=1", [], |row| Ok(ClearSummary {
+                stamp: row.get(0)?, records: row.get(1)?, ledger: row.get(2)?,
+                categories: row.get(3)?, preferences: row.get(4)?,
+                feedback: row.get(5)?, undo: row.get(6)?, attachments: None,
+             })).map_err(error)?;
+        hash.update(summary.stamp.as_bytes());
+    } else {
+        hash.update(b"legacy");
+    }
     match files.sha256(snapshot) {
         Ok(digest) => hash.update(digest),
         Err(e) if e.code() == "ENOENT" => (),
@@ -546,14 +659,20 @@ fn scope(db: &Connection, files: &ScopedFiles) -> Result<(String, usize, usize)>
                 .map_err(storageError)?,
         );
     }
-    Ok((format!("{:x}", hash.finalize()), records, originals.len()))
+    summary.stamp = format!("{:x}", hash.finalize());
+    summary.attachments = i64::try_from(originals.len()).ok();
+    Ok(summary)
 }
 
-pub(crate) fn clearSummary(data: &Path) -> Result<(String, usize, usize)> {
+pub(crate) fn clearSummary(data: &Path) -> Result<ClearSummary> {
     let mut store = connect(data, true)?;
     // 已有表读取失败仍须报错。只有未建表的旧快照才允许按原文件摘要预览。
-    if !initialized(&store.db)? {
-        let _ = migrate(&mut store.db, &store.files);
+    match version(&store.db)? {
+        0 => {
+            let _ = migrate(&mut store.db, &store.files);
+        }
+        1 => migrate(&mut store.db, &store.files)?,
+        _ => (),
     }
     let tx = store.db.transaction().map_err(error)?;
     scope(&tx, &store.files)
@@ -571,10 +690,11 @@ pub(crate) fn clearChecked(
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    if scope(&tx, &store.files)?.0 != expected {
+    if scope(&tx, &store.files)?.stamp != expected {
         return Err(TurnError::busy("生活数据或附件已变化，请重新预览"));
     }
     if initialized(&tx)? {
+        category::clearLocal(&tx)?;
         tx.execute_batch("delete from lifeEntries; delete from lifeDeleted; delete from lifeRequests;
         delete from lifeUndo; delete from lifeRetiredAssets; delete from lifePeers; delete from lifeConfirmed;
         update lifeState set stamp='',undoId=null where singleton=1;").map_err(error)?;
@@ -586,6 +706,7 @@ pub(crate) fn clearChecked(
             [],
         )
         .map_err(error)?;
+        upgradeCategories(&tx)?;
     }
     record(&tx)?;
     authorize()?;

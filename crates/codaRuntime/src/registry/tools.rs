@@ -112,13 +112,49 @@ pub fn registrationFromRaw(source: Source, raw: &Value) -> Result<Registration> 
 }
 
 #[cfg(feature = "bot")]
+pub(crate) fn lifeActions(id: &str) -> &'static [&'static str] {
+    match id {
+        "lifeReview" => &["report", "list", "related", "categories", "previewCategory", "preferences"],
+        "lifeLedger" => &[
+            "list", "capture", "save", "complete", "delete", "undo",
+            "saveCategory", "mergeCategory", "ignoreCategory", "backfillCategory",
+            "savePreference",
+        ],
+        _ => &["list", "capture", "save", "complete", "delete", "undo"],
+    }
+}
+
+#[cfg(feature = "bot")]
 pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> coda_contracts::ToolDescriptor {
+    let text = json!({"type":"string"});
+    let direction = json!({"type":"string","enum":["income","expense"]});
+    let categoryChange = json!({
+        "type":"object","required":["parentId","name"],"additionalProperties":false,
+        "properties":{
+            "parentId":text,"name":text,"id":text,"purpose":text,
+            "hidden":{"type":"boolean"},"sort":{"type":"integer"}
+        }
+    });
+    let domains: &[&str] = if id == "lifeReview" {
+        &["ledger", "transfer", "reminder", "shopping", "belonging"]
+    } else {
+        &["ledger", "transfer"]
+    };
+    let preference = json!({
+        "type":"object","required":["domain","subject","scene"],"additionalProperties":false,
+        "properties":{
+            "id":text,"domain":{"type":"string","enum":domains},
+            "subject":text,"scene":text,"direction":direction,"categoryId":text,"fixed":{"type":"boolean"}
+        }
+    });
     if id == "lifeReview" {
         return serde_json::from_value(json!({
             "name":id, "description":description,
             "parameters":{"type":"object","required":["action"],"additionalProperties":false,
                 "properties":{
-                    "action":{"type":"string","enum":["report","list","related"]},
+                    "action":{"type":"string","enum":lifeActions(id)},
+                    "categoryChange":categoryChange,"preference":preference,
+                    "domain":{"type":"string","enum":domains},
                     "start":{"type":"integer","description":"Unix 毫秒。日报日期或查询开始时间"},
                     "end":{"type":"integer","description":"查询截止时间，不含当前值"},
                     "text":{"type":"string","description":"related 使用原始记录 id"},
@@ -130,7 +166,6 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
     }
     let kind = json!({"type":"string","enum":kinds});
     let time = json!({"type":"integer","description":"Unix 毫秒，按用户所在时区换算"});
-    let text = json!({"type":"string"});
     let mut fields = json!({
         "kind":kind,"title":text,"at":time,"anchor":time,"until":time,"body":text,
         "id":text,"revision":text,"source":text,"group":text,
@@ -148,13 +183,20 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
     }
     fields["accuracy"] = json!({"type":"integer","description":"定位误差米数"});
     fields["conflict"] = json!({"type":"boolean"});
-    serde_json::from_value(json!({
+    if id == "lifeLedger" {
+        for field in ["subcategory", "categoryId", "merchant", "counterparty", "purpose", "transactionId", "channel"] {
+            fields[field] = text.clone();
+        }
+        fields["direction"] = direction;
+        fields["pending"] = json!({"type":"boolean"});
+    }
+    let mut descriptor = json!({
         "name": id,
         "description": description,
         "parameters": {
             "type":"object","required":["action"],"additionalProperties":false,
             "properties": {
-                "action":{"type":"string","enum":["list","capture","save","complete","delete","undo"]},
+                "action":{"type":"string","enum":lifeActions(id)},
                 "kind":kind, "query":text, "start":time, "end":time,
                 "text":{"type":"string","description":"capture 原文，或 undo 指定刚才返回的 undoId"},
                 "offset":{"type":"integer","minimum":0}, "limit":{"type":"integer","minimum":1,"maximum":50},
@@ -164,7 +206,16 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
                 }}
             }
         }
-    })).expect("生活工具描述")
+    });
+    if id == "lifeLedger" {
+        let properties = &mut descriptor["parameters"]["properties"];
+        properties["categoryChange"] = categoryChange;
+        properties["preference"] = preference;
+        properties["confirmed"] = json!({"type":"boolean","description":"主人已核对单笔交易和分类"});
+        properties["remember"] = json!({"type":"boolean","description":"主人明确要求固定此笔匹配规则"});
+        properties["text"]["description"] = json!("capture 原文、undo 的 undoId 或 backfillCategory 的预览 token");
+    }
+    serde_json::from_value(descriptor).expect("生活工具描述")
 }
 
 pub fn runtimeInfoDescriptor() -> Value {

@@ -30,6 +30,8 @@ struct LifeExpenseIntent: AppIntent {
     var account: String?
     @Parameter(title: "交易标识")
     var transaction: String?
+    @Parameter(title: "交易渠道")
+    var channel: String?
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -41,11 +43,18 @@ struct LifeExpenseIntent: AppIntent {
         var item = LifeEntry(kind: "expense", title: subject, at: Life.millis(Date()))
         item.cents = Int((amount * 100).rounded())
         item.account = account?.trimmed.nilIfEmpty
-        let key = transaction?.trimmed.nilIfEmpty ?? UUID().uuidString
+        item.transactionId = transaction?.trimmed.nilIfEmpty
+        item.channel = channel?.trimmed.nilIfEmpty
+        if item.channel == nil, let name = item.account, ["微信", "微信支付", "支付宝"].contains(name) {
+            item.channel = name
+        }
+        var key = item.transactionId ?? UUID().uuidString
+        if let source = item.channel { key = source + "\u{0}" + key }
         let id = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         let result = try await Life.run(LifeCommand(action: "save", items: [item], requestId: "shortcut-" + id, origin: "shortcut"))
         await LifeSnapshot.refresh()
-        let message: IntentDialog = result.items.isEmpty ? "已经记录过这笔支出" : "已记入本机账本"
+        let message: IntentDialog = result.items.isEmpty ? "已经记录过这笔支出"
+            : result.items.first?.pending == true ? "已保存为待确认账单" : "已记入本机账本"
         return .result(dialog: message)
     }
 }

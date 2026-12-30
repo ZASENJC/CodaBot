@@ -1,10 +1,13 @@
-use super::{Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, query, validate};
+use super::{
+    Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, category, query, validate,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
 use coda_docs::excel::{csv, openWorkbookBytes, xlsxReader, xlsxWriter};
 use serde_json::{Value, json};
 
-const headers: [&str; 10] = [
+const legacyColumns: usize = 10;
+const headers: [&str; 19] = [
     "类型",
     "项目",
     "金额",
@@ -15,6 +18,15 @@ const headers: [&str; 10] = [
     "备注",
     "周期",
     "标签",
+    "二级分类",
+    "分类标识",
+    "商户",
+    "交易对方",
+    "收付方向",
+    "用途",
+    "交易标识",
+    "渠道",
+    "待确认",
 ];
 const types: [&str; 5] = ["支出", "收入", "退款", "转账", "预算"];
 
@@ -43,6 +55,17 @@ fn columns(item: &LifeEntry) -> Result<Vec<String>> {
         item.body.clone().unwrap_or_default(),
         item.cycle.clone().unwrap_or_default(),
         serde_json::to_string(&item.tags).map_err(|_| invalid())?,
+        item.subcategory.clone().unwrap_or_default(),
+        item.category_id.clone().unwrap_or_default(),
+        item.merchant.clone().unwrap_or_default(),
+        item.counterparty.clone().unwrap_or_default(),
+        item.direction.clone().unwrap_or_default(),
+        item.purpose.clone().unwrap_or_default(),
+        item.transaction_id.clone().unwrap_or_default(),
+        item.channel.clone().unwrap_or_default(),
+        item.pending
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
     ];
     Ok(columns
         .iter()
@@ -76,10 +99,17 @@ fn entry(row: &[String]) -> Result<LifeEntry> {
     let mut item: LifeEntry = serde_json::from_value(json!({
         "kind":Access::Ledger.kinds()[index], "title":get(1), "cents":cents, "at":at,
         "category":field(4), "account":field(5), "destination":field(6), "body":field(7), "cycle":field(8),
+        "subcategory":field(10), "categoryId":field(11), "merchant":field(12), "counterparty":field(13),
+        "direction":field(14), "purpose":field(15), "transactionId":field(16), "channel":field(17),
     })).map_err(|_| invalid())?;
     if let Some(tags) = field(9) {
         item.tags = serde_json::from_str(tags).map_err(|_| invalid())?;
     }
+    item.pending = field(18)
+        .map(str::parse)
+        .transpose()
+        .map_err(|_| invalid())?;
+    category::migrate(&mut item);
     validate(&mut item)?;
     Ok(item)
 }
@@ -113,7 +143,10 @@ fn decode(format: &str, input: &str) -> Result<Vec<LifeEntry>> {
         _ => return Err(invalid()),
     };
     let rows = csv::parseCsvRows(csvText.trim_start_matches('\u{feff}'), ',');
-    if rows.first().is_none_or(|row| row.as_slice() != headers) || !(2..=1001).contains(&rows.len())
+    let header = rows.first().ok_or_else(invalid)?;
+    if (header.as_slice() != headers && header.as_slice() != &headers[..legacyColumns])
+        || !(2..=1001).contains(&rows.len())
+        || rows[1..].iter().any(|row| row.len() > header.len())
     {
         return Err(invalid());
     }
@@ -213,11 +246,17 @@ pub(super) fn transfer(book: &Book, command: &LifeCommand) -> Result<LifeResult>
         result.items = decode(format, command.text.as_deref().unwrap_or_default())?;
         result.total = result.items.len() as i64;
         let mut seen = std::collections::HashSet::new();
+        let mut transactions = std::collections::HashSet::new();
         for old in book.entries.values() {
             seen.insert((old.at, &old.title, old.cents, &old.kind));
+            if let Some(key) = category::transactionKey(old) {
+                transactions.insert(key);
+            }
         }
         for item in &result.items {
-            if !seen.insert((item.at, &item.title, item.cents, &item.kind)) {
+            let duplicate =
+                category::transactionKey(item).is_some_and(|key| !transactions.insert(key));
+            if !seen.insert((item.at, &item.title, item.cents, &item.kind)) || duplicate {
                 result.conflicts.push(item.title.clone());
             }
         }

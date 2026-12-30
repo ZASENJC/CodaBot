@@ -15,8 +15,30 @@ enum Life {
     static func date(_ millis: Int) -> Date { Date(timeIntervalSince1970: Double(millis) / 1000) }
     static func millis(_ date: Date) -> Int { Int((date.timeIntervalSince1970 * 1000).rounded()) }
     static func money(_ value: Int) -> String { (Decimal(value) / 100).formatted(.currency(code: "CNY")) }
+    static func isBill(_ kind: String) -> Bool { ["expense", "income", "transfer", "refund"].contains(kind) }
     static func run(_ command: LifeCommand) async throws -> LifeResult {
         try await API().typed(.life, body: command.fields())
+    }
+}
+
+@MainActor
+final class LifeWriter {
+    private var saving = false
+    private var previous: (body: Data, id: String)?
+
+    func run(_ input: LifeCommand) async throws -> LifeResult {
+        guard !saving else { throw ServiceError("正在保存") }
+        saving = true
+        defer { saving = false }
+        var command = input
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let body = try encoder.encode(input)
+        if previous?.body != body { previous = (body, input.requestId ?? UUID().uuidString) }
+        command.requestId = previous?.id
+        let result = try await Life.run(command)
+        previous = nil
+        return result
     }
 }
 
@@ -60,8 +82,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     private var category: String?
     private var keyword = ""
     private var offset = 0
-    private var saving = false
-    private var previous: (body: Data, id: String)?
+    private let writer = LifeWriter()
     private var filterButton = UIBarButtonItem()
 
     init() {
@@ -152,6 +173,9 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         quick.append(Item("日报与消费分析", symbol: "chart.bar") { [weak self] in
             self?.push(LifeReportPage { [weak self] item in self?.edit(item) })
         })
+        quick.append(Item("账单分类与生活偏好", symbol: "tag") { [weak self] in
+            self?.push(LifeCategoryPage { [weak self] in self?.reload() })
+        })
         if let related {
             quick.append(Item("清除关联筛选", related.title, symbol: "link") { [weak self] in
                 self?.related = nil
@@ -160,7 +184,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         if let id = data.undoId {
             quick.append(Item("撤销上次操作", symbol: "arrow.uturn.backward") { [weak self] in
-                self?.confirm("撤销最近一次更改？", "同批次的记录会一起撤销。", button: "撤销") {
+                self?.confirm("撤销最近一次更改？", "同批次记录和对应的分类反馈将一起撤销。已开启生活同步的设备会收到记录变更。", button: "撤销") {
                     self?.apply(LifeCommand(action: "undo", text: id))
                 }
             })
@@ -173,18 +197,36 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         var summary = "收入 " + Life.money(data.income) + "    净支出 " + Life.money(data.expense)
         if data.budget > 0 { summary += "\n预算剩余 " + Life.money(data.budget - data.expense) }
-        let items = data.items.map { item in
+        func row(_ item: LifeEntry) -> Item {
             let title = (item.conflict == true ? "冲突副本 · " : "") + item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
             let time = Life.date(item.at).formatted(date: .abbreviated, time: .shortened)
-            let info = [Life.label(item.kind), item.code, item.address, item.category, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
+            let info = [Life.label(item.kind), item.code, item.address, item.category, item.subcategory,
+                        item.counterparty, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
             let symbol = item.pinned == true ? "pin.fill" : item.done == true ? "checkmark.circle.fill" : nil
             return Item(title, info, symbol: symbol, id: item.id ?? "") { [weak self] in self?.edit(item) }
         }
+        let pendingBills = data.items.filter { $0.pending == true && $0.conflict != true }
+        let items = data.items.filter { $0.pending != true || $0.conflict == true }.map(row)
+        var pendingItems = pendingBills.map(row)
+        if pendingItems.isEmpty && data.pendingCount > 0 {
+            command.pending = true
+            command.offset = 0
+            command.limit = 1
+            let pendingCommand = command
+            pendingItems.append(Item("核对下一笔") { [weak self] in
+                self?.performTask { [weak self] in
+                    let next = try await Life.run(pendingCommand)
+                    if let item = next.items.first { self?.edit(item) }
+                    else { self?.reload() }
+                }
+            })
+        }
+        let pendingTitle = "待确认共 \(data.pendingCount) 笔 · \(Life.money(data.pendingCents))"
         var pages: [Item] = []
         if offset > 0 {
             pages.append(Item("上一页") { [weak self] in self?.offset -= 50; self?.reload() })
         }
-        if offset + items.count < data.total {
+        if offset + data.items.count < data.total {
             pages.append(Item("下一页") { [weak self] in self?.offset += 50; self?.reload() })
         }
         let pending = (try? LifeQueue.pending()) ?? []
@@ -195,7 +237,8 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             }
         }
         return [Section(category.map(Life.label) ?? "生活", quick, footer: summary),
-                Section("待收纳", shared), Section("\(data.total) 条记录", items), Section("", pages)]
+                Section(pendingTitle, pendingItems), Section("待收纳", shared),
+                Section("共 \(data.total) 条记录", items), Section("", pages)]
     }
 
     private func configureSync() {
@@ -206,7 +249,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             let message = peer.enabled ? "已同步的生活记录保留在各自设备。" : "两端开启后会双向合并全部生活记录、账单和附件原件，包括换号前留在本机的内容。电脑上的副本可能重新同步到本机，后续删除也会同步。"
             self?.confirm(action + "生活同步？", message, button: action) { [weak self] in
                 self?.performTask { [weak self] in
-                    _ = try await Life.run(LifeCommand(action: "peers", peer: peer.id, enabled: !peer.enabled))
+                    _ = try await self?.writer.run(LifeCommand(action: "peers", peer: peer.id, enabled: !peer.enabled))
                     self?.navigationItem.prompt = "手机端已" + action + "生活同步"
                 }
             }
@@ -214,16 +257,41 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     }
 
     private func capture(_ text: String = "") {
-        ask("一句话记录", value: text, button: "记录") { [weak self] input in
+        ask("一句话记录", value: text, button: "继续") { [weak self] input in
             guard let self, !input.trimmed.isEmpty else { return }
-            apply(LifeCommand(action: "capture", text: input, kind: category))
+            let command = LifeCommand(action: "capture", text: input, kind: category)
+            performTask { [weak self] in
+                var preview = command
+                preview.action = "preview"
+                do {
+                    let result = try await Life.run(preview)
+                    guard let self, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+                    if result.items.count == 1, let item = result.items.first, Life.isBill(item.kind) {
+                        edit(item)
+                    } else if result.items.contains(where: { Life.isBill($0.kind) }) {
+                        let lines = result.items.map { item in
+                            let state = item.pending == true ? "待确认" : item.category
+                            return [Life.label(item.kind), item.title, item.cents.map(Life.money), state]
+                                .compactMap { $0 }.joined(separator: " · ")
+                        }
+                        confirm("记录 \(result.items.count) 条？", lines.joined(separator: "\n"), button: "记录") { [weak self] in
+                            self?.apply(command)
+                        }
+                    } else {
+                        apply(command)
+                    }
+                } catch {
+                    self?.navigationItem.prompt = error.localizedDescription
+                    self?.capture(input)
+                }
+            }
         }
     }
 
     private func edit(_ item: LifeEntry?) {
         var entry = item ?? LifeEntry(kind: category ?? "expense", title: "", at: Life.millis(Date()))
         if entry.kind == "subscription" && entry.cycle == nil { entry.cycle = "monthly" }
-        let page = LifeEditor(entry) { [weak self] command in
+        let page = LifeEditor(entry, direct: true) { [weak self] command in
             guard let self else { throw CancellationError() }
             try await commit(command)
         }
@@ -240,17 +308,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     }
 
     private func commit(_ command: LifeCommand) async throws {
-        guard !saving else { throw ServiceError("正在保存") }
-        saving = true
-        defer { saving = false }
-        var command = command
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let body = try encoder.encode(command)
-        if previous?.body != body { previous = (body, UUID().uuidString) }
-        command.requestId = previous?.id
-        let response = try await Life.run(command)
-        previous = nil
+        let response = try await writer.run(command)
         reload()
         LifeNotifications.refresh(request: response.items.contains { $0.alert != nil || $0.kind == "reminder" })
         if !response.conflicts.isEmpty {
@@ -303,7 +361,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             }
             let result = try await Life.run(LifeCommand(format: url.pathExtension.lowercased(), action: "importPreview", text: text))
             self?.confirm("导入 \(result.total) 条账单？", "疑似重复 \(result.conflicts.count) 条", button: "全部导入") {
-                self?.apply(LifeCommand(action: "save", items: result.items))
+                self?.apply(LifeCommand(action: "save", items: result.items, origin: "import"))
             }
         }
     }

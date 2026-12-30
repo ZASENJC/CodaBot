@@ -62,7 +62,8 @@ const clientClearScope = z.strictObject({
   roles: z.int(), sessions: z.int(), chatAttachments: z.int(), privateStores: z.int(), privateMemories: z.int(),
   bindings: z.int(), cursors: z.int(),
   records: z.int().optional(), ledgerRecords: z.int().optional(), attachments: z.int().optional(),
-  unsyncedRecords: z.int().optional(),
+  unsyncedRecords: z.int().optional(), categories: z.int().optional(), preferences: z.int().optional(),
+  feedback: z.int().optional(), undoRecords: z.int().optional(),
 }).meta({ id: "ClientClearScope" });
 const clientClearResult = z.strictObject({
   ticket: z.string().optional(), scope: clientClearScope.optional(),
@@ -177,6 +178,10 @@ const lifeEntry = z.strictObject({
   id: z.string().optional(), revision: z.string().optional(), source: z.string().optional(),
   body: z.string().optional(), tags: z.array(z.string()).optional(), pinned: z.boolean().optional(),
   cents: z.int().optional(), category: z.string().optional(), account: z.string().optional(),
+  subcategory: z.string().optional(), categoryId: z.string().optional(),
+  merchant: z.string().optional(), counterparty: z.string().optional(),
+  direction: z.string().optional(), purpose: z.string().optional(),
+  transactionId: z.string().optional(), channel: z.string().optional(), pending: z.boolean().optional(),
   destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
   alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
   asset: lifeAsset.optional(),
@@ -185,6 +190,28 @@ const lifeEntry = z.strictObject({
   address: z.string().optional(), latitude: z.int().optional(), longitude: z.int().optional(),
   accuracy: z.int().optional(), code: z.string().optional(),
 }).meta({ id: "LifeEntry" });
+const lifeCategory = z.strictObject({
+  id: z.string(), kind: z.string(), name: z.string(), parentId: z.string().optional(),
+  hidden: z.boolean().optional(), sort: z.int().optional(),
+}).meta({ id: "LifeCategory" });
+const lifeCategoryChange = z.strictObject({
+  parentId: z.string(), name: z.string(), id: z.string().optional(), purpose: z.string().optional(),
+  hidden: z.boolean().optional(), sort: z.int().optional(),
+}).meta({ id: "LifeCategoryChange" });
+const lifeCategorySuggestion = z.strictObject({
+  parentId: z.string(), name: z.string(), count: z.int(), cents: z.int(), start: z.int(), end: z.int(),
+}).meta({ id: "LifeCategorySuggestion" });
+const lifeCategoryPreview = z.strictObject({
+  count: z.int(), cents: z.int(), start: z.int(), end: z.int(), token: z.string(),
+}).meta({ id: "LifeCategoryPreview" });
+const lifePreference = z.strictObject({
+  id: z.string().optional(), domain: z.string(), subject: z.string(), scene: z.string(),
+  direction: z.string().optional(), categoryId: z.string().optional(), value: z.string().optional(),
+  fixed: z.boolean().optional(), count: z.int().optional(), lastUsed: z.int().optional(),
+}).meta({ id: "LifePreference" });
+const lifePreferencePreview = z.strictObject({
+  token: z.string(), learned: z.int(), fixed: z.int(), feedback: z.int(), undoFeedback: z.int(), suggestions: z.int(),
+}).meta({ id: "LifePreferencePreview" });
 const lifeCommand = z.strictObject({
   format: z.string().optional(),
   action: z.string(), items: z.array(lifeEntry).optional(), requestId: z.string().optional(),
@@ -193,6 +220,10 @@ const lifeCommand = z.strictObject({
   upload: lifeUpload.optional(), origin: z.string().optional(),
   peer: z.string().optional(), enabled: z.boolean().optional(),
   pages: z.array(lifeUpload).optional(),
+  pending: z.boolean().optional(),
+  categoryChange: lifeCategoryChange.optional(), preference: lifePreference.optional(),
+  domain: z.string().optional(), confirmed: z.boolean().optional(), remember: z.boolean().optional(),
+  confirmedRows: z.array(z.int()).optional(),
 }).meta({ id: "LifeCommand" });
 const lifeBucket = z.strictObject({
   label: z.string(), cents: z.int(), count: z.int(), start: z.int().optional(),
@@ -205,6 +236,10 @@ const lifeReport = z.strictObject({
   recurring: z.int(), categories: z.array(lifeBucket), months: z.array(lifeBucket),
 }).meta({ id: "LifeReport" });
 const lifeResult = z.strictObject({
+  pendingCount: z.int(), pendingCents: z.int(),
+  categories: z.array(lifeCategory).optional(), categorySuggestions: z.array(lifeCategorySuggestion).optional(),
+  categoryPreview: lifeCategoryPreview.optional(), preferences: z.array(lifePreference).optional(),
+  preferencePreview: lifePreferencePreview.optional(), learningEnabled: z.boolean().optional(),
   report: lifeReport.optional(),
   file: z.string().optional(),
   peers: z.array(lifePeer).optional(),
@@ -212,6 +247,12 @@ const lifeResult = z.strictObject({
   undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
 }).meta({ id: "LifeResult" });
 export type LifeEntry = z.infer<typeof lifeEntry>;
+export type LifeCategory = z.infer<typeof lifeCategory>;
+export type LifeCategoryChange = z.infer<typeof lifeCategoryChange>;
+export type LifeCategorySuggestion = z.infer<typeof lifeCategorySuggestion>;
+export type LifeCategoryPreview = z.infer<typeof lifeCategoryPreview>;
+export type LifePreference = z.infer<typeof lifePreference>;
+export type LifePreferencePreview = z.infer<typeof lifePreferencePreview>;
 export type LifeReport = z.infer<typeof lifeReport>;
 export type LifeBucket = z.infer<typeof lifeBucket>;
 export type LifeOverview = z.infer<typeof lifeOverview>;
@@ -223,6 +264,7 @@ export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
   clientClearRequest, clientClearScope, clientClearResult,
+  lifeCategory, lifeCategoryChange, lifeCategorySuggestion, lifeCategoryPreview, lifePreference, lifePreferencePreview,
   lifePeer, lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeBucket, lifeOverview, lifeReport, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,

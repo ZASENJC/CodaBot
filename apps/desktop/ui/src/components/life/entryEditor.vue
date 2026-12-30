@@ -1,9 +1,10 @@
 <template>
-  <form class="entryEditor" @submit.prevent="submit">
+  <form class="entryEditor" :inert="busy" @submit.prevent="submit(false)">
     <span v-if="item.conflict" class="wide">冲突副本，保存后将作为独立记录参与统计和提醒。</span>
+    <span v-if="item.pending" class="wide" role="status">待确认 · 核对这笔账后再计入收支，也可以稍后处理。</span>
     <label>类型
-      <selectBox v-model="draft.kind" :disabled="!!draft.id" @change="changeKind">
-        <selectGroup v-for="section in sections" :key="section.label" :label="section.label">
+      <selectBox v-model="draft.kind" :disabled="!!draft.id && !item.pending" @change="changeKind">
+        <selectGroup v-for="section in availableSections" :key="section.label" :label="section.label">
           <selectOption v-for="key in section.types" :key="key" :value="key" :label="kinds[key]" />
         </selectGroup>
       </selectBox>
@@ -12,9 +13,37 @@
     <label class="wide">标题<textInput v-model="draft.title" maxlength="300" /></label>
     <template v-if="ledger">
       <label>金额（元）<textInput v-model="amount" inputmode="decimal" /></label>
-      <label>分类<textInput v-model="category" /></label>
-      <label>{{ draft.kind === 'transfer' ? '转出账户' : '账户' }}<textInput v-model="account" /></label>
-      <label v-if="draft.kind === 'transfer'">转入账户<textInput v-model="destination" /></label>
+      <label v-if="!bill">分类<textInput v-model="category" /></label>
+      <label v-if="draft.kind === 'transfer'">资金方向
+        <selectBox v-model="transferDirection" ariaLabel="资金方向" @change="changeDirection">
+          <selectOption value="" label="待核对" />
+          <selectOption value="income" label="转入" />
+          <selectOption value="expense" label="转出" />
+          <selectOption value="internal" label="本人互转" />
+        </selectBox>
+      </label>
+      <label>{{ internal ? '转出账户' : '账户' }}<textInput v-model="account" /></label>
+      <label v-if="internal">转入账户<textInput v-model="destination" /></label>
+    </template>
+    <template v-if="bill">
+      <checkBox v-if="item.pending && !item.counterparty && ['income', 'expense'].includes(draft.kind)" v-model="asTransfer" class="wide">
+        按转账核对用途
+      </checkBox>
+      <label v-if="external">交易对方<textInput v-model="counterparty" maxlength="100" /></label>
+      <label v-else-if="!internal">商户<textInput v-model="merchant" maxlength="100" /></label>
+      <label>渠道<textInput v-model="channel" maxlength="100" :disabled="!!item.transactionId" /></label>
+      <label v-if="!internal">商品或用途<textInput v-model="purpose" maxlength="100" /></label>
+      <div v-if="external && direction" class="wide purposes" role="group" aria-label="本笔转账用途">
+        <actionButton v-for="option in purposes" :key="option.label" size="small"
+          :variant="purpose === option.label ? 'ink' : 'secondary'" @click="selectPurpose(option.label, option.id)">
+          {{ option.label }}
+        </actionButton>
+      </div>
+      <categoryPicker v-if="direction && !internal" v-model="selection" class="wide" bill
+        :categories="categories" :direction="direction" :original="original" />
+      <checkBox v-if="canRemember" v-model="remember" class="wide">
+        记住此{{ external ? "对方" : "商户" }}、方向和用途的分类规则
+      </checkBox>
     </template>
     <label v-if="draft.kind === 'deadline'">到期类型<textInput v-model="category" /></label>
     <label v-if="canLocate || hasExpiry">位置<textInput v-model="address" /></label>
@@ -51,17 +80,22 @@
     <label class="wide">正文<textInput v-model="body" type="textarea" :rows="5" /></label>
     <actionButton v-if="draft.kind === 'scan' && body" @click="table">提取表格为 CSV</actionButton>
     <label class="pin"><toggleSwitch v-model="pinned" />置顶</label>
-    <div class="actions">
+    <div class="wide actions">
       <actionButton variant="secondary" :disabled="busy" @click="emit('cancel')">取消</actionButton>
-      <actionButton nativeType="submit" variant="ink" :loading="busy" :disabled="!draft.title.trim()">保存</actionButton>
+      <actionButton v-if="bill && (item.pending || !item.id)" size="medium" :disabled="busy || !draft.title.trim()"
+        @click="submit(true)">稍后处理</actionButton>
+      <actionButton nativeType="submit" size="medium" variant="ink" :loading="busy" :disabled="!draft.title.trim()">
+        {{ bill ? "确认本笔" : "保存" }}
+      </actionButton>
     </div>
   </form>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { LifeEntry } from "@coda/contracts/clientPolicy";
+import { computed, ref, watch } from "vue";
+import type { LifeCategory, LifeEntry } from "@coda/contracts/clientPolicy";
 import actionButton from "@coda/ui/actionButton";
+import checkBox from "@coda/ui/checkBox";
 import numberInput from "@coda/ui/numberInput";
 import textInput from "@coda/ui/textInput";
 import selectBox from "@coda/ui/selectBox";
@@ -69,18 +103,75 @@ import selectOption from "@coda/ui/selectOption";
 import selectGroup from "@coda/ui/selectGroup";
 import toggleSwitch from "@coda/ui/toggleSwitch";
 import { toast } from "@/components/ui/toast";
-import { kinds, sections, cycles, lifeRequest } from "./records";
+import { kinds, sections, cycles, isBill, lifeRequest } from "./records";
+import categoryPicker from "./categoryPicker.vue";
 import { saveDownload } from "./collect";
 
-const props = defineProps<{ item: LifeEntry; busy: boolean }>();
-const emit = defineEmits<{ save: [entry: LifeEntry]; cancel: [] }>();
+const props = defineProps<{ item: LifeEntry; busy: boolean; categories: LifeCategory[]; batch?: boolean }>();
+const emit = defineEmits<{ save: [entry: LifeEntry, remember: boolean]; cancel: [] }>();
 const draft = ref({ ...props.item });
+const availableSections = props.item.id && props.item.pending
+  ? [{ label: "账本", types: sections[0].types.filter(isBill) }] : sections;
 const target = ref(props.item.target ?? "desktop");
 const link = ref(props.item.link ?? "");
 const amount = ref(props.item.cents ? (props.item.cents / 100).toFixed(2) : "");
 const category = ref(props.item.category ?? "");
 const account = ref(props.item.account ?? "");
 const destination = ref(props.item.destination ?? "");
+const bill = computed(() => isBill(draft.value.kind));
+const merchant = ref(props.item.merchant ?? "");
+const counterparty = ref(props.item.counterparty ?? "");
+const purpose = ref(props.item.purpose ?? "");
+const channel = ref(props.item.channel ?? "");
+const transferDirection = ref(props.item.destination || ["本人互转", "内部划转"].includes(purpose.value)
+  ? "internal" : props.item.direction ?? "");
+const internal = computed(() => draft.value.kind === "transfer" && transferDirection.value === "internal");
+const asTransfer = ref(!!props.item.counterparty || !!props.item.pending && !!props.item.direction);
+const external = computed(() => !internal.value && (draft.value.kind === "transfer"
+  || ["income", "expense"].includes(draft.value.kind) && asTransfer.value));
+const direction = computed(() => {
+  if (draft.value.kind === "transfer") return internal.value ? "" : transferDirection.value;
+  return draft.value.kind === "refund" ? "expense" : draft.value.kind;
+});
+const original = computed(() => {
+  if (props.item.kind !== draft.value.kind || props.item.direction && direction.value !== props.item.direction) return "";
+  if (["待确认", "待分类"].includes(props.item.category ?? "")) return "";
+  return [props.item.category, props.item.subcategory].filter(Boolean).join(" / ") || props.item.categoryId;
+});
+const selection = ref(props.item.categoryId ?? (original.value ? "original" : props.item.category === "待分类" ? "unclassified" : ""));
+const selected = computed(() => props.categories.find(row => row.id === selection.value));
+const remember = ref(false);
+const canRemember = computed(() => !props.batch && !internal.value && draft.value.kind !== "refund"
+  && selected.value && !selected.value.hidden && !!purpose.value.trim() && purpose.value.trim() !== "其他用途"
+  && !!(external.value ? counterparty.value : merchant.value).trim());
+watch([selection, purpose, merchant, counterparty, direction, external], () => { remember.value = false; });
+const purposes = computed(() => [
+  ...(direction.value === "income"
+    ? [{ label: "经营回款", id: "income.business" }, { label: "收到工资", id: "income.salary" }]
+    : [{ label: "发放工资", id: "expense.work" }, { label: "兼职结算", id: "expense.work" }]),
+  { label: "本人互转", id: "" }, { label: "其他用途", id: direction.value + ".other" },
+]);
+
+function selectPurpose(label: string, id: string) {
+  if (label === "本人互转") {
+    draft.value.kind = "transfer";
+    transferDirection.value = "internal";
+  }
+  purpose.value = label;
+  selection.value = id;
+}
+function changeDirection() {
+  selection.value = "";
+  if (internal.value) purpose.value = "本人互转";
+  else if (["本人互转", "内部划转"].includes(purpose.value)) purpose.value = "";
+}
+function billCategory() {
+  if (!bill.value) return (ledger.value || draft.value.kind === "deadline") && category.value.trim() || undefined;
+  if (selection.value === "original" || selection.value === props.item.categoryId) return props.item.category;
+  if (selection.value === "unclassified") return "待分类";
+  const row = selected.value;
+  return row?.parentId ? props.categories.find(parent => parent.id === row.parentId)?.name : row?.name;
+}
 const cycle = ref(props.item.cycle ?? (props.item.kind === "subscription" ? "monthly" : "once"));
 const tags = ref(props.item.tags?.join("，") ?? "");
 const pinned = ref(!!props.item.pinned);
@@ -131,16 +222,14 @@ function dateField(time: number) {
 const at = ref(dateField(props.item.at));
 const until = ref(dateField(props.item.until ?? props.item.at + 3600000));
 function changeKind() {
+  changeDirection();
+  category.value = "";
   if (draft.value.kind === "subscription" && cycle.value === "once") cycle.value = "monthly";
   if (draft.value.kind === "event") until.value = dateField(new Date(at.value).getTime() + 3600000);
 }
-function submit() {
-  if (!canLocate.value) clearPoint();
-  if (ledger.value && !/^\d{1,10}(\.\d{1,2})?$/.test(amount.value)) {
-    toast.error("请输入最多两位小数的金额");
-    return;
-  }
-  const item: LifeEntry = {
+const entry = computed<LifeEntry>(() => {
+  const preserve = selection.value === "original" || selection.value === props.item.categoryId;
+  return {
     ...draft.value, at: at.value === dateField(props.item.at) ? props.item.at : new Date(at.value).getTime(),
     body: body.value || undefined, tags: tags.value.split(/[,，]/).map(s => s.trim()).filter(Boolean),
     target: draft.value.kind === "later" ? target.value : undefined,
@@ -152,10 +241,40 @@ function submit() {
     until: draft.value.kind === "event" || hasExpiry.value && hasDate.value ? new Date(until.value).getTime() : undefined,
     cents: ledger.value ? Math.round(Number(amount.value) * 100) : undefined,
     account: ledger.value && account.value.trim() || undefined,
-    category: (ledger.value || draft.value.kind === "deadline") && category.value.trim() || undefined,
-    destination: draft.value.kind === "transfer" && destination.value.trim() || undefined,
+    category: billCategory(),
+    categoryId: bill.value ? (preserve ? props.item.categoryId : selected.value?.id) : undefined,
+    subcategory: bill.value ? (preserve ? props.item.subcategory : selected.value?.parentId ? selected.value.name : undefined) : undefined,
+    direction: internal.value || draft.value.kind === "refund" ? props.item.direction
+      : bill.value && (external.value || props.item.direction) && direction.value || undefined,
+    merchant: bill.value && merchant.value.trim() || undefined,
+    counterparty: (external.value || internal.value || draft.value.kind === "refund") && counterparty.value.trim() || undefined,
+    purpose: bill.value && purpose.value.trim() || undefined,
+    transactionId: bill.value ? props.item.transactionId : undefined,
+    channel: bill.value && channel.value.trim() || undefined,
+    pending: undefined,
+    destination: internal.value && destination.value.trim() || undefined,
   };
-  emit("save", item);
+});
+function submit(later: boolean) {
+  if (props.busy || !draft.value.title.trim()) return;
+  if (!Number.isFinite(entry.value.at)) {
+    toast.error("请核对记录时间");
+    return;
+  }
+  if (!canLocate.value) clearPoint();
+  if (ledger.value && (!/^\d{1,10}(\.\d{1,2})?$/.test(amount.value) || !Number(amount.value))) {
+    toast.error("请输入大于零、最多两位小数的金额");
+    return;
+  }
+  if (!later && external.value && (!direction.value || !purpose.value.trim())) {
+    toast.error("请核对转账方向和本笔用途，或稍后处理");
+    return;
+  }
+  if (!later && internal.value && (!account.value.trim() || !destination.value.trim() || account.value.trim() === destination.value.trim())) {
+    toast.error("本人互转需要不同的转出和转入账户");
+    return;
+  }
+  emit("save", { ...entry.value, pending: later || undefined }, !later && !!canRemember.value && remember.value);
 }
 </script>
 
@@ -165,24 +284,27 @@ function submit() {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: var(--uiSpace16);
 
-  label {
+  > label:not(.checkBox, .pin) {
     display: grid;
+    min-width: 0;
     gap: var(--uiSpace6);
     color: var(--uiTextSecondary);
     font-size: var(--uiFontBodySm);
 
     input {
+      min-width: 0;
       padding: var(--uiSpace8);
       border: 0;
       border-radius: var(--uiRadiusControl);
       color: var(--uiTextPrimary);
       background: var(--uiFillDefault);
       font: inherit;
+      &:focus-visible { background: var(--uiInputFocusBg); }
     }
   }
 
   .wide { grid-column: 1 / -1; }
-  .actions, .pin { display: flex; align-items: center; gap: var(--uiSpace8); }
+  .actions, .pin, .purposes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uiSpace8); }
   .actions { justify-content: end; }
 }
 </style>

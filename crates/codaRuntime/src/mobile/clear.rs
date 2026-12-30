@@ -218,7 +218,7 @@ impl MobileHost {
             self.remoteClient.deviceName.as_deref().unwrap_or("iOS"),
             &self.remoteClient.localDeviceId[..8],
         );
-        let summary = scope::LifeScope::read(&host).await?;
+        let summary = scope::readLife(&host).await?;
         tokio::task::spawn_blocking(move || {
             scope::Inventory::read(&host, &account, label, device, lock, summary)
         })

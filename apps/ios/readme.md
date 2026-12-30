@@ -10,6 +10,8 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 ## 入口
 
+[账单编辑](./app/lifeBillFields.swift)逐笔核对金额、方向和用途。[分类管理](./app/lifeCategories.swift)预览二级分类及历史回填。[生活偏好](./app/lifePreferences.swift)按领域管理自动学习、固定规则与遗忘范围。
+
 [生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
 
 [日常采集](./app/dailyCapture.swift)使用文档相机和系统语音。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
