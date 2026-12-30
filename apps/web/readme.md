@@ -2,13 +2,13 @@
 
 [设计](../../docs/webCanvasDesign.md) · [账号与网关](../../docs/rules/identity.md) · [媒体兼容层](../../docs/mediaCompatibilityLayer.md)
 
-[页面](src/app.vue)和[同源服务](server/index.ts)独立构建为一个镜像。浏览器通过[共享画布](../../packages/canvas/readme.md)的 [Web 入口](src/canvasBoard.vue)编辑文本、参考图、音乐和视频节点。双击空白处或用底栏添加节点，把文本或参考素材连到生成节点。[生成表单](src/generationForm.vue)和桌面节点共用音乐编辑器、视频设置和素材预览。视频节点按账号目录和共享模型预设提供文生、首尾帧和多模态参考，可选模型支持的画幅（含自适应）、时长和分辨率。音乐节点在支持上传的灵感模式接受参考音频。选择生成结果后，可以把该输出连到后续节点。双击连线断开。按住 Shift 框选，使用撤销、重做、适应视图和整理画布操作结构。生成结果可试听、预览与下载。[浏览器媒体适配器](src/canvasHost.ts)按当前账号获取模型、提交任务并续查结果。
+[页面](src/app.vue)和[同源服务](server/index.ts)独立构建为一个镜像。[Web 入口](src/canvasBoard.vue)通过[共享画布](../../packages/canvas/readme.md)编辑文本、参考图、音乐和视频节点。双击空白处或用底栏添加节点，把文本或参考素材连到生成节点。浏览器按需加载[生成表单](src/generationForm.vue)和整理算法。生成表单和桌面节点共用音乐编辑器、视频设置和素材预览。视频节点按账号目录和共享模型预设提供文生、首尾帧和多模态参考，可选模型支持的画幅（含自适应）、时长和分辨率。音乐节点在支持上传的灵感模式接受参考音频。选择生成结果后，可以把该输出连到后续节点。双击连线断开。按住 Shift 框选，使用撤销、重做、适应视图和整理画布操作结构。生成结果可试听、预览与下载。[浏览器媒体适配器](src/canvasHost.ts)按当前账号获取模型、提交任务并续查结果。
 
 [浏览器存储](src/board.ts)在当前 Origin 的 IndexedDB 按身份保存画布、素材和视口。访客画布独立，登录时可以选择复制到账号画布。同一份画布的并发写入校验修订号。清除站点数据会删除本机内容。
 
 ## 构建和配置
 
-在仓库根目录运行 `bun install --frozen-lockfile`。`bun run --cwd apps/web typecheck` 检查类型，`bun run --cwd apps/web build` 生成 `build/webCanvas/ui` 和 `build/webCanvas/server`。配置环境后用 `bun run --cwd apps/web start` 启动。改动 [API 文件](server/routes)后用 `bun run --cwd apps/web routes` 更新[路由表](server/router.ts)。
+在仓库根目录运行 `bun install --frozen-lockfile`。`bun run --cwd apps/web typecheck` 检查类型，`bun run --cwd apps/web build` 通过 Vite 同步构建页面和同源服务，生成 `build/webCanvas/ui` 和 `build/webCanvas/server`。配置环境后用 `bun run --cwd apps/web start` 启动。改动 [API 文件](server/routes)后用 `bun run --cwd apps/web routes` 更新[路由表](server/router.ts)。
 
 容器构建上下文为仓库根目录。镜像只包含运行时与 Web 构建产物，进程使用普通用户，监听容器的 3000 端口。
 

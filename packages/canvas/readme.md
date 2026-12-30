@@ -8,6 +8,6 @@
 - `/mediaHost` 的 `createMediaClient` 绑定目录、提交和续查适配器，按实例拦截同编号并发操作。调用时传入宿主的取消信号。
 - `/history` 保存最多 100 步结构变化。宿主成功恢复快照后才推进历史位置。
 - `/shortcuts` 按画布契约匹配快捷键。应用判断当前焦点及允许执行的动作。
-- `/selectionNodes` 处理分组、选区和拖放。独立的 `/arrangeCanvas` 负责全图布局，浏览器按需加载。
+- `/selectionNodes` 处理分组、选区和拖放。`/layout` 处理尺寸检查、并发保护、取消与宿主批量编辑。独立的 `/arrangeCanvas` 负责全图布局，浏览器按需加载。
 
 在仓库根目录运行 `bun run --cwd packages/canvas typecheck`。

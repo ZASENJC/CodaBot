@@ -15,7 +15,8 @@
     "./video": "./src/video.ts",
     "./music": "./src/music.ts",
     "./host": "./src/host.ts",
-    "./mediaHost": "./src/mediaHost.ts"
+    "./mediaHost": "./src/mediaHost.ts",
+    "./layout": "./src/layout.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

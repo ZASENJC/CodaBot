@@ -244,6 +244,7 @@
 </template>
 
 <script setup lang="ts">
+import { nodeColorCount, nodeColorIndex } from "@coda/tokens";
 import nodeSpinner from "./nodeSpinner.vue";
 import { computed, inject, nextTick, onScopeDispose, ref, shallowRef, watch, watchEffect, type Component, type ShallowRef } from "vue";
 import { Handle, Position, getTransformForBounds, pointToRendererPoint, useNode, useVueFlow, wheelDelta } from "@vue-flow/core";
@@ -336,9 +337,9 @@ const displaySerial = computed(() => {
 });
 const manualColorIndex = computed(() => {
   const raw = Number((node as typeof node & { colorIndex?: number }).colorIndex);
-  return Number.isInteger(raw) && raw >= 0 && raw < 12 ? raw : undefined;
+  return Number.isInteger(raw) && raw >= 0 && raw < nodeColorCount ? raw : undefined;
 });
-const effectiveColorIndex = computed(() => manualColorIndex.value ?? (((displaySerial.value - 1) * 5) % 12));
+const effectiveColorIndex = computed(() => nodeColorIndex(displaySerial.value, manualColorIndex.value));
 
 const resizeHandles = [
   { name: "top", label: "上边框", kind: "resizeEdge", x: 0, y: -1 },

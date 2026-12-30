@@ -18,6 +18,7 @@
     "vue-router": "^5.3.1"
   },
   "dependencies": {
+    "@coda/tokens": "workspace:*",
     "@coda/asr": "workspace:*",
     "@coda/canvas": "workspace:*",
     "@coda/contracts": "workspace:*",

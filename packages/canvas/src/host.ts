@@ -1,4 +1,4 @@
-import { onScopeDispose } from "vue";
+import { computed, onScopeDispose } from "vue";
 import type { Connection, Edge, VueFlowStore } from "@vue-flow/core";
 import type { canvasAction } from "./shortcuts";
 
@@ -16,6 +16,11 @@ export interface CanvasHost {
 
 export function useCanvasHost(host: CanvasHost) {
   const { flow } = host;
+  const zoomPercent = computed(() => Math.round(flow.viewport.value.zoom * 100));
+  function setZoom(percent?: number) {
+    if (percent !== undefined && Number.isFinite(percent)) void flow.zoomTo(percent / 100);
+  }
+
   function connect(connection: Connection) {
     const edge = host.prepareEdge ? host.prepareEdge(connection) : connection;
     if (!edge) return;
@@ -61,7 +66,7 @@ export function useCanvasHost(host: CanvasHost) {
     return true;
   }
 
-  return { flow, connect, disconnect, run, flush: host.flush };
+  return { flow, connect, disconnect, run, zoomPercent, setZoom, flush: host.flush };
 }
 
 export type CanvasController = ReturnType<typeof useCanvasHost>;

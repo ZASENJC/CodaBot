@@ -1,6 +1,6 @@
 <template>
   <section class="canvas" aria-label="媒体画布" @dblclick="openAt" @dragover.prevent @drop.prevent="drop">
-    <canvasSurface :controller="canvas" :snapToGrid="snap" :onlyRenderVisibleElements="true"
+    <canvasSurface :controller="canvas" :snapToGrid="snap" :onlyRenderVisibleElements="!measuring"
       :defaultViewport="initial.viewport" :isValidConnection="valid"
       @paneClick="menu = undefined"
       @moveStart="menu = undefined" @moveEnd="schedule" @nodeDragStop="commit"
@@ -14,12 +14,13 @@
             <button class="nodrag" aria-label="复制节点" title="复制节点" @click="duplicate(id)"><icon-copy /></button>
             <button class="nodrag" aria-label="删除节点" title="删除节点" :disabled="data.task?.state === 'running'" @click="remove(id)"><icon-x /></button>
           </div>
-          <div class="nodeContent" v-if="!distant">
+          <div class="nodeContent" v-if="!distant || measuring">
             <textarea v-if="data.kind === 'text'" class="nodrag nowheel" v-model="data.params.prompt"
               rows="5" maxlength="16000" aria-label="文本" @input="schedule" />
             <assetView v-else-if="data.file || data.image" :blob="data.file ?? data.image" />
-            <generationForm v-else :card="data" :sources="sources(id)" :account="account" :models="models" :loading="loading"
+            <component v-else-if="generationForm" :is="generationForm" :card="data" :sources="sources(id)" :account="account" :models="models" :loading="loading"
               @edit="schedule" @login="emit('login')" @generate="generate(id, $event)" @recover="track(data, 'recover')" @retry="track(data, 'submit')" />
+            <button v-else-if="formFailed" class="nodrag" @click="loadForm">重新加载生成表单</button>
           </div>
           <handle v-if="data.kind === 'text' || sourceBlob(data)" type="source" :position="Position.Right" aria-label="连接到生成节点" />
           <handle v-if="data.kind === 'video' || data.kind === 'music'" type="target" :position="Position.Left" aria-label="输入" />
@@ -35,8 +36,8 @@
       </div>
     </div>
     <div class="controls history">
-      <button aria-label="撤销" title="撤销" :disabled="!canUndo || active" @click="restore(-1)"><icon-arrow-back-up /></button>
-      <button aria-label="重做" title="重做" :disabled="!canRedo || active" @click="restore(1)"><icon-arrow-forward-up /></button>
+      <button aria-label="撤销" title="撤销" :disabled="!canUndo || active" @click="canvas.run('undo')"><icon-arrow-back-up /></button>
+      <button aria-label="重做" title="重做" :disabled="!canRedo || active" @click="canvas.run('redo')"><icon-arrow-forward-up /></button>
     </div>
     <nav class="controls tools" aria-label="添加节点">
       <button v-for="kind in kinds" :key="kind" @click="add(kind)" :title="toolName(kind)">
@@ -44,12 +45,12 @@
       </button>
     </nav>
     <div class="controls zoom">
-      <button aria-label="整理画布" title="整理画布" :disabled="!flow.nodes.value.length" @click="arrange"><icon-layout-distribute-horizontal /></button>
+      <button aria-label="整理画布" title="整理画布" :disabled="!canArrange" @click="canvas.run('arrange')"><icon-layout-distribute-horizontal /></button>
       <button aria-label="网格吸附" title="网格吸附" :aria-pressed="snap" @click="snap = !snap"><icon-grid-dots /></button>
-      <button aria-label="缩小" title="缩小" @click="flow.zoomOut()"><icon-minus /></button>
-      <button title="重置缩放" @click="flow.zoomTo(1)">{{ Math.round(flow.viewport.value.zoom * 100) }}%</button>
-      <button aria-label="放大" title="放大" @click="flow.zoomIn()"><icon-plus /></button>
-      <button aria-label="适应视图" title="适应视图" @click="fit"><icon-maximize /></button>
+      <button aria-label="缩小" title="缩小" @click="canvas.run('zoomOut')"><icon-minus /></button>
+      <button title="重置缩放" @click="canvas.setZoom(100)">{{ canvas.zoomPercent.value }}%</button>
+      <button aria-label="放大" title="放大" @click="canvas.run('zoomIn')"><icon-plus /></button>
+      <button aria-label="适应视图" title="适应视图" @click="canvas.run('fitView')"><icon-maximize /></button>
     </div>
     <div v-if="menu" class="controls menu" :style="{ left: menu.left + 'px', top: menu.top + 'px' }">
       <button v-for="kind in kinds" :key="kind" @click="add(kind, menu?.point)">
@@ -61,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useCanvasHost } from "@coda/canvas/host";
 import canvasSurface from "@coda/canvas/surface";
 import { useHistory } from "@coda/canvas/history";
@@ -75,7 +76,7 @@ import type { WebMediaClient } from "./canvasHost";
 import { sourceBlob, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
 import { referenceFormats, referenceError, referenceKind } from "./references";
 import type { Account, Model, Parameters, Task } from "./types";
-import generationForm from "./generationForm.vue";
+import { useLayout } from "@coda/canvas/layout";
 import assetView from "./assetView.vue";
 
 const props = defineProps<{ initial: Board; ownerKey: string; media?: WebMediaClient; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
@@ -108,15 +109,36 @@ function afterMeasure() {
   fit();
 }
 
-async function arrange() {
-  try {
-    const { arrangeCanvas } = await import("@coda/canvas/arrangeCanvas");
-    await arrangeCanvas(flow, signal);
-    commit();
-  } catch (cause) {
+const generationForm = shallowRef<typeof import("./generationForm.vue")["default"]>();
+const formFailed = ref(false);
+const measuring = ref(false);
+const needsForm = computed(() => flow.nodes.value.some(node => node.data.kind === "music" || node.data.kind === "video"));
+let loadingForm: Promise<void> | undefined;
+function loadForm() {
+  if (generationForm.value || loadingForm) return;
+  formFailed.value = false;
+  loadingForm = import("./generationForm.vue").then(module => {
+    generationForm.value = module.default;
+  }).catch(cause => {
+    formFailed.value = true;
     if (!signal.aborted) emit("notice", cause);
-  }
+  }).finally(() => { loadingForm = undefined; });
 }
+watch(needsForm, needed => { if (needed) loadForm(); });
+
+const layout = useLayout(flow, async (store, layoutSignal) => {
+  const { arrangeCanvas } = await import("@coda/canvas/arrangeCanvas");
+  layoutSignal?.throwIfAborted();
+  if (needsForm.value && !generationForm.value) throw new Error("请先加载生成表单");
+  // 整理时临时挂载屏外及缩略节点，按实际内容重新测量，结束后恢复裁剪。
+  measuring.value = true;
+  try {
+    return await arrangeCanvas(store, layoutSignal);
+  } finally {
+    measuring.value = false;
+  }
+}, cause => emit("notice", cause));
+const canArrange = computed(() => layout.canArrange.value && (!needsForm.value || !!generationForm.value));
 
 function colors(serial: number) {
   const prefix = `--uiNode${nodeColorIndex(serial)}`;
@@ -171,7 +193,7 @@ const canvas = useCanvasHost({
   flush,
   savePending: () => { void flush().catch(cause => emit("notice", cause)); },
   history: direction => restore(direction === "undo" ? -1 : 1),
-  arrange,
+  arrange: () => { if (canArrange.value) void layout.arrange(commit); },
   fit,
 });
 defineExpose({ flush: canvas.flush, snapshot, hasNodes: () => flow.nodes.value.length > 0 });

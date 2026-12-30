@@ -96,8 +96,8 @@
         class="field"
         :class="{ fullSpan: field.kind === 'text' && field.key !== 'title' && field.key !== 'negativeTags' }">
         <span class="fieldLabel">{{ fieldLabel(field.key, field.label) }}<template v-if="field.key === 'negativeTags' && operation === 'add_vocals'">（{{ Array.from(draft.negativeTags ?? "").length }} 字符）</template></span>
-        <textarea v-if="field.kind === 'text' && field.key !== 'title' && field.key !== 'negativeTags'" v-model="values[field.key]" :disabled="disabled" rows="2" :maxlength="compact ? 4000 : undefined" :placeholder="fieldPlaceholder(field.key)" />
-        <input v-else-if="field.kind === 'text'" :maxlength="compact ? (field.key === 'title' ? 256 : 1000) : undefined" v-model="values[field.key]" :disabled="disabled" :placeholder="`输入${fieldLabel(field.key, field.label)}…`" />
+        <textarea v-if="field.kind === 'text' && field.key !== 'title' && field.key !== 'negativeTags'" v-model="values[field.key]" :disabled="disabled" rows="2" :maxlength="compact ? 4000 : undefined" :placeholder="compact ? undefined : fieldPlaceholder(field.key)" />
+        <input v-else-if="field.kind === 'text'" :maxlength="compact ? (field.key === 'title' ? 256 : 1000) : undefined" v-model="values[field.key]" :disabled="disabled" :placeholder="compact ? undefined : `输入${fieldLabel(field.key, field.label)}…`" />
         <select v-else-if="field.kind === 'key'" v-model="values[field.key]" :disabled="disabled">
           <option value="">默认</option>
           <option v-for="key in music?.soundKeys" :key="key" :value="key">{{ key }}</option>
@@ -112,7 +112,7 @@
 
     <label v-if="show('prompt') && operation === 'generate'" class="field">
       <span class="fieldLabel">创作灵感</span>
-      <textarea v-model="draft.prompt" :maxlength="compact ? 16000 : undefined" :disabled="disabled" rows="4" placeholder="描述歌曲主题、曲风氛围、配器或情绪走向…" />
+      <textarea v-model="draft.prompt" :maxlength="compact ? 16000 : undefined" :disabled="disabled" rows="4" :placeholder="compact ? undefined : '描述歌曲主题、曲风氛围、配器或情绪走向…'" />
     </label>
 
     <div v-if="show('lyrics')" class="field">
@@ -122,7 +122,7 @@
           <button v-for="tag in lyricTags" :key="tag" type="button" :disabled="disabled" @click="appendTag(tag)">+ {{ tag }}</button>
         </div>
       </div>
-      <textarea :id="lyricsId" :maxlength="compact ? 16000 : undefined" v-model="draft.lyrics" :disabled="disabled" rows="6" placeholder="输入歌词内容，点击右上角标签可快速插入段落结构…" />
+      <textarea :id="lyricsId" :maxlength="compact ? 16000 : undefined" v-model="draft.lyrics" :disabled="disabled" rows="6" :placeholder="compact ? undefined : '输入歌词内容，点击右上角标签可快速插入段落结构…'" />
     </div>
 
     <label v-if="show('fullLyrics')" class="field">

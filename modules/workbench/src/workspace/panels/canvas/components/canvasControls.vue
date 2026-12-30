@@ -66,7 +66,7 @@
               </el-button>
             </el-tooltip>
             <el-tooltip :showArrow="false" content="适应视图" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
-              <el-button class="toolButton" text aria-label="适应视图" @click="fitView()">
+              <el-button class="toolButton" text aria-label="适应视图" @click="controller.run('fitView')">
                 <icon-focus-centered :size="18" />
               </el-button>
             </el-tooltip>
@@ -75,7 +75,7 @@
         <el-card class="canvasControlsCard zoomCapsule" shadow="never" :bodyStyle="{ padding: '4px' }">
           <div class="canvasControls">
             <el-tooltip :showArrow="false" content="缩小" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
-              <el-button class="toolButton" text aria-label="缩小" @click="zoomOut()">
+              <el-button class="toolButton" text aria-label="缩小" @click="controller.run('zoomOut')">
                 <icon-minus :size="16" />
               </el-button>
             </el-tooltip>
@@ -95,7 +95,7 @@
                       :class="{ activeTool: zoomMenuVisible }"
                       text
                       aria-label="缩放菜单"
-                      @wheel.stop.prevent="$event.deltaY && applyZoom(Math.min(800, Math.max(20, zoomPercent - Math.sign($event.deltaY))))">
+                      @wheel.stop.prevent="$event.deltaY && setZoom(Math.min(800, Math.max(20, zoomPercent - Math.sign($event.deltaY))))">
                       {{ zoomPercent }}%
                     </el-button>
                   </template>
@@ -107,18 +107,18 @@
                       :max="800"
                       :controls="false"
                       aria-label="缩放百分比"
-                      @change="applyZoom">
+                      @change="setZoom">
                       <template #suffix>%</template>
                     </el-input-number>
-                    <el-button class="zoomAction" text @click="zoomIn()">放大</el-button>
-                    <el-button class="zoomAction" text @click="zoomOut()">缩小</el-button>
-                    <el-button class="zoomAction" text @click="fitView()">适合屏幕</el-button>
+                    <el-button class="zoomAction" text @click="controller.run('zoomIn')">放大</el-button>
+                    <el-button class="zoomAction" text @click="controller.run('zoomOut')">缩小</el-button>
+                    <el-button class="zoomAction" text @click="controller.run('fitView')">适合屏幕</el-button>
                   </div>
                 </el-popover>
               </span>
             </el-tooltip>
             <el-tooltip :showArrow="false" content="放大" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
-              <el-button class="toolButton" text aria-label="放大" @click="zoomIn()">
+              <el-button class="toolButton" text aria-label="放大" @click="controller.run('zoomIn')">
                 <icon-plus :size="16" />
               </el-button>
             </el-tooltip>
@@ -144,14 +144,18 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Panel, useVueFlow, type GraphNode, type XYPosition } from "@vue-flow/core";
+import { Panel, type GraphNode, type XYPosition } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
 import { IconAdjustmentsHorizontal, IconArrowGuide, IconFocusCentered, IconMagnet, IconMap, IconMinus, IconPlus, IconSitemap, IconX } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
+import type { CanvasController } from "@coda/canvas/host";
+import { useLayout } from "@coda/canvas/layout";
+import { nodeColorIndex } from "@coda/tokens";
 import { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
 import { useHost } from "../../../../host";
 
 const props = defineProps<{
+  controller: CanvasController;
   canvasId: string;
   directory: string | undefined;
   batchHistory: (action: () => Promise<void>) => Promise<void>;
@@ -160,8 +164,8 @@ const snapEnabled = defineModel<boolean>("snapEnabled", { required: true });
 const showEdges = defineModel<boolean>("showEdges", { required: true });
 const showMap = ref(false);
 const zoomMenuVisible = ref(false);
-const flow = useVueFlow();
-const { viewport, dimensions, zoomTo, zoomIn, zoomOut, fitView, getNodes, updateNode } = flow;
+const { flow, zoomPercent, setZoom } = props.controller;
+const { dimensions, getNodes, updateNode } = flow;
 // 画布实际宽度（含窗口缩窄或右侧停靠 Agent 挤压）≤940px 时，不往上挤，直接在原位折叠成一颗圆钮（兼容独立应用 68px 左边距不与居中底部胶囊碰撞）。
 // 画布尚未测出尺寸时按可用区域（分屏时是所在分区）估计。
 const { pane } = useHost();
@@ -195,74 +199,45 @@ watch(toolsExpanded, expanded => {
     window.removeEventListener("keydown", onEscapeKey);
   }
 });
-const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100));
 const layoutSnapshot = ref<{ id: string; position: XYPosition }[]>();
 const undoPopoverVisible = ref(false);
-const arranging = ref(false);
-let arrangeController: AbortController | undefined;
-const canArrange = computed(() => {
-  const nodes = getNodes.value.filter((node) => !node.parentNode);
-  return (
-    !!props.canvasId &&
-    !!props.directory &&
-    !arranging.value &&
-    nodes.length > 0 &&
-    nodes.every((node) => node.dimensions.width > 0 && node.dimensions.height > 0)
-  );
+const layout = useLayout(flow, arrangeCanvas, error => {
+  ElMessage.error(error instanceof Error ? error.message : "整理工作台失败");
 });
+const canArrange = computed(() => !!props.canvasId && !!props.directory && layout.canArrange.value);
 defineExpose({ arrangeNodes });
 
 function getMiniMapNodeColor(node: GraphNode) {
   if (node.type === "canvasGroup") return "var(--uiFillDefault)";
   const rawNode = node as GraphNode & { serial?: unknown; colorIndex?: unknown };
-  const colorIndex = typeof rawNode.colorIndex === "number" && Number.isInteger(rawNode.colorIndex) && rawNode.colorIndex >= 0 && rawNode.colorIndex <= 11
-    ? rawNode.colorIndex
-    : undefined;
+  const colorIndex = typeof rawNode.colorIndex === "number" ? rawNode.colorIndex : undefined;
   const serial = typeof rawNode.serial === "number" && Number.isInteger(rawNode.serial) && rawNode.serial >= 1
     ? rawNode.serial
     : 1;
-  const idx = colorIndex ?? (((serial - 1) * 5) % 12);
+  const idx = nodeColorIndex(serial, colorIndex);
   return `var(--uiNode${idx}Mid)`;
 }
 
 watch(
   () => [props.canvasId, props.directory],
   () => {
-    arrangeController?.abort();
+    layout.cancel();
     layoutSnapshot.value = undefined;
     undoPopoverVisible.value = false;
   },
   { flush: "sync" }
 );
 onBeforeUnmount(() => {
-  arrangeController?.abort();
   window.removeEventListener("pointerdown", onOutsidePointerDown, true);
   window.removeEventListener("keydown", onEscapeKey);
 });
 
-function applyZoom(value: number | undefined) {
-  if (value !== undefined && Number.isFinite(value)) void zoomTo(value / 100);
-}
-
 async function arrangeNodes() {
   if (!canArrange.value) return;
-  const controller = new AbortController();
-  arrangeController = controller;
-  arranging.value = true;
-  try {
-    await props.batchHistory(async () => {
-      const { snapshot, arrangedNodeIds } = await arrangeCanvas(flow, controller.signal);
-      controller.signal.throwIfAborted();
-      if (!arrangedNodeIds.length) return;
-      layoutSnapshot.value = snapshot;
-      undoPopoverVisible.value = true;
-    });
-  } catch (error) {
-    if (!controller.signal.aborted) ElMessage.error(error instanceof Error ? error.message : "整理工作台失败");
-  } finally {
-    arrangeController = undefined;
-    arranging.value = false;
-  }
+  await layout.arrange(({ snapshot }) => {
+    layoutSnapshot.value = snapshot;
+    undoPopoverVisible.value = true;
+  }, props.batchHistory);
 }
 
 async function undoArrange() {

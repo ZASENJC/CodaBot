@@ -1,6 +1,6 @@
 <template>
   <div class="assetView nodrag nowheel">
-    <mediaPreview :src="url" :kind="referenceKind(blob.type) ?? 'audio'" alt="参考图" />
+    <mediaPreview :src="url" :kind="kind" alt="参考图" />
     <a v-if="name" :href="url" :download="fileName" aria-label="下载生成结果" title="下载生成结果"><icon-download /></a>
   </div>
 </template>
@@ -8,10 +8,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import mediaPreview from "@coda/canvas/mediaPreview";
-import { referenceKind } from "./references";
 import { IconDownload } from "@tabler/icons-vue";
 
 const props = defineProps<{ blob: Blob; name?: string }>();
+const kind = computed(() => {
+  if (props.blob.type.startsWith("image/")) return "image";
+  return props.blob.type.startsWith("video/") ? "video" : "audio";
+});
 const url = ref("");
 const fileName = computed(() => {
   const extension = props.blob.type === "audio/mpeg" ? "mp3" : props.blob.type.split("/")[1];

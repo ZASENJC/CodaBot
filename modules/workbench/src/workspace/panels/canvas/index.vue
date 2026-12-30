@@ -73,6 +73,7 @@
       </canvasMenu>
       <canvasControls
         ref="canvasControlsRef"
+        :controller="canvas"
         v-model:snapEnabled="snapEnabled"
         v-model:showEdges="showEdges"
         :canvasId="canvasId"
@@ -91,8 +92,8 @@
         :batchHistory="canvasHistory.batch"
         @duplicateSelection="selectionToolbarRef?.operate('duplicate')"
         @history="canvasHistory.commit"
-        @undo="changeHistory('undo')"
-        @redo="changeHistory('redo')" />
+        @undo="canvas.run('undo')"
+        @redo="canvas.run('redo')" />
       <selectionToolbar
         :key="JSON.stringify(['selectionToolbar', project?.directory, canvasId])"
         ref="selectionToolbarRef"
@@ -159,6 +160,7 @@ import {
   type NodeTypesObject,
   type XYPosition,
 } from "@vue-flow/core";
+import { nodeColorIndex } from "@coda/tokens";
 import { useCanvasHost } from "@coda/canvas/host";
 import canvasSurface from "@coda/canvas/surface";
 import { canvasAction } from "@coda/canvas/shortcuts";
@@ -1474,10 +1476,8 @@ async function loadRemoteNodes(reloadName?: string) {
 }
 
 function getNodeColorIndex(node?: { serial?: unknown; colorIndex?: unknown }) {
-  const colorIndex = Number(node?.colorIndex);
-  if (Number.isInteger(colorIndex) && colorIndex >= 0 && colorIndex < 12) return colorIndex;
   const serial = Number(node?.serial);
-  return Number.isInteger(serial) && serial > 0 ? ((serial - 1) * 5) % 12 : 0;
+  return nodeColorIndex(Number.isInteger(serial) && serial > 0 ? serial : 1, Number(node?.colorIndex));
 }
 
 const defaultEdgeOptions = markRaw({
@@ -1538,7 +1538,6 @@ const defaultEdgeOptions = markRaw({
     visibility: hidden !important;
   }
 
-  // 桌面 WebKit 在框选时可能触发原生文本选择绘制；工作台内容除少数输入控件外整体不可选。
   // 系统文件拖到画布空白处时的轻提示：整块淡蓝铺底加居中说明，不拦截命中测试。
   .fileDropHint {
     z-index: 4;
