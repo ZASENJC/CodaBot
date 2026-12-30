@@ -29,6 +29,7 @@
     "element-plus": "^2.14.5"
   },
   "dependencies": {
+    "@coda/canvas": "workspace:*",
     "@coda/tokens": "workspace:*",
     "@coda/asr": "workspace:*",
     "@coda/ui": "workspace:*",

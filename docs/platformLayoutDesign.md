@@ -40,7 +40,7 @@ Windows、macOS、Linux 共用桌面工程，iPhone 和 iPad 共用原生 iOS �
 
 | 共享位置 | 已接入的能力 | 留给调用方的行为 |
 | --- | --- | --- |
-| [`@coda/canvas`](../packages/canvas/readme.md) | 画布、结构历史、布局和快捷键 | 工程读写、节点和账号接入 |
+| [`@coda/canvas`](../packages/canvas/readme.md) | 画布、节点卡片、工具栏、媒体参数面板、结构历史、布局和快捷键 | 工程读写、节点和账号接入 |
 | [`@coda/ui`](../packages/ui/readme.md) | [按钮](../packages/ui/src/actionButton.vue)、加载图标、菜单和弹窗。沿用 `@coda/tokens`、键盘导航、焦点和减弱动效 | 窗口操作、系统快捷键注册和应用级通知 |
 | [`@coda/bot-ui`](../packages/botUi/readme.md) | 气泡切分、引用展开、输入动效、用量、附件、任务卡、生成进度与列表滚动 | 选择执行设备、发送与取消、审批请求、读取附件及持久化 |
 | `packages/contracts`、`packages/bot` | 现有数据类型、能力描述及宿主无关策略 | Rust 宿主执行业务和授权，界面消费结果 |

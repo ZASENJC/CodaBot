@@ -4,7 +4,7 @@
 
 ## 共享画布
 
-桌面 Work 与独立 Web 共用 [Vue 画布](../packages/canvas/readme.md)、结构历史、选区、布局、音乐编辑器和视频参数控件。桌面节点按操作装配完整参数，Web 只提交歌曲创作和视频所支持的参数。[画布宿主](../packages/canvas/src/host.ts)接入各端的保存、历史与交互操作。[媒体接口](../packages/canvas/src/mediaHost.ts)分别绑定[桌面节点](../packages/nodeShared/src/canvasMedia.ts)和[浏览器会话](../apps/web/src/canvasHost.ts)。沿用原有桌面工程与浏览器数据结构，媒体文件留在各自存储中。Web 仅渲染可见节点，整理时临时挂载屏外节点并测量完整表单，结构操作覆盖整张图。生成表单与整理算法分别按需加载。画布工具栏与快捷键调用同一组视口动作，点阵跟随视口独立更新。
+桌面 Work 与独立 Web 共用 [Vue 画布](../packages/canvas/readme.md)、结构历史、选区、布局、音乐编辑器和视频参数控件。[桌面脚手架](../plugins/nodeScaffold/src/nodeSkeleton.vue)和 [Web 节点](../apps/web/src/boardNode.vue)共用[卡片](../packages/canvas/src/nodeCard.vue)、端口、调色板、编辑入口、媒体面板与工具栏。生成结果在卡片内展示，选中节点后展开参数。Web 保留顶栏和底部添加入口，浮层按浏览器可见区域定位。桌面节点按操作装配完整参数，Web 只提交歌曲创作和视频所支持的参数。[画布宿主](../packages/canvas/src/host.ts)接入各端的保存、历史与交互操作。[媒体接口](../packages/canvas/src/mediaHost.ts)分别绑定[桌面节点](../packages/nodeShared/src/canvasMedia.ts)和[浏览器会话](../apps/web/src/canvasHost.ts)。沿用原有桌面工程与浏览器数据结构，媒体文件留在各自存储中。Web 仅渲染可见节点，整理时临时挂载屏外节点并测量预览卡片，结构操作覆盖整张图。生成表单、小地图和整理算法分别按需加载。画布工具栏与快捷键调用同一组视口动作，点阵跟随视口独立更新。
 
 ## 运行边界
 

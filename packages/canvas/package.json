@@ -16,7 +16,20 @@
     "./music": "./src/music.ts",
     "./host": "./src/host.ts",
     "./mediaHost": "./src/mediaHost.ts",
-    "./layout": "./src/layout.ts"
+    "./layout": "./src/layout.ts",
+    "./nodeCard": "./src/nodeCard.vue",
+    "./nodePort": "./src/nodePort.vue",
+    "./nodeColors": "./src/nodeColors.vue",
+    "./canvasEmpty": "./src/canvasEmpty.vue",
+    "./canvasControls": "./src/canvasControls.vue",
+    "./mediaEmpty": "./src/mediaEmpty.vue",
+    "./promptCard": "./src/promptCard.vue",
+    "./modelPicker": "./src/modelPicker.vue",
+    "./referenceList": "./src/referenceList.vue",
+    "./musicComposer": "./src/musicComposer.vue",
+    "./referenceTile": "./src/referenceTile.vue",
+    "./textContent": "./src/textContent.vue",
+    "./mediaToolbar": "./src/mediaToolbar.vue"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
@@ -29,6 +42,10 @@
     "@coda/contracts": "workspace:*",
     "@coda/media": "workspace:*",
     "@coda/music": "workspace:*",
+    "@coda/tokens": "workspace:*",
+    "@tabler/icons-vue": "^3.46.0",
+    "@vue-flow/minimap": "^1.5.4",
+    "vue-draggable-plus": "^0.6.1",
     "@dagrejs/dagre": "^3.1.1"
   },
   "devDependencies": {

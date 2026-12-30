@@ -37,7 +37,6 @@
     "@coda/model-icons": "workspace:*",
     "@coda/music": "workspace:*",
     "@tabler/icons-vue": "^3.46.0",
-    "vue-draggable-plus": "^0.6.1",
     "x-sender": "^1.4.6"
   },
   "devDependencies": {

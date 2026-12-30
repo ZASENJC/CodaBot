@@ -38,12 +38,10 @@
         :src="previewUrl"
         label="生成视频"
         @loadedmetadata="resizeVideo" />
-      <div v-else class="videoEmpty" role="img" aria-label="暂无生成视频">
-        <icon-camera-ai :size="48" stroke="1.25" aria-hidden="true" />
-      </div>
+      <mediaEmpty v-else class="videoEmpty" />
     </div>
     <template #bottom>
-      <el-card class="promptCard" shadow="never" :bodyStyle="{ padding: '14px 16px 12px' }">
+      <promptCard>
         <referenceItem
           v-if="refList.length"
           v-model="refList"
@@ -86,15 +84,17 @@
               @click="generating ? stopGeneration() : startGeneration().catch((error) => showNodeError(error, '视频生成失败'))" />
           </div>
         </div>
-      </el-card>
+      </promptCard>
     </template>
   </nodeSkeleton>
   <videoActions ref="actions" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading" />
 </template>
 
 <script setup lang="ts">
+import mediaEmpty from "@coda/canvas/mediaEmpty";
+import promptCard from "@coda/canvas/promptCard";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
-import { ElButton, ElCard, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
+import { ElButton, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
 import { defaultDuration, modeEntries, supportsMode, videoDurations, videoFrames, videoRatios, videoResolutions } from "@coda/canvas/video";
 import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
@@ -482,75 +482,12 @@ nodeTools.register({
 
     :deep(.videoPlayer) { width: 100%; height: 100%; }
     .videoEmpty { min-height: 0; }
-    .videoEmpty svg { width: clamp(var(--uiSpace32), 30cqmin, 96px); height: auto; }
-  }
-
-  .videoEmpty {
-    display: grid;
-    place-items: center;
-    min-height: calc(144px * var(--nodeCardScale, 1));
-    color: var(--uiTextTertiary);
+    .videoEmpty :deep(svg) { width: clamp(var(--uiSpace32), 30cqmin, 96px); height: auto; }
   }
 
   :deep(.el-loading-mask) {
     pointer-events: none;
   }
 
-}
-
-.promptCard {
-  .referenceHint {
-    margin: var(--uiSpace8) 0;
-    color: var(--uiTextSecondary);
-    font-size: var(--uiFontLabel);
-  }
-
-  .promptFooter {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--uiSpace12);
-
-    .modelSelect {
-      width: 190px;
-      min-width: 0;
-
-      &:deep(.el-select__wrapper) {
-        gap: var(--uiSpace6);
-        padding: 0;
-        box-shadow: none;
-        background: transparent;
-      }
-    }
-
-    .generationActions {
-      display: flex;
-      align-items: center;
-      gap: var(--uiSpace8);
-      margin-left: auto;
-
-      .sendButton {
-        width: 32px;
-        height: 32px;
-        margin-left: 0;
-        padding: 0;
-        border-radius: var(--uiRadiusFull);
-        background: var(--uiBrandFill) !important;
-        color: var(--uiTextOnBrand) !important;
-        box-shadow: none !important;
-
-        &:hover:not(:disabled):not(.is-disabled) {
-          background: color-mix(in srgb, var(--uiBrandFill) 92%, var(--uiTextOnBrand)) !important;
-          color: var(--uiTextOnBrand) !important;
-        }
-
-        &:active:not(:disabled):not(.is-disabled),
-        &:focus-visible:not(:disabled):not(.is-disabled) {
-          background: var(--uiBrandFillPressed) !important;
-          color: var(--uiTextOnBrand) !important;
-        }
-      }
-    }
-  }
 }
 </style>

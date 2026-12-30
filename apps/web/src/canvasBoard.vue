@@ -1,40 +1,27 @@
 <template>
-  <section class="canvas" aria-label="媒体画布" @dblclick="openAt" @dragover.prevent @drop.prevent="drop">
+  <section class="canvas" aria-label="媒体画布" @dblclick="openAt" @contextmenu="openAt" @dragover.prevent @drop.prevent="drop">
     <canvasSurface :controller="canvas" :snapToGrid="snap" :onlyRenderVisibleElements="!measuring"
-      :defaultViewport="initial.viewport" :isValidConnection="valid"
-      @paneClick="menu = undefined"
+      :defaultViewport="initial.viewport" :defaultEdgeOptions="edgeOptions" :isValidConnection="valid"
+      :class="{ edgesHidden: !showEdges }" @paneClick="menu = undefined"
       @moveStart="menu = undefined" @moveEnd="schedule" @nodeDragStop="commit"
       @init="ready" @nodesInitialized="afterMeasure" @edgeDoubleClick="disconnect">
-      <template #node-card="{ id, data }">
-        <article class="card" :style="colors(data.serial)">
-          <div class="nodeTitle">
-            <span class="serial">{{ data.serial }}</span>
-            <component :is="icons[data.kind as NodeKind]" :size="16" />
-            <strong>{{ names[data.kind as NodeKind] }}</strong>
-            <button class="nodrag" aria-label="复制节点" title="复制节点" @click="duplicate(id)"><icon-copy /></button>
-            <button class="nodrag" aria-label="删除节点" title="删除节点" :disabled="data.task?.state === 'running'" @click="remove(id)"><icon-x /></button>
-          </div>
-          <div class="nodeContent" v-if="!distant || measuring">
-            <textarea v-if="data.kind === 'text'" class="nodrag nowheel" v-model="data.params.prompt"
-              rows="5" maxlength="16000" aria-label="文本" @input="schedule" />
-            <assetView v-else-if="data.file || data.image" :blob="data.file ?? data.image" />
-            <component v-else-if="generationForm" :is="generationForm" :card="data" :sources="sources(id)" :account="account" :models="models" :loading="loading"
-              @edit="schedule" @login="emit('login')" @generate="generate(id, $event)" @recover="track(data, 'recover')" @retry="track(data, 'submit')" />
-            <button v-else-if="formFailed" class="nodrag" @click="loadForm">重新加载生成表单</button>
-          </div>
-          <handle v-if="data.kind === 'text' || sourceBlob(data)" type="source" :position="Position.Right" aria-label="连接到生成节点" />
-          <handle v-if="data.kind === 'video' || data.kind === 'music'" type="target" :position="Position.Left" aria-label="输入" />
-        </article>
+      <template #node-card="{ id, data, selected }">
+        <boardNode :card="data" :icon="icons[data.kind as NodeKind]" :name="names[data.kind as NodeKind]"
+          :preview="!distant || measuring || selected" :single="single" :incoming="inputs.has(id)" :outgoing="outgoing.has(id)"
+          @edit="schedule" @change="commit" @copy="duplicate(id)" @remove="remove(id)" @error="emit('notice', $event)">
+          <template #editor>
+            <component v-if="generationForm" :is="generationForm" :card="data" :sources="sources(id)"
+              :account="account" :models="models" :loading="loading" @edit="schedule" @login="emit('login')"
+              @generate="generate(id, $event)" @recover="track(data, 'recover')" @retry="track(data, 'submit')"
+              @reorder="reorder(id, $event)" @remove="removeReference(id, $event)" />
+            <button v-else-if="formFailed" class="loadForm" @click="loadForm">重新加载生成表单</button>
+          </template>
+        </boardNode>
       </template>
+      <canvasEmpty v-if="initialized && !flow.nodes.value.length" :actions="emptyActions" @create="add($event as NodeKind)" />
+      <canvasControls ref="tools" :controller="canvas" :binding="key" :arrange="arrange" :batchHistory="batchHistory"
+        v-model:snapEnabled="snap" v-model:showEdges="showEdges" @error="emit('notice', $event)" />
     </canvasSurface>
-    <div v-if="initialized && !flow.nodes.value.length" class="canvasEmpty">
-      <div class="emptyHint"><icon-click :size="24" />双击工作台 自由生成节点</div>
-      <div class="emptyActions">
-        <button v-for="kind in generators" :key="kind" @click="add(kind)">
-          <component :is="icons[kind]" :size="22" />{{ names[kind] }}
-        </button>
-      </div>
-    </div>
     <div class="controls history">
       <button aria-label="撤销" title="撤销" :disabled="!canUndo || active" @click="canvas.run('undo')"><icon-arrow-back-up /></button>
       <button aria-label="重做" title="重做" :disabled="!canRedo || active" @click="canvas.run('redo')"><icon-arrow-forward-up /></button>
@@ -44,15 +31,7 @@
         <component :is="icons[kind]" />{{ toolName(kind) }}
       </button>
     </nav>
-    <div class="controls zoom">
-      <button aria-label="整理画布" title="整理画布" :disabled="!canArrange" @click="canvas.run('arrange')"><icon-layout-distribute-horizontal /></button>
-      <button aria-label="网格吸附" title="网格吸附" :aria-pressed="snap" @click="snap = !snap"><icon-grid-dots /></button>
-      <button aria-label="缩小" title="缩小" @click="canvas.run('zoomOut')"><icon-minus /></button>
-      <button title="重置缩放" @click="canvas.setZoom(100)">{{ canvas.zoomPercent.value }}%</button>
-      <button aria-label="放大" title="放大" @click="canvas.run('zoomIn')"><icon-plus /></button>
-      <button aria-label="适应视图" title="适应视图" @click="canvas.run('fitView')"><icon-maximize /></button>
-    </div>
-    <div v-if="menu" class="controls menu" :style="{ left: menu.left + 'px', top: menu.top + 'px' }">
+    <div v-if="menu" class="controls menu" aria-label="添加节点" :style="{ left: menu.left + 'px', top: menu.top + 'px' }">
       <button v-for="kind in kinds" :key="kind" @click="add(kind, menu?.point)">
         <component :is="icons[kind]" />{{ toolName(kind) }}
       </button>
@@ -67,17 +46,18 @@ import { useCanvasHost } from "@coda/canvas/host";
 import canvasSurface from "@coda/canvas/surface";
 import { useHistory } from "@coda/canvas/history";
 import { canvasAction } from "@coda/canvas/shortcuts";
-import { Handle, Position, useVueFlow,
-  type Connection, type Edge, type XYPosition } from "@vue-flow/core";
-import { IconMusic, IconMovie, IconPhoto, IconVolume, IconTextSize, IconArrowBackUp, IconArrowForwardUp, IconCopy,
-  IconMinus, IconPlus, IconGridDots, IconLayoutDistributeHorizontal, IconMaximize, IconClick, IconX } from "@tabler/icons-vue";
+import { useVueFlow, type Connection, type Edge, type GraphEdge, type XYPosition } from "@vue-flow/core";
+import { IconMusicBolt, IconCameraAi, IconPhoto, IconVolume, IconFileText, IconArrowBackUp,
+  IconArrowForwardUp, IconMovie } from "@tabler/icons-vue";
+import canvasControls from "@coda/canvas/canvasControls";
+import canvasEmpty from "@coda/canvas/canvasEmpty";
+import boardNode from "./boardNode.vue";
 import { nodeColorIndex } from "@coda/tokens";
 import type { WebMediaClient } from "./canvasHost";
 import { sourceBlob, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
 import { referenceFormats, referenceError, referenceKind } from "./references";
 import type { Account, Model, Parameters, Task } from "./types";
-import { useLayout } from "@coda/canvas/layout";
-import assetView from "./assetView.vue";
+import type { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
 
 const props = defineProps<{ initial: Board; ownerKey: string; media?: WebMediaClient; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
 const emit = defineEmits<{ login: []; notice: [cause: unknown]; saved: [key: string, revision: number] }>();
@@ -85,7 +65,19 @@ const flow = useVueFlow({ id: crypto.randomUUID() });
 const generators = ["music", "video"] as const;
 const kinds = ["text", "image", ...generators] as const;
 const names = { text: "文本", image: "参考图", audio: "参考音频", clip: "参考视频", music: "音乐生成", video: "视频生成" };
-const icons = { text: IconTextSize, image: IconPhoto, audio: IconVolume, clip: IconMovie, music: IconMusic, video: IconMovie };
+const icons = { text: IconFileText, image: IconPhoto, audio: IconVolume, clip: IconMovie, music: IconMusicBolt, video: IconCameraAi };
+const emptyActions = generators.map(type => ({ type, label: names[type], icon: icons[type] }));
+const tools = ref<InstanceType<typeof canvasControls>>();
+const showEdges = ref(true);
+const single = computed(() => !flow.userSelectionActive.value && flow.getSelectedNodes.value.length === 1);
+const outgoing = computed(() => new Set(flow.edges.value.map(edge => edge.source)));
+const edgeOptions = {
+  type: "simplebezier",
+  class: ({ sourceNode, targetNode }: GraphEdge) => {
+    const index = nodeColorIndex(sourceNode.data.serial, (sourceNode as { colorIndex?: number }).colorIndex);
+    return "edgeColor" + index + (sourceNode.selected || targetNode.selected ? " edgeNodeActive" : "");
+  },
+};
 const accepted = Object.values(referenceFormats).flat().join(",");
 const toolName = (kind: NodeKind) => kind === "image" ? "参考素材" : names[kind];
 const initialized = ref(false);
@@ -101,18 +93,20 @@ const media = props.media;
 let nextSerial = props.initial.nextSerial;
 let revision = props.initial.revision;
 let selectedPoint: XYPosition | undefined;
-let fitAfterMeasure = false;
+let focusAfterMeasure: string | undefined;
 
 function afterMeasure() {
-  if (!fitAfterMeasure) return;
-  fitAfterMeasure = false;
-  fit();
+  const node = focusAfterMeasure && flow.findNode(focusAfterMeasure);
+  if (!node) return;
+  focusAfterMeasure = undefined;
+  const zoom = Math.max(0.65, Math.min(1, flow.viewport.value.zoom));
+  void flow.setCenter(node.position.x + node.dimensions.width / 2, node.position.y + node.dimensions.height / 2, { zoom });
 }
 
 const generationForm = shallowRef<typeof import("./generationForm.vue")["default"]>();
 const formFailed = ref(false);
 const measuring = ref(false);
-const needsForm = computed(() => flow.nodes.value.some(node => node.data.kind === "music" || node.data.kind === "video"));
+const needsForm = computed(() => flow.getSelectedNodes.value.some(node => node.data.kind === "music" || node.data.kind === "video"));
 let loadingForm: Promise<void> | undefined;
 function loadForm() {
   if (generationForm.value || loadingForm) return;
@@ -126,31 +120,33 @@ function loadForm() {
 }
 watch(needsForm, needed => { if (needed) loadForm(); });
 
-const layout = useLayout(flow, async (store, layoutSignal) => {
+const arrange: typeof arrangeCanvas = async (store, layoutSignal) => {
   const { arrangeCanvas } = await import("@coda/canvas/arrangeCanvas");
   layoutSignal?.throwIfAborted();
-  if (needsForm.value && !generationForm.value) throw new Error("请先加载生成表单");
-  // 整理时临时挂载屏外及缩略节点，按实际内容重新测量，结束后恢复裁剪。
   measuring.value = true;
   try {
     return await arrangeCanvas(store, layoutSignal);
   } finally {
     measuring.value = false;
   }
-}, cause => emit("notice", cause));
-const canArrange = computed(() => layout.canArrange.value && (!needsForm.value || !!generationForm.value));
+};
 
-function colors(serial: number) {
-  const prefix = `--uiNode${nodeColorIndex(serial)}`;
-  return {
-    "--tint": `var(${prefix}Tint)`, "--tone": `var(${prefix}Text)`,
-    "--solid": `var(${prefix}Mid)`, "--selected": `var(${prefix}Selected)`,
-  };
+async function batchHistory(action: () => Promise<void>) {
+  await action();
+  if (!signal.aborted) commit();
 }
 
 function graph(): Graph {
   return {
-    nodes: flow.nodes.value.map(({ id, position, data }) => ({ id, position: { ...position }, type: "card", data: data as Card })),
+    nodes: flow.nodes.value.map(node => {
+      const style = typeof node.style === "object" ? node.style : undefined;
+      return {
+        id: node.id, position: { ...node.position }, type: "card", data: node.data as Card,
+        label: typeof node.label === "string" ? node.label : undefined,
+        colorIndex: (node as { colorIndex?: number }).colorIndex,
+        style: { width: style?.width, height: style?.height },
+      };
+    }),
     edges: flow.edges.value.map(({ id, source, target }) => ({ id, source, target })),
   };
 }
@@ -193,7 +189,7 @@ const canvas = useCanvasHost({
   flush,
   savePending: () => { void flush().catch(cause => emit("notice", cause)); },
   history: direction => restore(direction === "undo" ? -1 : 1),
-  arrange: () => { if (canArrange.value) void layout.arrange(commit); },
+  arrange: () => { void tools.value?.arrangeNodes(); },
   fit,
 });
 defineExpose({ flush: canvas.flush, snapshot, hasNodes: () => flow.nodes.value.length > 0 });
@@ -232,6 +228,7 @@ async function ready() {
 
 function openAt(event: MouseEvent) {
   if (!(event.target as Element).classList.contains("vue-flow__pane")) return;
+  event.preventDefault();
   const { clientX: x, clientY: y } = event;
   menu.value = {
     left: Math.min(x, innerWidth - 154), top: Math.min(y, innerHeight - 180),
@@ -252,15 +249,27 @@ function add(kind: NodeKind, point?: XYPosition, file?: File, params?: Parameter
     return picker.value?.click();
   }
   const center = flow.project({ x: innerWidth / 2, y: innerHeight / 2 });
-  const position = point ?? { x: center.x - 144, y: center.y - 115 };
+  const width = kind === "music" ? Math.min(450, innerWidth * 0.88) : 280;
+  const position = point ?? { x: center.x - width / 2, y: center.y - 132 };
   const existing = flow.nodes.value;
-  while (existing.some(node => Math.abs(node.position.x - position.x) < 304 && Math.abs(node.position.y - position.y) < 220)) {
-    position.x += 336;
+  let neighbor;
+  while ((neighbor = existing.find(node =>
+    position.x < node.position.x + (node.dimensions.width || (node.data.kind === "music" ? 450 : 280)) + 24 &&
+    position.x + width + 24 > node.position.x &&
+    position.y < node.position.y + (node.dimensions.height || 228) + 24 &&
+    position.y + 252 > node.position.y))) {
+    position.x = neighbor.position.x + (neighbor.dimensions.width || (neighbor.data.kind === "music" ? 450 : 280)) + 48;
   }
   const data: Card = { kind, serial: nextSerial++, file, params: params ?? { modelId: "", prompt: "" }, outputs: [] };
-  flow.addNodes({ id: crypto.randomUUID(), type: "card", data, position });
+  const id = crypto.randomUUID();
+  flow.addNodes({ id, type: "card", data, position });
+  const created = flow.findNode(id);
+  if (created) flow.addSelectedNodes([created]);
   commit();
-  if (!point && position.x > center.x + innerWidth / (2 * flow.viewport.value.zoom) - 300) fitAfterMeasure = true;
+  const zoom = flow.viewport.value.zoom;
+  if (zoom < 0.4 || position.x + width > center.x + innerWidth / (2 * zoom) || position.y + 228 > center.y + innerHeight / (2 * zoom)) {
+    focusAfterMeasure = id;
+  }
 }
 
 function duplicate(id: string) {
@@ -334,6 +343,20 @@ function sources(id: string) {
   return inputs.value.get(id) ?? [];
 }
 
+function removeReference(id: string, serial: number) {
+  const edge = flow.edges.value.find(item => item.target === id && flow.findNode(item.source)?.data.serial === serial);
+  if (edge) canvas.disconnect(edge.id);
+}
+
+function reorder(id: string, order: number[]) {
+  const edges = flow.edges.value.filter(edge => edge.target === id);
+  const bySerial = new Map(edges.map(edge => [flow.findNode(edge.source)?.data.serial, edge]));
+  if (order.length !== edges.length || new Set(order).size !== edges.length || order.some(serial => !bySerial.has(serial))) return;
+  let index = 0;
+  flow.setEdges(flow.edges.value.map(edge => edge.target === id ? bySerial.get(order[index++])! : edge));
+  commit();
+}
+
 function update(card: Card, task: Task) {
   if (task.state === "done" || task.state === "failed") card.pending = undefined;
   card.task = task;
@@ -379,8 +402,11 @@ async function track(card: Card, action: "submit" | "recover" | "resume") {
 }
 
 function shortcuts(event: KeyboardEvent) {
-  if (event.isComposing || document.querySelector("dialog[open]")) return;
-  if (event.key === "Escape") menu.value = undefined;
+  if (event.isComposing || document.querySelector("dialog[open], [popover]:popover-open")) return;
+  if (event.key === "Escape") {
+    menu.value = undefined;
+    flow.removeSelectedElements();
+  }
   if (event.defaultPrevented && event.key.startsWith("Arrow") &&
       (event.target as HTMLElement).matches(".vue-flow__node, .vue-flow__nodesselection-rect")) {
     void nextTick(() => { if (!signal.aborted) commit(); });

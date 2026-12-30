@@ -16,22 +16,28 @@ button, a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 0;
+  min-height: 32px;
   padding: 0 9px;
   gap: 7px;
   border-radius: var(--uiRadiusFull);
   cursor: pointer;
   &:hover { background: var(--uiFillDefault); }
   &:active, &[aria-pressed=true] { background: var(--uiBrandContainer); color: var(--uiBrandText); }
-  &:disabled { color: var(--uiTextDisabled); cursor: default; background: transparent; }
+  &:disabled { color: var(--uiTextDisabled); cursor: default; background: transparent; opacity: .55; }
+  &:focus-visible { outline: none; background: var(--uiFocusPlate); }
 }
-svg.tabler-icon { width: 18px; height: 18px; stroke-width: 1.75; flex: none; }
+svg.tabler-icon { flex: none; }
+main .identityBar, main dialog, main .notice {
+  button { min-width: 36px; min-height: 36px; }
+  svg.tabler-icon { width: 18px; height: 18px; stroke-width: 1.75; }
+}
 main {
   height: 100dvh;
   overflow: hidden;
   .identityBar {
     position: fixed;
+    z-index: 10;
     top: max(18px, env(safe-area-inset-top));
     left: 20px;
     right: 20px;
@@ -61,128 +67,30 @@ main {
   .canvas {
     height: 100%;
     user-select: none;
+    position: relative;
+    container: canvasWorkspace / inline-size;
+    --userMenuCanvasOffset: 16px;
+    --canvasMapMargin: 16px 16px 74px;
+    .canvasSurface.edgesHidden .vue-flow__edges { visibility: hidden; pointer-events: none; }
     .vue-flow__node-card {
+      width: auto;
       font-size: var(--uiFontBodySm);
-      &.dragging .card { box-shadow: var(--uiShadowFloat); }
-      &.selected .card {
-        background: var(--selected);
-        .serial { background: var(--solid); color: var(--uiOnNodeSolid); }
-      }
-      .vue-flow__handle {
-        width: 14px;
-        height: 14px;
-        border: 3px solid var(--uiBgSurface);
-        background: var(--solid);
-        &:hover { outline: 4px solid var(--uiFocusPlate); }
-      }
-      .card {
-        width: min(288px, 88vw);
-        background: var(--uiBgNode);
-        border-radius: var(--uiRadiusMd);
-        .nodeTitle {
-          display: flex;
-          align-items: center;
-          height: 40px;
-          gap: 8px;
-          padding: 0 8px 0 10px;
-          .serial { color: var(--tone); background: var(--tint); padding: 2px 7px; border-radius: var(--uiRadiusFull); }
-          strong { flex: 1; font-weight: 550; }
-          button { min-width: 28px; min-height: 28px; padding: 4px; }
-          svg { width: 16px; height: 16px; color: var(--uiTextSecondary); }
-        }
-        .nodeContent {
-          padding: 4px 12px 12px;
-          input:not([type=checkbox]), textarea, select {
-            width: 100%;
-            padding: 7px 9px;
-            background: var(--uiFillDefault);
-            color: var(--uiTextPrimary);
-            border-radius: var(--uiRadiusSm);
-            user-select: text;
-            font-weight: 400;
-            min-width: 0;
-            option, optgroup { background: var(--uiBgSurface); }
-          }
-          textarea { display: block; resize: vertical; min-height: 54px; }
-          .generationForm {
-            display: grid;
-            gap: 10px;
-            fieldset {
-              margin: 0;
-              padding: 0;
-              min-width: 0;
-              border: 0;
-              display: grid;
-              gap: 10px;
-              label { color: var(--uiTextSecondary); }
-              label:has(input[type=checkbox]) { display: flex; gap: 5px; align-items: center; }
-              textarea, input:not([type=checkbox]) { margin-top: 5px; }
-              input[type=checkbox] { accent-color: var(--uiBrandText); margin: 0; }
-              .musicEditor {
-                .modelControlRow, .workGrid { display: grid; gap: 10px; }
-                .modelControlRow:empty { display: none; }
-                .fieldLabel { color: var(--uiTextSecondary); }
-                .segmentedControl {
-                  display: flex;
-                  flex-wrap: wrap;
-                  gap: 4px;
-                  margin-top: 5px;
-                  button { padding: 4px 8px; min-height: 30px; font-size: var(--uiFontLabel); }
-                  button[aria-pressed=true] { background: var(--uiBrandTint); color: var(--uiBrandText); }
-                }
-              }
-              .outputField { flex: 1; min-width: 0; }
-              .sectionLabel { display: block; margin-bottom: 5px; }
-              .optionRow { display: flex; align-items: center; gap: 8px; }
-            }
-            .sourceNames { color: var(--tone); font-size: var(--uiFontLabel); }
-            .failure { color: var(--uiDangerText); overflow-wrap: anywhere; }
-            progress { height: 4px; width: 100%; accent-color: var(--uiBrand); }
-            .primary {
-              font-weight: 550;
-              background: var(--uiInkFill);
-              color: var(--uiTextOnInk);
-              &:hover { background: var(--uiInkFillPressed); }
-              &:disabled { opacity: .5; }
-            }
-          }
-          .assetView {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            img, video, audio { border-radius: var(--uiRadiusControl); width: 100%; min-width: 0; max-height: 260px; object-fit: contain; }
-            audio { height: 36px; }
-          }
-        }
-      }
-    }
-    .vue-flow__edge-path, .vue-flow__connection-path { stroke: var(--uiTextTertiary); stroke-width: 2; }
-    .vue-flow__edge.selected .vue-flow__edge-path { stroke: var(--uiBrand); stroke-width: 3; }
-    .canvasEmpty {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      gap: 28px;
-      pointer-events: none;
-      .emptyHint { display: flex; align-items: center; gap: 10px; color: var(--uiTextSecondary); font-size: var(--uiFontBody); }
-      .emptyActions {
+      .nodeBodySlot { min-width: 0; }
+      .assetView {
+        flex: 1;
         display: flex;
-        gap: 12px;
-        button {
-          width: min(185px, 43vw);
-          height: 60px;
-          gap: 12px;
-          background: var(--uiBgNode);
-          border-radius: var(--uiRadiusMd);
-          pointer-events: auto;
-          font-size: var(--uiFontBody);
-          svg { width: 32px; height: 32px; padding: 6px; border-radius: var(--uiRadiusControl); color: var(--uiNode9Text); background: var(--uiNode9Tint); }
-          &:last-child svg { color: var(--uiNode6Text); background: var(--uiNode6Tint); }
-          &:hover { background: var(--uiBrandTint); }
+        align-items: center;
+        justify-content: center;
+        gap: var(--uiSpace4);
+        min-height: 0;
+        img, video, audio {
+          border-radius: var(--uiRadiusSm);
+          width: 100%;
+          min-width: 0;
+          max-height: var(--nodeMediaMaxHeight, 240px);
+          object-fit: contain;
         }
+        audio { height: 36px; }
       }
     }
     .controls {
@@ -195,15 +103,24 @@ main {
       background: var(--uiMaterialGlass);
       backdrop-filter: blur(20px) saturate(180%);
       box-shadow: var(--uiShadowFloat);
-      &.history { left: 20px; }
+      z-index: 7;
+      height: 40px;
+      gap: var(--uiSpace2);
+      button {
+        min-width: 32px;
+        min-height: 32px;
+        font-size: var(--uiFontBodySm);
+        svg { width: 17px; height: 17px; }
+      }
+      &.history { right: 16px; }
       &.tools {
         left: 50%;
         transform: translateX(-50%);
         white-space: nowrap;
-        button { padding: 0 14px; }
+        button { padding: 0 12px; }
       }
-      &.zoom { right: 20px; font-variant-numeric: tabular-nums; }
       &.menu {
+        height: auto;
         flex-direction: column;
         bottom: auto;
         padding: 6px;
@@ -260,6 +177,7 @@ main {
     }
   }
   .notice {
+    z-index: 30;
     position: fixed;
     top: 72px;
     left: 50%;
@@ -276,11 +194,12 @@ main {
   }
 }
 @media (max-width: 960px) {
+  main .canvas { --canvasToolsLift: 64px; }
   main .canvas .controls {
     bottom: max(12px, env(safe-area-inset-bottom));
-    &.history { left: 10px; }
-    &.zoom { right: 10px; button { padding: 0 5px; min-width: 32px; } }
+    &.history { right: 12px; }
     &.tools {
+      height: auto;
       bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
       button { padding: 0 8px; flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: 64px; min-height: 50px; }
     }

@@ -1,5 +1,6 @@
 <template>
-  <div class="referenceItem" role="group" :title="title" :aria-label="title" @keydown.enter.self.stop.prevent="imageRef?.showPreview()" @keydown.space.self.stop.prevent="imageRef?.showPreview()">
+  <referenceTile :title="title" :index="index" :duration="duration" :video="item.dataType === 'VIDEO' && !!previewUrl && !previewError"
+    @remove="emit('remove')" @move="emit('move', $event)" @keydown.enter.self.stop.prevent="imageRef?.showPreview()" @keydown.space.self.stop.prevent="imageRef?.showPreview()">
     <el-image
       v-if="item.dataType === 'IMAGE' && previewUrl && !previewError"
       ref="imageRef"
@@ -21,34 +22,20 @@
       @loadeddata="readVideoPreview"
       @error="mediaError" />
     <component v-else :is="itemIcon" class="typeIcon" :size="21" aria-hidden="true" />
-    <el-button
-      class="removeButton nodrag nopan"
-      :icon="IconX"
-      circle
-      :aria-label="`删除引用 ${index}`"
-      title="删除引用"
-      @pointerdown.stop
-      @mousedown.stop
-      @dblclick.stop
-      @click.stop="emit('remove')" />
-    <span class="indexBadge" aria-hidden="true">{{ index }}</span>
-    <div v-if="item.dataType === 'VIDEO' && previewUrl && !previewError" class="videoInfo" aria-hidden="true">
-      <icon-player-play :size="12" />
-      <span v-if="duration">{{ duration }}</span>
-    </div>
-  </div>
+  </referenceTile>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import mediaPreview from "@coda/canvas/mediaPreview";
-import { ElButton, ElImage } from "element-plus";
-import { IconX, IconFileText, IconPhoto, IconVideo, IconMusic, IconPlayerPlay } from "@tabler/icons-vue";
+import referenceTile from "@coda/canvas/referenceTile";
+import { ElImage } from "element-plus";
+import { IconFileText, IconPhoto, IconVideo, IconMusic } from "@tabler/icons-vue";
 import { useNodeFiles } from "@coda/nodes-scaffold/workspaceFiles";
 import type { NodeInputValue } from "@coda/nodes-scaffold/values";
 
 const props = defineProps<{ item: NodeInputValue; index: number }>();
-const emit = defineEmits<{ remove: []; preview: [url: string]; duration: [seconds: number] }>();
+const emit = defineEmits<{ move: [index: number]; remove: []; preview: [url: string]; duration: [seconds: number] }>();
 const imageRef = ref<InstanceType<typeof ElImage>>();
 const previewError = ref("");
 const duration = ref("");
@@ -99,86 +86,3 @@ function readDuration(event: Event) {
   emit("duration", Math.max(1, Math.round(seconds)));
 }
 </script>
-
-<style lang="scss" scoped>
-.referenceItem {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--uiRadiusSm);
-  background: var(--uiFillSubtle);
-  box-shadow: none;
-  color: var(--uiTextSecondary);
-  cursor: grab;
-  user-select: none;
-  transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
-
-  &:active {
-    cursor: grabbing;
-  }
-
-  &.referenceGhost {
-    opacity: 0.35;
-  }
-
-  &:focus-visible {
-    outline: none;
-    background: var(--uiFocusPlate);
-  }
-
-  .preview {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .removeButton {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    margin: 0;
-    border-radius: var(--uiRadiusFull);
-  }
-
-  .indexBadge {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    min-width: 14px;
-    padding: 0 3px;
-    border-radius: var(--uiRadiusFull);
-    background: var(--uiBgElevated);
-    color: var(--uiTextPrimary);
-    font-size: 9px;
-    line-height: 14px;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-
-  .videoInfo {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--uiSpace2);
-    padding: 2px 3px;
-    background: color-mix(in oklch, var(--uiBgElevated) 85%, transparent);
-    color: var(--uiTextPrimary);
-    font-size: 9px;
-    line-height: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-}
-</style>

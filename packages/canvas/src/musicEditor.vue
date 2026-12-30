@@ -17,13 +17,7 @@
           </button>
         </div>
       </div>
-      <div v-if="compact && ((!music?.customOnly && music?.simpleMode !== false) || (show('instrumental') && !music?.instrumentalOnly))" class="optionRow">
-        <label v-if="!music?.customOnly && music?.simpleMode !== false">
-          <input type="checkbox" :checked="mode === 'custom'" @change="mode = ($event.target as HTMLInputElement).checked ? 'custom' : 'simple'">自定义
-        </label>
-        <label v-if="show('instrumental') && !music?.instrumentalOnly"><input v-model="draft.instrumental" type="checkbox">纯音乐</label>
-      </div>
-      <div v-else-if="!compact && !template && operation === 'generate'" class="field compactField">
+      <div v-if="!template && operation === 'generate'" class="field compactField">
         <span class="fieldLabel">创作模式</span>
         <div class="modeInline">
           <div class="segmentedControl" role="group" aria-label="创作模式">
@@ -118,7 +112,7 @@
     <div v-if="show('lyrics')" class="field">
       <div class="fieldHeader">
         <label :for="lyricsId" class="fieldLabel">歌词</label>
-        <div v-if="!compact" class="lyricTags" aria-label="插入段落标记">
+        <div class="lyricTags" aria-label="插入段落标记">
           <button v-for="tag in lyricTags" :key="tag" type="button" :disabled="disabled" @click="appendTag(tag)">+ {{ tag }}</button>
         </div>
       </div>
@@ -198,7 +192,10 @@ function changeDuration(event: Event) {
   const seconds = (event.target as HTMLInputElement).valueAsNumber;
   draft.value.duration = Number.isFinite(seconds) ? seconds : undefined;
 }
-function appendTag(tag: string) { draft.value.lyrics = `${draft.value.lyrics?.trimEnd() ?? ""}${draft.value.lyrics?.trim() ? "\n" : ""}[${tag}]\n`; }
+function appendTag(tag: string) {
+  const lyrics = `${draft.value.lyrics?.trimEnd() ?? ""}${draft.value.lyrics?.trim() ? "\n" : ""}[${tag}]\n`;
+  if (!props.compact || lyrics.length <= 16000) draft.value.lyrics = lyrics;
+}
 </script>
 
 <style scoped>

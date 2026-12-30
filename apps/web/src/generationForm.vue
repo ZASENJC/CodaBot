@@ -1,72 +1,143 @@
 <template>
-  <div class="generationForm nodrag nowheel">
-    <select v-if="account" aria-label="生成模型" :value="choice?.modelId || ''" :disabled="!choices.length || running"
-      @change="selectModel(($event.target as HTMLSelectElement).value)">
-      <option value="" disabled>{{ modelHint }}</option>
-      <optgroup v-for="group in groups" :key="group.id" :label="group.label">
-        <option v-for="item in group.models" :key="item.modelId" :value="item.modelId">{{ item.label }}</option>
-      </optgroup>
-    </select>
-    <div v-if="sourceNames.length" class="sourceNames">{{ sourceNames.join(" · ") }}</div>
-    <fieldset :disabled="running">
-      <musicEditor v-if="music" compact :draft="params" :music="caps" operation="generate" :fields="fields"
-        :mode="custom ? 'custom' : 'simple'" :disabled="running" @update:mode="params.custom = $event === 'custom'" />
-      <label v-else>
-        画面描述
-        <textarea v-model="params.prompt" rows="4" maxlength="16000" />
-      </label>
-      <videoSettings v-if="!music && available" hideSingleMode resolutionOrder="catalog"
-        :modes="[...available.names.values()]" :entries="options" :ratios="ratios" :audio="choice?.audio"
-        :mode="JSON.stringify(available.mode)" :duration="duration" :resolution="resolution"
-        :ratio="ratio" @update:ratio="params.ratio = $event" v-model:generateAudio="params.generateAudio"
-        @update:mode="params.videoMode = $event" @update:duration="setDuration"
-        @update:resolution="params.resolution = $event" />
-    </fieldset>
-    <span v-if="inputError" class="failure" role="alert">{{ inputError }}</span>
-    <progress v-if="running" aria-label="生成中" />
-    <span class="failure" v-if="card.task?.message" role="alert">{{ card.task.message }}</span>
-    <button v-if="card.task?.state === 'unknown'" class="primary" @click="emit('recover')">
-      <icon-refresh />查询原任务
-    </button>
-    <button v-if="card.task?.missing && card.pending?.requestId === card.task.requestId" class="primary" @click="emit('retry')">
-      <icon-refresh />按原编号重传原素材和参数
-    </button>
-    <button v-else-if="card.task?.state !== 'unknown'" class="primary" :disabled="running || !!inputError || (!!account && !choice)" @click="submit">
-      <icon-player-play :size="16" />
-      {{ running ? "生成中" : (account ? "生成" : "登录后生成") + (music ? "音乐" : "视频") }}
-    </button>
-    <select v-if="card.outputs.length > 1" aria-label="当前输出" :value="outputIndex"
-      @change="card.outputIndex = Number(($event.target as HTMLSelectElement).value); emit('edit')">
-      <option v-for="(_, i) in card.outputs" :key="i" :value="i">输出 {{ i + 1 }}</option>
-    </select>
-    <assetView v-if="card.outputs[outputIndex]" :blob="card.outputs[outputIndex]" :name="(params.title || card.kind) + '-' + (outputIndex + 1)" />
-  </div>
+  <teleport to="body">
+    <div ref="panel" class="editorAnchor" :style="position" @keydown.esc.capture.stop="close" @click.stop>
+      <promptCard>
+        <div v-if="sources.length" class="references">
+          <referenceList v-model="items" v-slot="{ item, index, move }">
+            <referenceTile :title="item.title" :index="index + 1" :video="item.kind === 'video'"
+              @move="move(index, $event)" @remove="emit('remove', item.serial)">
+              <mediaPreview v-if="item.url && item.kind && item.kind !== 'audio'" thumbnail
+                class="preview" :kind="item.kind" :src="item.url" :alt="item.title" />
+              <icon-music v-else-if="item.kind === 'audio'" :size="21" />
+              <icon-file-text v-else :size="21" />
+            </referenceTile>
+          </referenceList>
+        </div>
+        <musicComposer v-if="music">
+          <musicEditor compact :draft="params" :music="caps" operation="generate" :fields="fields"
+            :mode="custom ? 'custom' : 'simple'" :disabled="running" @update:mode="params.custom = $event === 'custom'">
+            <template v-if="account" #model>
+              <div class="field modelField">
+                <span class="fieldLabel">音乐模型</span>
+                <modelPicker :models="choices" :modelValue="choice?.modelId" :disabled="running" :hint="modelHint"
+                  ariaLabel="音乐模型" @change="selectModel" />
+              </div>
+            </template>
+          </musicEditor>
+          <span v-if="inputError" class="failure" role="alert">{{ inputError }}</span>
+          <div class="composerSubmit">
+            <div class="editorActions"><button type="button" @click="close" aria-label="关闭参数面板"><icon-x :size="16" /></button></div>
+            <button v-if="!unknown" class="submitButton" :disabled="blocked" @click="submit">
+              {{ running ? "生成中" : account ? "开始创作歌曲" : "登录后生成音乐" }}
+            </button>
+          </div>
+        </musicComposer>
+        <template v-else>
+          <label class="description">画面描述
+            <textarea v-model="params.prompt" class="videoPrompt" aria-label="画面描述" rows="3" maxlength="16000" :disabled="running" />
+          </label>
+          <span v-if="inputError" class="failure" role="alert">{{ inputError }}</span>
+          <fieldset v-if="available && settingsOpen" class="videoOptions" :disabled="running">
+            <videoSettings resolutionOrder="catalog"
+              :modes="[...available.names.values()]" :entries="options" :ratios="ratios" :audio="choice?.audio"
+              :mode="JSON.stringify(available.mode)" :duration="duration" :resolution="resolution"
+              :ratio="ratio" @update:ratio="params.ratio = $event" v-model:generateAudio="params.generateAudio"
+              @update:mode="params.videoMode = $event" @update:duration="setDuration"
+              @update:resolution="params.resolution = $event" />
+          </fieldset>
+          <div class="promptFooter">
+            <modelPicker v-if="account" :models="choices" :modelValue="choice?.modelId" :hint="modelHint" :disabled="running"
+              ariaLabel="生成模型" @change="selectModel" />
+            <button v-if="choice" class="settings" :aria-expanded="settingsOpen" aria-label="视频生成设置" @click="settingsOpen = !settingsOpen">
+              {{ [resolution, duration ? duration + '秒' : '', ratio].filter(Boolean).join(' · ') }}
+              <icon-adjustments-horizontal :size="16" />
+            </button>
+            <button aria-label="关闭参数面板" @click="close"><icon-x :size="16" /></button>
+            <div class="generationActions">
+              <button v-if="!unknown" class="sendButton" :class="{ login: !account }" :disabled="blocked"
+                :title="videoAction" :aria-label="videoAction" @click="submit">
+                <span v-if="!account">{{ videoAction }}</span><icon-arrow-up :size="18" />
+              </button>
+            </div>
+          </div>
+        </template>
+        <div v-if="unknown" class="recovery">
+          <button @click="emit('recover')"><icon-refresh :size="16" />查询原任务</button>
+          <button v-if="card.task?.missing && card.pending?.requestId === card.task.requestId" @click="emit('retry')">
+            按原编号重传原素材和参数
+          </button>
+        </div>
+      </promptCard>
+    </div>
+  </teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
+import { useNode, useVueFlow } from "@vue-flow/core";
+import musicComposer from "@coda/canvas/musicComposer";
+import promptCard from "@coda/canvas/promptCard";
+import modelPicker from "@coda/canvas/modelPicker";
+import referenceList from "@coda/canvas/referenceList";
+import referenceTile from "@coda/canvas/referenceTile";
+import mediaPreview from "@coda/canvas/mediaPreview";
 import musicEditor from "@coda/canvas/musicEditor";
 import { songFields } from "@coda/canvas/music";
-import { IconPlayerPlay, IconRefresh } from "@tabler/icons-vue";
-import { groupModels, resolveModelChoice, offlineModelHint } from "@coda/contracts/modelCatalog";
+import { IconAdjustmentsHorizontal, IconArrowUp, IconFileText, IconMusic, IconRefresh, IconX } from "@tabler/icons-vue";
+import { resolveModelChoice, offlineModelHint } from "@coda/contracts/modelCatalog";
 import videoSettings from "@coda/canvas/videoSettings";
 import { defaultDuration, referenceCounts, videoDurations, videoRatios, videoResolutions } from "@coda/canvas/video";
 import { sourceBlob, type Card } from "./board";
 import { referenceKind, musicReferenceError, videoOptions } from "./references";
 import type { Account, Model, Parameters } from "./types";
-import assetView from "./assetView.vue";
 
 const props = defineProps<{
   card: Card; account: Account | null; models: Model[]; loading: boolean; sources: Card[];
 }>();
 const emit = defineEmits<{
+  reorder: [serials: number[]]; remove: [serial: number];
   edit: []; login: []; recover: []; retry: []; generate: [params: Parameters];
 }>();
+const { node } = useNode();
+const flow = useVueFlow();
+const settingsOpen = ref(false);
+const panel = ref<HTMLElement>();
+const panelHeight = ref(0);
+const position = computed(() => {
+  const { x, y, zoom } = flow.viewport.value;
+  const { width, height } = flow.dimensions.value;
+  const center = x + (node.position.x + node.dimensions.width / 2) * zoom;
+  const top = y + node.position.y * zoom;
+  const below = top + node.dimensions.height * zoom + 10;
+  const ceiling = Math.min(68, height / 4);
+  const bottom = height - (height < 500 ? 12 : width <= 960 ? 142 : 80);
+  const maxHeight = Math.max(1, bottom - ceiling);
+  const minHeight = Math.min(144, maxHeight);
+  // 顶部输出工具栏随节点缩放，向上展开时留出工具栏和浮层间距。
+  const upperLimit = top - 10 - (props.card.outputs.length ? 52 * zoom : 0);
+  const roomAbove = upperLimit - ceiling;
+  const roomBelow = bottom - below;
+  const openAbove = roomAbove >= minHeight && roomAbove > roomBelow && panelHeight.value > roomBelow;
+  const available = Math.min(maxHeight, Math.max(minHeight, openAbove ? roomAbove : bottom - top));
+  const size = Math.min(panelHeight.value, available);
+  const anchor = openAbove ? upperLimit - size : below;
+  return {
+    left: Math.max(12, Math.min(center - 330, width - 672)) + "px",
+    top: Math.max(ceiling, Math.min(anchor, bottom - size)) + "px",
+    "--panelRoom": available + "px",
+  };
+});
+const observer = new ResizeObserver(entries => { panelHeight.value = entries[0].target.clientHeight; });
+onMounted(() => { if (panel.value) observer.observe(panel.value); });
+onScopeDispose(() => observer.disconnect());
+function close() {
+  flow.removeSelectedElements();
+}
+
 const params = computed(() => props.card.params);
 const running = computed(() => props.card.task?.state === "running");
 const music = computed(() => props.card.kind === "music");
 const choices = computed(() => props.models.filter(item => item.kind === props.card.kind));
-const groups = computed(() => groupModels(choices.value));
 const choice = computed(() => params.value.modelId
   ? resolveModelChoice(params.value.modelId, choices.value)
   : choices.value[0]);
@@ -75,25 +146,34 @@ const modelHint = computed(() => {
   if (params.value.modelId) return offlineModelHint;
   return choices.value.length ? "选择模型" : "当前账号暂无可用模型";
 });
+const unknown = computed(() => props.card.task?.state === "unknown");
+const blocked = computed(() => running.value || !!inputError.value || (!!props.account && !choice.value));
+const videoAction = computed(() => running.value ? "生成中" : props.account ? "生成视频" : "登录后生成视频");
 const caps = computed(() => choice.value?.music);
 const canToggle = computed(() => !caps.value?.customOnly && caps.value?.simpleMode !== false);
 const custom = computed(() => music.value && (!canToggle.value || params.value.custom));
 const fields = computed(() => songFields(caps.value, !!custom.value, params.value.instrumental));
 watch(params, () => emit("edit"), { deep: true, flush: "sync" });
-const outputIndex = computed(() => props.card.outputIndex ?? props.card.outputs.length - 1);
-const labels = { image: "参考图", audio: "参考音频", video: "参考视频" };
-const references = computed(() => props.sources.flatMap(card => {
+const inputs = computed(() => props.sources.map(card => {
   const file = sourceBlob(card);
   const kind = file && referenceKind(file.type);
-  return kind ? [kind] : [];
+  const title = card.kind === "text" ? card.params.prompt : file instanceof File ? file.name : card.params.title;
+  return { source: String(card.serial), serial: card.serial, kind, file, title: ["#" + card.serial, title].filter(Boolean).join(" · ") };
 }));
-const sourceNames = computed(() => props.sources.map(source => {
-  const file = sourceBlob(source);
-  const kind = file && referenceKind(file.type);
-  const index = source.outputIndex ?? source.outputs.length - 1;
-  const suffix = source.outputs.length > 1 ? "（输出 " + (index + 1) + "）" : "";
-  return (kind ? labels[kind] : "文本") + " " + source.serial + suffix;
-}));
+const urls = ref(new Map<Blob, string>());
+watch(() => props.sources.map(sourceBlob), (files, _, cleanup) => {
+  const addresses = new Map<Blob, string>();
+  for (const file of files) {
+    if (file && !file.type.startsWith("audio/") && !addresses.has(file)) addresses.set(file, URL.createObjectURL(file));
+  }
+  urls.value = addresses;
+  cleanup(() => addresses.forEach(address => URL.revokeObjectURL(address)));
+}, { immediate: true });
+const items = computed({
+  get: () => inputs.value.map(item => ({ ...item, url: item.file && urls.value.get(item.file) })),
+  set: value => emit("reorder", value.map(item => item.serial)),
+});
+const references = computed(() => inputs.value.flatMap(item => item.kind ? [item.kind] : []));
 const available = computed(() => choice.value && !music.value
   ? videoOptions(choice.value, references.value, params.value.videoMode) : undefined);
 const options = computed(() => available.value?.entries ?? []);
@@ -140,3 +220,56 @@ function submit() {
   emit("generate", input);
 }
 </script>
+
+
+<style scoped lang="scss">
+.editorAnchor {
+  position: fixed;
+  z-index: 15;
+  width: min(660px, calc(100vw - 24px));
+  font-size: var(--uiFontBodySm);
+  .promptCard {
+    max-height: var(--panelRoom);
+    @media (max-width: 960px) { background: var(--uiBgElevated); }
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    .references { margin: 0 0 10px; }
+    .failure { color: var(--uiDangerText); overflow-wrap: anywhere; }
+    .description { font-size: var(--uiFontLabel); color: var(--uiTextSecondary); }
+    .videoPrompt {
+      color: var(--uiTextPrimary);
+      font-size: var(--uiFontBody);
+      display: block;
+      width: 100%;
+      min-height: 76px;
+      padding: 4px;
+      resize: vertical;
+      background: transparent;
+      line-height: 1.6;
+      margin-bottom: var(--uiSpace8);
+      &:focus-visible { outline: none; background: var(--uiFillSubtle); border-radius: var(--uiRadiusSm); }
+    }
+    .videoOptions {
+      display: grid;
+      gap: var(--uiSpace12);
+      padding: var(--uiSpace12);
+      margin: 0 0 10px;
+      border-radius: var(--uiRadiusMd);
+      border: none;
+      min-width: 0;
+      background: var(--uiFillSubtle);
+      :deep(.sectionLabel) { display: block; font-size: var(--uiFontLabel); margin-bottom: 5px; color: var(--uiTextSecondary); }
+      :deep(.outputOptions) { display: flex; gap: 8px; flex-wrap: wrap; }
+      :deep(.outputField) { flex: 1; min-width: 88px; }
+      :deep(select) { width: 100%; padding: 7px; background: var(--uiBgElevated); border-radius: var(--uiRadiusSm); }
+    }
+    .promptFooter {
+      display: flex;
+      flex-wrap: wrap;
+      .settings { font-size: var(--uiFontLabel); }
+      .sendButton.login { width: auto; padding: 0 12px; font-size: var(--uiFontBodySm); }
+    }
+    .recovery { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }
+  }
+}
+</style>

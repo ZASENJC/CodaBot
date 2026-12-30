@@ -2,7 +2,9 @@
 
 [Work](../../modules/workbench/readme.md) 与 [Web](../../apps/web/readme.md) 共用的 Vue 画布。只通过公开子路径导入，应用负责工程、账号与节点装配。
 
-- `/surface` 承载 Vue Flow、点阵、缩放、框选、吸附和连线。节点用 `node-*` 插槽提供，原生视口事件透传。
+- `/surface` 承载 Vue Flow、点阵、缩放、框选、吸附和连线。节点用 `node-*` 插槽提供，原生视口事件透传。`/canvasEmpty` 和 `/canvasControls` 装配空画布入口、工具栏、小地图与缩放菜单。
+- [`/nodeCard`](src/nodeCard.vue) 提供标题编辑、编号、节点底板、缩放、进度和浮层，宿主通过插槽接入菜单、动作、内容与端口。`/nodePort` 和 `/nodeColors` 共用端口和手动配色界面。
+- `/textContent` 显示文本预览和编辑入口。`/mediaEmpty`、`/mediaToolbar`、`/promptCard`、`/musicComposer` 提供媒体预览底板、素材工具栏和参数面板。`/modelPicker` 共用模型分组与名称，桌面端插入原有的详细选项。`/referenceList` 和 `/referenceTile` 支持参考素材排序和移除。
 - `/musicEditor` 和 `/music` 处理音乐字段、模式与模型能力。`/videoSettings` 和 `/video` 共用参考素材匹配、首尾帧、时长与分辨率规则。`/mediaPreview` 接收宿主提供的素材地址。
 - `/host` 将连线、撤销重做、视口操作和页面隐藏保存交给当前画布宿主。使用同一份 Vue Flow 实例。
 - `/mediaHost` 的 `createMediaClient` 绑定目录、提交和续查适配器，按实例拦截同编号并发操作。调用时传入宿主的取消信号。

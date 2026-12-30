@@ -1,17 +1,24 @@
 <template>
   <div v-if="documentTarget" class="nodeDocumentPlaceholder" :style="canvasSize" aria-hidden="true" />
   <teleport :to="documentTarget ?? 'body'" :disabled="!documentTarget">
-  <div
-    ref="skeletonElement"
+  <nodeCard
+    ref="card"
     v-bind="$attrs"
-    class="nodeSkeleton"
-    :class="{
-      documentNode: documentTarget,
-      selected: node.selected,
-      resizing: !!resize,
-      running: isRunning,
-    }"
-    :style="skeletonStyle"
+    :label="label"
+    :icon="icon"
+    :displaySerial="displaySerial"
+    :colorIndex="manualColorIndex"
+    :cardScale="cardScale"
+    :cardHeight="cardHeight"
+    :documentNode="!!documentTarget"
+    :running="isRunning"
+    :readOnly="readOnly"
+    :previewReady="previewReady"
+    :loading="loading"
+    :topWidth="topWidth"
+    :bottomWidth="bottomWidth"
+    @rename="node.data.label = $event"
+    @error="ElMessage.error($event)"
     @wheel.capture="zoomCanvas"
     @gesturestart.capture="zoomCanvas"
     @gesturechange.capture="zoomCanvas"
@@ -19,206 +26,94 @@
     @dblclick.stop="openViewer"
     @click="$event.ctrlKey && focusNode($event)"
     @contextmenu="documentTarget && openMenu($event)">
-    <el-dropdown
-      v-if="!readOnly"
-      ref="menu"
-      trigger="contextmenu"
-      virtualTriggering
-      :virtualRef="menuAnchor"
-      placement="bottom-start"
-      popperClass="nodeContextMenuPopper"
-      :showArrow="false"
-      :showTimeout="0"
-      :hideTimeout="0"
-      @command="handleCommand"
-      @visibleChange="onMenuVisibleChange">
-      <template #dropdown>
-        <el-dropdown-menu class="nodeContextMenu">
-          <el-dropdown-item command="rename" :icon="IconPencil">重命名节点</el-dropdown-item>
-          <el-dropdown-item command="refresh" :icon="IconRefresh" :disabled="loading || reloading || !reloadRemoteNode">刷新节点</el-dropdown-item>
-          <el-dropdown-item v-if="!documentTarget && fullscreenVisible && downloadUrl" command="preview" :icon="IconMaximize">全屏预览</el-dropdown-item>
-          <el-dropdown-item command="copy" :icon="IconCopy">复制节点</el-dropdown-item>
-          <el-dropdown-item command="duplicate" :icon="IconCopyPlus">创建副本</el-dropdown-item>
-          <el-dropdown-item command="clipboard" :icon="IconCopy" :disabled="!copyNodeToClipboard || copyingToClipboard">
-            复制到剪贴板
-          </el-dropdown-item>
-          <el-dropdown-item
-            v-if="!documentTarget"
-            command="colorMenu"
-            :icon="IconPalette"
-            @mouseenter="colorMenuVisible = true">
-            <el-popover
-              v-model:visible="colorMenuVisible"
-              trigger="hover"
-              placement="right-start"
-              :width="184"
-              :offset="8"
-              :showArrow="false"
-              :showAfter="0"
-              :hideAfter="120">
-              <template #reference>
-                <span class="colorMenuTrigger">
-                  <span>节点颜色</span>
-                  <span class="currentColorDot" :style="{ background: `var(--uiNode${effectiveColorIndex}Mid)` }" aria-hidden="true" />
-                  <icon-chevron-right class="submenuArrow" :size="14" aria-hidden="true" />
-                </span>
-              </template>
-              <div class="nodeColorPalette" role="menu" aria-label="节点颜色" @click.stop @keydown.stop>
-                <div class="colorGrid">
-                  <button
-                    v-for="swatch in nodeColorOptions"
-                    :key="swatch.index"
-                    type="button"
-                    class="colorDotButton"
-                    :class="{ active: effectiveColorIndex === swatch.index, manual: manualColorIndex === swatch.index }"
-                    :style="{ '--dotColor': `var(--uiNode${swatch.index}Mid)` }"
-                    :title="swatch.label"
-                    :aria-label="swatch.label"
-                    :aria-pressed="manualColorIndex === swatch.index"
-                    @click="selectNodeColor(swatch.index)">
-                    <icon-check v-if="effectiveColorIndex === swatch.index" :size="12" />
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  class="resetColorButton"
-                  :disabled="manualColorIndex === undefined"
-                  @click="selectNodeColor(undefined)">
-                  恢复自动颜色
-                </button>
-              </div>
-            </el-popover>
-          </el-dropdown-item>
-          <el-dropdown-item divided command="delete" class="deleteNodeItem" :icon="IconTrash">删除节点</el-dropdown-item>
-        </el-dropdown-menu>
-      </template>
-    </el-dropdown>
-    <div
-      v-if="!readOnly && (documentTarget || (topVisible && slotsVisible))"
-      class="floatingSlot topSlot nodrag nopan nowheel"
-      :style="{ width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
-      @pointerdown.stop
-      @mousedown.stop
-      @dblclick.stop
-      @keydown.stop
-      @contextmenu.stop>
+    <template #menu>
+      <el-dropdown
+        v-if="!readOnly"
+        ref="menu"
+        trigger="contextmenu"
+        virtualTriggering
+        :virtualRef="menuAnchor"
+        placement="bottom-start"
+        popperClass="nodeContextMenuPopper"
+        :showArrow="false"
+        :showTimeout="0"
+        :hideTimeout="0"
+        @command="handleCommand"
+        @visibleChange="onMenuVisibleChange">
+        <template #dropdown>
+          <el-dropdown-menu class="nodeContextMenu">
+            <el-dropdown-item command="rename" :icon="IconPencil">重命名节点</el-dropdown-item>
+            <el-dropdown-item command="refresh" :icon="IconRefresh" :disabled="loading || reloading || !reloadRemoteNode">刷新节点</el-dropdown-item>
+            <el-dropdown-item v-if="!documentTarget && fullscreenVisible && downloadUrl" command="preview" :icon="IconMaximize">全屏预览</el-dropdown-item>
+            <el-dropdown-item command="copy" :icon="IconCopy">复制节点</el-dropdown-item>
+            <el-dropdown-item command="duplicate" :icon="IconCopyPlus">创建副本</el-dropdown-item>
+            <el-dropdown-item command="clipboard" :icon="IconCopy" :disabled="!copyNodeToClipboard || copyingToClipboard">
+              复制到剪贴板
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="!documentTarget"
+              command="colorMenu"
+              :icon="IconPalette"
+              @mouseenter="colorMenuVisible = true">
+              <el-popover
+                v-model:visible="colorMenuVisible"
+                trigger="hover"
+                placement="right-start"
+                :width="184"
+                :offset="8"
+                :showArrow="false"
+                :showAfter="0"
+                :hideAfter="120">
+                <template #reference>
+                  <span class="colorMenuTrigger">
+                    <span>节点颜色</span>
+                    <span class="currentColorDot" :style="{ background: `var(--uiNode${effectiveColorIndex}Mid)` }" aria-hidden="true" />
+                    <icon-chevron-right class="submenuArrow" :size="14" aria-hidden="true" />
+                  </span>
+                </template>
+                <nodeColors :manualColorIndex="manualColorIndex" :effectiveColorIndex="effectiveColorIndex" @select="selectNodeColor" />
+              </el-popover>
+            </el-dropdown-item>
+            <el-dropdown-item divided command="delete" class="deleteNodeItem" :icon="IconTrash">删除节点</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </template>
+    <template v-if="documentTarget || (topVisible && slotsVisible)" #top>
       <slot name="top">
-        <el-card class="mediaToolbar" shadow="never" :bodyStyle="{ padding: '4px' }">
+        <mediaToolbar :url="downloadUrl" :name="downloadName" :fullscreenVisible="fullscreenVisible"
+          @fullscreen="emit('fullscreen')">
           <slot name="topActions" />
           <slot name="topRightActions" />
-          <el-button
-            :tag="downloadUrl ? 'a' : 'button'"
-            :href="downloadUrl || undefined"
-            :download="downloadName"
-            :icon="IconDownload"
-            :disabled="!downloadUrl"
-            :loading="downloading"
-            :aria-busy="downloading"
-            text
-            :title="downloading ? '正在保存…' : '下载'"
-            aria-label="下载"
-            @downloadstate="downloading = $event.detail"
-            @click.stop />
-          <el-button
-            v-if="fullscreenVisible"
-            :icon="IconMaximize"
-            :disabled="!downloadUrl"
-            text
-            title="全屏"
-            aria-label="全屏"
-            @click.stop="emit('fullscreen')" />
-        </el-card>
+        </mediaToolbar>
       </slot>
-    </div>
-    <div
-      v-if="!readOnly && $slots.bottom && (documentTarget || (bottomVisible && slotsVisible))"
-      class="floatingSlot bottomSlot nodrag nopan nowheel"
-      :style="{ width: typeof bottomWidth === 'number' ? `${bottomWidth}px` : bottomWidth }"
-      @pointerdown.stop
-      @mousedown.stop
-      @dblclick.stop
-      @keydown.stop
-      @contextmenu.stop>
+    </template>
+    <template v-if="$slots.bottom && (documentTarget || (bottomVisible && slotsVisible))" #bottom>
       <slot name="bottom" />
-    </div>
-    <div v-show="!documentTarget" class="titleBar">
-      <span class="serialBadge" :aria-label="`节点编号 #${displaySerial}`">#{{ displaySerial }}</span>
-      <component :is="icon" v-if="icon" class="titleIcon" :size="16" :stroke="1.75" aria-hidden="true" />
-      <input
-        v-if="editingLabel && !readOnly"
-        ref="labelInput"
-        v-model="labelDraft"
-        class="labelInput nodrag nopan"
-        aria-label="节点名称"
-        @pointerdown.stop
-        @mousedown.stop
-        @dblclick.stop
-        @keydown.stop
-        @keydown.enter="confirmLabel"
-        @keydown.esc.prevent="editingLabel = false"
-        @blur="saveLabel" />
-      <span
-        v-else
-        class="labelText"
-        :tabindex="readOnly ? undefined : 0"
-        :title="readOnly ? label : `${label}（双击编辑名称）`"
-        @dblclick="!readOnly && ($event.stopPropagation(), editLabel())"
-        @keydown.enter.stop.prevent="editLabel">
-        {{ label }}
-      </span>
-      <div v-if="!readOnly" class="nodeActions nodrag nopan" @pointerdown.stop @mousedown.stop @dblclick.stop>
-        <el-button class="touchNodeMenu" :icon="IconDots" text aria-label="节点操作" @click.stop="openMenu" />
-        <el-button
-          :icon="IconRefresh"
-          :loading="loading || reloading"
-          :disabled="loading || !reloadRemoteNode"
-          text
-          title="刷新节点"
-          aria-label="刷新节点"
-          @click.stop="reloadNode" />
-        <el-button :icon="IconTrash" text title="移除节点" aria-label="移除节点" @click.stop="deleteNode" :loading="deleting" />
-      </div>
-    </div>
-    <div class="cardContainer">
-      <el-card
-        class="contentCard"
-        :class="{ selected: node.selected }"
-        shadow="never"
-        :bodyStyle="{ padding: '4px 12px 12px' }"
-        :style="{ minHeight: `${cardHeight}px` }">
-        <div v-if="isRunning" class="runningTrack" role="progressbar" aria-label="节点运行中">
-          <span class="runningBar" aria-hidden="true" />
-        </div>
-        <div v-if="loading" class="loadingContent" role="status" aria-label="节点加载中">
-          <nodeSpinner class="loadingIcon" :size="24" />
-          <span>加载中...</span>
-        </div>
-        <div v-else-if="previewReady || documentTarget" class="nodeBodySlot">
-          <slot />
-        </div>
-      </el-card>
-      <button
-        v-for="corner in readOnly || documentTarget ? [] : resizeHandles"
-        :key="corner.name"
-        class="resizeHandle nodrag nopan"
-        :class="[corner.kind, corner.name]"
-        type="button"
-        :aria-label="`调整节点${corner.label}`"
-        @pointerdown.stop.prevent="startResize($event, corner)"
-        @pointermove.stop="moveResize"
-        @pointerup.stop="finishResize"
-        @pointercancel="finishResize"
-        @lostpointercapture="finishResize"
-        @mousedown.stop
-        @click.stop
-        @dblclick.stop />
+    </template>
+    <template #actions>
+      <el-button class="touchNodeMenu" :icon="IconDots" text aria-label="节点操作" @click.stop="openMenu" />
+      <el-button
+        :icon="IconRefresh"
+        :loading="loading || reloading"
+        :disabled="loading || !reloadRemoteNode"
+        text
+        title="刷新节点"
+        aria-label="刷新节点"
+        @click.stop="reloadNode" />
+      <el-button :icon="IconTrash" text title="移除节点" aria-label="移除节点" @click.stop="deleteNode" :loading="deleting" />
+    </template>
+    <template #loading>
+      <nodeSpinner class="loadingIcon" :size="24" />
+      <span>加载中...</span>
+    </template>
+    <template #ports>
       <template v-for="group in handleGroups" :key="group.type">
-        <handle
+        <nodePort
           v-for="(item, index) in group.items"
           :id="item.id"
           :key="item.id"
           v-show="!documentTarget"
-          class="nodeHandle"
           :class="{
             connected: isHandleConnected(item),
             connectedNodeActive: isHandleNodeActive(item),
@@ -231,15 +126,11 @@
           :data-connection-status="getHandleStatus(item)"
           :style="{ top: `${((index + 1) / (group.items.length + 1)) * 100}%` }"
           :title="`${item.label ?? item.id} · ${Array.isArray(item.dataType) ? item.dataType.join(' / ') : item.dataType}`"
-          :aria-label="`${item.label ?? item.id} · ${Array.isArray(item.dataType) ? item.dataType.join(' / ') : item.dataType}`"
-          @pointermove="moveHandle"
-          @pointerleave="resetHandle"
-          @pointercancel="resetHandle">
-          <span class="handleDot" aria-hidden="true" />
-        </handle>
+          :aria-label="`${item.label ?? item.id} · ${Array.isArray(item.dataType) ? item.dataType.join(' / ') : item.dataType}`" />
       </template>
-    </div>
-  </div>
+    </template>
+    <slot />
+  </nodeCard>
   </teleport>
 </template>
 
@@ -247,21 +138,23 @@
 import { nodeColorCount, nodeColorIndex } from "@coda/tokens";
 import nodeSpinner from "./nodeSpinner.vue";
 import { computed, inject, nextTick, onScopeDispose, ref, shallowRef, watch, watchEffect, type Component, type ShallowRef } from "vue";
-import { Handle, Position, getTransformForBounds, pointToRendererPoint, useNode, useVueFlow, wheelDelta } from "@vue-flow/core";
+import nodeCard from "@coda/canvas/nodeCard";
+import nodePort from "@coda/canvas/nodePort";
+import mediaToolbar from "@coda/canvas/mediaToolbar";
+import nodeColors from "@coda/canvas/nodeColors";
+import { Position, getTransformForBounds, pointToRendererPoint, useNode, useVueFlow, wheelDelta } from "@vue-flow/core";
 import {
   IconRefresh,
   IconTrash,
   IconCopy,
   IconCopyPlus,
-  IconDownload,
   IconMaximize,
   IconPalette,
   IconChevronRight,
-  IconCheck,
   IconDots,
   IconPencil,
 } from "@tabler/icons-vue";
-import { ElCard, ElButton, ElDropdown, ElDropdownMenu, ElDropdownItem, ElPopover, ElMessage } from "element-plus";
+import { ElButton, ElDropdown, ElDropdownMenu, ElDropdownItem, ElPopover, ElMessage } from "element-plus";
 import type { DropdownInstance } from "element-plus";
 import { getCardScale, validateConnection } from "./connection";
 import { useNodeEvent } from "./nodeEvent";
@@ -273,7 +166,6 @@ defineOptions({ inheritAttrs: false });
 const topVisible = defineModel<boolean>("topVisible", { default: false });
 const bottomVisible = defineModel<boolean>("bottomVisible", { default: false });
 const emit = defineEmits<{ fullscreen: [] }>();
-const downloading = ref(false);
 const props = withDefaults(
   defineProps<
     NodeData & {
@@ -302,21 +194,6 @@ const props = withDefaults(
   }
 );
 const isRunning = computed(() => Boolean(props.loading || props.running));
-const nodeColorOptions = [
-  { index: 0, label: "琥珀" },
-  { index: 1, label: "黄" },
-  { index: 2, label: "黄绿" },
-  { index: 3, label: "绿" },
-  { index: 4, label: "翠绿" },
-  { index: 5, label: "青绿" },
-  { index: 6, label: "青" },
-  { index: 7, label: "天蓝" },
-  { index: 8, label: "蓝" },
-  { index: 9, label: "靛" },
-  { index: 10, label: "紫" },
-  { index: 11, label: "粉" },
-] as const;
-
 const handleGroups = computed(() => [
   { type: "target" as const, position: Position.Left, items: props.handles.filter((item) => item.type === "target") },
   { type: "source" as const, position: Position.Right, items: props.handles.filter((item) => item.type === "source") },
@@ -324,10 +201,9 @@ const handleGroups = computed(() => [
 const cardScale = computed(() => getCardScale(node));
 const cardHeight = computed(() => Math.ceil(Math.max(112 * cardScale.value, ...handleGroups.value.map((group) => (group.items.length + 1) * 44)) / 16) * 16);
 const { id: nodeId, node } = useNode();
-const batchHistory = inject<((action: () => Promise<void>) => Promise<void>) | undefined>("batchCanvasHistory", undefined);
 const documentContext = inject<NodeDocumentContext | undefined>("nodeDocument", undefined);
 const documentTarget = computed(() => props.readOnly ? undefined : documentContext?.targets.get(nodeId));
-const skeletonElement = ref<HTMLElement>();
+const card = ref<InstanceType<typeof nodeCard>>();
 const canvasSize = shallowRef<{ width: string; height: string }>();
 const colorMenuVisible = ref(false);
 
@@ -341,50 +217,10 @@ const manualColorIndex = computed(() => {
 });
 const effectiveColorIndex = computed(() => nodeColorIndex(displaySerial.value, manualColorIndex.value));
 
-const resizeHandles = [
-  { name: "top", label: "上边框", kind: "resizeEdge", x: 0, y: -1 },
-  { name: "right", label: "右边框", kind: "resizeEdge", x: 1, y: 0 },
-  { name: "bottom", label: "下边框", kind: "resizeEdge", x: 0, y: 1 },
-  { name: "left", label: "左边框", kind: "resizeEdge", x: -1, y: 0 },
-  { name: "topLeft", label: "左上角", kind: "resizeCorner", x: -1, y: -1 },
-  { name: "topRight", label: "右上角", kind: "resizeCorner", x: 1, y: -1 },
-  { name: "bottomLeft", label: "左下角", kind: "resizeCorner", x: -1, y: 1 },
-  { name: "bottomRight", label: "右下角", kind: "resizeCorner", x: 1, y: 1 },
-] as const;
-type ResizeHandle = typeof resizeHandles[number];
-const resize = shallowRef<{
-  node: typeof node;
-  corner: ResizeHandle;
-  element: HTMLElement;
-  pointerId: number;
-  clientX: number;
-  clientY: number;
-  position: { x: number; y: number };
-  width: number;
-  height: number;
-  resolve: () => void;
-}>();
-const nodeStyle = computed(() => (typeof node.style === "function" ? node.style(node) : node.style) ?? {});
-const skeletonStyle = computed(() => {
-  const colorVars = {
-    "--uiNodeTint": `var(--uiNode${effectiveColorIndex.value}Tint)`,
-    "--uiNodeText": `var(--uiNode${effectiveColorIndex.value}Text)`,
-    "--uiNodeMid": `var(--uiNode${effectiveColorIndex.value}Mid)`,
-    "--uiNodeSelected": `var(--uiNode${effectiveColorIndex.value}Selected)`,
-    "--nodeCardScale": cardScale.value,
-  };
-  if (documentTarget.value) return colorVars;
-  return {
-    ...colorVars,
-    ...(nodeStyle.value.width ? { width: "100%" } : {}),
-    ...(nodeStyle.value.height ? { height: "100%", "--nodeMediaMaxHeight": "none" }
-      : cardScale.value !== 1 ? { "--nodeMediaMaxHeight": `${240 * cardScale.value}px` } : {}),
-  };
-});
 let documentLease: symbol | undefined;
 function mountDocument(target: HTMLElement) {
   if (props.readOnly) throw new Error("只读节点不能挂载到工作区文档");
-  const element = skeletonElement.value;
+  const element = card.value?.element;
   if (!documentContext || !element || !target.isConnected) throw new Error("节点视图尚未就绪");
   if (!documentTarget.value) canvasSize.value = {
     width: `${element.offsetWidth || node.dimensions.width || 224}px`,
@@ -410,7 +246,6 @@ watch(() => props.loading, loading => {
   } else documentContext?.mounts.set(nodeId, mountDocument);
 }, { immediate: true });
 onScopeDispose(() => {
-  finishResize();
   documentLease = undefined;
   if (documentContext?.mounts.get(nodeId) !== mountDocument) return;
   documentContext.mounts.delete(nodeId);
@@ -424,7 +259,6 @@ const {
   d3Selection,
   zoomActivationKeyCode,
   zoomOnPinch,
-  snapGrid,
   setViewport,
   minZoom,
   maxZoom,
@@ -436,7 +270,6 @@ const {
   getNodes,
   getSelectedNodes,
   findNode,
-  updateNode,
   addSelectedNodes,
   removeSelectedElements,
   removeNodes,
@@ -539,78 +372,9 @@ function zoomCanvas(event: WheelEvent | (Event & { scale: number; clientX?: numb
   d3Zoom.value.scaleBy(d3Selection.value, factor, [x - bounds.left, y - bounds.top]);
 }
 
-function startResize(event: PointerEvent, corner: ResizeHandle) {
-  if (props.readOnly || documentTarget.value || event.button !== 0 || resize.value) return;
-  if (findNode(nodeId) !== node) return;
-  const action = () => new Promise<void>(resolve => {
-    if (props.readOnly || documentTarget.value) return resolve();
-    const element = event.currentTarget as HTMLElement;
-    const host = skeletonElement.value;
-    resize.value = {
-      node, corner, element, pointerId: event.pointerId,
-      clientX: event.clientX, clientY: event.clientY,
-      position: { ...node.position },
-      width: node.dimensions.width || host?.offsetWidth || 224,
-      height: node.dimensions.height || host?.offsetHeight || 36 + cardHeight.value,
-      resolve,
-    };
-    node.resizing = true;
-    element.setPointerCapture(event.pointerId);
-  });
-  void (batchHistory ? batchHistory(action) : action()).catch(error => {
-    finishResize();
-    ElMessage.error(error instanceof Error ? error.message : "节点缩放失败");
-  });
-}
-
-function moveResize(event: PointerEvent) {
-  if (props.readOnly || documentTarget.value) return finishResize();
-  const state = resize.value;
-  if (!state || event.pointerId !== state.pointerId) return;
-  if (findNode(nodeId) !== state.node) return finishResize();
-  const [gridX = 16, gridY = 16] = snapGrid.value;
-  const zoom = viewport.value.zoom || 1;
-  const deltaX = (event.clientX - state.clientX) / zoom;
-  const deltaY = (event.clientY - state.clientY) / zoom;
-  const minWidth = Math.ceil(160 / gridX) * gridX;
-  const minHeight = Math.ceil((36 + cardHeight.value) / gridY) * gridY;
-  const width = state.corner.x === 0
-    ? Math.max(minWidth, Math.round(state.width / gridX) * gridX)
-    : Math.max(minWidth, Math.round((state.width + deltaX * state.corner.x) / gridX) * gridX);
-  const height = state.corner.y === 0
-    ? Math.max(minHeight, Math.round(state.height / gridY) * gridY)
-    : Math.max(minHeight, Math.round((state.height + deltaY * state.corner.y) / gridY) * gridY);
-  const position = {
-    x: state.position.x + (state.corner.x < 0 ? state.width - width : 0),
-    y: state.position.y + (state.corner.y < 0 ? state.height - height : 0),
-  };
-  updateNode(nodeId, {
-    position,
-    style: { ...(typeof state.node.style === "object" ? state.node.style : {}), width: `${width}px`, height: `${height}px` },
-  });
-  state.node.dimensions = { width, height };
-  updateNodeInternals([nodeId]);
-}
-
-function finishResize(event?: PointerEvent) {
-  const state = resize.value;
-  if (!state || (event && event.pointerId !== state.pointerId)) return;
-  resize.value = undefined;
-  state.node.resizing = false;
-  if (state.element.hasPointerCapture(state.pointerId)) state.element.releasePointerCapture(state.pointerId);
-  if (!documentTarget.value && findNode(nodeId) === state.node) updateNodeInternals([nodeId]);
-  state.resolve();
-}
-
-watch([() => props.readOnly, documentTarget], ([readOnly, target]) => {
-  if (!readOnly && !target) return;
-  editingLabel.value = false;
-  finishResize();
-});
-
 const slotsHiddenByInteraction = ref(false);
 // ACT: 多选只操作节点；未选中的节点仍可通过 v-model 主动打开槽位。
-const slotsVisible = computed(() => !slotsHiddenByInteraction.value && !resize.value && !node.dragging && !userSelectionActive.value && (!node.selected || getSelectedNodes.value.length <= 1));
+const slotsVisible = computed(() => !slotsHiddenByInteraction.value && !node.dragging && !userSelectionActive.value && (!node.selected || getSelectedNodes.value.length <= 1));
 watch(() => [node.selected, getSelectedNodes.value.length], () => {
   slotsHiddenByInteraction.value = false;
 }, { flush: "sync" });
@@ -629,10 +393,6 @@ onNodeDragStop(() => {
 onNodeClick(({ node: clickedNode }) => {
   if (clickedNode.id === nodeId) slotsHiddenByInteraction.value = false;
 });
-const editingLabel = ref(false);
-const labelDraft = ref("");
-const labelInput = ref<HTMLInputElement>();
-
 const reloadRemoteNode = inject<((type: string) => Promise<void>) | undefined>("reloadRemoteNode", undefined);
 const reloading = ref(false);
 const deleting = ref(false);
@@ -691,7 +451,7 @@ const copyingToClipboard = ref(false);
 
 async function handleCommand(command: string) {
   if (props.readOnly) return;
-  if (command === "rename") { editLabel(); return; }
+  if (command === "rename") { void card.value?.editLabel(); return; }
   if (command === "refresh") { await reloadNode(); return; }
   if (command === "preview") { openViewer(); return; }
   if (command === "colorMenu") {
@@ -753,46 +513,6 @@ async function handleCommand(command: string) {
   }
 }
 
-async function editLabel() {
-  if (props.readOnly) return;
-  labelDraft.value = props.label;
-  editingLabel.value = true;
-  await nextTick();
-  labelInput.value?.select();
-}
-
-function saveLabel() {
-  if (props.readOnly || !editingLabel.value) return;
-  const label = labelDraft.value.trim();
-  if (label) node.data.label = label;
-  editingLabel.value = false;
-}
-
-function confirmLabel(event: KeyboardEvent) {
-  if (props.readOnly || event.isComposing) return;
-  event.preventDefault();
-  saveLabel();
-}
-
-function moveHandle(event: PointerEvent) {
-  if (event.pointerType === "touch") return;
-  const element = event.currentTarget as HTMLElement;
-  const rect = element.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  // 以 Handle 中心为原点，按工作台缩放还原距离，限制总偏移半径为 4px。
-  const x = ((event.clientX - rect.left - rect.width / 2) / rect.width) * 14;
-  const y = ((event.clientY - rect.top - rect.height / 2) / rect.height) * 14;
-  const strength = Math.min(0.25, 4 / (Math.hypot(x, y) || 1));
-  element.style.setProperty("--handleX", `${x * strength}px`);
-  element.style.setProperty("--handleY", `${y * strength}px`);
-}
-
-function resetHandle(event: PointerEvent) {
-  const element = event.currentTarget as HTMLElement;
-  element.style.removeProperty("--handleX");
-  element.style.removeProperty("--handleY");
-}
-
 function isHandleConnected(item: NodeHandle) {
   return connectedHandles.value.has(`${item.type}-${item.id}`);
 }
@@ -844,416 +564,6 @@ watch(
 </script>
 
 <style scoped lang="scss">
-.nodeSkeleton {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: calc(224px * var(--nodeCardScale, 1));
-  min-width: 160px;
-  color: var(--uiTextPrimary);
-  text-align: left;
-
-  &:not(.documentNode) {
-    border-radius: var(--uiRadiusMd);
-    background-color: var(--uiBgNode);
-    box-shadow: none;
-    transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
-
-    &.selected {
-      background-color: var(--uiNodeSelected);
-    }
-
-    .cardContainer .contentCard {
-      box-shadow: none;
-    }
-  }
-
-  &.documentNode {
-    display: flex;
-    flex-direction: column;
-    gap: var(--uiSpace16);
-    width: 100% !important;
-    height: auto !important;
-    min-width: 0;
-
-    .floatingSlot {
-      position: static;
-      width: 100% !important;
-      transform: none;
-
-      &.topSlot { order: 0; }
-      &.bottomSlot { order: 2; }
-    }
-
-    .cardContainer {
-      order: 1;
-      min-width: 0;
-
-      .contentCard {
-        border-radius: var(--uiRadiusMd);
-        background-color: var(--uiBgNode);
-        box-shadow: none;
-      }
-    }
-  }
-
-  &:hover,
-  &.selected,
-  &.resizing {
-    .cardContainer .resizeHandle.resizeCorner {
-      opacity: 1;
-    }
-  }
-
-  &:hover .titleBar .nodeActions,
-  &.selected .titleBar .nodeActions {
-    visibility: visible;
-  }
-
-  .floatingSlot {
-    position: absolute;
-    left: 50%;
-    z-index: 2;
-    transform: translate3d(-50%, 0, 0);
-    backface-visibility: hidden;
-
-    &:deep(.el-card) {
-      position: relative;
-      z-index: 0;
-      box-sizing: border-box;
-      border: 0;
-      border-radius: var(--uiRadiusMd);
-      background: var(--uiMaterialGlass);
-      -webkit-backdrop-filter: blur(16px) saturate(140%);
-      backdrop-filter: blur(16px) saturate(140%);
-      box-shadow: var(--uiShadowFloat);
-      transform: translateZ(0);
-      backface-visibility: hidden;
-    }
-
-    &.topSlot {
-      bottom: calc(100% + 10px);
-    }
-    &.bottomSlot {
-      top: calc(100% + 10px);
-    }
-
-    .mediaToolbar {
-      &:deep(.el-card__body) {
-        display: flex;
-        align-items: center;
-        gap: var(--uiSpace2);
-      }
-
-      &:deep(.el-button) {
-        width: auto;
-        min-width: 32px;
-        height: 32px;
-        margin: 0;
-        padding: 0 8px;
-        border-radius: var(--uiRadiusFull);
-        text-decoration: none;
-      }
-    }
-  }
-
-  .titleBar {
-    display: flex;
-    flex-shrink: 0;
-    box-sizing: border-box;
-    height: 36px;
-    min-height: 36px;
-    align-items: center;
-    gap: var(--uiSpace8);
-    padding: 0 8px 0 10px;
-    font-size: var(--uiFontBodySm);
-    line-height: var(--uiLineBodySm);
-
-    .serialBadge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      height: 20px;
-      min-width: 20px;
-      padding: 0 6px;
-      box-sizing: border-box;
-      border-radius: var(--uiRadiusFull);
-      background-color: var(--uiNodeTint);
-      color: var(--uiNodeText);
-      font-family: var(--uiFontMono);
-      font-size: var(--uiFontCaption);
-      line-height: 20px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-      user-select: none;
-      transition: background-color var(--uiDurationFast) var(--uiEaseStandard), color var(--uiDurationFast) var(--uiEaseStandard);
-    }
-
-    .titleIcon {
-      flex-shrink: 0;
-      width: 16px;
-      height: 16px;
-      color: var(--uiTextSecondary);
-    }
-
-    .labelText {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: var(--uiFontBodySm);
-      line-height: var(--uiLineBodySm);
-      font-weight: 500;
-      color: var(--uiTextPrimary);
-      user-select: none;
-
-      &:focus-visible {
-        outline: none;
-        border-radius: var(--uiRadiusSm);
-        background: var(--uiFocusPlate);
-      }
-    }
-
-    .labelInput {
-      flex: 1;
-      min-width: 0;
-      width: 100%;
-      height: 24px;
-      padding: 0 6px;
-      border: 0;
-      border-radius: var(--uiRadiusSm);
-      outline: none;
-      background: var(--uiFillDefault);
-      color: var(--uiTextPrimary);
-      caret-color: var(--uiBrand);
-      font: inherit;
-      font-size: var(--uiFontBodySm);
-      font-weight: 500;
-      line-height: 18px;
-      transition: background-color var(--uiDurationFast) var(--uiEaseStandard), box-shadow var(--uiDurationBase) var(--uiEaseStandard);
-
-      &:focus {
-        background: var(--uiBgElevated);
-        box-shadow: none;
-        caret-color: var(--uiBrand);
-      }
-    }
-
-    .nodeActions {
-      visibility: hidden;
-      display: flex;
-      flex-shrink: 0;
-      gap: var(--uiSpace2);
-
-      .el-button {
-        width: 24px;
-        height: 24px;
-        margin: 0;
-        padding: 0;
-        border-radius: var(--uiRadiusFull);
-      }
-      .touchNodeMenu { display: none; }
-    }
-  }
-
-  @media (pointer: coarse) {
-    .titleBar {
-      min-height: 44px;
-      .nodeActions {
-        visibility: visible;
-        .el-button { display: none; }
-        .touchNodeMenu { display: inline-flex; width: 40px; height: 40px; border-radius: var(--uiRadiusFull); }
-      }
-    }
-  }
-
-  &.selected .titleBar .serialBadge {
-    background-color: var(--uiNodeMid);
-    color: var(--uiOnNodeSolid);
-  }
-
-  .cardContainer {
-    position: relative;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-
-    .contentCard {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      box-sizing: border-box;
-      border: 0;
-      border-radius: 0 0 var(--uiRadiusMd) var(--uiRadiusMd);
-      background: transparent;
-      font-size: var(--uiFontBodySm);
-      line-height: var(--uiLineBodySm);
-
-      &:deep(> .el-card__body) {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        min-height: 0;
-        box-sizing: border-box;
-      }
-
-      .runningTrack {
-        position: relative;
-        flex-shrink: 0;
-        height: 3px;
-        margin-bottom: var(--uiSpace4);
-        border-radius: var(--uiRadiusFull);
-        background: var(--uiFillDefault);
-        overflow: hidden;
-
-        .runningBar {
-          position: absolute;
-          inset: 0 auto 0 0;
-          width: 42%;
-          border-radius: var(--uiRadiusFull);
-          background: var(--uiNodeMid);
-          animation: nodeProgressSlide var(--uiDurationShimmer) var(--uiEaseInOut) infinite;
-
-          @media (prefers-reduced-motion: reduce) {
-            width: 100%;
-            opacity: 0.72;
-            animation: none;
-          }
-        }
-      }
-
-      .nodeBodySlot {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        min-height: 0;
-      }
-    }
-
-    .contentCard .loadingContent {
-      flex: 1;
-      display: flex;
-      min-height: 84px;
-      align-items: center;
-      justify-content: center;
-      gap: var(--uiSpace8);
-      color: var(--uiTextSecondary);
-      font-size: var(--uiFontLabel);
-
-      .loadingIcon {
-        color: var(--uiBrand);
-        animation: nodeLoading 1s linear infinite;
-        @media (prefers-reduced-motion: reduce) {
-          animation: none;
-        }
-      }
-    }
-
-    .resizeHandle {
-      position: absolute;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      touch-action: none;
-
-      &.resizeEdge {
-        z-index: 2;
-        &.top { top: -4px; left: 6px; right: 6px; height: 8px; cursor: ns-resize; }
-        &.right { top: 6px; right: -4px; bottom: 6px; width: 8px; cursor: ew-resize; }
-        &.bottom { right: 6px; bottom: -4px; left: 6px; height: 8px; cursor: ns-resize; }
-        &.left { top: 6px; bottom: 6px; left: -4px; width: 8px; cursor: ew-resize; }
-      }
-
-      &.resizeCorner {
-        z-index: 3;
-        width: 8px;
-        height: 8px;
-        border: 1.5px solid var(--uiNodeMid);
-        border-radius: 2px;
-        background: var(--uiBgNode);
-        opacity: 0;
-
-        &:focus-visible { outline: none; opacity: 1; }
-        &.topLeft { top: -4px; left: -4px; cursor: nwse-resize; }
-        &.topRight { top: -4px; right: -4px; cursor: nesw-resize; }
-        &.bottomLeft { bottom: -4px; left: -4px; cursor: nesw-resize; }
-        &.bottomRight { bottom: -4px; right: -4px; cursor: nwse-resize; }
-      }
-    }
-
-    .nodeHandle {
-      z-index: 4;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 14px;
-      height: 14px;
-      border: 0;
-      background: transparent;
-
-      &.vue-flow__handle-left {
-        left: -7px;
-      }
-
-      &.vue-flow__handle-right {
-        right: -7px;
-      }
-
-      &::before {
-        content: "";
-        position: absolute;
-        inset: -12px;
-        border-radius: var(--uiRadiusFull);
-      }
-
-      .handleDot {
-        pointer-events: none;
-        width: 10px;
-        height: 10px;
-        box-sizing: border-box;
-        border-radius: var(--uiRadiusFull);
-        background-color: var(--uiBgNode);
-        border: 2px solid var(--uiNodeMid);
-        transform: translate(var(--handleX, 0px), var(--handleY, 0px));
-        transition: transform var(--uiDurationFast) var(--uiEaseStandard), background-color var(--uiDurationFast) var(--uiEaseStandard), border-color var(--uiDurationFast) var(--uiEaseStandard);
-      }
-
-      &.connected .handleDot {
-        background-color: var(--uiNodeMid);
-        border-color: var(--uiNodeMid);
-      }
-
-      &:hover .handleDot,
-      &.linking .handleDot,
-      &.connecting .handleDot,
-      &[data-connection-status="valid"] .handleDot {
-        transform: translate(var(--handleX, 0px), var(--handleY, 0px)) scale(1.25);
-      }
-
-      &[data-connection-status="invalid"] {
-        cursor: not-allowed;
-
-        .handleDot {
-          background-color: var(--uiDangerTint);
-          border-color: var(--uiDangerIcon);
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .handleDot {
-          transform: none;
-          transition: none;
-        }
-      }
-    }
-  }
-}
-
 .colorMenuTrigger {
   display: inline-flex;
   align-items: center;
@@ -1274,72 +584,6 @@ watch(
   }
 }
 
-.nodeColorPalette {
-  display: flex;
-  flex-direction: column;
-  gap: var(--uiSpace8);
-  padding: var(--uiSpace4);
-
-  .colorGrid {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: var(--uiSpace6);
-  }
-
-  .colorDotButton {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--uiRadiusFull);
-    background: var(--dotColor);
-    color: var(--uiOnNodeSolid);
-    cursor: pointer;
-    transition: transform var(--uiDurationFast) var(--uiEaseStandard);
-
-    &:hover,
-    &:focus-visible {
-      outline: none;
-      transform: scale(1.12);
-    }
-
-    &.active {
-      box-shadow: 0 0 0 2px var(--uiBgElevated), 0 0 0 3.5px var(--dotColor);
-    }
-  }
-
-  .resetColorButton {
-    width: 100%;
-    height: 28px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--uiRadiusFull);
-    background: var(--uiFillSubtle);
-    color: var(--uiTextPrimary);
-    font: inherit;
-    font-size: var(--uiFontLabel);
-    cursor: pointer;
-    transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
-
-    &:hover:not(:disabled) {
-      background: var(--uiFillDefault);
-    }
-
-    &:focus-visible:not(:disabled) {
-      outline: none;
-      background: var(--uiFocusPlate);
-    }
-
-    &:disabled {
-      color: var(--uiTextDisabled);
-      cursor: not-allowed;
-    }
-  }
-}
-
 :global(.nodeContextMenu .deleteNodeItem:not(.is-disabled)) {
   color: var(--uiDangerText);
 }
@@ -1349,18 +593,4 @@ watch(
   color: var(--uiDangerText) !important;
 }
 
-@keyframes nodeLoading {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes nodeProgressSlide {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(240%);
-  }
-}
 </style>
