@@ -46,6 +46,7 @@ const models: Record<string, VideoChannelModel> = Object.fromEntries(Object.entr
   label: spec.label, ...(spec.vendor ? { vendor: spec.vendor } : {}),
   modes: [...(spec.requireImage ? [] : ["text"]), [`imageReference:${spec.images}`]],
   durationResolutionMap: [{ duration: range(spec.min, spec.max), resolution: spec.resolution }],
+  ratios: [...(spec.ratios ?? allRatios)],
   ...(spec.audio ? { audio: "optional" as const } : {}),
 }]));
 

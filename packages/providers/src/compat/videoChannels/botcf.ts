@@ -4,11 +4,12 @@ import type { VideoChannelAdapter, VideoChannelModel } from "./index";
 
 // 上游任务插件 video-botcf01（openai_video）：Seedance 整数 1-15 秒（2.5 为 1-30 秒）、按模型档位分辨率；
 // MiniMax H3 固定 768P、1-15 秒；首尾帧与参考素材按 content 角色读取，比例缺省时有素材取 adaptive、否则 16:9。
+const botcfRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"] as const;
 const frameModes = ["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional"];
 const seconds = (max: number) => Array.from({ length: max }, (_, index) => index + 1);
 const seedance = (label: string, resolution: string[], max: number): VideoChannelModel => ({
   label, vendor: "seedance", modes: [...frameModes, ["imageReference:9", "videoReference:3", "audioReference:3"]],
-  durationResolutionMap: [{ duration: seconds(max), resolution }], audio: "optional",
+  durationResolutionMap: [{ duration: seconds(max), resolution }], ratios: [...botcfRatios], audio: "optional",
 });
 
 const models: Record<string, VideoChannelModel> = {
@@ -20,10 +21,9 @@ const models: Record<string, VideoChannelModel> = {
   "seedance-intl-2.0-fast-aitreez": seedance("Seedance 2.0 Fast 国际", ["480p", "720p"], 15),
   "seedance-intl-2.0-mini-aitreez": seedance("Seedance 2.0 Mini 国际", ["480p", "720p"], 15),
   "seedance-intl-2.5-aitreez": seedance("Seedance 2.5 国际", ["480p", "720p", "1080p"], 30),
-  "minimax-h3-768p-aitreez": { label: "MiniMax H3 768P", vendor: "hailuo", modes: frameModes, durationResolutionMap: [{ duration: seconds(15), resolution: ["768P"] }] },
+  "minimax-h3-768p-aitreez": { label: "MiniMax H3 768P", vendor: "hailuo", modes: frameModes, durationResolutionMap: [{ duration: seconds(15), resolution: ["768P"] }], ratios: [...botcfRatios] },
 };
 
-const botcfRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"] as const;
 const source = z.strictObject({ url: z.string().min(1) });
 const contentItem = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("image_url"), image_url: source, role: z.enum(["first_frame", "last_frame", "reference_image"]) }),

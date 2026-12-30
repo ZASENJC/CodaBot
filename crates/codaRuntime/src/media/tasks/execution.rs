@@ -359,8 +359,26 @@ impl LocalRun {
         urlStr: String,
         maxBytes: usize,
     ) -> Result<(Vec<u8>, String), MediaFailure> {
-        let CompatBackend::Online { account, snapshot } = &self.transport.backend else {
-            return fetchPublicHttpsAsset(&urlStr, maxBytes, &self.transport.cancel).await;
+        let (account, snapshot) = match &self.transport.backend {
+            CompatBackend::Custom {
+                providers,
+                providerId,
+            } => {
+                return tokio::select! {
+                    biased;
+                    _ = self.transport.cancel.cancelled() => Err(MediaFailure::new(499, "任务已取消")),
+                    res = providers.downloadMediaAsset(providerId, &urlStr, maxBytes) => res.map_err(|err| {
+                        let status = err.status();
+                        let msg = if status >= 500 {
+                            "生成素材下载失败"
+                        } else {
+                            err.message()
+                        };
+                        MediaFailure::new(status, msg)
+                    }),
+                };
+            }
+            CompatBackend::Online { account, snapshot } => (account, snapshot),
         };
         verifyAccount(account, snapshot).await?;
         let music = self.musicPolicy;
@@ -473,6 +491,17 @@ impl MediaTaskEngine {
                 },
             ))
         } else {
+            if self.onlineMusicOnly {
+                let legacyMusic = recovery && task.upstreamTaskId.is_some()
+                    && rawRequest.get("kind").is_none()
+                    && resolveModelVendor(&task.modelId, "audio", Some("newApiMusicAsync"),
+                        rawModel["vendor"].as_str()) != "seedAudio";
+                if task.mediaType != "audio" || rawModel["protocol"] != "newApiMusicAsync"
+                    || (rawRequest["kind"] != "music" && !legacyMusic)
+                {
+                    return Err(MediaFailure::forbidden("当前宿主仅支持在线音乐生成"));
+                }
+            }
             let session = self
                 .projectSession(project)
                 .await?
@@ -513,7 +542,6 @@ impl MediaTaskEngine {
         let cancel = &run.transport.cancel;
         let fetcher: AssetFetcher<'_> =
             Box::new(move |url, limit| Box::pin(run.fetchAsset(url.to_owned(), limit)));
-        let checkSession = run.isMusicRequest() || run.boundMedia();
         let dirClone = directory.to_path_buf();
         let pid = project.projectId.clone();
         let cloud = project.origin == "cloud";
@@ -528,8 +556,7 @@ impl MediaTaskEngine {
         ));
         let mut results = Vec::with_capacity(assets.len());
         let checkAccount = || async {
-            if checkSession
-                && let CompatBackend::Online { account, snapshot } = &run.transport.backend
+            if let CompatBackend::Online { account, snapshot } = &run.transport.backend
             {
                 tokio::select! {
                     biased;

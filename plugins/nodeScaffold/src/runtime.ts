@@ -10,5 +10,6 @@ export * from "./workspaceFiles";
 export * from "./mediaDrag";
 
 export * from "./nodeAi";
+export { compareVideoResolutions } from "@coda/media/types";
 export * from "./nodeFfmpeg";
 export * from "./nodeAsr";

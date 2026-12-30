@@ -447,7 +447,7 @@
                 :models="imageModels"
                 ariaLabel="选择图片模型"
                 :disabled="generating" />
-              <p v-else class="modelEmptyHint">{{ modelsError || (modelsLoading ? "正在读取图片模型…" : "线上账号暂未开放图片生成，可在「设置 → 模型供应商」添加离线模型") }}</p>
+              <p v-else class="modelEmptyHint">{{ modelsError || (modelsLoading ? "正在读取图片模型…" : "暂无可用图片模型，请登录账号或在「设置 → 模型供应商」添加") }}</p>
             </div>
 
             <button
@@ -550,7 +550,7 @@
                 :models="imageModels"
                 ariaLabel="选择图片模型"
                 :disabled="generating" />
-              <p v-else class="modelEmptyHint">{{ modelsError || (modelsLoading ? "正在读取图片模型…" : "线上账号暂未开放图片生成，可在「设置 → 模型供应商」添加离线模型") }}</p>
+              <p v-else class="modelEmptyHint">{{ modelsError || (modelsLoading ? "正在读取图片模型…" : "暂无可用图片模型，请登录账号或在「设置 → 模型供应商」添加") }}</p>
             </div>
 
             <button
@@ -796,7 +796,7 @@
             placement="top-start"
             ariaLabel="选择图片模型" />
           <span v-else class="metaPillNotice">
-            {{ modelsError || (modelsLoading ? "读取图片模型…" : "线上账号暂未开放图片生成，可在「设置 → 模型供应商」添加离线模型") }}
+            {{ modelsError || (modelsLoading ? "读取图片模型…" : "暂无可用图片模型，请登录账号或在「设置 → 模型供应商」添加") }}
           </span>
           <select
             v-if="activeModelRatios.length"

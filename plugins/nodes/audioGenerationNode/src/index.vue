@@ -88,7 +88,7 @@
             :disabled="busy"
             placeholder="选择模型"
             ariaLabel="音频生成模型"
-            noDataText="线上账号暂未开放语音生成，可在「设置 → 模型供应商」添加离线模型"
+            noDataText="暂无可用语音模型，请登录账号或在「设置 → 模型供应商」添加"
             placement="top-start"
             @visibleChange="visible => visible && loadModels().catch(error => showNodeError(error, '模型读取失败'))">
             <template #prefix><icon-music-bolt :size="17" /></template>

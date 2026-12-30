@@ -420,7 +420,13 @@ fn videoSpecs(model: &Value, params: &Obj) -> Vec<Spec> {
         });
     }
     let ratios = nullish(model.get("ratio")).or_else(|| model.get("imageRatios"));
-    if let Some(ratio) = listSpec("ratio", "比例", params, listValues(ratios), jsString) {
+    let mut ratios = listValues(ratios);
+    if model["adaptiveRequiresInput"] == true && mode.as_deref() == Some("text")
+        && let Some(values) = &mut ratios
+    {
+        values.retain(|item| item.as_ref().is_none_or(|value| value != "adaptive"));
+    }
+    if let Some(ratio) = listSpec("ratio", "比例", params, ratios, jsString) {
         specs.push(ratio);
     }
     if model.get("audio").and_then(Value::as_str) == Some("optional") {
