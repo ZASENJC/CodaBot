@@ -148,7 +148,7 @@ import { Panel, useVueFlow, type GraphNode, type XYPosition } from "@vue-flow/co
 import { MiniMap } from "@vue-flow/minimap";
 import { IconAdjustmentsHorizontal, IconArrowGuide, IconFocusCentered, IconMagnet, IconMap, IconMinus, IconPlus, IconSitemap, IconX } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
-import { arrangeCanvas } from "../arrangeCanvas";
+import { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
 import { useHost } from "../../../../host";
 
 const props = defineProps<{

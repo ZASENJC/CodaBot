@@ -1,17 +1,20 @@
 import { nextTick } from "vue";
 import type { useVueFlow } from "@vue-flow/core";
 import { graphlib, layout } from "@dagrejs/dagre";
+import { getSelectionTree } from "./selectionNodes";
 
 export async function arrangeCanvas(flow: ReturnType<typeof useVueFlow>, signal?: AbortSignal) {
   signal?.throwIfAborted();
   await nextTick();
   signal?.throwIfAborted();
+  // 可见性裁剪仅影响渲染。布局需要包含视口外的节点和连线。
   flow.updateNodeInternals(flow.nodes.value.map((node) => node.id));
   await nextTick();
   signal?.throwIfAborted();
 
   const nodes = flow.nodes.value.filter((node) => !node.parentNode);
-  if (!nodes.length) return;
+  const snapshot = nodes.map((node) => ({ id: node.id, position: { ...node.position } }));
+  if (!nodes.length) return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: [] };
   for (const node of nodes) {
     if (node.draggable === false) throw new Error(`节点 ${node.id} 不允许移动`);
     const { width, height } = node.dimensions;
@@ -32,7 +35,16 @@ export async function arrangeCanvas(flow: ReturnType<typeof useVueFlow>, signal?
   graph.setGraph({ rankdir: "LR", rankalign: "top", nodesep: nodeGap, ranksep: rankGap, edgesep: 32 });
   graph.setDefaultEdgeLabel(() => ({}));
   nodes.forEach((node) => graph.setNode(node.id, { width: node.dimensions.width, height: node.dimensions.height }));
-  flow.edges.value.forEach(({ source, target }) => graph.setEdge(source, target));
+  const rootIds = new Map<string, string>();
+  for (const node of getSelectionTree(flow.nodes.value, flow.nodes.value)) {
+    const rootId = node.parentNode ? rootIds.get(node.parentNode) : node.id;
+    if (rootId) rootIds.set(node.id, rootId);
+  }
+  flow.edges.value.forEach((edge) => {
+    const source = rootIds.get(edge.source);
+    const target = rootIds.get(edge.target);
+    if (source && target && source !== target) graph.setEdge(source, target);
+  });
   const groups = graphlib.alg.components(graph).map(ids => {
     const members = new Set(ids);
     const subgraph = graph.filterNodes(id => members.has(id));
@@ -75,4 +87,5 @@ export async function arrangeCanvas(flow: ReturnType<typeof useVueFlow>, signal?
   signal?.throwIfAborted();
   await flow.fitView({ duration: 0 });
   signal?.throwIfAborted();
+  return { snapshot, viewport: { ...flow.viewport.value }, arrangedNodeIds: nodes.map((node) => node.id) };
 }

@@ -52,6 +52,8 @@
 
 ## 画布与文件面板
 
+[画布](./src/workspace/panels/canvas/index.vue)与独立 Web 共用[画布组件、布局和历史](../../packages/canvas/readme.md)。Work 负责分组节点、插件生命周期和工程文件回写。
+
 [工作区顶栏](./src/workspace/index.vue)在工作台与文件面板间切换，按实际高度更新 `--workspaceHeaderHeight`。项目选择器和挂载容器在同一轮渲染中就绪，排查首屏菜单、上传入口与窄屏换行时先检查这里。[快速打开](./src/workspace/panels/document/components/quickOpen.vue)可按路径或节点名称查找。
 
 [节点脚手架](../../plugins/nodeScaffold/readme.md)通过 `useNode().ai.generate()` 调用宿主。流式响应与节点工具循环在 [workbenchAi.ts](../../apps/desktop/ui/src/lib/workbenchAi.ts)。画面编号用于定位节点，连线使用节点 ID 和端口。媒体任务按请求标识恢复，见[模块边界](../../docs/moduleBoundaries.md#本地与云端的适配方式)。

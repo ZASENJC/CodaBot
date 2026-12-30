@@ -15,6 +15,7 @@
 !apps/web/server
 !apps/web/vite.config.ts
 !apps/web/tsconfig.json
+!packages/canvas/src
 !packages/contracts/src
 !packages/ffmpeg/src
 !packages/file/src

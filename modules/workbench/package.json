@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@coda/asr": "workspace:*",
+    "@coda/canvas": "workspace:*",
     "@coda/contracts": "workspace:*",
     "@coda/doc-editors": "workspace:*",
     "@coda/ext-scaffold": "workspace:*",

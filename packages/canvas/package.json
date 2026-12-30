@@ -1,0 +1,29 @@
+{
+  "name": "@coda/canvas",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./surface": "./src/canvasSurface.vue",
+    "./arrangeCanvas": "./src/arrangeCanvas.ts",
+    "./selectionNodes": "./src/selectionNodes.ts",
+    "./history": "./src/history.ts",
+    "./shortcuts": "./src/shortcuts.ts"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@vue-flow/core": "^1.48.2",
+    "vue": "^3.5.42"
+  },
+  "dependencies": {
+    "@coda/contracts": "workspace:*",
+    "@dagrejs/dagre": "^3.1.1"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vite": "^8.2.4",
+    "vue-tsc": "^3.3.11"
+  }
+}

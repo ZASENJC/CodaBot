@@ -1,14 +1,10 @@
 <template>
   <section class="canvas" aria-label="媒体画布" @dblclick="openAt" @dragover.prevent @drop.prevent="drop">
-    <vue-flow
-      :id="flow.id" :minZoom="0.2" :maxZoom="8" :snapToGrid="snap" :snapGrid="[16, 16]"
-      :connectionMode="ConnectionMode.Strict" :selectionMode="SelectionMode.Partial"
-      :onlyRenderVisibleElements="true" :selectNodesOnDrag="false" :elevateNodesOnSelect="true"
-      :zoomOnDoubleClick="false" :deleteKeyCode="null" :defaultViewport="initial.viewport"
-      :isValidConnection="valid" @connect="connect" @paneClick="menu = undefined"
+    <canvasSurface :flow="flow" :snapToGrid="snap" :onlyRenderVisibleElements="true"
+      :defaultViewport="initial.viewport" :isValidConnection="valid" :prepareEdge="prepareEdge"
+      @connected="commit" @paneClick="menu = undefined"
       @moveStart="menu = undefined" @moveEnd="schedule" @nodeDragStop="commit"
-      @init="ready" @nodesInitialized="afterMeasure" @edgeDoubleClick="disconnect($event.edge)">
-      <background :gap="20" :size="1" color="var(--uiCanvasDot)" />
+      @init="ready" @nodesInitialized="afterMeasure" @edgeDoubleClick="disconnect">
       <template #node-card="{ id, data }">
         <article class="card" :style="colors(data.serial)">
           <div class="nodeTitle">
@@ -29,7 +25,7 @@
           <handle v-if="data.kind === 'video' || data.kind === 'music'" type="target" :position="Position.Left" aria-label="输入" />
         </article>
       </template>
-    </vue-flow>
+    </canvasSurface>
     <div v-if="initialized && !flow.nodes.value.length" class="canvasEmpty">
       <div class="emptyHint"><icon-click :size="24" />双击工作台 自由生成节点</div>
       <div class="emptyActions">
@@ -39,8 +35,8 @@
       </div>
     </div>
     <div class="controls history">
-      <button aria-label="撤销" title="撤销" :disabled="cursor <= 0 || active" @click="restore(-1)"><icon-arrow-back-up /></button>
-      <button aria-label="重做" title="重做" :disabled="cursor >= snapshots.length - 1 || active" @click="restore(1)"><icon-arrow-forward-up /></button>
+      <button aria-label="撤销" title="撤销" :disabled="!canUndo || active" @click="restore(-1)"><icon-arrow-back-up /></button>
+      <button aria-label="重做" title="重做" :disabled="!canRedo || active" @click="restore(1)"><icon-arrow-forward-up /></button>
     </div>
     <nav class="controls tools" aria-label="添加节点">
       <button v-for="kind in kinds" :key="kind" @click="add(kind)" :title="toolName(kind)">
@@ -65,13 +61,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef } from "vue";
-import { Background } from "@vue-flow/background";
-import { ConnectionMode, Handle, Position, SelectionMode, VueFlow, useVueFlow,
+import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import canvasSurface from "@coda/canvas/surface";
+import { useHistory } from "@coda/canvas/history";
+import { canvasAction } from "@coda/canvas/shortcuts";
+import { Handle, Position, useVueFlow,
   type Connection, type Edge, type XYPosition } from "@vue-flow/core";
 import { IconMusic, IconMovie, IconPhoto, IconVolume, IconTextSize, IconArrowBackUp, IconArrowForwardUp, IconCopy,
   IconMinus, IconPlus, IconGridDots, IconLayoutDistributeHorizontal, IconMaximize, IconClick, IconX } from "@tabler/icons-vue";
-import { defaultCanvasShortcuts, shortcutMatches } from "@coda/contracts/canvasShortcuts";
 import { nodeColorIndex } from "@coda/tokens";
 import { api, ApiError, request } from "./api";
 import { sourceBlob, saveBoard, type Board, type Card, type Graph, type NodeKind } from "./board";
@@ -112,7 +109,7 @@ function afterMeasure() {
 
 async function arrange() {
   try {
-    const { arrangeCanvas } = await import("./arrangeCanvas");
+    const { arrangeCanvas } = await import("@coda/canvas/arrangeCanvas");
     await arrangeCanvas(flow, signal);
     commit();
   } catch (cause) {
@@ -168,13 +165,10 @@ function flush() {
 }
 defineExpose({ flush, snapshot, hasNodes: () => flow.nodes.value.length > 0 });
 
-const snapshots = shallowRef<Graph[]>([]);
-const cursor = ref(-1);
+const history = useHistory<Graph>();
+const { canUndo, canRedo } = history;
 function commit() {
-  const next = graph();
-  // 沿用 Work 的 100 步结构历史，媒体和草稿由节点持有。
-  snapshots.value = [...snapshots.value.slice(0, cursor.value + 1), next].slice(-101);
-  cursor.value = snapshots.value.length - 1;
+  history.commit(graph());
   schedule();
 }
 
@@ -183,11 +177,11 @@ function apply(snapshot: Graph) {
   flow.setEdges(snapshot.edges.map(edge => ({ ...edge })));
 }
 
-function restore(delta: number) {
-  const snapshot = snapshots.value[cursor.value + delta];
+function restore(delta: -1 | 1) {
+  const snapshot = history.peek(delta);
   if (!snapshot || active.value) return;
-  cursor.value += delta;
   apply(snapshot);
+  history.accept(delta, snapshot);
   schedule();
 }
 
@@ -195,8 +189,7 @@ async function ready() {
   if (initialized.value) return;
   apply(props.initial);
   await nextTick();
-  snapshots.value = [graph()];
-  cursor.value = 0;
+  history.commit(graph());
   initialized.value = true;
   if (props.recovered) schedule();
   for (const node of flow.nodes.value) {
@@ -273,7 +266,7 @@ function remove(id?: string) {
   commit();
 }
 
-function disconnect(edge: Edge) {
+function disconnect({ edge }: { edge: Edge }) {
   flow.removeEdges([edge]);
   commit();
 }
@@ -288,11 +281,10 @@ function valid(connection: Connection) {
   return !!blob && (to === "video" || blob.type.startsWith("audio/"));
 }
 
-function connect(connection: Connection) {
+function prepareEdge(connection: Connection) {
   if (!valid(connection)) return;
   if (flow.edges.value.some(edge => edge.source === connection.source && edge.target === connection.target)) return;
-  flow.addEdges([{ ...connection, id: crypto.randomUUID() }]);
-  commit();
+  return { ...connection, id: crypto.randomUUID() };
 }
 
 const inputs = computed(() => {
@@ -390,14 +382,13 @@ function shortcuts(event: KeyboardEvent) {
     return;
   }
   if ((event.target as HTMLElement).closest("textarea,input,select,[contenteditable=true]")) return;
-  const matches = (action: keyof typeof defaultCanvasShortcuts) => shortcutMatches(event, defaultCanvasShortcuts[action]);
-  if (matches("undo")) restore(-1);
-  else if (matches("redo")) restore(1);
-  else if (matches("zoomIn")) void flow.zoomIn();
-  else if (matches("zoomOut")) void flow.zoomOut();
-  else if (matches("fitView")) fit();
-  else if (matches("arrange")) void arrange();
-  else if (event.key === "Delete" || matches("delete")) remove();
+  const action = event.key === "Delete" ? "delete" : canvasAction(event);
+  if (action === "undo") restore(-1);
+  else if (action === "redo") restore(1);
+  else if (action === "zoomIn" || action === "zoomOut") void flow[action]();
+  else if (action === "fitView") fit();
+  else if (action === "arrange") void arrange();
+  else if (action === "delete") remove();
   else return;
   event.preventDefault();
 }

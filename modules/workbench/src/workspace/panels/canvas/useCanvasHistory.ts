@@ -1,4 +1,5 @@
-import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
+import { useHistory } from "@coda/canvas/history";
 import { debounce } from "lodash-es";
 import { useVueFlow, type Node, type Edge } from "@vue-flow/core";
 import { useNodeEvent } from "@coda/nodes-scaffold/nodeEvent";
@@ -6,8 +7,7 @@ import { useNodeEvent } from "@coda/nodes-scaffold/nodeEvent";
 type CanvasSnapshot = { nodes: Node[]; edges: Edge[]; key: string };
 
 export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: () => string, onUnbound?: () => void) {
-  const snapshots = shallowRef<CanvasSnapshot[]>([]);
-  const cursor = ref(-1);
+  const history = useHistory<CanvasSnapshot>();
   const applying = ref(false);
   const grouping = ref(0);
   const nodeReferences = new Map<string, Node>();
@@ -16,8 +16,8 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
   const edgeRuntimeFields = new Set(["data", "selected", "sourceNode", "targetNode", "sourceX", "sourceY", "targetX", "targetY", "events", "initialized"]);
   let revision = 0;
   let dragging = false;
-  const canUndo = computed(() => !!binding() && !applying.value && !grouping.value && cursor.value > 0);
-  const canRedo = computed(() => !!binding() && !applying.value && !grouping.value && cursor.value < snapshots.value.length - 1);
+  const canUndo = computed(() => !!binding() && !applying.value && !grouping.value && history.canUndo.value);
+  const canRedo = computed(() => !!binding() && !applying.value && !grouping.value && history.canRedo.value);
 
   function capture(): CanvasSnapshot {
     flow.getNodes.value.forEach(node => nodeReferences.set(node.id, node));
@@ -36,12 +36,10 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
   function commit() {
     if (!binding() || applying.value || grouping.value) return;
     const snapshot = capture();
-    if (snapshot.key === snapshots.value[cursor.value]?.key) return;
-    // ACT: 最多保存 100 步工作台结构；节点内部内容、生成结果和外部文件不属于撤销历史。
-    snapshots.value = [...snapshots.value.slice(0, cursor.value + 1), snapshot].slice(-101);
-    cursor.value = snapshots.value.length - 1;
-    const nodeIds = new Set(snapshots.value.flatMap(item => item.nodes.map(node => node.id)));
-    const edgeIds = new Set(snapshots.value.flatMap(item => item.edges.map(edge => edge.id)));
+    if (snapshot.key === history.peek()?.key) return;
+    const snapshots = history.commit(snapshot);
+    const nodeIds = new Set(snapshots.flatMap(item => item.nodes.map(node => node.id)));
+    const edgeIds = new Set(snapshots.flatMap(item => item.edges.map(edge => edge.id)));
     for (const id of nodeReferences.keys()) if (!nodeIds.has(id)) nodeReferences.delete(id);
     for (const id of edgeReferences.keys()) if (!edgeIds.has(id)) edgeReferences.delete(id);
   }
@@ -57,8 +55,8 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
     }
   }
 
-  async function restore(index: number) {
-    const target = snapshots.value[index];
+  async function restore(offset: -1 | 1) {
+    const target = history.peek(offset);
     if (!target || !binding() || applying.value || grouping.value) return;
     const snapshot = JSON.parse(JSON.stringify(target)) as CanvasSnapshot;
     const currentRevision = revision;
@@ -102,8 +100,7 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
       }));
       await nextTick();
       if (currentRevision !== revision) return;
-      snapshots.value[index] = capture();
-      cursor.value = index;
+      history.accept(offset, target, capture());
     } finally {
       if (currentRevision === revision) {
         record.cancel();
@@ -116,13 +113,13 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
   async function undo() {
     record.cancel();
     commit();
-    if (canUndo.value) await restore(cursor.value - 1);
+    if (canUndo.value) await restore(-1);
   }
 
   async function redo() {
     record.cancel();
     commit();
-    if (canRedo.value) await restore(cursor.value + 1);
+    if (canRedo.value) await restore(1);
   }
 
   async function batch(action: () => Promise<void>) {
@@ -169,8 +166,7 @@ export function useCanvasHistory(flow: ReturnType<typeof useVueFlow>, binding: (
   watch(binding, value => {
     revision++;
     record.cancel();
-    snapshots.value = [];
-    cursor.value = -1;
+    history.reset();
     nodeReferences.clear();
     edgeReferences.clear();
     applying.value = false;

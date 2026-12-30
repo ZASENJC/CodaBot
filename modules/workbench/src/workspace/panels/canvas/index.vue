@@ -16,41 +16,30 @@
     @pointerleave="pointerPosition = undefined"
     @dragover="dragFilesOver"
     @drop="dropFiles">
-    <vue-flow
-      :id="runtimeKey"
+    <canvasSurface :flow="flow"
       :onlyRenderVisibleElements="false"
       :nodesDraggable="true"
       :nodeTypes="nodeTypes"
       :snapToGrid="snapEnabled"
-      :snapGrid="[16, 16]"
-      :minZoom="0.2"
-      :maxZoom="8"
       :nodesConnectable="true"
-      :connectionMode="ConnectionMode.Strict"
       :nodesFocusable="false"
       :edgesFocusable="false"
       :edgesUpdatable="false"
-      :elevateNodesOnSelect="true"
       :elevateEdgesOnSelect="false"
       :disable-keyboard-a11y="true"
-      :selectNodesOnDrag="false"
       :autoPanOnNodeDrag="false"
       :autoPanOnConnect="false"
-      :zoomOnDoubleClick="false"
       :zoomOnScroll="false"
       :zoomOnPinch="active && !settingsVisible"
       :panOnScroll="active && !settingsVisible && !defaultWheelZoom"
       :panOnScrollSpeed="1"
       :panOnDrag="handMode || touchInput ? true : defaultDragPan ? [0, 1] : [1]"
       :panOnScrollMode="PanOnScrollMode.Free"
-      :deleteKeyCode="null"
       :selectionKeyCode="active && !settingsVisible && !handMode && !touchInput && selectionKeyPressed"
-      :selectionMode="SelectionMode.Partial"
       :multiSelectionKeyCode="null"
       :zoomActivationKeyCode="zoomKeyPressed ? true : null"
       :panActivationKeyCode="null"
       v-model="flowData"
-      @connect="addEdges"
       @edgeClick="showEdgeDisconnect"
       @paneClick="edgeDisconnect = undefined"
       @moveStart="edgeDisconnect = undefined"
@@ -62,7 +51,6 @@
           :error="nodeErrors[type]"
           :loading="nodeLoads.has(type) || (nodeListLoading && !nodeTypes[type] && !nodeErrors[type])" />
       </template>
-      <div class="canvasDots vue-flow__container" :style="canvasDotsStyle" aria-hidden="true" />
       <div v-if="fileDropCount" class="fileDropHint vue-flow__container" role="status">
         <span>松开导入 {{ fileDropCount }} 个文件到画布</span>
       </div>
@@ -112,7 +100,7 @@
         :getSignal="() => canvasController.signal"
         :disabled="!canvasId || !project?.directory" />
       <nodeSearch ref="nodeSearchRef" :disabled="!active || settingsVisible || !canvasId || !project?.directory" />
-    </vue-flow>
+    </canvasSurface>
     <teleport to="body">
       <el-button
         v-if="edgeDisconnect && findEdge(edgeDisconnect.id)"
@@ -159,10 +147,7 @@ import * as threeRuntime from "three";
 import * as modelIconsRuntime from "@coda/model-icons";
 import "element-plus/dist/index.css";
 import {
-  VueFlow,
   PanOnScrollMode,
-  ConnectionMode,
-  SelectionMode,
   useVueFlow,
   wheelDelta,
   isMacOs,
@@ -174,6 +159,8 @@ import {
   type NodeTypesObject,
   type XYPosition,
 } from "@vue-flow/core";
+import canvasSurface from "@coda/canvas/surface";
+import { canvasAction } from "@coda/canvas/shortcuts";
 import { useCanvasTools } from "./useCanvasTools";
 import type { CanvasContext } from "@coda/contracts/canvas";
 import { loadNodeComponent, rejectObsoleteNodeAi } from "./loadNodeComponent";
@@ -188,7 +175,7 @@ import libraryPanel from "./components/libraryPanel.vue";
 import groupNode from "./components/groupNode.vue";
 import selectionToolbar from "./components/selectionToolbar.vue";
 import nodeSearch from "./components/nodeSearch.vue";
-import { finishGroupDrag, getSelectionTree } from "./selectionNodes";
+import { finishGroupDrag, getSelectionTree } from "@coda/canvas/selectionNodes";
 import type { NodeOutput } from "@coda/nodes-scaffold/values";
 import type { NodeConnectionFeedback, NodeHandle } from "@coda/nodes-scaffold/connection";
 import { useNodeEvent } from "@coda/nodes-scaffold/nodeEvent";
@@ -196,7 +183,7 @@ import type { NodeDocumentContext, NodeDocumentState } from "@coda/nodes-scaffol
 import { useNodeToolsContext } from "@coda/nodes-scaffold/nodeTools";
 import { setNodeAiHostFallback, type NodeAiHost } from "@coda/nodes-scaffold/nodeAi";
 import { workspaceAudioTranscription } from "../../../audioTranscription";
-import { getShortcutBindings, shortcutLabel, shortcutMatches, shortcutPressed } from "../../../canvasShortcuts";
+import { getShortcutBindings, shortcutLabel, shortcutPressed } from "../../../canvasShortcuts";
 import { createClipboardMediaFile, dropCanvasFiles, getClipboardMediaFiles, importCanvasFiles, importLocalCanvasFiles, isCanvasFileDrag } from "./canvasDrop";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
@@ -291,17 +278,6 @@ const { canUndo, canRedo } = canvasHistory;
 provide("batchCanvasHistory", canvasHistory.batch);
 const getNodeTools = useNodeToolsContext();
 const { addNodes, addEdges, removeEdges, findEdge, findNode, toObject, viewport, screenToFlowCoordinate } = flow;
-// 以 CSS radial-gradient 平铺替代全屏 SVG pattern，拉动窗口大小时不触发整窗 SVG 重光栅化。
-const canvasDotsStyle = computed(() => {
-  const { x, y, zoom } = viewport.value;
-  const gap = Math.max(1, 20 * zoom);
-  const radius = Math.max(0.5, 0.5 * zoom);
-  return {
-    backgroundImage: `radial-gradient(circle, var(--uiCanvasDot) ${radius.toFixed(2)}px, transparent ${(radius + 0.35).toFixed(2)}px)`,
-    backgroundSize: `${gap.toFixed(2)}px ${gap.toFixed(2)}px`,
-    backgroundPosition: `${(x % gap).toFixed(2)}px ${(y % gap).toFixed(2)}px`,
-  };
-});
 provide("copyNodeToClipboard", async (node: Parameters<typeof copyNodeToClipboard>[0]) => {
   const directory = project.value?.directory;
   if (!directory) throw new Error("请先选择工作目录");
@@ -1278,12 +1254,7 @@ function updateCanvasKeys(event: KeyboardEvent) {
     }
   }
   if (event.type === "keyup" || event.defaultPrevented || event.isComposing || !inCanvas || editing) return;
-  const action = ([
-    "group", "mergeGroup", "ungroup", "addNode", "moveTool", "handTool", "arrange", "search",
-    "delete", "copy", "paste", "undo", "redo", "zoomIn", "zoomOut", "fitView",
-  ] as const).find((action) =>
-    shortcutMatches(event, shortcuts[action])
-  );
+  const action = canvasAction(event, shortcuts);
   if (!action) {
     const nativeClipboardKey = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
       && (event.code === "KeyV" || event.code === "KeyC" && flow.getSelectedNodes.value.length && !window.getSelection()?.toString());
@@ -1571,11 +1542,6 @@ const defaultEdgeOptions = markRaw({
   }
 
   // 桌面 WebKit 在框选时可能触发原生文本选择绘制；工作台内容除少数输入控件外整体不可选。
-  .canvasDots {
-    z-index: 0;
-    pointer-events: none;
-  }
-
   // 系统文件拖到画布空白处时的轻提示：整块淡蓝铺底加居中说明，不拦截命中测试。
   .fileDropHint {
     z-index: 4;

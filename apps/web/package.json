@@ -10,6 +10,7 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@coda/canvas": "workspace:*",
     "@coda/contracts": "workspace:*",
     "@coda/identity": "workspace:*",
     "@coda/media": "workspace:*",
@@ -17,9 +18,7 @@
     "@coda/providers": "workspace:*",
     "@coda/server-kit": "workspace:*",
     "@coda/tokens": "workspace:*",
-    "@dagrejs/dagre": "^3.1.1",
     "@tabler/icons-vue": "^3.46.0",
-    "@vue-flow/background": "^1.3.2",
     "@vue-flow/core": "^1.48.2",
     "express": "^5.2.1",
     "vue": "^3.5.42",
