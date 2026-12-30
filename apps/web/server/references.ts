@@ -72,7 +72,7 @@ export const readReferences: RequestHandler = async (req, res, next) => {
     if (!kind) reject(400, "请选择支持的图片、音频或视频文件");
     references.push({ type: "binary", mimeType, data, kind });
   }
-  const error = referenceError(references.map(({ mimeType, data }) => ({ type: mimeType, size: data.length })));
+  const error = referenceError(references.map(({ mimeType, data }) => ({ type: mimeType, size: data.length })), req.body?.kind);
   if (error) reject(400, error);
   res.locals.references = references;
   next();

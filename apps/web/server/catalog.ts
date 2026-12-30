@@ -9,6 +9,8 @@ import { access, gateway, reject, type Session } from "./auth";
 import type { Model } from "../src/types";
 
 export const fetchGateway = createSafeOutboundFetch([gateway], 12 * 1024 * 1024, { timeoutMs: 125000 });
+// 图片直接放在响应里，按 base64 计大约能容下 48 MiB 的原图。
+export const fetchPicture = createSafeOutboundFetch([gateway], 64 * 1024 * 1024, { timeoutMs: 125000 });
 
 export async function query(session: Session, path: string) {
   const response = await fetchGateway(gateway + path, {
@@ -26,7 +28,7 @@ export async function query(session: Session, path: string) {
 const entrySchema = z.object({
   id: z.string(),
   coda: z.object({
-    id: z.string(), mediaType: z.enum(["video", "audio"]), upstreamModelId: z.string().min(1),
+    id: z.string(), mediaType: z.enum(["video", "audio", "image"]), upstreamModelId: z.string().min(1),
     isPrimary: z.boolean(), group: z.string(), groupLabel: z.string().optional(),
     supportedEndpoints: z.array(z.string()), endpointConstrained: z.boolean(),
     spec: z.object({
@@ -38,6 +40,9 @@ const entrySchema = z.object({
       resolutions: z.array(z.string().max(32)).max(16).nullish(),
       ratio: z.array(z.string().trim().max(16)).max(16).nullish(),
       ratios: z.array(z.string().trim().max(16)).max(16).nullish(),
+      imageSizes: z.array(z.string().trim().min(1).max(64)).max(64).nullish().catch(undefined),
+      imageRatios: z.array(z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/)).max(64).nullish().catch(undefined),
+      maxReferences: z.number().int().nonnegative().nullish().catch(undefined),
     }).nullish(),
   }),
 });
@@ -62,6 +67,24 @@ function choice(raw: unknown): Choice | undefined {
     return {
       view: { ...base, label, kind: "music", music },
       provider: { modelId: id, upstreamModelId, type: "audio", protocol: "newApiMusicAsync", music },
+    };
+  }
+  if (coda.mediaType === "image") {
+    const generates = !endpointConstrained || supportedEndpoints.includes("image-generation");
+    const edits = !endpointConstrained || supportedEndpoints.includes("image-edit");
+    if (!generates && !edits) return;
+    // 目录没有声明时的取值与桌面一致，见 crates/codaRuntime/src/media/tasks.rs。
+    const sizes = spec?.imageSizes ?? ["1024x1024", "1536x1024", "1024x1536"];
+    const ratios = spec?.imageRatios ?? ["1:1", "3:2", "2:3"];
+    const mode = !edits ? ["text"] : Array.isArray(spec?.modes) && spec.modes.length ? spec.modes : ["text", "singleImage", "multiReference"];
+    const many = mode.some(item => item === "multiReference" || Array.isArray(item));
+    const max = many ? Math.min(spec?.maxReferences ?? 16, 16) : mode.includes("singleImage") ? 1 : 0;
+    return {
+      view: { ...base, label, kind: "picture", sizes, ratios, references: { min: generates ? 0 : 1, max } },
+      provider: {
+        modelId: id, upstreamModelId, type: "image", protocol: "openaiImages",
+        mode, imageSizes: sizes, imageRatios: ratios, maxReferences: max,
+      },
     };
   }
   const unified = supportedEndpoints.includes("openai-video");

@@ -56,6 +56,8 @@ enum Kind {
     Audio,
     #[serde(rename = "remote-videoNode")]
     Video,
+    #[serde(rename = "remote-imageGenerationNode")]
+    ImageGeneration,
     #[serde(rename = "remote-audioGenerationNode")]
     AudioGeneration,
     #[serde(rename = "remote-videoGenerationNode")]
@@ -66,7 +68,7 @@ impl Kind {
     fn port(self) -> Port {
         match self {
             Self::Text => Port::Text,
-            Self::Image => Port::Image,
+            Self::Image | Self::ImageGeneration => Port::Image,
             Self::Audio | Self::AudioGeneration => Port::Audio,
             Self::Video | Self::VideoGeneration => Port::Video,
         }
@@ -104,7 +106,7 @@ struct Data {
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
     outputs: BTreeMap<Port, Output>,
-    // 视频生成
+    // 图片与视频生成
     #[serde(skip_serializing_if = "Option::is_none")]
     prompt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -115,6 +117,8 @@ struct Data {
     duration: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     resolution: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ratio: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

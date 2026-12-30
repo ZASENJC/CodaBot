@@ -1,12 +1,12 @@
 <template>
-  <div class="mediaEmpty" role="img" :aria-label="audio ? '暂无生成音频' : '暂无生成视频'">
-    <component :is="audio ? IconMusicBolt : IconCameraAi" :size="48" stroke="1.25" aria-hidden="true" />
+  <div class="mediaEmpty" role="img" :aria-label="image ? '暂无生成图片' : audio ? '暂无生成音频' : '暂无生成视频'">
+    <component :is="image ? IconPhotoAi : audio ? IconMusicBolt : IconCameraAi" :size="48" stroke="1.25" aria-hidden="true" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { IconCameraAi, IconMusicBolt } from "@tabler/icons-vue";
-defineProps<{ audio?: boolean }>();
+import { IconCameraAi, IconMusicBolt, IconPhotoAi } from "@tabler/icons-vue";
+defineProps<{ audio?: boolean; image?: boolean }>();
 </script>
 
 <style scoped lang="scss">

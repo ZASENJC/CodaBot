@@ -1,7 +1,7 @@
 import { assetExtension } from "@coda/contracts/projectManifest";
 import { Zip, ZipPassThrough } from "fflate";
 import type { Board, Card } from "./board";
-import { modelOf, usesCustom, withTexts } from "./generation";
+import { modelOf, pictureOutput, usesCustom, withTexts } from "./generation";
 import type { Model } from "./types";
 
 export type PackageFile = { path: string; data: Blob };
@@ -16,6 +16,7 @@ const targets = {
   image: { type: "remote-imageNode", port: "image" },
   audio: { type: "remote-audioNode", port: "audio" },
   clip: { type: "remote-videoNode", port: "video" },
+  picture: { type: "remote-imageGenerationNode", port: "image" },
   music: { type: "remote-audioGenerationNode", port: "audio" },
   video: { type: "remote-videoGenerationNode", port: "video" },
 };
@@ -35,9 +36,14 @@ function settings(card: Card, models: Model[], sources: Card[]) {
   const model = modelOf(card, models);
   const modelId = model?.modelId ?? params.modelId;
   const duration = finite(params.duration);
+  const promptModel = prompt.split("\n").map(text => [{ type: "Write", text }]);
+  if (kind === "picture") {
+    const { size = "", ratio = "" } = model ? pictureOutput(params, model) : params;
+    return { prompt, promptModel, model: modelId, size, ratio };
+  }
   if (kind === "video") {
     return {
-      prompt, promptModel: prompt.split("\n").map(text => [{ type: "Write", text }]), model: modelId, duration,
+      prompt, promptModel, model: modelId, duration,
       resolution: params.resolution ?? "", ratio: params.ratio, mode: params.videoMode ?? "",
       generateAudio: params.generateAudio ?? true,
     };

@@ -1,6 +1,6 @@
 import { supportsMode, referenceCounts, type ReferenceKind } from "@coda/canvas/video";
 import type { VideoMode } from "@coda/providers/types";
-import type { Model, VideoOptions } from "./types";
+import type { Kind, Model, VideoOptions } from "./types";
 
 const mib = 1024 * 1024;
 const totalReferenceLimit = 25 * mib;
@@ -17,13 +17,15 @@ export function referenceKind(type: string): ReferenceKind | undefined {
   if (referenceFormats.video.includes(type)) return "video";
 }
 
-export function referenceError(files: readonly Pick<Blob, "type" | "size">[]) {
+// 导入时按最宽的上限检查，提交时再按用途检查。
+export function referenceError(files: readonly Pick<Blob, "type" | "size">[], target: Kind = "picture") {
+  const imageLimit = target === "picture" ? 20 : 8;
   if (files.length > 30) return "单次最多使用 30 份参考素材";
   let size = 0;
   for (const file of files) {
     const kind = referenceKind(file.type);
     if (!file.size || !kind) return "请选择支持的图片、音频或视频文件";
-    if (kind === "image" && file.size > 8 * mib) return "单张参考图不能超过 8 MiB";
+    if (kind === "image" && file.size > imageLimit * mib) return `单张参考图不能超过 ${imageLimit} MiB`;
     if (kind === "audio" && file.size > 20 * mib) return "单段参考音频不能超过 20 MiB";
     size += file.size;
   }
@@ -38,6 +40,13 @@ export function videoOptions(model: Model, kinds: ReferenceKind[], preferred?: s
   const mode = (preferred && names.get(preferred)) || choices[0]?.mode;
   const entries = choices.filter(item => JSON.stringify(item.mode) === JSON.stringify(mode));
   return { names, mode, entries };
+}
+
+export function pictureReferenceError({ references }: Model, kinds: ReferenceKind[]) {
+  const { min, max } = references ?? { min: 0, max: 0 };
+  if (kinds.some(kind => kind !== "image")) return "图片生成仅接受参考图";
+  if (kinds.length < min) return "当前模型需要参考图";
+  if (kinds.length > max) return max ? `当前模型最多使用 ${max} 张参考图` : "当前模型不支持参考图";
 }
 
 export function musicReferenceError(model: Model, custom: boolean, kinds: ReferenceKind[]) {

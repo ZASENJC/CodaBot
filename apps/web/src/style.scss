@@ -246,7 +246,7 @@ main {
     &.tools {
       height: auto;
       bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
-      button { padding: 0 8px; flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: 64px; min-height: 50px; }
+      button { padding: 0 min(8px, 1.2vw); flex-direction: column; font-size: var(--uiFontLabel); gap: 2px; min-width: min(64px, 18vw); min-height: 50px; }
     }
   }
 }

@@ -51,7 +51,7 @@ flowchart TB
   selector -->|登录与选机| browserRelay
   web --> webServer
   webServer -->|登录| sso
-  webServer -->|音乐与视频| model
+  webServer -->|图片、音乐与视频| model
   ui -->|进入电脑后的浏览器请求| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
@@ -88,7 +88,7 @@ flowchart TB
 
 | 入口 | 请求落点 | 接着查 |
 | --- | --- | --- |
-| 独立 Web 画布 | 浏览器本地编辑，经同源服务登录并请求音乐和视频生成，也可[交给本机 Work 打开](./webCanvasDesign.md#在本地-coda-中打开) | [Web 应用](../apps/web/readme.md)、[路由表](../apps/web/server/router.ts) |
+| 独立 Web 画布 | 浏览器本地编辑，经同源服务登录并请求图片、音乐和视频生成，也可[交给本机 Work 打开](./webCanvasDesign.md#在本地-coda-中打开) | [Web 应用](../apps/web/readme.md)、[路由表](../apps/web/server/router.ts) |
 | 桌面本机 | WebView 经回环网关访问进程内路由，开发时页面可由 Vite 提供 | [网关](../crates/codaCore/src/gateway.rs)、[宿主装配](../apps/desktop/shell/src/native.rs) |
 | 桌面连接另一台电脑 | 本机网关按执行设备转发，远端持有工程与会话 | [连接路由](../crates/codaRuntime/src/routes/connection)、[跨设备交接](./crossDeviceHandoff.md) |
 | iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [移动传输](../crates/codaRuntime/src/mobile/transport.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |

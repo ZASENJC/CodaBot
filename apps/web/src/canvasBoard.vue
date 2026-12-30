@@ -47,14 +47,14 @@ import canvasSurface from "@coda/canvas/surface";
 import { useHistory } from "@coda/canvas/history";
 import { canvasAction } from "@coda/canvas/shortcuts";
 import { useVueFlow, type Connection, type Edge, type GraphEdge, type XYPosition } from "@vue-flow/core";
-import { IconMusicBolt, IconCameraAi, IconPhoto, IconVolume, IconFileText, IconArrowBackUp,
+import { IconMusicBolt, IconCameraAi, IconPhoto, IconPhotoAi, IconVolume, IconFileText, IconArrowBackUp,
   IconArrowForwardUp, IconMovie } from "@tabler/icons-vue";
 import canvasControls from "@coda/canvas/canvasControls";
 import canvasEmpty from "@coda/canvas/canvasEmpty";
 import boardNode from "./boardNode.vue";
 import { nodeColorIndex } from "@coda/tokens";
 import type { WebMediaClient } from "./canvasHost";
-import { sourceBlob, saveBoard, type Board, type BoardKey, type Card, type Graph, type NodeKind } from "./board";
+import { accepts, isGenerator, sourceBlob, saveBoard, type Board, type BoardKey, type Card, type Graph, type NodeKind } from "./board";
 import { referenceFormats, referenceError, referenceKind } from "./references";
 import type { Account, Model, Parameters, Task } from "./types";
 import type { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
@@ -62,10 +62,10 @@ import type { arrangeCanvas } from "@coda/canvas/arrangeCanvas";
 const props = defineProps<{ initial: Board; boardKey: BoardKey; media?: WebMediaClient; account: Account | null; models: Model[]; loading: boolean; recovered: boolean }>();
 const emit = defineEmits<{ login: []; notice: [cause: unknown]; saved: [key: BoardKey, revision: number] }>();
 const flow = useVueFlow({ id: crypto.randomUUID() });
-const generators = ["music", "video"] as const;
+const generators = ["picture", "music", "video"] as const;
 const kinds = ["text", "image", ...generators] as const;
-const names = { text: "文本", image: "参考图", audio: "参考音频", clip: "参考视频", music: "音乐生成", video: "视频生成" };
-const icons = { text: IconFileText, image: IconPhoto, audio: IconVolume, clip: IconMovie, music: IconMusicBolt, video: IconCameraAi };
+const names = { text: "文本", image: "参考图", audio: "参考音频", clip: "参考视频", picture: "图片生成", music: "音乐生成", video: "视频生成" };
+const icons = { text: IconFileText, image: IconPhoto, audio: IconVolume, clip: IconMovie, picture: IconPhotoAi, music: IconMusicBolt, video: IconCameraAi };
 const emptyActions = generators.map(type => ({ type, label: names[type], icon: icons[type] }));
 const tools = ref<InstanceType<typeof canvasControls>>();
 const showEdges = ref(true);
@@ -106,7 +106,7 @@ function afterMeasure() {
 const generationForm = shallowRef<typeof import("./generationForm.vue")["default"]>();
 const formFailed = ref(false);
 const measuring = ref(false);
-const needsForm = computed(() => flow.getSelectedNodes.value.some(node => node.data.kind === "music" || node.data.kind === "video"));
+const needsForm = computed(() => flow.getSelectedNodes.value.some(node => isGenerator(node.data.kind)));
 let loadingForm: Promise<void> | undefined;
 function loadForm() {
   if (generationForm.value || loadingForm) return;
@@ -231,7 +231,7 @@ function openAt(event: MouseEvent) {
   event.preventDefault();
   const { clientX: x, clientY: y } = event;
   menu.value = {
-    left: Math.min(x, innerWidth - 154), top: Math.min(y, innerHeight - 180),
+    left: Math.min(x, innerWidth - 154), top: Math.min(y, innerHeight - 192),
     point: flow.project({ x, y }),
   };
 }
@@ -316,10 +316,10 @@ function valid(connection: Connection) {
   const { source, target } = connection;
   const from = flow.findNode<Card>(source)?.data;
   const to = flow.findNode<Card>(target)?.data.kind;
-  if (!from || source === target || (to !== "music" && to !== "video")) return false;
+  if (!from || source === target || !to || !isGenerator(to)) return false;
   if (from.kind === "text") return true;
   const blob = sourceBlob(from);
-  return !!blob && (to === "video" || blob.type.startsWith("audio/"));
+  return !!blob && accepts[to].includes(blob.type.split("/")[0]!);
 }
 
 function prepareEdge(connection: Connection) {
@@ -365,10 +365,10 @@ function update(card: Card, task: Task) {
 
 function generate(id: string, params: Parameters) {
   const card = flow.findNode<Card>(id)?.data;
-  if (!media || !card || card.task?.state === "running") return;
+  if (!media || !card || !isGenerator(card.kind) || card.task?.state === "running") return;
   const references = sources(id).filter(item => item.kind !== "text").map(sourceBlob);
   if (references.some(file => !file)) return emit("notice", "请检查已连接的参考素材");
-  const error = referenceError(references);
+  const error = referenceError(references, card.kind);
   if (error) return emit("notice", error);
   card.params.modelId = params.modelId;
   card.pending = { requestId: crypto.randomUUID(), params: { ...params }, files: references };
@@ -376,7 +376,7 @@ function generate(id: string, params: Parameters) {
 }
 
 async function track(card: Card, action: "submit" | "recover" | "resume") {
-  if (!media || signal.aborted || (card.kind !== "music" && card.kind !== "video")) return;
+  if (!media || signal.aborted || !isGenerator(card.kind)) return;
   if (action !== "resume" && card.task?.state === "running") return;
   const pending = action === "submit" ? card.pending : undefined;
   const requestId = pending?.requestId ?? card.task?.requestId;

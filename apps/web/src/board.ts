@@ -3,6 +3,9 @@ import type { Edge, Node, ViewportTransform } from "@vue-flow/core";
 import type { Account, Kind, Parameters, Task } from "./types";
 
 export type NodeKind = Kind | "text" | "image" | "audio" | "clip";
+// 各种生成节点接受哪些素材，文本都可以连。
+export const accepts: Record<Kind, string[]> = { picture: ["image"], music: ["audio"], video: ["image", "audio", "video"] };
+export const isGenerator = (kind: NodeKind): kind is Kind => Object.hasOwn(accepts, kind);
 export type Card = {
   serial: number;
   kind: NodeKind;

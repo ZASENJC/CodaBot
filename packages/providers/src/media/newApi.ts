@@ -167,7 +167,7 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
         : `站点媒体请求被拒绝（HTTP ${response.status}）${!partner && reason ? `：${reason}` : ""}`;
       throw failure(message, status, {
         httpStatus: response.status, upstreamAuth: response.status === 401,
-        ...(voided ? { code: "E_NO_TASK", noCharge: true, upstreamTerminal: true } : musicSubmission ? { ...(missingDirectSource ? { code: "source_not_found" } : {}), noCharge, submissionOutcome: noCharge ? "rejected" : "unknown", ...(noCharge ? { upstreamRejected: true } : {}) } : rejected && !queryOnly ? { upstreamRejected: true } : {}),
+        ...(voided ? { code: "E_NO_TASK", noCharge: true, upstreamTerminal: true } : musicSubmission ? { ...(missingDirectSource ? { code: "source_not_found" } : {}), noCharge, submissionOutcome: noCharge ? "rejected" : "unknown", ...(noCharge ? { upstreamRejected: true } : {}) } : queryOnly ? {} : { ...(rejected ? { upstreamRejected: true } : {}), ...(noCharge ? { noCharge: true } : {}) }),
       });
     }
     return response;

@@ -108,6 +108,7 @@ import { ElButton, ElCard, ElLoading, ElImageViewer } from "element-plus";
 import { IconCheck, IconPhotoAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
 import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeMediaModel, type NodeImageRequest, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
+import { defaultImageRatio, defaultImageSize, imageRatios } from "@coda/canvas/image";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
@@ -191,24 +192,13 @@ let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
 const selectedModel = computed(() => resolveModelChoice(readNodeModelId(data.value.model), models.value));
 const sizeOptions = computed(() => selectedModel.value?.imageSizes ?? []);
-const ratioOptions = computed(() => {
-  const ratios = selectedModel.value?.imageRatios ?? [];
-  if (!/^\d+x\d+$/.test(data.value.size)) return ratios;
-  const [width, height] = data.value.size.split("x").map(Number);
-  return ratios.filter(ratio => {
-    const [ratioWidth, ratioHeight] = ratio.split(":").map(Number);
-    return width! * ratioHeight! === height! * ratioWidth!;
-  });
-});
+const ratioOptions = computed(() => imageRatios(selectedModel.value?.imageRatios ?? [], data.value.size));
 watch(
   selectedModel,
   (choice) => {
     if (!choice) return;
-    // ACT: 现有分辨率使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。
-    if (!sizeOptions.value.includes(data.value.size)) data.value.size = sizeOptions.value.toSorted((left, right) =>
-      (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity)
-    )[0] ?? "";
-    if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0] ?? "";
+    data.value.size = defaultImageSize(sizeOptions.value, data.value.size);
+    data.value.ratio = defaultImageRatio(ratioOptions.value, data.value.ratio);
   },
   { flush: "sync" }
 );
