@@ -22,6 +22,7 @@ export type Model = {
   options?: VideoOptions[];
   audio?: boolean | "optional";
   ratios?: string[];
+  adaptiveRequiresInput?: boolean;
 };
 export type Parameters = {
   prompt: string;

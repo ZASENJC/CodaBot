@@ -1,3 +1,4 @@
+import { compareVideoResolutions } from "@coda/media/types";
 import { createSafeOutboundFetch } from "@coda/identity/oidc";
 import { modelCatalogEntrySchema, resolveUpstreamCompatModel, findVideoChannelAdapter } from "@coda/providers/compat";
 import type { VideoMode } from "@coda/providers/types";
@@ -33,7 +34,8 @@ const entrySchema = z.object({
       modes: z.unknown().optional(), mode: z.unknown().optional(),
       durationResolutionMap: z.unknown().optional(), audio: z.unknown().optional(),
       resolutions: z.array(z.string().max(32)).max(16).nullish(),
-      ratios: z.array(z.string().max(16)).max(32).nullish(),
+      ratio: z.array(z.string().trim().max(16)).max(16).nullish(),
+      ratios: z.array(z.string().trim().max(16)).max(16).nullish(),
     }).nullish(),
   }),
 });
@@ -64,31 +66,55 @@ function choice(raw: unknown): Choice | undefined {
   const alternate = supportedEndpoints.includes("video-generation");
   if (endpointConstrained && !unified && !alternate) return;
   const fallback = preset.type === "video" ? preset : undefined;
+  const channel = findVideoChannelAdapter(upstreamModelId);
+  const flow = channel?.id === "flow2api";
+  const declaredRatios = spec?.ratio?.length ? spec.ratio : spec?.ratios?.length ? spec.ratios : undefined;
+  const ratios = declaredRatios ?? fallback?.ratio;
+  const declaredSizes = [...new Set(spec?.resolutions?.map(value => value.trim())
+    .filter(value => value && value.toLowerCase() !== "auto"))];
   const video = modelCatalogEntrySchema.safeParse({
     id, label, type: "video", protocol: "newApiVideoAsync",
     modes: spec?.modes ?? spec?.mode ?? fallback?.modes ?? ["text"],
     durationResolutionMap: spec?.durationResolutionMap ?? fallback?.durationResolutionMap,
-    audio: spec?.audio ?? fallback?.audio,
+    ratio: ratios?.length ? ratios : undefined,
+    audio: flow ? undefined : spec?.audio ?? fallback?.audio,
   });
   if (!video.success || video.data.type !== "video") return;
   const { modes, audio } = video.data;
-  const durationResolutionMap = video.data.durationResolutionMap?.map(item => ({
-    ...item, resolution: item.resolution.length && spec?.resolutions?.length ? spec.resolutions : item.resolution,
-  }));
+  const durationResolutionMap = video.data.durationResolutionMap?.flatMap(item => {
+    let resolution = item.resolution.filter(value => value.toLowerCase() !== "auto");
+    if (flow) {
+      resolution = [];
+    } else if (declaredSizes.length) {
+      if (spec?.durationResolutionMap && resolution.length) {
+        const allowed = new Set(declaredSizes.map(value => value.toLowerCase()));
+        resolution = resolution.filter(value => allowed.has(value.toLowerCase()));
+        if (!resolution.length) return [];
+      } else {
+        resolution = [...declaredSizes];
+      }
+    } else if (!resolution.length && channel) {
+      resolution = [...(channel.models[upstreamModelId]?.durationResolutionMap[0]?.resolution ?? [])];
+    }
+    return [{ ...item, resolution: resolution.sort(compareVideoResolutions) }];
+  });
+  if (durationResolutionMap && !durationResolutionMap.length) return;
   const options = (modes ?? []).flatMap(mode => {
     const key = Array.isArray(mode) ? "references" : mode;
     const entries = durationResolutionMap?.filter(item => !item.modes || item.modes.some(value => value === key));
-    return (entries?.length ? entries : [{ duration: [], resolution: [] }]).map(item => ({
+    return (entries ?? [{ duration: [], resolution: [] }]).map(item => ({
       mode: mode as VideoMode, duration: item.duration, resolution: item.resolution,
     }));
   });
-  const ratios = spec?.ratios ?? (findVideoChannelAdapter(upstreamModelId) ? ["16:9", "9:16"] : undefined);
   const provider = {
     modelId: id, upstreamModelId, type: "video" as const, protocol: "newApiVideoAsync" as const,
     mode: modes, durationResolutionMap, audio, ratio: ratios,
+    strictDurations: !!spec?.durationResolutionMap || fallback?.strictDurations,
+    strictResolutions: !!spec?.durationResolutionMap || !!declaredSizes.length || fallback?.strictResolutions,
+    strictRatios: !!declaredRatios || fallback?.strictRatios,
   };
   return {
-    view: { ...base, label, kind: "video", options, audio, ratios }, provider,
+    view: { ...base, label, kind: "video", options, audio, ratios, adaptiveRequiresInput: channel?.id === "video-botcf01" }, provider,
     videoPath: !unified && alternate ? "/v1/video/generations" : "/v1/videos",
   };
 }

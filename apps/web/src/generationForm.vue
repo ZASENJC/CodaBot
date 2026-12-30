@@ -48,16 +48,17 @@
           @change="params.videoMode = ($event.target as HTMLSelectElement).value; emit('edit')">
           <option v-for="[key, mode] in available.names" :key="key" :value="key">{{ modeTitle(mode) }}</option>
         </select>
-        <div class="optionRow" v-if="durations.length || resolutions.length || choice?.ratios?.length">
+        <div class="optionRow" v-if="durations.length || resolutions.length || ratios.length">
           <select v-if="durations.length" aria-label="时长" :value="duration" @change="setDuration">
             <option v-for="n in durations" :value="n" :key="n">{{ n }} 秒</option>
           </select>
           <select v-if="resolutions.length" aria-label="分辨率" :value="resolution" @change="params.resolution = ($event.target as HTMLSelectElement).value; emit('edit')">
             <option v-for="size in resolutions" :value="size" :key="size">{{ size }}</option>
           </select>
-          <select v-if="choice?.ratios?.length" aria-label="画幅" v-model="params.ratio" @change="emit('edit')">
-            <option :value="undefined">默认比例</option>
-            <option v-for="ratio in choice.ratios" :value="ratio" :key="ratio">{{ ratio }}</option>
+          <select v-if="ratios.length" aria-label="画幅" :value="ratio ?? ''"
+            @change="params.ratio = ($event.target as HTMLSelectElement).value || undefined; emit('edit')">
+            <option value="">默认比例</option>
+            <option v-for="item in ratios" :value="item" :key="item">{{ item === "adaptive" ? "自适应" : item }}</option>
           </select>
         </div>
         <label v-if="choice?.audio === 'optional'"><input type="checkbox" v-model="params.generateAudio" @change="emit('edit')">生成声音</label>
@@ -156,8 +157,15 @@ function setMusicDuration(event: Event) {
   emit("edit");
 }
 
-const durations = computed(() => [...new Set(options.value.flatMap(item => item.duration))]);
-const duration = computed(() => durations.value.find(n => n === params.value.duration) ?? durations.value[0]);
+const ratios = computed(() => {
+  const items = choice.value?.ratios ?? [];
+  return choice.value?.adaptiveRequiresInput && !references.value.length
+    ? items.filter(value => value !== "adaptive") : items;
+});
+const ratio = computed(() => ratios.value.find(value => value === params.value.ratio));
+const durations = computed(() => [...new Set(options.value.flatMap(item => item.duration))].sort((a, b) => a - b));
+const duration = computed(() => durations.value.find(n => n === params.value.duration)
+  ?? (durations.value.includes(5) ? 5 : durations.value[0]));
 const resolutions = computed(() => [...new Set(options.value
   .filter(item => item.duration.includes(duration.value)).flatMap(item => item.resolution))]);
 const resolution = computed(() => resolutions.value.find(item => item === params.value.resolution) ?? resolutions.value[0]);
@@ -188,7 +196,8 @@ function submit() {
     input.videoMode = JSON.stringify(available.value?.mode);
     input.duration = duration.value;
     input.resolution = resolution.value;
-    if (choice.value.audio === true) input.generateAudio = true;
+    input.ratio = ratio.value;
+    if (choice.value.audio !== "optional") input.generateAudio = choice.value.audio || undefined;
   }
   emit("generate", input);
 }
