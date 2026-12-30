@@ -307,6 +307,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				LIFE_HOST_ID = app.codabot.ios.dev;
+				CODA_DISPLAY_NAME = "Coda Dev";
 				ARCHS = arm64;
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -324,6 +325,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				LIFE_HOST_ID = app.codabot.ios;
+				CODA_DISPLAY_NAME = "Coda Bot";
 				ARCHS = arm64;
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
