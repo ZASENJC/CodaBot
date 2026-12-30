@@ -67,6 +67,7 @@
       </checkBox>
       <span v-else>{{ cleanup.includeFixed ? "清除" : "保留" }}固定规则 {{ cleanup.counts.fixed }} 条</span>
       <span>保留账本、分类及用途关联、标签、原件和自动学习设置。</span>
+      <span>如已开启「生活记忆」云同步，清理会关闭本机整项同步。云端保留已有规则，重新开启后可能同步回来。</span>
       <strong v-if="cleanup.reviewed">清理后无法撤销，撤销旧账也无法恢复这些偏好。</strong>
     </div>
     <template #footer>
