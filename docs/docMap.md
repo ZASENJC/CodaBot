@@ -27,6 +27,7 @@
 
 | 领域 | 按需补读 |
 | --- | --- |
+| 生活助手、记账、备忘、提醒与个人记录 | [生活助手](./lifeAssistantDesign.md) · [智能记账与生活记忆](./lifeAssistantDesign.md#智能记账与生活记忆) · [主钱包与子钱包](./lifeAssistantDesign.md#主钱包与子钱包) · [新建子钱包与历史账单](./lifeAssistantDesign.md#新建子钱包与历史账单) · [生活云同步](./lifeAssistantDesign.md#生活云同步) · [数据生命周期与本机清理](./lifeAssistantDesign.md#数据生命周期与本机清理) |
 | 工程目录、平台划分与共享包 | [工程目录与平台共享](./platformLayoutDesign.md)、[通用控件](../packages/ui/readme.md)、[对话展示](../packages/botUi/readme.md)、[设备支持](./rules/products.md#设备支持) |
 | 原生工具、MCP | 白皮书 §3.2、4–6 章、[Runtime](../crates/codaRuntime/readme.md)、[原生工具与构建](./nativeToolsAndRustBuildDesign.md)、[宿主](../crates/codaHost/readme.md)与[接口](../packages/host/readme.md) |
 | 插件 | 白皮书第 4–6 章、对应脚手架或规范（[工具](../plugins/toolScaffold/readme.md)、[节点](../plugins/nodeScaffold/readme.md)、[扩展](../plugins/extScaffold/readme.md)、[团队](../plugins/teamScaffold/readme.md)、[技能](../plugins/skills/readme.md)） |

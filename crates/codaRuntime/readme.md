@@ -1,5 +1,35 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+[生活通知计划](./src/routes/life.rs)按宿主实际记录安排未来提醒，通过桌面 Shell 交给系统。前台补发排除已由系统接收的标识。
+
+[回顾汇总](./src/life/review.rs)及标签、时间、关联检索由 `lifeReview` 和本机生活页复用，跨分类对话入口只读。
+
+[本人互转](./src/life/transfers.rs)按两侧原账的标识、修订和账户核对。转入信息随转出主账保存，合并与恢复共用主账事务和撤销批次。
+
+[账本分类](./src/life/category.rs)提供九类支出、五类收入、旧名映射和转账核对。[二级分类](./src/life/category/suggestions.rs)按确认交易统计用途，回填预览绑定目标、期间和各笔修订，每批最多 1,000 笔。确认回填后由主账保存并生成撤销记录。
+
+[生活偏好](./src/life/category/preference.rs)在主账传入的 SQLite 事务内按领域、对象、用途和收付方向查询。初始化用 `category::initialize`，清理本机生活数据用 `category::clearLocal`。主账保存前调用 `classify`，确定新修订后将前后版本传给 `feedback`。自动处理、导入和同步用 `Update`，本人单笔确认用 `Confirm`，明确固定用 `Remember`，撤销用 `Undo`。固定规则独立保存，学习开关由本机页面管理。
+
+[主钱包与子钱包](./src/life/wallet.rs)在生活库事务内维护规则版本、单笔选择和主账引用。[匹配规则](./src/life/wallet/rules.rs)按字段和区间索引筛选候选，[预览和汇总](./src/life/wallet/views.rs)按原账标识合并归属，关联退款按退款日期抵减。主账变更调用 `changed`，可撤销批次用 `snapshot` 和 `restore` 同步手动选择。对话与 MCP 共用[生活工具](./src/builtinTools/life.rs)。
+
+[日常管理](./src/life/daily.rs)为五类[工具插件](./src/builtinTools/life.rs)提供订阅到期、清单快递、地点停车、物品和收集箱操作。入口及设备支持见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
+
+[生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。
+
+生活助手的[附件](./src/life/assets.rs)随[收纳候选](./src/life/collect.rs)确认后写入本机，按内容摘要共用原件，经本机记录标识读取。本机保存和设备同步在写入原件前先登记回收候选，主事务提交时撤销登记。回滚或中断后，[回收逻辑](./src/life/database.rs)在写锁内核对当前记录和撤销记录，只删除两者都未引用的原件，删除失败的留待后续写入时处理。
+
+iOS [退出清理](./src/mobile/clear.rs)只经[本机真人入口](./src/routes/bot/crud.rs)执行。预览与提交共用[清单和内容版本](./src/mobile/clearScope.rs)，旧快照数量未知时仍核对原始版本。清单锁覆盖 Bot 根和接力子目录，生活库自行锁定快照与原件。本机写入、对话同步、补传与预取共用准入锁。账本和首步进度在同一事务提交，宿主随后移除原件、接力基线、角色私有记忆、会话、私有目录和聊天附件。主库与临时库的私有记忆在写入前复核，旧的提取与归档任务失效。UIKit 回执共享目录和通知后，宿主按原账号快照退出。进度留在本机，中断后须重新核对当前范围。
+
+[支付截图](./src/life/receipt.rs)的 `recognize` 接收单张图片的摘要和识别框，按位置还原行列，核对交易状态、收付、实付、优惠与退款。返回一笔候选或跳过。自动路径只提取字段，手动收纳用 `fromText` 复用解析并保留原文。版面标识只描述识别到的结构。[校准](../../docs/lifeAssistantDesign.md#交付前校准与验收)、分类、交易去重和最终写入由主账入口判定。
+[生活 iCloud 适配](./src/life/apple.rs)仅向生活宿主提供 `account()` 和 `exchange(account, request)`。宿主负责本机真人、已认可对端系统、账户与逐项授权。两端主应用按需启用 `lifeCloudKit`，构建设置见 [iOS](../../apps/ios/readme.md#开发) 和 [macOS](../../apps/desktop/shell/readme.md#开发构建与更新)。[原生桥](./src/life/cloudKit.m)核对签名中的服务、容器和环境，账户标识由容器、环境和 CloudKit 用户记录名共同生成。账户变化会取消在途操作，宿主再次调用时重新取身份。
+
+私有库按 `CodaLife.<scope>` 分区，首次新增时建区。记录类型 `CodaLifeItem` 使用 `lifeId`（String，Sortable 索引）作为记录名及分页键，前 12 位十六进制转为 `lifePrefix`（Int64，Queryable 索引）。列表从该前缀起查，按完整 ID 升序排除游标，只取 ID、`lifeRevision`（String）、`lifeDeleted` 和 `lifeSize`（Int64）。查询索引异步更新，版本核对直接按记录名读取。
+
+普通正文用 `lifeData`（Bytes，最多 512 KiB），附件用 `lifeAsset`（Asset，最多 16 MiB），墓碑清除正文并保留修订。更新同时核对业务修订和 CloudKit 变更标记，同修订重放核对实际字节。范围见[生活云同步](../../docs/lifeAssistantDesign.md#生活云同步)。
+
+
+[生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。
+
 Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流和排队失败事件，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 [移动传输](./src/mobile/transport.rs)接收请求元数据和字节，校验大小、方法与路径后，通过有界通道返回状态、数据和结束标记。[平台适配](./src/mobile/platform.rs)按编译目标选择历史恢复、设备名称与内置工具装配。原生移动入口 [mobile/native.rs](./src/mobile/native.rs) 按 C4 通道把请求送到当前设备或固定的电脑，`mobile/signing.rs` 绑定当前账号和目标设备。iOS 启动时通过 [history/ios.rs](./src/history/ios.rs) 核对容器路径别名与已登记角色，处理[覆盖安装后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复)。电脑的 `routes/harnessRelay/` 负责设备授权与单会话接管。详见[原生 iOS 设计](../../docs/iosNativeDesign.md)。
@@ -214,6 +244,8 @@ Work 工具包只保存查询协作空间的回调。装配层弱持有当前宿
 媒体实例只接收已解析的音乐操作。`routes/music/service.rs` 在宿主装配时注入当前账号与工具配置，复用工程绑定、上传和作品目录操作。插件入口仍从 `ServiceContext` 取得已授权工作区。
 
 ## 记忆和持久化
+
+[生活数据库](./src/life/database.rs)复用个人记忆主库的连接与共享盘锁逻辑。生活表独立迁移和清理，查询、保存、撤销和设备交换各自使用一致的事务视图。附件原件沿用受控文件存储。见[账本存储](../../docs/lifeAssistantDesign.md#sqlite-存储与迁移)。
 
 ### 记忆与模型
 

@@ -638,7 +638,7 @@ impl MemoryStore {
         };
 
         if changed > 0 {
-            self.syncContextArchives(&context);
+            self.syncContextArchives(&context, Some(snapshot.generation));
             if let Some(embedder) = embedder {
                 let leaseClient = context
                     .archiveTarget

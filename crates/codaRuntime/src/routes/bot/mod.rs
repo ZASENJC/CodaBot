@@ -119,6 +119,7 @@ pub(super) async fn handle(
     control: &Control,
     caller: &Caller,
     input: &Map<String, Value>,
+    mobile: Option<&std::sync::Arc<crate::mobile::MobileHost>>,
 ) -> Result<Out, Fail> {
     guard::appRequest(caller)?;
     if op == Op::Intro {
@@ -135,7 +136,7 @@ pub(super) async fn handle(
     }
     let data = match op {
         Op::AvatarSave => crud::avatarSave(control, input).await?,
-        Op::ClearLocalHistory => crud::clearLocalHistory(control, caller).await?,
+        Op::ClearLocalHistory => crud::clearLocalHistory(control, caller, input, mobile).await?,
         Op::Create => crud::create(control, caller, input).await?,
         Op::DockOrder => crud::dockOrder(control, input).await?,
         Op::FolderMove => crud::folderMove(control, input).await?,

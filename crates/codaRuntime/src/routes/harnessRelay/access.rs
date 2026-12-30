@@ -179,6 +179,11 @@ pub(super) enum Decision {
 }
 
 impl Manager {
+    #[cfg(feature = "bot")]
+    pub(super) fn pendingKey(&self, id: Uuid) -> Option<String> {
+        self.state.lock().pending.iter().find(|p| p.id == id).map(|p| p.grant.key.clone())
+    }
+
     pub(in crate::routes) fn reset(&self) {
         self.state.lock().clear();
     }

@@ -1,7 +1,24 @@
 import UIKit
+import UserNotifications
 
 @main
-final class CodaApp: UIResponder, UIApplicationDelegate {
+final class CodaApp: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories(ReceiptNotice.categories)
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if let notice = ReceiptNotice(response) { await notice.open() }
+    }
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let config = UISceneConfiguration(name: "Coda", sessionRole: session.role)
@@ -23,14 +40,27 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.tintColor = .label
         window.rootViewController = StartupPage()
         window.makeKeyAndVisible()
+        if let response = options.notificationResponse { ReceiptNotice(response)?.open() }
+        if let url = options.urlContexts.first?.url { LifeLaunch.route(url) }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        if let url = contexts.first?.url { LifeLaunch.route(url) }
     }
 
     private func active(_ value: Bool) {
+        if value && window?.rootViewController is RootTabs { LifeNotifications.refresh() }
         revision += 1
         codaIosLifecycle(revision, value)
     }
     // 各页在切回前台时就会重连，要赶在它们的请求之前放行，不能等到激活。
     func sceneWillEnterForeground(_ scene: UIScene) { active(true) }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if let root = window?.rootViewController as? RootTabs {
+            LifeLaunch.present(on: root)
+            Task { await LifeSnapshot.refresh(force: true) }
+        }
+    }
     func sceneDidEnterBackground(_ scene: UIScene) { active(false) }
 }
 
@@ -48,6 +78,7 @@ private final class StartupPage: UIViewController {
                 try await Native.start()
                 guard let window = view.window else { return }
                 window.rootViewController = RootTabs()
+                LifeNotifications.refresh()
             } catch {
                 var failed = UIContentUnavailableConfiguration.empty()
                 failed.text = "无法打开 Coda"
@@ -61,10 +92,15 @@ private final class StartupPage: UIViewController {
 }
 
 final class RootTabs: UIViewController, UISplitViewControllerDelegate {
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        LifeLaunch.present(on: self)
+    }
     private let dock = ModuleDock()
     private lazy var sidebar = SessionSidebar(self)
     private(set) weak var sessionOwner: BotPage?
-    private var selectedIndex = 0 { didSet { display() } }
+    private var lifeNavigation = PageNavigation(rootViewController: LifePage())
+    private weak var activeNavigation: UINavigationController?
     private var active: UIViewController?
     private var terminalVisible = false
     private var keyboardVisible = false
@@ -96,6 +132,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     /// 只决定界面是否先引导登录；nil 表示尚未读取。绑定与授权仍以宿主为准。
     private(set) var signedIn: Bool?
     private var accountRefresh: Task<Void, Never>?
+    private(set) var reviewingHistory = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -127,10 +164,15 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         dock.frame = view.bounds
         dock.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         dock.presenter = self
-        dock.select = { [weak self] product in self?.chooseModule(product) }
+        dock.select = { [weak self] tab in
+            switch tab {
+            case .life: self?.showLife()
+            case .product(let product): self?.chooseModule(product)
+            }
+        }
         view.addSubview(dock)
         sidebar.attach(to: view)
-        display()
+        displayProduct(0)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         continuity.changed = { [weak self] merged, all in
@@ -179,9 +221,8 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
 
     /// 只给当前模块的一级导航区域挂接侧栏。分栏详情、模态页和返回转场交给 UIKit。
     var sessionEntryView: UIView? {
-        guard pages.indices.contains(selectedIndex), presentedViewController == nil,
+        guard let navigation = activeNavigation, presentedViewController == nil,
               transitionCoordinator == nil, active?.transitionCoordinator == nil else { return nil }
-        let navigation = pages[selectedIndex]
         guard navigation.viewControllers.count == 1, navigation.transitionCoordinator == nil,
               navigation.presentedViewController == nil, let view = navigation.viewIfLoaded,
               view.window != nil else { return nil }
@@ -506,6 +547,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     }
 
     @objc fileprivate func refreshConnection() {
+        guard !reviewingHistory else { return }
         pauseReconnect()
         connectionRefresh = Task { [weak self] in
             let api = API()
@@ -578,9 +620,48 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         syncSessionColumn()
     }
 
-    private func display() {
-        let next: UIViewController = columns.isEmpty ? pages[selectedIndex] : columns[selectedIndex]
-        dock.selected = ClientProduct.allCases[selectedIndex]
+    private func displayProduct(_ index: Int) {
+        let navigation = pages[index]
+        let next: UIViewController = columns.isEmpty ? navigation : columns[index]
+        display(next, navigation: navigation, tab: .product(ClientProduct.allCases[index]))
+    }
+
+    var hasCollectionDraft: Bool {
+        lifeNavigation.viewControllers.contains { $0 is CollectionReview }
+    }
+
+    func reviewHistory(_ reviewing: Bool) {
+        reviewingHistory = reviewing
+        if reviewing { pauseSync() }
+        else { refreshConnection() }
+    }
+
+    func historyDrafts() throws -> HistoryDrafts {
+        let reviews = lifeNavigation.viewControllers.compactMap { $0 as? CollectionReview }
+        return try HistoryDrafts(local: botPage.historyDrafts(), remote: computerBot?.historyDrafts() ?? [],
+                                 collection: reviews.map(\.rows))
+    }
+
+    func showLife(_ action: LifeDestination? = nil, id: String? = nil) {
+        openingModule?.cancel()
+        guard let page = lifeNavigation.viewControllers.first as? LifePage else { return }
+        if let action {
+            lifeNavigation.popToRootViewController(animated: false)
+            if page.viewIfLoaded?.window != nil {
+                page.open(action, id: id)
+            } else {
+                page.startingAt = action
+                page.startingRecord = id
+            }
+        } else if page.isViewLoaded {
+            page.reload()
+            (lifeNavigation.topViewController as? LifeReportPage)?.reload()
+        }
+        display(lifeNavigation, navigation: lifeNavigation, tab: .life)
+    }
+
+    private func display(_ next: UIViewController, navigation: UINavigationController, tab: DockTab) {
+        dock.selected = tab
         if active === next { return }
         if let old = active {
             old.willMove(toParent: nil)
@@ -588,6 +669,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
             old.removeFromParent()
         }
         active = next
+        activeNavigation = navigation
         addChild(next)
         setTerminalVisible(false)
         next.view.frame = view.bounds
@@ -616,7 +698,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     private func chooseModule(_ product: ClientProduct) {
         openingModule?.cancel()
         guard let index = ClientProduct.allCases.firstIndex(of: product) else { return }
-        if product == .bot { selectedIndex = index; return }
+        if product == .bot { displayProduct(index); return }
         guard remote != nil else {
             if product == .harness, let primary = continuity.primaryDevice {
                 openPrimary(primary, index)
@@ -632,6 +714,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
     /// 任务放在 connectionRefresh：切换电脑会取消 openingModule。
     private func openPrimary(_ primary: String, _ index: Int) {
         pauseReconnect()
+        let previousTab = dock.selected
         connectionRefresh = performTask(feedbackOnError: false) { [weak self] in
             guard let self else { return }
             do {
@@ -648,6 +731,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
                 if Task.isCancelled { return }
                 refreshConnection()
             }
+            guard dock.selected == previousTab else { return }
             if remote != nil {
                 openModule(index)
             } else {
@@ -693,8 +777,9 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
                 if product == .harness { throw ServiceError("请更新电脑端 Coda") }
             }
             try api.validate()
+            guard !Task.isCancelled else { return }
             prepareModule(index)
-            selectedIndex = index
+            displayProduct(index)
         }
     }
 
@@ -709,7 +794,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         computer = device.text("kind") == "relay" ? device : [:]
         continuity.connect(remote, status: device)
         if !fromRefresh { pauseReconnect() }
-        if selectedIndex != 0 { selectedIndex = 0 }
+        if case .product(let product) = dock.selected, product != .bot { displayProduct(0) }
         if computerBot != nil {
             showBot(botPage)
             computerBot?.stopWatching()
@@ -720,6 +805,17 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         botPage.updateLocation()
         syncSessionColumn()
         reloadSessions()
+    }
+
+    func resetAfterHistoryClear() {
+        // 即使绑定状态相同，也要让 iPad 会话栏使用新页面的列表和头像。
+        columnBound = nil
+        remotePortraits = nil
+        portraitsAPI = nil
+        announcedRevision = nil
+        resetAccount()
+        if dock.selected == .life { displayProduct(0) }
+        lifeNavigation = PageNavigation(rootViewController: LifePage())
     }
 
     func resetAccount() {

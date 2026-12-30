@@ -674,6 +674,7 @@ pub(crate) async fn migrateFromLegacy(
                 codaGateway: gatewayEntry,
                 codaWorkbench: workbenchEntry,
             },
+            lifeAuthorized: false,
             refreshTokenHandle,
             revocationTokenHandle,
         };

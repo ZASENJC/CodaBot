@@ -115,6 +115,12 @@ fn excludedFromTeam(name: &str) -> bool {
     matches!(
         name,
         "subAgent"
+            | "lifeLedger"
+            | "lifeReview"
+            | "lifeNotes"
+            | "lifeAgenda"
+            | "lifeInbox"
+            | "lifePlans" | "lifeErrands" | "lifePlaces" | "lifeBelongings" | "lifeCollection"
             | "runTeam"
             | "report"
             | "askUser"

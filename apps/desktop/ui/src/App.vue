@@ -62,6 +62,7 @@
       <span>正在加载 {{ modeLabel(visibleLoadingMode) }}…</span>
     </div>
   </transition>
+  <lifePage v-if="lifeAvailable && lifeOpen" @close="lifeOpen = false" />
   <newsDrawerHost v-if="!isStandaloneApp && modeReady && newsAvailable" :inert="setupGuidePending" />
   <!-- 首次启动先看设置引导（叠在真实界面上，逐页切换模式）。 -->
   <transition name="chooserFade">
@@ -133,6 +134,7 @@ import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from "vue-rou
 import type { updateSnapshot } from "@coda/contracts/desktop";
 import { currentOverlayZIndex } from "@coda/ui/floating";
 import { isStandaloneApp } from "@/lib/appProduct";
+import { lifeAvailable, lifeOpen, observeReminders } from "@/components/life/records";
 import { hostCapabilities } from "@/lib/host";
 import { isCloudRelay, isDesktop, isRemoteConnection, isTauriShell, isMacWindow, isMacGlassWindow, isModuleWindow, isWindowsWindow, syncMacAppearance } from "@/lib/platform";
 import { getVersionStageLabel } from "@/lib/versionStage";
@@ -182,6 +184,8 @@ const botMode = defineAsyncComponent({
     }
   },
 });
+const lifePage = defineAsyncComponent(() => import("@/components/life/lifePage.vue"));
+if (lifeAvailable) onBeforeUnmount(observeReminders());
 const modeSwitch = defineAsyncComponent(() => import("@/components/bot/modeSwitch.vue"));
 const paneDividers = defineAsyncComponent(() => import("@/components/layout/paneDividers.vue"));
 const userMenu = defineAsyncComponent(() => import("@/components/bot/userMenu.vue"));

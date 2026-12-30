@@ -698,6 +698,24 @@ impl Shell for NativeShell {
     fn postWindowMessage(&self, target: &str, message: serde_json::Value) -> Result<(), String> {
         window::postWindowMessage(&self.app, target, &message)
     }
+    #[cfg(all(feature = "product-bot", target_os = "macos"))]
+    async fn copyAgenda(&self, item: coda_contracts::LifeEntry) -> Result<(), String> {
+        crate::macAgenda::add(item).await
+    }
+    #[cfg(all(feature = "product-bot", target_os = "macos"))]
+    async fn planLife(&self, scope: String, notices: Vec<coda_runtime::routes::LifeNotice>) -> Result<Vec<String>, String> {
+        window::notify::planLife(&self.app, &scope, notices).await
+    }
+    #[cfg(all(feature = "product-bot", windows))]
+    async fn planLife(&self, scope: String, notices: Vec<coda_runtime::routes::LifeNotice>) -> Result<Vec<String>, String> {
+        tokio::task::spawn_blocking(move || crate::winReminders::plan(scope, notices))
+            .await.map_err(|e| e.to_string())?
+    }
+    #[cfg(all(feature = "product-bot", target_os = "linux"))]
+    async fn planLife(&self, scope: String, notices: Vec<coda_runtime::routes::LifeNotice>) -> Result<Vec<String>, String> {
+        tokio::task::spawn_blocking(move || crate::linuxReminders::plan(scope, notices))
+            .await.map_err(|e| e.to_string())?
+    }
     #[cfg(target_os = "macos")]
     async fn notificationPermission(&self, request: bool) -> Result<&'static str, String> {
         window::notify::permission(&self.app, request).await
@@ -708,8 +726,9 @@ impl Shell for NativeShell {
         title: String,
         body: Option<String>,
         silent: bool,
+        receipt: Option<coda_contracts::LifeReceiptTarget>,
     ) -> Result<(), String> {
-        window::notify::show(&self.app, title, body, silent).await
+        window::notify::show(&self.app, title, body, silent, receipt).await
     }
     async fn autoStartStatus(&self) -> Result<AutoStartStatus, String> {
         let spec = self.autoStartSpec.clone();
@@ -1160,6 +1179,10 @@ impl Native {
             nativeBot,
         );
         controlCore.setTurns(routes.turns().clone());
+        #[cfg(feature = "product-bot")]
+        if nativeBot {
+            tauri::async_runtime::spawn(Control::watchLife(Arc::downgrade(&controlCore)));
+        }
         controlCore.setRemoteClient(remoteClient.clone());
         let lyricsRoot = std::env::var("CODA_LYRICS_ROOT")
             .ok()

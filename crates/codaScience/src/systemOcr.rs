@@ -19,6 +19,8 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const ocrProcessTimeout: Duration = Duration::from_secs(180);
+// 多候选、字框和兼容文本共用一次输出，单独限制带位置的图片识别。
+const maxObservationOutputBytes: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +50,22 @@ pub struct SystemOcrImageResult {
     pub lineCount: u32,
 }
 
+/// 以图片左上角为原点的归一化边界，候选保留引擎顺序。
+#[derive(Debug, Deserialize)]
+pub struct SystemOcrObservation {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub candidates: Vec<SystemOcrCandidate>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SystemOcrCandidate {
+    pub text: String,
+    pub confidence: f32,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawPdfOutput {
@@ -74,6 +92,8 @@ struct RawImageOutput {
     confidence: f64,
     #[serde(default)]
     lineCount: u32,
+    #[serde(default)]
+    observations: Option<Vec<SystemOcrObservation>>,
     #[serde(default)]
     error: Option<String>,
 }
@@ -146,6 +166,18 @@ pub async fn runSystemOcrImage(
     language: Option<&str>,
     cancel: &CancellationToken,
 ) -> ScienceResult<SystemOcrImageResult> {
+    let (image, _) =
+        runSystemOcrImageWithOptions(binaryHint, imagePath, language, false, cancel).await?;
+    Ok(image)
+}
+
+pub async fn runSystemOcrImageWithOptions(
+    binaryHint: Option<&Path>,
+    imagePath: &Path,
+    language: Option<&str>,
+    includeObservations: bool,
+    cancel: &CancellationToken,
+) -> ScienceResult<(SystemOcrImageResult, Option<Vec<SystemOcrObservation>>)> {
     let binary = resolveSystemOcrBinary(binaryHint).ok_or_else(|| {
         ScienceError::new(
             503,
@@ -156,9 +188,18 @@ pub async fn runSystemOcrImage(
     let lang = normalizeOcrLanguage(language);
     let mut cmd = Command::new(&binary);
     cmd.arg("--image").arg(imagePath).arg("--lang").arg(&lang);
+    let outputLimit = if includeObservations {
+        cmd.arg("--observations");
+        maxObservationOutputBytes
+    } else {
+        maxProcessOutputBytes
+    };
     applySanitizedBaseEnv(&mut cmd);
 
-    let out = runSupervisedProcess(cmd, ocrProcessTimeout, maxProcessOutputBytes, cancel).await?;
+    let out = runSupervisedProcess(cmd, ocrProcessTimeout, outputLimit, cancel).await?;
+    if includeObservations && out.stdoutTruncated {
+        return Err(ScienceError::tooLarge("系统 OCR 图片输出超过上限"));
+    }
     let parsed: RawImageOutput = serde_json::from_str(&out.stdout).map_err(|err| {
         ScienceError::internal(format!("解析系统 OCR 图片输出失败：{err}"))
     })?;
@@ -169,10 +210,11 @@ pub async fn runSystemOcrImage(
                 .unwrap_or_else(|| "系统级图片 OCR 识别失败".to_owned()),
         ));
     }
-    Ok(SystemOcrImageResult {
+    let image = SystemOcrImageResult {
         language: parsed.language,
         text: parsed.text,
         confidence: parsed.confidence,
         lineCount: parsed.lineCount,
-    })
+    };
+    Ok((image, parsed.observations))
 }

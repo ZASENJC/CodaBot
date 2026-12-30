@@ -18,6 +18,16 @@
 
 ## 职责与边界
 
+`lifeReview` 逐次确认跨分类读取、生活偏好查询与历史回填预览。`lifeLedger` 逐次确认[二级分类与生活偏好](../../docs/lifeAssistantDesign.md#二级分类与生活记忆)修改、回填、单笔学习和规则固定。学习开关归本机生活页。
+
+`lifeReview` 逐次确认跨分类读取，包括[子钱包](../../docs/lifeAssistantDesign.md#主钱包与子钱包)列表、规则历史、单笔匹配、预览和合并查看。`lifeLedger` 保存或重算规则、删除子钱包、调整单笔归属时逐次确认，单笔记账携带手动选择时同样适用。
+
+[日常管理工具](../../docs/lifeAssistantDesign.md#第四阶段日常管理)按插件名及导出名称登记个人数据风险。
+
+`lifeInbox` 适用个人生活记录权限，稍后处理的设备授权和跨模块操作由本机主人管理。
+
+[生活助手](../../docs/lifeAssistantDesign.md)的分类工具和个人记录读写审查登记在 [permissions.ts](./src/permissions.ts)。
+
 - **内部依赖**：`./src/index.ts` 及 QuickJS 策略入口 `policyAdapter.js` 零外部依赖（默认卡/预设静态镜像位于 `./data/botCards.json`）；`./src/operationSpecs.ts` 依赖 `@coda/contracts/modelReasoning`、`@coda/tools-scaffold/runtime` 与 `zod`。
 - **使用方**：
   - 客户端宿主（`crates/codaPluginHost` 的 `PolicyWorker` 经 `buildPolicy.rs` 调用 `coda-bundler` 在纯 Rust 编译期将白名单源码内嵌为 `botPolicy.js`，由 `crates/codaRuntime/src/policy` 在 QuickJS 中调用；`crates/codaRuntime/build.rs` 另读取校验 `./data/{botCards,workPrompt,appOperations}.json`）：执行发送者权限过滤、工具调用自动审查、开场白与系统提示词生成。修改本包后须重编上述 Rust crate（若改动默认卡/预设或操作声明，须同步更新 `./data/*.json`）。

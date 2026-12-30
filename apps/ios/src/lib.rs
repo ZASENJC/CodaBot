@@ -28,7 +28,7 @@ struct Startup {
     name: String,
 }
 
-fn start(config: Startup) -> Result<(), String> {
+fn start(config: Startup, lifeChanged: extern "C" fn()) -> Result<(), String> {
     let _guard = starting.lock().map_err(|_| "初始化已中断")?;
     if application.get().is_some() {
         return Ok(());
@@ -57,6 +57,7 @@ fn start(config: Startup) -> Result<(), String> {
             appVersion: config.version,
             initialLifecycleRevision: 0,
             initialAttached: true,
+            lifeChanged,
         }))
         .map_err(|e| e.to_string())?;
     application
@@ -68,18 +69,20 @@ type Receive = extern "C" fn(*mut c_void, *const u8, usize);
 
 /// # Safety
 /// UIKit 提供有效的 UTF-8 JSON 和同步错误接收器，调用方在后台队列等待启动。
+/// lifeChanged 是进程期有效、无上下文的函数指针，允许从运行时线程调用。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn codaIosStart(
     bytes: *const u8,
     count: usize,
     context: *mut c_void,
     receive: Receive,
+    lifeChanged: extern "C" fn(),
 ) -> bool {
     let result = catch_unwind(|| {
         let config = unsafe { read(bytes, count, 16384) }
             .and_then(|data| serde_json::from_slice(data).ok())
             .ok_or_else(|| "启动配置无效".to_owned())?;
-        start(config)
+        start(config, lifeChanged)
     })
     .unwrap_or_else(|_| Err("启动本机服务失败".into()));
     if let Err(e) = result {

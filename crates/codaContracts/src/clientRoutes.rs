@@ -72,6 +72,7 @@ pub fn channel(method: &str, path: &str) -> Option<Channel> {
         ("POST", "/api/desktop/providers/save") => Some(Channel::Local),
         ("POST", "/api/desktop/providers/testModel") => Some(Channel::Local),
         ("POST", "/api/desktop/weather") => Some(Channel::Local),
+        ("POST", "/api/desktop/life") => Some(Channel::Local),
         ("GET", "/api/desktop/webSearch") => Some(Channel::Local),
         ("POST", "/api/desktop/webSearch/save") => Some(Channel::Local),
         ("POST", "/api/desktop/webSearch/test") => Some(Channel::Local),

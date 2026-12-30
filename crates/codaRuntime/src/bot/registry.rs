@@ -584,7 +584,7 @@ impl BotRegistryStore {
         Ok(reg)
     }
 
-    fn load(files: &ScopedFiles) -> Result<BotRegistry, TurnError> {
+    pub(crate) fn load(files: &ScopedFiles) -> Result<BotRegistry, TurnError> {
         match files.read(registryFileName, readLimit) {
             Ok(bytes) => Self::parse(Some(bytes)),
             Err(error) if error.code() == "ENOENT" => Ok(BotRegistry::default()),
@@ -592,7 +592,7 @@ impl BotRegistryStore {
         }
     }
 
-    fn save(_home: &Path, files: &ScopedFiles, registry: &BotRegistry) -> Result<(), TurnError> {
+    pub(crate) fn save(_home: &Path, files: &ScopedFiles, registry: &BotRegistry) -> Result<(), TurnError> {
         validateRegistry(registry)?;
         let mut bytes = serde_json::to_vec_pretty(registry)
             .map_err(|_| TurnError::new(StatusCode::INTERNAL_SERVER_ERROR, "序列化 bots.json 失败"))?;

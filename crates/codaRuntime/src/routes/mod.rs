@@ -23,6 +23,10 @@ mod ffmpeg;
 pub(crate) mod files;
 mod guard;
 mod lease;
+#[cfg(feature = "bot")]
+mod life;
+#[cfg(feature = "bot")]
+pub use life::{LifeNotice, grantLifeDrop};
 #[cfg(feature = "localKernel")]
 pub(crate) use lease::desktopLabel;
 pub mod mobileLink;
@@ -300,6 +304,10 @@ pub struct Control {
     botRegistry: Arc<BotRegistryStore>,
     #[cfg_attr(not(feature = "bot"), allow(dead_code))]
     nativeBot: bool,
+    #[cfg(feature = "bot")]
+    plannedLife: tokio::sync::Mutex<std::collections::BTreeMap<String, i64>>,
+    #[cfg(feature = "bot")]
+    pub(crate) lifeActive: tokio::sync::watch::Sender<bool>,
     pageControl: std::sync::OnceLock<Arc<PageControl>>,
     mcpAccess: std::sync::OnceLock<Arc<Access>>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -410,6 +418,10 @@ impl Control {
             desktopHost,
             botRegistry,
             nativeBot,
+            #[cfg(feature = "bot")]
+            plannedLife: Default::default(),
+            #[cfg(feature = "bot")]
+            lifeActive: tokio::sync::watch::Sender::new(nativeBot),
             pageControl: std::sync::OnceLock::new(),
             mcpAccess: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -850,6 +862,8 @@ enum Route {
     Account(account::Op),
     Weather,
     WebSearch(plugins::webSearch::Op),
+    #[cfg(feature = "bot")]
+    Life,
     AvatarRead,
     AvatarSave,
     Provider(providers::Op),
@@ -960,6 +974,8 @@ impl Route {
             "/api/desktop/account/logout" if post => Self::Account(A::Logout),
             "/api/desktop/weather" if post => Self::Weather,
             "/api/desktop/websearch" if get => Self::WebSearch(plugins::webSearch::Op::Get),
+            #[cfg(feature = "bot")]
+            "/api/desktop/life" if post => Self::Life,
             "/api/desktop/websearch/save" if post => Self::WebSearch(plugins::webSearch::Op::Save),
             "/api/desktop/websearch/test" if post => Self::WebSearch(plugins::webSearch::Op::Test),
             "/api/desktop/account/avatar" if get => Self::AvatarRead,
@@ -1274,7 +1290,7 @@ impl ControlRoutes {
             return None;
         }
         #[cfg(feature = "bot")]
-        if matches!(route, Route::Bot(_)) && !self.control.nativeBot {
+        if matches!(route, Route::Bot(_) | Route::Life) && !self.control.nativeBot {
             return None;
         }
         if let Route::Mcp(op) = route {
@@ -1456,7 +1472,7 @@ impl ControlRoutes {
             #[cfg(feature = "bot")]
             Route::Bot(op) => {
                 let map = input(&parts, body).await?;
-                bot::handle(op, control, caller, &map).await
+                bot::handle(op, control, caller, &map, parts.extensions.get()).await
             }
             Route::Mcp(op) if op.isRaw() => {
                 mcp::handleRaw(op, control, caller, &*self.locale, parts, body).await
@@ -1513,6 +1529,15 @@ impl ControlRoutes {
             }
             guard::localClient(caller)?;
         }
+        #[cfg(feature = "bot")]
+        if matches!(route, Route::Life) {
+            let active = parts
+                .extensions
+                .get()
+                .cloned()
+                .unwrap_or_else(|| self.control.lifeActive.subscribe());
+            return life::handle(&self.control, caller, input(parts, body).await?, active).await;
+        }
         let input = input(parts, body).await?;
         let shared = Shared { context: caller };
         let control = &*self.control;
@@ -1562,7 +1587,7 @@ impl ControlRoutes {
             #[cfg(feature = "news")]
             Route::News(_) => Err(unavailable()),
             #[cfg(feature = "bot")]
-            Route::Bot(_) => Err(unavailable()),
+            Route::Bot(_) | Route::Life => Err(unavailable()),
             #[cfg(feature = "work")]
             Route::A2aServer | Route::WorkspaceCollab(_) => Err(unavailable()),
             Route::Files(_)

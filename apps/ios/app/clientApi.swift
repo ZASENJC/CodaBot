@@ -126,6 +126,7 @@ struct Endpoint {
     static let desktopProvidersSave = Endpoint(method: "POST", path: "/api/desktop/providers/save")
     static let desktopProvidersTestModel = Endpoint(method: "POST", path: "/api/desktop/providers/testModel")
     static let desktopWeather = Endpoint(method: "POST", path: "/api/desktop/weather")
+    static let life = Endpoint(method: "POST", path: "/api/desktop/life")
     static let desktopWebSearch = Endpoint(method: "GET", path: "/api/desktop/webSearch")
     static let desktopWebSearchSave = Endpoint(method: "POST", path: "/api/desktop/webSearch/save")
     static let desktopWebSearchTest = Endpoint(method: "POST", path: "/api/desktop/webSearch/test")
@@ -197,6 +198,405 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct LifeCloudSettings: Codable {
+    var provider: String
+    var preferences: Bool
+    var wallets: Bool
+    var entries: Bool
+    var attachments: Bool
+}
+
+struct LifeCloudScope: Codable {
+    var scope: String
+    var localCount: Int
+    var remoteCount: Int
+    var bytes: Int
+    var details: [String]
+}
+
+struct LifeCloudVersion: Codable {
+    var summary: String
+    var deleted: Bool
+}
+
+struct LifeCloudConflict: Codable {
+    var scope: String
+    var reference: String
+    var token: String
+    var local: LifeCloudVersion
+    var remote: LifeCloudVersion
+}
+
+struct LifeCloudConflictPage: Codable {
+    var offset: Int
+    var pageSize: Int
+    var items: [LifeCloudConflict]
+}
+
+struct LifeCloudStatus: Codable {
+    var settings: LifeCloudSettings
+    var icloudVisible: Bool
+    var icloudAvailable: Bool
+    var account: String? = nil
+    var scopes: [LifeCloudScope]
+    var lastSync: Int? = nil
+    var warning: String? = nil
+    var conflicts: Int
+    var conflictPage: LifeCloudConflictPage? = nil
+}
+
+struct LifeReceiptCandidate: Codable {
+    var text: String
+    var confidence: Int
+}
+
+struct LifeReceiptLine: Codable {
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+    var candidates: [LifeReceiptCandidate]
+}
+
+struct LifeReceipt: Codable {
+    var digest: String
+    var lines: [LifeReceiptLine]
+}
+
+struct LifeReceiptTarget: Codable {
+    var id: String
+    var revision: String
+    var undoId: String? = nil
+}
+
+struct LifeReceiptSettings: Codable {
+    var automatic: Bool
+    var hideAmount: Bool
+    var keepImage: Bool
+}
+
+struct LifeWalletCondition: Codable {
+    var field: String
+    var op: String
+    var value: String? = nil
+    var min: Int? = nil
+    var max: Int? = nil
+}
+
+struct LifeWalletGroup: Codable {
+    var mode: String
+    var conditions: [LifeWalletCondition]
+}
+
+struct LifeWallet: Codable {
+    var id: String? = nil
+    var revision: String? = nil
+    var name: String
+    var enabled: Bool
+    var scope: String
+    var start: Int? = nil
+    var timeZone: String? = nil
+    var mode: String
+    var include: [LifeWalletGroup]
+    var exclude: [LifeWalletGroup]? = nil
+    var updatedAt: Int? = nil
+}
+
+struct LifeWalletChoice: Codable {
+    var walletId: String
+    var revision: String
+    var choice: String
+}
+
+struct LifeWalletMatch: Codable {
+    var walletId: String
+    var revision: String
+    var choice: String
+    var included: Bool
+    var reason: String
+}
+
+struct LifeWalletSummary: Codable {
+    var net: Int
+    var firstAt: Int? = nil
+    var lastAt: Int? = nil
+    var added: Int? = nil
+    var removed: Int? = nil
+}
+
+struct ClientClearRequest: Codable {
+    var action: String
+    var ticket: String? = nil
+    var nativeStamp: String? = nil
+}
+
+struct ClientClearScope: Codable {
+    var account: String
+    var device: String
+    var primary: String? = nil
+    var lifeSync: Bool
+    var cloudSettings: LifeCloudSettings? = nil
+    var unsyncedCloudItems: Int? = nil
+    var roles: Int
+    var sessions: Int
+    var chatAttachments: Int
+    var privateStores: Int
+    var privateMemories: Int
+    var bindings: Int
+    var cursors: Int
+    var records: Int? = nil
+    var ledgerRecords: Int? = nil
+    var attachments: Int? = nil
+    var unsyncedRecords: Int? = nil
+    var categories: Int? = nil
+    var preferences: Int? = nil
+    var feedback: Int? = nil
+    var undoRecords: Int? = nil
+    var wallets: Int? = nil
+    var walletVersions: Int? = nil
+    var walletLinks: Int? = nil
+}
+
+struct ClientClearResult: Codable {
+    var ticket: String? = nil
+    var scope: ClientClearScope? = nil
+    var completed: [String]
+    var pending: [String]
+}
+
+struct LifeCategory: Codable {
+    var id: String
+    var kind: String
+    var name: String
+    var parentId: String? = nil
+    var hidden: Bool? = nil
+    var sort: Int? = nil
+}
+
+struct LifeCategoryChange: Codable {
+    var parentId: String
+    var name: String
+    var id: String? = nil
+    var purpose: String? = nil
+    var hidden: Bool? = nil
+    var sort: Int? = nil
+}
+
+struct LifeCategorySuggestion: Codable {
+    var parentId: String
+    var name: String
+    var count: Int
+    var cents: Int
+    var start: Int
+    var end: Int
+}
+
+struct LifeCategoryPreview: Codable {
+    var count: Int
+    var cents: Int
+    var start: Int
+    var end: Int
+    var token: String
+}
+
+struct LifePreference: Codable {
+    var id: String? = nil
+    var domain: String
+    var subject: String
+    var scene: String
+    var direction: String? = nil
+    var categoryId: String? = nil
+    var value: String? = nil
+    var fixed: Bool? = nil
+    var count: Int? = nil
+    var lastUsed: Int? = nil
+}
+
+struct LifePreferencePreview: Codable {
+    var token: String
+    var learned: Int
+    var fixed: Int
+    var feedback: Int
+    var undoFeedback: Int
+    var suggestions: Int
+}
+
+struct LifePeer: Codable {
+    var id: String
+    var name: String
+    var enabled: Bool
+}
+
+struct LifeAsset: Codable {
+    var digest: String
+    var name: String
+    var mime: String
+    var size: Int
+}
+
+struct LifeUpload: Codable {
+    var name: String
+    var content: String
+}
+
+struct LifeTransferPeer: Codable {
+    var id: String
+    var revision: String
+    var title: String
+    var at: Int
+    var cents: Int
+    var account: String
+    var channel: String
+    var transactionId: String
+    var source: String? = nil
+    var body: String? = nil
+    var tags: [String]? = nil
+    var group: String? = nil
+    var merchant: String? = nil
+    var counterparty: String? = nil
+    var purpose: String? = nil
+    var assetDigest: String? = nil
+    var imageDigest: String? = nil
+    var receiptPage: String? = nil
+    var receiptIssue: String? = nil
+}
+
+struct LifeEntry: Codable {
+    var kind: String
+    var title: String
+    var at: Int
+    var anchor: Int? = nil
+    var id: String? = nil
+    var revision: String? = nil
+    var source: String? = nil
+    var body: String? = nil
+    var tags: [String]? = nil
+    var pinned: Bool? = nil
+    var cents: Int? = nil
+    var category: String? = nil
+    var account: String? = nil
+    var subcategory: String? = nil
+    var categoryId: String? = nil
+    var merchant: String? = nil
+    var counterparty: String? = nil
+    var direction: String? = nil
+    var purpose: String? = nil
+    var transactionId: String? = nil
+    var channel: String? = nil
+    var pending: Bool? = nil
+    var transferPeer: LifeTransferPeer? = nil
+    var refundOf: String? = nil
+    var destination: String? = nil
+    var cycle: String? = nil
+    var until: Int? = nil
+    var alert: Int? = nil
+    var done: Bool? = nil
+    var group: String? = nil
+    var asset: LifeAsset? = nil
+    var imageDigest: String? = nil
+    var receiptPage: String? = nil
+    var receiptIssue: String? = nil
+    var target: String? = nil
+    var link: String? = nil
+    var conflict: Bool? = nil
+    var address: String? = nil
+    var latitude: Int? = nil
+    var longitude: Int? = nil
+    var accuracy: Int? = nil
+    var code: String? = nil
+}
+
+struct LifeCommand: Codable {
+    var format: String? = nil
+    var action: String
+    var items: [LifeEntry]? = nil
+    var requestId: String? = nil
+    var text: String? = nil
+    var kind: String? = nil
+    var query: String? = nil
+    var start: Int? = nil
+    var end: Int? = nil
+    var offset: Int? = nil
+    var limit: Int? = nil
+    var upload: LifeUpload? = nil
+    var origin: String? = nil
+    var peer: String? = nil
+    var enabled: Bool? = nil
+    var pages: [LifeUpload]? = nil
+    var pending: Bool? = nil
+    var categoryChange: LifeCategoryChange? = nil
+    var preference: LifePreference? = nil
+    var transferFor: String? = nil
+    var domain: String? = nil
+    var confirmed: Bool? = nil
+    var remember: Bool? = nil
+    var confirmedRows: [Int]? = nil
+    var wallet: LifeWallet? = nil
+    var walletIds: [String]? = nil
+    var walletChoices: [LifeWalletChoice]? = nil
+    var walletToken: String? = nil
+    var walletRemoved: Bool? = nil
+    var receipt: LifeReceipt? = nil
+    var receiptSettings: LifeReceiptSettings? = nil
+    var cloudSettings: LifeCloudSettings? = nil
+    var cloudToken: String? = nil
+    var cloudChoice: String? = nil
+}
+
+struct LifeBucket: Codable {
+    var label: String
+    var cents: Int
+    var count: Int
+    var start: Int? = nil
+}
+
+struct LifeOverview: Codable {
+    var day: Int
+    var income: Int
+    var expense: Int
+    var pending: Int
+    var count: Int
+}
+
+struct LifeReport: Codable {
+    var overview: LifeOverview
+    var monthlyIncome: Int
+    var monthlyExpense: Int
+    var budget: Int
+    var recurring: Int
+    var categories: [LifeBucket]
+    var months: [LifeBucket]
+}
+
+struct LifeResult: Codable {
+    var pendingCount: Int
+    var pendingCents: Int
+    var categories: [LifeCategory]? = nil
+    var categorySuggestions: [LifeCategorySuggestion]? = nil
+    var categoryPreview: LifeCategoryPreview? = nil
+    var preferences: [LifePreference]? = nil
+    var preferencePreview: LifePreferencePreview? = nil
+    var learningEnabled: Bool? = nil
+    var receiptSettings: LifeReceiptSettings? = nil
+    var report: LifeReport? = nil
+    var cloudStatus: LifeCloudStatus? = nil
+    var cloudToken: String? = nil
+    var file: String? = nil
+    var peers: [LifePeer]? = nil
+    var items: [LifeEntry]
+    var total: Int
+    var income: Int
+    var expense: Int
+    var budget: Int
+    var undoId: String? = nil
+    var conflicts: [String]
+    var stamp: String
+    var wallets: [LifeWallet]? = nil
+    var walletMatches: [LifeWalletMatch]? = nil
+    var walletSummary: LifeWalletSummary? = nil
+    var walletToken: String? = nil
+}
+
 struct AcpRegistryEntry: Codable {
     var kernel: String
     var label: String
@@ -254,6 +654,7 @@ struct ClientBotRevision: Codable {
 }
 
 struct ClientBotSync: Codable {
+    var lifeStatus: String? = nil
     var changed: Int
     var pending: Int
     var total: Int

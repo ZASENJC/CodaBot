@@ -1,5 +1,7 @@
 # Coda Bot Desktop Shell (`@coda/desktop`)
 
+macOS [系统文字识别](./native/systemOcr.swift)在 `--observations` 模式下向宿主返回图片字框和原始候选。[智能记账通知](./src/macNotify.rs)仅携带账单、修订和批次标识，点击时交给本机生活页核对。
+
 原生 iOS 工程位于 [apps/ios](../../ios/readme.md)，本外壳只构建桌面端。`scripts/selfBuild.ts` 中的 `--ios` 仅在 Coda Bot 的 Mac 构建中调用本机归档工具，参数见[原生 iOS 构建](../../../docs/development.md#原生-ios-构建)。
 
 桌面装配时向 `BackgroundPlugins::start` 注入 `BotScheduler::routineResumer`。批准后的例行补跑沿用原任务标识与账户核对，遇忙每 10 秒重试，最多 30 次，停服时中止等待。
@@ -15,6 +17,10 @@ macOS 上由系统发起的退出（程序坞「退出」、注销关机、脚�
 `@coda/desktop` 是 Coda Bot 的 Tauri 2 桌面外壳。桌面只运行一个 Rust 宿主，安装包不含 Bun：外壳管理窗口、本机回环网关、全部原生业务资源（`crates/codaRuntime`）的生命周期与更新交接。
 
 ## 目录结构
+
+生活助手的系统计划分布在 [macOS](./src/macNotify.rs)、[Windows](./src/winReminders.rs)、[Linux](./src/linuxReminders.rs)。Windows 计划只调用本程序的 `--coda-life-reminder` 入口，按交互用户身份显示通用到期提示。macOS 另提供 [EventKit 添加系统副本](./src/macAgenda.rs)。适用条件见[生活助手](../../../docs/lifeAssistantDesign.md#第一阶段入口与边界)。
+
+Bot 的[生活快捷键和托盘](./src/window.rs)通过已有主窗口事件通道打开[生活助手](../../../docs/lifeAssistantDesign.md)。快捷键由 Rust 外壳登记。
 
 ### Rust 宿主
 
@@ -49,6 +55,8 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 `bun run dev`、`bun run dev:server` 和 `bun run dev:desktop` 共用 `apps/desktop/shell/scripts/dev.ts`：Rust 宿主以 `cargo run --locked -p coda-desktop` 从源码启动（单 Rust 宿主，不起 Bun），Vite 提供前端热更新。`bun run build` 与 `bun run build:desktop` 组装当前平台的 Tauri 应用（macOS 同时生成 DMG）。`bun run package` 与 `bun run package:desktop` 经桌面包的 `scripts/release.ts --packageOnly` 生成本机安装包。
 
 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`）；`apps/desktop/shell/tauri.conf.json` 定义应用名与 bundle ID，`apps/desktop/shell/scripts/desktopConfig.ts` 汇总桌面构建配置。
+
+macOS Coda Bot 的[生活 iCloud 适配](../../../crates/codaRuntime/src/life/apple.rs)默认关闭。按需在[打包环境](./scripts/packageTauri.ts)同时提供 `CODA_LIFE_CLOUDKIT_CONTAINER`（与 iOS 相同的容器）、`CODA_LIFE_CLOUDKIT_ENTITLEMENTS`（完整主应用授权文件）和 `CODA_LIFE_CLOUDKIT_PROFILE`（匹配当前签名身份和应用标识的描述文件）。授权文件需保留[既有录音权限](./assets/entitlements.plist)，包含对应应用及团队标识、CloudKit 服务、容器列表和容器环境。打包使用签名身份，将描述文件放入 `Contents/embedded.provisionprofile`。[主程序链接](./build.rs)使用 Apple Clang 编译与 iOS 共用的桥。私有库结构见 [Runtime](../../../crates/codaRuntime/readme.md)。
 
 沿用既有 Tauri 的 bundle ID：Coda Bot 維持 `local.coda.desktop` 与 `stable-<平台>-<架构>-tauri-*`；独立 App 使用 `local.coda.<product>`（`local.coda.work`、`local.coda.harness`、`local.coda.science`）与 `stable-<product>-<平台>-<架构>-tauri-*`。全部桌面 App 统一沿用 SSO 公开原生客户端 `codaDesktop`（`http://127.0.0.1:{port}/oidc/callback`），本机凭据按各自安装目录与 bundle ID 隔离存储。应用数据、账号凭据与工作台/Harness 签名包继续按原 Tauri 规则管理。
 

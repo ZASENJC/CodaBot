@@ -514,6 +514,11 @@ pub struct ClientBotSync {
     pub changed_keys: ::std::vec::Vec<::std::string::String>,
     pub conflicts: i64,
     #[serde(
+        rename = "lifeStatus",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub life_status: ::std::option::Option<::std::string::String>,
+    #[serde(
         rename = "missingAttachments",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
@@ -535,6 +540,98 @@ pub struct ClientCapabilities {
     pub modules: ::std::vec::Vec<ClientModule>,
     #[serde(rename = "nativeRelay")]
     pub native_relay: bool,
+}
+#[doc = "`ClientClearRequest`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientClearRequest {
+    pub action: ::std::string::String,
+    #[serde(
+        rename = "nativeStamp",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub native_stamp: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ticket: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`ClientClearResult`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientClearResult {
+    pub completed: ::std::vec::Vec<::std::string::String>,
+    pub pending: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub scope: ::std::option::Option<ClientClearScope>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ticket: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`ClientClearScope`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientClearScope {
+    pub account: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub attachments: ::std::option::Option<i64>,
+    pub bindings: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub categories: ::std::option::Option<i64>,
+    #[serde(rename = "chatAttachments")]
+    pub chat_attachments: i64,
+    #[serde(
+        rename = "cloudSettings",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_settings: ::std::option::Option<LifeCloudSettings>,
+    pub cursors: i64,
+    pub device: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub feedback: ::std::option::Option<i64>,
+    #[serde(
+        rename = "ledgerRecords",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub ledger_records: ::std::option::Option<i64>,
+    #[serde(rename = "lifeSync")]
+    pub life_sync: bool,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub preferences: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub primary: ::std::option::Option<::std::string::String>,
+    #[serde(rename = "privateMemories")]
+    pub private_memories: i64,
+    #[serde(rename = "privateStores")]
+    pub private_stores: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub records: ::std::option::Option<i64>,
+    pub roles: i64,
+    pub sessions: i64,
+    #[serde(
+        rename = "undoRecords",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub undo_records: ::std::option::Option<i64>,
+    #[serde(
+        rename = "unsyncedCloudItems",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub unsynced_cloud_items: ::std::option::Option<i64>,
+    #[serde(
+        rename = "unsyncedRecords",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub unsynced_records: ::std::option::Option<i64>,
+    #[serde(
+        rename = "walletLinks",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_links: ::std::option::Option<i64>,
+    #[serde(
+        rename = "walletVersions",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_versions: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub wallets: ::std::option::Option<i64>,
 }
 #[doc = "`ClientContracts`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -558,6 +655,12 @@ pub struct ClientContracts {
     pub client_bot_sync: ClientBotSync,
     #[serde(rename = "clientCapabilities")]
     pub client_capabilities: ClientCapabilities,
+    #[serde(rename = "clientClearRequest")]
+    pub client_clear_request: ClientClearRequest,
+    #[serde(rename = "clientClearResult")]
+    pub client_clear_result: ClientClearResult,
+    #[serde(rename = "clientClearScope")]
+    pub client_clear_scope: ClientClearScope,
     #[serde(rename = "clientKernelAccess")]
     pub client_kernel_access: ClientKernelAccess,
     #[serde(rename = "clientKernelCatalog")]
@@ -776,6 +879,72 @@ pub struct ClientContracts {
     pub kernel_event: KernelEvent,
     #[serde(rename = "kernelVersion")]
     pub kernel_version: KernelVersion,
+    #[serde(rename = "lifeAsset")]
+    pub life_asset: LifeAsset,
+    #[serde(rename = "lifeBucket")]
+    pub life_bucket: LifeBucket,
+    #[serde(rename = "lifeCategory")]
+    pub life_category: LifeCategory,
+    #[serde(rename = "lifeCategoryChange")]
+    pub life_category_change: LifeCategoryChange,
+    #[serde(rename = "lifeCategoryPreview")]
+    pub life_category_preview: LifeCategoryPreview,
+    #[serde(rename = "lifeCategorySuggestion")]
+    pub life_category_suggestion: LifeCategorySuggestion,
+    #[serde(rename = "lifeCloudConflict")]
+    pub life_cloud_conflict: LifeCloudConflict,
+    #[serde(rename = "lifeCloudConflictPage")]
+    pub life_cloud_conflict_page: LifeCloudConflictPage,
+    #[serde(rename = "lifeCloudScope")]
+    pub life_cloud_scope: LifeCloudScope,
+    #[serde(rename = "lifeCloudSettings")]
+    pub life_cloud_settings: LifeCloudSettings,
+    #[serde(rename = "lifeCloudStatus")]
+    pub life_cloud_status: LifeCloudStatus,
+    #[serde(rename = "lifeCloudVersion")]
+    pub life_cloud_version: LifeCloudVersion,
+    #[serde(rename = "lifeCommand")]
+    pub life_command: LifeCommand,
+    #[serde(rename = "lifeEntry")]
+    pub life_entry: LifeEntry,
+    #[serde(rename = "lifeOverview")]
+    pub life_overview: LifeOverview,
+    #[serde(rename = "lifePeer")]
+    pub life_peer: LifePeer,
+    #[serde(rename = "lifePreference")]
+    pub life_preference: LifePreference,
+    #[serde(rename = "lifePreferencePreview")]
+    pub life_preference_preview: LifePreferencePreview,
+    #[serde(rename = "lifeReceipt")]
+    pub life_receipt: LifeReceipt,
+    #[serde(rename = "lifeReceiptCandidate")]
+    pub life_receipt_candidate: LifeReceiptCandidate,
+    #[serde(rename = "lifeReceiptLine")]
+    pub life_receipt_line: LifeReceiptLine,
+    #[serde(rename = "lifeReceiptSettings")]
+    pub life_receipt_settings: LifeReceiptSettings,
+    #[serde(rename = "lifeReceiptTarget")]
+    pub life_receipt_target: LifeReceiptTarget,
+    #[serde(rename = "lifeReport")]
+    pub life_report: LifeReport,
+    #[serde(rename = "lifeResult")]
+    pub life_result: LifeResult,
+    #[serde(rename = "lifeTransferPeer")]
+    pub life_transfer_peer: LifeTransferPeer,
+    #[serde(rename = "lifeUpload")]
+    pub life_upload: LifeUpload,
+    #[serde(rename = "lifeWallet")]
+    pub life_wallet: LifeWallet,
+    #[serde(rename = "lifeWalletChoice")]
+    pub life_wallet_choice: LifeWalletChoice,
+    #[serde(rename = "lifeWalletCondition")]
+    pub life_wallet_condition: LifeWalletCondition,
+    #[serde(rename = "lifeWalletGroup")]
+    pub life_wallet_group: LifeWalletGroup,
+    #[serde(rename = "lifeWalletMatch")]
+    pub life_wallet_match: LifeWalletMatch,
+    #[serde(rename = "lifeWalletSummary")]
+    pub life_wallet_summary: LifeWalletSummary,
     #[serde(rename = "newsCompanion")]
     pub news_companion: NewsCompanion,
     #[serde(rename = "pluginManifestV2")]
@@ -4509,6 +4678,718 @@ impl<'de> ::serde::Deserialize<'de> for KernelVersion {
         Self::try_from(<i64>::deserialize(deserializer)?)
             .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
     }
+}
+#[doc = "`LifeAsset`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeAsset {
+    pub digest: ::std::string::String,
+    pub mime: ::std::string::String,
+    pub name: ::std::string::String,
+    pub size: i64,
+}
+#[doc = "`LifeBucket`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeBucket {
+    pub cents: i64,
+    pub count: i64,
+    pub label: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub start: ::std::option::Option<i64>,
+}
+#[doc = "`LifeCategory`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCategory {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub hidden: ::std::option::Option<bool>,
+    pub id: ::std::string::String,
+    pub kind: ::std::string::String,
+    pub name: ::std::string::String,
+    #[serde(
+        rename = "parentId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub parent_id: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub sort: ::std::option::Option<i64>,
+}
+#[doc = "`LifeCategoryChange`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCategoryChange {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub hidden: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub id: ::std::option::Option<::std::string::String>,
+    pub name: ::std::string::String,
+    #[serde(rename = "parentId")]
+    pub parent_id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub purpose: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub sort: ::std::option::Option<i64>,
+}
+#[doc = "`LifeCategoryPreview`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCategoryPreview {
+    pub cents: i64,
+    pub count: i64,
+    pub end: i64,
+    pub start: i64,
+    pub token: ::std::string::String,
+}
+#[doc = "`LifeCategorySuggestion`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCategorySuggestion {
+    pub cents: i64,
+    pub count: i64,
+    pub end: i64,
+    pub name: ::std::string::String,
+    #[serde(rename = "parentId")]
+    pub parent_id: ::std::string::String,
+    pub start: i64,
+}
+#[doc = "`LifeCloudConflict`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudConflict {
+    pub local: LifeCloudVersion,
+    pub reference: ::std::string::String,
+    pub remote: LifeCloudVersion,
+    pub scope: ::std::string::String,
+    pub token: ::std::string::String,
+}
+#[doc = "`LifeCloudConflictPage`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudConflictPage {
+    pub items: ::std::vec::Vec<LifeCloudConflict>,
+    pub offset: i64,
+    #[serde(rename = "pageSize")]
+    pub page_size: i64,
+}
+#[doc = "`LifeCloudScope`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudScope {
+    pub bytes: i64,
+    pub details: ::std::vec::Vec<::std::string::String>,
+    #[serde(rename = "localCount")]
+    pub local_count: i64,
+    #[serde(rename = "remoteCount")]
+    pub remote_count: i64,
+    pub scope: ::std::string::String,
+}
+#[doc = "`LifeCloudSettings`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudSettings {
+    pub attachments: bool,
+    pub entries: bool,
+    pub preferences: bool,
+    pub provider: ::std::string::String,
+    pub wallets: bool,
+}
+#[doc = "`LifeCloudStatus`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudStatus {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub account: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "conflictPage",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub conflict_page: ::std::option::Option<LifeCloudConflictPage>,
+    pub conflicts: i64,
+    #[serde(rename = "icloudAvailable")]
+    pub icloud_available: bool,
+    #[serde(rename = "icloudVisible")]
+    pub icloud_visible: bool,
+    #[serde(
+        rename = "lastSync",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub last_sync: ::std::option::Option<i64>,
+    pub scopes: ::std::vec::Vec<LifeCloudScope>,
+    pub settings: LifeCloudSettings,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub warning: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeCloudVersion`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudVersion {
+    pub deleted: bool,
+    pub summary: ::std::string::String,
+}
+#[doc = "`LifeCommand`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCommand {
+    pub action: ::std::string::String,
+    #[serde(
+        rename = "categoryChange",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub category_change: ::std::option::Option<LifeCategoryChange>,
+    #[serde(
+        rename = "cloudChoice",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_choice: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "cloudSettings",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_settings: ::std::option::Option<LifeCloudSettings>,
+    #[serde(
+        rename = "cloudToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_token: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub confirmed: ::std::option::Option<bool>,
+    #[serde(
+        rename = "confirmedRows",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub confirmed_rows: ::std::vec::Vec<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub domain: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub enabled: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub end: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub format: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub items: ::std::vec::Vec<LifeEntry>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub kind: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub limit: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub offset: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub origin: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub pages: ::std::vec::Vec<LifeUpload>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub peer: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub pending: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub preference: ::std::option::Option<LifePreference>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub query: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub receipt: ::std::option::Option<LifeReceipt>,
+    #[serde(
+        rename = "receiptSettings",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub receipt_settings: ::std::option::Option<LifeReceiptSettings>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub remember: ::std::option::Option<bool>,
+    #[serde(
+        rename = "requestId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub request_id: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub start: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub text: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "transferFor",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub transfer_for: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub upload: ::std::option::Option<LifeUpload>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub wallet: ::std::option::Option<LifeWallet>,
+    #[serde(
+        rename = "walletChoices",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub wallet_choices: ::std::vec::Vec<LifeWalletChoice>,
+    #[serde(
+        rename = "walletIds",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub wallet_ids: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        rename = "walletRemoved",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_removed: ::std::option::Option<bool>,
+    #[serde(
+        rename = "walletToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_token: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeEntry`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeEntry {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub account: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub accuracy: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub address: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub alert: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub anchor: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub asset: ::std::option::Option<LifeAsset>,
+    pub at: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub body: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub category: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "categoryId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub category_id: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub cents: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub channel: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub code: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub conflict: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub counterparty: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub cycle: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub destination: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub direction: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub done: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub group: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "imageDigest",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub image_digest: ::std::option::Option<::std::string::String>,
+    pub kind: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub latitude: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub link: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub longitude: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub merchant: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub pending: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub pinned: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub purpose: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "receiptIssue",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub receipt_issue: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "receiptPage",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub receipt_page: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "refundOf",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub refund_of: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub revision: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub source: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub subcategory: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub tags: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub target: ::std::option::Option<::std::string::String>,
+    pub title: ::std::string::String,
+    #[serde(
+        rename = "transactionId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub transaction_id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "transferPeer",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub transfer_peer: ::std::option::Option<LifeTransferPeer>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub until: ::std::option::Option<i64>,
+}
+#[doc = "`LifeOverview`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeOverview {
+    pub count: i64,
+    pub day: i64,
+    pub expense: i64,
+    pub income: i64,
+    pub pending: i64,
+}
+#[doc = "`LifePeer`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifePeer {
+    pub enabled: bool,
+    pub id: ::std::string::String,
+    pub name: ::std::string::String,
+}
+#[doc = "`LifePreference`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifePreference {
+    #[serde(
+        rename = "categoryId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub category_id: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub count: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub direction: ::std::option::Option<::std::string::String>,
+    pub domain: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub fixed: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "lastUsed",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub last_used: ::std::option::Option<i64>,
+    pub scene: ::std::string::String,
+    pub subject: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub value: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifePreferencePreview`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifePreferencePreview {
+    pub feedback: i64,
+    pub fixed: i64,
+    pub learned: i64,
+    pub suggestions: i64,
+    pub token: ::std::string::String,
+    #[serde(rename = "undoFeedback")]
+    pub undo_feedback: i64,
+}
+#[doc = "`LifeReceipt`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReceipt {
+    pub digest: ::std::string::String,
+    pub lines: ::std::vec::Vec<LifeReceiptLine>,
+}
+#[doc = "`LifeReceiptCandidate`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReceiptCandidate {
+    pub confidence: i64,
+    pub text: ::std::string::String,
+}
+#[doc = "`LifeReceiptLine`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReceiptLine {
+    pub candidates: ::std::vec::Vec<LifeReceiptCandidate>,
+    pub height: i64,
+    pub width: i64,
+    pub x: i64,
+    pub y: i64,
+}
+#[doc = "`LifeReceiptSettings`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReceiptSettings {
+    pub automatic: bool,
+    #[serde(rename = "hideAmount")]
+    pub hide_amount: bool,
+    #[serde(rename = "keepImage")]
+    pub keep_image: bool,
+}
+#[doc = "`LifeReceiptTarget`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReceiptTarget {
+    pub id: ::std::string::String,
+    pub revision: ::std::string::String,
+    #[serde(
+        rename = "undoId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub undo_id: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeReport`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReport {
+    pub budget: i64,
+    pub categories: ::std::vec::Vec<LifeBucket>,
+    #[serde(rename = "monthlyExpense")]
+    pub monthly_expense: i64,
+    #[serde(rename = "monthlyIncome")]
+    pub monthly_income: i64,
+    pub months: ::std::vec::Vec<LifeBucket>,
+    pub overview: LifeOverview,
+    pub recurring: i64,
+}
+#[doc = "`LifeResult`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeResult {
+    pub budget: i64,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub categories: ::std::vec::Vec<LifeCategory>,
+    #[serde(
+        rename = "categoryPreview",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub category_preview: ::std::option::Option<LifeCategoryPreview>,
+    #[serde(
+        rename = "categorySuggestions",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub category_suggestions: ::std::vec::Vec<LifeCategorySuggestion>,
+    #[serde(
+        rename = "cloudStatus",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_status: ::std::option::Option<LifeCloudStatus>,
+    #[serde(
+        rename = "cloudToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_token: ::std::option::Option<::std::string::String>,
+    pub conflicts: ::std::vec::Vec<::std::string::String>,
+    pub expense: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub file: ::std::option::Option<::std::string::String>,
+    pub income: i64,
+    pub items: ::std::vec::Vec<LifeEntry>,
+    #[serde(
+        rename = "learningEnabled",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub learning_enabled: ::std::option::Option<bool>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub peers: ::std::vec::Vec<LifePeer>,
+    #[serde(rename = "pendingCents")]
+    pub pending_cents: i64,
+    #[serde(rename = "pendingCount")]
+    pub pending_count: i64,
+    #[serde(
+        rename = "preferencePreview",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub preference_preview: ::std::option::Option<LifePreferencePreview>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub preferences: ::std::vec::Vec<LifePreference>,
+    #[serde(
+        rename = "receiptSettings",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub receipt_settings: ::std::option::Option<LifeReceiptSettings>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub report: ::std::option::Option<LifeReport>,
+    pub stamp: ::std::string::String,
+    pub total: i64,
+    #[serde(
+        rename = "undoId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub undo_id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "walletMatches",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub wallet_matches: ::std::vec::Vec<LifeWalletMatch>,
+    #[serde(
+        rename = "walletSummary",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_summary: ::std::option::Option<LifeWalletSummary>,
+    #[serde(
+        rename = "walletToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub wallet_token: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub wallets: ::std::vec::Vec<LifeWallet>,
+}
+#[doc = "`LifeTransferPeer`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeTransferPeer {
+    pub account: ::std::string::String,
+    #[serde(
+        rename = "assetDigest",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub asset_digest: ::std::option::Option<::std::string::String>,
+    pub at: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub body: ::std::option::Option<::std::string::String>,
+    pub cents: i64,
+    pub channel: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub counterparty: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub group: ::std::option::Option<::std::string::String>,
+    pub id: ::std::string::String,
+    #[serde(
+        rename = "imageDigest",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub image_digest: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub merchant: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub purpose: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "receiptIssue",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub receipt_issue: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "receiptPage",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub receipt_page: ::std::option::Option<::std::string::String>,
+    pub revision: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub source: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub tags: ::std::vec::Vec<::std::string::String>,
+    pub title: ::std::string::String,
+    #[serde(rename = "transactionId")]
+    pub transaction_id: ::std::string::String,
+}
+#[doc = "`LifeUpload`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeUpload {
+    pub content: ::std::string::String,
+    pub name: ::std::string::String,
+}
+#[doc = "`LifeWallet`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWallet {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub exclude: ::std::vec::Vec<LifeWalletGroup>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub id: ::std::option::Option<::std::string::String>,
+    pub include: ::std::vec::Vec<LifeWalletGroup>,
+    pub mode: ::std::string::String,
+    pub name: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub revision: ::std::option::Option<::std::string::String>,
+    pub scope: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub start: ::std::option::Option<i64>,
+    #[serde(
+        rename = "timeZone",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub time_zone: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "updatedAt",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub updated_at: ::std::option::Option<i64>,
+}
+#[doc = "`LifeWalletChoice`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletChoice {
+    pub choice: ::std::string::String,
+    pub revision: ::std::string::String,
+    #[serde(rename = "walletId")]
+    pub wallet_id: ::std::string::String,
+}
+#[doc = "`LifeWalletCondition`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletCondition {
+    pub field: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub max: ::std::option::Option<i64>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub min: ::std::option::Option<i64>,
+    pub op: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub value: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeWalletGroup`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletGroup {
+    pub conditions: ::std::vec::Vec<LifeWalletCondition>,
+    pub mode: ::std::string::String,
+}
+#[doc = "`LifeWalletMatch`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletMatch {
+    pub choice: ::std::string::String,
+    pub included: bool,
+    pub reason: ::std::string::String,
+    pub revision: ::std::string::String,
+    #[serde(rename = "walletId")]
+    pub wallet_id: ::std::string::String,
+}
+#[doc = "`LifeWalletSummary`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeWalletSummary {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub added: ::std::option::Option<i64>,
+    #[serde(
+        rename = "firstAt",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub first_at: ::std::option::Option<i64>,
+    #[serde(
+        rename = "lastAt",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub last_at: ::std::option::Option<i64>,
+    pub net: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub removed: ::std::option::Option<i64>,
 }
 #[doc = "`NewsCompanion`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

@@ -287,7 +287,7 @@ impl MemoryStore {
                     target.assertWriteLease()?;
                 }
                 let details = self.writeAction(context, &args, probeVec.as_ref())?;
-                self.syncContextArchives(context);
+                self.syncContextArchives(context, None);
                 if needsIndex && let Some(embedder) = embedder {
                     let leaseClient = context
                         .archiveTarget
@@ -303,12 +303,23 @@ impl MemoryStore {
         )
     }
 
-    pub(crate) fn syncContextArchives(&self, context: &MemoryContext) {
+    pub(super) fn syncContextArchives(&self, context: &MemoryContext, generation: Option<u64>) {
+        let Ok(_session) = context
+            .archiveTarget
+            .as_ref()
+            .map(ArchiveTarget::lockBotSession)
+            .transpose()
+        else {
+            return;
+        };
         for target in [context.archiveTarget.as_ref(), context.sharedArchiveTarget.as_ref()]
             .into_iter()
             .flatten()
         {
             let needsExport = self.lock().is_ok_and(|state| {
+                if generation.is_some_and(|expected| state.settings.generation != expected) {
+                    return false;
+                }
                 let Ok(db) = state.db() else {
                     return false;
                 };

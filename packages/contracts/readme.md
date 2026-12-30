@@ -1,5 +1,29 @@
 # 共享契约
 
+[生活云同步](./src/clientPolicy.ts)经 `LifeCommand` 和 `LifeResult` 传递渠道、范围、预览凭据和冲突页，本机清理范围见 `ClientClearScope`。
+
+[消费回顾](../../docs/lifeAssistantDesign.md#第五阶段回顾与检索)用 `LifeReport` 与 `LifeBucket`，iOS 小组件消费 `LifeOverview`。
+
+[日常记录](../../docs/lifeAssistantDesign.md#第四阶段日常管理)使用整数微度 WGS84 坐标和以米计的精度。扫描页经 `LifeCommand.pages` 传入。
+
+生活同步的设备选择使用 `LifePeer`，前台结果由 `ClientBotSync.lifeStatus` 给出。见[可信同步与稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)。
+
+生活收纳的 `LifeUpload` 传输文件名与内容，`LifeAsset` 保存记录的附件元数据。见[快捷录入](../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
+
+[智能记账](../../docs/lifeAssistantDesign.md#截图识别与自动记账)的 `LifeCommand.receipt` 携带图片 SHA-256 摘要和 `LifeReceiptLine` 列表。左上角为原点，坐标、宽高和各候选置信度均用万分比整数。`LifeReceiptSettings` 在命令和结果间传递自动记账、通知隐藏金额和保留原图选项。`LifeCommand.pending` 用于筛选待确认交易。
+
+[生活助手](../../docs/lifeAssistantDesign.md)的本机 `life` 通道使用 [clientPolicy](./src/clientPolicy.ts) 的 `LifeEntry`、`LifeCommand` 和 `LifeResult`。
+
+[分类与生活偏好](../../docs/lifeAssistantDesign.md#二级分类与生活记忆)沿用该通道。`LifeEntry.category` 保存一级名，`subcategory` 保存二级名，`categoryId` 引用所选最深一级。对外转账用 `direction` 区分 `income` 和 `expense`，`pending` 标记仍待确认的交易。单笔保存的 `confirmed` 表示本人已核对，`remember` 表示同时固定规则。页面批量收纳的 `confirmedRows` 只包含本人逐笔核对过的行号，首行为 0。`categoryOptions` 只返回分类字典，`categories` 另含建议。
+
+本人页面用 `list` 的 `transferFor` 查询可核对的另一侧流水。用 `save` 和 `confirmed` 提交转出账及 `LifeEntry.transferPeer`，两侧原账由宿主核对。
+
+- `categories` 返回 `LifeCategory` 和 `LifeCategorySuggestion`。`saveCategory`、`mergeCategory`、`ignoreCategory` 使用 `categoryChange`。新建可传原建议用途 `purpose`，合并传建议名及目标二级 `id`。
+- `previewCategory` 使用目标二级 `id` 和用途，可指定 `start`（含）与 `end`（不含）。`categoryPreview` 给出本批首末交易时刻、笔数、合计分和 `token`。`backfillCategory` 重传相同条件并用 `text` 传递该值。撤销沿用 `undoId`。
+- `preferences` 按 `domain` 分页，传 `LifePreference` 可精确匹配 `subject` 和 `scene`。商户用 `ledger`，对外转账用 `transfer`，另支持 `reminder`、`shopping`、`belonging`。`savePreference` 固定或按原标识修改规则，本机页面通过 `previewClearPreferences` 预览后携带票据与本人确认，用 `forgetPreference` 遗忘指定偏好，或 `clearPreferences` 按领域清理。`setLearning` 按领域传 `enabled`，查询返回 `learningEnabled`。
+
+[子钱包](../../docs/lifeAssistantDesign.md#主钱包与子钱包)用 `LifeWallet` 表示规则及历史范围，`LifeWalletGroup` 组合 `LifeWalletCondition`。在 `walletPreview` 之后，`walletSave` 或 `walletRebuild` 回传预览的 `wallets[0]` 和 `walletToken`。`walletView` 按 `walletIds` 合并，留空查看主钱包，`walletSummary` 补充净额和实际日期范围。`walletMatch` 返回单笔匹配原因，`walletChoose` 和单笔 `save` 接收 `walletChoices`，每项携带钱包修订。`LifeEntry.refundOf` 引用原支出的主账标识。
+
 [权限管理](../../docs/permissionCenterDesign.md)的本机读写入口登记在 C4。原生权限目录、对话工具选择、角色覆盖和记录来自 `clientPolicy.ts`。
 
 Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分开。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
@@ -7,6 +31,8 @@ Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分
 `@coda/contracts` 提供前后端共用的类型、工程清单解析和相关数据处理工具。
 
 ## 公开入口
+
+本机通道 `botClearLocalHistory` 使用 `ClientClearRequest`、`ClientClearScope`、`ClientClearResult`。iOS 先发送 `preview`，再按 `confirm`、`commit`、`queue`、`finish` 逐步交回上一步签发的一次性票据。`cancel` 放弃授权，`status` 查询本机进度。范围中缺失的可选数量表示未知，记录与附件分别核对。见[清理范围](../../docs/lifeAssistantDesign.md#数据生命周期与本机清理)。
 
 `ClientKernelQuery`、`ClientKernelModel` 与 `ClientKernelCatalog` 对应 [Bot 原生模型](../../docs/botLocalKernelsDesign.md#原生模型与对话)的桌面本机和可信设备入口。回合事件复用同一目录。
 

@@ -210,6 +210,10 @@ pub(crate) fn run(options: crate::LaunchOptions) {
             let handle = app.handle();
             // 单实例已确立：此后本进程是该数据目录日志的唯一写入者。
             initDiagnostics(handle, &layout);
+            #[cfg(feature = "product-bot")]
+            if !smoke && let Err(error) = window::registerLifeShortcut(handle) {
+                tracing::warn!("生活快捷键注册失败 {error}");
+            }
             #[cfg(target_os = "linux")]
             window::applyLinuxGtkTheme(&layout);
             #[cfg(target_os = "linux")]

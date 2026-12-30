@@ -34,7 +34,22 @@ pub(crate) struct Binding {
 
 impl Binding {
     pub(crate) fn open(data: &Path, account: &DesktopAccountSnapshot) -> Result<Self, TurnError> {
-        let files = storage(data)?;
+        Self::resolve(storage(data)?, account, true)
+    }
+
+    #[cfg(feature = "bot")]
+    pub(crate) fn preview(data: &Path, account: &DesktopAccountSnapshot) -> Result<Option<String>, TurnError> {
+        let root = ScopedFiles::openUnleased(data).map_err(turnError)?;
+        match root.stat("botContinuity") {
+            Err(e) if e.code() == "ENOENT" => return Ok(None),
+            Err(e) => return Err(turnError(e)),
+            Ok(_) => {}
+        }
+        let files = ScopedFiles::openUnleased(&data.join("botContinuity")).map_err(turnError)?;
+        Self::resolve(files, account, false)?.device()
+    }
+
+    fn resolve(files: ScopedFiles, account: &DesktopAccountSnapshot, migrate: bool) -> Result<Self, TurnError> {
         let key = accountKey(account);
         let name = format!("primary{key}");
         // 旧版只有一条 primary。旧摘要只用于迁移这条设备绑定，不参与对话访问或接力鉴权。
@@ -44,6 +59,9 @@ impl Binding {
                 .is_ok_and(|owner| owner == key.as_bytes())
             && files.stat(&name).is_err_and(|e| e.code() == "ENOENT")
         {
+            if !migrate {
+                return Ok(Self { files, name: "primary".into() });
+            }
             match files.moveEntry("primary", &name, true) {
                 Ok(()) => {}
                 Err(e) if matches!(e.code(), "ENOENT" | "EEXIST") => {}
@@ -86,3 +104,5 @@ pub(crate) use document::uploadPath;
 pub(crate) use made::Files;
 pub(crate) use merge::{Link, sendFiles, synchronize};
 pub(crate) use transfer::exchange;
+#[cfg(feature = "bot")]
+pub(crate) use transfer::writes as transferWrites;

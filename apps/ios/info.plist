@@ -2,12 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>lifeGroup</key>
+	<string>group.$(LIFE_HOST_ID).life</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).life</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).life</string></array>
+		</dict>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Coda Bot</string>
+	<string>$(CODA_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -43,10 +54,16 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>在生活页面查看您选择的系统日程，并按您的操作新增、编辑和删除日程。</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>在生活页面查看系统提醒事项，并按您的操作添加、编辑、完成或删除提醒。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>在同一网络内与您选择的电脑建立加密接力连接。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>您询问天气、附近地点或路线时读取当前位置，并发送给所选模型和查询服务。开启匿名统计时，还会按城市累计人次。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>按您的选择扫描纸质文档，提取文字并保存为本机 PDF。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>按您的选择将语音转成可编辑文字，或录制可试听的原声附件。您确认发送后才会提交附件。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -1,5 +1,14 @@
 MARKETING_VERSION = 0.0.1
 CURRENT_PROJECT_VERSION = 1
 
+CODA_LIFE_CLOUDKIT = NO
+CODA_LIFE_CLOUDKIT_ENVIRONMENT = Development
+lifeEntitlementsNO = life.entitlements
+lifeEntitlementsYES = lifeCloud.entitlements
+lifeExcludeNO = cloudKit.m
+lifeFrameworksYES = -framework CloudKit
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(lifeExclude$(CODA_LIFE_CLOUDKIT))
+OTHER_LDFLAGS = $(inherited) $(lifeFrameworks$(CODA_LIFE_CLOUDKIT))
+
 #include? "xcuserdata/signing.xcconfig"
 DEVELOPMENT_TEAM = $(IOS_DEVELOPMENT_TEAM)

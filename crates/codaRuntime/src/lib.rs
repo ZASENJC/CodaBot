@@ -26,6 +26,8 @@ pub mod goalState;
 pub mod groupRoom;
 pub mod history;
 pub mod interactions;
+#[cfg(feature = "bot")]
+mod life;
 pub mod memory;
 pub mod mobile;
 pub mod model;

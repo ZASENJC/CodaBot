@@ -6,6 +6,8 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod askUser;
+#[cfg(feature = "bot")]
+mod life;
 mod biliEyes;
 mod browser;
 mod browserAgent;
@@ -100,6 +102,26 @@ const registeredBuiltinTools: &[&'static dyn BuiltinToolPlugin] = &[
     #[cfg(feature = "harness")]
     &harnessRemote::plugin,
     &askUser::plugin,
+    #[cfg(feature = "bot")]
+    &life::ledger,
+    #[cfg(feature = "bot")]
+    &life::review,
+    #[cfg(feature = "bot")]
+    &life::notes,
+    #[cfg(feature = "bot")]
+    &life::agenda,
+    #[cfg(feature = "bot")]
+    &life::inbox,
+    #[cfg(feature = "bot")]
+    &life::plans,
+    #[cfg(feature = "bot")]
+    &life::errands,
+    #[cfg(feature = "bot")]
+    &life::places,
+    #[cfg(feature = "bot")]
+    &life::belongings,
+    #[cfg(feature = "bot")]
+    &life::collection,
     &browser::plugin,
     &canvas::plugin,
     &webSearch::plugin,

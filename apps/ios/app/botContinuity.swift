@@ -95,13 +95,9 @@ final class BotContinuity {
         }
     }
 
-    /// 账号切换时清理本机 Coda 历史。仅清理手机，不向原主工作机发删除请求。
-    func clearLocalHistory() async throws {
-        stop()
-        _ = try await API().json(.botClearLocalHistory, [:])
-        primaryDevice = nil
-        bindingState = .checking
-        update("未绑定主工作机", ready: false)
+    static func localHistory(_ action: String, ticket: String? = nil, stamp: String? = nil) async throws -> ClientClearResult {
+        let request = ClientClearRequest(action: action, ticket: ticket, nativeStamp: stamp)
+        return try await API().typed(.botClearLocalHistory, body: request.fields())
     }
 
     func forget(from page: UIViewController, beforeForget: @escaping () -> Void) {
@@ -160,7 +156,10 @@ final class BotContinuity {
             else if result.conflicts > 0 { label = "已合并，保留 \(result.conflicts) 个冲突副本" }
             else if let missing = result.missingAttachments, missing > 0 { label = "对话已同步 · \(missing) 个附件缺少原件" }
             else { label = "已同步 · \(Date().formatted(date: .omitted, time: .shortened))" }
-            update(label, ready: true, changedKeys: result.changedKeys)
+            if let life = result.lifeStatus {
+                LifeNotifications.refresh()
+                update(label + " · " + life, ready: true, changedKeys: result.changedKeys)
+            } else { update(label, ready: true, changedKeys: result.changedKeys) }
             return result
         }
         merging = job

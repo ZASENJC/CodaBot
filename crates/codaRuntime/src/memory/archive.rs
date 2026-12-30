@@ -170,6 +170,17 @@ impl ArchiveTarget {
         self.isScience || self.digestKey == super::context::qqChatDigestKey
     }
 
+    /// 后台任务从检查会话到写档案、技能期间，与宿主删除会话或清理 Bot 根互斥。
+    /// 文件锁先于记忆锁取得，不能跨模型请求持有。
+    pub(super) fn lockBotSession(&self) -> MemoryResult<Option<WriteGuard>> {
+        let Some(file) = self.scope.strip_prefix("agent:") else {
+            return Ok(None);
+        };
+        let key = PathKey::resolve(&self.rootDir)?.joinParts(&[".agent", "sessions", file]);
+        let guard = WriteQueue::global().acquireLocal(&[key], LockKind::Read, true, None, None)?;
+        Ok(Some(guard))
+    }
+
     pub fn withLease(mut self, leaseClient: Option<String>) -> Self {
         self.leaseClient = leaseClient
             .map(|s| s.trim().to_owned())
@@ -1888,6 +1899,7 @@ impl MemoryStore {
         &self,
         target: &ArchiveTarget,
     ) -> MemoryResult<Vec<SessionSkillView>> {
+        let _session = target.lockBotSession()?;
         let skills = listTargetSkillsFromDisk(target)?;
         let mut state = self.lock()?;
         self.assertWorkspaceLease(target.leaseClient.as_deref())?;

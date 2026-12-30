@@ -28,6 +28,12 @@ pub(super) struct MemberRoute {
 }
 
 const excluded: &[&str] = &[
+    "lifeLedger",
+    "lifeReview",
+    "lifeNotes",
+    "lifeAgenda",
+    "lifeInbox",
+    "lifePlans", "lifeErrands", "lifePlaces", "lifeBelongings", "lifeCollection",
     "subAgent",
     "runTeam",
     "report",

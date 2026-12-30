@@ -233,6 +233,18 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         }
     }
 
+    func historyDrafts() throws -> [HistoryDraft] {
+        guard !preparingMessage, !removing, sending.isEmpty else {
+            throw ServiceError("请先结束录音、导入或发送，再核对本机历史")
+        }
+        var saved = draft
+        saved[currentFile] = (field.text, files)
+        return saved.keys.sorted().compactMap { key in
+            guard let (text, attachments) = saved[key], !text.isEmpty || !attachments.isEmpty else { return nil }
+            return HistoryDraft(file: key, text: text, attachments: attachments.map(\.path))
+        }
+    }
+
     var canHandoff: Bool {
         !removing && !currentFile.isEmpty && !busy && !posting && !importing && attachmentPicker == nil
             && dictation == nil && presentedViewController == nil
@@ -1442,7 +1454,10 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
                 self?.sending[file] = nil
                 if completed { self?.turnChannel[file] = nil }
                 if accepted { self?.root?.continuity.afterTurn() }
-                if !group { self?.endBackground() }
+                if !group {
+                    self?.endBackground()
+                    if origin.device == nil { LifeNotifications.refresh(afterTurn: true) }
+                }
                 if self?.currentFile == file {
                     self?.posting = false
                     self?.updateActions()

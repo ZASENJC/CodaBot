@@ -4,8 +4,9 @@
 
 typedef struct CodaCall CodaCall;
 typedef void (*CodaReceive)(void *context, const uint8_t *bytes, size_t count);
+typedef void (*CodaLifeChanged)(void);
 
-bool codaIosStart(const uint8_t *bytes, size_t count, void *context, CodaReceive receive);
+bool codaIosStart(const uint8_t *bytes, size_t count, void *context, CodaReceive receive, CodaLifeChanged lifeChanged);
 void codaIosLifecycle(int64_t revision, bool active);
 CodaCall *codaIosOpen(const uint8_t *metadata, size_t size, const uint8_t *body, size_t count);
 int32_t codaIosRead(const CodaCall *call, void *context, CodaReceive receive);

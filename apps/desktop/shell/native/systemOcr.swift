@@ -30,6 +30,20 @@ struct SystemOcr {
     let text: String
     let confidence: Double
     let lineCount: Int
+    let observations: [ObservationOutput]?
+  }
+
+  struct ObservationOutput: Encodable {
+    let left: CGFloat
+    let top: CGFloat
+    let right: CGFloat
+    let bottom: CGFloat
+    let candidates: [CandidateOutput]
+  }
+
+  struct CandidateOutput: Encodable {
+    let text: String
+    let confidence: Float
   }
 
   struct StatusOutput: Encodable {
@@ -133,18 +147,31 @@ struct SystemOcr {
     return args[index + 1]
   }
 
-  static func recognizeImage(_ cgImage: CGImage, language: String) throws -> (String, Double, Int) {
+  static func recognizeImage(
+    _ cgImage: CGImage,
+    language: String,
+    orientation: CGImagePropertyOrientation = .up,
+    includeObservations: Bool = false
+  ) throws -> ImageOutput {
     let request = makeRequest(language: language)
-    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+    if includeObservations { request.usesLanguageCorrection = false }
+    let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
     try handler.perform([request])
     let observations = request.results ?? []
+    var boxes: [ObservationOutput]? = includeObservations ? [] : nil
     var lines: [TextLine] = []
     lines.reserveCapacity(observations.count)
     for obs in observations {
-      guard let candidate = obs.topCandidates(1).first else { continue }
+      let candidates = obs.topCandidates(includeObservations ? 3 : 1)
+      guard let candidate = candidates.first else { continue }
+      // 在文档过滤、行高裁剪和分栏重排之前保留原框，坐标原点转到左上角。
+      let box = obs.boundingBox
+      boxes?.append(ObservationOutput(
+        left: box.minX, top: 1 - box.maxY, right: box.maxX, bottom: 1 - box.minY,
+        candidates: candidates.map { CandidateOutput(text: $0.string, confidence: $0.confidence) }
+      ))
       let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
       if text.isEmpty { continue }
-      let box = obs.boundingBox
       // 跳过左侧/右侧大幅竖向旋转水印（如 arXiv 边栏竖字），避免干扰正文行高与阅读序。
       if box.height > 0.14 && box.height > box.width * 2.2 {
         continue
@@ -157,9 +184,6 @@ struct SystemOcr {
         midY: box.midY,
         height: min(max(box.height, 0.008), 0.06)
       ))
-    }
-    if lines.isEmpty {
-      return ("", 0.0, 0)
     }
 
     // 简单双栏感知：若存在明显左右分栏（左栏 maxX < 0.49 且右栏 minX > 0.51 且各至少 5 行），先排左栏再排右栏。
@@ -177,9 +201,16 @@ struct SystemOcr {
       ordered = sortReadingOrder(lines)
     }
 
-    let text = assembleParagraphs(ordered)
-    let avgConf = ordered.reduce(0.0) { $0 + Double($1.confidence) } / Double(ordered.count)
-    return (text, (avgConf * 1000).rounded() / 1000, ordered.count)
+    let avgConf = ordered.isEmpty ? 0.0
+      : ordered.reduce(0.0) { $0 + Double($1.confidence) } / Double(ordered.count)
+    return ImageOutput(
+      ok: true,
+      language: language,
+      text: assembleParagraphs(ordered),
+      confidence: (avgConf * 1000).rounded() / 1000,
+      lineCount: ordered.count,
+      observations: boxes
+    )
   }
 
   static func sortReadingOrder(_ items: [TextLine]) -> [TextLine] {
@@ -253,14 +284,19 @@ struct SystemOcr {
           let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
       fail("无法读取图片文件")
     }
+    let includeObservations = args.dropFirst().contains("--observations")
+    var orientation: CGImagePropertyOrientation = .up
+    if includeObservations,
+       let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+       let raw = props[kCGImagePropertyOrientation] as? UInt32 {
+      orientation = CGImagePropertyOrientation(rawValue: raw) ?? .up
+    }
     do {
-      let (text, confidence, lineCount) = try recognizeImage(cgImage, language: language)
-      writeJson(ImageOutput(
-        ok: true,
+      writeJson(try recognizeImage(
+        cgImage,
         language: language,
-        text: text,
-        confidence: confidence,
-        lineCount: lineCount
+        orientation: orientation,
+        includeObservations: includeObservations
       ))
     } catch {
       fail("系统 OCR 识别失败：\(error.localizedDescription)")
@@ -353,12 +389,12 @@ struct SystemOcr {
           }
         }
         do {
-          let (text, confidence, lineCount) = try recognizeImage(cgImage, language: language)
+          let image = try recognizeImage(cgImage, language: language)
           results.append(PageOutput(
             page: pageNum,
-            text: text,
-            confidence: confidence,
-            lineCount: lineCount,
+            text: image.text,
+            confidence: image.confidence,
+            lineCount: image.lineCount,
             imageFile: savedName
           ))
         } catch {

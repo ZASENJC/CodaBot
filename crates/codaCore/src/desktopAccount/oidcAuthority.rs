@@ -2,14 +2,11 @@
 //! OIDC token/revoke/live-check calls, and single-use `127.0.0.1:0` `/oidc/callback` server.
 #![allow(non_snake_case, non_upper_case_globals)]
 
-use super::{
-    DesktopAccountError, DesktopAudience, GatewayAccessClaims, IdTokenClaims,
-    WorkbenchAccessClaims, clientId, hasRequiredScope, isValidRefreshToken,
-};
+use super::{DesktopAccountError, DesktopAudience, IdTokenClaims, clientId, isValidRefreshToken};
 use crate::{
     credentials::VaultError,
     oidc::{
-        Tenant,
+        AuthRequest, OidcError, Tenant,
         jwt::{self, PublicKey},
     },
     origin,
@@ -307,92 +304,88 @@ pub(crate) struct ExpectedIdentity<'a> {
     pub(crate) tenant: Tenant,
 }
 
-pub(crate) async fn verifyGatewayAccessToken(
+pub(super) async fn verifyAccessToken(
     jwks: &JwksCache,
     origin: &str,
     issuer: &str,
     token: &str,
+    audience: DesktopAudience,
     expected: Option<ExpectedIdentity<'_>>,
-) -> Result<GatewayAccessClaims, DesktopAccountError> {
+) -> Result<jwt::VerifiedAccessClaims, DesktopAccountError> {
     let parsed = jwt::inspectHeader(token, "at+jwt")
         .map_err(|_| DesktopAccountError::unauthorized("访问令牌签名无效"))?;
     let keys = jwks.keysForKid(origin, &parsed.kid).await?;
-    let claims: GatewayAccessClaims = jwt::verifyAndDecode(&parsed, &keys)
+    let raw: jwt::RawAccessClaims = jwt::verifyAndDecode(&parsed, &keys)
         .map_err(|_| DesktopAccountError::unauthorized("访问令牌校验失败"))?;
 
     let now = nowUnixSecs()?;
-    if claims.iss != issuer
-        || claims.aud != "codaGateway"
-        || claims.azp != clientId
-        || uuid::Uuid::parse_str(&claims.sub).is_err()
-        || claims.sid.is_empty()
-        || claims.sid.len() > 256
+    if audience == DesktopAudience::CodaLife
+        && (expected.as_ref().is_none_or(|id| id.tenant != Tenant::Coda)
+            || raw
+                .familyId
+                .as_deref()
+                .is_none_or(|id| uuid::Uuid::parse_str(id).is_err()))
     {
+        return Err(DesktopAccountError::unauthorized(
+            "生活同步令牌与当前会话不匹配",
+        ));
+    }
+    let claims = jwt::verifyAccessClaims(
+        raw,
+        issuer,
+        clientId,
+        audience.asStr(),
+        audience.requiredScope(),
+        expected.map(|id| (id.sub, id.sid, id.tenant)),
+        now,
+    )
+    .map_err(|err| match err {
+        OidcError::TokenExpired => DesktopAccountError::unauthorized("访问令牌已过期"),
+        _ => DesktopAccountError::unauthorized("访问令牌声明无效"),
+    })?;
+    if uuid::Uuid::parse_str(&claims.sub).is_err() {
         return Err(DesktopAccountError::unauthorized("访问令牌声明无效"));
     }
-    if !hasRequiredScope(&claims.scope, "coda.gateway") {
-        return Err(DesktopAccountError::unauthorized(
-            "访问令牌缺少必要权限范围",
-        ));
-    }
-    if claims.nbf > now.saturating_add(maxClockSkewSecs)
-        || claims.iat > now.saturating_add(maxClockSkewSecs)
-        || claims.exp.saturating_add(maxClockSkewSecs) <= now
-    {
+    if audience == DesktopAudience::CodaLife && claims.exp <= now {
         return Err(DesktopAccountError::unauthorized("访问令牌已过期"));
-    }
-    if let Some(id) = expected
-        && (claims.sub != id.sub || claims.sid != id.sid || claims.tenant != id.tenant)
-    {
-        return Err(DesktopAccountError::unauthorized(
-            "访问令牌与当前登录身份不一致",
-        ));
     }
     Ok(claims)
 }
 
-pub(crate) async fn verifyWorkbenchAccessToken(
-    jwks: &JwksCache,
-    origin: &str,
-    issuer: &str,
-    token: &str,
-    expected: Option<ExpectedIdentity<'_>>,
-) -> Result<WorkbenchAccessClaims, DesktopAccountError> {
-    let parsed = jwt::inspectHeader(token, "at+jwt")
-        .map_err(|_| DesktopAccountError::unauthorized("访问令牌签名无效"))?;
-    let keys = jwks.keysForKid(origin, &parsed.kid).await?;
-    let claims: WorkbenchAccessClaims = jwt::verifyAndDecode(&parsed, &keys)
-        .map_err(|_| DesktopAccountError::unauthorized("访问令牌校验失败"))?;
+/// 发现文档只用于选择可选范围，授权、换码和验签地址始终由受信配置推导。
+pub(super) async fn supportsLifeScope(origin: &str, issuer: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Discovery {
+        issuer: String,
+        #[serde(rename = "scopes_supported")]
+        scopesSupported: Vec<String>,
+    }
 
-    let now = nowUnixSecs()?;
-    if claims.iss != issuer
-        || claims.aud != "codaWorkbench"
-        || claims.azp != clientId
-        || uuid::Uuid::parse_str(&claims.sub).is_err()
-        || claims.sid.is_empty()
-        || claims.sid.len() > 256
-    {
-        return Err(DesktopAccountError::unauthorized("访问令牌声明无效"));
-    }
-    if !hasRequiredScope(&claims.scope, "coda.workbench") {
-        return Err(DesktopAccountError::unauthorized(
-            "访问令牌缺少必要权限范围",
-        ));
-    }
-    if claims.nbf > now.saturating_add(maxClockSkewSecs)
-        || claims.iat > now.saturating_add(maxClockSkewSecs)
-        || claims.exp.saturating_add(maxClockSkewSecs) <= now
-    {
-        return Err(DesktopAccountError::unauthorized("访问令牌已过期"));
-    }
-    if let Some(id) = expected
-        && (claims.sub != id.sub || claims.sid != id.sid || claims.tenant != id.tenant)
-    {
-        return Err(DesktopAccountError::unauthorized(
-            "访问令牌与当前登录身份不一致",
-        ));
-    }
-    Ok(claims)
+    let fetch = async {
+        let url = Url::parse(&format!("{issuer}/.well-known/openid-configuration")).ok()?;
+        let dest = connectOrigin(&url).await.ok()?;
+        let response = dest
+            .client
+            .get(url)
+            .header(ACCEPT, "application/json")
+            .header(ORIGIN, origin)
+            .send()
+            .await
+            .ok()?;
+        if response.status() != StatusCode::OK {
+            return None;
+        }
+        let bytes = readResponseBytesLimited(response, 64 * 1024).await.ok()?;
+        serde_json::from_slice::<Discovery>(&bytes).ok()
+    };
+    let Ok(Some(doc)) = timeout(Duration::from_secs(3), fetch).await else {
+        return false;
+    };
+    doc.issuer == issuer
+        && doc
+            .scopesSupported
+            .iter()
+            .any(|scope| scope == DesktopAudience::CodaLife.requiredScope())
 }
 
 pub(crate) fn buildAuthorizeUrl(
@@ -402,6 +395,7 @@ pub(crate) fn buildAuthorizeUrl(
     nonce: &str,
     codeChallenge: &str,
     tenantHint: Option<Tenant>,
+    includeLife: bool,
 ) -> Result<String, DesktopAccountError> {
     let mut url = Url::parse(&format!("{origin}/oidc/authorize")).map_err(|_| {
         DesktopAccountError::unavailable("INVALID_AUTHORIZE_URL", "服务暂时不可用，请稍后再试")
@@ -411,15 +405,16 @@ pub(crate) fn buildAuthorizeUrl(
         pairs.append_pair("response_type", "code");
         pairs.append_pair("client_id", clientId);
         pairs.append_pair("redirect_uri", redirectUri);
-        pairs.append_pair(
-            "scope",
-            "openid profile email offline_access coda.gateway coda.workbench",
-        );
+        let mut scopes = AuthRequest::desktop(tenantHint).scopes;
+        if includeLife {
+            scopes.push(DesktopAudience::CodaLife.requiredScope().to_owned());
+        }
+        pairs.append_pair("scope", &scopes.join(" "));
         pairs.append_pair("state", state);
         pairs.append_pair("nonce", nonce);
         pairs.append_pair("code_challenge", codeChallenge);
         pairs.append_pair("code_challenge_method", "S256");
-        pairs.append_pair("audience", "codaGateway");
+        pairs.append_pair("audience", DesktopAudience::CodaGateway.asStr());
         pairs.append_pair("prompt", "select_account");
         if let Some(tenant) = tenantHint {
             pairs.append_pair("tenant_hint", tenant.asStr());
@@ -610,7 +605,7 @@ pub(crate) async fn exchangeAuthorizationCode(
             ("code", code),
             ("code_verifier", codeVerifier),
             ("redirect_uri", redirectUri),
-            ("audience", "codaGateway"),
+            ("audience", DesktopAudience::CodaGateway.asStr()),
         ],
     )
     .await
@@ -621,16 +616,16 @@ pub(crate) async fn refreshAccessToken(
     refreshToken: &str,
     audience: DesktopAudience,
 ) -> Result<RawTokenResponse, TokenEndpointError> {
-    postTokenForm(
-        origin,
-        &[
-            ("grant_type", "refresh_token"),
-            ("client_id", clientId),
-            ("refresh_token", refreshToken),
-            ("audience", audience.asStr()),
-        ],
-    )
-    .await
+    let mut form = vec![
+        ("grant_type", "refresh_token"),
+        ("client_id", clientId),
+        ("refresh_token", refreshToken),
+        ("audience", audience.asStr()),
+    ];
+    if audience == DesktopAudience::CodaLife {
+        form.push(("scope", audience.requiredScope()));
+    }
+    postTokenForm(origin, &form).await
 }
 
 pub(crate) async fn revokeTokenQuietly(origin: &str, token: &str) -> bool {

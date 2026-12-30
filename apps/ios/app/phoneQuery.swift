@@ -72,6 +72,13 @@ enum PhoneQuery {
 
     private static let locale = Locale(identifier: "zh_CN")
 
+    static func savedPlace() async throws -> (latitude: Int, longitude: Int, accuracy: Int, address: String) {
+        let (spot, fix) = try await here()
+        let address = [spot.city, spot.district, spot.street].filter { !$0.isEmpty }.joined()
+        return (Int((fix.coordinate.latitude * 1e6).rounded()), Int((fix.coordinate.longitude * 1e6).rounded()),
+                Int(fix.horizontalAccuracy.rounded()), address)
+    }
+
     /// 当前位置。大陆境内的坐标换算为地图使用的 GCJ-02。
     private static func here() async throws -> (Spot, CLLocation) {
         guard enabled else { throw ServiceError("用户已在 Coda 设置中关闭「使用位置」，请改问所在城市") }

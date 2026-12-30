@@ -16,6 +16,10 @@ use std::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(feature = "bot")]
+#[path = "lifeMerge.rs"]
+mod lifeMerge;
+
 #[async_trait::async_trait]
 pub(crate) trait Link: Sync {
     async fn verify(&self) -> Result<(), TurnError>;
@@ -92,6 +96,7 @@ impl Pair<'_> {
             self.send(
                 side,
                 Command::Block {
+                    life: false,
                     offset: i * chunk,
                     data: STANDARD.encode(part),
                     file,
@@ -904,7 +909,18 @@ pub(crate) async fn synchronize(
             .collect(),
     });
     pair.link.verify().await?;
+    #[cfg(feature = "bot")]
+    let lifeStatus = if only.is_none() {
+        let savedFailure = pair.failed.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let outcome = pair.syncLife().await;
+        *pair.failed.lock().unwrap_or_else(PoisonError::into_inner) = savedFailure;
+        pair.link.verify().await?;
+        outcome.unwrap_or_else(|_| Some("生活记录待同步".to_owned()))
+    } else { None };
+    #[cfg(not(feature = "bot"))]
+    let lifeStatus = None;
     let summary = json!(coda_contracts::ClientBotSync {
+        life_status: lifeStatus,
         changed: changedKeys.len() as i64,
         pending: pendingKeys.len() as i64,
         total: saved.len() as i64,

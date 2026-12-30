@@ -1,6 +1,8 @@
 //! 原生移动宿主通过进程内路由处理本机请求和电脑接力。
 #![allow(non_snake_case, non_upper_case_globals)]
 
+#[cfg(feature = "bot")]
+mod clear;
 mod companion;
 mod native;
 mod platform;
@@ -62,6 +64,7 @@ pub struct MobileHostConfig {
     pub appVersion: String,
     pub initialLifecycleRevision: i64,
     pub initialAttached: bool,
+    pub lifeChanged: extern "C" fn(),
 }
 
 struct MobileLifecycle {
@@ -203,6 +206,9 @@ impl Shell for MobileShell {
 }
 
 pub struct MobileHost {
+    historyGate: Arc<tokio::sync::RwLock<()>>,
+    #[cfg(feature = "bot")]
+    historyClear: clear::HistoryClear,
     signer: signing::Signer,
     companion: companion::Companion,
     lifecycle: Arc<MobileLifecycle>,
@@ -407,7 +413,14 @@ impl MobileHost {
             MobileLifecycle::new(config.initialLifecycleRevision, config.initialAttached);
         mediaEngine.backgroundActivity().setHost(lifecycle.clone());
         remoteClient.startHeartbeat(&tokio::runtime::Handle::current());
-        Ok(Arc::new(Self {
+        #[cfg(feature = "bot")]
+        let historyClear = clear::HistoryClear::default();
+        #[cfg(feature = "bot")]
+        historyClear.restore(&config.dataDir);
+        let host = Arc::new(Self {
+            historyGate: Default::default(),
+            #[cfg(feature = "bot")]
+            historyClear,
             signer: signing::Signer::default(),
             companion: Default::default(),
             lifecycle,
@@ -415,11 +428,37 @@ impl MobileHost {
             controlRoutes,
             dispatch,
             shutdownToken: CancellationToken::new(),
-        }))
+        });
+        #[cfg(feature = "bot")]
+        {
+            host.refreshLifeActivity();
+            let weak = Arc::downgrade(&host);
+            let lifeChanged = config.lifeChanged;
+            tokio::spawn(Control::watchLifeCloud(
+                Arc::downgrade(host.controlRoutes.control()),
+                move || weak.upgrade()?.admitLifeSync(),
+                move || lifeChanged(),
+            ));
+        }
+        Ok(host)
+    }
+
+    #[cfg(feature = "bot")]
+    fn refreshLifeActivity(&self) {
+        let state = self.lifecycle.state.lock();
+        let active = state.1 && !self.historyClear.paused();
+        self.controlRoutes.control().lifeActive.send_replace(active);
     }
 
     pub fn setLifecycle(&self, revision: i64, attached: bool) {
-        if self.lifecycle.set(revision, attached) && !attached {
+        if !self.lifecycle.set(revision, attached) {
+            return;
+        }
+        #[cfg(feature = "bot")]
+        self.refreshLifeActivity();
+        if !attached {
+            #[cfg(feature = "bot")]
+            self.historyClear.interrupt();
             self.signer.clear();
             self.companion.clear();
         }

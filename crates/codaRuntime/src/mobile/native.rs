@@ -7,7 +7,38 @@ use futures_util::{StreamExt, stream};
 use std::{sync::Arc, time::Instant};
 
 impl MobileHost {
-    pub async fn requestNative(self: &Arc<Self>, req: Request, target: Option<&str>) -> Response {
+    // 在平台桥接受请求时就占用读侧，避免已入队的写入等清理结束后才启动。
+    pub fn requestNative(
+        self: &Arc<Self>,
+        mut req: Request,
+        target: Option<&str>,
+    ) -> impl Future<Output = Response> + Send + 'static + use<> {
+        #[cfg(feature = "bot")]
+        self.historyClear.expire();
+        #[cfg(feature = "bot")]
+        if target.is_none() && req.uri().path() == "/api/desktop/life" {
+            // 手机请求可能稍后才被轮询，沿用入队时的前台和登录代次。
+            req.extensions_mut()
+                .insert(self.controlRoutes.control().lifeActive.subscribe());
+        }
+        let localClear = target.is_none() && req.uri().path() == "/api/bot/clearLocalHistory";
+        let admission = if localClear {
+            req.extensions_mut().insert(Arc::clone(self));
+            None
+        } else {
+            Some(Arc::clone(&self.historyGate).try_read_owned())
+        };
+        let host = Arc::clone(self);
+        let target = target.map(str::to_owned);
+        async move {
+            let Ok(_admission) = admission.transpose() else {
+                return TurnError::busy("正在清理本机历史，请稍后再试").response();
+            };
+            host.routeNative(req, target.as_deref()).await
+        }
+    }
+
+    async fn routeNative(self: &Arc<Self>, req: Request, target: Option<&str>) -> Response {
         let Some(route) = target.and_then(|_| botRoute(req.method().as_str(), req.uri().path()))
         else {
             return self.dispatchNative(req, target).await;

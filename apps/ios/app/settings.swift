@@ -55,6 +55,11 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
             account.append(Item("退出登录", symbol: "rectangle.portrait.and.arrow.right") { [weak self] in
                 self?.showLogoutOptions(api: api)
             })
+            if let progress = try? await BotContinuity.localHistory("status"), !progress.pending.isEmpty {
+                account.append(Item("上次清理未完成，重新核对", progress.summary, symbol: "exclamationmark.triangle") { [weak self] in
+                    self?.reviewHistory()
+                })
+            }
         } else {
             account.append(Item("登录 Coda", symbol: "person.crop.circle") { [weak self] in self?.login(status) })
         }
@@ -138,35 +143,37 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
         }
     }
 
-    private func changed() {
+    private func changed(resetAccount: Bool = true) {
         TouchFeedback.play(.success, from: self)
-        root?.resetAccount()
+        if resetAccount { root?.resetAccount() }
         reload()
         onChange?()
     }
 
     private func showLogoutOptions(api: API) {
-        let alert = UIAlertController(title: "退出登录", message: "选择退出方式", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "仅退出登录", style: .destructive) { [weak self] _ in
-            self?.performLogout(api: api, clearHistory: false)
+        let alert = UIAlertController(title: "退出登录", message: "仅退出会保留本机记录。切换并清理会删除本机对话、附件、生活记录和已安排的生活通知。", preferredStyle: .alert)
+        alert.addAction(dialogAction(title: "仅退出登录", style: .default) { [weak self] _ in
+            self?.performTask { [weak self] in
+                _ = try await api.json(.desktopAccountLogout, [:])
+                self?.changed()
+            }
         })
-        alert.addAction(UIAlertAction(title: "切换账号并清理本机历史", style: .destructive) { [weak self] _ in
-            self?.performLogout(api: api, clearHistory: true)
+        alert.addAction(dialogAction(title: "切换账号并清理本机历史", style: .destructive) { [weak self] _ in
+            self?.reviewHistory()
         })
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        let cancel = dialogAction(title: "取消", style: .cancel)
+        alert.addAction(cancel)
+        alert.preferredAction = cancel
         present(alert, animated: true)
     }
 
-    private func performLogout(api: API, clearHistory: Bool) {
-        performTask { [weak self] in
-            guard let self else { return }
-            if clearHistory {
-                guard let root else { throw ServiceError("无法访问本机接力状态") }
-                try await root.continuity.clearLocalHistory()
-            }
-            _ = try await api.json(.desktopAccountLogout, [:])
-            changed()
+    private func reviewHistory() {
+        guard let root, !root.reviewingHistory else { return }
+        let page = HistoryClearPage(root: root) { [weak self] finished in
+            if finished { self?.changed(resetAccount: false) }
+            else { self?.reload() }
         }
+        sheet(page)
     }
 
     private func login(_ status: Record) {

@@ -139,6 +139,14 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct IndexCache(parking_lot::Mutex<BTreeMap<String, std::sync::Arc<Cached>>>);
+
+#[cfg(feature = "bot")]
+impl IndexCache {
+    pub(crate) fn clear(&self) {
+        self.0.lock().clear();
+    }
+}
+
 struct Cached {
     observed: Instant,
     identity: String,
