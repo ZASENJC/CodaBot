@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { toast } from "@/components/ui/toast";
-import { createEasedFollow } from "@/lib/easedFollow";
+import { createEasedFollow } from "@coda/ui/easedFollow";
 import botCard from "./botCard.vue";
 import { useCardDrag } from "./cardDrag";
 import { bots, effectiveDockKeys, errorMessage, folderOf, folderWashStops, folders, selectedCards, toggleCardSelection, type BotFolder, type BotSummary } from "./botState";

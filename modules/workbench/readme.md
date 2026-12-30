@@ -28,7 +28,7 @@
 - 剪贴板与下载：`readClipboardFiles`、`readClipboardText`、`writeClipboardImage`、`writeClipboardText`、`saveFile`。
 - 占用与控制：`acquireLease`、`releaseLease`、`registerWorkspaceControl`、`waitForControlValue`。
 - 进出工作台与协作空间联动：`staysInBackground(to)`（离开当前 Work 页面时是否留在后台：画布工作台只在切到 `/coda` 或 `/harness` 时，首页与协作空间切到任何其他一级入口时，均不保存、不释放占用、不确认放弃）、`leaveWorkspace()`（失去占用时关闭）、`exitProject()`（菜单退出回到首页）、`pendingWorkspaceId`（`openInWorkspace` 卡片或外部命令传入的待进入协作空间 ID）、`startCfDeployGuide`（唤起 Cloudflare 部署引导，Coda Bot 下切回 `/coda` 激活引导，独立 Work App 下由浮窗 Agent 承接）、`registerCollabLeaveGuard`（登记协作空间未保存离开守卫）。
-- 提示与动效：`toast`、`confirmDialog`、`createEasedFollow`。
+- 提示与动效：`toast`、`confirmDialog`、`createEasedFollow`（只为已发布的 Work 包保留，本包直接用 `@coda/ui/easedFollow`）。
 - 宿主界面组件（`components`）：`qrCode`、`userMenu`、`settings`、`agent`、`mentionThumbnail`、`workspacePicker`、`workMark`、`modelSelect`（表单里选 Coda 模型，与设置同一份）与界面基础组件（`actionButton`、`dropdownMenu`、`dropdownItem`、可选 `imageEditor`、`spinnerIcon`）。画布 `panels/canvas/index.vue` 通过 `provide("openImageEditor", ...)` 将宿主 `imageEditor` 提供给图片节点与图片生成节点全屏打开并支持保存/宫格切分回写为连线图片节点；「库」面板 `libraryPanel.vue` 打开图片时同样优先复用 `imageEditor` 并支持保存与切分入库。
 
 宿主实现在 `apps/desktop/ui/src/lib/workbench.ts`：`loadWorkbench()` 动态导入本包、安装同一个宿主对象并返回公开入口；路由 `/work`、`/workbench`、`/workspace/:id?` 与插件管理的“默认打开方式”都只经它加载。工作台内部用 `useHost()` 取用宿主，宿主必须先安装，否则直接报错。改动契约时两边一起改，宿主 `createWorkbenchHost()` 的类型检查会拦下不一致。
@@ -43,7 +43,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/home/` | Work 首页：`index.vue`（双轨切换「画布工程」与「Workspace 协作空间」、最近工程、新建与打开工程）、`homeHero`、`projectCarousel`、`projectGrid`、`projectCard`、`projectCover`、协作空间新建/连接弹窗 `collabSetupDialog`（本地空间、Cloudflare 一键建云空间、连接在线空间） |
+| `src/home/` | Work 首页：`index.vue`（双轨切换「画布工程」与「Workspace 协作空间」、最近工程、新建与打开工程）、`homeHero`、`projectCover`（工程封面）、协作空间新建/连接弹窗 `collabSetupDialog`（本地空间、Cloudflare 一键建云空间、连接在线空间） |
 | `src/workspace/` | 画布工作台页面：`index.vue`（顶栏、工作台/文件切换、Coda Bot 浮窗入口、页面控制登记、离开守卫）、`panels/canvas/`（画布、节点加载、任务日志）、`panels/document/`（文件树、编辑器与文件扩展）、`components/`（工作台菜单、浮动 Agent 外框） |
 | `src/collab/` | 团队协作空间页面（`/workspace/:id?`）：`index.vue`、`collabSidebar.vue`、`todoBoardView.vue`（TODO 便签双视图）、`docEditorView.vue` & `mermaidBlock.vue` & `docConflictModal.vue`（Tiptap 文档、`.docx` 原生导入导出、`.pdf` 原生排版导出与 `409` 冲突合并）、`opsKbView.vue` & `diffUtils.ts`（运维知识库与强制审稿箱）、`surveyView.vue`（调研设计、CSV/`.xlsx` 样本导入导出与 AI 洞察分析）、`attachmentPreviewModal.vue`（基于 `@coda/doc-editors/viewer` 的 PDF / Word / Excel 附件内联预览）、`collabModal.vue`、`notionImportModal.vue`（从 Notion API 直连 / Markdown & CSV ZIP 双轨三步导入向导，受 Coda for Work 内置插件 `notionImport` 开关门控，关闭时同步隐藏侧栏与设置页入口）、`workspaceSettingsModal.vue`（成员与邀请码、远端 Agent Token，以及本机协作空间工具包「外部 Agent 授权」`coda_wst_` 的签发、接入片段、吊销与只给真人的接口清单，见 `docs/workWorkspaceToolkitDesign.md` §5）、`api.ts` |
 | `src/extensionAssociationsDialog.vue` | 插件管理中文件扩展的默认打开方式（基于 `collab/collabModal.vue` 与宿主下拉原语） |
@@ -52,7 +52,7 @@
 
 ## 画布与文件面板
 
-[画布](./src/workspace/panels/canvas/index.vue)与独立 Web 共用[画布组件、布局和历史](../../packages/canvas/readme.md)。Work 通过[画布宿主接口](../../packages/canvas/src/host.ts)接入分组节点、插件生命周期和工程文件回写。[工具栏](../../packages/canvas/src/canvasControls.vue)、[空画布](../../packages/canvas/src/canvasEmpty.vue)与[节点卡片](../../packages/canvas/src/nodeCard.vue)和 Web 取自同一组件包。工具栏使用共享视口动作，节点、连线和小地图统一用设计包计算配色。
+[画布](./src/workspace/panels/canvas/index.vue)与独立 Web 共用[画布组件、布局和历史](../../packages/canvas/readme.md)。Work 通过[画布宿主接口](../../packages/canvas/src/host.ts)接入分组节点、插件生命周期和工程文件回写。Work 首页的瀑布流与幻灯片取自同一组件包的[画布列表](../../packages/canvas/src/galleryView.vue)。[工具栏](../../packages/canvas/src/canvasControls.vue)、[空画布](../../packages/canvas/src/canvasEmpty.vue)与[节点卡片](../../packages/canvas/src/nodeCard.vue)和 Web 取自同一组件包。工具栏使用共享视口动作，节点、连线和小地图统一用设计包计算配色。
 
 [工作区顶栏](./src/workspace/index.vue)在工作台与文件面板间切换，按实际高度更新 `--workspaceHeaderHeight`。项目选择器和挂载容器在同一轮渲染中就绪，排查首屏菜单、上传入口与窄屏换行时先检查这里。[快速打开](./src/workspace/panels/document/components/quickOpen.vue)可按路径或节点名称查找。
 

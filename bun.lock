@@ -302,6 +302,7 @@
         "@coda/media": "workspace:*",
         "@coda/music": "workspace:*",
         "@coda/tokens": "workspace:*",
+        "@coda/ui": "workspace:*",
         "@dagrejs/dagre": "^3.1.1",
         "@tabler/icons-vue": "^3.46.0",
         "@vue-flow/minimap": "^1.5.4",

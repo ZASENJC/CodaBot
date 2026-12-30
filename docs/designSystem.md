@@ -652,7 +652,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.8 Work 首页与协作空间（`/work`、`/workspace`）
 
-实现位于 `modules/workbench/src/home/` 与 `modules/workbench/src/collab/`：
+实现位于 `modules/workbench/src/home/` 与 `modules/workbench/src/collab/`。画布项目的瀑布流、幻灯片与切换胶囊在 `packages/canvas`，独立 Web 画布的首页同用：
 - **Work 首页（`/work`）**：四角悬浮按钮（D32，`.floatButton` 保留 `scale(1.08)`）、直接承接 `--uiBgApp` 纯色 / 通透底面（不铺动态背景）、零项目雕塑居中创建条（使用重绘后的 `workMark`）与瀑布流「排列」/ 指针跟随「幻灯片」双视图（D32–D35）；顶部玻璃切换胶囊（画布工程 / 协作空间）统一采用 `--uiShadowFloat`；画布项目卡片与协作空间卡片均采用 `bgNode`、统一圆角 `md 16`、零阴影、间距 `16`、悬停上浮 `3` 走 `--uiSpringBouncy`；协作空间轨道顶栏收敛为刷新图标钮 + `secondary`「新建 / 接入」+ `brand`「AI 向导建云空间」三动作，空间删除钮悬停/聚焦显现（触控常驻）；首页不设素材库与侧栏，媒体由画布左上菜单的按工程「库」面板管理。
 - **协作空间（`/workspace`）**：整屏统一继承根部 `--uiBgApp`（与 Bot / Science 一致，`macGlass` 下通透衔接左侧专用切换轨）；左侧导航采用 `md 16` 圆角 `bgSurface` 悬浮停靠面板卡（默认 `248px`，支持 `208–360px` 隐形 `12px` 列宽拖拽手柄与折叠展开，无生硬竖线与底部横线，导览行 `36px`、`gap: 2px`、纯底板高亮、零噪音 `0` 徽章；`≤ 960px` 退化为侧滑抽屉）；右侧主区取消独立空行工具栏，由各模块页唯一单行顶栏右侧统一承接 `Work Agent` 与侧栏展开按钮；全模块淘汰原生 `<select>`（改用 `dropdownMenu` 胶囊/软矩形触发器与分段控件），TODO 看板采用三列自适应均分（零横向滚动条）与列内就地快速连录，在线文档与调研报告正文采用居中限宽 `780px` + `--uiFontProse` 排版，运维知识库采用可折叠高级筛选与 `--uiDiff*` 审稿 Diff，双栏空间设置与冲突弹窗内嵌区使用 `fillSubtle` 避免 `bgElevated` 深色层级倒挂。
 
@@ -904,7 +904,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 | D32 | Work 首页入口 | 取消底部 Dock 与项目对话框，四角悬浮按钮（§11.8） |
 | D33 | 早期 Work 标记 | 已由 D52 重绘的节点流 `workMark` 取代 |
 | D34 | Work 项目卡片 | 悬停上浮 3（§11.5、§11.8）属原则 7 例外，不做 3D 倾斜与高光 |
-| D35 | Work 项目展示 | 默认瀑布流「排列」，可切指针跟随「幻灯片」，封面比例按目录名固定 |
+| D35 | Work 项目展示 | 默认瀑布流「排列」，可切指针跟随「幻灯片」，封面比例按目录名固定。独立 Web 画布沿用，比例按画布编号固定 |
 | D36 | 官网展示档 | `apps/site` 专用 `--uiFontHero` / `--uiFontSection` / `--uiSpaceSection` |
 | D37 | 官网下载主线 | 首屏下载 + 线稿形象，实心主按钮专给下载与运行 |
 | D38 | 固定白纸 | `.uiPaperSurface` 恒定保持浅色暖纸黑字，深色下不变 |

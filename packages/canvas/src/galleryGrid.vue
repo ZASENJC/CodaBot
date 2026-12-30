@@ -1,37 +1,40 @@
 <template>
-  <section class="projectGrid" aria-label="全部项目">
+  <section class="galleryGrid" :aria-label="`全部${labels.noun}`">
     <div class="gridScroll">
       <div ref="columnsElement" class="gridColumns">
         <ul v-for="(column, columnIndex) in columns" :key="columnIndex" class="gridColumn">
-          <li v-for="item in column" :key="item.project.directory" class="gridItem" :style="{ '--index': item.index }">
-            <projectCard
-              :project="item.project"
+          <li v-for="{ item, ratio, index } in column" :key="item.id" class="gridItem" :style="{ '--index': index }">
+            <galleryCard
+              :item="item"
+              :labels="labels"
               :disabled="disabled"
-              :style="{ '--coverAspect': `1 / ${item.ratio}` }"
-              @open="emit('open', item.project)"
-              @rename="emit('rename', item.project)"
-              @remove="emit('remove', item.project)"
-              @menu="emit('menu', $event, item.project)" />
+              :style="{ '--coverAspect': `1 / ${ratio}` }"
+              @open="emit('open', item)"
+              @rename="emit('rename', item)"
+              @remove="emit('remove', item)"
+              @menu="emit('menu', $event, item)">
+              <slot name="cover" :item="item" />
+            </galleryCard>
           </li>
         </ul>
       </div>
     </div>
-    <button class="createButton floatButton" type="button" :disabled="disabled" :aria-busy="busy" aria-label="新建项目" title="选择空文件夹新建，或打开已有项目" @click="emit('create')">
-      <component :is="spinnerIcon" v-if="busy" class="isLoading" :size="20" />
+    <button class="createButton floatButton" type="button" :disabled="disabled" :aria-busy="busy" :aria-label="`新建${labels.noun}`" :title="labels.createHint" @click="emit('create')">
+      <spinnerIcon v-if="busy" class="isLoading" :size="20" />
       <icon-plus v-else :size="20" aria-hidden="true" />
     </button>
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends GalleryItem">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { useHost, type WorkbenchProject } from "../host";
-import projectCard from "./projectCard.vue";
+import { IconPlus } from "@tabler/icons-vue";
+import spinnerIcon from "@coda/ui/spinnerIcon";
+import galleryCard from "./galleryCard.vue";
+import type { GalleryItem, GalleryLabels } from "./galleryTypes";
 
-const { components: { spinnerIcon } } = useHost();
-
-const props = defineProps<{ projects: WorkbenchProject[]; disabled?: boolean; busy?: boolean }>();
-const emit = defineEmits<{ open: [project: WorkbenchProject]; create: []; rename: [project: WorkbenchProject]; remove: [project: WorkbenchProject]; menu: [event: MouseEvent, project: WorkbenchProject] }>();
+const props = defineProps<{ items: T[]; labels: GalleryLabels; disabled?: boolean; busy?: boolean }>();
+const emit = defineEmits<{ open: [item: T]; create: []; rename: [item: T]; remove: [item: T]; menu: [event: MouseEvent, item: T] }>();
 
 const minCardWidth = 180;
 const columnGap = 16;
@@ -45,23 +48,23 @@ const resizeObserver = new ResizeObserver(([entry]) => {
 onMounted(() => { if (columnsElement.value) resizeObserver.observe(columnsElement.value); });
 onBeforeUnmount(() => resizeObserver.disconnect());
 
-// ACT: 封面高宽比按目录名固定取一档，不随图片变化，图片加载时版面不跳；封面超出部分裁切。需要按图片比例时再改为读取图片尺寸。
+// ACT: 封面高宽比按标识固定取一档，不随图片变化，图片加载时版面不跳；封面超出部分裁切。需要按图片比例时再改为读取图片尺寸。
 const coverRatios = [1.1, 1.3, 1.5];
-function coverRatio(directory: string) {
+function coverRatio(id: string) {
   let hash = 0;
-  for (const char of directory) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  for (const char of id) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
   return coverRatios[hash % coverRatios.length]!;
 }
 
 // 瀑布流：按最近打开的顺序，每张放进当前最矮的一列。
 const columns = computed(() => {
   const count = columnCount.value;
-  const result = Array.from({ length: count }, () => [] as { project: WorkbenchProject; ratio: number; index: number }[]);
+  const result = Array.from({ length: count }, () => [] as { item: T; ratio: number; index: number }[]);
   const heights = new Array<number>(count).fill(0);
-  props.projects.forEach((project, index) => {
-    const ratio = coverRatio(project.directory);
+  props.items.forEach((item, index) => {
+    const ratio = coverRatio(item.id);
     const shortest = heights.indexOf(Math.min(...heights));
-    result[shortest]!.push({ project, ratio, index });
+    result[shortest]!.push({ item, ratio, index });
     heights[shortest]! += ratio;
   });
   return result;
@@ -69,7 +72,12 @@ const columns = computed(() => {
 </script>
 
 <style lang="scss" scoped>
-.projectGrid {
+@use "@coda/ui/interaction" as *;
+
+// 单独一条、只用一个类：桌面 macGlass 对 .floatButton 的改写要能盖过它。
+.createButton { @include floatButton; }
+
+.galleryGrid {
   // 左右让开两侧 44 的悬浮按钮与各 16 的留白；上下留白不小于渐隐区，第一行和最后一行静止时完整可见。
   --sideSpace: 76px;
   --fadeSize: var(--uiSpace48);
@@ -81,12 +89,12 @@ const columns = computed(() => {
     justify-content: center;
     box-sizing: border-box;
     height: 100%;
-    padding: calc(var(--windowInsetTop) + var(--uiSpace64)) var(--sideSpace) calc(var(--uiSpace64) + var(--uiSpace32) + env(safe-area-inset-bottom)) max(var(--sideSpace), var(--modeSwitchRailOffset, 0px));
+    padding: calc(var(--windowInsetTop, 0px) + var(--uiSpace64)) var(--sideSpace) calc(var(--uiSpace64) + var(--uiSpace32) + env(safe-area-inset-bottom)) max(var(--sideSpace), var(--modeSwitchRailOffset, 0px));
     overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 calc(var(--windowInsetTop) + var(--fadeSize)), #000 calc(100% - var(--fadeSize) - var(--uiSpace32)), transparent calc(100% - var(--uiSpace8)));
-    mask-image: linear-gradient(to bottom, transparent, #000 calc(var(--windowInsetTop) + var(--fadeSize)), #000 calc(100% - var(--fadeSize) - var(--uiSpace32)), transparent calc(100% - var(--uiSpace8)));
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 calc(var(--windowInsetTop, 0px) + var(--fadeSize)), #000 calc(100% - var(--fadeSize) - var(--uiSpace32)), transparent calc(100% - var(--uiSpace8)));
+    mask-image: linear-gradient(to bottom, transparent, #000 calc(var(--windowInsetTop, 0px) + var(--fadeSize)), #000 calc(100% - var(--fadeSize) - var(--uiSpace32)), transparent calc(100% - var(--uiSpace8)));
 
     &::-webkit-scrollbar { display: none; }
   }

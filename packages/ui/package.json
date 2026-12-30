@@ -11,6 +11,7 @@
     "./dropdownItem": "./src/dropdownItem.vue",
     "./dropdownMenu": "./src/dropdownMenu.vue",
     "./dropdownSubmenu": "./src/dropdownSubmenu.vue",
+    "./easedFollow": "./src/easedFollow.ts",
     "./floating": "./src/floating.ts",
     "./formField": "./src/formField.vue",
     "./glowBloom": "./src/glowBloom.ts",

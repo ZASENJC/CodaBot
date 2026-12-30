@@ -1,8 +1,8 @@
-import { reducedMotion } from "@coda/ui/reducedMotion";
+import { reducedMotion } from "./reducedMotion";
 
 const followEase = 0.2;
 
-// 让一个数值每帧缓动到目标：Coda 卡牌栏的 scrollLeft、Work 首页幻灯片的位置共用。
+// 让一个数值每帧缓动到目标：Coda 卡牌栏的 scrollLeft、画布幻灯片的位置共用。
 // 自己记录小数位置，避免浏览器把 scrollLeft 取整后停不下来。settle 为视作到达的距离，单位与数值相同。
 export function createEasedFollow(options: { read(): number; apply(value: number): void; settle: number }) {
   let target = 0;

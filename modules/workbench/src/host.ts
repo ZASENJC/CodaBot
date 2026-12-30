@@ -203,9 +203,10 @@ export type WorkbenchHost = {
   // 登录状态
   requireLogin(): boolean;
   sessionUser(): unknown;
-  // 宿主的提示、确认框与指针跟随动效
+  // 宿主的提示与确认框
   toast: WorkbenchToast;
   confirmDialog: WorkbenchConfirmDialog;
+  // 已发布的 Work 包仍从宿主取用，本包的幻灯片直接用 @coda/ui/easedFollow
   createEasedFollow(options: { read(): number; apply(value: number): void; settle: number }): { readonly target: number; to(value: number): void; stop(): void };
   // 剪贴板与下载
   readClipboardFiles(): Promise<File[]>;

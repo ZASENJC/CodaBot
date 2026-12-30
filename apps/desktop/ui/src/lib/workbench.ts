@@ -29,7 +29,7 @@ import { paneContext, paneNarrowScreen } from "@/lib/paneContext";
 import { appMode, pendingCfDeployPrompt, pendingWorkspaceId } from "@/lib/appMode";
 import { useMenuCommand } from "@/lib/menuCommand";
 import anonymousData from "@/lib/anonymousData";
-import { createEasedFollow } from "@/lib/easedFollow";
+import { createEasedFollow } from "@coda/ui/easedFollow";
 import { readClipboardFiles, readClipboardText, writeClipboardImage, writeClipboardText } from "@/lib/clipboard";
 import { onFileDrop } from "@/lib/fileDrop";
 import saveFile from "@/lib/saveFile";
