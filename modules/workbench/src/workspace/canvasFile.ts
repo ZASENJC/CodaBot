@@ -24,6 +24,12 @@ export function getCanvasAssetDirectories(nodes: CanvasAssetNode[], retainedNode
     .map(id => `assets/${id}`);
 }
 
+// 工程可能来自别人。Vue 会把带 __v_ 标记的普通对象当成界面渲染，节点代码误用时能执行脚本，读入时去掉这些标记。
+// 节点和连线自带的模板、标签对象、元素属性与全局组件名由画布库的补丁挡住（patches/vueFlowCore.patch），数据本身不改。
+export function parseCanvas(text: string): unknown {
+  return JSON.parse(text, (key, value) => key === "__proto__" || key.startsWith("__v_") ? undefined : value);
+}
+
 export async function isCanvasFile(files: Pick<WorkspaceFiles, "readText">, path: string, signal?: AbortSignal) {
   try {
     signal?.throwIfAborted();

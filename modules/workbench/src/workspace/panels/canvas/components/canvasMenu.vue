@@ -148,7 +148,7 @@ import { Panel, useVueFlow, type FlowExportObject } from "@vue-flow/core";
 import { ElMessage, ElMessageBox, type DropdownInstance, type FilterNodeMethodFunction, type InputInstance, type LoadFunction, type TreeInstance } from "element-plus";
 import { IconVector, IconCheck, IconChevronDown, IconChevronUp, IconChevronRight, IconDots, IconExternalLink, IconFolder, IconFolderOpen, IconFolderPlus, IconLibraryPhoto, IconListCheck, IconPlus, IconRefresh, IconSearch, IconTrash } from "@tabler/icons-vue";
 import type { CanvasTaskState } from "@coda/nodes-scaffold/nodeAi";
-import { getCanvasAssetDirectories, isCanvasFile } from "../../../canvasFile";
+import { getCanvasAssetDirectories, isCanvasFile, parseCanvas } from "../../../canvasFile";
 import taskLogPanel from "./taskLogPanel.vue";
 import { useHost, type TextSnapshot } from "../../../../host";
 
@@ -521,10 +521,11 @@ async function applyCanvas(canvasId: string, directory: string, signal?: AbortSi
   }
   if (!nextCanvas.flow || !canvasSnapshots?.get(directory, nextCanvas.id)) {
     const snapshot = await useWorkspaceFiles(directory).readTextSnapshot(nextCanvas.id, { signal });
-    const data = JSON.parse(snapshot.text) as Partial<NonNullable<Canvas["flow"]>> & { codaCanvas?: boolean; nextNodeSerial?: number; data?: { nextNodeSerial?: number } } | null;
+    const data = parseCanvas(snapshot.text) as Partial<NonNullable<Canvas["flow"]>> & { codaCanvas?: boolean; nextNodeSerial?: number; data?: { nextNodeSerial?: number } } | null;
     checkCanvasDirectory(directory, signal);
     if (data?.codaCanvas !== true || !Array.isArray(data.nodes) || !Array.isArray(data.edges) || !data.viewport
-      || ![data.viewport.x, data.viewport.y, data.viewport.zoom].every(Number.isFinite) || data.viewport.zoom <= 0) throw new Error("工作台文件格式无效");
+      || ![data.viewport.x, data.viewport.y, data.viewport.zoom].every(Number.isFinite) || data.viewport.zoom <= 0
+      || [...data.nodes, ...data.edges].some(item => item?.type != null && typeof item.type !== "string")) throw new Error("工作台文件格式无效");
     canvasSnapshots?.set(directory, nextCanvas.id, { revision: snapshot.revision, encoding: snapshot.encoding });
     if (!nextCanvas.flow) {
       // 旧工作台可能保存了临时导出进度，重新打开时任务已不存在。

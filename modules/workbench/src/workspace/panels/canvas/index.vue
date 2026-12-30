@@ -187,6 +187,7 @@ import { useNodeToolsContext } from "@coda/nodes-scaffold/nodeTools";
 import { setNodeAiHostFallback, type NodeAiHost } from "@coda/nodes-scaffold/nodeAi";
 import { workspaceAudioTranscription } from "../../../audioTranscription";
 import { getShortcutBindings, shortcutLabel, shortcutPressed } from "../../../canvasShortcuts";
+import { parseCanvas } from "../../canvasFile";
 import { createClipboardMediaFile, dropCanvasFiles, getClipboardMediaFiles, importCanvasFiles, importLocalCanvasFiles, isCanvasFileDrag } from "./canvasDrop";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
@@ -537,7 +538,7 @@ async function readDocumentCanvas(directory: string, canvasPath: string, nodeId:
   checkDocumentDirectory(directory);
   const files = useWorkspaceFiles(directory);
   const snapshot = await files.readTextSnapshot(canvasPath);
-  const canvas = JSON.parse(snapshot.text) as { codaCanvas?: boolean; nodes?: Node<DocumentNodeData>[] };
+  const canvas = parseCanvas(snapshot.text) as { codaCanvas?: boolean; nodes?: Node<DocumentNodeData>[] };
   checkDocumentDirectory(directory);
   if (canvas?.codaCanvas !== true || !Array.isArray(canvas.nodes)) throw new Error("文件不是有效工作台");
   const node = canvas.nodes.find((item) => item && item.id === nodeId);

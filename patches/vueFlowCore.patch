@@ -1,5 +1,5 @@
 diff --git a/dist/vue-flow-core.js b/dist/vue-flow-core.js
-index c8213e0..3cc6c59 100644
+index c8213e0..61ce521 100644
 --- a/dist/vue-flow-core.js
 +++ b/dist/vue-flow-core.js
 @@ -4739,6 +4739,7 @@ function updateEdgeAction(edge, newConnection, prevEdge, shouldReplaceId, trigge
@@ -22,7 +22,67 @@ index c8213e0..3cc6c59 100644
      if (node.parentNode && !parentNode) {
        triggerError(new VueFlowError(ErrorCode.NODE_MISSING_PARENT, node.id, node.parentNode));
      }
-@@ -8288,6 +8290,8 @@ const _sfc_main$a = /* @__PURE__ */ vue.defineComponent({
+@@ -7097,7 +7099,7 @@ const DefaultNode = function({
+   const label = data.label ?? _label;
+   return [
+     vue.h(_sfc_main$f, { type: "target", position: targetPosition, connectable, isValidConnection: isValidTargetPos }),
+-    typeof label !== "string" && label ? vue.h(label) : vue.h(vue.Fragment, [label]),
++    vue.h(vue.Fragment, [typeof label === "object" ? "" : label]),
+     vue.h(_sfc_main$f, { type: "source", position: sourcePosition, connectable, isValidConnection: isValidSourcePos })
+   ];
+ };
+@@ -7115,7 +7117,7 @@ const OutputNode = function({
+   const label = data.label ?? _label;
+   return [
+     vue.h(_sfc_main$f, { type: "target", position: targetPosition, connectable, isValidConnection: isValidTargetPos }),
+-    typeof label !== "string" && label ? vue.h(label) : vue.h(vue.Fragment, [label])
++    vue.h(vue.Fragment, [typeof label === "object" ? "" : label])
+   ];
+ };
+ OutputNode.props = ["targetPosition", "label", "isValidTargetPos", "connectable", "data"];
+@@ -7131,7 +7133,7 @@ const InputNode = function({
+ }) {
+   const label = data.label ?? _label;
+   return [
+-    typeof label !== "string" && label ? vue.h(label) : vue.h(vue.Fragment, [label]),
++    vue.h(vue.Fragment, [typeof label === "object" ? "" : label]),
+     vue.h(_sfc_main$f, { type: "source", position: sourcePosition, connectable, isValidConnection: isValidSourcePos })
+   ];
+ };
+@@ -7198,9 +7200,7 @@ const _sfc_main$e = /* @__PURE__ */ vue.defineComponent({
+           style: _ctx.labelStyle
+         }), [
+           vue.renderSlot(_ctx.$slots, "default", {}, () => [
+-            typeof _ctx.label !== "string" ? (vue.openBlock(), vue.createBlock(vue.resolveDynamicComponent(_ctx.label), { key: 0 })) : (vue.openBlock(), vue.createElementBlock(vue.Fragment, { key: 1 }, [
+-              vue.createTextVNode(vue.toDisplayString(_ctx.label), 1)
+-            ], 64))
++            vue.createTextVNode(vue.toDisplayString(typeof _ctx.label === "object" ? "" : _ctx.label), 1)
+           ])
+         ], 16, _hoisted_3$1)
+       ], 8, _hoisted_1$8);
+@@ -7802,10 +7802,6 @@ function useGetters(state, nodeLookup, edgeLookup) {
+       ...defaultEdgeTypes,
+       ...state.edgeTypes
+     };
+-    const keys = Object.keys(edgeTypes);
+-    for (const e of state.edges) {
+-      e.type && !keys.includes(e.type) && (edgeTypes[e.type] = e.type);
+-    }
+     return edgeTypes;
+   });
+   const getNodeTypes = vue.computed(() => {
+@@ -7813,10 +7809,6 @@ function useGetters(state, nodeLookup, edgeLookup) {
+       ...defaultNodeTypes,
+       ...state.nodeTypes
+     };
+-    const keys = Object.keys(nodeTypes);
+-    for (const n of state.nodes) {
+-      n.type && !keys.includes(n.type) && (nodeTypes[n.type] = n.type);
+-    }
+     return nodeTypes;
+   });
+   const getNodes = vue.computed(() => {
+@@ -8288,6 +8280,8 @@ const _sfc_main$a = /* @__PURE__ */ vue.defineComponent({
        selectionStarted = true;
        selectionInProgress = false;
        removeSelectedElements();
@@ -31,8 +91,80 @@ index c8213e0..3cc6c59 100644
        userSelectionRect.value = {
          width: 0,
          height: 0,
+@@ -8851,19 +8845,12 @@ const EdgeWrapper = vue.defineComponent({
+       if (slot) {
+         return slot;
+       }
+-      let edgeType = edge.value.template ?? getEdgeTypes.value[name];
+-      if (typeof edgeType === "string") {
+-        if (instance) {
+-          const components = Object.keys(instance.appContext.components);
+-          if (components && components.includes(name)) {
+-            edgeType = vue.resolveComponent(name, false);
+-          }
+-        }
+-      }
++      // Coda: graph data may come from other people, only render registered components
++      const edgeType = Object.hasOwn(getEdgeTypes.value, name) ? getEdgeTypes.value[name] : void 0;
+       if (edgeType && typeof edgeType !== "string") {
+         return edgeType;
+       }
+-      emits.error(new VueFlowError(ErrorCode.EDGE_TYPE_MISSING, edgeType));
++      emits.error(new VueFlowError(ErrorCode.EDGE_TYPE_MISSING, name));
+       return false;
+     });
+     const { handlePointerDown } = useHandle({
+@@ -8878,7 +8865,8 @@ const EdgeWrapper = vue.defineComponent({
+     return () => {
+       const sourceNode = findNode(edge.value.source);
+       const targetNode = findNode(edge.value.target);
+-      const pathOptions = "pathOptions" in edge.value ? edge.value.pathOptions : {};
++      const { offset, borderRadius, curvature } = edge.value.pathOptions ?? {};
++      const pathOptions = edge.value.pathOptions ? { offset, borderRadius, curvature } : {};
+       if (!sourceNode && !targetNode) {
+         emits.error(new VueFlowError(ErrorCode.EDGE_SOURCE_TARGET_MISSING, edge.value.id, edge.value.source, edge.value.target));
+         return null;
+@@ -8939,7 +8927,6 @@ const EdgeWrapper = vue.defineComponent({
+           "aria-describedby": isFocusable.value ? `${ARIA_EDGE_DESC_KEY}-${vueFlowId}` : void 0,
+           "aria-roledescription": "edge",
+           "role": isFocusable.value ? "group" : "img",
+-          ...edge.value.domAttributes,
+           "onClick": onEdgeClick,
+           "onContextmenu": onEdgeContextMenu,
+           "onDblclick": onDoubleClick,
+@@ -9430,19 +9417,12 @@ const NodeWrapper = vue.defineComponent({
+       if (slot) {
+         return slot;
+       }
+-      let nodeType = node.template || getNodeTypes.value[name];
+-      if (typeof nodeType === "string") {
+-        if (instance) {
+-          const components = Object.keys(instance.appContext.components);
+-          if (components && components.includes(name)) {
+-            nodeType = vue.resolveComponent(name, false);
+-          }
+-        }
+-      }
++      // Coda: graph data may come from other people, only render registered components
++      const nodeType = Object.hasOwn(getNodeTypes.value, name) ? getNodeTypes.value[name] : void 0;
+       if (nodeType && typeof nodeType !== "string") {
+         return nodeType;
+       }
+-      emits.error(new VueFlowError(ErrorCode.NODE_TYPE_MISSING, nodeType));
++      emits.error(new VueFlowError(ErrorCode.NODE_TYPE_MISSING, name));
+       return false;
+     });
+     const dragging = useDrag({
+@@ -9591,7 +9571,6 @@ const NodeWrapper = vue.defineComponent({
+           "aria-describedby": disableKeyboardA11y.value ? void 0 : `${ARIA_NODE_DESC_KEY}-${vueFlowId}`,
+           "aria-label": node.ariaLabel,
+           "aria-roledescription": "node",
+-          ...node.domAttributes,
+           "onMouseenter": onMouseEnter,
+           "onMousemove": onMouseMove,
+           "onMouseleave": onMouseLeave,
 diff --git a/dist/vue-flow-core.mjs b/dist/vue-flow-core.mjs
-index 96b8e8d..4f1ce5d 100644
+index 96b8e8d..b3172e4 100644
 --- a/dist/vue-flow-core.mjs
 +++ b/dist/vue-flow-core.mjs
 @@ -4737,6 +4737,7 @@ function updateEdgeAction(edge, newConnection, prevEdge, shouldReplaceId, trigge
@@ -55,7 +187,67 @@ index 96b8e8d..4f1ce5d 100644
      if (node.parentNode && !parentNode) {
        triggerError(new VueFlowError(ErrorCode.NODE_MISSING_PARENT, node.id, node.parentNode));
      }
-@@ -8286,6 +8288,8 @@ const _sfc_main$a = /* @__PURE__ */ defineComponent({
+@@ -7095,7 +7097,7 @@ const DefaultNode = function({
+   const label = data.label ?? _label;
+   return [
+     h(_sfc_main$f, { type: "target", position: targetPosition, connectable, isValidConnection: isValidTargetPos }),
+-    typeof label !== "string" && label ? h(label) : h(Fragment, [label]),
++    h(Fragment, [typeof label === "object" ? "" : label]),
+     h(_sfc_main$f, { type: "source", position: sourcePosition, connectable, isValidConnection: isValidSourcePos })
+   ];
+ };
+@@ -7113,7 +7115,7 @@ const OutputNode = function({
+   const label = data.label ?? _label;
+   return [
+     h(_sfc_main$f, { type: "target", position: targetPosition, connectable, isValidConnection: isValidTargetPos }),
+-    typeof label !== "string" && label ? h(label) : h(Fragment, [label])
++    h(Fragment, [typeof label === "object" ? "" : label])
+   ];
+ };
+ OutputNode.props = ["targetPosition", "label", "isValidTargetPos", "connectable", "data"];
+@@ -7129,7 +7131,7 @@ const InputNode = function({
+ }) {
+   const label = data.label ?? _label;
+   return [
+-    typeof label !== "string" && label ? h(label) : h(Fragment, [label]),
++    h(Fragment, [typeof label === "object" ? "" : label]),
+     h(_sfc_main$f, { type: "source", position: sourcePosition, connectable, isValidConnection: isValidSourcePos })
+   ];
+ };
+@@ -7196,9 +7198,7 @@ const _sfc_main$e = /* @__PURE__ */ defineComponent({
+           style: _ctx.labelStyle
+         }), [
+           renderSlot(_ctx.$slots, "default", {}, () => [
+-            typeof _ctx.label !== "string" ? (openBlock(), createBlock(resolveDynamicComponent(_ctx.label), { key: 0 })) : (openBlock(), createElementBlock(Fragment, { key: 1 }, [
+-              createTextVNode(toDisplayString(_ctx.label), 1)
+-            ], 64))
++            createTextVNode(toDisplayString(typeof _ctx.label === "object" ? "" : _ctx.label), 1)
+           ])
+         ], 16, _hoisted_3$1)
+       ], 8, _hoisted_1$8);
+@@ -7800,10 +7800,6 @@ function useGetters(state, nodeLookup, edgeLookup) {
+       ...defaultEdgeTypes,
+       ...state.edgeTypes
+     };
+-    const keys = Object.keys(edgeTypes);
+-    for (const e of state.edges) {
+-      e.type && !keys.includes(e.type) && (edgeTypes[e.type] = e.type);
+-    }
+     return edgeTypes;
+   });
+   const getNodeTypes = computed(() => {
+@@ -7811,10 +7807,6 @@ function useGetters(state, nodeLookup, edgeLookup) {
+       ...defaultNodeTypes,
+       ...state.nodeTypes
+     };
+-    const keys = Object.keys(nodeTypes);
+-    for (const n of state.nodes) {
+-      n.type && !keys.includes(n.type) && (nodeTypes[n.type] = n.type);
+-    }
+     return nodeTypes;
+   });
+   const getNodes = computed(() => {
+@@ -8286,6 +8278,8 @@ const _sfc_main$a = /* @__PURE__ */ defineComponent({
        selectionStarted = true;
        selectionInProgress = false;
        removeSelectedElements();
@@ -64,3 +256,75 @@ index 96b8e8d..4f1ce5d 100644
        userSelectionRect.value = {
          width: 0,
          height: 0,
+@@ -8849,19 +8843,12 @@ const EdgeWrapper = defineComponent({
+       if (slot) {
+         return slot;
+       }
+-      let edgeType = edge.value.template ?? getEdgeTypes.value[name];
+-      if (typeof edgeType === "string") {
+-        if (instance) {
+-          const components = Object.keys(instance.appContext.components);
+-          if (components && components.includes(name)) {
+-            edgeType = resolveComponent(name, false);
+-          }
+-        }
+-      }
++      // Coda: graph data may come from other people, only render registered components
++      const edgeType = Object.hasOwn(getEdgeTypes.value, name) ? getEdgeTypes.value[name] : void 0;
+       if (edgeType && typeof edgeType !== "string") {
+         return edgeType;
+       }
+-      emits.error(new VueFlowError(ErrorCode.EDGE_TYPE_MISSING, edgeType));
++      emits.error(new VueFlowError(ErrorCode.EDGE_TYPE_MISSING, name));
+       return false;
+     });
+     const { handlePointerDown } = useHandle({
+@@ -8876,7 +8863,8 @@ const EdgeWrapper = defineComponent({
+     return () => {
+       const sourceNode = findNode(edge.value.source);
+       const targetNode = findNode(edge.value.target);
+-      const pathOptions = "pathOptions" in edge.value ? edge.value.pathOptions : {};
++      const { offset, borderRadius, curvature } = edge.value.pathOptions ?? {};
++      const pathOptions = edge.value.pathOptions ? { offset, borderRadius, curvature } : {};
+       if (!sourceNode && !targetNode) {
+         emits.error(new VueFlowError(ErrorCode.EDGE_SOURCE_TARGET_MISSING, edge.value.id, edge.value.source, edge.value.target));
+         return null;
+@@ -8937,7 +8925,6 @@ const EdgeWrapper = defineComponent({
+           "aria-describedby": isFocusable.value ? `${ARIA_EDGE_DESC_KEY}-${vueFlowId}` : void 0,
+           "aria-roledescription": "edge",
+           "role": isFocusable.value ? "group" : "img",
+-          ...edge.value.domAttributes,
+           "onClick": onEdgeClick,
+           "onContextmenu": onEdgeContextMenu,
+           "onDblclick": onDoubleClick,
+@@ -9428,19 +9415,12 @@ const NodeWrapper = defineComponent({
+       if (slot) {
+         return slot;
+       }
+-      let nodeType = node.template || getNodeTypes.value[name];
+-      if (typeof nodeType === "string") {
+-        if (instance) {
+-          const components = Object.keys(instance.appContext.components);
+-          if (components && components.includes(name)) {
+-            nodeType = resolveComponent(name, false);
+-          }
+-        }
+-      }
++      // Coda: graph data may come from other people, only render registered components
++      const nodeType = Object.hasOwn(getNodeTypes.value, name) ? getNodeTypes.value[name] : void 0;
+       if (nodeType && typeof nodeType !== "string") {
+         return nodeType;
+       }
+-      emits.error(new VueFlowError(ErrorCode.NODE_TYPE_MISSING, nodeType));
++      emits.error(new VueFlowError(ErrorCode.NODE_TYPE_MISSING, name));
+       return false;
+     });
+     const dragging = useDrag({
+@@ -9589,7 +9569,6 @@ const NodeWrapper = defineComponent({
+           "aria-describedby": disableKeyboardA11y.value ? void 0 : `${ARIA_NODE_DESC_KEY}-${vueFlowId}`,
+           "aria-label": node.ariaLabel,
+           "aria-roledescription": "node",
+-          ...node.domAttributes,
+           "onMouseenter": onMouseEnter,
+           "onMousemove": onMouseMove,
+           "onMouseleave": onMouseLeave,

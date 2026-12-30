@@ -54,6 +54,8 @@
 
 [画布](./src/workspace/panels/canvas/index.vue)与独立 Web 共用[画布组件、布局和历史](../../packages/canvas/readme.md)。Work 通过[画布宿主接口](../../packages/canvas/src/host.ts)接入分组节点、插件生命周期和工程文件回写。Work 首页的瀑布流与幻灯片取自同一组件包的[画布列表](../../packages/canvas/src/galleryView.vue)。[工具栏](../../packages/canvas/src/canvasControls.vue)、[空画布](../../packages/canvas/src/canvasEmpty.vue)与[节点卡片](../../packages/canvas/src/nodeCard.vue)和 Web 取自同一组件包。工具栏使用共享视口动作，节点、连线和小地图统一用设计包计算配色。
 
+工程可能来自别人，画布数据不能当成界面渲染。[画布库补丁](../../patches/vueFlowCore.patch)只渲染登记过的节点与连线组件，标签只当文字，不认数据自带的模板、元素属性和全局组件名。工作台文件经 [`parseCanvas`](./src/workspace/canvasFile.ts) 读入，去掉 Vue 的内部标记，其余字段原样保留。升级 `@vue-flow/core` 时须重新核对补丁覆盖的渲染位置。
+
 [工作区顶栏](./src/workspace/index.vue)在工作台与文件面板间切换，按实际高度更新 `--workspaceHeaderHeight`。项目选择器和挂载容器在同一轮渲染中就绪，排查首屏菜单、上传入口与窄屏换行时先检查这里。[快速打开](./src/workspace/panels/document/components/quickOpen.vue)可按路径或节点名称查找。
 
 [节点脚手架](../../plugins/nodeScaffold/readme.md)通过 `useNode().ai.generate()` 调用宿主。流式响应与节点工具循环在 [workbenchAi.ts](../../apps/desktop/ui/src/lib/workbenchAi.ts)。画面编号用于定位节点，连线使用节点 ID 和端口。媒体任务按请求标识恢复，见[模块边界](../../docs/moduleBoundaries.md#本地与云端的适配方式)。
