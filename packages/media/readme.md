@@ -4,6 +4,8 @@
 
 ## 公开入口
 
+`MediaModel` 通过 `videoEndpoint` 和 `adaptiveRequiresInput` 传递[视频端点与画幅限制](../providers/readme.md)。
+
 | 入口 | 源文件 | 职责 |
 | --- | --- | --- |
 | `@coda/media/types` | `src/types.ts` | `MediaModel`、纯 `modelId` 的 `MediaGenerationRequest`、`MusicGenerationRequest`、`MediaStorage` / `MediaOutput` 存储接口，按画幅等级排序的 `compareVideoResolutions`，以及 `hasMediaModelPrice`、`buildModelPricingRows`、`estimateMediaPrice` 定价计算函数 |

@@ -185,6 +185,8 @@ function toMediaModel(model: MediaCatalogModel, meta?: SiteModelMetadata): Media
       ...(model.strictDurations === undefined ? {} : { strictDurations: model.strictDurations }),
       ...(model.strictResolutions === undefined ? {} : { strictResolutions: model.strictResolutions }),
       ...(model.strictRatios === undefined ? {} : { strictRatios: model.strictRatios }),
+      ...(model.adaptiveRequiresInput === undefined ? {} : { adaptiveRequiresInput: model.adaptiveRequiresInput }),
+      ...(model.videoEndpoint ? { videoEndpoint: model.videoEndpoint } : {}),
       ...(model.audio === undefined ? {} : { audio: model.audio }),
     } : {}),
     ...(model.type === "audio" ? {

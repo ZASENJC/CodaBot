@@ -476,7 +476,7 @@
 ### 16.4 判断模型
 
 - **设置**：`GET` / `POST /api/harness/remote/link/config`（`{ reviewModelId: string | null }`），存于 `<data>/harness/linkConfig.json`，只有本机主人能改（沿用 `/api/harness/remote` 的严格本机守卫）。设置界面在「设置 → 模块 → Harness → 设置」，模型列表与其他模型选择共用。
-- **调用**：宿主按 `reviewModelId` 经 `ModelAuthority` 单独绑定模型（与 `/api/ai/generate` 不在工程内的生成同一做法），一次请求、不带工具，最多输出 200 token，有思考档位时取最低档，30 秒时限。模型被删除或不可用时按「出错」处理，即弹卡。
+- **调用**：宿主按 `reviewModelId` 经 `ModelAuthority` 单独绑定模型（与 `/api/ai/generate` 不在工程内的生成同一做法），一次请求、不带工具，思考档位与输出上限由 `BoundModel::judgeSettings` 给出（取「关闭」以外的最低档，连思考在内最多 2048 token，与 Bot 的主人原话复核共用），30 秒时限。模型被删除或不可用时按「出错」处理，即弹卡。
 - **交给模型的内容**：本机系统、本机工作区路径、相对执行目录、命令原文（JSON 字符串）、规则提示。不发送文件内容、命令输出或会话记录。
 - **系统提示要点**（`packages/bot/src/linkReview.ts`）：
   - 可以放行：在工作区里的常规开发动作，如构建、编译、跑测试、类型检查、lint、格式化、启停本工程的开发服务、查看状态与日志、Git 只读查看与本地提交、安装工程依赖（不带全局参数）。

@@ -343,7 +343,7 @@
                     :id="videoCapFieldId(index, 'resolutions')"
                     size="small"
                     dir="ltr"
-                    :modelValue="videoCapDrafts[item.id]?.resolutions ?? ''"
+                    :modelValue="videoCapDrafts.get(item.id)?.resolutions ?? ''"
                     placeholder="480p, 720p, 1080p"
                     autocomplete="off"
                     @update:modelValue="value => updateVideoCapField(item.id, 'resolutions', value)"
@@ -355,7 +355,7 @@
                     :id="videoCapFieldId(index, 'durations')"
                     size="small"
                     dir="ltr"
-                    :modelValue="videoCapDrafts[item.id]?.durations ?? ''"
+                    :modelValue="videoCapDrafts.get(item.id)?.durations ?? ''"
                     placeholder="5, 10"
                     autocomplete="off"
                     @update:modelValue="value => updateVideoCapField(item.id, 'durations', value)"
@@ -367,7 +367,7 @@
                     :id="videoCapFieldId(index, 'ratios')"
                     size="small"
                     dir="ltr"
-                    :modelValue="videoCapDrafts[item.id]?.ratios ?? ''"
+                    :modelValue="videoCapDrafts.get(item.id)?.ratios ?? ''"
                     placeholder="16:9, 9:16, 1:1"
                     autocomplete="off"
                     @update:modelValue="value => updateVideoCapField(item.id, 'ratios', value)"
@@ -379,7 +379,7 @@
                     :id="videoCapFieldId(index, 'maxReferenceImages')"
                     size="small"
                     dir="ltr"
-                    :modelValue="videoCapDrafts[item.id]?.maxReferenceImages ?? ''"
+                    :modelValue="videoCapDrafts.get(item.id)?.maxReferenceImages ?? ''"
                     placeholder="0–30，留空使用预设"
                     autocomplete="off"
                     @update:modelValue="value => updateVideoCapField(item.id, 'maxReferenceImages', value)"
@@ -389,7 +389,7 @@
                   <label class="videoCapLabel" :for="videoCapFieldId(index, 'audio')">音频开关</label>
                   <selectBox
                     :id="videoCapFieldId(index, 'audio')"
-                    :modelValue="videoCapDrafts[item.id]?.audio ?? ''"
+                    :modelValue="videoCapDrafts.get(item.id)?.audio ?? ''"
                     size="small"
                     :ariaLabel="`模型 ${item.id} 的音频开关`"
                     @update:modelValue="value => updateVideoCapField(item.id, 'audio', String(value))"
@@ -661,7 +661,7 @@ const formApiKey = ref("");
 const formClearApiKey = ref(false);
 const formModels = ref<ProviderModelItem[]>([]);
 const expandedVideoCapIds = ref<Set<string>>(new Set());
-const videoCapDrafts = ref<Record<string, VideoCapDraft>>({});
+const videoCapDrafts = ref(new Map<string, VideoCapDraft>());
 
 const newModelId = ref("");
 const newModelLabel = ref("");
@@ -825,7 +825,7 @@ const videoCapabilitiesToDraft = (caps?: ProviderVideoCapabilities): VideoCapDra
 });
 
 const hasVideoCapConfig = (item: ProviderModelItem): boolean => {
-  const draft = videoCapDrafts.value[item.id];
+  const draft = videoCapDrafts.value.get(item.id);
   if (draft) {
     return Boolean(
       draft.resolutions.trim()
@@ -916,19 +916,10 @@ const parseVideoCapabilitiesDraft = (
 };
 
 const clearVideoCapStateFor = (ids: Iterable<string>) => {
-  const nextExpanded = new Set(expandedVideoCapIds.value);
-  let expandedChanged = false;
-  let draftsChanged = false;
-  const nextDrafts = { ...videoCapDrafts.value };
   for (const id of ids) {
-    if (nextExpanded.delete(id)) expandedChanged = true;
-    if (id in nextDrafts) {
-      delete nextDrafts[id];
-      draftsChanged = true;
-    }
+    expandedVideoCapIds.value.delete(id);
+    videoCapDrafts.value.delete(id);
   }
-  if (expandedChanged) expandedVideoCapIds.value = nextExpanded;
-  if (draftsChanged) videoCapDrafts.value = nextDrafts;
 };
 
 const toggleVideoCaps = (modelId: string) => {
@@ -936,12 +927,9 @@ const toggleVideoCaps = (modelId: string) => {
   if (nextExpanded.has(modelId)) {
     nextExpanded.delete(modelId);
   } else {
-    if (!(modelId in videoCapDrafts.value)) {
+    if (!videoCapDrafts.value.has(modelId)) {
       const model = formModels.value.find(m => m.id === modelId);
-      videoCapDrafts.value = {
-        ...videoCapDrafts.value,
-        [modelId]: videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities)),
-      };
+      videoCapDrafts.value.set(modelId, videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities)));
     }
     nextExpanded.add(modelId);
   }
@@ -950,17 +938,15 @@ const toggleVideoCaps = (modelId: string) => {
 
 const updateVideoCapField = (modelId: string, field: keyof VideoCapDraft, value: string) => {
   const model = formModels.value.find(m => m.id === modelId);
-  const current = videoCapDrafts.value[modelId] ?? videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities));
+  const existingDraft = videoCapDrafts.value.get(modelId);
+  const current = existingDraft ?? videoCapabilitiesToDraft(normalizeVideoCapabilities(model?.videoCapabilities));
   const nextDraft: VideoCapDraft = { ...current };
   if (field === "audio") {
     nextDraft.audio = value === "optional" || value === "true" || value === "false" ? value : "";
   } else {
     nextDraft[field] = value;
   }
-  videoCapDrafts.value = {
-    ...videoCapDrafts.value,
-    [modelId]: nextDraft,
-  };
+  videoCapDrafts.value.set(modelId, nextDraft);
 };
 
 const resetEditorState = () => {
@@ -978,7 +964,7 @@ const resetEditorState = () => {
   formClearApiKey.value = false;
   formModels.value = [];
   expandedVideoCapIds.value = new Set();
-  videoCapDrafts.value = {};
+  videoCapDrafts.value.clear();
   newModelId.value = "";
   newModelLabel.value = "";
   newModelType.value = "text";
@@ -1013,12 +999,12 @@ const openEditEditor = (item: OfflineProviderView) => {
   formName.value = item.name;
   formProtocol.value = item.protocol ?? "openai";
   formBaseUrl.value = item.baseUrl;
-  const nextDrafts: Record<string, VideoCapDraft> = {};
+  const nextDrafts = new Map<string, VideoCapDraft>();
   formModels.value = (item.models || []).map(m => {
     const modelType = m.type || "text";
     const videoCapabilities = modelType === "video" ? normalizeVideoCapabilities(m.videoCapabilities) : undefined;
     if (videoCapabilities) {
-      nextDrafts[m.id] = videoCapabilitiesToDraft(videoCapabilities);
+      nextDrafts.set(m.id, videoCapabilitiesToDraft(videoCapabilities));
     }
     return {
       id: m.id,
@@ -1070,7 +1056,7 @@ const changeProtocol = (protocol: ProviderProtocol) => {
   if (protocol !== "anthropic") return;
   newModelType.value = "text";
   expandedVideoCapIds.value = new Set();
-  videoCapDrafts.value = {};
+  videoCapDrafts.value.clear();
   formModels.value = formModels.value.map(({ videoCapabilities: _ignored, ...m }) => ({ ...m, type: "text" }));
 };
 
@@ -1152,7 +1138,7 @@ const confirmPickerSelection = () => {
   for (const id of Object.keys(modelTestStates.value)) {
     if (!nextIds.has(id)) stopModelTest(id);
   }
-  const removedCapIds = [...new Set([...expandedVideoCapIds.value, ...Object.keys(videoCapDrafts.value)])].filter(id => !nextIds.has(id));
+  const removedCapIds = [...new Set([...expandedVideoCapIds.value, ...videoCapDrafts.value.keys()])].filter(id => !nextIds.has(id));
   if (removedCapIds.length) clearVideoCapStateFor(removedCapIds);
   formModels.value = nextModels;
   pickerVisible.value = false;
@@ -1372,7 +1358,7 @@ const handleSaveProvider = async () => {
   for (const m of formModels.value) {
     let videoCapabilities: ProviderVideoCapabilities | undefined;
     if (m.type === "video") {
-      const draft = videoCapDrafts.value[m.id];
+      const draft = videoCapDrafts.value.get(m.id);
       if (draft) {
         const parsed = parseVideoCapabilitiesDraft(m.id, draft);
         if (!parsed.ok) {

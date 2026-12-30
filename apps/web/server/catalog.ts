@@ -30,6 +30,8 @@ const entrySchema = z.object({
     isPrimary: z.boolean(), group: z.string(), groupLabel: z.string().optional(),
     supportedEndpoints: z.array(z.string()), endpointConstrained: z.boolean(),
     spec: z.object({
+      label: z.string().trim().min(1).max(128).optional().catch(undefined),
+      adaptiveRequiresInput: z.boolean().nullish(),
       protocol: z.string().optional(), music: z.unknown().optional(),
       modes: z.unknown().optional(), mode: z.unknown().optional(),
       durationResolutionMap: z.unknown().optional(), audio: z.unknown().optional(),
@@ -39,7 +41,7 @@ const entrySchema = z.object({
     }).nullish(),
   }),
 });
-export type Choice = { view: Model; provider: NewApiMediaModel; videoPath?: string };
+export type Choice = { view: Model; provider: NewApiMediaModel };
 
 function choice(raw: unknown): Choice | undefined {
   const parsed = entrySchema.safeParse(raw);
@@ -49,7 +51,7 @@ function choice(raw: unknown): Choice | undefined {
   const { upstreamModelId, isPrimary, group, spec, supportedEndpoints, endpointConstrained } = coda;
   const base = { modelId: id, upstreamModelId, group, category: coda.groupLabel || group, isPrimary };
   const preset = resolveUpstreamCompatModel(upstreamModelId);
-  const label = preset.label || upstreamModelId;
+  const label = spec?.label ?? (preset.label || upstreamModelId).slice(0, 128);
   if (coda.mediaType === "audio") {
     if (spec?.protocol !== "newApiMusicAsync" || (endpointConstrained && !supportedEndpoints.includes("music"))) return;
     const audio = modelCatalogEntrySchema.safeParse({
@@ -106,16 +108,18 @@ function choice(raw: unknown): Choice | undefined {
       mode: mode as VideoMode, duration: item.duration, resolution: item.resolution,
     }));
   });
-  const provider = {
-    modelId: id, upstreamModelId, type: "video" as const, protocol: "newApiVideoAsync" as const,
+  const provider: NewApiMediaModel = {
+    modelId: id, upstreamModelId, type: "video", protocol: "newApiVideoAsync",
+    videoEndpoint: !unified && alternate ? "video-generation" : undefined,
+    adaptiveRequiresInput: spec?.adaptiveRequiresInput === true || fallback?.adaptiveRequiresInput === true,
     mode: modes, durationResolutionMap, audio, ratio: ratios,
     strictDurations: !!spec?.durationResolutionMap || fallback?.strictDurations,
     strictResolutions: !!spec?.durationResolutionMap || !!declaredSizes.length || fallback?.strictResolutions,
     strictRatios: !!declaredRatios || fallback?.strictRatios,
   };
   return {
-    view: { ...base, label, kind: "video", options, audio, ratios, adaptiveRequiresInput: channel?.id === "video-botcf01" }, provider,
-    videoPath: !unified && alternate ? "/v1/video/generations" : "/v1/videos",
+    view: { ...base, label, kind: "video", options, audio, ratios, adaptiveRequiresInput: provider.adaptiveRequiresInput },
+    provider,
   };
 }
 

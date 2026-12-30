@@ -85,7 +85,7 @@ fn validateVideoCaps(value: &Value) -> Result<(), Fail> {
             "audio",
         ],
     )?;
-    if let Some(v) = map.get("resolutions") {
+    if let Some(v) = map.get("resolutions").filter(|v| !v.is_null()) {
         let Some(list) = v.as_array() else {
             return Err(super::invalidField("videoCapabilities.resolutions"));
         };
@@ -93,7 +93,7 @@ fn validateVideoCaps(value: &Value) -> Result<(), Fail> {
             return Err(super::invalidField("videoCapabilities.resolutions"));
         }
     }
-    if let Some(v) = map.get("durations") {
+    if let Some(v) = map.get("durations").filter(|v| !v.is_null()) {
         let Some(list) = v.as_array() else {
             return Err(super::invalidField("videoCapabilities.durations"));
         };
@@ -105,7 +105,7 @@ fn validateVideoCaps(value: &Value) -> Result<(), Fail> {
             return Err(super::invalidField("videoCapabilities.durations"));
         }
     }
-    if let Some(v) = map.get("ratios") {
+    if let Some(v) = map.get("ratios").filter(|v| !v.is_null()) {
         let Some(list) = v.as_array() else {
             return Err(super::invalidField("videoCapabilities.ratios"));
         };
@@ -113,13 +113,16 @@ fn validateVideoCaps(value: &Value) -> Result<(), Fail> {
             return Err(super::invalidField("videoCapabilities.ratios"));
         }
     }
-    if let Some(v) = map.get("maxReferenceImages")
+    if let Some(v) = map.get("maxReferenceImages").filter(|v| !v.is_null())
         && !v.as_u64().is_some_and(|n| n <= 30)
     {
         return Err(super::invalidField("videoCapabilities.maxReferenceImages"));
     }
-    if let Some(v) = map.get("audio") {
-        oneOf(v, &["optional", "true", "false"], "videoCapabilities.audio")?;
+    if let Some(v) = map.get("audio").filter(|v| !v.is_null()) {
+        match v.as_str().map(str::trim) {
+            Some("" | "optional" | "true" | "false") => {}
+            _ => return Err(super::invalidField("videoCapabilities.audio")),
+        }
     }
     Ok(())
 }

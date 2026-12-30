@@ -17,6 +17,8 @@
 
 ## 职责与边界
 
+[目录投影](./src/modelCatalog.ts)将视频端点和自适应画幅的素材要求传递给 [MediaModel](../media/readme.md)。
+
 - **内部依赖**：`@coda/identity`、`@coda/media`、`@coda/music`、`@coda/providers`（以及第三方库 `zod`）。
 - 客户端音乐来源由 [Rust 媒体插件](../../crates/codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs) 和[上传服务](../../crates/codaRuntime/src/routes/music/upload.rs)处理。
 - **明确不做**：

@@ -705,6 +705,9 @@ fn assertDeclaredVideoRequest(
         .or_else(|| model.get("imageRatios"))
         .and_then(Value::as_array);
     if let Some(ratio) = req.get("ratio").and_then(Value::as_str) {
+        if ratio == "adaptive" && model["adaptiveRequiresInput"] == true && !hasRefs && !first && !last {
+            return Err(MediaFailure::bad("自适应比例需要参考素材"));
+        }
         let ok = if strictRatios {
             match ratios {
                 Some(list) => list.iter().any(|v| v.as_str() == Some(ratio)),
@@ -1287,10 +1290,25 @@ fn parseVideoResponse(
         let msg = task
             .get("error")
             .and_then(|e| e.get("message"))
-            .or_else(|| task.get("fail_reason"))
-            .or_else(|| dataObj.and_then(|d| d.get("error").and_then(|e| e.get("message"))))
-            .or_else(|| dataObj.and_then(|d| d.get("fail_reason")))
             .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                task.get("fail_reason")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| {
+                dataObj
+                    .and_then(|d| d.get("error").and_then(|e| e.get("message")))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| {
+                dataObj
+                    .and_then(|d| d.get("fail_reason"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+            })
             .unwrap_or_default();
         let reason = safeReason(msg);
         let suffix = if reason.is_empty() {
@@ -1417,9 +1435,11 @@ async fn videoArtifacts(
             };
             return Err(MediaFailure::bad(format!("上游视频生成未成功{suffix}")).terminal());
         }
-        let dl = raw["file"]["download_url"]
-            .as_str()
-            .or_else(|| raw["download_url"].as_str())
+        let dl = [&raw["file"]["download_url"], &raw["download_url"]]
+            .into_iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .find(|url| !url.is_empty())
             .ok_or_else(|| MediaFailure::badGateway("生成结果缺少下载地址"))?;
         return Ok(vec![RawMediaAsset::Url {
             mediaType: "video".into(),

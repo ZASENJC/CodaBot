@@ -220,7 +220,7 @@ pub struct SaveOfflineProviderModelInput {
     pub maxOutputTokens: Option<u64>,
     #[serde(default)]
     pub reasoningLevels: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub videoCapabilities: Option<OfflineVideoCapabilities>,
 }
 
@@ -2771,7 +2771,8 @@ impl OfflineProviderStore {
             }
             None => None,
         };
-        let videoRead = payload.is_none() && pathAndQuery.starts_with("/v1/videos/");
+        let videoRead = payload.is_none()
+            && (pathAndQuery.starts_with("/v1/videos/") || pathAndQuery.starts_with("/v1/video/generations/"));
         let content = videoRead && targetUrl.path().ends_with("/content");
         let requestTimeout = std::time::Duration::from_secs(if queryOnly && !content { 30 } else { 120 });
         let pinned = buildPinnedProbeClient(targetUrl.as_str(), requestTimeout).await?;

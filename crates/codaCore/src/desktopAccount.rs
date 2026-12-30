@@ -3275,7 +3275,9 @@ impl DesktopAccountAuthority {
                 entryId: String,
                 mediaType: String,
                 callId: String,
+                #[serde(default)]
                 taskId: Option<String>,
+                #[serde(default)]
                 taskState: Option<String>,
             },
             Legacy(VideoReqPayload),
@@ -3305,7 +3307,7 @@ impl DesktopAccountAuthority {
                 return match taskState.as_deref() {
                     Some("failed" | "cancelled") =>
                         Err(DesktopAccountError::conflictTerminal("原视频任务未成功")),
-                    Some("queued" | "running" | "succeeded" | "unknown") => Ok(taskId),
+                    Some("queued" | "running" | "succeeded" | "unknown") => taskId.map(Some).ok_or_else(invalid),
                     None if taskId.is_none() => Ok(None),
                     _ => Err(invalid()),
                 };
@@ -3989,7 +3991,10 @@ impl DesktopAccountAuthority {
             Duration::from_secs(120)
         };
         let deadline = tokio::time::Instant::now() + requestTimeout;
-        let accept = if payload.is_none() && pathAndQuery.starts_with("/v1/videos/") {
+        let accept = if payload.is_none()
+            && (url.path().starts_with("/v1/videos/") || url.path().starts_with("/v1/video/generations/"))
+            && !url.path().ends_with("/content")
+        {
             "application/json"
         } else {
             "*/*"
@@ -4522,6 +4527,7 @@ fn synthesizeCodaModelSpec(
                 "durationResolutionMap",
                 "resolutions",
                 "ratio",
+                "adaptiveRequiresInput",
                 "audio",
             ] {
                 if let Some(val) = specObj.and_then(|o| o.get(key))

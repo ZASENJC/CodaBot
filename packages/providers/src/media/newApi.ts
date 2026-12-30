@@ -15,6 +15,8 @@ export type NewApiMediaModel = {
   protocol: "openaiImages" | "newApiVideoAsync" | "openaiSpeech" | "newApiMusicAsync";
   vendor?: MediaVendorFamily;
   endpointStyle?: "auto" | "unified" | "official";
+  adaptiveRequiresInput?: boolean;
+  videoEndpoint?: "video-generation";
   imageSizes?: string[];
   imageRatios?: string[];
   qualities?: string[];
@@ -103,7 +105,7 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
 }): NewApiMediaProvider {
   if ((compat?.baseUrl === undefined) !== (compat?.apiKey === undefined)) throw new Error("自定义媒体服务需要地址和 API Key");
   const auth: CompatAuthContext = compat?.baseUrl !== undefined && compat.apiKey !== undefined
-    ? { mode: "custom", baseUrl: compat.baseUrl, apiKey: compat.apiKey, endpointStyle: compat.endpointStyle, vendor: compat.vendor }
+    ? { mode: "custom", baseUrl: compat.baseUrl, apiKey: compat.apiKey.trim(), endpointStyle: compat.endpointStyle, vendor: compat.vendor }
     : { mode: "site", origin, authorize };
   const site = resolveCompatBaseUrl(auth);
   const compatModel = { ...model, vendor: compat?.vendor ?? model.vendor, endpointStyle: compat?.endpointStyle ?? model.endpointStyle };
@@ -113,7 +115,8 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
     const idempotencyKey = !queryOnly ? requestId ?? generationRequestId : requestId;
     const { apiKey } = auth.mode === "site" ? await auth.authorize(queryOnly) : auth;
     signal?.throwIfAborted();
-    const content = path.startsWith("/v1/videos/") && path.endsWith("/content");
+    const videoPath = path.startsWith("/v1/videos/") || path.startsWith("/v1/video/generations/");
+    const content = videoPath && path.split("?", 1)[0]!.endsWith("/content");
     const timeout = AbortSignal.timeout(queryOnly && !content ? 30000 : 120000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const partner = auth.mode === "site" && !!musicRequest && (path.startsWith("/music/v1/") || path.startsWith("/api/partner/coda/v1/tasks?"));
@@ -138,7 +141,7 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
       response = partner ? await musicRequest!(path, queryOnly, body, idempotencyKey) : await fetchRequest(requestUrl, {
         method: method ?? (body === undefined ? "GET" : "POST"),
         headers: {
-          Accept: body === undefined && path.startsWith("/v1/videos/") && !path.endsWith("/content") ? "application/json" : "*/*",
+          Accept: body === undefined && videoPath && !content ? "application/json" : "*/*",
           ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           ...(body === undefined ? {} : { "Content-Type": multipart ? body.contentType : "application/json" }),
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
@@ -222,12 +225,13 @@ export function createNewApiMediaProvider({ origin, model, authorize, reportTask
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     signal?.throwIfAborted();
     let response: Response;
+    const { apiKey } = auth;
     try {
       response = await fetchRequest(currentUrl, {
         method: "GET",
         headers: {
           Accept: "*/*",
-          ...(auth.apiKey ? { Authorization: `Bearer ${auth.apiKey}` } : {}),
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         },
         signal: requestSignal,
         redirect: "error",

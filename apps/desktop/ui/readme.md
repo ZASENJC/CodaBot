@@ -1,5 +1,7 @@
 # Coda 桌面界面 (`@coda/desktop-ui`)
 
+[模型供应商设置](./src/components/settings/panels/providers.vue)按完整模型 ID 分别保存视频能力草稿。时长、比例、参考图和音频的可用范围见[媒体兼容层](../../../docs/mediaCompatibilityLayer.md#4-离线自定义-provider-接入约定)。
+
 [权限中心](./src/components/settings/panels/permissions.vue)管理默认模式、角色、工具限制和近期记录，复用权限连接器与文件工具配置。对话菜单见[权限管理](../../../docs/permissionCenterDesign.md)。
 
 [内核选择页](./src/components/kernels/kernelChooser.vue)和[本机内核设置](./src/components/settings/panels/kernels.vue)各用一行展示 Claude Code，默认内核和显示开关按本机 `claude` 与远程 `claudeCode` 分别保存。见[本机 Claude Code](../../../docs/harnessAcpDesign.md#本机-claude-code)。

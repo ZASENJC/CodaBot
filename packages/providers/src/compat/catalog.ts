@@ -94,6 +94,8 @@ export const modelCatalogEntrySchema = z.discriminatedUnion("protocol", [
   z.strictObject({
     id: idSchema, label: labelSchema, type: z.literal("video"), protocol: z.literal("newApiVideoAsync"),
     vendor: vendorSchema.optional(), endpointStyle: endpointStyleSchema.optional(),
+    adaptiveRequiresInput: z.boolean().optional(),
+    videoEndpoint: z.literal("video-generation").optional(),
     modes: videoModesSchema.optional(),
     durationResolutionMap: z.array(z.strictObject({
       duration: z.array(z.number().int().positive().max(3600)).min(1).max(64),

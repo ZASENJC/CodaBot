@@ -127,7 +127,7 @@ async function readImageBytes(response: Response, maxBytes: number): Promise<Uin
       if (size > maxBytes) invalid("图片结果超过大小限制", 413);
       chunks.push(value);
     }
-  } finally { await reader.cancel(); }
+  } finally { try { await reader.cancel(); } catch {} }
   return Buffer.concat(chunks, size);
 }
 
