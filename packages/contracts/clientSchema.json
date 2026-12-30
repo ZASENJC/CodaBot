@@ -92,6 +92,9 @@
     "lifeUpload": {
       "$ref": "#/definitions/LifeUpload"
     },
+    "lifeTransferPeer": {
+      "$ref": "#/definitions/LifeTransferPeer"
+    },
     "lifeEntry": {
       "$ref": "#/definitions/LifeEntry"
     },
@@ -484,6 +487,7 @@
     "lifePeer",
     "lifeAsset",
     "lifeUpload",
+    "lifeTransferPeer",
     "lifeEntry",
     "lifeCommand",
     "lifeBucket",
@@ -5488,6 +5492,77 @@
       ],
       "additionalProperties": false
     },
+    "LifeTransferPeer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "cents": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "account": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "transactionId": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "group": {
+          "type": "string"
+        },
+        "merchant": {
+          "type": "string"
+        },
+        "counterparty": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "assetDigest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "title",
+        "at",
+        "cents",
+        "account",
+        "channel",
+        "transactionId"
+      ],
+      "additionalProperties": false
+    },
     "LifeEntry": {
       "type": "object",
       "properties": {
@@ -5565,6 +5640,13 @@
         },
         "pending": {
           "type": "boolean"
+        },
+        "transferPeer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeTransferPeer"
+            }
+          ]
         },
         "destination": {
           "type": "string"
@@ -5718,6 +5800,9 @@
               "$ref": "#/definitions/LifePreference"
             }
           ]
+        },
+        "transferFor": {
+          "type": "string"
         },
         "domain": {
           "type": "string"

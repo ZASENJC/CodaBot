@@ -334,9 +334,7 @@ final class LifeEditor: UIViewController {
         item.at = Life.millis(at.date)
         if ledger {
             item.cents = try Life.cents(amount.text ?? "")
-            if let billFields {
-                try billFields.apply(to: &item)
-            } else {
+            if billFields == nil {
                 item.account = account.text?.trimmed.nilIfEmpty
                 item.category = category.text?.trimmed.nilIfEmpty
             }
@@ -349,6 +347,8 @@ final class LifeEditor: UIViewController {
         if !ledger && !due { item.cycle = nil }
         item.target = item.kind == "later" ? (entry.target ?? "desktop") : nil
         item.link = link.text?.trimmed.nilIfEmpty
+        // 从转入侧配对时会换成转出主账，通用表单字段须先填完。
+        try billFields?.apply(to: &item)
         return item
     }
 

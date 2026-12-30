@@ -12,6 +12,8 @@
 
 [分类与生活偏好](../../docs/lifeAssistantDesign.md#二级分类与生活记忆)沿用该通道。`LifeEntry.category` 保存一级名，`subcategory` 保存二级名，`categoryId` 引用所选最深一级。对外转账用 `direction` 区分 `income` 和 `expense`，`pending` 标记仍待确认的交易。单笔保存的 `confirmed` 表示本人已核对，`remember` 表示同时固定规则。页面批量收纳的 `confirmedRows` 只包含本人逐笔核对过的行号，首行为 0。`categoryOptions` 只返回分类字典，`categories` 另含建议。
 
+本人页面用 `list` 的 `transferFor` 查询可核对的另一侧流水。用 `save` 和 `confirmed` 提交转出账及 `LifeEntry.transferPeer`，两侧原账由宿主核对。
+
 - `categories` 返回 `LifeCategory` 和 `LifeCategorySuggestion`。`saveCategory`、`mergeCategory`、`ignoreCategory` 使用 `categoryChange`。新建可传原建议用途 `purpose`，合并传建议名及目标二级 `id`。
 - `previewCategory` 使用目标二级 `id` 和用途，可指定 `start`（含）与 `end`（不含）。`categoryPreview` 给出本批首末交易时刻、笔数、合计分和 `token`。`backfillCategory` 重传相同条件并用 `text` 传递该值。撤销沿用 `undoId`。
 - `preferences` 按 `domain` 分页，传 `LifePreference` 可精确匹配 `subject` 和 `scene`。商户用 `ledger`，对外转账用 `transfer`，另支持 `reminder`、`shopping`、`belonging`。`savePreference` 固定或按原标识修改规则，本机页面通过 `previewClearPreferences` 预览后携带票据与本人确认，用 `forgetPreference` 遗忘指定偏好，或 `clearPreferences` 按领域清理。`setLearning` 按领域传 `enabled`，查询返回 `learningEnabled`。

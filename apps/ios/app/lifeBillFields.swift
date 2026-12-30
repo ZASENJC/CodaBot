@@ -29,8 +29,12 @@ final class LifeBillFields {
     private let merchant = UITextField()
     private let counterparty = UITextField()
     private let channel = UITextField()
+    private let transactionId = UITextField()
     private let account = UITextField()
     private let destination = UITextField()
+    private var peer: LifeEntry?
+    private var finding = false
+    private let ownsBoth = UISwitch()
     private let remember = UISwitch()
     private let categoryPanel = UIStackView()
     private let writer = LifeWriter()
@@ -42,6 +46,14 @@ final class LifeBillFields {
             (original.kind == "transfer" || original.counterparty != nil || original.pending == true)
     }
     private var ownAccounts: Bool { transfer && direction.selectedSegmentIndex == 2 }
+    private var pendingBill: Bool { original.id != nil && original.pending == true }
+    private var manualTransfer: Bool {
+        original.kind == "transfer" && (original.destination != nil ||
+            original.direction == nil && ["本人互转", "内部划转"].contains(original.purpose ?? ""))
+    }
+    private var needsPeer: Bool { pendingBill && !manualTransfer }
+    private var fromIncome: Bool { (original.direction ?? original.kind) == "income" }
+    private var pairing: Bool { needsPeer && ownAccounts && status.selectedSegmentIndex == 1 }
     private var kind: String? {
         if !transfer { return original.kind == "refund" ? "expense" : original.kind }
         switch direction.selectedSegmentIndex {
@@ -68,16 +80,20 @@ final class LifeBillFields {
         merchant.text = entry.merchant
         counterparty.text = entry.counterparty
         channel.text = entry.channel
-        channel.isEnabled = entry.transactionId == nil
+        channel.isEnabled = entry.transactionId == nil || (pendingBill && entry.channel == nil)
+        transactionId.text = entry.transactionId
+        transactionId.autocapitalizationType = .none
+        transactionId.autocorrectionType = .no
         account.text = entry.account
         destination.text = entry.destination
-        for field in [purpose, merchant, counterparty, channel, account, destination] {
+        for field in [purpose, merchant, counterparty, channel, transactionId, account, destination] {
             field.borderStyle = .roundedRect
             field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true
         }
         status.selectedSegmentIndex = entry.pending == true || entry.category == "待确认" ? 0 : 1
-        if entry.kind == "transfer" && (entry.destination != nil || entry.purpose == "本人互转" || entry.purpose == "内部划转") {
+        direction.setEnabled(!needsPeer || (direct && entry.conflict != true), forSegmentAt: 2)
+        if manualTransfer {
             direction.selectedSegmentIndex = 2
         } else if transfer {
             let value = entry.direction ?? entry.kind
@@ -85,48 +101,159 @@ final class LifeBillFields {
         }
         status.addAction(UIAction { [weak self] _ in
             self?.remember.isOn = false
+            self?.ownsBoth.isOn = false
             self?.rebuild()
         }, for: .valueChanged)
         direction.addAction(UIAction { [weak self] _ in
             guard let self else { return }
+            if needsPeer && ownAccounts { status.selectedSegmentIndex = 1 }
+            peer = nil
+            ownsBoth.isOn = false
             if !ownAccounts && ["本人互转", "内部划转"].contains(purpose.text ?? "") { purpose.text = nil }
             select(nil)
             remember.isOn = false
             rebuild()
         }, for: .valueChanged)
+        for field in [account, destination] {
+            field.addAction(UIAction { [weak self] _ in self?.ownsBoth.isOn = false }, for: .editingChanged)
+        }
         rebuild()
-        loadCategories()
+        if entry.transferPeer == nil { loadCategories() }
     }
 
     private func rebuild() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if let linked = original.transferPeer {
+            editor?.navigationItem.rightBarButtonItem?.isEnabled = false
+            detail("本人转出 · " + (original.account ?? ""), summary(original))
+            let time = Life.date(linked.at).formatted(date: .abbreviated, time: .standard)
+            detail("本人转入 · " + linked.account, [time, Life.money(linked.cents), linked.channel,
+                linked.transactionId, linked.title, linked.source].compactMap { $0 }.joined(separator: " · "))
+            if let body = linked.body { detail("转入原文", body) }
+            return
+        }
+        account.isEnabled = !pairing || original.account == nil
         stack.lifeField("入账状态", status)
         if transfer {
             stack.lifeField("资金方向", direction)
             if !ownAccounts { addPresets() }
+        }
+        if pairing {
+            addPairing()
+            return
         }
         if !ownAccounts { stack.lifeField("用途或商品", purpose) }
         if kind != nil {
             stack.addArrangedSubview(categoryPanel)
             renderCategories()
         }
-        stack.lifeField(ownAccounts ? "转出账户" : "账户", account)
-        if ownAccounts { stack.lifeField("转入账户", destination) }
+        let showBothAccounts = ownAccounts && !needsPeer
+        stack.lifeField(showBothAccounts ? "转出账户" : "账户", account)
+        if showBothAccounts { stack.lifeField("转入账户", destination) }
         if !ownAccounts {
             stack.lifeField("商户", merchant)
             if original.kind != "refund" { stack.lifeField("交易对方（转账时填写）", counterparty) }
         }
         stack.lifeField("交易渠道", channel)
         if let transaction = original.transactionId {
-            let label = UILabel()
-            label.numberOfLines = 0
-            label.text = transaction
-            label.font = .preferredFont(forTextStyle: .body)
-            label.adjustsFontForContentSizeCategory = true
-            stack.lifeField("交易流水号", label)
-            label.accessibilityValue = transaction
+            detail("交易流水号", transaction)
+        } else if pendingBill && original.kind != "refund" {
+            stack.lifeField("交易流水号", transactionId)
         }
         if canRemember { stack.lifeField("记住本次对象、方向和用途的分类规则", remember) }
+    }
+
+    private func detail(_ title: String, _ text: String) {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        stack.lifeField(title, label)
+        label.accessibilityValue = text
+    }
+
+    private func summary(_ row: LifeEntry) -> String {
+        let time = Life.date(row.at).formatted(date: .abbreviated, time: .standard)
+        return [time, row.cents.map(Life.money), row.channel, row.transactionId, row.title, row.source]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func addPairing() {
+        let current = fromIncome ? "转入" : "转出"
+        let other = fromIncome ? "转出" : "转入"
+        detail(current + "流水", summary(original))
+        stack.lifeField("本人" + current + "账户", account)
+        let choose = touchAction(title: "选择对应的" + other + "流水", image: icon("link")) { [weak self] _ in
+            self?.choosePeer()
+        }
+        stack.addArrangedSubview(UIButton(configuration: .bordered(), primaryAction: choose))
+        guard let peer else { return }
+        detail(other + "流水", summary(peer))
+        stack.lifeField("本人" + other + "账户", destination)
+        stack.lifeField("确认两个账户均属本人，将两笔流水合并为一次内部划转，不计入收支", ownsBoth)
+    }
+
+    private func choosePeer() {
+        guard !finding, direct, original.conflict != true, let id = original.id else { return }
+        guard original.channel != nil, original.transactionId != nil else {
+            editor?.showError(ServiceError("请先补齐渠道和流水号，保存为待确认后再关联"))
+            return
+        }
+        finding = true
+        editor?.performTask { [weak self] in
+            defer { self?.finding = false }
+            let result = try await Life.run(LifeCommand(action: "list", transferFor: id))
+            guard let self, pairing, let editor, editor.viewIfLoaded?.window != nil else { return }
+            let rows = result.items.compactMap { row -> Item? in
+                guard let id = row.id, row.revision != nil, row.channel != nil, row.transactionId != nil else { return nil }
+                return Item(row.account ?? row.title, self.summary(row), id: id)
+            }
+            guard !rows.isEmpty else {
+                throw ServiceError("请核对 24 小时内同额、反向的待确认流水及其渠道和流水号")
+            }
+            editor.choose("选择对应流水", rows: rows, selected: [peer?.id ?? ""]) { [weak self] ids in
+                guard let self, let id = ids.first, let row = result.items.first(where: { $0.id == id }) else { return }
+                peer = row
+                destination.text = row.account
+                destination.isEnabled = row.account == nil
+                ownsBoth.isOn = false
+                rebuild()
+            }
+        }
+    }
+
+    private func applyPair(to item: inout LifeEntry) throws {
+        guard direct, original.conflict != true, let peer, ownsBoth.isOn else {
+            throw ServiceError("请选择另一侧流水并确认两个账户均属本人")
+        }
+        guard item.cents == original.cents, item.at / 60_000 == original.at / 60_000,
+              item.title == original.title, item.body == original.body?.nilIfEmpty, item.cycle == original.cycle,
+              item.pinned == (original.pinned ?? false), (item.tags ?? []) == (original.tags ?? []),
+              channel.text == original.channel, original.account == nil || account.text == original.account else {
+            throw ServiceError("请先将本笔修改保存为待确认，再关联另一侧流水")
+        }
+        let outgoing = fromIncome ? peer : original
+        let incoming = fromIncome ? original : peer
+        guard let from = (fromIncome ? destination : account).text?.trimmed.nilIfEmpty,
+              let to = (fromIncome ? account : destination).text?.trimmed.nilIfEmpty, from != to,
+              let id = incoming.id, let revision = incoming.revision, let cents = incoming.cents,
+              let incomingChannel = incoming.channel, let transaction = incoming.transactionId else {
+            throw ServiceError("请核对两个不同的本人账户和两侧流水号")
+        }
+        item = outgoing
+        item.kind = "transfer"
+        item.purpose = "本人互转"
+        item.direction = "expense"
+        item.pending = nil
+        item.category = nil
+        item.categoryId = nil
+        item.subcategory = nil
+        item.account = from
+        item.destination = to
+        item.transferPeer = LifeTransferPeer(id: id, revision: revision, title: incoming.title,
+            at: incoming.at, cents: cents, account: to, channel: incomingChannel, transactionId: transaction,
+            source: incoming.source)
     }
 
     private func addPresets() {
@@ -260,13 +387,24 @@ final class LifeBillFields {
     }
 
     func apply(to item: inout LifeEntry) throws {
+        if pairing {
+            try applyPair(to: &item)
+            return
+        }
         let pending = status.selectedSegmentIndex == 0
         if transfer && !ownAccounts && kind == nil && !pending {
             throw ServiceError("请选择转入、转出或本人互转，也可以保留待确认")
         }
         item.pending = pending
         item.account = account.text?.trimmed.nilIfEmpty
-        item.channel = channel.text?.trimmed.nilIfEmpty
+        if channel.isEnabled { item.channel = channel.text?.trimmed.nilIfEmpty }
+        if pendingBill && original.transactionId == nil {
+            item.transactionId = transactionId.text?.trimmed.nilIfEmpty
+            if item.transactionId != nil && item.channel == nil {
+                throw ServiceError("补录流水号时请填写对应渠道")
+            }
+        }
+        if needsPeer && ownAccounts { return }
         item.categoryId = selected.categoryId
         item.category = selected.category == "待确认" ? nil : selected.category
         item.subcategory = selected.subcategory
@@ -285,7 +423,7 @@ final class LifeBillFields {
         item.counterparty = counterparty.text?.trimmed.nilIfEmpty
         if transfer, let kind {
             item.direction = kind
-            if !pending { item.kind = kind }
+            if !pending || (pendingBill && item.kind != "transfer") { item.kind = kind }
             item.destination = nil
         } else if item.counterparty != nil && ["income", "expense"].contains(item.kind) {
             item.direction = item.kind

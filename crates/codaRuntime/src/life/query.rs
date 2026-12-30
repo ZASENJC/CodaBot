@@ -1,10 +1,10 @@
 //! 调用方在同一读事务中加载撤销范围并查询。rowid 只在该快照内回查，跨页排序用记录标识。
 use super::{
     Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, calendar,
-    database::{decode, error},
+    database::{decode, error, referenced},
     review,
 };
-use rusqlite::{Connection, OptionalExtension, params_from_iter, types::Value};
+use rusqlite::{Connection, params_from_iter, types::Value};
 use std::collections::BinaryHeap;
 
 pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> LifeResult {
@@ -67,34 +67,41 @@ impl Filter {
     }
 
     fn related(&mut self, db: &Connection, id: &str, access: Access) -> Result<()> {
-        let base = db
-            .query_row("SELECT entry FROM lifeEntries WHERE id = ?", [id], |row| {
-                decode(row.get(0)?)
-            })
-            .optional()
-            .map_err(error)?
+        let base = referenced(db, id)?
             .filter(|item| access.allows(&item.kind))
             .ok_or_else(|| TurnError::busy("原记录已变化"))?;
-        let group = base.group.map_or(Value::Null, Value::Text);
+        let peer = base.transfer_peer.as_ref();
+        let links = [
+            base.id.as_ref(),
+            base.group.as_ref(),
+            peer.map(|row| &row.id),
+            peer.and_then(|row| row.group.as_ref()),
+        ];
+        let links = serde_json::json!(links).to_string();
+        let mut tags = base.tags;
+        if let Some(peer) = peer {
+            tags.extend(peer.tags.iter().cloned());
+        }
         self.and(
             "id <> ? AND (
-                id = ? OR assetDigest = ? OR json_extract(entry, '$.group') IN (?, ?)
+                EXISTS (SELECT 1 FROM json_each(?) WHERE value IN
+                    (lifeEntries.id,peerId,json_extract(entry,'$.group'),json_extract(entry,'$.transferPeer.group')))
+                OR assetDigest = ?
                 OR json_extract(entry, '$.link') = ? OR json_extract(entry, '$.address') = ?
-                OR EXISTS (SELECT 1 FROM json_each(entry, '$.tags')
-                           WHERE value IN (SELECT value FROM json_each(?)))
+                OR EXISTS (SELECT 1 FROM json_each(?) WHERE value IN
+                    (SELECT value FROM json_each(entry,'$.tags')
+                     UNION ALL SELECT value FROM json_each(entry,'$.transferPeer.tags')))
             )",
             [
-                id.to_owned().into(),
-                group.clone(),
+                base.id.ok_or_else(super::serviceError)?.into(),
+                links.into(),
                 base.asset
                     .map_or(Value::Null, |asset| Value::Text(asset.digest)),
-                group,
-                id.to_owned().into(),
                 base.link.map_or(Value::Null, Value::Text),
                 base.address
                     .filter(|s| !s.is_empty())
                     .map_or(Value::Null, Value::Text),
-                serde_json::json!(base.tags).to_string().into(),
+                serde_json::json!(tags).to_string().into(),
             ],
         );
         Ok(())
@@ -105,16 +112,22 @@ impl Filter {
         let fields = if terms.is_empty() {
             ""
         } else if terms.iter().all(|term| term.starts_with('#')) {
-            ", json_extract(entry, '$.tags')"
+            ", json_extract(entry, '$.tags'), json_extract(entry, '$.transferPeer.tags')"
         } else {
-            ", json_extract(entry, '$.tags'), json_extract(entry, '$.title'), json_extract(entry, '$.body'),
+            ", json_extract(entry, '$.tags'), json_extract(entry, '$.transferPeer.tags'),
+               json_extract(entry, '$.title'), json_extract(entry, '$.body'),
                json_extract(entry, '$.source'), category, account, json_extract(entry, '$.destination'),
                json_extract(entry, '$.subcategory'), json_extract(entry, '$.categoryId'),
                json_extract(entry, '$.merchant'), json_extract(entry, '$.counterparty'),
                json_extract(entry, '$.direction'), json_extract(entry, '$.purpose'),
                json_extract(entry, '$.transactionId'), json_extract(entry, '$.channel'),
                json_extract(entry, '$.group'), json_extract(entry, '$.link'), json_extract(entry, '$.code'),
-               json_extract(entry, '$.address'), json_extract(entry, '$.asset.name'), id"
+               json_extract(entry, '$.address'), json_extract(entry, '$.asset.name'), id,
+               json_extract(entry, '$.transferPeer.id'), json_extract(entry, '$.transferPeer.title'),
+               json_extract(entry, '$.transferPeer.body'), json_extract(entry, '$.transferPeer.source'),
+               json_extract(entry, '$.transferPeer.channel'), json_extract(entry, '$.transferPeer.transactionId'),
+               json_extract(entry, '$.transferPeer.group'), json_extract(entry, '$.transferPeer.merchant'),
+               json_extract(entry, '$.transferPeer.counterparty'), json_extract(entry, '$.transferPeer.purpose')"
         };
         let sql = format!("SELECT rowid{fields} FROM lifeEntries WHERE 1{}", self.sql);
         let mut statement = db.prepare(&sql).map_err(error)?;
@@ -133,17 +146,18 @@ impl Filter {
 
 fn matchesText(row: &rusqlite::Row<'_>, terms: &[&str]) -> rusqlite::Result<bool> {
     let mut tags = Vec::<String>::new();
-    if let Some(text) = row.get::<_, Option<String>>(1)? {
-        tags = serde_json::from_str(&text).map_err(|cause| {
+    for index in 1..=2 {
+        let Some(text) = row.get::<_, Option<String>>(index)? else {
+            continue;
+        };
+        let values: Vec<String> = serde_json::from_str(&text).map_err(|cause| {
             rusqlite::Error::FromSqlConversionFailure(
-                1,
+                index,
                 rusqlite::types::Type::Text,
                 Box::new(cause),
             )
         })?;
-        for tag in &mut tags {
-            *tag = tag.to_lowercase();
-        }
+        tags.extend(values.iter().map(|tag| tag.to_lowercase()));
     }
     let mut remaining = terms.to_vec();
     remaining.retain(|term| {
@@ -156,7 +170,7 @@ fn matchesText(row: &rusqlite::Row<'_>, terms: &[&str]) -> rusqlite::Result<bool
     if remaining.iter().any(|term| term.starts_with('#')) {
         return Ok(false);
     }
-    for index in 2..row.as_ref().column_count() {
+    for index in 3..row.as_ref().column_count() {
         if remaining.is_empty() {
             break;
         }
@@ -306,7 +320,7 @@ fn page(
     }
     let sql = format!(
         "WITH page AS ({keys} ORDER BY pinned DESC, at DESC, id LIMIT ? OFFSET ?)
-         SELECT e.entry FROM page JOIN lifeEntries e ON e.rowid = page.record
+         SELECT e.entry,e.conflict FROM page JOIN lifeEntries e ON e.rowid = page.record
          ORDER BY page.pinned DESC, page.at DESC, page.id"
     );
     filter
@@ -314,7 +328,13 @@ fn page(
         .extend([Value::Integer(limit), Value::Integer(offset)]);
     let mut statement = db.prepare(&sql).map_err(error)?;
     result.items = statement
-        .query_map(params_from_iter(&filter.args), |row| decode(row.get(0)?))
+        .query_map(params_from_iter(&filter.args), |row| {
+            let mut item = decode(row.get(0)?)?;
+            if row.get::<_, bool>(1)? {
+                item.conflict = Some(true);
+            }
+            Ok(item)
+        })
         .map_err(error)?
         .collect::<rusqlite::Result<_>>()
         .map_err(error)?;

@@ -11,7 +11,7 @@ use coda_contracts::LifeCategory;
 use rusqlite::{Connection, OptionalExtension, params};
 use unicode_normalization::UnicodeNormalization;
 
-pub(super) use preference::{Feedback, feedback, transactionKey};
+pub(super) use preference::{Feedback, channelKey, feedback, transactionKey};
 
 /// 同一渠道与流水号在两端独立录入时，沿用同一主账标识和现有修订冲突协议。
 pub(super) fn entryId(item: &LifeEntry) -> String {
@@ -109,7 +109,7 @@ pub(super) fn handle(
     }
 }
 
-fn normalize(value: &str) -> String {
+pub(super) fn normalize(value: &str) -> String {
     value
         .nfkc()
         .flat_map(char::to_lowercase)
@@ -117,7 +117,7 @@ fn normalize(value: &str) -> String {
         .collect()
 }
 
-fn valid(value: &str, limit: usize) -> bool {
+pub(super) fn valid(value: &str, limit: usize) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= limit
         && !value.chars().any(char::is_control)

@@ -885,6 +885,8 @@ pub struct ClientContracts {
     pub life_report: LifeReport,
     #[serde(rename = "lifeResult")]
     pub life_result: LifeResult,
+    #[serde(rename = "lifeTransferPeer")]
+    pub life_transfer_peer: LifeTransferPeer,
     #[serde(rename = "lifeUpload")]
     pub life_upload: LifeUpload,
     #[serde(rename = "newsCompanion")]
@@ -4752,6 +4754,11 @@ pub struct LifeCommand {
     pub start: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub text: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "transferFor",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub transfer_for: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub upload: ::std::option::Option<LifeUpload>,
 }
@@ -4834,6 +4841,11 @@ pub struct LifeEntry {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub transaction_id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "transferPeer",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub transfer_peer: ::std::option::Option<LifeTransferPeer>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub until: ::std::option::Option<i64>,
 }
@@ -4960,6 +4972,39 @@ pub struct LifeResult {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub undo_id: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeTransferPeer`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeTransferPeer {
+    pub account: ::std::string::String,
+    #[serde(
+        rename = "assetDigest",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub asset_digest: ::std::option::Option<::std::string::String>,
+    pub at: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub body: ::std::option::Option<::std::string::String>,
+    pub cents: i64,
+    pub channel: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub counterparty: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub group: ::std::option::Option<::std::string::String>,
+    pub id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub merchant: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub purpose: ::std::option::Option<::std::string::String>,
+    pub revision: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub source: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub tags: ::std::vec::Vec<::std::string::String>,
+    pub title: ::std::string::String,
+    #[serde(rename = "transactionId")]
+    pub transaction_id: ::std::string::String,
 }
 #[doc = "`LifeUpload`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

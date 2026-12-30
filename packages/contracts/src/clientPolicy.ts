@@ -172,6 +172,14 @@ const lifePeer = z.strictObject({
 const lifeUpload = z.strictObject({
   name: z.string(), content: z.string(),
 }).meta({ id: "LifeUpload" });
+// 本人互转以转出账为主账。转入侧原文及附件来源由宿主按原修订补全。
+const lifeTransferPeer = z.strictObject({
+  id: z.string(), revision: z.string(), title: z.string(), at: z.int(), cents: z.int(),
+  account: z.string(), channel: z.string(), transactionId: z.string(), source: z.string().optional(),
+  body: z.string().optional(), tags: z.array(z.string()).optional(), group: z.string().optional(),
+  merchant: z.string().optional(), counterparty: z.string().optional(), purpose: z.string().optional(),
+  assetDigest: z.string().optional(),
+}).meta({ id: "LifeTransferPeer" });
 const lifeEntry = z.strictObject({
   kind: z.string(), title: z.string(), at: z.int(),
   anchor: z.int().optional(),
@@ -182,6 +190,7 @@ const lifeEntry = z.strictObject({
   merchant: z.string().optional(), counterparty: z.string().optional(),
   direction: z.string().optional(), purpose: z.string().optional(),
   transactionId: z.string().optional(), channel: z.string().optional(), pending: z.boolean().optional(),
+  transferPeer: lifeTransferPeer.optional(),
   destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
   alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
   asset: lifeAsset.optional(),
@@ -222,6 +231,7 @@ const lifeCommand = z.strictObject({
   pages: z.array(lifeUpload).optional(),
   pending: z.boolean().optional(),
   categoryChange: lifeCategoryChange.optional(), preference: lifePreference.optional(),
+  transferFor: z.string().optional(),
   domain: z.string().optional(), confirmed: z.boolean().optional(), remember: z.boolean().optional(),
   confirmedRows: z.array(z.int()).optional(),
 }).meta({ id: "LifeCommand" });
@@ -247,6 +257,7 @@ const lifeResult = z.strictObject({
   undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
 }).meta({ id: "LifeResult" });
 export type LifeEntry = z.infer<typeof lifeEntry>;
+export type LifeTransferPeer = z.infer<typeof lifeTransferPeer>;
 export type LifeCategory = z.infer<typeof lifeCategory>;
 export type LifeCategoryChange = z.infer<typeof lifeCategoryChange>;
 export type LifeCategorySuggestion = z.infer<typeof lifeCategorySuggestion>;
@@ -265,7 +276,7 @@ export type LifeResult = z.infer<typeof lifeResult>;
 export const clientSchemas = {
   clientClearRequest, clientClearScope, clientClearResult,
   lifeCategory, lifeCategoryChange, lifeCategorySuggestion, lifeCategoryPreview, lifePreference, lifePreferencePreview,
-  lifePeer, lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeBucket, lifeOverview, lifeReport, lifeResult,
+  lifePeer, lifeAsset, lifeUpload, lifeTransferPeer, lifeEntry, lifeCommand, lifeBucket, lifeOverview, lifeReport, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,

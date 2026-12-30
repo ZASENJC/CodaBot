@@ -667,7 +667,15 @@ pub(in crate::life) fn transactionDigest(
     entry: &LifeEntry,
 ) -> Option<sha2::digest::Output<Sha256>> {
     let transaction = entry.transaction_id.as_deref()?;
-    let channel = entry.channel.as_deref().map(normalize).unwrap_or_default();
+    Some(channelDigest(entry.channel.as_deref(), transaction))
+}
+
+pub(in crate::life) fn channelKey(channel: Option<&str>, transaction: &str) -> String {
+    format!("transaction:{:x}", channelDigest(channel, transaction))
+}
+
+fn channelDigest(channel: Option<&str>, transaction: &str) -> sha2::digest::Output<Sha256> {
+    let channel = channel.map(normalize).unwrap_or_default();
     let channel = match channel.as_str() {
         "微信支付" | "wechatpay" => "微信",
         "alipay" => "支付宝",
@@ -677,7 +685,7 @@ pub(in crate::life) fn transactionDigest(
     digest.update(channel.as_bytes());
     digest.update([0]);
     digest.update(transaction.trim().as_bytes());
-    Some(digest.finalize())
+    digest.finalize()
 }
 
 pub(in crate::life) fn transactionKey(entry: &LifeEntry) -> Option<String> {

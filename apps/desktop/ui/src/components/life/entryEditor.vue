@@ -1,5 +1,36 @@
 <template>
-  <form class="entryEditor" :inert="busy" @submit.prevent="submit(false)">
+  <form v-if="item.transferPeer || pairing" class="entryEditor" :inert="busy || confirming" @submit.prevent="mergeTransfer">
+    <span v-if="item.conflict" class="wide">冲突副本</span>
+    <template v-if="item.transferPeer">
+      <div class="wide transferDetail">本人转出 · {{ item.account }}<br />{{ transferLabel(item) }}</div>
+      <div class="wide transferDetail">本人转入 · {{ item.transferPeer.account }}<br />{{ transferLabel(item.transferPeer) }}</div>
+      <div v-if="item.body" class="wide transferDetail">转出原文<br />{{ item.body }}</div>
+      <div v-if="item.transferPeer.body" class="wide transferDetail">转入原文<br />{{ item.transferPeer.body }}</div>
+      <div class="wide actions"><actionButton @click="emit('cancel')">返回</actionButton></div>
+    </template>
+    <template v-else>
+      <div class="wide transferDetail">{{ fromIncome ? "转入" : "转出" }} · {{ transferLabel(item) }}</div>
+      <label class="wide">对应的{{ fromIncome ? "转出" : "转入" }}流水
+        <selectBox v-model="peerId" filterable ariaLabel="选择对应流水">
+          <selectOption v-for="row in candidates" :key="row.id" :value="row.id" :label="transferLabel(row)" />
+        </selectBox>
+      </label>
+      <div v-if="peer" class="wide transferDetail" role="status">{{ transferLabel(peer) }}</div>
+      <label>本人{{ fromIncome ? "转入" : "转出" }}账户
+        <textInput v-model="account" maxlength="100" :disabled="!!item.account" />
+      </label>
+      <label v-if="peer">本人{{ fromIncome ? "转出" : "转入" }}账户
+        <textInput v-model="peerAccount" maxlength="100" :disabled="!!peer.account" />
+      </label>
+      <div class="wide actions">
+        <actionButton @click="pairing = false">返回编辑</actionButton>
+        <actionButton nativeType="submit" variant="ink" :disabled="!peer || !account.trim() || !peerAccount.trim()">
+          核对并合并
+        </actionButton>
+      </div>
+    </template>
+  </form>
+  <form v-else class="entryEditor" :inert="busy || finding" @submit.prevent="submit(false)">
     <span v-if="item.conflict" class="wide">冲突副本，保存后将作为独立记录参与统计和提醒。</span>
     <span v-if="item.pending" class="wide" role="status">待确认 · 核对这笔账后再计入收支，也可以稍后处理。</span>
     <label>类型
@@ -19,7 +50,7 @@
           <selectOption value="" label="待核对" />
           <selectOption value="income" label="转入" />
           <selectOption value="expense" label="转出" />
-          <selectOption value="internal" label="本人互转" />
+          <selectOption v-if="!needsPeer" value="internal" label="本人互转" />
         </selectBox>
       </label>
       <label>{{ internal ? '转出账户' : '账户' }}<textInput v-model="account" /></label>
@@ -31,8 +62,12 @@
       </checkBox>
       <label v-if="external">交易对方<textInput v-model="counterparty" maxlength="100" /></label>
       <label v-else-if="!internal">商户<textInput v-model="merchant" maxlength="100" /></label>
-      <label>渠道<textInput v-model="channel" maxlength="100" :disabled="!!item.transactionId" /></label>
+      <label>渠道<textInput v-model="channel" maxlength="100" :disabled="channelLocked" /></label>
+      <label v-if="pendingBill && item.kind !== 'refund'">交易流水号
+        <textInput v-model="transactionId" maxlength="200" :disabled="!!item.transactionId" />
+      </label>
       <label v-if="!internal">商品或用途<textInput v-model="purpose" maxlength="100" /></label>
+      <actionButton v-if="canPair && (!external || !direction)" :loading="finding" @click="findPeer">本人互转</actionButton>
       <div v-if="external && direction" class="wide purposes" role="group" aria-label="本笔转账用途">
         <actionButton v-for="option in purposes" :key="option.label" size="small"
           :variant="purpose === option.label ? 'ink' : 'secondary'" @click="selectPurpose(option.label, option.id)">
@@ -93,7 +128,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { LifeCategory, LifeEntry } from "@coda/contracts/clientPolicy";
+import type { LifeCategory, LifeEntry, LifeTransferPeer } from "@coda/contracts/clientPolicy";
 import actionButton from "@coda/ui/actionButton";
 import checkBox from "@coda/ui/checkBox";
 import numberInput from "@coda/ui/numberInput";
@@ -103,7 +138,7 @@ import selectOption from "@coda/ui/selectOption";
 import selectGroup from "@coda/ui/selectGroup";
 import toggleSwitch from "@coda/ui/toggleSwitch";
 import { toast } from "@/components/ui/toast";
-import { kinds, sections, cycles, isBill, lifeRequest } from "./records";
+import { confirmLife, kinds, sections, cycles, isBill, lifeError, lifeRequest, money } from "./records";
 import categoryPicker from "./categoryPicker.vue";
 import { saveDownload } from "./collect";
 
@@ -123,8 +158,14 @@ const merchant = ref(props.item.merchant ?? "");
 const counterparty = ref(props.item.counterparty ?? "");
 const purpose = ref(props.item.purpose ?? "");
 const channel = ref(props.item.channel ?? "");
-const transferDirection = ref(props.item.destination || ["本人互转", "内部划转"].includes(purpose.value)
-  ? "internal" : props.item.direction ?? "");
+const transactionId = ref(props.item.transactionId ?? "");
+const pendingBill = !!props.item.id && !!props.item.pending && isBill(props.item.kind);
+const channelLocked = !!props.item.transactionId && (!pendingBill || !!props.item.channel);
+const manualTransfer = props.item.kind === "transfer" && (!!props.item.destination
+  || !props.item.direction && ["本人互转", "内部划转"].includes(purpose.value));
+const needsPeer = pendingBill && !manualTransfer;
+const canPair = needsPeer && !props.batch && !props.item.conflict && props.item.kind !== "refund";
+const transferDirection = ref(manualTransfer ? "internal" : props.item.direction ?? "");
 const internal = computed(() => draft.value.kind === "transfer" && transferDirection.value === "internal");
 const asTransfer = ref(!!props.item.counterparty || !!props.item.pending && !!props.item.direction);
 const external = computed(() => !internal.value && (draft.value.kind === "transfer"
@@ -149,11 +190,13 @@ const purposes = computed(() => [
   ...(direction.value === "income"
     ? [{ label: "经营回款", id: "income.business" }, { label: "收到工资", id: "income.salary" }]
     : [{ label: "发放工资", id: "expense.work" }, { label: "兼职结算", id: "expense.work" }]),
-  { label: "本人互转", id: "" }, { label: "其他用途", id: direction.value + ".other" },
+  ...(!needsPeer || canPair ? [{ label: "本人互转", id: "" }] : []),
+  { label: "其他用途", id: direction.value + ".other" },
 ]);
 
 function selectPurpose(label: string, id: string) {
   if (label === "本人互转") {
+    if (needsPeer) return findPeer();
     draft.value.kind = "transfer";
     transferDirection.value = "internal";
   }
@@ -248,15 +291,94 @@ const entry = computed<LifeEntry>(() => {
       : bill.value && (external.value || props.item.direction) && direction.value || undefined,
     merchant: bill.value && merchant.value.trim() || undefined,
     counterparty: (external.value || internal.value || draft.value.kind === "refund") && counterparty.value.trim() || undefined,
-    purpose: bill.value && purpose.value.trim() || undefined,
-    transactionId: bill.value ? props.item.transactionId : undefined,
-    channel: bill.value && channel.value.trim() || undefined,
+    purpose: internal.value && pendingBill ? "本人互转" : bill.value && purpose.value.trim() || undefined,
+    transactionId: bill.value ? props.item.transactionId ?? (transactionId.value.trim() || undefined) : undefined,
+    channel: bill.value && (channelLocked ? props.item.channel : channel.value.trim()) || undefined,
     pending: undefined,
     destination: internal.value && destination.value.trim() || undefined,
   };
 });
+
+type TransferRow = LifeEntry & Pick<LifeTransferPeer, "id" | "revision" | "channel" | "transactionId" | "cents">;
+function hasIdentity(row: LifeEntry): row is TransferRow {
+  return !!row.id && !!row.revision && !!row.channel && !!row.transactionId && !!row.cents;
+}
+function transferLabel(row: LifeEntry | LifeTransferPeer) {
+  return [new Date(row.at).toLocaleString(), money(row.cents ?? 0), row.channel, row.transactionId,
+    row.title, row.source].filter(Boolean).join(" · ");
+}
+const fromIncome = (props.item.direction ?? props.item.kind) === "income";
+const pairing = ref(false);
+const finding = ref(false);
+const confirming = ref(false);
+const candidates = ref<TransferRow[]>([]);
+const peerId = ref("");
+const peer = computed(() => candidates.value.find(row => row.id === peerId.value));
+const peerAccount = ref("");
+watch(peer, row => { peerAccount.value = row?.account ?? ""; });
+
+async function findPeer() {
+  const row = props.item;
+  if (!canPair || finding.value || props.busy) return;
+  if (!hasIdentity(row)) {
+    toast.error("请先补齐渠道和流水号，点「稍后处理」保存后再关联");
+    return;
+  }
+  const edited = entry.value;
+  if (edited.kind !== row.kind || (edited.direction ?? edited.kind) !== (row.direction ?? row.kind)
+    || edited.at !== row.at || edited.cents !== row.cents || edited.cycle !== row.cycle
+    || edited.title !== row.title || body.value !== (row.body ?? "") || pinned.value !== !!row.pinned
+    || tags.value !== (row.tags?.join("，") ?? "") || channel.value !== row.channel
+    || (row.account && account.value !== row.account)) {
+    toast.error("请先点「稍后处理」保存本笔修改，再关联另一侧流水");
+    return;
+  }
+  finding.value = true;
+  try {
+    const result = await lifeRequest({ action: "list", transferFor: row.id });
+    candidates.value = result.items.filter(hasIdentity);
+    if (!candidates.value.length) {
+      toast.info("请核对 24 小时内同额、反向的待确认流水及其渠道和流水号");
+      return;
+    }
+    peerId.value = "";
+    pairing.value = true;
+  } catch (error) { lifeError(error); }
+  finally { finding.value = false; }
+}
+
+async function mergeTransfer() {
+  const row = props.item;
+  if (props.busy || confirming.value || !pairing.value || !hasIdentity(row) || !peer.value) return;
+  const [outgoing, incoming] = fromIncome ? [peer.value, row] : [row, peer.value];
+  const from = (fromIncome ? peerAccount.value : account.value).trim();
+  const to = (fromIncome ? account.value : peerAccount.value).trim();
+  if (!from || !to || from === to) {
+    toast.error("请核实两个不同的本人账户");
+    return;
+  }
+  const transferPeer: LifeTransferPeer = {
+    id: incoming.id, revision: incoming.revision, title: incoming.title, at: incoming.at, cents: incoming.cents,
+    account: to, channel: incoming.channel, transactionId: incoming.transactionId, source: incoming.source,
+  };
+  confirming.value = true;
+  try {
+    const message = "确认两账户均为本人所有，将已保存的两笔流水合并为一次内部划转？\n"
+      + from + " → " + to + " · " + money(outgoing.cents) + "，不计入收支。";
+    if (!await confirmLife(message, "确认合并")) return;
+    emit("save", {
+      ...outgoing, kind: "transfer", purpose: "本人互转", direction: "expense", pending: undefined,
+      account: from, destination: to, transferPeer,
+    }, false);
+  } finally { confirming.value = false; }
+}
+
 function submit(later: boolean) {
-  if (props.busy || !draft.value.title.trim()) return;
+  if (props.busy || finding.value || !draft.value.title.trim()) return;
+  if (pendingBill && !props.item.transactionId && transactionId.value.trim() && !channel.value.trim()) {
+    toast.error("补录流水号时请填写对应渠道");
+    return;
+  }
   if (!Number.isFinite(entry.value.at)) {
     toast.error("请核对记录时间");
     return;
@@ -304,6 +426,7 @@ function submit(later: boolean) {
   }
 
   .wide { grid-column: 1 / -1; }
+  .transferDetail { overflow-wrap: anywhere; white-space: pre-wrap; }
   .actions, .pin, .purposes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uiSpace8); }
   .actions { justify-content: end; }
 }

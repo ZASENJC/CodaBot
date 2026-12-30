@@ -308,6 +308,25 @@ struct LifeUpload: Codable {
     var content: String
 }
 
+struct LifeTransferPeer: Codable {
+    var id: String
+    var revision: String
+    var title: String
+    var at: Int
+    var cents: Int
+    var account: String
+    var channel: String
+    var transactionId: String
+    var source: String? = nil
+    var body: String? = nil
+    var tags: [String]? = nil
+    var group: String? = nil
+    var merchant: String? = nil
+    var counterparty: String? = nil
+    var purpose: String? = nil
+    var assetDigest: String? = nil
+}
+
 struct LifeEntry: Codable {
     var kind: String
     var title: String
@@ -331,6 +350,7 @@ struct LifeEntry: Codable {
     var transactionId: String? = nil
     var channel: String? = nil
     var pending: Bool? = nil
+    var transferPeer: LifeTransferPeer? = nil
     var destination: String? = nil
     var cycle: String? = nil
     var until: Int? = nil
@@ -368,6 +388,7 @@ struct LifeCommand: Codable {
     var pending: Bool? = nil
     var categoryChange: LifeCategoryChange? = nil
     var preference: LifePreference? = nil
+    var transferFor: String? = nil
     var domain: String? = nil
     var confirmed: Bool? = nil
     var remember: Bool? = nil

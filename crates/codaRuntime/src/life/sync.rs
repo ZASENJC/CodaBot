@@ -226,15 +226,19 @@ fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachme
     Ok((entry, attachment))
 }
 
+fn forkId(id: &str, revision: &str, other: &str) -> String {
+    let seed = Sha256::digest(format!("{id}:{revision}:{other}").as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&seed[..16]);
+    Uuid::from_bytes(bytes).to_string()
+}
+
 fn fork(db: &Connection, id: &str, revision: &str, other: &str) -> Result<()> {
     checkId(other)?;
     let mut row = database::get(db, id)?
         .filter(|row| row.revision.as_deref() == Some(revision))
         .ok_or_else(stale)?;
-    let seed = Sha256::digest(format!("{id}:{revision}:{other}").as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&seed[..16]);
-    let copy = Uuid::from_bytes(bytes).to_string();
+    let copy = forkId(id, revision, other);
     if version(db, &copy)?.is_some() {
         return Ok(());
     }
@@ -305,13 +309,32 @@ pub(crate) fn exchange(
             }
             let old = database::get(&tx, &id)?;
             database::put(&tx, row)?;
+            // 只有冲突分叉已保留且新主账未继续引用该侧，才需要恢复待核对的转入账。
+            if let Some(previous) = &old
+                && let Some(incoming) = &previous.transfer_peer
+                && !database::linked(&tx, &incoming.id)?
+                && database::get(&tx, &incoming.id)?.is_none()
+                && let Some((before, after)) =
+                    previous.revision.as_deref().zip(row.revision.as_deref())
+                && database::get(&tx, &forkId(&id, before, after))?
+                    .is_some_and(|copy| copy.conflict == Some(true))
+            {
+                let mut restored = transfers::incoming(incoming.clone())?;
+                restored.id = Some(incoming.id.clone());
+                restored.revision = Some(newId());
+                if incoming.asset_digest.is_some() {
+                    restored.asset = previous.asset.clone();
+                }
+                validate(&mut restored)?;
+                database::put(&tx, &restored)?;
+            }
             super::category::feedback(
                 &tx,
                 old.as_ref(),
                 Some(row),
                 super::category::Feedback::Update,
             )?;
-            Some(id)
+            Some((id, old))
         }
         Request::Remove {
             id,
@@ -329,7 +352,7 @@ pub(crate) fn exchange(
             let old = database::get(&tx, &id)?;
             database::remove(&tx, &id, &revision)?;
             super::category::feedback(&tx, old.as_ref(), None, super::category::Feedback::Update)?;
-            Some(id)
+            Some((id, old))
         }
         Request::Confirm { id, revision } => {
             if version(&tx, &id)?.as_ref() != Some(&revision) || !allowed(data, peer) {
@@ -349,13 +372,20 @@ pub(crate) fn exchange(
             None
         }
     };
-    if let Some(id) = changed {
+    if let Some((id, old)) = changed {
         let revision = version(&tx, &id)?.ok_or_else(stale)?;
         database::confirm(&tx, peer, &id, &revision)?;
+        // 转入侧可能只在撤销快照里，也可能刚被本次同步关联或释放。
+        let previous = old.as_ref().and_then(|row| row.transfer_peer.as_ref());
+        let incoming = packetData
+            .as_ref()
+            .and_then(|(row, _)| row.transfer_peer.as_ref());
         let touchesUndo: bool = tx
             .query_row(
-                "select exists(select 1 from lifeUndo where id=?)",
-                [&id],
+                "select exists(select 1 from lifeUndo u left join lifeEntries e on e.id=u.id
+                    where u.id in (?1,?2,?3) or e.peerId=?1
+                       or json_extract(u.entry,'$.transferPeer.id')=?1)",
+                [Some(&id), previous.map(|p| &p.id), incoming.map(|p| &p.id)],
                 |r| r.get(0),
             )
             .map_err(database::error)?;

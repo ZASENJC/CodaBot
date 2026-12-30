@@ -1,6 +1,7 @@
 //! 生活记录与个人记忆共用 SQLite 文件。只迁移一次旧快照，此后按记录读写。
 use super::{
     Access, Book, LifeEntry, Result, TurnError, Undo, assets, category, serviceError, storageError,
+    transfers,
 };
 use coda_core::storage::{
     FileKind, LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue,
@@ -10,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
 const snapshot: &str = "life.json";
+const currentVersion: i64 = 4;
 const schema: &str = "
 create table lifeState (
     singleton integer primary key check(singleton = 1),
@@ -127,7 +129,7 @@ fn version(db: &Connection) -> Result<i64> {
                 |r| r.get(0),
             )
             .map_err(error)?;
-        if !(1..=2).contains(&version) {
+        if !(1..=currentVersion).contains(&version) {
             return Err(TurnError::busy("生活数据版本已更新，请升级应用"));
         }
         return Ok(version);
@@ -136,7 +138,7 @@ fn version(db: &Connection) -> Result<i64> {
 }
 
 fn initialized(db: &Connection) -> Result<bool> {
-    Ok(version(db)? == 2)
+    Ok(version(db)? == currentVersion)
 }
 
 fn upgradeCategories(tx: &Connection) -> Result<()> {
@@ -187,6 +189,47 @@ fn upgradeCategories(tx: &Connection) -> Result<()> {
     Ok(())
 }
 
+fn upgradeTransfers(tx: &Connection, previous: i64) -> Result<()> {
+    if previous < 3 {
+        tx.execute_batch(
+            "alter table lifeEntries add column peerKey text;
+             alter table lifeEntries add column peerId text;",
+        )
+        .map_err(error)?;
+    }
+    // v3 的唯一索引阻止改配时暂存另一端尚未释放的旧关联。
+    tx.execute_batch(
+        "drop trigger if exists lifeReleaseTransfer;
+         drop trigger if exists lifeDeleteTransfer;
+         drop index if exists lifeTransferKey;
+         drop index if exists lifeTransferId;
+         create index lifeTransferKey on lifeEntries(peerKey) where peerKey is not null;
+         create index lifeTransferId on lifeEntries(peerId,id) where peerId is not null;
+         create trigger lifeReleaseTransfer after update of peerId on lifeEntries
+         when old.peerId is not null and old.peerId is not new.peerId
+         begin
+             update lifeEntries set conflict=0 where id=old.peerId
+                 and json_extract(entry,'$.conflict') is not 1
+                 and not exists(select 1 from lifeEntries where peerId=old.peerId);
+             update lifeEntries set conflict=0 where id=(
+                 select min(id) from lifeEntries where peerId=old.peerId);
+         end;
+         create trigger lifeDeleteTransfer after delete on lifeEntries when old.peerId is not null
+         begin
+             update lifeEntries set conflict=0 where id=old.peerId
+                 and json_extract(entry,'$.conflict') is not 1
+                 and not exists(select 1 from lifeEntries where peerId=old.peerId);
+             update lifeEntries set conflict=0 where id=(
+                 select min(id) from lifeEntries where peerId=old.peerId);
+         end;
+         update lifeEntries set conflict=1 where id in
+             (select peerId from lifeEntries where peerId is not null)
+             and kind in ('income','expense','transfer','refund') and peerId is null;
+         update lifeState set version=4 where singleton=1;",
+    )
+    .map_err(error)
+}
+
 fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
     if initialized(db)? {
         return Ok(());
@@ -194,13 +237,15 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    match version(&tx)? {
-        2 => return Ok(()),
-        1 => {
+    let existing = version(&tx)?;
+    if existing > 0 {
+        if existing == 1 {
             upgradeCategories(&tx)?;
-            return tx.commit().map_err(error);
         }
-        _ => (),
+        if existing < currentVersion {
+            upgradeTransfers(&tx, existing)?;
+        }
+        return tx.commit().map_err(error);
     }
     let mut legacy: Book = match files.read(snapshot, 32 * 1024 * 1024) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| serviceError())?,
@@ -214,6 +259,7 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
     )
     .map_err(error)?;
     upgradeCategories(&tx)?;
+    upgradeTransfers(&tx, 0)?;
     if let Some(undo) = &mut legacy.undo {
         for row in undo.before.values_mut().flatten() {
             category::migrate(row);
@@ -303,6 +349,26 @@ pub(super) fn get(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
     .map_err(error)
 }
 
+// 仅用于跟随原账引用。编辑、撤销和同步必须严格按各自的 ID 取原记录。
+pub(super) fn referenced(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
+    db.query_row(
+        "select entry from lifeEntries where id=?1 or peerId=?1 order by id=?1 desc limit 1",
+        [id],
+        |row| decode(row.get(0)?),
+    )
+    .optional()
+    .map_err(error)
+}
+
+pub(super) fn linked(db: &Connection, id: &str) -> Result<bool> {
+    db.query_row(
+        "select exists(select 1 from lifeEntries where peerId=?)",
+        [id],
+        |r| r.get(0),
+    )
+    .map_err(error)
+}
+
 pub(super) fn loadRows(db: &Connection, book: &mut Book, sql: &str) -> Result<()> {
     let mut stmt = db.prepare(sql).map_err(error)?;
     let rows = stmt
@@ -321,6 +387,53 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
     let revision = item.revision.as_deref().ok_or_else(serviceError)?;
     let text = serde_json::to_string(item).map_err(|_| serviceError())?;
     let transactionKey = category::transactionKey(item);
+    let mut conflict = item.conflict == Some(true);
+    if !conflict
+        && item.transfer_peer.is_none()
+        && matches!(
+            item.kind.as_str(),
+            "income" | "expense" | "transfer" | "refund"
+        )
+    {
+        // 对端可能已补齐交易号并合并，本机的旧版转入账只有原账 ID。
+        conflict = linked(db, id)?;
+    }
+    let peer = item.transfer_peer.as_ref().filter(|_| !conflict);
+    let peerId = peer.map(|row| row.id.as_str());
+    let peerKey = peer.map(transfers::peerKey);
+    if !conflict && let Some(key) = &transactionKey {
+        // 改配时，新旧转出账可能乱序到达。按相同转入 ID 选取一个有效版本，释放后恢复下一条。
+        if let Some(incoming) = peerId {
+            db.execute(
+                "update lifeEntries set conflict=1 where (id=?1 and peerKey is null
+                     and kind in ('income','expense','transfer','refund') or peerId=?1 and id>?2) and conflict=0",
+                params![incoming, id],
+            )
+            .map_err(error)?;
+            conflict = db
+                .query_row(
+                    "select exists(select 1 from lifeEntries where peerId=? and id<?)",
+                    [incoming, id],
+                    |r| r.get(0),
+                )
+                .map_err(error)?;
+        }
+        let (duplicate, linked): (bool, bool) = db
+            .query_row(
+                "select exists(select 1 from lifeEntries where conflict=0
+                            and transactionKey in (?2,?3) and id<>?1)
+                     or exists(select 1 from lifeEntries where peerKey=?2 and peerId<>?1)
+                     or exists(select 1 from lifeEntries where peerKey=?3 and peerId<>?4 and id<>?1),
+                    exists(select 1 from lifeEntries where peerId=?1)",
+                params![id, key, peerKey, peerId],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(error)?;
+        if duplicate || linked && peer.is_some() {
+            return Err(TurnError::busy("相同渠道和交易号的记录已存在，请核对原账"));
+        }
+        conflict |= linked;
+    }
     let fields = params![
         revision,
         item.kind,
@@ -332,31 +445,22 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
         item.cycle,
         item.pinned.unwrap_or(false),
         item.done.unwrap_or(false),
-        item.conflict.unwrap_or(false),
+        conflict,
         item.alert,
         item.pending.unwrap_or(false),
         transactionKey,
+        peerKey,
+        peerId,
         digest(item),
         text,
         id
     ];
-    if item.conflict != Some(true)
-        && let Some(key) = &transactionKey
-    {
-        let duplicate: bool = db.query_row(
-            "select exists(select 1 from lifeEntries where transactionKey=? and conflict=0 and id<>?)",
-            params![key, id], |row| row.get(0)
-        ).map_err(error)?;
-        if duplicate {
-            return Err(TurnError::busy("相同渠道和交易号的记录已存在，请核对原账"));
-        }
-    }
     // UPSERT 的 DO UPDATE 会把 ABORT 传给回收触发器。普通 UPDATE 允许同一摘要重复入队。
     let inserted = db
         .prepare_cached(
             "insert into lifeEntries (revision,kind,at,until,cents,category,account,cycle,
-                pinned,done,conflict,alert,pending,transactionKey,assetDigest,entry,id)
-             values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do nothing",
+                pinned,done,conflict,alert,pending,transactionKey,peerKey,peerId,assetDigest,entry,id)
+             values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do nothing",
         )
         .map_err(error)?
         .execute(fields)
@@ -364,7 +468,8 @@ pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
     if inserted == 0 {
         db.prepare_cached(
             "update lifeEntries set revision=?,kind=?,at=?,until=?,cents=?,category=?,account=?,
-                cycle=?,pinned=?,done=?,conflict=?,alert=?,pending=?,transactionKey=?,assetDigest=?,entry=? where id=?",
+                cycle=?,pinned=?,done=?,conflict=?,alert=?,pending=?,transactionKey=?,peerKey=?,peerId=?,
+                assetDigest=?,entry=? where id=?",
         )
         .map_err(error)?
         .execute(fields)
@@ -420,20 +525,30 @@ pub(super) fn state(db: &Connection, access: Access, loadUndo: bool) -> Result<B
     };
     let Some(id) = undoId else { return Ok(book) };
     // 查询只需判断撤销批次的可见性。原记录和当前记录在真正撤销时才读入。
-    if !loadUndo && access != Access::Page {
-        let mut stmt = db.prepare("select distinct u.kind,e.kind from lifeUndo u left join lifeEntries e on u.id=e.id").map_err(error)?;
+    if access != Access::Page {
+        let mut stmt = db
+            .prepare(
+                "select distinct u.kind,e.kind,
+                    json_extract(u.entry,'$.transferPeer.id') is not null
+                    or json_extract(e.entry,'$.transferPeer.id') is not null
+                    or exists(select 1 from lifeEntries where peerId=u.id)
+                 from lifeUndo u left join lifeEntries e on u.id=e.id",
+            )
+            .map_err(error)?;
         let rows = stmt
             .query_map([], |row| {
-                Ok([row.get::<_, Option<String>>(0)?, row.get(1)?])
+                Ok((
+                    [row.get::<_, Option<String>>(0)?, row.get(1)?],
+                    row.get::<_, bool>(2)?,
+                ))
             })
             .map_err(error)?;
-        for kinds in rows {
-            if kinds
-                .map_err(error)?
-                .iter()
-                .flatten()
-                .any(|kind| !access.allows(kind))
-            {
+        for row in rows {
+            let (kinds, paired) = row.map_err(error)?;
+            if paired || kinds.iter().flatten().any(|kind| !access.allows(kind)) {
+                if loadUndo {
+                    return Err(TurnError::forbidden("请在生活页面撤销这批记录"));
+                }
                 return Ok(book);
             }
         }
@@ -671,7 +786,7 @@ pub(crate) fn clearSummary(data: &Path) -> Result<ClearSummary> {
         0 => {
             let _ = migrate(&mut store.db, &store.files);
         }
-        1 => migrate(&mut store.db, &store.files)?,
+        previous if previous < currentVersion => migrate(&mut store.db, &store.files)?,
         _ => (),
     }
     let tx = store.db.transaction().map_err(error)?;
@@ -707,6 +822,7 @@ pub(crate) fn clearChecked(
         )
         .map_err(error)?;
         upgradeCategories(&tx)?;
+        upgradeTransfers(&tx, 0)?;
     }
     record(&tx)?;
     authorize()?;

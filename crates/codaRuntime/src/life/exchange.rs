@@ -1,5 +1,6 @@
 use super::{
-    Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, category, query, validate,
+    Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, category, query,
+    transfers, validate,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
@@ -7,7 +8,9 @@ use coda_docs::excel::{csv, openWorkbookBytes, xlsxReader, xlsxWriter};
 use serde_json::{Value, json};
 
 const legacyColumns: usize = 10;
-const headers: [&str; 19] = [
+const categoryColumns: usize = 19;
+const transferColumns: usize = 20;
+const headers: [&str; 21] = [
     "类型",
     "项目",
     "金额",
@@ -27,6 +30,8 @@ const headers: [&str; 19] = [
     "交易标识",
     "渠道",
     "待确认",
+    "转入流水",
+    "采集来源",
 ];
 const types: [&str; 5] = ["支出", "收入", "退款", "转账", "预算"];
 
@@ -44,6 +49,11 @@ fn columns(item: &LifeEntry) -> Result<Vec<String>> {
     let at = DateTime::from_timestamp_millis(item.at)
         .ok_or_else(invalid)?
         .to_rfc3339();
+    // 文件只携带交易资料，原件由账本按记录授权读取。
+    let mut peer = item.transfer_peer.clone();
+    if let Some(peer) = &mut peer {
+        peer.asset_digest = None;
+    }
     let columns = vec![
         types[index].into(),
         item.title.clone(),
@@ -66,10 +76,21 @@ fn columns(item: &LifeEntry) -> Result<Vec<String>> {
         item.pending
             .map(|value| value.to_string())
             .unwrap_or_default(),
+        peer.map(|row| serde_json::to_string(&row))
+            .transpose()
+            .map_err(|_| invalid())?
+            .unwrap_or_default(),
+        item.source.clone().unwrap_or_default(),
     ];
     Ok(columns
         .iter()
-        .map(|s| csv::sanitizeCsvFormulaInjection(s, false))
+        .map(|s| {
+            if s.starts_with('\'') {
+                format!("'{s}")
+            } else {
+                csv::sanitizeCsvFormulaInjection(s, false)
+            }
+        })
         .collect())
 }
 
@@ -101,6 +122,7 @@ fn entry(row: &[String]) -> Result<LifeEntry> {
         "category":field(4), "account":field(5), "destination":field(6), "body":field(7), "cycle":field(8),
         "subcategory":field(10), "categoryId":field(11), "merchant":field(12), "counterparty":field(13),
         "direction":field(14), "purpose":field(15), "transactionId":field(16), "channel":field(17),
+        "source":field(20),
     })).map_err(|_| invalid())?;
     if let Some(tags) = field(9) {
         item.tags = serde_json::from_str(tags).map_err(|_| invalid())?;
@@ -112,6 +134,19 @@ fn entry(row: &[String]) -> Result<LifeEntry> {
     category::migrate(&mut item);
     validate(&mut item)?;
     Ok(item)
+}
+
+// 导入不能代替逐笔核对。只恢复两侧的待确认交易，不采用文件给出的记录标识、修订或附件。
+fn splitTransfer(outgoing: &mut LifeEntry, text: &str) -> Result<LifeEntry> {
+    let peer = serde_json::from_str(text).map_err(|_| invalid())?;
+    transfers::validateDetails(outgoing, &peer)?;
+    let mut incoming = transfers::incoming(peer)?;
+    incoming.group = Some(super::newId());
+    outgoing.group.clone_from(&incoming.group);
+    outgoing.pending = Some(true);
+    outgoing.destination = None;
+    validate(&mut incoming)?;
+    Ok(incoming)
 }
 
 fn decode(format: &str, input: &str) -> Result<Vec<LifeEntry>> {
@@ -142,15 +177,43 @@ fn decode(format: &str, input: &str) -> Result<Vec<LifeEntry>> {
         }
         _ => return Err(invalid()),
     };
-    let rows = csv::parseCsvRows(csvText.trim_start_matches('\u{feff}'), ',');
+    let mut rows = csv::parseCsvRows(csvText.trim_start_matches('\u{feff}'), ',');
     let header = rows.first().ok_or_else(invalid)?;
-    if (header.as_slice() != headers && header.as_slice() != &headers[..legacyColumns])
+    let current = header.as_slice() == headers || header.as_slice() == &headers[..transferColumns];
+    if (!current
+        && header.as_slice() != &headers[..categoryColumns]
+        && header.as_slice() != &headers[..legacyColumns])
         || !(2..=1001).contains(&rows.len())
         || rows[1..].iter().any(|row| row.len() > header.len())
     {
         return Err(invalid());
     }
-    rows[1..].iter().map(|row| entry(row)).collect()
+    let mut items = Vec::new();
+    for row in &mut rows[1..] {
+        if current {
+            // 反解导出时添加的防公式前缀，保留流水号本身的引号及正负号。
+            for field in row.iter_mut() {
+                if let Some(raw) = field.strip_prefix('\'')
+                    && (raw.starts_with('\'')
+                        || csv::sanitizeCsvFormulaInjection(raw, false) == *field)
+                {
+                    field.remove(0);
+                }
+            }
+        }
+        let mut item = entry(row)?;
+        if let Some(text) = row.get(categoryColumns).filter(|text| !text.is_empty()) {
+            let incoming = splitTransfer(&mut item, text)?;
+            items.push(item);
+            items.push(incoming);
+        } else {
+            items.push(item);
+        }
+        if items.len() > 1000 {
+            return Err(TurnError::bad("两侧流水分别核对，每次最多导入 1000 条记录"));
+        }
+    }
+    Ok(items)
 }
 
 fn ical(book: &Book) -> Result<Vec<u8>> {
@@ -249,9 +312,8 @@ pub(super) fn transfer(book: &Book, command: &LifeCommand) -> Result<LifeResult>
         let mut transactions = std::collections::HashSet::new();
         for old in book.entries.values() {
             seen.insert((old.at, &old.title, old.cents, &old.kind));
-            if let Some(key) = category::transactionKey(old) {
-                transactions.insert(key);
-            }
+            transactions.extend(category::transactionKey(old));
+            transactions.extend(old.transfer_peer.as_ref().map(transfers::peerKey));
         }
         for item in &result.items {
             let duplicate =

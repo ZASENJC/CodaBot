@@ -11,6 +11,7 @@ mod exchange;
 mod query;
 mod review;
 pub(crate) mod sync;
+mod transfers;
 
 use crate::turn::TurnError;
 use axum::http::StatusCode;
@@ -143,6 +144,7 @@ pub(crate) use database::{ClearSummary, clearChecked, clearSummary};
 fn validate(entry: &mut LifeEntry) -> Result<()> {
     daily::validate(entry)?;
     category::validate(entry)?;
+    transfers::validate(entry)?;
     if entry.kind == "later" {
         if !matches!(
             entry.target.as_deref(),
@@ -165,6 +167,10 @@ fn validate(entry: &mut LifeEntry) -> Result<()> {
     }
     entry.title = entry.title.trim().to_owned();
     if entry.title.is_empty()
+        || entry
+            .source
+            .as_deref()
+            .is_some_and(|value| value.len() > 80 || value.chars().any(char::is_control))
         || entry.title.chars().count() > 300
         || entry.body.as_ref().is_some_and(|s| s.len() > 64 * 1024)
         || entry.tags.len() > 32
@@ -227,6 +233,18 @@ fn transact(
 ) -> Result<LifeResult> {
     let action = command.action.as_str();
     let categoryAction = category::reading(action);
+    let paired = command
+        .items
+        .iter()
+        .any(|item| item.transfer_peer.is_some());
+    if paired || command.transfer_for.is_some() {
+        transfers::checkPage(access)?;
+        if paired && !matches!(action, "save" | "delete")
+            || command.transfer_for.is_some() && action != "list"
+        {
+            return Err(TurnError::bad("请单独核对本人互转"));
+        }
+    }
     if access == Access::Review
         && categoryAction != Some(true)
         && !matches!(action, "list" | "report" | "related")
@@ -324,6 +342,10 @@ fn transact(
     checkCancel(cancel)?;
     let (tx, files) = store.begin(reading, attachment.as_ref())?;
     let mut book = database::state(&tx, access, action == "undo")?;
+    if let Some(id) = &command.transfer_for {
+        let rows = transfers::candidates(&tx, id)?;
+        return Ok(query::result(&book, access, rows));
+    }
     if categoryAction == Some(true) {
         let mut response = query::result(&book, access, Vec::new());
         category::handle(&tx, &command, access, &mut response)?;
@@ -337,7 +359,13 @@ fn transact(
     }
     if action == "attachment" {
         let id = command.text.as_deref().unwrap_or_default();
-        if let Some(row) = database::get(&tx, id)? {
+        if let Some(row) = database::referenced(&tx, id)?
+            && (row.id.as_deref() == Some(id)
+                || row
+                    .transfer_peer
+                    .as_ref()
+                    .is_some_and(|p| p.asset_digest.is_some()))
+        {
             book.entries.insert(id.to_owned(), row);
         }
         return assets::read(files, &book, &command);
@@ -370,6 +398,8 @@ fn transact(
         }
         let sql = if command.format.as_deref() == Some("ics") {
             "select entry from lifeEntries where kind='event' and done=0 and conflict=0"
+        } else if action == "export" {
+            "select entry from lifeEntries where conflict=0 and kind in ('expense','refund','income','budget','transfer')"
         } else {
             "select entry from lifeEntries where kind in ('expense','refund','income','budget','transfer')"
         };
@@ -449,7 +479,14 @@ fn transact(
             .take()
             .filter(|undo| Some(&undo.id) == command.text.as_ref())
             .ok_or_else(|| TurnError::busy("只能撤销最新一次操作"))?;
-        for (id, before) in undo.before {
+        // 先还原转出账，释放转入侧交易键。两条原账的 UUID 顺序不固定。
+        let mut restore: Vec<_> = undo.before.into_iter().collect();
+        restore.sort_by_key(|(id, _)| {
+            book.entries
+                .get(id)
+                .is_none_or(|row| row.transfer_peer.is_none())
+        });
+        for (id, before) in restore {
             let current = book.entries.remove(&id);
             for item in current.iter().chain(before.iter()) {
                 access.check(&item.kind)?;
@@ -477,12 +514,23 @@ fn transact(
             )?;
         }
         let mut before = BTreeMap::new();
+        if paired && action == "save" {
+            let (outgoing, incoming) = transfers::merge(&tx, &command, access)?;
+            let id = incoming.id.clone().ok_or_else(serviceError)?;
+            database::remove(&tx, &id, &newId())?;
+            category::feedback(&tx, Some(&incoming), None, category::Feedback::Update)?;
+            before.insert(id, Some(incoming));
+            command.items = vec![outgoing];
+        }
         let mut ids = HashSet::new();
         let group = (command.items.len() > 1).then(newId);
         for (index, mut item) in command.items.into_iter().enumerate() {
             let confirmed = confirmed || confirmedRows.contains(&(index as i64));
             access.check(&item.kind)?;
             let id = item.id.clone().unwrap_or_else(|| category::entryId(&item));
+            if item.id.is_none() && item.transaction_id.is_some() && database::linked(&tx, &id)? {
+                return Err(TurnError::busy("该笔转入流水已随本人互转记账，请核对原账"));
+            }
             if !ids.insert(id.clone()) {
                 return Err(TurnError::bad("同一批次中有重复记录"));
             }
@@ -496,11 +544,22 @@ fn transact(
                 if old.revision != item.revision {
                     return Err(TurnError::busy("记录已修改，请刷新后核对"));
                 }
+                let completingIdentity = old.pending == Some(true)
+                    && (old.transaction_id.is_none()
+                        || old.channel.is_none() && old.transaction_id == item.transaction_id);
                 if action == "save"
-                    && (old.transaction_id.is_some() || old.pending != Some(true))
+                    && !completingIdentity
                     && category::transactionKey(old) != category::transactionKey(&item)
                 {
                     return Err(TurnError::bad("已有流水标识与渠道需沿用原账，请核对交易"));
+                }
+                if old.transfer_peer.is_some() || database::linked(&tx, &id)? {
+                    transfers::checkPage(access)?;
+                    if action != "delete" {
+                        return Err(TurnError::busy(
+                            "已关联的流水请先核对主账，撤销合并后再修改",
+                        ));
+                    }
                 }
             } else if item.id.is_some()
                 || item.revision.is_some()
@@ -529,24 +588,37 @@ fn transact(
                     .filter(|row| row.at == item.at && row.cycle == item.cycle)
                     .and_then(|row| row.anchor);
             }
-            item.asset = attachment
-                .as_ref()
-                .map(|file| file.meta.clone())
-                .or_else(|| old.and_then(|row| row.asset.clone()));
-            item.source = old.and_then(|row| row.source.clone()).or_else(|| {
-                Some(
-                    match access {
-                        Access::Page if command.origin.as_deref() == Some("share") => "系统分享",
-                        Access::Page if command.origin.as_deref() == Some("shortcut") => "快捷指令",
-                        Access::Page if command.origin.as_deref() == Some("voice") => "语音",
-                        Access::Page if attachment.is_some() => "附件收纳",
-                        Access::Page if matches!(action, "capture" | "preview") => "快捷录入",
-                        Access::Page => "生活",
-                        _ => "对话工具",
-                    }
-                    .into(),
-                )
-            });
+            // 合并后的原件由宿主从两侧原账选取，其他保存只认本次上传或原件。
+            if item.transfer_peer.is_none() {
+                item.asset = attachment
+                    .as_ref()
+                    .map(|file| file.meta.clone())
+                    .or_else(|| old.and_then(|row| row.asset.clone()));
+            }
+            let imported = access == Access::Page
+                && action == "save"
+                && command.origin.as_deref() == Some("import");
+            item.source = old
+                .and_then(|row| row.source.clone())
+                .or_else(|| if imported { item.source.clone() } else { None })
+                .or_else(|| {
+                    Some(
+                        match access {
+                            Access::Page if command.origin.as_deref() == Some("share") => {
+                                "系统分享"
+                            }
+                            Access::Page if command.origin.as_deref() == Some("shortcut") => {
+                                "快捷指令"
+                            }
+                            Access::Page if command.origin.as_deref() == Some("voice") => "语音",
+                            Access::Page if attachment.is_some() => "附件收纳",
+                            Access::Page if matches!(action, "capture" | "preview") => "快捷录入",
+                            Access::Page => "生活",
+                            _ => "对话工具",
+                        }
+                        .into(),
+                    )
+                });
             if action != "backfillCategory" {
                 item.group = item.group.or_else(|| group.clone());
             }
@@ -558,9 +630,7 @@ fn transact(
             }
             let selected = category::hasSelection(&item);
             if !matches!(action, "backfillCategory" | "complete") {
-                let importing =
-                    access == Access::Page && command.origin.as_deref() == Some("import");
-                if !importing
+                if !imported
                     && item.category.is_some()
                     && !selected
                     && item.category.as_deref() != Some("待分类")
