@@ -10,6 +10,8 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 ## 入口
 
+[生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
+
 [日常采集](./app/dailyCapture.swift)使用文档相机和系统语音。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
 「生活同步」只授权已绑定主工作机。双方开启后由[前台同步](./app/botContinuity.swift)展示同步状态。[稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)可指定电脑上的提示位置。

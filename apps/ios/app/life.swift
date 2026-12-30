@@ -21,6 +21,31 @@ enum Life {
 }
 
 final class LifePage: ListPage, UIDocumentPickerDelegate {
+    var startingAt: LifeDestination?
+    private var related: LifeEntry?
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let action = startingAt {
+            startingAt = nil
+            open(action)
+        }
+    }
+
+    func open(_ target: LifeDestination) {
+        switch target {
+        case .overview: reload()
+        case .capture:
+            category = nil
+            keyword = ""
+            related = nil
+            resetPage()
+            capture()
+        case .expense, .note, .reminder:
+            let at = Date().addingTimeInterval(target == .reminder ? 3600 : 0)
+            edit(LifeEntry(kind: target.rawValue, title: "", at: Life.millis(at)))
+        }
+    }
     private let period = UISegmentedControl(items: ["今日", "本月", "全部"])
     private var category: String?
     private var keyword = ""
@@ -87,7 +112,8 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     }
 
     private func rows() async throws -> [Section] {
-        var command = LifeCommand(action: "list", kind: category, query: keyword, offset: offset, limit: 50)
+        var command = LifeCommand(action: related == nil ? "list" : "related", text: related?.id,
+                                  kind: category, query: keyword, offset: offset, limit: 50)
         if period.selectedSegmentIndex != 2,
            let interval = Calendar.current.dateInterval(of: period.selectedSegmentIndex == 0 ? .day : .month, for: Date()) {
             command.start = Life.millis(interval.start)
@@ -111,6 +137,15 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             Item("扫描文档", symbol: "doc.viewfinder") { [weak self] in self?.scanDocument() },
             Item("新建记录", symbol: "plus") { [weak self] in self?.edit(nil) }
         ]
+        quick.append(Item("日报与消费分析", symbol: "chart.bar") { [weak self] in
+            self?.push(LifeReportPage { [weak self] item in self?.edit(item) })
+        })
+        if let related {
+            quick.append(Item("清除关联筛选", related.title, symbol: "link") { [weak self] in
+                self?.related = nil
+                self?.resetPage()
+            })
+        }
         if let id = data.undoId {
             quick.append(Item("撤销上次操作", symbol: "arrow.uturn.backward") { [weak self] in
                 self?.confirm("撤销最近一次更改？", "同批次的记录会一起撤销。", button: "撤销") {
@@ -180,7 +215,16 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             guard let self else { throw CancellationError() }
             try await commit(command)
         }
-        sheet(page)
+        page.related = { [weak self] reference in
+            guard let self else { return }
+            self.navigationController?.popToViewController(self, animated: true)
+            self.category = nil
+            self.keyword = ""
+            self.related = reference
+            self.period.selectedSegmentIndex = 2
+            self.resetPage()
+        }
+        (navigationController?.topViewController ?? self).sheet(page)
     }
 
     private func commit(_ command: LifeCommand) async throws {

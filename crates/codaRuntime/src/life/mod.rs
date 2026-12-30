@@ -7,6 +7,7 @@ mod collect;
 mod daily;
 mod exchange;
 mod query;
+mod review;
 pub(crate) mod sync;
 
 use crate::turn::TurnError;
@@ -39,6 +40,7 @@ pub(crate) enum Access {
     Places,
     Belongings,
     Collection,
+    Review,
 }
 
 impl Access {
@@ -53,12 +55,12 @@ impl Access {
             Self::Places => &["parking", "place"],
             Self::Belongings => &["belonging"],
             Self::Collection => &["voice", "scan"],
-            Self::Page => &[],
+            Self::Page | Self::Review => &[],
         }
     }
 
     fn allows(self, kind: &str) -> bool {
-        self == Self::Page || self.kinds().contains(&kind)
+        matches!(self, Self::Page | Self::Review) || self.kinds().contains(&kind)
     }
 
     fn check(self, kind: &str) -> Result<()> {
@@ -223,6 +225,12 @@ fn transact(
     cancel: Option<&CancellationToken>,
 ) -> Result<LifeResult> {
     let action = command.action.as_str();
+    if access == Access::Review && !matches!(action, "list" | "report" | "related") {
+        return Err(TurnError::forbidden("回顾工具仅能查阅生活记录"));
+    }
+    if matches!(action, "report" | "related") && !matches!(access, Access::Page | Access::Review) {
+        return Err(TurnError::forbidden("请使用生活回顾查询关联记录"));
+    }
     if access == Access::Page && matches!(action, "scan" | "table") {
         return daily::document(command);
     }
@@ -231,7 +239,15 @@ fn transact(
     }
     let reading = matches!(
         action,
-        "list" | "preview" | "alerts" | "export" | "importPreview" | "suggest" | "attachment"
+        "list"
+            | "preview"
+            | "alerts"
+            | "export"
+            | "importPreview"
+            | "suggest"
+            | "attachment"
+            | "report"
+            | "related"
     );
     if !reading && !matches!(action, "save" | "capture" | "delete" | "complete" | "undo") {
         return Err(TurnError::bad("未知生活操作"));
@@ -259,7 +275,10 @@ fn transact(
     }
     let (_guard, files, mut book) = open(data, reading)?;
     checkCancel(cancel)?;
-    if action == "list" || action == "alerts" {
+    if action == "report" {
+        return review::report(&book, command, access);
+    }
+    if matches!(action, "list" | "alerts" | "related") {
         return query::list(&book, &command, access);
     }
     if action == "attachment" {

@@ -43,6 +43,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     // 各页在切回前台时就会重连，要赶在它们的请求之前放行，不能等到激活。
     func sceneWillEnterForeground(_ scene: UIScene) { active(true) }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if let root = window?.rootViewController as? RootTabs {
+            LifeLaunch.present(on: root)
+            Task { await LifeSnapshot.refresh(force: true) }
+        }
+    }
     func sceneDidEnterBackground(_ scene: UIScene) { active(false) }
 }
 
@@ -74,6 +80,10 @@ private final class StartupPage: UIViewController {
 }
 
 final class RootTabs: UIViewController, UISplitViewControllerDelegate {
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        LifeLaunch.present(on: self)
+    }
     private let dock = ModuleDock()
     private lazy var sidebar = SessionSidebar(self)
     private(set) weak var sessionOwner: BotPage?

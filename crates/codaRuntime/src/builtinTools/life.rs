@@ -19,6 +19,12 @@ pub(super) struct LifePlugin {
     access: Access,
 }
 
+pub(super) static review: LifePlugin = LifePlugin {
+    id: "lifeReview",
+    name: "生活 · 回顾与检索",
+    access: Access::Review,
+    description: "按本机日期查看个人日报、月度收支、分类净支出、预算、本月计划续费与六个月趋势。金额单位为分，report 可用 start 指定日期，list 支持跨分类搜索，related 用 text 指定原记录标识。只读。",
+};
 pub(super) static ledger: LifePlugin = LifePlugin {
     id: "lifeLedger",
     name: "生活 · 账本",
@@ -117,7 +123,7 @@ impl BuiltinToolPlugin for LifePlugin {
                 serde_json::from_value(Value::Object(args)).map_err(|_| invalid())?;
             if !matches!(
                 command.action.as_str(),
-                "list" | "save" | "capture" | "complete" | "delete" | "undo"
+                "list" | "save" | "capture" | "complete" | "delete" | "undo" | "report" | "related"
             ) || command.items.len() > 50
             {
                 return Err(invalid());

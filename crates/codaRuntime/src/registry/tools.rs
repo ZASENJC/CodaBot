@@ -113,6 +113,21 @@ pub fn registrationFromRaw(source: Source, raw: &Value) -> Result<Registration> 
 
 #[cfg(feature = "bot")]
 pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> coda_contracts::ToolDescriptor {
+    if id == "lifeReview" {
+        return serde_json::from_value(json!({
+            "name":id, "description":description,
+            "parameters":{"type":"object","required":["action"],"additionalProperties":false,
+                "properties":{
+                    "action":{"type":"string","enum":["report","list","related"]},
+                    "start":{"type":"integer","description":"Unix 毫秒。日报日期或查询开始时间"},
+                    "end":{"type":"integer","description":"查询截止时间，不含当前值"},
+                    "text":{"type":"string","description":"related 使用原始记录 id"},
+                    "query":{"type":"string","description":"多词用空格分隔，精确标签用 #标签"},
+                    "offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}
+                }
+            }
+        })).expect("生活回顾描述");
+    }
     let kind = json!({"type":"string","enum":kinds});
     let time = json!({"type":"integer","description":"Unix 毫秒，按用户所在时区换算"});
     let text = json!({"type":"string"});

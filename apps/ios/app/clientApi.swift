@@ -266,7 +266,33 @@ struct LifeCommand: Codable {
     var pages: [LifeUpload]? = nil
 }
 
+struct LifeBucket: Codable {
+    var label: String
+    var cents: Int
+    var count: Int
+    var start: Int? = nil
+}
+
+struct LifeOverview: Codable {
+    var day: Int
+    var income: Int
+    var expense: Int
+    var pending: Int
+    var count: Int
+}
+
+struct LifeReport: Codable {
+    var overview: LifeOverview
+    var monthlyIncome: Int
+    var monthlyExpense: Int
+    var budget: Int
+    var recurring: Int
+    var categories: [LifeBucket]
+    var months: [LifeBucket]
+}
+
 struct LifeResult: Codable {
+    var report: LifeReport? = nil
     var file: String? = nil
     var peers: [LifePeer]? = nil
     var items: [LifeEntry]

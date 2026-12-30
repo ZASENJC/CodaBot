@@ -366,6 +366,7 @@ pub(crate) fn reservedHostToolNames() -> BTreeSet<String> {
         "nodeTools",
         "web_search",
         "lifeLedger",
+        "lifeReview",
         "lifeNotes",
         "lifeAgenda",
         "lifeInbox",

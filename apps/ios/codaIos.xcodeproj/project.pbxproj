@@ -11,17 +11,20 @@
 			isa = PBXCopyFilesBuildPhase;
 			dstPath = "";
 			dstSubfolderSpec = 13;
-			files = (C0DA10000000000000000002 /* lifeShare.appex */, );
+			files = (C0DA10000000000000000002 /* lifeShare.appex */, C0DA20000000000000000002 /* lifeWidget.appex */, );
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		C0DA20000000000000000003 = {isa = PBXTargetDependency; target = C0DA20000000000000000004 /* lifeWidget */; };
 		C0DA10000000000000000003 = {isa = PBXTargetDependency; target = C0DA10000000000000000004 /* lifeShare */; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXBuildFile section */
+		C0DA20000000000000000002 = {isa = PBXBuildFile; fileRef = C0DA20000000000000000006; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C0DA20000000000000000007 = {isa = PBXBuildFile; fileRef = C0DA10000000000000000008; };
 		C0DA10000000000000000002 = {isa = PBXBuildFile; fileRef = C0DA10000000000000000006; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C0DA10000000000000000007 = {isa = PBXBuildFile; fileRef = C0DA10000000000000000008; };
 		C0DA00000000000000000011 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = C0DA00000000000000000016 /* SwiftTerm */; };
@@ -29,6 +32,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C0DA20000000000000000006 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = lifeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DA10000000000000000006 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = lifeShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DA10000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = app/clientApi.swift; sourceTree = SOURCE_ROOT; };
 		C0DA00000000000000000006 /* codaIos.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = codaIos.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -40,6 +44,8 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		C0DA20000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = widget; sourceTree = "<group>"; };
+		C0DA20000000000000000009 = {isa = PBXFileSystemSynchronizedRootGroup; path = lifeWidgetSupport; sourceTree = "<group>"; };
 		C0DA10000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = share; sourceTree = "<group>"; };
 		C0DA10000000000000000009 = {isa = PBXFileSystemSynchronizedRootGroup; path = lifeQueue; sourceTree = "<group>"; };
 		C0DA00000000000000000005 /* app */ = {
@@ -66,6 +72,8 @@
 			children = (
 				C0DA00000000000000000005 /* app */,
 				C0DA10000000000000000005 /* share */,
+				C0DA20000000000000000005 /* widget */,
+				C0DA20000000000000000009 /* lifeWidgetSupport */,
 				C0DA10000000000000000009 /* lifeQueue */,
 				9C7C049723E942F0A97A5C80 /* modelAliases.json */,
 				C0DA00000000000000000019 /* bridge.h */,
@@ -81,6 +89,7 @@
 			children = (
 				C0DA00000000000000000006 /* codaIos.app */,
 				C0DA10000000000000000006 /* lifeShare.appex */,
+				C0DA20000000000000000006 /* lifeWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -102,10 +111,12 @@
 			);
 			dependencies = (
 				C0DA10000000000000000003 /* lifeShare */,
+				C0DA20000000000000000003 /* lifeWidget */,
 			);
 			fileSystemSynchronizedGroups = (
 				C0DA00000000000000000005 /* app */,
 				C0DA10000000000000000009 /* lifeQueue */,
+				C0DA20000000000000000009 /* lifeWidgetSupport */,
 			);
 			name = codaIos;
 			packageProductDependencies = (
@@ -125,6 +136,18 @@
 			name = lifeShare;
 			productName = lifeShare;
 			productReference = C0DA10000000000000000006;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C0DA20000000000000000004 /* lifeWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0DA20000000000000000012;
+			buildPhases = (C0DA20000000000000000010, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (C0DA20000000000000000005, C0DA20000000000000000009, );
+			name = lifeWidget;
+			productName = lifeWidget;
+			productReference = C0DA20000000000000000006;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -155,6 +178,7 @@
 			targets = (
 				C0DA00000000000000000004 /* codaIos */,
 				C0DA10000000000000000004 /* lifeShare */,
+				C0DA20000000000000000004 /* lifeWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -195,6 +219,12 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		C0DA20000000000000000010 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (C0DA20000000000000000007 /* clientApi.swift */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C0DA10000000000000000010 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -211,6 +241,38 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
+		C0DA20000000000000000014 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0DA00000000000000000026;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = life.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = widgetInfo.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(LIFE_HOST_ID).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LIFE_WIDGET";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C0DA20000000000000000015 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0DA00000000000000000026;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = life.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = widgetInfo.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(LIFE_HOST_ID).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LIFE_WIDGET";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		C0DA10000000000000000014 = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = C0DA00000000000000000026;
@@ -342,6 +404,12 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		C0DA20000000000000000012 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (C0DA20000000000000000014, C0DA20000000000000000015, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		C0DA10000000000000000012 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (C0DA10000000000000000014, C0DA10000000000000000015, );

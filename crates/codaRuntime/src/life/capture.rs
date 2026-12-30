@@ -284,11 +284,10 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
             && !["停车费", "花了", "支付", "元", "块钱"]
                 .iter()
                 .any(|label| part.contains(label))
+            && let Some(items) = super::daily::parse(part, Some("parking"), now)?
         {
-            if let Some(items) = super::daily::parse(part, Some("parking"), now)? {
-                output.extend(items);
-                continue;
-            }
+            output.extend(items);
+            continue;
         }
         if requested.is_none_or(|s| Access::Ledger.allows(s)) {
             if let Some(entry) = bill(part, requested, now)? {

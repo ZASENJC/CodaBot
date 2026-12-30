@@ -126,6 +126,7 @@ const toolActions: Record<string, [verb: string, object: string]> = {
   getMediaStatus: ["查询", "媒体任务"],
   web_search: ["搜索", "网页"],
   lifeLedger: ["管理", "账本"],
+  lifeReview: ["回顾", "生活记录"],
   lifeNotes: ["管理", "备忘录"],
   lifeAgenda: ["管理", "提醒与日程"],
   lifeInbox: ["管理", "稍后处理"],

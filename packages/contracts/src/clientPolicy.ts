@@ -178,13 +178,27 @@ const lifeCommand = z.strictObject({
   peer: z.string().optional(), enabled: z.boolean().optional(),
   pages: z.array(lifeUpload).optional(),
 }).meta({ id: "LifeCommand" });
+const lifeBucket = z.strictObject({
+  label: z.string(), cents: z.int(), count: z.int(), start: z.int().optional(),
+}).meta({ id: "LifeBucket" });
+const lifeOverview = z.strictObject({
+  day: z.int(), income: z.int(), expense: z.int(), pending: z.int(), count: z.int(),
+}).meta({ id: "LifeOverview" });
+const lifeReport = z.strictObject({
+  overview: lifeOverview, monthlyIncome: z.int(), monthlyExpense: z.int(), budget: z.int(),
+  recurring: z.int(), categories: z.array(lifeBucket), months: z.array(lifeBucket),
+}).meta({ id: "LifeReport" });
 const lifeResult = z.strictObject({
+  report: lifeReport.optional(),
   file: z.string().optional(),
   peers: z.array(lifePeer).optional(),
   items: z.array(lifeEntry), total: z.int(), income: z.int(), expense: z.int(), budget: z.int(),
   undoId: z.string().optional(), conflicts: z.array(z.string()), stamp: z.string(),
 }).meta({ id: "LifeResult" });
 export type LifeEntry = z.infer<typeof lifeEntry>;
+export type LifeReport = z.infer<typeof lifeReport>;
+export type LifeBucket = z.infer<typeof lifeBucket>;
+export type LifeOverview = z.infer<typeof lifeOverview>;
 export type LifePeer = z.infer<typeof lifePeer>;
 export type LifeUpload = z.infer<typeof lifeUpload>;
 export type LifeAsset = z.infer<typeof lifeAsset>;
@@ -192,7 +206,7 @@ export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
-  lifePeer, lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeResult,
+  lifePeer, lifeAsset, lifeUpload, lifeEntry, lifeCommand, lifeBucket, lifeOverview, lifeReport, lifeResult,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,

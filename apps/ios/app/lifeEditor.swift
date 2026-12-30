@@ -2,6 +2,7 @@ import UIKit
 import MapKit
 
 final class LifeEditor: UIViewController {
+    var related: ((LifeEntry) -> Void)?
     private var entry: LifeEntry
     private let write: (LifeCommand) async throws -> Void
     private let stack = UIStackView()
@@ -203,6 +204,14 @@ final class LifeEditor: UIViewController {
         })
         stack.addArrangedSubview(share)
         guard entry.id != nil else { return }
+        if let related, entry.group != nil || entry.tags?.isEmpty == false || entry.address != nil || entry.link != nil || entry.asset != nil {
+            let original = entry
+            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "查找关联记录", image: icon("link")) { [weak self] _ in
+                self?.confirm("离开编辑并查找关联记录？", "未保存的修改将丢弃。", button: "继续") { [weak self] in
+                    self?.dismiss(animated: true) { related(original) }
+                }
+            }))
+        }
         if due || ["later","shopping","parcel","parking"].contains(entry.kind) {
             let title = entry.kind == "subscription" ? "续费记账" : entry.done == true ? "恢复" : entry.cycle == nil ? "完成" : "完成并推进到下一次"
             stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: title) { [weak self] _ in

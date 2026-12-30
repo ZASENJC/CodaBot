@@ -1255,6 +1255,7 @@ extension Line {
 private let toolNames: [String: String] = [
     "currentLocation": "读取当前位置", "nearbyPlaces": "查找附近地点", "planRoute": "规划路线", "localWeather": "查询天气",
     "lifeInbox": "管理稍后处理",
+    "lifeReview": "回顾与检索生活记录",
     "lifePlans": "管理订阅与到期", "lifeErrands": "管理购物与快递", "lifePlaces": "管理地点与停车",
     "lifeBelongings": "管理物品", "lifeCollection": "管理语音与扫描",
     "lifeLedger": "管理账本", "lifeNotes": "管理备忘录", "lifeAgenda": "管理提醒与日程",

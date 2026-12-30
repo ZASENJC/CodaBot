@@ -126,6 +126,7 @@ export const builtinToolPlugins: Readonly<Record<string, readonly string[]>> = {
   documents: ["docInspect", "docRead", "docRender", "docEdit", "docCreate", "docProposeChanges"],
   askUser: ["askUser"],
   lifeLedger: ["lifeLedger"],
+  lifeReview: ["lifeReview"],
   lifeNotes: ["lifeNotes"],
   lifeAgenda: ["lifeAgenda"],
   lifeInbox: ["lifeInbox"],
@@ -1234,6 +1235,7 @@ export function reviewToolCall(name: string, params: unknown, mode: PermissionMo
   const vpsReview = reviewVpsTool(name, args, mode);
   if (vpsReview) return vpsReview;
   if (name.startsWith("life") && builtinToolPlugins[name]?.includes(name)) {
+    if (name === "lifeReview") return { allow: false, reason: "会跨分类读取个人生活记录与收支汇总", requireConfirmation: true };
     if (args.action === "delete" || args.action === "undo") {
       return { allow: false, reason: "会删除或撤销个人生活记录", requireConfirmation: true };
     }

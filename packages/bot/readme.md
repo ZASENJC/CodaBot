@@ -18,6 +18,8 @@
 
 ## 职责与边界
 
+`lifeReview` 单独审查跨分类读取，与[个人记录写入](../../docs/lifeAssistantDesign.md)分开授权。
+
 [日常管理工具](../../docs/lifeAssistantDesign.md#第四阶段日常管理)按插件名及导出名称登记个人数据风险。
 
 `lifeInbox` 适用个人生活记录权限，稍后处理的设备授权和跨模块操作由本机主人管理。

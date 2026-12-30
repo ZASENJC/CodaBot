@@ -71,6 +71,15 @@
     "lifeCommand": {
       "$ref": "#/definitions/LifeCommand"
     },
+    "lifeBucket": {
+      "$ref": "#/definitions/LifeBucket"
+    },
+    "lifeOverview": {
+      "$ref": "#/definitions/LifeOverview"
+    },
+    "lifeReport": {
+      "$ref": "#/definitions/LifeReport"
+    },
     "lifeResult": {
       "$ref": "#/definitions/LifeResult"
     },
@@ -441,6 +450,9 @@
     "lifeUpload",
     "lifeEntry",
     "lifeCommand",
+    "lifeBucket",
+    "lifeOverview",
+    "lifeReport",
     "lifeResult",
     "acpRegistryEntry",
     "acpRegistry",
@@ -5254,9 +5266,133 @@
       ],
       "additionalProperties": false
     },
+    "LifeBucket": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "cents": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "start": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "label",
+        "cents",
+        "count"
+      ],
+      "additionalProperties": false
+    },
+    "LifeOverview": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "income": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "expense": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "count": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "day",
+        "income",
+        "expense",
+        "pending",
+        "count"
+      ],
+      "additionalProperties": false
+    },
+    "LifeReport": {
+      "type": "object",
+      "properties": {
+        "overview": {
+          "$ref": "#/definitions/LifeOverview"
+        },
+        "monthlyIncome": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "monthlyExpense": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "recurring": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeBucket"
+          }
+        },
+        "months": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeBucket"
+          }
+        }
+      },
+      "required": [
+        "overview",
+        "monthlyIncome",
+        "monthlyExpense",
+        "budget",
+        "recurring",
+        "categories",
+        "months"
+      ],
+      "additionalProperties": false
+    },
     "LifeResult": {
       "type": "object",
       "properties": {
+        "report": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeReport"
+            }
+          ]
+        },
         "file": {
           "type": "string"
         },

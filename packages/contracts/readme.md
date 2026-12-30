@@ -1,5 +1,7 @@
 # 共享契约
 
+[消费回顾](../../docs/lifeAssistantDesign.md#第五阶段回顾与检索)用 `LifeReport` 与 `LifeBucket`，iOS 小组件消费 `LifeOverview`。
+
 [日常记录](../../docs/lifeAssistantDesign.md#第四阶段日常管理)使用整数微度 WGS84 坐标和以米计的精度。扫描页经 `LifeCommand.pages` 传入。
 
 生活同步的设备选择使用 `LifePeer`，前台结果由 `ClientBotSync.lifeStatus` 给出。见[可信同步与稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)。

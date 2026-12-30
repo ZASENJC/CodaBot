@@ -783,12 +783,18 @@ pub struct ClientContracts {
     pub kernel_version: KernelVersion,
     #[serde(rename = "lifeAsset")]
     pub life_asset: LifeAsset,
+    #[serde(rename = "lifeBucket")]
+    pub life_bucket: LifeBucket,
     #[serde(rename = "lifeCommand")]
     pub life_command: LifeCommand,
     #[serde(rename = "lifeEntry")]
     pub life_entry: LifeEntry,
+    #[serde(rename = "lifeOverview")]
+    pub life_overview: LifeOverview,
     #[serde(rename = "lifePeer")]
     pub life_peer: LifePeer,
+    #[serde(rename = "lifeReport")]
+    pub life_report: LifeReport,
     #[serde(rename = "lifeResult")]
     pub life_result: LifeResult,
     #[serde(rename = "lifeUpload")]
@@ -4536,6 +4542,16 @@ pub struct LifeAsset {
     pub name: ::std::string::String,
     pub size: i64,
 }
+#[doc = "`LifeBucket`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeBucket {
+    pub cents: i64,
+    pub count: i64,
+    pub label: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub start: ::std::option::Option<i64>,
+}
 #[doc = "`LifeCommand`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4633,6 +4649,16 @@ pub struct LifeEntry {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub until: ::std::option::Option<i64>,
 }
+#[doc = "`LifeOverview`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeOverview {
+    pub count: i64,
+    pub day: i64,
+    pub expense: i64,
+    pub income: i64,
+    pub pending: i64,
+}
 #[doc = "`LifePeer`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4640,6 +4666,20 @@ pub struct LifePeer {
     pub enabled: bool,
     pub id: ::std::string::String,
     pub name: ::std::string::String,
+}
+#[doc = "`LifeReport`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeReport {
+    pub budget: i64,
+    pub categories: ::std::vec::Vec<LifeBucket>,
+    #[serde(rename = "monthlyExpense")]
+    pub monthly_expense: i64,
+    #[serde(rename = "monthlyIncome")]
+    pub monthly_income: i64,
+    pub months: ::std::vec::Vec<LifeBucket>,
+    pub overview: LifeOverview,
+    pub recurring: i64,
 }
 #[doc = "`LifeResult`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -4654,6 +4694,8 @@ pub struct LifeResult {
     pub items: ::std::vec::Vec<LifeEntry>,
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub peers: ::std::vec::Vec<LifePeer>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub report: ::std::option::Option<LifeReport>,
     pub stamp: ::std::string::String,
     pub total: i64,
     #[serde(

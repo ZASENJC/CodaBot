@@ -23,6 +23,7 @@ enum LifeNotifications {
         let previous = current
         let task = Task {
             await previous?.value
+            await LifeSnapshot.refresh()
             let center = UNUserNotificationCenter.current()
             do {
                 var status = await center.notificationSettings().authorizationStatus

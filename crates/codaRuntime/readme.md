@@ -1,5 +1,7 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+[回顾汇总](./src/life/review.rs)及标签、时间、关联检索由 `lifeReview` 和本机生活页复用，跨分类对话入口只读。
+
 [日常管理](./src/life/daily.rs)为五类[工具插件](./src/builtinTools/life.rs)提供订阅到期、清单快递、地点停车、物品和收集箱操作。入口及设备支持见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
 [生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。

@@ -105,6 +105,7 @@ declare module 'vue' {
     KeyInput: typeof import('./../components/settings/panels/general/keyInput.vue')['default']
     LanguageSelect: typeof import('./../components/languageSelect.vue')['default']
     LifePage: typeof import('./../components/life/lifePage.vue')['default']
+    LifeReport: typeof import('./../components/life/lifeReport.vue')['default']
     LoginPanel: typeof import('./../components/builtinTools/biliEyes/loginPanel.vue')['default']
     MailboxPanel: typeof import('./../components/builtinTools/mailbox/mailboxPanel.vue')['default']
     MarkdownImage: typeof import('./../components/markdownImage.vue')['default']

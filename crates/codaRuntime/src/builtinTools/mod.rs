@@ -105,6 +105,8 @@ const registeredBuiltinTools: &[&'static dyn BuiltinToolPlugin] = &[
     #[cfg(feature = "bot")]
     &life::ledger,
     #[cfg(feature = "bot")]
+    &life::review,
+    #[cfg(feature = "bot")]
     &life::notes,
     #[cfg(feature = "bot")]
     &life::agenda,

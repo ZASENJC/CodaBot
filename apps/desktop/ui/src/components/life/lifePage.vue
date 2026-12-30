@@ -37,17 +37,24 @@
           </actionButton>
         </div>
         <div class="toolbar">
-          <selectBox v-model="kind" aria-label="记录分类">
+          <actionButton :variant="reporting ? 'ink' : 'secondary'" @click="toggleReport">{{ reporting ? "返回记录" : "日报与分析" }}</actionButton>
+          <input v-if="reporting" type="date" v-model="date" min="1970-01-02" max="2099-12-30" aria-label="回顾日期" />
+          <selectBox v-if="!reporting" v-model="kind" aria-label="记录分类">
             <selectOption value="all" label="全部记录" />
             <selectGroup v-for="section in sections" :key="section.label" :label="section.label">
               <selectOption v-for="key in section.types" :key="key" :value="key" :label="kinds[key]" />
             </selectGroup>
           </selectBox>
-          <segmentedRadio v-model="period" :options="periods" />
-          <textInput v-model="query" aria-label="查找生活记录" placeholder="搜索标题、正文或标签" clearable />
+          <segmentedRadio v-if="!reporting" v-model="period" :options="periods" />
+          <textInput v-if="!reporting" v-model="query" aria-label="查找生活记录" placeholder="输入关键词或 #标签" clearable />
           <actionButton iconOnly aria-label="刷新" @click="reload"><icon-refresh :size="16" /></actionButton>
         </div>
-        <div v-if="result" class="totals">
+        <div v-if="related" class="toolbar">
+          <span>与「{{ related.title }}」关联</span>
+          <actionButton @click="related = undefined">取消关联筛选</actionButton>
+        </div>
+        <lifeReport v-if="reporting && result?.report" :report="result.report" />
+        <div v-else-if="result" class="totals">
           <span>收入 <b>{{ money(result.income) }}</b></span>
           <span>净支出 <b>{{ money(result.expense) }}</b></span>
           <span v-if="result.budget">预算剩余 <b>{{ money(result.budget - result.expense) }}</b></span>
@@ -65,6 +72,7 @@
             </button>
             <b v-if="item.code">{{ item.code }}</b>
             <b v-if="item.cents">{{ money(item.cents) }}</b>
+            <actionButton v-if="item.group || item.tags?.length || item.link || item.asset || item.address" :disabled="busy" @click="findRelated(item)">关联</actionButton>
             <actionButton v-if="item.kind === 'subscription'" variant="secondary" :disabled="busy" @click="complete(item)">续费记账</actionButton>
             <actionButton v-if="item.kind === 'later'" variant="secondary" :disabled="busy" @click="continueWith(item)">继续处理</actionButton>
             <actionButton v-if="item.asset" iconOnly :aria-label="'下载' + item.asset.name" @click="downloadAsset(item)"><icon-paperclip :size="16" /></actionButton>
@@ -106,6 +114,7 @@ import { toast } from "@/components/ui/toast";
 import { requestSystemNotificationPermission } from "@/lib/notifications";
 import { cycles, kinds, lifeRequest, momentLabel, money, sections } from "./records";
 import dailyCapture from "./dailyCapture.vue";
+import lifeReport from "./lifeReport.vue";
 import entryEditor from "./entryEditor.vue";
 import handoff from "./handoff.vue";
 import type { LifePeer } from "@coda/contracts/clientPolicy";
@@ -115,6 +124,20 @@ const periods = [{ label: "今日", value: "day" }, { label: "本月", value: "m
 const size = 50;
 const kind = ref("all");
 const period = ref("day");
+const reporting = ref(false);
+const date = ref(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+const related = ref<LifeEntry>();
+function toggleReport() {
+  related.value = undefined;
+  reporting.value = !reporting.value;
+}
+function findRelated(item: LifeEntry) {
+  reporting.value = false;
+  kind.value = "all";
+  period.value = "all";
+  query.value = "";
+  related.value = item;
+}
 const editor = ref<LifeEntry>();
 const fileInput = ref<HTMLInputElement>();
 const title = computed(() => editor.value ? (editor.value.id ? "编辑记录" : "新建记录") : "生活");
@@ -187,6 +210,8 @@ function error(error: unknown) {
 }
 async function reload() {
   const current = ++sequence;
+  if (reporting.value || result.value?.report) result.value = undefined;
+  if (reporting.value && !date.value) return;
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   if (period.value === "month") start.setDate(1);
@@ -194,8 +219,12 @@ async function reload() {
   if (period.value === "month") end.setMonth(end.getMonth() + 1);
   else end.setDate(end.getDate() + 1);
   try {
-    const data = await lifeRequest({
-      action: "list", query: query.value, kind: kind.value === "all" ? undefined : kind.value,
+    const data = await lifeRequest(reporting.value ? {
+      action: "report", start: date.value ? new Date(date.value + "T12:00:00").getTime() : Date.now(),
+      offset: offset.value, limit: size,
+    } : {
+      action: related.value ? "related" : "list", text: related.value?.id,
+      query: query.value, kind: kind.value === "all" ? undefined : kind.value,
       offset: offset.value, limit: size,
       ...(period.value === "all" ? {} : { start: start.getTime(), end: end.getTime() }),
     });
@@ -205,7 +234,8 @@ async function reload() {
   } catch (e) { if (current === sequence) error(e); }
 }
 watch(kind, value => { if (value !== "all" && !sections[0].types.includes(value)) period.value = "all"; });
-watch([kind, period, query], () => {
+watch(query, value => { if (value && !related.value) period.value = "all"; });
+watch([kind, period, query, date, reporting, related], () => {
   if (offset.value) offset.value = 0;
   else void reload();
 }, { immediate: true });
@@ -247,7 +277,7 @@ async function change(command: LifeCommand) {
   finally { busy.value = false; }
 }
 function quick() {
-  if (text.value.trim()) void change({ action: "capture", text: text.value, kind: kind.value === "all" ? undefined : kind.value });
+  if (text.value.trim()) void change({ action: "capture", text: text.value, kind: reporting.value || kind.value === "all" ? undefined : kind.value });
 }
 function save(entry: LifeEntry) {
   if (incoming.value) {

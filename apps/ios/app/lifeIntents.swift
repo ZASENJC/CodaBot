@@ -44,6 +44,7 @@ struct LifeExpenseIntent: AppIntent {
         let key = transaction?.trimmed.nilIfEmpty ?? UUID().uuidString
         let id = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         let result = try await Life.run(LifeCommand(action: "save", items: [item], requestId: "shortcut-" + id, origin: "shortcut"))
+        await LifeSnapshot.refresh()
         let message: IntentDialog = result.items.isEmpty ? "已经记录过这笔支出" : "已记入本机账本"
         return .result(dialog: message)
     }

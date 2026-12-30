@@ -45,6 +45,19 @@ enum LifeQueue {
 
     static func begin() throws -> Data { try coordinated(generation) }
 
+    static func publish(_ overview: LifeOverview, token: Data) throws -> Bool {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let bytes = try encoder.encode(overview)
+        return try coordinated { directory in
+            guard try generation(directory) == token else { return false }
+            let url = directory.appendingPathComponent("overview.json")
+            if (try? Data(contentsOf: url)) == bytes { return false }
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            return true
+        }
+    }
+
     static func enqueue(_ token: Data, text: String?, upload: LifeUpload?) throws {
         let id = UUID().uuidString
         let pending = LifeCommand(action: "suggest", requestId: id, text: text, upload: upload, origin: "share")
