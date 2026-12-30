@@ -38,9 +38,19 @@
   </form>
   <form v-else class="entryEditor" :inert="busy || finding" @submit.prevent="submit(false)">
     <span v-if="item.conflict" class="wide">冲突副本，保存后将作为独立记录参与统计和提醒。</span>
-    <span v-if="item.pending" class="wide" role="status">待确认 · 核对这笔账后再计入收支，也可以稍后处理。</span>
-    <span v-if="bill && item.id" class="wide">正在编辑主账，修改会同步反映在所有引用此账单的子钱包。</span>
-    <label>类型
+    <div v-if="item.pending" class="wide review" role="status">
+      <strong>{{ item.receiptIssue || "待确认" }}</strong>
+      <span>确认后计入主钱包，也可以稍后处理。</span>
+      <actionButton v-if="item.asset && item.id" variant="secondary" @click="downloadAsset(item)">下载原件</actionButton>
+    </div>
+    <span v-else-if="bill && item.id" class="wide">正在编辑主账，修改会同步反映在所有引用此账单的子钱包。</span>
+    <details v-if="screenshot" class="wide screenshot">
+      <summary>核对本次截图</summary>
+      <span v-if="previewFailed" role="alert">当前设备无法预览此格式，请对照原图核对。</span>
+      <img v-else :src="screenshot" alt="本次支付截图" @error="previewFailed = true" />
+    </details>
+    <span v-if="bill && (receipt || item.pending) && item.transactionId" class="wide transaction">交易标识 · {{ item.transactionId }}</span>
+    <label>{{ item.pending ? "收支性质" : "类型" }}
       <selectBox v-model="draft.kind" :disabled="!!draft.id && !item.pending" @change="changeKind">
         <selectGroup v-for="section in availableSections" :key="section.label" :label="section.label">
           <selectOption v-for="key in section.types" :key="key" :value="key" :label="kinds[key]" />
@@ -64,11 +74,12 @@
       <label v-if="internal">转入账户<textInput v-model="destination" /></label>
     </template>
     <template v-if="bill">
-      <checkBox v-if="item.pending && !item.counterparty && ['income', 'expense'].includes(draft.kind)" v-model="asTransfer" class="wide">
+      <checkBox v-if="item.pending && !personalTransfer && !item.counterparty && ['income', 'expense'].includes(draft.kind)"
+        v-model="asTransfer" class="wide">
         按转账核对用途
       </checkBox>
-      <label v-if="external">交易对方<textInput v-model="counterparty" maxlength="100" /></label>
-      <label v-else-if="!internal">商户<textInput v-model="merchant" maxlength="100" /></label>
+      <label v-if="external || (receipt && item.counterparty && !internal)">交易对方<textInput v-model="counterparty" maxlength="100" /></label>
+      <label v-if="!internal && (!external || (receipt && item.merchant))">商户<textInput v-model="merchant" maxlength="100" /></label>
       <label>渠道<textInput v-model="channel" maxlength="100" :disabled="channelLocked" /></label>
       <label v-if="pendingBill && item.kind !== 'refund'">交易流水号
         <textInput v-model="transactionId" maxlength="200" :disabled="!!item.transactionId" />
@@ -129,6 +140,9 @@
       :entry="matchOriginal ? item : entry" />
     <span v-if="bill && batch" class="wide">批量录入按规则关联，保存后可逐笔调整子钱包。</span>
     <div class="wide actions">
+      <actionButton v-if="item.pending && item.id" variant="danger" :disabled="busy" @click="emit('remove', item)">
+        <icon-trash :size="16" />丢弃本笔
+      </actionButton>
       <actionButton variant="secondary" :disabled="busy" @click="emit('cancel')">取消</actionButton>
       <actionButton v-if="bill && (item.pending || !item.id)" size="medium" :disabled="busy || !draft.title.trim()"
         @click="submit(true)">稍后处理</actionButton>
@@ -141,6 +155,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { IconTrash } from "@tabler/icons-vue";
 import type { LifeCategory, LifeEntry, LifeTransferPeer, LifeWalletChoice } from "@coda/contracts/clientPolicy";
 import actionButton from "@coda/ui/actionButton";
 import checkBox from "@coda/ui/checkBox";
@@ -155,18 +170,21 @@ import { confirmLife, kinds, sections, cycles, isBill, lifeError, lifeRequest, m
 import categoryPicker from "./categoryPicker.vue";
 import refundSource from "./refundSource.vue";
 import walletChoices from "./walletChoices.vue";
-import { saveDownload } from "./collect";
+import { downloadAsset, saveDownload } from "./collect";
 
 const props = defineProps<{
   item: LifeEntry; busy: boolean; categories: LifeCategory[]; batch?: boolean;
-  initialChoices?: LifeWalletChoice[]; initialRemember?: boolean;
+  initialChoices?: LifeWalletChoice[]; initialRemember?: boolean; screenshot?: string;
 }>();
 const emit = defineEmits<{
   save: [entry: LifeEntry, remember: boolean, choices: LifeWalletChoice[]];
   choose: [item: LifeEntry, choices: LifeWalletChoice[]];
+  remove: [item: LifeEntry];
+  defer: [];
   cancel: [];
 }>();
 const draft = ref({ ...props.item });
+const previewFailed = ref(false);
 const choices = ref(props.initialChoices?.slice() ?? []);
 const refundOf = ref(props.item.refundOf);
 const source = ref<LifeEntry>();
@@ -192,22 +210,33 @@ const purpose = ref(props.item.purpose ?? "");
 const channel = ref(props.item.channel ?? "");
 const transactionId = ref(props.item.transactionId ?? "");
 const pendingBill = !!props.item.id && !!props.item.pending && isBill(props.item.kind);
+const receipt = !!(props.item.imageDigest || props.item.receiptIssue || props.item.receiptPage || props.item.tags?.includes("票据"));
+const personalTransfer = receipt && (props.item.kind === "transfer" || !!props.item.counterparty || props.item.tags?.includes("个人转账"));
+const initialDirection = props.item.direction === "in" ? "income" : props.item.direction === "out" ? "expense" : props.item.direction;
 const channelLocked = !!props.item.transactionId && (!pendingBill || !!props.item.channel);
 const manualTransfer = props.item.kind === "transfer" && (!!props.item.destination
   || !props.item.direction && ["本人互转", "内部划转"].includes(purpose.value));
 const needsPeer = pendingBill && !manualTransfer;
 const canPair = needsPeer && !props.batch && !props.item.conflict && props.item.kind !== "refund";
-const transferDirection = ref(manualTransfer ? "internal" : props.item.direction ?? "");
+const transferDirection = ref(manualTransfer ? "internal" : initialDirection ?? "");
 const internal = computed(() => draft.value.kind === "transfer" && transferDirection.value === "internal");
-const asTransfer = ref(!!props.item.counterparty || !!props.item.pending && !!props.item.direction);
+const asTransfer = ref(receipt ? !!personalTransfer : !!props.item.counterparty || !!props.item.pending && !!initialDirection);
 const external = computed(() => !internal.value && (draft.value.kind === "transfer"
   || ["income", "expense"].includes(draft.value.kind) && asTransfer.value));
 const direction = computed(() => {
   if (draft.value.kind === "transfer") return internal.value ? "" : transferDirection.value;
   return draft.value.kind === "refund" ? "expense" : draft.value.kind;
 });
+function billDirection() {
+  if (!bill.value) return;
+  if (internal.value) return receipt ? undefined : initialDirection;
+  // 退款资金转入，分类跟随原支出。
+  if (draft.value.kind === "refund") return receipt ? "income" : initialDirection;
+  if (external.value || initialDirection) return direction.value || undefined;
+}
 const original = computed(() => {
-  if (props.item.kind !== draft.value.kind || props.item.direction && direction.value !== props.item.direction) return "";
+  if (props.item.kind !== draft.value.kind) return "";
+  if (draft.value.kind === "transfer" && initialDirection && direction.value !== initialDirection) return "";
   if (["待确认", "待分类"].includes(props.item.category ?? "")) return "";
   return [props.item.category, props.item.subcategory].filter(Boolean).join(" / ") || props.item.categoryId;
 });
@@ -235,6 +264,16 @@ function selectPurpose(label: string, id: string) {
   purpose.value = label;
   selection.value = id;
 }
+watch(internal, value => {
+  if (!receipt || !props.item.pending || initialDirection !== "income") return;
+  if (value && !destination.value) {
+    destination.value = account.value;
+    account.value = "";
+  } else if (!value && !account.value) {
+    account.value = destination.value;
+    destination.value = "";
+  }
+});
 function changeDirection() {
   selection.value = "";
   if (internal.value) purpose.value = "本人互转";
@@ -318,7 +357,7 @@ const entry = computed<LifeEntry>(() => {
     pinned: pinned.value, cycle: cycle.value !== "once" && (agenda.value || ledger.value) ? cycle.value : undefined,
     alert: agenda.value || hasExpiry.value && expires.value ? alert.value : undefined,
     until: draft.value.kind === "event" || hasExpiry.value && hasDate.value ? new Date(until.value).getTime() : undefined,
-    cents: ledger.value ? Math.round(Number(amount.value) * 100) : undefined,
+    cents: ledger.value && amount.value ? Math.round(Number(amount.value) * 100) : undefined,
     account: ledger.value && account.value.trim() || undefined,
     category: billCategory(),
     categoryId: bill.value ? (preserve ? props.item.categoryId : selected.value?.id) : undefined,
@@ -327,14 +366,15 @@ const entry = computed<LifeEntry>(() => {
     ...(source.value && {
       category: source.value.category, categoryId: source.value.categoryId, subcategory: source.value.subcategory,
     }),
-    direction: internal.value || draft.value.kind === "refund" ? props.item.direction
-      : bill.value && (external.value || props.item.direction) && direction.value || undefined,
+    direction: billDirection(),
     merchant: bill.value && merchant.value.trim() || undefined,
-    counterparty: (external.value || internal.value || draft.value.kind === "refund") && counterparty.value.trim() || undefined,
+    counterparty: bill.value && (receipt || external.value || internal.value || draft.value.kind === "refund")
+      && counterparty.value.trim() || undefined,
     purpose: internal.value ? purpose.value.trim() || "本人互转" : bill.value && purpose.value.trim() || undefined,
     transactionId: bill.value ? props.item.transactionId ?? (transactionId.value.trim() || undefined) : undefined,
     channel: bill.value && (channelLocked ? props.item.channel : channel.value.trim()) || undefined,
     pending: undefined,
+    receiptIssue: undefined,
     destination: internal.value && destination.value.trim() || undefined,
   };
 });
@@ -347,7 +387,7 @@ function transferLabel(row: LifeEntry | LifeTransferPeer) {
   return [new Date(row.at).toLocaleString(), money(row.cents ?? 0), row.channel, row.transactionId,
     row.title, row.source].filter(Boolean).join(" · ");
 }
-const fromIncome = (props.item.direction ?? props.item.kind) === "income";
+const fromIncome = (initialDirection ?? props.item.kind) === "income";
 const pairing = ref(false);
 const finding = ref(false);
 const confirming = ref(false);
@@ -365,7 +405,7 @@ async function findPeer() {
     return;
   }
   const edited = entry.value;
-  if (edited.kind !== row.kind || (edited.direction ?? edited.kind) !== (row.direction ?? row.kind)
+  if (edited.kind !== row.kind || (edited.direction ?? edited.kind) !== (initialDirection ?? row.kind)
     || edited.at !== row.at || edited.cents !== row.cents || edited.cycle !== row.cycle
     || edited.title !== row.title || body.value !== (row.body ?? "") || pinned.value !== !!row.pinned
     || tags.value !== (row.tags?.join("，") ?? "") || channel.value !== row.channel
@@ -404,12 +444,14 @@ async function mergeTransfer() {
   confirming.value = true;
   try {
     const message = "确认两账户均为本人所有，将已保存的两笔流水合并为一次内部划转？\n"
-      + from + " → " + to + " · " + money(outgoing.cents) + "，不计入收支。";
+      + from + " → " + to + " · " + money(outgoing.cents) + "，不计入收支。"
+      + (choices.value.length ? "\n同时调整 " + choices.value.length + " 个子钱包的归属。" : "");
     if (!await confirmLife(message, "确认合并")) return;
     emit("save", {
       ...outgoing, kind: "transfer", purpose: "本人互转", direction: "expense", pending: undefined,
+      category: undefined, categoryId: undefined, subcategory: undefined, receiptIssue: undefined,
       account: from, destination: to, transferPeer,
-    }, false, []);
+    }, false, choices.value);
   } finally { confirming.value = false; }
 }
 
@@ -417,7 +459,8 @@ async function mergeTransfer() {
 const confirmedRoot = !!props.item.id && !!props.item.revision && isBill(props.item.kind)
   && !props.item.pending && !props.item.conflict && !props.item.refundOf && !props.batch;
 const originalEntry = JSON.stringify(entry.value);
-const matchOriginal = computed(() => confirmedRoot && !remember.value && JSON.stringify(entry.value) === originalEntry);
+const unchanged = computed(() => !remember.value && JSON.stringify(entry.value) === originalEntry);
+const matchOriginal = computed(() => confirmedRoot && unchanged.value);
 const onlyChoices = computed(() => matchOriginal.value && choices.value.length > 0);
 function saveChoices() {
   if (onlyChoices.value && !props.busy) emit("choose", props.item, choices.value);
@@ -426,6 +469,10 @@ async function submit(later: boolean) {
   if (props.busy || finding.value || !draft.value.title.trim()) return;
   if (pendingBill && !props.item.transactionId && transactionId.value.trim() && !channel.value.trim()) {
     toast.error("补录流水号时请填写对应渠道");
+    return;
+  }
+  if (later && pendingBill && !choices.value.length && unchanged.value) {
+    emit("defer");
     return;
   }
   if (onlyChoices.value && !later) return saveChoices();
@@ -438,7 +485,8 @@ async function submit(later: boolean) {
     return;
   }
   if (!canLocate.value) clearPoint();
-  if (ledger.value && (!/^\d{1,10}(\.\d{1,2})?$/.test(amount.value) || !Number(amount.value))) {
+  const unknownAmount = later && props.item.pending && !props.item.cents && !amount.value;
+  if (ledger.value && !unknownAmount && (!/^\d{1,10}(\.\d{1,2})?$/.test(amount.value) || !Number(amount.value))) {
     toast.error("请输入大于零、最多两位小数的金额");
     return;
   }
@@ -452,7 +500,11 @@ async function submit(later: boolean) {
   }
   if ((later || !bill.value) && choices.value.length && !await confirmLife("本次无法关联子钱包，放弃手动归属调整？", "继续")) return;
   const links = bill.value && !later && !refundOf.value ? choices.value : [];
-  emit("save", { ...entry.value, pending: later || undefined }, !later && !!canRemember.value && remember.value, links);
+  emit("save", {
+    ...entry.value,
+    pending: props.item.pending ? later : later || undefined,
+    receiptIssue: later ? props.item.receiptIssue : undefined,
+  }, !later && !!canRemember.value && remember.value, links);
 }
 </script>
 
@@ -483,7 +535,15 @@ async function submit(later: boolean) {
 
   .wide { grid-column: 1 / -1; }
   .transferDetail { overflow-wrap: anywhere; white-space: pre-wrap; }
-  .actions, .pin, .purposes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uiSpace8); }
+  .screenshot {
+    summary {
+      cursor: pointer;
+      &:focus-visible { background: var(--uiFocusPlate); }
+    }
+    img { display: block; max-width: 100%; max-height: 50dvh; margin-block-start: var(--uiSpace8); }
+  }
+  .transaction, .review { overflow-wrap: anywhere; }
+  .actions, .pin, .purposes, .review { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uiSpace8); }
   .actions { justify-content: end; }
 }
 </style>

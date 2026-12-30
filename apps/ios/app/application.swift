@@ -4,13 +4,19 @@ import UserNotifications
 @main
 final class CodaApp: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories(ReceiptNotice.categories)
         return true
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if let notice = ReceiptNotice(response) { await notice.open() }
     }
 
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
@@ -34,6 +40,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.tintColor = .label
         window.rootViewController = StartupPage()
         window.makeKeyAndVisible()
+        if let response = options.notificationResponse { ReceiptNotice(response)?.open() }
         if let url = options.urlContexts.first?.url { LifeLaunch.route(url) }
     }
 

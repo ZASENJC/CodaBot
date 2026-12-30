@@ -8,6 +8,8 @@
 
 生活收纳的 `LifeUpload` 传输文件名与内容，`LifeAsset` 保存记录的附件元数据。见[快捷录入](../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
 
+[智能记账](../../docs/lifeAssistantDesign.md#截图识别与自动记账)的 `LifeCommand.receipt` 携带图片 SHA-256 摘要和 `LifeReceiptLine` 列表。左上角为原点，坐标、宽高和各候选置信度均用万分比整数。`LifeReceiptSettings` 在命令和结果间传递自动记账、通知隐藏金额和保留原图选项。`LifeCommand.pending` 用于筛选待确认交易。
+
 [生活助手](../../docs/lifeAssistantDesign.md)的本机 `life` 通道使用 [clientPolicy](./src/clientPolicy.ts) 的 `LifeEntry`、`LifeCommand` 和 `LifeResult`。
 
 [分类与生活偏好](../../docs/lifeAssistantDesign.md#二级分类与生活记忆)沿用该通道。`LifeEntry.category` 保存一级名，`subcategory` 保存二级名，`categoryId` 引用所选最深一级。对外转账用 `direction` 区分 `income` 和 `expense`，`pending` 标记仍待确认的交易。单笔保存的 `confirmed` 表示本人已核对，`remember` 表示同时固定规则。页面批量收纳的 `confirmedRows` 只包含本人逐笔核对过的行号，首行为 0。`categoryOptions` 只返回分类字典，`categories` 另含建议。

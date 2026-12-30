@@ -56,6 +56,21 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "lifeReceiptCandidate": {
+      "$ref": "#/definitions/LifeReceiptCandidate"
+    },
+    "lifeReceiptLine": {
+      "$ref": "#/definitions/LifeReceiptLine"
+    },
+    "lifeReceipt": {
+      "$ref": "#/definitions/LifeReceipt"
+    },
+    "lifeReceiptTarget": {
+      "$ref": "#/definitions/LifeReceiptTarget"
+    },
+    "lifeReceiptSettings": {
+      "$ref": "#/definitions/LifeReceiptSettings"
+    },
     "lifeWalletCondition": {
       "$ref": "#/definitions/LifeWalletCondition"
     },
@@ -493,6 +508,11 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "lifeReceiptCandidate",
+    "lifeReceiptLine",
+    "lifeReceipt",
+    "lifeReceiptTarget",
+    "lifeReceiptSettings",
     "lifeWalletCondition",
     "lifeWalletGroup",
     "lifeWallet",
@@ -5075,6 +5095,121 @@
       ],
       "additionalProperties": false
     },
+    "LifeReceiptCandidate": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "text",
+        "confidence"
+      ],
+      "additionalProperties": false
+    },
+    "LifeReceiptLine": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "width": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeReceiptCandidate"
+          }
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height",
+        "candidates"
+      ],
+      "additionalProperties": false
+    },
+    "LifeReceipt": {
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeReceiptLine"
+          }
+        }
+      },
+      "required": [
+        "digest",
+        "lines"
+      ],
+      "additionalProperties": false
+    },
+    "LifeReceiptTarget": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "undoId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "LifeReceiptSettings": {
+      "type": "object",
+      "properties": {
+        "automatic": {
+          "type": "boolean"
+        },
+        "hideAmount": {
+          "type": "boolean"
+        },
+        "keepImage": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "automatic",
+        "hideAmount",
+        "keepImage"
+      ],
+      "additionalProperties": false
+    },
     "LifeWalletCondition": {
       "type": "object",
       "properties": {
@@ -5774,6 +5909,15 @@
         },
         "assetDigest": {
           "type": "string"
+        },
+        "imageDigest": {
+          "type": "string"
+        },
+        "receiptPage": {
+          "type": "string"
+        },
+        "receiptIssue": {
+          "type": "string"
         }
       },
       "required": [
@@ -5904,6 +6048,15 @@
               "$ref": "#/definitions/LifeAsset"
             }
           ]
+        },
+        "imageDigest": {
+          "type": "string"
+        },
+        "receiptPage": {
+          "type": "string"
+        },
+        "receiptIssue": {
+          "type": "string"
         },
         "target": {
           "type": "string"
@@ -6073,6 +6226,20 @@
         },
         "walletRemoved": {
           "type": "boolean"
+        },
+        "receipt": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeReceipt"
+            }
+          ]
+        },
+        "receiptSettings": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeReceiptSettings"
+            }
+          ]
         }
       },
       "required": [
@@ -6244,6 +6411,13 @@
         },
         "learningEnabled": {
           "type": "boolean"
+        },
+        "receiptSettings": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeReceiptSettings"
+            }
+          ]
         },
         "report": {
           "allOf": [

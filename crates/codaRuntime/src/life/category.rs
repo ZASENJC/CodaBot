@@ -11,11 +11,17 @@ use coda_contracts::LifeCategory;
 use rusqlite::{Connection, OptionalExtension, params};
 use unicode_normalization::UnicodeNormalization;
 
-pub(super) use preference::{Feedback, channelKey, feedback, transactionKey};
+pub(super) use preference::{Feedback, channelKey, feedback, transactionKey, transactionKeys};
 
 /// 同一渠道与流水号在两端独立录入时，沿用同一主账标识和现有修订冲突协议。
 pub(super) fn entryId(item: &LifeEntry) -> String {
-    let Some(digest) = preference::transactionDigest(item) else {
+    use sha2::{Digest, Sha256};
+    let digest = preference::transactionDigest(item).or_else(|| {
+        item.image_digest
+            .as_ref()
+            .map(|image| Sha256::digest(format!("receipt:{image}")))
+    });
+    let Some(digest) = digest else {
         return newId();
     };
     let mut bytes = [0; 16];
@@ -142,7 +148,7 @@ pub(super) fn validate(entry: &LifeEntry) -> Result<()> {
             .is_some_and(|v| !valid(v, 200))
         || !matches!(
             entry.direction.as_deref(),
-            None | Some("expense" | "income")
+            None | Some("expense" | "income" | "in" | "out")
         )
     {
         return Err(TurnError::bad("请核对交易方向、分类和交易信息"));
@@ -157,6 +163,23 @@ pub(super) fn validate(entry: &LifeEntry) -> Result<()> {
         return Err(TurnError::bad("仅账单支持填写交易信息"));
     }
     Ok(())
+}
+
+// 旧截图使用 in/out。本人互转、钱包匹配和偏好统一使用 income/expense。
+fn flowKind(value: &str) -> &str {
+    match value {
+        "in" => "income",
+        "out" => "expense",
+        other => other,
+    }
+}
+
+pub(super) fn normalizeDirection(entry: &mut LifeEntry) {
+    if let Some(direction) = &mut entry.direction
+        && matches!(direction.as_str(), "in" | "out")
+    {
+        *direction = flowKind(direction).to_owned();
+    }
 }
 
 fn direction(id: &str) -> &'static str {
@@ -219,6 +242,7 @@ pub(super) fn primaryId(kind: &str, name: &str) -> Option<&'static str> {
 
 // 迁移只补确定的关联。旧分类原文、预算和无法辨认的名称留在主账。
 pub(super) fn migrate(entry: &mut LifeEntry) {
+    normalizeDirection(entry);
     if entry.category_id.is_none() && entry.subcategory.is_none() {
         entry.category_id = entry
             .category
@@ -233,8 +257,8 @@ fn has(text: &str, words: &[&str]) -> bool {
 }
 
 // 只识别通用用途。商品描述与商户名分开匹配，防止综合平台覆盖商品。
-pub(super) fn semantic(kind: &str, text: &str) -> Option<&'static str> {
-    let keys: &[(&str, &[&str])] = match kind {
+fn industries(kind: &str) -> &'static [(&'static str, &'static [&'static str])] {
+    match kind {
         "income" => &[
             (
                 "经营",
@@ -356,11 +380,28 @@ pub(super) fn semantic(kind: &str, text: &str) -> Option<&'static str> {
                 ],
             ),
         ],
-        _ => return None,
-    };
-    keys.iter()
+        _ => &[],
+    }
+}
+
+pub(super) fn semantic(kind: &str, text: &str) -> Option<&'static str> {
+    industries(kind)
+        .iter()
         .find(|(_, words)| has(text, words))
         .map(|row| row.0)
+}
+
+// 通用行业只凭明确、单一的商品用途自动归类。商户名和宽泛词仍可给出编辑建议。
+fn clearPurpose(kind: &str, purpose: &str) -> bool {
+    let mut hits = industries(kind).iter().filter(|(_, words)| has(purpose, words));
+    let Some((_, words)) = hits.next() else {
+        return false;
+    };
+    hits.next().is_none()
+        && words.iter().any(|word| {
+            !matches!(*word, "饭" | "餐" | "购物" | "网购" | "百货" | "超市")
+                && purpose.contains(word)
+        })
 }
 
 pub(super) fn billKind(text: &str) -> &'static str {
@@ -430,8 +471,9 @@ pub(super) fn transferText(text: &str) -> bool {
     )
 }
 
-fn isTransfer(entry: &LifeEntry) -> bool {
+pub(super) fn isTransfer(entry: &LifeEntry) -> bool {
     entry.kind == "transfer"
+        || entry.tags.iter().any(|tag| tag == "个人转账")
         || entry.counterparty.is_some()
         || transferText(&entry.title)
         || entry.purpose.as_deref().is_some_and(transferText)
@@ -456,7 +498,7 @@ fn setCategory(entry: &mut LifeEntry, category: LifeCategory) {
 
 pub(super) fn hasSelection(row: &LifeEntry) -> bool {
     let kind = if row.kind == "transfer" {
-        row.direction.as_deref().unwrap_or("")
+        row.direction.as_deref().map(flowKind).unwrap_or("")
     } else {
         &row.kind
     };
@@ -549,7 +591,7 @@ fn classifyTransfer(db: &Connection, entry: &mut LifeEntry, confirmed: bool) -> 
     {
         entry.direction = Some(entry.kind.clone());
     }
-    let Some(kind) = entry.direction.clone() else {
+    let Some(kind) = entry.direction.as_deref().map(flowKind).map(str::to_owned) else {
         entry.pending = Some(true);
         return Ok(());
     };
@@ -564,7 +606,13 @@ fn classifyTransfer(db: &Connection, entry: &mut LifeEntry, confirmed: bool) -> 
     } else {
         semantic(&kind, purpose).and_then(|name| primaryId(&kind, name))
     };
-    let ambiguous = has(purpose, &["借款", "还款", "代垫", "报销", "互转", "划转"])
+    let conflicting = industries(&kind)
+        .iter()
+        .filter(|(_, words)| has(purpose, words))
+        .nth(1)
+        .is_some();
+    let ambiguous = conflicting
+        || has(purpose, &["借款", "还款", "代垫", "报销", "互转", "划转"])
         || has(&entry.title, &["借款", "还款", "代垫", "报销"])
         || kind == "income"
             && has(
@@ -586,6 +634,8 @@ fn classifyTransfer(db: &Connection, entry: &mut LifeEntry, confirmed: bool) -> 
             let parent = rule.parent_id.as_deref().unwrap_or(&rule.id);
             !ambiguous
                 && entry.account.is_some()
+                && entry.counterparty.is_some()
+                && entry.purpose.is_some()
                 && hint.is_none_or(|expected| expected == parent)
                 && (!chosen || entry.category_id.as_deref() == Some(rule.id.as_str()))
         }) else {
@@ -598,13 +648,15 @@ fn classifyTransfer(db: &Connection, entry: &mut LifeEntry, confirmed: bool) -> 
     Ok(())
 }
 
-pub(super) fn classify(db: &Connection, entry: &mut LifeEntry, confirmed: bool) -> Result<()> {
+// 返回本次自动归类是否有可靠依据。用户选择、旧分类和普通推荐本身不构成自动入账依据。
+pub(super) fn classify(db: &Connection, entry: &mut LifeEntry, confirmed: bool) -> Result<bool> {
+    normalizeDirection(entry);
     validate(entry)?;
     if !matches!(
         entry.kind.as_str(),
         "expense" | "income" | "refund" | "transfer"
     ) {
-        return Ok(());
+        return Ok(false);
     }
     if entry.category.as_deref() == Some("待确认") {
         entry.pending = Some(true);
@@ -626,31 +678,37 @@ pub(super) fn classify(db: &Connection, entry: &mut LifeEntry, confirmed: bool) 
         });
     }
     if entry.kind != "refund" && isTransfer(entry) {
-        return classifyTransfer(db, entry, confirmed);
+        classifyTransfer(db, entry, confirmed)?;
+        return Ok(!confirmed
+            && entry.pending != Some(true)
+            && matches!(entry.kind.as_str(), "income" | "expense")
+            && entry.category_id.is_some());
     }
     let kind = if entry.kind == "income" {
         "income"
     } else {
         "expense"
     };
-    if entry.direction.as_deref().is_some_and(|d| d != kind) && entry.kind != "refund" {
+    if entry.direction.as_deref().is_some_and(|d| flowKind(d) != kind) && entry.kind != "refund" {
         entry.pending = Some(true);
-        return Ok(());
+        return Ok(false);
     }
     if selected(db, entry, kind)? {
-        return Ok(());
+        return Ok(false);
     }
     let scene = preference::purpose(entry);
-    let inferred = preference::matched(db, entry, false)?.or_else(|| {
-        entry
-            .purpose
-            .iter()
-            .chain([&entry.title])
-            .chain(entry.merchant.iter())
-            .find_map(|text| semantic(kind, text))
-            .and_then(|name| primaryId(kind, name))
-            .and_then(root)
-    });
+    if let Some(category) = preference::matched(db, entry, false)? {
+        setCategory(entry, category);
+        return Ok(true);
+    }
+    let inferred = entry
+        .purpose
+        .iter()
+        .chain([&entry.title])
+        .chain(entry.merchant.iter())
+        .find_map(|text| semantic(kind, text))
+        .and_then(|name| primaryId(kind, name))
+        .and_then(root);
     let child = match (&inferred, &scene) {
         (Some(parent), Some(scene)) if parent.parent_id.is_none() => {
             suggestions::matchName(db, &parent.id, scene, false)?
@@ -667,5 +725,7 @@ pub(super) fn classify(db: &Connection, entry: &mut LifeEntry, confirmed: bool) 
     } else {
         entry.category = Some("待分类".into());
     }
-    Ok(())
+    Ok(entry.image_digest.is_some()
+        && entry.category_id.is_some()
+        && entry.purpose.as_deref().is_some_and(|purpose| clearPurpose(kind, purpose)))
 }

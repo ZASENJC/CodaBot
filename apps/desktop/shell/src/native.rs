@@ -726,8 +726,9 @@ impl Shell for NativeShell {
         title: String,
         body: Option<String>,
         silent: bool,
+        receipt: Option<coda_contracts::LifeReceiptTarget>,
     ) -> Result<(), String> {
-        window::notify::show(&self.app, title, body, silent).await
+        window::notify::show(&self.app, title, body, silent, receipt).await
     }
     async fn autoStartStatus(&self) -> Result<AutoStartStatus, String> {
         let spec = self.autoStartSpec.clone();

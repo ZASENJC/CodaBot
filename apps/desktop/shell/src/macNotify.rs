@@ -25,6 +25,7 @@ use tokio::sync::oneshot;
 const unavailable: &str = "当前运行方式没有系统通知（需要打包好的 .app）";
 /// 系统授权框可能一直没人点（收进通知中心后回调不来）：等这么久就按「尚未决定」返回，不让页面请求一直挂着。
 const permissionWait: Duration = Duration::from_secs(20);
+const receiptPrefix: &str = "receipt.";
 
 struct DelegateIvars {
     app: AppHandle,
@@ -57,10 +58,19 @@ define_class!(
         fn didReceive(
             &self,
             _center: &UNUserNotificationCenter,
-            _response: &UNNotificationResponse,
+            response: &UNNotificationResponse,
             handler: &block2::DynBlock<dyn Fn()>,
         ) {
-            super::activate(&self.ivars().app);
+            let app = &self.ivars().app;
+            super::activate(app);
+            #[cfg(feature = "product-bot")]
+            if let Some(raw) = response.notification().request().identifier().to_string().strip_prefix(receiptPrefix)
+                && let Ok(target) = serde_json::from_str::<coda_contracts::LifeReceiptTarget>(raw)
+            {
+                super::openLifeReceipt(app, target);
+            }
+            #[cfg(not(feature = "product-bot"))]
+            let _ = response;
             handler.call(());
         }
     }
@@ -223,6 +233,7 @@ pub async fn show(
     title: String,
     body: Option<String>,
     silent: bool,
+    receipt: Option<coda_contracts::LifeReceiptTarget>,
 ) -> Result<(), String> {
     let status = {
         let center = center(app)?;
@@ -246,7 +257,14 @@ pub async fn show(
         if !silent {
             content.setSound(Some(&UNNotificationSound::defaultSound()));
         }
-        let identifier = NSString::from_str(&uuid::Uuid::new_v4().to_string());
+        let key = match receipt {
+            Some(target) => {
+                let json = serde_json::to_string(&target).map_err(|_| "无效的账单通知")?;
+                format!("{receiptPrefix}{json}")
+            }
+            None => uuid::Uuid::new_v4().to_string(),
+        };
+        let identifier = NSString::from_str(&key);
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
             &identifier,
             &content,

@@ -1,10 +1,21 @@
 <template>
   <modalDialog :modelValue="true" class="workDialog" width="840px" :title="title" :beforeClose="discard" @close="emit('close')">
     <div class="lifePage">
+      <receiptPanel v-if="receipts" v-show="!editor" ref="receiptForm" v-model:busy="busy"
+        :categories="categories" @edit="reviewReceipt" @notice="openReceipt" @remove="remove"
+        @changed="refreshBills" @back="receipts = false" />
+      <div v-if="editor && editorNotice && editor.id === editorNotice.id && editor.revision === editorNotice.revision"
+        :key="editorNotice.revision" class="toolbar">
+        <strong>{{ editorNotice.label }}</strong>
+        <actionButton v-if="editorNotice.undoId" :disabled="busy" @click="editorNotice && openReceipt(editorNotice, true)">
+          <icon-arrow-back-up :size="16" />撤销本笔
+        </actionButton>
+      </div>
       <handoff v-if="continuing" :item="continuing" @back="continuing = undefined" />
-      <entryEditor v-else-if="editor" :item="editor" :busy="busy" :categories="categories"
-        :initialChoices="incoming?.choices" :initialRemember="incoming?.remember"
-        :batch="!!incoming && incoming.rows.length > 1" @cancel="discard(cancel)" @save="save" @choose="chooseWallets" />
+      <entryEditor v-else-if="editor" :key="[editor.id, editor.revision].join(':')" :item="editor" :busy="busy" :categories="categories"
+        :initialChoices="incoming?.choices" :initialRemember="incoming?.remember" :screenshot="receiptPreview"
+        :batch="!!incoming && incoming.rows.length > 1" @cancel="discard(cancel)" @defer="cancel"
+        @remove="remove" @save="save" @choose="chooseWallets" />
       <walletEditor v-else-if="editingWallet" ref="walletForm" v-model:busy="busy" :wallet="editingWallet" :categories="categories"
         @cancel="editingWallet = undefined" @saved="walletSaved" @deleted="walletSaved()" />
       <categoryPanel v-else-if="classifying" ref="panel" v-model:busy="busy" v-model:deferred="deferred" :categories="categories"
@@ -24,13 +35,15 @@
           <actionButton variant="ink" :loading="busy" @click="saveIncoming">{{ incoming.upload ? "确认收纳" : "确认录入" }}</actionButton>
         </footer>
       </template>
-      <template v-else>
-        <form class="toolbar" @submit.prevent="quick">
+      <template v-else-if="!receipts">
+        <form class="toolbar" @submit.prevent="quick" @keydown="receiptShortcut">
           <textInput v-model="text" autofocus aria-label="一句话记录" placeholder="记一笔、写备忘或粘贴截图" :disabled="busy" />
           <input ref="collectionInput" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.txt,.md,.pdf,.wav,.m4a" hidden @change="pick" />
           <actionButton iconOnly aria-label="收纳截图或文件" :disabled="busy" @click="collectionInput?.click()"><icon-paperclip :size="18" /></actionButton>
           <dailyCapture :busy="busy" :previous="voice" @voice="voice = $event" @recording="recording = $event" @scan="acceptScan" />
           <actionButton nativeType="submit" variant="ink" :disabled="!text.trim()" :loading="busy">记录</actionButton>
+          <actionButton variant="secondary" :disabled="busy || recording" :title="receiptHint"
+            aria-keyshortcuts="Meta+Enter Control+Enter" @click="receipts = true">智能记账</actionButton>
           <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
           <actionButton :disabled="busy" @click="togglePeers">生活同步</actionButton>
         </form>
@@ -90,7 +103,9 @@
         </div>
         <div v-if="result?.pendingCount" class="toolbar" role="status">
           <span>待确认共 {{ result?.pendingCount }} 笔 · {{ money(result?.pendingCents ?? 0) }}</span>
+          <span v-if="unknownAmounts">本页 {{ unknownAmounts }} 笔金额待核对</span>
           <actionButton variant="secondary" :disabled="busy" @click="nextPending">核对下一笔</actionButton>
+          <actionButton :disabled="busy || recording" @click="receipts = true">查看全部待确认</actionButton>
         </div>
         <div class="records" :aria-busy="busy">
           <div v-for="item in result?.items" :key="item.id" class="record" :class="{ completed: item.done }">
@@ -136,12 +151,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from "vue";
-import { IconCircle, IconCircleCheck, IconPaperclip, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
+import { computed, nextTick, ref, shallowRef, watch, onBeforeUnmount } from "vue";
+import { IconArrowBackUp, IconCircle, IconCircleCheck, IconPaperclip, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
 import type {
   LifeCategory, LifeCategorySuggestion, LifeCommand, LifeEntry, LifeResult, LifeUpload, LifeWallet, LifeWalletChoice,
 } from "@coda/contracts/clientPolicy";
-import { downloadAsset, readBase64, saveDownload, useCollection } from "./collect";
+import { downloadAsset, readBase64, saveDownload, suggestCollection, useCollection } from "./collect";
 import textInput from "@coda/ui/textInput";
 import actionButton from "@coda/ui/actionButton";
 import checkBox from "@coda/ui/checkBox";
@@ -155,9 +170,10 @@ import { requestSystemNotificationPermission } from "@/lib/notifications";
 import { isMacWindow } from "@/lib/platform";
 import {
   billLabel, confirmLife, createLifeWriter, cycles, isBill, kinds, lifeError, lifeRequest, listWallets,
-  momentLabel, money, sections, type SavedWallet,
+  momentLabel, money, receiptNotices, requestedReceipt, sections, updateReceipts, type ReceiptNotice, type SavedWallet,
 } from "./records";
 import categoryPanel from "./categoryPanel.vue";
+import receiptPanel from "./receiptPanel.vue";
 import walletEditor from "./walletEditor.vue";
 import dailyCapture from "./dailyCapture.vue";
 import lifeReport from "./lifeReport.vue";
@@ -215,6 +231,24 @@ function findRelated(item: LifeEntry) {
   related.value = item;
 }
 const editor = ref<LifeEntry>();
+const receipts = ref(false);
+const receiptForm = ref<InstanceType<typeof receiptPanel>>();
+const receiptPreview = ref<string>();
+const editorNotice = shallowRef<ReceiptNotice>();
+function reviewReceipt(item: LifeEntry, preview?: string, notice?: ReceiptNotice) {
+  editor.value = item;
+  receiptPreview.value = preview;
+  editorNotice.value = notice;
+}
+const receiptHint = "选择支付截图（" + (isMacWindow ? "Cmd" : "Ctrl") + " + Enter）";
+async function receiptShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.repeat || event.key !== "Enter" || event.altKey || event.shiftKey
+    || !(event.ctrlKey || event.metaKey) || recording.value || busy.value) return;
+  event.preventDefault();
+  receipts.value = true;
+  await nextTick();
+  receiptForm.value?.pick();
+}
 const fileInput = ref<HTMLInputElement>();
 const classifying = ref(false);
 const panel = ref<InstanceType<typeof categoryPanel>>();
@@ -239,6 +273,7 @@ function openCategories() {
 const title = computed(() => {
   if (editingWallet.value) return editingWallet.value.id ? "编辑子钱包" : "新建子钱包";
   if (classifying.value) return "分类与记忆";
+  if (receipts.value && !editor.value) return "智能记账";
   if (editor.value?.pending) return "确认账单";
   return editor.value ? (editor.value.id ? "编辑记录" : "新建记录") : "生活";
 });
@@ -257,9 +292,15 @@ function acceptScan(rows: LifeEntry[], upload: LifeUpload) {
   incoming.value = { rows, upload, matches: [] };
 }
 let editing = 0;
-const collect = useCollection((rows, upload, matches) => {
-  incoming.value = { rows, upload, matches };
-}, () => !busy.value && !editor.value && !incoming.value && !continuing.value && !classifying.value && !editingWallet.value);
+async function collectAttachment(file: File) {
+  busy.value = true;
+  try { incoming.value = await suggestCollection(file); }
+  finally { busy.value = false; }
+}
+const collect = useCollection(() => {
+  if (busy.value || editor.value || incoming.value || continuing.value || classifying.value || editingWallet.value) return;
+  return receipts.value ? receiptForm.value?.receive : collectAttachment;
+});
 function pick() {
   const input = collectionInput.value;
   if (!input?.files?.length) return;
@@ -278,14 +319,70 @@ async function nextPending() {
   const current = sequence;
   try {
     const data = await lifeRequest({ ...currentList, offset: 0, limit: 1, pending: true });
-    if (sequence !== current) return;
+    if (sequence !== current || busy.value || editor.value) return;
     if (data.items.length) editor.value = data.items[0];
     else await reload();
   } catch (e) { lifeError(e); }
 }
+const pending = computed(() => result.value?.items.filter(item => item.pending && !item.conflict) ?? []);
+const unknownAmounts = computed(() => pending.value.filter(item => !item.cents).length);
 const offset = ref(0);
 let sequence = 0;
 const write = createLifeWriter();
+
+// 通知可能早于异步挂载的生活页到达，也可能在另一张截图提交期间到达。
+watch([requestedReceipt, busy], ([notice, waiting]) => {
+  if (!notice || waiting) return;
+  requestedReceipt.value = undefined;
+  void openReceipt(notice);
+}, { immediate: true });
+
+async function lookupReceipt(notice: ReceiptNotice) {
+  const result = await lifeRequest({ action: "list", query: notice.id });
+  const item = result.items.find(row => row.id === notice.id);
+  if (!item) {
+    receiptNotices.value = receiptNotices.value.filter(row => row.id !== notice.id);
+    if (editorNotice.value?.id === notice.id) editorNotice.value = undefined;
+    throw new Error("这笔账单已不可用，请刷新记录");
+  }
+  return { item, canUndo: !!notice.undoId && result.undoId === notice.undoId && item.revision === notice.revision };
+}
+
+async function openReceipt(notice: ReceiptNotice, undo = false) {
+  if (busy.value) return;
+  if (incoming.value || continuing.value || classifying.value || editingWallet.value || recording.value || receiptForm.value?.dirty) {
+    toast.info("请先完成当前操作，再到「生活 → 智能记账」查看" + notice.label);
+    return;
+  }
+  busy.value = true;
+  try {
+    let { item, canUndo } = await lookupReceipt(notice);
+    if (undo && canUndo && notice.undoId) {
+      const detail = [item.title, momentLabel(item.at), item.cents && money(item.cents)].filter(Boolean).join(" · ");
+      if (!await confirmLife("撤销「" + detail + "」及子钱包关联和分类反馈？"
+        + (editor.value ? "本笔未保存的编辑也会放弃。" : "") + "已开启生活同步的设备也会收到变更。", "撤销本笔")) return;
+      try {
+        // 宿主在写事务中再次核对原批次、账单和修订，不能改用列表中的最近批次。
+        const command = { action: "undo", text: notice.undoId, items: [item] };
+        updateReceipts(command, await write(command));
+        cancel();
+        toast.success("已撤销本笔记账");
+        void receiptForm.value?.updated();
+        refreshBills();
+        return;
+      } catch (error) {
+        lifeError(error);
+        ({ item, canUndo } = await lookupReceipt(notice));
+      }
+    }
+    const same = editor.value?.id === item.id && editor.value?.revision === item.revision;
+    if (editor.value && !same && !await confirmLife("放弃当前未保存的编辑，打开通知中的账单？", "打开原账")) return;
+    receipts.value = true;
+    reviewReceipt(item, same ? receiptPreview.value : undefined, canUndo ? notice : undefined);
+    if (!canUndo && notice.undoId) toast.info("账单或撤销批次已变化，请核对原账");
+  } catch (error) { lifeError(error); }
+  finally { busy.value = false; }
+}
 
 const canComplete = (item: LifeEntry) => ["reminder", "event", "later", "deadline", "parking", "shopping", "parcel"].includes(item.kind);
 async function complete(item: LifeEntry) {
@@ -320,9 +417,13 @@ async function share(peer: LifePeer) {
   finally { busy.value = false; }
 }
 function info(item: LifeEntry) {
-  return [billLabel(item, categories.value, result.value?.items), item.address, item.account, item.destination, momentLabel(item.at),
+  return [item.pending && item.receiptIssue, billLabel(item, categories.value, result.value?.items), item.address, item.account, item.destination, momentLabel(item.at),
     item.until && "至 " + momentLabel(item.until),
     item.cycle && cycles[item.cycle], item.source, ...(item.tags ?? [])].filter(Boolean).join(" · ");
+}
+function refreshBills() {
+  void loadCategories();
+  void reload();
 }
 async function reload() {
   const current = ++sequence;
@@ -381,6 +482,8 @@ function create() {
 }
 function cancel() {
   editor.value = undefined;
+  editorNotice.value = undefined;
+  receiptPreview.value = undefined;
   if (incoming.value && !incoming.value.upload && incoming.value.rows.length === 1) incoming.value = undefined;
 }
 async function continueWith(item: LifeEntry) {
@@ -389,7 +492,8 @@ async function continueWith(item: LifeEntry) {
 }
 async function discard(done: () => void) {
   if (busy.value) return;
-  if ((!editor.value && !text.value && !incoming.value && !voice.value && !panel.value?.editing && !walletForm.value?.dirty)
+  if ((!editor.value && !text.value && !incoming.value && !voice.value && !panel.value?.editing
+    && !walletForm.value?.dirty && !receiptForm.value?.dirty)
     || await confirmLife("放弃未保存的内容？", "放弃")) done();
 }
 async function change(command: LifeCommand) {
@@ -401,7 +505,11 @@ async function change(command: LifeCommand) {
     else if (command.action === "capture" || (incoming.value && !incoming.value.upload)) text.value = "";
     incoming.value = undefined;
     cancel();
-    if (result.conflicts.length) toast.warning("日程已保存，时间冲突：" + result.conflicts.join("、"));
+    updateReceipts(command, result);
+    void receiptForm.value?.updated();
+    if (result.conflicts.length && command.items?.some(row => isBill(row.kind))) toast.warning(result.conflicts.join("、"));
+    else if (result.conflicts.length) toast.warning("日程已保存，时间冲突：" + result.conflicts.join("、"));
+    else if (command.action === "delete" && command.items?.[0]?.pending) toast.success("已丢弃待确认账单");
     else if (result.items.some(row => row.pending)) toast.info("已保留待确认账单");
     else toast.success(command.action === "capture" ? "已记录 " + result.items.length + " 条" : "已更新");
     if (result.items.some(item => item.alert != null || item.kind === "reminder")) {
@@ -460,6 +568,13 @@ function save(entry: LifeEntry, remember: boolean, choices: LifeWalletChoice[]) 
   });
 }
 async function remove(item: LifeEntry) {
+  if (item.pending && item.id) {
+    busy.value = true;
+    const discard = await confirmLife("丢弃「" + item.title + "」这笔待确认账单及其关联？已开启生活同步的设备也会收到删除。", "丢弃");
+    busy.value = false;
+    if (discard) await change({ action: "delete", items: [item] });
+    return;
+  }
   const effect = isBill(item.kind) ? "所有子钱包引用和分类反馈将一并移除。已开启生活同步的设备也会收到删除。" : "";
   if (await confirmLife("删除「" + item.title + "」？" + effect, "删除")) await change({ action: "delete", items: [item] });
 }

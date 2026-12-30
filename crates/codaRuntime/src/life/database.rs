@@ -8,10 +8,13 @@ use coda_core::storage::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+};
 
 const snapshot: &str = "life.json";
-const currentVersion: i64 = 7;
+const currentVersion: i64 = 9;
 const schema: &str = "
 create table lifeState (
     singleton integer primary key check(singleton = 1),
@@ -63,9 +66,11 @@ pub(super) fn error(err: rusqlite::Error) -> TurnError {
 }
 
 pub(super) fn decode(text: String) -> rusqlite::Result<LifeEntry> {
-    serde_json::from_str(&text).map_err(|e| {
+    let mut item = serde_json::from_str(&text).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
-    })
+    })?;
+    category::normalizeDirection(&mut item);
+    Ok(item)
 }
 
 pub(super) struct Store {
@@ -188,6 +193,24 @@ fn upgradeCategories(tx: &Connection) -> Result<()> {
 }
 
 fn upgrade(tx: &Connection, previous: i64) -> Result<()> {
+    if previous < 7 {
+        upgradeWallets(tx, previous)?;
+    }
+    if previous < 8 {
+        upgradeReceipts(tx)?;
+    }
+    if previous < 9 {
+        upgradeBillKeys(tx)?;
+    }
+    tx.execute(
+        "update lifeState set version=? where singleton=1",
+        [currentVersion],
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
+fn upgradeWallets(tx: &Connection, previous: i64) -> Result<()> {
     if previous < 2 {
         upgradeCategories(tx)?;
     }
@@ -198,13 +221,81 @@ fn upgrade(tx: &Connection, previous: i64) -> Result<()> {
         tx.execute_batch("drop view if exists lifeRefunds")
             .map_err(error)?;
     }
-    wallet::init(tx)?;
-    tx.execute(
-        "update lifeState set version=? where singleton=1",
-        [currentVersion],
+    wallet::init(tx)
+}
+
+fn upgradeReceipts(tx: &Connection) -> Result<()> {
+    tx.execute_batch(
+        "alter table lifeState add column receiptAutomatic integer not null default 1;
+         alter table lifeState add column receiptHideAmount integer not null default 1;
+         alter table lifeState add column receiptKeepImage integer not null default 0;"
+    ).map_err(error)?;
+    // 旧附件可由多条记录共用，仅对智能记账的原图摘要建立唯一索引。
+    tx.execute_batch(
+        "create unique index if not exists lifeReceiptImage on lifeEntries(json_extract(entry,'$.imageDigest'))
+         where conflict=0 and json_extract(entry,'$.imageDigest') is not null;",
+    )
+    .map_err(error)
+}
+
+fn upgradeBillKeys(tx: &Connection) -> Result<()> {
+    // 释放转入侧时还需核对其他账单的交易号和截图，不能由旧触发器直接取消冲突。
+    tx.execute_batch(
+        "drop trigger if exists lifeReleaseTransfer;
+         drop trigger if exists lifeDeleteTransfer;
+         create index lifeBillKeys on lifeEntries(transactionKey) where transactionKey is not null;
+         create index lifeBillImages on lifeEntries(json_extract(entry,'$.imageDigest'))
+            where json_extract(entry,'$.imageDigest') is not null;
+         create index lifePeerImages on lifeEntries(json_extract(entry,'$.transferPeer.imageDigest'))
+            where json_extract(entry,'$.transferPeer.imageDigest') is not null;",
     )
     .map_err(error)?;
-    Ok(())
+    // 同时重算两侧的历史别名。先退出生效索引，全部换键后再按同步规则选取主账。
+    // 不改原文、标识、修订、撤销快照及设备基线。
+    let mut stmt = tx
+        .prepare(
+            "select rowid,entry,transactionKey,peerKey,peerId from lifeEntries
+             where rowid>? and (transactionKey is not null or peerKey is not null)
+             order by rowid limit 256",
+        )
+        .map_err(error)?;
+    let mut update = tx
+        .prepare("update lifeEntries set conflict=1,transactionKey=?,peerKey=? where rowid=?")
+        .map_err(error)?;
+    let mut cursor = 0_i64;
+    let mut changed = Vec::new();
+    loop {
+        let batch = stmt
+            .query_map([cursor], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    decode(r.get(1)?)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })
+            .map_err(error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(error)?;
+        if batch.is_empty() {
+            break;
+        }
+        for (row, item, old, oldPeer, peerId) in batch {
+            cursor = row;
+            let key = category::transactionKey(&item);
+            let peer = item
+                .transfer_peer
+                .as_ref()
+                .filter(|_| peerId.is_some())
+                .map(transfers::peerKey);
+            if key != old || peer != oldPeer {
+                update.execute(params![key, peer, row]).map_err(error)?;
+                changed.push(item.id.ok_or_else(serviceError)?);
+            }
+        }
+    }
+    resolveBills(tx, changed)
 }
 
 fn upgradeTransfers(tx: &Connection, previous: i64) -> Result<()> {
@@ -223,23 +314,6 @@ fn upgradeTransfers(tx: &Connection, previous: i64) -> Result<()> {
          drop index if exists lifeTransferId;
          create index lifeTransferKey on lifeEntries(peerKey) where peerKey is not null;
          create index lifeTransferId on lifeEntries(peerId,id) where peerId is not null;
-         create trigger lifeReleaseTransfer after update of peerId on lifeEntries
-         when old.peerId is not null and old.peerId is not new.peerId
-         begin
-             update lifeEntries set conflict=0 where id=old.peerId
-                 and json_extract(entry,'$.conflict') is not 1
-                 and not exists(select 1 from lifeEntries where peerId=old.peerId);
-             update lifeEntries set conflict=0 where id=(
-                 select min(id) from lifeEntries where peerId=old.peerId);
-         end;
-         create trigger lifeDeleteTransfer after delete on lifeEntries when old.peerId is not null
-         begin
-             update lifeEntries set conflict=0 where id=old.peerId
-                 and json_extract(entry,'$.conflict') is not 1
-                 and not exists(select 1 from lifeEntries where peerId=old.peerId);
-             update lifeEntries set conflict=0 where id=(
-                 select min(id) from lifeEntries where peerId=old.peerId);
-         end;
          update lifeEntries set conflict=1 where id in
              (select peerId from lifeEntries where peerId is not null)
              and kind in ('income','expense','transfer','refund') and peerId is null;",
@@ -284,7 +358,7 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
             return Err(serviceError());
         }
         // 旧快照没有子钱包，迁移时只写入原账。
-        writeEntry(&tx, id, row)?;
+        writeEntry(&tx, id, row, true)?;
     }
     for (id, revision) in &legacy.deleted {
         tx.execute("insert into lifeDeleted values(?,?)", [id, revision])
@@ -372,10 +446,20 @@ pub(super) fn visibleEntry(row: &rusqlite::Row<'_>) -> rusqlite::Result<LifeEntr
     Ok(item)
 }
 
+pub(super) fn visible(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
+    db.query_row(
+        "select entry,conflict from lifeEntries where id=?",
+        [id],
+        visibleEntry,
+    )
+    .optional()
+    .map_err(error)
+}
+
 // 仅用于跟随原账引用。编辑、撤销和同步必须严格按各自的 ID 取原记录。
 pub(super) fn referenced(db: &Connection, id: &str) -> Result<Option<LifeEntry>> {
     db.query_row(
-        "select entry from lifeEntries where id=?1 or peerId=?1 order by id=?1 desc limit 1",
+        "select entry from lifeEntries where id=?1 or peerId=?1 order by id=?1 desc,conflict,id limit 1",
         [id],
         |row| decode(row.get(0)?),
     )
@@ -413,77 +497,151 @@ pub(super) fn transferPeerId(db: &Connection, id: &str) -> Result<Option<String>
         .map_err(error)
 }
 
-// 合并账会遮蔽或释放另一条流水。按触发器生效后的状态重算该笔，保留手动选择。
-fn refreshTransferSide(db: &Connection, id: &str) -> Result<()> {
-    let mut stmt = db
-        .prepare_cached("select entry,conflict from lifeEntries where id=?1 or peerId=?1")
-        .map_err(error)?;
-    let rows = stmt.query_map([id], visibleEntry).map_err(error)?;
-    for row in rows {
-        let item = row.map_err(error)?;
-        wallet::changed(
-            db,
-            item.id.as_deref().ok_or_else(serviceError)?,
-            Some(&item),
-        )?;
+struct Overlap {
+    id: String,
+    active: bool,
+    transaction: bool,
+}
+
+// 新旧库的两侧交易键均已按渠道规范化。只有至少一侧是截图时，附件摘要才参与判重。
+// 显式冲突副本不占键。暂时被其他记录遮蔽的原账仍参与后续改配和释放。
+fn overlaps(db: &Connection, item: &LifeEntry) -> Result<Vec<Overlap>> {
+    if item.conflict == Some(true)
+        || !matches!(item.kind.as_str(), "income" | "expense" | "refund" | "transfer")
+    {
+        return Ok(Vec::new());
+    }
+    let peer = item.transfer_peer.as_ref();
+    // 分别走两侧索引，只在命中的行上读取原文，避免普通记账逐笔扫描账本。
+    let mut stmt = db.prepare_cached(
+        "with hits(id,byKey) as (
+             select id,1 from lifeEntries where id=?2
+             union all select id,1 from lifeEntries where peerId in (?1,?2)
+             union all select id,1 from lifeEntries where transactionKey in (?3,?4)
+             union all select id,1 from lifeEntries where peerKey in (?3,?4)
+             union all select id,0 from lifeEntries where assetDigest in (?5,?6)
+             union all select id,0 from lifeEntries where json_extract(entry,'$.imageDigest') is not null
+                 and json_extract(entry,'$.imageDigest') in (?5,?6,?7)
+             union all select id,0 from lifeEntries where json_extract(entry,'$.transferPeer.imageDigest') is not null
+                 and json_extract(entry,'$.transferPeer.imageDigest') in (?5,?6,?7)
+         )
+         select h.id,e.conflict=0,max(h.byKey) from hits h cross join lifeEntries e on e.id=h.id
+         where h.id is not ?1 and e.kind in ('expense','income','refund','transfer')
+           and json_extract(e.entry,'$.conflict') is not 1 group by h.id",
+    ).map_err(error)?;
+    stmt.query_map(
+        params![
+            item.id,
+            peer.map(|p| &p.id),
+            category::transactionKey(item),
+            peer.map(transfers::peerKey),
+            item.image_digest,
+            peer.and_then(|p| p.image_digest.as_ref()),
+            digest(item),
+        ],
+        |r| {
+            Ok(Overlap {
+                id: r.get(0)?,
+                active: r.get(1)?,
+                transaction: r.get(2)?,
+            })
+        },
+    )
+    .map_err(error)?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(error)
+}
+
+fn duplicateReason(matches: &[Overlap]) -> Option<&'static str> {
+    if matches.iter().any(|m| m.active && m.transaction) {
+        Some("相同渠道和交易号的记录已存在，请核对原账")
+    } else if matches.iter().any(|m| m.active) {
+        Some("这张支付截图已记录，请核对原账")
+    } else {
+        None
+    }
+}
+
+pub(super) fn duplicate(db: &Connection, item: &LifeEntry) -> Result<Option<&'static str>> {
+    Ok(duplicateReason(&overlaps(db, item)?))
+}
+
+fn previousBills(db: &Connection, id: &str) -> Result<Vec<String>> {
+    let Some(row) = get(db, id)? else {
+        return Ok(Vec::new());
+    };
+    Ok(overlaps(db, &row)?.into_iter().map(|m| m.id).collect())
+}
+
+fn setConflict(db: &Connection, id: &str, conflict: bool) -> Result<()> {
+    db.execute(
+        "update lifeEntries set conflict=?2 where id=?1 and conflict<>?2",
+        params![id, conflict],
+    )
+    .map_err(error)?;
+    // 刚换键的记录可能已经暂设为冲突，仍要清掉原先的自动归属并保留手动选择。
+    let item = visible(db, id)?.ok_or_else(serviceError)?;
+    wallet::changed(db, id, Some(&item))
+}
+
+// 只重排本次涉及的流水。互转可能同时连接旧转入账和另一台设备的截图，需一起裁决。
+// 先保留已确认账，再按本人已配对、有交易号、固定 ID 顺序裁决，与到达顺序无关。
+fn resolveBills(db: &Connection, mut pending: Vec<String>) -> Result<()> {
+    let mut seen = HashSet::new();
+    let mut ordered = BTreeMap::new();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(row) = get(db, &id)?.filter(|row| row.conflict != Some(true)) else {
+            continue;
+        };
+        let matches = overlaps(db, &row)?;
+        pending.extend(
+            matches
+                .iter()
+                .filter(|m| !seen.contains(&m.id))
+                .map(|m| m.id.clone()),
+        );
+        let priority = (
+            row.pending == Some(true),
+            row.transfer_peer.is_none(),
+            row.transaction_id.is_none(),
+            id,
+        );
+        ordered.insert(priority, (transfers::sameTransaction(&row), matches));
+    }
+    // 先释放所有落选记录的唯一键，再启用其余记录。原修订仍可交换和确认。
+    let mut active = HashSet::new();
+    for ((_, _, _, id), (same, matches)) in ordered {
+        if same || matches.iter().any(|m| active.contains(&m.id)) {
+            setConflict(db, &id, true)?;
+        } else {
+            active.insert(id);
+        }
+    }
+    for id in active {
+        setConflict(db, &id, false)?;
     }
     Ok(())
 }
 
-fn writeEntry(db: &Connection, id: &str, item: &LifeEntry) -> Result<bool> {
+fn writeEntry(db: &Connection, id: &str, item: &LifeEntry, restoring: bool) -> Result<bool> {
     let revision = item.revision.as_deref().ok_or_else(serviceError)?;
     let text = serde_json::to_string(item).map_err(|_| serviceError())?;
     let transactionKey = category::transactionKey(item);
-    let mut conflict = item.conflict == Some(true);
-    if !conflict
-        && item.transfer_peer.is_none()
-        && matches!(
-            item.kind.as_str(),
-            "income" | "expense" | "transfer" | "refund"
-        )
-    {
-        // 对端可能已补齐交易号并合并，本机的旧版转入账只有原账 ID。
-        conflict = linked(db, id)?;
-    }
-    let peer = item.transfer_peer.as_ref().filter(|_| !conflict);
+    let peer = item
+        .transfer_peer
+        .as_ref()
+        .filter(|_| item.conflict != Some(true));
     let peerId = peer.map(|row| row.id.as_str());
     let peerKey = peer.map(transfers::peerKey);
-    if !conflict && let Some(key) = &transactionKey {
-        // 改配时，新旧转出账可能乱序到达。按相同转入 ID 选取一个有效版本，释放后恢复下一条。
-        if let Some(incoming) = peerId {
-            let hidden = db.execute(
-                "update lifeEntries set conflict=1 where (id=?1 and peerKey is null
-                     and kind in ('income','expense','transfer','refund') or peerId=?1 and id>?2) and conflict=0",
-                params![incoming, id],
-            )
-            .map_err(error)?;
-            conflict = db
-                .query_row(
-                    "select exists(select 1 from lifeEntries where peerId=? and id<?)",
-                    [incoming, id],
-                    |r| r.get(0),
-                )
-                .map_err(error)?;
-            if hidden > 0 {
-                refreshTransferSide(db, incoming)?;
-            }
-        }
-        let (duplicate, linked): (bool, bool) = db
-            .query_row(
-                "select exists(select 1 from lifeEntries where conflict=0
-                            and transactionKey in (?2,?3) and id<>?1)
-                     or exists(select 1 from lifeEntries where peerKey=?2 and peerId<>?1)
-                     or exists(select 1 from lifeEntries where peerKey=?3 and peerId<>?4 and id<>?1),
-                    exists(select 1 from lifeEntries where peerId=?1)",
-                params![id, key, peerKey, peerId],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(error)?;
-        if duplicate || linked && peer.is_some() {
-            return Err(TurnError::busy("相同渠道和交易号的记录已存在，请核对原账"));
-        }
-        conflict |= linked;
+    let matches = overlaps(db, item)?;
+    if !restoring && let Some(reason) = duplicateReason(&matches) {
+        return Err(TurnError::busy(reason));
     }
+    let resolve = !matches.is_empty() || peerKey.is_some() && peerKey == transactionKey;
+    let conflict = item.conflict == Some(true) || resolve;
     let fields = params![
         revision,
         item.kind,
@@ -515,8 +673,9 @@ fn writeEntry(db: &Connection, id: &str, item: &LifeEntry) -> Result<bool> {
         .map_err(error)?
         .execute(fields)
         .map_err(error)?;
+    let mut affected = Vec::new();
     if inserted == 0 {
-        let previous = transferPeerId(db, id)?;
+        affected = previousBills(db, id)?;
         db.prepare_cached(
             "update lifeEntries set revision=?,kind=?,at=?,until=?,cents=?,category=?,account=?,
                 cycle=?,pinned=?,done=?,conflict=?,alert=?,pending=?,transactionKey=?,peerKey=?,peerId=?,
@@ -525,32 +684,38 @@ fn writeEntry(db: &Connection, id: &str, item: &LifeEntry) -> Result<bool> {
         .map_err(error)?
         .execute(fields)
         .map_err(error)?;
-        if let Some(previous) = previous {
-            refreshTransferSide(db, &previous)?;
-        }
     }
     db.execute("delete from lifeDeleted where id=?", [id])
         .map_err(error)?;
-    Ok(conflict)
+    if resolve {
+        affected.push(id.to_owned());
+    }
+    resolveBills(db, affected)?;
+    Ok(resolve)
 }
 
-// 主账、订阅续费、设备同步和撤销共用同一条写入路径。
+// 本机新增严格拒绝重复。设备交换和撤销保留原始 ID，索引只让其中一条参与统计。
 pub(super) fn put(db: &Connection, item: &LifeEntry) -> Result<()> {
+    save(db, item, false)
+}
+
+pub(super) fn restore(db: &Connection, item: &LifeEntry) -> Result<()> {
+    save(db, item, true)
+}
+
+fn save(db: &Connection, item: &LifeEntry, restoring: bool) -> Result<()> {
     let id = item.id.as_deref().ok_or_else(serviceError)?;
-    let conflict = writeEntry(db, id, item)?;
-    if conflict && item.conflict != Some(true) {
-        return refreshTransferSide(db, id);
+    if !writeEntry(db, id, item, restoring)? {
+        wallet::changed(db, id, Some(item))?;
     }
-    wallet::changed(db, id, Some(item))
+    Ok(())
 }
 
 pub(super) fn remove(db: &Connection, id: &str, revision: &str) -> Result<()> {
-    let previous = transferPeerId(db, id)?;
+    let previous = previousBills(db, id)?;
     db.execute("delete from lifeEntries where id=?", [id])
         .map_err(error)?;
-    if let Some(previous) = previous {
-        refreshTransferSide(db, &previous)?;
-    }
+    resolveBills(db, previous)?;
     db.execute("insert into lifeDeleted values(?,?) on conflict(id) do update set revision=excluded.revision",
         [id,revision]).map_err(error)?;
     wallet::changed(db, id, None)
@@ -887,7 +1052,8 @@ pub(crate) fn clearChecked(
         category::clearLocal(&tx)?;
         tx.execute_batch("delete from lifeEntries; delete from lifeDeleted; delete from lifeRequests;
         delete from lifeUndo; delete from lifeRetiredAssets; delete from lifePeers; delete from lifeConfirmed;
-        update lifeState set stamp='',undoId=null where singleton=1;").map_err(error)?;
+        update lifeState set stamp='',undoId=null,receiptAutomatic=1,receiptHideAmount=1,
+            receiptKeepImage=0 where singleton=1;").map_err(error)?;
     } else {
         // 损坏的快照也要先切到空库，避免提交后中断时重新导入。
         tx.execute_batch(schema).map_err(error)?;

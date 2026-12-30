@@ -148,28 +148,66 @@ pub(super) fn clear(files: &ScopedFiles) -> Result<()> {
 }
 
 #[cfg(all(feature = "science", target_os = "macos"))]
+fn receiptLine(
+    line: coda_science::systemOcr::SystemOcrObservation,
+) -> coda_contracts::LifeReceiptLine {
+    // 与 iOS 一致，先把两端坐标各自取整，再相减得到宽高。
+    fn units(value: f64) -> i64 {
+        (value.clamp(0.0, 1.0) * 10_000.0).round() as i64
+    }
+    let x = units(line.left);
+    let y = units(line.top);
+    coda_contracts::LifeReceiptLine {
+        x,
+        y,
+        width: units(line.right) - x,
+        height: units(line.bottom) - y,
+        candidates: line
+            .candidates
+            .into_iter()
+            .map(|candidate| coda_contracts::LifeReceiptCandidate {
+                text: candidate.text,
+                confidence: units(f64::from(candidate.confidence)),
+            })
+            .collect(),
+    }
+}
+
+#[cfg(all(feature = "science", target_os = "macos"))]
 pub(crate) async fn recognize(
     upload: &LifeUpload,
     helper: Option<&std::path::Path>,
-) -> Result<String> {
+    includeObservations: bool,
+) -> Result<(String, Option<coda_contracts::LifeReceipt>)> {
     let asset = Attachment::decode(upload)?;
     if asset.meta.mime == "text/plain" {
-        return String::from_utf8(asset.bytes).map_err(|_| invalid());
+        let text = String::from_utf8(asset.bytes).map_err(|_| invalid())?;
+        return Ok((text, None));
     }
     if !asset.meta.mime.starts_with("image/") {
-        return Ok(String::new());
+        return Ok((String::new(), None));
     }
     let temp = tempfile::tempdir().map_err(|_| serviceError())?;
     let files = ScopedFiles::openUnleased(temp.path()).map_err(storageError)?;
     files
         .write("source", &asset.bytes, WriteMode::Exclusive, None)
         .map_err(storageError)?;
-    let result = coda_science::systemOcr::runSystemOcrImage(
+    let Ok((image, observations)) = coda_science::systemOcr::runSystemOcrImageWithOptions(
         helper,
         &temp.path().join("source"),
         None,
+        includeObservations,
         &Default::default(),
     )
-    .await;
-    Ok(result.map(|result| result.text).unwrap_or_default())
+    .await
+    else {
+        return Ok((String::new(), None));
+    };
+    let receipt = observations
+        .filter(|lines| includeObservations && !lines.is_empty())
+        .map(|lines| coda_contracts::LifeReceipt {
+            digest: asset.meta.digest,
+            lines: lines.into_iter().map(receiptLine).collect(),
+        });
+    Ok((image.text, receipt))
 }

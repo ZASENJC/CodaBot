@@ -626,7 +626,7 @@ fn postWindowMessage(shell: &dyn Shell, mut input: Map<String, Value>) -> Result
 }
 
 async fn showNotification(shell: &dyn Shell, input: Map<String, Value>) -> Result<Out, Fail> {
-    super::strictObject(&input, &["title", "body", "silent"])?;
+    super::strictObject(&input, &["title", "body", "silent", "receipt"])?;
     let title = match input.get("title").and_then(Value::as_str).map(str::trim) {
         Some(title) if !title.is_empty() && title.chars().count() <= maxNotificationTitleChars => {
             title.to_owned()
@@ -641,8 +641,25 @@ async fn showNotification(shell: &dyn Shell, input: Map<String, Value>) -> Resul
         Some(_) => return Err(invalidField("body")),
     };
     let silent = optionalBool(&input, "silent")?.unwrap_or(true);
+    let receipt = match input.get("receipt") {
+        None => None,
+        #[cfg(feature = "bot")]
+        Some(value) => {
+            let target: coda_contracts::LifeReceiptTarget =
+                serde_json::from_value(value.clone()).map_err(|_| invalidField("receipt"))?;
+            if !crate::life::validId(&target.id)
+                || !crate::life::validId(&target.revision)
+                || target.undo_id.as_deref().is_some_and(|id| !crate::life::validId(id))
+            {
+                return Err(invalidField("receipt"));
+            }
+            Some(target)
+        }
+        #[cfg(not(feature = "bot"))]
+        Some(_) => return Err(invalidField("receipt")),
+    };
     shell
-        .showNotification(title, body, silent)
+        .showNotification(title, body, silent, receipt)
         .await
         .map_err(shellConflict)?;
     Ok(Out::Data(Value::Null))

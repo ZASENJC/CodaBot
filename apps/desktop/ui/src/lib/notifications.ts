@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { LifeReceiptTarget } from "@coda/contracts/clientPolicy";
 import { isLinux, isMacWindow, isTauriShell } from "@/lib/platform";
 import { notificationSettings, type NotificationDeliveryMode, type NotificationSoundStyle } from "@/stores/settings";
 
@@ -435,11 +436,13 @@ function compactBody(text?: string): string | undefined {
   return cleaned.length > 100 ? `${cleaned.slice(0, 99)}…` : cleaned;
 }
 
-export function dispatchSystemNotification(title: string, body: string | undefined, silent: boolean) {
+export function dispatchSystemNotification(
+  title: string, body: string | undefined, silent: boolean, onClick?: () => void, receipt?: LifeReceiptTarget,
+) {
   if (!systemNotificationSupported()) return;
   if (nativeNotifications) {
     // 外壳按需申请授权；点按通知由外壳把窗口带到前台。
-    void axios.post("/api/desktop/notification/show", { title, body: body ?? null, silent }, { headers: desktopHeaders }).catch(() => {});
+    void axios.post("/api/desktop/notification/show", { title, body: body ?? null, silent, receipt }, { headers: desktopHeaders }).catch(() => {});
     return;
   }
   const emit = () => {
@@ -450,6 +453,7 @@ export function dispatchSystemNotification(title: string, body: string | undefin
       });
       notice.onclick = () => {
         try { window.focus(); } catch { /* 忽略无法聚焦 */ }
+        onClick?.();
         notice.close();
       };
     } catch {

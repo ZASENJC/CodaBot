@@ -3,6 +3,7 @@ import PhotosUI
 import Vision
 import ImageIO
 import UniformTypeIdentifiers
+import CryptoKit
 
 enum LifeRecognition {
     static func preview(_ input: LifeCommand) async throws -> LifeResult {
@@ -15,20 +16,51 @@ enum LifeRecognition {
 
     static func recognize(_ name: String, _ bytes: Data) async -> String? {
         await Task.detached(priority: .userInitiated) { () -> String? in
-                if name.hasSuffix(".txt") || name.hasSuffix(".md") {
-                    return String(data: bytes, encoding: .utf8)
+            if name.hasSuffix(".txt") || name.hasSuffix(".md") {
+                return String(data: bytes, encoding: .utf8)
+            }
+            guard let observations = try? read(bytes, correction: true) else { return nil }
+            return observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        }.value
+    }
+
+    private static func read(_ bytes: Data, correction: Bool) throws -> [VNRecognizedTextObservation] {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true,
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int, width > 0,
+              let height = props[kCGImagePropertyPixelHeight] as? Int, height > 0, width <= 32_000_000 / height
+        else { throw ServiceError("请选择不超过 3200 万像素的图片") }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+        request.usesLanguageCorrection = correction
+        let orientation = CGImagePropertyOrientation(rawValue: (props[kCGImagePropertyOrientation] as? UInt32) ?? 1) ?? .up
+        try VNImageRequestHandler(data: bytes, orientation: orientation, options: [:]).perform([request])
+        return request.results ?? []
+    }
+
+    static func receipt(_ bytes: Data, keepImage: Bool) async throws -> LifeCommand {
+        try await Task.detached(priority: .userInitiated) {
+            guard !bytes.isEmpty, bytes.count <= 16 * 1024 * 1024 else { throw ServiceError("请传入 16 MB 以内的截图") }
+            let observations = try read(bytes, correction: false)
+            guard observations.count <= 256 else { throw ServiceError("请只截取一笔交易") }
+            func units(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 10_000).rounded()) }
+            let lines = observations.compactMap { observation -> LifeReceiptLine? in
+                let candidates = observation.topCandidates(3).map {
+                    LifeReceiptCandidate(text: $0.string, confidence: units(CGFloat($0.confidence)))
                 }
-                guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-                      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                      let width = props[kCGImagePropertyPixelWidth] as? Int, width > 0,
-                      let height = props[kCGImagePropertyPixelHeight] as? Int, height > 0, width <= 32000000 / height else { return nil }
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-                request.usesLanguageCorrection = true
-                let orientation = CGImagePropertyOrientation(rawValue: (props[kCGImagePropertyOrientation] as? UInt32) ?? 1) ?? .up
-                try? VNImageRequestHandler(data: bytes, orientation: orientation, options: [:]).perform([request])
-                return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+                guard !candidates.isEmpty else { return nil }
+                let box = observation.boundingBox
+                let x = units(box.minX)
+                let y = units(1 - box.maxY)
+                return LifeReceiptLine(x: x, y: y, width: units(box.maxX) - x, height: units(1 - box.minY) - y,
+                                       candidates: candidates)
+            }
+            let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            let upload = keepImage ? try LifeQueue.image(bytes) : nil
+            return LifeCommand(action: "receipt", requestId: UUID().uuidString, upload: upload, origin: "shortcut",
+                               receipt: LifeReceipt(digest: digest, lines: lines))
         }.value
     }
 }

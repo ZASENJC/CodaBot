@@ -1,6 +1,6 @@
 use super::{
     Access, Book, LifeCommand, LifeEntry, LifeResult, Result, TurnError, category, query,
-    transfers, validate,
+    receipt, transfers, validate,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 const legacyColumns: usize = 10;
 const categoryColumns: usize = 19;
+pub(super) const importSource: &str = "账单导入";
 const transferColumns: usize = 20;
 const headers: [&str; 21] = [
     "类型",
@@ -45,7 +46,11 @@ fn columns(item: &LifeEntry) -> Result<Vec<String>> {
         .iter()
         .position(|&k| k == item.kind)
         .ok_or_else(invalid)?;
-    let cents = item.cents.ok_or_else(invalid)?;
+    let amount = match item.cents {
+        Some(cents) => format!("{}.{:02}", cents / 100, cents % 100),
+        None if item.pending == Some(true) => String::new(),
+        None => return Err(invalid()),
+    };
     let at = DateTime::from_timestamp_millis(item.at)
         .ok_or_else(invalid)?
         .to_rfc3339();
@@ -53,11 +58,14 @@ fn columns(item: &LifeEntry) -> Result<Vec<String>> {
     let mut peer = item.transfer_peer.clone();
     if let Some(peer) = &mut peer {
         peer.asset_digest = None;
+        peer.image_digest = None;
+        peer.receipt_page = None;
+        peer.receipt_issue = None;
     }
     let columns = vec![
         types[index].into(),
         item.title.clone(),
-        format!("{}.{:02}", cents / 100, cents % 100),
+        amount,
         at,
         item.category.clone().unwrap_or_default(),
         item.account.clone().unwrap_or_default(),
@@ -94,13 +102,8 @@ fn columns(item: &LifeEntry) -> Result<Vec<String>> {
         .collect())
 }
 
-fn entry(row: &[String]) -> Result<LifeEntry> {
-    let get = |n: usize| row.get(n).map(String::as_str).unwrap_or("");
-    let index = types
-        .iter()
-        .position(|&name| name == get(0))
-        .ok_or_else(invalid)?;
-    let (major, minor) = get(2).split_once('.').unwrap_or((get(2), ""));
+fn amount(value: &str) -> Result<i64> {
+    let (major, minor) = value.split_once('.').unwrap_or((value, ""));
     if major.is_empty()
         || minor.len() > 2
         || !major
@@ -110,13 +113,22 @@ fn entry(row: &[String]) -> Result<LifeEntry> {
     {
         return Err(invalid());
     }
-    let cents = format!("{major}{minor:0<2}")
+    format!("{major}{minor:0<2}")
         .parse::<i64>()
-        .map_err(|_| invalid())?;
+        .map_err(|_| invalid())
+}
+
+fn entry(row: &[String]) -> Result<LifeEntry> {
+    let get = |n: usize| row.get(n).map(String::as_str).unwrap_or("");
+    let index = types
+        .iter()
+        .position(|&name| name == get(0))
+        .ok_or_else(invalid)?;
     let at = DateTime::parse_from_rfc3339(get(3))
         .map_err(|_| invalid())?
         .timestamp_millis();
     let field = |n| (!get(n).is_empty()).then(|| get(n));
+    let cents = field(2).map(amount).transpose()?;
     let mut item: LifeEntry = serde_json::from_value(json!({
         "kind":Access::Ledger.kinds()[index], "title":get(1), "cents":cents, "at":at,
         "category":field(4), "account":field(5), "destination":field(6), "body":field(7), "cycle":field(8),
@@ -131,6 +143,10 @@ fn entry(row: &[String]) -> Result<LifeEntry> {
         .map(str::parse)
         .transpose()
         .map_err(|_| invalid())?;
+    // 金额空白只表示待补录，文件不传递截图身份和原件权限。
+    if item.cents.is_none() || item.source.as_deref() == Some("智能记账") {
+        item.source = Some(importSource.into());
+    }
     category::migrate(&mut item);
     validate(&mut item)?;
     Ok(item)
@@ -138,9 +154,16 @@ fn entry(row: &[String]) -> Result<LifeEntry> {
 
 // 导入不能代替逐笔核对。只恢复两侧的待确认交易，不采用文件给出的记录标识、修订或附件。
 fn splitTransfer(outgoing: &mut LifeEntry, text: &str) -> Result<LifeEntry> {
-    let peer = serde_json::from_str(text).map_err(|_| invalid())?;
+    let mut peer: coda_contracts::LifeTransferPeer =
+        serde_json::from_str(text).map_err(|_| invalid())?;
+    if peer.image_digest.is_some() || peer.receipt_page.is_some() || peer.receipt_issue.is_some() {
+        return Err(invalid());
+    }
+    if peer.source.as_deref() == Some("智能记账") {
+        peer.source = Some(importSource.into());
+    }
     transfers::validateDetails(outgoing, &peer)?;
-    let mut incoming = transfers::incoming(peer)?;
+    let mut incoming = transfers::incoming(peer, None)?;
     incoming.group = Some(super::newId());
     outgoing.group.clone_from(&incoming.group);
     outgoing.pending = Some(true);
@@ -310,7 +333,11 @@ pub(super) fn transfer(book: &Book, command: &LifeCommand) -> Result<LifeResult>
         result.total = result.items.len() as i64;
         let mut seen = std::collections::HashSet::new();
         let mut transactions = std::collections::HashSet::new();
-        for old in book.entries.values() {
+        let mut similar = std::collections::HashSet::new();
+        for old in book.entries.values().filter(|item| item.conflict != Some(true)) {
+            if let Some(key) = receipt::similarKey(old) {
+                similar.insert(key);
+            }
             seen.insert((old.at, &old.title, old.cents, &old.kind));
             transactions.extend(category::transactionKey(old));
             transactions.extend(old.transfer_peer.as_ref().map(transfers::peerKey));
@@ -318,7 +345,8 @@ pub(super) fn transfer(book: &Book, command: &LifeCommand) -> Result<LifeResult>
         for item in &result.items {
             let duplicate =
                 category::transactionKey(item).is_some_and(|key| !transactions.insert(key));
-            if !seen.insert((item.at, &item.title, item.cents, &item.kind)) || duplicate {
+            let possible = receipt::similarKey(item).is_some_and(|key| !similar.insert(key));
+            if !seen.insert((item.at, &item.title, item.cents, &item.kind)) || duplicate || possible {
                 result.conflicts.push(item.title.clone());
             }
         }

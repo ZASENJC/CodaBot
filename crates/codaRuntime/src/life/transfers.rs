@@ -2,9 +2,9 @@
 use super::{
     Access, LifeCommand, LifeEntry, Result, TurnError,
     category::{self, normalize, valid},
-    database,
+    database, receipt,
 };
-use coda_contracts::LifeTransferPeer;
+use coda_contracts::{LifeAsset, LifeTransferPeer};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
@@ -56,7 +56,7 @@ pub(super) fn candidates(db: &Connection, id: &str) -> Result<Vec<LifeEntry>> {
     if !validId(id) || database::linked(db, id)? {
         return Err(TurnError::bad("请选择要核对的待确认流水"));
     }
-    let original = database::get(db, id)?
+    let original = database::visible(db, id)?
         .filter(|row| row.id.as_deref() == Some(id))
         .ok_or_else(stale)?;
     let direction = pendingSide(&original)?;
@@ -106,6 +106,12 @@ pub(super) fn peerKey(peer: &LifeTransferPeer) -> String {
     category::channelKey(Some(&peer.channel), &peer.transaction_id)
 }
 
+pub(super) fn sameTransaction(row: &LifeEntry) -> bool {
+    row.transfer_peer
+        .as_ref()
+        .is_some_and(|peer| category::transactionKey(row) == Some(peerKey(peer)))
+}
+
 // 同步收到的合并账也需要核对关联结构。原件始终挂在主账的 asset 上。
 pub(super) fn validate(row: &LifeEntry) -> Result<()> {
     let Some(peer) = &row.transfer_peer else {
@@ -117,10 +123,22 @@ pub(super) fn validate(row: &LifeEntry) -> Result<()> {
     {
         return Err(TurnError::bad("本人互转的流水关联无效"));
     }
-    validateDetails(row, peer)
+    validatePair(row, peer, true)?;
+    validateReceipt(row, peer)
 }
 
 pub(super) fn validateDetails(row: &LifeEntry, peer: &LifeTransferPeer) -> Result<()> {
+    validatePair(row, peer, false)?;
+    validateReceipt(row, peer)
+}
+
+fn validateReceipt(row: &LifeEntry, peer: &LifeTransferPeer) -> Result<()> {
+    // 转入原账在合并前是待确认流水。即使未保留原图，也要按该状态核对截图来源。
+    let incoming = incoming(peer.clone(), row.asset.as_ref())?;
+    receipt::validate(&incoming)
+}
+
+fn validatePair(row: &LifeEntry, peer: &LifeTransferPeer, stored: bool) -> Result<()> {
     if row.kind != "transfer"
         || row.purpose.as_deref() != Some("本人互转")
         || row.direction.as_deref() != Some("expense")
@@ -150,12 +168,28 @@ pub(super) fn validateDetails(row: &LifeEntry, peer: &LifeTransferPeer) -> Resul
     if !hasTransaction(row)
         || !valid(&peer.channel, 100)
         || !valid(&peer.transaction_id, 200)
-        || category::transactionKey(row) == Some(peerKey(peer))
+        || row.image_digest.is_some() && row.image_digest == peer.image_digest
     {
         return Err(TurnError::bad("请核对两侧各自的渠道和交易流水号"));
     }
+    if category::transactionKey(row) == Some(peerKey(peer)) {
+        // 早期 wechat、weixin 各有独立键。已存的跨别名配对只保留为冲突，禁止新配对或导入。
+        let from = normalize(row.channel.as_deref().unwrap_or_default());
+        let to = normalize(&peer.channel);
+        if !stored
+            || from == to
+            || ![from.as_str(), to.as_str()]
+                .iter()
+                .any(|s| matches!(*s, "wechat" | "weixin"))
+        {
+            return Err(TurnError::bad("请核对两侧各自的渠道和交易流水号"));
+        }
+    }
     if !valid(&peer.title, 300)
-        || peer.source.as_ref().is_some_and(|s| s.len() > 80)
+        || peer
+            .source
+            .as_ref()
+            .is_some_and(|s| s.len() > 80 || s.chars().any(char::is_control))
         || peer.body.as_ref().is_some_and(|s| s.len() > 64 * 1024)
         || peer.tags.len() > 32
         || peer
@@ -166,10 +200,6 @@ pub(super) fn validateDetails(row: &LifeEntry, peer: &LifeTransferPeer) -> Resul
             .chain(peer.counterparty.iter())
             .chain(peer.purpose.iter())
             .any(|s| !valid(s, 100))
-        || peer
-            .asset_digest
-            .as_ref()
-            .is_some_and(|digest| row.asset.as_ref().map(|asset| &asset.digest) != Some(digest))
     {
         return Err(TurnError::bad("请核对关联流水的来源、原文和附件"));
     }
@@ -180,7 +210,7 @@ fn stale() -> TurnError {
     TurnError::busy("流水已变化，请刷新后重新核对两笔账单")
 }
 
-pub(super) fn incoming(peer: LifeTransferPeer) -> Result<LifeEntry> {
+pub(super) fn incoming(peer: LifeTransferPeer, asset: Option<&LifeAsset>) -> Result<LifeEntry> {
     let mut entry = super::capture::base("transfer", &peer.title, peer.at)?;
     entry.direction = Some("income".into());
     entry.account = Some(peer.account);
@@ -188,6 +218,17 @@ pub(super) fn incoming(peer: LifeTransferPeer) -> Result<LifeEntry> {
     entry.channel = Some(peer.channel);
     entry.transaction_id = Some(peer.transaction_id);
     entry.source = peer.source;
+    entry.image_digest = peer.image_digest;
+    entry.receipt_page = peer.receipt_page;
+    entry.receipt_issue = peer.receipt_issue;
+    if let Some(digest) = peer.asset_digest {
+        entry.asset = Some(
+            asset
+                .filter(|a| a.digest == digest)
+                .ok_or_else(|| TurnError::bad("请核对转入流水的附件来源"))?
+                .clone(),
+        );
+    }
     entry.body = peer.body;
     entry.tags = peer.tags;
     entry.merchant = peer.merchant;
@@ -219,10 +260,11 @@ pub(super) fn merge(
         return Err(TurnError::bad("请单独确认两侧流水和本人账户"));
     }
     let peer = draft.transfer_peer.as_ref().ok_or_else(stale)?;
-    validate(draft)?;
+    // 两端选择器只提交流水摘要。完整凭证从两侧原账补齐后再校验。
+    validatePair(draft, peer, false)?;
     let id = draft.id.as_deref().ok_or_else(stale)?;
-    let mut outgoing = database::get(db, id)?.ok_or_else(stale)?;
-    let incoming = database::get(db, &peer.id)?.ok_or_else(stale)?;
+    let mut outgoing = database::visible(db, id)?.ok_or_else(stale)?;
+    let incoming = database::visible(db, &peer.id)?.ok_or_else(stale)?;
     if database::linked(db, id)? || database::linked(db, &peer.id)? {
         return Err(stale());
     }
@@ -245,6 +287,11 @@ pub(super) fn merge(
         || incoming.source != peer.source
         || incoming.channel.as_ref() != Some(&peer.channel)
         || incoming.transaction_id.as_ref() != Some(&peer.transaction_id)
+        || peer.image_digest.is_some() && peer.image_digest != incoming.image_digest
+        || peer.receipt_page.is_some() && peer.receipt_page != incoming.receipt_page
+        || peer.receipt_issue.is_some() && peer.receipt_issue != incoming.receipt_issue
+        || peer.asset_digest.is_some()
+            && peer.asset_digest.as_ref() != incoming.asset.as_ref().map(|asset| &asset.digest)
     {
         return Err(stale());
     }
@@ -301,6 +348,9 @@ pub(super) fn merge(
         counterparty: incoming.counterparty.clone(),
         purpose: incoming.purpose.clone(),
         asset_digest: incoming.asset.as_ref().map(|asset| asset.digest.clone()),
+        image_digest: incoming.image_digest.clone(),
+        receipt_page: incoming.receipt_page.clone(),
+        receipt_issue: incoming.receipt_issue.clone(),
     });
     validate(&outgoing)?;
     Ok((outgoing, incoming))

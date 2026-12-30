@@ -1,6 +1,7 @@
 import AppIntents
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
 
 struct LifeCaptureIntent: AppIntent {
     static let title: LocalizedStringResource = "一句话记录"
@@ -59,11 +60,45 @@ struct LifeExpenseIntent: AppIntent {
     }
 }
 
+struct LifeReceiptIntent: AppIntent {
+    static let title: LocalizedStringResource = "智能记账"
+    static let description = IntentDescription("从传入的一张支付截图识别本机账单，有疑问时留在生活页确认。")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "支付截图", supportedContentTypes: [.image], inputConnectionBehavior: .connectToPreviousIntentResult)
+    var screenshot: IntentFile
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await Native.start()
+        let token = try LifeQueue.begin()
+        let settings = try await Life.receiptSettings()
+        let command = try await LifeRecognition.receipt(screenshot.data, keepImage: settings.keepImage)
+        try Task.checkCancellation()
+        guard try LifeQueue.begin() == token else { throw CancellationError() }
+        let result = try await Life.run(command)
+        guard let entry = result.items.first else {
+            return .result(dialog: "没有新增账单")
+        }
+        let showAmount = !settings.hideAmount && result.receiptSettings?.hideAmount == false
+        let notified = await LifeNotifications.receipt(entry, undoId: result.undoId, showAmount: showAmount, token: token)
+        if entry.pending == true {
+            return .result(dialog: "请在生活的智能记账中确认这笔交易")
+        }
+        if !notified {
+            return .result(dialog: "已记入主钱包，可在生活中查看和修改")
+        }
+        return .result(dialog: "已记入主钱包")
+    }
+}
+
 struct LifeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: LifeCaptureIntent(), phrases: ["用 \(.applicationName) 记一下", "在 \(.applicationName) 添加提醒"],
                     shortTitle: "一句话记录", systemImageName: "square.and.pencil")
         AppShortcut(intent: LifeExpenseIntent(), phrases: ["用 \(.applicationName) 记账"],
                     shortTitle: "快速记账", systemImageName: "creditcard")
+        AppShortcut(intent: LifeReceiptIntent(), phrases: ["用 \(.applicationName) 识别支付截图"],
+                    shortTitle: "智能记账", systemImageName: "doc.text.viewfinder")
     }
 }

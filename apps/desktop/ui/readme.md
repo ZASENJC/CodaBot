@@ -24,6 +24,10 @@
 
 生活页的[收纳](./src/components/life/collect.ts)接收选定文件、剪贴板图片和系统拖放，使用本机的[原件和候选记录](../../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
 
+[智能记账](./src/components/life/receiptPanel.vue)从生活页进入，支持选图、粘贴或拖入单张支付截图。用 `Cmd/Ctrl + Shift + L` 打开生活，在快捷录入栏按 `Cmd/Ctrl + Enter` 可直接选图记账。普通附件入口仍走收纳确认。系统识别不可用时可对照截图补全文字。宿主按[截图记账设置与页面验收结果](../../../docs/lifeAssistantDesign.md#截图识别与自动记账)决定自动入账或待确认，保留原件需单独开启。
+
+智能记账按页列出全部待确认账单，可逐笔核对、稍后处理或丢弃。[记账通知](./src/components/life/records.ts)按设置隐藏金额，已有系统通知授权时同步提醒。点击受支持的网页通知或 macOS 原生通知可打开原账。各平台都可点击应用内提示，或在「生活 → 智能记账」按通知编号找回本次窗口最近 100 条通知，关闭生活面板后仍保留，重载窗口后清空。已入账和待确认通知均可核对分类、调整子钱包或撤销。仅原账、原修订和当前可撤销批次都匹配时才能撤销，失效时转入原账核对。
+
 用户菜单的[生活页面](./src/components/life/lifePage.vue)在本机 Bot 主窗口打开，读写、提醒与导入导出经[共享宿主](../../../docs/lifeAssistantDesign.md)。
 
 [账单编辑](./src/components/life/entryEditor.vue)按宿主分类目录选择收支和二级类，支持保留待确认、核对转账用途和主动记住规则。[分类与记忆](./src/components/life/categoryPanel.vue)管理二级分类与建议，历史回填按预览令牌单独确认。[生活偏好](./src/components/life/preferencePanel.vue)按领域查看、固定、修改、遗忘和开关学习。见[分类与生活记忆](../../../docs/lifeAssistantDesign.md#二级分类与生活记忆)。

@@ -180,6 +180,7 @@ const lifeTransferPeer = z.strictObject({
   body: z.string().optional(), tags: z.array(z.string()).optional(), group: z.string().optional(),
   merchant: z.string().optional(), counterparty: z.string().optional(), purpose: z.string().optional(),
   assetDigest: z.string().optional(),
+  imageDigest: z.string().optional(), receiptPage: z.string().optional(), receiptIssue: z.string().optional(),
 }).meta({ id: "LifeTransferPeer" });
 const lifeWalletCondition = z.strictObject({
   field: z.string(), op: z.string(), value: z.string().optional(),
@@ -205,6 +206,23 @@ const lifeWalletSummary = z.strictObject({
   net: z.int(), firstAt: z.int().optional(), lastAt: z.int().optional(),
   added: z.int().optional(), removed: z.int().optional(),
 }).meta({ id: "LifeWalletSummary" });
+// Vision 的位置以左上角为原点，坐标、尺寸和置信度均以万分比传递。
+const lifeReceiptCandidate = z.strictObject({
+  text: z.string(), confidence: z.int(),
+}).meta({ id: "LifeReceiptCandidate" });
+const lifeReceiptLine = z.strictObject({
+  x: z.int(), y: z.int(), width: z.int(), height: z.int(),
+  candidates: z.array(lifeReceiptCandidate),
+}).meta({ id: "LifeReceiptLine" });
+const lifeReceipt = z.strictObject({
+  digest: z.string(), lines: z.array(lifeReceiptLine),
+}).meta({ id: "LifeReceipt" });
+const lifeReceiptTarget = z.strictObject({
+  id: z.string(), revision: z.string(), undoId: z.string().optional(),
+}).meta({ id: "LifeReceiptTarget" });
+const lifeReceiptSettings = z.strictObject({
+  automatic: z.boolean(), hideAmount: z.boolean(), keepImage: z.boolean(),
+}).meta({ id: "LifeReceiptSettings" });
 const lifeEntry = z.strictObject({
   kind: z.string(), title: z.string(), at: z.int(),
   anchor: z.int().optional(),
@@ -220,6 +238,7 @@ const lifeEntry = z.strictObject({
   destination: z.string().optional(), cycle: z.string().optional(), until: z.int().optional(),
   alert: z.int().optional(), done: z.boolean().optional(), group: z.string().optional(),
   asset: lifeAsset.optional(),
+  imageDigest: z.string().optional(), receiptPage: z.string().optional(), receiptIssue: z.string().optional(),
   target: z.string().optional(), link: z.string().optional(),
   conflict: z.boolean().optional(),
   address: z.string().optional(), latitude: z.int().optional(), longitude: z.int().optional(),
@@ -263,6 +282,7 @@ const lifeCommand = z.strictObject({
   wallet: lifeWallet.optional(), walletIds: z.array(z.string()).optional(),
   walletChoices: z.array(lifeWalletChoice).optional(), walletToken: z.string().optional(),
   walletRemoved: z.boolean().optional(),
+  receipt: lifeReceipt.optional(), receiptSettings: lifeReceiptSettings.optional(),
 }).meta({ id: "LifeCommand" });
 const lifeBucket = z.strictObject({
   label: z.string(), cents: z.int(), count: z.int(), start: z.int().optional(),
@@ -279,6 +299,7 @@ const lifeResult = z.strictObject({
   categories: z.array(lifeCategory).optional(), categorySuggestions: z.array(lifeCategorySuggestion).optional(),
   categoryPreview: lifeCategoryPreview.optional(), preferences: z.array(lifePreference).optional(),
   preferencePreview: lifePreferencePreview.optional(), learningEnabled: z.boolean().optional(),
+  receiptSettings: lifeReceiptSettings.optional(),
   report: lifeReport.optional(),
   file: z.string().optional(),
   peers: z.array(lifePeer).optional(),
@@ -307,10 +328,16 @@ export type LifeOverview = z.infer<typeof lifeOverview>;
 export type LifePeer = z.infer<typeof lifePeer>;
 export type LifeUpload = z.infer<typeof lifeUpload>;
 export type LifeAsset = z.infer<typeof lifeAsset>;
+export type LifeReceiptCandidate = z.infer<typeof lifeReceiptCandidate>;
+export type LifeReceiptLine = z.infer<typeof lifeReceiptLine>;
+export type LifeReceipt = z.infer<typeof lifeReceipt>;
+export type LifeReceiptTarget = z.infer<typeof lifeReceiptTarget>;
+export type LifeReceiptSettings = z.infer<typeof lifeReceiptSettings>;
 export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
+  lifeReceiptCandidate, lifeReceiptLine, lifeReceipt, lifeReceiptTarget, lifeReceiptSettings,
   lifeWalletCondition, lifeWalletGroup, lifeWallet, lifeWalletChoice, lifeWalletMatch, lifeWalletSummary,
   clientClearRequest, clientClearScope, clientClearResult,
   lifeCategory, lifeCategoryChange, lifeCategorySuggestion, lifeCategoryPreview, lifePreference, lifePreferencePreview,

@@ -260,6 +260,7 @@ pub trait Shell: Send + Sync {
         _title: String,
         _body: Option<String>,
         _silent: bool,
+        _receipt: Option<coda_contracts::LifeReceiptTarget>,
     ) -> Result<(), String> {
         Err(nativeNotificationUnsupported.to_owned())
     }

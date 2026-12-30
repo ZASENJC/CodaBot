@@ -32,6 +32,38 @@ enum LifeNotifications {
         }
     }
 
+    static func receipt(_ item: LifeEntry, undoId: String?, showAmount: Bool, token: Data) async -> Bool {
+        guard !Native.clearingHistory else { return false }
+        let previous = current
+        let task = Task {
+            await previous?.value
+            guard !Native.clearingHistory, (try? LifeQueue.begin()) == token else { return false }
+            await LifeSnapshot.refresh()
+            guard !Native.clearingHistory else { return false }
+            NotificationCenter.default.post(name: ReceiptNotice.changed, object: nil)
+            guard let id = item.id, let revision = item.revision else { return false }
+            let center = UNUserNotificationCenter.current()
+            let status = await center.notificationSettings().authorizationStatus
+            guard !Native.clearingHistory, status == .authorized || status == .provisional else { return false }
+            let content = UNMutableNotificationContent()
+            content.title = item.pending == true ? "账单待确认" : "已记入主钱包"
+            if showAmount, let cents = item.cents {
+                content.body = item.pending == true ? Life.money(cents) : Life.label(item.kind) + " " + Life.money(cents)
+            }
+            content.categoryIdentifier = undoId == nil ? ReceiptNotice.editOnly : ReceiptNotice.category
+            content.userInfo = ["id": id, "revision": revision, "undoId": undoId ?? ""]
+            let request = UNNotificationRequest(identifier: ReceiptNotice.prefix + id, content: content, trigger: nil)
+            do {
+                try await center.add(request)
+                return true
+            } catch {
+                return false
+            }
+        }
+        current = Task { _ = await task.value }
+        return await task.value
+    }
+
     // 等待上一轮完成后再取快照，避免较早的调度覆盖编辑或删除。
     @discardableResult
     static func refresh(request: Bool = false, afterTurn: Bool = false) -> Task<Void, Never> {
@@ -39,6 +71,7 @@ enum LifeNotifications {
         let previous = current
         let task = Task {
             await previous?.value
+            guard !Native.clearingHistory else { return }
             await LifeSnapshot.refresh()
             let center = UNUserNotificationCenter.current()
             do {
@@ -46,6 +79,7 @@ enum LifeNotifications {
                 if status != .authorized && status != .provisional && !request && !afterTurn { return }
                 let now = Life.millis(Date())
                 let result = try await Life.run(LifeCommand(action: "alerts", start: now, end: now + 365 * 86400000, limit: 60))
+                guard !Native.clearingHistory else { return }
                 if status == .notDetermined && (request || afterTurn && !result.items.isEmpty) {
                     _ = try await center.requestAuthorization(options: [.alert, .sound])
                     status = await center.notificationSettings().authorizationStatus
@@ -54,10 +88,13 @@ enum LifeNotifications {
                     if request { presentIssue("提醒已保存，请在系统设置中开启 Coda 通知。") }
                     return
                 }
-                let existing = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix(prefix) }
+                let existing = await center.pendingNotificationRequests().filter {
+                    $0.identifier.hasPrefix(prefix) && !$0.identifier.hasPrefix(ReceiptNotice.prefix)
+                }
                 var kept = Set<String>()
                 let pending = Set(existing.map(\.identifier))
                 for item in result.items {
+                    guard !Native.clearingHistory else { return }
                     guard let id = item.id, let revision = item.revision else { continue }
                     let fire = item.at - (item.alert ?? 0) * 60000
                     let key = prefix + id + "." + revision + "." + String(fire)
@@ -71,6 +108,7 @@ enum LifeNotifications {
                     let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
                     try await center.add(UNNotificationRequest(identifier: key, content: content, trigger: trigger))
                 }
+                guard !Native.clearingHistory else { return }
                 center.removePendingNotificationRequests(withIdentifiers: Array(pending.subtracting(kept)))
             } catch {
                 if request { presentIssue("记录已保存，系统通知安排失败。请在生活页面核对。") }
@@ -81,6 +119,7 @@ enum LifeNotifications {
     }
 
     private static func presentIssue(_ message: String) {
+        guard !Native.clearingHistory else { return }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
         var page = scene?.keyWindow?.rootViewController
         while let next = page?.presentedViewController { page = next }

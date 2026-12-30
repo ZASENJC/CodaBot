@@ -1,13 +1,13 @@
 import axios from "axios";
-import { ref, watch } from "vue";
+import { ref, shallowRef, watch } from "vue";
 import { appMode } from "@/lib/appMode";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import { toast } from "@/components/ui/toast";
 import { clientApi } from "@coda/contracts/clientApi";
-import type { LifeCategory, LifeCommand, LifeEntry, LifeResult, LifeWallet } from "@coda/contracts/clientPolicy";
+import type { LifeCategory, LifeCommand, LifeEntry, LifeReceiptTarget, LifeResult, LifeWallet } from "@coda/contracts/clientPolicy";
 import { isDesktop, isModuleWindow, isRemoteConnection } from "@/lib/platform";
 import { isStandaloneApp } from "@/lib/appProduct";
-import { dispatchSystemNotification } from "@/lib/notifications";
+import { dispatchSystemNotification, systemNotificationPermission } from "@/lib/notifications";
 
 export const lifeAvailable = isDesktop && !isRemoteConnection && !isModuleWindow && !isStandaloneApp;
 export const lifeOpen = ref(false);
@@ -31,6 +31,62 @@ export const cycles: Record<string, string> = {
 export const money = (cents: number) => (cents / 100).toLocaleString("zh-CN", { style: "currency", currency: "CNY" });
 export const momentLabel = (time: number) => new Date(time).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 export const isBill = (kind: string) => ["expense", "income", "refund", "transfer"].includes(kind);
+
+// 与主窗口同寿命。通知只保存定位、撤销凭据和允许展示的摘要，不持有截图或编辑草稿。
+export type ReceiptNotice = Readonly<LifeReceiptTarget & {
+  pending?: boolean; label: string; amount?: string;
+}>;
+export const receiptNotices = shallowRef<ReceiptNotice[]>([]);
+export const requestedReceipt = shallowRef<ReceiptNotice>();
+let receiptNumber = 0;
+
+function rememberReceipt(item: LifeEntry, undoId: string | undefined, showAmount: boolean): ReceiptNotice {
+  if (!item.id || !item.revision) throw new Error("请刷新账本核对本次记账结果");
+  const notice = {
+    id: item.id, revision: item.revision, undoId, pending: !!item.pending,
+    label: "通知 " + ++receiptNumber + " · " + (item.pending ? "账单待确认" : "已记入主钱包"),
+    amount: showAmount && item.cents ? kinds[item.kind] + " · " + money(item.cents) : undefined,
+  };
+  receiptNotices.value = [notice, ...receiptNotices.value].slice(0, 100);
+  return notice;
+}
+
+export function notifyReceipt(item: LifeEntry, undoId: string | undefined, showAmount: boolean) {
+  const notice = rememberReceipt(item, undoId, showAmount);
+  const open = () => {
+    if (!lifeAvailable) return;
+    requestedReceipt.value = notice;
+    lifeOpen.value = true;
+  };
+  const message = [notice.label, notice.amount].filter(Boolean).join(" · ");
+  const title = "生活 · 智能记账";
+  toast.info({ title, message, onClick: open, showClose: true });
+  void systemNotificationPermission().then(permission => {
+    if (permission === "granted" && receiptNotices.value.includes(notice)) {
+      const { id, revision, undoId } = notice;
+      dispatchSystemNotification(title, message, false, open, { id, revision, undoId });
+    }
+  });
+  return notice;
+}
+
+export function updateReceipts(command: LifeCommand, result: LifeResult) {
+  if (command.action === "undo") {
+    receiptNotices.value = receiptNotices.value.filter(row => row.undoId !== command.text);
+    return;
+  }
+  if (command.action === "delete") {
+    receiptNotices.value = receiptNotices.value.filter(row => !command.items?.some(item => item.id === row.id));
+    return;
+  }
+  if (command.action !== "save" || command.items?.length !== 1 || result.items.length !== 1) return;
+  const previous = command.items[0];
+  const saved = result.items[0];
+  if (saved.transferPeer || saved.id !== previous.id || !saved.revision) return;
+  const original = receiptNotices.value.find(row => row.id === previous.id && row.revision === previous.revision);
+  // 待确认账单保存后是另一批操作，单列应用内回执，原通知不能改绑。
+  if (original?.pending) rememberReceipt(saved, result.undoId, !!original.amount);
+}
 
 export function categoryLabel(categories: LifeCategory[], id?: string) {
   const category = categories.find(row => row.id === id);
@@ -112,7 +168,17 @@ export function localDateTime(time?: number) {
 }
 
 export function observeReminders() {
-  const open = () => { lifeOpen.value = true; };
+  const open = (event: Event) => {
+    if (!lifeAvailable) return;
+    const target = (event as CustomEvent<{ receipt?: LifeReceiptTarget }>).detail?.receipt;
+    if (target?.id && target.revision) {
+      const notice = receiptNotices.value.find(row => row.id === target.id
+        && row.revision === target.revision && row.undoId === target.undoId);
+      requestedReceipt.value = notice ?? { ...target, label: "记账通知 " + ++receiptNumber };
+      if (!notice) receiptNotices.value = [requestedReceipt.value, ...receiptNotices.value].slice(0, 100);
+    }
+    lifeOpen.value = true;
+  };
   window.addEventListener("coda:open-life", open);
   const seen = new Set<string>();
   const arrivals = async () => {

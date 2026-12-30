@@ -475,6 +475,7 @@ final class LifeEditor: UIViewController {
         item.link = link.text?.trimmed.nilIfEmpty
         // 从转入侧配对时会换成转出主账，通用表单字段须先填完。
         try billFields?.apply(to: &item)
+        if item.pending != true { item.receiptIssue = nil }
         return item
     }
 

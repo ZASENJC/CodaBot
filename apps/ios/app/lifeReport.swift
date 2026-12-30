@@ -5,6 +5,7 @@ import WidgetKit
 enum LifeLaunch {
     private static var pending: LifeDestination?
     private static var record: String?
+    private static var undo: ReceiptNotice?
 
     static func route(_ url: URL) {
         guard let bundle = Bundle.main.bundleIdentifier, url.scheme == bundle + ".life",
@@ -13,7 +14,8 @@ enum LifeLaunch {
         open(.overview, id: id.uuidString.lowercased())
     }
 
-    static func open(_ target: LifeDestination, id: String? = nil) {
+    static func open(_ target: LifeDestination, id: String? = nil, undo: ReceiptNotice? = nil) {
+        self.undo = undo
         record = id
         pending = target
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -27,6 +29,11 @@ enum LifeLaunch {
         let reference = record
         record = nil
         pending = nil
+        if let notice = undo {
+            undo = nil
+            notice.confirmUndo(on: root)
+            return
+        }
         if root.presentedViewController == nil {
             if !root.hasCollectionDraft {
                 root.showLife(action, id: reference)

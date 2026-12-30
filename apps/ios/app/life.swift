@@ -107,6 +107,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         filterButton.accessibilityLabel = "分类与操作"
         navigationItem.rightBarButtonItems = [filterButton]
         NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: ReceiptNotice.changed, object: nil)
     }
 
     @objc private func refreshInbox() {
@@ -132,6 +133,9 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         }
         return UIMenu(children: [
             UIMenu(title: "分类", children: filters),
+            touchAction(title: "智能记账", image: icon("doc.text.viewfinder")) { [weak self] _ in
+                self?.push(ReceiptPage { [weak self] item in self?.edit(item) })
+            },
             touchAction(title: "生活同步", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() },
             touchAction(title: "查找记录", image: icon("magnifyingglass")) { [weak self] _ in
                 self?.ask("查找记录", value: self?.keyword ?? "", button: "查找") { text in
@@ -205,7 +209,8 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         var summary = "收入 " + Life.money(data.income) + "    净支出 " + Life.money(data.expense)
         if data.budget > 0 { summary += "\n预算剩余 " + Life.money(data.budget - data.expense) }
         func row(_ item: LifeEntry) -> Item {
-            let title = (item.conflict == true ? "冲突副本 · " : "") + item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
+            let state = item.conflict == true ? "冲突副本 · " : item.pending == true ? "待确认 · " : ""
+            let title = state + item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
             let time = Life.date(item.at).formatted(date: .abbreviated, time: .shortened)
             let info = [Life.label(item.kind), item.code, item.address, item.category, item.subcategory,
                         item.counterparty, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
@@ -297,7 +302,24 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
 
     private func edit(_ item: LifeEntry?) {
         var entry = item ?? LifeEntry(kind: category ?? "expense", title: "", at: Life.millis(Date()))
+        if entry.direction == "in" { entry.direction = "income" }
+        if entry.direction == "out" { entry.direction = "expense" }
+        if entry.pending == true, entry.id != nil,
+           entry.imageDigest != nil || entry.receiptPage != nil || entry.receiptIssue != nil {
+            let page = ReceiptReview(entry, edit: { [weak self] draft in
+                self?.presentEditor(draft)
+            }, discard: { [weak self, entry] in
+                guard let self else { throw CancellationError() }
+                try await commit(LifeCommand(action: "delete", items: [entry]))
+            })
+            (navigationController?.topViewController ?? self).sheet(page)
+            return
+        }
         if entry.kind == "subscription" && entry.cycle == nil { entry.cycle = "monthly" }
+        presentEditor(entry)
+    }
+
+    private func presentEditor(_ entry: LifeEntry) {
         let page = LifeEditor(entry, direct: true) { [weak self] command in
             guard let self else { throw CancellationError() }
             try await commit(command)
@@ -318,6 +340,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         let response = try await writer.run(command)
         reload()
         (navigationController?.topViewController as? LifeWalletPage)?.reload()
+        (navigationController?.topViewController as? ReceiptPage)?.reload()
         LifeNotifications.refresh(request: response.items.contains { $0.alert != nil || $0.kind == "reminder" })
         if !response.conflicts.isEmpty {
             let message = "已保存，时间冲突：" + response.conflicts.joined(separator: "、")

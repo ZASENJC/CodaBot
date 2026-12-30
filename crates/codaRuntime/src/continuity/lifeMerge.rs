@@ -171,13 +171,20 @@ impl Pair<'_> {
         }
         // 旧电脑在解析未知 action 时即返回固定的 400，尚未读取索引。
         // 仅此时改用旧请求，仍须取得已签名通道上的有效响应，手机按协商结果只建一次索引。
-        let (desktop, request) = match self.lifeIndex(Side::Desktop, Request::Index).await {
-            Ok(index) => (index, Request::Index),
-            Err(error) if error.status.as_u16() == 400 && error.message == invalid().message => (
-                self.lifeIndex(Side::Desktop, Request::LegacyIndex).await?,
-                Request::LegacyIndex,
-            ),
-            Err(error) => return Err(error),
+        let mut request = Request::Index;
+        let desktop = loop {
+            match self.lifeIndex(Side::Desktop, request.clone()).await {
+                Ok(index) => break index,
+                Err(error) if error.status.as_u16() == 400 && error.message == invalid().message => {
+                    request = match request {
+                        Request::Index => Request::ReceiptIndex,
+                        Request::ReceiptIndex => Request::WalletIndex,
+                        Request::WalletIndex => Request::LegacyIndex,
+                        _ => return Err(error),
+                    };
+                }
+                Err(error) => return Err(error),
+            }
         };
         let Some(desktop) = desktop else {
             return Ok(Some("生活同步待电脑开启".into()));
@@ -194,7 +201,7 @@ impl Pair<'_> {
         for id in ids {
             let p = phone.get(id);
             let d = desktop.get(id);
-            if p.is_some_and(Head::needsUpgrade) {
+            if p.is_some_and(Head::needsUpgrade) || d.is_some_and(Head::needsUpgrade) {
                 upgrade = true;
                 continue;
             }

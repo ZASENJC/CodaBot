@@ -371,6 +371,14 @@ pub fn protocol(app: &AppHandle, url: String) {
 }
 
 #[cfg(feature = "product-bot")]
+#[cfg(target_os = "macos")]
+fn openLifeReceipt(app: &AppHandle, target: coda_contracts::LifeReceiptTarget) {
+    if !app.state::<Navigation>().remote() {
+        let _ = dispatchProtocol(app, "life", serde_json::json!({ "receipt": target }));
+    }
+}
+
+#[cfg(feature = "product-bot")]
 fn openLife(app: &AppHandle) {
     if !app.state::<Navigation>().remote() {
         let _ = dispatchProtocol(app, "life", Value::Null);

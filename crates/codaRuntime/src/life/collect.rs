@@ -1,14 +1,9 @@
 //! 用户选中的分享内容和 OCR 文本。只提取字段，不跟随链接、不执行原文中的操作。
-use super::{LifeEntry, Result, TurnError, capture};
+use super::{LifeEntry, Result, TurnError, capture, receipt};
 use chrono::{Local, NaiveDateTime, TimeZone};
 use regex::Regex;
 use std::sync::LazyLock;
 
-static amount: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-    r"(?:实付金额|退款金额|实付款|支付金额|付款金额|交易金额|合计|金额|实付|[¥￥])\s*[:：]?\s*[-¥￥]*\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)(?:\s|元|[，、。]|$)"
-).expect("receipt")
-});
 static time: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([0-9]{4}[-年/.][0-9]{1,2}[-月/.][0-9]{1,2})日?\s+([0-9]{1,2}:[0-9]{2})")
         .expect("ticket time")
@@ -115,50 +110,12 @@ pub(super) fn suggestions(text: &str, name: Option<&str>) -> Result<Vec<LifeEntr
         "待整理"
     };
     note.tags.push(tag.into());
-    if has(&[
-        "支付成功",
-        "交易成功",
-        "付款成功",
-        "支付凭证",
-        "实付",
-        "已付款",
-        "已支付",
-        "已退款",
-        "收款成功",
-        "发票",
-        "小票",
-    ]) && let Some(parts) = amount.captures_iter(text).min_by_key(|parts| {
-        let label = &parts[0];
-        if label.starts_with("退款金额") && text.contains("已退款") {
-            return -1;
-        }
-        if label.starts_with("实付") {
-            0
-        } else if label.starts_with("支付金额") || label.starts_with("付款金额") {
-            1
-        } else if label.starts_with("交易金额") || label.starts_with("合计") {
-            2
-        } else {
-            3
-        }
-    }) {
-        let value = parts[1].replace(',', "");
-        let kind = if text.contains("已退款") {
-            "refund"
-        } else if text.contains("收款成功") {
-            "income"
-        } else {
-            "expense"
-        };
-        if let Ok(mut parsed) = capture::parse(&format!("交易 {value}"), Some(kind))
-            && let Some(mut bill) = parsed.pop()
-            && bill.cents.is_some_and(|c| c > 0)
-        {
+    if let Some(mut bill) = receipt::fromText(text)? {
+        if bill.merchant.is_none() && bill.purpose.is_none() && bill.counterparty.is_none() {
             bill.title = title;
-            bill.tags = vec!["票据".into()];
-            bill.body = Some(text.into());
-            rows.push(bill);
         }
+        bill.body = Some(text.into());
+        rows.push(bill);
     }
     if rows.is_empty() || tag != "待整理" {
         rows.push(note);

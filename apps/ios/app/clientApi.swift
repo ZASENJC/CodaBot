@@ -198,6 +198,36 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct LifeReceiptCandidate: Codable {
+    var text: String
+    var confidence: Int
+}
+
+struct LifeReceiptLine: Codable {
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+    var candidates: [LifeReceiptCandidate]
+}
+
+struct LifeReceipt: Codable {
+    var digest: String
+    var lines: [LifeReceiptLine]
+}
+
+struct LifeReceiptTarget: Codable {
+    var id: String
+    var revision: String
+    var undoId: String? = nil
+}
+
+struct LifeReceiptSettings: Codable {
+    var automatic: Bool
+    var hideAmount: Bool
+    var keepImage: Bool
+}
+
 struct LifeWalletCondition: Codable {
     var field: String
     var op: String
@@ -377,6 +407,9 @@ struct LifeTransferPeer: Codable {
     var counterparty: String? = nil
     var purpose: String? = nil
     var assetDigest: String? = nil
+    var imageDigest: String? = nil
+    var receiptPage: String? = nil
+    var receiptIssue: String? = nil
 }
 
 struct LifeEntry: Codable {
@@ -411,6 +444,9 @@ struct LifeEntry: Codable {
     var done: Bool? = nil
     var group: String? = nil
     var asset: LifeAsset? = nil
+    var imageDigest: String? = nil
+    var receiptPage: String? = nil
+    var receiptIssue: String? = nil
     var target: String? = nil
     var link: String? = nil
     var conflict: Bool? = nil
@@ -451,6 +487,8 @@ struct LifeCommand: Codable {
     var walletChoices: [LifeWalletChoice]? = nil
     var walletToken: String? = nil
     var walletRemoved: Bool? = nil
+    var receipt: LifeReceipt? = nil
+    var receiptSettings: LifeReceiptSettings? = nil
 }
 
 struct LifeBucket: Codable {
@@ -487,6 +525,7 @@ struct LifeResult: Codable {
     var preferences: [LifePreference]? = nil
     var preferencePreview: LifePreferencePreview? = nil
     var learningEnabled: Bool? = nil
+    var receiptSettings: LifeReceiptSettings? = nil
     var report: LifeReport? = nil
     var file: String? = nil
     var peers: [LifePeer]? = nil

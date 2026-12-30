@@ -58,8 +58,12 @@ pub(crate) type Index = BTreeMap<String, Head>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Request {
-    #[serde(rename = "indexV2")]
+    #[serde(rename = "indexV4")]
     Index,
+    #[serde(rename = "indexV3")]
+    ReceiptIndex,
+    #[serde(rename = "indexV2")]
+    WalletIndex,
     #[serde(rename = "index")]
     LegacyIndex,
     Read {
@@ -163,24 +167,33 @@ fn checkId(id: &str) -> Result<()> {
     if validId(id) { Ok(()) } else { Err(stale()) }
 }
 
-fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, legacy: bool) -> Result<Vec<u8>> {
+fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> Result<Vec<u8>> {
     let mut index = Index::new();
     let mut upgrade = false;
-    // 上一版索引已支持分类与双侧互转。仅暂缓旧版无法还原的新增字段。
+    // 第二版可还原关联退款，第三版支持主账截图，第四版支持转入侧截图。
     let mut stmt = db
         .prepare(
             "select items.id,items.revision,items.deleted,items.assetDigest,confirmed.revision,
                     items.needsUpgrade,items.peerId
              from (select id,revision,0 as deleted,assetDigest,
-                      case when ?2 then json_type(lifeEntries.entry,'$.refundOf') is not null
-                      else 0 end as needsUpgrade,case when ?2 then peerId end as peerId
+                      case when ?2<4 then
+                        (pending=1 and cents is null and kind in ('expense','income','refund','transfer'))
+                        or json_type(entry,'$.transferPeer.imageDigest') is not null
+                        or json_type(entry,'$.transferPeer.receiptPage') is not null
+                        or json_type(entry,'$.transferPeer.receiptIssue') is not null
+                        or (?2<3 and (json_type(entry,'$.imageDigest') is not null
+                          or json_type(entry,'$.receiptPage') is not null
+                          or json_type(entry,'$.receiptIssue') is not null))
+                        or (?2<2 and json_type(entry,'$.refundOf') is not null)
+                      else 0 end as needsUpgrade,
+                      case when ?2<4 then json_extract(entry,'$.transferPeer.id') end as peerId
                    from lifeEntries
                    union all select id,revision,1,null,0,null from lifeDeleted) items
              left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?1",
         )
         .map_err(database::error)?;
     let rows = stmt
-        .query_map(rusqlite::params![peer, legacy], |r| {
+        .query_map(rusqlite::params![peer, version], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -253,7 +266,6 @@ fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachme
         entry.anchor = None;
     }
     super::category::migrate(&mut entry);
-    validate(&mut entry)?;
     if entry
         .anchor
         .is_some_and(|anchor| anchor < 0 || anchor > entry.at || entry.cycle.is_none())
@@ -265,12 +277,16 @@ fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachme
         .as_ref()
         .map(assets::Attachment::decode)
         .transpose()?;
-    if entry.asset.as_ref().map(|meta| &meta.digest)
-        != attachment.as_ref().map(|asset| &asset.meta.digest)
+    fn metadata(asset: &coda_contracts::LifeAsset) -> (&str, &str, i64, &str) {
+        (&asset.digest, &asset.mime, asset.size, &asset.name)
+    }
+    if entry.asset.as_ref().map(metadata)
+        != attachment.as_ref().map(|asset| metadata(&asset.meta))
     {
         return Err(stale());
     }
-    entry.asset = attachment.as_ref().map(|asset| asset.meta.clone());
+    // 以实际解码的类型和摘要核对原件；未保留图片时仍校验独立的截图摘要和待确认状态。
+    validate(&mut entry)?;
     Ok((entry, attachment))
 }
 
@@ -306,7 +322,10 @@ pub(crate) fn exchange(
 ) -> Result<Vec<u8>> {
     // exchange 在传输层的阻塞任务内运行，持有授权锁直至记录和附件均提交。
     let _permission = changes.blocking_lock();
-    let indexing = matches!(request, Request::Index | Request::LegacyIndex);
+    let indexing = matches!(
+        request,
+        Request::Index | Request::ReceiptIndex | Request::WalletIndex | Request::LegacyIndex
+    );
     let reading = indexing || matches!(request, Request::Read { .. });
     if !allowed(data, peer) {
         return if indexing {
@@ -341,8 +360,10 @@ pub(crate) fn exchange(
         };
     }
     let changed = match request {
-        Request::Index => return inventory(&tx, files, peer, false),
-        Request::LegacyIndex => return inventory(&tx, files, peer, true),
+        Request::Index => return inventory(&tx, files, peer, 4),
+        Request::ReceiptIndex => return inventory(&tx, files, peer, 3),
+        Request::WalletIndex => return inventory(&tx, files, peer, 2),
+        Request::LegacyIndex => return inventory(&tx, files, peer, 1),
         Request::Read { id, revision } => return packet(&tx, files, &id, &revision),
         Request::Apply { id, expected, .. } => {
             if version(&tx, &id)? != expected {
@@ -360,7 +381,8 @@ pub(crate) fn exchange(
                 return Ok(Vec::new());
             }
             let old = database::get(&tx, &id)?;
-            database::put(&tx, row)?;
+            // 同图离线录入可能得到不同 ID。保留双方修订，让索引判重后按原 ID 确认。
+            database::restore(&tx, row)?;
             // 只有冲突分叉已保留且新主账未继续引用该侧，才需要恢复待核对的转入账。
             if let Some(previous) = &old
                 && let Some(incoming) = &previous.transfer_peer
@@ -371,14 +393,11 @@ pub(crate) fn exchange(
                 && database::get(&tx, &forkId(&id, before, after))?
                     .is_some_and(|copy| copy.conflict == Some(true))
             {
-                let mut restored = transfers::incoming(incoming.clone())?;
+                let mut restored = transfers::incoming(incoming.clone(), previous.asset.as_ref())?;
                 restored.id = Some(incoming.id.clone());
                 restored.revision = Some(newId());
-                if incoming.asset_digest.is_some() {
-                    restored.asset = previous.asset.clone();
-                }
                 validate(&mut restored)?;
-                database::put(&tx, &restored)?;
+                database::restore(&tx, &restored)?;
             }
             super::category::feedback(
                 &tx,

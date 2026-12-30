@@ -224,15 +224,25 @@ pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String
             }
             let mut lines = Vec::new();
             for page in &command.pages {
-                lines.push(life::assets::recognize(page, control.systemOcrBin()).await?);
+                let (text, _) = life::assets::recognize(page, control.systemOcrBin(), false).await?;
+                lines.push(text);
             }
             command.text = Some(lines.join("\n\n"));
         }
-        if command.action == "suggest"
+        if matches!(command.action.as_str(), "suggest" | "receipt")
+            && command.receipt.is_none()
             && command.text.is_none()
             && let Some(upload) = &command.upload
         {
-            command.text = Some(life::assets::recognize(upload, control.systemOcrBin()).await?);
+            let (text, receipt) = life::assets::recognize(
+                upload,
+                control.systemOcrBin(),
+                command.action == "receipt",
+            )
+            .await?;
+            // 旧版辅助程序只返回文字。字框和补充文字不能同时提交。
+            command.text = receipt.is_none().then_some(text);
+            command.receipt = receipt;
         }
         command
     };

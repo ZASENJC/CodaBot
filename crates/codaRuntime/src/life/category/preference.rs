@@ -78,7 +78,7 @@ fn specific(key: &str) -> bool {
         && !["订单号", "交易号", "流水号", "交易单号", "实付金额"]
             .iter()
             .any(|label| key.contains(label))
-        && !key.chars().all(|c| c.is_numeric() || c == '.')
+        && key.chars().any(char::is_alphabetic)
         && !matches!(
             key,
             "交易"
@@ -101,6 +101,14 @@ fn specific(key: &str) -> bool {
                 | "转账付款"
                 | "转账收款"
                 | "转账备注"
+                | "转账说明"
+                | "转账成功"
+                | "个人转账"
+                | "微信转账"
+                | "支付宝转账"
+                | "对方已收款"
+                | "收到转账"
+                | "收款成功"
                 | "未填写"
                 | "付款成功"
                 | "支付成功"
@@ -136,7 +144,7 @@ fn context(entry: &LifeEntry, transfer: bool) -> Option<Context> {
         (
             "transfer",
             entry.counterparty.as_deref()?,
-            entry.direction.as_deref()?,
+            super::flowKind(entry.direction.as_deref()?),
         )
     } else {
         ("ledger", entry.merchant.as_deref()?, entry.kind.as_str())
@@ -146,7 +154,11 @@ fn context(entry: &LifeEntry, transfer: bool) -> Option<Context> {
     if !valid(&subject, 100) || !matches!(direction, "expense" | "income") {
         return None;
     }
-    if transfer && scene == normalize(&subject) {
+    if transfer
+        && (scene == normalize(&subject)
+            || matches!(subject.as_str(), "未知" | "对方" | "收款人" | "付款人" | "好友")
+            || subject.contains(['*', '＊', '…']))
+    {
         return None;
     }
     Some(Context {
@@ -676,11 +688,11 @@ pub(in crate::life) fn channelKey(channel: Option<&str>, transaction: &str) -> S
 
 fn channelDigest(channel: Option<&str>, transaction: &str) -> sha2::digest::Output<Sha256> {
     let channel = channel.map(normalize).unwrap_or_default();
-    let channel = match channel.as_str() {
-        "微信支付" | "wechatpay" => "微信",
-        "alipay" => "支付宝",
-        other => other,
-    };
+    let platform = channels(&channel).first().copied().unwrap_or(&channel);
+    transactionHash(platform, transaction)
+}
+
+fn transactionHash(channel: &str, transaction: &str) -> sha2::digest::Output<Sha256> {
     let mut digest = Sha256::new();
     digest.update(channel.as_bytes());
     digest.update([0]);
@@ -690,6 +702,27 @@ fn channelDigest(channel: Option<&str>, transaction: &str) -> sha2::digest::Outp
 
 pub(in crate::life) fn transactionKey(entry: &LifeEntry) -> Option<String> {
     transactionDigest(entry).map(|digest| format!("transaction:{digest:x}"))
+}
+
+fn channels(channel: &str) -> &'static [&'static str] {
+    match channel {
+        "微信" | "微信支付" | "wechat" | "wechatpay" | "weixin" => {
+            &["微信", "微信支付", "wechat", "wechatpay", "weixin"]
+        }
+        "支付宝" | "alipay" => &["支付宝", "alipay"],
+        _ => &[],
+    }
+}
+
+// 旧库用当时的渠道原名计算摘要，按索引补查各旧键，保留原账和反馈。
+pub(in crate::life) fn transactionKeys(channel: Option<&str>, transaction: &str) -> Vec<String> {
+    let channel = channel.map(normalize).unwrap_or_default();
+    let aliases = channels(&channel);
+    let key = |name: &str| format!("transaction:{:x}", transactionHash(name, transaction));
+    if aliases.is_empty() {
+        return vec![key(&channel)];
+    }
+    aliases.iter().map(|alias| key(alias)).collect()
 }
 
 fn contribute(
@@ -776,7 +809,8 @@ fn retain(old: &LifeEntry, entry: &LifeEntry) -> bool {
         && old.channel == entry.channel
         && old.merchant == entry.merchant
         && old.counterparty == entry.counterparty
-        && old.direction == entry.direction
+        && old.direction.as_deref().map(super::flowKind)
+            == entry.direction.as_deref().map(super::flowKind)
         && isTransfer(old) == isTransfer(entry)
         && purpose(old) == purpose(entry)
         && (old.category_id == entry.category_id

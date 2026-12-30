@@ -156,6 +156,7 @@ declare module 'vue' {
     Providers: typeof import('./../components/settings/panels/providers.vue')['default']
     QrCode: typeof import('./../components/qrCode.vue')['default']
     QuestionCard: typeof import('./../components/builtinTools/askUser/questionCard.vue')['default']
+    ReceiptPanel: typeof import('./../components/life/receiptPanel.vue')['default']
     RefundSource: typeof import('./../components/life/refundSource.vue')['default']
     RemoteDesktopStats: typeof import('./../components/remoteDesktop/remoteDesktopStats.vue')['default']
     RemoteDesktopViewer: typeof import('./../components/remoteDesktop/remoteDesktopViewer.vue')['default']
