@@ -1,4 +1,5 @@
 import UIKit
+import MapKit
 
 final class LifeEditor: UIViewController {
     private var entry: LifeEntry
@@ -19,8 +20,15 @@ final class LifeEditor: UIViewController {
     private let target = UIButton(type: .system)
     private let link = UITextField()
     private let cycle = UIButton(type: .system)
+    private let address = UITextField()
+    private let code = UITextField()
+    private let expires = UISwitch()
+    private let hasDate = UISwitch()
+    private var canLocate: Bool { ["place", "parking"].contains(entry.kind) }
+    private var hasExpiry: Bool { ["belonging", "parking", "parcel"].contains(entry.kind) }
+    private var due: Bool { agenda || ["subscription", "deadline"].contains(entry.kind) }
     private var saving = false
-    private var ledger: Bool { ["expense", "income", "transfer", "refund", "budget"].contains(entry.kind) }
+    private var ledger: Bool { ["expense", "income", "transfer", "refund", "budget", "subscription"].contains(entry.kind) }
     private var agenda: Bool { ["event", "reminder"].contains(entry.kind) }
 
     init(_ entry: LifeEntry, write: @escaping (LifeCommand) async throws -> Void) {
@@ -71,8 +79,14 @@ final class LifeEditor: UIViewController {
         advance.text = String(entry.alert ?? 0)
         advance.keyboardType = .numberPad
         link.text = entry.link
+        code.text = entry.code
+        address.text = entry.address
+        hasDate.isOn = entry.until != nil
+        hasDate.addAction(UIAction { [weak self] _ in self?.rebuild() }, for: .valueChanged)
+        expires.isOn = entry.until == nil || entry.alert != nil
+        expires.addAction(UIAction { [weak self] _ in self?.rebuild() }, for: .valueChanged)
         link.keyboardType = .URL
-        for field in [name, category, account, destination, amount, advance, tags, link] {
+        for field in [name, category, account, destination, amount, advance, tags, link, code, address] {
             field.borderStyle = .roundedRect
             field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true
@@ -111,6 +125,7 @@ final class LifeEditor: UIViewController {
         type.menu = UIMenu(children: Life.kinds.map { key, title in
             touchAction(.selection, title: title, state: key == entry.kind ? .on : .off) { [weak self] _ in
                 self?.entry.kind = key
+                if key == "subscription" && self?.entry.cycle == nil { self?.entry.cycle = "monthly" }
                 self?.rebuild()
             }
         })
@@ -122,9 +137,22 @@ final class LifeEditor: UIViewController {
             field(entry.kind == "transfer" ? "转出账户" : "账户", account)
             if entry.kind == "transfer" { field("转入账户", destination) }
         }
-        field("时间", at)
+        if entry.kind == "deadline" { field("到期类型", category) }
+        if hasExpiry || canLocate { field("位置", address) }
+        if entry.kind == "parcel" || entry.kind == "belonging" {
+            field(entry.kind == "parcel" ? "取件码" : "型号", code)
+        }
+        if canLocate { locationControls() }
+        field(entry.kind == "subscription" ? "下次续费" : entry.kind == "deadline" ? "到期时间" : "时间", at)
         if entry.kind == "event" { field("结束时间", until) }
-        if agenda { field("提前提醒（分钟）", advance) }
+        if hasExpiry {
+            field("设置期限", hasDate)
+            if hasDate.isOn {
+                field(entry.kind == "belonging" ? "保修到期" : "到期时间", until)
+                field("到期提醒", expires)
+            }
+        }
+        if due || hasExpiry && hasDate.isOn && expires.isOn { field("提前提醒（分钟）", advance) }
         if entry.kind == "later" {
             target.showsMenuAsPrimaryAction = true
             let current = entry.target ?? "desktop"
@@ -137,7 +165,7 @@ final class LifeEditor: UIViewController {
             })
             field("在电脑上提醒", target)
             field("网页链接", link)
-        } else if entry.kind != "note" {
+        } else if ledger || due {
             cycle.setTitle(Life.cycles.first { $0.0 == (entry.cycle ?? "") }?.1, for: .normal)
             cycle.menu = UIMenu(children: Life.cycles.map { key, title in
                 touchAction(title: title, state: key == (entry.cycle ?? "") ? .on : .off) { [weak self] _ in
@@ -149,6 +177,16 @@ final class LifeEditor: UIViewController {
         }
         field("标签（逗号分隔）", tags)
         field("正文", body)
+        if entry.kind == "scan" {
+            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "提取表格为 CSV") { [weak self] _ in
+                self?.performTask { [weak self] in
+                    let result = try await Life.run(LifeCommand(action: "table", text: self?.body.text))
+                    guard let bytes = result.file.flatMap({ Data(base64Encoded: $0) }) else { throw ServiceError("未能提取表格") }
+                    let preview = try await Preview.make(bytes, name: "表格.csv")
+                    self?.present(preview, animated: true)
+                }
+            }))
+        }
         if let asset = entry.asset, let id = entry.id {
             stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: asset.name, image: icon("paperclip")) { [weak self] _ in
                 self?.performTask { [weak self] in
@@ -165,11 +203,13 @@ final class LifeEditor: UIViewController {
         })
         stack.addArrangedSubview(share)
         guard entry.id != nil else { return }
-        if agenda || entry.kind == "later" {
-            let title = entry.done == true ? "恢复" : entry.cycle == nil ? "完成" : "完成并推进到下一次"
+        if due || ["later","shopping","parcel","parking"].contains(entry.kind) {
+            let title = entry.kind == "subscription" ? "续费记账" : entry.done == true ? "恢复" : entry.cycle == nil ? "完成" : "完成并推进到下一次"
             stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: title) { [weak self] _ in
                 guard let self else { return }
-                save("complete")
+                if entry.kind == "subscription" {
+                    confirm("记录本期支出并推进到下次续费？", button: "记账") { [weak self] in self?.save("complete") }
+                } else { save("complete") }
             }))
         }
         if agenda {
@@ -192,6 +232,37 @@ final class LifeEditor: UIViewController {
         stack.addArrangedSubview(delete)
     }
 
+    private func locationControls() {
+        stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "记录当前位置", image: icon("location")) { [weak self] _ in
+            self?.performTask { [weak self] in
+                let point = try await PhoneQuery.savedPlace()
+                guard let self, self.canLocate else { return }
+                self.entry.latitude = point.latitude
+                self.entry.longitude = point.longitude
+                self.entry.accuracy = point.accuracy
+                if self.address.text?.trimmed.isEmpty != false { self.address.text = point.address }
+                self.rebuild()
+            }
+        }))
+        if entry.kind == "parking", entry.id != nil {
+            let label = UILabel()
+            label.text = "已停 \(max(0, Int(Date().timeIntervalSince(Life.date(entry.at)) / 60))) 分钟"
+            stack.addArrangedSubview(label)
+        }
+        guard let latitude = entry.latitude, let longitude = entry.longitude else { return }
+        let accuracy = entry.accuracy.map { " · 定位误差约 \($0) 米" } ?? ""
+        stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "查看地图" + accuracy, image: icon("map")) { _ in
+            let location = CLLocation(latitude: Double(latitude) / 1e6, longitude: Double(longitude) / 1e6)
+            MKMapItem(location: location, address: nil).openInMaps(launchOptions: nil)
+        }))
+        stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "移除坐标") { [weak self] _ in
+            self?.entry.latitude = nil
+            self?.entry.longitude = nil
+            self?.entry.accuracy = nil
+            self?.rebuild()
+        }))
+    }
+
     private func shareText() {
         let text = [name.text, body.text].compactMap { $0?.nilIfEmpty }.joined(separator: "\n")
         let share = UIActivityViewController(activityItems: [text], applicationActivities: nil)
@@ -208,7 +279,11 @@ final class LifeEditor: UIViewController {
         }
         if item.kind != "transfer" { item.destination = nil }
         if item.kind != "event" { item.until = nil }
-        if !agenda { item.alert = nil }
+        if !due { item.alert = nil }
+        if !canLocate { item.latitude = nil; item.longitude = nil; item.accuracy = nil }
+        item.address = hasExpiry || canLocate ? address.text?.trimmed.nilIfEmpty : nil
+        item.code = ["belonging","parcel"].contains(item.kind) ? code.text?.trimmed.nilIfEmpty : nil
+        if item.kind == "deadline" { item.category = category.text?.trimmed.nilIfEmpty }
         item.title = name.text?.trimmed ?? ""
         item.body = body.text.nilIfEmpty
         item.pinned = pin.isOn
@@ -226,12 +301,12 @@ final class LifeEditor: UIViewController {
             item.category = category.text?.trimmed.nilIfEmpty
             if item.kind == "transfer" { item.destination = destination.text?.trimmed.nilIfEmpty }
         }
-        if agenda {
+        if item.kind == "event" || hasExpiry && hasDate.isOn { item.until = Life.millis(until.date) }
+        if due || hasExpiry && hasDate.isOn && expires.isOn {
             guard let minutes = Int(advance.text ?? "") else { showError(ServiceError("请填写提前分钟数")); return }
             item.alert = minutes
-            if item.kind == "event" { item.until = Life.millis(until.date) }
         }
-        if ["note", "later"].contains(entry.kind) { item.cycle = nil }
+        if !ledger && !due { item.cycle = nil }
         item.target = item.kind == "later" ? (entry.target ?? "desktop") : nil
         item.link = link.text?.trimmed.nilIfEmpty
         submit(action, item)

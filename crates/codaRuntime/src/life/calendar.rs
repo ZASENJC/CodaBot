@@ -19,9 +19,13 @@ pub(super) fn validate(item: &LifeEntry) -> Result<()> {
     if item.kind == "event" && item.until.is_none() {
         return Err(TurnError::bad("请填写日程结束时间"));
     }
-    if item.kind != "event" && item.until.is_some()
-        || !Access::Agenda.allows(&item.kind) && item.alert.is_some()
-        || matches!(item.kind.as_str(), "note" | "later") && item.cycle.is_some()
+    let expires = matches!(item.kind.as_str(), "belonging" | "parking" | "parcel");
+    if item.kind != "event" && !expires && item.until.is_some()
+        || expires && item.alert.is_some() && item.until.is_none()
+        || !expires
+            && !Access::Agenda.allows(&item.kind)
+            && !Access::Plans.allows(&item.kind)
+            && item.alert.is_some()
     {
         return Err(TurnError::bad("此类型不支持指定的时间设置"));
     }
@@ -76,7 +80,9 @@ pub(super) fn shift(item: &mut LifeEntry, at: i64) {
 }
 
 pub(super) fn complete(item: &mut LifeEntry) -> Result<()> {
-    if item.cycle.is_some() && Access::Agenda.allows(&item.kind) {
+    if item.cycle.is_some()
+        && (Access::Agenda.allows(&item.kind) || Access::Plans.allows(&item.kind))
+    {
         let start = item.at.max(Local::now().timestamp_millis()) + 1;
         let next = occurrences(item, start, 4_102_444_800_000)
             .next()

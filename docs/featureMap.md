@@ -131,6 +131,7 @@ flowchart TD
 
 | 功能与检索词 | 排查入口 | 影响与验证 | 参考 |
 | --- | --- | --- | --- |
+| 生活 订阅 到期 购物清单 快递 取件码 停车 地点收藏 物品 语音收集箱 扫描助手 | [桌面](../apps/desktop/ui/src/components/life/dailyCapture.vue) · [手机](../apps/ios/app/dailyCapture.swift) → [日常管理](../crates/codaRuntime/src/life/daily.rs) · [扫描件](../crates/codaDocs/src/pdf/scan.rs) | 核对续费与撤销、取件归档、位置精度、语音和扫描顺序 | [日常管理](./lifeAssistantDesign.md#第四阶段日常管理) |
 | 生活 Siri 快捷指令 操作按钮 截图识别 系统分享 收纳 托盘 全局快捷键 | [系统动作](../apps/ios/app/lifeIntents.swift) · [分享](../apps/ios/share/lifeShare.swift) · [桌面收纳](../apps/desktop/ui/src/components/life/collect.ts) → [识别](../crates/codaRuntime/src/life/collect.rs) | 核对分享队列、原件、交易去重与多条确认 | [快捷录入](./lifeAssistantDesign.md#第二阶段快捷录入与收纳) |
 | Bot 生活助手 快速记账 备忘录 提醒 日历 自动记录 | [桌面](../apps/desktop/ui/src/components/life/lifePage.vue) · [iOS](../apps/ios/app/life.swift) → [本机入口](../crates/codaRuntime/src/routes/life.rs) · [工具](../crates/codaRuntime/src/builtinTools/life.rs) → [宿主](../crates/codaRuntime/src/life/mod.rs) | 核对分类和来源权限、重复入账、版本冲突、整批撤销与到期提醒 | [生活助手](./lifeAssistantDesign.md) |
 | 权限管理 角色覆盖 智能允许 工具授权 授权记录 | [设置](../apps/desktop/ui/src/components/settings/panels/permissions.vue) → [权限](../crates/codaRuntime/src/permissions.rs) → [审查](../packages/bot/src/permissions.ts) | 核对原生权限与对话工具授权各自生效，接力与后台按来源限制 | [权限管理中心](./permissionCenterDesign.md) |

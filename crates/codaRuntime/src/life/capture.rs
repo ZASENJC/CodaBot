@@ -205,6 +205,11 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
         return Err(TurnError::bad("请填写有效的记录内容"));
     }
     let now = Local::now().timestamp_millis();
+    if (requested.is_some() || text.starts_with("购物清单") || text.starts_with("买菜清单"))
+        && let Some(items) = super::daily::parse(text, requested, now)?
+    {
+        return Ok(items);
+    }
     if requested == Some("later") {
         let target = if text.contains("Harness") || text.contains("编程时") {
             "harness"
@@ -272,6 +277,19 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
             output.push(agenda(part, requested.unwrap_or("reminder"))?);
             continue;
         }
+        if requested.is_none()
+            && ["停车位", "车位号", "车停在", "停车场", "停在"]
+                .iter()
+                .any(|label| part.starts_with(label))
+            && !["停车费", "花了", "支付", "元", "块钱"]
+                .iter()
+                .any(|label| part.contains(label))
+        {
+            if let Some(items) = super::daily::parse(part, Some("parking"), now)? {
+                output.extend(items);
+                continue;
+            }
+        }
         if requested.is_none_or(|s| Access::Ledger.allows(s)) {
             if let Some(entry) = bill(part, requested, now)? {
                 output.push(entry);
@@ -280,6 +298,12 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
             if requested.is_some() {
                 return Err(TurnError::bad("请填写项目和金额，或使用分类表单"));
             }
+        }
+        if requested.is_none()
+            && let Some(items) = super::daily::parse(part, None, now)?
+        {
+            output.extend(items);
+            continue;
         }
         let title: String = part
             .lines()

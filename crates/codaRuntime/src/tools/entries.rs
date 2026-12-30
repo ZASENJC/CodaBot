@@ -119,6 +119,7 @@ fn excludedFromTeam(name: &str) -> bool {
             | "lifeNotes"
             | "lifeAgenda"
             | "lifeInbox"
+            | "lifePlans" | "lifeErrands" | "lifePlaces" | "lifeBelongings" | "lifeCollection"
             | "runTeam"
             | "report"
             | "askUser"

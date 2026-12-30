@@ -1255,6 +1255,8 @@ extension Line {
 private let toolNames: [String: String] = [
     "currentLocation": "读取当前位置", "nearbyPlaces": "查找附近地点", "planRoute": "规划路线", "localWeather": "查询天气",
     "lifeInbox": "管理稍后处理",
+    "lifePlans": "管理订阅与到期", "lifeErrands": "管理购物与快递", "lifePlaces": "管理地点与停车",
+    "lifeBelongings": "管理物品", "lifeCollection": "管理语音与扫描",
     "lifeLedger": "管理账本", "lifeNotes": "管理备忘录", "lifeAgenda": "管理提醒与日程",
     "web_fetch": "读取网页", "web_search": "搜索网页", "read": "读取文件", "write": "写入文件", "edit": "编辑文件", "ls": "列出目录",
     "grep": "搜索内容", "memory": "记忆", "glob": "查找文件", "bash": "运行命令", "downloadImage": "下载图片", "askUser": "向你提问",

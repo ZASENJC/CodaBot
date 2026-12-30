@@ -166,6 +166,8 @@ const lifeEntry = z.strictObject({
   asset: lifeAsset.optional(),
   target: z.string().optional(), link: z.string().optional(),
   conflict: z.boolean().optional(),
+  address: z.string().optional(), latitude: z.int().optional(), longitude: z.int().optional(),
+  accuracy: z.int().optional(), code: z.string().optional(),
 }).meta({ id: "LifeEntry" });
 const lifeCommand = z.strictObject({
   format: z.string().optional(),
@@ -174,6 +176,7 @@ const lifeCommand = z.strictObject({
   start: z.int().optional(), end: z.int().optional(), offset: z.int().optional(), limit: z.int().optional(),
   upload: lifeUpload.optional(), origin: z.string().optional(),
   peer: z.string().optional(), enabled: z.boolean().optional(),
+  pages: z.array(lifeUpload).optional(),
 }).meta({ id: "LifeCommand" });
 const lifeResult = z.strictObject({
   file: z.string().optional(),

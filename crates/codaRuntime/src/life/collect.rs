@@ -9,9 +9,6 @@ static amount: LazyLock<Regex> = LazyLock::new(|| {
     r"(?:实付金额|退款金额|实付款|支付金额|付款金额|交易金额|合计|金额|实付|[¥￥])\s*[:：]?\s*[-¥￥]*\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)(?:\s|元|[，、。]|$)"
 ).expect("receipt")
 });
-static pickup: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:取件码|提货码|取货码|取餐号)[：:\s]*([a-zA-Z0-9-]{3,30})").expect("pickup")
-});
 static time: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([0-9]{4}[-年/.][0-9]{1,2}[-月/.][0-9]{1,2})日?\s+([0-9]{1,2}:[0-9]{2})")
         .expect("ticket time")
@@ -39,8 +36,10 @@ pub(super) fn suggestions(text: &str, name: Option<&str>) -> Result<Vec<LifeEntr
     let has = |terms: &[&str]| terms.iter().any(|s| text.contains(s));
     let mut note = capture::base("note", &title, now)?;
     note.body = (!text.is_empty()).then(|| text.to_owned());
-    let tag = if let Some(code) = pickup.captures(text) {
-        note.title = format!("取件码 {}", &code[1]);
+    let tag = if let Some(code) = super::daily::pickup(text) {
+        note.kind = "parcel".into();
+        note.title = format!("取件码 {code}");
+        note.code = Some(code);
         "快递"
     } else if has(&[
         "登机",
@@ -88,6 +87,14 @@ pub(super) fn suggestions(text: &str, name: Option<&str>) -> Result<Vec<LifeEntr
     } else if has(&["订单号", "退款", "退货", "保修", "下单时间"]) {
         "订单"
     } else if has(&["地址：", "地址:", "营业时间", "地图导航"]) {
+        note.kind = "place".into();
+        note.address = text
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("地址：")
+                    .or_else(|| line.strip_prefix("地址:"))
+            })
+            .map(str::to_owned);
         "地点"
     } else if has(&["https://", "http://"]) {
         note.kind = "later".into();

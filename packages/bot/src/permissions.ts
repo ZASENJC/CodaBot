@@ -129,6 +129,11 @@ export const builtinToolPlugins: Readonly<Record<string, readonly string[]>> = {
   lifeNotes: ["lifeNotes"],
   lifeAgenda: ["lifeAgenda"],
   lifeInbox: ["lifeInbox"],
+  lifePlans: ["lifePlans"],
+  lifeErrands: ["lifeErrands"],
+  lifePlaces: ["lifePlaces"],
+  lifeBelongings: ["lifeBelongings"],
+  lifeCollection: ["lifeCollection"],
   canvas: [
     "getCanvas", "findCanvasNodes", "getCanvasNodes", "getCanvasEdges", "getNodeTools",
     "addCanvas", "switchCanvas", "renameCanvas", "addNode", "deleteNodes", "moveNodes",
@@ -1228,7 +1233,7 @@ export function reviewToolCall(name: string, params: unknown, mode: PermissionMo
   if (taintReview) return taintReview;
   const vpsReview = reviewVpsTool(name, args, mode);
   if (vpsReview) return vpsReview;
-  if (name === "lifeLedger" || name === "lifeNotes" || name === "lifeAgenda" || name === "lifeInbox") {
+  if (name.startsWith("life") && builtinToolPlugins[name]?.includes(name)) {
     if (args.action === "delete" || args.action === "undo") {
       return { allow: false, reason: "会删除或撤销个人生活记录", requireConfirmation: true };
     }

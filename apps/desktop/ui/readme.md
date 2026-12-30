@@ -14,6 +14,8 @@
 
 ## 目录结构
 
+[生活采集](./src/components/life/dailyCapture.vue)使用系统语音识别和选定的扫描页，记录分类及平台边界见[日常管理](../../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
+
 生活助手按设备选择同步，[稍后处理](./src/components/life/handoff.vue)通过宿主接续 Coda、Harness 草稿和 Work 待办。
 
 生活页的[收纳](./src/components/life/collect.ts)接收选定文件、剪贴板图片和系统拖放，使用本机的[原件和候选记录](../../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。

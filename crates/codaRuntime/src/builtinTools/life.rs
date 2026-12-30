@@ -25,6 +25,36 @@ pub(super) static ledger: LifePlugin = LifePlugin {
     access: Access::Ledger,
     description: "管理个人收支、退款、转账和预算。capture 可一次记多笔明确的消费，转账填写 account 和 destination。list 的统计按起止区间计入周期项目并扣除退款。",
 };
+pub(super) static plans: LifePlugin = LifePlugin {
+    id: "lifePlans",
+    name: "生活 · 订阅与到期",
+    access: Access::Plans,
+    description: "管理订阅、免费试用、退换期、证件和保修到期。subscription 填续费金额、周期及下次时间，deadline 填到期时间。alert 为提前分钟数。complete 推进周期，实际消费通过账本记录。",
+};
+pub(super) static errands: LifePlugin = LifePlugin {
+    id: "lifeErrands",
+    name: "生活 · 购物与快递",
+    access: Access::Errands,
+    description: "记录购物清单 shopping 和快递 parcel，code 是取件码，address 是取件点，until 是取件期限。complete 勾选已买或归档已取。",
+};
+pub(super) static places: LifePlugin = LifePlugin {
+    id: "lifePlaces",
+    name: "生活 · 地点与停车",
+    access: Access::Places,
+    description: "保存本人选择的地点 place 和车位 parking。address 为位置，body 记楼层，until 为停车期限。仅使用用户提供或授权取得的坐标。",
+};
+pub(super) static belongings: LifePlugin = LifePlugin {
+    id: "lifeBelongings",
+    name: "生活 · 物品",
+    access: Access::Belongings,
+    description: "管理物品 belonging。address 是存放位置，code 是型号，at 是购入时间，until 是保修期限。按关键词查找物品与位置。",
+};
+pub(super) static collection: LifePlugin = LifePlugin {
+    id: "lifeCollection",
+    name: "生活 · 语音与扫描",
+    access: Access::Collection,
+    description: "管理语音收集箱 voice 和扫描记录 scan 的转写或提取文字。采集和原件预览需主人在生活页操作。",
+};
 pub(super) static inbox: LifePlugin = LifePlugin {
     id: "lifeInbox",
     name: "生活 · 稍后处理",

@@ -240,6 +240,11 @@ struct LifeEntry: Codable {
     var target: String? = nil
     var link: String? = nil
     var conflict: Bool? = nil
+    var address: String? = nil
+    var latitude: Int? = nil
+    var longitude: Int? = nil
+    var accuracy: Int? = nil
+    var code: String? = nil
 }
 
 struct LifeCommand: Codable {
@@ -258,6 +263,7 @@ struct LifeCommand: Codable {
     var origin: String? = nil
     var peer: String? = nil
     var enabled: Bool? = nil
+    var pages: [LifeUpload]? = nil
 }
 
 struct LifeResult: Codable {

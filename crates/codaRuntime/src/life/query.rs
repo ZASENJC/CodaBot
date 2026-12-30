@@ -33,6 +33,8 @@ fn matchesText(item: &LifeEntry, query: &str) -> bool {
             .chain(item.tags.iter())
             .chain(item.group.iter())
             .chain(item.link.iter())
+            .chain(item.code.iter())
+            .chain(item.address.iter())
             .chain(item.asset.iter().map(|file| &file.name))
             .chain(item.id.iter())
             .any(|s| s.to_lowercase().contains(query))
@@ -82,6 +84,14 @@ pub(super) fn list(book: &Book, command: &LifeCommand, access: Access) -> Result
                 continue;
             }
             let ahead = minutes * 60_000;
+            if matches!(item.kind.as_str(), "belonging" | "parking" | "parcel") {
+                if let Some(endAt) = item.until
+                    && (start..end).contains(&(endAt - ahead))
+                {
+                    rows.push((endAt - ahead, item));
+                }
+                continue;
+            }
             for at in calendar::occurrences(item, start + ahead, end + ahead).take(limit as usize) {
                 rows.push((at - ahead, item));
             }
@@ -94,7 +104,11 @@ pub(super) fn list(book: &Book, command: &LifeCommand, access: Access) -> Result
             }
             calendar::occurrences(item, since, end).count() as i64
         } else {
-            i64::from((start..end).contains(&item.at))
+            let expiry = matches!(item.kind.as_str(), "parking" | "parcel" | "belonging")
+                && item
+                    .until
+                    .is_some_and(|until| (start..end).contains(&until));
+            i64::from(expiry || (start..end).contains(&item.at))
         };
         if count == 0 {
             continue;

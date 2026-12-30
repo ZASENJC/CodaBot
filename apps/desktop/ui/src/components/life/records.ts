@@ -13,7 +13,17 @@ export const lifeOpen = ref(false);
 export const kinds: Record<string, string> = {
   expense: "支出", income: "收入", refund: "退款", transfer: "转账", budget: "预算",
   note: "备忘录", reminder: "提醒", event: "日程", later: "稍后处理",
+  subscription: "订阅", deadline: "到期管理", shopping: "购物清单", parcel: "快递",
+  parking: "停车", place: "地点收藏", belonging: "物品", voice: "语音收集箱", scan: "扫描件",
 };
+export const sections = [
+  { label: "账本", types: ["expense", "income", "transfer", "refund", "budget"] },
+  { label: "记录与日程", types: ["note", "reminder", "event", "later"] },
+  { label: "费用与期限", types: ["subscription", "deadline"] },
+  { label: "购物与物品", types: ["shopping", "parcel", "belonging"] },
+  { label: "出行", types: ["parking", "place"] },
+  { label: "收纳", types: ["voice", "scan"] },
+];
 export const cycles: Record<string, string> = {
   once: "不重复", daily: "每天", weekly: "每周", monthly: "每月", yearly: "每年",
 };

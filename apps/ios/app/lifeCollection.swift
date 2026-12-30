@@ -8,8 +8,14 @@ enum LifeRecognition {
     static func preview(_ input: LifeCommand) async throws -> LifeResult {
         var command = input
         if let file = input.upload, input.text == nil, let bytes = Data(base64Encoded: file.content) {
-            command.text = await Task.detached(priority: .userInitiated) { () -> String? in
-                if file.name.hasSuffix(".txt") || file.name.hasSuffix(".md") {
+            command.text = await recognize(file.name, bytes)
+        }
+        return try await Life.run(command)
+    }
+
+    static func recognize(_ name: String, _ bytes: Data) async -> String? {
+        await Task.detached(priority: .userInitiated) { () -> String? in
+                if name.hasSuffix(".txt") || name.hasSuffix(".md") {
                     return String(data: bytes, encoding: .utf8)
                 }
                 guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
@@ -23,9 +29,7 @@ enum LifeRecognition {
                 let orientation = CGImagePropertyOrientation(rawValue: (props[kCGImagePropertyOrientation] as? UInt32) ?? 1) ?? .up
                 try? VNImageRequestHandler(data: bytes, orientation: orientation, options: [:]).perform([request])
                 return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-            }.value
-        }
-        return try await Life.run(command)
+        }.value
     }
 }
 
@@ -103,7 +107,7 @@ extension LifePage: PHPickerViewControllerDelegate {
     }
 }
 
-private final class CollectionReview: ListPage {
+final class CollectionReview: ListPage {
     let command: LifeCommand
     let pending: URL?
     let conflicts: [String]

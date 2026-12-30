@@ -12,6 +12,7 @@ pub mod incremental;
 pub mod outline;
 pub mod pageOps;
 pub mod rewrite;
+pub mod scan;
 pub mod scanDetect;
 pub mod signature;
 pub mod textLayer;

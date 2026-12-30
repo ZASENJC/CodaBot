@@ -4,6 +4,7 @@ pub(crate) mod assets;
 mod calendar;
 mod capture;
 mod collect;
+mod daily;
 mod exchange;
 mod query;
 pub(crate) mod sync;
@@ -33,6 +34,11 @@ pub(crate) enum Access {
     Notes,
     Agenda,
     Inbox,
+    Plans,
+    Errands,
+    Places,
+    Belongings,
+    Collection,
 }
 
 impl Access {
@@ -42,6 +48,11 @@ impl Access {
             Self::Notes => &["note"],
             Self::Agenda => &["reminder", "event"],
             Self::Inbox => &["later"],
+            Self::Plans => &["subscription", "deadline"],
+            Self::Errands => &["shopping", "parcel"],
+            Self::Places => &["parking", "place"],
+            Self::Belongings => &["belonging"],
+            Self::Collection => &["voice", "scan"],
             Self::Page => &[],
         }
     }
@@ -51,9 +62,19 @@ impl Access {
     }
 
     fn check(self, kind: &str) -> Result<()> {
-        if ![Self::Ledger, Self::Notes, Self::Agenda, Self::Inbox]
-            .iter()
-            .any(|group| group.allows(kind))
+        if ![
+            Self::Ledger,
+            Self::Notes,
+            Self::Agenda,
+            Self::Inbox,
+            Self::Plans,
+            Self::Errands,
+            Self::Places,
+            Self::Belongings,
+            Self::Collection,
+        ]
+        .iter()
+        .any(|group| group.allows(kind))
         {
             return Err(TurnError::bad("未知的生活记录类型"));
         }
@@ -119,6 +140,7 @@ pub(crate) fn clearLocal(data: &Path) -> Result<()> {
 }
 
 fn validate(entry: &mut LifeEntry) -> Result<()> {
+    daily::validate(entry)?;
     if entry.kind == "later" {
         if !matches!(
             entry.target.as_deref(),
@@ -155,7 +177,7 @@ fn validate(entry: &mut LifeEntry) -> Result<()> {
     {
         return Err(TurnError::bad("请检查标题、正文、标签和账户长度"));
     }
-    if Access::Ledger.allows(&entry.kind) {
+    if Access::Ledger.allows(&entry.kind) || entry.kind == "subscription" {
         if !matches!(entry.cents, Some(1..=999_999_999_999)) {
             return Err(TurnError::bad("金额需大于零，最多保留两位小数"));
         }
@@ -201,6 +223,12 @@ fn transact(
     cancel: Option<&CancellationToken>,
 ) -> Result<LifeResult> {
     let action = command.action.as_str();
+    if access == Access::Page && matches!(action, "scan" | "table") {
+        return daily::document(command);
+    }
+    if !command.pages.is_empty() {
+        return Err(TurnError::bad("请使用扫描入口"));
+    }
     let reading = matches!(
         action,
         "list" | "preview" | "alerts" | "export" | "importPreview" | "suggest" | "attachment"
@@ -385,6 +413,37 @@ fn transact(
             item.group = item.group.or_else(|| group.clone());
             validate(&mut item)?;
             if action == "complete" {
+                if item.kind == "subscription" && access == Access::Page {
+                    if item.conflict == Some(true) {
+                        return Err(TurnError::bad("请先确认冲突副本"));
+                    }
+                    // 同一订阅同一期在不同设备离线记账时，合并器必须能识别为同一笔。
+                    let due = item.at;
+                    let key = Sha256::digest(format!("subscription:{id}:{due}").as_bytes());
+                    let mut identity = [0; 16];
+                    identity.copy_from_slice(&key[..16]);
+                    let billId = Uuid::from_bytes(identity).to_string();
+                    if book.entries.contains_key(&billId) {
+                        return Err(TurnError::busy("本期已经记账，请核对账本"));
+                    }
+                    book.deleted.remove(&billId);
+                    let mut bill = capture::base(
+                        "expense",
+                        &item.title,
+                        chrono::Local::now().timestamp_millis(),
+                    )?;
+                    bill.cents = item.cents;
+                    bill.category = Some("订阅".into());
+                    bill.account = item.account.clone();
+                    bill.group = Some(item.group.get_or_insert_with(newId).clone());
+                    bill.source = Some("订阅续费".into());
+                    bill.id = Some(billId.clone());
+                    bill.revision = Some(newId());
+                    validate(&mut bill)?;
+                    before.insert(billId.clone(), None);
+                    book.entries.insert(billId, bill.clone());
+                    changed.push(bill);
+                }
                 calendar::complete(&mut item)?;
                 calendar::validate(&item)?;
             }

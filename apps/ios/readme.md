@@ -10,6 +10,8 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 ## 入口
 
+[日常采集](./app/dailyCapture.swift)使用文档相机和系统语音。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
+
 「生活同步」只授权已绑定主工作机。双方开启后由[前台同步](./app/botContinuity.swift)展示同步状态。[稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)可指定电脑上的提示位置。
 
 [快捷指令](./app/lifeIntents.swift)可在本机直接记录。[分享扩展](./share/lifeShare.swift)写入[共享队列](./lifeQueue/pending.swift)，从[生活收纳](./app/lifeCollection.swift)确认。主应用与扩展签名均需配置 [App Group](./life.entitlements)，开发和正式标识见 Xcode 工程的 `LIFE_HOST_ID`。

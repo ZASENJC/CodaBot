@@ -120,6 +120,23 @@ pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String
     #[cfg(all(feature = "science", target_os = "macos"))]
     let command = {
         let mut command = command;
+        if command.action == "scan" && command.text.is_none() {
+            if command.pages.len() > 20
+                || command
+                    .pages
+                    .iter()
+                    .map(|page| page.content.len())
+                    .sum::<usize>()
+                    > 45 * 1024 * 1024
+            {
+                return Err(TurnError::bad("扫描页超过上限").into());
+            }
+            let mut lines = Vec::new();
+            for page in &command.pages {
+                lines.push(life::assets::recognize(page, control.systemOcrBin()).await?);
+            }
+            command.text = Some(lines.join("\n\n"));
+        }
         if command.action == "suggest"
             && command.text.is_none()
             && let Some(upload) = &command.upload

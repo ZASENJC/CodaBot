@@ -116,7 +116,7 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
     let kind = json!({"type":"string","enum":kinds});
     let time = json!({"type":"integer","description":"Unix 毫秒，按用户所在时区换算"});
     let text = json!({"type":"string"});
-    let fields = json!({
+    let mut fields = json!({
         "kind":kind,"title":text,"at":time,"anchor":time,"until":time,"body":text,
         "id":text,"revision":text,"source":text,"group":text,
         "pinned":{"type":"boolean"},"done":{"type":"boolean"},
@@ -127,6 +127,12 @@ pub(crate) fn lifeDescriptor(id: &str, description: &str, kinds: &[&str]) -> cod
         "category":text,"account":text,"destination":text,
         "link":text,"target":{"type":"string","enum":["desktop","work","harness"]}
     });
+    for field in ["address","code"] { fields[field] = text.clone(); }
+    for field in ["latitude","longitude"] {
+        fields[field] = json!({"type":"integer","description":"WGS84 坐标，单位为百万分之一度"});
+    }
+    fields["accuracy"] = json!({"type":"integer","description":"定位误差米数"});
+    fields["conflict"] = json!({"type":"boolean"});
     serde_json::from_value(json!({
         "name": id,
         "description": description,

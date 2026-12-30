@@ -4,7 +4,9 @@ import UniformTypeIdentifiers
 enum Life {
     static let kinds = [
         ("expense", "支出"), ("income", "收入"), ("transfer", "转账"), ("refund", "退款"), ("budget", "预算"),
-        ("note", "备忘录"), ("reminder", "提醒"), ("event", "日程"), ("later", "稍后处理")
+        ("note", "备忘录"), ("reminder", "提醒"), ("event", "日程"), ("later", "稍后处理"),
+        ("subscription", "订阅"), ("deadline", "到期管理"), ("shopping", "购物清单"), ("parcel", "快递"),
+        ("parking", "停车"), ("place", "地点收藏"), ("belonging", "物品"), ("voice", "语音收集箱"), ("scan", "扫描件")
     ]
     static let cycles = [("", "不重复"), ("daily", "每天"), ("weekly", "每周"), ("monthly", "每月"), ("yearly", "每年")]
     static let destinations = [("desktop", "打开电脑上的 Coda"), ("harness", "进入 Harness"), ("work", "进入 Work")]
@@ -59,7 +61,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         let filters = ([("", "全部记录")] + Life.kinds).map { key, name in
             touchAction(.selection, title: name, state: key == (category ?? "") ? .on : .off) { [weak self] _ in
                 self?.category = key.nilIfEmpty
-                if key == "later" { self?.period.selectedSegmentIndex = 2 }
+                if !key.isEmpty && !Life.kinds.prefix(5).contains(where: { $0.0 == key }) { self?.period.selectedSegmentIndex = 2 }
                 self?.resetPage()
             }
         }
@@ -100,6 +102,13 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         var quick = [
             Item("一句话记录", symbol: "text.bubble") { [weak self] in self?.capture() },
             Item("收纳截图", symbol: "photo") { [weak self] in self?.choosePhoto() },
+            Item("语音记录", symbol: "mic") { [weak self] in
+                self?.sheet(LifeVoice { [weak self] command in
+                    guard let self else { throw CancellationError() }
+                    try await self.commit(command)
+                })
+            },
+            Item("扫描文档", symbol: "doc.viewfinder") { [weak self] in self?.scanDocument() },
             Item("新建记录", symbol: "plus") { [weak self] in self?.edit(nil) }
         ]
         if let id = data.undoId {
@@ -120,7 +129,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         let items = data.items.map { item in
             let title = (item.conflict == true ? "冲突副本 · " : "") + item.title + (item.cents.map { "    " + Life.money($0) } ?? "")
             let time = Life.date(item.at).formatted(date: .abbreviated, time: .shortened)
-            let info = [Life.label(item.kind), item.category, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
+            let info = [Life.label(item.kind), item.code, item.address, item.category, item.account, time, item.source].compactMap { $0 }.joined(separator: " · ")
             let symbol = item.pinned == true ? "pin.fill" : item.done == true ? "checkmark.circle.fill" : nil
             return Item(title, info, symbol: symbol, id: item.id ?? "") { [weak self] in self?.edit(item) }
         }
@@ -165,7 +174,8 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     }
 
     private func edit(_ item: LifeEntry?) {
-        let entry = item ?? LifeEntry(kind: category ?? "expense", title: "", at: Life.millis(Date()))
+        var entry = item ?? LifeEntry(kind: category ?? "expense", title: "", at: Life.millis(Date()))
+        if entry.kind == "subscription" && entry.cycle == nil { entry.cycle = "monthly" }
         let page = LifeEditor(entry) { [weak self] command in
             guard let self else { throw CancellationError() }
             try await commit(command)

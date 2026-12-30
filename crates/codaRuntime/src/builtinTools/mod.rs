@@ -110,6 +110,16 @@ const registeredBuiltinTools: &[&'static dyn BuiltinToolPlugin] = &[
     &life::agenda,
     #[cfg(feature = "bot")]
     &life::inbox,
+    #[cfg(feature = "bot")]
+    &life::plans,
+    #[cfg(feature = "bot")]
+    &life::errands,
+    #[cfg(feature = "bot")]
+    &life::places,
+    #[cfg(feature = "bot")]
+    &life::belongings,
+    #[cfg(feature = "bot")]
+    &life::collection,
     &browser::plugin,
     &canvas::plugin,
     &webSearch::plugin,

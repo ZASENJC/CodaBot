@@ -21,6 +21,8 @@ Linux [段落排版](./src/text/layout.rs)的断行测宽与绘制共用视觉�
 
 ## 模块结构与公开入口
 
+[扫描页](./src/pdf/scan.rs)按选择顺序装配多页图片 PDF，输入上限见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
+
 | 模块 | 所属 feature | 核心职责 |
 | --- | --- | --- |
 | `error` | 始终 | `DocError` 错误结构（HTTP 状态码、错误码、中文文案与可选结构化 `data` 负载，遵循白皮书 §2.5） |

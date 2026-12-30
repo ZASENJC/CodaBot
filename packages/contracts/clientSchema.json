@@ -5149,6 +5149,27 @@
         },
         "conflict": {
           "type": "boolean"
+        },
+        "address": {
+          "type": "string"
+        },
+        "latitude": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "longitude": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "accuracy": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "code": {
+          "type": "string"
         }
       },
       "required": [
@@ -5220,6 +5241,12 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeUpload"
+          }
         }
       },
       "required": [

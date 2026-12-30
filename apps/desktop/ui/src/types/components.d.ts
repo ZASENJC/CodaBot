@@ -52,6 +52,7 @@ declare module 'vue' {
     ConfirmDialogView: typeof import('./../components/ui/confirmDialogView.vue')['default']
     ConnectionPanel: typeof import('./../components/builtinTools/qqOfficial/connectionPanel.vue')['default']
     Conversation: typeof import('./../components/agent/conversation.vue')['default']
+    DailyCapture: typeof import('./../components/life/dailyCapture.vue')['default']
     DailyUsage: typeof import('./../components/bot/dailyUsage.vue')['default']
     DesktopUpdateDialog: typeof import('./../components/desktopUpdateDialog.vue')['default']
     Developer: typeof import('./../components/settings/panels/developer/index.vue')['default']
