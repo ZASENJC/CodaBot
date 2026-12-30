@@ -11,6 +11,7 @@ import { dispatchSystemNotification, systemNotificationPermission } from "@/lib/
 
 export const lifeAvailable = isDesktop && !isRemoteConnection && !isModuleWindow && !isStandaloneApp;
 export const lifeOpen = ref(false);
+export const lifeStamp = ref<string>();
 export const kinds: Record<string, string> = {
   expense: "支出", income: "收入", refund: "退款", transfer: "转账", budget: "预算",
   note: "备忘录", reminder: "提醒", event: "日程", later: "稍后处理",
@@ -196,7 +197,6 @@ export function observeReminders() {
     }
   };
   const stop = watch(appMode, arrivals, { immediate: true });
-  let stamp: string | undefined;
   let checked = Date.now();
   let checking = false;
   const tick = async () => {
@@ -205,8 +205,8 @@ export function observeReminders() {
     checking = true;
     try {
       const result = await lifeRequest({ action: "alerts", start: Math.max(checked, end - 86400000), end });
-      if (stamp !== result.stamp) {
-        stamp = result.stamp;
+      if (lifeStamp.value !== result.stamp) {
+        lifeStamp.value = result.stamp;
         void arrivals();
       }
       for (const row of result.items) {

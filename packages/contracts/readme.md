@@ -1,5 +1,7 @@
 # 共享契约
 
+[生活云同步](./src/clientPolicy.ts)经 `LifeCommand` 和 `LifeResult` 传递渠道、范围、预览凭据和冲突页，本机清理范围见 `ClientClearScope`。
+
 [消费回顾](../../docs/lifeAssistantDesign.md#第五阶段回顾与检索)用 `LifeReport` 与 `LifeBucket`，iOS 小组件消费 `LifeOverview`。
 
 [日常记录](../../docs/lifeAssistantDesign.md#第四阶段日常管理)使用整数微度 WGS84 坐标和以米计的精度。扫描页经 `LifeCommand.pages` 传入。

@@ -23,6 +23,7 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXBuildFile section */
+		C0DA00000000000000000028 /* cloudKit.m in Sources */ = {isa = PBXBuildFile; fileRef = C0DA00000000000000000027; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		C0DA20000000000000000002 = {isa = PBXBuildFile; fileRef = C0DA20000000000000000006; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C0DA20000000000000000007 = {isa = PBXBuildFile; fileRef = C0DA10000000000000000008; };
 		C0DA10000000000000000002 = {isa = PBXBuildFile; fileRef = C0DA10000000000000000006; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -32,6 +33,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C0DA00000000000000000027 /* cloudKit.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "../../crates/codaRuntime/src/life/cloudKit.m"; sourceTree = SOURCE_ROOT; };
 		C0DA20000000000000000006 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = lifeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DA10000000000000000006 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = lifeShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DA10000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = app/clientApi.swift; sourceTree = SOURCE_ROOT; };
@@ -80,6 +82,7 @@
 				C0DA00000000000000000020 /* info.plist */,
 				C0DA00000000000000000021 /* buildRust.sh */,
 				C0DA00000000000000000026 /* app.xcconfig */,
+				C0DA00000000000000000027 /* cloudKit.m */,
 				C0DA00000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -235,6 +238,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C0DA00000000000000000028 /* cloudKit.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -362,7 +366,7 @@
 					"-framework",
 					SystemConfiguration,
 				);
-				CODE_SIGN_ENTITLEMENTS = life.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(lifeEntitlements$(CODA_LIFE_CLOUDKIT))";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(LIFE_HOST_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
@@ -394,7 +398,7 @@
 					"-framework",
 					SystemConfiguration,
 				);
-				CODE_SIGN_ENTITLEMENTS = life.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(lifeEntitlements$(CODA_LIFE_CLOUDKIT))";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(LIFE_HOST_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;

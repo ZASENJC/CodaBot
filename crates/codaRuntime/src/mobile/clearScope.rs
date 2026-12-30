@@ -1,5 +1,5 @@
 //! 清理目标只从手机宿主的固定目录取得。预览和提交共用同一份清单及版本计算。
-use super::{Progress, stale};
+use super::{Progress, Ticket, stale};
 use crate::{
     bot::registry::{BotRegistry, BotRegistryStore, isBotStoreId, isValidBotFile},
     continuity::{self, Binding},
@@ -94,14 +94,13 @@ fn unsynced(data: &Path, peer: &str, records: i64) -> Option<i64> {
     i64::try_from(pending).ok()
 }
 
-pub(super) async fn readLife(host: &DesktopHost) -> Result<life::ClearSummary, TurnError> {
-    let root = host.dataDir().to_owned();
-    tokio::task::spawn_blocking(move || {
-        let _changes = life::sync::changes.blocking_lock();
-        life::clearSummary(&root)
-    })
-    .await
-    .map_err(turnError)?
+fn readLife(
+    root: &Path,
+    account: &DesktopAccountSnapshot,
+    deviceId: &str,
+) -> Result<life::ClearSummary, TurnError> {
+    let _changes = life::sync::changes.blocking_lock();
+    life::clearSummary(root, account, deviceId)
 }
 
 impl Inventory {
@@ -110,10 +109,11 @@ impl Inventory {
         account: &DesktopAccountSnapshot,
         label: String,
         device: String,
+        deviceId: &str,
         lock: LockKind,
-        summary: life::ClearSummary,
     ) -> Result<Self, TurnError> {
         let root = host.dataDir();
+        let summary = readLife(root, account, deviceId)?;
         let primary = Binding::preview(root, account)?;
         let peer = primary
             .as_ref()
@@ -172,6 +172,8 @@ impl Inventory {
             device,
             primary,
             life_sync: enabled.is_some(),
+            cloud_settings: summary.cloud.settings,
+            unsynced_cloud_items: summary.cloud.pending,
             records: summary.records,
             ledger_records: summary.ledger,
             attachments: summary.attachments,
@@ -244,7 +246,7 @@ impl Inventory {
     pub fn clear(
         self,
         host: &DesktopHost,
-        operation: &str,
+        ticket: &Ticket,
         authorize: impl Fn() -> Result<(), TurnError>,
     ) -> Result<(), TurnError> {
         // 第一项删除由生活库在自己的写锁内复核。随后先撤掉绑定，再移除会话，绝不写远端删除标记。
@@ -256,7 +258,9 @@ impl Inventory {
         life::clearChecked(
             root,
             &self.lifeStamp,
-            |db| Progress::Records.record(db, operation),
+            &ticket.account,
+            &ticket.device,
+            |db| Progress::Records.record(db, &ticket.id),
             &authorize,
         )?;
         Progress::Life.save(root)?;

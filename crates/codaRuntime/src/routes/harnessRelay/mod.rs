@@ -283,14 +283,32 @@ pub(super) async fn handle(
     };
     verify(&proof, caller, &snapshot, host, action)?;
     if matches!(op, Op::Pair | Op::BotPair) {
-        let mut proof=proof;
-        let mut explicit=true;
-        if op==Op::BotPair {
-            let mut request:Value=serde_json::from_str(&proof.body).map_err(|_|bad())?;
-            explicit=request.as_object_mut().ok_or_else(bad)?.remove("bind")==Some(Value::Bool(true));
-            proof.body=request.to_string();
+        let mut proof = proof;
+        let mut explicit = true;
+        #[cfg(feature = "bot")]
+        let mut phone = None;
+        if op == Op::BotPair {
+            let mut request: Value = serde_json::from_str(&proof.body).map_err(|_| bad())?;
+            let body = request.as_object_mut().ok_or_else(bad)?;
+            explicit = body.remove("bind") == Some(Value::Bool(true));
+            #[cfg(feature = "bot")]
+            if let Some(value) = body.remove("lifePhone") {
+                let id = value.as_str().filter(|id| crate::life::validId(id)).ok_or_else(bad)?;
+                if explicit {
+                    return Err(bad());
+                }
+                phone = Some((proof.key.clone(), id.to_owned()));
+            }
+            proof.body = request.to_string();
         }
-        return manager.pair(&vault, &snapshot, proof,explicit).await;
+        let result = manager.pair(&vault, &snapshot, proof, explicit).await?;
+        #[cfg(feature = "bot")]
+        if let Some((key, id)) = phone
+            && matches!(&result, Out::Data(data) if data["status"] == "ready")
+        {
+            crate::life::cloud::rememberPhone(&control.data, &snapshot, host, &key, &id)?;
+        }
+        return Ok(result);
     }
     let client = manager.authorize(&snapshot, &proof)?;
     if bot {

@@ -15,6 +15,12 @@ impl MobileHost {
     ) -> impl Future<Output = Response> + Send + 'static + use<> {
         #[cfg(feature = "bot")]
         self.historyClear.expire();
+        #[cfg(feature = "bot")]
+        if target.is_none() && req.uri().path() == "/api/desktop/life" {
+            // 手机请求可能稍后才被轮询，沿用入队时的前台和登录代次。
+            req.extensions_mut()
+                .insert(self.controlRoutes.control().lifeActive.subscribe());
+        }
         let localClear = target.is_none() && req.uri().path() == "/api/bot/clearLocalHistory";
         let admission = if localClear {
             req.extensions_mut().insert(Arc::clone(self));

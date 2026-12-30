@@ -1,9 +1,12 @@
 //! 本机个人记录。页面、系统入口和经审查的分类工具共用同一事务。
 #![allow(non_snake_case, non_upper_case_globals)]
+mod apple;
 pub(crate) mod assets;
 mod calendar;
 mod capture;
 mod category;
+pub(crate) mod cloud;
+mod cloudData;
 mod collect;
 mod daily;
 mod database;
@@ -443,8 +446,8 @@ fn transact(
     if !reading && (request.trim().is_empty() || request.len() > 160) {
         return Err(TurnError::bad("缺少有效的请求标识"));
     }
+    let collection = attachment.is_some() || command.origin.as_deref() == Some("share");
     if action == "save" {
-        let collection = attachment.is_some() || command.origin.as_deref() == Some("share");
         for item in command.items.iter().filter(|item| item.id.is_none()) {
             if item.image_digest.is_some()
                 || item.receipt_page.is_some()
@@ -712,6 +715,8 @@ fn transact(
             if let Some(mut item) = before {
                 item.revision = Some(newId());
                 wallet::restore(&tx, &undo.id, &id)?;
+                cloudData::restore(&tx, &undo.id, &id)?;
+                cloudData::revise(&tx, &mut item)?;
                 database::restore(&tx, &item)?;
                 category::feedback(&tx, current.as_ref(), Some(&item), category::Feedback::Undo)?;
                 item = database::visible(&tx, &id)?.ok_or_else(serviceError)?;
@@ -739,6 +744,7 @@ fn transact(
             let (outgoing, incoming) = transfers::merge(&tx, &command, access)?;
             let id = incoming.id.clone().ok_or_else(serviceError)?;
             wallet::snapshot(&tx, &undoId, &id)?;
+            cloudData::snapshot(&tx, &undoId, &id)?;
             database::remove(&tx, &id, &newId())?;
             category::feedback(&tx, Some(&incoming), None, category::Feedback::Update)?;
             before.insert(id, Some(incoming));
@@ -787,6 +793,9 @@ fn transact(
             before.insert(id.clone(), old.cloned());
             if action != "preview" && old.is_some_and(wallet::isRoot) {
                 wallet::snapshot(&tx, &undoId, &id)?;
+            }
+            if action != "preview" && old.is_some_and(|row| Access::Ledger.allows(&row.kind)) {
+                cloudData::snapshot(&tx, &undoId, &id)?;
             }
             if action == "delete" {
                 book.entries.remove(&id);
@@ -931,6 +940,10 @@ fn transact(
             if action != "preview" {
                 item.id = Some(id.clone());
                 item.revision = Some(newId());
+                if matches!(action, "save" | "capture") {
+                    cloudData::rememberEdit(&tx, &item, old, collection)?;
+                }
+                cloudData::revise(&tx, &mut item)?;
                 wallet::choose(&tx, &item, &command.wallet_choices)?;
                 if item.transfer_peer.is_some() {
                     // 两侧均已从生效原账核对。移除转入账后，原来遮蔽的异机截图可能暂时生效。

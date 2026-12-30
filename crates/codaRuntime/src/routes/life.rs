@@ -4,8 +4,10 @@ use crate::{life, turn::TurnError};
 use serde_json::{Map, Value};
 use std::{
     path::{Path, PathBuf},
+    sync::{Arc, Weak},
     time::Instant,
 };
+use tokio::sync::watch;
 
 pub struct LifeNotice {
     pub key: String,
@@ -69,12 +71,57 @@ impl Control {
         self.planLife().await;
     }
 
-    pub async fn watchLife(weak: std::sync::Weak<Self>) {
+    fn cloudHost(&self, active: watch::Receiver<bool>) -> Result<life::cloud::Host, TurnError> {
+        let dispatch = self.desktopHost.dispatch().ok_or_else(TurnError::stopping)?;
+        let deviceId = self
+            .mobileLink
+            .as_ref()
+            .map(|link| link.localDeviceId().to_owned())
+            .or_else(|| self.remoteClient().map(|client| client.localDeviceId.clone()));
+        Ok(life::cloud::Host {
+            data: self.data.clone(),
+            profile: self.vaultProfile().to_owned(),
+            account: self.account.as_ref().map(Arc::downgrade),
+            deviceId,
+            activity: life::cloud::Activity {
+                active,
+                shutdown: dispatch.turns().shutdown.clone(),
+            },
+        })
+    }
+
+    pub(crate) async fn watchLifeCloud<T>(weak: Weak<Self>, admit: impl Fn() -> Option<T>) {
+        let Some(control) = weak.upgrade() else { return };
+        if !control.nativeBot || control.account.is_none() {
+            return;
+        }
+        let Ok(host) = control.cloudHost(control.lifeActive.subscribe()) else {
+            return;
+        };
+        drop(control);
+        life::cloud::watch(host, admit).await;
+    }
+
+    pub async fn watchLife(weak: Weak<Self>) {
+        tokio::join!(
+            Self::watchLifeCloud(weak.clone(), || Some(())),
+            Self::watchReminders(weak)
+        );
+    }
+
+    async fn watchReminders(weak: Weak<Self>) {
         loop {
             let Some(control) = weak.upgrade() else { break };
+            let Some(dispatch) = control.desktopHost.dispatch() else { break };
+            let stopped = dispatch.turns().shutdown.stopped.clone();
+            drop(dispatch);
+            if stopped.is_cancelled() {
+                break;
+            }
             control.planLife().await;
             drop(control);
             tokio::select! {
+                _ = stopped.cancelled() => break,
                 _ = life::remindersChanged.notified() => (),
                 _ = tokio::time::sleep(std::time::Duration::from_secs(1800)) => (),
             }
@@ -153,13 +200,28 @@ fn takeDrop(ticket: Option<String>) -> Result<String, TurnError> {
     Ok(upload.content)
 }
 
-pub(super) async fn handle(control: &Control, caller: &Caller, input: Map<String, Value>) -> Reply {
+pub(super) async fn handle(
+    control: &Control,
+    caller: &Caller,
+    input: Map<String, Value>,
+    active: watch::Receiver<bool>,
+) -> Reply {
     guard::strictLocalWith(caller, "请在本机生活页面操作")?;
     if caller.agentOperation {
         return Err(TurnError::forbidden("请使用生活工具").into());
     }
     let command: coda_contracts::LifeCommand = serde_json::from_value(Value::Object(input))
         .map_err(|_| TurnError::bad("生活操作参数无效"))?;
+    if matches!(
+        command.action.as_str(),
+        "cloudStatus" | "cloudPreview" | "cloudSave" | "cloudSync" | "cloudResolve"
+    ) {
+        let result = life::cloud::run(control.cloudHost(active)?, command).await?;
+        return Ok((
+            serde_json::to_value(result).map_err(|_| unavailable())?,
+            "成功",
+        ));
+    }
     if command.action == "peers" {
         return peers(control, command).await;
     }

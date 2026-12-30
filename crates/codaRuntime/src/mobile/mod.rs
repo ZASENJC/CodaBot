@@ -416,7 +416,7 @@ impl MobileHost {
         let historyClear = clear::HistoryClear::default();
         #[cfg(feature = "bot")]
         historyClear.restore(&config.dataDir);
-        Ok(Arc::new(Self {
+        let host = Arc::new(Self {
             historyGate: Default::default(),
             #[cfg(feature = "bot")]
             historyClear,
@@ -427,11 +427,33 @@ impl MobileHost {
             controlRoutes,
             dispatch,
             shutdownToken: CancellationToken::new(),
-        }))
+        });
+        #[cfg(feature = "bot")]
+        {
+            host.refreshLifeActivity();
+            let weak = Arc::downgrade(&host);
+            tokio::spawn(Control::watchLifeCloud(
+                Arc::downgrade(host.controlRoutes.control()),
+                move || weak.upgrade()?.admitLifeSync(),
+            ));
+        }
+        Ok(host)
+    }
+
+    #[cfg(feature = "bot")]
+    fn refreshLifeActivity(&self) {
+        let state = self.lifecycle.state.lock();
+        let active = state.1 && !self.historyClear.paused();
+        self.controlRoutes.control().lifeActive.send_replace(active);
     }
 
     pub fn setLifecycle(&self, revision: i64, attached: bool) {
-        if self.lifecycle.set(revision, attached) && !attached {
+        if !self.lifecycle.set(revision, attached) {
+            return;
+        }
+        #[cfg(feature = "bot")]
+        self.refreshLifeActivity();
+        if !attached {
             #[cfg(feature = "bot")]
             self.historyClear.interrupt();
             self.signer.clear();

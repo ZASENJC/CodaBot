@@ -41,7 +41,8 @@ pub(super) fn matchName(
 ) -> Result<Option<String>> {
     db.query_row(
         "SELECT c.id FROM lifeCategoryNames n JOIN lifeCategories c ON c.id=n.categoryId
-         WHERE n.parentId=?1 AND n.name=?2 AND (?3 OR c.hidden=0)",
+         WHERE n.parentId=?1 AND n.name=?2 AND (?3 OR (c.hidden=0 AND NOT EXISTS (
+             SELECT 1 FROM lifeCloudPaused p WHERE p.kind='alias' AND p.localKey=c.id)))",
         params![parent, normalize(name), includeHidden],
         |row| row.get(0),
     )
@@ -52,7 +53,9 @@ pub(super) fn matchName(
 pub(super) fn uniqueMatch(db: &Connection, kind: &str, name: &str) -> Result<Option<String>> {
     db.query_row(
         "SELECT min(c.id) FROM lifeCategoryNames n JOIN lifeCategories c ON c.id=n.categoryId
-         WHERE n.name=?1 AND n.parentId LIKE ?2 AND c.hidden=0 HAVING count(*)=1",
+         WHERE n.name=?1 AND n.parentId LIKE ?2 AND c.hidden=0
+           AND NOT EXISTS (SELECT 1 FROM lifeCloudPaused p WHERE p.kind='alias' AND p.localKey=c.id)
+         HAVING count(*)=1",
         params![name, format!("{kind}.%")],
         |row| row.get(0),
     )
@@ -153,7 +156,12 @@ fn target(db: &Connection, change: &LifeCategoryChange) -> Result<LifeCategory> 
 }
 
 // 空关联代表忽略。显式创建可以恢复该用途，重命名时旧名称继续指向原标识。
-fn bind(db: &Connection, parent: &str, name: &str, id: Option<&str>) -> Result<()> {
+pub(in crate::life) fn bind(
+    db: &Connection,
+    parent: &str,
+    name: &str,
+    id: Option<&str>,
+) -> Result<()> {
     let changed = db
         .execute(
             "INSERT INTO lifeCategoryNames(parentId,name,categoryId) VALUES(?1,?2,?3)

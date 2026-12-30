@@ -80,7 +80,11 @@ fn checkGroups(wallet: &mut LifeWallet) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn normalize(wallet: &mut LifeWallet, old: Option<&LifeWallet>, now: i64) -> Result<()> {
+pub(in crate::life) fn normalize(
+    wallet: &mut LifeWallet,
+    old: Option<&LifeWallet>,
+    now: i64,
+) -> Result<()> {
     wallet.name = wallet.name.trim().to_owned();
     if wallet.name.is_empty()
         || wallet.name.chars().count() > 80

@@ -198,6 +198,53 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct LifeCloudSettings: Codable {
+    var provider: String
+    var preferences: Bool
+    var wallets: Bool
+    var entries: Bool
+    var attachments: Bool
+}
+
+struct LifeCloudScope: Codable {
+    var scope: String
+    var localCount: Int
+    var remoteCount: Int
+    var bytes: Int
+    var details: [String]
+}
+
+struct LifeCloudVersion: Codable {
+    var summary: String
+    var deleted: Bool
+}
+
+struct LifeCloudConflict: Codable {
+    var scope: String
+    var reference: String
+    var token: String
+    var local: LifeCloudVersion
+    var remote: LifeCloudVersion
+}
+
+struct LifeCloudConflictPage: Codable {
+    var offset: Int
+    var pageSize: Int
+    var items: [LifeCloudConflict]
+}
+
+struct LifeCloudStatus: Codable {
+    var settings: LifeCloudSettings
+    var icloudVisible: Bool
+    var icloudAvailable: Bool
+    var account: String? = nil
+    var scopes: [LifeCloudScope]
+    var lastSync: Int? = nil
+    var warning: String? = nil
+    var conflicts: Int
+    var conflictPage: LifeCloudConflictPage? = nil
+}
+
 struct LifeReceiptCandidate: Codable {
     var text: String
     var confidence: Int
@@ -288,6 +335,8 @@ struct ClientClearScope: Codable {
     var device: String
     var primary: String? = nil
     var lifeSync: Bool
+    var cloudSettings: LifeCloudSettings? = nil
+    var unsyncedCloudItems: Int? = nil
     var roles: Int
     var sessions: Int
     var chatAttachments: Int
@@ -489,6 +538,9 @@ struct LifeCommand: Codable {
     var walletRemoved: Bool? = nil
     var receipt: LifeReceipt? = nil
     var receiptSettings: LifeReceiptSettings? = nil
+    var cloudSettings: LifeCloudSettings? = nil
+    var cloudToken: String? = nil
+    var cloudChoice: String? = nil
 }
 
 struct LifeBucket: Codable {
@@ -527,6 +579,8 @@ struct LifeResult: Codable {
     var learningEnabled: Bool? = nil
     var receiptSettings: LifeReceiptSettings? = nil
     var report: LifeReport? = nil
+    var cloudStatus: LifeCloudStatus? = nil
+    var cloudToken: String? = nil
     var file: String? = nil
     var peers: [LifePeer]? = nil
     var items: [LifeEntry]

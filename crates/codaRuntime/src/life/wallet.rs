@@ -1,6 +1,6 @@
 //! 主账和子钱包共用调用方的 SQLite 事务。关联只保留主账标识与用户选择。
-mod rules;
-mod views;
+pub(super) mod rules;
+pub(super) mod views;
 
 use super::{
     Access, LifeCommand, LifeEntry, LifeResult, Result, TurnError, checkCancel,
@@ -367,7 +367,7 @@ pub(super) fn choose(
     applyChoices(db, entry, choices, false)
 }
 
-fn applyChoices(
+pub(super) fn applyChoices(
     db: &Connection,
     row: &LifeEntry,
     choices: &[LifeWalletChoice],
@@ -459,6 +459,9 @@ fn matchesFor(db: &Connection, draft: &LifeEntry, result: &mut LifeResult) -> Re
             match choice.as_str() {
                 "include" => (true, "手动加入".to_owned()),
                 "exclude" => (false, "手动排除".to_owned()),
+                _ if super::cloud::rulePaused(db, "wallets", &walletId)? => {
+                    (false, "规则有冲突，已暂停自动匹配".to_owned())
+                }
                 _ => {
                     let decision = rules::decision(&wallet, root);
                     (decision.included(), decision.reason())
@@ -481,7 +484,7 @@ fn matchesFor(db: &Connection, draft: &LifeEntry, result: &mut LifeResult) -> Re
     Ok(())
 }
 
-fn remove(db: &Connection, wallet: &LifeWallet) -> Result<()> {
+pub(super) fn remove(db: &Connection, wallet: &LifeWallet) -> Result<()> {
     let id = wallet.id.as_deref().ok_or_else(stale)?;
     let saved = current(db, id, wallet.revision.as_deref().ok_or_else(stale)?)?;
     if saved.name != wallet.name {

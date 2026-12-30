@@ -75,6 +75,8 @@ impl Control {
         let account = authority(self)?;
         #[cfg(feature = "harness")]
         { self.harnessRelay.reset(); self.botRelay.reset(); }
+        #[cfg(feature = "bot")]
+        self.lifeActive.send_modify(|_| {});
         let result = account.logoutChecked(expected).await;
         self.shell.accountChanged().await;
         if let Some(rc) = self.remoteClient() {
@@ -115,6 +117,8 @@ pub(super) async fn handle(
             ) {
                 #[cfg(feature = "harness")]
                 { control.harnessRelay.reset(); control.botRelay.reset(); }
+                #[cfg(feature = "bot")]
+                control.lifeActive.send_modify(|_| {});
                 control.shell.activateWindow();
                 control.shell.accountChanged().await;
                 if let Some(rc) = control.remoteClient() {

@@ -124,8 +124,12 @@ fn cycleWallets(db: &Connection, ids: &str) -> Result<Vec<(String, LifeWallet)>>
         .map_err(error)?;
     let mut rows = definitions.query([ids]).map_err(error)?;
     while let Some(row) = rows.next().map_err(error)? {
-        let wallet = definition(&row.get::<_, String>(1).map_err(error)?)?;
-        wallets.push((row.get(0).map_err(error)?, wallet));
+        let id: String = row.get(0).map_err(error)?;
+        let mut wallet = definition(&row.get::<_, String>(1).map_err(error)?)?;
+        if super::super::cloud::rulePaused(db, "wallets", &id)? {
+            wallet.enabled = false;
+        }
+        wallets.push((id, wallet));
     }
     Ok(wallets)
 }
@@ -284,7 +288,7 @@ pub(super) fn view(
 }
 
 // 只取当前钱包适用时间内未手动选择的原账。逐行读取，重算过程中只保留命中的 ID。
-fn automatic(
+pub(in crate::life) fn automatic(
     db: &Connection,
     wallet: &LifeWallet,
     cancel: Option<&CancellationToken>,
@@ -417,7 +421,7 @@ fn projected(
     Ok(())
 }
 
-fn publish(
+pub(in crate::life) fn publish(
     db: &Connection,
     wallet: &mut LifeWallet,
     ids: &[String],
@@ -431,7 +435,27 @@ fn publish(
         [&id],
     )
     .map_err(error)?;
-    db.execute("DELETE FROM lifeWalletHints WHERE walletId=?1", [&id])
+    replaceAutomatic(db, wallet, ids, cancel)?;
+    wallet.revision = Some(newId());
+    wallet.updated_at = Some(now);
+    db.execute(
+        "INSERT INTO lifeWallets VALUES(?1,?2,?3)
+         ON CONFLICT(id) DO UPDATE SET nameKey=excluded.nameKey,definition=excluded.definition",
+        params![id, wallet.name.to_lowercase(), encode(wallet)?],
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
+// 解除云端冲突只恢复自动匹配，不修改本人保存的规则、修订和历史。
+pub(in crate::life) fn replaceAutomatic(
+    db: &Connection,
+    wallet: &LifeWallet,
+    ids: &[String],
+    cancel: Option<&CancellationToken>,
+) -> Result<()> {
+    let id = wallet.id.as_deref().ok_or_else(stale)?;
+    db.execute("DELETE FROM lifeWalletHints WHERE walletId=?1", [id])
         .map_err(error)?;
     for hint in rules::hints(wallet) {
         db.execute(
@@ -442,7 +466,7 @@ fn publish(
     }
     db.execute(
         "DELETE FROM lifeWalletLinks WHERE walletId=?1 AND choice='auto'",
-        [&id],
+        [id],
     )
     .map_err(error)?;
     let mut insert = db
@@ -452,14 +476,6 @@ fn publish(
         checkCancel(cancel)?;
         insert.execute(params![id, encode(chunk)?]).map_err(error)?;
     }
-    wallet.revision = Some(newId());
-    wallet.updated_at = Some(now);
-    db.execute(
-        "INSERT INTO lifeWallets VALUES(?1,?2,?3)
-         ON CONFLICT(id) DO UPDATE SET nameKey=excluded.nameKey,definition=excluded.definition",
-        params![id, wallet.name.to_lowercase(), encode(wallet)?],
-    )
-    .map_err(error)?;
     Ok(())
 }
 

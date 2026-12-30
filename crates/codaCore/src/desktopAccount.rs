@@ -3,6 +3,7 @@
 //! No public API returns a plaintext OAuth/OIDC token.
 #![allow(non_snake_case, non_upper_case_globals)]
 
+mod life;
 pub mod migration;
 mod oidcAuthority;
 pub mod proxy;
@@ -11,7 +12,7 @@ pub mod relayAgent;
 use crate::{
     credentials::{CredentialHandle, Vault, VaultError},
     modelId::{ModelEntry, resolveModelEntry},
-    oidc::{Tenant, jwt},
+    oidc::{OidcAudience, Tenant, jwt},
 };
 use migration::{
     LegacyBackupRecord, accountDirPath, legacyActiveStateNeedsReset, legacyKeyPath,
@@ -21,8 +22,8 @@ use migration::{
 use oidcAuthority::{
     CallbackResult, ExpectedIdentity, JwksCache, LoopbackCallbackHandle, buildAuthorizeUrl,
     defaultBodyLimit, exchangeAuthorizationCode, liveCheckWorkbenchToken, readResponseBytesLimited,
-    refreshAccessToken, revokeTokenQuietly, startLoopbackCallback, verifyGatewayAccessToken,
-    verifyIdToken, verifyWorkbenchAccessToken,
+    refreshAccessToken, revokeTokenQuietly, startLoopbackCallback, supportsLifeScope,
+    verifyAccessToken, verifyIdToken,
 };
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, ORIGIN};
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,14 @@ pub struct DesktopAccountError {
 }
 
 impl DesktopAccountError {
+    fn lifeReauthorizationRequired() -> Self {
+        Self::withStatus(
+            403,
+            "LIFE_REAUTH_REQUIRED",
+            "生活云同步需要重新授权，请重新登录 Coda 自建账户",
+        )
+    }
+
     pub fn badRequest(message: impl Into<String>) -> Self {
         Self {
             status: 400,
@@ -204,20 +213,24 @@ pub enum DesktopAudience {
     CodaGateway,
     #[serde(rename = "codaWorkbench")]
     CodaWorkbench,
+    #[serde(rename = "codaLife")]
+    CodaLife,
 }
 
 impl DesktopAudience {
     pub fn asStr(self) -> &'static str {
         match self {
-            Self::CodaGateway => "codaGateway",
-            Self::CodaWorkbench => "codaWorkbench",
+            Self::CodaGateway => OidcAudience::CodaGateway.asStr(),
+            Self::CodaWorkbench => OidcAudience::CodaWorkbench.asStr(),
+            Self::CodaLife => "codaLife",
         }
     }
 
     pub fn requiredScope(self) -> &'static str {
         match self {
-            Self::CodaGateway => "coda.gateway",
-            Self::CodaWorkbench => "coda.workbench",
+            Self::CodaGateway => OidcAudience::CodaGateway.requiredScope(),
+            Self::CodaWorkbench => OidcAudience::CodaWorkbench.requiredScope(),
+            Self::CodaLife => "coda.life",
         }
     }
 }
@@ -321,6 +334,31 @@ pub(crate) struct VaultAccessTokens {
     pub(crate) codaWorkbench: Option<VaultAccessEntry<WorkbenchAccessClaims>>,
 }
 
+impl VaultAccessTokens {
+    // 仅旧版网关和工作台有钥匙串访问令牌，生活令牌始终只在内存中。
+    fn legacyEntry(&self, audience: DesktopAudience) -> Option<(&str, u64)> {
+        match audience {
+            DesktopAudience::CodaGateway => self
+                .codaGateway
+                .as_ref()
+                .map(|entry| (entry.tokenHandle.as_str(), entry.expiresAt)),
+            DesktopAudience::CodaWorkbench => self
+                .codaWorkbench
+                .as_ref()
+                .map(|entry| (entry.tokenHandle.as_str(), entry.expiresAt)),
+            DesktopAudience::CodaLife => None,
+        }
+    }
+
+    fn clearLegacyEntry(&mut self, audience: DesktopAudience) {
+        match audience {
+            DesktopAudience::CodaGateway => self.codaGateway = None,
+            DesktopAudience::CodaWorkbench => self.codaWorkbench = None,
+            DesktopAudience::CodaLife => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StoredAccountMetadata {
@@ -333,6 +371,8 @@ pub(crate) struct StoredAccountMetadata {
     pub(crate) idClaims: IdTokenClaims,
     pub(crate) nonce: String,
     pub(crate) accessTokens: VaultAccessTokens,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) lifeAuthorized: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) refreshTokenHandle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -744,6 +784,7 @@ struct PendingLoginSession {
     id: u64,
     issuer: String,
     epoch: u64,
+    requestedLife: bool,
     verificationUri: String,
     expiresAt: u64,
     consumed: bool,
@@ -1498,6 +1539,8 @@ impl DesktopAccountAuthority {
             }
         }
 
+        let includeLife = tenantHint.is_none_or(|tenant| tenant == Tenant::Coda)
+            && supportsLifeScope(&self.ssoOrigin, &self.issuer).await;
         let mut inner = self.stateLock.lock().await;
         self.ensureLoadedLocked(&mut inner).await?;
         if self.signingOutCount.load(Ordering::SeqCst) > 0
@@ -1547,6 +1590,7 @@ impl DesktopAccountAuthority {
             &nonce,
             &challenge,
             tenantHint,
+            includeLife,
         )?;
         let expiresAt = nowMillis() + pendingTtlMs;
         let epoch = self.authEpoch.load(Ordering::SeqCst);
@@ -1558,6 +1602,7 @@ impl DesktopAccountAuthority {
             id: pendingId,
             issuer: self.issuer.clone(),
             epoch,
+            requestedLife: includeLife,
             verificationUri: verificationUri.clone(),
             expiresAt,
             consumed: false,
@@ -1769,11 +1814,12 @@ impl DesktopAccountAuthority {
                 return;
             }
         };
-        let gatewayClaims = match verifyGatewayAccessToken(
+        let gatewayClaims = match verifyAccessToken(
             &self.jwks,
             &self.ssoOrigin,
             &self.issuer,
             &tokenRes.access_token,
+            DesktopAudience::CodaGateway,
             Some(ExpectedIdentity {
                 sub: &idClaims.sub,
                 sid: &idClaims.sid,
@@ -1789,8 +1835,10 @@ impl DesktopAccountAuthority {
                 return;
             }
         };
-        let gatewayExpiresAt =
-            (gatewayClaims.exp * 1000).min(now.saturating_add(tokenRes.expires_in * 1000));
+        let gatewayExpiresAt = gatewayClaims
+            .exp
+            .saturating_mul(1000)
+            .min(now.saturating_add(tokenRes.expires_in.saturating_mul(1000)));
         let gatewayTokenVal = Zeroizing::new(tokenRes.access_token);
 
         // Bind durable tokens into OS keychain before acquiring stateLock to commit.
@@ -1821,11 +1869,8 @@ impl DesktopAccountAuthority {
         };
 
         let mut inner = self.stateLock.lock().await;
-        let isStillValid = inner
-            .activePending
-            .as_ref()
-            .is_some_and(|p| p.id == pendingId);
-        if epoch != self.authEpoch.load(Ordering::SeqCst) || !isStillValid {
+        let pending = inner.activePending.as_ref().filter(|p| p.id == pendingId);
+        if epoch != self.authEpoch.load(Ordering::SeqCst) || pending.is_none() {
             self.removeHandleQuietly(&idTokenHandle).await;
             self.removeHandleQuietly(&refreshTokenHandle).await;
             if let Some(state) = inner.loaded.as_mut() {
@@ -1854,6 +1899,11 @@ impl DesktopAccountAuthority {
             return;
         }
 
+        let lifeScope = DesktopAudience::CodaLife.requiredScope();
+        let lifeAuthorized = pending.is_some_and(|login| login.requestedLife)
+            && idClaims.tenant == Tenant::Coda
+            && hasRequiredScope(&tokenRes.scope, lifeScope)
+            && hasRequiredScope(&gatewayClaims.scope, lifeScope);
         let newAccount = StoredAccountMetadata {
             issuer: self.issuer.clone(),
             clientId: clientId.to_owned(),
@@ -1864,6 +1914,7 @@ impl DesktopAccountAuthority {
             idClaims,
             nonce: nonce.to_owned(),
             accessTokens: VaultAccessTokens::default(),
+            lifeAuthorized,
             refreshTokenHandle: Some(refreshTokenHandle),
             revocationTokenHandle: None,
         };
@@ -2106,38 +2157,23 @@ impl DesktopAccountAuthority {
         let Some(acc) = inner.loaded.as_ref().and_then(|s| s.account.as_ref()) else {
             return Ok(());
         };
-        let handleToCheck = match audience {
-            DesktopAudience::CodaGateway => acc
-                .accessTokens
-                .codaGateway
-                .as_ref()
-                .map(|e| e.tokenHandle.clone()),
-            DesktopAudience::CodaWorkbench => acc
-                .accessTokens
-                .codaWorkbench
-                .as_ref()
-                .map(|e| e.tokenHandle.clone()),
-        };
-        let Some(handle) = handleToCheck else {
+        let Some((handle, _)) = acc.accessTokens.legacyEntry(audience) else {
             return Ok(());
         };
         if let Some(expectedHash) = expectedTokenSha256 {
             let binding = bindingForAccess(&self.issuer, audience.asStr());
-            let Ok(current) = self.loadToken(&handle, &binding).await else {
+            let Ok(current) = self.loadToken(handle, &binding).await else {
                 return Ok(());
             };
             if sha256Hex(current.as_bytes()) != expectedHash {
                 return Ok(());
             }
         }
-        if let Some(acc) = inner.loaded.as_mut().and_then(|s| s.account.as_mut()) {
-            match audience {
-                DesktopAudience::CodaGateway => acc.accessTokens.codaGateway = None,
-                DesktopAudience::CodaWorkbench => acc.accessTokens.codaWorkbench = None,
-            }
-        }
-        self.removeHandleQuietly(&handle).await;
+        self.removeHandleQuietly(handle).await;
         let state = inner.loaded.as_mut().expect("loaded");
+        if let Some(acc) = state.account.as_mut() {
+            acc.accessTokens.clearLegacyEntry(audience);
+        }
         let _ = self.saveState(state, false);
         Ok(())
     }
@@ -2159,8 +2195,7 @@ impl DesktopAccountAuthority {
         let _ = self.clearActiveAccountLocked(&mut inner, None).await;
     }
 
-    /// Internal single-flight access token acquisition for crate-internal trusted callers
-    /// (Step 2 credentialed proxy & `relayAgent`). Never exposed as `pub`.
+    /// 受信 Rust 调用方按受众取令牌，所有受众共用当前会话的刷新锁。
     pub(crate) async fn internalAccessToken(
         &self,
         audience: DesktopAudience,
@@ -2176,8 +2211,16 @@ impl DesktopAccountAuthority {
         let mut inner = self.stateLock.lock().await;
         self.ensureLoadedLocked(&mut inner).await?;
         let epoch = self.authEpoch.load(Ordering::SeqCst);
-        self.ensureAudienceAccessTokenLocked(&mut inner, audience, requiredTenant, epoch)
-            .await
+        let result = self
+            .ensureAudienceAccessTokenLocked(&mut inner, audience, requiredTenant, epoch)
+            .await?;
+        // 退出会先递增代次，再等待锁。验签期间已退出的缓存令牌也不能交给调用方。
+        if self.signingOutCount.load(Ordering::SeqCst) > 0
+            || self.authEpoch.load(Ordering::SeqCst) != epoch
+        {
+            return Err(DesktopAccountError::unauthorized("登录状态已变更，请重试"));
+        }
+        Ok(result)
     }
 
     async fn ensureAudienceAccessTokenLocked(
@@ -2212,6 +2255,15 @@ impl DesktopAccountAuthority {
             return Err(DesktopAccountError::forbidden(
                 "当前登录账号不属于所选租户，请切换租户重新登录",
             ));
+        }
+
+        if audience == DesktopAudience::CodaLife {
+            if account.tenant != Tenant::Coda {
+                return Err(DesktopAccountError::forbidden("生活云同步仅支持 Coda 自建账户"));
+            }
+            if !account.lifeAuthorized || account.refreshTokenHandle.is_none() {
+                return Err(DesktopAccountError::lifeReauthorizationRequired());
+            }
         }
 
         let cooldownKey = format!(
@@ -2302,37 +2354,19 @@ impl DesktopAccountAuthority {
             sid: &account.sid,
             tenant: account.tenant,
         };
-        match audience {
-            DesktopAudience::CodaGateway => {
-                match verifyGatewayAccessToken(
-                    &self.jwks,
-                    &self.ssoOrigin,
-                    &self.issuer,
-                    token,
-                    Some(expected),
-                )
-                .await
-                {
-                    Ok(c) => Ok(Some(c.exp)),
-                    Err(err) if err.status() >= 500 => Err(err),
-                    Err(_) => Ok(None),
-                }
-            }
-            DesktopAudience::CodaWorkbench => {
-                match verifyWorkbenchAccessToken(
-                    &self.jwks,
-                    &self.ssoOrigin,
-                    &self.issuer,
-                    token,
-                    Some(expected),
-                )
-                .await
-                {
-                    Ok(c) => Ok(Some(c.exp)),
-                    Err(err) if err.status() >= 500 => Err(err),
-                    Err(_) => Ok(None),
-                }
-            }
+        match verifyAccessToken(
+            &self.jwks,
+            &self.ssoOrigin,
+            &self.issuer,
+            token,
+            audience,
+            Some(expected),
+        )
+        .await
+        {
+            Ok(claims) => Ok(Some(claims.exp)),
+            Err(err) if err.status() >= 500 => Err(err),
+            Err(_) => Ok(None),
         }
     }
 
@@ -2356,7 +2390,7 @@ impl DesktopAccountAuthority {
                 if let Some(verifiedExpSecs) =
                     self.verifyAccessTokenExp(account, audience, &token).await?
                 {
-                    let effectiveExp = expiresAt.min(verifiedExpSecs * 1000);
+                    let effectiveExp = expiresAt.min(verifiedExpSecs.saturating_mul(1000));
                     if effectiveExp > nowMillis().saturating_add(accessRefreshWindowMs) {
                         return Ok(Some(token));
                     }
@@ -2366,24 +2400,13 @@ impl DesktopAccountAuthority {
         }
 
         // Backward-compatible fallback for legacy Keychain-persisted access tokens.
-        let binding = bindingForAccess(&self.issuer, audience.asStr());
-        let (handle, expiresAt) = match audience {
-            DesktopAudience::CodaGateway => {
-                let Some(entry) = &account.accessTokens.codaGateway else {
-                    return Ok(None);
-                };
-                (&entry.tokenHandle, entry.expiresAt)
-            }
-            DesktopAudience::CodaWorkbench => {
-                let Some(entry) = &account.accessTokens.codaWorkbench else {
-                    return Ok(None);
-                };
-                (&entry.tokenHandle, entry.expiresAt)
-            }
+        let Some((handle, expiresAt)) = account.accessTokens.legacyEntry(audience) else {
+            return Ok(None);
         };
         if expiresAt <= now.saturating_add(accessRefreshWindowMs) {
             return Ok(None);
         }
+        let binding = bindingForAccess(&self.issuer, audience.asStr());
         let Ok(token) = self.loadToken(handle, &binding).await else {
             return Ok(None);
         };
@@ -2391,7 +2414,7 @@ impl DesktopAccountAuthority {
         else {
             return Ok(None);
         };
-        let effectiveExp = expiresAt.min(verifiedExpSecs * 1000);
+        let effectiveExp = expiresAt.min(verifiedExpSecs.saturating_mul(1000));
         if effectiveExp <= nowMillis().saturating_add(accessRefreshWindowMs) {
             return Ok(None);
         }
@@ -2455,6 +2478,17 @@ impl DesktopAccountAuthority {
         let tokenResponse = match refreshAccessToken(&self.ssoOrigin, &refreshToken, audience).await
         {
             Ok(res) => res,
+            // 可选生活授权被拒时，SSO 尚未轮换刷新令牌。
+            Err(err)
+                if audience == DesktopAudience::CodaLife
+                    && matches!(err.httpStatus, Some(400 | 403))
+                    && matches!(
+                        err.oauthError.as_deref(),
+                        Some("invalid_scope" | "invalid_target" | "consent_required" | "access_denied")
+                    ) =>
+            {
+                return Err((DesktopAccountError::lifeReauthorizationRequired(), None));
+            }
             Err(err) => {
                 tracing::warn!(
                     audience = ?audience,
@@ -2504,7 +2538,9 @@ impl DesktopAccountAuthority {
             }
         };
 
-        let Some(nextRefreshToken) = tokenResponse.refresh_token.clone() else {
+        let Some(nextRefreshToken) = tokenResponse.refresh_token.filter(|next| {
+            audience != DesktopAudience::CodaLife || !jwt::constantTimeEq(next, &refreshToken)
+        }) else {
             return Err((
                 DesktopAccountError::unavailable(
                     "MISSING_ROTATED_REFRESH",
@@ -2529,18 +2565,7 @@ impl DesktopAccountAuthority {
         // legacy duplicate revocation/access handles or pending R2 legacy active state reset.
         let oldRefreshHandle = account.refreshTokenHandle.clone();
         let oldRevocationHandle = account.revocationTokenHandle.clone();
-        let oldAudienceHandle = match audience {
-            DesktopAudience::CodaGateway => account
-                .accessTokens
-                .codaGateway
-                .as_ref()
-                .map(|e| e.tokenHandle.clone()),
-            DesktopAudience::CodaWorkbench => account
-                .accessTokens
-                .codaWorkbench
-                .as_ref()
-                .map(|e| e.tokenHandle.clone()),
-        };
+        let oldAudienceEntry = account.accessTokens.legacyEntry(audience);
 
         let newRefreshHandle = if nextRefreshToken.as_str() == refreshToken.as_str() {
             refreshHandle.clone()
@@ -2561,7 +2586,7 @@ impl DesktopAccountAuthority {
         let refreshHandleChanged = oldRefreshHandle.as_deref() != Some(newRefreshHandle.as_str());
         let needsStep1Save = refreshHandleChanged
             || oldRevocationHandle.is_some()
-            || oldAudienceHandle.is_some()
+            || oldAudienceEntry.is_some()
             || inner.loaded.as_ref().is_some_and(|s| s.legacyResetPending)
             || legacyActiveStateNeedsReset(&self.accountDir, &self.issuer, &self.issuerHash);
 
@@ -2569,10 +2594,7 @@ impl DesktopAccountAuthority {
         if let Some(acc) = inner.loaded.as_mut().and_then(|s| s.account.as_mut()) {
             acc.refreshTokenHandle = Some(newRefreshHandle.clone());
             acc.revocationTokenHandle = None;
-            match audience {
-                DesktopAudience::CodaGateway => acc.accessTokens.codaGateway = None,
-                DesktopAudience::CodaWorkbench => acc.accessTokens.codaWorkbench = None,
-            }
+            acc.accessTokens.clearLegacyEntry(audience);
         }
         if needsStep1Save {
             let state = inner.loaded.as_mut().expect("loaded");
@@ -2593,44 +2615,38 @@ impl DesktopAccountAuthority {
         if let Some(h) = oldRevocationHandle {
             self.removeHandleQuietly(&h).await;
         }
-        if let Some(h) = oldAudienceHandle {
-            self.removeHandleQuietly(&h).await;
+        if let Some((handle, _)) = oldAudienceEntry {
+            self.removeHandleQuietly(handle).await;
         }
 
         // Step 2: Verify new access_token (and optional id_token) with JWKS and update memory cache.
+        if audience == DesktopAudience::CodaLife
+            && !hasRequiredScope(&tokenResponse.scope, audience.requiredScope())
+        {
+            return Err((DesktopAccountError::lifeReauthorizationRequired(), None));
+        }
         let now = nowMillis();
         let expected = ExpectedIdentity {
             sub: &account.userId,
             sid: &account.sid,
             tenant: account.tenant,
         };
-        let accessTokenVal = Zeroizing::new(tokenResponse.access_token.clone());
+        let accessTokenVal = Zeroizing::new(tokenResponse.access_token);
 
         let verifiedResult: Result<u64, DesktopAccountError> = async {
-            let verifiedExpiresAt = match audience {
-                DesktopAudience::CodaGateway => {
-                    let claims = verifyGatewayAccessToken(
-                        &self.jwks,
-                        &self.ssoOrigin,
-                        &self.issuer,
-                        &tokenResponse.access_token,
-                        Some(expected),
-                    )
-                    .await?;
-                    (claims.exp * 1000).min(now.saturating_add(tokenResponse.expires_in * 1000))
-                }
-                DesktopAudience::CodaWorkbench => {
-                    let claims = verifyWorkbenchAccessToken(
-                        &self.jwks,
-                        &self.ssoOrigin,
-                        &self.issuer,
-                        &tokenResponse.access_token,
-                        Some(expected),
-                    )
-                    .await?;
-                    (claims.exp * 1000).min(now.saturating_add(tokenResponse.expires_in * 1000))
-                }
-            };
+            let claims = verifyAccessToken(
+                &self.jwks,
+                &self.ssoOrigin,
+                &self.issuer,
+                &accessTokenVal,
+                audience,
+                Some(expected),
+            )
+            .await?;
+            let verifiedExpiresAt = claims
+                .exp
+                .saturating_mul(1000)
+                .min(now.saturating_add(tokenResponse.expires_in.saturating_mul(1000)));
 
             let mut idMetadataDirty = false;
             let mut oldIdHandleToRemove: Option<String> = None;
@@ -2800,11 +2816,12 @@ impl DesktopAccountAuthority {
             (account, epoch, cacheKey)
         };
 
-        let claims = match verifyWorkbenchAccessToken(
+        let claims = match verifyAccessToken(
             &self.jwks,
             &self.ssoOrigin,
             &self.issuer,
             bearer,
+            DesktopAudience::CodaWorkbench,
             None,
         )
         .await
@@ -2878,7 +2895,7 @@ impl DesktopAccountAuthority {
         inner.sameAccountCache = Some(CachedSameAccount {
             key: cacheKey,
             epoch,
-            expiresAt: (nowMillis() + sameAccountCacheTtlMs).min(claims.exp * 1000),
+            expiresAt: (nowMillis() + sameAccountCacheTtlMs).min(claims.exp.saturating_mul(1000)),
         });
         Ok(VerifiedSameAccount {
             userId: account.userId,

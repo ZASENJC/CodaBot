@@ -1,10 +1,11 @@
 //! 生活记录与个人记忆共用 SQLite 文件。只迁移一次旧快照，此后按记录读写。
 use super::{
-    Access, Book, LifeEntry, Result, TurnError, Undo, assets, category, serviceError, storageError,
-    transfers, wallet,
+    Access, Book, LifeEntry, Result, TurnError, Undo, assets, category, cloud, cloudData, serviceError,
+    storageError, transfers, wallet,
 };
-use coda_core::storage::{
-    FileKind, LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue,
+use coda_core::{
+    desktopAccount::DesktopAccountSnapshot,
+    storage::{FileKind, LockKind, ScopedFiles, UncSqliteAccess, WriteGuard, WriteQueue},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
@@ -14,7 +15,7 @@ use std::{
 };
 
 const snapshot: &str = "life.json";
-const currentVersion: i64 = 9;
+const currentVersion: i64 = 10;
 const schema: &str = "
 create table lifeState (
     singleton integer primary key check(singleton = 1),
@@ -192,7 +193,7 @@ fn upgradeCategories(tx: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn upgrade(tx: &Connection, previous: i64) -> Result<()> {
+fn upgrade(tx: &Connection, previous: i64, legacy: Option<&mut Book>) -> Result<()> {
     if previous < 7 {
         upgradeWallets(tx, previous)?;
     }
@@ -202,12 +203,21 @@ fn upgrade(tx: &Connection, previous: i64) -> Result<()> {
     if previous < 9 {
         upgradeBillKeys(tx)?;
     }
+    if let Some(book) = legacy {
+        importLegacy(tx, book)?;
+    }
+    upgradeCloud(tx)?;
     tx.execute(
         "update lifeState set version=? where singleton=1",
         [currentVersion],
     )
     .map_err(error)?;
     Ok(())
+}
+
+// 在业务表和旧快照就绪后一次性建立投影。后续提交只刷新触发器登记的键。
+fn upgradeCloud(tx: &Connection) -> Result<()> {
+    cloudData::initialize(tx)
 }
 
 fn upgradeWallets(tx: &Connection, previous: i64) -> Result<()> {
@@ -331,7 +341,7 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
     let previous = version(&tx)?;
     if previous > 0 {
         if previous < currentVersion {
-            upgrade(&tx, previous)?;
+            upgrade(&tx, previous, None)?;
         }
         return tx.commit().map_err(error);
     }
@@ -346,7 +356,11 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
         [&legacy.stamp],
     )
     .map_err(error)?;
-    upgrade(&tx, 1)?;
+    upgrade(&tx, 1, Some(&mut legacy))?;
+    tx.commit().map_err(error)
+}
+
+fn importLegacy(tx: &Connection, legacy: &mut Book) -> Result<()> {
     if let Some(undo) = &mut legacy.undo {
         for row in undo.before.values_mut().flatten() {
             category::migrate(row);
@@ -358,7 +372,7 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
             return Err(serviceError());
         }
         // 旧快照没有子钱包，迁移时只写入原账。
-        writeEntry(&tx, id, row, true)?;
+        writeEntry(tx, id, row, true)?;
     }
     for (id, revision) in &legacy.deleted {
         tx.execute("insert into lifeDeleted values(?,?)", [id, revision])
@@ -372,12 +386,11 @@ fn migrate(db: &mut Connection, files: &ScopedFiles) -> Result<()> {
         tx.execute("insert into lifePeers values(?)", [peer])
             .map_err(error)?;
         for (id, revision) in &state.confirmed {
-            confirm(&tx, peer, id, revision)?;
+            confirm(tx, peer, id, revision)?;
         }
     }
-    replaceUndo(&tx, legacy.undo.as_ref())?;
-    verifyMigration(&tx, &legacy)?;
-    tx.commit().map_err(error)
+    replaceUndo(tx, legacy.undo.as_ref())?;
+    verifyMigration(tx, legacy)
 }
 
 /// 逐笔回读核对原文、金额、修订和附件引用。缺失原件仍保留索引，以便对端补件。
@@ -822,6 +835,30 @@ pub(super) fn state(db: &Connection, access: Access, loadUndo: bool) -> Result<B
     Ok(book)
 }
 
+// 云端和设备直连都可能先收到合并主账或转入侧的变化。撤销不能恢复已被改动的另一侧。
+pub(super) fn invalidateUndo(
+    db: &Connection,
+    id: &str,
+    before: Option<&LifeEntry>,
+    after: Option<&LifeEntry>,
+) -> Result<()> {
+    let previous = before.and_then(|row| row.transfer_peer.as_ref());
+    let incoming = after.and_then(|row| row.transfer_peer.as_ref());
+    let touches: bool = db
+        .query_row(
+            "select exists(select 1 from lifeUndo where id in (?1,?2,?3))
+                or exists(select 1 from lifeEntries e join lifeUndo u on u.id=e.id where e.peerId=?1)
+                or exists(select 1 from lifeUndo where json_extract(entry,'$.transferPeer.id')=?1)",
+            params![id, previous.map(|p| &p.id), incoming.map(|p| &p.id)],
+            |r| r.get(0),
+        )
+        .map_err(error)?;
+    if touches {
+        replaceUndo(db, None)?;
+    }
+    Ok(())
+}
+
 pub(super) fn replaceUndo(db: &Connection, undo: Option<&Undo>) -> Result<()> {
     let undoId = undo.map(|u| u.id.as_str());
     db.execute("delete from lifeUndo", []).map_err(error)?;
@@ -907,6 +944,7 @@ pub(super) fn commit(
     tx.execute("update lifeState set stamp=? where singleton=1", [stamp])
         .map_err(error)?;
     super::checkCancel(cancel)?;
+    cloud::changed(&tx)?;
     if let Some(attachment) = attachment {
         attachment.save(files, cancel)?;
     }
@@ -916,7 +954,7 @@ pub(super) fn commit(
     Ok(())
 }
 
-/// 主事务结束后重新取得写锁，按已提交的记录和撤销引用回收原件。
+/// 主事务结束后重新取得写锁，按已提交的记录、撤销与待挂接引用回收原件。
 fn collectUnused(db: &mut Connection, files: &ScopedFiles) {
     if !db
         .query_row("select exists(select 1 from lifeRetiredAssets)", [], |r| {
@@ -933,6 +971,8 @@ fn collectUnused(db: &mut Connection, files: &ScopedFiles) {
         .prepare(
             "select digest, exists(select 1 from lifeEntries where assetDigest=digest)
              or exists(select 1 from lifeUndo where assetDigest=digest)
+             or exists(select 1 from lifeCloudPending p where p.digest=lifeRetiredAssets.digest)
+             or exists(select 1 from lifeCloudUndoPending u where u.digest=lifeRetiredAssets.digest)
          from lifeRetiredAssets order by rowid limit 256",
         )
         .and_then(|mut stmt| {
@@ -958,6 +998,7 @@ fn collectUnused(db: &mut Connection, files: &ScopedFiles) {
 #[derive(Default)]
 pub(crate) struct ClearSummary {
     pub stamp: String,
+    pub cloud: cloud::ClearScope,
     pub records: Option<i64>,
     pub ledger: Option<i64>,
     pub attachments: Option<i64>,
@@ -970,7 +1011,12 @@ pub(crate) struct ClearSummary {
     pub walletLinks: Option<i64>,
 }
 
-fn scope(db: &Connection, files: &ScopedFiles) -> Result<ClearSummary> {
+fn scope(
+    db: &Connection,
+    files: &ScopedFiles,
+    account: &DesktopAccountSnapshot,
+    deviceId: &str,
+) -> Result<ClearSummary> {
     let mut hash = Sha256::new();
     let mut summary = ClearSummary::default();
     if initialized(db)? {
@@ -984,10 +1030,13 @@ fn scope(db: &Connection, files: &ScopedFiles) -> Result<ClearSummary> {
              from lifeState where singleton=1", [], |row| Ok(ClearSummary {
                 stamp: row.get(0)?, records: row.get(1)?, ledger: row.get(2)?,
                 categories: row.get(3)?, preferences: row.get(4)?,
-                feedback: row.get(5)?, undo: row.get(6)?, attachments: None,
+                feedback: row.get(5)?, undo: row.get(6)?,
                 wallets: row.get(7)?, walletVersions: row.get(8)?, walletLinks: row.get(9)?,
+                ..ClearSummary::default()
              })).map_err(error)?;
+        summary.cloud = cloud::clearScope(db, files, account, deviceId)?;
         hash.update(summary.stamp.as_bytes());
+        hash.update(summary.cloud.stamp.as_bytes());
     } else {
         hash.update(b"legacy");
     }
@@ -1018,7 +1067,11 @@ fn scope(db: &Connection, files: &ScopedFiles) -> Result<ClearSummary> {
     Ok(summary)
 }
 
-pub(crate) fn clearSummary(data: &Path) -> Result<ClearSummary> {
+pub(crate) fn clearSummary(
+    data: &Path,
+    account: &DesktopAccountSnapshot,
+    deviceId: &str,
+) -> Result<ClearSummary> {
     let mut store = connect(data, true)?;
     // 已有表读取失败仍须报错。只有未建表的旧快照才允许按原文件摘要预览。
     match version(&store.db)? {
@@ -1029,22 +1082,25 @@ pub(crate) fn clearSummary(data: &Path) -> Result<ClearSummary> {
         _ => (),
     }
     let tx = store.db.transaction().map_err(error)?;
-    scope(&tx, &store.files)
+    scope(&tx, &store.files, account, deviceId)
 }
 
 pub(crate) fn clearChecked(
     data: &Path,
     expected: &str,
+    account: &DesktopAccountSnapshot,
+    deviceId: &str,
     record: impl FnOnce(&Connection) -> Result<()>,
     authorize: impl Fn() -> Result<()>,
 ) -> Result<()> {
     // 明确清理时只检查已存在的表。损坏的旧快照不应阻止用户移除本机数据。
+    let _cloud = cloud::exclusive()?;
     let mut store = connect(data, false)?;
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    if scope(&tx, &store.files)?.stamp != expected {
+    if scope(&tx, &store.files, account, deviceId)?.stamp != expected {
         return Err(TurnError::busy("生活数据或附件已变化，请重新预览"));
     }
     if initialized(&tx)? {
@@ -1062,8 +1118,9 @@ pub(crate) fn clearChecked(
             [],
         )
         .map_err(error)?;
-        upgrade(&tx, 1)?;
+        upgrade(&tx, 1, None)?;
     }
+    cloud::clear(&tx)?;
     record(&tx)?;
     authorize()?;
     tx.commit().map_err(error)?;

@@ -27,6 +27,8 @@ pub(super) fn result(book: &Book, access: Access, items: Vec<LifeEntry>) -> Life
         wallet_summary: None,
         wallet_token: None,
         receipt_settings: None,
+        cloud_status: None,
+        cloud_token: None,
         report: None,
         total: items.len() as i64,
         items,

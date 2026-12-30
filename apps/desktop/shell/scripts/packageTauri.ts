@@ -1,5 +1,5 @@
 import { $ } from "bun";
-import { cp, mkdir, mkdtemp, readdir, rename, rm } from "@coda/file";
+import { cp, lstat, mkdir, mkdtemp, readdir, rename, rm } from "@coda/file";
 import { join, resolve } from "node:path";
 import { assertWindowsSigned, signWindowsFiles, windowsSigningConfigured } from "./windowsSigning";
 import desktopConfig, { productEnv, type ModulePackMode } from "./desktopConfig";
@@ -50,6 +50,7 @@ async function detectLocalMacIdentity(): Promise<{ hash: string; name: string } 
 }
 
 let identity = "-";
+let cloudSigning: { entitlements: string; files: Record<string, string> } | undefined;
 if (mac) {
   if (env.macCodesign === "1") {
     identity = (env.APPLE_SIGNING_IDENTITY || "").trim();
@@ -94,6 +95,20 @@ if (mac) {
     }
   }
   env.APPLE_SIGNING_IDENTITY = identity;
+  if (profile.product === "bot" && env.CODA_LIFE_CLOUDKIT_CONTAINER) {
+    const entitlements = env.CODA_LIFE_CLOUDKIT_ENTITLEMENTS;
+    const provision = env.CODA_LIFE_CLOUDKIT_PROFILE;
+    if (identity === "-" || !entitlements || !provision) {
+      throw new Error("生活 iCloud 构建需要签名身份、主应用授权文件和匹配的描述文件");
+    }
+    const authorization = resolve(repo, entitlements);
+    const profileFile = resolve(repo, provision);
+    if (!(await lstat(authorization)).isFile() || !(await lstat(profileFile)).isFile()) {
+      throw new Error("生活 iCloud 授权和描述文件必须是普通文件");
+    }
+    cloudSigning = { entitlements: authorization, files: { "embedded.provisionprofile": profileFile } };
+    cargoFeatureArgs.push("--features", "lifeCloudKit");
+  }
 }
 if (!env.CODA_DESKTOP_UPDATE_HELPER) {
   await $`cargo build --locked --release -p coda-core --bin codaUpdate`.cwd(repo).env(env);
@@ -131,7 +146,7 @@ try {
       identifier: profile.identifier,
       version,
       bundle: {
-        macOS: { signingIdentity: identity },
+        macOS: { signingIdentity: identity, ...cloudSigning },
         resources: {
           "../../../build/tauri/app/": "app/",
           "../../../build/tauri/version.json": "version.json",

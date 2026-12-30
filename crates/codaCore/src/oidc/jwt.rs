@@ -130,7 +130,7 @@ pub(crate) fn validateRefreshScope(raw: &str, audience: OidcAudience) -> Result<
 
 pub(crate) fn validateAccessTokenScope(
     scope: &str,
-    audience: OidcAudience,
+    requiredScope: &str,
 ) -> Result<String, OidcError> {
     if scope.is_empty() || scope.len() > 512 {
         return Err(OidcError::ClaimMismatch);
@@ -143,25 +143,8 @@ pub(crate) fn validateAccessTokenScope(
         }
         normalized.push(part);
     }
-    if normalized.is_empty() || normalized.len() > 16 {
+    if normalized.len() > 16 || !seen.contains(requiredScope) {
         return Err(OidcError::ClaimMismatch);
-    }
-    match audience {
-        OidcAudience::CodaGateway => {
-            if !seen.contains("coda.gateway") {
-                return Err(OidcError::ClaimMismatch);
-            }
-        }
-        OidcAudience::CodaWorkbench => {
-            if !seen.contains("coda.workbench") {
-                return Err(OidcError::ClaimMismatch);
-            }
-        }
-        OidcAudience::OidcUserinfo => {
-            if !seen.contains("openid") {
-                return Err(OidcError::ClaimMismatch);
-            }
-        }
     }
     Ok(normalized.join(" "))
 }
@@ -479,7 +462,7 @@ pub(crate) struct RawAccessClaims {
     azp: String,
     scope: String,
     #[serde(default)]
-    familyId: Option<String>,
+    pub(crate) familyId: Option<String>,
     jti: String,
     iat: u64,
     nbf: u64,
@@ -498,13 +481,14 @@ pub(crate) fn verifyAccessClaims(
     raw: RawAccessClaims,
     expectedIssuer: &str,
     expectedClientId: &str,
-    expectedAudience: OidcAudience,
+    expectedAudience: &str,
+    requiredScope: &str,
     expectedIdentity: Option<(&str, &str, Tenant)>,
     now: u64,
 ) -> Result<VerifiedAccessClaims, OidcError> {
     let tenant = Tenant::parse(&raw.tenant).ok_or(OidcError::ClaimMismatch)?;
     if raw.iss != expectedIssuer
-        || raw.aud != expectedAudience.asStr()
+        || raw.aud != expectedAudience
         || raw.azp != expectedClientId
         || !isSafeStr(&raw.sub, 256)
         || !isSafeStr(&raw.sid, 256)
@@ -518,7 +502,7 @@ pub(crate) fn verifyAccessClaims(
     {
         return Err(OidcError::ClaimMismatch);
     }
-    let scope = validateAccessTokenScope(&raw.scope, expectedAudience)?;
+    let scope = validateAccessTokenScope(&raw.scope, requiredScope)?;
     checkTimes(raw.iat, raw.nbf, raw.exp, now)?;
     Ok(VerifiedAccessClaims {
         sub: raw.sub,

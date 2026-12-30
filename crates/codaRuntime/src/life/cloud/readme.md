@@ -1,0 +1,26 @@
+# 生活云同步
+
+[本机生活路由](../../routes/life.rs)在 `strictLocalWith` 和 `agentOperation` 守卫后调用[云同步入口](../cloud.rs)的 `run`，处理 `cloudStatus`、`cloudPreview`、`cloudSave`、`cloudSync` 和 `cloudResolve`。同步范围见[生活云同步设计](../../../../../docs/lifeAssistantDesign.md#生活云同步)。
+
+桌面 Bot 经 `Control::watchLife` 启动 `watch`，[手机宿主](../../mobile/mod.rs)在恢复清理进度后启动，只有前台接收任务。每轮先读已有授权，再按会话和设备核对身份。关闭后停止周期拉取，重新启用须预览并确认。[本机清理](../../mobile/clear.rs)预览时中断在途同步，确认期间暂停自动同步。每轮同步持有宿主停服准入和手机历史读锁，等待唤醒时释放。退到后台、[退出登录或重新登录](../../routes/account.rs)使旧任务失效，宿主停服经 `closeAdmission` 取消并排空。
+
+- [渠道](./channel.rs)按登录快照核对账户。Coda 自建账户通过[原生账号](../../../../codaCore/src/desktopAccount/life.rs)的生活专用授权访问 Coda 云。开启 CloudKit 构建后，iOS 先向已绑定的 Mac 发起[签名查询](../../routes/harnessRelay/mod.rs)，Mac 在已有批准有效时保存设备登记摘要。Mac 逐台核对摘要、当前账户批准清单和客户端登记。两端另查原生账户可用性。
+- [存储](./storage.rs)复用生活库事务和原件回收。业务写入、偏好清理和生活库清理按[接线说明](../cloudData/readme.md#事务与接线)调用。首次启用、切换与扩大范围须在五分钟内确认预览，保存时重新核对账户、范围和双方修订。
+- 网络等待期间释放数据库和文件锁。授权切换通知在途请求取消。Coda 账号模块负责完成令牌轮换，[Apple 桥](../apple.rs)在建区和保存前复核登录和授权，释放会话时取消原生操作。写回时核对授权代次，在本机事务提交前立即尝试取得账户快照锁，冲突则回滚。
+- [合并](./merge.rs)按类别调用 `cloudData::list` 获取含墓碑的索引，按需调用 `read` 和 `apply`。业务层提供稳定的哈希标识、修订、解码字节数及本机预览详情，并负责按已选范围投影、核验和保留附件关联。每轮从头分页，以原始页末标识校验游标，按授权过滤后再统计和读取正文。双方同时变更时保存冲突副本并暂停该项，内容一致后按账户、类别和标识更新基线。原件跟随已确认的关联，关联冲突期间保留两端各自的文件。
+
+## 本人处理冲突
+
+[桌面](../../../../../apps/desktop/ui/src/components/life/lifeCloud.vue)和 [iOS](../../../../../apps/ios/app/lifeCloud.swift)经[共享契约](../../../../../packages/contracts/src/clientPolicy.ts)调用[冲突处理](./conflicts.rs)。普通状态只给冲突数。查看时调用 `cloudStatus`，传从零开始的 `offset`，读取 `cloudStatus.conflictPage`。每页至多 12 项，按当前账户和已开启类别筛选。摘要只显示短标识、版本、删除状态、字节数及可识别的固定类别或开关状态。附件摘要只查元数据。
+
+本人逐项选择并确认后，`cloudResolve` 携带 `requestId`、页内返回的 `offset`、该项 `token` 作为 `cloudToken`，以及 `cloudChoice`。选 `local` 时以云端原修订为 `expected` 条件上传，核对回执后再确认本机基线。选 `remote` 时在同一写事务应用已核实的云端内容并复读本机投影。任一侧版本变化时重新同步并核对，旧选择失效。上传已送达而本机确认中断时，下一轮按实际内容重新合并。
+
+## 业务映射接口
+
+[业务映射](../cloudData.rs)在调用者的 SQLite 事务内读写。`cloud::Item` 的 `id` 为协议哈希，`revision` 覆盖所选范围内的内容，`size` 为原始字节数，`details` 仅供本机预览。Coda 和 Apple 共用该索引结构。墓碑的 `deleted` 为真，`read` 返回 `None`，`apply` 接收 `None`。正文投影、原件挂接和权限条件见[业务范围](../cloudData/readme.md#业务范围)。
+
+```rust
+pub(super) fn list(db: &Connection, files: &ScopedFiles, settings: &LifeCloudSettings, scope: &str, preview: bool) -> Result<BTreeMap<String, Item>>
+pub(super) fn read(db: &Connection, files: &ScopedFiles, settings: &LifeCloudSettings, scope: &str, item: &Item) -> Result<Option<Vec<u8>>>
+pub(super) fn apply(db: &Connection, files: &ScopedFiles, settings: &LifeCloudSettings, scope: &str, item: &Item, content: Option<&[u8]>) -> Result<()>
+```

@@ -33,6 +33,7 @@ impl Pair<'_> {
         id: &str,
         source: &Head,
         target: Option<&Head>,
+        sources: bool,
     ) -> Result<(), TurnError> {
         let destination = match from {
             Side::Phone => Side::Desktop,
@@ -52,6 +53,7 @@ impl Pair<'_> {
                     Request::Read {
                         id: id.to_owned(),
                         revision: source.revision.clone(),
+                        sources: sources.then_some(true),
                     },
                 )
                 .await?;
@@ -88,18 +90,32 @@ impl Pair<'_> {
         id: &str,
         phone: Option<&Head>,
         desktop: Option<&Head>,
+        sources: bool,
     ) -> Result<LifeChange, TurnError> {
         let mut change = LifeChange::Synced;
         let revision = match (phone, desktop) {
             (Some(p), Some(d)) if p.revision == d.revision && p.deleted == d.deleted => {
                 if p.missing {
-                    self.copyLife(Side::Desktop, id, d, Some(p)).await?;
+                    self.copyLife(Side::Desktop, id, d, Some(p), sources).await?;
                 } else if d.missing {
-                    self.copyLife(Side::Phone, id, p, Some(d)).await?;
+                    self.copyLife(Side::Phone, id, p, Some(d), sources).await?;
                 }
                 &p.revision
             }
             (Some(p), Some(d)) if p.deleted && d.deleted => return Ok(change),
+            // 同一主账先经云端到达时，直连应由持有原件的一端补齐整条。独立编辑仍走冲突处理。
+            (Some(p), Some(d)) if p.completes(d) || d.completes(p) => {
+                let (from, source, target) = if p.completes(d) {
+                    (Side::Phone, p, d)
+                } else {
+                    (Side::Desktop, d, p)
+                };
+                if source.missing {
+                    return Ok(LifeChange::Missing);
+                }
+                self.copyLife(from, id, source, Some(target), sources).await?;
+                &source.revision
+            }
             (Some(p), Some(d)) => {
                 // 接收内容与接收方基线已在同一事务落盘。即使回执丢失，后续编辑仍可沿该版本前进。
                 let mut phoneChanged = p.confirmed.as_ref() != Some(&p.revision)
@@ -139,15 +155,15 @@ impl Pair<'_> {
                     .await?;
                     change = LifeChange::Conflict;
                 }
-                self.copyLife(from, id, source, Some(target)).await?;
+                self.copyLife(from, id, source, Some(target), sources).await?;
                 &source.revision
             }
             (Some(p), None) if !p.deleted => {
-                self.copyLife(Side::Phone, id, p, None).await?;
+                self.copyLife(Side::Phone, id, p, None, sources).await?;
                 &p.revision
             }
             (None, Some(d)) if !d.deleted => {
-                self.copyLife(Side::Desktop, id, d, None).await?;
+                self.copyLife(Side::Desktop, id, d, None, sources).await?;
                 &d.revision
             }
             _ => return Ok(change),
@@ -177,7 +193,8 @@ impl Pair<'_> {
                 Ok(index) => break index,
                 Err(error) if error.status.as_u16() == 400 && error.message == invalid().message => {
                     request = match request {
-                        Request::Index => Request::ReceiptIndex,
+                        Request::Index => Request::TransferIndex,
+                        Request::TransferIndex => Request::ReceiptIndex,
                         Request::ReceiptIndex => Request::WalletIndex,
                         Request::WalletIndex => Request::LegacyIndex,
                         _ => return Err(error),
@@ -189,6 +206,8 @@ impl Pair<'_> {
         let Some(desktop) = desktop else {
             return Ok(Some("生活同步待电脑开启".into()));
         };
+        // 旧端严格拒绝未知字段，只有双方第五版索引才交换账单正文来源与主账修订。
+        let sources = matches!(request, Request::Index);
         let Some(phone) = self.lifeIndex(Side::Phone, request).await? else {
             return Ok(None);
         };
@@ -234,7 +253,7 @@ impl Pair<'_> {
                 notices.push("生活记录分批同步中".to_owned());
                 break;
             }
-            match self.lifePair(id, p, d).await? {
+            match self.lifePair(id, p, d, sources).await? {
                 LifeChange::Conflict => conflicts += 1,
                 LifeChange::Synced => (),
                 LifeChange::Missing => {

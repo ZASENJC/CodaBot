@@ -8,6 +8,7 @@ license.workspace = true
 [features]
 default = ["bot", "work", "harness", "science", "news", "remoteDesktop", "deviceScreen"]
 bot = ["docsSession", "docsPpt", "coda-docs/full"]
+lifeCloudKit = []
 work = ["dep:coda-work", "docsSession", "docsPpt", "coda-docs/full"]
 harness = ["localKernel", "dep:coda-harness", "coda-core/harnessSsh"]
 localKernel = ["dep:coda-local-kernel"]

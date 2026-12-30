@@ -577,6 +577,11 @@ pub struct ClientClearScope {
     pub categories: ::std::option::Option<i64>,
     #[serde(rename = "chatAttachments")]
     pub chat_attachments: i64,
+    #[serde(
+        rename = "cloudSettings",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_settings: ::std::option::Option<LifeCloudSettings>,
     pub cursors: i64,
     pub device: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -605,6 +610,11 @@ pub struct ClientClearScope {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub undo_records: ::std::option::Option<i64>,
+    #[serde(
+        rename = "unsyncedCloudItems",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub unsynced_cloud_items: ::std::option::Option<i64>,
     #[serde(
         rename = "unsyncedRecords",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -881,6 +891,18 @@ pub struct ClientContracts {
     pub life_category_preview: LifeCategoryPreview,
     #[serde(rename = "lifeCategorySuggestion")]
     pub life_category_suggestion: LifeCategorySuggestion,
+    #[serde(rename = "lifeCloudConflict")]
+    pub life_cloud_conflict: LifeCloudConflict,
+    #[serde(rename = "lifeCloudConflictPage")]
+    pub life_cloud_conflict_page: LifeCloudConflictPage,
+    #[serde(rename = "lifeCloudScope")]
+    pub life_cloud_scope: LifeCloudScope,
+    #[serde(rename = "lifeCloudSettings")]
+    pub life_cloud_settings: LifeCloudSettings,
+    #[serde(rename = "lifeCloudStatus")]
+    pub life_cloud_status: LifeCloudStatus,
+    #[serde(rename = "lifeCloudVersion")]
+    pub life_cloud_version: LifeCloudVersion,
     #[serde(rename = "lifeCommand")]
     pub life_command: LifeCommand,
     #[serde(rename = "lifeEntry")]
@@ -4731,6 +4753,80 @@ pub struct LifeCategorySuggestion {
     pub parent_id: ::std::string::String,
     pub start: i64,
 }
+#[doc = "`LifeCloudConflict`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudConflict {
+    pub local: LifeCloudVersion,
+    pub reference: ::std::string::String,
+    pub remote: LifeCloudVersion,
+    pub scope: ::std::string::String,
+    pub token: ::std::string::String,
+}
+#[doc = "`LifeCloudConflictPage`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudConflictPage {
+    pub items: ::std::vec::Vec<LifeCloudConflict>,
+    pub offset: i64,
+    #[serde(rename = "pageSize")]
+    pub page_size: i64,
+}
+#[doc = "`LifeCloudScope`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudScope {
+    pub bytes: i64,
+    pub details: ::std::vec::Vec<::std::string::String>,
+    #[serde(rename = "localCount")]
+    pub local_count: i64,
+    #[serde(rename = "remoteCount")]
+    pub remote_count: i64,
+    pub scope: ::std::string::String,
+}
+#[doc = "`LifeCloudSettings`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudSettings {
+    pub attachments: bool,
+    pub entries: bool,
+    pub preferences: bool,
+    pub provider: ::std::string::String,
+    pub wallets: bool,
+}
+#[doc = "`LifeCloudStatus`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudStatus {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub account: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "conflictPage",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub conflict_page: ::std::option::Option<LifeCloudConflictPage>,
+    pub conflicts: i64,
+    #[serde(rename = "icloudAvailable")]
+    pub icloud_available: bool,
+    #[serde(rename = "icloudVisible")]
+    pub icloud_visible: bool,
+    #[serde(
+        rename = "lastSync",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub last_sync: ::std::option::Option<i64>,
+    pub scopes: ::std::vec::Vec<LifeCloudScope>,
+    pub settings: LifeCloudSettings,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub warning: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`LifeCloudVersion`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LifeCloudVersion {
+    pub deleted: bool,
+    pub summary: ::std::string::String,
+}
 #[doc = "`LifeCommand`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4741,6 +4837,21 @@ pub struct LifeCommand {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub category_change: ::std::option::Option<LifeCategoryChange>,
+    #[serde(
+        rename = "cloudChoice",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_choice: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "cloudSettings",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_settings: ::std::option::Option<LifeCloudSettings>,
+    #[serde(
+        rename = "cloudToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_token: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub confirmed: ::std::option::Option<bool>,
     #[serde(
@@ -5070,6 +5181,16 @@ pub struct LifeResult {
         skip_serializing_if = "::std::vec::Vec::is_empty"
     )]
     pub category_suggestions: ::std::vec::Vec<LifeCategorySuggestion>,
+    #[serde(
+        rename = "cloudStatus",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_status: ::std::option::Option<LifeCloudStatus>,
+    #[serde(
+        rename = "cloudToken",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub cloud_token: ::std::option::Option<::std::string::String>,
     pub conflicts: ::std::vec::Vec<::std::string::String>,
     pub expense: i64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]

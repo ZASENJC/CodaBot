@@ -53,12 +53,19 @@ const clientBotRevision = z.strictObject({
   file: z.string(), revision: z.string(),
 }).meta({ id: "ClientBotRevision" });
 
+const lifeCloudSettings = z.strictObject({
+  provider: z.string().refine(value => ["off", "coda", "icloud"].includes(value)),
+  preferences: z.boolean(), wallets: z.boolean(), entries: z.boolean(), attachments: z.boolean(),
+}).meta({ id: "LifeCloudSettings" });
+
 // UIKit 只提交本机附加范围的摘要。账号、设备、宿主版本与一次性授权均由手机宿主管理。
 const clientClearRequest = z.strictObject({
   action: z.string(), ticket: z.string().optional(), nativeStamp: z.string().optional(),
 }).meta({ id: "ClientClearRequest" });
 const clientClearScope = z.strictObject({
   account: z.string(), device: z.string(), primary: z.string().optional(), lifeSync: z.boolean(),
+  // 仅列本机会话的已保存授权。未确认上传量按授权内的同步对象计，缺失表示未知。
+  cloudSettings: lifeCloudSettings.optional(), unsyncedCloudItems: z.int().optional(),
   roles: z.int(), sessions: z.int(), chatAttachments: z.int(), privateStores: z.int(), privateMemories: z.int(),
   bindings: z.int(), cursors: z.int(),
   records: z.int().optional(), ledgerRecords: z.int().optional(), attachments: z.int().optional(),
@@ -170,6 +177,26 @@ const lifeAsset = z.strictObject({
 const lifePeer = z.strictObject({
   id: z.string(), name: z.string(), enabled: z.boolean(),
 }).meta({ id: "LifePeer" });
+const cloudCategory = z.string().refine(value => ["preferences", "wallets", "entries", "attachments"].includes(value));
+const lifeCloudScope = z.strictObject({
+  scope: cloudCategory,
+  localCount: z.int(), remoteCount: z.int(), bytes: z.int(), details: z.array(z.string()),
+}).meta({ id: "LifeCloudScope" });
+const lifeCloudVersion = z.strictObject({
+  summary: z.string(), deleted: z.boolean(),
+}).meta({ id: "LifeCloudVersion" });
+const lifeCloudConflict = z.strictObject({
+  scope: cloudCategory, reference: z.string(), token: z.string(),
+  local: lifeCloudVersion, remote: lifeCloudVersion,
+}).meta({ id: "LifeCloudConflict" });
+const lifeCloudConflictPage = z.strictObject({
+  offset: z.int(), pageSize: z.int(), items: z.array(lifeCloudConflict),
+}).meta({ id: "LifeCloudConflictPage" });
+const lifeCloudStatus = z.strictObject({
+  settings: lifeCloudSettings, icloudVisible: z.boolean(), icloudAvailable: z.boolean(),
+  account: z.string().optional(), scopes: z.array(lifeCloudScope), lastSync: z.int().optional(),
+  warning: z.string().optional(), conflicts: z.int(), conflictPage: lifeCloudConflictPage.optional(),
+}).meta({ id: "LifeCloudStatus" });
 const lifeUpload = z.strictObject({
   name: z.string(), content: z.string(),
 }).meta({ id: "LifeUpload" });
@@ -283,6 +310,9 @@ const lifeCommand = z.strictObject({
   walletChoices: z.array(lifeWalletChoice).optional(), walletToken: z.string().optional(),
   walletRemoved: z.boolean().optional(),
   receipt: lifeReceipt.optional(), receiptSettings: lifeReceiptSettings.optional(),
+  // cloudStatus 带 offset 时才取冲突页。cloudResolve 回传该页位置、单项凭据和本人选择。
+  cloudSettings: lifeCloudSettings.optional(), cloudToken: z.string().optional(),
+  cloudChoice: z.string().refine(value => value === "local" || value === "remote").optional(),
 }).meta({ id: "LifeCommand" });
 const lifeBucket = z.strictObject({
   label: z.string(), cents: z.int(), count: z.int(), start: z.int().optional(),
@@ -301,6 +331,7 @@ const lifeResult = z.strictObject({
   preferencePreview: lifePreferencePreview.optional(), learningEnabled: z.boolean().optional(),
   receiptSettings: lifeReceiptSettings.optional(),
   report: lifeReport.optional(),
+  cloudStatus: lifeCloudStatus.optional(), cloudToken: z.string().optional(),
   file: z.string().optional(),
   peers: z.array(lifePeer).optional(),
   items: z.array(lifeEntry), total: z.int(), income: z.int(), expense: z.int(), budget: z.int(),
@@ -326,6 +357,12 @@ export type LifeReport = z.infer<typeof lifeReport>;
 export type LifeBucket = z.infer<typeof lifeBucket>;
 export type LifeOverview = z.infer<typeof lifeOverview>;
 export type LifePeer = z.infer<typeof lifePeer>;
+export type LifeCloudSettings = z.infer<typeof lifeCloudSettings>;
+export type LifeCloudScope = z.infer<typeof lifeCloudScope>;
+export type LifeCloudVersion = z.infer<typeof lifeCloudVersion>;
+export type LifeCloudConflict = z.infer<typeof lifeCloudConflict>;
+export type LifeCloudConflictPage = z.infer<typeof lifeCloudConflictPage>;
+export type LifeCloudStatus = z.infer<typeof lifeCloudStatus>;
 export type LifeUpload = z.infer<typeof lifeUpload>;
 export type LifeAsset = z.infer<typeof lifeAsset>;
 export type LifeReceiptCandidate = z.infer<typeof lifeReceiptCandidate>;
@@ -337,6 +374,7 @@ export type LifeCommand = z.infer<typeof lifeCommand>;
 export type LifeResult = z.infer<typeof lifeResult>;
 
 export const clientSchemas = {
+  lifeCloudSettings, lifeCloudScope, lifeCloudVersion, lifeCloudConflict, lifeCloudConflictPage, lifeCloudStatus,
   lifeReceiptCandidate, lifeReceiptLine, lifeReceipt, lifeReceiptTarget, lifeReceiptSettings,
   lifeWalletCondition, lifeWalletGroup, lifeWallet, lifeWalletChoice, lifeWalletMatch, lifeWalletSummary,
   clientClearRequest, clientClearScope, clientClearResult,

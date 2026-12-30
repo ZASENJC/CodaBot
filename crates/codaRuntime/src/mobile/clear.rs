@@ -22,7 +22,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::OwnedRwLockWriteGuard;
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard};
 use uuid::Uuid;
 
 const lifetime: Duration = Duration::from_secs(120);
@@ -187,6 +187,18 @@ impl HistoryClear {
 }
 
 impl MobileHost {
+    pub(super) fn admitLifeSync(&self) -> Option<OwnedRwLockReadGuard<()>> {
+        let _serial = self.historyClear.serial.try_lock().ok()?;
+        self.historyClear.expire();
+        if !self.lifecycle.acceptingWork()
+            || self.historyClear.paused()
+            || self.historyClear.ticket.lock().is_some()
+        {
+            return None;
+        }
+        self.historyGate.clone().try_read_owned().ok()
+    }
+
     fn issue(
         &self,
         mut ticket: Ticket,
@@ -213,14 +225,14 @@ impl MobileHost {
         lock: LockKind,
     ) -> Result<scope::Inventory, Fail> {
         let host = self.controlRoutes.control().botHost();
+        let deviceId = self.remoteClient.localDeviceId.clone();
         let device = format!(
             "{} · {}",
             self.remoteClient.deviceName.as_deref().unwrap_or("iOS"),
-            &self.remoteClient.localDeviceId[..8],
+            &deviceId[..8],
         );
-        let summary = scope::readLife(&host).await?;
         tokio::task::spawn_blocking(move || {
-            scope::Inventory::read(&host, &account, label, device, lock, summary)
+            scope::Inventory::read(&host, &account, label, device, &deviceId, lock)
         })
         .await
         .map_err(|_| unavailable())?
@@ -237,6 +249,8 @@ impl MobileHost {
                 .try_write_owned()
                 .map_err(|_| TurnError::busy("本机写入或接力尚未结束，请稍后重新预览"))?,
         );
+        // 排队中的云同步尚未占用读侧，清理开始即丢弃这批唤醒。
+        self.controlRoutes.control().lifeActive.send_modify(|_| {});
         let _sync = continuity::syncLock().lock().await;
         // 被取消的同步可能已释放协调锁，但最后一次分片写入仍在阻塞线程上。
         let _transfer = continuity::transferWrites.lock().await;
@@ -260,8 +274,9 @@ impl MobileHost {
                 return Err(TurnError::busy("请先结束进行中的 Coda 回合"));
             }
             ticket.check(&mobile)?;
-            let cleared = inventory.clear(&host, &ticket.id, || ticket.check(&mobile));
+            let cleared = inventory.clear(&host, &ticket, || ticket.check(&mobile));
             mobile.historyClear.restore(host.dataDir());
+            mobile.refreshLifeActivity();
             cleared?;
             mobile.companion.clear();
             mobile.companion.cache.clear();
@@ -321,6 +336,8 @@ impl MobileHost {
                 .ok_or_else(|| TurnError::bad("无法核对本机待清理内容"))?;
             let _admission = self.historyGate.try_read().map_err(|_| stale())?;
             self.historyClear.interrupt();
+            // 预览期间让已启动的自动同步收尾，避免长传输占住最终确认的读侧。
+            control.lifeActive.send_modify(|_| {});
             let revision = self.lifecycle.state.lock().0;
             let current = authority
                 .currentAccount()
@@ -340,6 +357,10 @@ impl MobileHost {
                 .inventory(account.clone(), label.clone(), LockKind::Read)
                 .await?;
             let mut result = Progress::result(Progress::read(data, None)?);
+            // 读取清单和原件可能耗时，返回授权范围前再次核对本机登录。
+            if !authority.lifeSessionCurrent(&account) {
+                return Err(stale().into());
+            }
             result.scope = Some(inventory.scope);
             let ticket = Ticket {
                 id: String::new(),

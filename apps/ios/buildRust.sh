@@ -15,6 +15,9 @@ if [ "$CONFIGURATION" = Release ]; then
   profile=release
   set -- --release
 fi
+if [ "${CODA_LIFE_CLOUDKIT:-NO}" = YES ]; then
+  set -- "$@" --features coda-runtime/lifeCloudKit
+fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
 export LIBCLANG_PATH="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib"

@@ -45,7 +45,8 @@
           <actionButton variant="secondary" :disabled="busy || recording" :title="receiptHint"
             aria-keyshortcuts="Meta+Enter Control+Enter" @click="receipts = true">智能记账</actionButton>
           <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
-          <actionButton :disabled="busy" @click="togglePeers">生活同步</actionButton>
+          <actionButton :disabled="busy" @click="cloudOpen = true">云同步设置</actionButton>
+          <actionButton :disabled="busy" :aria-expanded="!!peers" @click="togglePeers">设备直连</actionButton>
         </form>
         <div v-if="voice" class="toolbar">
           <textInput v-model="voice" :disabled="recording || busy" type="textarea" :rows="3" aria-label="语音识别结果" />
@@ -53,6 +54,7 @@
           <actionButton :disabled="busy || recording" @click="previewQuick(voice, 'voice')">整理为记录</actionButton>
         </div>
         <div v-if="peers" class="toolbar">
+          <span>设备直连由双方单独授权，交换全部生活记录与关联原件，含历史记录和后续删除。</span>
           <actionButton v-for="peer in peers" :key="peer.id" variant="secondary" :disabled="busy" @click="share(peer)">
             {{ peer.name }} · {{ peer.enabled ? "停止同步" : "开启同步" }}
           </actionButton>
@@ -148,6 +150,7 @@
       </template>
     </div>
   </modalDialog>
+  <lifeCloud v-if="cloudOpen" @close="closeCloud" @changed="refreshPending = true" />
 </template>
 
 <script setup lang="ts">
@@ -169,7 +172,7 @@ import { toast } from "@/components/ui/toast";
 import { requestSystemNotificationPermission } from "@/lib/notifications";
 import { isMacWindow } from "@/lib/platform";
 import {
-  billLabel, confirmLife, createLifeWriter, cycles, isBill, kinds, lifeError, lifeRequest, listWallets,
+  billLabel, confirmLife, createLifeWriter, cycles, isBill, kinds, lifeError, lifeRequest, lifeStamp, listWallets,
   momentLabel, money, receiptNotices, requestedReceipt, sections, updateReceipts, type ReceiptNotice, type SavedWallet,
 } from "./records";
 import categoryPanel from "./categoryPanel.vue";
@@ -177,6 +180,7 @@ import receiptPanel from "./receiptPanel.vue";
 import walletEditor from "./walletEditor.vue";
 import dailyCapture from "./dailyCapture.vue";
 import lifeReport from "./lifeReport.vue";
+import lifeCloud from "./lifeCloud.vue";
 import entryEditor from "./entryEditor.vue";
 import handoff from "./handoff.vue";
 import type { LifePeer } from "@coda/contracts/clientPolicy";
@@ -256,11 +260,13 @@ const categories = ref<LifeCategory[]>([]);
 const suggestions = ref<LifeCategorySuggestion[]>([]);
 const deferred = ref<string[]>([]);
 let categorySequence = 0;
+let categoryStamp: string | undefined;
 async function loadCategories() {
   const current = ++categorySequence;
   try {
     const data = await lifeRequest({ action: classifying.value ? "categories" : "categoryOptions" });
     if (current !== categorySequence) return;
+    categoryStamp = data.stamp;
     categories.value = data.categories ?? [];
     suggestions.value = data.categorySuggestions ?? [];
   } catch (e) { if (current === categorySequence) lifeError(e); }
@@ -282,6 +288,7 @@ const text = ref("");
 const voice = ref("");
 const recording = ref(false);
 const busy = ref(false);
+const cloudOpen = ref(false);
 const peers = ref<LifePeer[]>();
 const continuing = ref<LifeEntry>();
 const collectionInput = ref<HTMLInputElement>();
@@ -298,7 +305,7 @@ async function collectAttachment(file: File) {
   finally { busy.value = false; }
 }
 const collect = useCollection(() => {
-  if (busy.value || editor.value || incoming.value || continuing.value || classifying.value || editingWallet.value) return;
+  if (cloudOpen.value || busy.value || editor.value || incoming.value || continuing.value || classifying.value || editingWallet.value) return;
   return receipts.value ? receiptForm.value?.receive : collectAttachment;
 });
 function pick() {
@@ -408,7 +415,7 @@ async function togglePeers() {
   } catch (e) { lifeError(e); }
 }
 async function share(peer: LifePeer) {
-  const message = peer.enabled ? "停止后两端保留已同步记录。" : "手机端同时开启后，双向交换全部生活记录和附件。删除也会同步。";
+  const message = peer.enabled ? "停止直连后，两端保留已有记录和原件。" : "手机端也开启后，双向交换全部生活记录和原件，包括换号前留在本机的内容。后续删除也会同步。";
   if (!await confirmLife(peer.name + " · " + message, peer.enabled ? "停止" : "开启")) return;
   busy.value = true;
   try {
@@ -425,6 +432,21 @@ function refreshBills() {
   void loadCategories();
   void reload();
 }
+const refreshPending = ref(false);
+function closeCloud() {
+  cloudOpen.value = false;
+  refreshPending.value = true;
+}
+// 首次合并可能晚于关闭设置。复用提醒请求的账本修订，编辑结束后再刷新。
+watch(lifeStamp, stamp => {
+  if (stamp !== result.value?.stamp || stamp !== categoryStamp) refreshPending.value = true;
+});
+watch(() => refreshPending.value && !busy.value && !recording.value && !editor.value && !editingWallet.value
+  && !incoming.value && !continuing.value && !classifying.value && !receipts.value, ready => {
+  if (!ready) return;
+  refreshPending.value = false;
+  refreshBills();
+});
 async function reload() {
   const current = ++sequence;
   if (reporting.value || result.value?.report || walletMode.value || result.value?.walletSummary) result.value = undefined;

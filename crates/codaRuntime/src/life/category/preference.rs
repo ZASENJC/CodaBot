@@ -72,7 +72,7 @@ fn enabled(db: &Connection, domain: &str) -> Result<bool> {
 }
 
 // 只采纳短用途。整页识别文本、账户、金额和凭证始终由主账保管。
-fn specific(key: &str) -> bool {
+pub(in crate::life) fn specific(key: &str) -> bool {
     valid(key, 100)
         && !key.contains(['¥', '￥', '$'])
         && !["订单号", "交易号", "流水号", "交易单号", "实付金额"]
@@ -127,7 +127,7 @@ pub(super) fn purpose(entry: &LifeEntry) -> Option<String> {
     specific(&key).then_some(key)
 }
 
-fn subjectKey(subject: &str) -> String {
+pub(in crate::life) fn subjectKey(subject: &str) -> String {
     // 对方标识精确匹配，保留大小写和内部空格。
     subject.trim().nfc().collect()
 }
@@ -183,6 +183,8 @@ pub(super) fn matched(
             "SELECT categoryId FROM lifePreferences
          WHERE domain=?1 AND subject=?2 AND scene=?3 AND direction=?4
            AND (tier='fixed' OR (?5 AND tier='stable' AND lastUsed>=?6))
+           AND NOT EXISTS (SELECT 1 FROM lifeCloudPaused p
+               WHERE p.kind='preference' AND p.localKey=lifePreferences.id)
          ORDER BY tier='fixed' DESC LIMIT 1",
             params![
                 key.domain,
@@ -605,7 +607,7 @@ fn clearPreferences(
         params![domain, id, includeFixed],
     )
     .map_err(error)?;
-    Ok(())
+    crate::life::cloud::pausePreferences(db)
 }
 
 fn learnedId(db: &Connection, key: &Context, now: i64) -> Result<String> {

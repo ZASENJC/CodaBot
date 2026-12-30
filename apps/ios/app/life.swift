@@ -88,6 +88,7 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
     private var offset = 0
     private let writer = LifeWriter()
     private var filterButton = UIBarButtonItem()
+    private var cloudRefresh: Task<Void, Never>?
 
     init() {
         super.init("生活")
@@ -114,6 +115,20 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
         if navigationController?.viewIfLoaded?.window != nil { reload() }
     }
 
+    private func refreshAfterCloud(awaitingSync: Bool) {
+        reload()
+        guard awaitingSync else { return }
+        // 保存授权后宿主异步合并。即使马上返回，也在首轮启动后补刷一次。
+        cloudRefresh?.cancel()
+        cloudRefresh = Task { [weak self, generation = Native.generation] in
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            guard let self, generation == Native.generation, !Native.clearingHistory,
+                  UIApplication.shared.applicationState == .active else { return }
+            if navigationController?.topViewController === self && presentedViewController == nil { reload() }
+            await LifeSnapshot.refresh()
+        }
+    }
+
     private func resetPage() {
         offset = 0
         filterButton.menu = menu()
@@ -136,7 +151,12 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             touchAction(title: "智能记账", image: icon("doc.text.viewfinder")) { [weak self] _ in
                 self?.push(ReceiptPage { [weak self] item in self?.edit(item) })
             },
-            touchAction(title: "生活同步", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() },
+            touchAction(title: "云同步设置", image: icon("cloud")) { [weak self] _ in
+                self?.push(LifeCloudPage { [weak self] awaitingSync in
+                    self?.refreshAfterCloud(awaitingSync: awaitingSync)
+                })
+            },
+            touchAction(title: "设备直连", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() },
             touchAction(title: "查找记录", image: icon("magnifyingglass")) { [weak self] _ in
                 self?.ask("查找记录", value: self?.keyword ?? "", button: "查找") { text in
                     self?.keyword = text
@@ -258,11 +278,11 @@ final class LifePage: ListPage, UIDocumentPickerDelegate {
             let result = try await Life.run(LifeCommand(action: "peers"))
             guard let peer = result.peers?.first else { throw ServiceError("请先绑定主工作机") }
             let action = peer.enabled ? "停止" : "开启"
-            let message = peer.enabled ? "已同步的生活记录保留在各自设备。" : "两端开启后会双向合并全部生活记录、账单和附件原件，包括换号前留在本机的内容。电脑上的副本可能重新同步到本机，后续删除也会同步。"
-            self?.confirm(action + "生活同步？", message, button: action) { [weak self] in
+            let message = peer.enabled ? "两端保留已有记录和原件。" : "主工作机也开启后，前台直连会双向交换全部生活记录和原件，包括换号前留在本机的内容。后续删除也会同步。直连与云同步分别授权。"
+            self?.confirm(action + "设备直连？", message, button: action) { [weak self] in
                 self?.performTask { [weak self] in
                     _ = try await self?.writer.run(LifeCommand(action: "peers", peer: peer.id, enabled: !peer.enabled))
-                    self?.navigationItem.prompt = "手机端已" + action + "生活同步"
+                    self?.navigationItem.prompt = "手机端已" + action + "设备直连"
                 }
             }
         }

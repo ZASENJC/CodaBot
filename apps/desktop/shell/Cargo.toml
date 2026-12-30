@@ -18,6 +18,7 @@ required-features = ["forwarder"]
 
 [features]
 default = ["product-bot"]
+lifeCloudKit = ["coda-runtime/lifeCloudKit"]
 product-bot = ["coda-runtime/bot", "coda-runtime/work", "coda-runtime/harness", "coda-runtime/science", "coda-runtime/news", "coda-runtime/remoteDesktop", "coda-runtime/deviceScreen", "dep:coda-remote-desktop", "dep:coda-device-screen", "dep:tauri-plugin-global-shortcut", "dep:objc2-event-kit", "dep:windows"]
 product-work = ["coda-runtime/work"]
 product-harness = ["coda-runtime/harness"]

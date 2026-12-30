@@ -306,6 +306,8 @@ pub struct Control {
     nativeBot: bool,
     #[cfg(feature = "bot")]
     plannedLife: tokio::sync::Mutex<std::collections::BTreeMap<String, i64>>,
+    #[cfg(feature = "bot")]
+    pub(crate) lifeActive: tokio::sync::watch::Sender<bool>,
     pageControl: std::sync::OnceLock<Arc<PageControl>>,
     mcpAccess: std::sync::OnceLock<Arc<Access>>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -418,6 +420,8 @@ impl Control {
             nativeBot,
             #[cfg(feature = "bot")]
             plannedLife: Default::default(),
+            #[cfg(feature = "bot")]
+            lifeActive: tokio::sync::watch::Sender::new(nativeBot),
             pageControl: std::sync::OnceLock::new(),
             mcpAccess: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -1525,6 +1529,15 @@ impl ControlRoutes {
             }
             guard::localClient(caller)?;
         }
+        #[cfg(feature = "bot")]
+        if matches!(route, Route::Life) {
+            let active = parts
+                .extensions
+                .get()
+                .cloned()
+                .unwrap_or_else(|| self.control.lifeActive.subscribe());
+            return life::handle(&self.control, caller, input(parts, body).await?, active).await;
+        }
         let input = input(parts, body).await?;
         let shared = Shared { context: caller };
         let control = &*self.control;
@@ -1532,8 +1545,6 @@ impl ControlRoutes {
             Route::Account(op) => account::handle(op, control, &shared, &input).await,
             Route::Weather => account::weather(control, &input).await,
             Route::WebSearch(op) => plugins::webSearch::handle(op, control, &input).await,
-            #[cfg(feature = "bot")]
-            Route::Life => life::handle(control, caller, input).await,
             Route::AvatarRead => avatar::read(control).await,
             Route::AvatarSave => avatar::save(control, &input).await,
             Route::Provider(op) => providers::handle(op, control, &input).await,
@@ -1576,7 +1587,7 @@ impl ControlRoutes {
             #[cfg(feature = "news")]
             Route::News(_) => Err(unavailable()),
             #[cfg(feature = "bot")]
-            Route::Bot(_) => Err(unavailable()),
+            Route::Bot(_) | Route::Life => Err(unavailable()),
             #[cfg(feature = "work")]
             Route::A2aServer | Route::WorkspaceCollab(_) => Err(unavailable()),
             Route::Files(_)

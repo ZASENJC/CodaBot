@@ -34,6 +34,10 @@ pub(crate) struct Head {
     pub revision: String,
     pub deleted: bool,
     pub confirmed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retained: Option<String>,
 }
 
 impl Head {
@@ -45,11 +49,27 @@ impl Head {
             revision: upgradeRevision.to_owned(),
             deleted: false,
             confirmed: None,
+            ledger: None,
+            retained: None,
         }
     }
 
     pub(crate) fn needsUpgrade(&self) -> bool {
         self.missing && self.revision == upgradeRevision
+    }
+
+    pub(crate) fn completes(&self, other: &Self) -> bool {
+        if self.deleted || other.deleted || self.retained.is_some() {
+            return false;
+        }
+        if self.ledger.as_ref() == Some(&other.revision) {
+            return true;
+        }
+        let Some(previous) = &other.retained else {
+            return false;
+        };
+        other.ledger.as_ref() == Some(self.ledger.as_ref().unwrap_or(&self.revision))
+            && (self.confirmed.as_ref() == Some(previous) || other.confirmed.as_ref() == Some(previous))
     }
 }
 
@@ -58,8 +78,10 @@ pub(crate) type Index = BTreeMap<String, Head>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Request {
-    #[serde(rename = "indexV4")]
+    #[serde(rename = "indexV5")]
     Index,
+    #[serde(rename = "indexV4")]
+    TransferIndex,
     #[serde(rename = "indexV3")]
     ReceiptIndex,
     #[serde(rename = "indexV2")]
@@ -69,6 +91,8 @@ pub(crate) enum Request {
     Read {
         id: String,
         revision: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sources: Option<bool>,
     },
     Apply {
         id: String,
@@ -96,6 +120,14 @@ pub(crate) enum Request {
 struct Packet {
     entry: LifeEntry,
     upload: Option<LifeUpload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<cloudData::BillSource>,
+}
+
+struct Received {
+    entry: LifeEntry,
+    attachment: Option<assets::Attachment>,
+    source: Option<cloudData::BillSource>,
 }
 
 fn stale() -> TurnError {
@@ -174,7 +206,8 @@ fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> 
     let mut stmt = db
         .prepare(
             "select items.id,items.revision,items.deleted,items.assetDigest,confirmed.revision,
-                    items.needsUpgrade,items.peerId
+                    items.needsUpgrade OR (?2<5 AND bill.ledgerRevision IS NOT NULL),
+                    items.peerId,bill.ledgerRevision,bill.retainedFrom
              from (select id,revision,0 as deleted,assetDigest,
                       case when ?2<4 then
                         (pending=1 and cents is null and kind in ('expense','income','refund','transfer'))
@@ -189,7 +222,8 @@ fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> 
                       case when ?2<4 then json_extract(entry,'$.transferPeer.id') end as peerId
                    from lifeEntries
                    union all select id,revision,1,null,0,null from lifeDeleted) items
-             left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?1",
+             left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?1
+             left join lifeCloudBillRevisions bill on bill.entryId=items.id and bill.revision=items.revision",
         )
         .map_err(database::error)?;
     let rows = stmt
@@ -202,11 +236,13 @@ fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> 
                 r.get::<_, Option<String>>(4)?,
                 r.get::<_, bool>(5)?,
                 r.get::<_, Option<String>>(6)?,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<String>>(8)?,
             ))
         })
         .map_err(database::error)?;
     for row in rows {
-        let (id, revision, deleted, digest, confirmed, deferred, incoming) =
+        let (id, revision, deleted, digest, confirmed, deferred, incoming, ledger, retained) =
             row.map_err(database::error)?;
         if deferred {
             upgrade = true;
@@ -222,6 +258,8 @@ fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> 
             revision,
             deleted,
             confirmed,
+            ledger,
+            retained,
         });
     }
     let bytes = serde_json::to_vec(&index).map_err(|_| serviceError())?;
@@ -233,7 +271,13 @@ fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> 
     Ok(bytes)
 }
 
-fn packet(db: &Connection, files: &ScopedFiles, id: &str, revision: &str) -> Result<Vec<u8>> {
+fn packet(
+    db: &Connection,
+    files: &ScopedFiles,
+    id: &str,
+    revision: &str,
+    sources: bool,
+) -> Result<Vec<u8>> {
     let row = database::get(db, id)?
         .filter(|row| row.revision.as_deref() == Some(revision))
         .ok_or_else(stale)?;
@@ -251,11 +295,25 @@ fn packet(db: &Connection, files: &ScopedFiles, id: &str, revision: &str) -> Res
     } else {
         None
     };
-    serde_json::to_vec(&Packet { entry: row, upload }).map_err(|_| serviceError())
+    let source = if sources {
+        cloudData::billSource(db, &row)?
+    } else {
+        None
+    };
+    serde_json::to_vec(&Packet {
+        entry: row,
+        upload,
+        source,
+    })
+    .map_err(|_| serviceError())
 }
 
-fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachment>)> {
-    let Packet { mut entry, upload } = serde_json::from_slice(bytes).map_err(|_| stale())?;
+fn receive(bytes: &[u8], id: &str) -> Result<Received> {
+    let Packet {
+        mut entry,
+        upload,
+        source,
+    } = serde_json::from_slice(bytes).map_err(|_| stale())?;
     if entry.id.as_deref() != Some(id) {
         return Err(stale());
     }
@@ -287,7 +345,11 @@ fn receive(bytes: &[u8], id: &str) -> Result<(LifeEntry, Option<assets::Attachme
     }
     // 以实际解码的类型和摘要核对原件；未保留图片时仍校验独立的截图摘要和待确认状态。
     validate(&mut entry)?;
-    Ok((entry, attachment))
+    Ok(Received {
+        entry,
+        attachment,
+        source,
+    })
 }
 
 fn forkId(id: &str, revision: &str, other: &str) -> String {
@@ -310,6 +372,12 @@ fn fork(db: &Connection, id: &str, revision: &str, other: &str) -> Result<()> {
     row.id = Some(copy.clone());
     row.revision = Some(copy.clone());
     row.group = row.group.or_else(|| Some(id.to_owned()));
+    db.execute(
+        "insert into lifeCloudText select ?,hash,ocr,original from lifeCloudText where entryId=?",
+        [copy.as_str(), id],
+    )
+    .map_err(database::error)?;
+    cloudData::revise(db, &mut row)?;
     database::put(db, &row)
 }
 
@@ -324,7 +392,11 @@ pub(crate) fn exchange(
     let _permission = changes.blocking_lock();
     let indexing = matches!(
         request,
-        Request::Index | Request::ReceiptIndex | Request::WalletIndex | Request::LegacyIndex
+        Request::Index
+            | Request::TransferIndex
+            | Request::ReceiptIndex
+            | Request::WalletIndex
+            | Request::LegacyIndex
     );
     let reading = indexing || matches!(request, Request::Read { .. });
     if !allowed(data, peer) {
@@ -342,7 +414,9 @@ pub(crate) fn exchange(
         _ => None,
     };
     let mut store = database::open(data, reading)?;
-    let attachment = packetData.as_ref().and_then(|(_, file)| file.as_ref());
+    let attachment = packetData
+        .as_ref()
+        .and_then(|packet| packet.attachment.as_ref());
     let (tx, files) = store.begin(reading, attachment)?;
     checkCancel(Some(cancel))?;
     let exists: bool = tx
@@ -360,16 +434,24 @@ pub(crate) fn exchange(
         };
     }
     let changed = match request {
-        Request::Index => return inventory(&tx, files, peer, 4),
+        Request::Index => return inventory(&tx, files, peer, 5),
+        Request::TransferIndex => return inventory(&tx, files, peer, 4),
         Request::ReceiptIndex => return inventory(&tx, files, peer, 3),
         Request::WalletIndex => return inventory(&tx, files, peer, 2),
         Request::LegacyIndex => return inventory(&tx, files, peer, 1),
-        Request::Read { id, revision } => return packet(&tx, files, &id, &revision),
+        Request::Read {
+            id,
+            revision,
+            sources,
+        } => {
+            return packet(&tx, files, &id, &revision, sources == Some(true));
+        }
         Request::Apply { id, expected, .. } => {
             if version(&tx, &id)? != expected {
                 return Err(stale());
             }
-            let (row, _) = packetData.as_ref().ok_or_else(stale)?;
+            let packet = packetData.as_ref().ok_or_else(stale)?;
+            let row = &packet.entry;
             if row.revision == expected {
                 let old = database::get(&tx, &id)?.ok_or_else(stale)?;
                 let original = old.asset.as_ref().ok_or_else(stale)?;
@@ -378,10 +460,14 @@ pub(crate) fn exchange(
                     return Err(stale());
                 }
                 restored.save(files, Some(cancel))?;
+                super::cloud::changed(&tx)?;
+                checkCancel(Some(cancel))?;
+                tx.commit().map_err(database::error)?;
                 return Ok(Vec::new());
             }
             let old = database::get(&tx, &id)?;
             // 同图离线录入可能得到不同 ID。保留双方修订，让索引判重后按原 ID 确认。
+            cloudData::receiveSource(&tx, row, old.as_ref(), packet.source.as_ref())?;
             database::restore(&tx, row)?;
             // 只有冲突分叉已保留且新主账未继续引用该侧，才需要恢复待核对的转入账。
             if let Some(previous) = &old
@@ -397,6 +483,8 @@ pub(crate) fn exchange(
                 restored.id = Some(incoming.id.clone());
                 restored.revision = Some(newId());
                 validate(&mut restored)?;
+                cloudData::receiveSource(&tx, &restored, None, None)?;
+                cloudData::revise(&tx, &mut restored)?;
                 database::restore(&tx, &restored)?;
             }
             super::category::feedback(
@@ -446,23 +534,8 @@ pub(crate) fn exchange(
     if let Some((id, old)) = changed {
         let revision = version(&tx, &id)?.ok_or_else(stale)?;
         database::confirm(&tx, peer, &id, &revision)?;
-        // 转入侧可能只在撤销快照里，也可能刚被本次同步关联或释放。
-        let previous = old.as_ref().and_then(|row| row.transfer_peer.as_ref());
-        let incoming = packetData
-            .as_ref()
-            .and_then(|(row, _)| row.transfer_peer.as_ref());
-        let touchesUndo: bool = tx
-            .query_row(
-                "select exists(select 1 from lifeUndo u left join lifeEntries e on e.id=u.id
-                    where u.id in (?1,?2,?3) or e.peerId=?1
-                       or json_extract(u.entry,'$.transferPeer.id')=?1)",
-                [Some(&id), previous.map(|p| &p.id), incoming.map(|p| &p.id)],
-                |r| r.get(0),
-            )
-            .map_err(database::error)?;
-        if touchesUndo {
-            database::replaceUndo(&tx, None)?;
-        }
+        let incoming = packetData.as_ref().map(|packet| &packet.entry);
+        database::invalidateUndo(&tx, &id, old.as_ref(), incoming)?;
     }
     if !allowed(data, peer) {
         return Err(stale());

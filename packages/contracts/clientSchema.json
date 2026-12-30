@@ -56,6 +56,24 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "lifeCloudSettings": {
+      "$ref": "#/definitions/LifeCloudSettings"
+    },
+    "lifeCloudScope": {
+      "$ref": "#/definitions/LifeCloudScope"
+    },
+    "lifeCloudVersion": {
+      "$ref": "#/definitions/LifeCloudVersion"
+    },
+    "lifeCloudConflict": {
+      "$ref": "#/definitions/LifeCloudConflict"
+    },
+    "lifeCloudConflictPage": {
+      "$ref": "#/definitions/LifeCloudConflictPage"
+    },
+    "lifeCloudStatus": {
+      "$ref": "#/definitions/LifeCloudStatus"
+    },
     "lifeReceiptCandidate": {
       "$ref": "#/definitions/LifeReceiptCandidate"
     },
@@ -508,6 +526,12 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "lifeCloudSettings",
+    "lifeCloudScope",
+    "lifeCloudVersion",
+    "lifeCloudConflict",
+    "lifeCloudConflictPage",
+    "lifeCloudStatus",
     "lifeReceiptCandidate",
     "lifeReceiptLine",
     "lifeReceipt",
@@ -5095,6 +5119,193 @@
       ],
       "additionalProperties": false
     },
+    "LifeCloudSettings": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "preferences": {
+          "type": "boolean"
+        },
+        "wallets": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "boolean"
+        },
+        "attachments": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "preferences",
+        "wallets",
+        "entries",
+        "attachments"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCloudScope": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string"
+        },
+        "localCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "remoteCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "scope",
+        "localCount",
+        "remoteCount",
+        "bytes",
+        "details"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCloudVersion": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "summary",
+        "deleted"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCloudConflict": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "local": {
+          "$ref": "#/definitions/LifeCloudVersion"
+        },
+        "remote": {
+          "$ref": "#/definitions/LifeCloudVersion"
+        }
+      },
+      "required": [
+        "scope",
+        "reference",
+        "token",
+        "local",
+        "remote"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCloudConflictPage": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeCloudConflict"
+          }
+        }
+      },
+      "required": [
+        "offset",
+        "pageSize",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "LifeCloudStatus": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "$ref": "#/definitions/LifeCloudSettings"
+        },
+        "icloudVisible": {
+          "type": "boolean"
+        },
+        "icloudAvailable": {
+          "type": "boolean"
+        },
+        "account": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LifeCloudScope"
+          }
+        },
+        "lastSync": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "warning": {
+          "type": "string"
+        },
+        "conflicts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "conflictPage": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeCloudConflictPage"
+            }
+          ]
+        }
+      },
+      "required": [
+        "settings",
+        "icloudVisible",
+        "icloudAvailable",
+        "scopes",
+        "conflicts"
+      ],
+      "additionalProperties": false
+    },
     "LifeReceiptCandidate": {
       "type": "object",
       "properties": {
@@ -5428,6 +5639,18 @@
         },
         "lifeSync": {
           "type": "boolean"
+        },
+        "cloudSettings": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeCloudSettings"
+            }
+          ]
+        },
+        "unsyncedCloudItems": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "roles": {
           "type": "integer",
@@ -6240,6 +6463,19 @@
               "$ref": "#/definitions/LifeReceiptSettings"
             }
           ]
+        },
+        "cloudSettings": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeCloudSettings"
+            }
+          ]
+        },
+        "cloudToken": {
+          "type": "string"
+        },
+        "cloudChoice": {
+          "type": "string"
         }
       },
       "required": [
@@ -6425,6 +6661,16 @@
               "$ref": "#/definitions/LifeReport"
             }
           ]
+        },
+        "cloudStatus": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifeCloudStatus"
+            }
+          ]
+        },
+        "cloudToken": {
+          "type": "string"
         },
         "file": {
           "type": "string"

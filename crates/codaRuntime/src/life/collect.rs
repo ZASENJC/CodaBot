@@ -111,9 +111,7 @@ pub(super) fn suggestions(text: &str, name: Option<&str>) -> Result<Vec<LifeEntr
     };
     note.tags.push(tag.into());
     if let Some(mut bill) = receipt::fromText(text)? {
-        if bill.merchant.is_none() && bill.purpose.is_none() && bill.counterparty.is_none() {
-            bill.title = title;
-        }
+        // 沿用解析器的交易标题，避免把整行凭证另存为可随主账同步的标题。
         bill.body = Some(text.into());
         rows.push(bill);
     }

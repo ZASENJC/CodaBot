@@ -21,6 +21,12 @@
 iOS [退出清理](./src/mobile/clear.rs)只经[本机真人入口](./src/routes/bot/crud.rs)执行。预览与提交共用[清单和内容版本](./src/mobile/clearScope.rs)，旧快照数量未知时仍核对原始版本。清单锁覆盖 Bot 根和接力子目录，生活库自行锁定快照与原件。本机写入、对话同步、补传与预取共用准入锁。账本和首步进度在同一事务提交，宿主随后移除原件、接力基线、角色私有记忆、会话、私有目录和聊天附件。主库与临时库的私有记忆在写入前复核，旧的提取与归档任务失效。UIKit 回执共享目录和通知后，宿主按原账号快照退出。进度留在本机，中断后须重新核对当前范围。
 
 [支付截图](./src/life/receipt.rs)的 `recognize` 接收单张图片的摘要和识别框，按位置还原行列，核对交易状态、收付、实付、优惠与退款。返回一笔候选或跳过。自动路径只提取字段，手动收纳用 `fromText` 复用解析并保留原文。版面标识只描述识别到的结构。[校准](../../docs/lifeAssistantDesign.md#交付前校准与验收)、分类、交易去重和最终写入由主账入口判定。
+[生活 iCloud 适配](./src/life/apple.rs)仅向生活宿主提供 `account()` 和 `exchange(account, request)`。宿主负责本机真人、已认可对端系统、账户与逐项授权。两端主应用按需启用 `lifeCloudKit`，构建设置见 [iOS](../../apps/ios/readme.md#开发) 和 [macOS](../../apps/desktop/shell/readme.md#开发构建与更新)。[原生桥](./src/life/cloudKit.m)核对签名中的服务、容器和环境，账户标识由容器、环境和 CloudKit 用户记录名共同生成。账户变化会取消在途操作，宿主再次调用时重新取身份。
+
+私有库按 `CodaLife.<scope>` 分区，首次新增时建区。记录类型 `CodaLifeItem` 使用 `lifeId`（String，Sortable 索引）作为记录名及分页键，前 12 位十六进制转为 `lifePrefix`（Int64，Queryable 索引）。列表从该前缀起查，按完整 ID 升序排除游标，只取 ID、`lifeRevision`（String）、`lifeDeleted` 和 `lifeSize`（Int64）。查询索引异步更新，版本核对直接按记录名读取。
+
+普通正文用 `lifeData`（Bytes，最多 512 KiB），附件用 `lifeAsset`（Asset，最多 16 MiB），墓碑清除正文并保留修订。更新同时核对业务修订和 CloudKit 变更标记，同修订重放核对实际字节。范围见[生活云同步](../../docs/lifeAssistantDesign.md#生活云同步)。
+
 
 [生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。
 

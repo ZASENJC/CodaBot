@@ -167,6 +167,28 @@ final class HistoryClearPage: ListPage {
         }
     }
 
+    private func cloudSection(_ scope: ClientClearScope) -> Section {
+        let settings = scope.cloudSettings
+        let channel = switch settings?.provider {
+        case "coda": "Coda 云账户"
+        case "icloud": "iCloud"
+        case "off": "已关闭"
+        default: "未知"
+        }
+        func authorization(_ enabled: Bool?) -> String {
+            enabled.map { $0 ? "已授权" : "未授权" } ?? "未知"
+        }
+        let pending = scope.unsyncedCloudItems.map { "\($0) 项" } ?? "未知"
+        return Section("生活云同步 · 本机记录", [
+            Item("同步渠道", channel, symbol: "cloud"),
+            Item("生活记忆", authorization(settings?.preferences)),
+            Item("钱包配置", authorization(settings?.wallets)),
+            Item("完整账单", authorization(settings?.entries)),
+            Item("原始截图与附件", authorization(settings?.attachments)),
+            Item("本机尚未确认上传的变更", pending, symbol: "exclamationmark.triangle")
+        ], footer: "仅按本机回执统计已授权类别，含删除标记。未联网核对当前云账户和云端副本。")
+    }
+
     private func show(_ scope: ClientClearScope, phone: PhoneHistory, progress: ClientClearResult, stamp: String) {
         navigationItem.prompt = nil
         let drafts = phone.drafts
@@ -185,8 +207,9 @@ final class HistoryClearPage: ListPage {
         var groups = [
             Section("当前账号与设备", [
                 Item(scope.account, scope.device),
-                Item(primary, "生活直连同步" + (scope.lifeSync ? "已开启" : "已关闭") + "，生活云同步状态未知")
+                Item(primary, "生活直连同步" + (scope.lifeSync ? "已开启" : "已关闭"))
             ]),
+            cloudSection(scope),
             Section("仅存本机或未同步的内容", [
                 Item("本机未获主工作机确认的生活记录", pending, symbol: "exclamationmark.triangle"),
                 Item("未同步会话、附件和仅存本机的副本", "数量未知，清理后可能无法找回"),

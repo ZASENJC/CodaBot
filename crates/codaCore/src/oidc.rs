@@ -162,6 +162,14 @@ impl OidcAudience {
             Self::OidcUserinfo => "oidcUserinfo",
         }
     }
+
+    pub(crate) fn requiredScope(self) -> &'static str {
+        match self {
+            Self::CodaGateway => "coda.gateway",
+            Self::CodaWorkbench => "coda.workbench",
+            Self::OidcUserinfo => "openid",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1208,7 +1216,7 @@ async fn restoreAccessSlot(
     let Some(rec) = record else {
         return Ok(None);
     };
-    let scope = jwt::validateAccessTokenScope(&rec.scope, audience)?;
+    let scope = jwt::validateAccessTokenScope(&rec.scope, audience.requiredScope())?;
     let handle = CredentialHandle::fromWire(&rec.handle)?;
     accessVaultFor(id, audience)?
         .authorizeRecordAsync(&handle, issuer)
@@ -1509,7 +1517,8 @@ impl ClientInner {
             raw,
             &self.issuer,
             &self.clientId,
-            audience,
+            audience.asStr(),
+            audience.requiredScope(),
             expectedIdentity,
             now,
         )

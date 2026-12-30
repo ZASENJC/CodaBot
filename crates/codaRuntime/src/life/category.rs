@@ -1,6 +1,6 @@
 //! 账本分类、用途和本机生活偏好。所有写入复用主账持有的事务。
-mod preference;
-mod suggestions;
+pub(super) mod preference;
+pub(super) mod suggestions;
 
 use super::{
     Access, LifeCommand, LifeEntry, LifeResult, Result, TurnError,
@@ -190,7 +190,7 @@ fn direction(id: &str) -> &'static str {
     }
 }
 
-fn root(id: &str) -> Option<LifeCategory> {
+pub(super) fn root(id: &str) -> Option<LifeCategory> {
     let (sort, &(id, name)) = roots.iter().enumerate().find(|(_, (key, _))| *key == id)?;
     Some(LifeCategory {
         id: id.into(),
