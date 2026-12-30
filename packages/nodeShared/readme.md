@@ -6,16 +6,17 @@
 
 | 入口 | 源文件 | 职责 |
 | --- | --- | --- |
-| `@coda/node-shared/qrCode` | `src/components/qrCode.vue` | 二维码渲染组件，宿主 `apps/desktop/web` 的二维码与扫码登录面板复用 |
+| `@coda/node-shared/qrCode` | `src/components/qrCode.vue` | 二维码渲染组件，宿主 `apps/desktop/ui` 的二维码与扫码登录面板复用 |
 | `@coda/node-shared/promptInput` | `src/components/promptInput.vue` | 基于 `x-sender` 的提示词输入框，支持 `{{ref N}}` 引用标签、放大弹窗编辑、参考图预览及自定义标签净化 |
 | `@coda/node-shared/xSenderComposition` | `src/xSenderComposition.ts` | `createXSender(element, options)` 与 `guardXSenderComposition(instance, options)`：创建实例时屏蔽 `x-sender` 阻断全应用撤销/重做的 `window` 全局监听并放行带修饰键的导航、删除、选区与全局快捷键；挂载桌面端组字选区修正、移动端 `isComposition` 与占位提示复位、可靠撤销/重做栈（⌘Z / ⇧⌘Z、Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y 与 `beforeinput` `historyUndo`/`historyRedo`）、全选、按词/按行删除（⌥⌫ / ⌘⌫ / Ctrl+Backspace / Ctrl+Delete / macOS Ctrl+K）及富文本格式拦截；`x-sender` 编辑器统一接入（含宿主 Coda 对话输入框） |
-| `@coda/node-shared/referenceItem` | `src/components/referenceItem.vue` | 节点输入参考列表（内部组合 `src/components/referenceCard.vue`），支持拖拽与 `Alt+方向键` 排序、预览、视频时长回传与移除连线 |
+| `@coda/node-shared/referenceItem` | `src/components/referenceItem.vue` | 使用[画布引用列表](../canvas/src/referenceList.vue)和[引用卡片](../canvas/src/referenceTile.vue)，由 `src/components/referenceCard.vue` 读取桌面工程文件，支持拖拽与 `Alt+方向键` 排序、预览、视频时长回传与移除连线 |
 | `@coda/node-shared/mediaHistory` | `src/components/mediaHistory.vue` | 图片与视频节点的历史生成结果分页浏览、预览与切换当前输出弹窗 |
 | `@coda/node-shared/mediaPrice` | `src/components/mediaPrice.vue` | 防抖调用 `useNodeAi().getMediaPrice` 查询并展示当前模型与参数组合的预估价格提示 |
 | `@coda/node-shared/modelSelect` | `src/components/modelSelect.vue` | 按分组列出名称与倍率的模型选择框，规则见[设计规范](../../docs/designSystem.md#1114-模型选择d75)。悬停时显示能力标签、规格与定价详情 |
 | `@coda/node-shared/showNodeError` | `src/showNodeError.ts` | 使用 `ElNotification` 渲染 `src/components/nodeError.vue` 错误通知，自动忽略 `AbortError` |
 | `@coda/node-shared/useNodeReferences` | `src/useNodeReferences.ts` | 监听节点输入句柄事件，维护参考顺序、`{{ref N}}` 提及项、预览图、视频时长与连线删除 |
 | `@coda/node-shared/useNodeGeneration` | `src/useNodeGeneration.ts` | 管理节点生成状态（`idle` / `running` / `succeeded` / `failed`），并向 `nodeTools` 注册 `getGenerationStatus` 与 `cancelGeneration` |
+| `@coda/node-shared/canvasMedia` | 将视频、音乐和语音的目录、提交和续查绑定到当前节点的宿主接口 |
 | `@coda/node-shared/usePendingMediaTask` | `src/usePendingMediaTask.ts` | 在节点 `data.pendingTask` 中保存进行中的媒体请求标识，支持重开节点后只查恢复及显式停止取消 |
 | `@coda/node-shared/useAudioTranscription` | `src/useAudioTranscription.ts` | 调用 `useNodeAsr().transcribe` 识别音频文本，并在画布右侧自动创建 `remote-textNode` 文本节点 |
 | `@coda/node-shared/groupNodeModels` | `src/groupNodeModels.ts` | 提供 `buildModelTooltipDetail` 并重导出 `readNodeModelId` |
@@ -26,8 +27,8 @@
 
 ## 职责与边界
 
-- **内部依赖**：`@coda/model-icons`、`@coda/music`（开发依赖含 `@coda/nodes-scaffold`；`vue`、`@vue-flow/core`、`element-plus` 为 `peerDependencies`）。
-- **使用方**：`packages/nodes/*` 下的全部工作台节点插件；宿主 `apps/desktop/web` 复用 `qrCode` 与 `xSenderComposition`。
+- **内部依赖**：`@coda/canvas`、`@coda/media`、`@coda/model-icons`、`@coda/music`（开发依赖含 `@coda/nodes-scaffold`；`vue`、`@vue-flow/core`、`element-plus` 为 `peerDependencies`）。
+- **使用方**：`plugins/nodes/*` 下的全部工作台节点插件；宿主 `apps/desktop/ui` 复用 `qrCode` 与 `xSenderComposition`。
 - **明确不做**：
   - 不存放单一插件专属的组件、提示词、预设或业务逻辑（留在所属插件目录内）。
   - 不承担通用节点宿主接口与插件打包构建配置（由 `@coda/nodes-scaffold` 负责）。
@@ -41,6 +42,7 @@ bun --cwd packages/nodeShared run typecheck
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [AGENTS.md · 模块边界](../../AGENTS.md#模块边界)
 - [双端模块边界 · 当前共享边界](../../docs/moduleBoundaries.md#当前共享边界)
-- [节点脚手架说明](../nodeScaffold/readme.md)
+- [节点脚手架说明](../../plugins/nodeScaffold/readme.md)

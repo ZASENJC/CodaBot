@@ -61,7 +61,7 @@
 
 ### 3.5 对外 MCP、插件桥与 Science 研讨会话
 
-- 新增与修改的动作经同一份注册对外暴露（`AGENTS.md`「一份实现，多处对接」）；`CONTROL_RECLAIMED`、`SENSITIVE_INPUT` 对 MCP 调用同样生效。
+- 新增与修改的动作经同一份注册对外暴露（[一份实现，多处对接](./rules/tools.md#一份实现多处对接)）；`CONTROL_RECLAIMED`、`SENSITIVE_INPUT` 对 MCP 调用同样生效。
 - Science 单聊（`/api/science/chat/stream`）由外部内核运行，经论文工具包的 `coda-browser` 使用同一 `browser` 工具（动作与任务参数复用内置工具，见[外部内核设计](./externalKernelDesign.md#62-工具)）。只在电脑上的主人回合进行中、原生浏览器桥已装配且内置 `browser` 未停用或卸载时能用；执行与 Coda 回合同走 `builtinTools::browser::callBrowser`（参数校验、`B-D3` 闸门、执行器与结果规范化只有一份），闸门主人卡走该会话的内联授权卡通道，没有通道即拒绝。每次结果经 `ApprovedCall::finish` 记账，`B-D1` 污点与 `B-D3` 指纹在该回合生效。浏览器归属为「论文工作区 + `science:<sessionId>`」，与 Coda 会话一样跨回合保留，动作执行中停止或页面断开即关闭该会话，不在回合结束时关闭；Science 页没有内嵌画面方块，经「设置 → 浏览器会话」（`B-D12`）查看、接管与关闭。手机、接力与配对设备发起的回合不开放。
 - MCP 每次调用新建 `TurnApproval`，调用之间没有污点与指纹，`B-D1`、`B-D3` 在 MCP 下不起作用：外部 Agent 自己持有上下文，这一侧只由 `reviewToolCall()` 的权限模式与 Bearer 鉴权约束，不写成已受护栏保护。`upload` 在 MCP 下没有提问通道，直接拒绝。
 - v2 插件经 `BrowserBridge` 调用浏览器时，结果记在插件工具名下，`B-D1` 按名登记覆盖不到。本立项不扩到插件，列为已知限制，与 §8 第 2 项一并由维护者决定。
@@ -132,7 +132,7 @@ Harness 的 `coda-browser` 与 Science 研讨回合的同名服务都接受 `{"a
 | 动作 | `executors/browser/actions.rs`、`browserProtocol.rs`、`builtinTools/browser.rs`、`builtinTools/browserAgent.rs` | `B-D6` 敏感输入判定（`type` 与 `pressKey`）；`B-D12` 敏感标记维护与人工标签页动作；`B-D13` `controlModel` 配置、`action: "task"` 独立操作子循环；`B-D8` 上传、`B-D9` 下载（如实施） |
 | 会话与路由 | `executors/browser/{mod,session}.rs`、`routes/browser.rs` | `B-D7` 控制权状态、人工输入即抢占、交还清 `ref`、交还路由；`B-D12` `GET /api/browser/sessions`、`POST /api/browser/close`、`tabs` / `attention` 同步与主人免作用域接入 |
 | 审查与契约 | `packages/bot/src/index.ts`、`packages/contracts/frontendApi.json` | `isTaintSafe` 加入 `browser`（`upload` 除外）、`taintedReason` 改写；`upload` 登记为「对外发送或上传」并在提前放行前判定；重编 `crates/codaPluginHost` 内嵌策略；登记 `/api/browser/{sessions,close}` |
-| 前端 | `apps/desktop/web/src/components/builtinTools/browser/`（`browserPanel.vue`、`browserSidebarPane.vue`、`browserStatusDock.vue`、`browserState.ts`、`browserClient.ts`、`browserTypes.ts`）、`apps/desktop/web/src/App.vue`、`apps/desktop/web/src/components/agent/conversation/messageList.vue`、`packages/harness/src/rightInspector/harnessInspectorPanel.vue` | 控制权标识与「交还」按钮、敏感输入提示、触屏交互、会话内嵌小窗、Harness 右侧边栏固定「浏览器」栏（同一会话只在侧栏显示画面）、设置里的多会话多标签接管面板 |
+| 前端 | `apps/desktop/ui/src/components/builtinTools/browser/`（`browserPanel.vue`、`browserSidebarPane.vue`、`browserStatusDock.vue`、`browserState.ts`、`browserClient.ts`、`browserTypes.ts`）、`apps/desktop/ui/src/App.vue`、`apps/desktop/ui/src/components/agent/conversation/messageList.vue`、`modules/harness/src/rightInspector/harnessInspectorPanel.vue` | 控制权标识与「交还」按钮、敏感输入提示、触屏交互、会话内嵌小窗、Harness 右侧边栏固定「浏览器」栏（同一会话只在侧栏显示画面）、设置里的多会话多标签接管面板 |
 | 文档 | `crates/codaRuntime/readme.md`、`docs/botMode.md`、`docs/docMap.md`、`builtinTools/browser.rs` 内嵌 readme 与提示词 | 同步 |
 
 ## 5. 分期
@@ -151,7 +151,6 @@ Harness 的 `coda-browser` 与 Science 研讨回合的同名服务都接受 `{"a
 
 | 立项 | 交叉点 | 约定 |
 | --- | --- | --- |
-| `plan/codabotAndCliHardening` | `PR-CB-15` 把**高精度凭据子集**外传闸门扩到 `web_fetch`、`browser`、`mcp_*` 与外发 `bash` | 与 `B-D3` 有重叠但不完全相同：`B-D3` 的网址比对用高精度凭据子集，`type` 文本另用整行与片段指纹。高精度子集只实现一份，已随 B1 落在 `approval/guard.rs`，`PR-CB-15` 实施时直接引用 |
 | [`sessionGoalDesign.md`](./sessionGoalDesign.md)（`G-D9`）、[`subagentForkDesign.md`](./subagentForkDesign.md)（`F-D8`） | 污点跨轮与分叉继承 | 浏览器带来的污点作为普通回合污点，同样适用段内续跑与分叉的继承规则，不另设规则。普通相邻回合之间污点不继承，上一回合读过的网页留在历史中而本回合不带污点，与 `vps*` 现状相同，列为已知限制 |
 | [`remoteDesktopDesign.md`](./remoteDesktopDesign.md)（`RD-D14`） | 人机控制权 | 共用「人类输入即刻抢占、Agent 不能自行恢复、交还后先复检再操作」的语义（`B-D7`）。差异只在缺省持有者：浏览器缺省 `agent`，远端终端缺省「我控制」，`RD-D14` 的桌面工具逐次授权；差异原因在 `B-D7` 写明 |
 

@@ -8,7 +8,7 @@ CH-LNX-109　版本 1.0　2026 年 12 月 12 日　适用平台 Linux x86_64
 
 ## 1. 验收范围与判定
 
-测试对象包括 Tauri 桌面宿主、本机 Codex 与 Antigravity（agy）、远程 Claude Code 与 agy、回环模型桥及 Linux 远端助手。远程 Codex、本机 Claude Code 新内核和线上 Web 不在范围内。使用虚拟桌面或容器时，先核验其图形、进程、网络和安装能力。
+测试对象包括 Tauri 桌面宿主、本机 Codex 与 Antigravity（agy）、远程 Claude Code 与 agy、回环模型桥及 Linux 远端助手。远程 Codex、本机 Claude Code 新内核和独立 Web 客户端不在范围内。使用虚拟桌面或容器时，先核验其图形、进程、网络和安装能力。
 
 ### 1.1 如何记录单项结果
 
@@ -86,10 +86,10 @@ cargo clippy --locked --no-deps -p coda-runtime
 bun install --frozen-lockfile
 bun run --cwd packages/contracts validate:inventory
 bun run --cwd packages/contracts typecheck
-bun run --cwd packages/harness typecheck
-bun run --cwd packages/news typecheck
-bun run --cwd apps/desktop/web typecheck
-bun run --cwd packages/harness build
+bun run --cwd modules/harness typecheck
+bun run --cwd modules/news typecheck
+bun run --cwd apps/desktop/ui typecheck
+bun run --cwd modules/harness build
 ```
 
 **通过条件**　各命令退出码为 0，已有测试无失败，忽略项单列。Linux 必须编译依赖 inotify 的远端助手。Harness 严格检查要求零警告，其他包区分新增与已有警告。核对契约清单和本次生成的 JS、CSS 均有效。不要把旧版本的路由数或用例数写成固定目标。

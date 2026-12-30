@@ -10,6 +10,7 @@ const relayDenied: &str = "请在电脑本机上完成此操作";
 
 // 同账号接力等同电脑本机主人，只拦必须在电脑本机完成或会切断接力本身的操作。
 const relayLocalOnly: &[&str] = &[
+    "/api/settings/permissions",
     "/api/bot/kernelaccess",
     "/api/bot/kernelcatalog",
     "/api/bot/relay/manage",

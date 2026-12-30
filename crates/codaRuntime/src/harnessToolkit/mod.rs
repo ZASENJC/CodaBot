@@ -253,6 +253,28 @@ impl ToolSource for ToolkitMcpSource {
             let (leaseKey, ended) = self.lease(&context);
             let cancel = ended.child_token();
             let _cancelOnDrop = CancelOnDrop(cancel.clone());
+            if matches!(self.grant.kind, GrantKind::Acp) {
+                match crate::permissions::Rules::toolkitCard(&self.toolkit.data, &name) {
+                    Err(message) => return Ok(errorResult(message)),
+                    Ok(true) => {
+                        let ask = coda_harness::remote::toolkit::ApprovalAsk {
+                            source: "远程工具包".to_owned(),
+                            title: name.clone(),
+                            question: "允许本次远程操作吗？".to_owned(),
+                            options: vec!["允许".to_owned(), "拒绝".to_owned()],
+                            toolArgs: crate::approval::redactSecrets(&args),
+                        };
+                        let allowed = tokio::select! {
+                            _ = cancel.cancelled() => false,
+                            answer = hub.toolkitApprovals().ask(ask) => answer.as_deref().ok() == Some("允许"),
+                        };
+                        if !allowed {
+                            return Ok(errorResult("远程操作未获授权"));
+                        }
+                    }
+                    Ok(false) => {}
+                }
+            }
             // 发送和执行命令自己比对外发内容，并在卡上列出全文。
             if !matches!(name.as_str(), "vpsTerminalSend" | "vpsExec")
                 && !self.grant.letter.review("远端主机", &arguments, &cancel).await

@@ -1,12 +1,14 @@
 # `@coda/doc-editors`（`packages/docEditors`）
 
+[共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 Coda 通用原生文档引擎的共享前端包（详见 [`docs/codaDocsDesign.md`](../../docs/codaDocsDesign.md) §5 与 [`docs/codaDocsCoreDesign.md`](../../docs/codaDocsCoreDesign.md) §7）。
 
 ## 公开子入口
 
 | 子入口 | 职责 | 承载方 |
 | --- | --- | --- |
-| `@coda/doc-editors` | 公开类型（含 `DocSource::sciencePaper`、`DocOpenOptions` 与 PDF 文本层/大纲/批注/搜索类型）、`DocTransport`（唯一实现 `createHttpDocTransport`，支持 `password` 与低清图块 `preview=1`，查看器在打开和关闭会话时配对传入 `preview: true`）、全局 `Symbol.for` `DocHost` 注入与按需动态 `import()` 加载函数 | 桌面宿主自带（线上 Web `--mode web` 严格不打包） |
+| `@coda/doc-editors` | 公开类型（含 `DocSource::sciencePaper`、`DocOpenOptions` 与 PDF 文本层/大纲/批注/搜索类型）、`DocTransport`（唯一实现 `createHttpDocTransport`，支持 `password` 与低清图块 `preview=1`，查看器在打开和关闭会话时配对传入 `preview: true`）、全局 `Symbol.for` `DocHost` 注入与按需动态 `import()` 加载函数 | 桌面宿主自带（接力选机页严格不打包） |
 | `@coda/doc-editors/core` | Pointer Events 视口手势与虚拟页窗口（`viewportGesture.ts`）、IME 组合态键盘守卫（`imeGuard.ts`）、按字节预算 LRU 淘汰的 `ImageBitmap` 缓存（`tileCache.ts`）、通用响应式文档外壳（`docShell.vue`）与 D0c 文档属性面板（`docPropsPanel.vue`） | 同上 |
 | `@coda/doc-editors/viewer` | 统一只读查看器 `docViewer.vue`、原生 PDF 查看器（`viewer/pdf/{pdfViewer,pdfPageCanvas,pdfSidebar}.vue`：0.5× 低清首绘、512×512 Tile 渐进、透明多列文本层与 Science `data-quote-*`/`data-paper-page` 标注、链接/批注/只读表单叠层、全文正则搜索与大纲/缩略图侧栏）、轻量只读 Word 查看器（`viewer/word/wordViewer.vue`：不加载 TipTap，支持流式/纸张视图、大纲与批注、分块加载与安全图片水合）、轻量只读 Excel/CSV 查看器（`viewer/excel/excelViewer.vue`：HiDPI 2D Canvas 网格、EXVP 二进制帧与多 Sheet 切换）与轻量只读 PPT 查看器及共享全屏放映器（`viewer/ppt/{pptViewer,pptSlideshow}.vue`：Rust 页图缩略图与舞台、全文/备注检索、全屏键盘翻页、激光笔指示点与旧版 `.ppt`/`.odp` 升级导出）；供 Bot 对话抽屉、协作空间附件弹窗、Science 文献阅读器与 `ext-pdf`/`ext-ppt` 共用 | 桌面宿主按需懒加载 |
 | `@coda/doc-editors/word` | 原生 Word 编辑器（`word/{wordEditor,wordToolbar,wordReviewRail}.vue`、`docIrBridge.ts`、`extensions/index.ts`）：经 `DocHost.loadTiptap()` 动态构建 TipTap 3 节点/标记（`preservedOpaque`、`wordAnchor`、`contentControl`、`wordPageBreak`、`wordImage`、`trackChange`、`commentAnchor` 与增强表格），关闭 TipTap 内置历史改走 Rust 权威撤销重做，支持修订追踪/接受拒绝、嵌套批注、导出 `.docx`/`.pdf` 与 2 秒防抖自动保存；供 `ext-word` 与 Science 使用 | 桌面端按需懒加载（TipTap 由 Work / Science 模块供应） |
@@ -20,7 +22,7 @@ Coda 通用原生文档引擎的共享前端包（详见 [`docs/codaDocsDesign.m
 
 - **对等依赖**：`vue`、`@coda/i18n`、`@coda/tokens`、`@tabler/icons-vue`；TipTap 仅经 `DocHost.loadTiptap()` 取得，不依赖 `@coda/workbench` 的全局 `codaTiptapHost`。
 - **禁止反向导入**：严禁导入 `apps/*` 以及 `@coda/workbench`、`@coda/science`、`@coda/harness` 内部源码。
-- **线上 Web 隔离**：`apps/desktop/web/vite.config.ts` 在 `--mode web` 构建下将 `@/lib/docEditorsSource` 替换为 `docEditorsUnavailable.ts`，绝不把本包打入线上 Web 产物。
+- **接力入口隔离**　编辑器在桌面界面按需加载。独立选机页只依赖登录与接力接口。
 - **输入法与视觉规范**：组合输入期间方向键、Tab、回车与 Esc 不触发跳格或提交；样式全部使用 `@coda/tokens` 提供的 `--ui*` 语义变量。
 
 ## 常用命令

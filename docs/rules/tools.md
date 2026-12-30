@@ -5,10 +5,10 @@
 ## 内置工具与插件
 
 - 客户端内置工具统一由 `crates/codaRuntime`（`codaRuntime::builtinTools`）原生实现，并管理启停（`.disabled`）、卸载（`.removed`）、配置（`<data>/toolData/<id>/config.json`）与系统钥匙串凭据。禁止新增 TS 内置工具包。
-- 内置工具的对话卡片与设置面板放 `apps/desktop/web/src/components/builtinTools/`，经动态 `import()` 按需懒加载。画布共享类型与 Schema 收口至 `@coda/contracts`。
+- 内置工具的对话卡片与设置面板放 `apps/desktop/ui/src/components/builtinTools/`，经动态 `import()` 按需懒加载。画布共享类型与 Schema 收口至 `@coda/contracts`。
 - 工作区文件工具的标识为 `"files"`，`"workspace"` 归 Coda for Work 协作空间工具组。
 - 用户导入或经 `pluginBuilder` 构建的自定义、第三方工具插件，统一用 v2 单文件 ESM 格式（`<data>/toolsV2/<name>.tool.js`），在 `crates/codaPluginHost` 的 QuickJS 中经 `@coda/host` C1 门禁运行。v1 工具插件已全面移除。
-- 节点、扩展、团队专属的组件、提示词、预设和业务逻辑放在所属插件包内。跨节点共享的放 `packages/nodeShared`（`@coda/node-shared`），`packages/nodeScaffold` 只放通用节点能力、构建配置和宿主接口。三者仍按 v1 清单契约运行。
+- 节点、扩展、团队专属的组件、提示词、预设和业务逻辑放在所属插件包内。跨节点共享的放 `packages/nodeShared`（`@coda/node-shared`），`plugins/nodeScaffold` 只放通用节点能力、构建配置和宿主接口。三者仍按 v1 清单契约运行。
 
 ## 工具化与 MCP
 
@@ -42,11 +42,11 @@
 - 音乐、语音转写、FFmpeg、媒体生成、联网搜索、受控浏览器、社交与邮箱连接器、Work 协作空间等客户端内置能力，统一在 `crates/codaRuntime` 的原生工具层实现，支持按工具启停与配置。
 - 用户自建的扩展能力做成 v2 `.tool.js` 插件。
 - `appOperations` 对 Coda 只开放给主人。
-- 纯界面扩展（`packages/ext`）不要求工具化。`apps/lite` 是有信任边界的云端服务端，不纳入。
+- 纯界面扩展（`plugins/ext`）不要求工具化。浏览器接力入口沿用上文的设备接力例外。
 
 ### 协作空间工具包
 
-- `"workspace"` 工具组的唯一目录在 `crates/codaWork/src/toolCatalog.rs`，经三个出口同构暴露，并附 `coda://workspace/ops-kb-skill` 资源：Coda 回合、本机 `/mcp`（含 `coda_wst_` 作用域授权与 ACP 注入）、远端 `apps/workspace` 的 `/mcp`。
+- `"workspace"` 工具组的唯一目录在 `crates/codaWork/src/toolCatalog.rs`，经三个出口同构暴露，并附 `coda://workspace/ops-kb-skill` 资源：Coda 回合、本机 `/mcp`（含 `coda_wst_` 作用域授权与 ACP 注入）、远端 `services/workspace` 的 `/mcp`。
 - 任何协作空间功能、`/api/workspace/*` 路由或字段变更，必须在同一改动内同步[工具包设计第 8 节](../workWorkspaceToolkitDesign.md#8-全仓登记清单与防漂移wt-d10)列出的全部登记点，提交前跑 `bun run --cwd packages/contracts validate:inventory`。
 - 只给真人的操作登记为 `HumanOnly` 并写明理由，绝不做成工具。
 - 公网暴露、破坏性操作与本机文件上传一律由执行器强制主人授权卡，外部来源的卡只在 Coda 桌面弹。

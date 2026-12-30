@@ -1,0 +1,335 @@
+<template>
+  <popoverPanel v-model:visible="open" trigger="click" placement="top-end" width="min(314px, calc(100vw - 24px))" :disabled="locked" panelLabel="对话内核" @afterEnter="focusCurrent">
+    <template #reference>
+      <actionButton
+        class="kernelButton"
+        :class="{ selected: model !== 'codacli' }"
+        size="small"
+        :disabled="locked"
+        :loading="saving"
+        :title="kernelLabels[model]"
+        :aria-label="'切换对话内核，当前为' + kernelLabels[model]"
+        @keydown.down.prevent="open = true"
+        @keydown.up.prevent="open = true">
+        <kernelLogo v-if="!saving" :kernel="model" :size="16" />
+        <span class="kernelLabel">{{ model === "codexCoda" ? "Codex · Coda" : kernelLabels[model] }}</span>
+        <icon-chevron-down class="caret" :size="12" aria-hidden="true" />
+      </actionButton>
+    </template>
+    <div ref="panel" class="kernelMenu" @keydown="navigate">
+      <div class="heading">
+        <actionButton v-if="page !== 'kernels'" iconOnly aria-label="返回内核列表" @click="show('kernels')">
+          <icon-chevron-left :size="17" aria-hidden="true" />
+        </actionButton>
+        <span>{{ page === "kernels" ? "对话内核" : "外部内核授权" }}</span>
+      </div>
+      <div v-if="page === 'kernels'" role="group" aria-label="可用内核">
+        <button
+          v-for="id in kernelIds"
+          :key="id"
+          type="button"
+          class="kernelRow"
+          :aria-pressed="id === model"
+          :disabled="locked || unavailable(id)"
+          @click="choose(id)">
+          <span class="mark"><kernelLogo :kernel="id" :size="18" /></span>
+          <span class="choiceText">
+            <strong>{{ kernelLabels[id] }}</strong>
+            <span>{{ describe(id) }}</span>
+          </span>
+          <icon-check v-if="id === model" :size="17" class="check" aria-hidden="true" />
+        </button>
+        <div class="settings">
+          <button type="button" class="kernelRow" :disabled="locked" @click="show('privacy')">
+            <icon-shield-lock :size="16" aria-hidden="true" />
+            <span>外部内核授权</span>
+            <span class="summary" role="status">{{ accessLabel }}</span>
+            <icon-chevron-right :size="15" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <div v-else role="group" aria-label="此角色的分享授权">
+        <p v-if="loading" class="note" role="status">正在核对此角色的授权…</p>
+        <button v-else-if="failed" type="button" class="kernelRow" @click="refreshAccess">
+          <icon-refresh :size="16" aria-hidden="true" />重新读取授权
+        </button>
+        <button
+          v-for="item in access"
+          :key="item.kernel"
+          type="button"
+          class="kernelRow"
+          :disabled="locked || !remembered(item)"
+          @click="forget(item)">
+          <span class="mark"><kernelLogo :kernel="item.kernel" :size="18" /></span>
+          <span class="choiceText">
+            <strong>{{ kernelLabels[item.kernel] }}</strong>
+            <span>{{ accessDetail(item) }}</span>
+          </span>
+          <span v-if="remembered(item)" class="forget">撤回</span>
+        </button>
+      </div>
+      <p class="note">{{ note }}</p>
+    </div>
+  </popoverPanel>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import {
+  IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight,
+  IconRefresh, IconShieldLock,
+} from "@tabler/icons-vue";
+import type { BotKernel } from "@coda/contracts/agent/types";
+import actionButton from "@coda/ui/actionButton";
+import popoverPanel from "@coda/ui/popoverPanel";
+import { patchLocalSettings } from "@/stores/settings";
+import { toast } from "@/components/ui/toast";
+import { confirmDialog } from "@/components/ui/confirmDialog";
+import { errorMessage } from "./botState";
+import kernelLogo from "./kernelLogo.vue";
+import { kernelLabels, readKernelAccess, saveKernelChoice, type KernelAccess } from "./kernelMenu";
+
+const descriptions = {
+  codacli: "内置 codacli · 使用所选模型",
+  codex: "通过本机 Codex 账号运行",
+  codexCoda: "用 Codex 调用输入栏所选模型",
+  agy: "通过本机 agy 官方账号运行",
+};
+const kernelIds = Object.keys(kernelLabels) as BotKernel[];
+const props = defineProps<{ file: string; model: BotKernel; disabled: boolean }>();
+const saving = defineModel<boolean>("saving", { required: true });
+const locked = computed(() => props.disabled || saving.value);
+const open = ref(false);
+const panel = ref<HTMLDivElement>();
+type Page = "kernels" | "privacy";
+const page = ref<Page>("kernels");
+const access = ref<KernelAccess[]>([]);
+const loading = ref(false);
+const failed = ref(false);
+let request: AbortController | undefined;
+let disposed = false;
+
+function unavailable(id: BotKernel) {
+  return id !== "codacli" && !access.value.some(item => item.kernel === id && item.detected);
+}
+function describe(id: BotKernel) {
+  if (!unavailable(id)) return descriptions[id];
+  if (loading.value) return "正在检测本机程序…";
+  if (failed.value) return "检测失败，请在下方授权菜单重试";
+  return id === "agy" ? "未检测到 agy CLI" : "未检测到 Codex CLI";
+}
+function remembered(item: KernelAccess) {
+  return item.remembered || item.devices > 0;
+}
+function accessDetail(item: KernelAccess) {
+  const places = [];
+  if (item.remembered) places.push("本机");
+  if (item.devices) places.push(item.devices + " 台接力设备");
+  return places.join(" · ") || "未记住授权";
+}
+const accessLabel = computed(() => {
+  if (loading.value) return "读取中…";
+  if (failed.value) return "未能读取";
+  const count = access.value.filter(remembered).length;
+  return count ? "已记住 " + count + " 项" : "未记住";
+});
+async function refreshAccess() {
+  request?.abort();
+  const current = new AbortController();
+  request = current;
+  const file = props.file;
+  loading.value = true;
+  failed.value = false;
+  access.value = [];
+  try {
+    const result = await readKernelAccess(file, undefined, AbortSignal.any([current.signal, AbortSignal.timeout(10000)]));
+    if (!current.signal.aborted && props.file === file) access.value = result;
+  } catch {
+    if (!current.signal.aborted) failed.value = true;
+  } finally {
+    if (request === current) loading.value = false;
+  }
+}
+async function forget(item: KernelAccess) {
+  if (!remembered(item) || locked.value) return;
+  const file = props.file;
+  open.value = false;
+  const title = "撤回此角色的 " + kernelLabels[item.kernel] + " 授权？";
+  const confirmed = await confirmDialog.confirm(
+    "将撤回此角色已记住的分享决定，涉及" + accessDetail(item) + "，下次发送时会重新确认。保留聊天记录、CLI 历史和设备绑定。",
+    title, { confirmButtonText: "撤回授权", cancelButtonText: "取消", type: "warning" },
+  ).then(() => true, () => false);
+  if (!confirmed || disposed || props.file !== file || locked.value) return;
+  saving.value = true;
+  try {
+    await readKernelAccess(file, item);
+    if (!disposed && props.file === file) toast.success("已撤回分享授权，下次发送时重新确认");
+  } catch (error) {
+    if (!disposed && props.file === file) toast.error(error instanceof Error ? error.message : "无法撤回授权，请重新打开内核菜单");
+  } finally {
+    saving.value = false;
+  }
+}
+onBeforeUnmount(() => {
+  disposed = true;
+  request?.abort();
+});
+const note = computed(() => {
+  if (page.value === "privacy") return "授权允许向所选服务分享必要的单聊、记忆、附件和工具结果。这里可以撤回已记住的决定。";
+  return "切换后在输入框左侧选择模型，右侧调节思考强度。保留聊天记录，发送时再交接必要内容。";
+});
+
+function focusCurrent() {
+  const buttons = panel.value?.querySelectorAll<HTMLButtonElement>(".kernelRow:not(:disabled)");
+  if (buttons?.length) (Array.from(buttons).find(el => el.getAttribute("aria-pressed") === "true") ?? buttons[0])?.focus();
+}
+function show(next: Page) {
+  page.value = next;
+  void nextTick(focusCurrent);
+}
+function navigate(event: KeyboardEvent) {
+  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  if (event.key === "ArrowLeft" && page.value !== "kernels") {
+    event.preventDefault();
+    show("kernels");
+    return;
+  }
+  const list = Array.from(panel.value?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+  const index = list.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  const target = ({ ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: list.length - 1 } as Record<string, number>)[event.key];
+  if (target === undefined) return;
+  event.preventDefault();
+  list[(target + list.length) % list.length]?.focus();
+}
+watch([() => props.file, () => props.model, locked], () => { open.value = false; });
+watch(open, visible => {
+  if (visible) void refreshAccess();
+  else {
+    request?.abort();
+    page.value = "kernels";
+  }
+});
+
+async function choose(id: BotKernel) {
+  open.value = false;
+  if (locked.value || props.model === id || unavailable(id)) return;
+  const file = props.file;
+  saving.value = true;
+  try {
+    patchLocalSettings({ botLocalKernels: await saveKernelChoice(file, id) });
+  } catch (error) {
+    toast.error(errorMessage(error, "无法保存内核选择，请稍后再试"));
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<style scoped lang="scss">
+.kernelButton {
+  gap: var(--uiSpace4);
+  padding: 0 var(--uiSpace8);
+  font-size: var(--uiFontBodySm);
+  white-space: nowrap;
+  &.selected { color: var(--uiAccent); background: var(--uiFillStrong); }
+  .caret { opacity: .75; }
+  @container botComposer (max-width: 620px) {
+    width: 32px;
+    padding: 0;
+    .kernelLabel, .caret { display: none; }
+  }
+  @media (max-width: 760px) {
+    width: 36px;
+    padding: 0;
+    .kernelLabel, .caret { display: none; }
+  }
+}
+.kernelMenu {
+  display: flex;
+  flex-direction: column;
+  max-height: min(512px, calc(100dvh - 32px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: var(--uiSpace4);
+    min-height: 28px;
+    padding: 0 var(--uiSpace12) var(--uiSpace4);
+    font-size: var(--uiFontLabel);
+    color: var(--uiTextSecondary);
+    font-weight: 550;
+    &:has(button) { padding-left: 0; }
+  }
+  .kernelRow {
+    display: flex;
+    align-items: center;
+    gap: var(--uiSpace10);
+    padding: var(--uiSpace8) var(--uiSpace12);
+    min-height: var(--uiControlMd);
+    width: 100%;
+    margin: 0;
+    border: none;
+    background: transparent;
+    border-radius: var(--uiRadiusControl);
+    color: var(--uiTextPrimary);
+    font: inherit;
+    font-size: var(--uiFontControl);
+    line-height: var(--uiLineControl);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--uiDurationFast) var(--uiEaseStandard);
+    & + .kernelRow { margin-top: var(--uiSpace2); }
+    &[aria-pressed="true"] { background: var(--uiFillSubtle); }
+    &:hover:not(:disabled) { background: var(--uiFillDefault); }
+    &:focus-visible { outline: none; background: var(--uiFocusPlate); }
+    &:active:not(:disabled) { background: var(--uiFillStrong); }
+    &:disabled { opacity: .5; cursor: default; }
+    > svg { flex: none; }
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      flex: none;
+      border-radius: var(--uiRadiusFull);
+      color: var(--uiTextSecondary);
+      background: var(--uiFillDefault);
+    }
+    &[aria-pressed="true"] .mark { color: var(--uiAccent); background: var(--uiFillStrong); }
+    .check { color: var(--uiAccent); }
+    .forget { color: var(--uiTextSecondary); font-size: var(--uiFontBodySm); }
+    .choiceText {
+      min-width: 0;
+      flex: 1;
+      display: grid;
+      gap: var(--uiSpace2);
+      overflow-wrap: anywhere;
+      strong { font-weight: 550; }
+      span { color: var(--uiTextSecondary); font-size: var(--uiFontLabel); line-height: var(--uiLineLabel); }
+    }
+    .summary {
+      overflow: hidden;
+      min-width: 0;
+      flex: 1;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--uiTextSecondary);
+      text-align: right;
+      font-size: var(--uiFontBodySm);
+    }
+  }
+  .settings {
+    margin-top: var(--uiSpace8);
+    padding-top: var(--uiSpace8);
+    border-top: 1px solid var(--uiBorderSubtle);
+  }
+  .note {
+    margin: var(--uiSpace8) var(--uiSpace12) var(--uiSpace4);
+    color: var(--uiTextTertiary);
+    font-size: var(--uiFontLabel);
+    line-height: var(--uiLineLabel);
+  }
+}
+</style>

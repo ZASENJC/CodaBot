@@ -6,7 +6,7 @@
 
 ### 1.1 目标
 
-- **补齐**：`crates/codaRuntime/src/routes/workspaceCollab/` 的 57 条业务路由（另有 6 条工具包自身管理路由，共 63 条）（Work 界面 `packages/workbench/src/collab/` 能做的事）逐条归入「对应工具」或「只给真人」，不留未归类路由；工具从 12 个补齐到 35 个，覆盖空间概览与分区、在线文档全生命周期（列表 / 读 / 建 / CAS 保存 / 删除 / 软锁 / 历史版本 / 覆盖恢复 / 核验 / 公开分享）、FTS5 检索、运维知识库检索 / 待审提案 / 提交提案、TODO、调研全流程（列表 / 详情 / 9 种字段类型的建改与发布参数 / 去 IP 样本 / 有效性 / 统计 / CSV 导入与去标识导出）、附件读写与离线只读缓存，并保留本机主人的 CF 预检 / 部署与页面跳转。
+- **补齐**：`crates/codaRuntime/src/routes/workspaceCollab/` 的 57 条业务路由（另有 6 条工具包自身管理路由，共 63 条）（Work 界面 `modules/workbench/src/collab/` 能做的事）逐条归入「对应工具」或「只给真人」，不留未归类路由；工具从 12 个补齐到 35 个，覆盖空间概览与分区、在线文档全生命周期（列表 / 读 / 建 / CAS 保存 / 删除 / 软锁 / 历史版本 / 覆盖恢复 / 核验 / 公开分享）、FTS5 检索、运维知识库检索 / 待审提案 / 提交提案、TODO、调研全流程（列表 / 详情 / 9 种字段类型的建改与发布参数 / 去 IP 样本 / 有效性 / 统计 / CSV 导入与去标识导出）、附件读写与离线只读缓存，并保留本机主人的 CF 预检 / 部署与页面跳转。
 - **开放**：同一份执行器（`crates/codaWork/src/tools.rs::executeWorkspaceTool`）经三个出口服务不同的 Agent：
   1. **内嵌 codacli**：Coda Bot 与 Work 浮窗 Agent 回合（折叠组 `workspace`）。
   2. **本机外部内核**：Harness 会话按需注入（`mcpServers`），随会话签发与吊销。
@@ -130,7 +130,7 @@
 - **后端**由 `WorkspaceHub` 持有一份 [WorkspaceApprovals](../crates/codaRuntime/src/workspaceCollab/inbox.rs)。工具包调用方、外部 MCP 与桌面订阅共用这份收件箱。同时最多 20 张待批（`TOO_MANY_APPROVALS` / 429），参数预览截断到 16 KiB。询问方被取消或授权被吊销时撤卡并广播 `approvalResolved`。
 - **主人在线**：以事件流订阅者计数判定；没有订阅时外部询问立即失败 `OWNER_UNAVAILABLE`（409），不挂起。
 - **路由**：`GET /api/workspace/toolkit/events`（SSE：首帧 `snapshot`，随后 `approval` / `approvalResolved`，20 秒心跳）、`/api/workspace/toolkit/approvals/list`、`/api/workspace/toolkit/approvals/answer`（选项必须是卡片列出的），全部 `isLocalClientOnly`。
-- **前端**：`apps/desktop/web/src/components/builtinTools/workspace/workspaceApprovalStack.vue` 挂在桌面 `App.vue` 根部并 `Teleport` 到 `body`，在本机桌面（`hostCapabilities.workspaceApprovals`）且已下载 Work 时订阅；无论当前在 Coda、Work、Harness 还是 Science 页面，卡片都在右下角弹出；断线按 2→30 秒退避重连，以快照为准。
+- **前端**：`apps/desktop/ui/src/components/builtinTools/workspace/workspaceApprovalStack.vue` 挂在桌面 `App.vue` 根部并 `Teleport` 到 `body`，在本机桌面（`hostCapabilities.workspaceApprovals`）且已下载 Work 时订阅；无论当前在 Coda、Work、Harness 还是 Science 页面，卡片都在右下角弹出；断线按 2→30 秒退避重连，以快照为准。
 
 ## 5. 授权令牌与对外 MCP（`WT-D8`）
 
@@ -160,7 +160,7 @@
 | 本机 `/mcp` 授权会话（`coda_wst_`） | 作用域令牌；HTTP `Authorization: Bearer`，或 `--coda-mcp-stdio --runtime <数据目录>/workspace/toolkitRuntime.json --token-env CODA_WORKSPACE_TOKEN` | 授权子集内的工具，且只在授权空间内 | 外部授权收件箱 |
 | 远端 Worker `/mcp` | Agent Token `coda_ws_agent_`（scope 见下） | 出口为 `everywhere` 的 15 个 | 无（远端不提供任何需授权卡的工具） |
 
-远端 Agent scope（`apps/workspace/src/auth.ts` 与 `@coda/contracts/workspace` 的 `workspaceAgentScopes` 一致）：`kb:read`、`kb:propose`、`doc:read`、`doc:draft`、`todo:write`、`survey:summary`、`survey:read`（新增：去 IP 单条样本）。远端工具参数名与本机一致（检索参数 `query`，兼容旧名 `q`）。
+远端 Agent scope（`services/workspace/src/auth.ts` 与 `@coda/contracts/workspace` 的 `workspaceAgentScopes` 一致）：`kb:read`、`kb:propose`、`doc:read`、`doc:draft`、`todo:write`、`survey:summary`、`survey:read`（新增：去 IP 单条样本）。远端工具参数名与本机一致（检索参数 `query`，兼容旧名 `q`）。
 
 授权签发界面在 Work 协作空间设置 →「MCP、Agent 授权与 Token」：勾选子集、空间范围（默认只限当前空间）、本机目录与剩余风险确认，签发后给出 stdio / HTTP 两种 `mcpServers` 片段，并列出只给真人的接口清单（来自 `/api/workspace/toolkit/grants/list` 的 `catalog.humanOnly`）。
 
@@ -193,14 +193,14 @@
 | `crates/codaWork/src/toolCatalog.rs` / `tools.rs` | 工具规格（风险、子集、出口、不可信、Schema）与执行器 |
 | `crates/codaRuntime/src/routes/workspaceCollab/mod.rs` | `routeTable` 与 `Op::binding()`（只给真人的必须写理由） |
 | `packages/contracts/frontendApi.json` | 路由清单 |
-| `apps/workspace/src/mcp.ts`、`auth.ts` | 远端同名工具与 scope |
+| `services/workspace/src/mcp.ts`、`auth.ts` | 远端同名工具与 scope |
 | `packages/bot/src/index.ts` | `workspaceTools`、进度文案、`autoTools` / `workspaceWriteReasons` / `workspaceCardTools` 审查分级、提示词 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` | 工具行动作标签 |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` | 工具行动作标签 |
 | `crates/codaRuntime/src/plugins/installer.rs` | 插件保留名单 |
 | `crates/codaRuntime/src/approval/guard.rs` | 不可信来源 |
 | `crates/codaRuntime/src/tools/entries.rs` | 团队排除（带卡工具） |
 | `packages/contracts/src/workspace.ts` | 共享类型、`workspaceAgentScopes`、`workspaceToolSubsets` |
-| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`apps/workspace/readme.md`、`packages/workbench/readme.md` |
+| 文档 | 本文 §2；[工具规则](./rules/tools.md)、[`docMap.md`](./docMap.md)、[`readme.md`](./readme.md)、[`productFamily.md`](./productFamily.md)、[`workWorkspaceDesign.md`](./workWorkspaceDesign.md)、[`workspaceMcpGuide.md`](./workspaceMcpGuide.md)、`crates/codaWork/readme.md`、`crates/codaRuntime/readme.md`、`services/workspace/readme.md`、`modules/workbench/readme.md` |
 
 **自动核对**：`bun run --cwd packages/contracts validate:inventory`（`packages/contracts/scripts/validateApiInventory.ts`）在校验路由清单格式后逐行解析 `toolCatalog.rs` 的 `tool(...)` 与 `mod.rs` 的 `routeTable` / `Op::binding()`，核对：路由表 ↔ 归类 ↔ `frontendApi.json` 完全一致；归类引用的工具都在目录里，目录工具都有路由（纯界面跳转 `openInWorkspace` 除外）；`packages/bot` 工具常量、进度文案与按风险的审查分级；桌面标签；保留名单；不可信工具都在污点来源；带卡工具都在团队排除；远端 Worker 工具 = 目录 `everywhere` 子集；Worker scope = contracts scope；contracts 子集 = Rust 可授权子集；本文登记了每个工具与每条路由。书写格式变化须同步脚本。
 
@@ -217,7 +217,7 @@
 
 ## 10. 远端 Worker 更新部署
 
-桌面一键部署建的 Worker 用 wrangler 更新时，须沿用一键部署的产物与配置（同一 Worker 名与 D1 / R2 绑定、`compatibility_date`、可观测性、`workers.dev` 与预览地址开关，`keep_vars`，secret 不动），以 `no_bundle` 上传 `coda_work` 内嵌的同一份 bundle、只执行 `wrangler deploy`；**不能**跑 `apps/workspace` 的 `deploy` / `migrate` 脚本：一键部署的 D1 由 `POST /api/bootstrap` 幂等建表，没有 `d1_migrations` 记录，`wrangler d1 migrations apply` 会把 `0001_init.sql` 当成未执行再跑一遍。
+桌面一键部署建的 Worker 用 wrangler 更新时，须沿用一键部署的产物与配置（同一 Worker 名与 D1 / R2 绑定、`compatibility_date`、可观测性、`workers.dev` 与预览地址开关，`keep_vars`，secret 不动），以 `no_bundle` 上传 `coda_work` 内嵌的同一份 bundle、只执行 `wrangler deploy`；**不能**跑 `services/workspace` 的 `deploy` / `migrate` 脚本：一键部署的 D1 由 `POST /api/bootstrap` 幂等建表，没有 `d1_migrations` 记录，`wrangler d1 migrations apply` 会把 `0001_init.sql` 当成未执行再跑一遍。
 
 ## 11. 实机验收清单
 

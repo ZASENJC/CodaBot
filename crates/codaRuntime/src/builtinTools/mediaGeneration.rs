@@ -5,6 +5,7 @@ use super::{
     BuiltinCallContext, BuiltinToolOutput, BuiltinToolPlugin, BuiltinToolSpec, badRequest,
     cancelledFailure, forbidden, hostFailure, makeSpec,
 };
+pub(crate) mod bilibili;
 mod operations;
 pub use operations::{MediaPermissions, executeMediaTool, isMediaToolName, mediaDescriptors};
 use coda_contracts::HostFailure;
@@ -33,6 +34,8 @@ const mediaReadme: &str = "\
 - 模型与通用任务：`listMediaModels`、`getMediaStatus`。
 - 媒体生成（受权限开关控制，顺序执行）：`generateImage`、`generateVideo`、`generateAudio`。
 - 音乐任务与来源（受 `allowAudio` 控制）：`generateMusic`、`getMusicStatus`、`recoverMusic`、`stopMusic`、`getMusicConnection`、`listMusicWorks`、`createMusicUpload`、`sendMusicUpload`、`getMusicUpload`、`removeMusicUpload`、`resolveMusicBilibili`、`extractMusicBilibili`。
+
+- B 站来源先用 resolveMusicBilibili 解析公开分 P，再按主人要求用 extractMusicBilibili 提取有使用权的音频并提交音乐来源。上限 600 秒、20 MiB。结果不确定时用原 requestId 查询。
 
 ## 配置规则
 
@@ -205,6 +208,7 @@ impl BuiltinToolPlugin for MediaGenerationPlugin {
             let result = executeMediaTool(
                 tasks,
                 workspace,
+                ctx.trusted.leaseClient.as_deref(),
                 ctx.trusted.restricted,
                 ctx.trusted.isOwner,
                 perms,

@@ -50,16 +50,17 @@ const sliceBetween = (text: string, start: string, end: string, label: string) =
   return text.slice(from, to);
 };
 
-const [catalogRs, collabRs, botTs, labelsTs, installerRs, guardRs, entriesRs, workerMcpTs, workerAuthTs, designMd] = await Promise.all([
+const [catalogRs, collabRs, progressTs, botTs, labelsTs, installerRs, guardRs, entriesRs, workerMcpTs, workerAuthTs, designMd] = await Promise.all([
   read("crates/codaWork/src/toolCatalog.rs"),
   read("crates/codaRuntime/src/routes/workspaceCollab/mod.rs"),
   read("packages/bot/src/index.ts"),
-  read("apps/desktop/web/src/components/bot/botToolLabels.ts"),
+  read("packages/bot/src/permissions.ts"),
+  read("apps/desktop/ui/src/components/bot/botToolLabels.ts"),
   read("crates/codaRuntime/src/plugins/installer.rs"),
   read("crates/codaRuntime/src/approval/guard.rs"),
   read("crates/codaRuntime/src/tools/entries.rs"),
-  read("apps/workspace/src/mcp.ts"),
-  read("apps/workspace/src/auth.ts"),
+  read("services/workspace/src/mcp.ts"),
+  read("services/workspace/src/auth.ts"),
   read("docs/workWorkspaceToolkitDesign.md"),
 ]);
 
@@ -123,7 +124,7 @@ const workspaceToolsBlock = sliceBetween(botTs, "export const workspaceTools = {
 const botEntries = [...workspaceToolsBlock.matchAll(/^\s+(\w+): "(\w+)",$/gm)].map(([, key, name]) => ({ key: key!, name: name! }));
 sameSet("packages/bot workspaceTools", botEntries.map(entry => entry.name), toolNames);
 for (const name of toolNames) {
-  if (!new RegExp(`^\\s+${name}: "正在`, "m").test(botTs)) fail(`packages/bot 缺少 ${name} 的进度文案`);
+  if (!new RegExp(`^\\s+${name}: "正在`, "m").test(progressTs)) fail(`packages/bot 缺少 ${name} 的进度文案`);
 }
 const keyOf = new Map(botEntries.map(entry => [entry.name, entry.key]));
 const autoBlock = sliceBetween(botTs, "const autoTools = new Set<string>([", "]);", "packages/bot autoTools");
@@ -161,12 +162,12 @@ for (const tool of catalog) {
 
 // 5. 远端 Worker MCP 与 Agent scope
 sameSet(
-  "apps/workspace/src/mcp.ts 远端工具 对照目录中出口为 Everywhere 的工具",
+  "services/workspace/src/mcp.ts 远端工具 对照目录中出口为 Everywhere 的工具",
   [...workerMcpTs.matchAll(/^\s+name: "(workspace\w+)",$/gm)].map(match => match[1]!),
   catalog.filter(tool => tool.exit === "everywhere").map(tool => tool.name),
 );
-const workerScopes = sliceBetween(workerAuthTs, "export const allowedAgentScopes = [", "] as const;", "apps/workspace/src/auth.ts allowedAgentScopes");
-sameSet("apps/workspace allowedAgentScopes 对照 contracts workspaceAgentScopes", [...workerScopes.matchAll(/"([\w:]+)"/g)].map(m => m[1]!), workspaceAgentScopes);
+const workerScopes = sliceBetween(workerAuthTs, "export const allowedAgentScopes = [", "] as const;", "services/workspace/src/auth.ts allowedAgentScopes");
+sameSet("services/workspace allowedAgentScopes 对照 contracts workspaceAgentScopes", [...workerScopes.matchAll(/"([\w:]+)"/g)].map(m => m[1]!), workspaceAgentScopes);
 
 // 6. 权威设计文档：每个工具与每条路由都须出现在映射表里
 for (const name of toolNames) {

@@ -2,7 +2,7 @@
 //!
 //! 取代旧 Bun `connection.ts`/`remoteConnection.ts`，原生承载桌面作为客户端连接另一台电脑的完整链路：
 //! - 拒绝配对设备与同账号接力访问（与 `routes/guard.rs` 双层一致）；
-//! - 响应格式对齐前端 `apps/desktop/web/src/lib/mobile.ts` 与 `deviceLink.vue`（原始 JSON，含 `restart: "reload"`）；
+//! - 响应格式对齐前端 `apps/desktop/ui/src/lib/mobile.ts` 与 `deviceLink.vue`（原始 JSON，含 `restart: "reload"`）；
 //! - 凭据仅存于 OS 钥匙串与 Rust `Zeroizing` 内存，不落明文磁盘，不进日志或页面。
 #![allow(non_snake_case, non_upper_case_globals)]
 

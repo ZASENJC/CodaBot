@@ -9,12 +9,12 @@
 1. **规则唯一性**：
    - 全仓硬性红线（命名、模块边界、三租户身份、本地测试与桌面落地、审查轮次）以 [`AGENTS.md`](../AGENTS.md) 为唯一总纲。
    - 客户端 Rust 模块边界、C1–C4 跨语言契约、内置原生工具规范、自定义插件清单与沙箱门禁、宿主登记以**本白皮书**为唯一权威规范。
-   - 各主文件夹（`apps/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
+   - 各主文件夹（`apps/`、`services/`、`modules/`、`plugins/`、`scripts/`、`crates/`、`packages/`、`brand/`）及各子包/crate 的 `readme.md` 只说明本目录职责、公开入口与常用命令，并链接至本文，不再重复维护独立规则。
 2. **变更闭环铁律**：进行任何功能新增、重构或契约/路由修改前，必须先按 [`docs/docMap.md`](./docMap.md) 阅读本白皮书与目标目录 `readme.md`；修改完成后必须在同一次改动中实时同步对应文档并清理过期描述。
 3. **当前多端运行形态**：
-   - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot、Work、团队与 News 的对话内核进程内链接 `codacli`（`crates/codaKernel`），Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/web/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
+   - **Tauri 2 桌面端（Windows / macOS / Linux）**：单 Rust 宿主架构（`apps/desktop/shell` + `crates/*`，安装包不含 Bun），Bot 默认对话、Work、团队与 News 进程内链接 `codacli`（`crates/codaKernel`），Bot 单聊可按[授权范围](./rules/bot.md#单聊本地内核)切换本机内核，Harness 与 Science 单聊经 `crates/codaLocalKernel` 使用主人选定的外部内核（见[外部内核设计](./externalKernelDesign.md)），全部业务路由、MCP、回合与 19 个**原生内置插件**（18 个工具组与一个界面插件）（含工作区文件工具 `"files"`、权限连接器 `"permissionConnector"`、Coda for Work 协作空间 35 工具组 `"workspace"`（唯一目录 `crates/codaWork/src/toolCatalog.rs`，另经作用域授权 `coda_wst_` 与 ACP 注入开放，见 [`workWorkspaceToolkitDesign.md`](./workWorkspaceToolkitDesign.md)）、Coda for Work 协作空间可自由开关的纯界面内置插件 `"notionImport"`（0 大模型工具）及仅 `harness` feature 编入的远程 VPS 工具组 `harnessRemote`（24 个 `vps*` 工具），组 ID 以 `packages/bot/src/index.ts` 的 `builtinToolPlugins` 为准）由 `crates/codaRuntime/src/builtinTools/` 原生承载，专属 `.vue` 卡片、浮窗与配置面板在 `apps/desktop/ui/src/components/builtinTools/` 按需懒加载（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)，**新内置工具严禁再建 TS 子包**）；用户导入或经 `pluginBuilder` 生成的**自定义/第三方 v2 工具插件**（`.tool.js`）运行于 `crates/codaPluginHost` 的 QuickJS 沙箱。**旧版 v1 工具插件、受限模块运行时（`ModuleRuntime`）、DSH 兼容与客户端 Bun 后端已全面退役，不得恢复**。
    - **原生 iOS / iPadOS** 使用 [Swift / UIKit](../apps/ios/app/application.swift) 和 [coda-ios 静态库](../apps/ios/Cargo.toml)。本机通过 `MobileHost::startNative` 在进程内调用 Runtime，只启用 `bot` 特性，不加载插件包或对外 MCP。四模块经电脑接力，执行位置由[原生请求入口](../crates/codaRuntime/src/mobile/native.rs)确定。
-   - **线上 Web 工作台（`apps/lite/server`）**：多用户 OIDC BFF，仅提供 Coda Cloud 与跨端接力入口，不运行桌面工具或团队插件。
+   - **浏览器接力（`services/relayBrowser`）** 通过 OIDC 登录、选择设备并签发和续签接力票据。工作区和插件由已连接的桌面宿主提供。
 
 ---
 
@@ -31,7 +31,7 @@
 
 ### 2.2 模块划分与单向依赖边界
 
-客户端 Rust 按职责拆分为 15 个顶层业务/基础 crate、1 个编译期辅助 crate（`coda-bundler`）、1 个远端助手（`coda-harness-agent`）与桌面、原生 iOS 两个外壳（共 19 个 workspace 成员；R4 规划的任务编排 crate `coda-task` 尚未创建，见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md) §4），依赖方向严格单向（下层不得反向依赖上层）：
+[根工作区](../Cargo.toml)包含桌面和原生 iOS 两个外壳、业务与基础 crate、编译期辅助库 `coda-bundler` 和远端助手 `coda-harness-agent`。依赖方向严格单向（下层不得反向依赖上层）：
 
 | Crate（目录） | 依赖下层 | 核心职责与边界 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@
 | [`coda-work`](../crates/codaWork/readme.md)（`crates/codaWork`） | `coda-contracts`、`coda-core`、`coda-docs`（构建期 `coda-bundler`） | Coda for Work 专属后端（`workbench` 模块规格、最近工程列表、离线协作空间 SQLite FTS5、CF 一键部署器、Secret Scanner 与 35 个协作空间工具的唯一目录与执行器，由 `coda-runtime` `work` feature 可选链接） |
 | [`coda-local-kernel`](../crates/codaLocalKernel/readme.md)（`crates/codaLocalKernel`） | `coda-core` | 本机外部内核接入，Harness、Science 单聊与桌面 [Bot 单聊](../crates/codaRuntime/src/desktop/execution/localKernel.rs)共用：`acp/` 接官方 `agy`、`dsh` 与 Harness 专用的 `grok`（各一个中枢，按工程目录隔离 `ConnPool`），`codex/` 接本机 Codex app-server，`kernels/` 管安装与更新，`assets/dsh/` 内嵌「Coda 模型路由」插件。`/api/harness/{acp,kernels}/*` 路由在 `coda-runtime` 的 [`routes/harnessAcp/`](../crates/codaRuntime/src/routes/harnessAcp/mod.rs) 与 [`routes/harnessKernels/`](../crates/codaRuntime/src/routes/harnessKernels/mod.rs)，经严格本机守卫；由 `coda-runtime` `localKernel` feature 可选链接，`harness` 与 `science` 都会打开它（见[外部内核设计](./externalKernelDesign.md#5-共用内核层)） |
 | [`coda-harness`](../crates/codaHarness/readme.md)（`crates/codaHarness`） | `coda-core`、`coda-local-kernel` | Coda Harness 后端（`harness` 模块规格与路由判定；`remote/` 远程 VPS 中枢，依赖 `russh`（仅 `ring`，`cargo tree -i aws-lc-sys` 须为空）、`russh-sftp`、`vt100`；同步引擎依赖 `ignore`、`rusqlite`（bundled）、`tar`、`flate2`、`zstd`、`unicode-normalization` 与 `similar`（三方合并），跨 App 同步绑定锁在 `coda_core::lease`（`acquireSyncBindingLock` / `probeSyncBindingLock`，锁文件位于用户级共享状态目录的 `coda-shared/syncBindingLocks/`，不在各产品数据目录与项目目录内）；可选远端助手由 `coda-harness-agent` 构建、经 `coda_core::update::verifyHarnessAgent` 验签；`/api/harness/remote/*` 路由在 `coda-runtime` `routes/harnessRemote/`（清单见 [`harnessRemoteDesign.md`](./harnessRemoteDesign.md)），仅 `harness` feature 编入并经 `strictLocal` 守卫），由 `coda-runtime` `harness` feature 可选链接 |
-| `coda-harness-agent`（`crates/codaHarness/agent`） | — | Harness 可选远端助手：`[profile.agent]` 静态 musl 二进制，经 `packHarnessAgent.ts` 签名发布，只在主人按主机同意后经 SSH `exec` 运行 |
+| [`coda-harness-agent`](../crates/codaHarness/agent/readme.md)（`crates/codaHarness/agent`） | — | Harness 可选远端助手：`[profile.agent]` 静态 musl 二进制，经 `packHarnessAgent.ts` 签名发布，只在主人按主机同意后经 SSH `exec` 运行 |
 | [`coda-science`](../crates/codaScience/readme.md)（`crates/codaScience`） | `coda-contracts`、`coda-core`、`coda-docs` | Coda for Science 原生科研后端（强制论文独立工作区、BibTeX 同步、`rusqlite` FTS5+向量 RRF 索引、四大公开信源、Zotero 只读桥接、分页多模态 OCR、异构圆桌与绘图留痕） |
 | [`coda-news`](../crates/codaNews/readme.md)（`crates/codaNews`） | `coda-core` | Coda News 原生本地资讯与伴读引擎（`<data>/news/news.db` SQLite 离线镜像、RSS/Atom/JSON Feed 与 OPML、`NewsOutbound` SSRF 校验、HTML 转 Clean Markdown 及三口吻/双语缓存，由 `coda-runtime` `news` feature 可选链接） |
 | [`coda-remote-desktop`](../crates/codaRemoteDesktop/readme.md)（`crates/codaRemoteDesktop`） | — | 宿主机桌面远程控制独立媒体工作进程（Windows、macOS、Linux X11 / Wayland 采集与 H.264 与可选 HEVC / AV1 编码、`str0m` WebRTC 推流及 `control` 数据通道，仅桌面 `product-bot` 档链接，iOS 与独立 App 档零链接） |
@@ -84,7 +84,8 @@
 
 | 源位置 | Rust 消费位置与构建方式 | 维护约束 |
 | --- | --- | --- |
-| `packages/bot`（`policyAdapter.js` + 7 个白名单 `src/*.ts`） | `crates/codaPluginHost`（`buildPolicy.rs` → `coda-bundler` 内存打包 `botPolicy.js`） | 纯函数、零外部依赖，QuickJS 内运行 `reviewToolCall`、`linkReview` 等策略 |
+| [协作空间 Worker](../services/workspace/src/worker.ts) 及其依赖 | [codaWork 构建脚本](../crates/codaWork/build.rs) → `OUT_DIR/workspaceWorker.mjs` | 本机协作空间复用自建 Worker 源码，缺少入口时嵌入 503 响应 |
+| `packages/bot`（`policyAdapter.js` + 8 个白名单 `src/*.ts`） | `crates/codaPluginHost`（`buildPolicy.rs` → `coda-bundler` 内存打包 `botPolicy.js`） | 纯函数、零外部依赖，QuickJS 内运行 `reviewToolCall`、`linkReview` 等策略 |
 | `packages/bot/data/botCards.json`（同步自 `packages/bot/src/index.ts`） | `crates/codaRuntime/build.rs` → `OUT_DIR/botCards.json` | 预设角色卡、开场白与连接器标识 |
 | `packages/bot/data/builtinNames.json` | `crates/codaRuntime/build.rs` → `OUT_DIR/builtinNames.json` | 源为 `packages/bot/src/index.ts` 的 `reservedPluginNames`。更新名称后，从根目录显式运行 `node packages/bot/exportBuiltinNames.ts` 并提交结果。包括退役保留名，仅用于保护名称，不能推导执行能力 |
 | `crates/codaRuntime/data/canvasOperations.json`（与 `@coda/contracts/canvas` 对齐） | `crates/codaRuntime/build.rs` → `OUT_DIR/canvasOperations.json` | 工作台画布工具 Schema 与操作定义 |
@@ -129,7 +130,7 @@
    - 子进程与浏览器统一复用 `NativeFfmpegBridge`（参数与滤镜白名单）、`NativeAsrBridge` 与 `NativeBrowserBridge`；外部凭据统一密封于系统钥匙串 `Vault`（输出经 `redactSecrets` 脱敏）。
    - 执行器必须响应 `CancellationToken` 取消与具名挂钟超时上限。
 3. **管理面与磁盘状态兼容契约**：内置工具在 `/api/tools/{get,save,setEnabled,uninstall,action}` 中与自定义 v2 插件合并呈现，沿用相同的磁盘状态路径——启停标记 `<data>/tools/<id>.disabled`、卸载标记 `<data>/tools/<id>.removed`、非机密配置 `<data>/toolData/<id>/config.json`、私有键值 `<data>/toolData/<id>/kv.json` 及原有钥匙串键名，确保老用户升级零配置丢失；Agent 发起的 `pluginBuilder` 与 `appOperation` 硬性禁止修改、覆盖或卸载任何内置工具。
-4. **共享画布契约**：前端工作台（`packages/workbench`）与宿主共用的画布上下文类型及操作 Schema（`CanvasContext`、`CanvasToolCall`、`canvasOperations`、`canvasSchemas`）统一收口至 `@coda/contracts/canvas`，不再从工具子包跨导。
+4. **共享画布契约**：前端工作台（`modules/workbench`）与宿主共用的画布上下文类型及操作 Schema（`CanvasContext`、`CanvasToolCall`、`canvasOperations`、`canvasSchemas`）统一收口至 `@coda/contracts/canvas`，不再从工具子包跨导。
 
 ### 3.3 C3 会话存档与媒体引用块规范
 
@@ -162,13 +163,13 @@ bun run typecheck
 
 | 类型 | 源码 / 脚手架目录 | 清单版本 | 标识规则 | 构建产物路径 | 运行时目录 | 运行位置 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **内置工具**（原生） | `crates/codaRuntime/src/builtinTools/*` + `apps/desktop/web/src/components/builtinTools/*` | 宿主原生 `BuiltinToolPlugin` | `id`: `/^[a-z][a-zA-Z0-9]*$/` | 后端随 Rust 宿主编译；`.vue` 卡片/面板随 Vite 异步分块 | 配置与启停：`data/toolData/<id>/`、`data/tools/<id>.*` | 桌面 `codaRuntime` 原生执行；前端按需懒加载 |
+| **内置工具**（原生） | `crates/codaRuntime/src/builtinTools/*` + `apps/desktop/ui/src/components/builtinTools/*` | 宿主原生 `BuiltinToolPlugin` | `id`: `/^[a-z][a-zA-Z0-9]*$/` | 后端随 Rust 宿主编译；`.vue` 卡片/面板随 Vite 异步分块 | 配置与启停：`data/toolData/<id>/`、`data/tools/<id>.*` | 桌面 `codaRuntime` 原生执行；前端按需懒加载 |
 | `tool`（自定义 v2 插件） | `pluginBuilder` / `@coda/tools-scaffold` | `schemaVersion: 2`<br>`apiVersion: 2` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁遮蔽内置名） | 单文件 `.tool.js` | `data/toolsV2/<name>.tool.js` | 桌面 `codaPluginHost` QuickJS（经 C1 门禁） |
 | `module`（v2，已停用） | 受限模块历史格式（M2 已随 `/api/modules/*` 与 `ModuleRuntime` 移除） | `schemaVersion: 2`<br>`apiVersion: 2` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | 首行 `/*! codaModule:<JSON> */` ESM | — | 仅保留清单 schema，桌面端不再加载 |
-| `node` | `@coda/nodes-scaffold` · `packages/nodes/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | `build/nodes/<name>.umd.js` | `data/nodes/<name>.umd.js` | Work 画布页面（WebView / 浏览器） |
-| `ext` | `@coda/ext-scaffold` · `packages/ext/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `id`: `/^ext-[a-z][a-zA-Z0-9]*$/` | `build/ext/<id>.umd.js` | `data/ext/<id>.umd.js` | Work 文档页（Dockview） |
-| `team` | `@coda/teams-scaffold` · `packages/teams/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁保留字） | `build/agents/<name>/` 与 `.agent.zip` | `data/agents/<name>/` | 桌面 `codaRuntime::delegation` |
-| `skill` | `packages/skills/*` | `SKILL.md` frontmatter | 小驼峰目录与 `name` | 安装包资源 `app/skills/<name>/`（由 `stage.ts` 复制，开发态直读源码） | `data/skills/<name>/` 或工作区 `skill/` | 流程说明注入，不承载工具代码 |
+| `node` | `@coda/nodes-scaffold` · `plugins/nodes/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/` | `build/nodes/<name>.umd.js` | `data/nodes/<name>.umd.js` | Work 画布页面（WebView / 浏览器） |
+| `ext` | `@coda/ext-scaffold` · `plugins/ext/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `id`: `/^ext-[a-z][a-zA-Z0-9]*$/` | `build/ext/<id>.umd.js` | `data/ext/<id>.umd.js` | Work 文档页（Dockview） |
+| `team` | `@coda/teams-scaffold` · `plugins/teams/*` | `schemaVersion: 1`<br>`apiVersion: 1` | `name`: `/^[a-z][a-zA-Z0-9]*$/`（禁保留字） | `build/agents/<name>/` 与 `.agent.zip` | `data/agents/<name>/` | 桌面 `codaRuntime::delegation` |
+| `skill` | `plugins/skills/*` | `SKILL.md` frontmatter | 小驼峰目录与 `name` | 安装包资源 `app/skills/<name>/`（由 `stage.ts` 复制，开发态直读源码） | `data/skills/<name>/` 或工作区 `skill/` | 流程说明注入，不承载工具代码 |
 
 - 文件名或目录名必须与清单中的 `name`（扩展为 `id`）逐字一致，不一致时拒绝构建或返回 HTTP `400`；自定义 v2 工具插件不得使用与任何内置原生工具相同的 `name` 或导出的工具名。
 - 单文件插件（`.tool.js`、`.umd.js`）最大 `20 MiB`；团队包（`.agent.zip`）与技能包单文件、压缩包及解压总大小均不超过 `20 MiB`，条目数不超过 `2000`。
@@ -191,7 +192,7 @@ bun run typecheck
 | `repository` | `string` | 可选 | `2048` 字符 | 不含用户名与密码的 `https://` URL（解析后归一化为 `URL.href`） |
 | `license` | `string` | 可选 | `64` 字符 | 取自子包 `package.json.license`（`ext` 可在 `metadata.ts` 覆盖） |
 | `readme` | `string` | 可选 | `200000` 字符 | 构建时自动内联子包 `readme.md` |
-| `environments` | `("desktop" \| "web")[]` | 可选 | 枚举去重数组 | **仅 `node` 与 `ext` 可声明**（缺省 `["desktop"]`）；**`tool`、`module`、`team` 严禁声明 `environments`**（传入即抛 `corrupt`，解析结果固定为 `["desktop"]`） |
+| `environments` | `("desktop" \| "web")[]` | 可选 | 枚举去重数组 | **仅 `node` 与 `ext` 可声明**（缺省 `["desktop"]`，`"web"` 保留清单兼容，接力选机页不加载这些插件）；**`tool`、`module`、`team` 严禁声明 `environments`**（传入即抛 `corrupt`，解析结果固定为 `["desktop"]`） |
 
 #### 类型专属字段
 
@@ -205,7 +206,7 @@ bun run typecheck
 
 ### 4.3 单行文件头与前端视图加载规范
 
-- **内置工具前端视图（按需懒加载）**：内置工具专属的对话消息卡片与设置配置面板统一置于 `apps/desktop/web/src/components/builtinTools/`，经 `builtinTools/registry.ts` 使用动态 `import()` 按需拆包懒加载（首屏零额外体积，无需 UMD 注释头或 `/api/tools/client` 请求）。
+- **内置工具前端视图（按需懒加载）**：内置工具专属的对话消息卡片与设置配置面板统一置于 `apps/desktop/ui/src/components/builtinTools/`，经 `builtinTools/registry.ts` 使用动态 `import()` 按需拆包懒加载（首屏零额外体积，无需 UMD 注释头或 `/api/tools/client` 请求）。
 - **单文件插件头与自定义插件客户端包**：构建器在单文件插件（自定义 `.tool.js`、`.umd.js`）第 1 行写入 `/*! codaTool:<JSON> */`（或 `codaNode`、`codaExt`），JSON 字符串中的 `/` 统一转义为 `\u002f` 防止提前闭合注释；宿主静态列表扫描只读取首行，不执行插件代码。声明了 `components` 或 `configComponent` 的自定义第三方 v2 工具插件，第 2 行紧跟 `/*! codaToolClient:{"code":"...","css":"..."} */`（前端未命中内置懒加载表时，经 `/api/tools/renderers` 与 `/api/tools/client` 通过 `<script>` 直接注入宿主页面 DOM 并以宿主同源页面权限执行，不经过 QuickJS 沙箱；接口绝不暴露后端代码、配置或凭据）。
 - **注意**：`.tool.js`、`build/{nodes,ext}/*.umd.js` 首行与次行内联了完整 `readme.md`、组件与样式，单行可达数十万字符；排查时严禁直接 `cat` 整文件，应只截取首行或解析指定字段。
 
@@ -233,21 +234,21 @@ bun run typecheck
    - **严禁在 `packages/tools/*` 新建任何 TS 工具子包**（路线见 [`nativeToolsAndRustBuildDesign.md`](./nativeToolsAndRustBuildDesign.md)）。
    - **注册与状态**　[插件宿主](../crates/codaRuntime/src/plugins/builtin.rs) 定义调用契约，产品在 [builtinTools/mod.rs](../crates/codaRuntime/src/builtinTools/mod.rs) 注册并按 feature 裁剪。装配时显式传入 `PluginRuntimeConfig.builtins`。安装、管理、后台和回合执行共用这一份目录。发行名、保留名与用户启停标记各有用途，保留名不能作为已安装或已授权的证明。
    - **后端实现**：在 `crates/codaRuntime/src/builtinTools/<name>.rs`（单文件用小写单词、多词用小驼峰）实现 `BuiltinToolPlugin`（元数据 `id`/`displayName`/`description`/`version`、`prompt`、`configRules`、`validateConfig`、工具描述符与 `ApprovedExecutor` 执行器、可选设置面板 `handleAction`），遵守第 3.2 节全部安全与锁原语约束。
-   - **前端组件（可选）**：若工具带专属对话卡片或设置配置面板，在 `apps/desktop/web/src/components/builtinTools/<name>/` 下创建小驼峰 `.vue` 组件（区块顺序 `<template>` → `<script>` → `<style>`），并在 `builtinTools/registry.ts` 以动态 `import()` 注册按需懒加载。对话组件接收 `{ tool: ToolCall, directory?: string }`（须兼容仅有 `args/result` 的历史回放消息）；配置组件接收 `modelValue`、`disabled`、`callAction(action, input?)`（调用 `/api/tools/action` 按工具名互斥串行执行）。
+   - **前端组件（可选）**：若工具带专属对话卡片或设置配置面板，在 `apps/desktop/ui/src/components/builtinTools/<name>/` 下创建小驼峰 `.vue` 组件（区块顺序 `<template>` → `<script>` → `<style>`），并在 `builtinTools/registry.ts` 以动态 `import()` 注册按需懒加载。对话组件接收 `{ tool: ToolCall, directory?: string }`（须兼容仅有 `args/result` 的历史回放消息）；配置组件接收 `modelValue`、`disabled`、`callAction(action, input?)`（调用 `/api/tools/action` 按工具名互斥串行执行）。
 2. **自定义 / 第三方 v2 工具插件（`pluginBuilder` 生成或外部安装）**：
    - 源码入口默认导出 `ToolPluginV2`（`{ validateConfig(config), createTools({ config }) }`），不依赖 `zod`/`node:*`/`bun:*`，所有宿主 I/O 仅经 `import { call, events } from "@coda/host"` 调用，由宿主内置 `codaRuntime::plugins::compiler`（`oxc` 隔离子进程）编译校验并产出带 `schemaVersion: 2, apiVersion: 2, backend: "esm"` 首行头的单文件 `.tool.js` 安装至 `<data>/toolsV2/`。
    - **QuickJS 运行配额**：最多 64 个实例、8 并发，单运行时堆上限 `32 MiB`、栈 `512 KiB`、单次 JS CPU 求值预算 `1.5s`；外层挂钟超时默认 `120s`（`ffmpeg`/`asr`/`media` 服务调用放宽至 `660s`，`question` 等待主人回答放宽至 `1800s`，超时或取消自动触发子 `CancellationToken`）。
 
 ### 5.2 节点、文件扩展、团队与技能规范
 
-- **工作台节点（`packages/nodes/<name>`）**：基于 `@coda/nodes-scaffold`（`createNodeConfig`）与跨节点共享包 `@coda/node-shared` 构建；文本生成统一经宿主接口 v4 `useNode().ai.generate()` 调用，FFmpeg 经 `await useNode().ffmpeg(signal?)` 流式调用。节点对外能力一律声明为**节点函数**，由 Agent 经原生 `canvas` 工具的 `nodeTools` / `workbench` 调用，**禁止为单个节点另建工具**。
-- **文件扩展（`packages/ext/<name>`）**：在 `src/metadata.ts` 声明 `ExtMetadata`，经 `@coda/ext-scaffold` 构建为 `ext-<小驼峰>.umd.js`，只接收宿主注入的 `context`，不导入 `apps/desktop/web` 源码。
-- **团队（`packages/teams/<name>`）**：维护 `team.json`、`members/*.md`、可选 `skills/` 与 `knowledge/`，校验打包为 `.agent.zip`（R4 起由 `cargo xtask build-assets` 原生打包），统一经宿主 `runTeam`（及 Work `subAgent` / `/a2a/:name`）调用。
-- **技能（`packages/skills/<name>`）**：仅在 `SKILL.md`（frontmatter 含 `name`、`description` 与 `metadata.{version,displayName,author,repository,license}`）与 `references/` 中编写多步流程与领域规范，**不承载工具执行逻辑**。
+- **工作台节点（`plugins/nodes/<name>`）**：基于 `@coda/nodes-scaffold`（`createNodeConfig`）与跨节点共享包 `@coda/node-shared` 构建；文本生成统一经宿主接口 v4 `useNode().ai.generate()` 调用，FFmpeg 经 `await useNode().ffmpeg(signal?)` 流式调用。节点对外能力一律声明为**节点函数**，由 Agent 经原生 `canvas` 工具的 `nodeTools` / `workbench` 调用，**禁止为单个节点另建工具**。
+- **文件扩展（`plugins/ext/<name>`）**：在 `src/metadata.ts` 声明 `ExtMetadata`，经 `@coda/ext-scaffold` 构建为 `ext-<小驼峰>.umd.js`，只接收宿主注入的 `context`，不导入 `apps/desktop/ui` 源码。
+- **团队（`plugins/teams/<name>`）**：维护 `team.json`、`members/*.md`、可选 `skills/` 与 `knowledge/`，校验打包为 `.agent.zip`（R4 起由 `cargo xtask build-assets` 原生打包），统一经宿主 `runTeam`（及 Work `subAgent` / `/a2a/:name`）调用。
+- **技能（`plugins/skills/<name>`）**：仅在 `SKILL.md`（frontmatter 含 `name`、`description` 与 `metadata.{version,displayName,author,repository,license}`）与 `references/` 中编写多步流程与领域规范，**不承载工具执行逻辑**。
 
 ### 5.3 独立插件子包 7 章节 `readme.md` 硬性模板
 
-所有独立插件子包（`packages/nodes/*`、`packages/ext/*`、`packages/teams/*`），其 `readme.md` 必须完整包含以下 7 个一级或二级标准章节：
+所有独立插件子包（`plugins/nodes/*`、`plugins/ext/*`、`plugins/teams/*`），其 `readme.md` 必须完整包含以下 7 个一级或二级标准章节：
 1. `清单与标识`
 2. `功能职责`
 3. `接口与能力`
@@ -267,8 +268,8 @@ bun run typecheck
 | `crates/codaRuntime/src/builtinTools/` 与 `crates/codaRuntime/src/registry/tools.rs` | **必须** | 注册原生内置工具规格、配置校验与执行器，确保同时向 Coda、Work 与对外 `/mcp` 暴露；外部内核会话要用时另经工具包注入（见[工具规则](./rules/tools.md)） |
 | `packages/bot/src/index.ts` 的 `reviewToolCall()`（`autoTools`、`autoModeTools`、`costTools` 及 `reviewStrict`/`reviewAuto` 分支） | **必须** | 按风险类别（只读、改工作区、改全局、消耗算力、对外发送/上传、删除覆盖）登记每个工具名；漏登会被判为“未登记工具”触发拦截或弹卡，且同步内嵌进桌面 Rust `PolicyWorker` |
 | `packages/bot/src/index.ts` 的 `builtinToolPlugins` | **必须** | 内置工具组 ID → 导出的全部工具 `name` 权威表；漏登会导致按工具绑定展开与目录装配缺失 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` 的 `toolActions` | **必须** | 工具名 → `[动词, 宾语]`，用于对话进度行展示（含宿主工具与子动作标签） |
-| `apps/desktop/web/src/components/builtinTools/registry.ts` | 按需（带对话卡片或设置配置面板时） | 以动态 `import()` 登记 `.vue` 组件按需懒加载映射 |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` 的 `toolActions` | **必须** | 工具名 → `[动词, 宾语]`，用于对话进度行展示（含宿主工具与子动作标签） |
+| `apps/desktop/ui/src/components/builtinTools/registry.ts` | 按需（带对话卡片或设置配置面板时） | 以动态 `import()` 登记 `.vue` 组件按需懒加载映射 |
 | `crates/codaHost/src/service.rs`、`packages/contracts/src/hostApi.ts` 与 `crates/codaRuntime/src/plugins/services/` | 按需（仅当需向自定义第三方 v2 插件开放新 C1 `service` 能力时） | 双边镜像登记服务动作 Schema 并实现受信处理器，未登记动作一律拒绝 |
 | `packages/bot/src/index.ts` 的 `botToolGroups` / `modelChoiceTools` / `coreBotToolPlugins` / `botPresets` / `connectorBotToolPlugins` | 按需 | 低频工具折叠组（如 `"science"`）、媒体模型选择卡、常驻基础工具、预设推荐（可声明 `requiresModule`）、对所有 Coda 开放且不进插件绑定的连接器插件（后台连接器另接 `codaRuntime/src/plugins/background/`，收到的消息交给插件设置里的接收 Coda） |
 | `crates/codaRuntime/src/plugins/builtinState.rs` 和各工具的 `disabledOnFirstInstall` | 按需 | 启动对账只在首次安装时写入默认禁用状态，保留已有用户选择 |
@@ -279,17 +280,17 @@ bun run typecheck
 | 登记位置 | 要求 | 说明 |
 | --- | --- | --- |
 | `packages/contracts/src/nodeMenu.ts` | 按需 | 节点在画布添加菜单中的默认排序 |
-| `apps/desktop/web/src/components/settings/panels/general/nodeMenuSettings.vue` | 按需 | 设置页节点图标映射 |
-| `apps/desktop/web/src/lib/anonymousData.ts` 与 `apps/telemetry/src/worker.ts`（`nodeTypes`） | 按需 | 匿名统计识别的节点类型（两端同时登记） |
-| `packages/{nodes,ext,teams,skills}/readme.md` | **必须** | 更新对应集合目录索引 |
+| `apps/desktop/ui/src/components/settings/panels/general/nodeMenuSettings.vue` | 按需 | 设置页节点图标映射 |
+| `apps/desktop/ui/src/lib/anonymousData.ts` 与 `services/telemetry/src/worker.ts`（`nodeTypes`） | 按需 | 匿名统计识别的节点类型（两端同时登记） |
+| `plugins/{nodes,ext,teams,skills}/readme.md` | **必须** | 更新对应集合目录索引 |
 
 ### 6.3 交付验证清单
 
 根据本次修改涉及的范围，按顺序显式执行对应检查（不新增测试模块或自检脚本，未执行的步骤在说明中如实列出；R4–R5 合入后客户端构建与校验命令统一收归 `cargo xtask`）：
 
-1. **契约与路由同步**：改了 `packages/contracts` 则执行 3.4 节重生成 `coda-contracts` 并校验 `frontendApi.json`（`bun run --cwd packages/contracts validate:inventory`，R4 后改为 `cargo xtask contracts`）；改了 `apps/lite/server/src/routes` 则执行 `bun run --cwd apps/lite/server routes`。
+1. **契约与路由同步**：改了 `packages/contracts` 则执行 3.4 节重生成 `coda-contracts` 并校验 `frontendApi.json`（`bun run --cwd packages/contracts validate:inventory`，R4 后改为 `cargo xtask contracts`）；改了 `services/relayBrowser/src/routes` 则执行 `bun run --cwd services/relayBrowser routes`。
 2. **类型与静态检查**：
-   - Rust 宿主与模块：`cargo check --workspace --locked`（及受影响 crate 的 `cargo clippy --locked`；须在无 `bun` 环境下可独立通过）
+   - Rust 宿主与模块：`cargo check --workspace --locked`，受影响 crate 执行 `cargo clippy --locked`。非 Linux 环境按 [crate 目录](../crates/readme.md#常用检查命令)排除依赖 inotify 的远端助手。Rust 检查须在无 `bun` 环境下可独立通过
    - TS 前端与共享包：执行前端与受影响包 `typecheck`
 3. **前端与扩展资源构建验证**：
    - 构建受影响的前端包、画布节点、文档扩展与团队包

@@ -95,9 +95,9 @@ flowchart LR
 
 ### 3.3 全仓集成（D1）
 
-1. **Coda for Science**：阅读器把 `<iframe>`（[`paperInspector.vue`](../packages/science/src/workspace/rightInspector/paperInspector.vue)）换为 `viewer`，保留划词「插入文稿并附 `[@citeKey, p. N]`」回调；Linux 从此可在应用内看 PDF；OCR 栅格化改用 `codaDocs` 渲染，去掉对 `pdftoppm` / `mutool` / PDFKit 辅助程序的依赖。
+1. **Coda for Science**：阅读器把 `<iframe>`（[`paperInspector.vue`](../modules/science/src/workspace/rightInspector/paperInspector.vue)）换为 `viewer`，保留划词「插入文稿并附 `[@citeKey, p. N]`」回调；Linux 从此可在应用内看 PDF；OCR 栅格化改用 `codaDocs` 渲染，去掉对 `pdftoppm` / `mutool` / PDFKit 辅助程序的依赖。
 2. **Coda Bot 对话**：对话中的 `.pdf` 链接与附件可在内联抽屉预览。
-3. **Work 文件面板**：`packages/ext/pdf`（扩展 ID `ext-pdf`，后缀 `["pdf"]`）挂载查看器；协作空间 PDF 附件弹窗内联阅读。
+3. **Work 文件面板**：`plugins/ext/pdf`（扩展 ID `ext-pdf`，后缀 `["pdf"]`）挂载查看器；协作空间 PDF 附件弹窗内联阅读。
 4. **画布**：`fileNode` 显示 PDF 首页缩略图。
 5. **Agent 工具**：`docInspect`（页数、尺寸、大纲、加密、扫描页、表单字段）、`docRead`（按页区间读文本层，扫描页给出提示）、`docRender`（指定页渲染为图片，供多模态模型审阅）。
 

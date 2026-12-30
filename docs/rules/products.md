@@ -4,8 +4,8 @@
 
 ## 应用与服务
 
-- 仓库内各应用互不穿透源码，应用清单见 [apps 说明](../../apps/readme.md)。
-- 在线 OIDC 身份认证服务与 `/v1` 模型网关是独立的外部服务。本仓客户端、`apps/lite/server` 与 `apps/relay` 只经标准 HTTP / OIDC 接口与它们交互。
+- [应用](../../apps/readme.md)和[服务](../../services/readme.md)各自独立，各工程互不穿透源码。
+- 在线 OIDC 身份认证服务与 `/v1` 模型网关是独立的外部服务。本仓客户端、`services/relayBrowser` 与 `services/relay` 只经标准 HTTP / OIDC 接口与它们交互。
 - 云端 Bun 服务端的路由生成、响应格式、校验中间件与多语言复用 `@coda/server-kit`。前后端共享契约与工程清单放 `@coda/contracts`，跨端音乐目录与歌词服务放 `@coda/music-server`。
 - 顶层 `deploy/` 只放用户自部署用的标准基础设施模板（如 `deploy/selfHostedTurn/`），不含二进制产物，不入客户端安装包。
 
@@ -13,10 +13,10 @@
 
 - 新代码按[产品系列第 5 节](../productFamily.md#5-代码归属)确定归属。
 - Coda Bot 是产品主体，不可关闭或删除。
-- Harness、Work、Science 仅桌面，都可作为独立桌面 App 安装，也可作为模块装进 Coda Bot。News 在 N1 是 Coda Bot 的桌面内置模块，不进线上 Web、移动端与独立桌面 App。iOS 上的同名入口只访问电脑（见[设备支持](#设备支持)）。
+- Harness、Work、Science 仅桌面，都可作为独立桌面 App 安装，也可作为模块装进 Coda Bot。News 是 Coda Bot 的桌面内置模块，接力选机页、移动客户端和独立桌面 App 均不安装该模块。iOS 上的同名入口只访问电脑（见[设备支持](#设备支持)）。
 - 模块的装配、签名、关闭与删除见[模块包](./modules.md)。
 - 两种安装形态共用同一套外壳源码与 Rust 核心，按构建档组装，不为独立 App 另写宿主、账号、审查或更新实现。同机共存时工程占用须跨 App 生效。独立 App 的更新用同一把密钥，签名须绑定 App 身份，不能互相冒用。
-- Work 的画布协作先限定为单人跨设备。团队协作空间采用离线本地与自建 Cloudflare Worker（`apps/workspace`）双形态。
+- Work 的画布协作先限定为单人跨设备。团队协作空间采用离线本地与自建 Cloudflare Worker（`services/workspace`）双形态。
 
 ### 产品 ID 与兼容标识
 
@@ -48,12 +48,16 @@
 
 - 只开放给上表后两行。Harness 与 Science 由用户选定内核，没有可用的就引导安装或登录，不回退到 codacli。
 - 在 Harness 与 Science 里只限本机桌面主人的交互会话（含按[可信接力](./harness.md#可信接力)逐台批准的原生设备），不得用于后台任务。例外只有两项，都只在 Coda 开着时运行，Codex 与 `dsh` 可自动处理，`agy` 须主人逐条点击：主人开启[远程联调](./harness.md#远程联调)后的来信，以及主人的 Harness 会话之间的[会话互通](./harness.md#会话互通)与[会话工作流](./harness.md#会话工作流)。
-- `agy` 不接任何模型代理。`dsh`、Codex 与 Harness 中的 [Grok Build](./harness.md#grok-build) 可经[本机模型桥](./identity.md#本机模型桥)使用 Coda 账号模型与自定义模型。凭据与协议转换只在 Rust，Codex 和 Grok Build 同时保留自身原生登录与模型。
+- `agy` 不接任何模型代理。`dsh`、Codex 与 Harness 中的[本机 Claude Code](../harnessAcpDesign.md#本机-claude-code)、[Grok Build](./harness.md#grok-build) 可经[本机模型桥](./identity.md#本机模型桥)使用 Coda 账号模型与自定义模型。凭据与协议转换只在 Rust，Codex、Claude Code 和 Grok Build 同时保留自身原生登录与模型。
 - Science 的圆桌、OCR 与向量检索仍直接调模型。
 - 旧 DSH 兼容层不恢复。
 
 ## 设备支持
 
+- 当前维护 Windows、macOS、Linux 桌面端与原生 iOS / iPadOS。三个桌面系统共用 `apps/desktop`，系统差异遵循[平台适配](./release.md#依赖与平台适配)。
+- 独立 Web 客户端 [`apps/web`](../../apps/web/readme.md) 提供浏览器本地媒体画布，音乐和视频生成经[账号网关](./identity.md#在线网关)。桌面 WebView、官网与浏览器接力沿用各自的职责。
+- Android 客户端 [`apps/android`](../../apps/android/readme.md) 处于预留期，仅放 `readme.md`，不登记为可运行、构建或发布的客户端。
+- Web 与桌面优先共用 Vue 组件和通用交互，Android 启用时与 iOS 优先共用 Rust 移动业务、接口契约和设计资源。平台负责各自的系统适配与界面呈现，路径方案见[工程目录与平台共享](../platformLayoutDesign.md)。
 - iOS / iPadOS 26 起使用 `apps/ios` 原生 UIKit 和单 Rust 宿主，本机支持独立对话、群聊与记忆。电脑上的会话从会话一览直接打开，仍由电脑执行。四个模块入口只访问电脑，Work 限协作空间。详见[原生 iOS 设计](../iosNativeDesign.md)。
 
 ## Rust 优先
@@ -63,7 +67,7 @@
 - 上条唯一的例外是随桌面内嵌的 `dsh` 插件「Coda 模型路由」（`crates/codaLocalKernel/assets/dsh/`），因为 `dsh` 只认 JS 插件，而 Rust 原生扩展须随 `dsh` 版本逐平台编译。它运行在用户自己的 `dsh` 进程里，只做与模型桥之间的传输，并补上 ACP 没有、只能在 `dsh` 进程内完成的会话操作与逐项确认，不含模型协议代码与上游凭据，不读写磁盘（见[设计 §5.2](../harnessDshDesign.md#52-插件形态与覆盖层)）。
 - 宿主无关的纯策略 TS（`packages/bot`）与用户自定义、第三方 v2 工具插件（`.tool.js`）在 `crates/codaPluginHost` 的 QuickJS 中运行。
 - 客户端运行时与独立 App 均不打包 Bun。客户端代码、脚本与 `build.rs` 严禁新增 `Bun.*`、`bun:*`、`@coda/file/bun`、`@types/bun` 或调用 `bun`。现有的客户端开发、构建与发版脚本在[去 Bun 路线](../nativeToolsAndRustBuildDesign.md) R4–R5 落地前仍由 Bun 运行。
-- 云端服务端与边缘 Worker（`apps/lite`、`apps/relay`、`apps/site`、`apps/workspace`、`apps/news` 等）继续用 TypeScript / Worker 原生运行。
+- 云端服务端与边缘 Worker（`services/relay`、`apps/site`、`services/workspace`、`services/news` 等）继续用 TypeScript / Worker 原生运行。
 
 ## 外部项目只作参考
 

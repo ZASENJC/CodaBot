@@ -452,10 +452,9 @@ impl Found {
         }
     }
 
-    /// 能让某一轮按更低的档位执行。
-    pub fn lowers(&self) -> bool {
+    pub fn toolsFull(&self) -> bool {
         match &self.station {
-            Station::Kernel { hub, .. } => hub.features().sessions.lower,
+            Station::Kernel { hub, id, .. } => hub.toolsFull(id),
             Station::Terminal { .. } => false,
         }
     }
@@ -568,15 +567,6 @@ impl Found {
             Station::Kernel { .. } => format!("local:{}", self.peer.directory),
             Station::Terminal { session, .. } => format!("{}:{}", session.hostId, session.cwd),
         }
-    }
-
-    /// 同一个内核的会话现在选的权限模式。
-    pub fn mode(&self, vendor: AcpVendorId) -> Option<String> {
-        let Station::Kernel { hub, vendor: own, id } = &self.station else {
-            return None;
-        };
-        let (detail, _) = hub.relayView(id).ok().filter(|_| *own == vendor)?;
-        detail.configOptions.into_iter().find(|option| option.id == "mode").map(|option| option.currentValue)
     }
 
     /// 对方正被手机控制，或它的工程、终端现在不能动（§5.3）。
@@ -739,10 +729,15 @@ impl Found {
         }
     }
 
-    /// 这一轮不能高于发起方：更高时先降下来（§5.2）。
+    /// 核对派发上限。超出时交给主人决定。
     async fn lower(&self, hub: &KernelHub, id: &str, letter: &Letter) -> Result<Option<Uuid>, Undelivered> {
-        // 认不出的按最高算。
-        let theirs = hub.accessLevel(id).unwrap_or(AccessLevel::Full);
+        // 未知不是一个可比较的原生档位。工作流已暂停且主人点过继续，才有这份单独的许可。
+        let Some(theirs) = hub.accessLevel(id) else {
+            if letter.body.delivered || (letter.flow.is_some() && letter.body.cleared == AccessLevel::Full) {
+                return Ok(None);
+            }
+            return Err(Undelivered::Owner("收件会话的原生权限未知，请确认后投递".to_owned()));
+        };
         if theirs <= letter.body.level {
             return Ok(None);
         }

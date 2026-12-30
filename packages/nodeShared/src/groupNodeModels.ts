@@ -17,6 +17,7 @@ export type SelectableModelItem = {
   mode?: readonly (string | string[])[] | unknown;
   imageSizes?: readonly string[];
   imageRatios?: readonly string[];
+  ratio?: readonly string[];
   maxReferences?: number;
   supportsMask?: boolean;
   durationResolutionMap?: readonly { duration: readonly number[]; resolution: readonly string[] }[];
@@ -105,6 +106,19 @@ function formatTokenCount(value: number) {
   return String(value);
 }
 
+function formatVideoDurations(durations: readonly number[]): string {
+  if (!durations.length) return "";
+  const sorted = [...new Set(durations)].sort((a, b) => a - b);
+  if (
+    sorted.length >= 4
+    && sorted.every(value => Number.isInteger(value))
+    && sorted.every((value, index) => index === 0 || value === sorted[index - 1]! + 1)
+  ) {
+    return `${sorted[0]}–${sorted[sorted.length - 1]}秒`;
+  }
+  return sorted.map(duration => `${duration}秒`).join("/");
+}
+
 export function buildModelTooltipDetail(model: SelectableModelItem): ModelTooltipDetail {
   const type = model.type ?? "text";
   const typeLabel = type === "image" ? "图片" : type === "video" ? "视频" : type === "audio" ? "音频" : "文本";
@@ -130,10 +144,16 @@ export function buildModelTooltipDetail(model: SelectableModelItem): ModelToolti
     else if (model.audio === "optional") badges.push("可选音频");
     if (model.durationResolutionMap?.length) {
       const text = model.durationResolutionMap
-        .map(entry => `${entry.duration.map(duration => `${duration}秒`).join("/")} · ${entry.resolution.join("/")}`)
+        .map(entry => {
+          const durationText = formatVideoDurations(entry.duration);
+          const resolutionText = entry.resolution.join("/");
+          return [durationText, resolutionText].filter(Boolean).join(" · ");
+        })
+        .filter(Boolean)
         .join("；");
-      specs.push({ label: "视频规格", value: text });
+      if (text) specs.push({ label: "视频规格", value: text });
     }
+    if (model.ratio?.length) specs.push({ label: "画面比例", value: model.ratio.join(" / ") });
   } else if (type === "audio") {
     if (model.music) {
       const categories = new Set<string>();

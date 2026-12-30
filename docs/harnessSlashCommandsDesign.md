@@ -4,7 +4,7 @@
 
 ## 分工
 
-- 桌面 Harness 提供面板动作，各内核的输入框共用一份。动作清单与实现入口见 [Harness 模块说明](../packages/harness/readme.md)。
+- 桌面 Harness 提供面板动作，各内核的输入框共用一份。动作清单与实现入口见 [Harness 模块说明](../modules/harness/readme.md)。
 - 本机内核会话采用内核下发的命令和参数提示：Antigravity 与 [Grok Build](./harnessAcpDesign.md#grok-build) 经 ACP 通告，DeepSeek Harness 由 Coda 的插件列出。`dsh` 与 Codex 另有共用的内核操作，见 [dsh 设计 §12.7](./harnessDshDesign.md) 与[本机 Codex 功能覆盖](./harnessCodexDesign.md#23-本机-codex-功能覆盖)，与内核命令同名时只列前者。远程 TUI 会话的斜杠命令原样发给远端 CLI。桌面动作与内核命令同名时保留两个选项，标明来源，先展示与输入完全匹配的名称。
 
 ## 验收场景

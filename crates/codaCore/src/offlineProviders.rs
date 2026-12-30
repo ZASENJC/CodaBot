@@ -165,6 +165,22 @@ pub enum OfflineModelType {
     Embedding,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OfflineVideoCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolutions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub durations: Option<Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratios: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maxReferenceImages: Option<u32>,
+    /// 仅允许 "optional" | "true" | "false"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfflineProviderModel {
@@ -182,6 +198,8 @@ pub struct OfflineProviderModel {
     pub maxOutputTokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoningLevels: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub videoCapabilities: Option<OfflineVideoCapabilities>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -202,6 +220,8 @@ pub struct SaveOfflineProviderModelInput {
     pub maxOutputTokens: Option<u64>,
     #[serde(default)]
     pub reasoningLevels: Option<Vec<String>>,
+    #[serde(default)]
+    pub videoCapabilities: Option<OfflineVideoCapabilities>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -338,7 +358,9 @@ pub struct EmbeddedTextModel {
 
 impl EmbeddedTextModel {
     fn authorize(&self, record: &VaultProviderRecord) -> Result<(), OfflineProviderError> {
-        use crate::model::ModelProtocol::{AnthropicMessages, OpenAiCompletions};
+        use crate::model::ModelProtocol::{
+            AnthropicMessages, OpenAiCompletions, OpenAiResponses,
+        };
         if !record.enabled
             || !matches!(
                 (record.protocol, self.protocol),
@@ -347,6 +369,11 @@ impl EmbeddedTextModel {
                         OfflineProviderProtocol::Openai
                             | OfflineProviderProtocol::OpenaiCompletions,
                         OpenAiCompletions
+                    )
+                    | (
+                        OfflineProviderProtocol::Openai
+                            | OfflineProviderProtocol::OpenaiResponses,
+                        OpenAiResponses
                     )
             )
         {
@@ -536,6 +563,130 @@ fn validateApiKeyForStorage(key: &str) -> Result<(), OfflineProviderError> {
     Ok(())
 }
 
+fn isValidVideoRatio(ratio: &str) -> bool {
+    if ratio == "adaptive" {
+        return true;
+    }
+    let Some((w, h)) = ratio.split_once(':') else {
+        return false;
+    };
+    !w.is_empty()
+        && w.len() <= 4
+        && !h.is_empty()
+        && h.len() <= 4
+        && w.bytes().all(|b| b.is_ascii_digit())
+        && h.bytes().all(|b| b.is_ascii_digit())
+        && !w.starts_with('0')
+        && !h.starts_with('0')
+}
+
+fn validateVideoCapabilities(
+    caps: OfflineVideoCapabilities,
+) -> Result<Option<OfflineVideoCapabilities>, OfflineProviderError> {
+    let resolutions = match caps.resolutions {
+        Some(list) => {
+            let mut seen = HashSet::new();
+            let mut out = Vec::new();
+            for item in list {
+                let trimmed = item.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if trimmed.chars().count() > 32 || trimmed.chars().any(char::is_whitespace) {
+                    return Err(OfflineProviderError::badRequest("视频分辨率配置无效"));
+                }
+                if seen.insert(trimmed.to_owned()) {
+                    if out.len() >= 16 {
+                        return Err(OfflineProviderError::badRequest("视频分辨率数量超过上限"));
+                    }
+                    out.push(trimmed.to_owned());
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        }
+        None => None,
+    };
+
+    let durations = match caps.durations {
+        Some(list) => {
+            if list.iter().any(|&d| d == 0 || d > 3600) {
+                return Err(OfflineProviderError::badRequest("视频时长配置无效"));
+            }
+            let mut out = list;
+            out.sort_unstable();
+            out.dedup();
+            if out.len() > 64 {
+                return Err(OfflineProviderError::badRequest("视频时长数量超过上限"));
+            }
+            (!out.is_empty()).then_some(out)
+        }
+        None => None,
+    };
+
+    let ratios = match caps.ratios {
+        Some(list) => {
+            let mut seen = HashSet::new();
+            let mut out = Vec::new();
+            for item in list {
+                let trimmed = item.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if !isValidVideoRatio(trimmed) {
+                    return Err(OfflineProviderError::badRequest("视频比例配置无效"));
+                }
+                if seen.insert(trimmed.to_owned()) {
+                    if out.len() >= 16 {
+                        return Err(OfflineProviderError::badRequest("视频比例数量超过上限"));
+                    }
+                    out.push(trimmed.to_owned());
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        }
+        None => None,
+    };
+
+    let maxReferenceImages = match caps.maxReferenceImages {
+        Some(n) if n <= 30 => Some(n),
+        Some(_) => {
+            return Err(OfflineProviderError::badRequest("参考图数量配置无效"));
+        }
+        None => None,
+    };
+
+    let audio = match caps.audio {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else if matches!(trimmed, "optional" | "true" | "false") {
+                Some(trimmed.to_owned())
+            } else {
+                return Err(OfflineProviderError::badRequest("视频音频能力配置无效"));
+            }
+        }
+        None => None,
+    };
+
+    if resolutions.is_none()
+        && durations.is_none()
+        && ratios.is_none()
+        && maxReferenceImages.is_none()
+        && audio.is_none()
+    {
+        return Ok(None);
+    }
+
+    Ok(Some(OfflineVideoCapabilities {
+        resolutions,
+        durations,
+        ratios,
+        maxReferenceImages,
+        audio,
+    }))
+}
+
 fn validateModel(
     model: OfflineProviderModel,
     forceText: bool,
@@ -578,19 +729,29 @@ fn validateModel(
         }
         _ => None,
     };
+    let finalType = if forceText {
+        OfflineModelType::Text
+    } else {
+        model.modelType
+    };
+    let videoCapabilities = if finalType == OfflineModelType::Video {
+        match model.videoCapabilities {
+            Some(caps) => validateVideoCapabilities(caps)?,
+            None => None,
+        }
+    } else {
+        None
+    };
     Ok(OfflineProviderModel {
         id,
         label,
-        modelType: if forceText {
-            OfflineModelType::Text
-        } else {
-            model.modelType
-        },
+        modelType: finalType,
         streaming: model.streaming,
         toolCalls: model.toolCalls,
         contextWindow: model.contextWindow,
         maxOutputTokens: model.maxOutputTokens,
         reasoningLevels,
+        videoCapabilities,
     })
 }
 
@@ -622,6 +783,7 @@ fn sanitizeModelsInput(
                 contextWindow: item.contextWindow,
                 maxOutputTokens: item.maxOutputTokens,
                 reasoningLevels: item.reasoningLevels,
+                videoCapabilities: item.videoCapabilities,
             },
             forceText,
         )?;
@@ -1248,6 +1410,7 @@ impl OfflineProviderStore {
                         .map(|mut m| {
                             if forceText {
                                 m.modelType = OfflineModelType::Text;
+                                m.videoCapabilities = None;
                             }
                             m
                         })
@@ -2307,9 +2470,7 @@ impl OfflineProviderStore {
             .explicitProtocol
             .unwrap_or(OfflineProviderProtocol::Openai);
         let effectiveType = match protocol {
-            OfflineProviderProtocol::Anthropic | OfflineProviderProtocol::OpenaiResponses => {
-                OfflineModelType::Text
-            }
+            OfflineProviderProtocol::Anthropic => OfflineModelType::Text,
             _ => request.modelType,
         };
         let pinned = buildPinnedProbeClient(&resolved.normalizedBase, testModelTimeout).await?;
@@ -2610,25 +2771,13 @@ impl OfflineProviderStore {
             }
             None => None,
         };
-        let requestTimeout = if queryOnly {
-            std::time::Duration::from_secs(30)
-        } else {
-            std::time::Duration::from_secs(120)
-        };
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .connect_timeout(std::time::Duration::from_secs(30))
-            .timeout(requestTimeout)
-            .build()
-            .map_err(|_| {
-                OfflineProviderError::unavailable("HTTP_CLIENT_INIT", "服务暂时不可用，请稍后再试")
-            })?;
-        let accept = if payload.is_none() && pathAndQuery.starts_with("/v1/videos/") {
-            "application/json"
-        } else {
-            "*/*"
-        };
+        let videoRead = payload.is_none()
+            && (pathAndQuery.starts_with("/v1/videos/") || pathAndQuery.starts_with("/v1/video/generations/"));
+        let content = videoRead && targetUrl.path().ends_with("/content");
+        let requestTimeout = std::time::Duration::from_secs(if queryOnly && !content { 30 } else { 120 });
+        let pinned = buildPinnedProbeClient(targetUrl.as_str(), requestTimeout).await?;
+        let client = pinned.client;
+        let accept = if videoRead && !content { "application/json" } else { "*/*" };
         let mut req = client
             .request(httpMethod, targetUrl)
             .header(reqwest::header::ACCEPT, accept);
@@ -2651,6 +2800,9 @@ impl OfflineProviderStore {
         let mut resp = req.send().await.map_err(|_| {
             OfflineProviderError::unavailable("UPSTREAM_UNREACHABLE", "站点媒体服务暂时不可用")
         })?;
+        if !matchesPinnedAddr(resp.remote_addr(), &pinned.addresses) {
+            return Err(OfflineProviderError::forbidden("上游连接地址校验失败"));
+        }
         let status = resp.status().as_u16();
         if (300..400).contains(&status) {
             return Err(OfflineProviderError::unavailable(
@@ -2761,6 +2913,204 @@ impl OfflineProviderStore {
             }
         }
     }
+
+    /// 仅同源下载带供应商授权，跨源限固定公网 HTTPS。两种下载均拒绝重定向。
+    pub async fn downloadMediaAsset(
+        &self,
+        providerId: &str,
+        rawUrl: &str,
+        maxBytes: usize,
+    ) -> Result<(Vec<u8>, String), OfflineProviderError> {
+        if maxBytes == 0 {
+            return Err(OfflineProviderError::badRequest("下载大小限制无效"));
+        }
+        let (view, secret) = self.resolveForProxy(providerId, None).await?;
+        if !view.enabled {
+            return Err(OfflineProviderError::forbidden("原自定义供应商已停用"));
+        }
+        let normalizedBase = normalizeProviderBaseUrl(&view.baseUrl)?;
+        let baseOriginUrl = Url::parse(&normalizedBase)
+            .map_err(|_| OfflineProviderError::badRequest("自定义媒体供应商地址无效"))?;
+        let providerOrigin = baseOriginUrl.origin();
+        let key: Option<Zeroizing<String>> = match secret {
+            Some(bytes) => {
+                let raw = String::from_utf8(bytes.to_vec()).map_err(|_| {
+                    OfflineProviderError::unavailable("KEY_ENCODING", "服务暂时不可用，请稍后再试")
+                })?;
+                let trimmed = raw.trim().to_owned();
+                (!trimmed.is_empty()).then_some(Zeroizing::new(trimmed))
+            }
+            None => None,
+        };
+
+        let trimmedUrl = rawUrl.trim();
+        let currentUrl = if trimmedUrl.starts_with('/') && !trimmedUrl.starts_with("//") {
+            if !allowedCustomMediaPath(trimmedUrl) {
+                return Err(OfflineProviderError::badRequest("生成素材下载地址无效"));
+            }
+            let target = baseOriginUrl.join(trimmedUrl)
+                .map_err(|_| OfflineProviderError::badRequest("生成素材下载地址无效"))?;
+            if target.origin() != providerOrigin {
+                return Err(OfflineProviderError::badRequest("生成素材下载地址无效"));
+            }
+            target
+        } else {
+            Url::parse(trimmedUrl)
+                .map_err(|_| OfflineProviderError::badRequest("生成素材下载地址无效"))?
+        };
+        validateDownloadUrl(&currentUrl)?;
+
+        let timeout = std::time::Duration::from_secs(120);
+        let sameOrigin = currentUrl.origin() == providerOrigin;
+        let pinned = if sameOrigin {
+            buildPinnedProbeClient(currentUrl.as_str(), timeout).await?
+        } else {
+            buildPinnedPublicHttpsClient(&currentUrl, timeout).await?
+        };
+        let mut req = pinned
+            .client
+            .get(currentUrl)
+            .header(reqwest::header::ACCEPT, "*/*");
+        if sameOrigin
+            && let Some(ref k) = key
+        {
+            let (name, value) = providerAuthHeader(false, k.as_str())?;
+            req = req.header(name, value);
+        }
+        let mut resp = req.send().await.map_err(|err| {
+            if err.is_timeout() {
+                OfflineProviderError::unavailable("UPSTREAM_TIMEOUT", "下载生成素材超时")
+            } else {
+                OfflineProviderError::unavailable("UPSTREAM_UNREACHABLE", "下载生成素材失败")
+            }
+        })?;
+        if !matchesPinnedAddr(resp.remote_addr(), &pinned.addresses) {
+            return Err(OfflineProviderError::forbidden("上游连接地址校验失败"));
+        }
+        let status = resp.status().as_u16();
+        if (300..400).contains(&status) {
+            return Err(OfflineProviderError::unavailable(
+                "UPSTREAM_REDIRECT_REJECTED",
+                "生成素材下载禁止重定向",
+            ));
+        }
+        if !(200..300).contains(&status) {
+            return Err(OfflineProviderError::upstreamStatus(
+                status,
+                format!("下载生成素材失败（HTTP {status}）"),
+            ));
+        }
+        if resp.content_length().is_some_and(|n| n > maxBytes as u64) {
+            return Err(OfflineProviderError::badGateway("生成文件超过大小限制"));
+        }
+        let contentType = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|_| {
+            OfflineProviderError::unavailable("UPSTREAM_STREAM_FAILED", "下载生成素材中断")
+        })? {
+            if body.len() + chunk.len() > maxBytes {
+                return Err(OfflineProviderError::badGateway("生成文件超过大小限制"));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok((body, contentType))
+    }
+}
+
+fn validateDownloadUrl(parsed: &Url) -> Result<(), OfflineProviderError> {
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+        || parsed.host_str().is_none()
+    {
+        return Err(OfflineProviderError::badRequest(
+            "生成素材下载地址必须是无账密与锚点的 http 或 https 地址",
+        ));
+    }
+    Ok(())
+}
+
+async fn buildPinnedPublicHttpsClient(
+    parsed: &Url,
+    timeout: std::time::Duration,
+) -> Result<PinnedProbeClient, OfflineProviderError> {
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(OfflineProviderError::badRequest(
+            "跨源生成素材必须使用不含账号密码与锚点的 https 地址",
+        ));
+    }
+    let port = parsed
+        .port_or_known_default()
+        .filter(|&p| p != 0)
+        .ok_or_else(|| OfflineProviderError::badRequest("生成素材下载地址端口无效"))?;
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(timeout);
+    let addresses = match parsed.host() {
+        Some(url::Host::Ipv4(v4)) => {
+            let ip = std::net::IpAddr::V4(v4);
+            if !crate::origin::publicIp(ip) {
+                return Err(OfflineProviderError::forbidden(
+                    "禁止下载本机、内网或保留地址的文件",
+                ));
+            }
+            vec![std::net::SocketAddr::new(ip, port)]
+        }
+        Some(url::Host::Ipv6(v6)) => {
+            let ip = crate::origin::canonicalIp(std::net::IpAddr::V6(v6));
+            if !crate::origin::publicIp(ip) {
+                return Err(OfflineProviderError::forbidden(
+                    "禁止下载本机、内网或保留地址的文件",
+                ));
+            }
+            vec![std::net::SocketAddr::new(std::net::IpAddr::V6(v6), port)]
+        }
+        Some(url::Host::Domain(rawHost)) => {
+            let lower = rawHost.trim().trim_end_matches('.').to_ascii_lowercase();
+            if isCloudMetadataDomain(&lower) || !crate::origin::publicName(&lower) {
+                return Err(OfflineProviderError::forbidden(
+                    "禁止下载本机、内网或保留地址的文件",
+                ));
+            }
+            let resolved = crate::origin::resolvePublicAddresses(&lower, port)
+                .await
+                .map_err(|err| match err {
+                    crate::origin::ResolvePublicError::Forbidden => {
+                        OfflineProviderError::forbidden(
+                            "生成素材域名解析到了本机、内网或保留地址，已拒绝连接",
+                        )
+                    }
+                    crate::origin::ResolvePublicError::Unavailable(_)
+                    | crate::origin::ResolvePublicError::DohUnavailable(_) => {
+                        OfflineProviderError::unavailable(
+                            "UPSTREAM_UNREACHABLE",
+                            "无法解析生成素材域名",
+                        )
+                    }
+                })?;
+            builder = builder.resolve_to_addrs(rawHost, &resolved);
+            resolved
+        }
+        None => {
+            return Err(OfflineProviderError::badRequest("生成素材下载地址无效"));
+        }
+    };
+    let client = builder.build().map_err(|_| {
+        OfflineProviderError::unavailable("HTTP_CLIENT_INIT", "服务暂时不可用，请稍后再试")
+    })?;
+    Ok(PinnedProbeClient { client, addresses })
 }
 
 fn allowedCustomMediaPath(pathAndQuery: &str) -> bool {

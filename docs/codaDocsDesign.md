@@ -11,8 +11,8 @@
 
 1. **读取链路断层（线上缺陷，D0a 已修复）**：附件提示词（[`desktop/inputs.rs`](../crates/codaRuntime/src/desktop/inputs.rs)）告诉模型「Office、OpenDocument、RTF、EPUB、CSV 与 PDF 会解析成 Markdown」，但原原生文件工具 `files.read`（[`files/mod.rs`](../crates/codaRuntime/src/files/mod.rs)）只识别图片，其余一律按 UTF-8 宽松解码分页，模型读聊天附件里的 PDF / Office 只能拿到乱码；原协作空间 `workspaceAttachmentRead`（[`codaWork/src/tools.rs`](../crates/codaWork/src/tools.rs)）对二进制附件只回元数据。原有隔离抽取 `docExtract.rs`（D0a 已迁至 [`crates/codaDocs/src/extract/`](../crates/codaDocs/src/extract/mod.rs)）此前只接在 `/api/ai/generate` 与 Science 文稿路由。
 2. **Science 重复建设且绕过隔离**：[`manuscriptFormat.rs`](../crates/codaScience/src/manuscriptFormat.rs)（4881 行）单独维护 DOCX / ODT / RTF / 修订写回；Science 的 PDF 检测、文本层与 DOI 抽取（[`ocr.rs`](../crates/codaScience/src/ocr.rs)、[`sources/openalex.rs`](../crates/codaScience/src/sources/openalex.rs)）以及 `.doc` 抽取在宿主进程内直接调用 `lopdf` / `pdf-inspector` / `anydoc`，只有 `catch_unwind`、没有内存上限——而 `docExtract.rs` 引入子进程正是为了防这些库对多层 FlateDecode 的无上限解压。
-3. **PDF 查看与栅格化跨平台不齐**：Science 阅读器用 `<iframe>` 交给 WebView 自带的 PDF 查看器（[`paperInspector.vue`](../packages/science/src/workspace/rightInspector/paperInspector.vue)），WebView2（Windows）与 WKWebView（macOS）可用，Linux WebKitGTK 没有内置查看器；OCR 用的页面栅格化依赖 PATH 中的 `pdftoppm` / `mutool` 或 macOS PDFKit 辅助程序（[`ocr.rs`](../crates/codaScience/src/ocr.rs)），Windows / Linux 未装这些工具时既不能 OCR，也不能把页面给模型看。
-4. **Work 缺少文档能力**：文件面板（`packages/ext/*`）只有图片、Markdown、音视频与纯文本；画布拖放拒绝 Office / PDF 且无 `fileNode`；协作空间在线文档不支持 Word / PDF 导入导出，调研表只有 `.csv`。
+3. **PDF 查看与栅格化跨平台不齐**：Science 阅读器用 `<iframe>` 交给 WebView 自带的 PDF 查看器（[`paperInspector.vue`](../modules/science/src/workspace/rightInspector/paperInspector.vue)），WebView2（Windows）与 WKWebView（macOS）可用，Linux WebKitGTK 没有内置查看器；OCR 用的页面栅格化依赖 PATH 中的 `pdftoppm` / `mutool` 或 macOS PDFKit 辅助程序（[`ocr.rs`](../crates/codaScience/src/ocr.rs)），Windows / Linux 未装这些工具时既不能 OCR，也不能把页面给模型看。
+4. **Work 缺少文档能力**：文件面板（`plugins/ext/*`）只有图片、Markdown、音视频与纯文本；画布拖放拒绝 Office / PDF 且无 `fileNode`；协作空间在线文档不支持 Word / PDF 导入导出，调研表只有 `.csv`。
 
 ### 1.2 目标
 
@@ -30,7 +30,7 @@
 | `CD-D2` | 依赖边界（2026-12-11 修订） | **纯 Rust + 许可白名单依赖 + 接口隔离**：许可白名单内、零 C/C++ 的成熟 crate 可直接依赖（含 PDF 渲染、字形整形、2D 光栅化、公式计算等整块能力）；每个外部引擎包在 `codaDocs` 内部 trait 之后、可替换，必要时 fork 后以固定提交依赖（先例：codacli）；自研集中在开源没有现成实现的差异化部分：OOXML 局部写回、会话与协议、隔离与防损写回、IR 与编辑器、Agent 工具 | §3 |
 | `CD-D3` | 许可与代码来源红线 | 依赖与参考只限 MIT、Apache-2.0、BSD-2/3-Clause、ISC、Zlib、Unicode-3.0；OFL-1.1 只用于字体文件；严禁依赖、阅读、借鉴或搬运 GPL / AGPL / LGPL / 专有协议代码；`codaDocs` 新增依赖须零 C/C++ 构建（经 `coda-core` 间接带入的 `ring` 为既有例外） | §3.2 |
 | `CD-D4` | 平台范围（2026-12-11 修订） | v1 只交付桌面三端；核心引擎、协议与前端包不写桌面专属假设（平台差异只在执行器与字体发现适配层），移动端后续适配 | §2.2、§9 |
-| `CD-D5` | 共享前端包形态 | `@coda/doc-editors` 拆为宿主自带的只读 `viewer` 与随 Work 模块下发的编辑器子入口；`packages/ext/{word,excel,pdf,ppt}` 只做薄扩展壳；宿主能力（传输、视口信号、TipTap、输入法处理）经注入的 `DocHost` 取得 | §5 |
+| `CD-D5` | 共享前端包形态 | `@coda/doc-editors` 拆为宿主自带的只读 `viewer` 与随 Work 模块下发的编辑器子入口；`plugins/ext/{word,excel,pdf,ppt}` 只做薄扩展壳；宿主能力（传输、视口信号、TipTap、输入法处理）经注入的 `DocHost` 取得 | §5 |
 | `CD-D6` | 性能策略 | 按需条目解压 + 未改条目原样拷贝 + 按块 / 按行局部写回 + 流式单遍写盘 + 紧凑单元格存储 + 多线程 Tile + 二进制传输；桌面时延与内存预算见 §7.3 | §7.3 |
 | `CD-D7` | 编辑与保存模型 | 编辑操作只改内存会话（带递增的 `sessionVersion`）；保存（防抖自动保存或显式保存）才在写锁内对磁盘版本做 SHA-256 CAS，经 `coda-core` 新增的流式原子写入落盘；PDF 增量保存走 `WriteMode::Append`；首次覆写前按路径哈希保存原件备份，不自动淘汰 | §7.2 |
 | `CD-D8` | 隔离执行 | 桌面所有不可信解析与渲染在受监督子进程中执行：一次性抽取沿用现有抽取子进程；可编辑会话一个会话一个子进程（常驻 ≤ 4，合计堆用量超过 1 GiB 时挂起最久未用的会话），宿主保留会话元信息与未保存操作日志，子进程崩溃只影响该文档并自动重开、重放；超时改为按请求的心跳看门狗 | §7.1、[`codaDocsCoreDesign.md`](./codaDocsCoreDesign.md) §3.4 |
@@ -82,7 +82,7 @@ flowchart TB
   - `Workbench::Missing`（未下载或已删除 Work 模块）：不加载 Work 文件面板与编辑器子入口；宿主自带的只读 `viewer`（聊天附件、Agent 产物预览）与后端能力（`files.read`、`/api/ai/generate`、文档只读工具、Science / Harness 文档能力）照常可用。
   - `Workbench::Background`（已下载 Work 但关闭界面开关）：隐藏 `/work`、`/workbench`、`/workspace` 入口；后台文档读写、协作空间导出与 MCP 工具照常可用。
   - `Workbench::Enabled`：Work 文件面板、画布 `fileNode`、协作空间附件预览与导入导出、全仓内联预览与编辑完整开放。
-- **与线上 Web（`apps/lite` / `--mode web`）隔离**：沿用 `AGENTS.md` M7 红线，线上 Web 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
+- **接力选机页**。按[模块装配边界](./rules/modules.md#打包与下载)，`services/relayBrowser/ui` 不打包 `@coda/workbench` 与 `@coda/doc-editors`。
 
 ### 2.2 Cargo feature 与构建档
 
@@ -101,8 +101,8 @@ flowchart TB
 
 | 构建档 | 目标三元组 | 链接的 `coda-docs` feature | 执行隔离 | 前端承载 |
 | --- | --- | --- | --- | --- |
-| **桌面 `product-bot`** | Win x64 / macOS arm64 / Linux x64 | `full` + `desktopWorker` | 受监督子进程 | 宿主自带 `viewer`；编辑器子入口与 `packages/ext/*` 随 Work 模块 |
-| **独立 `product-work`** | 同上 | `full` + `desktopWorker` | 受监督子进程 | `@coda/workbench` + `viewer` + 编辑器子入口 + `packages/ext/*` |
+| **桌面 `product-bot`** | Win x64 / macOS arm64 / Linux x64 | `full` + `desktopWorker` | 受监督子进程 | 宿主自带 `viewer`；编辑器子入口与 `plugins/ext/*` 随 Work 模块 |
+| **独立 `product-work`** | 同上 | `full` + `desktopWorker` | 受监督子进程 | `@coda/workbench` + `viewer` + 编辑器子入口 + `plugins/ext/*` |
 | **独立 `product-science`** | 同上 | `read` + `word` + `pdf` + `desktopWorker` | 受监督子进程 | `@coda/science` 经 `DocHost` 复用 Word / PDF |
 | **独立 `product-harness`** | 同上 | `read` + `desktopWorker` | 受监督子进程 | 只读抽取供编程 Agent |
 | **iOS / iPadOS** | 原生宿主 | `sessionWorker` | [本机文档工具](./iosLocalToolsDesign.md) | 查看与编辑另行适配 |
@@ -196,7 +196,7 @@ packages/docEditors/
 ```
 
 打包与宿主注入：
-- **`viewer` 由宿主 `apps/desktop/web` 懒加载**，Bot 聊天、协作空间附件与 Science 阅读器共用；编辑器子入口随 Work 模块包下发。Work、Science 模块包经 `moduleBundleInstalled.ts` 的全局桥共享宿主那份 `@coda/doc-editors`，不在各模块包里重复打包。
+- **`viewer` 由宿主 `apps/desktop/ui` 懒加载**，Bot 聊天、协作空间附件与 Science 阅读器共用；编辑器子入口随 Work 模块包下发。Work、Science 模块包经 `moduleBundleInstalled.ts` 的全局桥共享宿主那份 `@coda/doc-editors`，不在各模块包里重复打包。
 - **`DocHost` 注入**：`transport`、视口信号（宿主 `lib/viewport.ts` 的 `narrowScreen` / `touchInput` / `keyboardOpen`）、TipTap 加载函数（不依赖 `@coda/workbench` 设置的全局 `codaTiptapHost`，Work 未安装时 Science 也能用）、i18n 与主题 Token；包内不导入 `apps/*`。
 - **输入法**：宿主全局 `imeEnter` 守卫只拦回车；Excel 单元格输入与 PPT 就地改字在组合输入期间，方向键、Tab 与回车都不能触发跳格或提交（以 `isComposing` 与 `compositionstart/end` 判断）。
 
@@ -205,7 +205,7 @@ packages/docEditors/
 | 消费模块 | 复用方式 | 首个阶段 |
 | --- | --- | --- |
 | **Coda Bot 对话** | 对话文件链接 / 附件卡片内联呼出 `viewer` 抽屉（保留「用系统默认应用打开」）；Agent `files.read` 走 `coda-docs` 抽取 | D0a（读取）、D1 起逐格式预览 |
-| **Work 文件面板（`/workbench`）** | `packages/ext/{pdf,word,excel,ppt}` 按后缀挂载 `viewer` 或编辑器，支持 Dockview 分屏、自动保存与冲突提示 | D1 起逐格式 |
+| **Work 文件面板（`/workbench`）** | `plugins/ext/{pdf,word,excel,ppt}` 按后缀挂载 `viewer` 或编辑器，支持 Dockview 分屏、自动保存与冲突提示 | D1 起逐格式 |
 | **Work 画布（`/workbench`）** | D0b 内置 `fileNode` 并放开四类文档拖放，各格式缩略图随对应阶段补齐 | D0b |
 | **Work 协作空间（`/workspace`）** | 附件弹窗内联预览；在线文档 `.docx` / `.pdf` 导入导出；调研表 `.xlsx` 导入导出 | D1 起 |
 | **Coda for Science（`/science`）** | 阅读器换用 `viewer` 并去掉外部栅格化依赖；文稿直编复用 `codaDocs::word` | D1（PDF）、D2（Word） |
@@ -225,7 +225,7 @@ Bot 分区宽度达到 1440 像素时可在抽屉与并排阅读间切换，普�
 
 ## 6. Agent 原生文档工具组
 
-遵循 `AGENTS.md`「工具化与 MCP」与 `docs/developerWhitepaper.md` §3.2：一份原生 Rust 实现同时供给 Coda Bot、Work、Harness、ACP 注入与对外 MCP。
+遵循 [工具化与 MCP](./rules/tools.md#工具化与-mcp)与 `docs/developerWhitepaper.md` §3.2：一份原生 Rust 实现同时供给 Coda Bot、Work、Harness、ACP 注入与对外 MCP。
 
 1. **只读读取并入现有工具（D0a）**：
    - `files.read` 遇到文档格式时经 `codaDocs::extract` 转为带结构标记（页码 / Sheet 名 / 幻灯片编号）的 Markdown 并支持 `offset` / `limit` 分页；附件提示词与 `catalog.json` 的工具说明改为实际行为；

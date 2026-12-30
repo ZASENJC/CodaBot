@@ -17,7 +17,7 @@
 ## 职责与边界
 
 - **内部依赖**：`@coda/contracts`（及 `@lobehub/icons-static-svg`；`vue` 为 `peerDependencies`）。
-- **使用方**：`apps/desktop/web`（模型选择弹层等，并经 `moduleBundleInstalled.ts` 注入给模块包）、`@coda/node-shared`（`src/components/modelSelect.vue`）；模块包与节点包构建时把它外部化为宿主注入的全局：`@coda/workbench` 与 `@coda/harness` 用 `codaWorkbenchHost.modelIcons`，`@coda/science` 用 `codaScienceHost.modelIcons`，`@coda/news` 用 `codaNewsHost.modelIcons`，画布节点用 `codaNodeHost.modelIcons`（`packages/nodeScaffold/index.ts`）。
+- **使用方**：`apps/desktop/ui`（模型选择弹层等，并经 `moduleBundleInstalled.ts` 注入给模块包）、`@coda/node-shared`（`src/components/modelSelect.vue`）；模块包与节点包构建时把它外部化为宿主注入的全局：`@coda/workbench` 与 `@coda/harness` 用 `codaWorkbenchHost.modelIcons`，`@coda/science` 用 `codaScienceHost.modelIcons`，`@coda/news` 用 `codaNewsHost.modelIcons`，画布节点用 `codaNodeHost.modelIcons`（`plugins/nodeScaffold/index.ts`）。
 - **明确不做**：
   - 仅用于前端界面展示品牌图标，不校验模型权限或可用性，也不根据模型名称推断协议类型或模型能力（模型能力由目录契约显式声明）。
 
@@ -27,5 +27,6 @@
 
 ## 相关文档
 
+- [共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 - [AGENTS.md · 命名与代码风格](../../AGENTS.md#命名与代码风格)
 - [视频与音频固定通用端口及独立兼容层规范](../../docs/mediaCompatibilityLayer.md)

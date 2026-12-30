@@ -151,7 +151,7 @@ fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
     let messages = super::message::acp(&detail);
     json!({"sessionId":detail.sessionId,"title":detail.title,"running":detail.running,
         "readOnly":limited,"messages":messages,"models":models,"permissions":permissions,
-        "configOptions":detail.configOptions,"commands":detail.commands,
+        "configOptions":detail.configOptions,"codaToolsFull":detail.codaToolsFull,"commands":detail.commands,
         "questions":detail.pendingElicitations,"plan":detail.plan,"writerBusy":detail.codexWriterBusy,
         "background":detail.background,"usage":detail.usage,"contextUsage":detail.contextUsage,
         "actions":actions,"steering":features.steering,"tasks":tasks,"goal":detail.goal,"retry":detail.retry,
@@ -496,6 +496,11 @@ pub(super) async fn handle(
             } else {
                 (string("configId")?, string("value")?)
             };
+            if configId == "codaToolAccess" && req.action == "config" {
+                hub.setToolAccess(id, &value).map_err(acpFail)?;
+                let (detail, limited) = snapshot(hub, &directory, id)?;
+                return Ok(Out::Data(view(hub, detail, limited)));
+            }
             if !detail
                 .configOptions
                 .iter()
@@ -530,7 +535,9 @@ pub(super) async fn handle(
             if !allowed {
                 return Err(denied());
             }
+            let result = crate::permissions::nativeResult(reply.optionId.as_deref(), &card.options);
             hub.replyPermission(id, reply).map_err(acpFail)?;
+            crate::permissions::record("Harness 接力", "内核工具", result, "内核授权卡");
             json!({"ok":true})
         }
         "elicit" => {

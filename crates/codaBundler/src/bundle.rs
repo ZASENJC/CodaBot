@@ -26,6 +26,7 @@ const policyWhitelist: &[&str] = &[
     "src/linkReview.ts",
     "src/memory.ts",
     "src/shell.ts",
+    "src/permissions.ts",
 ];
 
 struct PolicyImportScanner {

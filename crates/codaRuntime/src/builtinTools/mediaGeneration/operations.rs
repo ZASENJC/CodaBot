@@ -114,6 +114,18 @@ pub fn mediaDescriptors(perms: MediaPermissions) -> Vec<Value> {
                 "parameters": schemas["musicTask"],
             }));
         }
+        out.push(json!({
+            "name": "resolveMusicBilibili",
+            "label": "解析 B 站音源",
+            "description": "Resolve a BV/av ID, video URL or b23.tv link to its public page, title and duration. Returns id and page for extractMusicBilibili.",
+            "parameters": schemas["musicBilibiliResolve"],
+        }));
+        out.push(json!({
+            "name": "extractMusicBilibili",
+            "label": "提取并上传 B 站音源",
+            "description": "Only on explicit request for authorized audio, extract the resolved public page and upload it to the account music service (600 s, 20 MiB). Reuse its UUID requestId for getMusicUpload if uncertain.",
+            "parameters": schemas["musicBilibiliExtract"],
+        }));
         for (name, label, schemaKey) in [
             ("getMusicConnection", "查询音乐连接", "musicConnection"),
             ("listMusicWorks", "查询音乐作品来源", "listModels"),
@@ -121,8 +133,6 @@ pub fn mediaDescriptors(perms: MediaPermissions) -> Vec<Value> {
             ("sendMusicUpload", "上传音乐来源内容", "musicTask"),
             ("getMusicUpload", "查询音乐来源上传", "musicTask"),
             ("removeMusicUpload", "删除音乐来源上传", "musicTask"),
-            ("resolveMusicBilibili", "识别 B 站来源", "musicBilibiliResolve"),
-            ("extractMusicBilibili", "提取 B 站来源", "musicBilibiliExtract"),
         ] {
             let mut parameters = schemas[schemaKey].clone();
             if name == "createMusicUpload"
@@ -161,7 +171,7 @@ pub fn mediaDescriptors(perms: MediaPermissions) -> Vec<Value> {
             perms.allowVideo,
             "generateVideo",
             "生成视频",
-            "Generate a video from a prompt and optional workspace images, videos, audio, and first/last frames. Set mode, duration, resolution, and audio within the model's capabilities.",
+            "Generate a video from a prompt and optional workspace images, videos, audio, and first/last frames. Set mode, duration, resolution, ratio, and audio within the model's capabilities.",
             "video",
         ),
         (
@@ -231,6 +241,7 @@ fn formatGeneratedAssets(assets: &Value) -> String {
 pub async fn executeMediaTool(
     tasks: &NativeMediaTasks,
     workspace: &Path,
+    leaseClient: Option<&str>,
     restricted: bool,
     isOwner: bool,
     perms: MediaPermissions,
@@ -267,8 +278,14 @@ pub async fn executeMediaTool(
         "sendMusicUpload" => "musicUploadContent",
         "getMusicUpload" => "musicUploadStatus",
         "removeMusicUpload" => "musicUploadRemove",
-        "resolveMusicBilibili" => "musicBilibiliResolve",
-        "extractMusicBilibili" => "musicBilibiliExtract",
+        "resolveMusicBilibili" | "extractMusicBilibili" => {
+            ensure!(perms.allowAudio, "已禁用音频与音乐工具");
+            if name == "resolveMusicBilibili" {
+                "musicBilibiliResolve"
+            } else {
+                "musicBilibiliExtract"
+            }
+        }
         other => bail!("未知的媒体工具：{other}"),
     };
     let requestId = obj
@@ -277,7 +294,7 @@ pub async fn executeMediaTool(
         .map(str::to_owned);
     let isGeneration = matches!(name, "generateImage" | "generateVideo" | "generateAudio");
     let raw = match tasks
-        .callNativeTool(workspace, restricted, isOwner, action, obj, cancel)
+        .callNativeTool(workspace, leaseClient, restricted, isOwner, action, obj, cancel)
         .await
     {
         Ok(val) => val,

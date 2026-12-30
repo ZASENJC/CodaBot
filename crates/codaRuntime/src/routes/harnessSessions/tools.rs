@@ -98,14 +98,14 @@ pub(super) async fn consent(
     let book = &control.sessions().book;
     let (mine, from, to) = (levelOf(me), &me.peer.key, &target.peer.key);
     // 对方权限更高又不能临时降下来：每条都由主人确认，不给「之后都允许」。
-    let raised = matches!(want, Want::Send(_)) && !target.lowers() && theirs.is_none_or(|level| level > mine);
+    let raised = matches!(want, Want::Send(_)) && theirs.is_none_or(|level| level > mine);
     // 开头会写上这个会话的标题，一起查。
     let title = post::titleOf(&me.peer);
     let secrets = match want {
         Want::Send(text) | Want::Task(text) if target.remote() => secretHits([text, title.as_str()]),
         _ => Vec::new(),
     };
-    let free = mine == AccessLevel::Full
+    let free = me.toolsFull() && !raised
         || match want {
             Want::Read => peers::sameDir(&me.peer.directory, &target.peer.directory) || book.readable(from, to),
             Want::Task(_) => true,
@@ -127,9 +127,7 @@ pub(super) async fn consent(
         }
     };
     if let Want::Send(_) = want {
-        if target.lowers() && theirs.is_some_and(|level| level > mine) {
-            question.push_str(&format!("\n\n对方这一轮不会高于「{}」，和发起的会话一样。", levelName(Some(mine))));
-        } else if raised && mine != AccessLevel::Full {
+        if raised {
             question.push_str("\n\n对方会按它自己的权限执行，可能比发起的会话高。");
         }
     }
@@ -367,7 +365,7 @@ async fn send(control: &Arc<Control>, me: &Found, input: SendInput) -> Result<Va
         ..Default::default()
     };
     let mut letter = Letter::new(Kind::Message, Some(me.peer.clone()), target.peer.clone(), body);
-    letter.full = mine == AccessLevel::Full;
+    letter.full = me.toolsFull();
     let id = letter.id.clone();
     let direct = input.interject && letter.body.round <= maxRounds;
     let joined = if direct { target.interject(control, &letter, post::compose(&letter)).await } else { None };

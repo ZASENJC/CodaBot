@@ -68,6 +68,15 @@
     "acpRegistryChange": {
       "$ref": "#/definitions/AcpRegistryChange"
     },
+    "clientPermissionRule": {
+      "$ref": "#/definitions/ClientPermissionRule"
+    },
+    "clientPermissionEvent": {
+      "$ref": "#/definitions/ClientPermissionEvent"
+    },
+    "clientPermissions": {
+      "$ref": "#/definitions/ClientPermissions"
+    },
     "clientLoginProgress": {
       "$ref": "#/definitions/ClientLoginProgress"
     },
@@ -91,6 +100,9 @@
     },
     "clientKernelCatalog": {
       "$ref": "#/definitions/ClientKernelCatalog"
+    },
+    "clientToolPermission": {
+      "$ref": "#/definitions/ClientToolPermission"
     },
     "providerProbe": {
       "$ref": "#/definitions/ProviderProbe"
@@ -410,6 +422,9 @@
     "acpRegistry",
     "acpCandidates",
     "acpRegistryChange",
+    "clientPermissionRule",
+    "clientPermissionEvent",
+    "clientPermissions",
     "clientLoginProgress",
     "clientBotRevision",
     "clientBotSync",
@@ -418,6 +433,7 @@
     "clientKernelChoice",
     "clientKernelModel",
     "clientKernelCatalog",
+    "clientToolPermission",
     "providerProbe",
     "providerTestResult",
     "clientReleaseNotes",
@@ -5055,6 +5071,76 @@
       ],
       "additionalProperties": false
     },
+    "ClientPermissionRule": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "ClientPermissionEvent": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "basis": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "source",
+        "tool",
+        "result",
+        "basis"
+      ],
+      "additionalProperties": false
+    },
+    "ClientPermissions": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ClientPermissionRule"
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ClientPermissionEvent"
+          }
+        }
+      },
+      "required": [
+        "rules",
+        "history"
+      ],
+      "additionalProperties": false
+    },
     "ClientLoginProgress": {
       "type": "object",
       "properties": {
@@ -5242,6 +5328,15 @@
     "ClientKernelCatalog": {
       "type": "object",
       "properties": {
+        "modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ClientKernelChoice"
+          }
+        },
+        "mode": {
+          "type": "string"
+        },
         "kernel": {
           "type": "string"
         },
@@ -5268,6 +5363,21 @@
         "kernel",
         "models",
         "efforts"
+      ],
+      "additionalProperties": false
+    },
+    "ClientToolPermission": {
+      "type": "object",
+      "properties": {
+        "full": {
+          "type": "boolean"
+        },
+        "nativeMode": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "full"
       ],
       "additionalProperties": false
     },

@@ -23,10 +23,15 @@ use super::{
         writeAtomicFile,
     },
     validation::{
-        buildCustomMediaModelEntry, estimateMediaPrice, hasMediaModelPrice, isValidUuid,
-        resolveModelVendor,
+        buildCustomMediaModelEntry, defaultVideoDurations, defaultVideoModes,
+        defaultVideoRatiosForVendor, defaultVideoResolutions, estimateMediaPrice,
+        hasMediaModelPrice, isValidUuid, resolveModelVendor,
+        videoAudioValue,
     },
-    videoChannels::{CompatVideoRequest, VideoInputKind, VideoMediaInput},
+    videoChannels::{
+        AdapterKind, CompatVideoRequest, VideoInputKind, VideoMediaInput, compatVideoPreset,
+        findVideoChannelAdapter, resolveAdapterModelId,
+    },
 };
 use crate::turnError::TurnError;
 use coda_core::{
@@ -179,6 +184,7 @@ type WritePermit = Arc<tokio::sync::OwnedRwLockReadGuard<()>>;
 pub struct MediaTaskEngine {
     account: Option<Arc<DesktopAccountAuthority>>,
     providers: Arc<OfflineProviderStore>,
+    onlineMusicOnly: bool,
     background: Arc<BackgroundActivity>,
     stopped: CancellationToken,
     writes: Arc<tokio::sync::RwLock<()>>,
@@ -294,6 +300,15 @@ pub fn readProjectManifestAllowOffline(directory: &Path) -> Result<DesktopProjec
     })
 }
 
+fn videoSizes(value: Option<&Value>) -> Vec<Value> {
+    value.and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|size| !size.is_empty() && !size.eq_ignore_ascii_case("auto"))
+        .map(|size| json!(size))
+        .collect()
+}
+
 pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Value>, MediaFailure> {
     let mut seen = HashSet::new();
     let mut items: Vec<(String, Value)> = Vec::new();
@@ -321,6 +336,21 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
             .get("protocol")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let endpoints = meta.get("supportedEndpoints").and_then(Value::as_array);
+        let supports = |name: &str| endpoints.is_some_and(|list| list.iter().any(|v| v == name));
+        let constrained = meta.get("endpointConstrained").and_then(Value::as_bool) == Some(true);
+        if constrained {
+            let allowed = match kind {
+                "image" => supports("image-generation") || supports("image-edit"),
+                "video" => supports("openai-video") || supports("video-generation"),
+                "audio" if protocol == "newApiMusicAsync" => supports("music"),
+                "audio" => supports("audio-speech"),
+                _ => false,
+            };
+            if !allowed {
+                continue;
+            }
+        }
         let mut entry = Map::new();
         entry.insert("providerLabel".into(), json!(gatewayGroupTitle(Some(meta))));
         entry.insert("modelId".into(), json!(id));
@@ -361,8 +391,15 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
         }
         match kind {
             "image" => {
-                if let Some(modes) = spec.get("modes") {
+                if constrained && !supports("image-generation") {
+                    entry.insert("requiresImage".into(), json!(true));
+                }
+                if constrained && !supports("image-edit") {
+                    entry.insert("mode".into(), json!(["text"]));
+                } else if let Some(modes) = spec.get("modes").filter(|v| !v.is_null()) {
                     entry.insert("mode".into(), modes.clone());
+                } else {
+                    entry.insert("mode".into(), json!(["text", "singleImage", "multiReference"]));
                 }
                 for key in [
                     "imageSizes",
@@ -372,20 +409,139 @@ pub fn projectGatewayMediaModels(result: GatewayModelsResult) -> Result<Vec<Valu
                     "maxReferences",
                     "supportsMask",
                 ] {
-                    if let Some(val) = spec.get(key) {
+                    if let Some(val) = spec.get(key)
+                        && !val.is_null()
+                    {
                         entry.insert(key.into(), val.clone());
                     }
+                }
+                if !entry.contains_key("imageSizes") {
+                    entry.insert(
+                        "imageSizes".into(),
+                        json!(["1024x1024", "1536x1024", "1024x1536"]),
+                    );
+                }
+                if !entry.contains_key("imageRatios") {
+                    entry.insert("imageRatios".into(), json!(["1:1", "3:2", "2:3"]));
                 }
             }
             "video" => {
-                if let Some(modes) = spec.get("modes") {
-                    entry.insert("mode".into(), modes.clone());
+                if supports("video-generation") && !supports("openai-video") {
+                    entry.insert("videoEndpoint".into(), json!("video-generation"));
                 }
-                for key in ["durationResolutionMap", "audio"] {
-                    if let Some(val) = spec.get(key) {
-                        entry.insert(key.into(), val.clone());
+                let resolvedId = resolveAdapterModelId(
+                    &id,
+                    meta.get("upstreamModelId").and_then(Value::as_str),
+                );
+                let preset = compatVideoPreset(&resolvedId);
+                let adapter = findVideoChannelAdapter(&resolvedId);
+                let isChannelAdapter = adapter.is_some();
+                let isFlow2Api =
+                    matches!(adapter.as_ref().map(|a| a.kind), Some(AdapterKind::Flow2Api));
+                if spec.get("adaptiveRequiresInput").and_then(Value::as_bool) == Some(true)
+                    || adapter.as_ref().is_some_and(|a| a.kind == AdapterKind::Botcf)
+                {
+                    entry.insert("adaptiveRequiresInput".into(), json!(true));
+                }
+                let presetSpec = preset.or_else(|| adapter.map(|a| a.spec));
+                let hasPresetOrAdapter = presetSpec.is_some();
+                let ownedVendor = entry
+                    .get("vendor")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        presetSpec
+                            .as_ref()
+                            .and_then(|s| s.vendor)
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_else(|| {
+                        resolveModelVendor(&resolvedId, "video", Some("newApiVideoAsync"), None)
+                            .to_owned()
+                    });
+                entry
+                    .entry("vendor".to_owned())
+                    .or_insert_with(|| json!(ownedVendor));
+
+                let modes = spec
+                    .get("modes")
+                    .filter(|v| !v.is_null())
+                    .cloned()
+                    .or_else(|| presetSpec.as_ref().map(|s| s.modes.clone()))
+                    .unwrap_or_else(|| defaultVideoModes(&ownedVendor));
+                entry.insert("mode".into(), modes);
+
+                let declaredMap = spec.get("durationResolutionMap")
+                    .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()));
+                let mut durResMap = spec
+                    .get("durationResolutionMap")
+                    .filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+                    .cloned()
+                    .or_else(|| presetSpec.as_ref().map(|s| s.durationResolutionMap.clone()))
+                    .unwrap_or_else(|| {
+                        json!([{
+                            "duration": defaultVideoDurations,
+                            "resolution": defaultVideoResolutions,
+                        }])
+                    });
+                // 显式的逐时长规格和网关总表取交集；总表可覆盖本地预设。Flow 只按比例选尺寸。
+                let gatewayResolutions = videoSizes(spec.get("resolutions"));
+                let hasGatewayResolutions = !gatewayResolutions.is_empty();
+                if let Some(entries) = durResMap.as_array_mut() {
+                    entries.retain_mut(|item| {
+                        if !item.is_object() {
+                            return false;
+                        }
+                        let mut sizes = videoSizes(item.get("resolution"));
+                        if isFlow2Api {
+                            sizes.clear();
+                        } else if hasGatewayResolutions {
+                            if declaredMap && !sizes.is_empty() {
+                                sizes.retain(|size| gatewayResolutions.iter().any(|allowed| {
+                                    allowed.as_str().unwrap_or_default().eq_ignore_ascii_case(size.as_str().unwrap_or_default())
+                                }));
+                                if sizes.is_empty() {
+                                    return false;
+                                }
+                            } else {
+                                sizes.clone_from(&gatewayResolutions);
+                            }
+                        } else if sizes.is_empty() && isChannelAdapter {
+                            sizes = presetSpec.as_ref()
+                                .and_then(|preset| preset.durationResolutionMap.as_array()?.first())
+                                .map(|entry| videoSizes(entry.get("resolution")))
+                                .unwrap_or_default();
+                        }
+                        item["resolution"] = Value::Array(sizes);
+                        true
+                    });
+                    if entries.is_empty() {
+                        continue;
                     }
                 }
+                entry.insert("durationResolutionMap".into(), durResMap);
+
+                let declaredRatios = spec.get("ratio").filter(|v| v.as_array().is_some_and(|a| !a.is_empty()));
+                let ratio = declaredRatios
+                    .cloned()
+                    .or_else(|| presetSpec.as_ref().and_then(|s| s.ratios.clone()))
+                    .unwrap_or_else(|| json!(defaultVideoRatiosForVendor(&ownedVendor)));
+                entry.insert("ratio".into(), ratio);
+
+                if let Some(audio) = spec.get("audio").filter(|v| !isFlow2Api && !v.is_null()) {
+                    entry.insert("audio".into(), audio.clone());
+                } else if let Some(a) = presetSpec.as_ref().and_then(|s| s.audio) {
+                    entry.insert("audio".into(), videoAudioValue(a));
+                } else if !hasPresetOrAdapter {
+                    entry.insert("audio".into(), json!("optional"));
+                }
+
+                entry.insert("strictDurations".into(), json!(isChannelAdapter || declaredMap));
+                entry.insert(
+                    "strictResolutions".into(),
+                    json!(isChannelAdapter || declaredMap || hasGatewayResolutions || hasPresetOrAdapter),
+                );
+                entry.insert("strictRatios".into(), json!(isChannelAdapter || declaredRatios.is_some()));
             }
             "audio" => {
                 for key in ["voices", "formats", "sampleRates", "maxReferences"] {
@@ -758,9 +914,25 @@ impl MediaTaskEngine {
         account: Option<Arc<DesktopAccountAuthority>>,
         providers: Arc<OfflineProviderStore>,
     ) -> Arc<Self> {
+        Self::create(account, providers, false)
+    }
+
+    pub(crate) fn forMobile(
+        account: Option<Arc<DesktopAccountAuthority>>,
+        providers: Arc<OfflineProviderStore>,
+    ) -> Arc<Self> {
+        Self::create(account, providers, true)
+    }
+
+    fn create(
+        account: Option<Arc<DesktopAccountAuthority>>,
+        providers: Arc<OfflineProviderStore>,
+        onlineMusicOnly: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             account,
             providers,
+            onlineMusicOnly,
             background: Arc::new(BackgroundActivity::default()),
             stopped: CancellationToken::new(),
             writes: Arc::new(tokio::sync::RwLock::new(())),
@@ -893,7 +1065,12 @@ impl MediaTaskEngine {
                     OfflineModelType::Text | OfflineModelType::Embedding => continue,
                 };
                 out.push(buildCustomMediaModelEntry(
-                    &p.id, &p.name, &m.id, &m.label, kind,
+                    &p.id,
+                    &p.name,
+                    &m.id,
+                    &m.label,
+                    kind,
+                    m.videoCapabilities.as_ref(),
                 ));
             }
         }
@@ -932,19 +1109,26 @@ impl MediaTaskEngine {
             .models
             .into_iter()
             .find(|m| m.id == upstream && m.modelType == wanted)?;
-        let entry = buildCustomMediaModelEntry(&p.id, &p.name, &m.id, &m.label, mediaType);
+        let entry = buildCustomMediaModelEntry(
+            &p.id,
+            &p.name,
+            &m.id,
+            &m.label,
+            mediaType,
+            m.videoCapabilities.as_ref(),
+        );
         Some((p.id, upstream, entry))
     }
 
     /// `listing` 为给人或 Agent 挑选用的列表：主条目之外，同一分组的 `模型@分组` 副本不再列一遍。
     /// 按编号取用时要全部条目，旧草稿里存的可能就是副本。
-    async fn gatewayMusicModels(
+    async fn gatewayMediaModels(
         &self,
         project: Option<&DesktopProjectInfo>,
         siteId: Option<Tenant>,
         fresh: bool,
         listing: bool,
-    ) -> Result<(Vec<Value>, DesktopAccountSnapshot), MediaFailure> {
+    ) -> Result<(Vec<Value>, DesktopAccountSnapshot, bool), MediaFailure> {
         let bound = project.filter(|p| p.origin == "cloud");
         if bound.is_some_and(|p| p.boundSiteId.is_none() || p.userId.is_none()) {
             return Err(MediaFailure::conflict("工程尚未完成站点绑定，不能进行联网生产"));
@@ -972,14 +1156,59 @@ impl MediaTaskEngine {
         if listing {
             result.modelIds = dedupAndSortGatewayModels(&result.modelIds, &result.modelMetadata);
         }
+        let stale = result.stale == Some(true);
         let mut models = projectGatewayMediaModels(result)?;
+        models.retain(|m| match m["type"].as_str() {
+            Some("image" | "video") => !self.onlineMusicOnly,
+            Some("audio") => {
+                if m["protocol"] == "newApiMusicAsync" {
+                    m["music"]["modelId"] == m["modelId"]
+                        && validateMusicCapabilities(&m["music"]).is_ok()
+                } else {
+                    !self.onlineMusicOnly
+                }
+            }
+            _ => false,
+        });
+        Ok((models, snapshot, stale))
+    }
+
+    async fn gatewayMusicModels(
+        &self,
+        project: Option<&DesktopProjectInfo>,
+        siteId: Option<Tenant>,
+        fresh: bool,
+        listing: bool,
+    ) -> Result<(Vec<Value>, DesktopAccountSnapshot, bool), MediaFailure> {
+        let (mut models, snapshot, stale) = self
+            .gatewayMediaModels(project, siteId, fresh, listing)
+            .await?;
         models.retain(|m| {
             m["type"] == "audio"
                 && m["protocol"] == "newApiMusicAsync"
                 && m["music"]["modelId"] == m["modelId"]
                 && validateMusicCapabilities(&m["music"]).is_ok()
         });
-        Ok((models, snapshot))
+        Ok((models, snapshot, stale))
+    }
+
+    /// 与画布共用账号模型目录，提取前强制刷新并检查同一账号快照。
+    pub(crate) async fn musicSourceUpload(
+        &self,
+        site: Tenant,
+        expected: Option<&DesktopAccountSnapshot>,
+    ) -> Result<bool, MediaFailure> {
+        let (models, snapshot, stale) = self
+            .gatewayMusicModels(None, Some(site), expected.is_some(), true)
+            .await?;
+        // 过期目录仅用于展示，不能据此批准新的来源请求。
+        if stale && expected.is_some() {
+            return Err(MediaFailure::unavailable("服务暂时不可用，请稍后再试"));
+        }
+        if expected.is_some_and(|account| account != &snapshot) {
+            return Err(MediaFailure::conflict("音乐来源账号已切换"));
+        }
+        Ok(models.iter().any(|model| model["music"]["sources"]["upload"] == true))
     }
 
     /// 供 `/api/ai/media/models` 与插件 `media.listModels` 共用。
@@ -1013,8 +1242,11 @@ impl MediaTaskEngine {
         fresh: bool,
         listing: bool,
     ) -> Vec<Value> {
-        let mut models = self.gatewayMusicModels(project, siteId, fresh, listing).await
-            .map(|(models, _)| models).unwrap_or_default();
+        let mut models = self
+            .gatewayMediaModels(project, siteId, fresh, listing)
+            .await
+            .map(|(models, _, _)| models)
+            .unwrap_or_default();
         if allowCustom {
             models.extend(self.listCustomMediaModels().await);
         }
@@ -1117,15 +1349,25 @@ impl MediaTaskEngine {
             };
             return Ok((upstreamCustomModel(model, &upstream), Some(providerId), None));
         }
-        if !music {
-            return Err(MediaFailure::new(
-                501,
-                "当前线上账号暂未开放图片、视频与语音生成，可前往「设置 → 模型供应商」添加离线自定义供应商使用",
-            ));
+        if music {
+            let (models, snapshot, _) = self
+                .gatewayMusicModels(Some(project), None, false, false)
+                .await?;
+            let model = models
+                .into_iter()
+                .find(|m| m["modelId"] == modelId)
+                .ok_or_else(|| {
+                    MediaFailure::bad("当前账号没有可用的所选音乐模型，请刷新模型列表")
+                })?;
+            return Ok((model, None, Some(snapshot)));
         }
-        let (models, snapshot) = self.gatewayMusicModels(Some(project), None, false, false).await?;
-        let model = models.into_iter().find(|m| m["modelId"] == modelId)
-            .ok_or_else(|| MediaFailure::bad("当前账号没有可用的所选音乐模型，请刷新模型列表"))?;
+        let (models, snapshot, _) = self
+            .gatewayMediaModels(Some(project), None, false, false)
+            .await?;
+        let model = models
+            .into_iter()
+            .find(|m| m["modelId"] == modelId && m["type"] == mediaType)
+            .ok_or_else(|| MediaFailure::bad("当前账号没有可用的所选媒体模型，请刷新模型列表"))?;
         Ok((model, None, Some(snapshot)))
     }
 

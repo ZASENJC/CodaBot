@@ -6,6 +6,10 @@ use super::{
     upload, works,
 };
 use crate::{
+    builtinTools::{
+        catalog,
+        mediaGeneration::{MediaPermissions, bilibili},
+    },
     media::{
         MediaTaskEngine, NativeMediaTasks,
         service::{MusicRequest, MusicService, byStatus},
@@ -13,32 +17,29 @@ use crate::{
     settings::SettingsStore,
 };
 use coda_contracts::HostFailure;
-use coda_core::{
-    desktopAccount::{DesktopAccountAuthority, WorkbenchCloudAction},
-    oidc::Tenant,
-};
+use coda_core::{desktopAccount::DesktopAccountAuthority, oidc::Tenant};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-type FfmpegTools = (PathBuf, Arc<SettingsStore>);
+type MusicTools = (PathBuf, Arc<SettingsStore>);
 
 struct WorkspaceMusic {
-    account: Option<Arc<DesktopAccountAuthority>>,
-    ffmpeg: Option<FfmpegTools>,
+    engine: Arc<MediaTaskEngine>,
+    tools: Option<MusicTools>,
 }
 
 impl NativeMediaTasks {
     /// 客户端在创建宿主时绑定一次，插件与原生调用共享同一引擎和账号。
     pub fn new(
         engine: Arc<MediaTaskEngine>,
-        ffmpeg: Option<(PathBuf, Arc<SettingsStore>)>,
+        tools: Option<(PathBuf, Arc<SettingsStore>)>,
     ) -> Arc<Self> {
         let music = WorkspaceMusic {
-            account: engine.account().cloned(),
-            ffmpeg,
+            engine: engine.clone(),
+            tools,
         };
         Self::bind(engine, music)
     }
@@ -55,8 +56,8 @@ impl MusicService for WorkspaceMusic {
         execute(
             workspace,
             siteId,
-            self.account.as_ref(),
-            self.ffmpeg.as_ref(),
+            &self.engine,
+            self.tools.as_ref(),
             request,
         )
         .await
@@ -85,14 +86,40 @@ async fn boundProject<'a>(
     Ok((manifest.projectId, effectiveSite, account))
 }
 
+pub(super) fn audioEnabled(data: &Path, settings: &SettingsStore) -> bool {
+    catalog.isEnabled(data, "mediaGeneration")
+        && settings
+            .read()
+            .is_ok_and(|conf| MediaPermissions::fromConf(&Value::Object(conf)).allowAudio)
+}
+
+pub(super) fn sourceError(error: HostFailure) -> Fail {
+    let status = u16::try_from(error.status)
+        .ok()
+        .and_then(|code| axum::http::StatusCode::from_u16(code).ok())
+        .unwrap_or(axum::http::StatusCode::BAD_GATEWAY);
+    if status.is_server_error() {
+        return super::fsPath::fail(status, "服务暂时不可用，请稍后再试");
+    }
+    super::fsPath::fail(status, error.message)
+}
+
 /// 请求来源、配对路径与操作参数由各自入口核验，工程和账号仍须在这里核对。
 pub(super) async fn execute(
     dir: PathBuf,
     site: Option<Tenant>,
-    account: Option<&Arc<DesktopAccountAuthority>>,
-    ffmpeg: Option<&FfmpegTools>,
+    engine: &MediaTaskEngine,
+    tools: Option<&MusicTools>,
     request: MusicRequest,
 ) -> Result<Value, Fail> {
+    let account = engine.account();
+    if matches!(
+        &request,
+        MusicRequest::BilibiliResolve(_) | MusicRequest::BilibiliExtract { .. }
+    ) && !tools.is_some_and(|(data, settings)| audioEnabled(data, settings))
+    {
+        return Err(super::fsPath::forbidden("未启用媒体生成插件的音频工具"));
+    }
     match request {
         MusicRequest::ConnectionStatus => {
             readProject(&dir, site, account).await?;
@@ -110,8 +137,7 @@ pub(super) async fn execute(
             path,
             op,
         } => {
-            upload::createInDirectory(dir, requestId, path, site, account, ffmpeg.cloned(), op)
-                .await
+            upload::createInDirectory(dir, requestId, path, site, account, tools.cloned(), op).await
         }
         MusicRequest::UploadStatus(requestId) => {
             upload::statusInDirectory(dir, requestId, site, account).await
@@ -120,27 +146,16 @@ pub(super) async fn execute(
             upload::removeInDirectory(dir, requestId, site, account).await
         }
         MusicRequest::BilibiliResolve(link) => {
-            let (projectId, tenant, account) = boundProject(&dir, site, account).await?;
-            account
-                .workbenchCloudJson(
-                    tenant,
-                    WorkbenchCloudAction::MusicBilibiliResolve,
-                    json!({ "input": link, "projectId": projectId }),
-                )
-                .await
-                .map_err(accountFail)
+            upload::resolveBilibili(dir, site, engine, &link).await
         }
         MusicRequest::BilibiliExtract {
+            leaseClient,
             requestId,
             id,
             page,
         } => {
-            let (projectId, tenant, account) = boundProject(&dir, site, account).await?;
-            account.workbenchCloudJson(
-                tenant,
-                WorkbenchCloudAction::MusicBilibiliExtract,
-                json!({ "requestId": requestId, "id": id, "page": page, "projectId": projectId }),
-            ).await.map_err(accountFail)
+            let source = bilibili::Source::new(&id, page).map_err(sourceError)?;
+            upload::extractBilibili(dir, site, engine, requestId, source, leaseClient).await
         }
     }
 }

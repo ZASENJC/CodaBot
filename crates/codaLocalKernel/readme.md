@@ -1,5 +1,7 @@
 # `coda-local-kernel`（`crates/codaLocalKernel`）
 
+[Rust 核心](../readme.md) · [Cargo 清单](./Cargo.toml) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 专用适配器 `src/acp/claude.rs` 在 Rust 中转换官方 CLI 的双向 stream-json，按会话传入计划模式和 Chrome 选项。未首发的同连接草稿可刷新工具授权，历史图片按附件回放，关闭时结算在途提示词。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 本机外部内核接入：官方 Antigravity（`agy acp`）、DeepSeek Harness（`dsh --profile acp`）与 Codex（`codex app-server --stdio`）的探测、安装、进程、会话、额度与事件流。另有 Harness 专用的 [Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code) 与 [Grok Build](../../docs/harnessAcpDesign.md#grok-build)。各产品按[内核范围](../../docs/rules/products.md#内核)复用适配器。由 `crates/codaRuntime` 的 `localKernel` Cargo feature 链接，`harness` 与 `science` 都会打开它，独立 Science App 因此不带 SSH 和同步代码。
@@ -21,8 +23,8 @@
 | [`GrokVendor`](./src/acp/grok.rs) | 本机 Grok Build 的探测、登录、[原生历史重开](./src/acp/hub.rs)、[Coda 模型与历史](./src/acp/grok/models.rs)、会话模式、工具事件、提问与计划审批，供桌面 Harness 与可信接力使用 |
 | [`GenericVendor`](./src/acp/generic.rs) | 桌面 Harness 通过宿主登记的可执行程序和参数连接标准 ACP，按内核独立管理连接与回放能力。授权和提问只接收会话当前连接的请求。范围见[通用 ACP 内核](../../docs/harnessKernelManagerDesign.md#通用-acp-内核) |
 | `KernelHub::openStream` / `openSessionStream` | 前者给 Harness 页面，看不到 Science 的会话；后者只收一个会话的事件，Science 单聊与联调来信用它跟到回合结束 |
-| `KernelHub::holdAsk` / `holdAt` / `releaseAsk` / `held` | 临时降低会话的权限并锁定，引出的活动都停下后恢复。`holdAsk` 切到逐项确认，联调来信使用；`holdAt` 降到不高于发起会话的一档，处理其他会话的消息时使用。`held` 查是不是正锁着、还没恢复 |
-| `KernelHub::setAccess` / `isStep` | 工作流代开的子会话使用。新建后直接用指定的权限档位，不改主人记住的选择；查一个会话是不是子会话，没打开时也认得 |
+| `KernelHub::holdAsk` / `holdAt` / `releaseAsk` / `held` | 投递前核对原生权限，处理期间锁住档位 |
+| `KernelHub::setToolAccess` / `toolsFull` | 选择或读取当前 Harness 主会话的 [Coda 工具授权](../../docs/permissionCenterDesign.md) |
 | `KernelHub::accessLevel` / `sessionByGrant` / `sessionTainted` / `taintSession` | 会话工具包使用：会话现在的权限档位、工具包授权属于哪个会话、会话是否读过不可信内容 |
 | `KernelHub::title` / `lastingId` | 会话现在的标题；应用重启后仍有效的编号，不变时为空（Codex 新会话先用草稿编号，重启后按线程 ID 找） |
 | `scope::SessionScope` | 会话属于 Harness 还是 Science，由宿主给出，页面不能设置。两边共用进程、设置和登录，工具包、权限预设与事件流分开。工作流的子会话用 `SessionScope::step` 标明只读或可写，之后按默认归属打开也由中枢按名单补回 |
@@ -34,7 +36,7 @@
 ## 目录
 
 - `src/steps.rs`：工作流子会话的名单，存 `dshStepSessions.json` 与 `codexStepSessions.json`，最多 512 个，写不进磁盘就不新建。名单里的不进会话列表，不带会话工具包，只读的一个工具包都不带。
-- `src/scope.rs`：会话归属、权限档位 `AccessLevel`、Science 固定使用的权限预设（默认逐项确认，主人开启后才是完全访问），以及处理来信或其他会话的消息期间的权限锁定 `AskHold`。
+- `src/scope.rs` 维护会话归属、只读步骤与派发约束。普通会话由内核和用户决定模式。
 - `src/action.rs`：内核操作的参数与结果（`KernelAction`），与共享契约逐项对应。
 - `src/parts.rs`：两个中枢共用的展示片段：标题、失败提示、计划模式选项、提问表单、子代理与后台任务的动作和结局。
 - `src/acp/`（外部 ACP 内核中枢，按供应商实例化：接入 `agy acp`、`dsh --profile acp` 与 `grok agent stdio`，`dsh` 的 Coda 模型经模型路由插件与本机模型桥接入，详见 [`docs/harnessAcpDesign.md`](../../docs/harnessAcpDesign.md)、[`docs/harnessDshDesign.md`](../../docs/harnessDshDesign.md)）：`AcpHub` 为应用级常驻入口，一个供应商一个中枢（`AcpHub::new(harnessDir, clientVersion, vendor)`，连接池、会话表、权限回执与事件流各自独立，持久化文件按供应商分开：`agy` 沿用 `acp*.json`，`dsh` 用 `dsh*.json`），供 `crates/codaRuntime` 的 `/api/harness/acp/*` 18 条严格本机路由按查询参数 `vendor` 选中调用。严守合规红线 `C-1`～`C-6`：
@@ -61,7 +63,7 @@
     - 落盘（凭据零接触）：`<data>/harness/acpSettings.json`（`agyPath`、`sandbox`、`remoteToolkit`、`workspaceToolkit`、`codaBrowserOptIn`、`memoryToolkit`、`sessionToolkit`、`fullAccess` 与记住的会话模式 `mode`，`A-D12`）、`acpSessions.json` 与用户移除隐藏名单 `acpHiddenSessions.json`；`dsh` 中枢对应 `dsh*.json`。
     - 工具包注入：会话建立与载入时经 `McpInjector`（`inject.rs`，由 `coda-runtime` 实现）在 `mcpServers` 注入 stdio 条目，会话结束吊销授权。Harness 专用内核按开关带远程、协作空间、受控浏览器、工程记忆与会话工具包，[受控浏览器](../../docs/browserUseDesign.md#37-会话模型与高层浏览器任务委派)默认按需使用，Science 会话带论文工具包、工程记忆与受控浏览器；`setBrowserSink` 接收受控浏览器活跃回调，更新父会话 `browserSessionId` 并广播 `acp.session.updated`（子代理间接操作 `coda-browser` 时前端照样联动内嵌预览与右侧边栏）；污点会话的权限请求带 `tainted` 并去掉 `allow_always` 类选项（`A-D11`、`A-D14`）。`agy` 声明支持 `_meta.antigravity.systemPrompt.append` 且注入了 `coda-browser` 时，`session/new` / `session/load` 附带一段静态提示，仅在可以沿用当前会话模型时委派浏览器子代理，并禁止递归。
     - 会话列表：只在用户真实发出首条消息后写入索引；`listSessions` 聚合本中枢登记过的与同工程 `cwd` 下外部 `agy` 建的会话（排除隐藏名单），支持 `limit`（左栏首屏 10 条）与 `hasMore`；探测可读历史先用本地 `transcript.jsonl` 快检（避免为列表拉起 worker），未命中再回退按 `updatedAt` 缓存的只读 `session/load`（`mcpServers: []`）+ `session/close`，只返回有可读历史或仍在运行 / 后台运行的会话。
-    - `dsh` 专属：按进程记模型路由插件状态，随会话详情与 `acp.session.updated` 带 `router`；把插件上报的权限预设表合成为「权限」模式项（切换由插件执行，失败 `502 ACP_CONFIG_FAILED` 带插件原因；记住的非完全访问预设由前端写 `settings.preset`）；新建 / 续接后等插件就绪再对齐一次（有记住的预设切到它，否则只把处在完全访问的会话切回 `workspace-write`，从不自动切到完全访问）；发提示词前通知模型桥重算目录；回合中追加、带图片的消息与斜线命令经插件送达，插件没连上时回合中再发返回 `409 ACP_TURN_RUNNING`；插件转述的实时分片（只认该会话所在进程的登记号）经 `live.rs` 对账后以 `acp.live.delta` / `acp.live.commit` / `acp.live.drop` 推给页面，定稿的思考与正文先与实时尾巴核对再决定是否下发。
+    - `dsh` 专属：按进程记模型路由插件状态，随会话详情与 `acp.session.updated` 带 `router`；把插件上报的权限预设表合成为「权限」模式项（切换由插件执行，失败 `502 ACP_CONFIG_FAILED` 带插件原因；只传递用户显式选择的预设）；新建 / 续接后等插件就绪再对齐一次（使用内核报告的原生选项）；发提示词前通知模型桥重算目录；回合中追加、带图片的消息与斜线命令经插件送达，插件没连上时回合中再发返回 `409 ACP_TURN_RUNNING`；插件转述的实时分片（只认该会话所在进程的登记号）经 `live.rs` 对账后以 `acp.live.delta` / `acp.live.commit` / `acp.live.drop` 推给页面，定稿的思考与正文先与实时尾巴核对再决定是否下发。
 - `src/codex/`（本机官方 Codex CLI 内核中枢，`codex app-server --stdio`，经 `KernelHub::Codex` 接入同一组 `/api/harness/acp/*?vendor=codex` 严格本机路由，零接触 `~/.codex/` 凭据，不直接改写用户 `config.toml`）：
   - 会话标题由 `mapper.rs` 提取，`hub.rs` 和 `hub/actions.rs` 同步给订阅端。`hub.rs` 处理会话中的权限切换和新草稿的权限选择，`hub/agents.rs` 区分可单独配置与由 Codex 管理的子代理，详见[会话恢复与性能](../../docs/harnessCodexDesign.md#22-会话恢复与性能)。
   - `hub/actions.rs` 分派内核操作；插件、插件市场、钩子、技能开关与 MCP 登录由主人逐项点按钮，由 CLI 写自己的配置。`hub/items.rs` 投影回合里的正文、思考、计划、工具、提示与失败原因。`hub/agents.rs` 把子代理与后台命令归到启动它的会话，整理成任务清单。原生配置、计划模式与技能输入、子代理和审查等条目的映射范围见[本机 Codex 功能覆盖](../../docs/harnessCodexDesign.md#23-本机-codex-功能覆盖)。

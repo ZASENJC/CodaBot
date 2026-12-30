@@ -3,7 +3,7 @@ import { musicModelCapabilitiesSchema } from "@coda/music";
 
 const idSchema = z.string().min(1).max(256).regex(/^[^,\s]+$/);
 const labelSchema = z.string().trim().min(1).max(128);
-const vendorSchema = z.enum(["seedance", "hailuo", "suno", "minimaxMusic", "lyria", "seedAudio", "openaiSpeech", "openaiImages"]);
+const vendorSchema = z.enum(["seedance", "hailuo", "openaiVideo", "suno", "minimaxMusic", "lyria", "seedAudio", "openaiSpeech", "openaiImages"]);
 const endpointStyleSchema = z.enum(["auto", "unified", "official"]);
 const imageModesSchema = z.array(z.enum(["text", "singleImage", "multiReference"])).min(1).max(3);
 const videoModeSchema = z.enum(["text", "singleImage", "startFrameOptional", "startEndRequired", "endFrameOptional"]);
@@ -94,12 +94,18 @@ export const modelCatalogEntrySchema = z.discriminatedUnion("protocol", [
   z.strictObject({
     id: idSchema, label: labelSchema, type: z.literal("video"), protocol: z.literal("newApiVideoAsync"),
     vendor: vendorSchema.optional(), endpointStyle: endpointStyleSchema.optional(),
+    adaptiveRequiresInput: z.boolean().optional(),
+    videoEndpoint: z.literal("video-generation").optional(),
     modes: videoModesSchema.optional(),
     durationResolutionMap: z.array(z.strictObject({
-      duration: z.array(z.number().int().positive().max(3600)).min(1).max(32),
+      duration: z.array(z.number().int().positive().max(3600)).min(1).max(64),
       resolution: z.array(z.string().trim().min(1).max(32)).max(16),
       modes: z.array(videoModeSchema).min(1).max(5).optional(),
     })).min(1).max(32).optional(),
+    ratio: z.array(z.union([z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/), z.literal("adaptive")])).min(1).max(16).optional(),
+    strictDurations: z.boolean().optional(),
+    strictResolutions: z.boolean().optional(),
+    strictRatios: z.boolean().optional(),
     audio: z.union([z.boolean(), z.literal("optional")]).optional(),
   }),
   z.strictObject({

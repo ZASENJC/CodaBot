@@ -187,13 +187,14 @@ struct SingleSelection<'a> {
     asker: Option<Arc<dyn Asker>>,
 }
 pub(super) async fn open(input: CatalogInput, cancel: &CancellationToken) -> Result<OpenedCatalog> {
-    assemble(input, None, false, cancel).await
+    assemble(input, None, None, cancel).await
 }
 
 /// 仅供桌面 Bot 外部内核的受信调用，保留当前回合的审批与开关，不复用对外 MCP 的身份。
 #[cfg(feature = "localKernel")]
 pub(super) async fn forKernel(
     input: CatalogInput,
+    mode: crate::policy::PermissionMode,
     cancel: &CancellationToken,
 ) -> Result<OpenedCatalog> {
     ensure!(
@@ -203,7 +204,7 @@ pub(super) async fn forKernel(
             && !input.profile.chatOnly(),
         "仅主人单聊可用"
     );
-    assemble(input, None, true, cancel).await
+    assemble(input, None, Some(mode), cancel).await
 }
 pub(super) async fn single(
     input: CatalogInput,
@@ -219,7 +220,7 @@ pub(super) async fn single(
             clients,
             asker,
         }),
-        false,
+        None,
         cancel,
     )
     .await
@@ -340,10 +341,11 @@ impl CatalogInput {
 async fn assemble(
     mut input: CatalogInput,
     single: Option<SingleSelection<'_>>,
-    external: bool,
+    externalMode: Option<crate::policy::PermissionMode>,
     cancel: &CancellationToken,
 ) -> Result<OpenedCatalog> {
     ensure!(!cancel.is_cancelled(), "运行已取消");
+    let external = externalMode.is_some();
     let (workspace, conf) = Workspace::open(&input)?;
     let mode = input.scope.roots.mode(&conf)?;
     input.validateCollaboration(single.is_some())?;
@@ -388,7 +390,7 @@ async fn assemble(
         )
         .await?;
     let selected = tools.select(&mut input, &workspace.claims, single, external)?;
-    Live::open(input, workspace, probe, tools, selected, gates).await
+    Live::open(input, workspace, probe, tools, selected, gates, externalMode).await
 }
 pub(super) use discovery::singleDescriptors;
 

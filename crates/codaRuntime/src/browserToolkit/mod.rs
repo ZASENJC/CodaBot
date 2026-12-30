@@ -2,7 +2,7 @@
 //! 复用宿主原生 `NativeBrowserBridge` 与 `browserProtocol` 参数校验/结果规范化，
 //! 在本机内核建会话与载入会话时经公开字段 `mcpServers` 注入随会话签发的 stdio MCP 条目（令牌前缀 `coda_brt_`），
 //! 会话结束、重装或断连时吊销授权并关闭该会话启动的受控浏览器进程；
-//! 网页内容即污点：调用浏览器读取/交互后自动标记该会话污点，使内核后续的本机工具权限卡带 `tainted` 提示并去除「总是允许」。
+//! 网页内容即污点：调用浏览器读取/交互后自动标记该会话污点，使内核后续的本机工具权限卡带 `tainted` 提示。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 use crate::{
@@ -48,7 +48,11 @@ const maxGrants: usize = 512;
 
 pub(crate) type BrowserModelLookup = Arc<dyn Fn(&str) -> Option<builtinTools::BrowserModel> + Send + Sync>;
 
+pub(crate) type AccessLookup = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 struct BrowserGrant {
+    #[cfg_attr(not(feature = "harness"), allow(dead_code))]
+    toolsFull: AccessLookup,
     guide: &'static str,
     parentGrant: String,
     sessionModel: BrowserModelLookup,
@@ -121,6 +125,7 @@ impl BrowserToolkit {
         cwd: &str,
         parentGrant: &str,
         sessionModel: BrowserModelLookup,
+        toolsFull: AccessLookup,
         delegation: Option<&'static str>,
     ) -> Option<(String, Value)> {
         if !self.isAvailable() {
@@ -136,6 +141,7 @@ impl BrowserToolkit {
             guide: builtinTools::browserGuide(&host, delegation),
             parentGrant: parentGrant.to_owned(),
             sessionModel,
+            toolsFull,
             actions: tokio::sync::Mutex::new(()),
             grantId: grantId.clone(),
             owner: BrowserOwner {
@@ -286,9 +292,37 @@ impl BrowserMcpSource {
             restricted: false,
             mobile: false,
         };
+        let conf = host.settings().map_err(|_| builtinTools::forbidden("读取浏览器权限失败"))?;
+        let required = crate::permissions::Rules::requiresCard(&conf, "browser")
+            .map_err(builtinTools::forbidden)?;
+        #[cfg(not(feature = "harness"))]
+        if required {
+            return Err(builtinTools::forbidden("浏览器操作需要主人逐次确认"));
+        }
         #[cfg(feature = "harness")]
-        if task {
-            self.review(&arguments).await?;
+        {
+            if task {
+                self.review(&arguments).await?;
+            }
+            if required || (task && !(self.grant.toolsFull)(&self.grant.parentGrant)) {
+                let hub = host.activeToolkit().map_err(|_| builtinTools::forbidden("浏览器授权不可用"))?.target.hub();
+                let ask = coda_harness::remote::toolkit::ApprovalAsk {
+                    source: "Coda 浏览器".to_owned(),
+                    title: "浏览器操作".to_owned(),
+                    question: if task { "允许浏览器调用模型连续操作网页吗？" } else { "允许这次浏览器操作吗？" }.to_owned(),
+                    options: vec!["允许".to_owned(), "拒绝".to_owned()],
+                    toolArgs: crate::approval::redactSecrets(&Value::Object(arguments.clone())),
+                };
+                let approvals = hub.toolkitApprovals();
+                let answer = tokio::select! {
+                    _ = cancel.cancelled() => return Err(builtinTools::cancelledFailure()),
+                    _ = self.grant.revoked.cancelled() => return Err(builtinTools::cancelledFailure()),
+                    answer = approvals.ask(ask) => answer,
+                };
+                if answer.as_deref().ok() != Some("允许") {
+                    return Err(builtinTools::forbidden("浏览器任务未获授权"));
+                }
+            }
         }
         let call = BrowserTurnCall {
             bridge: self,

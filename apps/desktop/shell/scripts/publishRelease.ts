@@ -226,22 +226,22 @@ const existingHasManualReinstall = existing?.body?.includes(manualReinstallMarke
 const manualReinstallNotice = existingHasManualReinstall
   || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.get(p.manifest) !== nativeLayout);
 // 向已公开的版本追加平台时沿用现有说明：各平台分批发布不反复改写，人工更正过的内容也不被覆盖。
-const publishedBody = existing && !existing.isDraft && !manualReinstallNotice && !existing.body?.includes(pendingMarker) ? existing.body?.trim() : undefined;
-const notes: ReleaseNotes = publishedBody ? { body: `${publishedBody}\n`, bodyWithoutNotice: `${publishedBody}\n`, complete: true } : await writeNotes({
-  repo, version, commit,
-  // 其余桌面平台随后追加时沿用这份说明，起点要按全部桌面平台计算，漏过上一版的平台也不缺内容。
-  selected: isStandalone ? selected : [...new Set([...selected, ...targetNames])],
+const publishedBody = existing && !existing.isDraft ? existing.body?.trim() : undefined;
+const reuseNotes = publishedBody && !manualReinstallNotice && !publishedBody.includes(pendingMarker);
+const notes: ReleaseNotes = reuseNotes ? { body: `${publishedBody}\n`, bodyWithoutNotice: `${publishedBody}\n`, complete: true } : await writeNotes({
+  repo, version, commit, selected, publishedBody,
   buildMarker: "<!-- build:selfBuild -->", manualReinstallNotice, product, tag });
 const notesPath = join(staging, "releaseNotes.md");
 writeAtomicSync(notesPath, notes.body);
 // 桌面“更新已就绪”弹窗读取同版本说明：各平台共用一份，只进 R2；保留中文分段标记，由宿主按界面语言取英文或中文部分。
+const publishDesktopNotes = !publishedBody || notes.complete;
 const desktopNotesPath = join(staging, isStandalone ? `coda-${product}-${version}-notes.md` : `coda-${version}-notes.md`);
 writeAtomicSync(desktopNotesPath, `${notes.bodyWithoutNotice.replace(/<!--(?! lang:zh -->)[\s\S]*?-->/g, "").trim()}\n`);
 
 // 先建草稿：R2 上传失败时不会出现缺文件的公开发布。
 if (existing) {
   gh(["release", "upload", tag, ...installers, sumsPath, "--clobber"], { repo });
-  gh(["release", "edit", tag, "--notes-file", notesPath], { repo });
+  if (notes.body.trim() !== publishedBody) gh(["release", "edit", tag, "--notes-file", notesPath], { repo });
 } else {
   gh(["release", "create", tag, ...installers, sumsPath, "--draft", "--target", commit, "--title", releaseTitle,
     "--notes-file", notesPath, ...(!isStable(version) ? ["--prerelease"] : [])], { repo });
@@ -257,7 +257,8 @@ function upload(path: string, cacheControl: string) {
   console.log(`已上传 ${basename(path)}`);
 }
 // 桌面说明先于清单就位，检查到新版的客户端总能读到。
-upload(desktopNotesPath, "no-cache");
+// 追加平台时生成失败，保留已发布的桌面说明，避免覆盖既有变更和致谢。
+if (publishDesktopNotes) upload(desktopNotesPath, "no-cache");
 for (const path of beforeManifest) upload(path, path.endsWith(".sig.json") ? "no-store" : "no-cache");
 // 上传前最后核对一次，防止另一路发布在构建期间已推上更高版本。
 await assertRemoteNotNewer(version, manifests);
@@ -284,7 +285,7 @@ if (!mirrorRepo) {
 }
 
 if (!notes.complete) reportMissingNotes(repo, tag, notes.reason ?? "未知原因");
-const uploadedCount = beforeManifest.length + all.filter(isManifest).length + 1;
+const uploadedCount = beforeManifest.length + all.filter(isManifest).length + Number(publishDesktopNotes);
 console.log(`完成：${tag}，${uploadedCount} 个文件已上传 s3://${bucket}/${prefix}`);
 
 function withToken<T>(token: string, run: () => T) {

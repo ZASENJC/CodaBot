@@ -124,8 +124,7 @@ impl Roots {
     ) -> Result<Review<'a>> {
         let mode = conf
             .pointer("/settings/botPermissionMode")
-            .map(|v| serde_json::from_value(v.clone()))
-            .transpose()?
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or(PermissionMode::Auto);
         let protected = collectProtectedPaths(
             &self.data,

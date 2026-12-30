@@ -9,7 +9,7 @@
 - **报告问题**：在 [GitHub Issues](https://github.com/ZASENJC/codabot/issues) 搜索已有记录，再补充信息或提交新问题。
 - **提出建议**：说明创作场景、遇到的限制和期望结果；较大的功能或架构调整建议先讨论范围与影响。
 - **改进文档**：修正错误、补全步骤，或提供能够复现的操作说明。
-- **开发扩展**：参考 [节点脚手架](./packages/nodeScaffold/readme.md)、[工具脚手架](./packages/toolScaffold/readme.md) 和现有实现。
+- **开发扩展**：参考 [节点脚手架](./plugins/nodeScaffold/readme.md)、[工具脚手架](./plugins/toolScaffold/readme.md) 和现有实现。
 - **贡献代码**：选择一个明确的问题，提交范围集中的 Pull Request（PR）。
 
 不必等到能修改代码才参与。清晰的复现步骤、经过脱敏的截图和实际使用反馈同样有价值。
@@ -51,33 +51,36 @@ bun install
 
 安装 Rust 工具链与平台依赖。Windows x64 需要 MSVC C++ 工具与 WebView2；macOS arm64 需要 Xcode 工具；Linux x64 需要 GTK 与 WebKitGTK 4.1。账号服务与发布包的 Origin 配置见[开发指南](./docs/development.md)。
 
-线上 Web 工作台单独使用 `bun run dev:webWorkbench` 与 `bun run dev:liteServer`。更新服务按需使用 `bun run dev:updateServer`。
+浏览器接力入口单独使用 `bun run dev:relayUi` 与 `bun run dev:relayBrowser`。[本地更新服务](./scripts/updateServer/readme.md)按需使用 `bun run dev:updateServer`。
 
 ## 定位代码与开发扩展
 
 | 改动范围 | 主要入口 |
 | --- | --- |
-| 页面、画布、设置与前端状态 | `apps/desktop/web/src/`、`packages/workbench/` |
+| 桌面窗口、设置与模块装配 | `apps/desktop/ui/src/` |
+| Work 画布、Harness、Science 与 News 页面 | [产品模块](./modules/readme.md) |
 | 客户端原生路由、Agent 回合、插件宿主与 MCP | `crates/codaRuntime/`、`crates/codaCore/`、`crates/codaHost/`、`crates/codaPluginHost/`、`crates/codaKernel/` |
+| 功能地图、版本管理与工作区命令 | [仓库工具](./scripts/readme.md) |
 | 桌面外壳、窗口、安装与更新 | `apps/desktop/shell/` |
 | 原生 iOS / iPadOS 与 Rust 宿主 | `apps/ios/`、`crates/codaRuntime/src/mobile/` |
-| 画布节点 | `packages/nodes/`、[节点脚手架](./packages/nodeScaffold/readme.md) |
-| 文档页文件扩展 | `packages/ext/`、[扩展脚手架](./packages/extScaffold/readme.md) |
-| 团队 | `packages/teams/`、[团队脚手架](./packages/teamScaffold/readme.md) |
-| 内置原生工具与交互组件 | `crates/codaRuntime/src/builtinTools/`、`apps/desktop/web/src/components/builtinTools/` |
-| 自定义工具插件（v2） | [工具脚手架](./packages/toolScaffold/readme.md) |
-| 内部站点模型协议与技能 | `packages/providers/src/`、`packages/skills/` |
+| 浏览器接力与各独立 Worker | [服务目录](./services/readme.md) |
+| 画布节点 | `plugins/nodes/`、[节点脚手架](./plugins/nodeScaffold/readme.md) |
+| 文档页文件扩展 | `plugins/ext/`、[扩展脚手架](./plugins/extScaffold/readme.md) |
+| 团队 | `plugins/teams/`、[团队脚手架](./plugins/teamScaffold/readme.md) |
+| 内置原生工具与交互组件 | `crates/codaRuntime/src/builtinTools/`、`apps/desktop/ui/src/components/builtinTools/` |
+| 自定义工具插件（v2） | [工具脚手架](./plugins/toolScaffold/readme.md) |
+| 内部站点模型协议与技能 | `packages/providers/src/`、`plugins/skills/` |
 
-修改画布节点、文档扩展或团队插件时，编辑 `packages/` 中的源码，再运行 `bun run dev:plugins`。开发窗口读取 `build/` 下的构建产物（节点与扩展取自 `build/{nodes,ext}/`）。该命令不清理旧产物，改名或删除插件后需检查开发目录中的残留文件。
+修改画布节点、文档扩展或团队插件时，编辑 [`plugins/`](./plugins/readme.md) 中的源码，再运行 `bun run dev:plugins`。开发窗口读取 `build/` 下的构建产物（节点与扩展取自 `build/{nodes,ext}/`）。该命令不清理旧产物，改名或删除插件后需检查开发目录中的残留文件。
 
 `bun run build:nodes`、`build:ext`、`build:teams` 只构建到 `build/`，不同步到 `data/`；前两者会先清空对应子目录。不要把生产构建当作开发插件同步。Rust 模块边界、契约重生成、插件清单规则与宿主登记见 [开发者规则与架构白皮书](./docs/developerWhitepaper.md)。
 
 ## 数据与工作区边界
 
 - 开发数据默认保存在当前工作树的 `.tauriDev/`，可用 `CODA_DEV_ROOT` 整体切换。内置节点、扩展与团队产物取自 `build/{nodes,ext,agents}/`，技能从源码加载；自定义第三方 v2 工具插件位于 `data/toolsV2/`。
-- 前端工作区文件操作统一复用 `apps/desktop/web/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`，不要重复封装 Axios 或拼接文件接口。文件 `path`、`target` 使用工作区内相对路径，目录参数使用绝对路径。
+- 前端工作区文件操作统一复用 `apps/desktop/ui/src/lib/workspaceFiles.ts` 默认导出的 `useWorkspaceFiles`，不要重复封装 Axios 或拼接文件接口。文件 `path`、`target` 使用工作区内相对路径，目录参数使用绝对路径。
 - 防抖、保存队列或跨 `await` 的多步操作先获取目录字符串快照，再使用固定目录实例，避免切换项目后写错目录。`readJson<T>` 不校验业务结构，调用方仍须检查文件标记与内容。
-- 全局设置继续使用设置接口（`apps/desktop/web/src/stores/settings.ts`），不重复创建配置实例；未经需求不要把完整覆盖保存改成部分合并。项目列表由 Pinia 持久化，移除列表项不等于删除工作区文件。写入失败必须向调用方反馈，不能吞掉异常后返回成功。
+- 全局设置继续使用设置接口（`apps/desktop/ui/src/stores/settings.ts`），不重复创建配置实例；未经需求不要把完整覆盖保存改成部分合并。项目列表由 Pinia 持久化，移除列表项不等于删除工作区文件。写入失败必须向调用方反馈，不能吞掉异常后返回成功。
 
 ## 保持修改集中
 
@@ -99,11 +102,11 @@ bun install
 | 命令 | 适用情况 |
 | --- | --- |
 | `cargo check --workspace --locked` | 检查全部客户端 Rust crate 与 Tauri 宿主类型与编译。 |
-| `bun run --cwd apps/desktop/web typecheck` | 检查 Web 的 TypeScript 与 Vue 类型。 |
+| `bun run --cwd apps/desktop/ui typecheck` | 检查桌面界面的 TypeScript 与 Vue 类型。 |
 | `bun run typecheck` | 完成对应环境准备后，检查各工作区类型；适合共享接口或跨包改动。 |
-| `bun run --cwd apps/desktop/web build` | 验证 Web 构建，输出到 `build/web/`。 |
+| `bun run --cwd apps/desktop/ui build` | 验证桌面界面构建，输出到 `build/web/`。 |
 | `bun run build`、`bun run build:desktop` | 组装当前平台的 Tauri 应用，macOS 同时生成 DMG。 |
-| `bun run package`、`bun run package:desktop` | 通过 `scripts/release.ts --packageOnly` 生成当前平台安装包。 |
+| `bun run package`、`bun run package:desktop` | 通过 [桌面发布脚本](./apps/desktop/shell/scripts/release.ts)的 `--packageOnly` 生成当前平台安装包。 |
 
 仅改文档时，检查内容、命令、链接和 Markdown 展示即可。代码改动按受影响范围进行类型检查、构建或实际操作验证，不要求每次都执行全部命令。
 

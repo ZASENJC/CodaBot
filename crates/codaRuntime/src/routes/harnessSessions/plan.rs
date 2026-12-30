@@ -5,7 +5,7 @@ use super::{
     flows::{Cleared, Flow, FlowStatus, Order, Step, StepStatus, Todo, runName},
     peers::{self, Found, Model, Station, closedTerminal, kernelName},
     post,
-    tools::{Want, consent, describe, levelName, levelOf, other, parse, refuse, refused},
+    tools::{Want, consent, describe, levelName, other, parse, refuse, refused},
 };
 use crate::{harnessAccess::secretHits, routes::Control};
 use coda_harness::remote::toolkit::ApprovalAsk;
@@ -146,7 +146,7 @@ pub(super) async fn start(control: &Arc<Control>, me: &Found, input: Map<String,
         round: 1,
         limit,
         grant: limit,
-        full: levelOf(me) == AccessLevel::Full,
+        full: me.toolsFull(),
         cap: links.book.held(&me.peer.key).unwrap_or(AccessLevel::Full),
         cleared: AccessLevel::Ask,
         manual: !me.autoStart(),
@@ -208,10 +208,10 @@ async fn prepare(control: &Arc<Control>, me: &Found, flow: &Flow, inputs: Vec<St
         if known.any(|step| input.session.as_deref() == Some(step.peer.key.as_str())) {
             return Err(format!("「{}」用的会话已经是另一步了，用 workflowNext 的 send 接着安排它", input.title));
         }
-        let step = make(control, me, flow, input, drafts).await?;
+        let step = make(control, me, input, drafts).await?;
         steps.push(step);
     }
-    if !steps.is_empty() && levelOf(me) != AccessLevel::Full {
+    if !steps.is_empty() && !me.toolsFull() {
         confirmPlan(control, me, flow, &steps, plan).await?;
         steps.iter_mut().for_each(|step| step.checkSeen = true);
     }
@@ -224,12 +224,12 @@ async fn prepare(control: &Arc<Control>, me: &Found, flow: &Flow, inputs: Vec<St
     Ok(steps)
 }
 
-async fn make(control: &Arc<Control>, me: &Found, flow: &Flow, input: StepInput, drafts: &mut Drafts) -> Result<Step, String> {
+async fn make(control: &Arc<Control>, me: &Found, input: StepInput, drafts: &mut Drafts) -> Result<Step, String> {
     let title = post::plain(&input.title, '」');
     let fail = |error: String| format!("「{title}」：{error}");
     let member = match &input.session {
         Some(key) => borrow(control, me, &input, key).await,
-        None => create(control, me, flow, &input, &title, drafts).await,
+        None => create(control, me, &input, &title, drafts).await,
     };
     let Member { found, model, effort } = member.map_err(fail)?;
     let (model, source, modelId) = model.map(|model| (Some(model.name), model.source, model.id)).unwrap_or_default();
@@ -296,7 +296,7 @@ async fn borrow(control: &Control, me: &Found, input: &StepInput, key: &str) -> 
 }
 
 /// 新开一个子会话，设好模型、思考强度和权限。
-async fn create(control: &Control, me: &Found, flow: &Flow, input: &StepInput, title: &str, drafts: &mut Drafts) -> Result<Member, String> {
+async fn create(control: &Control, me: &Found, input: &StepInput, title: &str, drafts: &mut Drafts) -> Result<Member, String> {
     let kernel = input.kernel.as_deref().unwrap_or(&me.peer.kernel);
     let vendor = peers::vendorNamed(kernel).ok_or_else(|| format!("没有这个内核：{kernel}，用 sessionList 的 kernels 查"))?;
     let (hub, name) = (peers::kernelHub(control, vendor), vendor.displayName());
@@ -333,10 +333,7 @@ async fn create(control: &Control, me: &Found, flow: &Flow, input: &StepInput, t
     }
     let model = peers::modelOf(vendor, &options);
     let effort = options.iter().find(|option| option.isEffort() && !option.currentValue.is_empty()).map(AcpConfigOption::currentName);
-    if !input.readOnly {
-        let level = levelOf(me).min(flow.cap);
-        hub.setAccess(&id, level, me.mode(vendor).as_deref()).await.map_err(|error| error.message)?;
-    }
+    // 可写步骤按内核原生配置打开，派发时由 peers 核对上限，超出或未知时暂停等主人确认。
     // 起不了名字不影响使用。
     let _ = hub.action(&id, KernelAction::Rename { name: title.to_owned() }).await;
     let found = peers::child(hub, vendor, &id, title, &me.peer);
@@ -353,7 +350,7 @@ pub(super) async fn reopen(control: &Arc<Control>, main: &Found, flow: &Flow, st
         readOnly: step.readOnly,
         ..Default::default()
     };
-    let member = create(control, main, flow, &input, &step.title, &mut drafts).await?;
+    let member = create(control, main, &input, &step.title, &mut drafts).await?;
     Ok((member.found.peer, drafts))
 }
 
@@ -516,7 +513,7 @@ pub(super) async fn takeover(
 
 /// 主人没在卡片上看过的检查命令，主会话已经不是完全访问时先问。
 pub(super) async fn confirmCheck(control: &Control, flow: &Flow, step: &Step, command: &str) -> Result<(), String> {
-    if drive::lead(control, flow).await.is_ok_and(|main| levelOf(&main) == AccessLevel::Full) {
+    if drive::lead(control, flow).await.is_ok_and(|main| main.toolsFull()) {
         return Ok(());
     }
     let place = step.peer.host.as_deref().unwrap_or("这台电脑");

@@ -1,0 +1,45 @@
+{
+  "name": "@coda/bot-ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./attachmentTile": "./src/attachmentTile.vue",
+    "./botReplyBubbles": "./src/botReplyBubbles.ts",
+    "./botTodoCard": "./src/botTodoCard.vue",
+    "./composerLight": "./src/composerLight.vue",
+    "./contextUsage": "./src/contextUsage.vue",
+    "./imageGenCard": "./src/imageGenCard.vue",
+    "./imageGenMeta": "./src/imageGenMeta.ts",
+    "./mentionText": "./src/mentionText.ts",
+    "./messageMarkdown": "./src/messageMarkdown.vue",
+    "./messageMotion": "./src/messageMotion.ts",
+    "./pixelStatusIcon": "./src/pixelStatusIcon.vue",
+    "./quoteList": "./src/quoteList.vue",
+    "./quoteReply": "./src/quoteReply.ts"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.42"
+  },
+  "dependencies": {
+    "@coda/bot": "workspace:*",
+    "@coda/contracts": "workspace:*",
+    "@coda/i18n": "workspace:*",
+    "@coda/tokens": "workspace:*",
+    "@coda/ui": "workspace:*",
+    "@markmend/ast": "1.1.0",
+    "@tabler/icons-vue": "^3.46.0",
+    "@tanstack/vue-virtual": "3.13.39",
+    "katex": "^0.18.2",
+    "vue-stream-markdown": "1.1.0"
+  },
+  "devDependencies": {
+    "sass": "^1.104.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.2.4",
+    "vue-tsc": "^3.3.11"
+  }
+}

@@ -1,5 +1,7 @@
 # Coda Bot · iOS 与 iPadOS
 
+接管 Harness 主会话后可在[内核菜单](./app/harness.swift)选择该会话的 Coda 工具授权。Bot 接力仅处理单次授权。研讨权限、默认规则与授权记录在电脑管理。
+
 Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda 模型，远程 `claudeCode` 仍经 TUI。新建 Claude 与 Grok 会话先取得内核列表，再按可用来源预建草稿。Claude 会话列表按当前能力省略重命名。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 可在当前设备处理的授权卡在说明下方显示「允许…」。点按钮或卡片打开授权选项，选定后才提交决定。
@@ -21,7 +23,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 | `app/application.swift`、`app/controls.swift` | 五入口导航、设备选择、iPad 分栏、系统菜单定位、编辑器和通用列表 |
 | [触控反馈](./app/touchFeedback.swift) | 前台窗口的 UIKit 触感、菜单及确认操作 |
 | [会话侧栏](./app/sessionSidebar.swift) · [会话卡片](./app/sessionCards.swift) | 模块一级页右划展开、卡片与底部操作、多选删除，复用 [Bot](./app/bot.swift) 列表和宽屏分栏 |
-| `app/transport.swift`、`bridge.h`、`src/lib.rs` | 进程内调用、受限分块通道、取消、宿主生命周期与[容器变更后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复) |
+| `app/transport.swift`、`bridge.h`、`src/lib.rs` | Swift 桥接、[移动分块传输与取消](../../crates/codaRuntime/src/mobile/transport.rs)、宿主生命周期与[容器变更后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复) |
 | `app/clientApi.swift`、`app/pixelFrames.json` | 跨端契约和设计资源的生成结果，不直接修改 |
 | `app/moduleDock.swift`、`app/composerLight.swift`、`app/pixelStatus.swift` | 系统标签栏底栏、模块菜单和拖放编辑、输入与录音动效、像素状态 |
 | `app/botPortraits.swift` | 按当前执行端和角色目录读取自定义头像，供列表、开场和群聊消息复用 |
@@ -30,7 +32,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 | `app/attachments.swift`、`app/attachmentStrip.swift`、`app/voiceClip.swift` | 系统照片与文件选择、草稿附件预览与移除、长按空输入区转写和电脑单聊的[原声录制](../../docs/iosNativeDesign.md#录制原声) |
 | `app/work.swift`、`app/harness.swift`、`app/terminal.swift`、`app/science.swift`、`app/news.swift` | 电脑接力界面，程序与项目在电脑执行 |
 | [Harness 本机会话](./app/harness.swift) | 可选择电脑上的 [Grok Build](../../docs/harnessAcpDesign.md#grok-build)，新建时选择原生或 Coda 模型，切换模型、思考强度和计划模式，接收授权与提问 |
-| [外部内核提问页](./app/elicitForm.swift) | 表单提问的解析、校验与提交，规则同[桌面提问卡](../../packages/harness/src/acp/acpElicitForm.ts) |
+| [外部内核提问页](./app/elicitForm.swift) | 表单提问的解析、校验与提交，规则同[桌面提问卡](../../modules/harness/src/acp/acpElicitForm.ts) |
 | `app/harnessTui.swift`、`app/harnessInput.swift` | Harness 远程 TUI 会话页，与对话页共用的附件、命令、计划与任务输入栏。远程 Claude Code 和 Antigravity 工作中也可切换[已识别的权限模式](../../docs/harnessRelayDirectDesign.md#界面) |
 | [本机内核操作](./app/harnessKernel.swift) | `dsh` 与 Codex 共用的操作、目标、计划、子代理与后台任务，显示哪些由电脑随会话给出。运行中从[对话页](./app/harness.swift)的标题或盾牌按钮切换[会话权限](../../docs/harnessRelayDirectDesign.md#界面) |
 | `buildRust.sh`、`src/bin/iosRelease.rs` | Xcode 构建阶段、iOS 本地构建与签名导出 |
@@ -54,4 +56,6 @@ xcodebuild -project apps/ios/codaIos.xcodeproj -scheme codaIos -configuration De
 
 模拟器调试保留 Xcode 默认的本地签名和应用标识，供系统钥匙串识别。关闭签名会导致凭据无法保存。构建参数中仅对未签名的通用真机产物禁用签名。
 
-应用显示名为 Coda Bot。Debug 使用独立开发标识，Release 使用原 iOS 产品标识。测试用模拟器与真机分别验收。SwiftTerm 使用 MIT 许可证，来源与版本见 [SwiftTerm 1.99.6](https://github.com/migueldeicaza/SwiftTerm/tree/v1.99.6)。签名和导出参数见[开发与构建](../../docs/development.md#原生-ios-构建)。
+应用显示名为 Coda Bot。Release 使用 `app.codabot.ios`，Debug 使用 `app.codabot.ios.dev`，两者各有独立的数据容器。商店版本和构建号在 [app.xcconfig](./app.xcconfig) 维护，团队配置与本地导出见[开发与构建](../../docs/development.md#原生-ios-构建)。
+
+模拟器与真机分别验收。SwiftTerm 使用 MIT 许可证，来源与版本见 [SwiftTerm 1.99.6](https://github.com/migueldeicaza/SwiftTerm/tree/v1.99.6)。

@@ -169,6 +169,8 @@ struct Endpoint {
     static let scienceSessionsHistory = Endpoint(method: "GET", path: "/api/science/sessions/history")
     static let scienceWorkspaceTree = Endpoint(method: "GET", path: "/api/science/workspace/tree")
     static let settingsGet = Endpoint(method: "GET", path: "/api/settings/get")
+    static let permissionsGet = Endpoint(method: "GET", path: "/api/settings/permissions")
+    static let permissionsSave = Endpoint(method: "PUT", path: "/api/settings/permissions")
     static let settingsPersonalizationGet = Endpoint(method: "GET", path: "/api/settings/personalization/get")
     static let settingsPersonalizationSave = Endpoint(method: "PUT", path: "/api/settings/personalization/save")
     static let settingsSave = Endpoint(method: "PUT", path: "/api/settings/save")
@@ -219,6 +221,25 @@ struct AcpRegistryChange: Codable {
     var kernel: String
     var revision: String
     var previous: String? = nil
+}
+
+struct ClientPermissionRule: Codable {
+    var kind: String
+    var key: String
+    var value: String
+}
+
+struct ClientPermissionEvent: Codable {
+    var time: String
+    var source: String
+    var tool: String
+    var result: String
+    var basis: String
+}
+
+struct ClientPermissions: Codable {
+    var rules: [ClientPermissionRule]
+    var history: [ClientPermissionEvent]
 }
 
 struct ClientLoginProgress: Codable {
@@ -272,11 +293,18 @@ struct ClientKernelModel: Codable {
 }
 
 struct ClientKernelCatalog: Codable {
+    var modes: [ClientKernelChoice]? = nil
+    var mode: String? = nil
     var kernel: String
     var models: [ClientKernelModel]
     var efforts: [ClientKernelChoice]
     var model: String? = nil
     var effort: String? = nil
+}
+
+struct ClientToolPermission: Codable {
+    var full: Bool
+    var nativeMode: String? = nil
 }
 
 struct ProviderProbe: Codable {

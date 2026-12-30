@@ -56,9 +56,10 @@ impl Kernels {
                     let hub = CodexHub::new(root, version);
                     hub.setModelHost(bridge());
                     let weak = Arc::downgrade(&hub);
+                    let permissions = weak.clone();
                     hub.setMcpInjector(toolkits.injector(move |grant| {
                         weak.upgrade()?.browserModel(grant).map(BrowserModel::selected)
-                    }));
+                    }, move |grant| permissions.upgrade().is_some_and(|h| h.grantToolsFull(grant))));
                     return KernelHub::Codex(hub);
                 }
             };
@@ -66,13 +67,14 @@ impl Kernels {
             let bridge = self.modelBridge.get().map(Arc::downgrade);
             let hub = AcpHub::new(root, version, vendor);
             let weak = Arc::downgrade(&hub);
+            let permissions = weak.clone();
             hub.setMcpInjector(toolkits.injector(move |grant| {
                 let (id, ticket) = weak.upgrade()?.browserModel(grant)?;
                 match ticket {
                     Some(ticket) => bridge.as_ref()?.upgrade()?.browserModel(vendorId, &ticket, id),
                     None => Some(BrowserModel::selected(id)),
                 }
-            }));
+            }, move |grant| permissions.upgrade().is_some_and(|h| h.grantToolsFull(grant))));
             KernelHub::Acp(hub)
         })
     }

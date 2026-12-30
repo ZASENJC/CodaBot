@@ -44,7 +44,7 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-const defaultUa: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub(super) const defaultUa: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const biliApiOrigin: &str = "https://api.bilibili.com";
 const maxApiBytes: usize = 2 * 1024 * 1024;
 const maxXmlBytes: usize = 4 * 1024 * 1024;
@@ -439,7 +439,7 @@ fn normalizeHttpsUrl(raw: &str) -> String {
     }
 }
 
-async fn checkedHttpClient(host: &str, port: u16) -> Result<Client, HostFailure> {
+pub(super) async fn checkedHttpClient(host: &str, port: u16) -> Result<Client, HostFailure> {
     let addrs = coda_core::origin::resolvePublicAddresses(host, port)
         .await
         .map_err(|err| match err {
@@ -481,7 +481,7 @@ async fn readResponseLimited(mut response: Response, limit: usize) -> Result<Vec
     Ok(out)
 }
 
-async fn fetchBiliBytes(
+pub(super) async fn fetchBiliBytes(
     url: &str,
     ua: &str,
     vault: Option<&Vault>,
@@ -575,7 +575,7 @@ async fn fetchBiliJson(
     Ok(parsed)
 }
 
-fn buildUrlWithParams(base: &str, params: &[(&str, String)]) -> Result<String, HostFailure> {
+pub(super) fn buildUrlWithParams(base: &str, params: &[(&str, String)]) -> Result<String, HostFailure> {
     let mut url = Url::parse(base).map_err(|_| fail(500, "INTERNAL", "URL 构建失败"))?;
     {
         let mut pairs = url.query_pairs_mut();

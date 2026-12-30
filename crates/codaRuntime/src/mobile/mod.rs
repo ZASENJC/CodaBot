@@ -1,10 +1,14 @@
-//! 原生 iOS 宿主通过进程内路由处理本机请求和电脑接力。
+//! 原生移动宿主通过进程内路由处理本机请求和电脑接力。
 #![allow(non_snake_case, non_upper_case_globals)]
 
 mod companion;
 mod native;
+mod platform;
 mod sessions;
 mod signing;
+mod transport;
+
+pub use transport::MobileCall;
 
 use crate::{
     dispatch::NativeDispatch,
@@ -214,8 +218,7 @@ impl MobileHost {
         crate::ensureCryptoProvider();
         fs::create_dir_all(&config.dataDir)?;
         fs::create_dir_all(&config.botHome)?;
-        #[cfg(target_os = "ios")]
-        crate::history::ios::restore(&config.botHome)?;
+        platform::restoreHistory(&config.botHome)?;
         if coda_core::diagnostics::init(coda_core::diagnostics::Options {
             dir: config.dataDir.join("logs"),
             home: None,
@@ -280,15 +283,15 @@ impl MobileHost {
             .map_err(|err| io::Error::other(err.message))?;
         let memory = crate::desktop::memory::open(&config.dataDir).map_err(io::Error::other)?;
 
-        let mediaEngine = MediaTaskEngine::new(account.clone(), providers.clone());
+        let mediaEngine = MediaTaskEngine::forMobile(account.clone(), providers.clone());
         let mediaService = NativeMediaTasks::new(
             mediaEngine.clone(),
             Some((config.dataDir.clone(), settings.clone())),
         );
         let vaultProfile = lanTls::deriveVaultProfile(&config.dataDir, false)
             .map_err(|err| io::Error::other(format!("无法初始化安全存储配置：{}", err.code())))?;
-        // 原生 iOS 的本机单聊可用随应用编译的内置工具，不加载插件包，也没有浏览器、FFmpeg 与后台实例。
-        let plugins = cfg!(target_os = "ios").then(|| {
+        // 内置工具按编译目标装配，支持范围由原生适配层决定。
+        let plugins = platform::builtinTools.then(|| {
             let runtime = PluginRuntime::new(
                 PluginRuntimeConfig {
                     builtins: crate::builtinTools::catalog,
@@ -335,7 +338,7 @@ impl MobileHost {
 
         let shell: Arc<dyn Shell> = Arc::new(MobileShell {
             updateInfo: LocalUpdateInfo {
-                identifier: "com.coda.mobile".to_owned(),
+                identifier: "app.codabot.ios".to_owned(),
                 version: config.appVersion.clone(),
                 channel: if cfg!(debug_assertions) {
                     "dev".to_owned()
@@ -362,7 +365,7 @@ impl MobileHost {
             device,
             shell: shell.clone(),
             deviceName: Some(if config.deviceName.trim().is_empty() {
-                "Coda Bot iOS".to_owned()
+                platform::deviceName.to_owned()
             } else {
                 config.deviceName.trim().to_owned()
             }),

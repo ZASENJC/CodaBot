@@ -1,5 +1,5 @@
 import { $ } from "bun";
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "@coda/file";
+import { mkdirSync, readdirSync, realpathSync } from "@coda/file";
 import { resolve } from "node:path";
 import desktopConfig, { productEnv } from "./desktopConfig";
 import stage from "./stage";
@@ -71,32 +71,20 @@ if (isMac) {
     );
   }
 }
-if (isLinux) {
-  // ACT: Bun 1.3.14 在 Linux 的 --filter 会误读含大写字母的工作区目录，Linux 下统一用 --cwd 构建。
-  // 只构建有 package.json 的目录：已删除插件被忽略的残留（如 node_modules）检出后仍在，否则 bun run 会向上落到根 build 脚本。
-  const groups = profile.copyWorkAssets ? ["nodes", "ext", "teams"] : [];
-  if (groups.length) {
+if (profile.copyWorkAssets) {
+  const scripts = ["build:nodes", "build:ext", "build:teams"];
+  if (isLinux) {
+    // Linux 按组串行构建，沿用桌面打包前清理团队产物的约定。
     tasks.push((async () => {
-      for (const group of groups) {
-        const groupDir = resolve(projectDir, "packages", group);
-        const outputDirectory = group === "teams" ? "agents" : group;
-        rmSync(resolve(projectDir, "build", outputDirectory), { recursive: true, force: true });
-        for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
-          if (!entry.isDirectory() || !existsSync(resolve(groupDir, entry.name, "package.json"))) continue;
-          await $`${process.execPath} run build`
-            .cwd(resolve(groupDir, entry.name))
-            .env({ ...process.env, NODE_ENV: "production" });
-        }
+      for (const script of scripts) {
+        const args = script === "build:teams" ? ["--clean"] : [];
+        await $`${process.execPath} run ${script} ${args}`.cwd(projectDir);
       }
     })());
-  }
-} else if (profile.copyWorkAssets) {
-  for (const script of [
-    "build:nodes",
-    "build:ext",
-    "build:teams",
-  ]) {
-    tasks.push($`${process.execPath} run ${script}`.cwd(projectDir));
+  } else {
+    for (const script of scripts) {
+      tasks.push($`${process.execPath} run ${script}`.cwd(projectDir));
+    }
   }
 }
 const webEnv: NodeJS.ProcessEnv = {
@@ -106,6 +94,6 @@ const webEnv: NodeJS.ProcessEnv = {
   CODA_WEB_HARNESS: process.env.CODA_WEB_HARNESS ?? profile.harnessMode,
   CODA_WEB_SCIENCE: process.env.CODA_WEB_SCIENCE ?? profile.scienceMode,
 };
-tasks.push($`${process.execPath} run --cwd apps/desktop/web build`.cwd(projectDir).env(webEnv));
+tasks.push($`${process.execPath} run --cwd apps/desktop/ui build`.cwd(projectDir).env(webEnv));
 await Promise.all(tasks);
 await stage(projectDir);

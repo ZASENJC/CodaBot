@@ -98,7 +98,7 @@ Work、Harness 和 Science 在「设置 → 模块」里按需下载，可以关
   </picture>
 </p>
 
-- **三档权限**：上图是默认的「自动」档。想更谨慎选「每次询问」，想少被打扰选「完全访问」，在输入框里切换。「自动」档下，你的原话已经明确要求的事，一般不再重复问。
+- **三档权限**。在「设置 → 权限管理」选择智能授权、手动确认或完全访问，按角色覆盖默认值，查看近期授权。外部内核的原生权限由内核管理，对话里的 Coda 工具可单独选择智能允许或完全访问。
 - **定时任务**：运行时你不在场。需要授权、任务里又没写明的操作不会执行，先记下来，等你批准后再补跑。
 - **外部内核**：Codex、Antigravity、DeepSeek Harness 和 Grok Build 自带的工具不走上面的审查，按它们自己的权限设置执行。它们要授权时，卡片会显示在 Coda 里。
 - **数据**：对话和文件默认在 `~/.coda`（Windows 在安装目录的 `data\coda`），是没有加密的普通文件。账号令牌和模型 API Key 放在系统钥匙串，取不到钥匙串时会直接报错，不会改存成明文。
@@ -144,18 +144,18 @@ macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装�
 
 | 想做什么 | 用哪种 | 从哪开始 |
 | --- | --- | --- |
-| 给 Coda 加一个新本事，比如查你公司的接口 | **工具插件** | [工具脚手架](./packages/toolScaffold/readme.md)，或直接在对话里让 Coda 帮你写 |
-| 给 Work 画布加一种节点 | **画布节点** | [节点脚手架](./packages/nodeScaffold/readme.md) · [内置节点](./packages/nodes/readme.md) |
-| 让 Work 打开一种新的文件格式 | **文件扩展** | `bun run create:ext 名称` · [扩展脚手架](./packages/extScaffold/readme.md) |
-| 教 Coda 按固定步骤做一件事 | **技能** | 写一份 `SKILL.md`，参考[内置技能](./packages/skills/readme.md) |
-| 定几个角色，分工合作 | **Agent 团队**（测试中，设置里还不能导入） | [团队脚手架](./packages/teamScaffold/readme.md) · [内置团队](./packages/teams/readme.md) |
+| 给 Coda 加一个新本事，比如查你公司的接口 | **工具插件** | [工具脚手架](./plugins/toolScaffold/readme.md)，或直接在对话里让 Coda 帮你写 |
+| 给 Work 画布加一种节点 | **画布节点** | [节点脚手架](./plugins/nodeScaffold/readme.md) · [内置节点](./plugins/nodes/readme.md) |
+| 让 Work 打开一种新的文件格式 | **文件扩展** | `bun run create:ext 名称` · [扩展脚手架](./plugins/extScaffold/readme.md) |
+| 教 Coda 按固定步骤做一件事 | **技能** | 写一份 `SKILL.md`，参考[内置技能](./plugins/skills/readme.md) |
+| 定几个角色，分工合作 | **Agent 团队**（测试中，设置里还不能导入） | [团队脚手架](./plugins/teamScaffold/readme.md) · [内置团队](./plugins/teams/readme.md) |
 | 接入现成的 MCP 服务，或让 Claude Code、Cursor 调用 Coda | **MCP** | 「设置 → 插件与 MCP」，[说明](./docs/development.md#-插件与模型扩展) |
 
 自己写的工具插件能用在 Coda 对话、Work 和对外 MCP 里，Harness 与 Science 的会话暂时用不到。
 
 ### 写一个工具插件
 
-下面这个插件统计一段文字的字数和行数。脚手架没有发布到 npm，所以先[克隆本仓库](#在本地跑起来)，再建 `packages/textStats/`，放进这四个文件：
+下面这个插件统计一段文字的字数和行数。脚手架没有发布到 npm，所以先[克隆本仓库](#在本地跑起来)，再建 `plugins/textStats/`，放进这四个文件：
 
 ```ts
 // src/v2.ts
@@ -226,8 +226,8 @@ await createToolConfig({
 
 ```sh
 bun install
-bun run --cwd packages/textStats typecheck
-bun run --cwd packages/textStats build      # 生成 build/toolsV2/textStats.tool.js
+bun run --cwd plugins/textStats typecheck
+bun run --cwd plugins/textStats build      # 生成 build/toolsV2/textStats.tool.js
 ```
 
 然后在「设置 → 插件与 MCP → 插件市场 → 安装插件」里选这个文件，就能在对话里用了。
@@ -246,16 +246,36 @@ bun run --cwd packages/textStats build      # 生成 build/toolsV2/textStats.too
 
 ### 架构
 
-客户端的后端都在一个 Rust 宿主里，界面是 Vue（桌面）和 UIKit（iPhone、iPad）。云端服务单独部署，不登录、不联网也能用本机功能。
+桌面和 iOS 各自在本机运行一个 Rust 宿主。iPhone 和 iPad 可以独立聊天，也可以通过接力操作电脑上的会话和模块。工程文件留在电脑上。
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/archDark.webp" />
-    <img alt="系统架构：设备上从界面、平台外壳、codaRuntime、产品后端、内核与插件到 codaCore 底座，通过 HTTPS、SSH 和 WebSocket 连接模型服务、远程主机和本仓云端服务" src="./docs/assets/readme/archLight.webp" width="100%" />
-  </picture>
-</p>
+浏览器先打开[接力选机页](./services/relayBrowser/readme.md)，选定电脑后再加载这台电脑提供的桌面界面。[独立 Web 画布](./apps/web/readme.md) 可单独构建为 Docker 镜像，用浏览器编辑画布并通过账号网关生成音乐和视频。[Android](./apps/android/readme.md) 目前只预留目录。
 
-模型想动手时，先过一道把关，再真正执行。内置内核和外部内核走的路不同：
+```mermaid
+flowchart TB
+  subgraph phone["iPhone 与 iPad"]
+    ui["Swift / UIKit · apps/ios"] --> lib["coda-ios 静态库"]
+    lib --> local["codaRuntime · 手机宿主"]
+  end
+  subgraph desktop["Windows、macOS 与 Linux"]
+    vue["Vue · apps/desktop/ui"] --> shell["Tauri 2 · apps/desktop/shell"]
+    shell --> host["codaRuntime · 桌面宿主"]
+    vue --> pages["modules · Work / Harness / Science / News 界面"]
+    host --> modules["crates · 各产品原生业务"]
+    host --> external["codaLocalKernel · 外部内核"]
+  end
+  local -->|本机对话| kernel["codaKernel · 内置 codacli"]
+  host -->|内置回合| kernel
+  portal["浏览器登录与选机 · services/relayBrowser"] -->|选择电脑| bridge["中继 · services/relay"]
+  bridge -->|转发到所选电脑| host
+  local -->|电脑会话与模块| relay["设备接力"]
+  relay --> host
+  modules -->|Harness 远程终端| remote["SSH 远程主机"]
+  kernel --> models["模型网关或自定义供应商"]
+```
+
+两端复用 `codaCore` 管理数据目录、钥匙串和文件锁。代码归属见[目录与平台共享](./docs/platformLayoutDesign.md#2-目录与交付对象)，请求路径见[项目地图](./docs/projectMap.md#全景)，依赖方向和插件边界见[开发白皮书](./docs/developerWhitepaper.md)。
+
+内置内核、外部内核自带工具和宿主注入的工具包各有授权流程。
 
 <p align="center">
   <picture>
@@ -276,21 +296,6 @@ bun run dev:plugins   # 第一次运行，或改过画布节点、文件扩展�
 bun run dev           # 打开桌面窗口，改前端会即时刷新
 ```
 
-<details>
-<summary>Linux 上 <code>dev:plugins</code> 报 <code>FileNotFound</code></summary>
-
-这是 Bun 的 `--filter` 在 Linux 上的问题，`typecheck` 也一样。换成逐个包构建：
-
-```sh
-for dir in packages/{nodes,ext,teams}/*/; do
-  [ -f "$dir/package.json" ] && NODE_ENV=dev bun run --cwd "$dir" build
-done
-```
-
-类型检查同理，例如 `bun run --cwd apps/desktop/web typecheck`。
-
-</details>
-
 开发数据放在 `.tauriDev/`，和你平时用的 Coda 分开。没有账号也能开发：在「设置 → 模型供应商」里填一个 OpenAI 或 Anthropic 兼容的接口就行。Harness 和 Science 的单聊还要在电脑上装一个外部内核。
 
 | 命令 | 用途 |
@@ -300,21 +305,26 @@ done
 | `cargo check --workspace --locked` | 检查全部 Rust 模块。macOS、Windows 上加 `--exclude coda-harness-agent` |
 | `cargo clippy --workspace --locked` | Rust 静态检查，其他平台同上 |
 
-打包桌面应用用 `bun run build`，要先设好账号服务地址，见[开发与扩展指南](./docs/development.md)的「桌面构建准备」。
+桌面打包使用 `bun run build`。先按[桌面构建准备](./docs/development.md#桌面构建准备)配置原生依赖和服务地址。
 
 ### 代码在哪里
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 桌面与 Web 界面 | [`apps/desktop/web`](./apps/desktop/web/readme.md) |
-| 四个模块的界面 | [`workbench`](./packages/workbench/readme.md)（Work）· [`harness`](./packages/harness/readme.md) · [`science`](./packages/science/readme.md) · [`news`](./packages/news/readme.md) |
+| 桌面界面 | [`apps/desktop/ui`](./apps/desktop/ui/readme.md) |
+| 浏览器登录与选机 | [`services/relayBrowser`](./services/relayBrowser/readme.md) |
+| 通用控件与对话展示 | [`packages/ui`](./packages/ui/readme.md) · [`packages/botUi`](./packages/botUi/readme.md) |
+| 四个模块的界面 | [`workbench`](./modules/workbench/readme.md)（Work）· [`harness`](./modules/harness/readme.md) · [`science`](./modules/science/readme.md) · [`news`](./modules/news/readme.md) |
 | iPhone 与 iPad | [`apps/ios`](./apps/ios/readme.md) |
+| 工作区命令与本地更新服务 | [`scripts`](./scripts/readme.md) |
 | 窗口、安装和更新 | [`apps/desktop/shell`](./apps/desktop/shell/readme.md) |
 | 对话、工具、记忆和 MCP | [`codaRuntime`](./crates/codaRuntime/readme.md)，内置工具在 `src/builtinTools/` |
+| 节点、文件扩展、团队、技能与脚手架 | [`plugins`](./plugins/readme.md) |
 | 权限审查和提示词 | [`packages/bot`](./packages/bot/readme.md) |
 | 其他 Rust 模块和依赖关系 | [`crates`](./crates/readme.md) |
 | 前后端接口类型、设计变量 | [`packages/contracts`](./packages/contracts/readme.md) · [`packages/tokens`](./packages/tokens/readme.md) |
-| 云端服务 | [`apps`](./apps/readme.md) |
+| 接力、协作空间、资讯、反馈和统计服务 | [`services`](./services/readme.md) |
+| 官网与自建中转 | [`apps/site`](./apps/site/readme.md) · [`deploy`](./deploy/readme.md) |
 
 ### 提交之前
 

@@ -123,6 +123,7 @@ impl RegisteredTools {
                     Arc::new(crate::registry::media::NativeMediaExecutor {
                         tasks,
                         workspace: input.fileGrant.workspace.clone(),
+                        leaseClient: input.fileGrant.clientId.clone(),
                         restricted: input.profile.restricted(),
                         isOwner: !input.profile.restricted() && input.profile.sender().owner,
                         perms,

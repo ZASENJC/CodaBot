@@ -270,6 +270,24 @@ impl ToolSource for WorkspaceMcpSource {
                 return Ok(errorResult(crate::kernelToolkit::letter::deniedText));
             }
             let caller = WorkspaceCaller::granted(hub.approvals().clone(), self.grant.clone());
+            if matches!(self.grant.kind, GrantKind::Acp) {
+                use coda_work::{WorkspaceCallerBridge, WorkspaceOwnerCard};
+                match crate::permissions::Rules::toolkitCard(&self.toolkit.data, &name) {
+                    Err(message) => return Ok(errorResult(message)),
+                    Ok(true) => {
+                        let card = WorkspaceOwnerCard {
+                            toolName: name.clone(),
+                            title: "协作空间工具".to_owned(),
+                            question: format!("允许本次调用 {name} 吗？"),
+                            toolArgs: crate::approval::redactSecrets(&Value::Object(arguments.clone())),
+                        };
+                        if !matches!(caller.confirmOwner(card, &cancel).await, Ok(true)) {
+                            return Ok(errorResult("协作空间操作未获授权"));
+                        }
+                    }
+                    Ok(false) => {}
+                }
+            }
             let workCtx = WorkspaceToolContext {
                 adapter: hub.adapter().clone(),
                 deployer: hub.deployer().clone(),

@@ -14,18 +14,20 @@
 
 目录查询反映当前检出版本的声明。实际可用能力还取决于产品构建选项、模块安装状态和调用来源。缺少 Bun 或工作区依赖时，直接查[功能索引](./featureMap.md)、[前端路由清单](../packages/contracts/frontendApi.json)或[原生工具注册表](../crates/codaRuntime/src/builtinTools/mod.rs)。
 
-[全景](#全景) · [执行设备](#从页面到执行设备) · [对话回合](#rust-宿主与对话回合) · [状态归属](#产品和状态归属) · [构建](#插件契约与构建) · [版本与验收](./integration029.md)
+[全景](#全景) · [执行设备](#从页面到执行设备) · [对话回合](#rust-宿主与对话回合) · [状态归属](#产品和状态归属) · [构建](#插件契约与构建) · [交付验证](./developerWhitepaper.md#63-交付验证清单)
 
 ## 全景
 
-图中按请求或调用方向连线，双向线代表已建立的连接。桌面和 iOS 共用 Rust 业务，分别使用 Vue 和 UIKit，线上 Web、接力和远控有各自的执行路径。
+图中按请求或调用方向连线，双向线代表已建立的连接。桌面和 iOS 共用 Rust 业务，分别使用 Vue 和 UIKit，选机页、接力和远控有各自的执行路径。
 
 ```mermaid
 flowchart TB
   subgraph client["用户设备"]
-    ui["Vue 页面与产品包"]
+    ui["桌面 Vue 界面与产品包"]
+    selector["浏览器独立选机页"]
+    web["Web 媒体画布"]
     desktop["桌面 Tauri 与回环网关"]
-    ios["iOS / iPadOS UIKit 与 Rust 宿主"]
+    ios["iOS / iPadOS · UIKit"]
     routes["ControlRoutes 与 NativeDispatch"]
     turn["回合与驱动"]
     domains["产品服务"]
@@ -33,24 +35,30 @@ flowchart TB
     docs["文档会话与子进程"]
     external["本机内核层：Codex / agy / dsh"]
     broker["宿主工具与审查"]
-    localBot["手机内置内核"]
+    musicSources["Rust 音乐来源服务"]
+    mobileHost["coda-ios 静态库 · MobileHost"]
     media["远控管理器与媒体进程"]
   end
   subgraph cloud["线上服务"]
-    lite["Lite Web 后端"]
+    browserRelay["浏览器接力登录服务"]
+    webServer["Web 画布同源服务"]
+    sso["SSO 身份服务"]
     relay["接力中继"]
     model["在线模型网关"]
     sync["协作空间 / News"]
   end
   ui -->|桌面| desktop
-  ui -->|线上 Web| lite
-  ui -->|跨端接力| relay
+  selector -->|登录与选机| browserRelay
+  web --> webServer
+  webServer -->|登录| sso
+  webServer -->|音乐与视频| model
+  ui -->|进入电脑后的浏览器请求| relay
   relay <-->|桌面发起的连接| desktop
   desktop --> routes
-  ios -->|本机 Bot| localBot
-  localBot -->|在线请求| model
-  ios -->|设备接力| relay
-  ios -.->|签名请求与历史同步| relay
+  ios -->|进程内调用| mobileHost
+  mobileHost -->|本机 Bot| kernel
+  mobileHost -->|电脑会话与模块| relay
+  mobileHost -.->|签名请求与历史同步| relay
   routes --> turn
   routes --> domains
   turn -->|内置回合| kernel
@@ -58,28 +66,36 @@ flowchart TB
   domains -->|Harness 与 Science 单聊| external
   external -->|授权后查询与操作| broker
   broker --> domains
+  broker -->|对话与 MCP| musicSources
+  routes -->|画布音乐来源| musicSources
+  musicSources -->|解析分 P 与读取公开音频| bilibili["B 站"]
+  musicSources -->|上传音源与查询结果| model
   turn -->|文档工具| docs
   domains --> docs
   domains --> media
   domains -->|按产品同步| sync
   domains -->|"Harness 远程，经 SSH"| vps["远程 VPS：终端、文件与 Git"]
   kernel -->|在线请求| model
-  lite --> model
+  browserRelay -->|登录与会话核验| sso
+  relay -->|App 令牌核验| sso
+  browserRelay -->|选机| relay
+  relay -->|浏览器票据续签| browserRelay
 ```
 
 ## 从页面到执行设备
 
-先看 [web/src/main.ts](../apps/desktop/web/src/main.ts) 与 [webSession.ts](../apps/desktop/web/src/lib/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
+桌面和模块共用[通用控件](../packages/ui/readme.md)与[对话展示](../packages/botUi/readme.md)。排查页面请求先看 [ui/src/main.ts](../apps/desktop/ui/src/main.ts) 与 [接力页面身份](../apps/desktop/ui/src/lib/relaySession.ts)、[选机页会话](../services/relayBrowser/ui/src/webSession.ts)。看到同一条相对 API 路径时，结合运行环境和用户选择的设备判断下一跳。
 
 | 入口 | 请求落点 | 接着查 |
 | --- | --- | --- |
+| 独立 Web 画布 | 浏览器本地编辑，经同源服务登录并请求音乐和视频生成 | [Web 应用](../apps/web/readme.md)、[路由表](../apps/web/server/router.ts) |
 | 桌面本机 | WebView 经回环网关访问进程内路由，开发时页面可由 Vite 提供 | [网关](../crates/codaCore/src/gateway.rs)、[宿主装配](../apps/desktop/shell/src/native.rs) |
 | 桌面连接另一台电脑 | 本机网关按执行设备转发，远端持有工程与会话 | [连接路由](../crates/codaRuntime/src/routes/connection)、[跨设备交接](./crossDeviceHandoff.md) |
-| iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
+| iOS / iPadOS 本机 | UIKit 通过静态库调用手机 Rust 宿主，本机 Bot 使用内置内核 | [传输](../apps/ios/app/transport.swift) → [静态库](../apps/ios/src/lib.rs) → [移动传输](../crates/codaRuntime/src/mobile/transport.rs) → [原生请求](../crates/codaRuntime/src/mobile/native.rs) |
 | iOS 电脑执行 | 在会话一览里点开电脑上的会话，由电脑运行回合。四个模块也在电脑执行 | [设备与页面选择](../apps/ios/app/application.swift) · [签名](../crates/codaRuntime/src/mobile/signing.rs) · [可信设备](./crossDeviceHandoff.md#原生-ios-与可信设备) |
 | Harness 远程 VPS | 电脑经 SSH 连接主机，终端、命令和文件操作在远端执行。原始接口只限电脑本机，获批的 iOS 设备经可信接力使用远程终端与会话 | [远程中枢](../crates/codaHarness/readme.md)、[远程设计](./harnessRemoteDesign.md) |
-| 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../apps/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
-| 线上 Web | Lite 提供页面和云端接口，云端请求没有桌面本机工程目录 | [Lite](../apps/lite/readme.md)、[云端说明](./cloudRuntime.md) |
+| 局域网互联 / 跨端接力 | 局域网直连桌面，接力经中继交给桌面。两者来源与权限不同 | [接力服务](../services/relay/readme.md)、[来源判断](../crates/codaRuntime/src/routes/guard.rs) |
+| 浏览器接力 | 登录服务提供接力页面和票据，中继转发给电脑 | [入口](../services/relayBrowser/readme.md)、[接力说明](./cloudRuntime.md) |
 
 桌面程序从 [main.rs](../apps/desktop/shell/src/main.rs) 进入。编译插件、文档处理、MCP stdio、远控媒体等工作模式可在这里分流。看到进程却找不到窗口时，先确认它运行的是哪种模式。
 
@@ -107,7 +123,7 @@ flowchart LR
 
 [ControlRoutes](../crates/codaRuntime/src/routes/mod.rs) 先按方法和路径匹配产品与管理接口，未接管的请求交给 [NativeDispatch](../crates/codaRuntime/src/dispatch.rs) 处理对话等端点。前者依赖 `Control` 持有的业务服务，后者通过回合接口使用 [DesktopHost](../crates/codaRuntime/src/desktop/mod.rs) 提供的桌面能力。遇到路由缺失先核对实际构建的 [Cargo features](../crates/codaRuntime/Cargo.toml)。
 
-桌面 Bot 单聊从 [botChat.vue](../apps/desktop/web/src/components/bot/botChat.vue) 挂载的 [conversation.vue](../apps/desktop/web/src/components/agent/conversation.vue) 发起。Bot 用 `POST /api/bot`，Work 的内置 Agent 用 `POST /api/agent`。前端直接从该请求的响应体读取事件。
+桌面 Bot 单聊从 [botChat.vue](../apps/desktop/ui/src/components/bot/botChat.vue) 挂载的 [conversation.vue](../apps/desktop/ui/src/components/agent/conversation.vue) 发起。Bot 用 `POST /api/bot`，Work 的内置 Agent 用 `POST /api/agent`。前端直接从该请求的响应体读取事件。
 
 Harness 与 Science 单聊不走下图的回合分发，由[本机内核层](../crates/codaLocalKernel/readme.md)直接运行。Harness 经 [`harnessAcp`](../crates/codaRuntime/src/routes/harnessAcp/mod.rs)，Science 经 [`science/chat`](../crates/codaRuntime/src/routes/science/chat.rs)。
 
@@ -165,8 +181,8 @@ sequenceDiagram
 
 | 现象 | 首先定位 | 跨层追踪 |
 | --- | --- | --- |
-| 切换会话后旧回复覆盖页面 | [发送与取消](../apps/desktop/web/src/components/agent/conversation.vue) → [回复事件](../apps/desktop/web/src/components/agent/replyStream.ts) | [回合归属与停止](../crates/codaRuntime/src/turn/mod.rs) → [桌面执行](../crates/codaRuntime/src/desktop/execution.rs) |
-| 常驻订阅未恢复 | [streamMux.ts](../apps/desktop/web/src/lib/streamMux.ts) 的 `isMuxCandidate` | 同源只读 GET 流的路径匹配与 [网关复用](../crates/codaCore/src/gateway/streamMux.rs)，与单聊 POST 分开排查 |
+| 切换会话后旧回复覆盖页面 | [发送与取消](../apps/desktop/ui/src/components/agent/conversation.vue) → [回复事件](../apps/desktop/ui/src/components/agent/replyStream.ts) | [回合归属与停止](../crates/codaRuntime/src/turn/mod.rs) → [桌面执行](../crates/codaRuntime/src/desktop/execution.rs) |
+| 常驻订阅未恢复 | [streamMux.ts](../apps/desktop/ui/src/lib/streamMux.ts) 的 `isMuxCandidate` | 同源只读 GET 流的路径匹配与 [网关复用](../crates/codaCore/src/gateway/streamMux.rs)，与单聊 POST 分开排查 |
 | 模型请求过长或摘要不完整 | [请求构造](../crates/codaRuntime/src/context/request.rs) | [压缩](../crates/codaRuntime/src/context/compact.rs) 与 [内核传输](../crates/codaKernel/src/transport.rs) 分别检查历史输入和模型预算 |
 | 回合结束后重开内容不同 | [驱动历史](../crates/codaRuntime/src/driver/history.rs) | [会话历史](../crates/codaRuntime/src/history/mod.rs) 与 [内核存档](../crates/codaKernel/src/session.rs) 区分回合内状态与持久化 |
 | Bot 查看 Harness 工程 | [模块工具](../crates/codaRuntime/src/registry/operations/harness.rs) | [工程过滤与分页](../crates/codaRuntime/src/routes/harnessGit/project.rs) → [原生 Git](../crates/codaRuntime/src/routes/harnessGit.rs) |
@@ -182,24 +198,25 @@ sequenceDiagram
 
 跨产品共用的数据目录、工程租约、写队列、账号与更新能力由 [codaCore](../crates/codaCore/readme.md) 提供。排查保存失败时，可按以下三条路径区分业务层和公共存储层。
 
-- 普通文本由 [documentSession.ts](../packages/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/web/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
+- 普通文本由 [documentSession.ts](../modules/workbench/src/workspace/panels/document/documentSession.ts) 的 `flushSave` 持有保存队列，经 [writeTextSnapshot](../apps/desktop/ui/src/lib/workspaceFiles.ts) 提交编码与版本，再到 [文件写入路由](../crates/codaRuntime/src/routes/files/workspaceFiles.rs) 核对磁盘版本。画布文本节点交给节点租约。
 - 原生文档经 [docs 路由](../crates/codaRuntime/src/routes/docs/mod.rs)或 [documents 工具](../crates/codaRuntime/src/builtinTools/documents.rs)进入[会话管理器](../crates/codaDocs/src/session/manager.rs)，写入前还要检查文件版本。
-- 协作空间由 [workspaceCollab](../crates/codaRuntime/src/routes/workspaceCollab/docs.rs) 处理文档读写，按空间来源区分本地数据库或[自建服务](../apps/workspace/readme.md)。
+- 协作空间由 [workspaceCollab](../crates/codaRuntime/src/routes/workspaceCollab/docs.rs) 处理文档读写，按空间来源区分本地数据库或[自建服务](../services/workspace/readme.md)。
 
-桌面外壳按[产品配置](./productFamily.md)装载前端模块。独立窗口、分屏和安装模块涉及[模块布局](./moduleSplitDesign.md)与[加载器](../apps/desktop/web/src/lib/moduleBundleInstalled.ts)，再进入各产品自己的页面和服务。
+桌面外壳按[产品配置](./productFamily.md)装载前端模块。独立窗口、分屏和安装模块涉及[模块布局](./moduleSplitDesign.md)与[加载器](../apps/desktop/ui/src/lib/moduleBundleInstalled.ts)，再进入各产品自己的页面和服务。
 
 | 场景 | 页面和服务 | 状态归属 |
 | --- | --- | --- |
-| Work 画布与协作 | [workbench](../packages/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
+| Work 画布与协作 | [workbench](../modules/workbench/readme.md) · [codaWork](../crates/codaWork/readme.md) | 本地工程、协作空间及其在线副本各有读写路径。先区分文件操作与协作文档版本 |
+| B 站音源 | [媒体插件](../crates/codaRuntime/src/builtinTools/mediaGeneration/operations.rs)与[画布入口](../crates/codaRuntime/src/routes/music/mod.rs)共用[音乐来源服务](../crates/codaRuntime/src/routes/music/service.rs) | Rust 宿主在内存中提取音频，模型网关接收上传，工程保存[来源收据](./mediaCompatibilityLayer.md#b-站音源) |
 | 原生 Office / PDF | [docEditors](../packages/docEditors/readme.md) · [codaDocs](../crates/codaDocs/readme.md) | 页面请求和模型工具可共享同一文档会话。排查写回时核对版本、预览引用和文件冲突 |
-| Harness | [harness](../packages/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
-| Science | [science](../packages/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |
-| News | [news](../packages/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../apps/news/readme.md)通过同步衔接 |
+| Harness | [harness](../modules/harness/readme.md) · [codaHarness](../crates/codaHarness/readme.md) | 工程导航、[外部内核会话](../crates/codaLocalKernel/readme.md)与远端终端分别管理。未发送的草稿只在本次运行内保留。以前的 Coda 会话只能查看。根据会话类型选择 [ACP](./harnessAcpDesign.md)、[Codex](./harnessCodexDesign.md) 或 [SSH](./harnessRemoteDesign.md) |
+| Science | [science](../modules/science/readme.md) · [codaScience](../crates/codaScience/readme.md) | 论文工程、文献索引、识别任务和圆桌记录由科研模块管理，单聊由[外部内核](./externalKernelDesign.md#6-science)执行 |
+| News | [news](../modules/news/readme.md) · [codaNews](../crates/codaNews/readme.md) | 客户端本地库与[云端采集](../services/news/readme.md)通过同步衔接 |
 | 远程桌面 | [会话管理](../crates/codaRuntime/src/remoteDesktop/readme.md) · [媒体进程](../crates/codaRemoteDesktop/readme.md) | 会话生命周期与屏幕采集、媒体传输分层排查，区别于桌面接力和远程终端 |
 | 设备屏幕 | [宿主侧](../crates/codaRuntime/src/deviceScreen.rs) · [工作进程](../crates/codaDeviceScreen/readme.md) | 配合 UU 远程建立虚拟屏、铺满窗口与翻译手势 |
 
 ## 插件、契约与构建
 
-- **扩展入口**按执行方式划分。原生工具由 Runtime 注册。自定义 v2 工具使用 [QuickJS 插件宿主](../crates/codaPluginHost/readme.md)和[宿主能力接口](../crates/codaHost/readme.md)。节点、文件扩展、团队、技能的目录与模板见[共享包](../packages/readme.md)。
+- **扩展入口**按执行方式划分。原生工具由 Runtime 注册。自定义 v2 工具使用 [QuickJS 插件宿主](../crates/codaPluginHost/readme.md)和[宿主能力接口](../crates/codaHost/readme.md)。节点、文件扩展、团队、技能的目录与模板见[插件目录](../plugins/readme.md)。
 - **跨语言变更**可能影响 Rust 产物。TS 契约经[导出脚本](../packages/contracts/scripts/exportContracts.ts)生成 [Rust 类型](../crates/codaContracts/src/generated.rs)。[Runtime 构建脚本](../crates/codaRuntime/build.rs)还会嵌入模型数据、Bot 配置和部分前端逻辑。改动前按[开发者白皮书](./developerWhitepaper.md)第 2.6、3、6 节核对影响。
-- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端、云服务、官网、反馈和遥测。[Rust 目录](../crates/readme.md)列出原生职责。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。
+- **查找代码与交付入口**可从[应用目录](../apps/readme.md)定位客户端与官网，从[服务目录](../services/readme.md)定位接力、协作空间、资讯、反馈和遥测，从[产品模块](../modules/readme.md)定位四个桌面前端包。[Rust 目录](../crates/readme.md)列出原生职责。[仓库工具](../scripts/readme.md)列出工作区脚本和本地更新服务。[开发指南](./development.md)说明构建、安装和发布。依赖声明见 [Cargo 工作区](../Cargo.toml)和 [Bun 工作区](../package.json)。

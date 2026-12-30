@@ -1,6 +1,6 @@
 # Coda Bot 多语言
 
-[返回项目首页](../../README.md) · [文档目录](../../docs/readme.md) · [开发与扩展指南](../../docs/development.md)
+[返回项目首页](../../README.md) · [开发白皮书](../../docs/developerWhitepaper.md) · [开发与扩展指南](../../docs/development.md)
 
 ## 多语言规则
 
@@ -29,7 +29,7 @@
 
 Element Plus 使用 `src/elementPlus/` 中的 6 份完整语言 JSON，通过 `@coda/i18n/elementPlus` 接入全局 ConfigProvider；分页、日期、上传、筛选及无障碍提示随语言即时更新。日期格式和星期名称使用 Web 已注册的 Day.js 语言包，Zod 通用校验提示随请求语言切换。
 
-Web 静态文本和明确的展示属性由 `@coda/i18n/vite` 在 Vue 编译前转换，业务源码继续写中文。转换仅作用于 `apps/desktop/web/src`；编译器只处理已知显示位置，不遍历 DOM，不调用在线翻译，不关闭 Vue 静态优化，也不通过重新挂载页面切换语言。
+Web 静态文本和明确的展示属性由 `@coda/i18n/vite` 在 Vue 编译前转换，业务源码继续写中文。转换作用于 `apps/desktop/ui/src`、`services/relayBrowser/ui/src`、`packages/ui/src` 和 `packages/botUi/src`，与词条提取共用路径匹配；编译器只处理已知显示位置，不遍历 DOM，不调用在线翻译，不关闭 Vue 静态优化，也不通过重新挂载页面切换语言。
 
 动态文案可以使用原生 JavaScript 标签模板，无需 Babel 宏：
 
@@ -49,7 +49,7 @@ const countLabel = computed(() => t`已选择 ${selectedCount.value} 个节点`)
 
 `msg` 保留模板与参数，`t` 立即翻译。Vue 入口中的翻译函数读取响应式语言；模块初始化或 setup 中一次性得到的普通字符串不会自动更新。参数原样插入，不被当成新模板解析；花括号与引号由标签模板转义。需要复数时，译文可使用 ICU MessageFormat 的 `plural`，不要把句子拆开拼接。
 
-服务端使用 `@coda/server-kit/i18n`（如 `apps/lite/server/src/lib/i18n.ts`）的请求上下文。`success/error` 兼容旧中文字符串和消息描述；动态错误使用该模块的 `t`。FFmpeg 服务端错误可用 `@coda/i18n/errors` 的 `messageError`，传入 `msg` 标签模板生成的描述，保存原文和参数，到系统错误出口再翻译。后端不要调用 core 的 `setLocale` 切换全局语言。
+服务端使用 `@coda/server-kit/i18n`（如 `services/relayBrowser/src/app.ts`）的请求上下文。`success/error` 兼容旧中文字符串和消息描述；动态错误使用该模块的 `t`。FFmpeg 服务端错误可用 `@coda/i18n/errors` 的 `messageError`，传入 `msg` 标签模板生成的描述，保存原文和参数，到系统错误出口再翻译。后端不要调用 core 的 `setLocale` 切换全局语言。
 
 语言来源按每个请求的 `Accept-Language`（含 q 权重）隔离；无支持的请求语言时使用保存的应用语言或系统语言。Zod 使用一次注册、按请求读取的语言分派器。SSE、MCP 和 FFmpeg 仅处理已识别的系统错误，模型正文、工具成功结果、供应商未知错误、用户内容和日志详情保持原样。
 

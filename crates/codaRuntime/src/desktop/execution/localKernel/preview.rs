@@ -20,7 +20,7 @@ impl DesktopHost {
         let query: ClientKernelQuery = serde_json::from_value(input).map_err(|_| invalid())?;
         let file = &query.session_file;
         if !isValidBotFile(file)
-            || !matches!(query.local_kernel.as_str(), "codex" | "agy")
+            || !matches!(query.local_kernel.as_str(), "codex" | "codexCoda" | "agy")
             || query
                 .kernel_model
                 .as_deref()
@@ -70,8 +70,8 @@ impl DesktopHost {
         let directory = root.to_str().ok_or_else(invalid)?.to_owned();
         let version = env!("CARGO_PKG_VERSION");
         let hub = match query.local_kernel.as_str() {
-            "codex" => KernelHub::Codex(CodexHub::forBot(root, version, None)),
-            "agy" => KernelHub::Acp(AcpHub::forBot(root, version, false)),
+            "codex" | "codexCoda" => KernelHub::Codex(CodexHub::forBot(root, version, None)),
+            "agy" => KernelHub::Acp(AcpHub::forBot(root, version)),
             _ => return Err(invalid()),
         };
         // 关闭菜单会断开接收端。无论正常返回、撤权、超时还是断开，都在宿主停服前收回进程。

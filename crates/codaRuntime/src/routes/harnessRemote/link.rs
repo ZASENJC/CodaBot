@@ -6,13 +6,12 @@ use crate::model::{CatalogDefaults, ModelAuthority, ModelInputs, ModelSelection,
 use crate::policy::{BotPolicy, LinkCommandMode as PolicyMode, LinkReview, LinkReviewInput, PolicyInput, PolicyOutput};
 use anyhow::{Context, bail};
 use axum::{body::Body, http::request::Parts};
-use coda_contracts::RunOptionsThinkingLevel::{High, Low, Max, Medium, Minimal, Ultra, Xhigh};
 use coda_core::model::{DeviceAccess, ModelError};
 use coda_harness::remote::{
     LinkCommandReview, LinkFuture, LinkHost, LinkJudgement, LinkReviewRequest, LinkRunOutcome, LinkRunRequest, RemoteHub,
     linkApi::{LinkCommandMode, LinkEnableRequest, LinkSettings},
 };
-use coda_kernel::embedded::{Block, BoxFuture, Content, Message, ModelRequest, ModelSettings, ModelTransport, RequestPurpose};
+use coda_kernel::embedded::{Block, BoxFuture, Content, Message, ModelRequest, ModelTransport, RequestPurpose};
 use coda_plugin_host::Cancellation;
 use serde::Deserialize;
 use serde_json::json;
@@ -84,9 +83,6 @@ impl RuntimeLinkHost {
         Self { roots, model }
     }
 }
-
-/// 判断模型的最大输出：回答只有一行 JSON，留一些余量给带思考的模型。
-const judgeMaxOutput: usize = 400;
 
 fn platformName() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -162,18 +158,12 @@ impl RuntimeLinkHost {
         let cancel = CancellationToken::new();
         let _stop = cancel.clone().drop_guard();
         let bound = authority.open(inputs, "", &cancel).await.map_err(|e| anyhow::anyhow!(openError(e)))?;
-        let description = bound.description();
-        let thinking = [Minimal, Low, Medium, High, Xhigh, Max, Ultra].into_iter().find(|level| description.reasoningLevels.contains(level));
         let request = ModelRequest {
             purpose: RequestPurpose::Generation,
             session_id: requestId.clone(),
             run_id: Some(requestId),
             model: bound.selectedModel(),
-            settings: ModelSettings {
-                thinking_level: thinking.map(|level| level.to_string()),
-                context_window: None,
-                max_output_tokens: Some(description.maxOutputTokens.min(judgeMaxOutput)),
-            },
+            settings: bound.judgeSettings(),
             system_prompt: systemPrompt,
             messages: vec![Message::User { content: vec![Content::Text { text: prompt }] }],
             tools: vec![],

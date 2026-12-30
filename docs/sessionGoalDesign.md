@@ -14,7 +14,7 @@
 
 | 机制 | 现行实现 | 适用场景 | 缺口 |
 | --- | --- | --- | --- |
-| **回合内规划（`todoPlan`）** | `crates/codaRuntime/src/registry/collab/manage.rs` + `apps/desktop/web/src/components/bot/botTodoCard.vue` | 单个回合内展示步骤与进度 | 模型输出阶段性文字或单轮触及 `DriverConfig.maxRequests = 64` 即结束回合，剩余步骤需要主人再发消息 |
+| **回合内规划（`todoPlan`）** | `crates/codaRuntime/src/registry/collab/manage.rs` + `packages/botUi/src/botTodoCard.vue` | 单个回合内展示步骤与进度 | 模型输出阶段性文字或单轮触及 `DriverConfig.maxRequests = 64` 即结束回合，剩余步骤需要主人再发消息 |
 | **例行任务（`routine`）** | `crates/codaRuntime/src/routes/bot/scheduler.rs`（`BotScheduler`）+ `bots.json` | 按时钟触发的提醒与监控 | 面向定时调度，不是单个长任务的连续推进；只限 Bot |
 | **持久化会话目标（`sessionGoal`，本立项）** | `crates/codaRuntime/src/goal/` + C3 v2 自定义行 | 主人在界面上为当前会话设一个目标并确认后，宿主在同一回合内连续跑有限个续跑轮次，直到模型报告完成或阻断、预算用尽、主人停止 | 填补「单轮易早停」与「定时调度不连续」之间的空档 |
 
@@ -38,7 +38,7 @@
 | `G-D8` | 运行中不接受控制写入 | 续跑进行中（含轮间窗口）对目标的 HTTP 写入一律返回 `409 GOAL_RUNNING`；暂停就是停止当前回复（Bot 与 Work 手动点「停止」均发 `stop: true` 记 `userStopped`，Work 断页/离开则中止流记 `pageDetached`），循环退出时由执行器自己写 `paused`。Bot 轮间窗口的插话沿用现有 409，作为已知限制，前端不自动重试 | §4.4、§7.1 |
 | `G-D9` | 权限审查与污点 | 每轮新建 `TurnApproval`，不继承上一轮「本轮都允许」；续跑提示不写入 `ownerWords`，只有主人在当轮的实时插话按现有 `pushOwnerWords` 记入；一段续跑内某轮带污点后，后续各轮的 `TurnApproval` 以带污点状态开始，直到这段续跑结束；初始污点经 `ApprovalOptions.initialGuard`（`InitialTurnGuard`，与 `subagentFork` 分叉子回合共用）传入，不另写一份 | §5.2 |
 | `G-D10` | 断页、停止与重启 | Bot 单聊断页沿用现行规则在后台继续；Work 断页即中止（`TurnSignals::detach`）并暂停。主人停止一律暂停。应用退出或崩溃后不自动续跑：磁盘上残留的 `active` 在读取时投影为「已中断」，只能由主人点「继续」或「终止」 | §4.5 |
-| `G-D11` | 适用范围与分期 | **G1** 只做桌面本机与同账号接力的 **Coda Bot 单聊**（`BotSeat::Default` / `BotSeat::Solo` 的页面通道）；**G2** 扩展到 Work 顶层会话（`Entry::Work { child: false }`）。群聊、子代理、例行任务、外部连接器、本地配对设备、iOS 本机、线上 Web 一律不启用 | §6 |
+| `G-D11` | 适用范围与分期 | **G1** 只做桌面本机与同账号接力的 **Coda Bot 单聊**（`BotSeat::Default` / `BotSeat::Solo` 的页面通道）；**G2** 扩展到 Work 顶层会话（`Entry::Work { child: false }`）。群聊、子代理、例行任务、外部连接器、本地配对设备、iOS 本机、接力选机页 一律不启用 | §6 |
 | `G-D12` | 控制面与入口 | 新增 `GET /api/agent/goal` 与 `POST /api/agent/goal`（`cancel`、`resolve`）两条管理路由，NDJSON 新增 `goalEvent` 帧；前端输入框上方显示单行目标条。入口不设预览开关，宿主不读任何客户端预览标志 | §7 |
 | `G-D13` | 一段续跑只有一个终态帧 | 整段续跑共用一条 NDJSON 流与一个 `TurnOutput`：`Execution::run` 拦截非末轮的 `done`，只在续跑循环退出时向 `TurnOutput` 交出一次；任一轮的 `error` 立即结束循环并照常下发；每轮落盘后清空 `Execution::tracker`。未带 `goal` 的单轮路径不经这层拦截，行为不变 | §4.1、§7.2 |
 
@@ -50,7 +50,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph frontend["前端（apps/desktop/web）"]
+  subgraph frontend["前端（apps/desktop/ui）"]
     bar["goalStatusBar.vue<br/>目标条 · 继续 / 终止"]
     divider["messageList.vue<br/>codaGoalRound 续跑分隔条"]
     stream["replyStream.ts<br/>发送 goal 字段 · 消费 goalEvent"]
@@ -86,9 +86,9 @@ flowchart TB
 | **Rust 领域核心** | `crates/codaRuntime/src/goal/{mod.rs, state.rs, runner.rs}` | 快照与状态迁移、C3 行编解码与分支归约、续跑决策（预算、空转、停止原因）、续跑提示、`updateGoal` 描述与执行 | G1 |
 | **回合接线** | `crates/codaRuntime/src/desktop/{goal.rs, execution.rs, execution/goal.rs, execution/output.rs, catalog.rs}`、`turn/{input.rs, mod.rs}`、`routes/lease.rs` | `goal` 与 Work `stop` 字段解析、统一资格门禁与预检（`desktop/goal.rs`）、续跑循环与租约零孤儿写入协同（`desktop/execution/goal.rs`）、非末轮 `done` 拦截与轮界清空 `tracker`、轮间登记、运行时上下文目标段、段内污点传递、`codaGoalRound` 写入 | G1 / G2 |
 | **历史投影与删除** | `crates/codaRuntime/src/history/work/{mod.rs, messages.rs, delete.rs}` | 当前分支目标归约（含全文件终态规则）、`detailWithActivity` 返回 `goal`、`codaGoalRound` 投影与删除关联 | G1 |
-| **工具登记与审查** | `crates/codaRuntime/src/tools.rs`、`plugins/installer.rs`、`packages/bot/{src/index.ts, policyAdapter.js}`、`apps/desktop/web/src/components/bot/botToolLabels.ts` | `updateGoal` 保留名、可见性、`reviewToolCall()` 风险登记、工具标签；空转判定用的只读白名单 `readOnlyTools`（`packages/bot` 导出，经 `botToolPolicy` 带回 `BotToolPolicy`） | G1 |
+| **工具登记与审查** | `crates/codaRuntime/src/tools.rs`、`plugins/installer.rs`、`packages/bot/{src/index.ts, policyAdapter.js}`、`apps/desktop/ui/src/components/bot/botToolLabels.ts` | `updateGoal` 保留名、可见性、`reviewToolCall()` 风险登记、工具标签；空转判定用的只读白名单 `readOnlyTools`（`packages/bot` 导出，经 `botToolPolicy` 带回 `BotToolPolicy`） | G1 |
 | **HTTP 入口** | `crates/codaRuntime/src/management/{mod.rs, input.rs}`、`routes/guard.rs`、`packages/contracts/frontendApi.json` | 两条 `/api/agent/goal` 路由、`pairedLocalOnly` 登记、C4 路由清单 | G1 |
-| **前端** | `apps/desktop/web/src/components/agent/{conversation.vue, conversation/useSessionGoal.ts, conversation/messageInput.vue, conversation/messageList.vue, replyStream.ts, types.ts}`、`components/bot/{goalDisplay.ts, goalStatusBar.vue, goalStartDialog.vue, goalDetailDialog.vue}`；G2 起 `packages/workbench/`、`lib/modeRoute.ts` | 「设为目标」开关与独立确认/详情弹窗、目标状态管理 composable、目标条、续跑分隔条与离开守卫停流 | G1 / G2 |
+| **前端** | `apps/desktop/ui/src/components/agent/{conversation.vue, conversation/useSessionGoal.ts, conversation/messageInput.vue, conversation/messageList.vue, replyStream.ts, types.ts}`、`components/bot/{goalDisplay.ts, goalStatusBar.vue, goalStartDialog.vue, goalDetailDialog.vue}`；G2 起 `modules/workbench/`、`lib/modeRoute.ts` | 「设为目标」开关与独立确认/详情弹窗、目标状态管理 composable、目标条、续跑分隔条与离开守卫停流 | G1 / G2 |
 
 ---
 
@@ -360,7 +360,7 @@ Work 主线程不能插话。
 | `crates/codaRuntime/src/tools.rs` | `hostReserved` 加入 `updateGoal`；`hostVisible` 为当前回合处于续跑模式，且是 `BotChannel::Page` 的 `BotSeat::Default \| BotSeat::Solo` 或 `Entry::Work { child: false, .. }`；`mcpVisible` 不加入；`BotToolPolicy` 增加 `readOnlyTools` 字段 |
 | `crates/codaRuntime/src/plugins/installer.rs` | 内置保留工具名表加入 `updateGoal`，防止 v2 插件与外部 MCP 抢注 |
 | `packages/bot/src/index.ts` | 风险类别「只动会话自身」：加入 `autoTools`（任何模式直接放行）与 `taintSafeTools`（只能结束目标，不读写工作区）；`toolsForSender()` 只对主人保留；另导出空转判定用的只读白名单 `readOnlyTools`（§4.2），`policyAdapter.js` 经 `botToolPolicy` 返回 |
-| `apps/desktop/web/src/components/bot/botToolLabels.ts` | `updateGoal: ["更新", "会话目标"]` |
+| `apps/desktop/ui/src/components/bot/botToolLabels.ts` | `updateGoal: ["更新", "会话目标"]` |
 
 ---
 
@@ -381,7 +381,7 @@ Work 主线程不能插话。
 
 ### 6.2 模块离开守卫与租约协同（G2）
 
-Work 的离开守卫、切工程确认、租约失效回调与后台工作台关闭（`packages/workbench`、`components/agent/index.vue`、`lib/modeRoute.ts`、`lib/workbench.ts`）均在释放工程租约前先中止当前工程的页面流；同时宿主 `routes/lease.rs` 的 `Op::Release` 在调用 `Leases::release()` 前同步等待 `Turns::detachWorkspace` 让活动回合写完 `paused`（`pageDetached`）收尾，而 `Op::Claim` 在任一 `LeaseOutcome::Granted`（含强制抢占与过期重领）时调用 `Turns::revokeWorkspace` 立即触发旧持有端回合的 `leaseLost` 令牌，且目标行落盘前经 `Leases::assertWrite` 二次校验租约，确保切工程、离页与他端抢占全程零孤儿写入。
+Work 的离开守卫、切工程确认、租约失效回调与后台工作台关闭（`modules/workbench`、`components/agent/index.vue`、`lib/modeRoute.ts`、`lib/workbench.ts`）均在释放工程租约前先中止当前工程的页面流；同时宿主 `routes/lease.rs` 的 `Op::Release` 在调用 `Leases::release()` 前同步等待 `Turns::detachWorkspace` 让活动回合写完 `paused`（`pageDetached`）收尾，而 `Op::Claim` 在任一 `LeaseOutcome::Granted`（含强制抢占与过期重领）时调用 `Turns::revokeWorkspace` 立即触发旧持有端回合的 `leaseLost` 令牌，且目标行落盘前经 `Leases::assertWrite` 二次校验租约，确保切工程、离页与他端抢占全程零孤儿写入。
 
 ### 6.3 与既有能力的协同
 
@@ -392,7 +392,7 @@ Work 的离开守卫、切工程确认、租约失效回调与后台工作台关
 
 ### 6.4 对外 MCP
 
-`updateGoal` 是只在续跑回合内有意义的会话控制工具，与 `todoPlan` 一样不经对外 `/mcp` 暴露；外部 MCP 客户端也不能建立或继续目标。豁免依据是 `AGENTS.md`「工具化与 MCP」例外②（会话内控制与编排原语），仍须在 `reviewToolCall()` 登记风险类别。
+`updateGoal` 是只在续跑回合内有意义的会话控制工具，与 `todoPlan` 一样不经对外 `/mcp` 暴露；外部 MCP 客户端也不能建立或继续目标。豁免依据是 [会话内工具例外](./rules/tools.md#例外)（会话内控制与编排原语），仍须在 `reviewToolCall()` 登记风险类别。
 
 ---
 

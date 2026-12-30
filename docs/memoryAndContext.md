@@ -6,7 +6,7 @@
 
 - 参考 Hermes Agent、Claude Code、oh-my-pi 与 AstrBot 的记忆插件（LivingMemory、Mnemosyne 等）。共同结论：常驻记忆要小而精，其余按需检索；压缩不能按固定小预算频繁触发，否则反复丢细节，还会打碎提示词缓存，反而更贵。
 - 多平台存储：桌面与原生 iOS 统一使用 `rusqlite`（内置 SQLite + FTS5，`crates/codaRuntime/src/memory/`），共用同一份单文件 SQLite 表结构：中文分词预先切二字一组再交给 FTS5 的 `unicode61`（`trigram` 搜不到两个字的词），向量以 Float32 存在同一张表里计算余弦相似度，不依赖 sqlite-vec、FAISS、Chroma 等动态扩展。
-- 实测（deepseek-v4.1-flash 的真实会话）：第一轮输入已有约 1.9 万 token，约六成是 28 个插件工具的定义；前缀缓存命中正常；历史要涨到“窗口 − 16384”才压缩。
+- 输出预留随有效窗口和请求上限变化。排查过早压缩时，分别核对上次实测用量、工具声明、待提交输入和[传输预算](../crates/codaKernel/src/transport/budget.rs)。
 
 ## 上下文压缩（三层）
 

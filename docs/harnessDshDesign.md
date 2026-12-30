@@ -31,7 +31,7 @@
   - 开发文档公开了插件扩展方式：适配器注册、服务注入，以及用 `--patch` 按绝对路径插入本地插件。
   - 以 MIT 许可开源。
 - **Harness 已有 ACP 内核**：`agy` 接入时就按「通用 ACP v1 客户端核心 + 供应商适配」两层设计（`A-D2`）。`dsh` 是第二个供应商，不恢复旧兼容层的任何部分。
-- **模型桥可共用**：本机 CC 立项（只在未合入 `dev` 的 `plan/localClaudeCode` 分支上，设计文档也只在该分支）规划了 Rust 宿主内的「模型桥」。本立项先落地了模型桥的公共核心，CC 立项落地时复用（§5.10）。
+- **模型桥可共用**：本立项先落地了 Rust 宿主内「模型桥」的公共核心，[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code)接入时复用（§5.10）。
 
 ### 1.2 目标
 
@@ -101,7 +101,7 @@
 | `DS-D9` | 历史展示 | ACP 的 `session/resume` 不回放历史。打开旧会话时，Coda 只读 `dsh` 自己的会话日志生成展示，不另存内容 | §4.5 |
 | `DS-D10` | 工具 | `dsh` 用自己的原生工具。Coda 只经 ACP `mcpServers` 注入远程、协作空间、受控浏览器、工程记忆与[会话互通](./harnessSessionToolkitDesign.md)工具包，前三个的规则同 `A-D11`、`A-D13`、`A-D14` | §4.7 |
 | `DS-D11` | 权限 | 用 `dsh` 自己的权限预设：插件上报预设表与会话当前预设，按 Coda 指令按会话切换。后端把预设合成为会话模式类配置项，盾牌菜单与 `agy` 共用。完全访问即 `dsh` 的 `danger-full-access` 预设，须主人确认 | §4.6、§5.7 |
-| `DS-D12` | 与本机 CC 共用模型桥 | 同一个回环监听与令牌表。公共核心已由本立项实现（`crates/codaRuntime/src/modelBridge/`），本机 CC 立项落地时复用并只加自己的入口 | §5.10 |
+| `DS-D12` | 与本机 CC 共用模型桥 | 同一个回环监听与令牌表。公共核心由本立项实现（`crates/codaRuntime/src/modelBridge/`），本机 CC 复用并只加自己的入口 | §5.10 |
 | `DS-D13` | 开放方式 | 不设预览开关，入口随 DS3 开放 | §10 |
 
 ## 2. 现状与可复用件
@@ -111,7 +111,7 @@
 | ACP 客户端核心 | `crates/codaLocalKernel/src/acp/`：<br>`protocol.rs`：ACP v1 JSON-RPC。<br>`process.rs`：`supervisor::processGroup` 托管。<br>`hub.rs`：按工程目录的 `ConnPool`、会话表、权限回执、单条事件流。<br>`mapper.rs`：`session/update` 映射。 | 原样复用，抽出供应商接口；`agy.rs` 变成供应商实现之一 |
 | 工具包注入 | `acp/inject.rs` 的 `McpInjector`，由运行时的 `kernelToolkit::Injector` 实现（`coda-remote`、`coda-workspace`、`coda-browser`、`coda-memory`、`coda-sessions`） | 原样复用；`dsh` 支持 stdio MCP，`session/resume` 会重连 MCP |
 | 宿主路由 | `crates/codaRuntime/src/routes/harnessAcp/`，`/api/harness/acp/*`，`strictLocal` + `relayLocalOnly` + `pairedLocalOnly` | 不新增路由族，以查询参数 `vendor` 区分供应商；权限预设走现有 `sessions/:id/config`；`models/refresh` 分别转给 `dsh` 与本机 `codex`（见 §7） |
-| 前端 ACP 视图 | `packages/harness/src/acp/`（`acpConversation.vue`、`acpSession.ts`、`acpApi.ts`、授权卡、计划停靠卡、提问卡），公共行组件 `src/rows/` | 复用；按供应商能力隐藏 `dsh` 没有的部件（§4.4） |
+| 前端 ACP 视图 | `modules/harness/src/acp/`（`acpConversation.vue`、`acpSession.ts`、`acpApi.ts`、授权卡、计划停靠卡、提问卡），公共行组件 `src/rows/` | 复用；按供应商能力隐藏 `dsh` 没有的部件（§4.4） |
 | 顶栏切换与左栏合流 | `harnessPage.vue` 的内核切换条、`leftRail/harnessLeftRail.vue` | 加 DeepSeek 段与 `acp:dsh` 会话徽章 |
 | 模型权威 | `codaRuntime::model`：`ModelAuthority::open` → `BoundModel`（调用前后复核授权、记用量、`rebind`） | 每个（令牌，路由，模型）打开一个 `BoundModel`，每次生成前复核 |
 | 模型传输 | `codaKernel::transport` 的 `DesktopModelTransport`：`codacli` 内核所用。供应商无关的 `ModelRequest` / `ModelDelta` / `ModelReply`，按目录项的协议经 `modelProxy` 发往在线网关或自定义供应商 | 模型桥的 `generate` 入口直接复用，协议与思考强度线格式不另写（§5.6） |
@@ -123,7 +123,7 @@
 
 ```mermaid
 flowchart LR
-  subgraph Web["前端（packages/harness）"]
+  subgraph Web["前端（modules/harness）"]
     Switch["顶栏切换\nAntigravity | Claude Code | Codex | DeepSeek"]
     View["ACP 会话视图\n（按供应商能力裁剪）"]
   end
@@ -164,7 +164,7 @@ flowchart LR
   - `generate` 入口：`dsh` 请求 ↔ `ModelRequest` 的映射，以及用量与错误映射。
 
   `routes/harnessAcp/` 透传 `vendor`。
-- **`packages/harness` 与 `packages/contracts`**：内核标识、供应商字段、顶栏段、模型分组、引导卡、能力裁剪与权限预设菜单。
+- **`modules/harness` 与 `packages/contracts`**：内核标识、供应商字段、顶栏段、模型分组、引导卡、能力裁剪与权限预设菜单。
 
 ## 4. ACP 多供应商化与 `dsh` 适配（DS1）
 
@@ -510,15 +510,15 @@ flowchart LR
 
 ### 5.10 与本机 CC 模型桥的关系
 
-本机 CC 立项只在未合入 `dev` 的 `plan/localClaudeCode` 分支上。模型桥的公共核心已由本立项实现在 `crates/codaRuntime/src/modelBridge/`，CC 立项落地时复用，只加自己的入口：
+[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code)已接入。模型桥的公共核心由本立项实现在 `crates/codaRuntime/src/modelBridge/`，CC 复用它，只加自己的入口：
 
 | 部分 | 归属 |
 | --- | --- |
 | 回环监听、令牌表、`Host` / `Origin` 校验、并发与体积上限、日志口径、用量记账、错误映射框架 | **公共核心**（已实现） |
 | 引导令牌换取、控制通道（`events` / `report` / `live`）、目录计算与推送、`generate` 入口（`dsh` 请求 ↔ `ModelRequest` 映射）、模型路由插件 | `dsh` 入口（已实现） |
-| 单模型绑定与改绑、`/v1/messages` 入口、`BoundModel` 原样转发与 Anthropic → 其他协议的转换分支、`count_tokens` | CC 入口（未合入） |
+| 按轮签发并绑定单个模型的令牌、`/claude/v1/messages` 入口、Messages 请求与流式事件的转换 | CC 入口（已实现） |
 
-约定：两种令牌放在同一张表里，各自只能访问自己入口的路径（`dsh` 令牌只认 `/dsh/v1/*`，CC 令牌只认 `/v1/messages*`）；CC 复用同一种宿主接口，开子进程前申请令牌（CC 附单模型绑定），子进程结束时吊销。
+约定：两种令牌放在同一张表里，各自只能访问自己入口的路径（`dsh` 令牌只认 `/dsh/v1/*`，CC 令牌只认 `/claude/v1/*`）；CC 每轮启动子进程前申请绑定当前模型的令牌，该轮结束时吊销。
 
 ## 6. 中栏与前端（DS3）
 
@@ -579,7 +579,7 @@ flowchart LR
 - **宿主契约**：`HarnessHost` 的 `acp` 桥接本就是通用的，`modelIcon` 已存在，本立项不升 `harnessHostVersion`。
 - **不登记的东西**：不新增工具，不进对外 `/mcp`，不改 `reviewToolCall()`。
 - **依赖**：不新增 crate。模型路由插件是内嵌资源，不是 npm 包，不进任何 `package.json`。
-- **相关文档**：`AGENTS.md`（产品组成、外部内核例外、Harness 外部 ACP 内核接入、「客户端后端一律 Rust」的模型路由插件例外、在线网关与离线供应商隔离）、`docs/productFamily.md`、`docs/moduleBoundaries.md`、`docs/harnessAcpDesign.md`、`docs/developerWhitepaper.md`（模型桥不是 WebView 入口）与 `crates/codaLocalKernel`、`crates/codaRuntime`、`packages/harness` 的 `readme.md` 已按本立项同步；改动本立项行为时一并更新。
+- **相关文档**：`AGENTS.md`（产品组成、外部内核例外、Harness 外部 ACP 内核接入、「客户端后端一律 Rust」的模型路由插件例外、在线网关与离线供应商隔离）、`docs/productFamily.md`、`docs/moduleBoundaries.md`、`docs/harnessAcpDesign.md`、`docs/developerWhitepaper.md`（模型桥不是 WebView 入口）与 `crates/codaLocalKernel`、`crates/codaRuntime`、`modules/harness` 的 `readme.md` 已按本立项同步；改动本立项行为时一并更新。
 
 ## 8. 安全、合规与隐私
 
@@ -736,7 +736,7 @@ flowchart LR
     - 定稿工具调用的 ID 与实时工具块相同，或定稿工具调用先到、实时工具分片后到。只含工具调用的一步没有可对账的正文，靠这一条认出已定稿。
     - 生成作废（重试或失败）、新一次生成开始、回合结束、进程退出。
   - 会话快照（`AcpSessionDetail.live`）带还没定稿的实时块：生成途中打开会话也能接上。
-- **前端**（`packages/harness/src/acp/acpLive.ts`）：实时块是带 `live` 标记的消息部件，总排在最后一条助手消息末尾；正式内容插在实时块之前。
+- **前端**（`modules/harness/src/acp/acpLive.ts`）：实时块是带 `live` 标记的消息部件，总排在最后一条助手消息末尾；正式内容插在实时块之前。
   - 实时思考行显示「正在思考」。
   - 实时工具行按「运行中」显示，参数还不完整时只取已写完的短字段（路径、命令等）。
   - 实时增量计入 TPS；工具参数已逐段计入时，不再按定稿参数估算一次。
@@ -753,7 +753,7 @@ flowchart LR
 
 ### 12.7 会话操作与联网搜索
 
-ACP 没有入口的操作由插件的 `codaSession.mjs` 在 `dsh` 进程内补上。中枢（`hub/dshActions.rs`）经控制通道让插件执行，插件把会话里发生的事报回来，由 `hub/dshSession.rs` 投影成与 Codex 相同的事件和消息部件。界面与 Codex 共用（`packages/harness/src/acp/kernelPanel.vue`、`kernelCommands.ts`），只列 `vendorFeatures.actions` 里有的操作。打开会话时先取一次现状：是否在跑、标题、计划、目标、任务清单、后台任务与子代理。
+ACP 没有入口的操作由插件的 `codaSession.mjs` 在 `dsh` 进程内补上。中枢（`hub/dshActions.rs`）经控制通道让插件执行，插件把会话里发生的事报回来，由 `hub/dshSession.rs` 投影成与 Codex 相同的事件和消息部件。界面与 Codex 共用（`modules/harness/src/acp/kernelPanel.vue`、`kernelCommands.ts`），只列 `vendorFeatures.actions` 里有的操作。打开会话时先取一次现状：是否在跑、标题、计划、目标、任务清单、后台任务与子代理。
 
 | 能力 | 做法 |
 | --- | --- |

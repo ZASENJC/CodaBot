@@ -208,19 +208,19 @@ fn dirname(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
+// 发行资源与插件产物同级。开发态从仓库的 plugins/skills 读取技能源码。
+pub(crate) fn bundledSkillRoots(bundle: &Path) -> impl Iterator<Item = PathBuf> {
+    let assets = bundle.parent();
+    let source = assets
+        .filter(|dir| cfg!(debug_assertions) && dir.ends_with("build"))
+        .and_then(Path::parent)
+        .map(|dir| dir.join("plugins").join("skills"));
+    assets.map(|dir| dir.join("skills")).into_iter().chain(source)
+}
+
 impl SkillService {
     pub(crate) fn new(data: PathBuf, bundle: Option<&Path>) -> Self {
-        // 随包技能目录：发行包旁的 `skills`，开发构建再加上源码里的 `packages/skills`。
-        let assets = bundle.and_then(Path::parent);
-        let builtinRoots = assets
-            .map(|dir| dir.join("skills"))
-            .into_iter()
-            .chain(
-                assets
-                    .and_then(Path::parent)
-                    .map(|dir| dir.join("packages").join("skills")),
-            )
-            .collect();
+        let builtinRoots = bundle.into_iter().flat_map(bundledSkillRoots).collect();
         Self { data, builtinRoots }
     }
 

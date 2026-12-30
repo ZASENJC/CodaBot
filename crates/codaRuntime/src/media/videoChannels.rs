@@ -14,6 +14,7 @@ pub struct VideoChannelModel {
     pub vendor: Option<&'static str>,
     pub modes: Value,
     pub durationResolutionMap: Value,
+    pub ratios: Option<Value>,
     pub audio: Option<&'static str>,
 }
 
@@ -157,6 +158,7 @@ fn botcfSeedance(label: &'static str, resolution: &[&str], max: u32) -> VideoCha
             ["imageReference:9", "videoReference:3", "audioReference:3"]
         ]),
         durationResolutionMap: json!([{ "duration": secondsList(1, max), "resolution": resolution }]),
+        ratios: Some(json!(botcfRatios)),
         audio: Some("optional"),
     }
 }
@@ -347,6 +349,7 @@ fn veoSpec(label: &'static str) -> VideoChannelModel {
             { "duration": [4, 6, 8], "resolution": [], "modes": ["text"] },
             { "duration": [4, 6], "resolution": [], "modes": ["singleImage", "startEndRequired"] }
         ]),
+        ratios: Some(json!(["16:9", "9:16"])),
         audio: None,
     }
 }
@@ -357,6 +360,7 @@ fn referenceVeoSpec(label: &'static str) -> VideoChannelModel {
         vendor: None,
         modes: json!([["imageReference:3"]]),
         durationResolutionMap: json!([{ "duration": [8], "resolution": [] }]),
+        ratios: Some(json!(["16:9", "9:16"])),
         audio: None,
     }
 }
@@ -404,6 +408,7 @@ pub fn findVideoChannelAdapter(modelId: &str) -> Option<VideoChannelAdapter> {
                 vendor: None,
                 modes: json!(["text", ["imageReference:3"]]),
                 durationResolutionMap: json!([{ "duration": [4, 6, 8, 10], "resolution": [] }]),
+                ratios: Some(json!(["16:9", "9:16"])),
                 audio: None,
             },
         }),
@@ -464,6 +469,7 @@ pub fn findVideoChannelAdapter(modelId: &str) -> Option<VideoChannelAdapter> {
                 vendor: Some("hailuo"),
                 modes: frameModes(),
                 durationResolutionMap: json!([{ "duration": secondsList(1, 15), "resolution": ["768P"] }]),
+                ratios: Some(json!(botcfRatios)),
                 audio: None,
             },
         }),
@@ -485,6 +491,7 @@ pub fn findVideoChannelAdapter(modelId: &str) -> Option<VideoChannelAdapter> {
                         "duration": secondsList(s.min, s.max),
                         "resolution": s.resolution,
                     }]),
+                    ratios: Some(json!(s.ratios.unwrap_or(allVideo03Ratios))),
                     audio: s.audio.then_some("optional"),
                 },
             }
@@ -492,7 +499,7 @@ pub fn findVideoChannelAdapter(modelId: &str) -> Option<VideoChannelAdapter> {
     }
 }
 
-/// 兼容层 5 个预设视频模型（对照 `packages/providers/src/compat/endpoints.ts` 的 `compatVideoPresets`）。
+/// 兼容层公开精确预设视频模型（对照 `packages/providers/src/compat/endpoints.ts` 的 `compatVideoPresets`）。
 pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
     match modelId.trim() {
         "MiniMax-H3-768P" => Some(VideoChannelModel {
@@ -500,6 +507,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             vendor: Some("hailuo"),
             modes: frameModes(),
             durationResolutionMap: json!([{ "duration": [5, 10], "resolution": ["768p"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
             audio: None,
         }),
         "MiniMax-H3-2K" => Some(VideoChannelModel {
@@ -507,6 +515,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             vendor: Some("hailuo"),
             modes: frameModes(),
             durationResolutionMap: json!([{ "duration": [5, 10], "resolution": ["2K"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
             audio: None,
         }),
         "MiniMax-H3" => Some(VideoChannelModel {
@@ -514,6 +523,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             vendor: Some("hailuo"),
             modes: frameModes(),
             durationResolutionMap: json!([{ "duration": [5, 10], "resolution": ["768p", "2K"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
             audio: None,
         }),
         "seedance-2-0-pro-fast" => Some(VideoChannelModel {
@@ -528,6 +538,7 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
                 ["imageReference:9", "videoReference:3", "audioReference:3"]
             ]),
             durationResolutionMap: json!([{ "duration": [5, 10], "resolution": ["1080p"] }]),
+            ratios: Some(json!(botcfRatios)),
             audio: Some("optional"),
         }),
         "minimax-hailuo-video" => Some(VideoChannelModel {
@@ -535,7 +546,113 @@ pub fn compatVideoPreset(modelId: &str) -> Option<VideoChannelModel> {
             vendor: Some("hailuo"),
             modes: frameModes(),
             durationResolutionMap: json!([{ "duration": [6, 10], "resolution": ["768p", "1080p"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
             audio: Some("true"),
+        }),
+        "kling-4.5-preview" => Some(VideoChannelModel {
+            label: "kling-4.5-preview",
+            vendor: None,
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(4, 45), "resolution": ["480p", "1080p"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: Some("optional"),
+        }),
+        "kling-4.5-preview-draft" => Some(VideoChannelModel {
+            label: "kling-4.5-preview-draft",
+            vendor: None,
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(4, 45), "resolution": ["480p"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: Some("optional"),
+        }),
+        "happywan" => Some(VideoChannelModel {
+            label: "happywan",
+            vendor: None,
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(4, 45), "resolution": ["480p", "720p", "1080p"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: Some("optional"),
+        }),
+        "seedance-2.5" => Some(VideoChannelModel {
+            label: "seedance-2.5",
+            vendor: Some("seedance"),
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:9", "videoReference:3", "audioReference:3"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(4, 30), "resolution": ["480p", "720p", "1080p"] }]),
+            ratios: Some(json!(botcfRatios)),
+            audio: Some("optional"),
+        }),
+        "pixverse-v7" => Some(VideoChannelModel {
+            label: "pixverse-v7",
+            vendor: None,
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": [4, 5, 6, 8, 10, 15, 30, 60], "resolution": ["480p", "720p", "1080p", "2k"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: Some("optional"),
+        }),
+        "wan3.0-video" => Some(VideoChannelModel {
+            label: "wan3.0-video",
+            vendor: None,
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(2, 30), "resolution": ["480P", "720P", "1080P"] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: Some("optional"),
+        }),
+        "minimaxH3" => Some(VideoChannelModel {
+            label: "minimaxH3",
+            vendor: Some("openaiVideo"),
+            modes: json!([
+                "text",
+                "singleImage",
+                "startFrameOptional",
+                "startEndRequired",
+                "endFrameOptional",
+                ["imageReference:4"]
+            ]),
+            durationResolutionMap: json!([{ "duration": secondsList(2, 30), "resolution": [] }]),
+            ratios: Some(json!(standardVideo03Ratios)),
+            audio: None,
         }),
         _ => None,
     }
@@ -551,8 +668,17 @@ pub fn resolveAdapterModelId(modelId: &str, upstreamModelId: Option<&str>) -> St
         return upstream.to_owned();
     }
     let id = modelId.trim();
-    if findVideoChannelAdapter(id).is_some() {
+    if findVideoChannelAdapter(id).is_some() || compatVideoPreset(id).is_some() {
         return id.to_owned();
+    }
+    if let Some((prefix, group)) = id.rsplit_once('@') {
+        let head = prefix.trim();
+        if !head.is_empty()
+            && !group.trim().is_empty()
+            && (findVideoChannelAdapter(head).is_some() || compatVideoPreset(head).is_some())
+        {
+            return head.to_owned();
+        }
     }
     groupSuffixPattern
         .captures(id)
@@ -570,6 +696,30 @@ static refVideoTag: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:@Video|参考视频)\s*(\d+)").expect("static regex"));
 static refAudioTag: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:@Audio|参考音频)\s*(\d+)").expect("static regex"));
+
+pub(super) fn videoDurationJson(duration: f64) -> Value {
+    if duration.is_finite()
+        && duration.fract() == 0.0
+        && duration >= (i64::MIN as f64)
+        && duration < (i64::MAX as f64)
+    {
+        json!(duration as i64)
+    } else {
+        json!(duration)
+    }
+}
+
+pub(super) fn videoSecondsText(duration: f64) -> String {
+    if duration.is_finite()
+        && duration.fract() == 0.0
+        && duration >= (i64::MIN as f64)
+        && duration < (i64::MAX as f64)
+    {
+        (duration as i64).to_string()
+    } else {
+        duration.to_string()
+    }
+}
 
 fn isIntDuration(duration: f64) -> Option<u32> {
     if duration.is_finite() && duration.fract() == 0.0 && (1.0..=3600.0).contains(&duration) {
@@ -766,7 +916,7 @@ impl VideoChannelAdapter {
                     images.push(Value::String(value));
                 }
                 if let Some(d) = req.duration {
-                    out.insert("seconds".into(), json!(d));
+                    out.insert("seconds".into(), videoDurationJson(d));
                 }
                 if !images.is_empty() {
                     out.insert("images".into(), Value::Array(images));
@@ -778,7 +928,7 @@ impl VideoChannelAdapter {
             AdapterKind::Botcf => {
                 let content = videoContentItems(req)?;
                 if let Some(d) = req.duration {
-                    out.insert("seconds".into(), json!(d));
+                    out.insert("seconds".into(), videoDurationJson(d));
                 }
                 if let Some(res) = &req.resolution {
                     out.insert("resolution".into(), json!(res));
@@ -799,7 +949,7 @@ impl VideoChannelAdapter {
                     images.push(Value::String(item.toDataOrUrl("image")?));
                 }
                 if let Some(d) = req.duration {
-                    out.insert("seconds".into(), json!(d));
+                    out.insert("seconds".into(), videoDurationJson(d));
                 }
                 if let Some(res) = &req.resolution {
                     out.insert("resolution".into(), json!(res));

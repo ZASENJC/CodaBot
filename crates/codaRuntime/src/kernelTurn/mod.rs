@@ -296,9 +296,12 @@ impl Turn<'_> {
                 "acp.permission.requested" => {
                     let request: AcpPermissionRequest = serde_json::from_value(event["permission"].clone())?;
                     let id = request.requestId.clone();
+                    let options = request.options.clone();
                     let reply = events.waitFor(&id, self.cancel, sink.permission(request)).await?;
                     if let Some(reply) = reply {
+                        let result = crate::permissions::nativeResult(reply.optionId.as_deref(), &options);
                         self.hub.replyPermission(self.sessionId, reply).map_err(external)?;
+                        crate::permissions::record("外部内核", "原生工具", result, "内核授权卡");
                     }
                 }
                 "acp.elicit.requested" => {
@@ -409,17 +412,49 @@ pub(crate) fn commandLine(args: &Value) -> Option<String> {
     }
 }
 
-/// 按内核给出的选项回一次授权：允许只用一次性选项，内核没给对应选项时按取消处理。
-pub(crate) fn permissionReply(request: &AcpPermissionRequest, allow: bool) -> AcpPermissionReplyRequest {
-    let kind = if allow { "allow_once" } else { "reject_once" };
-    let optionId = request
-        .options
-        .iter()
-        .find(|option| option.kind == kind)
-        .map(|option| option.optionId.clone());
-    AcpPermissionReplyRequest {
-        requestId: request.requestId.clone(),
-        cancelled: Some(optionId.is_none()),
-        optionId,
+/// 保留协议选项与回执 ID 的一一对应。签名 Bot 接力只允许在手机上处理单次选项。
+pub(crate) struct NativePermission<'a> {
+    request: &'a AcpPermissionRequest,
+    choices: Vec<(String, &'a AcpPermissionOption)>,
+}
+
+impl<'a> NativePermission<'a> {
+    pub fn new(request: &'a AcpPermissionRequest, once: bool) -> Self {
+        let mut choices = Vec::new();
+        for (index, option) in request.options.iter().enumerate() {
+            let label = if once {
+                match option.kind.as_str() {
+                    "allow_once" => "允许一次".to_owned(),
+                    "reject_once" => "拒绝".to_owned(),
+                    _ => continue,
+                }
+            } else {
+                let name = option.name.trim();
+                if name.is_empty() || request.options.iter().filter(|o| o.name.trim() == name).count() > 1 {
+                    format!("{} · {}", name, index + 1)
+                } else {
+                    name.to_owned()
+                }
+            };
+            choices.push((label, option));
+        }
+        Self { request, choices }
+    }
+
+    pub fn labels(&self) -> Vec<&str> {
+        self.choices.iter().map(|(label, _)| label.as_str()).collect()
+    }
+
+    pub fn answer(&self, answer: &Value) -> (AcpPermissionReplyRequest, bool) {
+        let mut matches = self.choices.iter().filter(|(name, _)| {
+            answer["skipped"] != true && answer["answer"].as_str() == Some(name.as_str())
+        });
+        let option = matches.next().filter(|_| matches.next().is_none()).map(|(_, option)| *option);
+        let allowed = option.is_some_and(|o| o.kind.starts_with("allow"));
+        (AcpPermissionReplyRequest {
+            requestId: self.request.requestId.clone(),
+            cancelled: Some(option.is_none()),
+            optionId: option.map(|o| o.optionId.clone()),
+        }, allowed)
     }
 }

@@ -55,7 +55,7 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
   - `gitReview.rs` / `gitApi.rs`（H3）：远端 Git 改动只读审阅（`git/status`、`git/diff`），所有 git 调用清除定位类环境变量、禁用 fsmonitor / 外部 diff / textconv、路径按字面匹配并加引号。
   - `helper/`（H2b，可选会话级远端助手）：`artifact.rs`（本机助手包定位与验签，包目录 `<data>/harnessAgent/`）、`deploy.rs`（启动前校验远端 SHA-256、缺失或不符时经 SFTP 上传到 `<缓存根>/agent/<版本>/`）、`session.rs`（JSON 行协议会话）、`engine.rs`（把助手的列举、哈希转为引擎数据结构，失败即回退无代理方案并暂停重试 10 分钟）、`delta.rs`（大文件按块差分拉取）。主机级同意按主机保存，缺省不使用。
   - 多跳 `ProxyJump`（H3）落在 `hosts.rs` / `connection.rs` / `sshConfig.rs`：`jumpHostId` 指向直接前驱，沿链上溯最多 4 跳，成环、缺失或超限以 `JUMP_HOST_INVALID` 拒绝，逐跳校验主机公钥与逐跳重连检查；用户连接目标时自动连上整条链，某一跳要确认指纹或作答时连接结果带回该跳的 `hostId`，指纹变化时 `HOST_KEY_CHANGED` 的 `RemoteError.hostId` 指向该跳（自动重连则停下点名）；导入时 `ProxyJump` 的 `user@host:port` 等非别名跳板一并建档。
-- `agent/`（独立 workspace 成员 `coda-harness-agent`，二进制 `codaHarnessAgent`，H2b）：远端助手程序，只经 SSH `exec` 通道 stdio 说 JSON 行协议，输入结束即退出；`watch.rs`（inotify 监听）、`list.rs`、`digest.rs`、`write.rs`（按块原地写入，旧版本入远端回收目录）、`rules.rs`、`paths.rs`（拒绝 `..`、绝对路径、符号链接父目录与 NUL）、`wire.rs`。协议 2 起另有远程联调三件：`link.rs`（`linkOpen` 后在 `<缓存根>/run/` 监听 Unix 套接字，`SO_PEERCRED` 核对 UID，请求转成 `link` 事件、`linkSend` 帧原样转回）、`client.rs`（`link` 子命令，即远端的 `coda-local`）与 `mcp.rs`（`coda-local mcp`，stdio MCP，10 个工具）。刻意不依赖 `coda-harness`，以 `[profile.agent]`（体积优先）构建 Linux x86_64 / aarch64 musl 静态二进制，由 `apps/desktop/shell/scripts/packHarnessAgent.ts` 签名发布。
+- [远端助手](./agent/readme.md)是独立 Cargo 成员。桌面端经 `remote/helper/` 管理助手产物、授权与会话连接。协议、文件操作和联调客户端入口见助手目录。
 
 ## 阶段与待验收
 

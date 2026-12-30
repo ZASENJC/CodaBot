@@ -64,10 +64,14 @@ const denyChoice: &str = "拒绝";
 /// 宿主逐调用提供的受信输入，由 G 接到设置、工作区、媒体目录和本轮模型。
 #[async_trait]
 pub trait ApprovalHost: Send + Sync {
+    fn approvalSource(&self) -> Option<&'static str> {
+        None
+    }
+
     /// 从本 run 经用户身份和入口筛选的活动工具快照取修订，未注册或已撤销则返回 None。
     fn activeRevision(&self, target: &RunTarget, name: &str) -> Option<u64>;
     /// 当前权限模式与受信审查上下文。每次调用时读取，主人切换模式后下一次调用即生效。
-    async fn reviewContext(&self) -> anyhow::Result<TrustedReviewContext>;
+    async fn reviewContext(&self) -> anyhow::Result<(TrustedReviewContext, crate::permissions::Rules)>;
     /// listMediaModels 是否在本轮工具集里；不在时不弹模型选择卡。
     fn hasMediaModels(&self) -> bool;
     /// 同步工作区信任门的数据面；未装配 Harness 中枢的宿主缺省没有。
@@ -76,7 +80,16 @@ pub trait ApprovalHost: Send + Sync {
     }
     /// 执行 listMediaModels 取当前目录（旧实现取其 details 数组）。
     async fn mediaModels(&self, cancel: &CancellationToken) -> anyhow::Result<Vec<Value>>;
-    /// 用本轮对话的模型跑一次意图复核（最多 200 个输出 token），返回文字部分。任何失败都返回 Err。
+    /// 第三方插件借用内置媒体动作时，必须回到当前目录单独审批。
+    async fn approveMusicSource(
+        &self,
+        _name: &str,
+        _params: Value,
+        _cancel: &CancellationToken,
+    ) -> anyhow::Result<ApprovedCall> {
+        anyhow::bail!("当前回合未开放媒体工具授权")
+    }
+    /// 用本轮对话的模型跑一次意图复核（设置见 `BoundModel::judgeSettings`），返回文字部分。任何失败都返回 Err。
     async fn intentModel(
         &self,
         systemPrompt: String,
@@ -274,6 +287,7 @@ pub struct ApprovalOptions {
 
 /// 每次回复（一个 run）创建一份：同意集合、模型选择与许可都只在本轮有效。
 pub struct TurnApproval {
+    source: &'static str,
     target: RunTarget,
     host: Arc<dyn ApprovalHost>,
     policy: Arc<BotPolicy>,
@@ -409,7 +423,17 @@ impl TurnApproval {
                     options.initialGuard.localFingerprints.unwrap_or_default(),
                 ))
             });
+        let source = match profile.entry() {
+            crate::profile::Entry::Work { .. } => "Work",
+            crate::profile::Entry::Mcp => "MCP",
+            _ => match profile.channel() {
+                Some(BotChannel::Routine { .. }) => "例行任务",
+                Some(BotChannel::Connector { .. }) => "IM",
+                _ => "Coda",
+            },
+        };
         Self {
+            source: options.host.approvalSource().unwrap_or(source),
             target: options.target,
             host: options.host,
             policy: options.policy,
@@ -573,6 +597,7 @@ impl TurnApproval {
     /// 生成媒体：主人在对话里时一律先选模型（任何权限模式），选中即授权这次生成。返回 None 表示照常走权限审查。
     async fn chooseModel(
         &self,
+        alwaysAsk: bool,
         call: &ToolCall,
         cancel: &CancellationToken,
     ) -> Result<Option<(Value, Finish)>, Denied> {
@@ -584,7 +609,7 @@ impl TurnApproval {
         }
         let requested = media::requested(&call.name, &call.params);
         let cacheKey = media::chosenKey(&call.name, &call.params);
-        if requested.is_some() && self.state.lock().chosen.get(&cacheKey) == requested.as_ref() {
+        if !alwaysAsk && requested.is_some() && self.state.lock().chosen.get(&cacheKey) == requested.as_ref() {
             return Ok(Some((call.params.clone(), Finish::Plain)));
         }
         let models = self
@@ -629,19 +654,22 @@ impl TurnApproval {
                 return Err(denied("内核重复请求同一工具授权"));
             }
         }
-        tokio::select! {
+        let mut basis = "调用校验";
+        let result = tokio::select! {
             biased;
             _ = self.end.cancelled() => Err(denied("本轮回复已结束，工具调用已取消")),
             _ = cancel.cancelled() => Err(denied("工具调用已取消")),
-            result = self.prepare(call, cancel) => result,
-        }
+            result = self.prepare(call, cancel, &mut basis) => result,
+        };
+        crate::permissions::record(self.source, &call.name, if result.is_ok() { "允许" } else { "未授权" }, basis);
+        result
     }
 
-    async fn prepare(&self, call: &ToolCall, cancel: &CancellationToken) -> Result<(), Denied> {
+    async fn prepare(&self, call: &ToolCall, cancel: &CancellationToken, basis: &mut &'static str) -> Result<(), Denied> {
         let Value::Object(params) = &call.params else {
             return Err(toolDenied("工具参数必须是对象"));
         };
-        let mut context = self
+        let (mut context, rules) = self
             .host
             .reviewContext()
             .await
@@ -659,12 +687,20 @@ impl TurnApproval {
             Ok(_) => return Err(denied("内置策略返回了无效结果")),
             Err(err) => return Err(denied(err.to_string())),
         };
+        let policyConfirmation = matches!(decision, ReviewDecision::RequireConfirmation { .. });
+        let decision = rules.restrict(&call.name, decision);
+        *basis = match mode {
+            crate::policy::PermissionMode::Full => "完全访问",
+            crate::policy::PermissionMode::Auto => "智能授权",
+            crate::policy::PermissionMode::Ask => "手动确认",
+        };
         let label = call
             .label
             .as_deref()
             .filter(|l| !l.is_empty())
             .unwrap_or(&call.name);
         if let ReviewDecision::Blocked { reason } = &decision {
+            *basis = "禁止规则";
             let guidance = if reason.contains("内置") || reason.contains("核心基础工具") {
                 "不要换别的写法或工具绕过；如需定制或扩展能力，请使用新的小驼峰名称创建独立插件或技能。"
             } else if reason.contains("只能由主人在设置里改") {
@@ -685,9 +721,12 @@ impl TurnApproval {
             }
             return Err(err);
         }
-        if !matches!(decision, ReviewDecision::RequireConfirmation { .. })
-            && let Some((actual, finish)) = self.chooseModel(call, cancel).await?
+        // 用户选模型即确认本次生成。工具逐次确认时强制重新选，策略硬确认仍优先。
+        let alwaysAsk = matches!(decision, ReviewDecision::RequireConfirmation { .. });
+        if !policyConfirmation
+            && let Some((actual, finish)) = self.chooseModel(alwaysAsk, call, cancel).await?
         {
+            *basis = "生成模型选择";
             return self.grant(call, actual, finish, false, cancel);
         }
         let (reason, confirm) = match decision {
@@ -709,6 +748,7 @@ impl TurnApproval {
             }
             ReviewDecision::Ask { reason, codes } => {
                 if let Some(standing) = &self.standing {
+                    *basis = "后台授权";
                     return self
                         .prepareStanding(standing.clone(), call, label, &reason, &codes, mode, cancel)
                         .await;
@@ -719,6 +759,7 @@ impl TurnApproval {
         };
         let key = format!("{}\n{reason}", call.name);
         let mut ownerConfirmed = false;
+        *basis = "本轮授权";
         if confirm || !self.state.lock().allowed.contains(&key) {
             let intent = IntentCall {
                 tool: call.name.clone(),
@@ -729,7 +770,9 @@ impl TurnApproval {
                 && matches!(mode, crate::policy::PermissionMode::Auto)
                 && self.intent
                 && self.named(&intent, cancel).await?;
+            *basis = "主人原话复核";
             if !confirmed {
+                *basis = if self.question.is_some() { "授权卡" } else { "无提问通道" };
                 self.askPermission(call, label, &reason, confirm, &key, cancel)
                     .await?;
                 ownerConfirmed = confirm;
@@ -1008,6 +1051,9 @@ impl ApprovedCall {
         if let Some(signal) = &self.moduleUncertain {
             signal.cancel();
         }
+    }
+    pub(crate) fn approvalHost(&self) -> Arc<dyn ApprovalHost> {
+        self.host.clone()
     }
     pub(crate) fn capabilityConfirmer(&self) -> CapabilityConfirmer {
         let preConfirmed = (self.ownerConfirmed && self.name == "pluginBuilder")

@@ -576,12 +576,20 @@ pub struct ClientContracts {
     pub client_model: ClientModel,
     #[serde(rename = "clientModule")]
     pub client_module: ClientModule,
+    #[serde(rename = "clientPermissionEvent")]
+    pub client_permission_event: ClientPermissionEvent,
+    #[serde(rename = "clientPermissionRule")]
+    pub client_permission_rule: ClientPermissionRule,
+    #[serde(rename = "clientPermissions")]
+    pub client_permissions: ClientPermissions,
     #[serde(rename = "clientReadState")]
     pub client_read_state: ClientReadState,
     #[serde(rename = "clientReleaseNotes")]
     pub client_release_notes: ClientReleaseNotes,
     #[serde(rename = "clientSession")]
     pub client_session: ClientSession,
+    #[serde(rename = "clientToolPermission")]
+    pub client_tool_permission: ClientToolPermission,
     #[serde(rename = "compactSession")]
     pub compact_session: CompactSession,
     #[serde(rename = "compactionResult")]
@@ -816,8 +824,12 @@ pub struct ClientKernelCatalog {
     pub efforts: ::std::vec::Vec<ClientKernelChoice>,
     pub kernel: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub mode: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub model: ::std::option::Option<::std::string::String>,
     pub models: ::std::vec::Vec<ClientKernelModel>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub modes: ::std::vec::Vec<ClientKernelChoice>,
 }
 #[doc = "`ClientKernelChoice`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -923,6 +935,31 @@ pub struct ClientModule {
     pub id: ::std::string::String,
     pub installed: bool,
 }
+#[doc = "`ClientPermissionEvent`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientPermissionEvent {
+    pub basis: ::std::string::String,
+    pub result: ::std::string::String,
+    pub source: ::std::string::String,
+    pub time: ::std::string::String,
+    pub tool: ::std::string::String,
+}
+#[doc = "`ClientPermissionRule`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientPermissionRule {
+    pub key: ::std::string::String,
+    pub kind: ::std::string::String,
+    pub value: ::std::string::String,
+}
+#[doc = "`ClientPermissions`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientPermissions {
+    pub history: ::std::vec::Vec<ClientPermissionEvent>,
+    pub rules: ::std::vec::Vec<ClientPermissionRule>,
+}
 #[doc = "`ClientReadState`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, Default)]
 #[serde(deny_unknown_fields)]
@@ -958,6 +995,17 @@ pub struct ClientSession {
     pub directory: ::std::string::String,
     #[serde(rename = "sessionFile")]
     pub session_file: ::std::string::String,
+}
+#[doc = "`ClientToolPermission`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientToolPermission {
+    pub full: bool,
+    #[serde(
+        rename = "nativeMode",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub native_mode: ::std::option::Option<::std::string::String>,
 }
 #[doc = "`CompactSession`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

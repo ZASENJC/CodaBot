@@ -132,6 +132,25 @@ impl KernelHub {
         }
     }
 
+    pub fn toolsFull(&self, sessionId: &str) -> bool {
+        match self {
+            Self::Acp(h) => h.toolsFull(sessionId),
+            Self::Codex(h) => h.toolsFull(sessionId),
+        }
+    }
+
+    pub fn setToolAccess(&self, sessionId: &str, value: &str) -> Result<(), AcpError> {
+        let full = match value {
+            "auto" => false,
+            "full" => true,
+            _ => return Err(AcpError::bad("ACP_CONFIG_FAILED", "未知的 Coda 工具授权")),
+        };
+        match self {
+            Self::Acp(h) => h.setToolAccess(sessionId, full),
+            Self::Codex(h) => h.setToolAccess(sessionId, full),
+        }
+    }
+
     /// 组合授权属于哪个会话。
     pub fn sessionByGrant(&self, grantId: &str) -> Option<String> {
         match self {
@@ -208,16 +227,6 @@ impl KernelHub {
         match self {
             Self::Acp(h) => h.releaseAsk(sessionId, letter).await,
             Self::Codex(h) => h.releaseAsk(sessionId, letter).await,
-        }
-    }
-
-    /// 新开的子会话直接用 `level` 这一档，不改主人记住的选择。还没开始回合时调用。
-    /// `like` 是同一内核的主会话现在的模式：主人能选、又正好属于这一档时照用，否则用这一档的默认模式。
-    pub async fn setAccess(&self, sessionId: &str, level: AccessLevel, like: Option<&str>) -> Result<(), AcpError> {
-        match self {
-            // `dsh` 每一档只有一个认得出的模式，照用和默认是同一个。
-            Self::Acp(h) => h.setAccess(sessionId, level).await,
-            Self::Codex(h) => h.setAccess(sessionId, level, like).await,
         }
     }
 

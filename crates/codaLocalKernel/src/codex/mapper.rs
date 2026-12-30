@@ -22,6 +22,7 @@ pub const codaRouteId: &str = "coda";
 pub const codaCustomRouteId: &str = "coda-custom";
 pub const codexOwnRouteId: &str = "codex";
 
+pub const nativePreset: &str = "native";
 pub const defaultPreset: &str = "workspace-write";
 pub const fullAccessPreset: &str = "danger-full-access";
 /// 工作区内直接执行、不逐次询问。
@@ -442,7 +443,7 @@ pub fn presetChoices() -> Vec<AcpConfigChoice> {
 pub fn isValidPreset(preset: &str) -> bool {
     matches!(
         preset,
-        "read-only" | "workspace-write" | autoPreset | "danger-full-access"
+        askPreset | "read-only" | "workspace-write" | autoPreset | "danger-full-access"
     )
 }
 
@@ -594,8 +595,15 @@ pub fn buildConfigOptions(
     }
 
     let mut presets = presetChoices();
+    presets.push(AcpConfigChoice {
+        value: askPreset.to_owned(),
+        name: "逐项确认".to_owned(),
+        description: Some("只读沙箱，按 Codex 的不受信任命令策略询问".to_owned()),
+        group: None,
+        groupName: None,
+    });
     let fixed = match currentPreset {
-        askPreset => Some(("逐项确认", "改文件和跑命令都先问，只有查看文件的命令直接执行")),
+        nativePreset => Some(("内核默认", "由 Codex 当前配置决定")),
         stepPreset => Some(("只读", "由工作流设定，改不了文件，也不会来问你")),
         _ => None,
     };
@@ -1838,10 +1846,10 @@ fn choice(id: &str, name: impl Into<String>, kind: &str) -> AcpPermissionOption 
 
 pub(super) const allowSearchOption: &str = "accept";
 
-/// 允许一次、本会话允许与拒绝；读过不可信内容的会话没有「本会话允许」。
-fn baseChoices(tainted: bool) -> Vec<AcpPermissionOption> {
+/// 仅支持单次选择的宿主请求与原生审批分开。
+fn baseChoices(once: bool) -> Vec<AcpPermissionOption> {
     let mut options = vec![choice(allowSearchOption, "允许一次", "allow_once")];
-    if !tainted {
+    if !once {
         options.push(choice("acceptForSession", "本会话允许", "allow_always"));
     }
     options.push(choice("decline", "拒绝", "reject_once"));
@@ -1906,7 +1914,7 @@ pub(super) fn parseApprovalRequest(
         kind: "other".to_owned(),
         args: Value::Null,
         diffs: Vec::new(),
-        options: baseChoices(asking.tainted),
+        options: baseChoices(false),
         tainted: asking.tainted,
         reason,
         agent: asking.agent,
@@ -1944,13 +1952,11 @@ pub(super) fn parseApprovalRequest(
                 _ => false,
             };
             let mut options = vec![choice("accept", "允许一次", "allow_once")];
-            if !asking.tainted {
-                if persists("session") {
-                    options.push(choice("session", "本会话允许这个工具", "allow_always"));
-                }
-                if persists("always") && !isInjectedServer(server) {
-                    options.push(choice("always", "总是允许这个工具", "allow_always"));
-                }
+            if persists("session") {
+                options.push(choice("session", "本会话允许这个工具", "allow_always"));
+            }
+            if persists("always") && !isInjectedServer(server) {
+                options.push(choice("always", "总是允许这个工具", "allow_always"));
             }
             options.push(choice("decline", "拒绝", "reject_once"));
             let request = AcpPermissionRequest {
@@ -1972,23 +1978,21 @@ pub(super) fn parseApprovalRequest(
             let network = params["networkApprovalContext"]["host"].as_str().filter(|host| !host.is_empty());
             let mut options = base.options.clone();
             let mut rules = Vec::new();
-            if !asking.tainted {
-                for (index, amendment) in params["proposedNetworkPolicyAmendments"].as_array().into_iter().flatten().enumerate() {
-                    let Some(host) = amendment["host"].as_str() else { continue };
-                    let allow = amendment["action"] == "allow";
-                    let id = format!("network{index}");
-                    let (name, kind) = if allow { ("以后都允许访问", "allow_always") } else { ("以后都拦下", "reject_always") };
-                    options.insert(options.len() - 1, choice(&id, format!("{name} {host}"), kind));
-                    rules.push((id, json!({ "applyNetworkPolicyAmendment": { "network_policy_amendment": amendment } })));
-                }
-                if network.is_none()
-                    && let Some(prefix) = params["proposedExecpolicyAmendment"].as_array().filter(|list| !list.is_empty())
-                {
-                    let words: Vec<_> = prefix.iter().filter_map(Value::as_str).collect();
-                    let shown = wrappedScript(&words).map_or_else(|| words.join(" "), str::to_owned);
-                    options.insert(options.len() - 1, choice("prefix", format!("以后都允许 {}", shown.trim()), "allow_always"));
-                    rules.push(("prefix".to_owned(), json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": prefix } })));
-                }
+            for (index, amendment) in params["proposedNetworkPolicyAmendments"].as_array().into_iter().flatten().enumerate() {
+                let Some(host) = amendment["host"].as_str() else { continue };
+                let allow = amendment["action"] == "allow";
+                let id = format!("network{index}");
+                let (name, kind) = if allow { ("以后都允许访问", "allow_always") } else { ("以后都拦下", "reject_always") };
+                options.insert(options.len() - 1, choice(&id, format!("{name} {host}"), kind));
+                rules.push((id, json!({ "applyNetworkPolicyAmendment": { "network_policy_amendment": amendment } })));
+            }
+            if network.is_none()
+                && let Some(prefix) = params["proposedExecpolicyAmendment"].as_array().filter(|list| !list.is_empty())
+            {
+                let words: Vec<_> = prefix.iter().filter_map(Value::as_str).collect();
+                let shown = wrappedScript(&words).map_or_else(|| words.join(" "), str::to_owned);
+                options.insert(options.len() - 1, choice("prefix", format!("以后都允许 {}", shown.trim()), "allow_always"));
+                rules.push(("prefix".to_owned(), json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": prefix } })));
             }
             let request = AcpPermissionRequest {
                 toolName: "exec_command".to_owned(),
@@ -2028,9 +2032,7 @@ pub(super) fn parseApprovalRequest(
         "item/permissions/requestApproval" => {
             let permissions = params["permissions"].clone();
             let mut options = vec![choice("turn", "本回合允许", "allow_once")];
-            if !asking.tainted {
-                options.push(choice("session", "本会话允许", "allow_always"));
-            }
+            options.push(choice("session", "本会话允许", "allow_always"));
             options.push(choice("decline", "拒绝", "reject_once"));
             let request = AcpPermissionRequest {
                 toolName: "request_permissions".to_owned(),

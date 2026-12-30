@@ -1,5 +1,7 @@
 # codaRemoteDesktop
 
+[Rust 核心](../readme.md) · [Cargo 清单](./Cargo.toml) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 Coda Bot 宿主机桌面远程控制的独立媒体面工作进程 crate（Cargo 包名 `coda-remote-desktop`），权威立项设计见 [docs/remoteDesktopDesign.md](../../docs/remoteDesktopDesign.md)。
 
 ## 平台入口

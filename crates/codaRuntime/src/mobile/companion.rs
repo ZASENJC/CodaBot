@@ -341,7 +341,7 @@ impl MobileHost {
             if !bound && value["bind"] != true {
                 return Ok(reply(json!({"status":"unbound"})));
             }
-            let name = value["name"].as_str().unwrap_or("Coda iOS");
+            let name = value["name"].as_str().unwrap_or(super::platform::companionName);
             let response = connection
                 .send(path, json!({"name":name,"bind":value["bind"]==true}))
                 .await?;

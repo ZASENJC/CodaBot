@@ -1262,7 +1262,7 @@ private let toolNames: [String: String] = [
     "getMediaStatus": "查询生成进度", "getMusicStatus": "查询音乐进度", "webfetch": "读取网页", "websearch": "搜索网页", "multiedit": "编辑文件",
     "notebookedit": "编辑笔记本", "task": "子代理", "agent": "子代理", "todowrite": "更新待办", "askuserquestion": "向你提问",
     "skill": "使用技能", "toolsearch": "查找工具", "subagenthandback": "交回结果",
-    // 内核自己的工具，名称按小写比对，说法与桌面 `packages/harness/src/rows/toolMeta.ts` 一致。
+    // 内核自己的工具，名称按小写比对，说法与桌面 `modules/harness/src/rows/toolMeta.ts` 一致。
     "shell": "运行命令", "exec_command": "运行命令", "run_command": "运行命令", "write_stdin": "向终端写入", "apply_patch": "编辑文件",
     "read_file": "读取文件", "view_file": "读取文件", "write_file": "写入文件", "write_to_file": "写入文件", "edit_file": "编辑文件",
     "replace_file_content": "编辑文件", "multi_replace_file_content": "编辑文件", "list_dir": "列出目录", "find_by_name": "查找文件",

@@ -1,5 +1,7 @@
 # @coda/asr
 
+[共享包](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
+
 浏览器原生语音识别，兼容 `SpeechRecognition` 和 `webkitSpeechRecognition`，不依赖 Vue，不额外请求 `getUserMedia`。消费方先添加依赖 `"@coda/asr": "workspace:*"`。
 
 ## 使用

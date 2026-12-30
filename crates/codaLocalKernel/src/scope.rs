@@ -41,18 +41,15 @@ pub struct SessionScope {
     pub surface: KernelSurface,
     /// Science 研讨会话的固定标识，论文工具包据此找到进行中的回合。Harness 会话为空。
     pub owner: Option<Uuid>,
-    /// Science 会话是否由主人开启了完全访问。Harness 会话沿用各内核自己的设置，不看这一项。
-    pub full: bool,
     /// 工作流代开的子会话能做什么，其他会话为空。
     pub step: Option<StepAccess>,
 }
 
 impl SessionScope {
-    pub fn science(owner: Uuid, full: bool) -> Self {
+    pub fn science(owner: Uuid) -> Self {
         Self {
             surface: KernelSurface::Science,
             owner: Some(owner),
-            full,
             step: None,
         }
     }
@@ -89,12 +86,7 @@ impl SessionScope {
         if self.readOnly() {
             return Some(Confirm::ReadOnly);
         }
-        match (held, self.surface, self.full) {
-            (Some(hold), ..) => Some(hold.confirm),
-            (_, KernelSurface::Harness, _) => None,
-            (_, KernelSurface::Science, false) => Some(Confirm::Ask),
-            (_, KernelSurface::Science, true) => Some(Confirm::Full),
-        }
+        held.map(|hold| hold.confirm)
     }
 
     /// 主人要在会话里调整权限；由宿主定死时拒绝并说明原因。`held` 只给还没处理完的那次锁定。
@@ -104,7 +96,6 @@ impl SessionScope {
             Some(Confirm::Letter) => "正在处理远端来信，结束后才能调整权限",
             Some(Confirm::Peer(_)) => "正在处理其他会话发来的消息，结束后才能调整权限",
             Some(Confirm::ReadOnly) => "这个会话由工作流设为只读",
-            Some(_) => "这个会话的权限在 Science 里调整",
         };
         Err(AcpError::conflict("ACP_PERMISSION_FIXED", reason))
     }
@@ -118,16 +109,21 @@ pub(crate) fn elsewhere() -> AcpError {
 /// 宿主定死的会话权限。没有生效就不能开始回合。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Confirm {
-    /// 改文件和跑命令先问，Codex 认定只是读取的命令除外（Science 默认）。
-    Ask,
     /// 处理远端来信：能多严就多严。
     Letter,
     /// 处理其他会话发来的消息：不高于发起方的这一档。
     Peer(AccessLevel),
     /// 工作流的只读步骤：越权的申请直接拒绝。
     ReadOnly,
-    /// 主人在 Science 里开了完全访问。
-    Full,
+}
+
+impl Confirm {
+    pub(crate) fn accepts(self, level: Option<AccessLevel>) -> bool {
+        match self {
+            Self::Peer(maximum) => level.is_some_and(|actual| actual <= maximum),
+            Self::Letter | Self::ReadOnly => level == Some(AccessLevel::Ask),
+        }
+    }
 }
 
 /// 处理远端来信或其他会话的消息期间，权限锁在 `confirm`。引出的活动都停下后，由最后一封恢复原来的取值。

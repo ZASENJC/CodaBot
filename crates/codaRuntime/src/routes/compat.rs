@@ -10,7 +10,6 @@ pub struct Inferred {
 }
 
 const imageWords: &[&str] = &[
-    "image",
     "imagine",
     "banana",
     "dall",
@@ -21,19 +20,31 @@ const imageWords: &[&str] = &[
     "seedream",
     "imagen",
     "stable-diffusion",
+    "novelai",
+];
+const explicitImageMarkers: &[&str] = &[
+    "image", "photon", "-t2i", "_t2i", "/t2i", "-i2i", "_i2i", "/i2i",
+];
+const explicitVideoMarkers: &[&str] = &[
+    "video", "-t2v", "_t2v", "/t2v", "-i2v", "_i2v", "/i2v", "-r2v", "_r2v", "/r2v",
 ];
 const speechWords: &[&str] = &["tts", "speech", "audio", "whisper", "voice"];
 const videoWords: &[&str] = &[
     "seedance",
     "hailuo",
     "minimax-h3",
-    "video",
+    "minimaxh3",
     "sora",
     "kling",
     "veo",
     "wan",
     "runway",
     "pika",
+    "pixverse",
+    "vidu",
+    "luma",
+    "cogvideo",
+    "omni-1",
 ];
 // ACT: 下面两张表抄自 packages/providers/src/compat（endpoints.ts 的通用预设与 videoChannels 登记）。
 // 抄录时间点之后新增的视频渠道模型需同步补到这里；以后由 SSO 的能力登记接管时删除。
@@ -41,8 +52,15 @@ const videoLabels: &[(&str, &str)] = &[
     ("MiniMax-H3-768P", "MiniMax-H3-768P"),
     ("MiniMax-H3-2K", "MiniMax-H3-2K"),
     ("MiniMax-H3", "MiniMax-H3"),
+    ("minimaxH3", "minimaxH3"),
     ("seedance-2-0-pro-fast", "Seedance 2.0 Pro Fast"),
+    ("seedance-2.5", "seedance-2.5"),
     ("minimax-hailuo-video", "海螺 Hailuo 视频"),
+    ("kling-4.5-preview", "kling-4.5-preview"),
+    ("kling-4.5-preview-draft", "kling-4.5-preview-draft"),
+    ("happywan", "happywan"),
+    ("pixverse-v7", "pixverse-v7"),
+    ("wan3.0-video", "wan3.0-video"),
     ("veo-3.1-lite-aitreez", "Veo 3.1 Lite"),
     ("veo-3.1-fast-aitreez", "Veo 3.1 Fast"),
     ("veo-3.1-quality-aitreez", "Veo 3.1 Quality"),
@@ -101,6 +119,7 @@ fn lookup(table: &[(&str, &str)], id: &str) -> Option<String> {
     table
         .iter()
         .find(|(k, _)| *k == id)
+        .or_else(|| table.iter().find(|(k, _)| k.eq_ignore_ascii_case(id)))
         .map(|(_, v)| (*v).to_owned())
 }
 
@@ -114,6 +133,12 @@ pub fn resolve(modelId: &str) -> Inferred {
     let lower = id.to_lowercase();
     let make = |kind: &'static str, label: String| Inferred { kind, label };
     if let Some(label) = lookup(videoLabels, id) {
+        return make("video", label);
+    }
+    if let Some((model, group)) = id.rsplit_once('@')
+        && !group.is_empty()
+        && let Some(label) = lookup(videoLabels, model.trim())
+    {
         return make("video", label);
     }
     if lower.contains("seed-audio") || lower.contains("seedaudio") {
@@ -133,13 +158,72 @@ pub fn resolve(modelId: &str) -> Inferred {
     if any(&lower, speechWords) {
         return make("audio", id.to_owned());
     }
+    if any(&lower, explicitVideoMarkers) {
+        return make("video", id.to_owned());
+    }
+    if any(&lower, explicitImageMarkers) {
+        return make("image", id.to_owned());
+    }
     if any(&lower, videoWords) {
         return make("video", id.to_owned());
     }
-    if any(&lower, imageWords) {
+    if any(&lower, imageWords) || lower.starts_with("nai-") || lower.contains("/nai-") {
         return make("image", id.to_owned());
     }
     make("text", id.to_owned())
+}
+
+pub fn mediaKindByEndpoints(entry: &Value) -> Option<&'static str> {
+    let obj = entry.as_object()?;
+    const endpointKeys: &[&str] = &[
+        "supported_endpoint_types",
+        "supportedEndpointTypes",
+        "supported_endpoints",
+        "endpoints",
+    ];
+    let mut eps: Vec<String> = Vec::new();
+    for key in endpointKeys {
+        let Some(arr) = obj.get(*key).and_then(Value::as_array) else {
+            continue;
+        };
+        for item in arr {
+            let Some(raw) = item.as_str() else {
+                continue;
+            };
+            let norm = raw.trim().replace('_', "-").to_ascii_lowercase();
+            if !norm.is_empty() {
+                eps.push(norm);
+            }
+        }
+    }
+    if eps.is_empty() {
+        return None;
+    }
+    if eps
+        .iter()
+        .any(|e| matches!(e.as_str(), "openai-video" | "video-generation"))
+    {
+        return Some("video");
+    }
+    if eps.iter().any(|e| {
+        matches!(
+            e.as_str(),
+            "openai-image" | "openai-images" | "image-generation" | "image-edit"
+        )
+    }) {
+        return Some("image");
+    }
+    if eps.iter().any(|e| e.contains("music")) {
+        return Some("audio");
+    }
+    if eps
+        .iter()
+        .any(|e| matches!(e.as_str(), "audio-speech" | "audio-generation"))
+        && !eps.iter().any(|e| textProtocol(e).is_some())
+    {
+        return Some("audio");
+    }
+    None
 }
 
 static embedding: LazyLock<Regex> =
@@ -302,6 +386,17 @@ pub fn reasoningLevels(entry: &Value) -> Option<Vec<&'static str>> {
     (item.get("reasoning") == Some(&Value::Bool(false))).then(|| vec!["off"])
 }
 
+fn textProtocol(token: &str) -> Option<&'static str> {
+    match token {
+        "openai" | "openai-chat" | "openai-completions" | "chat" | "chat/completions"
+        | "/v1/chat/completions" => Some("openai-completions"),
+        "openai-response" | "openai-responses" | "responses" | "response" | "/v1/responses" => {
+            Some("openai-responses")
+        }
+        _ => None,
+    }
+}
+
 pub fn supportedProtocols(entry: &Value) -> Option<Vec<&'static str>> {
     let item = entry.as_object()?;
     let rawList = [
@@ -325,16 +420,9 @@ pub fn supportedProtocols(entry: &Value) -> Option<Vec<&'static str>> {
     let (mut completions, mut responses) = (false, false);
     for raw in tokens {
         let token = raw.trim().to_lowercase().replace('_', "-");
-        match token.as_str() {
-            "openai"
-            | "openai-chat"
-            | "openai-completions"
-            | "chat"
-            | "chat/completions"
-            | "/v1/chat/completions" => completions = true,
-            "openai-response" | "openai-responses" | "responses" | "response" | "/v1/responses" => {
-                responses = true
-            }
+        match textProtocol(&token) {
+            Some("openai-completions") => completions = true,
+            Some("openai-responses") => responses = true,
             _ => {}
         }
     }

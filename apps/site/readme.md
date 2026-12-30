@@ -1,4 +1,6 @@
-# Coda Bot 官网
+# Coda Bot 官网（`@coda/site`）
+
+[应用目录](../readme.md) · [包清单](./package.json) · [开发白皮书](../../docs/developerWhitepaper.md)
 
 `https://codabot.app` 的官网。页面是静态资源（Bun 打包，没有运行时依赖），部署为 Cloudflare Worker：Worker 处理首页语言分流与下载相关的两个路径，其余请求直接由 Assets 返回。视觉依据是 [设计规范](../../docs/designSystem.md) §11.9。
 
@@ -7,11 +9,12 @@
 首页按首屏、产品、对话、画布、权限、下载、常见问题和交流群分为八屏。每屏至少填满固定导航下方的可视高度，交流群与页脚共用最后一屏。内容较长或展开说明时可在屏内继续阅读。触摸和键盘沿用浏览器原生滚动吸附，滚轮在分区边界按同向累计距离翻页。
 
 ```sh
-bun run dev        # 构建后用 wrangler 在 http://127.0.0.1:5191 预览，响应头与线上一致；R2 直接读线上桶（需要 wrangler 登录）
+bun run dev        # Wrangler 预览，R2 使用远程绑定，需先核对授权环境
 bun run build      # 输出到 dist/
-bun run deploy     # 构建并部署到 codabot.app
 bun run typecheck  # 需要先在仓库根目录 bun install
 ```
+
+构建根和监听路径见[服务目录](../../services/readme.md#边缘-cloudflare-worker-统一约定)。远程资源的访问遵循[生产服务边界](../../AGENTS.md#生产部署)。
 
 ## 结构
 
@@ -24,7 +27,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 | `src/images/iosLight.webp`、`iosDark.webp` | 原生 iPhone 模拟器的 Coda 开场截图，随系统外观切换。宽屏与桌面并排展示，手机上单独展示 iOS |
 | `src/images/moduleLogos/` | 复制自桌面端 `assets/moduleLogos/` 的浅色与深色产品标志 |
 | `src/logoMark.svg`、`favicon.svg`、`appleTouchIcon.png` | 品牌标志，复制自 `brand/logo/`，`logoMark.svg` 使用白色剖影和黑色线条。宽屏首屏由 `main.ts` 的 `initHero` 采样为字符画。指针附近渐显原色线稿，移出恢复字符画。减弱动效时即时切换。宽度不超过 900px、主指针为粗指针或无法悬停时收起首屏大图及两张浮卡。品牌换图时一并替换 |
-| `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/web/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |
+| `src/images/avatars/` | Coda 形象头像，复制自 `apps/desktop/ui/src/assets/codaAvatar.svg` 与 `assets/avatars/`；眼睛位置写在 `index.html` 里，取自 `components/bot/avatarFaces.ts`。产品换头像时一并同步 |
 | `src/images/qqGroupQr.svg` | QQ 交流群二维码，内容是加群链接 `https://qm.qq.com/q/mMk1tXZAcw`（从产品里的 `qqCommunity.png` 解码后重新生成，不带旧品牌）。群号 1131025199 |
 | `src/images/sample*.webp` | 画布示例图，AI 生成的示意，不是产品产物 |
 | `public/` | 原样复制到站点根目录：`_headers`、`robots.txt`、`sitemap.xml`、`favicon.ico` 与 `ogImage.png`（复制自 `brand/logo/web/`）、`thirdPartyNotices.txt`（UTF-8 带 BOM，`_headers` 为该路径声明字符集） |

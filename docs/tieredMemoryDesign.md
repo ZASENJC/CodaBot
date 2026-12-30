@@ -19,7 +19,7 @@
 
 ### 1.2 设计参考来源（按本仓规范原生重写）
 
-遵循 `AGENTS.md`「外部项目只作参考」原则，吸收以下开源架构思想并在 `crates/codaRuntime`（`rusqlite` + FTS5 + Float32 向量）内原生实现，**不引入外部向量数据库进程或非跨平台动态扩展**：
+遵循 [外部项目只作参考](./rules/products.md#外部项目只作参考)原则，吸收以下开源架构思想并在 `crates/codaRuntime`（`rusqlite` + FTS5 + Float32 向量）内原生实现，**不引入外部向量数据库进程或非跨平台动态扩展**：
 
 - **OpenViking（`volcengine/OpenViking`）**：借鉴其 **`L0 / L1 / L2` 渐进式披露分层**（L0 百字摘要供跨会话快速向量初筛、L1 结构化档案供规划决策、L2 原始对话按需精读），以及将日常轻量提取与周期性原位归并（`compile memory`）解耦的双阶段流水线。
 - **Magpie（`yetone/magpie` 记忆模块）**：借鉴其按认知性质划分记忆 `kind`（陈述性 `rule / preference / fact`、程序性 `procedure`、情景性 `episode`）、强制记录证据锚点 `why`（用户何时、如何表达），以及后台静默蒸馏合并（Dream / Distill Sweep）。
@@ -198,7 +198,7 @@ R(t) = S_0 \cdot \exp\!\left(-\frac{\Delta t}{\tau \cdot (1 + 0.5 \ln(1 + \text{
 
 ### 4.3 跨会话/跨工作区共享与 Science 论文工作区垂直隔离（统一 `ArchiveTarget` 引擎）
 
-三端（**Coda Bot**、**Coda Harness**、**Coda for Science**）共用同一套原生 Rust `MemoryStore`、`ArchiveTarget`、`.memory/MEMORY.md` 双向 SHA-256 同步、睡眠整理器（`MemoryConsolidator`）、向量索引器与前端共用组件 `apps/desktop/web/src/components/memory/memoryPanel.vue`（经 `HarnessHost` v2 与 `ScienceHost` v2 注入模块包），修改记忆核心引擎或卡片组件时三端同步生效：
+三端（**Coda Bot**、**Coda Harness**、**Coda for Science**）共用同一套原生 Rust `MemoryStore`、`ArchiveTarget`、`.memory/MEMORY.md` 双向 SHA-256 同步、睡眠整理器（`MemoryConsolidator`）、向量索引器与前端共用组件 `apps/desktop/ui/src/components/memory/memoryPanel.vue`（经 `HarnessHost` v2 与 `ScienceHost` v2 注入模块包），修改记忆核心引擎或卡片组件时三端同步生效：
 
 1. **Coda Bot 与 Coda Harness（共用 `<data>/memories/{memory.db, ephemeral.db}`，双向互通）**：
    - **Coda Bot** 单会话作用域为 `agent:<botFile>`，档案位于 `<botHome>/cd-<uuid>/.memory/MEMORY.md`。
@@ -341,7 +341,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
 
 ## 6. 前端交互与原生接口规划
 
-### 6.1 设置新增一级菜单「记忆」（`apps/desktop/web/src/components/settings/`）
+### 6.1 设置新增一级菜单「记忆」（`apps/desktop/ui/src/components/settings/`）
 
 在 `settings/index.vue` 的 `primary` 主导航组（「个性化」下方）新增独立入口 **「记忆」**（桌面与连接电脑的同账号接力可见；原 `personalization.vue` 移除本地记忆与向量检索区块，仅保留 `Coda Bot 说明` 与 `Coda 人设`），内部按顶部下划线分为两个子面板：
 
@@ -359,7 +359,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
    - 每条记忆展示档位徽标（`S 锁定` / `A 长期` / `B 临时` + 剩余留存度条）、来源会话、`why` 依据与命中次数；
    - 支持单条**点亮/取消星标**（`B` 点星标直接迁入高熵库升为 `S`；`A ↔ S` 一键切换）、单条内联编辑、单条删除，以及带 `revision` 校验的「清空全部记忆」。
 
-### 6.2 三端共用的记忆小卡片面板（`apps/desktop/web/src/components/memory/memoryPanel.vue`）
+### 6.2 三端共用的记忆小卡片面板（`apps/desktop/ui/src/components/memory/memoryPanel.vue`）
 
 - **单组件多端复用**：`memoryPanel.vue` 按 `target`（`{ kind: "bot" | "workspace" | "science", ... }`）统一承载 **Coda Bot** 右侧会话详情「记忆」Tab、**Coda Harness** 工程记忆侧栏/弹窗（顶栏大脑按钮切换，宽屏 `>= 1060px` 为右侧 `340px` 无底板竖栏，窄屏回落为 `540px` 弹窗）与 **Coda for Science** 右栏检视器新增的「记忆」Tab（文献 / 文稿 / 图表 / 审校 / 记忆）。
 - **布局与响应式回落**：桌面页面右侧空白足够容纳时，Bot 与 Harness 详情均以 `340px` 宽的**无外底板**竖向流直接呈现，窄屏自动回落为 `540px` 宽松弹窗；内部滚动区均隐藏原生滚动条（`scrollbar-width: none` / `::-webkit-scrollbar { display: none }`）。
@@ -386,7 +386,7 @@ M4 不改 M1–M3 的已有语义，只补一条旁路（`crates/codaRuntime/src
 | `GET /api/bot/removePreview` | 删除 Coda 前预览待归并的 S 级核心记忆与会话沉淀技能 | 本机主人与同账号接力 |
 | `DELETE /api/bot/remove`（扩展参数） | 新增可选 `retainMemoryIds` 与 `retainSkills`，在单次删除事务内完成遗产归并与目录清理 | 本机主人与同账号接力 |
 
-- **对话与对外 MCP 工具对齐（`AGENTS.md`「工具化与 MCP」）**：
+- **对话与对外 MCP 工具对齐（[工具化与 MCP](./rules/tools.md#工具化与-mcp)）**：
   - 升级内置 `memory` 工具参数（保持向后兼容）：`add` 新增可选 `tier`（`"explicit" | "durable" | "ephemeral"`，缺省按规则归 `durable`）、`kind` 与 `why`；`search` 新增可选 `includeCrossSession`（默认 `true`）与 `includeEphemeral`（默认 `true`）。**M4 不改 `toolDescriptor.json`**：指引本就不要求主模型主动记录隐式琐事；若实测主模型仍频繁写入隐式琐事，再单独评估是否收紧。旁路不是工具，不经对外 MCP 暴露，也不新增工具登记。
   - 在 `packages/bot` 的 `reviewToolCall()` 中保持现有风险边界：`search` / `read` 为只读；写入与整理仅开放给有可写作用域的主人会话，受限配对设备与访客回合严禁读写主人记忆。
 

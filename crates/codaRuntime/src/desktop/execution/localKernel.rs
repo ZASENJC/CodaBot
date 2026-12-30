@@ -150,7 +150,6 @@ impl LocalTurn<'_> {
         root: &ScopedFiles,
         channel: Option<&QuestionChannel>,
         name: &str,
-        full: bool,
     ) -> Result<()> {
         let channelName = match self.kernel {
             "codex" => "Codex 原生账号",
@@ -169,14 +168,9 @@ impl LocalTurn<'_> {
         let id = Uuid::new_v4().to_string();
         let frame = |status: &str| json!({"type":"tool","blockId":id,"tool":{"id":id,"name":"localKernel","args":{"operation":"确认本地内核"},"status":status}});
         self.tx.send(frame("running")).await?;
-        let mode = if full {
-            "当前已开启完全访问。"
-        } else {
-            "当前未开启完全访问。"
-        };
         let question = json!({
             "title":format!("允许「{name}」使用 {channelName}？"),
-            "question":format!("必要的单聊记录（含之前的离线对话）、角色信息和适用的人设、当前附件、按需检索的记忆与工具结果可能交给 {channelName} 的模型服务，CLI 也可能保留历史。\n\n{mode} Coda 模块工具沿用桌面授权。原生工具由 CLI 控制，继承完全访问时可直接读写文件和执行命令，不经 Coda 逐项审查。\n\n选择“允许”会记住此 Bot 的决定，“允许一次”只在本轮有效。"),
+            "question":format!("必要的单聊记录（含之前的离线对话）、角色信息和适用的人设、当前附件、按需检索的记忆与工具结果可能交给 {channelName} 的模型服务，CLI 也可能保留历史。\n\n原生文件与命令权限由内核管理。Coda 模块工具使用这段对话的工具授权。\n\n选择“允许”会记住此 Bot 的决定，“允许一次”只在本轮有效。"),
             "options":["允许","允许一次","拒绝"],"permission":true,"relayOnce":true,
         });
         let (answer, _) = channel
@@ -257,7 +251,13 @@ impl LocalTurn<'_> {
                 || settings["settings"]["botLocalKernels"][&exec.file] == self.kernel,
             "请先在此 Bot 输入栏选择对应内核"
         );
-        let full = settings["settings"]["botPermissionMode"] == "full";
+        let permission = input.toolPermission.as_ref();
+        ensure!(ctx.botPermit.is_none() || permission.is_none(), "请在电脑本机设置对话工具权限");
+        let toolMode = if permission.is_some_and(|p| p.full) {
+            crate::policy::PermissionMode::Full
+        } else {
+            crate::policy::PermissionMode::Auto
+        };
         let key = hashToken(
             &json!([
                 sessionId,
@@ -267,7 +267,8 @@ impl LocalTurn<'_> {
                 // 人设只在新线程注入，改名或调整角色时不能恢复带有旧人设的线程。
                 bot.name,
                 role,
-                full,
+                "nativePolicy",
+                permission.and_then(|p| p.native_mode.as_deref()),
                 resource.memory.is_some(),
                 ctx.botPermit.as_ref().map(|p| &p.peer),
                 if self.kernel == "codexCoda" {
@@ -301,7 +302,7 @@ impl LocalTurn<'_> {
             .unwrap_or_default();
         tokio::select! {biased;
             _=revoked.cancelled()=>bail!("主工作机授权已撤销"),
-            result=self.authorize(&consentRoot, pages.question.as_deref(), &bot.name, full)=>result?,
+            result=self.authorize(&consentRoot, pages.question.as_deref(), &bot.name)=>result?,
         }
         let handoff = exec.withDirectHistory(|h| Handoff::load(&root, h, &work, &exec.file))?;
         let (scope, model) = tokio::select! {biased;
@@ -353,6 +354,7 @@ impl LocalTurn<'_> {
                 extraHostTools: Vec::new(),
                 standing: None,
             },
+            toolMode,
             cancel,
         )
         .await?;
@@ -377,7 +379,7 @@ impl LocalTurn<'_> {
         );
         let version = env!("CARGO_PKG_VERSION");
         let hub = if self.kernel == "agy" {
-            let agy = AcpHub::forBot(root, version, full);
+            let agy = AcpHub::forBot(root, version);
             agy.setMcpInjector(injector.clone());
             KernelHub::Acp(agy)
         } else {
@@ -401,7 +403,6 @@ impl LocalTurn<'_> {
         let native = native::Session {
             hub: &hub,
             actions: &moduleActions,
-            full,
             directory,
             persona,
             handoff: &handoff,

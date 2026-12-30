@@ -422,7 +422,7 @@ static toolSpecs: LazyLock<Vec<WorkspaceToolSpec>> = LazyLock::new(|| {
             "Open the native secure card (cfDeployCard) in chat and WAIT until the user submits a Cloudflare API Token in local Rust memory. When this tool returns ok: true with sessionId, the user has ALREADY completed preflight — proceed directly to workspaceCfDeploy without asking them to fill the card again.",
             schema(false, json!({ "accountId": { "type": "string", "maxLength": idMax } }), &[])),
         tool("workspaceCfDeploy", OwnerOnly, LocalOwner, BotOnly, false,
-            "Deploy the bundled Cloudflare Worker (apps/workspace), provision D1 and optional private R2, run /api/bootstrap, seal the Owner token in the OS keychain, and wipe the CF API Token from memory.",
+            "Deploy the bundled Cloudflare Worker (services/workspace), provision D1 and optional private R2, run /api/bootstrap, seal the Owner token in the OS keychain, and wipe the CF API Token from memory.",
             schema(false, json!({
                 "sessionId": idField(),
                 "workspaceName": { "type": "string", "minLength": 1, "maxLength": 120 },

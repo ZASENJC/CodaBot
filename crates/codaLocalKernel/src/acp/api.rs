@@ -644,7 +644,7 @@ pub struct AcpPermissionRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diffs: Vec<AcpDiffBlock>,
     pub options: Vec<AcpPermissionOption>,
-    /// 本会话读过远端不可信内容（经注入的远程工具包）：卡片标出提示，「总是允许」类选项已去掉（`T-D10`）。
+    /// 本会话读过远端不可信内容（经注入的远程工具包）：卡片标出提示，授权选项由内核提供。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tainted: bool,
     /// 内核给的理由（申请更宽的沙箱、放行网络等）。
@@ -943,6 +943,8 @@ pub struct AcpMessage {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpSessionDetail {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codaToolsFull: Option<bool>,
     pub sessionId: String,
     pub directory: String,
     pub title: String,
@@ -1024,6 +1026,8 @@ pub struct AcpLiveTail {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type")]
 pub enum AcpStreamEvent {
+    #[serde(rename = "acp.tools.access", rename_all = "camelCase")]
+    ToolAccess { sessionId: String, full: bool },
     #[serde(rename = "acp.goal", rename_all = "camelCase")]
     Goal { sessionId: String, goal: Option<AcpGoal> },
     #[serde(rename = "acp.task", rename_all = "camelCase")]
@@ -1157,6 +1161,7 @@ impl AcpStreamEvent {
             Self::Goal { sessionId, .. }
             | Self::Task { sessionId, .. }
             | Self::Retry { sessionId, .. }
+            | Self::ToolAccess { sessionId, .. }
             | Self::SessionUpdated { sessionId, .. }
             | Self::TurnStart { sessionId, .. }
             | Self::TurnText { sessionId, .. }

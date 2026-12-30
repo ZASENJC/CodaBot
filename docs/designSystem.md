@@ -2,7 +2,7 @@
 
 全产品家族前端的唯一视觉与交互依据。v3.0 保留 v2.0 的骨架——间距与卡片间距硬规则、菜单 `2px` 呼吸间距与单激活（D53）、无外环键盘焦点（D15）、墨 / 品牌色双轨主操作（D44）、危险永不实心（D20）、全局零 Emoji（D52）、卡片无顶线（D43）与左侧竖向一级入口（D56）——换掉让界面显得古板、泛黄、「AI 味」重的部分：中性色改为 **OKLCH 264° 冷中性**（浅 `#F4F6F8` / 深石墨 `#0D0E11`）；品牌色由油墨红换为 **淡蓝 Coda Blue**（本色 `#86C5FA`），红色只代表危险，选中、开启与进度交给墨色；控件、卡片与输入框**零阴影零棱线**，层级交给表面明度，阴影只留 Float / Modal 两档与滑钮；圆角拉开 **12 / 16 / 24 / 28** 梯度且任何状态不变形；按钮按下有真实的下沉与回弹；按 **G0–G3 辉光**区分点火、对话输入与完成反馈。
 
-- **数值真值**：统一由单一真值包 `packages/tokens`（`@coda/tokens`，D54）导出 `tokens.css` / `autoDark.css` / `index.ts`，由 `apps/desktop/web` 与 `apps/site` 直接消费；`apps/desktop/web/src/assets/main.scss` 仅保留桌面/移动运行壳层、`macGlass` 双态材质与全局弹窗/设置版式，`apps/site/src/styles/tokens.css` 仅保留官网展示档 token，不再多处复制维护。本文表格中的弹簧曲线采样值、阴影分层等长数值以 `tokens.css` 为准，不在本文重复。
+- **数值真值**：统一由单一真值包 `packages/tokens`（`@coda/tokens`，D54）导出 `tokens.css` / `autoDark.css` / `index.ts`，由 `apps/desktop/ui` 与 `apps/site` 直接消费；`apps/desktop/ui/src/assets/main.scss` 仅保留桌面/移动运行壳层、`macGlass` 双态材质与全局弹窗/设置版式，`apps/site/src/styles/tokens.css` 仅保留官网展示档 token，不再多处复制维护。本文表格中的弹簧曲线采样值、阴影分层等长数值以 `tokens.css` 为准，不在本文重复。
 - **改规范的方式**：先改本文与 §16 决策，再改 token 文件与组件；改数值时同步写变更记录。对比度按 WCAG 2.x 相对亮度公式计算（sRGB → 线性 → `L = 0.2126R + 0.7152G + 0.0722B`，比值 `(L1 + 0.05) / (L2 + 0.05)`），半透明填充先按 alpha 合成到实际底色再算，保留两位小数；并以 APCA (Lc) 作感知辅助校验。所有新增或变更的视觉规范必须同步给出**浅色（Light）与深色（Dark）双模式**完整定义。
 
 ## 变更记录
@@ -54,9 +54,9 @@
 
 ## 0. 范围与约定
 
-- **适用范围**：`apps/desktop/web`（Coda Bot 桌面、独立桌面 App、设备互联、线上 Web 与跨端接力共用）、前端模块包（`packages/workbench`、`packages/harness`、`packages/science`、`packages/news`）、`packages` 中带界面的 `nodeScaffold`、`nodeShared`、`nodes` 与插件组件，以及官网 `apps/site`（展示差异见 §11.9）。全端共用同一套 `--ui*` 语义 token（D14、D54）。
+- **适用范围**。桌面、独立桌面应用、设备互联和进入电脑后的接力页面使用 `apps/desktop/ui`。选机页在 `services/relayBrowser/ui`，产品前端在 `modules/`，通用界面在 `packages/{ui,botUi,nodeShared}`，节点与插件界面在 `plugins/`。这些界面和官网共用 `--ui*` 语义 token（D14、D54）。官网展示差异见 §11.9，原生 iOS 适配见 §13.3。
 - **组件底座边界**：
-  - `apps/desktop/web` 与产品模块包以 `apps/desktop/web/src/components/ui/` 的**自有 UI 原语**为第一标准（§15.2）；Element Plus 仅保留为遗留组件与 `@form-create/element-ui` 的兼容映射层（§15.3），新界面不再新增 Element Plus 依赖。
+  - `apps/desktop/ui` 与产品模块包以 `packages/ui/src/` 的**自有 UI 原语**为第一标准（§15.2）；Element Plus 仅保留为遗留组件与 `@form-create/element-ui` 的兼容映射层（§15.3），新界面不再新增 Element Plus 依赖。
   - `apps/site` 只用 Vue 3 / 原生语义 HTML 元素，不引入任何第三方 UI 组件库（§15.5）。
 - **命名与真值**：token 以 CSS 变量提供，前缀 `--ui`，命名 `lowerCamelCase`（D12）；组件只引用语义 token，原始色值只存在于 token 文件。
 
@@ -286,7 +286,7 @@ Token 名为 `--ui{Danger|Warning|Success|Info}{Tint|Text|Icon}`，另有 `--uiD
 ### 4.1 字体选型、授权合规与字体栈
 
 - **西文与数字：`Google Sans` / `Google Sans Flex`**（**SIL Open Font License 1.1 开源免费商用**，无需付费授权；支持免费商用、应用内嵌与网页分发，保留 OFL 版权声明且不单独售卖字体文件本身）。同类开源 OFL 备选：`Plus Jakarta Sans`、`DM Sans`、`Inter`、`Geist`。
-- **中文正文与界面：`MiSans`**（**小米官方全球免费商用，允许嵌入桌面软件、App 与网页**）。合规硬约束：① 必须在应用「设置 → 关于 / 字体与开源声明」中**特别注明使用了 MiSans 字体**并保留版权许可声明；② **严禁二次修改或魔改字体文件轮廓**（桌面 Tauri 可直接内嵌官方原版字体文件，线上 Web 与官网优先通过小米官方 HyperOS CDN 按 `unicode-range` 切片加载并保留系统字体回退）；③ 严禁单独转售或作为字体包再分发。
+- **中文正文与界面：`MiSans`**（**小米官方全球免费商用，允许嵌入桌面软件、App 与网页**）。合规硬约束：① 必须在应用「设置 → 关于 / 字体与开源声明」中**特别注明使用了 MiSans 字体**并保留版权许可声明；② **严禁二次修改或魔改字体文件轮廓**（桌面 Tauri 可直接内嵌官方原版字体文件，接力选机页与官网优先通过小米官方 HyperOS CDN 按 `unicode-range` 切片加载并保留系统字体回退）；③ 严禁单独转售或作为字体包再分发。
 - **等宽：`Google Sans Code`**（SIL OFL 1.1，与 Google Sans 同一家族），回退 `JetBrains Mono` 与系统等宽字体（D62）。
 - **学术衬线：`--uiFontSerif` 保持**（Coda for Science 论文摘要、长文阅读与圆桌收束结论卡）。
 - **ROND 圆润轴（D62）**：Google Sans Flex 的 ROND 轴只给标题与展示字号打开：`--uiRondDisplay` 50、`--uiRondHeading` 40、`--uiRondTitle` 30、`--uiRondTitleSm` 20，正文与控件保持 0；以 `font-variation-settings: "ROND" var(--uiRondTitle)` 引用。ROND 只影响拉丁字形与数字，中文字形不变；未命中 Google Sans Flex 时该设置被忽略。
@@ -493,7 +493,7 @@ Token 名为 `--ui{Danger|Warning|Success|Info}{Tint|Text|Icon}`，另有 `--uiD
 
 **G2 对话输入框**
 
-- **层级**　桌面使用 [composerLight.vue](../apps/desktop/web/src/components/ui/composerLight.vue)，参照 [iOS 原生实现](../apps/ios/app/composerLight.swift)。输入框保留原布局、圆角和底色。弧光在底色之上、文字与控件之下，按圆角裁切，不接收点击。轮廓从顶部向下渐隐，底边不画线。
+- **层级**　桌面使用 [composerLight.vue](../packages/botUi/src/composerLight.vue)，参照 [iOS 原生实现](../apps/ios/app/composerLight.swift)。输入框保留原布局、圆角和底色。弧光在底色之上、文字与控件之下，按圆角裁切，不接收点击。轮廓从顶部向下渐隐，底边不画线。
 - **弧光**　雾光、主弧与边缘亮光居中贴底，宽度为输入框的 142%。雾光高度上限为 132px，另两层以单行高度 48px 为上限，避免多行输入时亮峰上移。距底 14px 以上的光最多保留 16%。三层依次用 12.4、16.5、11.2 秒完成一轮变色，用 9.4、10.1、8.9 秒左右漂移一轮，用 2.7、2.1、2.5 秒降到各自亮度的 58% 再反向恢复。
 - **倒影**　框内光带在距底 9px 处最亮，到底边收暗至 40%。同色同相位的倒影上下翻转，压到 34px 高，顶部 8px 藏在底板后，只露出向下、向两端淡出的部分。宿主只裁切框内光带，保留框外倒影。
 - **强度**　静息时纵向缩放 0.87、透明度 0.85。聚焦或回复时用 280ms 过渡到 1.08、1。收音时由音量控制，纵向缩放 0.65–1.17、透明度 0.82–1，过渡 100ms。
@@ -536,7 +536,7 @@ News 锐评卡在生成时沿用 `glowField` 的五团淡蓝光云，卡片实�
 
 | 产品 | 图标形态 | 构造说明 |
 |---|---|---|
-| **Coda Bot** (`bot`) | **Coda 圆形线稿 Logo**（`codaBot.svg`） | 作为模块标志（一级入口、分屏、引导页）时使用；对话与角色形象仍用二次元圆形头像 `apps/desktop/web/src/assets/codaAvatar.svg`（圆形裁切 `scale(1.4)`、`transform-origin: 38% 100%`、`--uiOnNodeSolid` 倾角 8° 双眼眨眼/张望，外圈 `1px --uiBorderDefault`），品牌线稿形象沿用 `logoMark.svg` |
+| **Coda Bot** (`bot`) | **Coda 圆形线稿 Logo**（`codaBot.svg`） | 作为模块标志（一级入口、分屏、引导页）时使用；对话与角色形象仍用二次元圆形头像 `apps/desktop/ui/src/assets/codaAvatar.svg`（圆形裁切 `scale(1.4)`、`transform-origin: 38% 100%`、`--uiOnNodeSolid` 倾角 8° 双眼眨眼/张望，外圈 `1px --uiBorderDefault`），品牌线稿形象沿用 `logoMark.svg` |
 | **Coda for Work** (`work`) | **节点工作流**（`codaWork.svg`） | 左上 / 右下双画布节点块与贝塞尔流线弧，左下角一枚蓝色源节点圆点水平接入输出节点 |
 | **Coda Harness** (`harness`) | **代码尖括号**（`codaHarness.svg`） | 左右尖括号夹一道蓝色斜杠 |
 | **Coda for Science** (`science`) | **锥形瓶**（`codaScience.svg`） | 锥形瓶线稿、两枚气泡与蓝色液面 |
@@ -634,7 +634,7 @@ News 锐评卡在生成时沿用 `glowField` 的五团淡蓝光云，卡片实�
 
 ### 11.6 Coda 对话界面
 
-Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片圆角、零 Emoji 与双模式约束的前提下保留实体陪伴温度（实现位于 `apps/desktop/web/src/components/bot/` 与 `components/agent/conversation/`）：
+Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片圆角、零 Emoji 与双模式约束的前提下保留实体陪伴温度（实现位于 `apps/desktop/ui/src/components/bot/` 与 `components/agent/conversation/`）：
 
 - **页面结构**：对话区宽 `min(100%, 820px)` 居中、正文 `15/24`；底部卡牌栏左右 `mask-image` 渐隐、卡牌 `76×96`（`≤ 760px` 为 `62×80`）圆角统一 `md 16`、`bgElevated`（零阴影零棱线）、头像 `40`（窄屏 `32`）、分组牌 135° / 展开 90° 渐变改为 `oklch` 混色、展开用 `OutExpo` / 收起用 `InOut`（`--uiDurationFold`）。
 - **悬浮按钮（用户菜单、版本更新，D25 保留）**：左下角 `44` 圆形（用户菜单固定距底 `16`，有更新时在其上方显示 `--uiBrand` 云下载图标按钮），`--uiMaterialGlass` + `--uiShadowFloat`，图标 `20`，距视口 `16` 并适配安全区；**悬停保持 `fillDefault + scale(1.08)`，按下 `scale(0.94)`**；一级入口胶囊独立位于左侧垂直居中（§11.2、D56）。
@@ -652,7 +652,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.8 Work 首页与协作空间（`/work`、`/workspace`）
 
-实现位于 `packages/workbench/src/home/` 与 `packages/workbench/src/collab/`：
+实现位于 `modules/workbench/src/home/` 与 `modules/workbench/src/collab/`：
 - **Work 首页（`/work`）**：四角悬浮按钮（D32，`.floatButton` 保留 `scale(1.08)`）、直接承接 `--uiBgApp` 纯色 / 通透底面（不铺动态背景）、零项目雕塑居中创建条（使用重绘后的 `workMark`）与瀑布流「排列」/ 指针跟随「幻灯片」双视图（D32–D35）；顶部玻璃切换胶囊（画布工程 / 协作空间）统一采用 `--uiShadowFloat`；画布项目卡片与协作空间卡片均采用 `bgNode`、统一圆角 `md 16`、零阴影、间距 `16`、悬停上浮 `3` 走 `--uiSpringBouncy`；协作空间轨道顶栏收敛为刷新图标钮 + `secondary`「新建 / 接入」+ `brand`「AI 向导建云空间」三动作，空间删除钮悬停/聚焦显现（触控常驻）；首页不设素材库与侧栏，媒体由画布左上菜单的按工程「库」面板管理。
 - **协作空间（`/workspace`）**：整屏统一继承根部 `--uiBgApp`（与 Bot / Science 一致，`macGlass` 下通透衔接左侧专用切换轨）；左侧导航采用 `md 16` 圆角 `bgSurface` 悬浮停靠面板卡（默认 `248px`，支持 `208–360px` 隐形 `12px` 列宽拖拽手柄与折叠展开，无生硬竖线与底部横线，导览行 `36px`、`gap: 2px`、纯底板高亮、零噪音 `0` 徽章；`≤ 960px` 退化为侧滑抽屉）；右侧主区取消独立空行工具栏，由各模块页唯一单行顶栏右侧统一承接 `Work Agent` 与侧栏展开按钮；全模块淘汰原生 `<select>`（改用 `dropdownMenu` 胶囊/软矩形触发器与分段控件），TODO 看板采用三列自适应均分（零横向滚动条）与列内就地快速连录，在线文档与调研报告正文采用居中限宽 `780px` + `--uiFontProse` 排版，运维知识库采用可折叠高级筛选与 `--uiDiff*` 审稿 Diff，双栏空间设置与冲突弹窗内嵌区使用 `fillSubtle` 避免 `bgElevated` 深色层级倒挂。
 
@@ -664,7 +664,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.10 设置引导
 
-实现位于 `apps/desktop/shell/src/macSplash.rs` 与 `apps/desktop/web/src/components/setupGuide/`，全程保持居于**真实路由页面之上**的**八步同级原生毛玻璃悬浮弹窗**形态（禁用伪造底面、多余细线与无意义圆球/泡泡装饰，全部控件与导航统一 `-webkit-user-select: none; user-select: none`）：
+实现位于 `apps/desktop/shell/src/macSplash.rs` 与 `apps/desktop/ui/src/components/setupGuide/`，全程保持居于**真实路由页面之上**的**八步同级原生毛玻璃悬浮弹窗**形态（禁用伪造底面、多余细线与无意义圆球/泡泡装饰，全部控件与导航统一 `-webkit-user-select: none; user-select: none`）：
 - **原生毛玻璃窗体框架（`.guideWindow`）**：使用 `--uiMaterialGlass` 配合 `backdrop-filter: blur(28px) saturate(180%)` 与 `--uiShadowModal`，与 `.modeSwitch` 保持一致的半透模糊质感；窗顶与窗底不加多余分隔细线，仅以克制留白区分层次——窗顶仅置简洁英文眉题与右侧「跳过引导」（末页隐藏），**不放多余数字序号**；窗底集成「返回」、8 步交互圆点与 `--uiInkFill` 主按钮「继续 / 进入 Coda」（符合 D44）；
 - **逐页聚光灯高光 + 真实只读示例内容（`?guidePreview=1`）**：
   - **01 欢迎与模块装配（`wideSplit`，`880px`）**：叠在真实 `/coda` 上，聚光灯高光框选左侧垂直居中 `.modeSwitch` 一级入口胶囊，支持对 Work / Harness / Science 执行下载、删除与开启/关闭；
@@ -678,7 +678,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.11 Coda Harness 界面规范（D50，双模式）
 
-面向专业开发者与 Vibe Coding 用户的编程 Agent 界面（`packages/harness/`），追求高信噪比与精密代码工坊气质：
+面向专业开发者与 Vibe Coding 用户的编程 Agent 界面（`modules/harness/`），追求高信噪比与精密代码工坊气质：
 
 | 部位 | 规格 |
 |---|---|
@@ -692,12 +692,12 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 | 代码 Diff 块 | 会话中栏内嵌 Diff 容器采用 `fillSubtle`（零阴影、圆角 `md 16`，头部叠加 `fillSubtle` 区隔）；右栏 Git 变更检视卡在分割底板上采用 `bgNode`（零阴影、圆角 `sm 8`）；正文使用 §2.4 双模式 `--uiDiffAdd*` / `--uiDiffDel*` 与 `--uiFontMono`（`tabular-nums slashed-zero`） |
 | 终端输出块 | 底板采用 `--uiTerminalBg`（浅 `#F0F1F4` / 深 `#0D0E11`），圆角 `md 16`，最大高 `280px` 内部滚动，退出码 `0` 用 `successTint`、非零用 `dangerTint` |
 | 会话里的文件 | 核实过的行内代码与文件链接常驻 1px 下划线（`textPrimary` 35%，间距 `3px`），其余文字悬停才显示，悬停时下划线加深，点开会怎样由反色 Tooltip 说明。拖入文件时会话区盖上两块落点（间距 `8px`、圆角 `lg 24`、无描线），上「放进会话目录」下「附到消息」约 2 : 3，各为 `22px` 图标、名称与一行次级说明；未指着的是 `fillSubtle` 叠 `bgElevated`，指着的换 `brandTint`。上传与下载进度排在输入框上方，与输入框同宽 |
-| 远程终端（xterm） | 底板 `--uiTerminalBg`、前景与光标 `--uiTextPrimary`，选区取 `--uiBrand`（xterm 按 30% 叠加，浅深两色都清楚可见），深色模式选中的文字改用底板色；浅色模式换用对浅色底板不低于 4.5:1 的 ANSI 16 色（终端内容色，取值见 `packages/harness/src/remote/terminalTheme.ts`，灰阶参照文字色、红绿黄蓝参照语义文字色）并开启 xterm 最低对比度 4.5，深色模式保持 xterm 默认色板 |
+| 远程终端（xterm） | 底板 `--uiTerminalBg`、前景与光标 `--uiTextPrimary`，选区取 `--uiBrand`（xterm 按 30% 叠加，浅深两色都清楚可见），深色模式选中的文字改用底板色；浅色模式换用对浅色底板不低于 4.5:1 的 ANSI 16 色（终端内容色，取值见 `modules/harness/src/remote/terminalTheme.ts`，灰阶参照文字色、红绿黄蓝参照语义文字色）并开启 xterm 最低对比度 4.5，深色模式保持 xterm 默认色板 |
 | 输入区 | 底部居中收起式悬浮浮岛：未聚焦且无草稿时收敛为紧凑单条胶囊（`max-width: 440px`、高 `42px`、圆角 `21px`），底边常驻 G2 弧光与倒影（§9.4），聚焦或回复时增强，右侧常驻 `ink` 发送/停止钮；点击、敲空格或有内容时以顺滑缓动展开至 `max-width: 660px`（圆角 `14px`）显露单行底栏（左下 `+` 功能弹层按钮［收纳添加附件 / `@` 引用工程文件 / `/` 调用技能］紧邻模型选择框，窄宽度时模型框自动收敛为 `28px` 图标并在悬停/点击时浮层展开选模，始终保持单行不折行；右下依次为思考滑块［按模型显示］/上下文用量圆环/权限模式盾牌钮/语音钮/发送钮）且保留底边弧光，输入区高度随文本自动伸缩并封顶 `164px` 内部滚动 |
 
 ### 11.12 Coda for Science 界面规范（D51，双模式）
 
-面向科研工作者的学术工作台（`packages/science/`），追求编辑部手稿质感与清晰认知层级：
+面向科研工作者的学术工作台（`modules/science/`），追求编辑部手稿质感与清晰认知层级：
 
 | 部位 | 规格 |
 |---|---|
@@ -709,17 +709,17 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 ### 11.13 跨产品共用的自有动效组件
 
-以下组件位于 `apps/desktop/web/src/components/`，有各自的动效与取色，统一改版时保持原样、不套用通用原语样式；模块包经宿主组件桥取用。
+以下组件位于 `apps/desktop/ui/src/components/`，有各自的动效与取色，统一改版时保持原样、不套用通用原语样式；模块包经宿主组件桥取用。
 
 - **思考强度滑块（`thinkingSlider.vue`）**：经 `messageInput.vue` 服务 Coda Bot（桌面 / 移动）、Work 与 Harness，经 `ScienceHost` 注入 Science 输入框。点对话栏思考胶囊后在其上方 `24px` 居中弹出单一横向胶囊（高 `38px`，无外层底板，弹出后由 `popoverPanel` 的 `lockPosition` 锁定位置，不随胶囊文字或拖动移位）；只列模型实际档位（不含「默认」），档名内嵌在滑块里；拖动逐档机械卡扣吸附，带蓄力、过界脱扣回弹与端点压缩反馈。底部内缩 `6px`、高 `26px` 的颜色条自左向右由暗到亮，常规档滑块保持中性基调叠在颜色条之上；滑到最高档时切为像素主题（浅色瓷白玻璃底 + 同色相 Bayer 像素点阵与深墨字，深色墨底 + 亮色点阵），播放 4×4 Bayer 像素自右向左的翠绿 → 湖青 → 钴蓝 → 电紫虹彩扫光、短暂色差脉冲与沿轮廓流动的像素微光边。折射与虹彩色按维护者要求保留，不纳入冷色收拢；减弱动效定格单帧，后台停帧。
 - **归档通知（`ui/archiveToast.vue`，`toast.archive()`）**：Harness 与 Science 会话归档反馈，位于默认顶部居中通知位（`.toastContainer`），不套用 §11.3 的反色 Toast。动效分五段：中性胶囊开盖、三张迷你文档落入 → 胶囊弹簧延展并切到 `--uiWarning*` 语义色（`oklch` 混色），文字竖向卷入「已归档」与「撤销」，箱体外一圈 12 点顺时针消退的环形倒计时（悬停与键盘聚焦暂停，聚焦只换底板）→ 点「撤销」反向开盖弹出文档，回到中性「已撤销」后淡出；倒计时走完则收窄胶囊，提手横杠变形为对勾，定格「已归档」后淡出。完整适配减弱动效。
-- **会话生图占位卡（`ui/imageGenCard.vue`，工具解析在 `imageGenMeta.ts`）**：服务 Coda Bot（含 Coda Cloud 与移动端）、Harness（`HarnessHost.components.imageGenCard`）与 Science（`ScienceHost.components.imageGenCard`）。WebGL2 渲染 5s 无缝循环的三段斜向折射光带与六边形 RGB 色散圆点阵（预乘透明羽化边缘，按目标画幅保持正圆点阵与等距圆角）：深色 `#1A1B20` 石墨底 + 珠光银灰波带，浅色 `#E7ECF2` 冷银瓷雾底 + 亮白珠光波带与减色微色散；顶部为三点波浪与旋转三角互变的加载图标及左向右渐变擦除的状态文案。减弱动效定格单帧、不跑 rAF；离屏、后台与 `macLiveResizing` 停帧；WebGL2 不可用时降级为 CSS 点阵波纹。
+- **会话生图占位卡（`packages/botUi/src/imageGenCard.vue`，工具解析在 `imageGenMeta.ts`）**：服务桌面 Coda Bot、Harness（`HarnessHost.components.imageGenCard`）与 Science（`ScienceHost.components.imageGenCard`）。WebGL2 渲染 5s 无缝循环的三段斜向折射光带与六边形 RGB 色散圆点阵（预乘透明羽化边缘，按目标画幅保持正圆点阵与等距圆角）：深色 `#1A1B20` 石墨底 + 珠光银灰波带，浅色 `#E7ECF2` 冷银瓷雾底 + 亮白珠光波带与减色微色散；顶部为三点波浪与旋转三角互变的加载图标及左向右渐变擦除的状态文案。减弱动效定格单帧、不跑 rAF；离屏、后台与 `macLiveResizing` 停帧；WebGL2 不可用时降级为 CSS 点阵波纹。
 - **步骤列表与子代理小块（`ui/trajectoryGraph/`：`trajectoryGraph.vue`、`layout.ts`、`classify.ts`、`types.ts`）**：服务 Coda Harness（本机 `agy` / `dsh` / `codex` 与远程 TUI）与 Coda for Science 单聊（分别经 `HarnessHost.components.trajectoryGraph` 与 `ScienceHost.components.trajectoryGraph` 注入；模块可单独更新，属性、插槽与事件只加可选项）。无外框、无底板，直接融入对话流。
   - **步骤行**（高 `28px`）：动作由行首 `15px` 图标表示（思考、文件、搜索、修改、命令、其他），图标说得清的动作不再写文字；连续读写的几个文件并成一行、同一文件的连续几步并成一项；文件写文件名，只有一个文件时后面跟目录（次级灰，放不下先截）；路径与命令用等宽，检索词、标题与说明用正文字体；不到 3 秒的用时不标，完整内容在悬停提示里。图标用次级灰，进行中为 `--uiBrand` 并呼吸、文字扫光，失败为 `--uiDanger*` 警示图标。
   - **折叠行**：结束后收成「图标 + 数量」一行（读写按文件数、其余按次数），附增删行数、总用时与箭头；只有一项时直接写出它；最后一步失败时标红。运行中只露最近 3 行，更早的计入上方数量，新行淡入、旧行平移上收；正在看详情时保持展开。
   - **子代理小块**：始终在原位、不随步骤收起，宽度够时并排（每块至少 `232px`，单个最宽 `420px`）：左侧 `24px` 圆形状态（进行中为 `--uiBrandContainer` 底加呼吸光点，等待、完成、失败、停止各一枚图标），名称、用时，第二行是当前动作或结果首行，各块不在同一个内核上时开头写内核标志与模型名；详情紧贴在点开的那一排下面，同时只开一个。Harness 顶栏的子 Agent 弹层用同一套状态图标。
   - 展开收起用 CSS Grid `0fr ↔ 1fr`，减弱动效时停掉呼吸、扫光与平移。
-- **沉浸式图片编辑器（`ui/imageEditor/`）**：四个产品共用，经各模块宿主契约的可选 `components.imageEditor` 注入（Coda 会话图片、附件与引用预览；Harness 会话图片、草稿附件、文件检视与远程文件预览；Work 的 `imageNode` / `imageGenerationNode` 全屏编辑并回写为新连线节点或宫格切分节点、「库」图片；Science 会话图片与图表）。版式：当前图片的模糊环境背板、直角（`0px`）画布舞台、左侧悬浮工具条（滑动圆形高亮 + 磨砂悬停提示）、上下羽化遮罩的无边框浮动控制栏、展开编辑栏时 `perspective(1200px) rotateY(-9.5deg)` 空间透视（悬停绘画时自动展平）、水滴锥形画笔粗细滑杆、AI 生成时的 WebGL 弧形棱镜色散扫光。功能只含已有能力：本地的画面标记、比例裁切、旋转翻转、宫格切分、缩放平移、撤销重做、复制与导出；本机工作区的 AI 描述修改、红区涂抹蒙版局部重绘、8 组打光预设与 10 组多角度预设。线上 Web 与无本地工作区时收起 AI 项只留本地编辑，没有可用图片模型时提示线上暂未开放并指向离线自定义供应商。适配减弱动效、减弱透明度、D15 无外环焦点与窄屏底部面板。
+- **沉浸式图片编辑器（`ui/imageEditor/`）**：四个产品共用，经各模块宿主契约的可选 `components.imageEditor` 注入（Coda 会话图片、附件与引用预览；Harness 会话图片、草稿附件、文件检视与远程文件预览；Work 的 `imageNode` / `imageGenerationNode` 全屏编辑并回写为新连线节点或宫格切分节点、「库」图片；Science 会话图片与图表）。版式：当前图片的模糊环境背板、直角（`0px`）画布舞台、左侧悬浮工具条（滑动圆形高亮 + 磨砂悬停提示）、上下羽化遮罩的无边框浮动控制栏、展开编辑栏时 `perspective(1200px) rotateY(-9.5deg)` 空间透视（悬停绘画时自动展平）、水滴锥形画笔粗细滑杆、AI 生成时的 WebGL 弧形棱镜色散扫光。功能只含已有能力：本地的画面标记、比例裁切、旋转翻转、宫格切分、缩放平移、撤销重做、复制与导出；本机工作区的 AI 描述修改、红区涂抹蒙版局部重绘、8 组打光预设与 10 组多角度预设。没有可用的本机工作区时收起 AI 项只留本地编辑，没有可用图片模型时提示线上暂未开放并指向离线自定义供应商。适配减弱动效、减弱透明度、D15 无外环焦点与窄屏底部面板。
 
 ### 11.14 模型选择（D75）
 
@@ -828,16 +828,16 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 
 - 格式 `--ui` + 类别 + 角色 + 状态（`lowerCamelCase`）；原始色板只存在于 token 文件，组件只引用语义 token。
 - 主题切换：`:root` 为浅色值，`html.dark` 覆盖为石墨深色值（官网另支持 `:root[data-theme="dark"]` 与 `prefers-color-scheme: dark`）。
-- 零运行时依赖包 `packages/tokens`（`@coda/tokens`）已抽离落地，导出共享 `tokens.css`、`autoDark.css` 与纯 TS 常量 `index.ts`，由 `apps/desktop/web` 与 `apps/site` 直接引用，彻底根治多端人工复制漂移（D54）。
+- 零运行时依赖包 `packages/tokens`（`@coda/tokens`）已抽离落地，导出共享 `tokens.css`、`autoDark.css` 与纯 TS 常量 `index.ts`，由 `apps/desktop/ui` 与 `apps/site` 直接引用，彻底根治多端人工复制漂移（D54）。
 
-### 15.2 自有 UI 原语清单（第一标准，位于 `apps/desktop/web/src/components/ui/`）
+### 15.2 自有 UI 原语清单（第一标准）
 
-桌面、独立 App 与各模块包的新界面统一消费以下自有原语，不再新增 Element Plus 依赖（§11.13 的自有动效组件同在此目录）：
+桌面、独立 App 与各模块包的新界面统一消费以下自有原语，不再新增 Element Plus 依赖。通用控件见[共享 UI](../packages/ui/readme.md)，对话动效见[对话展示](../packages/botUi/readme.md)，确认服务、通知和图片预览留在桌面宿主：
 - **行动与导航**：`actionButton`、`segmentedRadio`、`dropdownMenu` / `dropdownItem` / `dropdownSubmenu`、`tooltipHint`
 - **数据录入**：`textInput`、`numberInput`、`selectBox` / `selectGroup` / `selectOption`、`checkBox`、`toggleSwitch`、`rangeSlider`、`formField`
 - **浮层与反馈**：`modalDialog`、`confirmDialog`、`popoverPanel`、`popConfirm`、`toast`（含归档动效 `archiveToast`）、`inlineAlert`、`statusTag`、`dotBadge`、`progressBar`、`spinnerIcon`、`loadingMask`、`disclosureSection`、`imagePreview`
 - **辉光（§9.4）**　`composerLight` 用于对话输入框，Harness 和 Science 通过宿主 `components.glowField` 取得。`glowField` 用于 News 锐评，与思考光点 `thinkingOrb` 共用 `glowBreath.ts`。一次性绽放调用 `glowBloom.ts` 的 `playGlowBloom(host, origin)`。
-- **共用样式**：`_interaction.scss` 提供统一状态层 mixin（§12），只供原语内部 `@use`
+- **共用样式**：`@coda/ui/interaction` 导出统一状态层 mixin（§12），原语内部用 `@use` 取得
 - **模块包取原语**：Harness、Science、Work 不直接依赖桌面前端，原语经宿主组件桥（`HarnessHost.components`、`ScienceHostComponents`、`WorkbenchHost.components`）传入，在模板里用 `<component :is>`；画布节点包拿不到宿主原语，转圈用 `@coda/nodes-scaffold/runtime` 导出的 `nodeSpinner`
 - **scoped 样式写祖先条件**：写成普通后代选择器 `html.dark .x`，不要写 `:global(html.dark) .x`——Vue 会把后者整条编译成 `html.dark`，规则落到根元素上
 
@@ -953,15 +953,15 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
 | 项目 | 位置 |
 |---|---|
 | 语义 Token 单一真值包（`@coda/tokens`） | `packages/tokens/src/{tokens.css,autoDark.css,index.ts}` |
-| 桌面壳层、macGlass 与全局版式 / EP 兼容映射 | `apps/desktop/web/src/assets/{main.scss,elementCompat.scss}` |
-| 原生壳层色值镜像 | `apps/desktop/shell/src/{macChrome.rs,macSplash.rs,winChrome.js}`、`apps/desktop/web/index.html` 启动底色、`apps/site/src/{,en/}index.html` 的 `theme-color` |
-| 自有 UI 原语、§11.13 共用动效组件与状态层 mixin | `apps/desktop/web/src/components/ui/`（思考强度滑块在上一级 `components/thinkingSlider.vue`） |
+| 桌面壳层、macGlass 与全局版式 / EP 兼容映射 | `apps/desktop/ui/src/assets/{main.scss,elementCompat.scss}` |
+| 原生壳层色值镜像 | `apps/desktop/shell/src/{macChrome.rs,macSplash.rs,winChrome.js}`、`apps/desktop/ui/index.html` 启动底色、`apps/site/src/{,en/}index.html` 的 `theme-color` |
+| 自有 UI 原语、§11.13 共用动效组件与状态层 mixin | `packages/ui/src/`、`packages/botUi/src/`，桌面专用的确认与通知在 `apps/desktop/ui/src/components/ui/` |
 | 官网专有样式扩展 | `apps/site/src/styles/tokens.css` |
-| 节点底座（内缩 3px 进度槽）与画布编号 | `packages/nodeScaffold/src/nodeSkeleton.vue`、`packages/workbench/src/workspace/panels/canvas/index.vue` |
-| 左侧垂直居中竖向一级入口、产品 Mark 与头像 | `apps/desktop/web/src/components/bot/{modeSwitch,botAvatar,workMark,harnessMark,scienceMark,newsMark}.vue`、`src/components/layout/moduleMark.vue`、`src/assets/moduleLogos/`、`src/assets/codaAvatar.svg` |
-| G2 对话输入框 | `apps/desktop/web/src/components/ui/composerLight.vue` 供 Bot 桌面的 `agent/conversation/messageInput.vue`、Harness 的 `acp/acpConversation.vue` 与 `cc/ccConversation.vue`、Science 的 `workspace/centerStage/composerBox.vue` 共用。iOS 见 `apps/ios/app/composerLight.swift` |
-| News 光云、思考光点与 G3 绽放 | `apps/desktop/web/src/components/ui/glowField.vue`、`thinkingOrb.vue`、`glowBloom.ts`、`glowBreath.ts` |
-| Work、Harness、Science 与 News 前端包 | `packages/workbench/src/`、`packages/harness/src/`、`packages/science/src/`、`packages/news/src/` |
+| 节点底座（内缩 3px 进度槽）与画布编号 | `plugins/nodeScaffold/src/nodeSkeleton.vue`、`modules/workbench/src/workspace/panels/canvas/index.vue` |
+| 左侧垂直居中竖向一级入口、产品 Mark 与头像 | `apps/desktop/ui/src/components/bot/{modeSwitch,botAvatar,workMark,harnessMark,scienceMark,newsMark}.vue`、`src/components/layout/moduleMark.vue`、`src/assets/moduleLogos/`、`src/assets/codaAvatar.svg` |
+| G2 对话输入框 | `packages/botUi/src/composerLight.vue` 供 Bot 桌面的 `agent/conversation/messageInput.vue`、Harness 的 `acp/acpConversation.vue` 与 `cc/ccConversation.vue`、Science 的 `workspace/centerStage/composerBox.vue` 共用。iOS 见 `apps/ios/app/composerLight.swift` |
+| News 光云、思考光点与 G3 绽放 | `packages/ui/src/glowField.vue`、`thinkingOrb.vue`、`glowBloom.ts`、`glowBreath.ts` |
+| Work、Harness、Science 与 News 前端包 | `modules/workbench/src/`、`modules/harness/src/`、`modules/science/src/`、`modules/news/src/` |
 
 ### v3.0 落地现状
 
