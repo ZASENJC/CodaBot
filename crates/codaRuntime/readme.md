@@ -6,6 +6,8 @@
 
 [本人互转](./src/life/transfers.rs)按两侧原账的标识、修订和账户核对。转入信息随转出主账保存，合并与恢复共用主账事务和撤销批次。
 
+[口语解析](./src/life/spoken.rs)把一句中文口语拆成一笔或多笔账单，取出金额、时间、账户、商户和收支方向，只用本机规则。`preview` 或 `capture` 带 `kind: "expense"`、`origin: "voice"` 时整句按记账处理，不带 `kind` 时只在页面入口给原解析认不出的分句兜底，对话工具不走这条路径。
+
 [账本分类](./src/life/category.rs)提供九类支出、五类收入、旧名映射和转账核对。[二级分类](./src/life/category/suggestions.rs)按确认交易统计用途，回填预览绑定目标、期间和各笔修订，每批最多 1,000 笔。确认回填后由主账保存并生成撤销记录。
 
 [生活偏好](./src/life/category/preference.rs)在主账传入的 SQLite 事务内按领域、对象、用途和收付方向查询。初始化用 `category::initialize`，清理本机生活数据用 `category::clearLocal`。主账保存前调用 `classify`，确定新修订后将前后版本传给 `feedback`。自动处理、导入和同步用 `Update`，本人单笔确认用 `Confirm`，明确固定用 `Remember`，撤销用 `Undo`。固定规则独立保存，学习开关由本机页面管理。

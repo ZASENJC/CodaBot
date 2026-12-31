@@ -15,6 +15,7 @@ pub(crate) mod frame;
 mod query;
 mod receipt;
 mod review;
+mod spoken;
 pub(crate) mod sync;
 mod transfers;
 mod wallet;
@@ -670,10 +671,19 @@ fn transact(
         command.items = result.items;
     }
     if matches!(action, "capture" | "preview") {
-        command.items = capture::parse(
-            command.text.as_deref().unwrap_or_default(),
-            command.kind.as_deref(),
-        )?;
+        let text = command.text.as_deref().unwrap_or_default();
+        let now = chrono::Local::now();
+        command.items = match command.kind.as_deref() {
+            // 「记一笔」的口述整句只记账，收支方向以原话为准。
+            Some("expense") if command.origin.as_deref() == Some("voice") => {
+                spoken::bills(text, &spoken::accounts(&tx)?, now)?
+            }
+            // 对话工具传来的原文可能不是本人的话，只在页面入口补认账单。
+            None if access == Access::Page => {
+                spoken::promote(capture::parse(text, None)?, &spoken::accounts(&tx)?, now)
+            }
+            kind => capture::parse(text, kind)?,
+        };
     }
     let mut changed = Vec::new();
     let mut expenses = HashSet::new();

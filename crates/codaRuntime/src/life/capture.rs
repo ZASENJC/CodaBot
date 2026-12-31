@@ -23,15 +23,29 @@ static clock: LazyLock<Regex> = LazyLock::new(|| {
 static unknownDate: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"每周|每月|每年|每隔|星期|周[一二三四五六日天末]|下周|下月|大后天|明年|[0-9一二三四五六七八九十]+(月|号|日|天后|小时后|分钟后)").expect("unknown date")
 });
-// 分隔符后的数字也可能是下一条记录的开头，只有金额在此处结束时才合并千分位。
+// 分隔符后的数字也可能是下一条记录的开头，金额在此处结束时才检查千分位写得对不对。
 static groupedNumber: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([0-9]+(?:,[0-9]+)+)((?:\.[0-9]+)?[ \t]*(?:元|块钱|块)?[ \t]*(?:[，,。；;\n]|$))")
         .expect("grouped number")
 });
+// 「花了3,500微信转的」中间写对了的千分位。
+static thousands: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|[^0-9,])([0-9]{1,3}(?:,[0-9]{3})+)(?-u:\b)").expect("thousands")
+});
+
+const grouping: &str = "\u{e001}";
 
 pub(super) fn base(kind: &str, title: &str, at: i64) -> Result<LifeEntry> {
     serde_json::from_value(json!({"kind":kind,"title":title,"at":at}))
         .map_err(|_| super::serviceError())
+}
+
+/// 原文留作备忘，标题取第一行。
+pub(super) fn note(text: &str, at: i64) -> Result<LifeEntry> {
+    let line = text.lines().next().unwrap_or(text);
+    let mut item = base("note", &line.chars().take(100).collect::<String>(), at)?;
+    item.body = Some(text.to_owned());
+    Ok(item)
 }
 
 fn bill(text: &str, requested: Option<&str>, now: i64) -> Result<Option<LifeEntry>> {
@@ -224,9 +238,10 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
                 return Err(TurnError::bad("请检查金额的千位分隔符"));
             }
         }
-        normalized = groupedNumber
+        // 千分位的逗号先换成占位符，不在这里断句。账单去掉它，备忘还原成逗号。
+        normalized = thousands
             .replace_all(text, |parts: &regex::Captures<'_>| {
-                parts[1].replace(',', "") + &parts[2]
+                parts[1].to_owned() + &parts[2].replace(',', grouping)
             })
             .into_owned();
     }
@@ -239,7 +254,8 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
             .filter(|s| !s.is_empty())
             .collect()
     };
-    for part in pieces {
+    for piece in pieces {
+        let part = &*piece.replace(grouping, "");
         if output.len() >= 100 {
             return Err(TurnError::bad("一次最多解析 100 条记录"));
         }
@@ -291,16 +307,7 @@ pub(super) fn parse(text: &str, requested: Option<&str>) -> Result<Vec<LifeEntry
             output.extend(items);
             continue;
         }
-        let title: String = part
-            .lines()
-            .next()
-            .unwrap_or(part)
-            .chars()
-            .take(100)
-            .collect();
-        let mut item = base("note", &title, now)?;
-        item.body = Some(part.to_owned());
-        output.push(item);
+        output.push(note(&piece.replace(grouping, ","), now)?);
     }
     if output.len() > 1 && output.iter().all(|item| item.kind == "note") {
         let mut item = base("note", &text.chars().take(100).collect::<String>(), now)?;
