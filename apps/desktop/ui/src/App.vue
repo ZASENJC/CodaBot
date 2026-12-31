@@ -123,7 +123,7 @@
   <remoteDesktopViewer v-if="!isStandaloneApp && remoteDesktopViewerOpen" />
   <!-- 报错通知与反馈弹窗在桌面与 Web 共用。 -->
   <feedbackNotice />
-  <feedbackDialog v-if="activeFeedback" :key="activeFeedback.id" :sessionId="activeFeedback.id" :error="activeFeedback.error" />
+  <feedbackDialog v-if="activeFeedback" :key="activeFeedback.id" :sessionId="activeFeedback.id" :error="activeFeedback.error" :draft="activeFeedback.draft" />
 </template>
 
 <script setup lang="ts">

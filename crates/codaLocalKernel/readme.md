@@ -1,5 +1,7 @@
 # `coda-local-kernel`（`crates/codaLocalKernel`）
 
+[内核更新与兼容](../../docs/kernelCompatibility.md)由 `kernels` 判断原安装来源，Claude Code 与 Grok Build 的版本探测也供暂存安装检查使用。
+
 [Rust 核心](../readme.md) · [Cargo 清单](./Cargo.toml) · [开发白皮书](../../docs/developerWhitepaper.md)
 
 专用适配器 `src/acp/claude.rs` 在 Rust 中转换官方 CLI 的双向 stream-json，按会话传入计划模式和 Chrome 选项。未首发的同连接草稿可刷新工具授权，历史图片按附件回放，关闭时结算在途提示词。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。

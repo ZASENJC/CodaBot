@@ -1,5 +1,7 @@
 # 共享契约
 
+`ClientKernelRelease` 与 `ClientKernelInstall` 对应[本机内核更新](../../docs/kernelCompatibility.md)的版本查询和本机安装确认。两条入口都是 desktop 通道。
+
 [权限管理](../../docs/permissionCenterDesign.md)的本机读写入口登记在 C4。原生权限目录、对话工具选择、角色覆盖和记录来自 `clientPolicy.ts`。
 
 Harness 本机 Claude Code 使用供应商 `claude`，与远程 `claudeCode` 分开。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。

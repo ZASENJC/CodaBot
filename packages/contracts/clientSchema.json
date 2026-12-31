@@ -68,6 +68,12 @@
     "acpRegistryChange": {
       "$ref": "#/definitions/AcpRegistryChange"
     },
+    "clientKernelRelease": {
+      "$ref": "#/definitions/ClientKernelRelease"
+    },
+    "clientKernelInstall": {
+      "$ref": "#/definitions/ClientKernelInstall"
+    },
     "clientPermissionRule": {
       "$ref": "#/definitions/ClientPermissionRule"
     },
@@ -422,6 +428,8 @@
     "acpRegistry",
     "acpCandidates",
     "acpRegistryChange",
+    "clientKernelRelease",
+    "clientKernelInstall",
     "clientPermissionRule",
     "clientPermissionEvent",
     "clientPermissions",
@@ -5067,6 +5075,67 @@
       "required": [
         "action",
         "kernel",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "ClientKernelRelease": {
+      "type": "object",
+      "properties": {
+        "upstream": {
+          "type": "string"
+        },
+        "upstreamAvailable": {
+          "type": "boolean"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "previousVersion": {
+          "type": "string"
+        },
+        "architecture": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "upstreamAvailable",
+        "notes",
+        "failed",
+        "revision",
+        "architecture"
+      ],
+      "additionalProperties": false
+    },
+    "ClientKernelInstall": {
+      "type": "object",
+      "properties": {
+        "kernel": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "mirror": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kernel",
+        "target",
+        "mirror",
         "revision"
       ],
       "additionalProperties": false

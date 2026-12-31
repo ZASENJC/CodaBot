@@ -564,10 +564,14 @@ pub struct ClientContracts {
     pub client_kernel_catalog: ClientKernelCatalog,
     #[serde(rename = "clientKernelChoice")]
     pub client_kernel_choice: ClientKernelChoice,
+    #[serde(rename = "clientKernelInstall")]
+    pub client_kernel_install: ClientKernelInstall,
     #[serde(rename = "clientKernelModel")]
     pub client_kernel_model: ClientKernelModel,
     #[serde(rename = "clientKernelQuery")]
     pub client_kernel_query: ClientKernelQuery,
+    #[serde(rename = "clientKernelRelease")]
+    pub client_kernel_release: ClientKernelRelease,
     #[serde(rename = "clientLease")]
     pub client_lease: ClientLease,
     #[serde(rename = "clientLoginProgress")]
@@ -842,6 +846,15 @@ pub struct ClientKernelChoice {
     pub key: ::std::string::String,
     pub name: ::std::string::String,
 }
+#[doc = "`ClientKernelInstall`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKernelInstall {
+    pub kernel: ::std::string::String,
+    pub mirror: bool,
+    pub revision: ::std::string::String,
+    pub target: ::std::string::String,
+}
 #[doc = "`ClientKernelModel`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -868,6 +881,26 @@ pub struct ClientKernelQuery {
     pub local_kernel: ::std::string::String,
     #[serde(rename = "sessionFile")]
     pub session_file: ::std::string::String,
+}
+#[doc = "`ClientKernelRelease`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKernelRelease {
+    pub architecture: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub channel: ::std::option::Option<::std::string::String>,
+    pub failed: bool,
+    pub notes: ::std::string::String,
+    #[serde(
+        rename = "previousVersion",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub previous_version: ::std::option::Option<::std::string::String>,
+    pub revision: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub upstream: ::std::option::Option<::std::string::String>,
+    #[serde(rename = "upstreamAvailable")]
+    pub upstream_available: bool,
 }
 #[doc = "`ClientLease`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

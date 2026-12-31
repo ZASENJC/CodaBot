@@ -4,7 +4,7 @@ import type { PrimaryEntryId } from "@coda/contracts/productModules";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
-import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
+import type { HarnessKernelFamily, HarnessKernelPrefs, KernelIssue } from "@coda/contracts/harnessKernels";
 
 // Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/ui）实现并在加载前安装，
 // 包内只经 useHost() 取用，不导入宿主或工作台源码。
@@ -263,6 +263,8 @@ export type HarnessHost = {
     registerQueueCheck(check: (family: HarnessKernelFamily) => boolean): () => void;
   };
   /** 换到某个内核时记下，下次打开沿用。 */
+  kernelUpdateIds?: Readonly<Ref<readonly string[]>>;
+  reportKernelIssue?(issue: KernelIssue): void;
   rememberKernel?(family: HarnessKernelFamily): void;
   hasInsetTitlebar: boolean;
   isStandaloneApp?: boolean;

@@ -130,6 +130,8 @@ struct Endpoint {
     static let desktopWebSearchSave = Endpoint(method: "POST", path: "/api/desktop/webSearch/save")
     static let desktopWebSearchTest = Endpoint(method: "POST", path: "/api/desktop/webSearch/test")
     static let harnessAcpRegistry = Endpoint(method: "GET", path: "/api/harness/acp/registry")
+    static let harnessKernelList = Endpoint(method: "GET", path: "/api/harness/kernels")
+    static let harnessKernelInstall = Endpoint(method: "POST", path: "/api/harness/kernels/install")
     static let harnessKernelCandidates = Endpoint(method: "GET", path: "/api/harness/kernels/registry")
     static let harnessKernelChange = Endpoint(method: "POST", path: "/api/harness/kernels/registry")
     static let harnessRelayManageRead = Endpoint(method: "GET", path: "/api/harness/relay/manage")
@@ -221,6 +223,24 @@ struct AcpRegistryChange: Codable {
     var kernel: String
     var revision: String
     var previous: String? = nil
+}
+
+struct ClientKernelRelease: Codable {
+    var upstream: String? = nil
+    var upstreamAvailable: Bool
+    var channel: String? = nil
+    var notes: String
+    var failed: Bool
+    var revision: String
+    var previousVersion: String? = nil
+    var architecture: String
+}
+
+struct ClientKernelInstall: Codable {
+    var kernel: String
+    var target: String
+    var mirror: Bool
+    var revision: String
 }
 
 struct ClientPermissionRule: Codable {

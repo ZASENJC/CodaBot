@@ -1,6 +1,6 @@
 # Harness 本机内核更新与兼容
 
-状态为规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
+KM5 已接入，KM6–KM8 规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
 
 ## KM5 发现、更新和反馈
 
@@ -9,6 +9,10 @@
 Codex、Antigravity、Claude Code、Grok Build 按已识别的原渠道更新。dsh 能看到上游发布，安装目标取已验证版本。官方 ACP 目录按登记内容指纹确认变更。自定义程序没有可核实的分发来源时仍走清单。远程主机上的 CLI 继续由用户管理。
 
 设置、连接或操作失败处可发起兼容反馈。预填版本、平台、渠道、功能和故障阶段，用户可以补充新增功能的需求、预览并明确提交。公开同步与附加日志各自选择。聚合问题时保留受影响版本，排除工程、对话、凭据和原始协议载荷。
+
+版本查询集中在 [releases.rs](../crates/codaRuntime/src/routes/harnessKernels/releases.rs)。Homebrew 按安装项查，WinGet 只处理自己安装的 Grok Build，官方自更新程序仍自行决定最终版本。Claude Code 原生安装展示官方最新发布，实际更新遵循 CLI 自己的通道。仅更新已装的 Claude Code 和 Grok Build。更新任务使用用户刚看过的程序位置、来源、原版本与目标版本指纹。上次版本记录只在当前应用进程有效。
+
+提醒由[桌面宿主](../apps/desktop/ui/src/lib/kernelUpdates.ts)统一发出，偏好保存在应用设置。通过内核设置的更多菜单、连接失败提示、回合错误和内核操作面板可打开[反馈表单](../apps/desktop/ui/src/lib/kernelFeedback.ts)。兼容反馈默认不带日志，所有反馈的公开同步改由用户勾选。沿用[反馈服务](../services/feedback/readme.md)的报告格式。
 
 ## KM6 按能力启用功能
 

@@ -18,7 +18,10 @@
       </actionButton>
     </header>
 
-    <p v-if="error" class="panelError" role="alert">{{ error }}</p>
+    <div v-if="error" class="panelError" role="alert">
+      {{ error }}
+      <actionButton v-if="store.reportIssue" size="small" @click="store.reportIssue('action', page, failureCode)">反馈兼容问题</actionButton>
+    </div>
 
     <form v-if="page === 'review'" class="panelForm" @submit.prevent="startReview">
       <div class="scopeList" role="radiogroup" aria-label="审查范围">
@@ -166,6 +169,11 @@ const loading = ref(false);
 /** 正在执行的那个按钮。 */
 const acting = ref("");
 const error = ref("");
+const failureCode = ref<string>();
+function setFailure(reason: unknown) {
+  failureCode.value = (reason as { code?: string } | null)?.code;
+  error.value = reasonOf(reason);
+}
 const output = ref<{ title: string; text: string }>();
 
 // —— 列表 ——
@@ -208,7 +216,7 @@ async function load(cursor?: string) {
     const found = await props.store.kernelAction(props.sessionId, action);
     if (mine === serial) result.value = cursor ? { ...found, items: [...(result.value.items ?? []), ...(found.items ?? [])] } : found;
   } catch (reason) {
-    if (mine === serial) error.value = reasonOf(reason);
+    if (mine === serial) setFailure(reason);
   } finally {
     if (mine === serial) loading.value = false;
   }
@@ -273,7 +281,7 @@ async function run(key: string, action: KernelAction): Promise<KernelActionResul
     await settle(action, done);
     return done;
   } catch (reason) {
-    error.value = reasonOf(reason);
+    setFailure(reason);
     return undefined;
   } finally {
     acting.value = "";
@@ -321,7 +329,7 @@ async function archiveCurrent() {
     refreshSessions();
     if (active) await props.store.createSession(directory);
   } catch (reason) {
-    error.value = reasonOf(reason);
+    setFailure(reason);
   } finally {
     acting.value = "";
   }
@@ -383,6 +391,7 @@ watch(goal, found => {
 async function startGoal() {
   const budget = limit.value.trim() ? Number(limit.value) : undefined;
   if (budget !== undefined && !(Number.isSafeInteger(budget) && budget > 0)) {
+    failureCode.value = undefined;
     error.value = "上限要填正整数";
     return;
   }

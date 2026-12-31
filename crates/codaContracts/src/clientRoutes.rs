@@ -76,6 +76,8 @@ pub fn channel(method: &str, path: &str) -> Option<Channel> {
         ("POST", "/api/desktop/webSearch/save") => Some(Channel::Local),
         ("POST", "/api/desktop/webSearch/test") => Some(Channel::Local),
         ("GET", "/api/harness/acp/registry") => Some(Channel::Desktop),
+        ("GET", "/api/harness/kernels") => Some(Channel::Desktop),
+        ("POST", "/api/harness/kernels/install") => Some(Channel::Desktop),
         ("GET", "/api/harness/kernels/registry") => Some(Channel::Desktop),
         ("POST", "/api/harness/kernels/registry") => Some(Channel::Desktop),
         ("GET", "/api/harness/relay/manage") => Some(Channel::Desktop),

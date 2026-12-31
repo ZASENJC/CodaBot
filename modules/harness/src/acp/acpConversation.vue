@@ -39,6 +39,7 @@
             <actionButton size="small" :disabled="store.loadingStatus.value" @click="retryStart">
               {{ store.loadingStatus.value ? "正在检测…" : "重新检测" }}
             </actionButton>
+            <actionButton v-if="store.reportIssue" size="small" @click="store.reportIssue('connect')">反馈兼容问题</actionButton>
             <actionButton size="small" @click="emit('chooseKernel')">换个内核</actionButton>
           </div>
         </div>
@@ -210,6 +211,13 @@
     <div v-if="store.startError.value && !needsSetup" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
       <span class="barText" :title="store.startError.value">无法连接 {{ vendorLabel }}：{{ store.startError.value }}</span>
       <actionButton :loading="store.loadingStatus.value" @click="retryStart">重新检测</actionButton>
+      <actionButton v-if="store.reportIssue" @click="store.reportIssue('connect')">反馈兼容问题</actionButton>
+    </div>
+    <div v-else-if="store.reportIssue && session && !busy && !openPage && store.failedTurn.value"
+      class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText">{{ store.failedTurn.value.operation ? "内核操作未完成" : "本轮未完成" }}</span>
+      <actionButton @click="reportFailure">反馈兼容问题</actionButton>
+      <actionButton @click="store.dismissFailure()">关闭</actionButton>
     </div>
     <div v-else-if="session?.codexWriterBusy" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
       <span class="barText">其他 Codex 进程正在使用这个会话，现在只能看历史</span>
@@ -1120,6 +1128,11 @@ async function newSourceSession(codaModels: boolean) {
 async function retryLogin() {
   if (!props.directory || props.store.loadingSession.value) return;
   await props.store.createSession(props.directory);
+}
+
+function reportFailure() {
+  const failure = props.store.failedTurn.value;
+  if (failure) props.store.reportIssue?.(failure.operation ? "action" : "prompt", failure.operation ?? "prompt", failure.code);
 }
 
 async function retryStart() {

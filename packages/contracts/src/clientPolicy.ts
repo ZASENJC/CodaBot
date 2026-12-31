@@ -70,6 +70,13 @@ const acpCandidates = z.strictObject({
 const acpRegistryChange = z.strictObject({
   action: z.string(), kernel: z.string(), revision: z.string(), previous: z.string().optional(),
 }).meta({ id: "AcpRegistryChange" });
+const clientKernelRelease = z.strictObject({
+  upstream: z.string().optional(), upstreamAvailable: z.boolean(), channel: z.string().optional(), notes: z.string(), failed: z.boolean(),
+  revision: z.string(), previousVersion: z.string().optional(), architecture: z.string(),
+}).meta({ id: "ClientKernelRelease" });
+const clientKernelInstall = z.strictObject({
+  kernel: z.string(), target: z.string(), mirror: z.boolean(), revision: z.string(),
+}).meta({ id: "ClientKernelInstall" });
 const clientKernelAccess = z.strictObject({
   kernel: z.string(), detected: z.boolean(), remembered: z.boolean(), devices: z.int(), revision: z.string(),
 }).meta({ id: "ClientKernelAccess" });
@@ -146,7 +153,7 @@ const newsCompanion = z.strictObject({
 }).meta({ id: "NewsCompanion" });
 
 export const clientSchemas = {
-  acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange,
+  acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange, clientKernelRelease, clientKernelInstall,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,
   providerProbe, providerTestResult, clientReleaseNotes, harnessDevice, harnessPairRequest, harnessHandback, harnessRelayState, harnessPairInput,
@@ -181,6 +188,8 @@ export type AcpRegistryEntry = z.infer<typeof acpRegistryEntry>;
 export type AcpRegistry = z.infer<typeof acpRegistry>;
 export type AcpCandidates = z.infer<typeof acpCandidates>;
 export type AcpRegistryChange = z.infer<typeof acpRegistryChange>;
+export type ClientKernelRelease = z.infer<typeof clientKernelRelease>;
+export type ClientKernelInstall = z.infer<typeof clientKernelInstall>;
 export type ClientKernelAccess = z.infer<typeof clientKernelAccess>;
 export type ClientKernelQuery = z.infer<typeof clientKernelQuery>;
 export type ClientKernelChoice = z.infer<typeof clientKernelChoice>;

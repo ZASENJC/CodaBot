@@ -365,13 +365,14 @@
                   class="kernelSwitchBtn"
                   :class="{ active: kernel.active }"
                   :aria-pressed="kernel.active"
-                  :aria-label="kernel.label"
+                  :aria-label="updatePending(kernel.target) ? kernel.label + '，有更新' : kernel.label"
                   :title="kernelSwitchTitle(kernel.target)"
                   @click="selectKernel(kernel.target)">
                   <span class="kernelMark" aria-hidden="true">
                     <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
                     <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                     <span v-if="kernel.warning" class="kernelWarnDot" :title="kernel.warning" />
+                    <span v-else-if="updatePending(kernel.target)" class="kernelWarnDot kernelUpdateDot" title="本机内核有更新" />
                   </span>
                 </button>
                 <button
@@ -396,6 +397,7 @@
                       <icon-plug-connected v-if="isGenericAcpVendor(currentKernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
                       <launchIcon v-else :launch="currentKernel.family" class="kernelLogo" />
                       <span v-if="currentKernel.warning" class="kernelWarnDot" :title="currentKernel.warning" />
+                    <span v-else-if="updatePending(currentKernel.target)" class="kernelWarnDot kernelUpdateDot" title="本机内核有更新" />
                     </span>
                     <template v-else>选择内核</template>
                     <icon-chevron-down class="kernelFoldCaret" :size="12" aria-hidden="true" />
@@ -411,6 +413,7 @@
                         <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
                         <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                         <span v-if="kernel.warning" class="kernelWarnDot" />
+                    <span v-else-if="updatePending(kernel.target)" class="kernelWarnDot kernelUpdateDot" title="本机内核有更新" />
                       </span>
                       {{ kernel.label }}
                     </dropdownItem>
@@ -927,6 +930,7 @@ const {
   hostCapabilities,
   kernelPrefs,
   kernelRegistry,
+  kernelUpdateIds,
   rememberKernel,
   isStandaloneApp = false,
   pane,
@@ -2252,7 +2256,16 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
   }
 }
 
+function updatePending(target: ExternalKernel) {
+  return target.startsWith("acp:") && kernelUpdateIds?.value.includes(target.slice(4));
+}
+
 function kernelSwitchTitle(target: ExternalKernel): string {
+  const title = kernelStatusTitle(target);
+  return updatePending(target) ? `${title} · 本机内核有更新` : title;
+}
+
+function kernelStatusTitle(target: ExternalKernel): string {
   if (target === "acp:agy" && acpAuthRequired.value) {
     return "本机已检测到 agy，尚未登录官方 Antigravity 账号（点击查看登录引导）";
   }
@@ -4477,6 +4490,8 @@ onBeforeUnmount(() => {
     height: 6px;
     border-radius: var(--uiRadiusFull);
     background: var(--uiWarningIcon);
+
+    &.kernelUpdateDot { background: var(--uiBrand); }
   }
 }
 

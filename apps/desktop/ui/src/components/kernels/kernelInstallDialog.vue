@@ -58,7 +58,12 @@ const facts = computed<[string, string][]>(() => {
     case "existing":
       return [["版本", `${item.dsh?.existing?.version ?? "未知"} → ${version}`], ["方式", "npm，替换原来的程序"], ["位置", item.dsh?.existing?.path ?? ""]];
     case "update":
-      return [["版本", `${item.version ?? "未知"} → ${version}`], ["方式", `按原来的方式（${sourceLabel(item.source)}）`], ["位置", item.path ?? ""]];
+      return [
+        ["版本", `${item.version ?? "未知"} → ${version}`], ["方式", `按原来的方式（${sourceLabel(item.source)}）`],
+        ["位置", item.path ?? ""],
+        ["说明", item.source?.kind === "official" || item.source?.kind === "brew"
+          ? "由原安装渠道决定实际版本，更新后会重新检测" : "更新后会重新检测版本"],
+      ];
     default:
       return [
         ["版本", version],
@@ -78,8 +83,10 @@ watch(() => props.item, item => {
 function confirm() {
   const item = shown.value;
   if (!item) return;
+  const revision = target.value === "existing" ? item.dsh?.existing?.revision : item.release.revision;
+  if (!revision) return;
   emit("close");
-  emit("install", { kernel: item.kernel, target: target.value, mirror: target.value === "managed" && mirror.value });
+  emit("install", { kernel: item.kernel, target: target.value, revision, mirror: target.value === "managed" && mirror.value });
 }
 </script>
 

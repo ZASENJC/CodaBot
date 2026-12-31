@@ -114,6 +114,7 @@ const rows = computed(() => entries.value.map(entry => {
   if (combined && local && host) desc = `本机或远程主机 ${host}`;
   // 安装进度、失败原因与版本不支持优先；没装时说明装了能用什么。
   if (info && (isRunning(info) || isFailed(info))) desc = describeKernel(info);
+  else if (info && local && info.updateAvailable) desc = describeKernel(info);
   else if ((id === "grok" || id === "claude") && info && !local && !host) desc = describeKernel(info);
   else if (info && !local && !host) desc = info.path ? describeKernel(info) : `未安装，${reach[id]}`;
   return {
