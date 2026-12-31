@@ -659,6 +659,17 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
         display(lifeNavigation, navigation: lifeNavigation, tab: .life)
     }
 
+    /// 把生活里的内容带到当前对话的草稿，不自动发送。
+    func discuss(_ text: String, file: URL?, from page: UIViewController) throws {
+        // 生活页可能是从快捷入口叠上来的，收起它才看得到对话。它下面还有没处理完的表单时不能一起收掉。
+        if let sheet = presentedViewController {
+            guard sheet === page.navigationController else { throw ServiceError("请先处理完下面打开的页面，再添加到对话") }
+            dismiss(animated: true)
+        }
+        chooseModule(.bot)
+        (sessionOwner ?? botPage).receive(text, file: file)
+    }
+
     private func display(_ next: UIViewController, navigation: UINavigationController, tab: DockTab) {
         dock.selected = tab
         if active === next { return }

@@ -1,5 +1,6 @@
 import CryptoKit
 import UIKit
+import UniformTypeIdentifiers
 
 final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
     private weak var root: RootTabs?
@@ -1693,6 +1694,38 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
             }
             files.append(contentsOf: batch)
             TouchFeedback.play(.selection, from: self)
+        }
+    }
+
+    /// 从生活带过来的内容。只放进草稿，由本人补充后再发送。
+    func receive(_ text: String, file: URL?) {
+        loadViewIfNeeded()
+        performTask { [self] in
+            // 选中会话时会重置输入框，等会话打开后再放。
+            for _ in 0..<80 where currentFile.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+            guard !currentFile.isEmpty else { throw ServiceError("对话还没有打开，请稍后再试") }
+            guard !posting, !importing, dictation == nil, attachmentPicker == nil else { throw ServiceError("正在处理上一条消息，稍后再添加") }
+            let token = generation, sound = file.flatMap { UTType(filenameExtension: $0.pathExtension) }?.conforms(to: .audio) == true
+            // 先放文字，附件读不出来时也不会两手空空。
+            if !text.isEmpty {
+                field.text = [field.text.trimmed.nilIfEmpty, text].compactMap { $0 }.joined(separator: "\n")
+                textViewDidChange(field)
+            }
+            defer {
+                updateActions()
+                if generation == token { field.becomeFirstResponder() }
+            }
+            if sound, api.device == nil || !supportsAudio {
+                LifeToast.show("这里听不了原声，只带上了文字", in: view)
+            } else if let file {
+                let item = try await Attachment.load(file, local: api.device == nil, documents: !room && callsTools)
+                guard token == generation else { return }
+                guard files.count < Attachment.countLimit, files.reduce(item.data.count, { $0 + $1.data.count }) <= Attachment.byteLimit else {
+                    throw ServiceError("最多 \(Attachment.countLimit) 个附件，合计 60 MB")
+                }
+                files.append(item)
+                configureAttachments()
+            }
         }
     }
 

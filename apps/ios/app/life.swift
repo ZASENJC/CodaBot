@@ -26,6 +26,8 @@ enum Life {
     static let taskKinds = ["reminder", "event", "shopping", "parcel", "later", "deadline", "subscription"]
     static let placeKinds = ["parking", "place", "belonging"]
     static let billKinds = ["expense", "income", "transfer", "refund"]
+    /// 没有「完成」一说的分类，完成标记用来表示归档。
+    static let archiveKinds = memoKinds + ["scan"] + placeKinds
     private static let symbols = [
         "expense": "creditcard", "income": "arrow.down.to.line", "transfer": "arrow.left.arrow.right", "refund": "arrow.uturn.backward",
         "budget": "chart.pie", "note": "note.text", "reminder": "bell", "event": "calendar", "later": "bookmark",
@@ -113,8 +115,15 @@ final class LifePage: UIViewController {
     private var request: Task<Void, Never>?
     private var undoId: String?
     private var cloudShown: Bool?
+    /// 还没归档的备忘和扫描件。只剩归档的时，入口直接打开归档的那些。
+    private var memoCount = 0
+    private var scanCount = 0
     private var hasScans = false
-    private let scroll = UIScrollView()
+    private var hasRecords = false
+    private var list: UICollectionView!
+    private var source: UICollectionViewDiffableDataSource<Int, String>!
+    private var recents: [LifeEntry] = []
+    private static let cards = "cards"
     private let stack = UIStackView()
     private let top = UIStackView()
     private let side = UIStackView()
@@ -126,7 +135,6 @@ final class LifePage: UIViewController {
     private let ledger = LifeLedgerCard()
     private let receipt = LifeTile("智能记账", symbol: "text.viewfinder")
     private let recentHead = UIStackView()
-    private let recent = LifeGroup()
     private var share: NSLayoutConstraint?
     private lazy var more = UIBarButtonItem(image: icon("ellipsis"), menu: menu())
     private(set) lazy var scanner = ScanSource(front: { [weak self] in self?.front }, room: { ScanStudio.pageLimit }) { [weak self] in self?.openScan($0, skipped: $1) }
@@ -152,7 +160,7 @@ final class LifePage: UIViewController {
         build()
         let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
-        scroll.refreshControl = refresh
+        list.refreshControl = refresh
         for name in [UIApplication.didBecomeActiveNotification, ReceiptNotice.changed, Life.cloudChanged] {
             NotificationCenter.default.addObserver(self, selector: #selector(refreshInbox), name: name, object: nil)
         }
@@ -180,28 +188,20 @@ final class LifePage: UIViewController {
     // MARK: 布局
 
     private func build() {
-        scroll.alwaysBounceVertical = true
-        scroll.topEdgeEffect.style = .soft
         stack.axis = .vertical
         stack.spacing = 12
-        for part in [scroll, stack] { part.translatesAutoresizingMaskIntoConstraints = false }
-        view.addSubview(scroll)
-        scroll.addSubview(stack)
-        let width = stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
-        // 高于文字的抗压缩优先级，长标题换行而不是撑宽页面。
-        width.priority = .init(999)
-        NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: view.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -28),
-            stack.centerXAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerXAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 700), width
-        ])
+        list = UICollectionView(frame: view.bounds, collectionViewLayout: layout())
+        list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        list.backgroundColor = .clear
+        list.alwaysBounceVertical = true
+        list.topEdgeEffect.style = .soft
+        list.delegate = self
+        view.addSubview(list)
+        connect()
         side.axis = .vertical
         side.distribution = .fillEqually
         for (group, parts) in [(side, [scan, task]), (top, [memo, side]), (tiles, [
-            tile("记一笔", "square.and.pencil", primary: true) { [weak self] in self?.edit(nil) }, receipt,
+            receipt,
             tile("钱包", "wallet.bifold") { [weak self] in self?.go(LifeWalletPage { [weak self] item in self?.edit(item) }) },
             tile("分类", "tag") { [weak self] in self?.go(LifeCategoryPage { [weak self] in self?.reload() }) }
         ])] as [(UIStackView, [UIView])] {
@@ -229,32 +229,108 @@ final class LifePage: UIViewController {
         fill(recentHead, "最近", all)
         let ledgerHead = UIStackView()
         fill(ledgerHead, "记账", options)
-        for part in [top, shared, ledgerHead, ledger, tiles, recentHead, recent] { stack.addArrangedSubview(part) }
+        for part in [top, shared, ledgerHead, ledger, tiles, recentHead] { stack.addArrangedSubview(part) }
         for part in [shared, top, tiles] { stack.setCustomSpacing(18, after: part) }
-        for head in [ledgerHead, recentHead] { stack.setCustomSpacing(4, after: head) }
+        stack.setCustomSpacing(4, after: ledgerHead)
 
         memo.tap { [weak self] in self?.capture() }
         memo.typing = { [weak self] in self?.capture(typing: true) }
-        memo.openList = { [weak self] in self?.go(LifeRecords(.memo, home: self)) }
+        memo.openList = { [weak self] in
+            guard let self else { return }
+            go(LifeRecords(.memo, archived: memoCount == 0, home: self))
+        }
         scan.tap { [weak self] in self?.scanDocument() }
         // 还没有扫描件时，这一行用来从照片或文件导入，不必先拍一页。
         scan.openList = { [weak self] in
             guard let self else { return }
-            if hasScans { go(LifeRecords(.scan, home: self)) } else { chooseScan() }
+            if hasScans { go(LifeRecords(.scan, archived: scanCount == 0, home: self)) } else { chooseScan() }
         }
         task.tap { [weak self] in self?.go(LifeRecords(.task, home: self)) }
         shared.tap { [weak self] in self?.openShared() }
         shared.isHidden = true
+        ledger.write = { [weak self] in self?.edit(nil) }
         ledger.tap { [weak self] in self?.go(LifeReportPage { [weak self] item in self?.edit(item) }) }
         receipt.tap { [weak self] in self?.go(ReceiptPage { [weak self] item in self?.edit(item) }) }
         recentHead.isHidden = true
-        recent.isHidden = true
-        recent.open = { [weak self] in self?.show($0) }
-        recent.menu = { [weak self] in self?.actions($0) }
     }
 
-    private func tile(_ name: String, _ symbol: String, primary: Bool = false, action: @escaping () -> Void) -> LifeTile {
-        let tile = LifeTile(name, symbol: symbol, primary: primary)
+    /// 上面一格放所有卡片，下面是最近的记录。整页由同一个列表滚动，增删和移动才有连续的动画。
+    private func layout() -> UICollectionViewLayout {
+        UICollectionViewCompositionalLayout { [weak self] index, environment in
+            let room = environment.container.effectiveContentSize.width, side = max(16, (room - 700) / 2)
+            guard index == 1 else {
+                // 卡片区给出量好的高度。用估算值时，下面的行移动会从错开一截的位置起步。
+                let fit = self?.stack.systemLayoutSizeFitting(CGSize(width: room - side * 2, height: 0), withHorizontalFittingPriority: .required,
+                                                             verticalFittingPriority: .fittingSizeLevel).height ?? 560
+                let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(max(1, ceil(fit))))
+                let section = NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)]))
+                section.contentInsets = .init(top: 8, leading: side, bottom: 0, trailing: side)
+                return section
+            }
+            var config = UICollectionLayoutListConfiguration(appearance: .insetGrouped)
+            config.backgroundColor = .clear
+            config.trailingSwipeActionsConfigurationProvider = { [weak self] path in
+                guard let self, let item = record(path), let id = item.id else { return nil }
+                return swipe(item) { [weak self] _ in
+                    self?.recents.removeAll { $0.id == id }
+                    self?.display()
+                }
+            }
+            let section = NSCollectionLayoutSection.list(using: config, layoutEnvironment: environment)
+            section.contentInsets = .init(top: 4, leading: side, bottom: 28, trailing: side)
+            return section
+        }
+    }
+
+    private func connect() {
+        let cards = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, _ in
+            guard let stack = self?.stack, stack.superview !== cell.contentView else { return }
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor), stack.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+                stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor), stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
+            ])
+        }
+        let row = UICollectionView.CellRegistration<LifeRowCell, String> { [weak self] cell, _, id in
+            if let item = self?.recents.first(where: { $0.id == id }) { cell.show(item) }
+        }
+        source = UICollectionViewDiffableDataSource(collectionView: list) { view, path, id in
+            path.section == 0 ? view.dequeueConfiguredReusableCell(using: cards, for: path, item: id)
+                : view.dequeueConfiguredReusableCell(using: row, for: path, item: id)
+        }
+        display()
+    }
+
+    private func record(_ path: IndexPath) -> LifeEntry? {
+        guard path.section == 1, let id = source.itemIdentifier(for: path) else { return nil }
+        return recents.first { $0.id == id }
+    }
+
+    private func display() {
+        var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+        snapshot.appendSections([0, 1])
+        snapshot.appendItems([Self.cards], toSection: 0)
+        snapshot.appendItems(recents.compactMap(\.id), toSection: 1)
+        let visible = viewIfLoaded?.window != nil && source.snapshot().numberOfItems > 0
+        source.apply(snapshot, animatingDifferences: visible && !UIAccessibility.isReduceMotionEnabled)
+        // 内容就地更新。和移动放在同一次里，系统会当成删掉再插入，途中留下空白。
+        // 没改过的行也要重写，过了零点「22:15」应变成「昨天」。
+        for path in list.indexPathsForVisibleItems {
+            if let item = record(path) { (list.cellForItem(at: path) as? LifeRowCell)?.show(item) }
+        }
+    }
+
+    /// 卡片里的文字或显隐变了，重新量一次高度。
+    private func measure() {
+        // 全部归档后仍要能从「全部」找到。
+        recentHead.isHidden = !hasRecords
+        list.collectionViewLayout.invalidateLayout()
+        list.layoutIfNeeded()
+    }
+
+    private func tile(_ name: String, _ symbol: String, action: @escaping () -> Void) -> LifeTile {
+        let tile = LifeTile(name, symbol: symbol)
         tile.tap(action)
         return tile
     }
@@ -276,6 +352,7 @@ final class LifePage: UIViewController {
         share?.isActive = !large
         top.axis = large ? .vertical : .horizontal
         tiles.axis = large ? .vertical : .horizontal
+        list.collectionViewLayout.invalidateLayout()
     }
 
     private func go(_ page: UIViewController) {
@@ -289,37 +366,42 @@ final class LifePage: UIViewController {
         guard isViewLoaded else { return }
         request?.cancel()
         request = Task { [weak self] in
-            defer { self?.scroll.refreshControl?.endRefreshing() }
+            defer { self?.list.refreshControl?.endRefreshing() }
             do {
                 let now = Life.millis(Date())
-                @Sendable func count(_ kinds: [String], _ limit: Int = 1) async throws -> LifeResult {
-                    try await Life.run(LifeCommand(action: "list", kind: kinds.joined(separator: ","), limit: limit))
+                @Sendable func count(_ kinds: [String], _ limit: Int = 1, done: Bool? = nil) async throws -> LifeResult {
+                    try await Life.run(LifeCommand(action: "list", kind: kinds.joined(separator: ","), limit: limit, done: done))
                 }
-                async let memos = count(Life.memoKinds)
-                async let scans = count(["scan"])
+                async let memos = count(Life.memoKinds, done: false)
+                async let scans = count(["scan"], done: false)
                 async let bills = count(Life.billKinds)
-                async let duties = count(Life.taskKinds, 200)
-                async let records = count(Life.memoKinds + ["scan"] + Life.placeKinds, 5)
+                async let duties = count(Life.taskKinds, 200, done: false)
+                async let records = count(Life.archiveKinds, 8, done: false)
+                async let oldMemos = count(Life.memoKinds, done: true)
+                async let oldScans = count(["scan"], done: true)
+                async let all = count(Life.archiveKinds)
                 async let summary = Life.run(LifeCommand(action: "report", limit: 1))
                 async let upcoming = Life.run(LifeCommand(action: "alerts", start: now, end: now + 7 * 86_400_000, limit: 1))
                 let (memo, scan, bill, latest, report, next, duty) = try await (memos, scans, bills, records, summary, upcoming, duties)
+                let (filedMemos, filedScans, every) = try await (oldMemos.total, oldScans.total, all.total)
                 try Task.checkCancellation()
                 guard let self else { return }
                 undoId = latest.undoId
                 more.menu = menu()
-                self.memo.show(memo.items.first, total: memo.total)
-                hasScans = scan.total > 0
-                self.scan.show(hasScans ? "\(scan.total) 份" : "照片或文件", listed: true)
-                let open = duty.items.filter { $0.done != true }
-                task.show((next.items.first ?? open.first).map { ($0.alert == nil ? Life.label($0.kind) : Life.moment($0.at)) + "\n" + $0.title }, count: open.count)
+                self.memo.show(memo.items.first, total: memo.total, archived: filedMemos > 0)
+                (memoCount, scanCount) = (memo.total, scan.total)
+                hasScans = scan.total + filedScans > 0
+                hasRecords = every > 0
+                self.scan.show(scan.total > 0 ? "\(scan.total) 份" : hasScans ? "已归档" : "照片或文件", listed: true)
+                task.show((next.items.first ?? duty.items.first).map { ($0.alert == nil ? Life.label($0.kind) : Life.moment($0.at)) + "\n" + $0.title }, count: duty.total)
                 receipt.show(badge: bill.pendingCount)
                 if let report = report.report { ledger.show(report) }
-                recent.show(latest.items)
-                recent.isHidden = latest.items.isEmpty
-                recentHead.isHidden = latest.items.isEmpty
                 let waiting = (try? LifeQueue.pending()) ?? []
                 shared.show("\(waiting.count) 个分享等待确认")
                 shared.isHidden = waiting.isEmpty
+                recents = latest.items
+                measure()
+                display()
             } catch { self?.showError(error, feedback: false) }
         }
     }
@@ -414,7 +496,8 @@ final class LifePage: UIViewController {
         front.sheet(page)
     }
 
-    func commit(_ command: LifeCommand) async throws {
+    /// notice 是完成后的短提示，附带撤销。
+    func commit(_ command: LifeCommand, notice: String? = nil) async throws {
         let response = try await writer.run(command)
         refreshPages()
         LifeNotifications.refresh(request: response.items.contains { $0.alert != nil || $0.kind == "reminder" })
@@ -422,25 +505,95 @@ final class LifePage: UIViewController {
         guard let host = navigationController?.viewIfLoaded ?? viewIfLoaded else { return }
         if !response.conflicts.isEmpty {
             LifeToast.show("时间冲突：" + response.conflicts.joined(separator: "、"), in: host)
-        } else if command.action == "delete", let id = response.undoId {
-            LifeToast.show("已删除", in: host, action: ("撤销", { [weak self] in self?.apply(LifeCommand(action: "undo", text: id)) }))
+        } else if let notice = notice ?? (command.action == "delete" ? "已删除" : nil), let id = response.undoId {
+            LifeToast.show(notice, in: host, action: ("撤销", { [weak self] in self?.apply(LifeCommand(action: "undo", text: id)) }))
         }
     }
 
-    func apply(_ command: LifeCommand) {
-        front.performTask { [weak self] in try await self?.commit(command) }
+    func apply(_ command: LifeCommand, notice: String? = nil) {
+        front.performTask { [weak self] in
+            do { try await self?.commit(command, notice: notice) } catch {
+                // 列表可能已经先把这一行收起来了，没做成就放回去。
+                self?.refreshPages()
+                throw error
+            }
+        }
+    }
+
+    func pin(_ item: LifeEntry) {
+        var next = item
+        next.pinned = item.pinned != true
+        apply(LifeCommand(action: "save", items: [next]))
+    }
+
+    func archive(_ item: LifeEntry) {
+        front.performTask { [weak self] in
+            do { try await self?.file(item) } catch {
+                self?.refreshPages()
+                throw error
+            }
+        }
+    }
+
+    /// 归档或取消归档，做成了才返回。
+    func file(_ item: LifeEntry) async throws {
+        var next = item
+        // 归档的不再占着置顶的位置，到期提醒也随之停止。
+        if item.done != true { next.pinned = false }
+        let notice = item.done == true ? "已取消归档" : item.alert == nil ? "已归档" : "已归档，不再提醒"
+        try await commit(LifeCommand(action: "complete", items: [next]), notice: notice)
+    }
+
+    private func canPin(_ item: LifeEntry) -> Bool { item.conflict != true && item.transferPeer == nil }
+    private func canArchive(_ item: LifeEntry) -> Bool { item.conflict != true && Life.archiveKinds.contains(item.kind) }
+
+    /// 左滑一行：删除、归档、置顶。leave 让这一行先离开原处，不等保存完成。参数为假表示归档，由列表决定要不要留下。
+    func swipe(_ item: LifeEntry, leave: @escaping (Bool) -> Void) -> UISwipeActionsConfiguration {
+        func row(_ title: String, _ symbol: String, _ color: UIColor, _ run: @escaping () -> Void) -> UIContextualAction {
+            let action = UIContextualAction(style: .normal, title: title) { _, _, done in
+                TouchFeedback.play(.tap)
+                done(true)
+                run()
+            }
+            action.image = icon(symbol)
+            action.backgroundColor = color
+            return action
+        }
+        var rows = [row("删除", "trash", .systemRed) { [weak self] in
+            // 账单会牵连子钱包，仍要先确认；其他记录直接删，几秒内可以撤销。
+            if Life.isBill(item.kind) { self?.remove(item); return }
+            leave(true)
+            self?.apply(LifeCommand(action: "delete", items: [item]))
+        }]
+        if canArchive(item) {
+            rows.append(row(item.done == true ? "取消归档" : "归档", item.done == true ? "tray.and.arrow.up" : "archivebox", .systemGray) { [weak self] in
+                leave(false)
+                self?.archive(item)
+            })
+        }
+        // 待办按时间排列，置顶不改变位置。
+        if canPin(item), !Life.taskKinds.contains(item.kind) {
+            rows.append(row(item.pinned == true ? "取消置顶" : "置顶", item.pinned == true ? "pin.slash" : "pin", .codaBlue) { [weak self] in
+                // 滑开的行直接移动会画错位置，先从原处收起，保存后再从新位置出现。
+                leave(true)
+                self?.pin(item)
+            })
+        }
+        let config = UISwipeActionsConfiguration(actions: rows)
+        config.performsFirstActionWithFullSwipe = false
+        return config
     }
 
     /// 列表里一条记录的快捷操作。
     func actions(_ item: LifeEntry) -> UIMenu {
         var rows: [UIMenuElement] = []
-        if item.conflict != true, item.transferPeer == nil {
+        if canPin(item) {
             let pinned = item.pinned == true
-            rows.append(touchAction(title: pinned ? "取消置顶" : "置顶", image: icon(pinned ? "pin.slash" : "pin")) { [weak self] _ in
-                var next = item
-                next.pinned = !pinned
-                self?.apply(LifeCommand(action: "save", items: [next]))
-            })
+            rows.append(touchAction(title: pinned ? "取消置顶" : "置顶", image: icon(pinned ? "pin.slash" : "pin")) { [weak self] _ in self?.pin(item) })
+        }
+        if canArchive(item) {
+            let done = item.done == true
+            rows.append(touchAction(title: done ? "取消归档" : "归档", image: icon(done ? "tray.and.arrow.up" : "archivebox")) { [weak self] _ in self?.archive(item) })
         }
         rows.append(touchAction(title: "编辑信息", image: icon("slider.horizontal.3")) { [weak self] _ in self?.edit(item) })
         rows.append(touchAction(title: "删除", image: icon("trash"), attributes: .destructive) { [weak self] _ in self?.remove(item) })
@@ -558,76 +711,21 @@ extension LifePage: UIDocumentPickerDelegate {
     }
 }
 
-/// 首页的记录分组。点一行打开，长按弹出操作。
-final class LifeGroup: UIView {
-    private let stack = UIStackView()
-    var open: ((LifeEntry) -> Void)?
-    var menu: ((LifeEntry) -> UIMenu?)?
+extension LifePage: UICollectionViewDelegate {
+    func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool { indexPath.section == 1 }
 
-    init() {
-        super.init(frame: .zero)
-        backgroundColor = .secondarySystemGroupedBackground
-        layer.cornerRadius = LifeCard.radius
-        layer.cornerCurve = .continuous
-        clipsToBounds = true
-        stack.axis = .vertical
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4), stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
-        ])
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        collectionView.deselectItem(at: indexPath, animated: true)
+        guard let item = record(indexPath) else { return }
+        TouchFeedback.play(.selection)
+        show(item)
     }
-    required init?(coder: NSCoder) { nil }
 
-    func show(_ entries: [LifeEntry]) {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (index, entry) in entries.enumerated() {
-            let row = LifeGroupRow(entry, separated: index > 0)
-            row.addAction(touchAction(.selection) { [weak self] _ in self?.open?(entry) }, for: .touchUpInside)
-            row.menu = { [weak self] in self?.menu?(entry) }
-            stack.addArrangedSubview(row)
-        }
-    }
-}
-
-private final class LifeGroupRow: UIControl {
-    var menu: (() -> UIMenu?)?
-
-    init(_ entry: LifeEntry, separated: Bool) {
-        super.init(frame: .zero)
-        let row = LifeRow()
-        row.show(entry)
-        row.isUserInteractionEnabled = false
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-        if separated {
-            let line = UIView()
-            line.backgroundColor = .separator
-            line.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(line)
-            NSLayoutConstraint.activate([
-                line.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 62), line.trailingAnchor.constraint(equalTo: trailingAnchor),
-                line.topAnchor.constraint(equalTo: topAnchor), line.heightAnchor.constraint(equalToConstant: 0.5)
-            ])
-        }
-        isAccessibilityElement = true
-        accessibilityTraits = .button
-        accessibilityLabel = [Life.label(entry.kind), entry.title].joined(separator: "，")
-        accessibilityValue = Life.ago(entry.at)
-        isContextMenuInteractionEnabled = true
-    }
-    required init?(coder: NSCoder) { nil }
-
-    override var isHighlighted: Bool { didSet { backgroundColor = isHighlighted ? .tertiarySystemFill : .clear } }
-
-    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-                                         configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        menu?().map { menu in UIContextMenuConfiguration(actionProvider: { _ in menu }) }
+    func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+                        point: CGPoint) -> UIContextMenuConfiguration? {
+        guard let item = indexPaths.first.flatMap({ record($0) }) else { return nil }
+        let menu = actions(item)
+        return UIContextMenuConfiguration(actionProvider: { _ in menu })
     }
 }
 

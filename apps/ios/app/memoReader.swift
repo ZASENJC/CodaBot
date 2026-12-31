@@ -12,6 +12,11 @@ final class MemoReader: UIViewController, UITextViewDelegate {
     private let field = UITextView()
     private let clip = ClipPlayer()
     private var file: URL?
+    private lazy var talk = LifeDiscuss(on: self) { [weak self] in
+        guard let self else { throw CancellationError() }
+        try await store()
+        return (field.text.trimmed, file)
+    }
     /// 没有图片时留出整片可点的书写区。
     private lazy var room = field.heightAnchor.constraint(greaterThanOrEqualToConstant: 220)
 
@@ -60,6 +65,7 @@ final class MemoReader: UIViewController, UITextViewDelegate {
         stack.addArrangedSubview(field)
         updateActions()
         loadAsset()
+        scroll.contentInset.bottom = 64
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -90,6 +96,8 @@ final class MemoReader: UIViewController, UITextViewDelegate {
     }
 
     private func updateActions() {
+        // 打字时让出位置，键盘上方只留正文。
+        talk.isHidden = field.isFirstResponder
         guard !field.isFirstResponder else {
             navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: touchAction { [weak self] _ in self?.save() })
             return
@@ -104,6 +112,9 @@ final class MemoReader: UIViewController, UITextViewDelegate {
             touchAction(title: "编辑信息", image: icon("slider.horizontal.3")) { [weak self] _ in
                 guard let self else { return }
                 home?.edit(changed ? revised(field.text) : entry)
+            },
+            touchAction(title: entry.done == true ? "取消归档" : "归档", image: icon(entry.done == true ? "tray.and.arrow.up" : "archivebox")) { [weak self] _ in
+                self?.archive()
             },
             touchAction(title: "删除", image: icon("trash"), attributes: .destructive) { [weak self] _ in
                 guard let self else { return }
@@ -121,16 +132,32 @@ final class MemoReader: UIViewController, UITextViewDelegate {
 
     private func save(force: Bool = false) {
         field.resignFirstResponder()
-        guard changed || force, !saving else { updateActions(); return }
-        saving = true
-        let text = field.text ?? ""
         performTask { [self] in
-            defer { saving = false; updateActions() }
-            try await home?.commit(LifeCommand(action: "save", items: [revised(text)]))
-            saved = text
-            guard let id = entry.id else { return }
-            let result = try await Life.run(LifeCommand(action: "list", query: id))
-            if let latest = result.items.first(where: { $0.id == id }) { entry = latest }
+            defer { updateActions() }
+            try await store(force: force)
+        }
+    }
+
+    /// 存下改动并取回新修订。没有改动时直接返回。
+    private func store(force: Bool = false) async throws {
+        guard changed || force else { return }
+        guard !saving else { throw ServiceError("正在保存，请稍候") }
+        saving = true
+        defer { saving = false }
+        let text = field.text ?? ""
+        try await home?.commit(LifeCommand(action: "save", items: [revised(text)]))
+        saved = text
+        guard let id = entry.id else { return }
+        let result = try await Life.run(LifeCommand(action: "list", query: id))
+        if let latest = result.items.first(where: { $0.id == id }) { entry = latest }
+    }
+
+    /// 先把没存的文字单独存好再归档，之后撤销归档时文字还在。
+    private func archive() {
+        performTask { [self] in
+            try await store()
+            try await home?.file(entry)
+            navigationController?.popViewController(animated: true)
         }
     }
 
@@ -160,6 +187,8 @@ final class MemoReader: UIViewController, UITextViewDelegate {
 
     private func loadAsset() {
         guard let asset = entry.asset, let id = entry.id else { return }
+        // 原件读完才能带进对话，否则只剩一句文字。
+        talk.isEnabled = false
         performTask { [weak self] in
             let data = try await Life.attachment(id)
             let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -168,6 +197,7 @@ final class MemoReader: UIViewController, UITextViewDelegate {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             guard let self else { try? FileManager.default.removeItem(at: folder); return }
             file = url
+            talk.isEnabled = true
             if asset.mime.hasPrefix("audio/") {
                 try clip.load(url)
                 clip.isHidden = false

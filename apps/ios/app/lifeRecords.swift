@@ -30,12 +30,15 @@ final class LifeRecords: UIViewController {
             }
         }
         var task: Bool { if case .task = self { true } else { false } }
+        /// 归档的记录收在单独的视图里，「全部记录」仍然都列出来。
+        var archives: Bool { grid }
     }
 
     private weak var home: LifePage?
     private let scope: Scope
     private var searching: Bool
     private var filter: String?
+    private var archived: Bool
     private var keyword = ""
     private var entries: [String: LifeEntry] = [:]
     private var order: [LifeEntry] = []
@@ -48,12 +51,13 @@ final class LifeRecords: UIViewController {
     private var source: UICollectionViewDiffableDataSource<String, String>!
     private let pageSize = 60
 
-    init(_ scope: Scope, searching: Bool = false, home: LifePage?) {
+    init(_ scope: Scope, searching: Bool = false, archived: Bool = false, home: LifePage?) {
         self.scope = scope
         self.searching = searching
+        self.archived = archived
         self.home = home
         super.init(nibName: nil, bundle: nil)
-        title = scope.title
+        title = archived ? "已归档" : scope.title
     }
     required init?(coder: NSCoder) { nil }
     deinit { request?.cancel(); typing?.cancel() }
@@ -94,10 +98,11 @@ final class LifeRecords: UIViewController {
     private func updateActions() {
         switch scope {
         case .memo:
-            navigationItem.rightBarButtonItem = buttonItem("plus", "记一条") { [weak self] in self?.home?.capture() }
+            navigationItem.rightBarButtonItems = [archiveItem(), buttonItem("plus", "记一条") { [weak self] in self?.home?.capture() }]
         case .scan:
-            navigationItem.rightBarButtonItem = UIBarButtonItem(image: icon("plus"), menu: home?.scanMenu())
-            navigationItem.rightBarButtonItem?.accessibilityLabel = "新扫描件"
+            let add = UIBarButtonItem(image: icon("plus"), menu: home?.scanMenu())
+            add.accessibilityLabel = "新扫描件"
+            navigationItem.rightBarButtonItems = [archiveItem(), add]
         case .task:
             let kinds = Life.taskKinds.map { kind in
                 touchAction(title: Life.label(kind), image: icon(Life.symbol(kind))) { [weak self] _ in self?.home?.create(kind) }
@@ -120,6 +125,20 @@ final class LifeRecords: UIViewController {
         }
     }
 
+    private func archiveItem() -> UIBarButtonItem {
+        let item = UIBarButtonItem(image: icon("ellipsis"), menu: UIMenu(children: [
+            touchAction(.selection, title: "看已归档的", image: icon("archivebox"), state: archived ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                archived.toggle()
+                title = archived ? "已归档" : scope.title
+                updateActions()
+                reload()
+            }
+        ]))
+        item.accessibilityLabel = "更多"
+        return item
+    }
+
     // MARK: 布局
 
     private func layout() -> UICollectionViewLayout {
@@ -128,12 +147,13 @@ final class LifeRecords: UIViewController {
             config.headerMode = .supplementary
             config.backgroundColor = .clear
             config.trailingSwipeActionsConfigurationProvider = { [weak self] path in
-                guard let entry = self?.entry(path) else { return nil }
-                let remove = UIContextualAction(style: .destructive, title: "删除") { [weak self] _, _, done in
-                    done(false)
-                    self?.home?.remove(entry)
+                guard let entry = self?.entry(path), let id = entry.id else { return nil }
+                return self?.home?.swipe(entry) { [weak self] gone in
+                    // 归档后仍留在「全部记录」里。
+                    guard let self, gone else { return }
+                    order.removeAll { $0.id == id }
+                    display()
                 }
-                return UISwipeActionsConfiguration(actions: [remove])
             }
             return UICollectionViewCompositionalLayout.list(using: config)
         }
@@ -156,17 +176,9 @@ final class LifeRecords: UIViewController {
     }
 
     private func connect() {
-        let row = UICollectionView.CellRegistration<LifeRowCell, String> { [weak self] cell, _, id in
-            guard let self, let entry = entries[id] else { return }
-            cell.row.toggle = Life.taskKinds.contains(entry.kind) ? { [weak self] in self?.home?.complete(entry) } : nil
-            cell.row.show(entry, dated: self.scope.task || entry.pinned == true)
-        }
-        let memo = UICollectionView.CellRegistration<MemoCell, String> { [weak self] cell, _, id in
-            if let entry = self?.entries[id] { cell.show(entry) }
-        }
-        let scan = UICollectionView.CellRegistration<ScanCell, String> { [weak self] cell, _, id in
-            if let entry = self?.entries[id] { cell.show(entry) }
-        }
+        let row = UICollectionView.CellRegistration<LifeRowCell, String> { [weak self] cell, _, id in self?.fill(cell, id) }
+        let memo = UICollectionView.CellRegistration<MemoCell, String> { [weak self] cell, _, id in self?.fill(cell, id) }
+        let scan = UICollectionView.CellRegistration<ScanCell, String> { [weak self] cell, _, id in self?.fill(cell, id) }
         let scope = scope
         source = UICollectionViewDiffableDataSource(collectionView: list) { view, path, id in
             switch scope {
@@ -184,6 +196,16 @@ final class LifeRecords: UIViewController {
         source.supplementaryViewProvider = { view, _, path in view.dequeueConfiguredReusableSupplementary(using: head, for: path) }
     }
 
+    private func fill(_ cell: UICollectionViewCell, _ id: String) {
+        guard let entry = entries[id] else { return }
+        if let cell = cell as? LifeRowCell {
+            cell.toggle = Life.taskKinds.contains(entry.kind) ? { [weak self] in self?.home?.complete(entry) } : nil
+            cell.show(entry, dated: scope.task || entry.pinned == true)
+        }
+        (cell as? MemoCell)?.show(entry)
+        (cell as? ScanCell)?.show(entry)
+    }
+
     private func entry(_ path: IndexPath) -> LifeEntry? { source.itemIdentifier(for: path).flatMap { entries[$0] } }
 
     // MARK: 数据
@@ -195,7 +217,8 @@ final class LifeRecords: UIViewController {
         request?.cancel()
         // ACT: 待办一次取全，由界面按到期时间排序。超过 1000 条时需改为宿主按状态分页。
         let size = scope.task ? 1000 : min(1000, limit)
-        var command = LifeCommand(action: "list", kind: filter ?? scope.kinds?.joined(separator: ","), query: keyword, offset: offset, limit: size)
+        var command = LifeCommand(action: "list", kind: filter ?? scope.kinds?.joined(separator: ","), query: keyword, offset: offset, limit: size,
+                                  done: scope.archives ? archived : nil)
         if case .related(let entry) = scope {
             command.action = "related"
             command.text = entry.id
@@ -234,9 +257,11 @@ final class LifeRecords: UIViewController {
             snapshot.appendSections([name])
             snapshot.appendItems(items.compactMap(\.id), toSection: name)
         }
-        let changed = snapshot.itemIdentifiers.filter { id in previous[id].map { $0.revision != entries[id]?.revision } ?? false }
-        snapshot.reconfigureItems(changed)
         source.apply(snapshot, animatingDifferences: !previous.isEmpty && !UIAccessibility.isReduceMotionEnabled)
+        // 内容就地更新，不和移动放在同一次里。日期写法会随时间变，看得见的都重写。
+        for path in list.indexPathsForVisibleItems {
+            if let id = source.itemIdentifier(for: path), let cell = list.cellForItem(at: path) { fill(cell, id) }
+        }
         contentUnavailableConfiguration = order.isEmpty ? unavailable() : nil
     }
 
@@ -244,7 +269,7 @@ final class LifeRecords: UIViewController {
         guard keyword.isEmpty else { return .search() }
         var state = UIContentUnavailableConfiguration.empty()
         state.image = icon(scope.kinds.map { Life.symbol($0[0]) } ?? "tray")
-        state.text = "还没有" + scope.title
+        state.text = archived ? "没有归档的记录" : "还没有" + scope.title
         return state
     }
 
@@ -300,8 +325,22 @@ extension LifeRecords: UICollectionViewDelegate, UISearchResultsUpdating {
     }
 }
 
-private final class LifeRowCell: UICollectionViewListCell {
-    let row = LifeRow()
+final class LifeRowCell: UICollectionViewListCell {
+    private let row = LifeRow()
+    var toggle: (() -> Void)? { didSet { row.toggle = toggle } }
+
+    /// 整行朗读成一条，完成待办放进操作菜单。
+    func show(_ entry: LifeEntry, dated: Bool = true) {
+        row.show(entry, dated: dated)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = row.spoken
+        accessibilityCustomActions = toggle.map { toggle in
+            [UIAccessibilityCustomAction(name: entry.done == true ? "恢复" : "完成") { _ in toggle(); return true }]
+        }
+        // 标题行数可能变了，让列表重新量这一行。
+        invalidateIntrinsicContentSize()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -390,9 +429,9 @@ private final class MemoCell: LifeGridCell {
         mark.image = icon(entry.pinned == true ? "pin.fill" : "waveform")
         mark.isHidden = entry.pinned != true && !voice
         accessibilityLabel = [entry.pinned == true ? "置顶" : nil, voice ? "原声" : nil, entry.title, time.text].compactMap { $0 }.joined(separator: "，")
-        cover.image = nil
+        cover.image = LifeThumbs.ready(entry)
         cover.isHidden = !LifeThumbs.available(entry)
-        guard !cover.isHidden else { return }
+        guard !cover.isHidden, cover.image == nil else { return }
         Task { [weak self] in
             let image = await LifeThumbs.image(entry)
             guard let self, shown == entry.id else { return }
@@ -434,22 +473,25 @@ private final class ScanCell: LifeGridCell {
         name.text = entry.title
         time.text = Life.ago(entry.at)
         accessibilityLabel = entry.title + "，" + (time.text ?? "")
-        paper.image = nil
+        paper.image = LifeThumbs.ready(entry).map(Self.edged)
+        guard paper.image == nil else { return }
         Task { [weak self] in
             let image = await LifeThumbs.image(entry)
             guard let self, shown == entry.id else { return }
-            // 白底纸张放在白卡片上看不出边界，画一条细边。
-            paper.image = image.map { page in
-                UIGraphicsImageRenderer(size: page.size).image { _ in
-                    let frame = CGRect(origin: .zero, size: page.size)
-                    let path = UIBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), cornerRadius: 10)
-                    path.addClip()
-                    page.draw(in: frame)
-                    UIColor.black.withAlphaComponent(0.16).setStroke()
-                    path.lineWidth = 2
-                    path.stroke()
-                }
-            }
+            paper.image = image.map(Self.edged)
+        }
+    }
+
+    /// 白底纸张放在白卡片上看不出边界，画一条细边。
+    private static func edged(_ page: UIImage) -> UIImage {
+        UIGraphicsImageRenderer(size: page.size).image { _ in
+            let frame = CGRect(origin: .zero, size: page.size)
+            let path = UIBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), cornerRadius: 10)
+            path.addClip()
+            page.draw(in: frame)
+            UIColor.black.withAlphaComponent(0.16).setStroke()
+            path.lineWidth = 2
+            path.stroke()
         }
     }
 }

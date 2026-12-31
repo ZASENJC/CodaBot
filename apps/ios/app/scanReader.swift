@@ -6,7 +6,8 @@ final class ScanReader: UIViewController {
     private weak var home: LifePage?
     private var entry: LifeEntry
     private let pdf = PDFView()
-    private var file: URL?
+    private var file: URL? { didSet { talk.isEnabled = file != nil } }
+    private lazy var talk = LifeDiscuss(on: self) { [weak self] in ("", self?.file) }
 
     init(_ entry: LifeEntry, home: LifePage?) {
         self.entry = entry
@@ -43,6 +44,9 @@ final class ScanReader: UIViewController {
                 guard let self else { return }
                 home?.edit(entry)
             },
+            touchAction(title: entry.done == true ? "取消归档" : "归档", image: icon(entry.done == true ? "tray.and.arrow.up" : "archivebox")) { [weak self] _ in
+                self?.archive()
+            },
             touchAction(title: "删除", image: icon("trash"), attributes: .destructive) { [weak self] _ in
                 guard let self else { return }
                 home?.remove(entry) { [weak self] in self?.navigationController?.popViewController(animated: true) }
@@ -50,7 +54,15 @@ final class ScanReader: UIViewController {
         ]))
         more.accessibilityLabel = "更多"
         navigationItem.rightBarButtonItems = [more, buttonItem("square.and.arrow.up", "分享 PDF") { [weak self] in self?.share() }]
+        talk.isEnabled = false
         load()
+    }
+
+    private func archive() {
+        performTask { [self] in
+            try await home?.file(entry)
+            navigationController?.popViewController(animated: true)
+        }
     }
 
     private func load() {
@@ -71,6 +83,8 @@ final class ScanReader: UIViewController {
             DispatchQueue.main.async { [weak self] in
                 guard let scroll = self?.pdf.subviews.lazy.compactMap({ $0 as? UIScrollView }).first else { return }
                 scroll.contentOffset = CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top)
+                // 滚到底时最后一页能让开右下角的按钮。
+                scroll.contentInset.bottom += 64
             }
             let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

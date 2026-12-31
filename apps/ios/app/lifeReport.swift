@@ -312,3 +312,66 @@ private final class LifeShareRow: UIView {
     }
     required init?(coder: NSCoder) { nil }
 }
+
+/// 一天的记录，点一行打开。
+private final class LifeGroup: UIView {
+    private let stack = UIStackView()
+    var open: ((LifeEntry) -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemGroupedBackground
+        layer.cornerRadius = LifeCard.radius
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        stack.axis = .vertical
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4), stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ entries: [LifeEntry]) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (index, entry) in entries.enumerated() {
+            let row = LifeGroupRow(entry, separated: index > 0)
+            row.addAction(touchAction(.selection) { [weak self] _ in self?.open?(entry) }, for: .touchUpInside)
+            stack.addArrangedSubview(row)
+        }
+    }
+}
+
+private final class LifeGroupRow: UIControl {
+    init(_ entry: LifeEntry, separated: Bool) {
+        super.init(frame: .zero)
+        let row = LifeRow()
+        row.show(entry)
+        row.isUserInteractionEnabled = false
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        if separated {
+            let line = UIView()
+            line.backgroundColor = .separator
+            line.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(line)
+            NSLayoutConstraint.activate([
+                line.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 62), line.trailingAnchor.constraint(equalTo: trailingAnchor),
+                line.topAnchor.constraint(equalTo: topAnchor), line.heightAnchor.constraint(equalToConstant: 0.5)
+            ])
+        }
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = [Life.label(entry.kind), entry.title].joined(separator: "，")
+        accessibilityValue = Life.ago(entry.at)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override var isHighlighted: Bool { didSet { backgroundColor = isHighlighted ? .tertiarySystemFill : .clear } }
+}

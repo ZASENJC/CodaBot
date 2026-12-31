@@ -126,16 +126,17 @@ final class LifeMemoCard: LifeCard {
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ latest: LifeEntry?, total: Int) {
+    /// archived 表示还有归档的备忘，没有未归档的也要留着入口。
+    func show(_ latest: LifeEntry?, total: Int, archived: Bool) {
         snippet.text = latest.map { $0.body?.trimmed.nilIfEmpty ?? $0.title }
-        var title = AttributedString(total > 0 ? "\(total)" : "")
+        var title = AttributedString(total > 0 ? "\(total)" : "已归档")
         title.font = UIFont.amount(13, .footnote, weight: .medium)
         count.configuration?.attributedTitle = title
         count.configuration?.image = icon("chevron.right")
         count.configuration?.imagePlacement = .trailing
         count.configuration?.imagePadding = 3
         count.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 11, weight: .semibold)
-        count.isHidden = total == 0
+        count.isHidden = total == 0 && !archived
         accessibilityValue = latest.map { "最近一条，" + $0.title }
         accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: "打字") { [weak self] _ in self?.typing?(); return true },
@@ -203,22 +204,20 @@ final class LifeSmallCard: LifeCard {
     }
 }
 
-/// 图标在上、名称在下的小格，记账区一排四个。
+/// 图标在上、名称在下的小格，记账区一排三个。
 final class LifeTile: LifeCard {
     private let badge = lifeLabel(.caption2, .onBrandContainer, weight: .semibold)
     private let name: String
 
-    init(_ name: String, symbol: String, primary: Bool = false) {
+    init(_ name: String, symbol: String) {
         self.name = name
         super.init(insets: .init(top: 13, leading: 4, bottom: 11, trailing: 4))
-        if primary { backgroundColor = .brandContainer }
-        let color: UIColor = primary ? .onBrandContainer : .label
         let image = UIImageView(image: icon(symbol))
         image.preferredSymbolConfiguration = .init(pointSize: 20, weight: .medium)
-        image.tintColor = color
+        image.tintColor = .label
         image.contentMode = .center
         image.heightAnchor.constraint(equalToConstant: 26).isActive = true
-        let title = lifeLabel(.caption1, color, weight: .medium)
+        let title = lifeLabel(.caption1, weight: .medium)
         title.text = name
         title.textAlignment = .center
         title.adjustsFontSizeToFitWidth = true
@@ -247,16 +246,17 @@ final class LifeTile: LifeCard {
     }
 }
 
-/// 本月收支一览：大字净支出，右侧是近六个月的柱形，有预算时加一条进度。
+/// 本月收支一览：大字净支出，右侧是近六个月的柱形，有预算时加一条进度。底部直接记一笔。
 final class LifeLedgerCard: LifeCard {
     private let caption = lifeLabel(.footnote, .secondaryLabel, weight: .medium)
     private let amount = UILabel()
     private let detail = lifeLabel(.footnote, .secondaryLabel)
     private let bars = LifeBars()
     private let budget = UIProgressView(progressViewStyle: .bar)
+    var write: (() -> Void)?
 
     init() {
-        super.init(insets: .init(top: 16, leading: 18, bottom: 16, trailing: 18))
+        super.init(insets: .init(top: 16, leading: 18, bottom: 14, trailing: 18))
         amount.font = .amount(33, .largeTitle)
         amount.adjustsFontForContentSizeCategory = true
         amount.adjustsFontSizeToFitWidth = true
@@ -274,9 +274,24 @@ final class LifeLedgerCard: LifeCard {
         let row = UIStackView(arrangedSubviews: [figures, bars])
         row.alignment = .bottom
         row.spacing = 14
-        content.addArrangedSubview(row)
-        content.addArrangedSubview(budget)
+        let pen = UIButton(configuration: .filled(), primaryAction: touchAction(title: "记一笔", image: icon("square.and.pencil")) { [weak self] _ in self?.write?() })
+        pen.configuration?.cornerStyle = .capsule
+        pen.configuration?.imagePadding = 7
+        pen.configuration?.baseBackgroundColor = .brandContainer
+        pen.configuration?.baseForegroundColor = .onBrandContainer
+        pen.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 15, weight: .semibold)
+        pen.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var next = attributes
+            next.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+            return next
+        }
+        for part in [row, budget, pen] { content.addArrangedSubview(part) }
         content.setCustomSpacing(12, after: row)
+        content.setCustomSpacing(14, after: budget)
+        pen.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "记一笔") { [weak self] _ in self?.write?(); return true }
+        ]
         bars.widthAnchor.constraint(equalToConstant: 96).isActive = true
         bars.heightAnchor.constraint(equalToConstant: 62).isActive = true
     }
@@ -334,6 +349,7 @@ final class LifeRow: UIView {
     private let check = UIButton(configuration: .plain())
     private var shown: String?
     var toggle: (() -> Void)?
+    var spoken: String { [title.text, amount.isHidden ? nil : amount.text, detail.text].compactMap { $0?.nilIfEmpty }.joined(separator: "，") }
 
     init() {
         super.init(frame: .zero)
@@ -376,12 +392,12 @@ final class LifeRow: UIView {
 
     /// 按天分组的列表已有日期标题，dated 传 false 时只写时刻。
     func show(_ entry: LifeEntry, dated: Bool = true) {
-        let done = entry.done == true, task = Life.taskKinds.contains(entry.kind)
+        let task = Life.taskKinds.contains(entry.kind), done = entry.done == true && task
         shown = entry.id
         symbol.image = icon(Life.symbol(entry.kind))
         title.attributedText = NSAttributedString(string: entry.title, attributes: done
             ? [.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel] : [:])
-        let state = entry.conflict == true ? "冲突副本" : entry.pending == true ? "待确认" : nil
+        let state = entry.conflict == true ? "冲突副本" : entry.pending == true ? "待确认" : entry.done == true && !task ? "已归档" : nil
         let clock = Life.date(entry.at).formatted(date: .omitted, time: .shortened)
         let time = !dated ? clock : task || Life.isBill(entry.kind) ? Life.moment(entry.at) : Life.ago(entry.at)
         // 标题已写明的取件码、分类不再重复。
@@ -398,9 +414,10 @@ final class LifeRow: UIView {
         check.configuration?.image = icon(done ? "checkmark.circle.fill" : "circle")
         check.configuration?.baseForegroundColor = done ? .label : .tertiaryLabel
         check.accessibilityLabel = (done ? "恢复" : "完成") + entry.title
-        thumb.image = nil
+        // 已经取过的直接用，刷新时不闪。
+        thumb.image = LifeThumbs.ready(entry)
         thumb.isHidden = task || !LifeThumbs.available(entry)
-        guard !thumb.isHidden else { return }
+        guard !thumb.isHidden, thumb.image == nil else { return }
         Task { [weak self] in
             let image = await LifeThumbs.image(entry)
             guard let self, shown == entry.id else { return }
@@ -408,6 +425,39 @@ final class LifeRow: UIView {
             thumb.isHidden = image == nil
         }
     }
+}
+
+/// 阅读页右下角的按钮，把当前内容带到对话的草稿里。
+final class LifeDiscuss: UIButton {
+    init(on page: UIViewController, _ content: @escaping () async throws -> (text: String, file: URL?)) {
+        super.init(frame: .zero)
+        configuration = .glass()
+        configuration?.title = "添加到对话"
+        configuration?.image = icon("plus.bubble")
+        configuration?.imagePadding = 7
+        configuration?.cornerStyle = .capsule
+        configuration?.contentInsets = .init(top: 12, leading: 16, bottom: 12, trailing: 18)
+        configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 16, weight: .semibold)
+        configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var next = attributes
+            next.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+            return next
+        }
+        addAction(touchAction { [weak page] _ in
+            page?.performTask { [weak page] in
+                let now = try await content()
+                guard let page else { return }
+                try (page.view.window?.rootViewController as? RootTabs)?.discuss(now.text, file: now.file, from: page)
+            }
+        }, for: .touchUpInside)
+        translatesAutoresizingMaskIntoConstraints = false
+        page.view.addSubview(self)
+        NSLayoutConstraint.activate([
+            trailingAnchor.constraint(equalTo: page.view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            bottomAnchor.constraint(equalTo: page.view.safeAreaLayoutGuide.bottomAnchor, constant: -14)
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
 }
 
 /// 附件缩略图。按内容摘要缓存，滚动时不重复读取原件。
@@ -420,6 +470,8 @@ enum LifeThumbs {
         guard let mime = entry.asset?.mime else { return false }
         return mime.hasPrefix("image/") || mime == "application/pdf"
     }
+
+    static func ready(_ entry: LifeEntry) -> UIImage? { entry.asset.flatMap { cache.object(forKey: $0.digest as NSString) } }
 
     static func image(_ entry: LifeEntry) async -> UIImage? {
         guard available(entry), let id = entry.id, let asset = entry.asset else { return nil }
