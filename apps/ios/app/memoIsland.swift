@@ -82,7 +82,7 @@ final class MemoIsland: UIViewController {
     private let body = IslandBody()
     private var area = CGRect.zero
     private let content = UIView()
-    private let light = ComposerLight()
+    private let light = ComposerLight(vocal: true)
     private let mode = UISegmentedControl(items: ["转文字", "原声"])
     private let notice = UILabel()
     private let grow = UIButton(configuration: .plain())
@@ -96,7 +96,6 @@ final class MemoIsland: UIViewController {
     private let cancel = MemoIsland.round("xmark", "关闭")
     private let photo = MemoIsland.round("photo", "添加图片")
     private let talk = UIButton(configuration: .plain())
-    private let wave = MemoWave()
     private let done = MemoIsland.round("checkmark", "保存", filled: true)
     /// 收音的时长，在文字那一行的右侧。
     private let timer = UILabel()
@@ -234,22 +233,14 @@ final class MemoIsland: UIViewController {
         photo.menu = pictureMenu()
         photo.enableTouchMenu()
         talk.configuration?.baseForegroundColor = .white
-        talk.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 21, weight: .semibold)
         talk.addAction(UIAction { [weak self] _ in self?.toggleTalk() }, for: .touchUpInside)
         done.addAction(touchAction { [weak self] _ in self?.save() }, for: .touchUpInside)
-        let center = UIView()
-        for part in [wave, talk] {
-            part.translatesAutoresizingMaskIntoConstraints = false
-            center.addSubview(part)
-            NSLayoutConstraint.activate([
-                part.leadingAnchor.constraint(equalTo: center.leadingAnchor), part.trailingAnchor.constraint(equalTo: center.trailingAnchor),
-                part.topAnchor.constraint(equalTo: center.topAnchor), part.bottomAnchor.constraint(equalTo: center.bottomAnchor)
-            ])
-        }
-        let footer = UIStackView(arrangedSubviews: [cancel, photo, center, done])
+        // 两侧按钮宽度固定，中间一整段都是收音按钮。
+        let footer = UIStackView(arrangedSubviews: [cancel, photo, talk, done])
         footer.alignment = .center
         footer.spacing = 10
-        center.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        talk.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        light.echo = { [weak aura] in aura?.swell($0) }
 
         column.axis = .vertical
         column.spacing = 8
@@ -271,7 +262,8 @@ final class MemoIsland: UIViewController {
         bottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
             light.leadingAnchor.constraint(equalTo: content.leadingAnchor), light.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            light.bottomAnchor.constraint(equalTo: content.bottomAnchor), light.heightAnchor.constraint(equalToConstant: 118),
+            // 声音最大时亮的部分也停在文字下方。
+            light.bottomAnchor.constraint(equalTo: content.bottomAnchor), light.heightAnchor.constraint(equalToConstant: 104),
             column.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
             column.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
             lead, bottom,
@@ -580,7 +572,7 @@ final class MemoIsland: UIViewController {
         refresh()
         Task { [weak self, speech] in
             do {
-                try await speech.begin(saving: url, level: { [weak self] value in self?.hear(value) }) { [weak self] text, final, error in
+                try await speech.begin(saving: url, level: { [weak self] value in self?.light.adjustLevel(value) }) { [weak self] text, final, error in
                     self?.receive(text, final, error)
                 }
                 // 等待期间可能已停下并重新开始，只处理自己这一轮。
@@ -602,13 +594,6 @@ final class MemoIsland: UIViewController {
                 resumeSave()
             }
         }
-    }
-
-    private func hear(_ level: CGFloat) {
-        guard hearing else { return }
-        wave.push(level)
-        light.adjustLevel(level)
-        aura.adjustLevel(level)
     }
 
     private func tick() {
@@ -770,11 +755,10 @@ final class MemoIsland: UIViewController {
         photo.isEnabled = phase != .saving && !saveWhenReady
         grow.configuration?.image = icon(full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
         grow.accessibilityLabel = full ? "收起" : "展开，打字或加图"
-        talk.configuration?.image = listening || phase == .saving || phase == .closing ? nil : icon("mic.fill")
+        talk.configuration?.image = phase == .saving || phase == .closing ? nil : icon(listening ? "stop.fill" : "mic.fill")
+        talk.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: listening ? 15 : 21, weight: .semibold)
         talk.accessibilityLabel = listening ? "停止收音" : text.isEmpty ? "开始说" : "继续说"
         talk.isEnabled = phase != .saving && phase != .finishing
-        wave.active = phase == .listening || phase == .starting
-        if wave.alpha != (listening ? 1 : 0) { UIView.animate(withDuration: 0.24) { self.wave.alpha = listening ? 1 : 0 } }
         light.set(active: listening, listening: listening)
         if timer.isHidden == listening {
             timer.text = "0:00"
@@ -1089,7 +1073,7 @@ final class MemoIsland: UIViewController {
         phase = .closing
         [clock, deadline, detecting].forEach { $0?.cancel() }
         reader?.cancel()
-        wave.active = false
+        light.set(active: false, listening: false)
         view.endEditing(true)
         view.isUserInteractionEnabled = false
         if let message { report(message) } else { absorb() }

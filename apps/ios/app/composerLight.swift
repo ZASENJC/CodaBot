@@ -1,8 +1,55 @@
 import UIKit
 
+/// 把麦克风的音量变成光的强弱。以周围的环境声为底，手机拿远拿近、录音模式不同时都看得出起伏。
+private struct VoicePulse {
+    /// 弧光跟得紧，光雾慢半拍，亮起来时从底边往上漫开。
+    private(set) var quick: CGFloat = 0
+    private(set) var slow: CGFloat = 0
+    /// 声音越大，光左右晃得越快。
+    private(set) var phase: CGFloat = 0
+    private var near: CGFloat = 0
+    private var target: CGFloat = 0
+    private var silence: CGFloat = 0
+    private var recent: [CGFloat] = []
+    var resting: Bool { target == 0 && max(near, quick, slow) < 0.004 }
+
+    /// level 由麦克风给出，每 45 分贝为 1。
+    mutating func hear(_ level: CGFloat) {
+        silence = 0
+        // 刚打开时会送来几段全空的声音，不能当成环境声。
+        guard level > -0.99 else { target = 0; return }
+        recent = recent.suffix(39) + [level]
+        // 一打开就说话时还没听到环境声，先按安静的房间算。
+        let floor = min(0.15, recent.min() ?? level) + 0.1, peak = recent.max() ?? level
+        // 压低中间的音量，字与字之间的轻重才看得出来。
+        target = pow(min(1, max(0, (level - floor) / max(0.6, peak - floor))), 1.7)
+    }
+
+    mutating func hush() {
+        target = 0
+        recent = []
+    }
+
+    /// 音量每秒只来十次左右，逐帧补成连续的起伏。起得快、落得慢，字与字之间不会突然暗下去。
+    mutating func step(_ time: CGFloat) {
+        func follow(_ value: CGFloat, _ goal: CGFloat, _ rise: CGFloat, _ fall: CGFloat) -> CGFloat {
+            value + (goal - value) * (1 - exp(-time / (goal > value ? rise : fall)))
+        }
+        // 麦克风已关、还在等识别收尾时不再有音量送来，光要自己落下去。
+        silence += time
+        if silence > 0.4 { target = 0 }
+        near = follow(near, target, 0.04, 0.09)
+        quick = follow(quick, near, 0.03, 0.05)
+        slow = follow(slow, quick, 0.09, 0.26)
+        phase += time * (0.7 + 2.6 * quick)
+    }
+}
+
 /// 光带由三层不同宽度的弧形透明度蒙版叠加，变色和位移交给 Core Animation。
 final class ComposerLight: UIView {
     private let light = CALayer()
+    /// 三层光各有一个外框。随音量的涨落加在外框上，与层内自己的漂移和呼吸互不覆盖。
+    private let lifts = [CALayer(), CALayer(), CALayer()]
     private let mist = CAGradientLayer()
     private let ribbon = CAGradientLayer()
     private let halo = CAGradientLayer()
@@ -16,10 +63,17 @@ final class ComposerLight: UIView {
     private let fade = CAGradientLayer()
     /// 光穿过底边时的亮度。本体收到这个值，倒影从同一值开始，边界两侧连续。
     private static let crossing: CGFloat = 0.4
+    /// 收音时没有别的音量指示，全由光来表现。涨落更大，自身的呼吸收浅，不与音量混在一起。
+    private let vocal: Bool
+    private var pulse = VoicePulse()
+    private var link: CADisplayLink?
+    /// 每一帧的强弱，供旁边的光一起涨落。
+    var echo: ((CGFloat) -> Void)?
 
-    init(reflected: Bool = false, reflection: ComposerLight? = nil) {
+    init(reflected: Bool = false, reflection: ComposerLight? = nil, vocal: Bool = false) {
         self.reflected = reflected
         self.reflection = reflection
+        self.vocal = vocal
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         if reflected {
@@ -35,13 +89,15 @@ final class ComposerLight: UIView {
         }
         layer.addSublayer(light)
         light.anchorPoint = CGPoint(x: 0.5, y: 1)
-        for (stripe, mask) in [(mist, Self.haze), (ribbon, Self.arc), (halo, Self.rim)] {
+        for (lift, (stripe, mask)) in zip(lifts, [(mist, Self.haze), (ribbon, Self.arc), (halo, Self.rim)]) {
             stripe.startPoint = CGPoint(x: 0, y: 0.5)
             stripe.endPoint = CGPoint(x: 1, y: 0.5)
             let shape = CALayer()
             shape.contents = mask
             stripe.mask = shape
-            light.addSublayer(stripe)
+            lift.anchorPoint = CGPoint(x: 0.5, y: 1)
+            lift.addSublayer(stripe)
+            light.addSublayer(lift)
         }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: ComposerLight, _: UITraitCollection) in
             view.refresh()
@@ -50,7 +106,7 @@ final class ComposerLight: UIView {
                      UIApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: name, object: nil)
         }
-        adjustLevel(0)
+        if vocal { swell() } else { adjustLevel(0) }
         refresh()
     }
     required init?(coder: NSCoder) { nil }
@@ -93,7 +149,9 @@ final class ComposerLight: UIView {
         }
         light.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height)
         light.position = CGPoint(x: bounds.midX, y: reflected ? bounds.minY : bounds.maxY)
-        for stripe in [mist, ribbon, halo] {
+        for (lift, stripe) in zip(lifts, [mist, ribbon, halo]) {
+            lift.bounds = light.bounds
+            lift.position = CGPoint(x: light.bounds.midX, y: light.bounds.maxY)
             stripe.frame = light.bounds.insetBy(dx: -bounds.width * 0.21, dy: 0)
             stripe.mask?.frame = stripe.bounds
         }
@@ -105,11 +163,20 @@ final class ComposerLight: UIView {
         self.active = active
         self.listening = listening
         reflection?.set(active: active, listening: listening)
+        if vocal {
+            if !listening { pulse.hush() }
+            run()
+            return
+        }
         energy = 0
         adjustLevel(0)
     }
 
     func adjustLevel(_ level: CGFloat) {
+        guard !vocal else {
+            if listening { pulse.hear(level) }
+            return
+        }
         reflection?.adjustLevel(level)
         let sound = max(0, min(1, level))
         energy = sound > energy ? 0.28 * energy + 0.72 * sound : 0.84 * energy + 0.16 * sound
@@ -122,7 +189,39 @@ final class ComposerLight: UIView {
         CATransaction.commit()
     }
 
+    /// 停下后等光落回原处再歇。离开屏幕时一并停掉。
+    private func run() {
+        let running = vocal && window != nil && (listening || !pulse.resting)
+        guard running != (link != nil) else { return }
+        link?.invalidate()
+        link = running ? CADisplayLink(target: self, selector: #selector(beat)) : nil
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func beat(_ link: CADisplayLink) {
+        pulse.step(CGFloat(min(0.05, max(0, link.targetTimestamp - link.timestamp))))
+        swell()
+        run()
+    }
+
+    /// 声音越大，光涨得越高、越宽、越亮。减弱动态效果时只变亮度。
+    private func swell() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (n, lift) in lifts.enumerated() {
+            let power = n == 0 ? pulse.slow : pulse.quick, reach = reduceMotion ? 0.3 : power
+            let sway = reduceMotion ? 0 : sin(pulse.phase * [0.7, 1, 1.3][n] + [0, 2, 4][n]) * power
+            lift.setAffineTransform(CGAffineTransform(translationX: sway * [40, -30, 20][n], y: 0)
+                .rotated(by: sway * [0.02, 0.05, 0][n])
+                .scaledBy(x: 0.9 + 0.3 * reach, y: [0.55, 0.45, 0.8][n] + [1.15, 1.5, 0.9][n] * reach))
+            lift.opacity = Float([0.5, 0.6, 0.7][n] + [0.5, 0.4, 0.3][n] * power)
+        }
+        CATransaction.commit()
+        echo?(pulse.slow)
+    }
+
     @objc private func refresh() {
+        run()
         let dark = traitCollection.userInterfaceStyle == .dark
         let colors: [UInt32] = dark ? [0xffad65, 0x62e1b9, 0x88baff, 0xdd69f0, 0xff746e, 0xffdd92, 0x46decc] :
                                      [0xffa043, 0x0ebd96, 0x448bff, 0xb342ed, 0xff5674, 0xffbf44, 0x00b99f]
@@ -135,29 +234,32 @@ final class ComposerLight: UIView {
         }
         for (n, band) in [mist, ribbon, halo].enumerated() {
             band.removeAllAnimations()
-            let tint: CGFloat = dark && n == 1 ? 0.51 : 0.0
+            let tint: CGFloat = dark && n == 1 ? (vocal ? 0.16 : 0.51) : 0.0
             let shift = [0, 1, 3][n]
             band.colors = spectrum(shift, white: tint)
-            band.opacity = dark ? [0.56, 0.70, 0.54][n] : [0.33, 0.51, 0.44][n]
+            band.opacity = vocal ? [0.78, 0.92, 0.9][n] : dark ? [0.56, 0.70, 0.54][n] : [0.33, 0.51, 0.44][n]
             guard window != nil, !reduceMotion, UIApplication.shared.applicationState != .background else { continue }
+            func loop(_ animation: CAPropertyAnimation, _ key: String) {
+                animation.repeatCount = .infinity
+                // 边说边填时表单会重排，光先被移出再放回。按同一个时钟接着走，颜色不会跳。
+                if vocal { animation.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: animation.duration * 2) }
+                band.add(animation, forKey: key)
+            }
             let hue = CAKeyframeAnimation(keyPath: "colors")
             hue.values = (0...colors.count).map { spectrum($0 + shift, white: tint) }
             hue.duration = [12.4, 16.5, 11.2][n]
-            hue.repeatCount = .infinity
-            band.add(hue, forKey: "spectrum")
+            loop(hue, "spectrum")
             let wave = CAKeyframeAnimation(keyPath: "transform.translation.x")
             wave.values = [[0, 48, -38, 12, 0], [0, 27, -30, 3, 0], [0, -50, 35, -12, 0]][n]
             wave.duration = [9.4, 10.1, 8.9][n]
             wave.calculationMode = .cubic
-            wave.repeatCount = .infinity
-            band.add(wave, forKey: "drift")
+            loop(wave, "drift")
             let breathe = CABasicAnimation(keyPath: "opacity")
             breathe.fromValue = band.opacity
-            breathe.toValue = band.opacity * 0.58
+            breathe.toValue = band.opacity * (vocal ? 0.86 : 0.58)
             breathe.duration = [2.7, 2.1, 2.5][n]
             breathe.autoreverses = true
-            breathe.repeatCount = .infinity
-            band.add(breathe, forKey: "breath")
+            loop(breathe, "breath")
         }
     }
 }

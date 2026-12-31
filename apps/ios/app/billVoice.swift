@@ -12,10 +12,11 @@ final class BillVoice: UIView {
     /// 每说一次换一个。旧一轮的识别和解析晚到时一律作废。
     private var round = UUID()
     private let speech = SpeechInput()
-    private let light = ComposerLight()
-    private let wave = MemoWave()
+    private let light = ComposerLight(vocal: true)
     private let label = lifeLabel(.callout, .secondaryLabel, lines: 0)
     private let button = UIButton(configuration: .filled())
+    private lazy var row = UIStackView(arrangedSubviews: [label, button])
+    private lazy var foot = row.bottomAnchor.constraint(equalTo: bottomAnchor)
     private var text = ""
     private var told: String?
     private var parsing: Task<Void, Never>?
@@ -31,27 +32,21 @@ final class BillVoice: UIView {
         layer.cornerRadius = LifeCard.radius
         layer.cornerCurve = .continuous
         clipsToBounds = true
-        wave.isHidden = true
         button.configuration?.cornerStyle = .capsule
         button.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 16, weight: .semibold)
         button.addAction(UIAction { [weak self] _ in self?.toggle() }, for: .touchUpInside)
-        let row = UIStackView(arrangedSubviews: [label, button])
         row.alignment = .center
         row.spacing = 12
-        let column = UIStackView(arrangedSubviews: [row, wave])
-        column.axis = .vertical
-        column.spacing = 6
-        for part in [light, column] {
+        for part in [light, row] {
             part.translatesAutoresizingMaskIntoConstraints = false
             addSubview(part)
         }
         NSLayoutConstraint.activate([
             light.leadingAnchor.constraint(equalTo: leadingAnchor), light.trailingAnchor.constraint(equalTo: trailingAnchor),
-            light.bottomAnchor.constraint(equalTo: bottomAnchor), light.heightAnchor.constraint(equalToConstant: 96),
-            column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18), column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            column.topAnchor.constraint(equalTo: topAnchor, constant: 8), column.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            button.widthAnchor.constraint(equalToConstant: 44), button.heightAnchor.constraint(equalToConstant: 44),
-            wave.heightAnchor.constraint(equalToConstant: 38)
+            light.bottomAnchor.constraint(equalTo: bottomAnchor), light.heightAnchor.constraint(equalToConstant: 80),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 8), foot,
+            button.widthAnchor.constraint(equalToConstant: 44), button.heightAnchor.constraint(equalToConstant: 44)
         ])
         let center = NotificationCenter.default
         for name in [UIApplication.didEnterBackgroundNotification, AVAudioSession.interruptionNotification, .AVAudioEngineConfigurationChange] {
@@ -69,11 +64,11 @@ final class BillVoice: UIView {
 
     private func refresh() {
         let busy = phase != .idle
-        // 收音时和备忘录面板一样是黑底，波形才亮得起来。
+        // 收音时和备忘录面板一样是黑底，光才亮得起来。
         overrideUserInterfaceStyle = busy ? .dark : .unspecified
         backgroundColor = busy ? .black : .secondarySystemGroupedBackground
-        wave.isHidden = !busy
-        wave.active = phase == .opening || phase == .listening
+        // 文字下面留一条给光，声音大时也不压住字。
+        foot.constant = busy ? -44 : -8
         light.set(active: busy, listening: busy)
         light.isHidden = !busy
         button.isEnabled = phase != .finishing
@@ -109,7 +104,6 @@ final class BillVoice: UIView {
         Task { [weak self, speech] in
             do {
                 try await speech.begin(local: true, hints: Self.words, level: { [weak self] value in
-                    self?.wave.push(value)
                     self?.light.adjustLevel(value)
                 }) { [weak self] text, final, error in
                     if self?.round == round { self?.receive(text, final, error) }
