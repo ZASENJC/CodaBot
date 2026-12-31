@@ -108,7 +108,7 @@ Work、Harness 和 Science 在「设置 → 模块」里按需下载，可以关
 
 ## 下载安装
 
-从 **[codabot.app](https://codabot.app/#download)** 或 [GitHub Releases](https://github.com/ZASENJC/codabot/releases) 下载。
+从 **[codabot.app](https://codabot.app/#download)** 或 [GitHub Releases](https://github.com/ZASENJC/CodaBot/releases) 下载。
 
 | 平台 | 要求 | 安装包 | 说明 |
 | --- | --- | --- | --- |
@@ -129,7 +129,7 @@ macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装�
 
 </details>
 
-用法问题可以看[使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf)，或到 QQ 群 `1131025199` 里问。缺陷和建议请提 [Issue](https://github.com/ZASENJC/codabot/issues)。
+用法问题可以看[使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf)，或到 QQ 群 `1131025199` 里问。缺陷和建议请提 [Issue](https://github.com/ZASENJC/CodaBot/issues)。
 
 ## 写插件
 
@@ -289,8 +289,8 @@ flowchart TB
 先装好 Git、[Rust 稳定版](https://rustup.rs)（1.98 或更新）和 Bun 1.4.4。Windows 还需要 MSVC 与 WebView2，macOS 需要 Xcode，Linux 需要 GTK 与 WebKitGTK 4.1，细节见[贡献指南](./CONTRIBUTING.md#桌面开发)。
 
 ```sh
-git clone https://github.com/ZASENJC/codabot.git
-cd codabot
+git clone https://github.com/ZASENJC/CodaBot.git
+cd CodaBot
 bun install --frozen-lockfile
 bun run dev:plugins   # 第一次运行，或改过画布节点、文件扩展、团队之后
 bun run dev           # 打开桌面窗口，改前端会即时刷新

@@ -20,7 +20,7 @@
 ## 边缘 Cloudflare Worker 统一约定
 
 - **生产安全与观测基线**：线上常驻 Worker（`coda-site`、`coda-relay`、`coda-news`、`coda-telemetry`、`coda-feedback`）统一在 `wrangler.jsonc` 关闭 `workers_dev` 与 `preview_urls`（仅经自定义域名提供服务），开启 `observability`（Logs 与 Traces，全量采样），并显式设置 `limits.cpu_ms`（API / 官网 / 接力 `10000`，含 Cron 批处理的统计 / 资讯 / 反馈 `30000`）。
-- **Workers Builds（Monorepo）接入配置**：五个常驻 Worker 的构建配置要求跟踪公开仓 `ZASENJC/codabot` 的 `main` 分支，不自动部署 `dev`，统一关闭 Preview URLs。
+- **Workers Builds（Monorepo）接入配置**：五个常驻 Worker 的构建配置要求跟踪公开仓 `ZASENJC/CodaBot` 的 `main` 分支，不自动部署 `dev`，统一关闭 Preview URLs。
 
 | Worker | 构建根目录 | 监听路径 | 构建输入 |
 | --- | --- | --- | --- |

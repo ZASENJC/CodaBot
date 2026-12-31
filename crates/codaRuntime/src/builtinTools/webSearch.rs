@@ -48,7 +48,7 @@ const webSearchReadme: &str = r#"# 联网搜索（`webSearch`）
 | `displayName` | `"联网搜索"` |
 | `version` | `"0.0.1"` |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]` |
 | `components` / `configComponent` | `[]` / `true`（`webSearch/configPanel.vue`） |

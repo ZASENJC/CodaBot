@@ -4,6 +4,6 @@ export default createNodeConfig({
   name: "textNode",
   displayName: "文本",
   author: "Coda Bot",
-  repository: "https://github.com/ZASENJC/codabot",
+  repository: "https://github.com/ZASENJC/CodaBot",
   environments: ["desktop", "web"],
 }, import.meta.url);

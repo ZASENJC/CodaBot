@@ -28,7 +28,7 @@ const browserReadme: &str = r#"# 网页浏览器（`browser`）
 | `displayName` | `"网页浏览器"` |
 | `version` | `"0.0.1"` |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]` |
 | `components` / `configComponent` | `[]` / `false`（面板由宿主独立挂载） |

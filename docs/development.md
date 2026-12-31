@@ -89,8 +89,8 @@ Windows 安装器负责注册协议；macOS 需要将应用放入 `/Applications
 先准备 Git、Rust 工具链和根 [package.json](../package.json) 指定的 Bun 版本，再按[平台要求](#桌面构建准备)安装原生依赖。以下命令从新检出启动桌面开发版。
 
 ```sh
-git clone https://github.com/ZASENJC/codabot.git
-cd codabot
+git clone https://github.com/ZASENJC/CodaBot.git
+cd CodaBot
 bun install --frozen-lockfile
 
 # 首次开发或修改插件后，构建节点、扩展与团队

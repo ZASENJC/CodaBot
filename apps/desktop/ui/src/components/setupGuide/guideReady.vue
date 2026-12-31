@@ -150,7 +150,7 @@ import { isLinuxWindow } from "@/lib/platform";
 const accountPanel = defineAsyncComponent(() => import("@/components/settings/panels/account.vue"));
 const providersPanel = defineAsyncComponent(() => import("@/components/settings/panels/providers.vue"));
 
-const githubRepoUrl = "https://github.com/ZASENJC/codabot";
+const githubRepoUrl = "https://github.com/ZASENJC/CodaBot";
 const qqGroupUrl = "https://qm.qq.com/q/HK5GbsHDaK";
 
 async function openExternalLink(url: string, label: string) {

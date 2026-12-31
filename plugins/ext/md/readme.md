@@ -13,7 +13,7 @@
 | `displayName` | `"Markdown"` |
 | `version` | `"0.0.1"`（取自 `package.json`） |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop", "web"]` |
 | `resourceKind` / `text` / `extensions` | `"file"` / `true` / `["md", "markdown"]` |
@@ -50,5 +50,5 @@ bun run --cwd plugins/ext/md build
 
 ## 仓库与许可
 
-- `repository`：`https://github.com/ZASENJC/codabot`
+- `repository`：`https://github.com/ZASENJC/CodaBot`
 - `license`：`MIT`

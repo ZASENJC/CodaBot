@@ -333,7 +333,7 @@ fn linuxInstallerUrl() -> String {
             format!("https://codabot.app/download/linuxX64?{}", params.join("&"))
         }
     } else {
-        "https://github.com/ZASENJC/codabot/releases".to_owned()
+        "https://github.com/ZASENJC/CodaBot/releases".to_owned()
     }
 }
 

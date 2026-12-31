@@ -675,7 +675,7 @@ Coda 是 Coda Bot 本体，在严格遵守本规范色彩、统一 `16px` 卡片
   - **05 Coda Harness（`splitLeft`，`780px`）**：叠在真实 `/harness?guidePreview=1` 上（空数据时呈现三栏只读预览：左栏示例工程与历史会话、中栏执行时间线/Diff/终端、右栏 Git 变更 Diff），聚光灯框选 `.projectSelect`；
   - **06 Coda for Science（`editorial`，`800px`）**：叠在真实科研三栏工作区 `/science?guidePreview=1`（`scienceWorkspace`：左文献与知识脉络栏 + 中圆桌研讨流 + 右共识结论卡 Markdown 检视），聚光灯框选 `.scienceWorkspace .stageTopBar`；
   - **07 电脑权限（`compact`，`820px`）**：切回真实 `/coda`，聚光灯框选输入栏 `.permissionButton` 盾牌按钮，上方双栏毛玻璃浮窗内左栏呈现 `reviewToolCall()` 网关与高危拦截说明，右栏呈现三档权限单选；
-  - **08 登录与社区收尾（`finale`，`740px`）**：叠在真实 `/coda` 上，半透双列卡片呈现账号登录与自有离线供应商入口，下方置 GitHub 点 Star（`ZASENJC/codabot`）与 QQ 交流群（二维码 Popover + 直接加群链接），外链点击兼容 Tauri 外部浏览器与普通浏览器弹窗回退。
+  - **08 登录与社区收尾（`finale`，`740px`）**：叠在真实 `/coda` 上，半透双列卡片呈现账号登录与自有离线供应商入口，下方置 GitHub 点 Star（`ZASENJC/CodaBot`）与 QQ 交流群（二维码 Popover + 直接加群链接），外链点击兼容 Tauri 外部浏览器与普通浏览器弹窗回退。
 
 ### 11.11 Coda Harness 界面规范（D50，双模式）
 

@@ -5,13 +5,13 @@
   "description": "Coda Bot 是面向个人的 AI 创作助手：与 Coda 对话，或在 Work 工作台用画布和 Agent 完成文本、图片、视频、音频与音乐创作。",
   "author": "ZASENJC <hello@codabot.app>",
   "license": "MIT",
-  "homepage": "https://github.com/ZASENJC/codabot",
+  "homepage": "https://github.com/ZASENJC/CodaBot",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ZASENJC/codabot"
+    "url": "https://github.com/ZASENJC/CodaBot"
   },
   "bugs": {
-    "url": "https://github.com/ZASENJC/codabot/issues",
+    "url": "https://github.com/ZASENJC/CodaBot/issues",
     "email": "hello@codabot.app"
   },
   "type": "module",

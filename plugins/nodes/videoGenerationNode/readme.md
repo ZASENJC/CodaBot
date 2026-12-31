@@ -13,7 +13,7 @@
 | `displayName` | `"视频生成"` |
 | `version` | `"0.0.1"`（取自 `package.json`） |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop", "web"]` |
 | 全局导出与构建产物 | `window.codaNodes.videoGenerationNode` / `build/nodes/videoGenerationNode.umd.js`（开发同步至 `data/nodes/`） |
@@ -59,5 +59,5 @@ bun run --cwd plugins/nodes/videoGenerationNode build
 
 ## 仓库与许可
 
-- `repository`：`https://github.com/ZASENJC/codabot`
+- `repository`：`https://github.com/ZASENJC/CodaBot`
 - `license`：`MIT`

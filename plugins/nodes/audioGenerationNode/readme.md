@@ -13,7 +13,7 @@
 | `displayName` | `"音频生成"` |
 | `version` | `"0.0.1"`（取自 `package.json`） |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]` |
 | 全局导出与构建产物 | `window.codaNodes.audioGenerationNode` / `build/nodes/audioGenerationNode.umd.js`（开发同步至 `data/nodes/`） |
@@ -57,7 +57,7 @@ bun run --cwd plugins/nodes/audioGenerationNode build
 
 ## 仓库与许可
 
-- `repository`：`https://github.com/ZASENJC/codabot`
+- `repository`：`https://github.com/ZASENJC/CodaBot`
 - `license`：`MIT`
 
 添加人声时显示排除风格的字符数。任务栏根据提交时的草稿提示如何精简参数；普通 502 不推断具体原因，待查询任务先核对原任务。
