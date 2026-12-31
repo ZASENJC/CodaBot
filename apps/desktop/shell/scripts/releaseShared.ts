@@ -5,7 +5,7 @@ import { readFileSync } from "@coda/file";
 import { file } from "@coda/file/bun";
 import { join, resolve } from "node:path";
 import { verifySignedPayload } from "./updateSigning";
-import { desktopProductProfiles, updatePublicKeys, productUpdatePrefix, resolveDesktopProduct, type DesktopAppProduct } from "./desktopConfig";
+import { desktopIdentifier, desktopProductProfiles, previousIdentifier, updatePublicKeys, productUpdatePrefix, resolveDesktopProduct, type DesktopAppProduct } from "./desktopConfig";
 
 export const projectDir = resolve(import.meta.dirname, "../../../..");
 const macDeploymentTarget = (() => {
@@ -165,7 +165,7 @@ export function compareVersions(a: string, b: string) {
 export const isStable = (version: string) => !version.includes("-") && !version.startsWith("0.");
 
 // 旧版本不能覆盖更新源：任一平台的线上清单已是更高版本时停止发布（同版本允许重传），并返回各平台线上原布局版本。
-export async function assertRemoteNotNewer(version: string, manifests: string[], builds?: Map<string, string>, digests?: Map<string, string>, conditions?: Map<string, string>): Promise<Map<string, LayoutVersion | undefined>> {
+export async function assertRemoteNotNewer(version: string, manifests: string[], builds?: Map<string, string>, digests?: Map<string, string>, conditions?: Map<string, string>, product: DesktopAppProduct = resolveDesktopProduct()): Promise<Map<string, LayoutVersion | undefined>> {
   const remoteLayouts = new Map<string, LayoutVersion | undefined>();
   const baseUrl = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
   if (!baseUrl) throw new Error("发布需要可读取的主更新源");
@@ -178,11 +178,10 @@ export async function assertRemoteNotNewer(version: string, manifests: string[],
     }
     if (response.status === 404) {
       conditions?.set(name, "If-None-Match: *");
-      remoteLayouts.set(name, undefined);
       continue;
     }
     if (!response.ok) throw new Error(`读取线上更新清单失败（HTTP ${response.status}）：${name}；已停止发布。`);
-    const remote = await response.json().catch(() => undefined) as { version?: unknown; hash?: unknown; layoutVersion?: unknown; signedRelease?: string } | undefined;
+    const remote = await response.json().catch(() => undefined) as { version?: unknown; hash?: unknown; layoutVersion?: unknown; signedRelease?: string; identifier?: string } | undefined;
     if (typeof remote?.version !== "string" || !versionPattern.test(remote.version)) throw new Error(`线上更新清单版本无效：${name}`);
     if (builds && remote.version === version && remote.hash !== builds.get(name)) {
       throw new Error(`${name} 已发布同版本的另一构建，请使用新版本号。`);
@@ -197,7 +196,12 @@ export async function assertRemoteNotNewer(version: string, manifests: string[],
     const etag = response.headers.get("etag");
     if (conditions && !etag) throw new Error(`${name} 缺少 ETag，无法确认切换期间版本未变`);
     if (etag) conditions?.set(name, `If-Match: ${etag}`);
-    remoteLayouts.set(name, parseLayoutVersion(remote.layoutVersion));
+    const target = parseManifestName(name, product);
+    if (!target || (remote.identifier !== desktopIdentifier(product, target.platform) && remote.identifier !== previousIdentifier(product))) {
+      throw new Error(`${name} 的应用标识与目标平台或产品不一致`);
+    }
+    const layout = parseLayoutVersion(remote.layoutVersion);
+    remoteLayouts.set(name, remote.identifier === previousIdentifier(product) ? undefined : layout);
     if (compareVersions(remote.version, version) > 0) {
       throw new Error(`线上 ${name} 已是 ${remote.version}，高于本次 ${version}；旧版本不能覆盖更新源。`);
     }
@@ -396,7 +400,7 @@ export async function verifyPublished(repo: string, tag: string, product: Deskto
     const info = raw as Record<string, unknown> & { version: string; hash: string; artifact: { file: string }; transfer?: string };
     const signed = signedContent(signature, manifest);
     const parsed = parseManifestName(manifest, product)!;
-    if (info.schemaVersion !== 1 || info.version !== version || info.identifier !== desktopProductProfiles[product].identifier
+    if (info.schemaVersion !== 1 || info.version !== version || info.identifier !== desktopIdentifier(product, parsed.platform)
         || info.channel !== parsed.channel || info.platform !== parsed.platform || info.arch !== parsed.arch
         || !matchesArchive(manifest, product, info) || (builds && builds.get(manifest) !== info.hash)
         || (info.signedRelease !== undefined && info.signedRelease !== signature)

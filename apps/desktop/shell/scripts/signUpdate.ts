@@ -9,7 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import { createZstdDecompress } from "node:zlib";
 import type { desktopReleasePayload } from "@coda/contracts/desktop";
-import desktopConfig from "./desktopConfig";
+import desktopConfig, { desktopIdentifier } from "./desktopConfig";
 import { layoutFiles, nativeLayout, parseLayoutVersion, parseManifestName, matchesArchive, targetsForProduct, versionPattern, type LayoutVersion } from "./releaseShared";
 import { loadSigningKey, signPayload, verifySignedPayload } from "./updateSigning";
 
@@ -73,7 +73,7 @@ for (const name of manifests) {
   const parsedName = parseManifestName(name, profile.product);
   const layoutVersion = parseLayoutVersion(manifest.layoutVersion);
   if (!parsedName || manifest.schemaVersion !== 1 || manifest.platform !== parsedName.platform || manifest.arch !== parsedName.arch || manifest.channel !== "stable" ||
-      manifest.identifier !== profile.identifier || typeof manifest.version !== "string" || !versionPattern.test(manifest.version) ||
+      manifest.identifier !== desktopIdentifier(profile.product, parsedName.platform) || typeof manifest.version !== "string" || !versionPattern.test(manifest.version) ||
       typeof manifest.hash !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(manifest.hash)) throw new Error(`Tauri 更新清单无效：${name}`);
   const archiveName = manifest.artifact?.file;
   if (!matchesArchive(name, profile.product, manifest) || !names.includes(archiveName)) throw new Error(`更新清单的归档无效：${name}`);

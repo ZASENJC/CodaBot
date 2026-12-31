@@ -44,7 +44,6 @@ if (!bunVersion) throw new Error("根 package.json 的 packageManager 须写成 
 if (Bun.version !== bunVersion) throw new Error(`本机 bun 为 ${Bun.version}，与 packageManager 指定的 ${bunVersion} 不一致。`);
 const origins = {
   ...(process.env.CARGO_INCREMENTAL === "0" ? { CARGO_INCREMENTAL: "0" } : {}),
-  ...productEnv(profile),
   CODA_DESKTOP_ACCOUNT_ORIGIN: "https://auth.codabot.app",
   CODA_DESKTOP_GATEWAY_ORIGIN: "https://gateway.codabot.app",
   CODA_DESKTOP_WORKBENCH_ORIGIN: "https://web.codabot.app",
@@ -147,7 +146,9 @@ if (selected.some(name => name !== "macArm64")) git("bundle", "create", bundle, 
 async function buildMac() {
   const outDir = productReleaseDir("macArm64", version, product);
   const env = {
-    ...buildEnvironment(), ...origins, appVersion: version,
+    ...buildEnvironment(), ...origins, ...productEnv(profile, "macos"), appVersion: version,
+    // 候选和正式自构建共用产物，不能在证书缺失时发布开发签名。
+    macCodesign: "1",
     // 既有发布环境可继续使用原证书与公证凭据，新构建工具只接收 Apple 的标准变量。
     APPLE_SIGNING_IDENTITY: process.env.APPLE_SIGNING_IDENTITY || process.env.ELECTROBUN_DEVELOPER_ID,
     APPLE_API_KEY: process.env.APPLE_API_KEY || process.env.ELECTROBUN_APPLEAPIKEY,
@@ -172,7 +173,7 @@ async function buildWindows() {
   const winRepo = remoteSetting("CODA_SELF_BUILD_WINDOWS_REPO");
   const thumbprint = windowsSigningThumbprint();
   const winOutRel = isStandalone ? `build\\desktop\\releases\\${product}\\windowsX64\\${version}` : `build\\desktop\\releases\\windowsX64\\${version}`;
-  const envLines = Object.entries({ ...origins, appVersion: version, CODA_WINDOWS_SIGNING_THUMBPRINT: thumbprint, CODA_WINDOWS_TIMESTAMP_URL: process.env.CODA_WINDOWS_TIMESTAMP_URL ?? "" })
+  const envLines = Object.entries({ ...origins, ...productEnv(profile, "win"), appVersion: version, CODA_WINDOWS_SIGNING_THUMBPRINT: thumbprint, CODA_WINDOWS_TIMESTAMP_URL: process.env.CODA_WINDOWS_TIMESTAMP_URL ?? "" })
     .map(([key, value]) => `$env:${key} = ${quotePs(value)}`);
   const script = [
     "$ErrorActionPreference = 'Stop'",
@@ -244,7 +245,7 @@ async function buildLinux() {
   if (/[\r\n]/.test(linuxGpgKeyId)) throw new Error("CODA_LINUX_GPG_KEY_ID 不能包含换行符。");
   if (/[\r\n:]/.test(linuxGpgHomeDir)) throw new Error("CODA_LINUX_GPG_HOMEDIR 不能包含换行符或冒号。");
   const volumes = [["coda-linux-cargo", "/opt/cargo"], ["coda-linux-rustup", "/opt/rustup"], ["coda-linux-nm", "/app/node_modules"]] as const;
-  const envArgs = Object.entries({ ...origins, appVersion: version }).flatMap(([key, value]) => ["-e", quoteSh(`${key}=${value}`)]).join(" ");
+  const envArgs = Object.entries({ ...origins, ...productEnv(profile, "linux"), appVersion: version }).flatMap(([key, value]) => ["-e", quoteSh(`${key}=${value}`)]).join(" ");
   const volumeArgs = volumes.flatMap(([name, path]) => ["-v", `${name}:${path}`]).join(" ");
   const gpgSetupLines = [
     ...(linuxGpgKeyId ? [`if [ -z "\${CODA_LINUX_GPG_KEY_ID:-}" ]; then export CODA_LINUX_GPG_KEY_ID=${quoteSh(linuxGpgKeyId)}; fi`] : []),

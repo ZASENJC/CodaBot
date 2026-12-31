@@ -41,7 +41,7 @@ Coda for Science 面向**社科/文科研究者**及**重度纯 API 科研用户
 | 维度 | 形态一：作为模块装进 Coda Bot | 形态二：Coda for Science 独立桌面 App |
 | --- | --- | --- |
 | **二进制链接与前端分发** | `coda-science` 随宿主常驻链接；前端 `@coda/science` 不进安装包，在「设置 → 模块」按需下载同版本 Ed25519 签名包（`kind: "science"`） | 构建档仅链接共用核心 + `coda-science` + `coda-local-kernel`（不链 Work / Harness 后端）；`@coda/science` 前端直接随安装包内置 |
-| **进程、身份与数据目录** | 与 Coda Bot 同进程，共用 SSO 登录态、`settings.json`、系统钥匙串句柄、全局记忆库与插件配置 | 独立进程、独立 Bundle ID（`local.coda.science`）、独立数据目录（`data-science`）与独立钥匙串条目；更新清单与签名绑定 App 身份防互相冒用 |
+| **进程、身份与数据目录** | 与 Coda Bot 同进程，共用 SSO 登录态、`settings.json`、系统钥匙串句柄、全局记忆库与插件配置 | 独立进程、独立 Bundle ID（`app.codabot.<系统>.science`）、独立数据目录（`data-science`）与独立钥匙串条目；更新清单与签名绑定 App 身份防互相冒用 |
 | **启动落点与一级入口** | 启动默认进 `Coda`；顶部一级入口按可用性依次显示 `Coda · Work · Harness · Science · News` | 无一级入口切换栏，启动直接进入 Science「论文工作区选择 / 新建页」（或恢复上次打开的论文工作区） |
 | **周边能力范围** | 享有完整 Coda Bot 本体能力：无工作区对话、多角色卡、`routine` 定时文献早报、QQ/邮箱连接器、手机同账号接力 | **剔除个人伴侣界面**：不含 Coda 闲聊卡牌栏、角色卡、桌宠、QQ/邮箱连接器与聊天定时推送；保留账号、网关/离线供应商、通用工具插件（如 `webSearch`）、对外 MCP 与全部论文工作区能力 |
 | **文献推送形态差异** | 跨课题日常“bio推送 / 顶刊早报”由 Coda Bot 卡片 + `routine` 定时任务（及可选 QQ 转发、手机接力）承接 | 聚焦论文工作区内的「本课题文献雷达」（打开工作区或手动刷新拉取关联新稿）及 Science 首页轻量的「信源订阅收件箱」（只读拉取并一键导入目标论文工作区） |

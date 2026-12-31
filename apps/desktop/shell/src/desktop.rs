@@ -90,7 +90,7 @@ fn initLinuxAppIdentity() {
         .ok()
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| crate::native::linuxPkgSlug().to_owned());
+        .unwrap_or_else(crate::native::currentAppIdentifier);
     glib::set_prgname(Some(&prgName));
     glib::set_application_name(crate::native::currentAppName());
 }
@@ -161,6 +161,8 @@ pub(crate) fn run(options: crate::LaunchOptions) {
     // tauri 生成的上下文代码内含 eprintln!，不是本仓库的日志点。
     #[allow(clippy::disallowed_macros)]
     let mut context = tauri::generate_context!();
+    // 直接使用 Cargo 启动时也按目标平台与产品登记，开发和冒烟后缀在此基础上追加。
+    context.config_mut().identifier = crate::native::currentAppIdentifier();
     if cfg!(debug_assertions) || smoke {
         context.config_mut().identifier.push_str(if cfg!(debug_assertions) {
             ".dev"

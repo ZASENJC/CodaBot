@@ -122,10 +122,10 @@ macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装�
 <details>
 <summary>第一次打开被系统拦下，或从旧版升级</summary>
 
-- **macOS**：把 Coda Bot 拖进「应用程序」后，如果提示已损坏或无法验证，在终端执行 `xattr -dr com.apple.quarantine "/Applications/Coda Bot.app"`。安装包还没有做苹果公证。
+- **macOS**：将 Coda Bot 拖入“应用程序”。如果系统无法验证开发者，请核对下载来源和对应版本的签名说明。
 - **Windows**：出现 SmartScreen 提示时，点「更多信息」→「仍要运行」。
 - **Linux**：`sudo apt install ./coda-*-linux-x64.deb`，或 `sudo dnf install ./coda-*-linux-x64.rpm`，或 `flatpak install --user --reinstall ./coda-*-linux-x64.flatpak`。
-- **从早期的 Electrobun 版升级**：不能自动更新。先卸载旧版并保留用户数据，再安装新版。
+- **从旧包名或 Electrobun 版升级**：请先退出并卸载旧应用，保留用户数据，再安装对应平台的完整包。Windows 卸载时不要勾选删除用户数据。新包名首次启动时可能需要重新登录。
 
 </details>
 

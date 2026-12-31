@@ -21,11 +21,25 @@ export type DesktopProductProfile = {
   copySkills: boolean;
 };
 
+// 构建机、签名机可能不同。跨端收件必须从目标清单确定平台，不能取当前进程平台。
+export function desktopIdentifier(product: DesktopAppProduct, platform: string = process.platform) {
+  const os = platform === "win32" || platform === "win" ? "windows"
+    : platform === "darwin" || platform === "macos" ? "macos"
+    : platform === "linux" ? "linux" : undefined;
+  if (!os) throw new Error(`不支持的桌面平台：${platform}`);
+  const base = `app.codabot.${os}`;
+  return product === "bot" ? base : `${base}.${product}`;
+}
+
+export function previousIdentifier(product: DesktopAppProduct) {
+  return product === "bot" ? "local.coda.desktop" : `local.coda.${product}`;
+}
+
 export const desktopProductProfiles: Record<DesktopAppProduct, DesktopProductProfile> = {
   bot: {
     product: "bot",
     name: "Coda Bot",
-    identifier: "local.coda.desktop",
+    identifier: desktopIdentifier("bot"),
     slug: "coda",
     cargoFeature: "product-bot",
     dmgName: "macos-arm64-CodaBot.dmg",
@@ -40,7 +54,7 @@ export const desktopProductProfiles: Record<DesktopAppProduct, DesktopProductPro
   work: {
     product: "work",
     name: "Coda for Work",
-    identifier: "local.coda.work",
+    identifier: desktopIdentifier("work"),
     slug: "coda-work",
     cargoFeature: "product-work",
     dmgName: "macos-arm64-CodaForWork.dmg",
@@ -55,7 +69,7 @@ export const desktopProductProfiles: Record<DesktopAppProduct, DesktopProductPro
   harness: {
     product: "harness",
     name: "Coda Harness",
-    identifier: "local.coda.harness",
+    identifier: desktopIdentifier("harness"),
     slug: "coda-harness",
     cargoFeature: "product-harness",
     dmgName: "macos-arm64-CodaHarness.dmg",
@@ -70,7 +84,7 @@ export const desktopProductProfiles: Record<DesktopAppProduct, DesktopProductPro
   science: {
     product: "science",
     name: "Coda for Science",
-    identifier: "local.coda.science",
+    identifier: desktopIdentifier("science"),
     slug: "coda-science",
     cargoFeature: "product-science",
     dmgName: "macos-arm64-CodaForScience.dmg",
@@ -108,10 +122,10 @@ export function productUpdatePrefix(product: DesktopAppProduct, channel: string,
     : `${channel}-${product}-${platform}-${arch}-tauri-`;
 }
 
-export function productEnv(profile: DesktopProductProfile = productProfile()): Record<string, string> {
+export function productEnv(profile: DesktopProductProfile = productProfile(), platform: string = process.platform): Record<string, string> {
   return {
     CODA_APP_PRODUCT: profile.product,
-    CODA_APP_IDENTIFIER: profile.identifier,
+    CODA_APP_IDENTIFIER: desktopIdentifier(profile.product, platform),
     CODA_APP_NAME: profile.name,
   };
 }

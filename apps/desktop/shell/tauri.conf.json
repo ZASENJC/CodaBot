@@ -2,7 +2,7 @@
   "productName": "Coda Bot",
   "mainBinaryName": "coda-desktop",
   "version": "../../../package.json",
-  "identifier": "local.coda.desktop",
+  "identifier": "app.codabot.macos",
   "app": {
     "windows": [],
     "macOSPrivateApi": true,

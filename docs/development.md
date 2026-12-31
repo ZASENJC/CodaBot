@@ -133,7 +133,7 @@ bun run build:desktop
 
 需要验证安装包时再运行 `bun run package:desktop`。编译与打包通过不等于安装、启动和更新已验证；结果按实际情况报告。
 
-根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`）；`apps/desktop/shell/tauri.conf.json` 定义应用名与 bundle ID，`apps/desktop/shell/scripts/desktopConfig.ts` 汇总桌面构建配置。 沿用既有 Tauri 的 bundle ID `local.coda.desktop`、签名与安装位置。桌面更新只读写 `stable-<平台>-<架构>-tauri-*`（独立 App 为 `stable-<product>-<平台>-<架构>-tauri-*`）；Electrobun 用户需手动安装 Tauri 版。
+根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`）；`apps/desktop/shell/tauri.conf.json` 定义应用名与 bundle ID，`apps/desktop/shell/scripts/desktopConfig.ts` 汇总桌面构建配置。系统包名见[交付细则](./rules/release.md#构建与版本)。构建、签名和验收均按安装目标确定身份。桌面更新只读写 `stable-<平台>-<架构>-tauri-*`（独立 App 为 `stable-<product>-<平台>-<架构>-tauri-*`）；Electrobun 用户需手动安装 Tauri 版。
 
 ### 原生 iOS 构建
 
@@ -235,7 +235,7 @@ Tauri 沿用已有信任公钥与平面目录，只读写 `stable-<平台>-<架�
 
 归档内 `version.json`、清单与布局 2 签名载荷共用 `layoutVersion`（缺省或 1 是旧版带 Bun 的 sidecar 布局，2 是单 Rust 宿主布局，显式 `null` 与其余值拒绝）决定必需文件。1 验非空的 `app/sidecar.js` 与更新助手；2 验真实宿主（macOS 为 `Contents/MacOS/coda-desktop`，其他平台为 `bin/launcher[.exe]`）、更新助手、`app/web/index.html`（macOS 另验 `Contents/Info.plist`），宿主与助手在 Unix 还须带可执行位，不能以空 JS 占位。内置策略编译进宿主可执行文件，不是独立文件，由 tar 摘要与平台签名覆盖。下载后的归档扫描（含差分重建后的完整 tar，并拒绝越界或非 Normal 路径与 Windows 大小写重复）与安装助手解包后的目录检查共用 `crates/codaCore/src/updateLayout.rs` 的同一份表，`signUpdate.ts`、`release.ts`、`smokeLaunch.ts` 经 `releaseShared.ts` 的 `layoutFiles` 对应（只验存在）。布局 2 签名载荷显式写入 `layoutVersion: 2`，跨布局在检查与安装期一律拦截且跳过跨布局差分补丁；发布切换到布局 2 时发布说明自动附上大版本破坏性更新、建议先卸载旧版再重装，以及 `pi` 切换至 `codacli` 内核与历史对话迁移（自动无损转换与「设置 → 关于 → 开发者选项 → 转换旧会话」一键批量转换）说明。现行打包脚本只产出布局 2（单 Rust 宿主，不含 Bun）。
 
-不上传的发布预演：在本机执行 `selfBuild.ts <版本> <平台> --skipPublish`（或使用已保留的快照）后，执行 `bun apps/desktop/shell/scripts/publishRelease.ts <版本> <平台> --dryRun <尚不存在的本机目录>`。预演用一次性 Ed25519 密钥，或用 `--previewKey <隔离测试私钥文件>` 指定非官方测试密钥；不需要发布凭据，不连 GitHub、R2、工作台更新源或说明服务。`desktop/` 可供本机 `scripts/updateServer` 的 `createApp()` 读取，`release/` 包含选定安装包及 `SHA256SUMS`，`publicKey.txt` 是隔离用的公钥。来源快照与其正式签名不变。预演不验证远端版本闸门、签名凭据或公开 Release，也不取代原生启动检查。旧快照搭配的工作台重新从目前工作树构建，不重现历史工作台字节。指定的预演私钥不能对应内置公钥或目前设置的发布公钥（含轮换中的公钥）。
+使用已保留的快照做离线签名预演，执行 `bun apps/desktop/shell/scripts/publishRelease.ts <版本> <平台> --dryRun <尚不存在的本机目录>`。预演用一次性 Ed25519 密钥，或用 `--previewKey <隔离测试私钥文件>` 指定非官方测试密钥；不需要发布凭据，不连 GitHub、R2、工作台更新源或说明服务。`desktop/` 可供本机 `scripts/updateServer` 的 `createApp()` 读取，`release/` 包含选定安装包及 `SHA256SUMS`，`publicKey.txt` 是隔离用的公钥。来源快照与其正式签名不变。预演不验证远端版本闸门、签名凭据或公开 Release，也不取代原生启动检查。旧快照搭配的工作台重新从目前工作树构建，不重现历史工作台字节。指定的预演私钥不能对应内置公钥或目前设置的发布公钥（含轮换中的公钥）。
 
 正式交付遵循[分支与立项](./rules/release.md#分支与立项)、[自部署发布](./rules/release.md#自部署发布)和[发布说明与贡献者](./rules/release.md#发布说明与贡献者)。[PR 来源检查](../.github/workflows/pr.yml)与维护者执行的跨平台启动检查各自独立。
 
@@ -290,6 +290,12 @@ Rust 核心 `crates/codaCore/src/update.rs` 提供 `verifyRelease` 与通用 `Mo
 
 客户端在“设置 → 关于”可选自动、主源、GitHub 或已保存的自定义源。自动模式按主源、GitHub 的顺序检查。差分失败时取同源完整包，换源时要求版本、构建标识和 tar 摘要一致。传输和压缩流错误可尝试下一源，磁盘写入失败时停止。按需模块和远端助手使用主源或显式选择的自定义源。上次安装失败后仍可检查其他构建，保留完整安装入口。
 
+### 系统包名切换
+
+桌面按 [平台与产品](./rules/release.md#构建与版本) 确定身份，iOS 保留原有包名。旧桌面身份与新身份不互相升级。首次发布时先核对同产品、同平台的旧版本号，跳过跨身份补丁，只生成完整归档。后续同身份更新仍使用原更新前缀与公钥。
+
+从旧包名切换时先退出旧程序，保留工程与用户数据，卸载后安装新包。Windows 不勾选删除用户数据。Linux 的 DEB、RPM、Flatpak 和桌面入口使用新标识，下载文件仍采用版本化文件名。包名变化可能使系统重新请求访问授权或要求重新登录。
+
 ### 平台签名配置
 
 客户端的更新验签、Windows Authenticode 和 macOS 代码签名各有独立用途。验证更新时按[更新规则](./rules/release.md#更新链路)核对信任根与产品身份。
@@ -300,15 +306,15 @@ Rust 核心 `crates/codaCore/src/update.rs` 提供 `verifyRelease` 与通用 `Mo
 
 | 环境变量 | 内容 |
 | --- | --- |
-| `macCodesign` | 设为 `1` 时走正式签名与公证；下列任一项缺失即中止构建，不回退为未签名或未公证包。 |
-| `APPLE_SIGNING_IDENTITY` | Mac 构建机钥匙串中的 **Developer ID Application** 签名身份。 |
-| `APPLE_API_KEY` | App Store Connect 团队 API 密钥的 Key ID。 |
-| `APPLE_API_ISSUER` | 该团队 API 密钥的 Issuer ID，不是 Team ID。 |
-| `APPLE_API_KEY_PATH` | 对应 API 密钥的 `.p8` 私钥文件路径。 |
+| `macCodesign` | `selfBuild.ts` 的 Mac 目标启用正式模式。手动打包时设为 `1` 可启用相同流程。普通开发构建默认不公证。 |
+| `CODA_MAC_SIGNING_TEAM` | 指定钥匙串中的 Developer ID Application 所属团队。 |
+| `APPLE_SIGNING_IDENTITY` | 可指定证书完整名称或指纹。正式模式要求团队或指定身份唯一匹配有效的 Developer ID Application。 |
+| `CODA_MAC_NOTARY_PROFILE` | 通过 `xcrun notarytool store-credentials` 保存的钥匙串配置名称。App 专用密码只输入 Apple 的交互提示。 |
+| `APPLE_API_KEY`、`APPLE_API_ISSUER`、`APPLE_API_KEY_PATH` | 没有钥匙串配置时使用 App Store Connect 团队 API 密钥的标识、签发者和私钥文件路径。 |
 
-旧发布环境中的 `ELECTROBUN_DEVELOPER_ID`、`ELECTROBUN_APPLEAPIKEY`、`ELECTROBUN_APPLEAPIISSUER`、`ELECTROBUN_APPLEAPIKEYPATH` 仍作为上述变量的回退读取。
+正式构建在编译前选择开发者身份证书。原生辅助程序、应用和 DMG 从内向外签名。打包脚本提交最终 DMG，确认 Apple 接受后分别给用于自动更新的应用副本和网站下载的 DMG 附票并验证。签名、公证或附票失败会中止该平台的打包。配置与凭据留在构建环境。参见 [Apple 证书](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)与[分发打包说明](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)。
 
-正式模式下，`packageTauri.ts` 先用该身份（Hardened Runtime 与时间戳）签署包内原生辅助程序（`codaUpdate`、`audioTranscriber`、`systemAudioTap`、`systemOcr` 及 `.node` / `.dylib`），再由 Tauri 签名并公证 `.app`，最终 DMG 另经 `notarytool` 提交公证、附加并验证票据；构建会清掉 `APPLE_ID` 等 Apple ID 变量，只走 API 密钥公证。Key ID、Issuer ID 与 P8 必须对应同一把有权限的密钥，更换签名证书不要求同时更换仍有效的公证密钥。P8、证书与密码均不得提交到公开仓库或上传为构建产物。未设 `macCodesign=1` 时按上文“桌面构建准备”做本机固定签名，不公证。
+`selfBuild.ts --skipPublish` 跳过公开发布，选择 Mac 目标仍会将 DMG 提交给 Apple 公证。仅本机打包可用未启用正式签名的 `bun run package:desktop`。
 
 ### 本地更新服务与资源同步
 

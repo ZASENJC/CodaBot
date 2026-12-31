@@ -60,84 +60,45 @@ pub struct AppTarget {
     identifier: String,
 }
 
-fn defaultProductParts(product: &str) -> Result<(&'static str, &'static str)> {
-    match product {
-        "bot" => Ok(("bot", "local.coda.desktop")),
-        "work" => Ok(("work", "local.coda.work")),
-        "harness" => Ok(("harness", "local.coda.harness")),
-        "science" => Ok(("science", "local.coda.science")),
-        _ => Err(Error::Configuration("不支援的應用產品識別")),
-    }
-}
-
-fn validIdentifier(identifier: &str) -> bool {
-    !identifier.is_empty()
-        && identifier.len() <= 128
-        && identifier
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && identifier
-            .as_bytes()
-            .last()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && !identifier.contains("..")
-        && identifier
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-}
-
 impl AppTarget {
     pub fn current() -> Result<Self> {
-        let product = compiledAppProduct
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("bot");
-        let (product, defaultIdentifier) = defaultProductParts(product)?;
-        let identifier = match compiledAppIdentifier {
-            Some(raw) => {
-                let trimmed = raw.trim();
-                if !validIdentifier(trimmed) {
-                    return Err(Error::Configuration("應用識別碼無效"));
-                }
-                trimmed
-            }
-            None => defaultIdentifier,
-        };
-        Ok(Self {
-            product,
-            identifier: identifier.to_owned(),
-        })
+        let product = compiledAppProduct.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("bot");
+        let target = Self::forProduct(product)?;
+        if compiledAppIdentifier.is_some_and(|id| id.trim() != target.identifier()) {
+            return Err(Error::Configuration("应用标识与目标系统或产品不符"));
+        }
+        Ok(target)
     }
 
     pub fn forProduct(product: &str) -> Result<Self> {
-        let (product, identifier) = defaultProductParts(product)?;
-        Ok(Self {
-            product,
-            identifier: identifier.to_owned(),
-        })
+        let product = match product {
+            "bot" => "bot",
+            "work" => "work",
+            "harness" => "harness",
+            "science" => "science",
+            _ => return Err(Error::Configuration("不支持的应用产品标识")),
+        };
+        let base = format!("app.codabot.{}", std::env::consts::OS);
+        let identifier = if product == "bot" { base } else { format!("{base}.{product}") };
+        Ok(Self { product, identifier })
     }
 
     pub fn withIdentifier(product: &str, identifier: &str) -> Result<Self> {
-        let (product, _) = defaultProductParts(product)?;
-        let trimmed = identifier.trim();
-        if !validIdentifier(trimmed) {
-            return Err(Error::Configuration("應用識別碼無效"));
+        let target = Self::forProduct(product)?;
+        if identifier != target.identifier() {
+            return Err(Error::Configuration("应用标识与目标系统或产品不符"));
         }
-        Ok(Self {
-            product,
-            identifier: trimmed.to_owned(),
-        })
+        Ok(target)
     }
 
     pub fn fromIdentifier(identifier: &str) -> Result<Self> {
-        match identifier {
-            "local.coda.desktop" => Self::forProduct("bot"),
-            "local.coda.work" => Self::forProduct("work"),
-            "local.coda.harness" => Self::forProduct("harness"),
-            "local.coda.science" => Self::forProduct("science"),
-            _ => Err(Error::Configuration("未知的應用識別碼")),
+        for product in ["bot", "work", "harness", "science"] {
+            let target = Self::forProduct(product)?;
+            if identifier == target.identifier() {
+                return Ok(target);
+            }
         }
+        Err(Error::Configuration("未知的应用标识"))
     }
 
     pub fn product(&self) -> &'static str {

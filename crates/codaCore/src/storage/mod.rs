@@ -74,8 +74,8 @@ fn installedData(
 ) -> Result<PathBuf, StorageError> {
     #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_variables))]
     let product = crate::update::AppTarget::current()
-        .map(|app| app.product())
-        .unwrap_or("bot");
+        .map_err(|_| StorageError::Invalid)?
+        .product();
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let data = install.join(match product {
         "work" => "data-work",

@@ -4,7 +4,7 @@ import { file } from "@coda/file/bun";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import desktopConfig, { productEnv, updatePublicKeys } from "./desktopConfig";
+import desktopConfig, { previousIdentifier, productEnv, updatePublicKeys } from "./desktopConfig";
 import { buildEnvironment, bunLayout, compareVersions, desktopTarget, layoutFiles, nativeLayout, parseLayoutVersion, parseVersion, linuxPackageFormats, requestedLinuxFormats, productReleaseDir, linuxSigningRecord, projectDir, matchesArchive, releaseArchive, targetsForProduct, tauriStage, versionPattern } from "./releaseShared";
 
 const profile = desktopConfig.app;
@@ -46,13 +46,18 @@ async function previousRelease() {
   if (values.auto && response.status === 404) return;
   if (!response.ok) throw new Error(`读取 Tauri 更新基线失败（HTTP ${response.status}）：${manifestName}`);
   const previous = await response.json();
-  if (previous?.schemaVersion !== 1 || previous.platform !== platform || previous.arch !== process.arch || previous.identifier !== profile.identifier ||
+  const oldIdentity = previous?.identifier === previousIdentifier(profile.product);
+  if (previous?.schemaVersion !== 1 || previous.platform !== platform || previous.arch !== process.arch || (!oldIdentity && previous.identifier !== profile.identifier) ||
       previous.channel !== "stable" || typeof previous.version !== "string" || !versionPattern.test(previous.version) ||
       typeof previous.hash !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(previous.hash) || !matchesArchive(manifestName, profile.product, previous)) {
     throw new Error(`Tauri 基线清单的平台、标识、版本、Hash 或归档名无效：${manifestName}`);
   }
   const previousLayout = parseLayoutVersion(previous.layoutVersion);
   if (compareVersions(version, previous.version) <= 0) throw new Error(`新版本 ${version} 必须高于服务器版本 ${previous.version}`);
+  if (oldIdentity) {
+    console.log("平台包名首次切换，保留版本闸门，只打完整包。");
+    return;
+  }
   return { version: previous.version as string, hash: previous.hash as string, transfer: typeof previous.transfer === "string" && previous.transfer.length <= 16384 ? previous.transfer : undefined, layoutVersion: previousLayout };
 }
 

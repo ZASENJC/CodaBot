@@ -31,9 +31,8 @@
 
 - **编译验证（Windows x64，`makensis.exe` 最小占位参数）**：
   - 使用 `makensis.exe` 配合最小占位文件（占位 `webview2/*`、`checkRunning.exe`、`app.tar`）对 `apps/desktop/shell/installer/installer.nsi` 执行三组构建档编译，均以退出码 `0` 通过且无报错或新增告警：
-    - Coda Bot（`appName="Coda Bot"`、`appDirName=CodaBot`、`appIdentifier=local.coda.desktop`）
-    - 独立桌面 App 占位（`appName="Coda Work"`、`appDirName=CodaWork`、`appIdentifier=local.coda.work`）
-    - 独立桌面 App 配置名（`appName="Coda for Work"`、`appDirName=CodaForWork`、`appIdentifier=local.coda.work`）
+    - Coda Bot（`appName="Coda Bot"`、`appDirName=CodaBot`、`appIdentifier=app.codabot.windows`）
+    - 独立桌面 App 配置名（`appName="Coda for Work"`、`appDirName=CodaForWork`、`appIdentifier=app.codabot.windows.work`）
 - **已知限制**：
   - 仅通过应用内增量更新升级、未重新运行 NSIS 安装包的已有 Windows 用户，不会自动补建开始菜单快捷方式（需重新运行新版 NSIS 安装包，或手动将桌面快捷方式复制到 `%APPDATA%\Microsoft\Windows\Start Menu\Programs`）；
   - 本立项仅完成 `makensis.exe` 最小占位编译验证，完整 NSIS 图形安装、Windows 开始菜单应用索引与卸载流程待 Windows 实机验收。

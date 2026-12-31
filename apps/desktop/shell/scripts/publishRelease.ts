@@ -115,7 +115,7 @@ for (const platform of platforms) {
 }
 const manifests = platforms.map(p => p.manifest);
 const builds = new Map(platforms.map(p => [p.manifest, p.hash]));
-const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests, builds);
+const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests, builds, undefined, undefined, product);
 console.log(`发布 ${tag}（${profile.name}）：${selected.join(", ")}${complete ? "" : "（部分平台）"}`);
 
 for (const p of platforms) {
@@ -273,7 +273,7 @@ if (!config || !repo) throw new Error("缺少發布設定");
 const { accessKeyId, secretAccessKey, s3Endpoint, bucket, prefix, mirrorRepo } = config;
 const existingHasManualReinstall = existing?.body?.includes(manualReinstallMarker) ?? false;
 const manualReinstallNotice = existingHasManualReinstall
-  || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.get(p.manifest) !== nativeLayout);
+  || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.has(p.manifest) && remoteLayouts.get(p.manifest) !== nativeLayout);
 // 向已公开的版本追加平台时沿用现有说明：各平台分批发布不反复改写，人工更正过的内容也不被覆盖。
 const publishedBody = existing && !existing.isDraft ? existing.body?.trim() : undefined;
 const reuseNotes = publishedBody && !manualReinstallNotice && !publishedBody.includes(pendingMarker);
@@ -287,7 +287,7 @@ const publishDesktopNotes = !publishedBody || notes.complete;
 const desktopNotesPath = join(staging, isStandalone ? `coda-${product}-${version}-notes.md` : `coda-${version}-notes.md`);
 writeAtomicSync(desktopNotesPath, `${notes.bodyWithoutNotice.replace(/<!--(?! lang:zh -->)[\s\S]*?-->/g, "").trim()}\n`);
 
-await assertRemoteNotNewer(version, manifests, builds, digests);
+await assertRemoteNotNewer(version, manifests, builds, digests, undefined, product);
 
 // 先建草稿：R2 上传失败时不会出现缺文件的公开发布。
 if (existing) {
@@ -329,7 +329,7 @@ if (macInstaller) await upload(macInstaller, "no-cache", `${profile.slug}-${vers
 await uploadGroup(beforeManifest.filter(path => !path.endsWith(".sig.json") && path !== macInstaller), "no-cache");
 await uploadGroup(moduleFiles.filter(path => path.endsWith(".sig.json")), "no-store");
 if (!isStandalone) await verifyOnlineModules(version);
-await assertRemoteNotNewer(version, manifests, builds, digests);
+await assertRemoteNotNewer(version, manifests, builds, digests, undefined, product);
 // 兼容旧版下载地址和分离签名。新版清单引用不可变归档并自带同一份签名。
 if (macInstaller) await upload(macInstaller, "no-cache");
 for (const path of all.filter(isManifest)) {
@@ -343,7 +343,7 @@ for (const path of all.filter(isManifest)) {
   const etag = current.headers.get("etag");
   if (current.status !== 404 && (current.status !== 200 || !etag)) throw new Error(`无法确认 ${signatureName} 的当前状态`);
   const conditions = new Map<string, string>();
-  await assertRemoteNotNewer(version, [name], builds, digests, conditions);
+  await assertRemoteNotNewer(version, [name], builds, digests, conditions, product);
   await upload(signature, "no-store", signatureName, current.status === 404 ? "If-None-Match: *" : `If-Match: ${etag}`);
   await upload(path, "no-store", name, conditions.get(name));
 }

@@ -46,6 +46,8 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 ## 开发、构建与更新
 
+自构建的 Mac 目标要求 Developer ID Application 签名和 Apple 公证。钥匙串配置、独立应用和 DMG 附票见[平台签名配置](../../../docs/development.md#平台签名配置)。
+
 [发布入口](./scripts/shipRelease.ts)在公开后复用[发布核对](./scripts/releaseShared.ts)检查选定平台。归档、差分选路、签名和安装范围见[开发指南](../../../docs/development.md#更新源与签名)。
 
 [工作区命令](../../../scripts/workspace/readme.md)负责版本和插件构建调度。[打包脚本](./scripts/build.ts)按产品构建档选择资源，[装配脚本](./scripts/stage.ts)收集产物。[本地更新服务](../../../scripts/updateServer/readme.md)独立运行。
@@ -54,7 +56,7 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`）；`apps/desktop/shell/tauri.conf.json` 定义应用名与 bundle ID，`apps/desktop/shell/scripts/desktopConfig.ts` 汇总桌面构建配置。
 
-沿用既有 Tauri 的 bundle ID：Coda Bot 維持 `local.coda.desktop` 与 `stable-<平台>-<架构>-tauri-*`；独立 App 使用 `local.coda.<product>`（`local.coda.work`、`local.coda.harness`、`local.coda.science`）与 `stable-<product>-<平台>-<架构>-tauri-*`。全部桌面 App 统一沿用 SSO 公开原生客户端 `codaDesktop`（`http://127.0.0.1:{port}/oidc/callback`），本机凭据按各自安装目录与 bundle ID 隔离存储。应用数据、账号凭据与工作台/Harness 签名包继续按原 Tauri 规则管理。
+构建档按目标平台确定[系统包名](../../../docs/rules/release.md#构建与版本)，旧包名需要手动重装。Coda Bot 使用 `stable-<平台>-<架构>-tauri-*`，独立 App 使用 `stable-<product>-<平台>-<架构>-tauri-*`。全部桌面 App 统一沿用 SSO 公开原生客户端 `codaDesktop`（`http://127.0.0.1:{port}/oidc/callback`），本机凭据按各自安装目录与 bundle ID 隔离存储。应用数据、账号凭据与工作台/Harness 签名包继续按原 Tauri 规则管理。
 
 `scripts/packModule.ts`、`scripts/packWorkbench.ts`、`scripts/packHarness.ts` 与 `scripts/packScience.ts` 负责生成并签名平台无关的前端模块包（`workbench-<版本>.*`、`harness-<版本>.*` 与 `science-<版本>.*`）；`scripts/packHarnessAgent.ts` 负责 Harness 可选远端助手（`crates/codaHarness/agent`）：用 `[profile.agent]`（体积优先，未显式设置 `CARGO_TARGET_DIR` 时默认写入 `target/harnessAgent`，避免与 `selfBuild.ts` 并行的桌面构建争抢 Cargo 目录锁）为 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 各构建一个静态二进制（以 `rust-lld` 链接，不需要交叉 gcc），生成 `harnessAgent-<版本>-<架构>` 与 `kind: "harnessAgent"` 的签名声明 `harnessAgent-<版本>.sig.json`（覆盖版本、协议号与各架构的大小和 SHA-256，与应用更新共用同一把 Ed25519 密钥），由 `publishRelease.ts` 调用并与模块包一同上传；发布构建机须经 rustup 安装 Rust，脚本构建前会自动补装这两个 musl 目标（`rustup target add`，已装时为空操作）。
 

@@ -293,7 +293,7 @@ Section "Uninstall"
   !insertmacro ensureAppStopped "卸载"
   SetOutPath "$TEMP"
   ; 显示驱动对整台电脑生效，需要管理员权限移除，由用户决定。只有 Coda Bot 附带驱动。
-!if "${appIdentifier}" == "local.coda.desktop"
+!if "${appIdentifier}" == "app.codabot.windows"
   ClearErrors
   ExecWait '"$INSTDIR\app\bin\launcher.exe" --coda-device-screen-driver status' $0
   ${IfNot} ${Errors}
