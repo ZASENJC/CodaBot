@@ -22,7 +22,7 @@ const binaryName = "codaHarnessAgent";
 
 if (process.argv.length !== 3) throw new Error("用法：bun apps/desktop/shell/scripts/packHarnessAgent.ts <输出目录>");
 const outputDirectory = resolve(process.argv[2]!);
-const privateKey = loadSigningKey();
+const privateKey = process.env.CODA_PREBUILD_ONLY === "1" ? undefined : loadSigningKey();
 const version = desktopConfig.app.version;
 // 默认隔离到独立 Cargo 目标目录，避免与 selfBuild.ts 并行跑的桌面构建争抢同一把 target/.cargo-lock。
 const targetDir = process.env.CARGO_TARGET_DIR?.trim() || join(projectDir, "target/harnessAgent");
@@ -43,5 +43,9 @@ for (const arch of harnessAgentArches) {
 }
 const payload: harnessAgentReleasePayload = { kind: "harnessAgent", version, protocol: harnessAgentProtocol, files };
 parseHarnessAgentReleasePayload(JSON.stringify(payload));
+if (!privateKey) {
+  writeAtomicSync(join(outputDirectory, "unsigned.json"), JSON.stringify(payload));
+  process.exit(0);
+}
 writeAtomicSync(join(outputDirectory, `harnessAgent-${version}.sig.json`), JSON.stringify(signPayload(payload, privateKey)), { mode: 0o644 });
 console.log(`已签名远端助手 ${version}（协议 ${harnessAgentProtocol}）：${Object.entries(files).map(([arch, file]) => `${arch} ${file!.size} 字节`).join("，")}`);

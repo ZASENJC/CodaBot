@@ -22,12 +22,12 @@ export function signPayload(payload: object, privateKey: KeyObject): desktopRele
   return { schemaVersion: 1, payload: text, signature: sign(null, Buffer.from(text), privateKey).toString("base64") };
 }
 
-// 用本次签名私钥核对已有签名声明（如提前构建好的模块包）；签名不符或格式无效时返回 undefined。
-export function verifySignedPayload(envelopeText: string, privateKey: KeyObject): Record<string, unknown> | undefined {
+// 支持用发布密钥或单独的受信公钥验签。
+export function verifySignedPayload(envelopeText: string, key: KeyObject): Record<string, unknown> | undefined {
   try {
     const envelope = JSON.parse(envelopeText) as Partial<desktopReleaseSignature> | null;
     if (envelope?.schemaVersion !== 1 || typeof envelope.payload !== "string" || typeof envelope.signature !== "string") return undefined;
-    if (!verify(null, Buffer.from(envelope.payload), createPublicKey(privateKey), Buffer.from(envelope.signature, "base64"))) return undefined;
+    if (!verify(null, Buffer.from(envelope.payload), key.type === "public" ? key : createPublicKey(key), Buffer.from(envelope.signature, "base64"))) return undefined;
     const payload = JSON.parse(envelope.payload) as unknown;
     return payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : undefined;
   } catch {

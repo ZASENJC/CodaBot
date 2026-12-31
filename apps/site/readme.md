@@ -39,6 +39,7 @@ bun run typecheck  # 需要先在仓库根目录 bun install
 页面不写死版本号。Worker 绑定桌面更新主源 R2 桶 `coda-updates`（只读），每次请求现读：
 
 - **Mac、Windows、Linux**：优先读 `desktop/stable-<平台>-<架构>-tauri-update.json` 的版本（尚未发布 Tauri 版的平台回退读旧清单 `desktop/stable-<平台>-<架构>-update.json`），再按 `apps/desktop/shell/scripts/releaseShared.ts` 的安装包命名拼出文件名。
+- Mac 优先读取版本化 DMG，旧版回退固定文件名。Linux 的 `product=work|harness|science` 只查相应独立产品的更新清单与安装包。
 - **Linux 格式**：`/download/linuxX64` 保持默认 DEB；`?format=rpm`、`?format=flatpak` 指向同版本对应格式，只接受 `deb`、`rpm`、`flatpak`。`/api/latest` 的 `platforms.linuxX64.formats` 只列桶中实际存在的格式，下载区按此显示额外按钮；旧版本只有 DEB 时不会显示 RPM/Flatpak 下载按钮。
 - 安装包必须真的在桶里才给出；某平台没有时接口不含该平台，页面显示“暂未发布”并藏起按钮。
 - 页面拿不到 `/api/latest` 时，按钮仍指向 `/download/<平台>`，由 Worker 当场重定向。

@@ -4,9 +4,9 @@
 // 用法：bun apps/desktop/shell/scripts/releaseNotes.ts retry [标签...]
 // 环境：DEEPSEEK_API_KEY（或 CODA_DEEPSEEK_API_KEY_FILE）、可选 DEEPSEEK_MODEL / DEEPSEEK_URL；gh 已登录或 GH_TOKEN。
 import { readFileSync } from "@coda/file";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
-import { compareVersions, currentRepo, gh, git, listReleases, projectDir, targetNames, targetsForProduct, versionPattern, type ReleaseInfo, type TargetName } from "./releaseShared";
+import { compareVersions, currentRepo, gh, git, listReleases, targetNames, targetsForProduct, versionPattern, type ReleaseInfo, type TargetName } from "./releaseShared";
 
 const zhMarker = "<!-- lang:zh -->";
 export const pendingMarker = "<!-- notes:pending -->";
@@ -228,9 +228,9 @@ async function translate(sections: Sections, productName = "Coda Bot"): Promise<
 
 // 对话内核 codacli 的版本与提交，取自 Cargo.lock 锁定的 coda 包。独立 Harness 与 Science 的对话用本机装的内核，
 // 链入的 codacli 只负责调用模型，不写这一行。
-function embeddedKernel(product: DesktopAppProduct) {
+function embeddedKernel(product: DesktopAppProduct, releaseCommit: string) {
   if (product === "harness" || product === "science") return undefined;
-  const lock = Bun.TOML.parse(readFileSync(join(projectDir, "Cargo.lock"), "utf8")) as { package?: { name: string; version: string; source?: string }[] };
+  const lock = Bun.TOML.parse(git("show", `${releaseCommit}:Cargo.lock`)) as { package?: { name: string; version: string; source?: string }[] };
   const entry = lock.package?.find(item => item.name === "coda" && item.source?.startsWith("git+"));
   const commit = /#([0-9a-f]{40})$/.exec(entry?.source ?? "")?.[1]?.slice(0, 8);
   if (!entry || !commit) throw new Error("Cargo.lock 里找不到锁定提交的 coda 包。");
@@ -267,7 +267,12 @@ export async function writeNotes(options: {
     console.warn(reason);
   }
   const sections = collectSections(commits);
-  const kernel = embeddedKernel(product);
+  let kernel: ReturnType<typeof embeddedKernel>;
+  try {
+    kernel = embeddedKernel(product, options.commit);
+  } catch {
+    reason = [reason, "无法确认本版内核提交，需补写发布说明"].filter(Boolean).join("\n");
+  }
   const enNotice = options.manualReinstallNotice ? manualReinstallEn : undefined;
   const zhNotice = options.manualReinstallNotice ? manualReinstallZh : undefined;
   const result = sections.features.length || sections.fixes.length

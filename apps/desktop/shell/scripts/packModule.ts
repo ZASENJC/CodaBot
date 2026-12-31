@@ -20,7 +20,7 @@ export async function packModuleBundle<Kind extends "workbench" | "harness" | "s
   outputDirectory: string;
 }) {
   const outputDirectory = resolve(options.outputDirectory);
-  const privateKey = loadSigningKey();
+  const privateKey = process.env.CODA_PREBUILD_ONLY === "1" ? undefined : loadSigningKey();
   const version = desktopConfig.app.version;
   const buildDir = mkdtempSync(join(tmpdir(), `coda${options.kind[0]!.toUpperCase()}${options.kind.slice(1)}-`));
   const files: Record<string, { sha256: string; size: number }> = {};
@@ -40,6 +40,10 @@ export async function packModuleBundle<Kind extends "workbench" | "harness" | "s
     rmSync(buildDir, { recursive: true, force: true });
   }
   const payload = { kind: options.kind, version, hostVersion: options.hostVersion, files } as moduleReleasePayload<Kind, FileName>;
+  if (!privateKey) {
+    writeAtomicSync(join(outputDirectory, "unsigned.json"), JSON.stringify(payload));
+    return;
+  }
   writeAtomicSync(join(outputDirectory, `${options.kind}-${version}.sig.json`), JSON.stringify(signPayload(payload, privateKey)), { mode: 0o644 });
   console.log(`已签名${options.label} ${version}（宿主接口 ${options.hostVersion}）：${Object.entries(files).map(([name, file]) => `${name} ${file.size} 字节`).join("，")}`);
 }

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import desktopConfig from "./desktopConfig";
-import { buildEnvironment, desktopTarget, layoutFiles, releaseArchive, targetsForProduct } from "./releaseShared";
+import { buildEnvironment, desktopTarget, layoutFiles, matchesArchive, targetsForProduct } from "./releaseShared";
 
 const startTimeoutMs = 120_000;
 const stayUpMs = 5_000;
@@ -42,7 +42,7 @@ async function extract(releaseDir: string) {
   const product = desktopConfig.app.product;
   const manifestName = targetsForProduct(product)[desktopTarget()].manifest!;
   const manifest = JSON.parse(readFileSync(join(releaseDir, manifestName), "utf8"));
-  if (manifest.artifact?.file !== releaseArchive(manifestName, product)) throw new Error("Tauri 发布清单引用的归档名称无效");
+  if (!matchesArchive(manifestName, product, manifest)) throw new Error("Tauri 发布清单引用的归档名称无效");
   const tarPath = join(workDir, "app.tar");
   await write(tarPath, Bun.zstdDecompressSync(await file(join(releaseDir, manifest.artifact.file)).arrayBuffer()));
   const appDir = join(workDir, "app");

@@ -175,7 +175,7 @@ Xcode 可从已忽略的 `apps/ios/xcuserdata/signing.xcconfig` 读取本机的 
 | `bun run create:ext <名称>` | 在 `plugins/ext/` 生成[文件扩展骨架](../plugins/extScaffold/readme.md)。 |
 | `bun run build:teams` | 构建团队到 `build/agents/`。 |
 | `bun run package`、`bun run package:desktop` | 经桌面包 `scripts/release.ts --packageOnly` 生成当前平台安装包。 |
-| `bun run version [阶段\|版本] [--tag]` | 查看或推进版本号（`dev` / `alpha` / `beta` / `rc` / `stable` / `patch` / `minor` / `major`），可选创建 Git 标签。 |
+| `bun run version [阶段\|版本]` | 查看或推进版本号（`dev` / `alpha` / `beta` / `rc` / `stable` / `patch` / `minor` / `major`）。标签由发布流程创建。 |
 | `bun run release:desktop <版本号> --auto` | 生成当前平台安装包、完整更新包，并在存在上一版时生成 patch。 |
 | `bun run typecheck` | 单独执行各工作区的类型检查。 |
 | `bun run --cwd packages/i18n extract` | 手动抽取中文源文案和来源索引，不生成其他语言的译文。 |
@@ -214,7 +214,7 @@ Linux 本机 `package:desktop` 通过 `CODA_LINUX_PACKAGE_FORMATS` 选择以逗�
 
 ### 版本号
 
-[版本来源](../appVersion.ts)优先读取 `appVersion`，默认使用根清单的 `version`。在根目录执行 `bun run version` 查看当前值和阶段。进入公测前核对[Beta 功能冻结要求](./rules/release.md#构建与版本)。变更版本或使用 `--tag` 前核对[分支与标签保护](./rules/release.md#分支与立项)。
+[版本来源](../appVersion.ts)优先读取 `appVersion`，默认使用根清单的 `version`。在根目录执行 `bun run version` 查看当前值和阶段。进入公测前核对[Beta 功能冻结要求](./rules/release.md#构建与版本)。变更版本前核对[分支与标签保护](./rules/release.md#分支与立项)。
 
 | 阶段 | 格式 | 版本命令参数 |
 | --- | --- | --- |
@@ -266,13 +266,17 @@ Tauri 沿用已有信任公钥与平面目录，只读写 `stable-<平台>-<架�
 
 [官网下载页](../apps/site/readme.md)按平台清单列出可下载的安装包。
 
-各平台包含完整更新包 `.tar.zst`、更新清单 `*-update.json`、更新签名 `*-update.sig.json`，以及**主更新源上一版 → 当前版本**的 `<平台前缀>-<旧 hash>.patch`。首次发布找不到该平台清单（HTTP 404）时只生成安装包和完整更新包；其他网络错误、无效清单或缺失 patch 会中止构建。版本号必须高于更新源中的上一版。
+各平台包含按版本和构建标识命名的完整更新包 `<平台前缀>-<版本>-<hash>.tar.zst`、更新清单 `*-update.json`、更新签名 `*-update.sig.json`，以及**主更新源上一版 → 当前版本**的 `<平台前缀>-<旧 hash>.patch`。首次发布找不到该平台清单（HTTP 404）时只生成安装包和完整更新包；其他网络错误、无效清单或缺失 patch 会中止构建。版本号必须高于更新源中的上一版。
 
 ### 更新源与签名
 
 Rust 核心 `crates/codaCore/src/update.rs` 提供 `verifyRelease` 与通用 `ModuleSpec::verify` / `verifyModule`，使用 `apps/desktop/shell/updateKeys.json` 的官方公钥。前者与本机平台、架构、渠道与版本比对，再由 `verifyTar` 验未压缩 tar；后者由各模块业务规格（如 `coda_work::workbenchSpec`、`coda_harness::harnessSpec`）提供 `kind` 与 `expectedHostVersion`，要求相同版本与宿主接口，两个文件均通过 `verifyFiles` 才能启用。这是验证原语，不会自行下载或启动安装器。
 
-更新源是平铺的静态文件目录，客户端按 `stable-<平台>-<架构>-tauri-update.json` 及其引用的文件名读取。为了能从任意源或镜像下载，只有签名声明 `*-update.sig.json` 决定装什么：它记录应用标识、渠道、平台、架构、版本、构建 hash 和未压缩 tar 的 SHA-256（完整包解压与补丁链得到同一个 tar），由 Ed25519 私钥签名。客户端检查更新时，先由 SDK 读取清单，再用构建时写入的公钥验签并逐项核对清单；下载完成后、重启安装前都核对待安装 tar 的 SHA-256，不一致时丢弃该包。验签或核对失败都不会安装。
+更新源保留平台清单及分离签名。新清单在 `signedRelease` 内嵌同一份 Ed25519 签名信封，旧清单缺此字段才另读 `*-update.sig.json`。Rust 按应用标识、渠道、平台、架构、版本、布局和构建标识核对目标，下载后与换装前校验未压缩 tar 的 SHA-256。完整归档按构建区分，兼容读取旧固定文件名。
+
+独立签名的 `transfer` 与目标构建及 tar 摘要绑定，仅用于选择传输方式。最多累计八跳，差分总大小超过完整包的 80% 或找不到本机基线时直接下载完整包。没有有效大小信息时沿用原有的最多八跳策略。新版确认成功后按同一产品、渠道及布局整理比回退基线更早的已签缓存，保留待安装归档与未确认事务。
+
+发布前可将模块和远端助手预构建到独立暂存目录，签名阶段按同一提交、版本、协议和内容摘要复核。公开完成条件包括所选平台的安装包、GitHub 摘要与校验和、主源清单与签名、归档大小以及适用模块的签名和文件大小。相同版本已公开的同名安装包不能用不同内容覆盖。
 
 构建时通过以下环境变量写入客户端，未设置的源在客户端不可用：
 
@@ -282,13 +286,13 @@ Rust 核心 `crates/codaCore/src/update.rs` 提供 `verifyRelease` 与通用 `Mo
 | `CODA_DESKTOP_UPDATE_GITHUB_URL` | GitHub 备源，例如 `https://github.com/<公开发布仓库>/releases/latest/download`；其发布页也是“更新失败”提示里的下载页。 |
 | `CODA_DESKTOP_UPDATE_PUBLIC_KEYS` | 可信公钥（Ed25519 原始公钥的 Base64URL），多把用英文逗号分隔，用于轮换；使用默认主更新源 `https://dl.codabot.app/desktop` 时打包默认写入官方发布公钥，显式空字符串或切换自定义更新源时不带入默认公钥。 |
 
-客户端在“设置 → 关于”选择更新源，默认“自动选择”：依次尝试主源和 GitHub 备源，取第一个清单可读、签名有效且不降级的源；首次归档 SHA-256 校验不一致时，清理待安装归档与 prepared 记录（macOS 与受管 Linux 同时删除本地补丁基线，Windows 标记跳过当前目标补丁链），随后在同源锁定原确认目标自动重下一次完整包，仍失败再切换到下一个签名完全一致的源重新下载整个更新，不混用各源文件；状态冲突返回 HTTP 409，上游异常返回 502/503。也可固定选择官方源或 GitHub。开发者选项可保存一个自定义更新文件目录地址，保存后出现在下拉框中，同样必须通过签名校验。
+客户端在“设置 → 关于”可选自动、主源、GitHub 或已保存的自定义源。自动模式按主源、GitHub 的顺序检查。差分失败时取同源完整包，换源时要求版本、构建标识和 tar 摘要一致。传输和压缩流错误可尝试下一源，磁盘写入失败时停止。按需模块和远端助手使用主源或显式选择的自定义源。上次安装失败后仍可检查其他构建，保留完整安装入口。
 
 ### 平台签名配置
 
 客户端的更新验签、Windows Authenticode 和 macOS 代码签名各有独立用途。验证更新时按[更新规则](./rules/release.md#更新链路)核对信任根与产品身份。
 
-- [Windows 签名](../apps/desktop/shell/scripts/windowsSigning.ts)覆盖桌面程序与安装包。本地可构建未签名的测试包，正式发布包含 Windows 时须提供签名材料。
+- [Windows 签名](../apps/desktop/shell/scripts/windowsSigning.ts)覆盖桌面程序与安装包。本地可构建未签名的测试包，正式发布包含 Windows 时须提供签名材料。配置 `CODA_WINDOWS_TIMESTAMP_URL` 后，新签名还需取得时间戳。覆盖安装先同卷解压并检查启动资源，再交换应用目录，切换失败时尝试恢复原程序。
 - [macOS 打包](../apps/desktop/shell/scripts/packageTauri.ts)使用下列构建变量控制签名和公证。平台凭据由构建环境提供。
 
 

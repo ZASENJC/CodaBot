@@ -4,7 +4,8 @@ import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "@coda/file";
 import { file } from "@coda/file/bun";
 import { join, resolve } from "node:path";
-import { desktopProductProfiles, productUpdatePrefix, resolveDesktopProduct, type DesktopAppProduct } from "./desktopConfig";
+import { verifySignedPayload } from "./updateSigning";
+import { desktopProductProfiles, updatePublicKeys, productUpdatePrefix, resolveDesktopProduct, type DesktopAppProduct } from "./desktopConfig";
 
 export const projectDir = resolve(import.meta.dirname, "../../../..");
 const macDeploymentTarget = (() => {
@@ -34,9 +35,18 @@ export function desktopTarget() {
   throw new Error("Tauri 只支持 macOS ARM64、Windows x64 与 Linux x64 发布目标");
 }
 export const tauriStage = () => resolve(projectDir, "build/desktop/tauri", desktopTarget());
-export function releaseArchive(manifest: string, product: DesktopAppProduct = resolveDesktopProduct()) {
+export function releaseArchive(manifest: string, product: DesktopAppProduct = resolveDesktopProduct(), build?: { version: string; hash: string }) {
+  if (build) {
+    if (!versionPattern.test(build.version) || !/^[a-zA-Z0-9]{1,64}$/.test(build.hash)) throw new Error("更新归档版本或构建标识无效");
+    return manifest.replace(/update\.json$/, `${build.version}-${build.hash}.tar.zst`);
+  }
   const top = desktopProductProfiles[product].topDirOther;
   return manifest.replace(/update\.json$/, manifest.includes("-macos-") ? `${top}.app.tar.zst` : `${top}.tar.zst`);
+}
+
+export function matchesArchive(manifest: string, product: DesktopAppProduct, build: { version: string; hash: string; artifact?: { file?: string } }) {
+  return build.artifact?.file === releaseArchive(manifest, product, build)
+    || build.artifact?.file === releaseArchive(manifest, product);
 }
 
 export function parseManifestName(name: string, product: DesktopAppProduct): { channel: string; platform: string; arch: string } | undefined {
@@ -155,24 +165,38 @@ export function compareVersions(a: string, b: string) {
 export const isStable = (version: string) => !version.includes("-") && !version.startsWith("0.");
 
 // 旧版本不能覆盖更新源：任一平台的线上清单已是更高版本时停止发布（同版本允许重传），并返回各平台线上原布局版本。
-export async function assertRemoteNotNewer(version: string, manifests: string[]): Promise<Map<string, LayoutVersion | undefined>> {
+export async function assertRemoteNotNewer(version: string, manifests: string[], builds?: Map<string, string>, digests?: Map<string, string>, conditions?: Map<string, string>): Promise<Map<string, LayoutVersion | undefined>> {
   const remoteLayouts = new Map<string, LayoutVersion | undefined>();
   const baseUrl = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
-  if (!baseUrl) return remoteLayouts;
+  if (!baseUrl) throw new Error("发布需要可读取的主更新源");
   for (const name of manifests) {
     let response: Response;
     try {
-      response = await fetch(`${baseUrl}/${name}?t=${Date.now()}`, { signal: AbortSignal.timeout(30_000) });
+      response = await fetch(`${baseUrl}/${name}?t=${Date.now()}`, { headers: { "Accept-Encoding": "identity" }, signal: AbortSignal.timeout(30_000) });
     } catch (error) {
       throw new Error(`读取线上更新清单失败：${name}；无法确认不会回退版本，已停止发布。`, { cause: error });
     }
     if (response.status === 404) {
+      conditions?.set(name, "If-None-Match: *");
       remoteLayouts.set(name, undefined);
       continue;
     }
     if (!response.ok) throw new Error(`读取线上更新清单失败（HTTP ${response.status}）：${name}；已停止发布。`);
-    const remote = await response.json().catch(() => undefined) as { version?: unknown; layoutVersion?: unknown } | undefined;
+    const remote = await response.json().catch(() => undefined) as { version?: unknown; hash?: unknown; layoutVersion?: unknown; signedRelease?: string } | undefined;
     if (typeof remote?.version !== "string" || !versionPattern.test(remote.version)) throw new Error(`线上更新清单版本无效：${name}`);
+    if (builds && remote.version === version && remote.hash !== builds.get(name)) {
+      throw new Error(`${name} 已发布同版本的另一构建，请使用新版本号。`);
+    }
+    if (digests && remote.version === version) {
+      const signature = remote.signedRelease ?? await (await onlineFile(name.replace(/\.json$/, ".sig.json"))).text();
+      const signed = signedContent(signature, name);
+      if (signed.hash !== remote.hash || signed.tarSha256 !== digests.get(name)) {
+        throw new Error(`${name} 已公开的同版归档内容不同，不能覆盖`);
+      }
+    }
+    const etag = response.headers.get("etag");
+    if (conditions && !etag) throw new Error(`${name} 缺少 ETag，无法确认切换期间版本未变`);
+    if (etag) conditions?.set(name, `If-Match: ${etag}`);
     remoteLayouts.set(name, parseLayoutVersion(remote.layoutVersion));
     if (compareVersions(remote.version, version) > 0) {
       throw new Error(`线上 ${name} 已是 ${remote.version}，高于本次 ${version}；旧版本不能覆盖更新源。`);
@@ -274,22 +298,25 @@ export function listReleases(repo: string): ReleaseInfo[] {
 
 export const currentRepo = () => gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
 
-const isComplete = (release: ReleaseInfo) => targetNames.every(name => release.assets.some(targets[name].isInstaller));
+const isComplete = (release: ReleaseInfo, mirror = false) => targetNames.every(name =>
+  targets[name].installers(release.tag.slice(1)).every(file => release.assets.includes(file))
+  && (!mirror || [targets[name].manifest, targets[name].manifest.replace(/\.json$/, ".sig.json")].every(file => release.assets.includes(file))))
+  && (mirror || release.assets.includes("SHA256SUMS"));
 
 // 主仓库只有正式版能设为 latest；GitHub 备源靠 releases/latest/download 分发更新，预发布版也要设。
 // 两者都要求全平台齐全，且仓库里没有更高的已发布版本（重跑的旧版本晚发布时不能抢走 latest）。
 export function shouldBeLatest(repo: string, version: string, complete: boolean, options: { stableOnly: boolean }) {
   if (!complete || (options.stableOnly && !isStable(version))) return false;
   const newer = listReleases(repo).find(r => !r.draft && (!options.stableOnly || !r.prerelease)
-    && versionPattern.test(r.tag.slice(1)) && compareVersions(r.tag.slice(1), version) > 0);
+    && versionPattern.test(r.tag.slice(1)) && isComplete(r, !options.stableOnly) && compareVersions(r.tag.slice(1), version) > 0);
   if (newer) console.log(`${repo} 已有更高的 ${newer.tag}，v${version} 不设为 latest`);
   return !newer;
 }
 
 // 两次发布同时进行时可能各自判断成最新：发布后再核对一次，latest 必须落在最高的全平台正式版上。
-export function keepLatestOnNewest(repo: string) {
+export function keepLatestOnNewest(repo: string, mirror = false) {
   const top = listReleases(repo)
-    .filter(r => !r.draft && !r.prerelease && versionPattern.test(r.tag.slice(1)) && isComplete(r))
+    .filter(r => !r.draft && !r.prerelease && versionPattern.test(r.tag.slice(1)) && isComplete(r, mirror))
     .sort((a, b) => compareVersions(b.tag.slice(1), a.tag.slice(1)))[0];
   if (!top) return;
   let now = "";
@@ -301,4 +328,97 @@ export function keepLatestOnNewest(repo: string) {
   if (now === top.tag) return;
   gh(["release", "edit", top.tag, "--latest"], { repo });
   console.log(`${repo} 的 latest 由 ${now || "（无）"} 改为 ${top.tag}`);
+}
+
+// 发布进程和维护者命令都从客户端可读的入口核对结果。版本与文件名由本次发布决定。
+async function onlineFile(name: string, method: "GET" | "HEAD" = "GET") {
+  const base = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
+  if (!base || !/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error("更新文件地址无效");
+  const response = await fetch(`${base}/${name}?t=${Date.now()}`, { method, headers: { "Accept-Encoding": "identity" }, signal: AbortSignal.timeout(30_000), redirect: "error" });
+  if (response.status !== 200) throw new Error(`${name} 返回 HTTP ${response.status}`);
+  return response;
+}
+
+async function verifyOnlineSize(name: string, size?: number) {
+  const response = await onlineFile(name, "HEAD");
+  const length = Number(response.headers.get("content-length"));
+  if (!Number.isSafeInteger(length) || length <= 0 || (size !== undefined && size !== length)) {
+    throw new Error(`${name} 文件大小与发布记录不一致`);
+  }
+}
+
+function signedContent(text: string, name: string) {
+  for (const raw of updatePublicKeys.split(",")) {
+    if (!raw.trim()) continue;
+    const key = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: raw.trim() }, format: "jwk" });
+    const content = verifySignedPayload(text, key);
+    if (content) return content;
+  }
+  throw new Error(`${name} 签名校验失败`);
+}
+
+export async function verifyOnlineModules(version: string) {
+  await Promise.all(["workbench", "harness", "science", "harnessAgent"].map(async kind => {
+    const name = `${kind}-${version}`;
+    const payload = signedContent(await (await onlineFile(`${name}.sig.json`)).text(), name);
+    if (payload.kind !== kind || payload.version !== version) throw new Error(`${name} 模块版本或类型不一致`);
+    const files = payload.files as Record<string, { size: number }>;
+    const parts = kind === "harnessAgent" ? ["linuxX64", "linuxArm64"] : ["js", "css"];
+    await Promise.all(parts.map(async part => {
+      const agent = kind === "harnessAgent";
+      const size = files?.[agent ? part : `${kind}.${part}`]?.size;
+      if (!Number.isSafeInteger(size) || size <= 0) throw new Error(`${name} 缺少 ${part} 大小`);
+      await verifyOnlineSize(`${name}${agent ? "-" : "."}${part}`, size);
+    }));
+  }));
+}
+
+type PublishedAsset = { name: string; digest?: string; size: number; state: string };
+export function releaseAssets(repo: string, tag: string) {
+  const published = JSON.parse(gh(["api", `repos/${repo}/releases/tags/${tag}`])) as {
+    draft: boolean; tag_name: string; assets: PublishedAsset[]; html_url: string;
+  };
+  if (published.draft || published.tag_name !== tag) throw new Error(`${tag} 尚未公开`);
+  return published;
+}
+
+export async function verifyPublished(repo: string, tag: string, product: DesktopAppProduct, version: string,
+  selected: readonly TargetName[], builds?: Map<string, string>) {
+  const published = releaseAssets(repo, tag);
+  const sums = gh(["release", "download", tag, "--pattern", "SHA256SUMS", "--output", "-"], { repo }).split(/\r?\n/);
+  const meta = targetsForProduct(product);
+  await Promise.all(selected.map(async target => {
+    const { manifest, installers } = meta[target];
+    const [raw, signature] = await Promise.all([
+      onlineFile(manifest).then(r => r.json()),
+      onlineFile(manifest.replace(/\.json$/, ".sig.json")).then(r => r.text()),
+    ]);
+    const info = raw as Record<string, unknown> & { version: string; hash: string; artifact: { file: string }; transfer?: string };
+    const signed = signedContent(signature, manifest);
+    const parsed = parseManifestName(manifest, product)!;
+    if (info.schemaVersion !== 1 || info.version !== version || info.identifier !== desktopProductProfiles[product].identifier
+        || info.channel !== parsed.channel || info.platform !== parsed.platform || info.arch !== parsed.arch
+        || !matchesArchive(manifest, product, info) || (builds && builds.get(manifest) !== info.hash)
+        || (info.signedRelease !== undefined && info.signedRelease !== signature)
+        || ["identifier", "channel", "platform", "arch", "version", "hash", "layoutVersion"].some(k => info[k] !== signed[k])) {
+      throw new Error(`${manifest} 与本次发布或签名不一致`);
+    }
+    const transfer = info.transfer ? signedContent(info.transfer, manifest) : undefined;
+    if (transfer && (transfer.kind !== "desktopTransfer" || transfer.hash !== info.hash || transfer.tarSha256 !== signed.tarSha256)) {
+      throw new Error(`${manifest} 差分信息与签名不一致`);
+    }
+    await verifyOnlineSize(info.artifact.file, transfer?.fullSize as number | undefined);
+    if (info.patchFrom !== undefined) {
+      if (typeof info.patchFrom !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(info.patchFrom)) throw new Error("补丁基线无效");
+      await verifyOnlineSize(manifest.replace(/update\.json$/, `${info.patchFrom}.patch`));
+    }
+    for (const name of installers(version)) {
+      const asset = published.assets.find(a => a.name === name);
+      if (asset?.state !== "uploaded" || !asset.digest?.startsWith("sha256:")
+          || !sums.includes(`${asset.digest.slice(7)}  ${name}`)) throw new Error(`${name} 缺失或与 SHA256SUMS 不一致`);
+      await verifyOnlineSize(name, asset.size);
+    }
+  }));
+  if (product === "bot") await verifyOnlineModules(version);
+  console.log(`已核对 ${tag}，${selected.join(", ")}：${published.html_url}`);
 }

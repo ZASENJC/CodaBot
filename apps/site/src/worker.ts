@@ -153,11 +153,18 @@ async function manifestVersion(bucket: R2Bucket, names: readonly string[]): Prom
   return undefined;
 }
 
-async function installer(bucket: R2Bucket, id: PlatformId, format: LinuxPackageFormat = "deb"): Promise<Installer | undefined> {
+async function installer(bucket: R2Bucket, id: PlatformId, format: LinuxPackageFormat = "deb", product = "bot"): Promise<Installer | undefined> {
   const platform = platforms[id];
-  const version = await manifestVersion(bucket, platform.manifests);
+  const manifests = product === "bot" ? platform.manifests : [`stable-${product}-linux-x64-tauri-update.json`];
+  const version = await manifestVersion(bucket, manifests);
   if (!version) return undefined;
-  const file = id === "linuxX64" ? `coda-${version}-linux-x64.${format}` : platform.installer(version);
+  const slug = product === "bot" ? "coda" : `coda-${product}`;
+  if (id === "macArm64") {
+    const file = `coda-${version}-macos-arm64.dmg`;
+    const object = await bucket.head(prefix + file);
+    if (object) return { version, size: object.size, uploaded: object.uploaded.toISOString(), file, url: publicBase + file };
+  }
+  const file = id === "linuxX64" ? `${slug}-${version}-linux-x64.${format}` : platform.installer(version);
   const object = await bucket.head(prefix + file);
   if (!object) return undefined;
   return { version, size: object.size, uploaded: object.uploaded.toISOString(), file, url: publicBase + file };
@@ -217,12 +224,16 @@ export default {
     try {
       if (pathname === "/api/latest") return await cachedLatestResponse(env, ctx, request.method === "HEAD");
       const id = pathname.slice("/download/".length) as PlatformId;
-      if (!(id in platforms)) return json(404, { message: messages.unknownPlatform });
+      if (!Object.hasOwn(platforms, id)) return json(404, { message: messages.unknownPlatform });
       const format = searchParams.get("format");
       if (format !== null && (id !== "linuxX64" || !linuxPackageFormats.includes(format as LinuxPackageFormat))) {
         return json(400, { message: messages.unsupportedFormat });
       }
-      const found = await installer(env.UPDATES, id, (format ?? "deb") as LinuxPackageFormat);
+      const product = searchParams.get("product") ?? "bot";
+      if (product !== "bot" && (id !== "linuxX64" || !["work", "harness", "science"].includes(product))) {
+        return json(400, { message: messages.unknownPlatform });
+      }
+      const found = await installer(env.UPDATES, id, (format ?? "deb") as LinuxPackageFormat, product);
       if (!found) return json(404, { message: messages.unavailableInstaller });
       return new Response(null, { status: 302, headers: { Location: found.url, "Cache-Control": "no-store" } });
     } catch (error) {

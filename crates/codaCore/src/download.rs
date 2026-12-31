@@ -25,6 +25,44 @@ pub struct Feed {
     target: VerifiedRelease,
     manifest: Vec<u8>,
     signature: Vec<u8>,
+    transfer: Option<Transfer>,
+}
+
+// 独立的费用提示，旧版仍按原格式验签。只决定是否尝试差分，不能指定来源或安装目标。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Transfer {
+    kind: String,
+    hash: String,
+    tar_sha256: String,
+    full_size: u64,
+    // 从目标向前排列，每项对应上一份原始 tar 的构建标识。
+    patches: Vec<Patch>,
+}
+
+#[derive(Deserialize)]
+struct Patch {
+    from: String,
+    size: u64,
+}
+
+impl Transfer {
+    fn patchCount(&self, local: &str) -> usize {
+        let mut total = 0;
+        for (index, patch) in self.patches.iter().take(8).enumerate() {
+            if !(1..=archiveLimit).contains(&patch.size) || !validHash(&patch.from) {
+                return 0;
+            }
+            total += patch.size;
+            if total * 5 > self.full_size * 4 {
+                return 0;
+            }
+            if patch.from == local {
+                return index + 1;
+            }
+        }
+        0
+    }
 }
 
 fn get(
@@ -152,7 +190,12 @@ impl Feed {
             Ok(bytes)
         };
         let manifest = read("update.json", 65536)?;
-        let signature = read("update.sig.json", 16384)?;
+        let info: serde_json::Value = json(&manifest, 65536)?;
+        let signature = match info.get("signedRelease") {
+            None => read("update.sig.json", 16384)?,
+            Some(serde_json::Value::String(value)) => value.as_bytes().to_vec(),
+            Some(_) => return Err(Error::InvalidDocument("内嵌更新签名格式无效")),
+        };
         let target = verifyReleaseForApp(
             &manifest,
             &signature,
@@ -164,6 +207,11 @@ impl Feed {
         if !target.archive().starts_with(&prefix) {
             return Err(Error::Conflict("Tauri 清單引用了其他世代的歸檔"));
         }
+        let transfer = info.get("transfer").and_then(|v| v.as_str())
+            .and_then(|text| super::signed::<Transfer>(text.as_bytes()).ok())
+            .filter(|cost| cost.kind == "desktopTransfer"
+                && cost.hash == target.hash() && cost.tar_sha256 == target.tarSha256()
+                && (1..=archiveLimit).contains(&cost.full_size));
         Ok(Self {
             base,
             prefix,
@@ -172,6 +220,7 @@ impl Feed {
             target,
             manifest,
             signature,
+            transfer,
         })
     }
 
@@ -266,7 +315,12 @@ impl Feed {
         let mut baseline = cache.join(format!("{current}.tar"));
         let mut previous = None;
         let mut visited = HashSet::new();
-        for _ in 0..8 {
+        let hops = self.transfer.as_ref().map_or(8, |cost| cost.patchCount(localHash));
+        for hop in (0..hops).rev() {
+            let expected = self.transfer.as_ref().map(|cost| &cost.patches[hop]);
+            if expected.is_some_and(|patch| patch.from != current) {
+                break;
+            }
             if !visited.insert(current.clone()) {
                 break;
             }
@@ -276,7 +330,7 @@ impl Feed {
                 &self.agent,
                 &self.base,
                 &format!("{}{current}.patch", self.prefix),
-                archiveLimit,
+                expected.map_or(archiveLimit, |patch| patch.size),
             )?;
             if total.is_some() {
                 progress("download-progress", 0, total);
@@ -383,7 +437,17 @@ fn expand(
     };
     decoder.window_log_max(28)?;
     let mut output = NamedTempFile::new_in(directory)?;
-    let size = io::copy(&mut decoder.take(archiveLimit + 1), &mut output)?;
+    // 网络中断和坏压缩流可改用同目标备源，写入失败则保留本机错误。
+    let mut input = decoder.take(archiveLimit + 1);
+    let mut buffer = [0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let n = input.read(&mut buffer)
+            .map_err(|_| Error::InvalidDocument("更新包传输中断或压缩内容无效"))?;
+        if n == 0 { break; }
+        output.write_all(&buffer[..n])?;
+        size += n as u64;
+    }
     if size == 0 || size > archiveLimit {
         return Err(Error::InvalidDocument("解壓後的更新大小無效"));
     }

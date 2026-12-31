@@ -115,8 +115,8 @@ const winPath = "$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Mach
 const startedAt = Date.now();
 const minutes = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} 分钟`;
 const commit = git("rev-parse", "HEAD");
-// 要发布（或编排器传 --prebuildModules 并行预构建模块包）时先查完发布配置、gh 登录与提交是否已推送，不让构建几十分钟后才发现。
-const publishSettings = !values.skipPublish || values.prebuildModules ? publishConfig(commit) : undefined;
+// 要发布时先查完发布配置、gh 登录与提交是否已推送，不让构建几十分钟后才发现。
+if (!values.skipPublish) publishConfig(commit);
 
 // 同一提交：工作树干净、标签指向 HEAD，远端都检出这个提交。
 if (git("status", "--porcelain")) throw new Error("工作树有未提交改动；自构建发布只构建已提交的代码。");
@@ -132,7 +132,7 @@ for (const target of selected) {
   if (existsSync(productReleaseDir(target, version, product))) throw new Error(`${target} 已有 ${version} 的产物目录；版本号不能重复构建。`);
 }
 // 先挡住回退：线上清单已是更高版本时不必花时间构建。
-if (!values.skipPublish || values.prebuildModules) await assertRemoteNotNewer(version, selected.map(name => productTargets[name].manifest));
+if (!values.skipPublish) await assertRemoteNotNewer(version, selected.map(name => productTargets[name].manifest));
 
 // 远端前置检查（bun 版本、剩余空间、签名证书）写在各平台的远端构建脚本开头，失败即作业失败，不阻断其余平台。
 const minFreeGb = 5;
@@ -141,7 +141,7 @@ const workDir = join(tmpdir(), `codaSelfBuild-${product}-${version}`);
 rmSync(workDir, { recursive: true, force: true });
 mkdirSync(workDir, { recursive: true });
 const bundle = join(workDir, "coda.bundle");
-git("bundle", "create", bundle, gitTag);
+if (selected.some(name => name !== "macArm64")) git("bundle", "create", bundle, gitTag);
 
 async function buildMac() {
   const outDir = productReleaseDir("macArm64", version, product);
@@ -171,7 +171,7 @@ async function buildWindows() {
   const winRepo = remoteSetting("CODA_SELF_BUILD_WINDOWS_REPO");
   const thumbprint = windowsSigningThumbprint();
   const winOutRel = isStandalone ? `build\\desktop\\releases\\${product}\\windowsX64\\${version}` : `build\\desktop\\releases\\windowsX64\\${version}`;
-  const envLines = Object.entries({ ...origins, appVersion: version, CODA_WINDOWS_SIGNING_THUMBPRINT: thumbprint })
+  const envLines = Object.entries({ ...origins, appVersion: version, CODA_WINDOWS_SIGNING_THUMBPRINT: thumbprint, CODA_WINDOWS_TIMESTAMP_URL: process.env.CODA_WINDOWS_TIMESTAMP_URL ?? "" })
     .map(([key, value]) => `$env:${key} = ${quotePs(value)}`);
   const script = [
     "$ErrorActionPreference = 'Stop'",
@@ -355,15 +355,15 @@ const runTarget = async (name: TargetName) => {
   }
 };
 // 模块包（工作台、Harness、Science）与远端助手不依赖任何平台产物：发布时要用的话就与平台构建并行提前打好，
-// publishRelease.ts 核对签名与哈希后直接复用，省掉构建完各平台后再串行构建的时间；这里失败只记警告，由它照旧现场构建。
+// publishRelease.ts 核对提交与哈希后签名复用，省掉构建完各平台后再串行构建的时间；这里失败只记警告，由它照旧现场构建。
 // 远端助手的 cargo 用独立的 agent 配置与 musl 目标目录，不与桌面构建争同一把目录锁。
 async function prebuildPublishModules() {
-  if (!publishSettings || isStandalone) return;
+  if ((values.skipPublish && !values.prebuildModules) || isStandalone) return;
   const since = Date.now();
   const staging = publishStagingDir(version, product);
   const env = {
     ...buildEnvironment(), appVersion: version,
-    CODA_UPDATE_SIGNING_KEY: publishSettings.signingKey, CODA_DESKTOP_UPDATE_PUBLIC_KEYS: origins.CODA_DESKTOP_UPDATE_PUBLIC_KEYS,
+    CODA_PREBUILD_ONLY: "1",
   };
   const modules = [
     { kind: "workbench", script: "packWorkbench.ts" },
@@ -376,7 +376,7 @@ async function prebuildPublishModules() {
     try {
       if (await remoteFileExists(`${kind}-${version}.sig.json`)) continue;
       // 先清掉上次（可能是同版本的别的提交）留下的包：这次失败时发布会现场重建，不会误用旧包。
-      const dir = join(staging, kind);
+      const dir = join(staging, "unsigned", kind);
       rmSync(dir, { recursive: true, force: true });
       // 输出先收起来，免得与各平台构建日志交错；失败时只打印末尾几行。
       const result = await $`bun run ${join(projectDir, "apps/desktop/shell/scripts", script)} ${dir}`.cwd(projectDir).env(env).nothrow().quiet();
