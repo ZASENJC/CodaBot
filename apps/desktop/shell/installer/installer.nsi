@@ -16,6 +16,8 @@ SetFont "Microsoft YaHei UI" 9
 Var removeUserData
 Var removeUserDataCheckbox
 Var installStep
+Var installStage
+Var hasPrevious
 
 Name "${appName}"
 Caption "${appName}"
@@ -128,6 +130,10 @@ Section "Install"
   GetFullPathName $0 "$INSTDIR"
   IfErrors installFailed
   StrCpy $INSTDIR $0
+  ; 以安装根独占一个仅本次创建的文件，句柄随进程退出关闭，文件随之删除。
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\.codaInstall.lock", i 0x40010000, i 0, p 0, i 1, i 0x04000000, p 0) p.r0'
+  StrCpy $installStep "锁定安装目录"
+  StrCmp $0 -1 installFailed
   IfFileExists "$INSTDIR\app\*.*" 0 installApp
   ReadINIStr $0 "$INSTDIR\coda.ini" "application" "identifier"
   ${If} $0 != "${appIdentifier}"
@@ -146,9 +152,6 @@ tarReady:
   Call ensureWebView2
   !insertmacro ensureAppStopped "安装"
   ClearErrors
-  StrCpy $installStep "创建应用目录"
-  SetOutPath "$INSTDIR\app"
-  IfErrors installFailed
   StrCpy $installStep "写入安装标识"
   WriteINIStr "$INSTDIR\coda.ini" "application" "identifier" "${appIdentifier}"
   IfErrors installFailed
@@ -161,29 +164,59 @@ tarReady:
   StrCpy $installStep "释放应用压缩包"
   File "/oname=${appHash}.tar" "${appTar}"
   IfErrors installFailed
-  ; 重新解压前清理包内插件副本，避免旧构建的文件残留并在下次启动时被同步。
-  StrCpy $installStep "更新内置插件文件"
-  IfFileExists "$INSTDIR\app\Resources\app\nodes\*.*" 0 +2
-    RMDir /r "$INSTDIR\app\Resources\app\nodes"
-  IfFileExists "$INSTDIR\app\Resources\app\tools\*.*" 0 +2
-    RMDir /r "$INSTDIR\app\Resources\app\tools"
-  IfFileExists "$INSTDIR\app\Resources\app\skills\*.*" 0 +2
-    RMDir /r "$INSTDIR\app\Resources\app\skills"
-  IfFileExists "$INSTDIR\app\Resources\app\overlay\*.*" 0 +2
-    RMDir /r "$INSTDIR\app\Resources\app\overlay"
+  ; 同卷独占暂存，完整解压成功前不改已有应用。
+  StrCpy $installStep "创建应用暂存目录"
+  GetTempFileName $0 "$INSTDIR"
   IfErrors installFailed
-  ; ACT: 仅打包一份 tar，释放应用后保留原文件作为增量更新基线。
-  nsExec::ExecToStack '"$WINDIR\Sysnative\tar.exe" -xf "$INSTDIR\self-extraction\${appHash}.tar" -C "$INSTDIR\app" --strip-components=1'
+  Delete "$0"
+  IfErrors installFailed
+  System::Call 'kernel32::CreateDirectoryW(w r0, p 0) i.r1'
+  StrCmp $1 0 installFailed
+  StrCpy $installStage $0
+  CreateDirectory "$installStage\new"
+  IfErrors stageFailed
+  StrCpy $installStep "解压应用"
+  nsExec::ExecToStack '"$WINDIR\Sysnative\tar.exe" -xf "$INSTDIR\self-extraction\${appHash}.tar" -C "$installStage\new" --strip-components=1'
   Pop $0
   Pop $1
-  ${If} $0 != 0
-    MessageBox MB_OK|MB_ICONSTOP "应用解压失败，请确认目标目录可写并关闭正在运行的 ${appName} 后重试。$\r$\n解压返回码：$0$\r$\n$1" /SD IDOK
-    SetErrorLevel 2
-    Abort
-  ${EndIf}
+  StrCmp $0 "0" 0 stageFailed
   StrCpy $installStep "检查应用启动文件"
-  IfFileExists "$INSTDIR\app\bin\launcher.exe" 0 installFailed
-  IfFileExists "$INSTDIR\app\Resources\app\startupLauncher.exe" 0 installFailed
+  IfFileExists "$installStage\new\bin\launcher.exe" 0 stageFailed
+  IfFileExists "$installStage\new\Resources\app\startupLauncher.exe" 0 stageFailed
+  IfFileExists "$installStage\new\Resources\app\protocolLauncher.exe" 0 stageFailed
+  IfFileExists "$installStage\new\Resources\app\codaUpdate.exe" 0 stageFailed
+  IfFileExists "$installStage\new\Resources\app\web\index.html" 0 stageFailed
+  IfFileExists "$installStage\new\Resources\version.json" 0 stageFailed
+  StrCpy $installStep "保存原应用"
+  StrCpy $hasPrevious 0
+  IfFileExists "$INSTDIR\app\*.*" 0 moveNew
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\app") i.r0'
+  IntOp $0 $0 & 0x400
+  IntCmp $0 0 0 stageFailed stageFailed
+  ReadINIStr $0 "$INSTDIR\coda.ini" "application" "identifier"
+  StrCmp $0 "${appIdentifier}" 0 stageFailed
+  Rename "$INSTDIR\app" "$installStage\previous"
+  IfErrors stageFailed
+  StrCpy $hasPrevious 1
+moveNew:
+  StrCpy $installStep "切换应用"
+  Rename "$installStage\new" "$INSTDIR\app"
+  IfErrors restorePrevious
+  Goto appReady
+restorePrevious:
+  StrCmp $hasPrevious 1 0 stageFailed
+  ClearErrors
+  Rename "$installStage\previous" "$INSTDIR\app"
+  IfErrors restoreFailed
+stageFailed:
+  RMDir /r "$installStage\new"
+  RMDir "$installStage"
+  Goto installFailed
+restoreFailed:
+  StrCpy $installStep "恢复原应用，备份仍在 $installStage\previous"
+  Goto installFailed
+appReady:
+  ClearErrors
   StrCpy $installStep "设置应用启动目录"
   SetOutPath "$INSTDIR\app\bin"
   IfErrors installFailed
@@ -226,9 +259,16 @@ tarReady:
     MessageBox MB_OK|MB_ICONEXCLAMATION "${appName} 已安装，但无法创建$0快捷方式。可以从以下位置启动：$\r$\n$INSTDIR\app\Resources\app\startupLauncher.exe" /SD IDOK
   ${EndIf}
   ClearErrors
+  StrCmp $hasPrevious 1 0 +2
+    RMDir /r "$installStage\previous"
+  RMDir "$installStage"
   Goto installDone
 
 installFailed:
+  StrCmp $hasPrevious 1 0 reportFailure
+  IfFileExists "$installStage\previous\*.*" 0 reportFailure
+  StrCpy $installStep "$installStep，原程序保留在 $installStage\previous"
+reportFailure:
   MessageBox MB_OK|MB_ICONSTOP "安装未完成。$\r$\n失败步骤：$installStep$\r$\n安装目录：$INSTDIR$\r$\n$\r$\n请确认目录可写并关闭 ${appName} 后重试，详细信息见安装窗口。" /SD IDOK
   SetErrorLevel 2
   Abort
@@ -331,6 +371,10 @@ uninstallMetadataFailed:
   SetErrorLevel 2
   Goto uninstallDone
 uninstallFailed:
+  StrCmp $hasPrevious 1 0 reportFailure
+  IfFileExists "$installStage\previous\*.*" 0 reportFailure
+  StrCpy $installStep "$installStep，原程序保留在 $installStage\previous"
+reportFailure:
   MessageBox MB_OK|MB_ICONSTOP "未能删除全部文件，请关闭 ${appName} 及相关窗口后重新卸载。用户数据仅按刚才的选择处理。" /SD IDOK
   SetErrorLevel 2
   Abort

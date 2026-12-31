@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { existsSync, readFileSync, rmSync } from "@coda/file";
+import { existsSync, lstatSync, readFileSync, rmSync } from "@coda/file";
 import { packageDirectories, projectDir, workspacePackages } from "./workspaces";
 
 type PluginGroup = "nodes" | "ext" | "teams";
@@ -45,7 +45,17 @@ if (!values.allWorkspaces) {
 function cleanGroup(group: PluginGroup) {
   if (!values.clean) return;
   const output = group === "teams" ? "agents" : group;
-  rmSync(join(projectDir, "build", output), { recursive: true, force: true });
+  const root = join(projectDir, "build");
+  const dir = join(root, output);
+  for (const path of [root, dir]) {
+    try {
+      if (!lstatSync(path).isDirectory()) throw new Error("构建产物路径不是普通目录，已停止清理");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
 }
 
 if (process.platform !== "linux") {
