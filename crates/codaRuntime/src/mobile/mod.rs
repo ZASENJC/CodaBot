@@ -460,6 +460,9 @@ impl MobileHost {
         let state = self.lifecycle.state.lock();
         let active = state.1 && !self.historyClear.paused();
         self.controlRoutes.control().lifeActive.send_replace(active);
+        if active {
+            self.direct.wake();
+        }
     }
 
     pub fn setLifecycle(&self, revision: i64, attached: bool) {

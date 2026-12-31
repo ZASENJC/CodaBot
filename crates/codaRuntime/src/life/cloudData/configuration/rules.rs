@@ -154,10 +154,11 @@ fn check(rule: &mut LifeWallet, kind: Kind, item: &Item) -> Result<()> {
     wallet::rules::normalize(rule, Some(&saved), at)
 }
 
-/// 历史规则所属的子钱包是否还在本机。
+/// 历史规则能否接收。子钱包不在本机，或本机当前用的正是这个版本时，先等子钱包对齐。
 pub(in crate::life::cloudData) fn attached(db: &Connection, bytes: &[u8]) -> Result<bool> {
     let rule: LifeWallet = decode(bytes)?;
-    Ok(load(db, Kind::Wallet, required(&rule.id)?)?.is_some())
+    Ok(load(db, Kind::Wallet, required(&rule.id)?)?
+        .is_some_and(|current| current.updated_at != rule.updated_at))
 }
 
 fn storeHistory(db: &Connection, key: &str, rule: &LifeWallet) -> Result<()> {
@@ -237,7 +238,12 @@ pub(super) fn apply(db: &Connection, kind: Kind, item: &Item, mut rule: LifeWall
         params![id, at, rule.revision], |r| r.get(0),
     ).map_err(error)?;
     if reused {
-        return Err(stale());
+        // 本人选回了以前用过的版本。从历史里取出它，现在的版本随后转入历史。
+        let key = format!("{id}:{at}");
+        if project(db, Kind::History, &key)? != Some(encode(&rule)?) {
+            return Err(stale());
+        }
+        remove(db, Kind::History, &key)?;
     }
     let display = localName(db, &id, &rule.name)?;
     if display != rule.name {

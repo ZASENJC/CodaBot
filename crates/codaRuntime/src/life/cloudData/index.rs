@@ -101,6 +101,7 @@ pub(in crate::life) fn initialize(db: &Connection) -> Result<()> {
     if db.is_autocommit() {
         return Err(serviceError());
     }
+    db.execute_batch(configuration::reserved).map_err(error)?;
     if installed(db)? {
         return Ok(());
     }
@@ -187,6 +188,7 @@ pub(in crate::life) fn clear(db: &Connection) -> Result<()> {
              DELETE FROM lifeCloudChoices;
              DELETE FROM lifeCloudPaused;
              DELETE FROM lifeCloudImplicit;
+             DELETE FROM lifeCloudNames;
              DELETE FROM lifeCloudDirty;
              DELETE FROM lifeCloudObjects;",
         )
@@ -265,7 +267,7 @@ fn record(db: &Connection, kind: Kind, key: &str, value: Option<(String, i64)>) 
         // 缺失文件不等同于删除。只有已登记对象的业务数据消失时才产生墓碑。
         changed += db.prepare_cached(
             "UPDATE lifeCloudObjects SET hash=NULL,size=0,revision=?2,
-             localKey=CASE WHEN kind IN ('entry','category','reference','file','wallet','alias') THEN localKey END
+             localKey=CASE WHEN kind NOT IN ('preference','account') THEN localKey END
              WHERE id=?1 AND hash IS NOT NULL",
         )
         .map_err(error)?
@@ -453,6 +455,24 @@ pub(super) fn activeKey(db: &Connection, id: &str) -> Result<Option<String>> {
     )
     .optional()
     .map_err(error)
+}
+
+/// 子钱包或账单恢复后，随它一起消失的历史规则和单笔归属不再算作删除，由另一端补回。
+pub(super) fn revive(db: &Connection, kind: Kind, key: &str) -> Result<bool> {
+    let owned = match kind {
+        Kind::Wallet => {
+            "kind='history' AND substr(localKey,1,36)=?1 OR kind='choice' AND substr(localKey,38)=?1"
+        }
+        Kind::Entry => "kind='choice' AND substr(localKey,1,36)=?1",
+        _ => return Ok(false),
+    };
+    let count = db
+        .execute(
+            &format!("DELETE FROM lifeCloudObjects WHERE hash IS NULL AND ({owned})"),
+            [key],
+        )
+        .map_err(error)?;
+    Ok(count != 0)
 }
 
 pub(super) fn knownDeletion(db: &Connection, id: &str) -> Result<bool> {

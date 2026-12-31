@@ -19,11 +19,11 @@
 
 | 授权 | 投影和恢复 |
 | --- | --- |
-| 生活记忆 | [固定规则与别名](./configuration.rs)使用明确固定的偏好和已绑定分类的用途别名。固定偏好按领域、对象、场景和方向确定同步标识，各端保留自己的记录编号。最小分类定义补齐缺失引用。学习计数、忽略记录和推荐历史留在本机。 |
-| 钱包配置 | `lifeAccounts(name)` 保存已确认主账的账户和转入账户名称，也接收独立恢复的名称。自定义分类保留父类、名称、可见性和排序。[钱包](./configuration/rules.rs)单独保存规则及每个历史版本，按原起始时刻重建本机匹配。单笔选择引起的乐观锁变化不进入规则修订。 |
+| 生活记忆 | [固定规则与别名](./configuration.rs)使用明确固定的偏好和已绑定分类的用途别名。固定偏好按领域、对象、场景和方向确定同步标识，各端保留自己的记录编号。最小分类定义补齐缺失引用。名称或用途已归本机其他分类时，对端的归类记在 `lifeCloudNames`，投影照常带上，名称空出来后生效。学习计数、忽略记录和推荐历史留在本机。 |
+| 钱包配置 | `lifeAccounts(name)` 保存已确认主账的账户和转入账户名称，也接收独立恢复的名称。自定义分类保留父类、名称、可见性和排序。[钱包](./configuration/rules.rs)单独保存规则及每个历史版本，按原起始时刻重建本机匹配。单笔选择引起的乐观锁变化不进入规则修订。本人选回以前用过的版本时，从历史取出它，当前版本转入历史。 |
 | 完整账单 | [主账](./ledger.rs)仅覆盖收支、退款、互转。原账按标识更新，按互转两侧流水号及截图摘要查重，重复记录保留为待核对的冲突副本，反馈用更新模式。互转关联用 `transfers::{validate, peerKey}` 核验。手动加入、排除各按主账与钱包标识成对同步，仅在账单和配置同时授权时收发，缺失引用等候补齐。 |
 | 原始截图与附件 | [关联](./attachment.rs)与原件为同域的两条对象，前者携带主账标识、文件描述和随附识别文字，后者直接传输原始字节。转入侧原文和原件归属随关联传输。备注和识别原文并存时，备注留在主账，原文随附件保存。先确认关联，再通过附件入口核验原件。未到主账的文件由待挂接引用保护。收到主账墓碑时保留独立的附件关联，关联墓碑负责解除挂接。 |
 
 ## 内部可见性
 
-`life` 内复用 `category::{root, normalize, preference, suggestions}`、`wallet::{rules, views, applyChoices, remove}`。子模块将 `preference::{specific, subjectKey}`、`suggestions::bind`、`rules::normalize` 和 `views::{automatic, publish}` 的可见范围设为 `pub(in crate::life)`。
+`life` 内复用 `category::{root, normalize, preference, suggestions}`、`wallet::{rules, views, applyChoices, remove}`。子模块将 `preference::{specific, subjectKey}`、`suggestions::claim`、`rules::normalize` 和 `views::{automatic, publish}` 的可见范围设为 `pub(in crate::life)`。

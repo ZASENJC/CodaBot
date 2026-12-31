@@ -304,6 +304,7 @@ impl MobileHost {
         if action == "cancel" {
             let id = request.ticket.as_deref().ok_or_else(stale)?;
             self.historyClear.take(id)?;
+            self.direct.wake();
             return Ok(Progress::result(None));
         }
         if request.ticket.is_none()

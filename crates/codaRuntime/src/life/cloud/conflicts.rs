@@ -4,7 +4,9 @@ use super::{
     Channel, Item, Request, Result, State, TurnError, cloudData, database::error, enabled, hash,
     invalidated, merge, now, storage, transaction,
 };
-use coda_contracts::{LifeCloudConflict, LifeCloudConflictPage, LifeCloudVersion};
+use coda_contracts::{
+    LifeCloudConflict, LifeCloudConflictPage, LifeCloudSettings, LifeCloudVersion,
+};
 use coda_core::storage::ScopedFiles;
 use rusqlite::{Connection, Row, params};
 use serde_json::Value;
@@ -30,14 +32,43 @@ pub(super) fn count(db: &Connection, state: &State) -> Result<i64> {
     .map_err(error)
 }
 
-/// 直连据此让对端暂停同一批规则。
-pub(super) fn identifiers(db: &Connection, owner: &str) -> Result<Vec<String>> {
-    db.prepare("select id from lifeCloudConflicts where owner=? order by id")
+/// 直连据此让对端暂停同一批规则，只含双方仍在同步的类别。
+pub(super) fn identifiers(
+    db: &Connection,
+    owner: &str,
+    settings: &LifeCloudSettings,
+) -> Result<Vec<String>> {
+    db.prepare(&format!("SELECT id FROM lifeCloudConflicts WHERE {visible} ORDER BY id"))
         .map_err(error)?
-        .query_map([owner], |row| row.get(0))
+        .query_map(
+            params![owner, settings.preferences, settings.wallets, settings.entries, settings.attachments],
+            |row| row.get(0),
+        )
         .map_err(error)?
         .collect::<rusqlite::Result<_>>()
         .map_err(error)
+}
+
+/// 直连停下一类内容后没有入口处理它的冲突，恢复被它暂停的规则。重新开启时从头核对。
+pub(super) fn abandon(db: &Connection, owner: &str, scope: &str) -> Result<()> {
+    let ids: Vec<String> = db
+        .prepare("SELECT id FROM lifeCloudConflicts WHERE owner=? AND scope=?")
+        .map_err(error)?
+        .query_map([owner, scope], |row| row.get(0))
+        .map_err(error)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(error)?;
+    for id in ids {
+        cloudData::conflict(db, owner, scope, &id, false)?;
+    }
+    for table in ["lifeCloudConflicts", "lifeCloudVersions"] {
+        db.execute(
+            &format!("DELETE FROM {table} WHERE owner=? AND scope=?"),
+            [owner, scope],
+        )
+        .map_err(error)?;
+    }
+    Ok(())
 }
 
 fn stale() -> TurnError {
@@ -330,7 +361,8 @@ pub(super) async fn resolve(
                 Some(&conflict.remote),
                 localBytes.as_deref(),
             )
-            .await?;
+            .await?
+            .ok_or_else(stale)?;
         channel.confirm().await?;
         (conflict, remoteBytes, sent)
     } else {

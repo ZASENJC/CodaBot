@@ -7,6 +7,20 @@ mod rules;
 
 pub(super) use rules::{attached, conflict, describe, rememberVersion, suspend};
 
+/// 两端各自建过同名分类，或把同一用途归到了不同分类时，各自沿用本机的归类。
+/// 对端的那份只登记在这里，名称空出来后生效。
+pub(super) const reserved: &str = "
+CREATE TABLE IF NOT EXISTS lifeCloudNames(
+    categoryId TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(categoryId,name)
+) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS lifeCloudNameAdded AFTER INSERT ON lifeCloudNames BEGIN
+    INSERT INTO lifeCloudDirty VALUES('alias',new.categoryId) ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS lifeCloudNameDropped AFTER DELETE ON lifeCloudNames BEGIN
+    INSERT INTO lifeCloudDirty VALUES('alias',old.categoryId) ON CONFLICT DO NOTHING;
+END;
+";
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Account {
@@ -118,7 +132,8 @@ fn aliases(db: &Connection, id: &str) -> Result<Option<Aliases>> {
     };
     let mut stmt = db
         .prepare_cached(
-            "SELECT name FROM lifeCategoryNames WHERE categoryId=? AND name<>? ORDER BY name",
+            "SELECT name FROM lifeCategoryNames WHERE categoryId=?1 AND name<>?2
+             UNION SELECT name FROM lifeCloudNames WHERE categoryId=?1 AND name<>?2 ORDER BY name",
         )
         .map_err(error)?;
     let names = stmt
@@ -199,10 +214,21 @@ fn saveCategory(db: &Connection, value: &Category, minimal: bool) -> Result<()> 
          ON CONFLICT(id) DO UPDATE SET name=excluded.name,hidden=excluded.hidden,sort=excluded.sort",
         params![value.id, value.parentId, value.name, value.hidden, value.sort.unwrap_or(0)],
     ).map_err(error)?;
-    category::suggestions::bind(db, &value.parentId, &value.name, Some(&value.id))?;
+    register(db, value, &value.name)?;
     if minimal {
         db.execute("INSERT INTO lifeCloudImplicit VALUES(?)", [&value.id])
             .map_err(error)?;
+    }
+    Ok(())
+}
+
+fn register(db: &Connection, owner: &Category, name: &str) -> Result<()> {
+    if !category::suggestions::claim(db, &owner.parentId, name, Some(&owner.id))? {
+        db.execute(
+            "INSERT INTO lifeCloudNames VALUES(?,?) ON CONFLICT DO NOTHING",
+            [&owner.id, &category::normalize(name)],
+        )
+        .map_err(error)?;
     }
     Ok(())
 }
@@ -271,13 +297,78 @@ fn savePreference(db: &Connection, item: &Item, value: Preference) -> Result<()>
     Ok(())
 }
 
+/// 固定偏好和别名附带所引用分类的名称。本机的正式定义与它不同时，等分类对齐后再接收。
+pub(super) fn settled(db: &Connection, kind: Kind, bytes: &[u8]) -> Result<bool> {
+    let category = if kind == Kind::Preference {
+        decode::<Preference>(bytes)?.category
+    } else {
+        Some(decode::<Aliases>(bytes)?.category)
+    };
+    let Some(value) = category else {
+        return Ok(true);
+    };
+    let Some(old) = child(db, &value.id, true)? else {
+        return Ok(true);
+    };
+    let formal = child(db, &value.id, false)?.is_some()
+        || index::knownDeletion(db, &Kind::Category.id(&value.id))?;
+    Ok(!formal || old.name == value.name && old.hidden == value.hidden)
+}
+
+/// 两份固定偏好是否只差所引用分类的名称或可见性。
+pub(super) fn alike(local: &[u8], remote: &[u8]) -> Result<bool> {
+    let strip = |bytes: &[u8]| -> Result<serde_json::Value> {
+        let mut value: serde_json::Value = decode(bytes)?;
+        if let Some(category) = value["category"].as_object_mut() {
+            category.remove("name");
+            category.remove("hidden");
+        }
+        Ok(value)
+    };
+    Ok(strip(local)? == strip(remote)?)
+}
+
+/// 别名在本机只增不减，两端各自新增时取并集。分类的名称以本机为准。
+pub(super) fn unite(local: &[u8], remote: &[u8]) -> Result<Vec<u8>> {
+    let (mut mine, other): (Aliases, Aliases) = (decode(local)?, decode(remote)?);
+    let own = category::normalize(&mine.category.name);
+    let names: BTreeSet<_> = mine.names.into_iter().chain(other.names).collect();
+    mine.names = names.into_iter().filter(|name| *name != own).collect();
+    encode(&mine)
+}
+
 fn clearAliases(db: &Connection, id: &str) -> Result<()> {
     let value = child(db, id, true)?.ok_or_else(stale)?;
-    db.execute(
-        "DELETE FROM lifeCategoryNames WHERE categoryId=? AND name<>?",
-        params![id, category::normalize(&value.name)],
-    )
-    .map_err(error)?;
+    for table in ["lifeCategoryNames", "lifeCloudNames"] {
+        db.execute(
+            &format!("DELETE FROM {table} WHERE categoryId=? AND name<>?"),
+            params![id, category::normalize(&value.name)],
+        )
+        .map_err(error)?;
+    }
+    Ok(())
+}
+
+fn promote(db: &Connection) -> Result<()> {
+    let waiting = db
+        .prepare_cached(
+            "SELECT c.parentId,n.name,c.id FROM lifeCloudNames n JOIN lifeCategories c ON c.id=n.categoryId
+             ORDER BY n.name,c.id",
+        )
+        .map_err(error)?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(error)?
+        .collect::<rusqlite::Result<Vec<(String, String, String)>>>()
+        .map_err(error)?;
+    for (parent, name, id) in waiting {
+        if category::suggestions::claim(db, &parent, &name, Some(&id))? {
+            db.execute(
+                "DELETE FROM lifeCloudNames WHERE categoryId=? AND name=?",
+                [&id, &name],
+            )
+            .map_err(error)?;
+        }
+    }
     Ok(())
 }
 
@@ -295,10 +386,10 @@ fn saveAliases(db: &Connection, item: &Item, list: Aliases) -> Result<()> {
     }
     saveCategory(db, value, true)?;
     clearAliases(db, &value.id)?;
-    for name in list.names {
-        category::suggestions::bind(db, &value.parentId, &name, Some(&value.id))?;
+    for name in &list.names {
+        register(db, value, name)?;
     }
-    Ok(())
+    promote(db)
 }
 
 pub(super) fn apply(db: &Connection, kind: Kind, item: &Item, bytes: &[u8]) -> Result<()> {
@@ -352,7 +443,10 @@ pub(super) fn remove(db: &Connection, kind: Kind, key: &str) -> Result<()> {
             )
             .map_err(error)?;
         }
-        Kind::Alias => clearAliases(db, key)?,
+        Kind::Alias => {
+            clearAliases(db, key)?;
+            promote(db)?;
+        }
         Kind::Wallet | Kind::History => rules::remove(db, kind, key)?,
         _ => return Err(invalid()),
     }

@@ -532,13 +532,14 @@ impl Channel {
         Ok(Some(bytes))
     }
 
+    /// 返回空表示对端还不能接收这一项。
     pub async fn put(
         &self,
         scope: &str,
         local: &Item,
         remote: Option<&Item>,
         content: Option<&[u8]>,
-    ) -> Result<Item> {
+    ) -> Result<Option<Item>> {
         if !cloudData::accepts(&self.settings, scope, &local.id)
             || remote.is_some_and(|item| item.id != local.id)
             || local.deleted != content.is_none()
@@ -558,6 +559,9 @@ impl Channel {
             request["content"] = Value::String(STANDARD.encode(bytes));
         }
         let response = self.exchange(request).await?;
+        if self.trusted() && response["waiting"] == true {
+            return Ok(None);
+        }
         if response.get("revision").and_then(Value::as_str) != Some(&local.revision) {
             return Err(malformed());
         }
@@ -567,7 +571,7 @@ impl Channel {
         {
             return Err(TurnError::busy("云端内容已变化，请重新同步"));
         }
-        Ok(local.clone())
+        Ok(Some(local.clone()))
     }
 }
 

@@ -36,9 +36,9 @@ impl Direct {
     }
 }
 
-// 电脑在观看流里插入的提醒帧。对话正文里的引号都经过转义，不会拼出同样的内容。
+// 电脑在观看流里插入的两种提醒帧。对话正文里的引号都经过转义，不会拼出同样的内容。
 const notice: &[u8] = br#""type":"life""#;
-const request: &[u8] = br#""asked":true"#;
+const request: &[u8] = br#""type":"lifeAsked""#;
 
 fn contains(bytes: &[u8], mark: &[u8]) -> bool {
     bytes.windows(mark.len()).any(|part| part == mark)
@@ -56,15 +56,21 @@ impl MobileHost {
         };
         let control = self.controlRoutes.control();
         let written = direct::subscribe();
-        let result = continuity::synchronizeLife(
+        let mut active = control.lifeActive.subscribe();
+        let work = continuity::synchronizeLife(
             control.botHost(),
             &connection.account,
             connection.device(),
             &connection,
             control.cloudHost(control.lifeActive.subscribe())?,
             confirm,
-        )
-        .await;
+        );
+        let result = tokio::select! {
+            biased;
+            // 退到后台、退出登录或打开本机清理时马上停下，下次从已确认的位置继续。
+            _ = active.changed() => Err(TurnError::busy("同步已中断，稍后继续")),
+            result = work => result,
+        };
         // 中途断开时，已写入的内容同样要刷新到页面。
         if written.has_changed().unwrap_or(false) {
             (self.direct.changed)();
@@ -79,16 +85,19 @@ impl MobileHost {
             let Some(host) = weak.upgrade() else { return };
             let (stop, wake) = (host.shutdownToken.clone(), host.direct.wake.clone());
             drop(host);
+            let delay = tokio::select! {
+                () = stop.cancelled() => return,
+                changed = news.changed() => {
+                    if changed.is_err() { return }
+                    1 << failures
+                }
+                () = wake.notified() => 1,
+            };
+            // 连续编辑合成一次。接连失败时逐次加倍等待，重新连上或电脑提醒时不再等。
             tokio::select! {
                 () = stop.cancelled() => return,
-                changed = news.changed() => if changed.is_err() { return },
                 () = wake.notified() => {}
-            }
-            // 连续编辑合成一次。接连失败时逐次加倍等待，重新连上时不再等。
-            tokio::select! {
-                () = stop.cancelled() => return,
-                () = wake.notified(), if failures > 0 => {}
-                () = tokio::time::sleep(Duration::from_secs(1 << failures)) => {}
+                () = tokio::time::sleep(Duration::from_secs(delay)) => {}
             }
             news.borrow_and_update();
             let Some(host) = weak.upgrade() else { return };
@@ -124,10 +133,11 @@ impl MobileHost {
             let Ok(chunk) = chunk else { return };
             // 提醒帧很短，保留上一块的结尾即可接上被拆开的帧。
             tail.extend_from_slice(chunk);
-            if contains(&tail, notice)
+            let asked = contains(&tail, request);
+            if (asked || contains(&tail, notice))
                 && let Some(host) = host.upgrade()
             {
-                if contains(&tail, request) {
+                if asked {
                     host.direct.asked.store(true, Ordering::Release);
                 }
                 host.direct.wake();

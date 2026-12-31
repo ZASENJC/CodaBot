@@ -4,7 +4,7 @@ use super::{
     channel::Channel,
     cloudData,
     database::error,
-    enabled, hash, invalidated, serviceError,
+    enabled, hash, invalidated,
     storage::{self, State, transaction},
 };
 use axum::http::StatusCode;
@@ -24,6 +24,10 @@ struct Inventory {
     local: Index,
     remote: Index,
     versions: BTreeMap<String, Baseline>,
+    /// 历史规则和单笔归属各自所属的子钱包。
+    parents: BTreeMap<String, String>,
+    /// 等本人选择，或在本轮刚写回对端的子钱包。
+    held: BTreeSet<String>,
     serial: i64,
 }
 
@@ -60,13 +64,28 @@ impl Inventory {
                     conflict: row.get(3).map_err(error)?,
                 });
             }
-            Ok(Self { local, remote, versions, serial: storage::serial(db)? })
+            let parents = cloudData::dependents(db, scope)?;
+            let held = db
+                .prepare("select id from lifeCloudConflicts where owner=? and scope='wallets'")
+                .map_err(error)?
+                .query_map([&current.owner], |row| row.get(0))
+                .map_err(error)?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(error)?;
+            Ok(Self { local, remote, versions, parents, held, serial: storage::serial(db)? })
         }).await
     }
 
     fn action(&self, id: &str) -> Action {
         let base = self.versions.get(id);
-        let (Some(local), Some(remote)) = (self.local.get(id), self.remote.get(id)) else {
+        let (local, remote) = (self.local.get(id), self.remote.get(id));
+        // 子钱包一端删除、一端修改时，它名下的删除等本人选定后再执行。
+        if self.parents.get(id).is_some_and(|wallet| self.held.contains(wallet))
+            && local.into_iter().chain(remote).any(|item| item.deleted)
+        {
+            return Action::Skip;
+        }
+        let (Some(local), Some(remote)) = (local, remote) else {
             if base.is_some_and(|v| v.conflict) {
                 return Action::Skip;
             }
@@ -250,16 +269,20 @@ pub(super) fn confirm(
     Ok(())
 }
 
+/// 返回对端是否已接收。它依赖的内容在对端还没到位时不登记基线，留待以后再送。
 async fn upload(
     channel: &Channel,
     scope: &'static str,
     local: &Item,
     remote: Option<&Item>,
     serial: i64,
-) -> Result<()> {
+) -> Result<bool> {
     let bytes = readLocal(channel, scope, local, serial).await?;
     let accepted = channel.put(scope, local, remote, bytes.as_deref()).await?;
     channel.confirm().await?;
+    let Some(accepted) = accepted else {
+        return Ok(false);
+    };
     let sent = local.clone();
     storage::write(channel, move |db, _, current| {
         // 网络等待期间的新编辑保留为下一轮差量，只确认实际送达的旧修订。
@@ -267,7 +290,8 @@ async fn upload(
         current.check()?;
         confirm(db, &current.slot, &current.owner, scope, &sent, &accepted)
     })
-    .await
+    .await?;
+    Ok(true)
 }
 
 /// 返回空表示这项依赖的内容还没到位，不登记基线，留待以后再取。
@@ -282,7 +306,7 @@ async fn download(
     let item = remote.clone();
     let serial = storage::write(channel, move |db, files, current| {
         verify(db, current, serial)?;
-        if !cloudData::ready(db, &item, bytes.as_deref())? {
+        if !cloudData::ready(db, &current.settings, &item, bytes.as_deref())? {
             return Ok(None);
         }
         let derived =
@@ -300,24 +324,40 @@ async fn download(
 }
 
 /// 两端均修改或首次遇到相同 ID 时按实际字节核对。保留两个版本，直到双方内容一致。
+/// 返回本机序号，以及是否仍有冲突。
 async fn compare(
     channel: &Channel,
     scope: &'static str,
     local: &Item,
     remote: &Item,
     serial: i64,
-) -> Result<i64> {
+) -> Result<(i64, bool)> {
     let localBytes = readLocal(channel, scope, local, serial).await?;
     let remoteBytes = channel.read(scope, remote).await?;
     channel.confirm().await?;
     let local = local.clone();
     let remote = remote.clone();
-    storage::write(channel, move |db, _, current| {
+    storage::write(channel, move |db, files, current| {
         verify(db, current, serial)?;
         if localBytes == remoteBytes {
             confirm(db, &current.slot, &current.owner, scope, &local, &remote)?;
             current.check()?;
-            return storage::serial(db);
+            return Ok((storage::serial(db)?, false));
+        }
+        let blend = current
+            .trusted()
+            .then(|| cloudData::blend(&local.id, localBytes.as_deref(), remoteBytes.as_deref()))
+            .transpose()?
+            .flatten();
+        if let Some(blend) = blend {
+            if let cloudData::Blend::Merged(item, bytes) = blend {
+                cloudData::apply(db, files, &current.settings, scope, &item, Some(&bytes))?;
+                // 以对端版本作基线，下一轮把合好的内容送过去。
+                confirm(db, &current.slot, &current.owner, scope, &remote, &remote)?;
+                storage::touch(db, None)?;
+            }
+            current.check()?;
+            return Ok((storage::serial(db)?, false));
         }
         db.execute(
             "delete from lifeCloudVersions where owner=? and scope=? and id=?",
@@ -340,7 +380,7 @@ async fn compare(
         cloudData::conflict(db, &current.owner, scope, &local.id, true)?;
         storage::touch(db, Some(&current.slot))?;
         current.check()?;
-        storage::serial(db)
+        Ok((storage::serial(db)?, true))
     })
     .await
 }
@@ -383,6 +423,62 @@ async fn settle(channel: &Channel, scope: &'static str, index: &mut Inventory) -
     Ok(())
 }
 
+/// 合并一项，并更新本机序号、计数和暂缓的子钱包。
+async fn step(
+    channel: &Channel,
+    scope: &'static str,
+    index: &mut Inventory,
+    id: &str,
+    afterConflict: bool,
+    summary: &mut LifeCloudScope,
+) -> Result<()> {
+    let action = index.action(id);
+    let local = index.local.get(id).cloned();
+    let remote = index.remote.get(id).cloned();
+    let waiting = match (action, &local, &remote) {
+        (Action::Put, Some(local), _) => {
+            match upload(channel, scope, local, remote.as_ref(), index.serial).await {
+                Err(err) if afterConflict && err.status == StatusCode::CONFLICT => {
+                    let Some(remote) = &remote else {
+                        return Err(err);
+                    };
+                    let (serial, conflict) =
+                        compare(channel, scope, local, remote, index.serial).await?;
+                    index.serial = serial;
+                    conflict
+                }
+                Err(err) => return Err(err),
+                Ok(false) => false,
+                Ok(true) => {
+                    let replaced = remote.as_ref().map(|old| old.deleted);
+                    summary.remote_count +=
+                        i64::from(!local.deleted) - i64::from(replaced == Some(false));
+                    // 对端随子钱包删掉的内容以下一轮的索引为准，本轮看到的删除已过时。
+                    replaced == Some(true) && !local.deleted
+                }
+            }
+        }
+        (Action::Compare, Some(local), Some(remote)) => {
+            let (serial, conflict) = compare(channel, scope, local, remote, index.serial).await?;
+            index.serial = serial;
+            conflict
+        }
+        (Action::Apply, _, Some(remote)) => {
+            if let Some(next) = download(channel, scope, remote, index.serial).await? {
+                index.serial = next;
+                summary.local_count += i64::from(!remote.deleted)
+                    - i64::from(local.is_some_and(|old| !old.deleted));
+            }
+            false
+        }
+        _ => false,
+    };
+    if waiting && cloudData::isWallet(id) {
+        index.held.insert(id.to_owned());
+    }
+    Ok(())
+}
+
 async fn merge(
     channel: &Channel,
     scope: &'static str,
@@ -392,59 +488,38 @@ async fn merge(
     if channel.trusted() {
         settle(channel, scope, &mut index).await?;
     }
-    let mut serial = index.serial;
+    let listed = index.serial;
     let mut summary = index.summary(scope);
     summary.details.clear();
-    for (id, local) in &index.local {
-        if cloudData::isFile(id) {
+    let mut failure = None;
+    // 先送出本机的变化，再取回对端的变化。
+    let sending = index.local.keys().map(|id| (id.clone(), false));
+    let receiving = index.remote.keys().map(|id| (id.clone(), true));
+    let steps: Vec<_> = sending.chain(receiving).collect();
+    for (id, applying) in steps {
+        if cloudData::isFile(&id) || (index.action(&id) == Action::Apply) != applying {
             continue;
         }
-        let remote = index.remote.get(id);
-        match index.action(id) {
-            Action::Put => {
-                let result = upload(channel, scope, local, remote, serial).await;
-                if afterConflict
-                    && result
-                        .as_ref()
-                        .is_err_and(|e| e.status == StatusCode::CONFLICT)
-                    && let Some(remote) = remote
-                {
-                    serial = compare(channel, scope, local, remote, serial).await?;
-                } else {
-                    result?;
-                    if let Some(old) = remote {
-                        summary.remote_count -= i64::from(!old.deleted);
-                    }
-                    summary.remote_count += i64::from(!local.deleted);
+        match step(channel, scope, &mut index, &id, afterConflict, &mut summary).await {
+            Err(err)
+                if afterConflict && channel.trusted() && err.status == StatusCode::CONFLICT =>
+            {
+                // 重读后仍写不进的一项不挡住其余内容。本机期间有新编辑时整类留给下一轮。
+                let (current, serial) = (channel.clone(), index.serial);
+                transaction(channel, move |db, _| verify(db, &current, serial)).await?;
+                if cloudData::isWallet(&id) {
+                    index.held.insert(id);
                 }
+                failure = Some(err);
             }
-            Action::Compare => {
-                serial = compare(
-                    channel,
-                    scope,
-                    local,
-                    remote.ok_or_else(serviceError)?,
-                    serial,
-                )
-                .await?;
-            }
-            Action::Apply | Action::Skip => {}
+            result => result?,
         }
     }
-    for (id, remote) in &index.remote {
-        if !cloudData::isFile(id) && index.action(id) == Action::Apply {
-            let Some(next) = download(channel, scope, remote, serial).await? else {
-                continue;
-            };
-            serial = next;
-            if let Some(old) = index.local.get(id) {
-                summary.local_count -= i64::from(!old.deleted);
-            }
-            summary.local_count += i64::from(!remote.deleted);
-        }
+    if let Some(err) = failure {
+        return Err(err);
     }
     if scope == "attachments" {
-        mergeFiles(channel, &index, serial, &mut summary).await?;
+        mergeFiles(channel, &index, listed, &mut summary).await?;
     }
     Ok(summary)
 }
@@ -454,12 +529,13 @@ async fn merge(
 async fn mergeFiles(
     channel: &Channel,
     index: &Inventory,
-    mut serial: i64,
+    listed: i64,
     summary: &mut LifeCloudScope,
 ) -> Result<()> {
     let scope = "attachments";
     let current = channel.clone();
-    let refresh = serial != index.serial;
+    let mut serial = index.serial;
+    let refresh = serial != listed;
     let (updated, sources) = transaction(channel, move |db, files| {
         verify(db, &current, serial)?;
         let sources = cloudData::fileSources(db, &current.owner)?;
@@ -482,7 +558,7 @@ async fn mergeFiles(
                     continue;
                 }
                 if item.sameVersion(remote) || item.deleted && remote.deleted {
-                    serial = compare(channel, scope, item, remote, serial).await?;
+                    serial = compare(channel, scope, item, remote, serial).await?.0;
                     continue;
                 }
                 // 旧渠道的覆盖写入留有随机修订。另一端已有同一原件时只对齐版本基线。
@@ -526,7 +602,17 @@ async fn mergeFiles(
 pub(super) async fn synchronize(channel: &Channel) -> Result<Vec<LifeCloudScope>> {
     let mut scopes = Vec::new();
     let mut failure = None;
-    for scope in enabled(&channel.settings) {
+    let mut order: Vec<_> = enabled(&channel.settings).collect();
+    if channel.trusted() {
+        // 固定偏好和别名引用分类，先对齐分类。
+        order.sort_by_key(|scope| *scope != "wallets");
+    }
+    let mut unsettled = false;
+    for scope in order {
+        // 子钱包没有核对完，就不知道哪些在等本人选择，这一轮不动单笔归属。
+        if unsettled && scope == "entries" {
+            continue;
+        }
         let mut result = merge(channel, scope, false).await;
         if result
             .as_ref()
@@ -542,7 +628,10 @@ pub(super) async fn synchronize(channel: &Channel) -> Result<Vec<LifeCloudScope>
             {
                 return Err(err);
             }
-            Err(err) => failure = Some(err),
+            Err(err) => {
+                unsettled |= channel.trusted() && scope == "wallets";
+                failure = Some(err);
+            }
         }
     }
     channel.confirm().await?;

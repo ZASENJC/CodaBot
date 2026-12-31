@@ -69,6 +69,9 @@ pub(super) struct State {
     /// 上次对齐时对端的变更序号。
     #[serde(default)]
     pub mark: Option<i64>,
+    /// 对端清空偏好后停下了这一类，本端仍在同步。
+    #[serde(default)]
+    pub partial: bool,
 }
 
 fn installed(db: &Connection) -> Result<bool> {
@@ -100,6 +103,7 @@ impl State {
             held: 0,
             hold: String::new(),
             mark: None,
+            partial: false,
         }
     }
 
@@ -270,6 +274,18 @@ async fn transact<T: Send + 'static>(
     .map_err(|_| serviceError())?
 }
 
+pub(super) fn channels(db: &Connection) -> Result<Vec<String>> {
+    if !installed(db)? {
+        return Ok(Vec::new());
+    }
+    db.prepare("select channel from lifeSyncState")
+        .map_err(error)?
+        .query_map([], |row| row.get(0))
+        .map_err(error)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(error)
+}
+
 pub(super) fn serial(db: &Connection) -> Result<i64> {
     db.query_row(
         "select value from lifeSyncSerial where singleton=1",
@@ -424,20 +440,16 @@ pub(crate) fn changed(db: &Connection, source: Option<&str>) -> Result<()> {
 
 pub(crate) fn pausePreferences(db: &Connection) -> Result<()> {
     cloudData::clearPreferences(db)?;
-    let channels = db
-        .prepare("select channel from lifeSyncState")
-        .map_err(error)?
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(error)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(error)?;
-    for channel in channels {
+    for channel in channels(db)? {
         let mut state = State::load(db, &channel)?;
         if state.generation.is_empty() {
             continue;
         }
         state.settings.preferences = false;
         state.scopes.retain(|s| s.scope != "preferences");
+        if channel != icloud {
+            super::conflicts::abandon(db, &state.owner, "preferences")?;
+        }
         db.execute(
             "delete from lifeCloudConflicts where scope='preferences'
              and not exists(select 1 from lifeCloudObjects where id=lifeCloudConflicts.id)",

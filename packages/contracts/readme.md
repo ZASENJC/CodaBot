@@ -6,7 +6,7 @@
 
 [日常记录](../../docs/lifeAssistantDesign.md#第四阶段日常管理)使用整数微度 WGS84 坐标和以米计的精度。扫描页经 `LifeCommand.pages` 传入。
 
-生活同步的设备选择使用 `LifePeer`，前台结果由 `ClientBotSync.lifeStatus` 给出。见[可信同步与稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)。
+生活直连的设备、待同步标记、上次同步时间和冲突数使用 `LifePeer`。见[可信同步与稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)。
 
 生活收纳的 `LifeUpload` 传输文件名与内容，`LifeAsset` 保存记录的附件元数据。见[快捷录入](../../docs/lifeAssistantDesign.md#第二阶段快捷录入与收纳)。
 

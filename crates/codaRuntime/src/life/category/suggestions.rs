@@ -156,12 +156,13 @@ fn target(db: &Connection, change: &LifeCategoryChange) -> Result<LifeCategory> 
 }
 
 // 空关联代表忽略。显式创建可以恢复该用途，重命名时旧名称继续指向原标识。
-pub(in crate::life) fn bind(
+// 返回名称是否归该分类。已归其他分类时不改动。
+pub(in crate::life) fn claim(
     db: &Connection,
     parent: &str,
     name: &str,
     id: Option<&str>,
-) -> Result<()> {
+) -> Result<bool> {
     let changed = db
         .execute(
             "INSERT INTO lifeCategoryNames(parentId,name,categoryId) VALUES(?1,?2,?3)
@@ -170,18 +171,20 @@ pub(in crate::life) fn bind(
             params![parent, normalize(name), id],
         )
         .map_err(error)?;
-    if changed == 0 {
-        return Err(TurnError::busy("该名称或用途已关联其他二级分类"));
+    Ok(changed != 0)
+}
+
+fn bind(db: &Connection, parent: &str, name: &str, id: Option<&str>) -> Result<()> {
+    if claim(db, parent, name, id)? {
+        Ok(())
+    } else {
+        Err(TurnError::busy("该名称或用途已关联其他二级分类"))
     }
-    Ok(())
 }
 
 fn save(db: &Connection, change: &LifeCategoryChange) -> Result<LifeCategory> {
-    let id = if change.id.is_some() {
-        target(db, change)?.id
-    } else {
-        newId()
-    };
+    let known = change.id.is_some().then(|| target(db, change)).transpose()?;
+    let id = known.as_ref().map_or_else(newId, |row| row.id.clone());
     db.execute(
         "INSERT INTO lifeCategories(id,parentId,name,hidden,sort)
          VALUES(?1,?2,?3,coalesce(?4,0),coalesce(?5,0))
@@ -196,7 +199,12 @@ fn save(db: &Connection, change: &LifeCategoryChange) -> Result<LifeCategory> {
         ],
     )
     .map_err(error)?;
-    bind(db, &change.parent_id, &change.name, Some(&id))?;
+    // 另一台设备送来的同名分类没有占到名称，不改名时仍可隐藏或排序。
+    if known.is_some_and(|row| normalize(&row.name) == normalize(&change.name)) {
+        claim(db, &change.parent_id, &change.name, Some(&id))?;
+    } else {
+        bind(db, &change.parent_id, &change.name, Some(&id))?;
+    }
     if let Some(purpose) = &change.purpose {
         bind(db, &change.parent_id, purpose, Some(&id))?;
     }

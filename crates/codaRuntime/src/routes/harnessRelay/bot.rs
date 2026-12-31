@@ -480,7 +480,7 @@ impl LifeWatch {
         }
         let asked = self.listening.asked();
         if std::mem::replace(&mut self.asked, asked) != asked {
-            return Some(json!({"type":"life","asked":true}));
+            return Some(json!({"type":"lifeAsked"}));
         }
         let (data, peer) = (control.data.clone(), self.peer.clone());
         tokio::task::spawn_blocking(move || crate::life::cloud::direct::pending(&data, &peer))

@@ -2,7 +2,7 @@
 use super::{Command, Pair, Side, TurnError, chunk, digest, invalid};
 use crate::life::{
     cloud::direct,
-    sync::{Head, Index, Progress, Record, Request, Snapshot, block},
+    sync::{Head, Index, Progress, Record, Request, Round, Snapshot, block},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeSet;
@@ -311,9 +311,10 @@ impl Pair<'_> {
         let desktop = desktop.ok_or_else(closed)?;
         let phone: Option<direct::Standing> = self.lifeReply(Side::Phone, Request::Probe).await?;
         let phone = phone.ok_or_else(invalid)?;
-        if phone.aligned(&desktop) {
+        let recheck = confirm && (phone.missing || desktop.missing);
+        if phone.aligned(&desktop) && !recheck {
             if confirm {
-                self.finishLife(phone.stamp, desktop.stamp, 0).await?;
+                self.finishLife(phone.stamp, desktop.stamp, None).await?;
             }
             return Ok(());
         }
@@ -330,7 +331,9 @@ impl Pair<'_> {
                 })
                 .await?;
             self.lifeRules(&desktop.offer).await?;
-            if self.finishLife(phone.stamp, desktop.stamp, missing).await? {
+            let preferences = phone.offer.preferences() && desktop.offer.preferences();
+            let round = Some(Round { missing, preferences });
+            if self.finishLife(phone.stamp, desktop.stamp, round).await? {
                 return Ok(());
             }
         }
@@ -338,17 +341,22 @@ impl Pair<'_> {
     }
 
     /// 登记两端取索引时的序号，返回此后是否都没有新变化。
-    async fn finishLife(&self, phone: i64, desktop: i64, missing: i64) -> Result<bool, TurnError> {
+    async fn finishLife(
+        &self,
+        phone: i64,
+        desktop: i64,
+        round: Option<Round>,
+    ) -> Result<bool, TurnError> {
         let there: direct::Standing = self
             .lifeReply(
                 Side::Desktop,
-                Request::Finish { stamp: desktop, other: phone, missing },
+                Request::Finish { stamp: desktop, other: phone, round },
             )
             .await?;
         let here: direct::Standing = self
             .lifeReply(
                 Side::Phone,
-                Request::Finish { stamp: phone, other: desktop, missing },
+                Request::Finish { stamp: phone, other: desktop, round },
             )
             .await?;
         Ok(here.aligned(&there))

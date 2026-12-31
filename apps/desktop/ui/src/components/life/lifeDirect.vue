@@ -7,7 +7,7 @@
         <div class="text">
           <strong>{{ peer.name }}</strong>
           <span>{{ state(peer) }}</span>
-          <span v-if="peer.conflicts">有 {{ peer.conflicts }} 项规则冲突，请在手机上选择保留哪一份。选择前这些规则暂停自动套用。</span>
+          <span v-if="peer.conflicts">有 {{ peer.conflicts }} 项规则冲突，请在手机上选择保留哪一份。选择前这些规则暂停自动套用。手机已停止直连时，在这里也停止即可恢复。</span>
           <span v-if="peer.note">{{ peer.note }}</span>
         </div>
         <actionButton v-if="peer.enabled" size="medium" variant="secondary" :disabled="busy" @click="synchronize(peer)">立即同步</actionButton>
@@ -67,7 +67,7 @@ function refresh() {
 }
 async function toggle(peer: LifePeer) {
   const message = peer.enabled
-    ? "两端保留已有数据。尚未选择的规则冲突以各自本机的版本为准。"
+    ? "两端保留已有数据。手机也停止后，尚未选择的规则冲突以各自本机的版本为准。"
     : "手机端也开启后开始交换，已有的历史内容会一起合并。";
   if (!await confirmLife(peer.name + " · " + message, peer.enabled ? "停止" : "开启")) return;
   const command: LifeCommand = { action: "peers", peer: peer.id, enabled: !peer.enabled };

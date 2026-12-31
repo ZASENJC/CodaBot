@@ -15,6 +15,7 @@ use std::{collections::BTreeMap, path::Path, sync::LazyLock, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
 
 pub(crate) use super::channel::Call;
+use crate::life::sync::Round;
 
 pub(in crate::life) const provider: &str = "direct";
 const pageSize: usize = 256;
@@ -23,7 +24,8 @@ const pageSize: usize = 256;
 static news: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
 // 正在连接的手机，以及电脑上点过立即同步的次数。
 static connected: LazyLock<Mutex<BTreeMap<String, Phone>>> = LazyLock::new(Mutex::default);
-static finished: LazyLock<broadcast::Sender<String>> = LazyLock::new(|| broadcast::channel(16).0);
+static progress: LazyLock<broadcast::Sender<(String, bool)>> =
+    LazyLock::new(|| broadcast::channel(64).0);
 
 #[derive(Default)]
 struct Phone {
@@ -69,7 +71,7 @@ impl Listening {
 
 /// 电脑不能主动连接手机，只能提醒正在连接的手机来取。
 pub(crate) async fn nudge(peer: &str) -> Result<()> {
-    let mut done = finished.subscribe();
+    let mut steps = progress.subscribe();
     {
         let mut phones = connected.lock();
         let phone = phones
@@ -78,11 +80,26 @@ pub(crate) async fn nudge(peer: &str) -> Result<()> {
         phone.asked += 1;
     }
     announce();
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while done.recv().await.is_ok_and(|name| name != peer) {}
-    })
-    .await
-    .map_err(|_| TurnError::busy("手机暂时没有响应，稍后会自动同步"))
+    // 首轮或带大原件时可能要几分钟。手机还在传就继续等，超过上限由页面显示待同步。
+    let limit = tokio::time::Instant::now() + Duration::from_secs(120);
+    while tokio::time::Instant::now() < limit {
+        let step = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                match steps.recv().await {
+                    Ok((name, done)) if name == peer => break done,
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break true,
+                }
+            }
+        });
+        if step
+            .await
+            .map_err(|_| TurnError::busy("手机暂时没有响应，稍后会自动同步"))?
+        {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// 本端与一台设备的对齐进度。`stamp` 是对端可能还不知道的最近一次变更序号。
@@ -92,6 +109,8 @@ pub(crate) struct Standing {
     pub stamp: i64,
     synced: Option<i64>,
     mark: Option<i64>,
+    /// 上一轮有记录因为缺少原件没有交换。原件恢复不改变序号，本人要求时重新核对。
+    pub missing: bool,
 }
 
 impl Standing {
@@ -114,25 +133,29 @@ pub(in crate::life) fn standing(db: &Connection, peer: &str) -> Result<Standing>
                 stamp: row.get(0)?,
                 synced: row.get(1)?,
                 mark: state.mark,
+                missing: state.warning.is_some(),
             })
         },
     )
     .map_err(super::database::error)
 }
 
-/// 一轮交换完成后登记两端当时的序号。期间的新变化序号更大，仍算未同步。
+/// 登记两端取索引时的序号。期间的新变化序号更大，仍算未同步。
 pub(in crate::life) fn finish(
     db: &Connection,
     peer: &str,
     stamp: i64,
     other: i64,
-    missing: i64,
+    round: Option<Round>,
 ) -> Result<()> {
     let mut state = load(db, peer)?;
     state.mark = Some(other);
     state.lastSync = Some(super::now());
-    state.warning =
-        (missing > 0).then(|| format!("有 {missing} 条记录缺少原件，找到同版原件后会自动补齐"));
+    if let Some(Round { missing, preferences }) = round {
+        state.partial = !preferences;
+        state.warning =
+            (missing > 0).then(|| format!("有 {missing} 条记录缺少原件，原件恢复后点立即同步补齐"));
+    }
     state.store(db)?;
     db.execute(
         "update lifeSyncState set synced=? where channel=?",
@@ -142,13 +165,25 @@ pub(in crate::life) fn finish(
     Ok(())
 }
 
-/// 在提交之后通知等待结果的页面。
-pub(in crate::life) fn completed(peer: &str) {
-    let _ = finished.send(peer.to_owned());
+/// 告诉等待结果的页面，手机仍在传或已经完成。
+pub(in crate::life) fn report(peer: &str, done: bool) {
+    let _ = progress.send((peer.to_owned(), done));
 }
 
 pub(in crate::life) fn channel(peer: &str) -> String {
     format!("direct:{peer}")
+}
+
+/// 库里留有状态的直连设备。许可撤下后清理失败时，据此补做。
+pub(in crate::life) fn registered(data: &Path) -> Result<Vec<String>> {
+    let (db, _access) = crate::memory::personalConnection(data).map_err(|_| super::serviceError())?;
+    storage::channels(&db).map(|names| {
+        names
+            .iter()
+            .filter_map(|name| name.strip_prefix("direct:"))
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 fn load(db: &Connection, peer: &str) -> Result<State> {
@@ -201,6 +236,12 @@ pub(crate) struct Offer {
     pub held: i64,
 }
 
+impl Offer {
+    pub fn preferences(&self) -> bool {
+        self.scopes.iter().any(|scope| scope == "preferences")
+    }
+}
+
 pub(in crate::life) fn offer(db: &Connection, peer: &str) -> Result<Offer> {
     let state = load(db, peer)?;
     Ok(Offer {
@@ -221,7 +262,15 @@ pub(in crate::life) fn describe(data: &Path, devices: &mut [LifePeer]) -> Result
         device.conflicts = Some(state.conflicts(&db)?.max(state.held)).filter(|count| *count > 0);
         device.pending = Some(standing.synced != Some(standing.stamp));
         device.last_sync = state.lastSync;
-        device.note = state.warning;
+        let stopped = if !state.settings.preferences {
+            Some("固定偏好已停止直连，重新开启直连后恢复".to_owned())
+        } else if state.partial {
+            Some("对端已停止同步固定偏好，在对端重新开启直连后恢复".to_owned())
+        } else {
+            None
+        };
+        let notes: Vec<_> = stopped.into_iter().chain(state.warning).collect();
+        device.note = (!notes.is_empty()).then(|| notes.join("。"));
     }
     Ok(())
 }
@@ -314,6 +363,9 @@ pub(in crate::life) fn serve(
                 details: Vec::new(),
             };
             item.validate(scope)?;
+            if !cloudData::ready(db, &state.settings, &item, content.as_deref())? {
+                return Ok((json!({"waiting": true}), Effect::None));
+            }
             let reply = json!({"revision": revision});
             if known.as_ref().map(|item| item.revision.as_str()) != text("expected") {
                 // 上次已写入但回执丢失时，按同一版本直接确认。
@@ -352,11 +404,12 @@ pub(crate) async fn synchronize(
     settings.wallets &= shared("wallets");
     settings.entries &= shared("entries");
     let channel = Channel::device(host, &state, account, settings, calls)?;
-    merge::synchronize(&channel).await?;
+    let merged = merge::synchronize(&channel).await;
+    // 有一类没合并完时也要送达，否则电脑会继续按冲突中的规则归类。
     let (ids, digest) = storage::transaction(&channel, {
-        let owner = state.owner.clone();
+        let (owner, settings) = (state.owner.clone(), channel.settings.clone());
         move |db, _| {
-            let ids = conflicts::identifiers(db, &owner)?;
+            let ids = conflicts::identifiers(db, &owner, &settings)?;
             let digest = hash(&ids)?;
             Ok((ids, digest))
         }
@@ -374,7 +427,7 @@ pub(crate) async fn synchronize(
         })
         .await?;
     }
-    Ok(())
+    merged.map(|_| ())
 }
 
 /// 生活页面查看或选择直连冲突。两侧副本都在本机，选择不需要连上电脑。

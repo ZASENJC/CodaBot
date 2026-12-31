@@ -322,14 +322,79 @@ fn remove(db: &Connection, kind: Kind, key: &str, revision: &str) -> Result<()> 
     }
 }
 
-/// 历史规则依附于子钱包。钱包在本机已删除、正等待选择时，历史先不接收。
-pub(super) fn ready(db: &Connection, item: &Item, content: Option<&[u8]>) -> Result<bool> {
-    match content {
-        Some(bytes) if Kind::fromId(&item.id) == Some(Kind::History) => {
-            configuration::attached(db, bytes)
+/// 这项依赖的内容还没对齐时先不接收，等对齐后再取。
+pub(super) fn ready(
+    db: &Connection,
+    settings: &LifeCloudSettings,
+    item: &Item,
+    content: Option<&[u8]>,
+) -> Result<bool> {
+    let Some((kind, bytes)) = Kind::fromId(&item.id).zip(content) else {
+        return Ok(true);
+    };
+    match kind {
+        Kind::History => configuration::attached(db, bytes),
+        Kind::Preference | Kind::Alias if direct(settings) => {
+            configuration::settled(db, kind, bytes)
         }
         _ => Ok(true),
     }
+}
+
+/// 直连时两端都改过的一项，能不经本人选择就合上的情况。
+pub(super) enum Blend {
+    /// 只差所引用分类的名称，等分类自己对齐。
+    Later,
+    Merged(Item, Vec<u8>),
+}
+
+pub(super) fn blend(
+    id: &str,
+    local: Option<&[u8]>,
+    remote: Option<&[u8]>,
+) -> Result<Option<Blend>> {
+    let Some((local, remote)) = local.zip(remote) else {
+        return Ok(None);
+    };
+    Ok(match Kind::fromId(id) {
+        Some(Kind::Preference) if configuration::alike(local, remote)? => Some(Blend::Later),
+        Some(Kind::Alias) => {
+            let bytes = configuration::unite(local, remote)?;
+            let item = Item {
+                id: id.to_owned(),
+                revision: digest(&bytes),
+                deleted: false,
+                size: bytes.len() as i64,
+                details: Vec::new(),
+            };
+            Some(Blend::Merged(item, bytes))
+        }
+        _ => None,
+    })
+}
+
+pub(super) fn isWallet(id: &str) -> bool {
+    Kind::fromId(id) == Some(Kind::Wallet)
+}
+
+/// 历史规则和单笔归属随子钱包一起消失。返回它们各自的子钱包，两者都是协议标识。
+pub(super) fn dependents(db: &Connection, scope: &str) -> Result<BTreeMap<String, String>> {
+    db.prepare(
+        "SELECT id,CASE kind WHEN 'history' THEN substr(localKey,1,36) ELSE substr(localKey,38) END
+         FROM lifeCloudObjects WHERE scope=? AND kind IN ('history','choice') AND localKey IS NOT NULL",
+    )
+    .map_err(error)?
+    .query_map([scope], |row| {
+        Ok((row.get(0)?, Kind::Wallet.id(&row.get::<_, String>(1)?)))
+    })
+    .map_err(error)?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(error)
+}
+
+/// 删掉的账单又从另一端恢复时调用，返回是否有单笔归属要由另一端补回。
+pub(super) fn revive(db: &Connection, entryId: &str) -> Result<bool> {
+    index::revive(db, Kind::Entry, entryId)
 }
 
 /// 返回除本项外是否还引出了其他配置变化。
@@ -377,10 +442,15 @@ pub(super) fn apply(
     }
     let mut changed = refresh(db)?;
     index::accepted(db, kind, item, hash.as_deref())?;
-    for key in previous.into_iter().chain(index::activeKey(db, &item.id)?) {
+    let active = index::activeKey(db, &item.id)?;
+    let revived = match &active {
+        Some(key) if previous.is_none() => index::revive(db, kind, key)?,
+        _ => false,
+    };
+    for key in previous.into_iter().chain(active) {
         changed.remove(&(kind, key));
     }
-    Ok(!changed.is_empty())
+    Ok(revived || !changed.is_empty())
 }
 
 /// 对端按当前修订条件写入前核对。墓碑也返回，未登记过的标识返回空。

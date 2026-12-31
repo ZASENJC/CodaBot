@@ -106,6 +106,16 @@ pub(crate) struct Progress {
     pub offset: u64,
 }
 
+/// 一轮完整核对的结果，两端据此给出同样的提示。
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Round {
+    /// 仍缺原件的记录数。
+    pub missing: i64,
+    /// 双方都还在同步固定偏好。
+    pub preferences: bool,
+}
+
 pub(crate) const block: usize = 512 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -113,11 +123,12 @@ pub(crate) const block: usize = 512 * 1024;
 pub(crate) enum Request {
     /// 只问进度。两端都没有新变化时到此为止，不传索引。
     Probe,
-    /// 一轮交换完成，登记两端在取索引时的序号。
+    /// 登记两端的序号和同步时间。只核对过进度、没有取索引时不带 `round`。
     Finish {
         stamp: i64,
         other: i64,
-        missing: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        round: Option<Round>,
     },
     #[serde(rename = "indexV6")]
     Index,
@@ -323,9 +334,16 @@ pub(crate) fn settings(
                 permits
                     .write(&permit(&id), &[1], WriteMode::Atomic, None)
                     .map_err(storageError)?;
+                cloud::direct::announce();
             }
         } else {
             withdraw(data, &id)?;
+        }
+    }
+    // 上次停用时清理没有完成的，在这里补做，恢复被暂停的规则。
+    for peer in cloud::direct::registered(data)? {
+        if !allowed(data, &peer) {
+            withdraw(data, &peer)?;
         }
     }
     for device in &mut devices {
@@ -355,7 +373,7 @@ pub(crate) async fn revoke(data: &Path, peer: &str) -> Result<()> {
 fn withdraw(data: &Path, peer: &str) -> Result<()> {
     upgradePeers.lock().remove(peer);
     let files = crate::continuity::storage(data)?;
-    let granted = allowed(data, peer);
+    let known = allowed(data, peer) || cloud::direct::registered(data)?.iter().any(|id| id == peer);
     match files.remove(&permit(peer), false) {
         Ok(()) => {}
         Err(error) if error.code() == "ENOENT" => {}
@@ -364,7 +382,7 @@ fn withdraw(data: &Path, peer: &str) -> Result<()> {
             .map_err(storageError)?,
     }
     Staging::open(data, peer)?.clear();
-    if granted {
+    if known {
         let mut store = database::open(data, false)?;
         let (tx, _) = store.begin(false, None)?;
         cloud::direct::withdraw(&tx, peer)?;
@@ -592,6 +610,7 @@ pub(crate) fn exchange(
             Err(stale())
         };
     }
+    cloud::direct::report(peer, false);
     let staging = Staging::open(data, peer)?;
     let mut request = request;
     // 原件暂存不涉及生活库。
@@ -666,12 +685,12 @@ pub(crate) fn exchange(
         Request::Finish {
             stamp,
             other,
-            missing,
+            round,
         } => {
-            cloud::direct::finish(&tx, peer, stamp, other, missing)?;
+            cloud::direct::finish(&tx, peer, stamp, other, round)?;
             let standing = cloud::direct::standing(&tx, peer)?;
             tx.commit().map_err(database::error)?;
-            cloud::direct::completed(peer);
+            cloud::direct::report(peer, true);
             return serde_json::to_vec(&standing).map_err(|_| serviceError());
         }
         Request::Index => {
@@ -745,6 +764,9 @@ pub(crate) fn exchange(
                 return Ok(Vec::new());
             }
             let old = database::get(&tx, &id)?;
+            if old.is_none() {
+                derived = cloudData::revive(&tx, &id)?;
+            }
             // 同图离线录入可能得到不同 ID。保留双方修订，让索引判重后按原 ID 确认。
             cloudData::receiveSource(&tx, row, old.as_ref(), packet.source.as_ref())?;
             database::restore(&tx, row)?;
