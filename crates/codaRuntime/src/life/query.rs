@@ -61,9 +61,21 @@ impl Filter {
 
     fn scope(command: &LifeCommand, access: Access) -> Result<Self> {
         let mut filter = Self::default();
-        if let Some(kind) = &command.kind {
-            access.check(kind)?;
-            filter.and("kind = ?", [kind.clone().into()]);
+        if let Some(kinds) = &command.kind {
+            // 列表页按用途成组展示，用逗号列出多个分类，逐个核对权限。
+            let kinds: Vec<_> = kinds.split(',').collect();
+            for kind in &kinds {
+                access.check(kind)?;
+            }
+            // 单个分类沿用分类时间索引的顺序，多个才需要归并。
+            if let [kind] = kinds[..] {
+                filter.and("kind = ?", [kind.to_owned().into()]);
+            } else {
+                filter.and(
+                    "kind IN (SELECT value FROM json_each(?))",
+                    [serde_json::json!(kinds).to_string().into()],
+                );
+            }
         } else if !matches!(access, Access::Page | Access::Review) {
             filter.and(
                 "kind IN (SELECT value FROM json_each(?))",

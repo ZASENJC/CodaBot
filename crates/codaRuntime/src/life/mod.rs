@@ -362,7 +362,10 @@ fn transact(
     {
         return Err(TurnError::bad("未知生活操作"));
     }
-    if let Some(kind) = &command.kind {
+    // 只有列表可以一次查询多个分类，由查询条件逐个核对。
+    if action != "list"
+        && let Some(kind) = &command.kind
+    {
         access.check(kind)?;
     }
     if command.query.as_ref().is_some_and(|s| s.len() > 1024) || command.items.len() > 1000 {
