@@ -1,6 +1,6 @@
 # Harness 本机内核更新与兼容
 
-KM5–KM7 已接入，KM8 规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
+KM5–KM8 已在立项分支实现。真实渠道的安装升级、签名清单上线与多端验收尚未完成。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
 
 ## KM5 发现、更新和反馈
 
@@ -37,6 +37,20 @@ Rust 宿主区分已验证兼容、基本兼容、尚未验证、部分兼容与
 ## KM8 上游跟踪与维护
 
 维护者侧按发布渠道收集版本、变更说明和公开的接口差异，标出受影响的适配器及建议核对项。报告与用户反馈辅助定位，验证结论由维护者确认。纯版本适配发布签名数据，协议或交互变化随客户端发布。维护工具、环境配置和运维步骤留在私有运维目录。
+
+### 适配关注点
+
+| 上游 | 对照内容 | Coda 入口 |
+| --- | --- | --- |
+| Codex | app-server 协议定义、线程、审批、回合、插话、子代理 | [会话中枢](../crates/codaLocalKernel/src/codex/hub.rs)与[模型目录](../crates/codaLocalKernel/src/codex/catalog.rs) |
+| Antigravity | ACP 命令、握手扩展、会话分叉和后台任务 | [供应商](../crates/codaLocalKernel/src/acp/agy.rs)与[协议映射](../crates/codaLocalKernel/src/acp/mapper.rs) |
+| DeepSeek Harness | 版本、模型路由、插件、会话日志与权限预设 | [dsh 设计](./harnessDshDesign.md) |
+| Claude Code | 双向 stream-json、授权回执、身份和续接 | [专用适配器](../crates/codaLocalKernel/src/acp/claude.rs) |
+| Grok Build | agent stdio、模型选择、认证与提问 | [专用适配器](../crates/codaLocalKernel/src/acp/grok.rs) |
+| 通用 ACP | 官方目录登记指纹、握手和历史能力 | [登记](../crates/codaRuntime/src/routes/harnessKernels/registry.rs)与[适配器](../crates/codaLocalKernel/src/acp/generic.rs) |
+| 远程 TUI | 屏幕、授权对话框、输入框与日志解析 | [终端视图](./harnessTermViewDesign.md) |
+
+先区分仅新增字段、可选能力缺失和不兼容变更。按受影响渠道核对原生与模型桥、会话中途换版、授权取消、资源清理和跨端续接。已有数据能表达的结论采用独立清单，改动协议和界面时更新所有适用端及契约。相关约束见[清单规则](./rules/harness.md#内核兼容清单)。
 
 ## 验收范围
 
