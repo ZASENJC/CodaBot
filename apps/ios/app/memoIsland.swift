@@ -58,6 +58,9 @@ final class MemoIsland: UIViewController {
     private var clock: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
     private var saveWhenReady = false
+    /// 收音被打断，等着由面板自己接上。
+    private var resuming = false
+    private var began = Date()
     /// 本面板的临时录音各放一个目录，同时打开的另一个面板互不影响。
     private let drafts = MemoIsland.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
 
@@ -95,7 +98,6 @@ final class MemoIsland: UIViewController {
     private let hintRow = UIStackView()
     private let cancel = MemoIsland.round("xmark", "关闭")
     private let photo = MemoIsland.round("photo", "添加图片")
-    private let talk = UIButton(configuration: .plain())
     private let done = MemoIsland.round("checkmark", "保存", filled: true)
     /// 收音的时长，在文字那一行的右侧。
     private let timer = UILabel()
@@ -169,6 +171,7 @@ final class MemoIsland: UIViewController {
         center.addObserver(self, selector: #selector(interrupted), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
         center.addObserver(self, selector: #selector(interrupted), name: .AVAudioEngineConfigurationChange, object: nil)
+        center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         refresh()
     }
 
@@ -232,14 +235,11 @@ final class MemoIsland: UIViewController {
         cancel.addAction(touchAction { [weak self] _ in self?.leave() }, for: .touchUpInside)
         photo.menu = pictureMenu()
         photo.enableTouchMenu()
-        talk.configuration?.baseForegroundColor = .white
-        talk.addAction(UIAction { [weak self] _ in self?.toggleTalk() }, for: .touchUpInside)
         done.addAction(touchAction { [weak self] _ in self?.save() }, for: .touchUpInside)
-        // 两侧按钮宽度固定，中间一整段都是收音按钮。
-        let footer = UIStackView(arrangedSubviews: [cancel, photo, talk, done])
+        // 打开就在收音，点保存即结束，中间留给光。
+        let footer = UIStackView(arrangedSubviews: [cancel, photo, UIView(), done])
         footer.alignment = .center
         footer.spacing = 10
-        talk.heightAnchor.constraint(equalToConstant: 46).isActive = true
         light.echo = { [weak aura] in aura?.swell($0) }
 
         column.axis = .vertical
@@ -439,7 +439,7 @@ final class MemoIsland: UIViewController {
         // 先排成收音时的样子再整块放出来。麦克风等动画交给系统之后才真正打开。
         if !typing { UIView.performWithoutAnimation { listen() } }
         emerge(typing ? .full : .compact)
-        UIAccessibility.post(notification: .screenChanged, argument: typing ? field : talk)
+        UIAccessibility.post(notification: .screenChanged, argument: field)
     }
 
     /// 从岛里漫开。
@@ -555,13 +555,9 @@ final class MemoIsland: UIViewController {
         notice.text = message
     }
 
-    private func toggleTalk() {
-        if phase == .idle { TouchFeedback.play(.press, from: self); listen() }
-        else if phase == .starting || phase == .listening { TouchFeedback.play(.stop, from: self); pause() }
-    }
-
     private func listen() {
         guard phase == .idle else { return }
+        began = Date()
         field.resignFirstResponder()
         clip.stop()
         phase = .starting
@@ -672,6 +668,14 @@ final class MemoIsland: UIViewController {
         refresh()
         showClip()
         resumeSave()
+        resume()
+    }
+
+    /// 面板上没有收音按钮，切出应用或换耳机停下的，回来后自己接着听。
+    @objc private func resume() {
+        guard resuming, phase == .idle, UIApplication.shared.applicationState == .active else { return }
+        resuming = false
+        listen()
     }
 
     private func dropRecording() {
@@ -681,8 +685,11 @@ final class MemoIsland: UIViewController {
 
     @objc private func interrupted(_ note: Notification) {
         Task { @MainActor [weak self] in
-            guard let self, note.name == UIApplication.didEnterBackgroundNotification || speech.stalled else { return }
+            let left = note.name == UIApplication.didEnterBackgroundNotification
+            guard let self, left || speech.stalled else { return }
             clip.stop()
+            // 来电占着麦克风，不去抢。刚打开就断的也不再试，免得反复开关。
+            resuming = hearing && (left || note.name == .AVAudioEngineConfigurationChange && began.timeIntervalSinceNow < -1)
             pause()
         }
     }
@@ -690,7 +697,7 @@ final class MemoIsland: UIViewController {
     private func modeChanged() {
         TouchFeedback.play(.selection)
         say(nil)
-        guard keepsVoice, !pictures.isEmpty else { refresh(); showClip(); return }
+        guard keepsVoice, !pictures.isEmpty else { applyMode(); return }
         mode.selectedSegmentIndex = 0
         confirm("改存原声？", "一条备忘只能放图片或原声，已加的图片会移除。", button: "改存原声") { [weak self] in
             guard let self else { return }
@@ -699,9 +706,13 @@ final class MemoIsland: UIViewController {
             pictureHints = []
             showPictures()
             showHints()
-            refresh()
-            showClip()
+            applyMode()
         }
+    }
+
+    /// 面板上没有收音按钮。打字时改选「原声」而还没录过，就直接开始收音。
+    private func applyMode() {
+        if keepsVoice, phase == .idle, clips.isEmpty { listen() } else { refresh(); showClip() }
     }
 
     private func showClip() {
@@ -755,10 +766,7 @@ final class MemoIsland: UIViewController {
         photo.isEnabled = phase != .saving && !saveWhenReady
         grow.configuration?.image = icon(full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
         grow.accessibilityLabel = full ? "收起" : "展开，打字或加图"
-        talk.configuration?.image = phase == .saving || phase == .closing ? nil : icon(listening ? "stop.fill" : "mic.fill")
-        talk.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: listening ? 15 : 21, weight: .semibold)
-        talk.accessibilityLabel = listening ? "停止收音" : text.isEmpty ? "开始说" : "继续说"
-        talk.isEnabled = phase != .saving && phase != .finishing
+        field.accessibilityHint = listening ? "正在收音" : nil
         light.set(active: listening, listening: listening)
         if timer.isHidden == listening {
             timer.text = "0:00"
