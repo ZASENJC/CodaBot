@@ -656,7 +656,7 @@ impl Manager {
             *manager.existing.lock() = None;
             // 命令成功不代表能用：以重新探测的结果为准。
             let result = match result {
-                Ok(_) if !managed && (!status.available || status.versionCheck.as_ref().is_some_and(|check| !check.supported)) => Err(JobError {
+                Ok(ref notice) if (!managed || notice.is_none()) && (!status.available || status.versionCheck.as_ref().is_some_and(|check| !check.supported)) => Err(JobError {
                     code: status.errorCode.as_deref().and(Some("KERNEL_UNUSABLE")),
                     message: status.error.unwrap_or_else(|| "安装完成，但没有找到可用的程序".to_owned()),
                 }),
@@ -799,8 +799,8 @@ impl Manager {
             return Err(invalid());
         }
         let status = hub.status(false).await;
-        let binary = match (&status.binaryPath, &status.versionCheck) {
-            (Some(path), Some(check)) if check.supported => PathBuf::from(path),
+        let (binary, version) = match (&status.binaryPath, &status.versionCheck) {
+            (Some(path), Some(check)) if check.supported => (PathBuf::from(path), check.current.clone()),
             _ => return Err(AcpError::conflict("DSH_NOT_READY", "请先装好受支持的 DeepSeek Harness")),
         };
         let home = plugins::dshHome().ok_or_else(invalid)?;
@@ -848,7 +848,7 @@ impl Manager {
         let lock = self.begin(AcpVendorId::Dsh, &job)?;
         tokio::spawn(async move {
             let _lock = lock;
-            let result = pluginCommand(&job, &root, &binary, &req, args, previous).await;
+            let result = pluginCommand(&job, &root, &binary, &version, &req, args, previous).await;
             let result = match result {
                 Ok(()) => {
                     // 插件在新进程里生效：空闲就断开，下次对话自动用新的；忙时交给用户处理。
@@ -877,12 +877,20 @@ async fn pluginCommand(
     job: &Arc<Job>,
     root: &ManagedRoot,
     binary: &Path,
+    version: &str,
     req: &PluginRequest,
     args: Vec<String>,
     previous: Option<String>,
 ) -> Result<(), JobError> {
-    let (program, lead, path) = dshCommand(binary)?;
     let pnpm = ensurePnpm(job, root, binary).await?;
+    manifest::require(AcpVendorId::Dsh, version)?;
+    let probe = binary.to_owned();
+    let actual = tokio::task::spawn_blocking(move || probeVersion(&probe)).await
+        .map_err(|_| "读取 dsh 版本被中断")??;
+    if actual != version {
+        return Err("dsh 版本已变化，请重新检查后再操作".into());
+    }
+    let (program, lead, path) = dshCommand(binary)?;
     let mut dirs = pnpm;
     dirs.extend(std::env::split_paths(&path));
     let env = vec![
@@ -890,11 +898,12 @@ async fn pluginCommand(
         ("DSH_TELEMETRY_DISABLED".to_owned(), "1".to_owned()),
         ("CI".to_owned(), "1".to_owned()),
     ];
-    let run = |tail: Vec<String>| {
+    let run = async |tail: Vec<String>| {
+        manifest::require(AcpVendorId::Dsh, version).map_err(|error| error.message)?;
         let mut all = lead.clone();
         all.extend(["plugin", "--profile", codaProfile].map(str::to_owned));
         all.extend(tail);
-        job.run(program.clone(), all, env.clone(), None)
+        job.run(program.clone(), all, env.clone(), None).await
     };
     job.step(match req.action {
         PluginVerb::Import => "安装插件",
@@ -904,10 +913,7 @@ async fn pluginCommand(
     let mut args = args;
     if !req.allowBuilds.is_empty() {
         args.splice(1..1, req.allowBuilds.iter().map(|name| format!("--allow-build={name}")));
-        // 更新时旧包已在，先移除再装，放行的脚本才会真正运行。
-        if req.action == PluginVerb::Update {
-            run(vec!["remove".to_owned(), req.name.clone()]).await?;
-        }
+        // 在原插件上执行同一次 add，避免两条命令之间版本被停用后无法恢复旧插件。
     }
     let Err(message) = run(args).await else { return Ok(()) };
     let (blocked, incompatible) = {

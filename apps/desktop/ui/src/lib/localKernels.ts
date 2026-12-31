@@ -157,6 +157,7 @@ export function describeKernel(item: KernelInfo): string {
   if (item.errorCode === "DSH_VERSION_UNSUPPORTED") return `${source}，Coda 暂不支持这个版本`;
   if (item.error) return item.error;
   if (item.kernel === "dsh" && !item.available) return `${source}，当前版本尚未验证`;
+  if (item.candidate?.level === "blocked") return `${source}，${item.candidate.reason || "当前渠道的新版不兼容"}`;
   if (item.release.failed && !item.updateAvailable) return `${source}，暂时无法取得渠道版本`;
   if (item.release.upstreamAvailable && !item.updateAvailable) {
     return `${source}，官方已发布 ${item.release.upstream}，${item.kernel === "dsh" ? "等待兼容验证" : "等待当前渠道更新"}`;

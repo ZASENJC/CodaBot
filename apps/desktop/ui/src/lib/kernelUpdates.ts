@@ -30,7 +30,7 @@ export const knownKernels = shallowRef<readonly KernelInfo[]>([]);
 export const registryUpdates = shallowRef<AcpRegistryEntry[]>([]);
 
 export function offeredVersion(item: KernelInfo) {
-  if (!item.path || item.job?.phase === "running") return undefined;
+  if (!item.path || item.job?.phase === "running" || item.candidate?.level === "blocked") return undefined;
   if (item.kernel === "dsh" && !item.available) return item.release.upstreamAvailable ? item.release.upstream : undefined;
   if (item.updateAvailable && item.latest) return item.latest;
   return item.release.upstreamAvailable ? item.release.upstream : undefined;

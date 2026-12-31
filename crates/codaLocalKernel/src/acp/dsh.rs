@@ -266,7 +266,7 @@ pub async fn verifyAcp(binary: &Path, home: &Path) -> Result<(), String> {
         while let Some(line) = lines.recv().await {
             let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
             if value["id"] == 1 {
-                return value["result"].is_object();
+                return super::protocol::acceptsInitialize(&value["result"], false);
             }
         }
         false

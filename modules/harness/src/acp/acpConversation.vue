@@ -3,7 +3,7 @@
     <!-- 主内容区域：引导卡 / 消息流 -->
     <div ref="scrollRef" class="acpScroll" @scroll.passive="onScroll">
       <sessionStart
-        v-if="!session?.messages.length || needsSetup"
+        v-if="!session || (!session.messages.length && !turnActive) || needsSetup"
         :kernel="store.vendor"
         :name="isClaude ? 'Claude Code' : vendorLabel"
         :switchable="switchable"
@@ -208,7 +208,11 @@
       :seed="openPage.seed"
       @useSkill="onUseSkill"
       @close="openPage = undefined" />
-    <div v-if="store.startError.value && !needsSetup" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+    <div v-if="session && turnActive && !isReady" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText">{{ setupReason || setupTitle }}</span>
+      <actionButton @click="store.cancelTurn(session!.sessionId)">{{ stopLabel }}</actionButton>
+    </div>
+    <div v-else-if="store.startError.value && !needsSetup" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
       <span class="barText" :title="store.startError.value">无法连接 {{ vendorLabel }}：{{ store.startError.value }}</span>
       <actionButton :loading="store.loadingStatus.value" @click="retryStart">重新检测</actionButton>
       <actionButton v-if="store.reportIssue" @click="store.reportIssue('connect')">反馈兼容问题</actionButton>
@@ -1108,7 +1112,9 @@ const needsLogin = computed(() => !isBridgeSession.value && features.value.auth
   && (status.value?.authState === "authRequired" || awaitingClaudeAuth.value));
 // 会话里已有内容时失败原因只在输入框上方提示，不把可读的对话换成整页卡片；再发消息会重新启动内核。
 const startBlocked = computed(() => Boolean(props.store.startError.value && !session.value?.messages.length));
+const turnActive = computed(() => Boolean(busy.value || session.value?.pendingPermissions.length || session.value?.pendingElicitations.length));
 const needsSetup = computed(() => {
+  if (turnActive.value) return false;
   if (startBlocked.value) return true;
   if (!status.value) return props.store.loadingStatus.value;
   return !status.value.available || (isDsh.value && props.store.versionBlocked.value) || needsLogin.value;

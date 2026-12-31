@@ -11,6 +11,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
+pub(super) fn acceptsInitialize(result: &Value, required: bool) -> bool {
+    result.is_object() && match result.get("protocolVersion") {
+        Some(version) => version.as_u64() == Some(1),
+        None => !required,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct JsonRpcError {
     pub code: i64,

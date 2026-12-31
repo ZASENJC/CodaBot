@@ -1397,7 +1397,7 @@ impl AcpHub {
 
         let grok = self.vendor.id() == AcpVendorId::Grok;
         let required = grok || matches!(self.vendor.id(), AcpVendorId::Generic | AcpVendorId::Claude);
-        if !initRes.is_object() || ((required || initRes.get("protocolVersion").is_some()) && initRes["protocolVersion"].as_u64() != Some(1)) {
+        if !super::protocol::acceptsInitialize(&initRes, required) {
             let mut meta = self.meta.lock();
             meta.evidence.rejected(&probe.version);
             meta.probe = Some(probe);
