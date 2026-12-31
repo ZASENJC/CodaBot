@@ -5,7 +5,7 @@ enum LifeDestination: String, AppEnum {
     case overview, capture, expense, note, reminder
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "生活入口"
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .overview: "生活", .capture: "一句话记录", .expense: "记账", .note: "备忘", .reminder: "提醒"
+        .overview: "生活", .capture: "说一条备忘", .expense: "记账", .note: "写一条备忘", .reminder: "提醒"
     ]
 }
 

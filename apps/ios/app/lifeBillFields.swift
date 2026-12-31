@@ -1,31 +1,19 @@
 import UIKit
 
-extension UIStackView {
-    func lifeField(_ title: String, _ control: UIView) {
-        let label = UILabel()
-        label.text = title
-        label.textColor = .secondaryLabel
-        label.font = .preferredFont(forTextStyle: .footnote)
-        label.adjustsFontForContentSizeCategory = true
-        label.numberOfLines = 0
-        label.isAccessibilityElement = false
-        control.accessibilityLabel = title
-        addArrangedSubview(label)
-        setCustomSpacing(4, after: label)
-        addArrangedSubview(control)
-    }
-}
-
 @MainActor
 final class LifeBillFields {
     let stack = UIStackView()
+    /// 低频项。新记一笔普通收支时由编辑器收进「更多信息」，其他情况都留在 stack。
+    let extra = UIStackView()
+    var brief: Bool { !transfer && original.transferPeer == nil && original.pending != true && original.conflict != true }
     private weak var editor: LifeEditor?
     private let direct: Bool
     private let original: LifeEntry
     private var selected: LifeEntry
     private let status = UISegmentedControl(items: ["待确认", "确认入账"])
     private let direction = UISegmentedControl(items: ["转入", "转出", "本人互转"])
-    private let purpose = UITextField()
+    /// 普通收支由编辑器与时间排在同一组。
+    let purpose = UITextField()
     private let merchant = UITextField()
     private let counterparty = UITextField()
     private let channel = UITextField()
@@ -72,8 +60,10 @@ final class LifeBillFields {
         selected = entry
         self.editor = editor
         self.direct = direct
-        stack.axis = .vertical
-        stack.spacing = 12
+        for part in [stack, extra] {
+            part.axis = .vertical
+            part.spacing = 16
+        }
         categoryPanel.axis = .vertical
         categoryPanel.spacing = 8
         purpose.text = entry.purpose
@@ -87,10 +77,10 @@ final class LifeBillFields {
         account.text = entry.account
         destination.text = entry.destination
         for field in [purpose, merchant, counterparty, channel, transactionId, account, destination] {
-            field.borderStyle = .roundedRect
-            field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true
         }
+        purpose.placeholder = "如 午饭、打车"
+        counterparty.placeholder = "转账时填写"
         status.selectedSegmentIndex = entry.pending == true || entry.category == "待确认" ? 0 : 1
         direction.setEnabled(!needsPeer || (direct && entry.conflict != true), forSegmentAt: 2)
         if manualTransfer {
@@ -122,7 +112,8 @@ final class LifeBillFields {
     }
 
     private func rebuild() {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        defer { stack.groupRows(); extra.groupRows() }
+        for part in [stack, extra] { part.arrangedSubviews.forEach { $0.removeFromSuperview() } }
         if let linked = original.transferPeer {
             detail("本人转出 · " + (original.account ?? ""), summary(original))
             let time = Life.date(linked.at).formatted(date: .abbreviated, time: .standard)
@@ -132,7 +123,8 @@ final class LifeBillFields {
             return
         }
         account.isEnabled = !pairing || original.account == nil
-        stack.lifeField("入账状态", status)
+        let rest = brief ? extra : stack
+        rest.lifeField("入账状态", status)
         if transfer {
             stack.lifeField("资金方向", direction)
             if !ownAccounts { addPresets() }
@@ -141,25 +133,25 @@ final class LifeBillFields {
             addPairing()
             return
         }
-        if !ownAccounts { stack.lifeField("用途或商品", purpose) }
         if kind != nil {
             stack.addArrangedSubview(categoryPanel)
             renderCategories()
         }
+        if !ownAccounts && !brief { stack.lifeField("用途", purpose) }
         let showBothAccounts = ownAccounts && !needsPeer
-        stack.lifeField(showBothAccounts ? "转出账户" : "账户", account)
-        if showBothAccounts { stack.lifeField("转入账户", destination) }
+        rest.lifeField(showBothAccounts ? "转出账户" : "账户", account)
+        if showBothAccounts { rest.lifeField("转入账户", destination) }
         if !ownAccounts {
-            stack.lifeField("商户", merchant)
-            if original.kind != "refund" { stack.lifeField("交易对方（转账时填写）", counterparty) }
+            rest.lifeField("商户", merchant)
+            if original.kind != "refund" { rest.lifeField("交易对方", counterparty) }
         }
-        stack.lifeField("交易渠道", channel)
+        rest.lifeField("交易渠道", channel)
         if let transaction = original.transactionId {
             detail("交易流水号", transaction)
         } else if pendingBill && original.kind != "refund" {
-            stack.lifeField("交易流水号", transactionId)
+            rest.lifeField("交易流水号", transactionId)
         }
-        if canRemember { stack.lifeField("记住本次对象、方向和用途的分类规则", remember) }
+        if canRemember { rest.lifeField("以后按这次的对象和用途归类", remember) }
     }
 
     private func detail(_ title: String, _ text: String) {
@@ -168,7 +160,7 @@ final class LifeBillFields {
         label.text = text
         label.font = .preferredFont(forTextStyle: .body)
         label.adjustsFontForContentSizeCategory = true
-        stack.lifeField(title, label)
+        (brief ? extra : stack).lifeField(title, label)
         label.accessibilityValue = text
     }
 
@@ -186,7 +178,7 @@ final class LifeBillFields {
         let choose = touchAction(title: "选择对应的" + other + "流水", image: icon("link")) { [weak self] _ in
             self?.choosePeer()
         }
-        stack.addArrangedSubview(UIButton(configuration: .bordered(), primaryAction: choose))
+        stack.addArrangedSubview(LifeFormRow(nil, UIButton(configuration: .plain(), primaryAction: choose)))
         guard let peer else { return }
         detail(other + "流水", summary(peer))
         stack.lifeField("本人" + other + "账户", destination)
@@ -329,40 +321,49 @@ final class LifeBillFields {
             }
             categoryPanel.addArrangedSubview(UIButton(primaryAction: retry))
         }
+        let columns = categoryPanel.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 2 : 5
         var row = UIStackView()
         for (index, category) in roots.enumerated() {
-            if index.isMultiple(of: 3) {
+            if index.isMultiple(of: columns) {
                 row = UIStackView()
                 row.distribution = .fillEqually
                 row.spacing = 8
                 categoryPanel.addArrangedSubview(row)
             }
             let active = root?.id == category.id
-            let action = touchAction(.selection, title: category.name) { [weak self] _ in
-                guard let self, !active else { return }
-                select(category)
-                renderCategories()
-            }
-            let button = UIButton(configuration: active ? .filled() : .tinted(), primaryAction: action)
-            button.titleLabel?.numberOfLines = 0
+            var style = UIButton.Configuration.filled()
+            style.image = icon(Self.symbols[category.id] ?? "square.grid.2x2")
+            style.imagePlacement = .top
+            style.imagePadding = 7
+            style.background.cornerRadius = 16
+            style.contentInsets = .init(top: 11, leading: 2, bottom: 10, trailing: 2)
+            style.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .medium)
+            style.baseBackgroundColor = active ? .label : .secondarySystemGroupedBackground
+            style.baseForegroundColor = active ? .systemBackground : .label
+            var name = AttributedString(category.name)
+            name.font = UIFont.preferredFont(forTextStyle: .caption1)
+            style.attributedTitle = name
+            let button = UIButton(configuration: style, primaryAction: touchAction(.selection) { [weak self] _ in
+                // 再点一次取消选择，回到自动归类。
+                self?.select(active ? nil : category)
+                self?.renderCategories()
+            })
+            button.accessibilityLabel = category.name
             if active { button.accessibilityTraits.insert(.selected) }
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             row.addArrangedSubview(button)
         }
-        if roots.count % 3 == 2 { row.addArrangedSubview(UIView()) }
+        while !roots.isEmpty, row.arrangedSubviews.count < columns { row.addArrangedSubview(UIView()) }
         if let root { addChildren(root, current: current) }
-        if root == nil || (current == nil && selected.subcategory != nil) {
-            let label = UILabel()
-            label.numberOfLines = 0
-            label.font = .preferredFont(forTextStyle: .footnote)
-            label.adjustsFontForContentSizeCategory = true
-            label.textColor = .secondaryLabel
-            let saved = [selected.category, selected.subcategory].compactMap { $0 }.joined(separator: " · ")
-            label.text = saved.nilIfEmpty ?? "按用途和偏好自动归类"
-            categoryPanel.addArrangedSubview(label)
-        }
+        // 没有手动选分类时，用一行小字写明会怎么归类，点开可改。
+        guard root == nil || (current == nil && selected.subcategory != nil) else { return }
+        let saved = [selected.category, selected.subcategory].compactMap { $0 }.joined(separator: " · ")
         let options = UIButton(configuration: .plain())
-        options.setTitle("自动归类或待分类", for: .normal)
+        options.configuration?.title = saved.nilIfEmpty ?? "按用途和偏好自动归类"
+        options.configuration?.image = icon("chevron.up.chevron.down")
+        options.configuration?.imagePlacement = .trailing
+        options.configuration?.imagePadding = 4
+        options.configuration?.baseForegroundColor = .secondaryLabel
+        options.configuration?.buttonSize = .small
         options.enableTouchMenu()
         options.menu = UIMenu(children: [("", "自动归类"), ("待分类", "待分类")].map { value, title in
             touchAction(.selection, title: title, state: selected.category == value.nilIfEmpty ? .on : .off) { [weak self] _ in
@@ -374,14 +375,27 @@ final class LifeBillFields {
         categoryPanel.addArrangedSubview(options)
     }
 
+    private static let symbols = [
+        "expense.food": "fork.knife", "expense.transport": "car", "expense.shopping": "bag", "expense.home": "house",
+        "expense.health": "cross.case", "expense.entertainment": "gamecontroller", "expense.work": "briefcase",
+        "expense.subscription": "arrow.triangle.2.circlepath", "expense.other": "ellipsis", "income.salary": "banknote",
+        "income.business": "storefront", "income.investment": "chart.line.uptrend.xyaxis", "income.gift": "gift", "income.other": "ellipsis"
+    ]
+
     private func addChildren(_ root: LifeCategory, current: LifeCategory?) {
         let children = categories.filter { $0.parentId == root.id && $0.hidden != true }
         let selectedName = current?.parentId == root.id ? current?.name : selected.subcategory
-        let button = UIButton(configuration: .bordered())
-        button.setTitle(selectedName ?? "只用一级分类", for: .normal)
+        let button = UIButton(configuration: .plain())
+        button.configuration?.title = selectedName ?? "不细分"
+        button.configuration?.baseForegroundColor = .secondaryLabel
+        button.configuration?.image = icon("chevron.up.chevron.down")
+        button.configuration?.imagePlacement = .trailing
+        button.configuration?.imagePadding = 4
+        button.configuration?.contentInsets = .zero
+        button.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 12, weight: .medium)
         button.enableTouchMenu()
         var choices = ([root] + children).map { child in
-            let title = child.id == root.id ? "只用一级分类" : child.name
+            let title = child.id == root.id ? "不细分" : child.name
             return touchAction(.selection, title: title, state: child.id == current?.id ? .on : .off) { [weak self] _ in
                 self?.select(child)
                 self?.renderCategories()
@@ -401,7 +415,8 @@ final class LifeBillFields {
             }
         })
         button.menu = UIMenu(children: choices)
-        categoryPanel.lifeField("二级分类", button)
+        categoryPanel.lifeField("细分", button)
+        categoryPanel.groupRows()
     }
 
     func apply(to item: inout LifeEntry) throws {

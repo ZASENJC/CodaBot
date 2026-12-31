@@ -51,6 +51,7 @@ final class LifeWalletPage: ListPage {
     private let writer = LifeWriter()
     private var selected: [String] = []
     private var offset = 0
+    private var bills: [String: LifeEntry] = [:]
 
     init(edit: @escaping (LifeEntry) -> Void) {
         self.edit = edit
@@ -112,11 +113,26 @@ final class LifeWalletPage: ListPage {
                 }
             })
         }
+        bills = Dictionary(result.items.compactMap { entry in entry.id.map { ($0, entry) } }) { $1 }
         let items = result.items.map { entry in
             Life.walletRow(entry) { [weak self] in self?.open(entry, active: active) }
         }
         let pages = Life.walletPages(result, offset: offset) { [weak self] in self?.showPage($0) }
         return [Section("", actions), Section("已确认 · \(result.total) 笔", items), pages]
+    }
+
+    override func viewDidLoad() {
+        tableView.register(BillCell.self, forCellReuseIdentifier: "bill")
+        super.viewDidLoad()
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        guard let bill = bills[sections[indexPath.section].items[indexPath.row].id],
+              let cell = tableView.dequeueReusableCell(withIdentifier: "bill", for: indexPath) as? BillCell else {
+            return super.tableView(tableView, cellForRowAt: indexPath)
+        }
+        cell.row.show(bill)
+        return cell
     }
 
     private func selectWallets(_ wallets: [LifeWallet]) {
@@ -166,4 +182,20 @@ final class LifeWalletPage: ListPage {
         _ = try await writer.run(LifeCommand(action: "walletChoose", items: [entry], walletChoices: choices))
         reload()
     }
+}
+
+private final class BillCell: UITableViewCell {
+    let row = LifeRow()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor), row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+        ])
+        separatorInset = UIEdgeInsets(top: 0, left: 62, bottom: 0, right: 0)
+    }
+    required init?(coder: NSCoder) { nil }
 }

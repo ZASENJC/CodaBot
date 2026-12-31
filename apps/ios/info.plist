@@ -63,11 +63,11 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>您询问天气、附近地点或路线时读取当前位置，并发送给所选模型和查询服务。开启匿名统计时，还会按城市累计人次。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>按您的选择扫描纸质文档，提取文字并保存为本机 PDF。</string>
+	<string>按您的选择拍摄备忘图片或扫描纸质文档，提取文字并保存在本机。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>按您的选择将语音转成可编辑文字，或录制可试听的原声附件。您确认发送后才会提交附件。</string>
+	<string>按您的选择将语音转成可编辑文字，或录制可试听的原声。备忘原声保存在本机，对话附件在您确认发送后才会提交。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>使用系统语音识别将您的语音转成可编辑的消息。</string>
+	<string>使用系统语音识别将您的语音转成可编辑的文字。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

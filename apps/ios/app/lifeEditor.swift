@@ -8,7 +8,7 @@ final class LifeEditor: UIViewController {
     private var billFields: LifeBillFields?
     private var initialBill: Data?
     private var walletChoices: [LifeWalletChoice] = []
-    private let walletButton = UIButton(configuration: .tinted())
+    private let walletButton = LifeEditor.picker()
     private var refundTitle: String?
     private let write: (LifeCommand) async throws -> Void
     private let stack = UIStackView()
@@ -23,10 +23,10 @@ final class LifeEditor: UIViewController {
     private let until = UIDatePicker()
     private let advance = UITextField()
     private let pin = UISwitch()
-    private let type = UIButton(type: .system)
-    private let target = UIButton(type: .system)
+    private let type = LifeEditor.picker()
+    private let target = LifeEditor.picker()
     private let link = UITextField()
-    private let cycle = UIButton(type: .system)
+    private let cycle = LifeEditor.picker()
     private let address = UITextField()
     private let code = UITextField()
     private let expires = UISwitch()
@@ -35,6 +35,8 @@ final class LifeEditor: UIViewController {
     private var hasExpiry: Bool { ["belonging", "parking", "parcel"].contains(entry.kind) }
     private var due: Bool { agenda || ["subscription", "deadline"].contains(entry.kind) }
     private var saving = false
+    /// 低频项默认收起。编辑已有记录时直接展开，避免漏看已填的内容。
+    private var showsMore: Bool
     private var ledger: Bool { ["expense", "income", "transfer", "refund", "budget", "subscription"].contains(entry.kind) }
     private var agenda: Bool { ["event", "reminder"].contains(entry.kind) }
 
@@ -42,8 +44,9 @@ final class LifeEditor: UIViewController {
         self.entry = entry
         self.direct = direct
         self.write = write
+        showsMore = entry.id != nil
         super.init(nibName: nil, bundle: nil)
-        title = entry.id == nil ? "新建记录" : "编辑记录"
+        title = entry.id == nil ? (entry.kind == "expense" ? "记一笔" : "新建" + Life.label(entry.kind)) : "编辑" + Life.label(entry.kind)
         if entry.pending == true { title = "核对待确认账单" }
         if direct && entry.id != nil && Life.isBill(entry.kind) { navigationItem.prompt = "编辑原账会更新所有引用它的子钱包" }
         if entry.conflict == true { navigationItem.prompt = "保存后将作为独立记录参与统计和提醒" }
@@ -53,9 +56,29 @@ final class LifeEditor: UIViewController {
     }
     required init?(coder: NSCoder) { nil }
 
+    /// 右对齐的下拉选项，样式与系统表单一致。
+    private static func picker() -> UIButton {
+        let button = UIButton(configuration: .plain())
+        button.configuration?.image = icon("chevron.up.chevron.down")
+        button.configuration?.imagePlacement = .trailing
+        button.configuration?.imagePadding = 4
+        button.configuration?.contentInsets = .zero
+        button.configuration?.baseForegroundColor = .secondaryLabel
+        button.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 12, weight: .medium)
+        return button
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard entry.id == nil, !focused else { return }
+        focused = true
+        (ledger ? amount : name).becomeFirstResponder()
+    }
+    private var focused = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .systemGroupedBackground
         navigationController?.isModalInPresentation = true
         navigationItem.rightBarButtonItem = buttonItem("checkmark", "保存") { [weak self] in self?.save() }
         let scroll = UIScrollView()
@@ -63,7 +86,7 @@ final class LifeEditor: UIViewController {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         stack.axis = .vertical
-        stack.spacing = 12
+        stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
         let content = scroll.contentLayoutGuide
@@ -72,12 +95,12 @@ final class LifeEditor: UIViewController {
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40),
-            body.heightAnchor.constraint(greaterThanOrEqualToConstant: 142)
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -40),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
+            body.heightAnchor.constraint(greaterThanOrEqualToConstant: 110)
         ])
         name.text = entry.title
         category.text = entry.category
@@ -96,15 +119,18 @@ final class LifeEditor: UIViewController {
         expires.addAction(UIAction { [weak self] _ in self?.rebuild() }, for: .valueChanged)
         link.keyboardType = .URL
         for field in [name, category, account, amount, advance, tags, link, code, address] {
-            field.borderStyle = .roundedRect
-            field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true
         }
+        name.placeholder = ledger ? "可不填" : "标题"
+        tags.placeholder = "逗号分隔"
+        link.placeholder = "https://"
         body.text = entry.body
         body.font = .preferredFont(forTextStyle: .body)
         body.adjustsFontForContentSizeCategory = true
-        body.backgroundColor = .secondarySystemBackground
-        body.layer.cornerRadius = 10
+        body.backgroundColor = .clear
+        body.isScrollEnabled = false
+        body.textContainerInset = .zero
+        body.textContainer.lineFragmentPadding = 0
         pin.isOn = entry.pinned ?? false
         for picker in [at, until] { picker.datePickerMode = .dateAndTime }
         at.date = Life.date(entry.at)
@@ -143,10 +169,62 @@ final class LifeEditor: UIViewController {
     }
 
     private func rebuild() {
+        defer { stack.groupRows() }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        type.setTitle(Life.label(entry.kind), for: .normal)
-        type.menu = UIMenu(children: Life.kinds.map { key, title in
-            touchAction(.selection, title: title, state: key == entry.kind ? .on : .off) { [weak self] _ in
+        type.configuration?.title = Life.label(entry.kind)
+        type.menu = kindMenu()
+        if ledger { stack.addArrangedSubview(LifeAmountHead(amount)) }
+        // 新建时类型就在标题下面，编辑已有记录不能改类型。
+        if entry.id == nil { field("类型", type) }
+        if Life.isBill(entry.kind) {
+            if billFields == nil { billFields = LifeBillFields(entry, editor: self, direct: direct) }
+            if let billFields { stack.addArrangedSubview(billFields.stack) }
+        }
+        // 新记一笔时标题取自用途，放进「更多信息」。
+        let quick = billFields?.brief == true
+        if quick, let billFields { field("用途", billFields.purpose) }
+        if !quick || showsMore { field("标题", name) }
+        if entry.kind == "deadline" { field("到期类型", category) }
+        if hasExpiry || canLocate { field("位置", address) }
+        if entry.kind == "parcel" || entry.kind == "belonging" { field(entry.kind == "parcel" ? "取件码" : "型号", code) }
+        if canLocate { locationControls() }
+        field(entry.kind == "subscription" ? "下次续费" : entry.kind == "deadline" ? "到期时间" : "时间", at)
+        if entry.kind == "event" { field("结束时间", until) }
+        if hasExpiry {
+            field("设置期限", hasDate)
+            if hasDate.isOn {
+                field(entry.kind == "belonging" ? "保修到期" : "到期时间", until)
+                field("到期提醒", expires)
+            }
+        }
+        if due || hasExpiry && hasDate.isOn && expires.isOn { field("提前几分钟提醒", advance) }
+        if entry.kind == "later" { laterControls() }
+        if !ledger && due { cycleControl() }
+        if ledger && !Life.isBill(entry.kind) {
+            field("分类", category)
+            field("账户", account)
+            cycleControl()
+        }
+        if direct && entry.kind == "refund" { refundControls() }
+        stack.breakRows()
+        field(entry.kind == "scan" ? "识别文字" : "备注", body)
+        if entry.kind == "scan" {
+            stack.lifeAction("导出表格", "tablecells") { [weak self] in self?.exportTable() }
+        }
+        attachmentControl()
+        stack.breakRows()
+        if showsMore { moreControls() } else {
+            stack.lifeAction("更多信息", "chevron.down") { [weak self] in
+                self?.showsMore = true
+                self?.rebuild()
+            }
+        }
+        if entry.id != nil { recordActions() }
+    }
+
+    private func kindMenu() -> UIMenu {
+        UIMenu(children: Life.kinds.map { key, title in
+            touchAction(.selection, title: title, image: icon(Life.symbol(key)), state: key == entry.kind ? .on : .off) { [weak self] _ in
                 guard let self, key != entry.kind else { return }
                 if Life.isBill(entry.kind) {
                     entry.category = nil
@@ -163,140 +241,116 @@ final class LifeEditor: UIViewController {
                 billFields = nil
                 entry.kind = key
                 if key == "subscription" && entry.cycle == nil { entry.cycle = "monthly" }
+                name.placeholder = ledger ? "可不填" : "标题"
                 rebuild()
             }
         })
-        stack.addArrangedSubview(type)
-        field("标题", name)
-        if ledger {
-            field("金额（元）", amount)
-            if Life.isBill(entry.kind) {
-                if billFields == nil { billFields = LifeBillFields(entry, editor: self, direct: direct) }
-                if let billFields { stack.addArrangedSubview(billFields.stack) }
-                if direct {
-                    if entry.kind == "refund" { refundControls() }
-                    if entry.refundOf == nil && (entry.transferPeer == nil || entry.conflict != true) {
-                        updateWalletButton()
-                        stack.addArrangedSubview(walletButton)
-                    }
+    }
+
+    private func cycleControl() {
+        cycle.configuration?.title = Life.cycles.first { $0.0 == (entry.cycle ?? "") }?.1
+        cycle.menu = UIMenu(children: Life.cycles.map { key, title in
+            touchAction(title: title, state: key == (entry.cycle ?? "") ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                if entry.refundOf != nil && !key.isEmpty {
+                    showError(ServiceError("关联退款仅支持单笔。请先解除原支出关联，再设置重复。"))
+                    return
                 }
-            } else {
-                field("分类", category)
-                field("账户", account)
+                entry.cycle = key.nilIfEmpty
+                rebuild()
             }
-        }
-        if entry.kind == "deadline" { field("到期类型", category) }
-        if hasExpiry || canLocate { field("位置", address) }
-        if entry.kind == "parcel" || entry.kind == "belonging" {
-            field(entry.kind == "parcel" ? "取件码" : "型号", code)
-        }
-        if canLocate { locationControls() }
-        field(entry.kind == "subscription" ? "下次续费" : entry.kind == "deadline" ? "到期时间" : "时间", at)
-        if entry.kind == "event" { field("结束时间", until) }
-        if hasExpiry {
-            field("设置期限", hasDate)
-            if hasDate.isOn {
-                field(entry.kind == "belonging" ? "保修到期" : "到期时间", until)
-                field("到期提醒", expires)
-            }
-        }
-        if due || hasExpiry && hasDate.isOn && expires.isOn { field("提前提醒（分钟）", advance) }
-        if entry.kind == "later" {
-            target.showsMenuAsPrimaryAction = true
-            let current = entry.target ?? "desktop"
-            target.setTitle(Life.destinations.first { $0.0 == current }?.1, for: .normal)
-            target.menu = UIMenu(children: Life.destinations.map { key, label in
-                touchAction(title: label, state: current == key ? .on : .off) { [weak self] _ in
-                    self?.entry.target = key
-                    self?.rebuild()
-                }
-            })
-            field("在电脑上提醒", target)
-            field("网页链接", link)
-        } else if ledger || due {
-            cycle.setTitle(Life.cycles.first { $0.0 == (entry.cycle ?? "") }?.1, for: .normal)
-            cycle.menu = UIMenu(children: Life.cycles.map { key, title in
-                touchAction(title: title, state: key == (entry.cycle ?? "") ? .on : .off) { [weak self] _ in
-                    guard let self else { return }
-                    if entry.refundOf != nil && !key.isEmpty {
-                        showError(ServiceError("关联退款仅支持单笔。请先解除原支出关联，再设置重复。"))
-                        return
-                    }
-                    entry.cycle = key.nilIfEmpty
-                    rebuild()
-                }
-            })
-            field("重复", cycle)
-        }
-        field("标签（逗号分隔）", tags)
-        field("正文", body)
-        if entry.kind == "scan" {
-            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "提取表格为 CSV") { [weak self] _ in
-                self?.performTask { [weak self] in
-                    let result = try await Life.run(LifeCommand(action: "table", text: self?.body.text))
-                    guard let bytes = result.file.flatMap({ Data(base64Encoded: $0) }) else { throw ServiceError("未能提取表格") }
-                    let preview = try await Preview.make(bytes, name: "表格.csv")
-                    self?.present(preview, animated: true)
-                }
-            }))
-        }
-        if let asset = entry.asset, let id = entry.id {
-            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: asset.name, image: icon("paperclip")) { [weak self] _ in
-                self?.performTask { [weak self] in
-                    let response = try await Life.run(LifeCommand(action: "attachment", text: id))
-                    guard let data = response.file.flatMap({ Data(base64Encoded: $0) }) else { throw ServiceError("无法读取附件") }
-                    let preview = try await Preview.make(data, name: asset.name)
-                    self?.present(preview, animated: true)
-                }
-            }))
-        }
-        field("置顶", pin)
-        let share = UIButton(primaryAction: touchAction(title: "分享至备忘录或其他应用", image: icon("square.and.arrow.up")) { [weak self] _ in
-            self?.shareText()
         })
-        stack.addArrangedSubview(share)
-        guard entry.id != nil else { return }
+        field("重复", cycle)
+    }
+
+    private func laterControls() {
+        target.showsMenuAsPrimaryAction = true
+        let current = entry.target ?? "desktop"
+        target.configuration?.title = Life.destinations.first { $0.0 == current }?.1
+        target.menu = UIMenu(children: Life.destinations.map { key, label in
+            touchAction(title: label, state: current == key ? .on : .off) { [weak self] _ in
+                self?.entry.target = key
+                self?.rebuild()
+            }
+        })
+        field("在电脑上提醒", target)
+        field("网页链接", link)
+    }
+
+    private func exportTable() {
+        performTask { [weak self] in
+            let result = try await Life.run(LifeCommand(action: "table", text: self?.body.text))
+            guard let bytes = result.file.flatMap({ Data(base64Encoded: $0) }) else { throw ServiceError("未能提取表格") }
+            let preview = try await Preview.make(bytes, name: "表格.csv")
+            self?.present(preview, animated: true)
+        }
+    }
+
+    private func attachmentControl() {
+        guard let asset = entry.asset, let id = entry.id else { return }
+        stack.lifeAction(asset.name, "paperclip") { [weak self] in
+            self?.performTask { [weak self] in
+                let preview = try await Preview.make(try await Life.attachment(id), name: asset.name)
+                self?.present(preview, animated: true)
+            }
+        }
+    }
+
+    private func moreControls() {
+        if Life.isBill(entry.kind) {
+            if let billFields, billFields.brief { stack.addArrangedSubview(billFields.extra) }
+            if direct, entry.refundOf == nil && (entry.transferPeer == nil || entry.conflict != true) {
+                updateWalletButton()
+                field("子钱包", walletButton)
+            }
+            cycleControl()
+        }
+        field("标签", tags)
+        field("置顶", pin)
+        stack.lifeAction("分享文字", "square.and.arrow.up") { [weak self] in self?.shareText() }
+    }
+
+    /// 只对已保存的记录可用的操作。
+    private func recordActions() {
         if let related, entry.group != nil || entry.tags?.isEmpty == false || entry.address != nil || entry.link != nil || entry.asset != nil {
             let original = entry
-            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "查找关联记录", image: icon("link")) { [weak self] _ in
+            stack.lifeAction("查找关联记录", "link") { [weak self] in
                 self?.confirm("离开编辑并查找关联记录？", "未保存的修改将丢弃。", button: "继续") { [weak self] in
                     self?.dismiss(animated: true) { related(original) }
                 }
-            }))
+            }
         }
-        if due || ["later","shopping","parcel","parking"].contains(entry.kind) {
+        if agenda {
+            stack.lifeAction("添加到系统" + (entry.kind == "event" ? "日历" : "提醒事项"), "calendar.badge.plus") { [weak self] in
+                guard let self else { return }
+                performTask { [self] in
+                    try await SystemAgenda.copyEntry(self.entry)
+                    LifeToast.show("已添加到系统", in: self.view)
+                }
+            }
+        }
+        stack.breakRows()
+        if due || ["later", "shopping", "parcel", "parking"].contains(entry.kind) {
             let title = entry.kind == "subscription" ? "续费记账" : entry.done == true ? "恢复" : entry.cycle == nil ? "完成" : "完成并推进到下一次"
-            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: title) { [weak self] _ in
+            stack.lifeAction(title, entry.done == true ? "arrow.uturn.backward" : "checkmark.circle") { [weak self] in
                 guard let self else { return }
                 if entry.kind == "subscription" {
                     confirm("记录本期支出并推进到下次续费？", button: "记账") { [weak self] in self?.save("complete") }
                 } else { save("complete") }
-            }))
+            }
         }
-        if agenda {
-            stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "添加到系统" + (entry.kind == "event" ? "日历" : "提醒事项")) { [weak self] _ in
-                guard let self else { return }
-                performTask { [self] in
-                    try await SystemAgenda.copyEntry(self.entry)
-                    self.navigationItem.prompt = "已添加到系统"
-                }
-            }))
-        }
-        let delete = UIButton(primaryAction: touchAction(title: "删除记录") { [weak self] _ in
+        stack.lifeAction("删除记录", "trash", destructive: true) { [weak self] in
             guard let self else { return }
             let message = Life.isBill(entry.kind) ? "将删除主钱包原账、所有子钱包中的引用和关联的分类反馈。已开启生活同步的设备会收到删除。" : nil
             confirm("删除「\(entry.title)」？", message, button: "删除", destructive: true) { [weak self] in
                 guard let self else { return }
                 submit("delete", entry)
             }
-        })
-        delete.tintColor = .systemRed
-        stack.addArrangedSubview(delete)
+        }
     }
 
     private func updateWalletButton() {
-        let detail = walletChoices.isEmpty ? "" : " · 已调整 \(walletChoices.count) 个"
-        walletButton.setTitle("同步到子钱包" + detail, for: .normal)
+        walletButton.configuration?.title = walletChoices.isEmpty ? "按规则匹配" : "已调整 \(walletChoices.count) 个"
         if entry.transferPeer != nil {
             navigationItem.rightBarButtonItem?.isEnabled = !walletChoices.isEmpty
         }
@@ -332,7 +386,7 @@ final class LifeEditor: UIViewController {
                     self?.rebuild()
                 }
             }
-            field("关联原支出 · " + (refundTitle ?? id), UIButton(primaryAction: unlink))
+            field("关联原支出 · " + (refundTitle ?? id), UIButton(configuration: .plain(), primaryAction: unlink))
         } else {
             let link = touchAction(title: "关联原支出", image: icon("link")) { [weak self] _ in
                 guard let self else { return }
@@ -352,12 +406,12 @@ final class LifeEditor: UIViewController {
                     }
                 })
             }
-            stack.addArrangedSubview(UIButton(primaryAction: link))
+            stack.addArrangedSubview(LifeFormRow(nil, UIButton(configuration: .plain(), primaryAction: link)))
         }
     }
 
     private func locationControls() {
-        stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "记录当前位置", image: icon("location")) { [weak self] _ in
+        stack.lifeAction("记录当前位置", "location") { [weak self] in
             self?.performTask { [weak self] in
                 let point = try await PhoneQuery.savedPlace()
                 guard let self, self.canLocate else { return }
@@ -367,24 +421,24 @@ final class LifeEditor: UIViewController {
                 if self.address.text?.trimmed.isEmpty != false { self.address.text = point.address }
                 self.rebuild()
             }
-        }))
+        }
         if entry.kind == "parking", entry.id != nil {
-            let label = UILabel()
-            label.text = "已停 \(max(0, Int(Date().timeIntervalSince(Life.date(entry.at)) / 60))) 分钟"
-            stack.addArrangedSubview(label)
+            let label = lifeLabel(.body)
+            label.text = "\(max(0, Int(Date().timeIntervalSince(Life.date(entry.at)) / 60))) 分钟"
+            field("已停", label)
         }
         guard let latitude = entry.latitude, let longitude = entry.longitude else { return }
-        let accuracy = entry.accuracy.map { " · 定位误差约 \($0) 米" } ?? ""
-        stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "查看地图" + accuracy, image: icon("map")) { _ in
+        let accuracy = entry.accuracy.map { " · 误差约 \($0) 米" } ?? ""
+        stack.lifeAction("查看地图" + accuracy, "map") {
             let location = CLLocation(latitude: Double(latitude) / 1e6, longitude: Double(longitude) / 1e6)
             MKMapItem(location: location, address: nil).openInMaps(launchOptions: nil)
-        }))
-        stack.addArrangedSubview(UIButton(primaryAction: touchAction(title: "移除坐标") { [weak self] _ in
+        }
+        stack.lifeAction("移除坐标", "mappin.slash") { [weak self] in
             self?.entry.latitude = nil
             self?.entry.longitude = nil
             self?.entry.accuracy = nil
             self?.rebuild()
-        }))
+        }
     }
 
     private func shareText() {
@@ -475,6 +529,10 @@ final class LifeEditor: UIViewController {
         item.link = link.text?.trimmed.nilIfEmpty
         // 从转入侧配对时会换成转出主账，通用表单字段须先填完。
         try billFields?.apply(to: &item)
+        // 快速记账常常只填金额，标题取用途、商户或分类。
+        if item.title.isEmpty, ledger {
+            item.title = [item.purpose, item.merchant, item.subcategory, item.category].compactMap { $0?.nilIfEmpty }.first ?? Life.label(item.kind)
+        }
         if item.pending != true { item.receiptIssue = nil }
         return item
     }

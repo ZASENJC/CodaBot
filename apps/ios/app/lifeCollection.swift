@@ -1,5 +1,4 @@
 import UIKit
-import PhotosUI
 import Vision
 import ImageIO
 import UniformTypeIdentifiers
@@ -65,36 +64,7 @@ enum LifeRecognition {
     }
 }
 
-extension LifePage: PHPickerViewControllerDelegate {
-    func choosePhoto() {
-        var configuration = PHPickerConfiguration()
-        configuration.filter = .images
-        configuration.selectionLimit = 1
-        configuration.preferredAssetRepresentationMode = .current
-        let picker = PHPickerViewController(configuration: configuration)
-        picker.delegate = self
-        present(picker, animated: true)
-    }
-
-    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true)
-        guard let provider = results.first?.itemProvider else { return }
-        let identifier = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
-        provider.loadDataRepresentation(forTypeIdentifier: identifier) { [weak self] data, error in
-            Task { @MainActor in
-                guard let self else { return }
-                guard let data, data.count <= 16 * 1024 * 1024 else {
-                    self.showError(error ?? ServiceError("请选择 16 MB 以内的图片"))
-                    return
-                }
-                do {
-                    let upload = try LifeQueue.image(data)
-                    self.review(LifeCommand(action: "suggest", upload: upload))
-                } catch { self.showError(error) }
-            }
-        }
-    }
-
+extension LifePage {
     func review(_ command: LifeCommand, pending: URL? = nil) {
         performTask { [weak self] in
             let preview = try await LifeRecognition.preview(command)

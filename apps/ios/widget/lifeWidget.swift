@@ -36,8 +36,8 @@ private struct DayView: View {
     var body: some View {
         Group {
             if family == .accessoryCircular {
-                Button(intent: OpenLife(.capture)) { Image(systemName: "square.and.pencil") }
-                    .accessibilityLabel("一句话记录")
+                Button(intent: OpenLife(.capture)) { Image(systemName: "mic") }
+                    .accessibilityLabel("说一条备忘")
             } else if family == .accessoryRectangular {
                 Button(intent: OpenLife(.overview)) {
                     if let value = entry.value {
@@ -98,9 +98,9 @@ private struct LifeControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "lifeCapture") {
             ControlWidgetButton(action: OpenLife(.capture)) {
-                Label("一句话记录", systemImage: "square.and.pencil")
+                Label("备忘录", systemImage: "mic")
             }
-        }.displayName("一句话记录")
+        }.displayName("备忘录")
     }
 }
 

@@ -4,7 +4,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 struct LifeCaptureIntent: AppIntent {
-    static let title: LocalizedStringResource = "一句话记录"
+    static let title: LocalizedStringResource = "记备忘"
     static let description = IntentDescription("把文字直接记到本机生活账本、备忘录或提醒。")
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     @Parameter(title: "内容", requestValueDialog: "要记下什么？")
@@ -95,7 +95,7 @@ struct LifeReceiptIntent: AppIntent {
 struct LifeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: LifeCaptureIntent(), phrases: ["用 \(.applicationName) 记一下", "在 \(.applicationName) 添加提醒"],
-                    shortTitle: "一句话记录", systemImageName: "square.and.pencil")
+                    shortTitle: "记备忘", systemImageName: "square.and.pencil")
         AppShortcut(intent: LifeExpenseIntent(), phrases: ["用 \(.applicationName) 记账"],
                     shortTitle: "快速记账", systemImageName: "creditcard")
         AppShortcut(intent: LifeReceiptIntent(), phrases: ["用 \(.applicationName) 识别支付截图"],

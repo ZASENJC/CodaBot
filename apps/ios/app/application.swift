@@ -654,8 +654,7 @@ final class RootTabs: UIViewController, UISplitViewControllerDelegate {
                 page.startingRecord = id
             }
         } else if page.isViewLoaded {
-            page.reload()
-            (lifeNavigation.topViewController as? LifeReportPage)?.reload()
+            page.refreshPages()
         }
         display(lifeNavigation, navigation: lifeNavigation, tab: .life)
     }

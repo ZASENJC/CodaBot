@@ -12,11 +12,11 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 [账单编辑](./app/lifeBillFields.swift)逐笔核对金额、方向和用途。[分类管理](./app/lifeCategories.swift)预览二级分类及历史回填。[生活偏好](./app/lifePreferences.swift)按领域管理自动学习、固定规则与遗忘范围。
 
-「生活 → [主钱包与子钱包](./app/lifeWallet.swift)」按期间查看主账或多个子钱包的去重汇总。[子钱包编辑器](./app/lifeWalletEditor.swift)支持修改[包含与排除条件组](./app/lifeWalletRules.swift)、启停自动匹配和选择历史范围，由宿主预览后确认保存。单笔快捷录入和编辑原账可通过[同步到子钱包](./app/lifeWalletPicker.swift)核对命中原因、手动加入、排除或恢复跟随规则。钱包归属和设备同步分别管理。
+「生活 → [钱包](./app/lifeWallet.swift)」按期间查看主账或多个子钱包的去重汇总。[子钱包编辑器](./app/lifeWalletEditor.swift)支持修改[包含与排除条件组](./app/lifeWalletRules.swift)、启停自动匹配和选择历史范围，由宿主预览后确认保存。单笔快捷录入和编辑原账可通过[同步到子钱包](./app/lifeWalletPicker.swift)核对命中原因、手动加入、排除或恢复跟随规则。钱包归属和设备同步分别管理。
 
 [生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。自动云同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
 
-[日常采集](./app/dailyCapture.swift)使用文档相机和系统语音。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
+[备忘录面板](./app/memoIsland.swift)从灵动岛滴落，合并语音、文字和图片录入，[语音输入](./app/speechInput.swift)与对话页共用。[扫描整理](./app/scanEditor.swift)从[相机、照片或文件](./app/scanSource.swift)取页，在本机裁边、增强并识别文字，保存为可搜索的 [PDF](./app/pagedPdf.swift)。行为见 [iOS 页面](../../docs/lifeAssistantDesign.md#ios-页面)。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
 「生活同步」只授权已绑定主工作机。双方开启后由[前台同步](./app/botContinuity.swift)展示同步状态。[稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)可指定电脑上的提示位置。
 
@@ -24,7 +24,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 将快捷指令的「截屏」结果传给「智能记账」可处理单张图片。[Vision](./app/lifeCollection.swift)在本机读取文字候选、置信度与位置，经生活通道交给 [Rust 识别](../../crates/codaRuntime/src/life/receipt.rs)。仅在选择保留原图时随请求附上截图。主动收纳继续使用附件确认流程。
 
-「生活 → 分类与操作 → [智能记账](./app/receiptPage.swift)」管理自动记账、通知金额与原图保留，分页核对待确认交易。可用时由本人请求 Apple 端侧模型按商品用途建议支出分类。[记账通知](./app/receiptNotice.swift)按原记录打开编辑，撤销带原批次和修订。系统投递、交易判重及[版面校准](../../docs/lifeAssistantDesign.md#交付前校准与验收)待联验。
+「生活 → [智能记账](./app/receiptPage.swift)」管理自动记账、通知金额与原图保留，分页核对待确认交易。可用时由本人请求 Apple 端侧模型按商品用途建议支出分类。[记账通知](./app/receiptNotice.swift)按原记录打开编辑，撤销带原批次和修订。系统投递、交易判重及[版面校准](../../docs/lifeAssistantDesign.md#交付前校准与验收)待联验。
 
 [底栏](./app/moduleDock.swift)默认并列显示 Coda 和[生活](./app/life.swift)。轻点爱心小屋进入本机生活页，使用[记录编辑器](./app/lifeEditor.swift)和[系统日程与通知](./app/systemAgenda.swift)。系统日程副本通过当前应用标识对应的[回链入口](./app/lifeReport.swift)打开本机原记录。本机能力、工具与平台范围见[生活助手](../../docs/lifeAssistantDesign.md)。
 
@@ -45,6 +45,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 | [会话侧栏](./app/sessionSidebar.swift) · [会话卡片](./app/sessionCards.swift) | 模块一级页右划展开、卡片与底部操作、多选删除，复用 [Bot](./app/bot.swift) 列表和宽屏分栏 |
 | `app/transport.swift`、`bridge.h`、`src/lib.rs` | Swift 桥接、[移动分块传输与取消](../../crates/codaRuntime/src/mobile/transport.rs)、宿主生命周期与[容器变更后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复) |
 | `app/clientApi.swift`、`app/pixelFrames.json` | 跨端契约和设计资源的生成结果，不直接修改 |
+| [首页卡片](./app/lifeCards.swift)、[表单行](./app/lifeForm.swift)、[记录列表](./app/lifeRecords.swift) | 生活各页共用的卡片、分组表单、缩略图和底部提示 |
 | `app/moduleDock.swift`、`app/composerLight.swift`、`app/pixelStatus.swift` | 系统标签栏底栏、模块菜单和拖放编辑、输入与录音动效、像素状态 |
 | `app/botPortraits.swift` | 按当前执行端和角色目录读取自定义头像，供列表、开场和群聊消息复用 |
 | `app/modelMenu.swift`、`app/modelCatalog.swift`、`app/providerEditor.swift` | 圆形模型菜单、[模型的分组与命名](../../docs/designSystem.md#1114-模型选择d75)、[品牌图标](./app/modelIcon.swift)与[共用别名](../../packages/modelIcons/readme.md)、供应商配置与连接测试 |
