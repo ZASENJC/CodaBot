@@ -53,6 +53,8 @@ import { useHarnessWorkspaceStore } from "@/stores/harnessWorkspace";
 import { isStandaloneApp } from "@/lib/appProduct";
 import { hostCapabilities } from "@/lib/host";
 import { envelopeCode, kernelHeaders, kernelRequest } from "@/lib/kernelAcp";
+import { kernelUpdateIds } from "@/lib/kernelUpdates";
+import { reportKernelIssue } from "@/lib/kernelFeedback";
 import { kernelPrefs, kernelRegistry, rememberKernel } from "@/lib/kernelPrefs";
 import { hasInsetTitlebar, isDesktop, isLinuxWindow, isRemoteConnection } from "@/lib/platform";
 import { paneContext, paneNarrowScreen } from "@/lib/paneContext";
@@ -200,6 +202,8 @@ function createHarnessHost(): HarnessHost {
     },
     kernelPrefs,
     kernelRegistry,
+    kernelUpdateIds,
+    reportKernelIssue: isDesktop && !isRemoteConnection ? reportKernelIssue : undefined,
     rememberKernel,
     hasInsetTitlebar,
     isStandaloneApp,

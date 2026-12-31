@@ -27,11 +27,14 @@
             <button
               v-for="tab in capabilityTabs"
               :key="tab.id"
+              :aria-label="tab.id === 'deviceTools' && hasKernelUpdate ? tab.label + '，本机内核有更新' : tab.label"
               class="settingsTab"
               type="button"
               :aria-pressed="activeTab.id === tab.id"
               @click="openTab(tab)">
-              <span class="tabIcon"><component :is="tab.icon" :size="16" aria-hidden="true" /></span>
+              <dotBadge class="tabIcon" :hidden="tab.id !== 'deviceTools' || !hasKernelUpdate">
+                <component :is="tab.icon" :size="16" aria-hidden="true" />
+              </dotBadge>
               <span class="tabLabel">{{ tab.label }}</span>
             </button>
           </div>
@@ -74,7 +77,8 @@
               class="partTab"
               :aria-selected="activePartId(activeTab) === part.id"
               @click="selectPart(activeTab, part.id)">
-              {{ part.label }}
+              <dotBadge v-if="part.id === 'kernels' && hasKernelUpdate" aria-label="本机内核有更新">{{ part.label }}</dotBadge>
+              <template v-else>{{ part.label }}</template>
             </button>
           </div>
           <button type="button" class="closeButton" aria-label="关闭设置" @click="visible = false">
@@ -112,6 +116,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import type { Component } from "vue";
+import { hasKernelUpdate } from "@/lib/kernelUpdates";
 import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { appProduct } from "@/lib/appProduct";
 import { hostCapabilities } from "@/lib/host";

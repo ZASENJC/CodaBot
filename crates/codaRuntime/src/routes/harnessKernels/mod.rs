@@ -6,6 +6,8 @@
 
 mod jobs;
 mod registry;
+mod releases;
+pub(super) mod policy;
 pub(in crate::routes) use registry::{Registry, requireHarness, validKey};
 pub(super) use jobs::{Manager, critical};
 
@@ -18,7 +20,7 @@ use axum::{
     body::Body,
     http::{Method, request::Parts},
 };
-use coda_local_kernel::acp::{AcpVendorId, KernelHub};
+use coda_local_kernel::acp::{AcpError, AcpVendorId, KernelHub};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -67,16 +69,6 @@ pub(super) enum Target {
     Update,
     Managed,
     Existing,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct InstallRequest {
-    kernel: AcpVendorId,
-    target: Target,
-    /// 改用国内镜像（只影响 Coda 自装的 Node.js 与 `dsh`）。
-    #[serde(default)]
-    mirror: bool,
 }
 
 #[derive(Deserialize)]
@@ -146,11 +138,14 @@ pub(super) async fn handle(
             let query = parts.uri.query().unwrap_or("");
             // `check=1` 用缓存，`check=force` 重新查；不带时不联网。
             let check = query.split('&').find_map(|pair| pair.strip_prefix("check="));
+            if !matches!(check, None | Some("1" | "auto" | "force" | "local")) {
+                return Err(acpFail(AcpError::bad("KERNEL_CHECK_INVALID", "未知的版本检查方式")));
+            }
             let hubs = AcpVendorId::BUILTINS.into_iter()
                 .filter(|id| !matches!(*id, AcpVendorId::Claude | AcpVendorId::Grok) || requireHarness(control).is_ok())
                 .map(|vendor| hub(control, vendor))
                 .collect::<Vec<_>>();
-            Ok(Out::Data(manager.list(&hubs, &root, check).await))
+            Ok(Out::Data(manager.list(control, &hubs, &root, check).await))
         }
         Op::Candidates => {
             let official = parts.uri.query() == Some("source=official");
@@ -161,9 +156,16 @@ pub(super) async fn handle(
             manager.changeRegistry(control.clone(), change).await.map(Out::Data).map_err(acpFail)
         }
         Op::Install => {
-            let req: InstallRequest = jsonBody(parts, body, maxBodyBytes).await?;
+            let req: coda_contracts::ClientKernelInstall = jsonBody(parts, body, maxBodyBytes).await?;
+            let vendor = AcpVendorId::parseHarness(&req.kernel)
+                .ok_or_else(|| acpFail(AcpError::bad("ACP_VENDOR_INVALID", "未知内核")))?;
+            if matches!(vendor, AcpVendorId::Claude | AcpVendorId::Grok) {
+                requireHarness(control).map_err(acpFail)?;
+            }
+            let target = serde_json::from_value(json!(req.target))
+                .map_err(|_| acpFail(AcpError::bad("KERNEL_TARGET_INVALID", "未知的安装方式")))?;
             manager
-                .install(hub(control, req.kernel), root, req.kernel, req.target, req.mirror)
+                .install(hub(control, vendor), root, vendor, target, req.mirror, req.revision)
                 .await
                 .map_err(acpFail)?;
             ok()

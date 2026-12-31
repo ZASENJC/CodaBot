@@ -264,6 +264,13 @@ pub fn runStreamedCommand(
         };
         #[cfg(not(target_os = "linux"))]
         let defaultPath = augmentedPathEnv();
+        if args.first().is_some_and(|file| Path::new(file).ends_with("npm-cli.js")) {
+            for key in std::env::vars_os().map(|(key, _)| key) {
+                if key.to_string_lossy().to_ascii_lowercase().starts_with("npm_config_") {
+                    cmd.env_remove(key);
+                }
+            }
+        }
         cmd.args(args)
             .env("PATH", defaultPath)
             .envs(env.iter().map(|(key, value)| (key, value)))

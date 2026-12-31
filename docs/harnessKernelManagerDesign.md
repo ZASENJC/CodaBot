@@ -1,7 +1,7 @@
 # Coda Harness 本机内核管理设计（KM0–KM4）
 
 > 状态：KM0–KM3 已实现（2026-12-25，Linux 实测）；KM4 的 macOS、Windows 实机验收待做。
-> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code) 与[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测与重启，桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
+> 范围：本机 Codex、Antigravity（`agy`）、DeepSeek Harness（`dsh`）的安装、更新与版本选择，以及 `dsh` 插件接入。Harness 另支持[本机 Claude Code](./harnessAcpDesign.md#本机-claude-code) 与[本机 Grok Build](./harnessAcpDesign.md#grok-build) 的探测、按原渠道更新与重启，见[内核更新与兼容](./kernelCompatibility.md)。桌面还支持[通用 ACP 内核](#通用-acp-内核)。前三个适配器由 Harness 与 Science 单聊共用；怎么选内核见[外部内核设计 §3](./externalKernelDesign.md#3-选择内核)。
 > 相关：[Codex](./harnessCodexDesign.md)、[ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[外部内核规则](./rules/harness.md)。
 
 ## 1. 目标
@@ -95,7 +95,7 @@
 - 没装过 `dsh` 时，默认 Coda 新装。
 - 已装且版本受支持时，默认使用原有的，不弹选择。
 - 已装但版本不受支持时，让用户选，推荐 Coda 新装。
-- 「更新」的目标是 Coda 支持表里的最新版，不追 npm 最新版。
+- 「更新」的目标优先取支持表里的推荐版本，否则取已支持的最新版，见[签名兼容清单](./kernelCompatibility.md#km7-独立兼容清单)。
 - 使用原有的且 Node.js 版本不够时，说明要求，并提供改用 Coda 新装。
 
 两种方式共用用户的 `DSH_HOME`，会话、技能与设置都在。风险是新版本写入的数据，旧版本可能读不了。KM0 先实测；确认不兼容的版本组合，在切换前提示，必要时禁止切回。
@@ -119,7 +119,7 @@
 
 ### 4.5 更新时机
 
-- 打开管理页时检查更新，结果缓存 24 小时，也可手动检查。没有用户点击就不下载。
+- 本机主窗口启动后和运行期间每六小时检查已安装的内核，管理页复用渠道缓存。可关闭自动检查、关闭主动提醒、忽略单一版本和手动强制刷新。没有用户点击就不下载程序。
 - 内核有回合或后台任务在运行时，不替换原位置的程序，提示用户等结束或先停止。
 - Coda 新装的 `dsh` 可以先装好新版本，空闲后再切换；正在运行的会话继续用旧版本。
 - 同一内核同时只跑一个安装任务，Coda Bot 与独立 Harness App 之间用用户级文件锁（`coda-shared/kernelInstallLocks/`）互斥。
@@ -178,8 +178,8 @@
 | `GET /api/harness/acp/registry` | 桌面 Harness 的内核标识、名称、登记版本和来源 |
 | `GET /api/harness/kernels/registry` | 本机清单候选，加 `?source=official` 查询官方目录 |
 | `POST /api/harness/kernels/registry` | 按标识、操作和版本指纹登记、更新或移除 |
-| `GET /api/harness/kernels` | 专用内核的状态、来源、可用更新与任务进度；`check=1` 重新探测并按缓存查新版，`check=force` 强制查 |
-| `POST /api/harness/kernels/install` | 安装或更新，`target` 为 `official`、`update`、`managed` 或 `existing` |
+| `GET /api/harness/kernels` | 专用内核的状态、来源、可用更新与任务进度；`check=1` 重新探测并按缓存查新版，`check=auto` 只查已安装项，`check=local` 只重新探测，`check=force` 强制查 |
+| `POST /api/harness/kernels/install` | 用展示时的来源与版本指纹确认安装或更新，`target` 为 `official`、`update`、`managed` 或 `existing` |
 | `POST /api/harness/kernels/cancel` | 取消 |
 | `POST /api/harness/kernels/select` | 切换 `dsh` 来源或版本 |
 | `POST /api/harness/kernels/remove` | 删除 Coda 装的版本 |
@@ -189,9 +189,9 @@
 
 - 有任务时前端每秒轮询一次，不另开事件流。
 - 全部路由仅限本机桌面窗口，手机接力、配对设备与模型工具都不能调用。
-- 页面只能传内核、动作、版本与插件名，不能传命令或下载地址。后端按固定名单核对。
+- 页面只能传内核、动作、版本、已展示的版本指纹与插件名，不能传命令或下载地址。后端按固定名单核对。
 - 子进程用参数数组启动，设超时与输出上限；日志去掉令牌和带凭据的地址。
-- 网络沿用系统代理和用户的 npm 源；Coda 新装的 `dsh` 默认用 npm 官方源，可选 npmmirror。
+- 内核安装走 npm 官方源，隔离用户和项目的注册表配置。Coda 新装的 `dsh` 可选 npmmirror。
 
 ## 7. 同步修改的规则
 

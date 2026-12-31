@@ -1,5 +1,7 @@
 # Coda Harness（`@coda/harness`）
 
+[本机内核更新与兼容](../../docs/kernelCompatibility.md)由宿主传入更新标记和反馈入口。独立窗口与主窗口共用设置，主动提醒只从主窗口发出。
+
 [产品模块](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
 
 Claude Code 在顶栏和窄屏菜单共用一个入口。新对话在 `sessionStart.vue` 切换「本机 / 远程主机」，本机 `acp:claude` 可选 Coda 模型和工具包，远程 `tui:claudeCode` 使用终端会话页。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。

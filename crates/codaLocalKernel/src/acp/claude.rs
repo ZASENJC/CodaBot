@@ -50,6 +50,11 @@ pub fn resolveBinary(configured: &str) -> Result<PathBuf, AcpError> {
                 "请指定 claude 可执行文件的绝对路径",
             ));
         }
+        if cfg!(windows) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) {
+            return path.parent().and_then(|dir| crate::kernels::npmEntry(AcpVendorId::Claude, dir))
+                .filter(|_| path.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("claude")))
+                .ok_or_else(|| AcpError::bad("CLAUDE_PATH_INVALID", "请指定官方 npm 安装的入口或原生可执行程序"));
+        }
         return Ok(path);
     }
     let name = format!("claude{}", std::env::consts::EXE_SUFFIX);
@@ -57,14 +62,41 @@ pub fn resolveBinary(configured: &str) -> Result<PathBuf, AcpError> {
     std::env::split_paths(&augmentedPathEnv())
         .chain(extra)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(&name))
-        .find(|path| isExecutableFile(path))
+        .find_map(|dir| {
+            let path = dir.join(&name);
+            isExecutableFile(&path).then_some(path)
+                .or_else(|| crate::kernels::npmEntry(AcpVendorId::Claude, &dir))
+        })
         .ok_or_else(|| {
             AcpError::notFound(
                 "CLAUDE_NOT_FOUND",
                 "请安装官方 Claude Code CLI，或指定 claude 的绝对路径",
             )
         })
+}
+
+/// 版本和必需命令探测也用于更新前核对暂存包。
+pub fn probeBinary(binary: PathBuf) -> Result<VendorProbe, AcpError> {
+    let (program, lead) = crate::kernels::vendorCommand(AcpVendorId::Claude, &binary)?;
+    let mut args: Vec<_> = lead.iter().map(String::as_str).collect();
+    args.push("--version");
+    let version = captureWithEnvironment(&program, &args, &[], Duration::from_secs(5), 65536, true)
+        .map_err(|_| AcpError::unavailable("CLAUDE_PROBE_FAILED", "无法运行 Claude Code CLI"))?;
+    let version = version
+        .stdout
+        .trim()
+        .strip_suffix(" (Claude Code)")
+        .filter(|_| version.success)
+        .ok_or_else(|| {
+            AcpError::unavailable("CLAUDE_PROBE_FAILED", "未识别到官方 Claude Code CLI")
+        })?;
+    Ok(VendorProbe {
+        binary,
+        version: version.into(),
+        supported: true,
+        verified: vec![],
+        supportsProcessPerSession: false,
+    })
 }
 
 impl AcpVendor for ClaudeVendor {
@@ -98,31 +130,9 @@ impl AcpVendor for ClaudeVendor {
     }
 
     fn probe(&self, settings: &AcpSettings) -> Result<VendorProbe, AcpError> {
-        let binary = resolveBinary(&settings.path)?;
-        let run = |flags: &[&str]| {
-            captureWithEnvironment(&binary, flags, &[], Duration::from_secs(5), 65536, true)
-                .map_err(|_| {
-                    AcpError::unavailable("CLAUDE_PROBE_FAILED", "无法运行 Claude Code CLI")
-                })
-        };
-        let version = run(&["--version"])?;
-
-        let version = version
-            .stdout
-            .trim()
-            .strip_suffix(" (Claude Code)")
-            .filter(|_| version.success)
-            .ok_or_else(|| {
-                AcpError::unavailable("CLAUDE_PROBE_FAILED", "未识别到官方 Claude Code CLI")
-            })?;
-        Ok(VendorProbe {
-            binary,
-            version: version.into(),
-            supported: true,
-            verified: vec![],
-            supportsProcessPerSession: false,
-        })
+        probeBinary(resolveBinary(&settings.path)?)
     }
+
     fn launch<'a>(
         &'a self,
         probe: &'a VendorProbe,
@@ -130,9 +140,11 @@ impl AcpVendor for ClaudeVendor {
         _: Option<&'a str>,
     ) -> BoxFuture<'a, Result<LaunchSpec, AcpError>> {
         Box::pin(async move {
+            let (program, mut args) = crate::kernels::vendorCommand(AcpVendorId::Claude, &probe.binary)?;
+            args.extend(self.previewArgs(settings));
             Ok(LaunchSpec {
-                program: probe.binary.clone(),
-                args: self.previewArgs(settings),
+                program,
+                args,
                 displayArgs: self.previewArgs(settings),
                 env: vec![],
                 cleanEnv: true,
@@ -447,6 +459,15 @@ impl Session {
                 _ => Err("Claude Code 不支持该附件"),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // Claude 每轮启动进程。外部安装器可能已替换上一轮的程序。
+        let binary = if cfg!(windows) && spec.program.file_name().is_some_and(|f| f.eq_ignore_ascii_case("node.exe")) {
+            PathBuf::from(spec.args.first().ok_or("缺少 Claude Code 入口")?)
+        } else {
+            spec.program.clone()
+        };
+        let installed = probeBinary(binary).map_err(|_| "无法确认当前 Claude Code 版本")?;
+        crate::manifest::require(AcpVendorId::Claude, &installed.version)
+            .map_err(|_| "当前 Claude Code 版本不兼容，请在本机内核中查看详情")?;
         let mut env = spec.env.clone();
         let lease = if let Some(ticket) = spec.ticket.as_deref() {
             let host = host.ok_or("Coda 模型桥不可用")?.clone();
@@ -643,9 +664,14 @@ impl Bridge {
             return Ok(None);
         };
         if method == "claude/auth" {
+            let mut args = Vec::new();
+            if self.spec.program.file_name().is_some_and(|file| file.eq_ignore_ascii_case("node.exe")) {
+                args.push(self.spec.args.first().ok_or("缺少 Claude Code 入口")?.as_str());
+            }
+            args.extend(["auth", "status", "--json"]);
             let status = captureWithEnvironment(
                 &self.spec.program,
-                &["auth", "status", "--json"],
+                &args,
                 &self.spec.env,
                 Duration::from_secs(5),
                 65536,

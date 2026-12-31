@@ -1,5 +1,7 @@
 # Coda 桌面界面 (`@coda/desktop-ui`)
 
+[内核更新与兼容](../../../docs/kernelCompatibility.md)由 `src/lib/kernelUpdates.ts` 管理后台查询和提醒，`kernelFeedback.ts` 生成可预览的反馈草稿。
+
 [模型供应商设置](./src/components/settings/panels/providers.vue)按完整模型 ID 分别保存视频能力草稿。时长、比例、参考图和音频的可用范围见[媒体兼容层](../../../docs/mediaCompatibilityLayer.md#4-离线自定义-provider-接入约定)。
 
 [权限中心](./src/components/settings/panels/permissions.vue)管理默认模式、角色、工具限制和近期记录，复用权限连接器与文件工具配置。对话菜单见[权限管理](../../../docs/permissionCenterDesign.md)。

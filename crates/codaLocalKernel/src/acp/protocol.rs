@@ -78,6 +78,7 @@ impl Drop for PendingGuard<'_> {
 }
 
 pub struct AcpConnection {
+    pub(crate) support: crate::compatibility::Observed,
     pub(super) modelTicket: Option<String>,
     pub(super) grokCatalog: std::sync::OnceLock<Arc<super::grok::Catalog>>,
     process: Arc<ManagedAcpProcess>,
@@ -93,6 +94,7 @@ impl AcpConnection {
         spec: &LaunchSpec,
         cwd: Option<&Path>,
         vendor: super::AcpVendorId,
+        version: &str,
         models: Option<&super::grok::GrokModels>,
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
         let label = vendor.processLabel();
@@ -111,6 +113,7 @@ impl AcpConnection {
             waiters: HashMap::new(),
         }));
         let conn = Arc::new(Self {
+            support: crate::compatibility::Observed::new(vendor, version),
             modelTicket: spec.ticket.clone(),
             grokCatalog: Default::default(),
             process: process.clone(),
@@ -227,6 +230,14 @@ impl AcpConnection {
                 message: format!("{} 连接已关闭", self.label),
                 data: None,
             });
+        }
+        // 已建立连接上也要执行最新限制，仍允许取消、关闭和完成既有回合的必要回执。
+        let cleanup = matches!(method, "session/cancel" | "session/close" | "turn/interrupt" | "thread/unsubscribe"
+            | "thread/backgroundTerminals/clean" | "thread/backgroundTerminals/list"
+            | "thread/backgroundTerminals/terminate" | "thread/goal/clear" | "account/logout" | "auth/logout")
+            || (method == "thread/goal/set" && params["status"] == "paused" && params.get("objective").is_none());
+        if !cleanup && let Err(error) = self.support.require() {
+            return Err(JsonRpcError { code: -32090, message: error.message, data: None });
         }
         let id = self.nextId.fetch_add(1, Ordering::SeqCst);
         let payload = json!({

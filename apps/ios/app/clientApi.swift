@@ -130,6 +130,9 @@ struct Endpoint {
     static let desktopWebSearchSave = Endpoint(method: "POST", path: "/api/desktop/webSearch/save")
     static let desktopWebSearchTest = Endpoint(method: "POST", path: "/api/desktop/webSearch/test")
     static let harnessAcpRegistry = Endpoint(method: "GET", path: "/api/harness/acp/registry")
+    static let harnessKernelList = Endpoint(method: "GET", path: "/api/harness/kernels")
+    static let harnessKernelInstall = Endpoint(method: "POST", path: "/api/harness/kernels/install")
+    static let harnessKernelSelect = Endpoint(method: "POST", path: "/api/harness/kernels/select")
     static let harnessKernelCandidates = Endpoint(method: "GET", path: "/api/harness/kernels/registry")
     static let harnessKernelChange = Endpoint(method: "POST", path: "/api/harness/kernels/registry")
     static let harnessRelayManageRead = Endpoint(method: "GET", path: "/api/harness/relay/manage")
@@ -197,6 +200,25 @@ struct Endpoint {
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
 }
 
+struct KernelRule: Codable {
+    var vendor: String
+    var version: String
+    var level: String
+    var disabled: [String]
+    var recommended: Bool
+    var minimumClient: String? = nil
+    var reason: String? = nil
+}
+
+struct KernelManifest: Codable {
+    var kind: String
+    var schema: Int
+    var revision: Int
+    var issued: Int
+    var expires: Int
+    var entries: [KernelRule]
+}
+
 struct AcpRegistryEntry: Codable {
     var kernel: String
     var label: String
@@ -221,6 +243,32 @@ struct AcpRegistryChange: Codable {
     var kernel: String
     var revision: String
     var previous: String? = nil
+}
+
+struct ClientKernelCompatibility: Codable {
+    var level: String
+    var disabled: [String]
+    var reason: String? = nil
+    var minimumClient: String? = nil
+    var protocolIssue: String? = nil
+}
+
+struct ClientKernelRelease: Codable {
+    var upstream: String? = nil
+    var upstreamAvailable: Bool
+    var channel: String? = nil
+    var notes: String
+    var failed: Bool
+    var revision: String
+    var previousVersion: String? = nil
+    var architecture: String
+}
+
+struct ClientKernelInstall: Codable {
+    var kernel: String
+    var target: String
+    var mirror: Bool
+    var revision: String
 }
 
 struct ClientPermissionRule: Codable {

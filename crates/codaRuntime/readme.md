@@ -1,5 +1,9 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+`routes/harnessKernels/policy.rs` 管理签名清单缓存和读取，更新源与桌面模块相同。
+
+[内核更新与兼容](../../docs/kernelCompatibility.md)的本机查询与安装任务位于 `routes/harnessKernels`，渠道查询见 `releases.rs`。
+
 Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流和排队失败事件，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。
 
 [移动传输](./src/mobile/transport.rs)接收请求元数据和字节，校验大小、方法与路径后，通过有界通道返回状态、数据和结束标记。[平台适配](./src/mobile/platform.rs)按编译目标选择历史恢复、设备名称与内置工具装配。原生移动入口 [mobile/native.rs](./src/mobile/native.rs) 按 C4 通道把请求送到当前设备或固定的电脑，`mobile/signing.rs` 绑定当前账号和目标设备。iOS 启动时通过 [history/ios.rs](./src/history/ios.rs) 核对容器路径别名与已登记角色，处理[覆盖安装后的会话恢复](../../docs/iosNativeDesign.md#43-覆盖安装后的会话恢复)。电脑的 `routes/harnessRelay/` 负责设备授权与单会话接管。详见[原生 iOS 设计](../../docs/iosNativeDesign.md)。

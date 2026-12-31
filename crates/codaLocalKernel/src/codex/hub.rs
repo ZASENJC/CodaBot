@@ -183,6 +183,7 @@ struct PendingElicit {
 
 #[derive(Clone)]
 struct CodexMeta {
+    evidence: crate::compatibility::Evidence,
     binaryPath: Option<PathBuf>,
     binaryVersion: Option<String>,
     agentName: Option<String>,
@@ -204,6 +205,7 @@ struct CodexMeta {
 impl Default for CodexMeta {
     fn default() -> Self {
         Self {
+            evidence: Default::default(),
             binaryPath: None,
             binaryVersion: None,
             agentName: Some("Codex".to_owned()),
@@ -458,6 +460,7 @@ impl SessionState {
 
     fn toDetail(&self, meta: &CodexMeta, hasModelHost: bool, pendingPerms: Vec<AcpPermissionRequest>, pendingElicits: Vec<AcpElicitRequest>) -> AcpSessionDetail {
         AcpSessionDetail {
+            compatibility: self.conn.as_ref().filter(|conn| !conn.isClosed()).map(|conn| conn.support.report()),
             sessionId: self.sessionId.clone(),
             directory: self.directory.clone(),
             title: self.title.clone(),
@@ -709,7 +712,7 @@ impl CodexHub {
     }
 
     pub fn openStream(&self) -> AcpEventStream {
-        let status = self.buildStatus(self.hasAliveNative());
+        let status = self.buildStatus(self.hasAnyAlive());
         self.streams.openPage(Some(AcpStreamEvent::Status { status }))
     }
 
@@ -764,13 +767,6 @@ impl CodexHub {
         }
     }
 
-    fn hasAliveNative(&self) -> bool {
-        self.conns
-            .lock()
-            .values()
-            .any(|e| e.lane == Lane::Native && !e.conn.isClosed())
-    }
-
     fn hasAnyAlive(&self) -> bool {
         self.conns.lock().values().any(|e| !e.conn.isClosed())
     }
@@ -778,7 +774,9 @@ impl CodexHub {
     fn buildStatus(&self, connected: bool) -> AcpStatusResponse {
         let settings = self.settings.lock().clone();
         let meta = self.meta.lock().clone();
-        let available = meta.binaryPath.is_some();
+        let compatibility = meta.evidence.report(AcpVendorId::Codex, meta.binaryVersion.as_deref(), connected);
+        let features = crate::compatibility::restrict(codexFeatures(), &compatibility);
+        let available = meta.binaryPath.is_some() && compatibility.level != "blocked";
         let hasCodaModels = !meta.codaCatalog.models.is_empty();
         // 只要 Codex 自身已登录（或使用免 OpenAI 认证的自定义配置），或本机已有可用 Coda 模型，即可进入对话态。
         let authState = if !available {
@@ -796,7 +794,8 @@ impl CodexHub {
             .map(|p| p.to_string_lossy().into_owned());
         AcpStatusResponse {
             vendor: AcpVendorId::Codex.asStr().to_owned(),
-            vendorFeatures: codexFeatures(),
+            vendorFeatures: features,
+            compatibility,
             available,
             binaryPath: binaryPathStr,
             binaryVersion: meta.binaryVersion.clone(),
@@ -830,7 +829,7 @@ impl CodexHub {
             },
             capabilities: AcpAgentCapabilities {
                 grokCodaModels: false,
-                fork: true,
+                fork: features.fork,
                 additionalDirectories: false,
                 logout: meta.nativeAuthenticated,
                 autoReview: false,
@@ -916,6 +915,7 @@ impl CodexHub {
 
         let epoch = self.connEpoch.load(Ordering::Acquire);
         let probe = self.probeBinary().await?;
+        crate::manifest::require(AcpVendorId::Codex, &probe.version)?;
         let mut models = Arc::default();
         let spec = match lane {
             Lane::Native => buildNativeLaunchSpec(&probe.binary)?,
@@ -949,20 +949,18 @@ impl CodexHub {
         };
 
         let cwdPath = directory.map(Path::new);
-        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex, None) {
-            Ok(pair) => pair,
-            Err(err) => {
+        let (conn, inboundRx) = crate::manifest::require(AcpVendorId::Codex, &probe.version)
+            .and_then(|()| {
+                AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex, &probe.version, None)
+                    .map_err(|err| AcpError::unavailable("CODEX_SPAWN_FAILED", format!("启动 codex app-server 失败：{err}")))
+            })
+            .inspect_err(|_| {
                 if let Some(ticket) = &spec.ticket
                     && let Some(host) = self.modelHost.lock().clone()
                 {
                     host.revoke(ticket);
                 }
-                return Err(AcpError::unavailable(
-                    "CODEX_SPAWN_FAILED",
-                    format!("启动 codex app-server 失败：{err}"),
-                ));
-            }
-        };
+            })?;
 
         let mut connecting = Connecting {
             hub: self,
@@ -996,6 +994,10 @@ impl CodexHub {
             )
             .await
             .map_err(|err| mapRpcError("CODEX_INIT_FAILED", err))?;
+        if !initVal.is_object() {
+            self.meta.lock().evidence.rejected(&probe.version);
+            return Err(AcpError::badGateway("CODEX_INIT_FAILED", "Codex 握手结果无效"));
+        }
         conn.notify("initialized", json!({}))
             .map_err(|err| mapRpcError("CODEX_INIT_FAILED", err))?;
 
@@ -1023,6 +1025,7 @@ impl CodexHub {
                 models,
             },
         );
+        self.meta.lock().evidence.connected(&conn);
         connecting.conn = None;
         if let Some(ctrl) = retiredCtrl {
             self.stopConnection(ctrl.conn);
@@ -1298,6 +1301,9 @@ impl CodexHub {
     }
 
     pub async fn usage(self: &Arc<Self>, force: bool) -> Result<AccountQuota, AcpError> {
+        if !self.features().usage {
+            return Err(AcpError::unsupported("当前 Codex 版本不支持额度查询"));
+        }
         if !force
             && let Some((at, quota)) = self.usageCache.lock().clone()
             && at.elapsed() < usageCacheTtl
@@ -1307,6 +1313,9 @@ impl CodexHub {
             return Ok(cached);
         }
         let conn = self.ensureConnection(Lane::Native, None).await?;
+        if !conn.support.allows("usage") {
+            return Err(AcpError::unsupported("当前 Codex 版本不支持额度查询"));
+        }
         let (authed, tier, authMethod) = {
             let meta = self.meta.lock();
             (
@@ -1323,6 +1332,12 @@ impl CodexHub {
         let resp = conn
             .request("account/rateLimits/read", json!({}), Some(rpcTimeout))
             .await
+            .inspect_err(|err| {
+                if err.code == -32601 {
+                    *self.usageCache.lock() = None;
+                    self.missing(&conn, "usage");
+                }
+            })
             .map_err(|err| mapRpcError("ACP_USAGE_FAILED", err))?;
         let quota = parseRateLimitsQuota(&resp, tier, authMethod);
         *self.usageCache.lock() = Some((Instant::now(), quota.clone()));
@@ -2068,6 +2083,9 @@ impl CodexHub {
         };
 
         let conn = self.ensureConnection(lane, Some(&dirStr)).await?;
+        if !conn.support.allows("fork") || !self.features().fork {
+            return Err(AcpError::unsupported("当前 Codex 版本不支持分叉"));
+        }
         let tainted = self.sessionTainted(sessionId);
         let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted, lane);
         let mut params = json!({ "threadId": threadId, "cwd": dirStr });
@@ -2086,6 +2104,7 @@ impl CodexHub {
             Ok(v) => v,
             Err(err) => {
                 self.revokeGrant(grantId.as_deref());
+                if err.code == -32601 { self.missing(&conn, "fork"); }
                 return Err(mapRpcError("ACP_FORK_FAILED", err));
             }
         };
@@ -2273,6 +2292,9 @@ impl CodexHub {
                     }
                     sess.lane = Some(lane);
                     sess.conn = Some(conn.clone());
+                    self.broadcast(AcpStreamEvent::Compatibility {
+                        sessionId: sess.sessionId.clone(), compatibility: conn.support.report(),
+                    });
                     sess.parked = false;
                     sess.toolkits = mcpServers;
                     // 签发之后才被标记为读过不可信内容的，新授权也要补上。
@@ -2486,12 +2508,16 @@ impl CodexHub {
 
         // 回合运行中：走 Codex 原生 `turn/steer`。
         if let Some(turnId) = existingTurn {
+            if !conn.support.allows("steering") {
+                return Err(AcpError::conflict("ACP_TURN_RUNNING", "当前版本不支持插话，请等本轮结束"));
+            }
             drop(loadGuard);
             if let Some(sess) = self.sessions.lock().get_mut(sessionId) {
                 sess.steers.push(req.text.clone());
             }
             let params = json!({ "threadId": threadId, "expectedTurnId": turnId, "input": inputBlocks });
             if let Err(err) = conn.request("turn/steer", params, Some(rpcTimeout)).await {
+                if err.code == -32601 { self.missing(&conn, "steering"); }
                 if let Some(sess) = self.sessions.lock().get_mut(sessionId)
                     && let Some(at) = sess.steers.iter().rposition(|text| *text == req.text)
                 {
@@ -2991,7 +3017,20 @@ impl CodexHub {
     }
 
     pub(crate) fn features(&self) -> VendorFeatures {
-        codexFeatures()
+        let meta = self.meta.lock();
+        let report = meta.evidence.report(AcpVendorId::Codex, meta.binaryVersion.as_deref(), true);
+        crate::compatibility::restrict(codexFeatures(), &report)
+    }
+
+    fn missing(&self, conn: &Arc<AcpConnection>, feature: &'static str) {
+        if !conn.support.missing(feature) { return; }
+        let ids: Vec<_> = self.sessions.lock().iter()
+            .filter(|(_, item)| item.conn.as_ref().is_some_and(|bound| Arc::ptr_eq(bound, conn)))
+            .map(|(id, _)| id.clone()).collect();
+        self.broadcast(AcpStreamEvent::Status { status: self.buildStatus(true) });
+        for sessionId in ids {
+            self.broadcast(AcpStreamEvent::Compatibility { sessionId, compatibility: conn.support.report() });
+        }
     }
 
     /// 子会话能做什么，不是子会话时为空。本次启动里新建的一直用草稿编号，名单里可能已经换成线程 ID，所以先看会话。
@@ -3710,6 +3749,7 @@ impl CodexHub {
             }
             _ => {
                 let _ = conn.respondError(id, -32601, "Coda 不支持此服务端请求");
+                self.missing(conn, "clientRequest");
             }
         }
     }

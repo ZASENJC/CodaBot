@@ -207,6 +207,7 @@ impl AcpHub {
     /// 从已经结束的一轮分出新会话；不指定时取最近一轮。
     pub(super) async fn forkDsh(self: &Arc<Self>, sessionId: &str, at: Option<u64>) -> Result<AcpSessionDetail, AcpError> {
         let conn = self.ensureSessionReady(sessionId).await?;
+        if !conn.support.allows("fork") { return Err(self.unsupported("分叉会话")); }
         let (directory, origin, title) = {
             let sessions = self.sessions.lock();
             let state = sessions.get(sessionId).ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "会话已关闭"))?;
