@@ -164,6 +164,7 @@ pub trait Shell: Send + Sync {
     fn subscribeMusicPulse(&self) -> Option<broadcast::Receiver<MusicPulseFrame>>;
     /// 返回桌面构建与更新模式信息。
     fn updateInfo(&self) -> LocalUpdateInfo;
+    fn awaitingUpdateConfirmation(&self) -> bool { false }
     /// 检查指定更新源。
     async fn updateCheck(&self, baseUrl: String) -> Result<UpdateTarget, UpdateFault>;
     /// 从指定更新源下载更新，通过 `onProgress` 推送下载与准备进度。

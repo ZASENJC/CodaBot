@@ -600,6 +600,9 @@ impl Shell for NativeShell {
     fn updateInfo(&self) -> LocalUpdateInfo {
         self.updateInfo.clone()
     }
+    fn awaitingUpdateConfirmation(&self) -> bool {
+        self.app.state::<crate::update::Updater>().awaiting_confirmation()
+    }
     async fn updateCheck(&self, baseUrl: String) -> Result<UpdateTarget, UpdateFault> {
         let app = self.app.clone();
         tokio::task::spawn_blocking(move || app.state::<crate::update::Updater>().check(&app, &baseUrl))

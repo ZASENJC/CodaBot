@@ -150,7 +150,7 @@ const updateProgress = computed(() => snapshot.value?.updateProgress);
 // 前台点击下载，或后台/重载恢复观察下载且未出错超时时展示下载进度条。
 const downloading = computed(() => action.value === "download"
   || (!updateError.value && !!snapshot.value?.updating && !!updateProgress.value));
-const showRefreshButton = computed(() => isDesktop && !isRemoteConnection && snapshot.value?.channel !== "dev" && !snapshot.value?.installFailure);
+const showRefreshButton = computed(() => isDesktop && !isRemoteConnection && snapshot.value?.channel !== "dev");
 const refreshDisabled = computed(() => updateInProgress.value);
 // 离线或远端不可达导致“检查最新版”失败，但本地仍保留已校验的待重启包：保留安装能力并展示检查失败提示。
 const hasCheckFailureWithReady = computed(() => !!updateError.value && updateErrorSource.value === "check"
