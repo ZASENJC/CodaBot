@@ -82,7 +82,7 @@ pub(super) async fn dispatch(
             page(&mut value, &input, &kernel)?;
             Ok(Out::Data(value))
         }
-        Op::BotEvents => events(routes, client, ctx, &input),
+        Op::BotEvents => events(routes, client, ctx, &input, &peer),
         Op::BotList => {
             let since = input
                 .get("since")
@@ -317,6 +317,7 @@ fn events(
     client: &Client,
     ctx: RequestContext,
     input: &Value,
+    peer: &str,
 ) -> Result<Out, Fail> {
     let control = &routes.control;
     let fields = input.as_object().ok_or_else(bad)?;
@@ -358,6 +359,11 @@ fn events(
     let onDrop = stop.clone();
     let (writer, response) = super::feed(&stop, move || onDrop.cancel());
     let source = Arc::downgrade(control);
+    // 只有长期在线的列表订阅承担生活提醒，单聊观看流随页面开关。
+    #[cfg(feature = "bot")]
+    let mut life = revision.is_some().then(|| LifeWatch::new(peer));
+    #[cfg(not(feature = "bot"))]
+    let _ = peer;
     tokio::spawn(async move {
         let mut session = BotFeed::default();
         let mut fileStamp = None;
@@ -407,19 +413,81 @@ fn events(
                     }
                 }
             }
+            #[cfg(feature = "bot")]
+            if let Some(life) = &mut life
+                && let Some(frame) = life.frame(&control).await
+            {
+                writer.send(&frame).await;
+            }
             drop(control);
             let delay = match (&file, session.running()) {
                 (Some(_), true) => 700,
                 (Some(_), false) => 2200,
                 (None, _) => 3000,
             };
+            #[cfg(feature = "bot")]
+            let news = async {
+                match &mut life {
+                    Some(life) => life.changed().await,
+                    None => std::future::pending().await,
+                }
+            };
+            #[cfg(not(feature = "bot"))]
+            let news = std::future::pending::<()>();
             tokio::select! {
                 _ = stop.cancelled() => break,
+                _ = news => (),
                 _ = tokio::time::sleep(Duration::from_millis(delay)) => (),
             }
         }
     });
     Ok(Out::Raw(response))
+}
+
+/// 生活数据有手机还不知道的变化时提醒一次，不带任何内容。手机随后经签名通道来取。
+#[cfg(feature = "bot")]
+struct LifeWatch {
+    peer: String,
+    news: tokio::sync::watch::Receiver<u64>,
+    listening: crate::life::cloud::direct::Listening,
+    asked: u64,
+    stale: bool,
+}
+
+#[cfg(feature = "bot")]
+impl LifeWatch {
+    fn new(peer: &str) -> Self {
+        let listening = crate::life::cloud::direct::listen(peer);
+        Self {
+            peer: peer.to_owned(),
+            news: crate::life::cloud::direct::subscribe(),
+            asked: listening.asked(),
+            listening,
+            stale: true,
+        }
+    }
+
+    async fn changed(&mut self) {
+        if self.news.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        self.stale = true;
+    }
+
+    async fn frame(&mut self, control: &Control) -> Option<Value> {
+        if !std::mem::take(&mut self.stale) {
+            return None;
+        }
+        let asked = self.listening.asked();
+        if std::mem::replace(&mut self.asked, asked) != asked {
+            return Some(json!({"type":"life","asked":true}));
+        }
+        let (data, peer) = (control.data.clone(), self.peer.clone());
+        tokio::task::spawn_blocking(move || crate::life::cloud::direct::pending(&data, &peer))
+            .await
+            .is_ok_and(|pending| pending)
+            .then(|| json!({"type":"life"}))
+    }
 }
 
 /// 电脑为各单聊保存的内核选择。只读，不经接力返回其他设置。

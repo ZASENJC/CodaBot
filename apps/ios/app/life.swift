@@ -8,6 +8,7 @@ enum Life {
     static func refreshAfterMerge() {
         guard !Native.clearingHistory, UIApplication.shared.applicationState == .active else { return }
         NotificationCenter.default.post(name: cloudChanged, object: nil)
+        LifeNotifications.refresh()
         Task { await LifeSnapshot.refresh() }
     }
 

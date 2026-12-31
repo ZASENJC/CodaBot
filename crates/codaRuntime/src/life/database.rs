@@ -958,6 +958,7 @@ pub(super) fn commit(
     super::checkCancel(cancel)?;
     tx.commit().map_err(error)?;
     super::remindersChanged.notify_one();
+    cloud::direct::announce();
     Ok(())
 }
 

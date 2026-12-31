@@ -66,6 +66,9 @@ pub(super) struct State {
     /// 手机一侧记下已送达电脑的冲突清单摘要，没有变化就不再发送。
     #[serde(default)]
     pub hold: String,
+    /// 上次对齐时对端的变更序号。
+    #[serde(default)]
+    pub mark: Option<i64>,
 }
 
 fn installed(db: &Connection) -> Result<bool> {
@@ -96,6 +99,7 @@ impl State {
             scopes: Vec::new(),
             held: 0,
             hold: String::new(),
+            mark: None,
         }
     }
 
@@ -257,6 +261,9 @@ async fn transact<T: Send + 'static>(
         let _account = account.as_ref().map(Account::lock).transpose()?;
         check()?;
         tx.commit().map_err(error)?;
+        if writing {
+            super::direct::announce();
+        }
         Ok(output)
     })
     .await

@@ -10,13 +10,142 @@ use coda_core::storage::ScopedFiles;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path, time::Duration};
-use tokio::sync::mpsc;
+use parking_lot::Mutex;
+use std::{collections::BTreeMap, path::Path, sync::LazyLock, time::Duration};
+use tokio::sync::{broadcast, mpsc, watch};
 
 pub(crate) use super::channel::Call;
 
 pub(in crate::life) const provider: &str = "direct";
 const pageSize: usize = 256;
+
+// 只传递「可能有变化」的信号，是否真的需要同步由订阅方查库决定。
+static news: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
+// 正在连接的手机，以及电脑上点过立即同步的次数。
+static connected: LazyLock<Mutex<BTreeMap<String, Phone>>> = LazyLock::new(Mutex::default);
+static finished: LazyLock<broadcast::Sender<String>> = LazyLock::new(|| broadcast::channel(16).0);
+
+#[derive(Default)]
+struct Phone {
+    streams: usize,
+    asked: u64,
+}
+
+/// 生活库提交后调用。
+pub(crate) fn announce() {
+    news.send_modify(|count| *count += 1);
+}
+
+pub(crate) fn subscribe() -> watch::Receiver<u64> {
+    news.subscribe()
+}
+
+/// 手机的观看流存续期间持有。断开后电脑只在本机标记待同步。
+pub(crate) struct Listening(String);
+
+pub(crate) fn listen(peer: &str) -> Listening {
+    connected.lock().entry(peer.to_owned()).or_default().streams += 1;
+    Listening(peer.to_owned())
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let mut phones = connected.lock();
+        if let Some(phone) = phones.get_mut(&self.0) {
+            phone.streams -= 1;
+            if phone.streams == 0 {
+                phones.remove(&self.0);
+            }
+        }
+    }
+}
+
+impl Listening {
+    /// 本人在电脑上点过几次立即同步。
+    pub fn asked(&self) -> u64 {
+        connected.lock().get(&self.0).map_or(0, |phone| phone.asked)
+    }
+}
+
+/// 电脑不能主动连接手机，只能提醒正在连接的手机来取。
+pub(crate) async fn nudge(peer: &str) -> Result<()> {
+    let mut done = finished.subscribe();
+    {
+        let mut phones = connected.lock();
+        let phone = phones
+            .get_mut(peer)
+            .ok_or_else(|| TurnError::busy("手机没有连接，连上后会自动同步"))?;
+        phone.asked += 1;
+    }
+    announce();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while done.recv().await.is_ok_and(|name| name != peer) {}
+    })
+    .await
+    .map_err(|_| TurnError::busy("手机暂时没有响应，稍后会自动同步"))
+}
+
+/// 本端与一台设备的对齐进度。`stamp` 是对端可能还不知道的最近一次变更序号。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Standing {
+    pub stamp: i64,
+    synced: Option<i64>,
+    mark: Option<i64>,
+}
+
+impl Standing {
+    /// 两端都没有新变化，并且记得同一次对齐。任一端的库被清空或还原后不再相符，会重新核对。
+    pub fn aligned(&self, other: &Self) -> bool {
+        self.synced == Some(self.stamp)
+            && other.synced == Some(other.stamp)
+            && self.mark == Some(other.stamp)
+            && other.mark == Some(self.stamp)
+    }
+}
+
+pub(in crate::life) fn standing(db: &Connection, peer: &str) -> Result<Standing> {
+    let state = load(db, peer)?;
+    db.query_row(
+        "select changed,synced from lifeSyncState where channel=?",
+        [&state.channel],
+        |row| {
+            Ok(Standing {
+                stamp: row.get(0)?,
+                synced: row.get(1)?,
+                mark: state.mark,
+            })
+        },
+    )
+    .map_err(super::database::error)
+}
+
+/// 一轮交换完成后登记两端当时的序号。期间的新变化序号更大，仍算未同步。
+pub(in crate::life) fn finish(
+    db: &Connection,
+    peer: &str,
+    stamp: i64,
+    other: i64,
+    missing: i64,
+) -> Result<()> {
+    let mut state = load(db, peer)?;
+    state.mark = Some(other);
+    state.lastSync = Some(super::now());
+    state.warning =
+        (missing > 0).then(|| format!("有 {missing} 条记录缺少原件，找到同版原件后会自动补齐"));
+    state.store(db)?;
+    db.execute(
+        "update lifeSyncState set synced=? where channel=?",
+        rusqlite::params![stamp, state.channel],
+    )
+    .map_err(super::database::error)?;
+    Ok(())
+}
+
+/// 在提交之后通知等待结果的页面。
+pub(in crate::life) fn completed(peer: &str) {
+    let _ = finished.send(peer.to_owned());
+}
 
 pub(in crate::life) fn channel(peer: &str) -> String {
     format!("direct:{peer}")
@@ -80,18 +209,29 @@ pub(in crate::life) fn offer(db: &Connection, peer: &str) -> Result<Offer> {
     })
 }
 
-/// 各台设备待本人选择的冲突数。电脑显示的是手机送来的清单数。
-pub(in crate::life) fn waiting(data: &Path, devices: &[LifePeer]) -> Result<BTreeMap<String, i64>> {
+/// 补上各台已开启设备的同步情况。冲突数在电脑上取自手机送来的清单。
+pub(in crate::life) fn describe(data: &Path, devices: &mut [LifePeer]) -> Result<()> {
     let (db, _access) = crate::memory::personalConnection(data).map_err(|_| super::serviceError())?;
-    let mut counts = BTreeMap::new();
-    for device in devices {
+    for device in devices.iter_mut().filter(|device| device.enabled) {
         let state = State::load(&db, &channel(&device.id))?;
-        let count = state.conflicts(&db)?.max(state.held);
-        if count > 0 {
-            counts.insert(device.id.clone(), count);
+        if state.generation.is_empty() {
+            continue;
         }
+        let standing = standing(&db, &device.id)?;
+        device.conflicts = Some(state.conflicts(&db)?.max(state.held)).filter(|count| *count > 0);
+        device.pending = Some(standing.synced != Some(standing.stamp));
+        device.last_sync = state.lastSync;
+        device.note = state.warning;
     }
-    Ok(counts)
+    Ok(())
+}
+
+/// 电脑据此判断要不要提醒这台手机。
+pub(crate) fn pending(data: &Path, peer: &str) -> bool {
+    crate::life::sync::allowed(data, peer)
+        && crate::memory::personalConnection(data).is_ok_and(|(db, _access)| {
+            standing(&db, peer).is_ok_and(|standing| standing.synced != Some(standing.stamp))
+        })
 }
 
 /// 只读动作用只读事务打开生活库。
@@ -191,13 +331,13 @@ pub(in crate::life) fn serve(
     }
 }
 
-/// 手机合并配置与规则，返回待本人选择的冲突数。两种渠道不同时合并，等前一轮结束再开始。
+/// 手机合并配置与规则。两种渠道不同时合并，等前一轮结束再开始。
 pub(crate) async fn synchronize(
     host: &Host,
     peer: &str,
     offer: &Offer,
     calls: mpsc::Sender<Call>,
-) -> Result<i64> {
+) -> Result<()> {
     let _guard = tokio::time::timeout(Duration::from_secs(20), running.lock())
         .await
         .map_err(|_| TurnError::busy("正在同步或清理生活数据"))?;
@@ -234,7 +374,7 @@ pub(crate) async fn synchronize(
         })
         .await?;
     }
-    Ok(ids.len() as i64)
+    Ok(())
 }
 
 /// 生活页面查看或选择直连冲突。两侧副本都在本机，选择不需要连上电脑。

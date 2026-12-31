@@ -103,6 +103,8 @@ mod transfer;
 pub(crate) use document::uploadPath;
 pub(crate) use made::Files;
 pub(crate) use merge::{Link, sendFiles, synchronize};
+#[cfg(feature = "bot")]
+pub(crate) use merge::synchronizeLife;
 pub(crate) use transfer::exchange;
 #[cfg(feature = "bot")]
 pub(crate) use transfer::writes as transferWrites;

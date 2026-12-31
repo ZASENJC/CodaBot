@@ -26,7 +26,7 @@ final class LifeDirectPage: LifeSyncPage {
 
     override func summary(_ current: LifeCloudStatus) -> Section {
         guard let device else { return Section("", []) }
-        var rows = [Item(device.name, device.enabled ? "已开启" : "未开启", symbol: "desktopcomputer")]
+        var rows = [Item(device.name, state(device), symbol: "desktopcomputer")]
         if let note = device.note { rows.append(Item(note, symbol: "exclamationmark.triangle")) }
         if device.enabled && !current.settings.preferences {
             rows.append(Item("固定偏好已停止直连", "清空本机偏好后停止。重新开启直连后恢复同步。", symbol: "exclamationmark.triangle"))
@@ -39,12 +39,30 @@ final class LifeDirectPage: LifeSyncPage {
         return Section("主工作机", rows)
     }
 
+    private func state(_ device: LifePeer) -> String {
+        guard device.enabled else { return "未开启" }
+        let last = device.lastSync.map { "上次同步 " + Life.date($0).formatted(date: .abbreviated, time: .shortened) } ?? "尚未同步"
+        return device.pending == true ? "待同步 · " + last : last
+    }
+
     override func showSettings() {
         title = "设备直连"
         guard let status, let device else { sections = []; return }
-        let action = device.enabled ? "停止设备直连" : "开启设备直连"
-        sections = [summary(status), Section("", [Item(action) { [weak self] in self?.toggle(device) }],
-            footer: "两端都开启后，双向交换全部生活记录、原件、固定偏好、分类、账户和子钱包，包括换号前留在本机的内容。后续删除也会同步。直连与 iCloud 同步分别授权。")]
+        var actions = [Item(device.enabled ? "停止设备直连" : "开启设备直连") { [weak self] in self?.toggle(device) }]
+        if device.enabled {
+            actions.insert(Item("立即同步", symbol: "arrow.triangle.2.circlepath") { [weak self] in self?.synchronize(device) }, at: 0)
+        }
+        sections = [summary(status), Section("", actions,
+            footer: "数据只在自己的设备上，服务器没有备份。两端都开启后，双向交换全部生活记录、原件、固定偏好、分类、账户和子钱包，包括换号前留在本机的内容。后续删除也会同步。\n有变化且两端都在线时自动同步。电脑离线时只在本机标记待同步。直连与 iCloud 同步分别授权。")]
+    }
+
+    private func synchronize(_ device: LifePeer) {
+        navigationItem.prompt = "正在同步"
+        performTask { [weak self] in
+            defer { self?.navigationItem.prompt = nil; self?.refresh() }
+            _ = try await Life.run(LifeCommand(action: "directSync", peer: device.id))
+            if let page = self { TouchFeedback.play(.success, from: page) }
+        }
     }
 
     private func toggle(_ device: LifePeer) {

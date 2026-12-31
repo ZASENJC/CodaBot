@@ -4,6 +4,8 @@
 #[cfg(feature = "bot")]
 mod clear;
 mod companion;
+#[cfg(feature = "bot")]
+mod direct;
 mod native;
 mod platform;
 mod sessions;
@@ -211,6 +213,8 @@ pub struct MobileHost {
     historyClear: clear::HistoryClear,
     signer: signing::Signer,
     companion: companion::Companion,
+    #[cfg(feature = "bot")]
+    direct: direct::Direct,
     lifecycle: Arc<MobileLifecycle>,
     remoteClient: Arc<RemoteClient>,
     controlRoutes: Arc<ControlRoutes>,
@@ -423,6 +427,8 @@ impl MobileHost {
             historyClear,
             signer: signing::Signer::default(),
             companion: Default::default(),
+            #[cfg(feature = "bot")]
+            direct: direct::Direct::new(config.lifeChanged),
             lifecycle,
             remoteClient,
             controlRoutes,
@@ -434,6 +440,12 @@ impl MobileHost {
             host.refreshLifeActivity();
             let weak = Arc::downgrade(&host);
             let lifeChanged = config.lifeChanged;
+            tokio::spawn(Self::watchDirect(weak.clone()));
+            let runner = weak.clone();
+            host.controlRoutes.control().setDirectRunner(Box::new(move || {
+                let host = runner.upgrade();
+                Box::pin(async move { host.ok_or_else(TurnError::stopping)?.syncLife(true).await })
+            }));
             tokio::spawn(Control::watchLifeCloud(
                 Arc::downgrade(host.controlRoutes.control()),
                 move || weak.upgrade()?.admitLifeSync(),

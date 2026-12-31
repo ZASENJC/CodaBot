@@ -156,10 +156,7 @@ final class BotContinuity {
             else if result.conflicts > 0 { label = "已合并，保留 \(result.conflicts) 个冲突副本" }
             else if let missing = result.missingAttachments, missing > 0 { label = "对话已同步 · \(missing) 个附件缺少原件" }
             else { label = "已同步 · \(Date().formatted(date: .omitted, time: .shortened))" }
-            if let life = result.lifeStatus {
-                LifeNotifications.refresh()
-                update(label + " · " + life, ready: true, changedKeys: result.changedKeys)
-            } else { update(label, ready: true, changedKeys: result.changedKeys) }
+            update(label, ready: true, changedKeys: result.changedKeys)
             return result
         }
         merging = job

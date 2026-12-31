@@ -308,6 +308,8 @@ pub struct Control {
     plannedLife: tokio::sync::Mutex<std::collections::BTreeMap<String, i64>>,
     #[cfg(feature = "bot")]
     pub(crate) lifeActive: tokio::sync::watch::Sender<bool>,
+    #[cfg(feature = "bot")]
+    directRunner: std::sync::OnceLock<life::DirectRunner>,
     pageControl: std::sync::OnceLock<Arc<PageControl>>,
     mcpAccess: std::sync::OnceLock<Arc<Access>>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -422,6 +424,8 @@ impl Control {
             plannedLife: Default::default(),
             #[cfg(feature = "bot")]
             lifeActive: tokio::sync::watch::Sender::new(nativeBot),
+            #[cfg(feature = "bot")]
+            directRunner: Default::default(),
             pageControl: std::sync::OnceLock::new(),
             mcpAccess: std::sync::OnceLock::new(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]

@@ -6025,6 +6025,14 @@
         "enabled": {
           "type": "boolean"
         },
+        "pending": {
+          "type": "boolean"
+        },
+        "lastSync": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
         "conflicts": {
           "type": "integer",
           "minimum": -9007199254740991,
@@ -6966,9 +6974,6 @@
     "ClientBotSync": {
       "type": "object",
       "properties": {
-        "lifeStatus": {
-          "type": "string"
-        },
         "changed": {
           "type": "integer",
           "minimum": -9007199254740991,

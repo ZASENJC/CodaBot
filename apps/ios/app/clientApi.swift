@@ -425,6 +425,8 @@ struct LifePeer: Codable {
     var id: String
     var name: String
     var enabled: Bool
+    var pending: Bool? = nil
+    var lastSync: Int? = nil
     var conflicts: Int? = nil
     var note: String? = nil
 }
@@ -656,7 +658,6 @@ struct ClientBotRevision: Codable {
 }
 
 struct ClientBotSync: Codable {
-    var lifeStatus: String? = nil
     var changed: Int
     var pending: Int
     var total: Int

@@ -83,6 +83,8 @@ pub(crate) type Index = BTreeMap<String, Head>;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Snapshot {
+    /// 与索引同一时刻的变更序号。
+    pub stamp: i64,
     pub records: Index,
     pub offer: cloud::direct::Offer,
 }
@@ -109,6 +111,14 @@ pub(crate) const block: usize = 512 * 1024;
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Request {
+    /// 只问进度。两端都没有新变化时到此为止，不传索引。
+    Probe,
+    /// 一轮交换完成，登记两端在取索引时的序号。
+    Finish {
+        stamp: i64,
+        other: i64,
+        missing: i64,
+    },
     #[serde(rename = "indexV6")]
     Index,
     #[serde(rename = "indexV5")]
@@ -174,10 +184,12 @@ pub(crate) enum Request {
 }
 
 impl Request {
+    /// 对端没有开启时以空结果答复的动作。
     fn indexing(&self) -> bool {
         matches!(
             self,
-            Self::Index
+            Self::Probe
+                | Self::Index
                 | Self::SourceIndex
                 | Self::TransferIndex
                 | Self::ReceiptIndex
@@ -316,11 +328,12 @@ pub(crate) fn settings(
             withdraw(data, &id)?;
         }
     }
-    let waiting = cloud::direct::waiting(data, &devices)?;
     for device in &mut devices {
         device.enabled = allowed(data, &device.id);
-        device.conflicts = waiting.get(&device.id).copied().filter(|_| device.enabled);
         device.name = format!("{} · {}", device.name, &device.id[..8]);
+    }
+    cloud::direct::describe(data, &mut devices)?;
+    for device in &mut devices {
         if device.enabled && upgradePeers.lock().contains(&device.id) {
             device.note = Some("请升级对端 Coda 以同步剩余生活记录".into());
         }
@@ -643,9 +656,27 @@ pub(crate) fn exchange(
         };
     }
     let slot = cloud::direct::channel(peer);
+    // 除对端送来的这一条外，还另外产生了对端不知道的记录。
+    let mut derived = false;
     let changed = match request {
+        Request::Probe => {
+            let standing = cloud::direct::standing(&tx, peer)?;
+            return serde_json::to_vec(&standing).map_err(|_| serviceError());
+        }
+        Request::Finish {
+            stamp,
+            other,
+            missing,
+        } => {
+            cloud::direct::finish(&tx, peer, stamp, other, missing)?;
+            let standing = cloud::direct::standing(&tx, peer)?;
+            tx.commit().map_err(database::error)?;
+            cloud::direct::completed(peer);
+            return serde_json::to_vec(&standing).map_err(|_| serviceError());
+        }
         Request::Index => {
             let snapshot = Snapshot {
+                stamp: cloud::direct::standing(&tx, peer)?.stamp,
                 records: heads(&tx, files, peer, 6)?,
                 offer: cloud::direct::offer(&tx, peer)?,
             };
@@ -709,6 +740,7 @@ pub(crate) fn exchange(
                 super::cloud::changed(&tx, Some(&slot))?;
                 checkCancel(Some(cancel))?;
                 tx.commit().map_err(database::error)?;
+                cloud::direct::announce();
                 staging.clear();
                 return Ok(Vec::new());
             }
@@ -733,6 +765,7 @@ pub(crate) fn exchange(
                 cloudData::receiveSource(&tx, &restored, None, None)?;
                 cloudData::revise(&tx, &mut restored)?;
                 database::restore(&tx, &restored)?;
+                derived = true;
             }
             super::category::feedback(
                 &tx,
@@ -775,6 +808,7 @@ pub(crate) fn exchange(
             other,
         } => {
             fork(&tx, &id, &revision, &other)?;
+            derived = true;
             None
         }
     };
@@ -787,7 +821,8 @@ pub(crate) fn exchange(
     if !allowed(data, peer) {
         return Err(stale());
     }
-    database::commit(tx, files, &newId(), attachment, Some(&slot), Some(cancel))?;
+    let source = (!derived).then_some(slot.as_str());
+    database::commit(tx, files, &newId(), attachment, source, Some(cancel))?;
     if attachment.is_some() {
         staging.clear();
     }

@@ -689,6 +689,29 @@ fn interleave(out: &mut Vec<Line>, mut phone: &[Line], mut desktop: &[Line], roo
     out.extend_from_slice(desktop);
 }
 
+/// 生活数据与对话分开同步，不占用对话的同步锁。只在有变化、重新连上或本人要求时调用。
+#[cfg(feature = "bot")]
+pub(crate) async fn synchronizeLife(
+    host: Arc<DesktopHost>,
+    account: &DesktopAccountSnapshot,
+    device: &str,
+    link: &dyn Link,
+    rules: crate::life::cloud::Host,
+    confirm: bool,
+) -> Result<(), TurnError> {
+    let cancel = CancellationToken::new();
+    let _drop = cancel.clone().drop_guard();
+    let pair = Pair {
+        host,
+        peer: home::peer(account, device),
+        link,
+        cancel,
+        failed: Mutex::new(None),
+        rules: Some(rules),
+    };
+    pair.syncLife(confirm).await
+}
+
 /// `only` 给出时只对齐这一个会话（改执行端前用），其余会话留给下一次完整同步。
 /// 电脑能接收手机生成的文件时，另外返回要检查的会话，由调用方在放开同步锁之后上传。
 pub(crate) async fn synchronize(
@@ -697,7 +720,6 @@ pub(crate) async fn synchronize(
     device: &str,
     link: &dyn Link,
     only: Option<&str>,
-    #[cfg(feature = "bot")] rules: Option<crate::life::cloud::Host>,
 ) -> Result<(Value, Option<Files>), TurnError> {
     let _syncGuard = crate::continuity::syncLock().lock().await;
     let data = storage(host.dataDir())?;
@@ -711,7 +733,7 @@ pub(crate) async fn synchronize(
         cancel,
         failed: Mutex::new(None),
         #[cfg(feature = "bot")]
-        rules,
+        rules: None,
     };
     let local: Inventory = serde_json::from_slice(&pair.send(Side::Phone, Command::Index).await?)
         .map_err(|_| invalid())?;
@@ -917,18 +939,7 @@ pub(crate) async fn synchronize(
             .collect(),
     });
     pair.link.verify().await?;
-    #[cfg(feature = "bot")]
-    let lifeStatus = if only.is_none() {
-        let savedFailure = pair.failed.lock().unwrap_or_else(PoisonError::into_inner).take();
-        let outcome = pair.syncLife().await;
-        *pair.failed.lock().unwrap_or_else(PoisonError::into_inner) = savedFailure;
-        pair.link.verify().await?;
-        outcome.unwrap_or_else(|_| Some("生活记录待同步".to_owned()))
-    } else { None };
-    #[cfg(not(feature = "bot"))]
-    let lifeStatus = None;
     let summary = json!(coda_contracts::ClientBotSync {
-        life_status: lifeStatus,
         changed: changedKeys.len() as i64,
         pending: pendingKeys.len() as i64,
         total: saved.len() as i64,

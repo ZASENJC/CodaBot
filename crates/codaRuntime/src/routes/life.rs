@@ -9,6 +9,11 @@ use std::{
 };
 use tokio::sync::watch;
 
+/// 手机宿主登记的直连入口。电脑没有登记，只能提醒已连接的手机来取。
+pub(crate) type DirectRunner = Box<
+    dyn Fn() -> futures_util::future::BoxFuture<'static, Result<(), TurnError>> + Send + Sync,
+>;
+
 pub struct LifeNotice {
     pub key: String,
     pub title: String,
@@ -38,6 +43,10 @@ impl LifeNotice {
 }
 
 impl Control {
+    pub(crate) fn setDirectRunner(&self, runner: DirectRunner) {
+        let _ = self.directRunner.set(runner);
+    }
+
     /// 只调度宿主从生活库查到的未来提醒。保留已投递标识一天，防止前台补发。
     async fn planLife(&self) {
         use sha2::{Digest, Sha256};
@@ -227,7 +236,23 @@ pub(super) async fn handle(
         ));
     }
     if command.action == "peers" {
-        return peers(control, command).await;
+        let change = match (command.peer, command.enabled) {
+            (Some(id), Some(flag)) => Some((id, flag)),
+            (None, None) => None,
+            _ => return Err(TurnError::bad("请指定已绑定设备和同步状态").into()),
+        };
+        return peers(control, change).await;
+    }
+    if command.action == "directSync" {
+        let peer = command
+            .peer
+            .filter(|peer| life::sync::allowed(&control.data, peer))
+            .ok_or_else(|| TurnError::bad("请先开启设备直连"))?;
+        match control.directRunner.get() {
+            Some(run) => run().await?,
+            None => life::cloud::direct::nudge(&peer).await?,
+        }
+        return peers(control, None).await;
     }
     if command.action == "copyAgenda" {
         let [row] = command.items.as_slice() else {
@@ -335,7 +360,7 @@ pub(super) async fn handle(
     ))
 }
 
-async fn peers(control: &Control, command: coda_contracts::LifeCommand) -> Reply {
+async fn peers(control: &Control, change: Option<(String, bool)>) -> Reply {
     let _change = life::sync::changes.lock().await;
     use crate::continuity::{Binding, home::peer};
     use coda_contracts::LifePeer;
@@ -355,6 +380,8 @@ async fn peers(control: &Control, command: coda_contracts::LifeCommand) -> Reply
             id: peer(&snapshot, &id),
             name: "主工作机".into(),
             enabled: false,
+            pending: None,
+            last_sync: None,
             conflicts: None,
             note: None,
         }]
@@ -371,15 +398,12 @@ async fn peers(control: &Control, command: coda_contracts::LifeCommand) -> Reply
                 id: peer(&snapshot, &grant.key),
                 name: grant.name,
                 enabled: false,
+                pending: None,
+                last_sync: None,
                 conflicts: None,
                 note: None,
             })
             .collect()
-    };
-    let change = match (command.peer, command.enabled) {
-        (Some(id), Some(flag)) => Some((id, flag)),
-        (None, None) => None,
-        _ => return Err(TurnError::bad("请指定已绑定设备和同步状态").into()),
     };
     authority
         .assertAccountSnapshot(&snapshot)

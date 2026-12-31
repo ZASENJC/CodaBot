@@ -6,15 +6,17 @@
       <div v-for="peer in peers" :key="peer.id" class="device" role="group" :aria-label="peer.name">
         <div class="text">
           <strong>{{ peer.name }}</strong>
-          <span>{{ peer.enabled ? "已开启" : "未开启" }}</span>
+          <span>{{ state(peer) }}</span>
           <span v-if="peer.conflicts">有 {{ peer.conflicts }} 项规则冲突，请在手机上选择保留哪一份。选择前这些规则暂停自动套用。</span>
           <span v-if="peer.note">{{ peer.note }}</span>
         </div>
+        <actionButton v-if="peer.enabled" size="medium" variant="secondary" :disabled="busy" @click="synchronize(peer)">立即同步</actionButton>
         <actionButton size="medium" variant="secondary" :disabled="busy" @click="toggle(peer)">
           {{ peer.enabled ? "停止直连" : "开启直连" }}
         </actionButton>
       </div>
-      <p>两端都开启后，双向交换全部生活记录、原件、固定偏好、分类、账户和子钱包，包括换号前留在本机的内容。后续删除也会同步。</p>
+      <p>数据只在自己的设备上，服务器没有备份。两端都开启后，双向交换全部生活记录、原件、固定偏好、分类、账户和子钱包，包括换号前留在本机的内容。后续删除也会同步。</p>
+      <p>有变化且手机连着这台电脑时自动同步。手机不在线时只在本机标记待同步。</p>
     </div>
     <template #footer>
       <div class="dialogActions">
@@ -30,7 +32,7 @@ import type { LifeCommand, LifePeer } from "@coda/contracts/clientPolicy";
 import actionButton from "@coda/ui/actionButton";
 import inlineAlert from "@coda/ui/inlineAlert";
 import modalDialog from "@coda/ui/modalDialog";
-import { confirmLife, createLifeWriter, lifeRequest } from "./records";
+import { confirmLife, createLifeWriter, lifeRequest, momentLabel } from "./records";
 
 const emit = defineEmits<{ close: [] }>();
 const peers = ref<LifePeer[]>();
@@ -46,9 +48,19 @@ async function run(send: () => ReturnType<typeof lifeRequest>) {
     peers.value = (await send()).peers ?? [];
   } catch (error) {
     failure.value = error instanceof Error ? error.message : "读取设备状态失败";
+    // 同步失败时仍要看到最新的待同步标记。
+    peers.value = await lifeRequest({ action: "peers" }).then(result => result.peers ?? [], () => peers.value);
   } finally {
     busy.value = false;
   }
+}
+function state(peer: LifePeer) {
+  if (!peer.enabled) return "未开启";
+  const last = peer.lastSync ? "上次同步 " + momentLabel(peer.lastSync) : "尚未同步";
+  return peer.pending ? "待同步 · " + last : last;
+}
+function synchronize(peer: LifePeer) {
+  void run(() => lifeRequest({ action: "directSync", peer: peer.id }));
 }
 function refresh() {
   void run(() => lifeRequest({ action: "peers" }));

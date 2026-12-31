@@ -21,10 +21,14 @@ fn opposite(side: Side) -> Side {
     }
 }
 
-enum LifeChange {
-    Synced,
-    Conflict,
-    Missing,
+struct Indexes {
+    phone: Index,
+    desktop: Index,
+    exchange: Exchange,
+}
+
+fn unsupported(error: &TurnError) -> bool {
+    error.status.as_u16() == 400 && error.message == invalid().message
 }
 
 impl Pair<'_> {
@@ -174,14 +178,14 @@ impl Pair<'_> {
         Ok(())
     }
 
+    /// 返回是否已对齐。来源缺少原件时跳过，留待以后补齐。
     async fn lifePair(
         &self,
         id: &str,
         phone: Option<&Head>,
         desktop: Option<&Head>,
         exchange: Exchange,
-    ) -> Result<LifeChange, TurnError> {
-        let mut change = LifeChange::Synced;
+    ) -> Result<bool, TurnError> {
         let revision = match (phone, desktop) {
             (Some(p), Some(d)) if p.revision == d.revision && p.deleted == d.deleted => {
                 if p.missing {
@@ -191,7 +195,7 @@ impl Pair<'_> {
                 }
                 &p.revision
             }
-            (Some(p), Some(d)) if p.deleted && d.deleted => return Ok(change),
+            (Some(p), Some(d)) if p.deleted && d.deleted => return Ok(true),
             // 同一主账先经云端到达时，直连应由持有原件的一端补齐整条。独立编辑仍走冲突处理。
             (Some(p), Some(d)) if p.completes(d) || d.completes(p) => {
                 let (from, source, target) = if p.completes(d) {
@@ -200,7 +204,7 @@ impl Pair<'_> {
                     (Side::Desktop, d, p)
                 };
                 if source.missing {
-                    return Ok(LifeChange::Missing);
+                    return Ok(false);
                 }
                 self.copyLife(from, id, source, Some(target), exchange).await?;
                 &source.revision
@@ -229,7 +233,7 @@ impl Pair<'_> {
                 };
                 // 只有来源明确缺件才能跳过。接收端待补件时，传输或授权失败仍须上报。
                 if source.missing {
-                    return Ok(LifeChange::Missing);
+                    return Ok(false);
                 }
                 if phoneChanged && desktopChanged && !p.deleted && !d.deleted {
                     // 先在手机保存冲突副本。中断后同一对修订仍推导出相同的副本标识。
@@ -242,7 +246,6 @@ impl Pair<'_> {
                         },
                     )
                     .await?;
-                    change = LifeChange::Conflict;
                 }
                 self.copyLife(from, id, source, Some(target), exchange).await?;
                 &source.revision
@@ -255,7 +258,7 @@ impl Pair<'_> {
                 self.copyLife(Side::Desktop, id, d, None, exchange).await?;
                 &d.revision
             }
-            _ => return Ok(change),
+            _ => return Ok(true),
         };
         for side in [Side::Desktop, Side::Phone] {
             self.life(
@@ -267,11 +270,11 @@ impl Pair<'_> {
             )
             .await?;
         }
-        Ok(change)
+        Ok(true)
     }
 
     /// 配置与规则交给云同步合并器，它要访问对端时经这里走同一条签名通道。
-    async fn lifeRules(&self, offer: &direct::Offer) -> Result<i64, TurnError> {
+    async fn lifeRules(&self, offer: &direct::Offer) -> Result<(), TurnError> {
         let host = self.rules.as_ref().ok_or_else(invalid)?;
         let (sender, mut calls) = tokio::sync::mpsc::channel::<direct::Call>(1);
         let merge = direct::synchronize(host, &self.peer, offer, sender);
@@ -288,75 +291,104 @@ impl Pair<'_> {
         }
     }
 
-    pub(super) async fn syncLife(&self) -> Result<Option<String>, TurnError> {
+    /// 两端都没有新变化时只交换一次进度。
+    /// `confirm` 用于本人点了立即同步，没有变化也向两端登记本次核对的时间。
+    pub(super) async fn syncLife(&self, confirm: bool) -> Result<(), TurnError> {
         if !self.sharing() {
-            return Ok(None);
+            return Err(TurnError::bad("请先在本机开启设备直连"));
         }
-        // 旧电脑在解析未知 action 时即返回固定的 400，尚未读取索引。
-        // 仅此时改用旧请求，仍须取得已签名通道上的有效响应，手机按协商结果只建一次索引。
-        let unsupported = |error: &TurnError| {
-            error.status.as_u16() == 400 && error.message == invalid().message
-        };
-        let off = "生活同步待电脑开启";
-        let (phone, desktop, exchange, offer) = match self
-            .lifeReply::<Option<Snapshot>>(Side::Desktop, Request::Index)
-            .await
-        {
-            Ok(None) => return Ok(Some(off.into())),
-            Ok(Some(desktop)) => {
-                let Some(phone) = self
-                    .lifeReply::<Option<Snapshot>>(Side::Phone, Request::Index)
-                    .await?
-                else {
-                    return Ok(None);
-                };
-                (phone.records, desktop.records, Exchange::Records, Some(desktop.offer))
-            }
-            Err(error) if unsupported(&error) => {
-                let older: [fn() -> Request; 5] = [
-                    || Request::SourceIndex,
-                    || Request::TransferIndex,
-                    || Request::ReceiptIndex,
-                    || Request::WalletIndex,
-                    || Request::LegacyIndex,
-                ];
-                let mut found = None;
-                for (step, request) in older.into_iter().enumerate() {
-                    match self.lifeReply::<Option<Index>>(Side::Desktop, request()).await {
-                        Ok(None) => return Ok(Some(off.into())),
-                        Ok(Some(index)) => {
-                            found = Some((step, request, index));
-                            break;
-                        }
-                        Err(error) if unsupported(&error) => {}
-                        Err(error) => return Err(error),
-                    }
+        let closed = || TurnError::busy("请在电脑的「生活 → 设备直连」开启这台手机");
+        let desktop: Option<direct::Standing> =
+            match self.lifeReply(Side::Desktop, Request::Probe).await {
+                Ok(standing) => standing,
+                // 旧版电脑不报告进度，每次触发都要核对索引。
+                Err(error) if unsupported(&error) => {
+                    let older = self.olderIndexes().await?.ok_or_else(closed)?;
+                    return self.exchangeRecords(older).await.map(|_| ());
                 }
-                let Some((step, request, desktop)) = found else {
-                    return Err(error);
-                };
-                let Some(phone) = self
-                    .lifeReply::<Option<Index>>(Side::Phone, request())
-                    .await?
-                else {
-                    return Ok(None);
-                };
-                // 旧端严格拒绝未知字段，只有第五版才交换账单正文来源与主账修订。
-                (phone, desktop, Exchange::Packets { sources: step == 0 }, None)
+                Err(error) => return Err(error),
+            };
+        let desktop = desktop.ok_or_else(closed)?;
+        let phone: Option<direct::Standing> = self.lifeReply(Side::Phone, Request::Probe).await?;
+        let phone = phone.ok_or_else(invalid)?;
+        if phone.aligned(&desktop) {
+            if confirm {
+                self.finishLife(phone.stamp, desktop.stamp, 0).await?;
             }
-            Err(error) => return Err(error),
-        };
+            return Ok(());
+        }
+        // 应用对端内容可能在另一端引出新的变化，核对到两端都没有变化为止。
+        for _ in 0..8 {
+            let desktop: Option<Snapshot> = self.lifeReply(Side::Desktop, Request::Index).await?;
+            let phone: Option<Snapshot> = self.lifeReply(Side::Phone, Request::Index).await?;
+            let (phone, desktop) = (phone.ok_or_else(closed)?, desktop.ok_or_else(closed)?);
+            let missing = self
+                .exchangeRecords(Indexes {
+                    phone: phone.records,
+                    desktop: desktop.records,
+                    exchange: Exchange::Records,
+                })
+                .await?;
+            self.lifeRules(&desktop.offer).await?;
+            if self.finishLife(phone.stamp, desktop.stamp, missing).await? {
+                return Ok(());
+            }
+        }
+        Err(TurnError::busy("两端内容仍在变化，稍后继续同步"))
+    }
+
+    /// 登记两端取索引时的序号，返回此后是否都没有新变化。
+    async fn finishLife(&self, phone: i64, desktop: i64, missing: i64) -> Result<bool, TurnError> {
+        let there: direct::Standing = self
+            .lifeReply(
+                Side::Desktop,
+                Request::Finish { stamp: desktop, other: phone, missing },
+            )
+            .await?;
+        let here: direct::Standing = self
+            .lifeReply(
+                Side::Phone,
+                Request::Finish { stamp: phone, other: desktop, missing },
+            )
+            .await?;
+        Ok(here.aligned(&there))
+    }
+
+    /// 旧电脑在解析未知 action 时即返回固定的 400，尚未读取索引。
+    /// 仅此时改用更早的请求，仍须取得已签名通道上的有效响应。
+    async fn olderIndexes(&self) -> Result<Option<Indexes>, TurnError> {
+        let older: [fn() -> Request; 5] = [
+            || Request::SourceIndex,
+            || Request::TransferIndex,
+            || Request::ReceiptIndex,
+            || Request::WalletIndex,
+            || Request::LegacyIndex,
+        ];
+        for (step, request) in older.into_iter().enumerate() {
+            let desktop: Option<Index> = match self.lifeReply(Side::Desktop, request()).await {
+                Ok(index) => index,
+                Err(error) if unsupported(&error) => continue,
+                Err(error) => return Err(error),
+            };
+            let phone: Option<Index> = self.lifeReply(Side::Phone, request()).await?;
+            // 旧端严格拒绝未知字段，只有第五版才交换账单正文来源与主账修订。
+            let exchange = Exchange::Packets { sources: step == 0 };
+            return Ok(phone
+                .zip(desktop)
+                .map(|(phone, desktop)| Indexes { phone, desktop, exchange }));
+        }
+        Err(invalid())
+    }
+
+    /// 返回仍缺少原件的记录数。
+    async fn exchangeRecords(&self, indexes: Indexes) -> Result<i64, TurnError> {
+        let Indexes { phone, desktop, exchange } = indexes;
         let ids = phone.keys().chain(desktop.keys()).collect::<BTreeSet<_>>();
-        let mut conflicts = 0;
-        let mut changes = 0;
         let mut missing = 0;
-        let mut upgrade = false;
-        let mut notices = Vec::new();
         for id in ids {
             let p = phone.get(id);
             let d = desktop.get(id);
             if p.is_some_and(Head::needsUpgrade) || d.is_some_and(Head::needsUpgrade) {
-                upgrade = true;
                 continue;
             }
             match (p, d) {
@@ -383,40 +415,10 @@ impl Pair<'_> {
                 }
                 _ => (),
             }
-            // ACT: 生活记录与前台对话共用通道，每轮最多交换 32 条；余下条目在后续同步继续。
-            if changes == 32 {
-                notices.push("生活记录分批同步中".to_owned());
-                break;
+            if !self.lifePair(id, p, d, exchange).await? {
+                missing += 1;
             }
-            match self.lifePair(id, p, d, exchange).await? {
-                LifeChange::Conflict => conflicts += 1,
-                LifeChange::Synced => (),
-                LifeChange::Missing => {
-                    missing += 1;
-                    continue;
-                }
-            }
-            changes += 1;
         }
-        match &offer {
-            Some(offer) => match self.lifeRules(offer).await? {
-                0 => (),
-                rules => notices.push(format!("{rules} 项规则冲突待选择")),
-            },
-            None if upgrade => {
-                notices.push("部分生活记录已保留，请升级电脑端 Coda 后同步".to_owned());
-            }
-            None => notices.push("偏好和钱包已保留，请升级电脑端 Coda 后同步".to_owned()),
-        }
-        if missing > 0 {
-            notices.push(format!("生活有 {missing} 条记录缺少原件"));
-        }
-        if conflicts > 0 {
-            notices.push(format!("生活保留 {conflicts} 个冲突副本，待同步"));
-        }
-        if notices.is_empty() {
-            notices.push("生活已同步".to_owned());
-        }
-        Ok(Some(notices.join(" · ")))
+        Ok(missing)
     }
 }

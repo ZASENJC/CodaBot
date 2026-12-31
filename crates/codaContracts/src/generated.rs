@@ -514,11 +514,6 @@ pub struct ClientBotSync {
     pub changed_keys: ::std::vec::Vec<::std::string::String>,
     pub conflicts: i64,
     #[serde(
-        rename = "lifeStatus",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
-    pub life_status: ::std::option::Option<::std::string::String>,
-    #[serde(
         rename = "missingAttachments",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
@@ -5063,9 +5058,16 @@ pub struct LifePeer {
     pub conflicts: ::std::option::Option<i64>,
     pub enabled: bool,
     pub id: ::std::string::String,
+    #[serde(
+        rename = "lastSync",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub last_sync: ::std::option::Option<i64>,
     pub name: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub note: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub pending: ::std::option::Option<bool>,
 }
 #[doc = "`LifePreference`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

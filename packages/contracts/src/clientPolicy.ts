@@ -79,7 +79,6 @@ const clientClearResult = z.strictObject({
 }).meta({ id: "ClientClearResult" });
 
 const clientBotSync = z.strictObject({
-  lifeStatus: z.string().optional(),
   changed: z.int(), pending: z.int(), total: z.int(), conflicts: z.int(),
   changedKeys: z.array(z.string()), pendingKeys: z.array(z.string()), missingAttachments: z.int().optional(),
 }).meta({ id: "ClientBotSync" });
@@ -176,7 +175,8 @@ const lifeAsset = z.strictObject({
 }).meta({ id: "LifeAsset" });
 const lifePeer = z.strictObject({
   id: z.string(), name: z.string(), enabled: z.boolean(),
-  // 待本人选择的规则冲突数，以及需要处理的情况。
+  // 本机有对端还不知道的变化时 pending 为真。conflicts 是待本人选择的规则冲突数，note 是需要处理的情况。
+  pending: z.boolean().optional(), lastSync: z.int().optional(),
   conflicts: z.int().optional(), note: z.string().optional(),
 }).meta({ id: "LifePeer" });
 const cloudCategory = z.string().refine(value => ["preferences", "wallets", "entries", "attachments"].includes(value));
