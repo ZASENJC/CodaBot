@@ -53,7 +53,7 @@ export const useHarnessWorkspaceStore = defineStore("harnessWorkspace", () => {
     return data.data.directory;
   }
 
-  async function addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory = path) {
+  async function addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory = path, activate = true) {
     const wasRegistered = projectList.value.some(item => item.directory === previousDirectory);
     const checkedDirectory = await checkDirectory(path, signal);
     signal?.throwIfAborted();
@@ -90,7 +90,7 @@ export const useHarnessWorkspaceStore = defineStore("harnessWorkspace", () => {
     } else {
       next.push(opened);
     }
-    save(next, opened);
+    save(next, activate ? opened : project.value);
     return { project: opened };
   }
 

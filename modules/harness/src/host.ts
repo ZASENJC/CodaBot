@@ -26,7 +26,7 @@ export type HarnessProjectSettings = {
 export type HarnessWorkspace = {
   project: HarnessProject | null;
   readonly projectList: readonly HarnessProject[];
-  addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory?: string): Promise<{ project: HarnessProject }>;
+  addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory?: string, activate?: boolean): Promise<{ project: HarnessProject }>;
   prepareProjectUpdate?(original: HarnessProjectSettings, next: HarnessProjectSettings, signal: AbortSignal): Promise<{
     directories: string[];
     apply(): void;

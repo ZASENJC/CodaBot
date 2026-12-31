@@ -2071,11 +2071,8 @@ watch(() => syncStore.toolArchived.value, async event => {
 watch(() => syncStore.toolProject.value, async event => {
   if (!event) return;
   syncStore.toolProject.value = null;
-  const keep = currentDirectory.value;
   try {
-    await workspaceStore.addProject(event.localDirectory);
-    // addProject 会把仓库里记的「当前工程」改成新工程：再登记一次当前工程，重启后仍恢复到原来的工程
-    if (keep) await workspaceStore.addProject(keep);
+    await workspaceStore.addProject(event.localDirectory, undefined, undefined, event.localDirectory, false);
   } catch {
     // 目录校验失败时只给提示，不加入列表
   }
@@ -2165,6 +2162,7 @@ const linkMirror = computed(() => {
   return connected || linkOf(mirror) ? mirror : undefined;
 });
 
+const pendingAcpDrafts = new WeakMap<AcpSessionStore, { directory: string; promise: Promise<void> }>();
 watch(currentDirectory, directory => {
   syncStore.workspaceDirectory.value = directory;
   focusMirrorTerminal(directory);
@@ -2245,8 +2243,6 @@ function forkSourceTitle(item: AgentSubAgent): string {
     : `来源文件 ${item.forkedFrom.file}`;
 }
 
-const pendingAcpDrafts = new WeakMap<AcpSessionStore, { directory: string; promise: Promise<void> }>();
-
 function reusableAcpDraft(store: AcpSessionStore, directory: string) {
   const candidates = Object.values(store.openSessions);
   const selected = store.activeSession.value;
@@ -2284,7 +2280,7 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
     const status = (!store.status.value?.connected || store.status.value.authState === "unknown")
       ? await store.refreshStatus(true)
       : store.status.value;
-    if (currentDirectory.value !== directory || activeAcpStore.value !== store) return;
+    if (currentDirectory.value !== directory || activeAcpStore.value !== store || store.activeSessionId.value) return;
     if (status?.available && status.authState === "authenticated" && !store.versionBlocked.value) {
       await store.createSession(directory);
     }
@@ -2448,6 +2444,8 @@ async function selectSession(file: string, signal: AbortSignal): Promise<Navigat
     remoteSession.start();
   } else if (acp) {
     activeKernel.value = acp.kernel;
+    // 打开历史会话会替换内核当前的选择。切回草稿目录时不能复用先前失效的选择请求。
+    pendingAcpDrafts.delete(acp.store);
     if (!await acp.store.openSession(currentDirectory.value, acp.sessionId)) return "failed";
   } else {
     // 以前的 Coda 会话先读出来再换过去，读不到就留在原处。
@@ -2754,7 +2752,7 @@ async function removeProject(directory: string, signal: AbortSignal): Promise<Na
   const isCurrent = directory === primaryOf(currentDirectory.value);
   const dirty = isCurrent && Boolean(rightInspectorRef.value?.isDirty());
   const message = [
-    `确定将项目「${name}」从 Coda 移除吗？移除会清除该项目所有文件夹中未发送的新对话草稿和附件，不会删除电脑上的本地文件。`,
+    `确定将项目「${name}」从 Coda 移除吗？移除会清除该项目各文件夹中未发送的本机内核新对话草稿和附件，保留远程终端草稿和电脑上的本地文件。`,
     dirty && "当前工程的右侧文件编辑器有未保存修改，移除将放弃这些修改。",
   ].filter(Boolean).join("\n\n");
   const confirmed = await confirmDialog
