@@ -202,9 +202,12 @@ final class ScanEditor: UIViewController {
 
     /// 重做画面。裁边或旋转后文字位置变了，需要重新识别；只换画面时沿用已有结果。
     private func process(_ id: UUID) {
-        work[id]?.cancel()
+        let before = work[id]
+        before?.cancel()
         work[id] = Task { [weak self] in
-            guard let page = self?.pages.first(where: { $0.id == id }) else { return }
+            // 上一次还没停下时等它算完，连着点不会叠在一起占内存。
+            await before?.value
+            guard !Task.isCancelled, let page = self?.pages.first(where: { $0.id == id }) else { return }
             let result = await ScanStudio.render(page)
             guard !Task.isCancelled, let self, let index = pages.firstIndex(where: { $0.id == id }) else { return }
             guard let done = result else {

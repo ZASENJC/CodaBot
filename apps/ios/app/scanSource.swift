@@ -1,8 +1,7 @@
 import PhotosUI
 import UIKit
-import VisionKit
 
-/// 扫描件的三种来源。相机由系统取景和裁边，照片逐张找纸张四角，PDF 逐页取图。
+/// 扫描件的三种来源。相机和照片逐张找纸张四角，PDF 逐页取图。
 @MainActor
 final class ScanSource: NSObject {
     /// 每次使用时再取最上层页面，从列表页发起时也能正常弹出。
@@ -18,7 +17,7 @@ final class ScanSource: NSObject {
     }
 
     private var host: UIViewController? { front() }
-    static var camera: Bool { VNDocumentCameraViewController.isSupported }
+    static var camera: Bool { ScanCamera.available }
 
     func menu() -> UIMenu {
         var rows: [UIMenuElement] = []
@@ -35,14 +34,14 @@ final class ScanSource: NSObject {
     }
 
     func shoot() {
+        ScanStudio.warm()
         guard !full else { return }
         guard Self.camera else { pickPhotos(); return }
-        let camera = VNDocumentCameraViewController()
-        camera.delegate = self
-        host?.present(camera, animated: true)
+        host?.present(ScanCamera(room: room(), album: { [weak self] in self?.pickPhotos() }) { [weak self] in self?.finish($0) }, animated: true)
     }
 
     func pickPhotos() {
+        ScanStudio.warm()
         guard !full else { return }
         var options = PHPickerConfiguration()
         options.filter = .images
@@ -55,6 +54,7 @@ final class ScanSource: NSObject {
     }
 
     func pickFiles() {
+        ScanStudio.warm()
         guard !full else { return }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.pdf, .image], asCopy: true)
         picker.allowsMultipleSelection = true
@@ -70,26 +70,7 @@ final class ScanSource: NSObject {
     }
 }
 
-extension ScanSource: @preconcurrency VNDocumentCameraViewControllerDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
-    func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) { controller.dismiss(animated: true) }
-
-    func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
-        controller.dismiss(animated: true) { [weak self] in self?.host?.showError(error) }
-    }
-
-    func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-        controller.dismiss(animated: true) { [weak self] in
-            self?.finish((0..<scan.pageCount).map { index in
-                ScanInput(detect: false) {
-                    try await Task.detached(priority: .userInitiated) {
-                        guard let data = scan.imageOfPage(at: index).jpegData(compressionQuality: 0.95) else { throw ServiceError("第 \(index + 1) 页没有拍好") }
-                        return try ScanStudio.normalize(data)
-                    }.value
-                }
-            })
-        }
-    }
-
+extension ScanSource: PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true) { [weak self] in
             self?.finish(results.map(\.itemProvider).map { provider in
