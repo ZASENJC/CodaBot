@@ -296,6 +296,8 @@ Rust 核心 `crates/codaCore/src/update.rs` 提供 `verifyRelease` 与通用 `Mo
 
 从旧包名切换时先退出旧程序，保留工程与用户数据，卸载后安装新包。Windows 不勾选删除用户数据。Linux 的 DEB、RPM、Flatpak 和桌面入口使用新标识，下载文件仍采用版本化文件名。包名变化可能使系统重新请求访问授权或要求重新登录。
 
+Flatpak 会为新标识分配独立沙箱。Coda Bot 用户保留旧应用数据，退出两个版本，在新版首次启动前，将主目录下的 `.var/app/app.codabot.Coda/data/coda-bot` 复制到 `.var/app/app.codabot.linux/data/coda-bot`。若目标已存在，先备份两处数据，避免覆盖。独立产品按各自的发布说明操作。新应用不会自动读取旧沙箱。
+
 ### 平台签名配置
 
 客户端的更新验签、Windows Authenticode 和 macOS 代码签名各有独立用途。验证更新时按[更新规则](./rules/release.md#更新链路)核对信任根与产品身份。

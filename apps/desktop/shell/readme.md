@@ -48,7 +48,7 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 自构建的 Mac 目标要求 Developer ID Application 签名和 Apple 公证。钥匙串配置、独立应用和 DMG 附票见[平台签名配置](../../../docs/development.md#平台签名配置)。
 
-[发布入口](./scripts/shipRelease.ts)在公开后复用[发布核对](./scripts/releaseShared.ts)检查选定平台。归档、差分选路、签名和安装范围见[开发指南](../../../docs/development.md#更新源与签名)。
+[发布入口](./scripts/shipRelease.ts)在公开后复用[发布核对](./scripts/releaseShared.ts)检查选定平台，包括版本化 DMG、模块宿主版本和远端助手协议。草稿和已公开的同名安装包均按摘要复用。归档、差分选路、签名和安装范围见[开发指南](../../../docs/development.md#更新源与签名)。
 
 [工作区命令](../../../scripts/workspace/readme.md)负责版本和插件构建调度。[打包脚本](./scripts/build.ts)按产品构建档选择资源，[装配脚本](./scripts/stage.ts)收集产物。[本地更新服务](../../../scripts/updateServer/readme.md)独立运行。
 
@@ -63,6 +63,8 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 [发布说明入口](./scripts/releaseNotes.ts)按产品和平台确定版本区间，通过 GitHub 获取[贡献者署名](../../../docs/rules/release.md#发布说明与贡献者)。[发布脚本](./scripts/publishRelease.ts)复用同版本已公开的完整说明。补写入口见[开发指南](../../../docs/development.md)。
 
 ## 安装约定
+
+- Windows 覆盖安装在切换前核对原程序和安装标识，首次安装遇到后来出现的应用目录会停止。Flatpak 更换包名时按[迁移说明](../../../docs/development.md#系统包名切换)手动复制数据。
 
 - Linux 可写安装根缺少当前产品目录时，旧版便携包在程序目录的上一级查找 `data`，自更新布局在安装根查找。识别到本用户所有的 Coda 数据且没有其他产品共用迹象时原位沿用。旧目录只读时沿用 XDG 回退。共享归属不清时可通过 `CODA_DATA_DIR` 指定经核对的数据目录。
 

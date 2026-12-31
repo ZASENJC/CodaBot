@@ -9,7 +9,7 @@
 import { $ } from "bun";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
-import { constants, lstatSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeAtomicSync } from "@coda/file";
+import { constants, lstatSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeAtomicSync } from "@coda/file";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import officialKeys from "../updateKeys.json";
@@ -17,12 +17,11 @@ import { desktopProductProfiles, productEnv, resolveDesktopProduct } from "./des
 import { manualReinstallMarker, pendingMarker, reportMissingNotes, writeNotes, type ReleaseNotes } from "./releaseNotes";
 import { signPayload, verifySignedPayload } from "./updateSigning";
 import {
-  workbenchHostVersion, harnessHostVersion, scienceHostVersion,
   parseWorkbenchReleasePayload, parseHarnessReleasePayload, parseScienceReleasePayload, parseHarnessAgentReleasePayload,
 } from "@coda/contracts/desktop";
 import {
   assertRemoteNotNewer, buildEnvironment, gh, git, isStable, keepLatestOnNewest, nativeLayout, parseLayoutVersion, parseTargets, parseVersion, prebuiltCommitFile, productReleaseDir, projectDir, publishConfig, publishStagingDir, matchesArchive,
-  linuxPackageStamp, linuxSigningRecord, releaseAssets, verifyOnlineModules, verifyPublished, remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
+  linuxPackageStamp, linuxSigningRecord, moduleHosts, verifyOnlineModules, verifyPublished, remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
 } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
@@ -125,7 +124,11 @@ for (const p of platforms) {
 }
 
 // 仅 Coda Bot 发布独立按需下载的 Workbench / Harness / Science 模块包；独立桌面 App 已内嵌对应前端且不含他模块。
-const staging = preview ? join(preview, "release") : publishStagingDir(version, product);
+const stagingRoot = preview ? join(preview, "release") : publishStagingDir(version, product);
+mkdirSync(stagingRoot, { recursive: true });
+// 预构建输入可以复用。校验和、说明和签名输出只属于一次发布。
+const staging = preview ? stagingRoot : mkdtempSync(join(stagingRoot, "publish"));
+if (!preview) process.on("exit", () => rmSync(staging, { recursive: true, force: true }));
 // 候选构建不接触发布密钥。只复用同一提交的私有暂存件，按当前契约复核并从实际字节重建签名载荷。
 const signingPrivateKey = createPrivateKey(signingEnv.CODA_UPDATE_SIGNING_KEY);
 const digests = new Map<string, string>();
@@ -135,14 +138,13 @@ for (const p of platforms) {
   if (typeof payload?.tarSha256 !== "string" || payload.hash !== p.hash) throw new Error("更新归档签名与构建标识不一致");
   digests.set(p.manifest, payload.tarSha256);
 }
-const moduleHosts = { workbench: workbenchHostVersion, harness: harnessHostVersion, science: scienceHostVersion };
 const parsers = {
   workbench: parseWorkbenchReleasePayload, harness: parseHarnessReleasePayload,
   science: parseScienceReleasePayload, harnessAgent: parseHarnessAgentReleasePayload,
 };
 function signPrepared(kind: keyof typeof parsers, sigPath: string, files: Record<string, string>) {
   if (preview) return false;
-  const dir = join(staging, "unsigned", kind);
+  const dir = join(stagingRoot, "unsigned", kind);
   const marker = join(dir, prebuiltCommitFile);
   if (!existsSync(marker)) return false;
   try {
@@ -206,14 +208,14 @@ async function prepareHarnessAgent() {
 const harnessAgentFiles = isStandalone ? [] : await prepareHarnessAgent();
 
 // SHA256SUMS 覆盖 Release 里的全部安装包，格式与 sha256sum -c 兼容；补发平台时保留已有条目。
-mkdirSync(staging, { recursive: true });
 const sumsPath = join(staging, "SHA256SUMS");
 const installers = platforms.flatMap(platform => platform.installers.map(installer => join(platform.dir, installer)));
 // 先查询是否已有同版本 Release，补发平台时保留已写入的校验和与桌面手动重装说明。
+type ReleaseAsset = { name: string; apiUrl: string; state: string; digest?: string };
 const existing = (() => {
   if (!repo) return undefined;
   try {
-    return JSON.parse(gh(["release", "view", tag, "--json", "isDraft,body,assets"], { repo })) as { isDraft: boolean; body?: string; assets: { name: string }[] };
+    return JSON.parse(gh(["release", "view", tag, "--json", "isDraft,body,assets"], { repo })) as { isDraft: boolean; body?: string; assets: ReleaseAsset[] };
   } catch (error) {
     if (/release not found/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) return undefined;
     throw error;
@@ -221,7 +223,8 @@ const existing = (() => {
 })();
 const publishedSums = new Map<string, string>();
 // 已有校验和却读不到时停止，不能用只含本次平台的文件盖掉其余平台的条目。
-if (repo && existing?.assets.some(asset => asset.name === "SHA256SUMS")) {
+const previousSums = existing?.assets.find(asset => asset.name === "SHA256SUMS");
+if (repo && previousSums) {
   for (const line of gh(["release", "download", tag, "--pattern", "SHA256SUMS", "--output", "-"], { repo }).split("\n")) {
     const match = /^([0-9a-f]{64}) {2}(\S+)$/.exec(line);
     if (!match || publishedSums.has(match[2]!)) throw new Error(`${tag} 已有校验和格式无效或重复`);
@@ -230,25 +233,24 @@ if (repo && existing?.assets.some(asset => asset.name === "SHA256SUMS")) {
 }
 const sums = new Map(publishedSums);
 for (const path of installers) sums.set(basename(path), await sha256File(path));
-// 补发只允许新增安装包。以公开附件摘要恢复上次上传校验和中断的情况。
-const published = existing && !existing.isDraft && repo ? releaseAssets(repo, tag) : undefined;
+// 草稿随时可能公开。已有安装包按摘要复用，同名不同内容一律停止。
 const present = new Set<string>();
-if (published) {
-  for (const asset of published.assets) {
+if (existing) {
+  for (const asset of existing.assets) {
     if (asset.name === "SHA256SUMS") continue;
     if (!asset.digest?.match(/^sha256:[a-f0-9]{64}$/) || asset.state !== "uploaded") {
       throw new Error(`${tag} 已有附件 ${asset.name} 的摘要或状态无效`);
     }
     const digest = asset.digest.slice(7);
     if (sums.has(asset.name) && sums.get(asset.name) !== digest) {
-      throw new Error(`${tag} 同名安装包 ${asset.name} 已公开且内容不同，请使用新版本号。`);
+      throw new Error(`${tag} 同名安装包 ${asset.name} 内容不同，请使用新版本号。`);
     }
     sums.set(asset.name, digest);
     present.add(asset.name);
   }
 }
 const missingInstallers = installers.filter(path => !present.has(basename(path)));
-const sumsChanged = !published || sums.size !== publishedSums.size || [...sums].some(([name, sha]) => publishedSums.get(name) !== sha);
+const sumsChanged = !previousSums || sums.size !== publishedSums.size || [...sums].some(([name, sha]) => publishedSums.get(name) !== sha);
 writeAtomicSync(sumsPath, [...sums].map(([name, hash]) => `${hash}  ${name}`).join("\n") + "\n");
 
 const all = platforms.flatMap(p => p.files.map(name => join(p.dir, name)));
@@ -292,9 +294,17 @@ await assertRemoteNotNewer(version, manifests, builds, digests, undefined, produ
 // 先建草稿：R2 上传失败时不会出现缺文件的公开发布。
 if (existing) {
   if (missingInstallers.length) {
-    gh(["release", "upload", tag, ...missingInstallers, ...(existing.isDraft ? ["--clobber"] : [])], { repo });
+    gh(["release", "upload", tag, ...missingInstallers], { repo });
   }
-  if (sumsChanged) gh(["release", "upload", tag, sumsPath, "--clobber"], { repo });
+  if (sumsChanged) {
+    // 只替换本次读到的校验和。并发发布换过附件后，原 ID 失效即停止。
+    if (previousSums) {
+      const id = previousSums.apiUrl.match(/\/releases\/assets\/(\d+)$/)?.[1];
+      if (!id) throw new Error("无法确认原校验和附件");
+      gh(["api", "--method", "DELETE", `repos/${repo}/releases/assets/${id}`]);
+    }
+    gh(["release", "upload", tag, sumsPath], { repo });
+  }
   if (notes.body.trim() !== publishedBody) gh(["release", "edit", tag, "--notes-file", notesPath], { repo });
 } else {
   gh(["release", "create", tag, ...installers, sumsPath, "--draft", "--target", commit, "--title", releaseTitle,
@@ -363,21 +373,23 @@ if (!mirrorRepo) {
 } else {
   const mirrorEnv = { ...process.env, GH_TOKEN: process.env.CODA_UPDATE_GITHUB_TOKEN! };
   const mirrorGh = (args: string[]) => execFileSync("gh", [...args, "--repo", mirrorRepo], { env: mirrorEnv, stdio: "inherit" });
-  let mirror: { isDraft: boolean; assets: { name: string }[] } | undefined;
+  let mirror: { isDraft: boolean; assets: ReleaseAsset[] } | undefined;
   try {
     mirror = JSON.parse(withToken(mirrorEnv.GH_TOKEN, () => gh(["release", "view", tag, "--json", "isDraft,assets"], { repo: mirrorRepo })));
   } catch (error) {
     if (!/release not found/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) throw error;
   }
   if (!mirror) mirrorGh(["release", "create", tag, ...all, "--title", releaseTitle, "--notes-file", notesPath, "--draft"]);
-  else if (mirror.isDraft) mirrorGh(["release", "upload", tag, ...all, "--clobber"]);
   else {
-    const assets = withToken(mirrorEnv.GH_TOKEN, () => releaseAssets(mirrorRepo, tag)).assets;
+    const missing: string[] = [];
     for (const path of all) {
-      if (assets.find(asset => asset.name === basename(path))?.digest !== `sha256:${await sha256File(path)}`) {
-        throw new Error(`备源已公开的 ${basename(path)} 与当前产物不一致`);
+      const asset = mirror.assets.find(asset => asset.name === basename(path));
+      if (!asset && mirror.isDraft) missing.push(path);
+      else if (asset?.state !== "uploaded" || asset.digest !== `sha256:${await sha256File(path)}`) {
+        throw new Error(`备源的 ${basename(path)} 与当前产物不一致`);
       }
     }
+    if (missing.length) mirrorGh(["release", "upload", tag, ...missing]);
   }
   const mirrorLatest = isStandalone ? false : withToken(mirrorEnv.GH_TOKEN, () => shouldBeLatest(mirrorRepo, version, true, { stableOnly: false }));
   mirrorGh(["release", "edit", tag, "--draft=false", `--latest=${mirrorLatest}`]);

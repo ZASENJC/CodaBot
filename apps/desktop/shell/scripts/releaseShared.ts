@@ -4,6 +4,7 @@ import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "@coda/file";
 import { file } from "@coda/file/bun";
 import { join, resolve } from "node:path";
+import { harnessAgentProtocol, harnessHostVersion, scienceHostVersion, workbenchHostVersion } from "@coda/contracts/desktop";
 import { verifySignedPayload } from "./updateSigning";
 import { desktopIdentifier, desktopProductProfiles, previousIdentifier, updatePublicKeys, productUpdatePrefix, resolveDesktopProduct, type DesktopAppProduct } from "./desktopConfig";
 
@@ -361,11 +362,15 @@ function signedContent(text: string, name: string) {
   throw new Error(`${name} 签名校验失败`);
 }
 
+export const moduleHosts = { workbench: workbenchHostVersion, harness: harnessHostVersion, science: scienceHostVersion };
 export async function verifyOnlineModules(version: string) {
-  await Promise.all(["workbench", "harness", "science", "harnessAgent"].map(async kind => {
+  await Promise.all((["workbench", "harness", "science", "harnessAgent"] as const).map(async kind => {
     const name = `${kind}-${version}`;
     const payload = signedContent(await (await onlineFile(`${name}.sig.json`)).text(), name);
     if (payload.kind !== kind || payload.version !== version) throw new Error(`${name} 模块版本或类型不一致`);
+    if (kind === "harnessAgent" ? payload.protocol !== harnessAgentProtocol : payload.hostVersion !== moduleHosts[kind]) {
+      throw new Error(`${name} 与当前宿主接口或远端协议不一致`);
+    }
     const files = payload.files as Record<string, { size: number }>;
     const parts = kind === "harnessAgent" ? ["linuxX64", "linuxArm64"] : ["js", "css"];
     await Promise.all(parts.map(async part => {
@@ -421,6 +426,7 @@ export async function verifyPublished(repo: string, tag: string, product: Deskto
       if (asset?.state !== "uploaded" || !asset.digest?.startsWith("sha256:")
           || !sums.includes(`${asset.digest.slice(7)}  ${name}`)) throw new Error(`${name} 缺失或与 SHA256SUMS 不一致`);
       await verifyOnlineSize(name, asset.size);
+      if (target === "macArm64") await verifyOnlineSize(`${desktopProductProfiles[product].slug}-${version}-macos-arm64.dmg`, asset.size);
     }
   }));
   if (product === "bot") await verifyOnlineModules(version);

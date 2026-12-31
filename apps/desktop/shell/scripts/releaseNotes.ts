@@ -5,7 +5,7 @@
 // 环境：DEEPSEEK_API_KEY（或 CODA_DEEPSEEK_API_KEY_FILE）、可选 DEEPSEEK_MODEL / DEEPSEEK_URL；gh 已登录或 GH_TOKEN。
 import { readFileSync } from "@coda/file";
 import { resolve } from "node:path";
-import { desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
+import { desktopIdentifier, desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
 import { compareVersions, currentRepo, gh, git, listReleases, targetNames, targetsForProduct, versionPattern, type ReleaseInfo, type TargetName } from "./releaseShared";
 
 const zhMarker = "<!-- lang:zh -->";
@@ -259,8 +259,18 @@ export async function writeNotes(options: {
   } catch {
     reason = [reason, "无法确认本版内核提交，需补写发布说明"].filter(Boolean).join("\n");
   }
-  const enNotice = options.manualReinstallNotice ? manualReinstallEn : undefined;
-  const zhNotice = options.manualReinstallNotice ? manualReinstallZh : undefined;
+  const profile = desktopProductProfiles[product];
+  const oldFlatpak = product === "bot" ? "app.codabot.Coda" : `app.codabot.${profile.topDirOther}`;
+  const newFlatpak = desktopIdentifier(product, "linux");
+  const dataFolder = product === "bot" ? "coda-bot" : profile.slug;
+  const from = `\`.var/app/${oldFlatpak}/data/${dataFolder}\``;
+  const to = `\`.var/app/${newFlatpak}/data/${dataFolder}\``;
+  const enNotice = options.manualReinstallNotice
+    ? `${manualReinstallEn}\n>\n> **Flatpak** uses a new sandbox. Keep the old app data. With both versions closed, before first launch, copy ${from} to ${to} under your home directory. If the destination exists, back up both folders and do not overwrite it.`
+    : undefined;
+  const zhNotice = options.manualReinstallNotice
+    ? `${manualReinstallZh}\n>\n> **Flatpak** 更换了沙箱。请保留旧版应用数据，退出两个版本，在首次启动新版前，将用户主目录下的 ${from} 复制到 ${to}。目标目录已存在时，请先备份两份数据，切勿覆盖。`
+    : undefined;
   const result = sections.features.length || sections.fixes.length
     ? await translate(sections, desktopProductProfiles[product].name).catch(() => "无法读取翻译配置或响应")
     : { en: sections, zh: sections };
@@ -272,7 +282,7 @@ export async function writeNotes(options: {
     // 分批发布的旧说明可能已有人手工补全。只补本次必需的重装提示与待补标记。
     let body = options.publishedBody;
     if (options.manualReinstallNotice && !body.includes(manualReinstallMarker)) {
-      body = [manualReinstallEn, manualReinstallZh, body, manualReinstallMarker].join("\n\n");
+      body = [enNotice, zhNotice, body, manualReinstallMarker].join("\n\n");
     }
     if (!body.includes(pendingMarker)) body += `\n\n${pendingMarker}`;
     return { body: `${body}\n`, bodyWithoutNotice: options.publishedBody, complete: false, reason };
