@@ -111,6 +111,7 @@ final class LifePage: UIViewController {
     private let writer = LifeWriter()
     private var request: Task<Void, Never>?
     private var undoId: String?
+    private var cloudShown: Bool?
     private var hasScans = false
     private let scroll = UIScrollView()
     private let stack = UIStackView()
@@ -167,6 +168,7 @@ final class LifePage: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        checkCloud()
         if let action = startingAt {
             startingAt = nil
             open(action, id: startingRecord)
@@ -478,6 +480,10 @@ final class LifePage: UIViewController {
                 }
             })
         }
+        let cloud = touchAction(title: "iCloud 同步", image: icon("cloud")) { [weak self] _ in
+            self?.go(LifeCloudPage { [weak self] in self?.reload() })
+        }
+        let direct = touchAction(title: "设备直连", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() }
         rows += [
             UIMenu(title: "新建", image: icon("plus"), children: kinds),
             touchAction(title: "收纳文件", image: icon("paperclip")) { [weak self] _ in self?.pick(bills: false) },
@@ -486,14 +492,22 @@ final class LifePage: UIViewController {
                 touchAction(title: "系统提醒事项", image: icon("checklist")) { [weak self] _ in self?.go(SystemAgenda(events: false)) },
                 touchAction(title: "导出日历", image: icon("square.and.arrow.up")) { [weak self] _ in self?.shareLifeExport("ics") }
             ]),
-            UIMenu(title: "同步", options: .displayInline, children: [
-                touchAction(title: "云同步设置", image: icon("cloud")) { [weak self] _ in
-                    self?.go(LifeCloudPage { [weak self] in self?.reload() })
-                },
-                touchAction(title: "设备直连", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() }
-            ])
+            UIMenu(title: "同步", options: .displayInline, children: cloudShown == true ? [cloud, direct] : [direct])
         ]
         return UIMenu(children: rows)
+    }
+
+    /// iCloud 只对宿主核对过的 Apple 设备开放。查不到状态时沿用上次结果，首次就失败则先显示，避免已开启的人找不到关闭入口。
+    private func checkCloud() {
+        Task { [weak self] in
+            let result = try? await Life.run(LifeCommand(action: "cloudStatus"))
+            guard let self else { return }
+            var shown = cloudShown ?? true
+            if let result { shown = result.cloudStatus.map { $0.icloudVisible || $0.settings.provider != "off" } ?? false }
+            guard shown != cloudShown else { return }
+            cloudShown = shown
+            more.menu = menu()
+        }
     }
 
     private func configureSync() {
@@ -501,7 +515,7 @@ final class LifePage: UIViewController {
             let result = try await Life.run(LifeCommand(action: "peers"))
             guard let peer = result.peers?.first else { throw ServiceError("请先绑定主工作机") }
             let action = peer.enabled ? "停止" : "开启"
-            let message = peer.enabled ? "两端保留已有记录和原件。" : "主工作机也开启后，前台直连会双向交换全部生活记录和原件，包括换号前留在本机的内容。后续删除也会同步。直连与云同步分别授权。"
+            let message = peer.enabled ? "两端保留已有记录和原件。" : "主工作机也开启后，前台直连会双向交换全部生活记录和原件，包括换号前留在本机的内容。后续删除也会同步。直连与 iCloud 同步分别授权。"
             self?.confirm(action + "设备直连？", message, button: action) { [weak self] in
                 self?.performTask { [weak self] in
                     guard let self else { return }

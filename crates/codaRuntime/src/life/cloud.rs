@@ -1,4 +1,4 @@
-//! 本机真人在生活页管理云同步。设备直连与云端分别授权，共用业务事务。
+//! 本机真人在生活页管理 iCloud 同步。设备直连与 iCloud 分别授权，共用业务事务。
 mod channel;
 mod conflicts;
 mod merge;
@@ -25,7 +25,7 @@ use std::{
 use storage::{Preview, Request, State, transaction};
 use tokio::sync::{Mutex, Notify, watch};
 
-pub(crate) use storage::{changed, clear, pausePreferences, rulePaused};
+pub(crate) use storage::{changed, clear, pausePreferences, retire, rulePaused};
 
 static wake: Notify = Notify::const_new();
 static running: Mutex<()> = Mutex::const_new(());
@@ -163,7 +163,7 @@ fn disabled() -> LifeCloudSettings {
 }
 
 pub(super) fn enabled(settings: &LifeCloudSettings) -> impl Iterator<Item = &'static str> + use<> {
-    let active = matches!(settings.provider.as_str(), "coda" | "icloud");
+    let active = settings.provider == "icloud";
     [
         ("preferences", settings.preferences),
         ("wallets", settings.wallets),
@@ -181,7 +181,7 @@ fn settings(command: &LifeCommand) -> Result<LifeCloudSettings> {
         .ok_or_else(|| TurnError::bad("请选择同步范围"))?;
     match value.provider.as_str() {
         "off" => Ok(disabled()),
-        "coda" | "icloud" if enabled(&value).next().is_some() => Ok(value),
+        "icloud" if enabled(&value).next().is_some() => Ok(value),
         _ => Err(TurnError::bad("请选择同步渠道和内容")),
     }
 }
@@ -318,9 +318,6 @@ impl Host {
         let mut account = Account::open(self, false, None)
             .await?
             .ok_or_else(|| TurnError::forbidden("请先登录后再预览同步范围"))?;
-        if target.provider == "coda" {
-            account.owner(&target.provider)?;
-        }
         let session = account.session.clone();
         // 先暂停旧任务再查询目标渠道。换号后旧授权不能随预览超时恢复。
         let state = storage::update(self, Some(account.clone()), move |db, _| {
@@ -387,7 +384,7 @@ impl Host {
             if (sameProvider && channel.owner != state.owner)
                 || expectedOwner.is_some_and(|owner| owner != channel.owner)
             {
-                return Err(TurnError::forbidden("云账户已变化，请重新预览同步范围"));
+                return Err(TurnError::forbidden("iCloud 账户已变化，请重新预览同步范围"));
             }
             let review = merge::review(&channel).await?;
             Ok((channel, review))
@@ -526,7 +523,6 @@ impl Host {
             let mut current = State::expect(db, &state.generation)?;
             current.warning = Some(
                 match status {
-                    StatusCode::TOO_MANY_REQUESTS => "同步请求过于频繁，稍后自动继续",
                     StatusCode::CONFLICT => "同步期间版本有变化，稍后重新核对",
                     _ => "同步尚未完成，稍后自动继续",
                 }
@@ -544,7 +540,7 @@ impl Host {
             .ok_or_else(|| TurnError::forbidden("登录已变化，请重新授权生活同步"))?;
         let channel = Channel::new(self, state, account, state.settings.clone())?;
         if channel.owner != state.owner {
-            return Err(TurnError::forbidden("云账户已变化，请重新授权生活同步"));
+            return Err(TurnError::forbidden("iCloud 账户已变化，请重新授权生活同步"));
         }
         Ok(channel)
     }
@@ -588,7 +584,7 @@ impl Host {
 fn expired(owner: String) -> State {
     let mut state = State::off();
     state.owner = owner;
-    state.warning = Some("登录或云账户授权已变化，请重新授权并预览同步范围".into());
+    state.warning = Some("登录或 iCloud 授权已变化，请重新授权并预览同步范围".into());
     state
 }
 
@@ -613,15 +609,13 @@ pub(crate) async fn run(host: Host, command: LifeCommand) -> Result<LifeResult> 
     host.status(None, None).await
 }
 
-/// 关闭或授权失效后仅等设置变化。退到后台时连合并等待和限流等待一起中止。
+/// 关闭或授权失效后仅等设置变化。退到后台时合并等待一起中止。
 pub(crate) async fn watch<T>(mut host: Host, admit: impl Fn() -> Option<T>, refresh: impl Fn()) {
     let mut retry = Some(Duration::ZERO);
-    let mut limited = false;
     loop {
         let active = *host.activity.active.borrow();
         let wait = async move {
             match retry {
-                Some(delay) if limited => tokio::time::sleep(delay).await,
                 Some(delay) => tokio::select! {
                     _ = wake.notified() => {}
                     _ = tokio::time::sleep(delay) => {}
@@ -638,7 +632,6 @@ pub(crate) async fn watch<T>(mut host: Host, admit: impl Fn() -> Option<T>, refr
                     break;
                 }
                 retry = Some(Duration::ZERO);
-                limited = false;
                 continue;
             }
             _ = wait, if active => {}
@@ -657,13 +650,9 @@ pub(crate) async fn watch<T>(mut host: Host, admit: impl Fn() -> Option<T>, refr
         if changes.has_changed().unwrap_or(false) && host.activity.check().is_ok() {
             refresh();
         }
-        limited = result
-            .as_ref()
-            .is_err_and(|err| err.status == StatusCode::TOO_MANY_REQUESTS);
         retry = match result {
             Ok(false) => None,
             Err(err) if unauthorized(&err) => None,
-            _ if limited => Some(Duration::from_secs(65)),
             _ => Some(Duration::from_secs(120)),
         };
     }

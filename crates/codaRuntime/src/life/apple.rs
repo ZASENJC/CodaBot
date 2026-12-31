@@ -149,11 +149,11 @@ mod native {
     type Callback = unsafe extern "C" fn(*mut c_void, u16, *const u8, usize);
 
     unsafe extern "C" {
-        fn codaLifeOpen(config: *const u8, length: usize, callback: Callback) -> *mut c_void;
-        fn codaLifePerform(
+        fn lifeKitOpen(config: *const u8, length: usize, callback: Callback) -> *mut c_void;
+        fn lifeKitPerform(
             session: *mut c_void, operation: u8, bytes: *const u8, length: usize, context: *mut c_void,
         );
-        fn codaLifeClose(session: *mut c_void);
+        fn lifeKitClose(session: *mut c_void);
     }
 
     unsafe extern "C" fn complete(context: *mut c_void, status: u16, data: *const u8, length: usize) {
@@ -176,7 +176,7 @@ mod native {
 
     impl Drop for Session {
         fn drop(&mut self) {
-            unsafe { codaLifeClose(self.0.as_ptr()) };
+            unsafe { lifeKitClose(self.0.as_ptr()) };
         }
     }
 
@@ -204,7 +204,7 @@ mod native {
                 config["size"] = json!(size);
             }
             let input = serde_json::to_vec(&config).map_err(|_| unavailable())?;
-            let handle = unsafe { codaLifeOpen(input.as_ptr(), input.len(), complete) };
+            let handle = unsafe { lifeKitOpen(input.as_ptr(), input.len(), complete) };
             NonNull::new(handle).map(Self).ok_or_else(unavailable)
         }
 
@@ -212,7 +212,7 @@ mod native {
             let (sender, receiver) = oneshot::channel::<(u16, Vec<u8>)>();
             // 启动时原生端复制入参，并接管本次 sender，完成或关闭时交还给 complete。
             unsafe {
-                codaLifePerform(
+                lifeKitPerform(
                     self.0.as_ptr(),
                     operation as u8,
                     input.as_ptr(),

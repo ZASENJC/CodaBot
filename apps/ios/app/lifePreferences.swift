@@ -209,7 +209,7 @@ private extension ListPage {
             历史反馈 \(counts.undoFeedback) 条，移除分类建议 \(counts.suggestions) 项
             \(removeFixed ? "清除" : "保留")固定规则 \(counts.fixed) 条
             保留账本、分类及用途关联、标签、原件和自动学习设置。
-            如已开启「生活记忆」云同步，清理会关闭本机整项同步。云端保留已有规则，重新开启后可能同步回来。
+            如已开启「生活记忆」的 iCloud 同步，清理会关闭本机整项同步。iCloud 保留已有规则，重新开启后可能同步回来。
             """
             let alert = UIAlertController(title: "核对清理范围", message: summary, preferredStyle: .alert)
             let cancel = dialogAction(title: "取消", style: .cancel)

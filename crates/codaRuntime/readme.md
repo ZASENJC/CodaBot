@@ -25,7 +25,7 @@ iOS [退出清理](./src/mobile/clear.rs)只经[本机真人入口](./src/routes
 
 私有库按 `CodaLife.<scope>` 分区，首次新增时建区。记录类型 `CodaLifeItem` 使用 `lifeId`（String，Sortable 索引）作为记录名及分页键，前 12 位十六进制转为 `lifePrefix`（Int64，Queryable 索引）。列表从该前缀起查，按完整 ID 升序排除游标，只取 ID、`lifeRevision`（String）、`lifeDeleted` 和 `lifeSize`（Int64）。查询索引异步更新，版本核对直接按记录名读取。
 
-普通正文用 `lifeData`（Bytes，最多 512 KiB），附件用 `lifeAsset`（Asset，最多 16 MiB），墓碑清除正文并保留修订。更新同时核对业务修订和 CloudKit 变更标记，同修订重放核对实际字节。范围见[生活云同步](../../docs/lifeAssistantDesign.md#生活云同步)。
+普通正文用 `lifeData`（Bytes，最多 512 KiB），附件用 `lifeAsset`（Asset，最多 16 MiB），墓碑清除正文并保留修订。更新同时核对业务修订和 CloudKit 变更标记，同修订重放核对实际字节。范围见 [iCloud 同步](../../docs/lifeAssistantDesign.md#icloud-同步)。
 
 
 [生活记录](./src/life/mod.rs)共用[本机页面入口](./src/routes/life.rs)和[账本、备忘、提醒与日历插件](./src/builtinTools/life.rs)。`lifeLedger`、`lifeNotes`、`lifeAgenda` 随 Bot 装配，供本机主人单聊、主工作区及受审查的桌面 MCP 使用，范围见[生活助手](../../docs/lifeAssistantDesign.md)。

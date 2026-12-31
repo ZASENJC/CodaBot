@@ -45,7 +45,7 @@
           <actionButton variant="secondary" :disabled="busy || recording" :title="receiptHint"
             aria-keyshortcuts="Meta+Enter Control+Enter" @click="receipts = true">智能记账</actionButton>
           <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
-          <actionButton :disabled="busy" @click="cloudOpen = true">云同步设置</actionButton>
+          <actionButton v-if="cloudShown" :disabled="busy" @click="cloudOpen = true">iCloud 同步</actionButton>
           <actionButton :disabled="busy" :aria-expanded="!!peers" @click="togglePeers">设备直连</actionButton>
         </form>
         <div v-if="voice" class="toolbar">
@@ -289,6 +289,16 @@ const voice = ref("");
 const recording = ref(false);
 const busy = ref(false);
 const cloudOpen = ref(false);
+// iCloud 只对宿主核对过的 Apple 设备开放。查不到状态时沿用上次结果，首次就失败则先显示，避免已开启的人找不到关闭入口。
+const cloudShown = ref<boolean>();
+async function checkCloud() {
+  if (!isMacWindow) return;
+  try {
+    const { cloudStatus } = await lifeRequest({ action: "cloudStatus" });
+    cloudShown.value = !!cloudStatus && (cloudStatus.icloudVisible || cloudStatus.settings.provider !== "off");
+  } catch { cloudShown.value ??= true; }
+}
+void checkCloud();
 const peers = ref<LifePeer[]>();
 const continuing = ref<LifeEntry>();
 const collectionInput = ref<HTMLInputElement>();
@@ -436,6 +446,7 @@ const refreshPending = ref(false);
 function closeCloud() {
   cloudOpen.value = false;
   refreshPending.value = true;
+  void checkCloud();
 }
 // 首次合并可能晚于关闭设置。复用提醒请求的账本修订，编辑结束后再刷新。
 watch(lifeStamp, stamp => {

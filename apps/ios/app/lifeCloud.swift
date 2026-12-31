@@ -16,15 +16,12 @@ final class LifeCloudPage: ListPage {
     private var previewHint: String {
         status?.settings.provider == "off"
             ? "预览有效期为 5 分钟，过期后请重新预览。"
-            : "每次预览最多暂停原渠道同步 5 分钟。到期未确认且原授权仍有效时，原渠道会自动恢复同步。过期后请重新预览。"
-    }
-    private var needsLogin: Bool {
-        draft.provider == "coda" && status?.settings.provider != "icloud" && status?.account?.trimmed.nilIfEmpty == nil
+            : "每次预览最多暂停同步 5 分钟。到期未确认且原授权仍有效时会自动恢复。过期后请重新预览。"
     }
 
     init(changed: @escaping () -> Void) {
         self.changed = changed
-        super.init("生活云同步")
+        super.init("iCloud 同步")
     }
     required init?(coder: NSCoder) { nil }
 
@@ -94,7 +91,7 @@ final class LifeCloudPage: ListPage {
                 if command.action != "cloudPreview" || generation != Native.generation { status = nil }
                 showSettings()
                 let message = error is CancellationError ? "同步状态已变化，请刷新后核对。" : error.localizedDescription
-                sections.insert(Section("", [Item("云同步操作失败", message, symbol: "exclamationmark.triangle")]), at: 0)
+                sections.insert(Section("", [Item("iCloud 同步操作失败", message, symbol: "exclamationmark.triangle")]), at: 0)
                 if viewIfLoaded?.window != nil {
                     tableView.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: false)
                     TouchFeedback.play(.error, from: self)
@@ -109,7 +106,7 @@ final class LifeCloudPage: ListPage {
     }
 
     private func apply(_ result: LifeResult, for command: LifeCommand) throws {
-        guard let current = result.cloudStatus else { throw ServiceError("未取得云同步状态，请刷新后核对。") }
+        guard let current = result.cloudStatus else { throw ServiceError("未取得 iCloud 同步状态，请刷新后核对。") }
         navigationItem.prompt = nil
         if command.action == "cloudPreview", let settings = command.cloudSettings, let status {
             try showPreview(current, token: result.cloudToken, settings: settings, previous: status)
@@ -134,18 +131,10 @@ final class LifeCloudPage: ListPage {
         if let prompt = navigationItem.prompt { UIAccessibility.post(notification: .announcement, argument: prompt) }
     }
 
-    private func providerName(_ provider: String, visible: Bool) -> String {
-        switch provider {
-        case "coda": "Coda 云账户"
-        case "icloud" where visible: "iCloud"
-        case "off": "关闭"
-        default: "原渠道"
-        }
-    }
+    private func providerName(_ provider: String) -> String { provider == "off" ? "关闭" : "iCloud" }
 
     private func summary(_ current: LifeCloudStatus, preview: Bool) -> Section {
-        let name = providerName(current.settings.provider, visible: current.icloudVisible)
-        var rows = [Item(name, current.account ?? "", symbol: "cloud")]
+        var rows = [Item(providerName(current.settings.provider), current.account ?? "", symbol: "cloud")]
         if !preview, let last = current.lastSync {
             rows.append(Item("上次同步", Life.date(last).formatted(date: .abbreviated, time: .shortened)))
         }
@@ -230,14 +219,12 @@ final class LifeCloudPage: ListPage {
     }
 
     private func showSettings() {
-        title = "生活云同步"
+        title = "iCloud 同步"
         navigationItem.prompt = nil
         guard let status else { sections = []; return }
         let current = status.settings
-        var providers = ["off", "coda"]
-        if status.icloudVisible { providers.append("icloud") }
-        let choices = providers.map { provider -> Item in
-            let name = providerName(provider, visible: status.icloudVisible)
+        let choices = (status.icloudVisible ? ["off", "icloud"] : ["off"]).map { provider -> Item in
+            let name = providerName(provider)
             if provider == "icloud" && !status.icloudAvailable { return Item(name, "暂时不可用") }
             let mark: UITableViewCell.AccessoryType = provider == draft.provider ? .checkmark : .none
             return Item(name, accessory: mark) { [weak self] in
@@ -245,13 +232,8 @@ final class LifeCloudPage: ListPage {
                 self?.showSettings()
             }
         }
-        var hint: String?
-        if current.provider == "icloud" && !status.icloudVisible {
-            hint = "原渠道不可用，可关闭云同步或切换渠道。"
-        } else if needsLogin {
-            hint = "请先登录 Coda 云账户，再刷新状态。"
-        }
-        var groups = [summary(status, preview: false), Section("云同步渠道", choices, footer: hint)]
+        let hint = current.provider == "icloud" && !status.icloudVisible ? "iCloud 暂时不可用，可关闭同步。" : nil
+        var groups = [summary(status, preview: false), Section("同步渠道", choices, footer: hint)]
         let unavailable = draft.provider == "icloud" && (!status.icloudVisible || !status.icloudAvailable)
         if draft.provider != "off" {
             let rows = categories.map { category -> Item in
@@ -278,7 +260,7 @@ final class LifeCloudPage: ListPage {
         let selected = categories.filter { draft[keyPath: $0.field] }
         let same = draft.provider == current.provider
         if current.provider != "off" && (draft.provider == "off" || (same && selected.isEmpty)) {
-            return [Item("关闭云同步") { [weak self] in self?.revoke(Self.off, scope: "所有类别") }]
+            return [Item("关闭 iCloud 同步") { [weak self] in self?.revoke(Self.off, scope: "所有类别") }]
         }
         guard draft.provider != "off", !selected.isEmpty else { return [] }
         let expanding = !same || selected.contains(where: { !current[keyPath: $0.field] })
@@ -289,7 +271,7 @@ final class LifeCloudPage: ListPage {
                 revoke(draft, scope: removed.joined(separator: "、"))
             }]
         }
-        guard !unavailable, !needsLogin else { return [] }
+        guard !unavailable else { return [] }
         if expanding {
             return [Item("预览同步范围", previewHint, symbol: "list.bullet") { [weak self] in self?.preview() }]
         }
@@ -300,7 +282,7 @@ final class LifeCloudPage: ListPage {
     }
 
     private func revoke(_ settings: LifeCloudSettings, scope: String) {
-        let action = settings.provider == "off" ? "关闭云同步" : "缩小同步范围"
+        let action = settings.provider == "off" ? "关闭 iCloud 同步" : "缩小同步范围"
         let target = (status?.account).map { "账户 · " + $0 + "\n" } ?? ""
         confirm(action + "？", target + "停止收发" + scope + "并清除对应待发任务。本机和云端已有的副本都会保留。",
                 button: action, destructive: true) { [weak self] in self?.save(settings, token: nil) }
@@ -330,11 +312,6 @@ final class LifeCloudPage: ListPage {
             }
             rows.append(Item(category.name, ([counts, category.detail] + scope.details).joined(separator: "\n")))
         }
-        let switching = previous.settings.provider != "off" && settings.provider != previous.settings.provider
-        if switching {
-            let old = providerName(previous.settings.provider, visible: previous.icloudVisible)
-            rows.append(Item("确认后停止与" + old + "收发", "旧渠道保留已有副本。"))
-        }
         let removed = removedNames(from: previous.settings)
         if !removed.isEmpty {
             rows.append(Item("同时停止收发" + removed.joined(separator: "、"), "清除对应待发任务，保留已有副本。"))
@@ -342,7 +319,7 @@ final class LifeCloudPage: ListPage {
         let actions = [
             Item("返回修改") { [weak self] in self?.showSettings() },
             Item("重新预览") { [weak self] in self?.preview() },
-            Item(switching ? "确认切换并同步" : "确认并同步") { [weak self] in self?.save(settings, token: token) }
+            Item("确认并同步") { [weak self] in self?.save(settings, token: token) }
         ]
         title = "确认同步范围"
         sections = [

@@ -428,7 +428,7 @@ typedef NS_ENUM(uint8_t, LifeOperation) {
 }
 @end
 
-void *codaLifeOpen(const uint8_t *config, size_t length, LifeReply callback) {
+void *lifeKitOpen(const uint8_t *config, size_t length, LifeReply callback) {
     @autoreleasepool {
         @try {
             NSData *input = [NSData dataWithBytes:config length:length];
@@ -441,14 +441,14 @@ void *codaLifeOpen(const uint8_t *config, size_t length, LifeReply callback) {
     }
 }
 
-void codaLifePerform(void *handle, uint8_t operation, const uint8_t *bytes, size_t length, void *context) {
+void lifeKitPerform(void *handle, uint8_t operation, const uint8_t *bytes, size_t length, void *context) {
     @autoreleasepool {
         CodaLifeSession *session = (__bridge CodaLifeSession *)handle;
         [session perform:operation bytes:bytes length:length context:context];
     }
 }
 
-void codaLifeClose(void *handle) {
+void lifeKitClose(void *handle) {
     @autoreleasepool {
         CodaLifeSession *session = (__bridge_transfer CodaLifeSession *)handle;
         [session close];

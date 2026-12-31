@@ -1,6 +1,6 @@
 # 共享契约
 
-[生活云同步](./src/clientPolicy.ts)经 `LifeCommand` 和 `LifeResult` 传递渠道、范围、预览凭据和冲突页，本机清理范围见 `ClientClearScope`。
+[iCloud 同步](./src/clientPolicy.ts)经 `LifeCommand` 和 `LifeResult` 传递开关、范围、预览凭据和冲突页，本机清理范围见 `ClientClearScope`。
 
 [消费回顾](../../docs/lifeAssistantDesign.md#第五阶段回顾与检索)用 `LifeReport` 与 `LifeBucket`，iOS 小组件消费 `LifeOverview`。
 

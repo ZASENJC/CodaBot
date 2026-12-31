@@ -433,7 +433,7 @@ async fn mergeFiles(
                     serial = compare(channel, scope, item, remote, serial).await?;
                     continue;
                 }
-                // Coda 覆盖写入以新 UUID 防止重放。另一端已有同一原件时只对齐版本基线。
+                // 旧渠道的覆盖写入留有随机修订。另一端已有同一原件时只对齐版本基线。
                 if !cloudData::hex(&remote.revision) && remote.size == item.size
                     && let Some(hash) = source.digest.as_ref()
                     && let Some(bytes) = channel.read(scope, remote).await?
@@ -486,12 +486,7 @@ pub(super) async fn synchronize(channel: &Channel) -> Result<Vec<LifeCloudScope>
         match result {
             Ok(summary) => scopes.push(summary),
             Err(err)
-                if matches!(
-                    err.status,
-                    StatusCode::UNAUTHORIZED
-                        | StatusCode::FORBIDDEN
-                        | StatusCode::TOO_MANY_REQUESTS
-                ) =>
+                if matches!(err.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) =>
             {
                 return Err(err);
             }

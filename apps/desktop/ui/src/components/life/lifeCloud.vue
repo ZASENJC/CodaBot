@@ -6,7 +6,7 @@
       <span v-if="progress || notice" role="status">{{ progress || notice }}</span>
       <template v-if="status && shown">
         <div ref="summary" class="summary" tabindex="-1">
-          <strong>{{ preview ? "目标渠道" : "当前渠道" }} · {{ providerName(shown.settings.provider) }}</strong>
+          <strong>{{ preview ? "目标渠道" : "当前渠道" }} · {{ shown.settings.provider === "off" ? "关闭" : "iCloud" }}</strong>
           <span v-if="shown.account">账户 · {{ shown.account }}</span>
           <span v-if="!preview && status.lastSync">上次同步 · {{ momentLabel(status.lastSync) }}</span>
         </div>
@@ -34,7 +34,6 @@
           </actionButton>
         </inlineAlert>
         <template v-if="preview">
-          <p v-if="switching">确认后停止与{{ providerName(status.settings.provider) }}收发，旧渠道保留已有副本。</p>
           <p>{{ previewHint }}</p>
           <p>双向合并以下类别的全部历史，含停用期间的变更和换号前留在本机的内容。已有副本可能同步回来，后续删除也会同步。</p>
           <div v-for="row in preview.rows" :key="row.scope" class="scope">
@@ -48,10 +47,9 @@
           <p v-if="removed.length">同时停止收发{{ removed.join("、") }}，清除对应待发任务，保留已有副本。</p>
         </template>
         <template v-else-if="!page">
-          <segmentedRadio v-model="draft.provider" :options="providers" :disabled="busy" aria-label="云同步渠道" @change="clearFeedback" />
+          <segmentedRadio v-model="draft.provider" :options="providers" :disabled="busy" aria-label="iCloud 同步" @change="clearFeedback" />
           <p v-if="icloudVisible && !status.icloudAvailable">iCloud 暂时不可用。</p>
-          <p v-if="status.settings.provider === 'icloud' && !icloudVisible">原渠道不可用，可关闭云同步或切换渠道。</p>
-          <p v-if="needsLogin">请先登录 Coda 云账户，再刷新状态。</p>
+          <p v-if="status.settings.provider === 'icloud' && !icloudVisible">iCloud 暂时不可用，可关闭同步。</p>
           <div v-if="draft.provider !== 'off'" role="group" aria-label="同步内容">
             <div v-for="item in categories" :key="item.key" class="scope">
               <checkBox v-model="draft[item.key]" :disabled="busy || (unavailable && !status.settings[item.key])"
@@ -82,14 +80,12 @@
         <template v-else-if="preview">
           <actionButton size="medium" variant="secondary" :disabled="busy" @click="back">返回修改</actionButton>
           <actionButton size="medium" :disabled="busy" @click="review">重新预览</actionButton>
-          <actionButton size="medium" variant="ink" :disabled="busy" @click="save(preview.settings, preview.token)">
-            {{ switching ? "确认切换并同步" : "确认并同步" }}
-          </actionButton>
+          <actionButton size="medium" variant="ink" :disabled="busy" @click="save(preview.settings, preview.token)">确认并同步</actionButton>
         </template>
         <template v-else>
           <actionButton size="medium" :disabled="busy" @click="refresh">刷新状态</actionButton>
           <actionButton v-if="action === 'stop' || action === 'reduce'" size="medium" variant="secondary" :disabled="busy" @click="revoke">
-            {{ action === "stop" ? "关闭云同步" : "缩小同步范围" }}
+            {{ action === "stop" ? "关闭 iCloud 同步" : "缩小同步范围" }}
           </actionButton>
           <actionButton v-else-if="action === 'preview'" size="medium" variant="ink" :disabled="busy" @click="review">
             预览同步范围
@@ -138,7 +134,7 @@ const shown = computed(() => preview.value?.status ?? status.value);
 const title = computed(() => {
   if (preview.value) return "确认同步范围";
   if (decision.value) return "确认" + decision.value.label;
-  return page.value ? "同步冲突" : "生活云同步";
+  return page.value ? "同步冲突" : "iCloud 同步";
 });
 const summary = ref<HTMLElement>();
 const progress = ref("");
@@ -147,17 +143,14 @@ const notice = ref("");
 const busy = computed(() => !!progress.value);
 const icloudVisible = computed(() => isMacWindow && !!status.value?.icloudVisible);
 const unavailable = computed(() => draft.value.provider === "icloud" && (!icloudVisible.value || !status.value?.icloudAvailable));
-const needsLogin = computed(() => draft.value.provider === "coda" && status.value?.settings.provider !== "icloud" && !status.value?.account?.trim());
 const providers = computed(() => [
   { value: "off", label: "关闭" },
-  { value: "coda", label: "Coda 云账户" },
   ...(icloudVisible.value ? [{ value: "icloud", label: "iCloud", disabled: !status.value?.icloudAvailable }] : []),
 ]);
 const selected = computed(() => categories.filter(item => draft.value[item.key]));
-const switching = computed(() => status.value?.settings.provider !== "off" && draft.value.provider !== status.value?.settings.provider);
 const previewHint = computed(() => status.value?.settings.provider === "off"
   ? "预览有效期为 5 分钟，过期后请重新预览。"
-  : "每次预览最多暂停原渠道同步 5 分钟。到期未确认且原授权仍有效时，原渠道会自动恢复同步。过期后请重新预览。");
+  : "每次预览最多暂停同步 5 分钟。到期未确认且原授权仍有效时会自动恢复。过期后请重新预览。");
 const removed = computed(() => categories.filter(item => status.value?.settings[item.key] && !draft.value[item.key]).map(item => item.label));
 const action = computed(() => {
   const current = status.value?.settings;
@@ -167,14 +160,11 @@ const action = computed(() => {
   if (draft.value.provider === "off" || !selected.value.length) return;
   const expanding = !same || selected.value.some(item => !current[item.key]);
   if (!expanding && removed.value.length) return "reduce";
-  if (unavailable.value || needsLogin.value) return;
+  if (unavailable.value) return;
   if (expanding) return "preview";
   if (status.value?.account?.trim()) return "sync";
 });
 
-function providerName(provider: string) {
-  return providers.value.find(item => item.value === provider)?.label ?? "原渠道";
-}
 function sizeLabel(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   const megabytes = bytes >= 1024 * 1024;
@@ -237,7 +227,7 @@ function sync() {
 async function revoke() {
   const stopping = action.value === "stop";
   const settings = stopping ? off : { ...draft.value };
-  const title = stopping ? "关闭云同步" : "缩小同步范围";
+  const title = stopping ? "关闭 iCloud 同步" : "缩小同步范围";
   const scope = stopping ? "所有类别" : removed.value.join("、");
   const account = status.value?.account;
   const target = account ? "账户 · " + account + "\n" : "";
@@ -259,7 +249,7 @@ async function run(command: LifeCommand, message: string) {
   try {
     const { cloudStatus, cloudToken } = await lifeRequest(command);
     if (closed) return;
-    if (!cloudStatus) throw new Error("未取得云同步状态，请刷新后核对。");
+    if (!cloudStatus) throw new Error("未取得 iCloud 同步状态，请刷新后核对。");
     if (command.action === "cloudPreview" && command.cloudSettings) {
       const settings = command.cloudSettings;
       if (!cloudStatus.account?.trim() || !cloudToken || settings.provider !== cloudStatus.settings.provider ||
@@ -290,7 +280,7 @@ async function run(command: LifeCommand, message: string) {
     if (command.action !== "cloudPreview") status.value = undefined;
     failure.value = axios.isAxiosError<{ message?: string }>(error)
       ? error.response?.data?.message || error.message
-      : error instanceof Error ? error.message : "云同步操作失败";
+      : error instanceof Error ? error.message : "iCloud 同步操作失败";
   } finally {
     progress.value = "";
     if (!closed && writing) emit("changed");

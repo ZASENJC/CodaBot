@@ -1,15 +1,18 @@
-//! 与生活业务共用事务和写队列。授权按登录会话隔离，已合并的版本按云账户隔离。
+//! 与生活业务共用事务和写队列。授权按登录会话隔离，已合并的版本按 iCloud 账户隔离。
 use super::{
     Account, Activity, Channel, Host, LifeCloudScope, LifeCloudSettings, Result, TurnError,
     cloudData, database, disabled, enabled, hash, invalidated, newId, revoked, serviceError, wake,
 };
-use coda_core::{desktopAccount::DesktopAccountSnapshot, oidc::Tenant, storage::ScopedFiles};
+use coda_core::{desktopAccount::DesktopAccountSnapshot, storage::ScopedFiles};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 use database::error;
+
+// 已移除的渠道。只用于识别旧库里的授权行。
+const retired: &str = "coda";
 
 const schema: &str = "
 create table lifeCloudState (
@@ -86,10 +89,16 @@ impl State {
             )
             .optional()
             .map_err(error)?;
-        match raw {
-            Some(value) => serde_json::from_str(&value).map_err(|_| serviceError()),
-            None => Ok(Self::off()),
-        }
+        let Some(value) = raw else {
+            return Ok(Self::off());
+        };
+        let state: Self = serde_json::from_str(&value).map_err(|_| serviceError())?;
+        // 只读查询可能早于生活库升级，此时也把已移除的渠道视作关闭。
+        Ok(if state.settings.provider == retired {
+            state.stop()
+        } else {
+            state
+        })
     }
 
     /// 与 Account::open 一样绑定完整登录快照和设备。iCloud 只认该会话保存的目标摘要。
@@ -100,13 +109,7 @@ impl State {
         {
             return Ok(false);
         }
-        Ok(match self.settings.provider.as_str() {
-            "coda" if account.tenant == Tenant::Coda => {
-                self.owner == hash(&("coda", crate::continuity::accountKey(account)))?
-            }
-            "icloud" => cloudData::hex(&self.owner),
-            _ => false,
-        })
+        Ok(cloudData::hex(&self.owner))
     }
 
     /// 仅保留本机暂停规则所需的归属摘要，关闭传输时仍需等待本人的版本选择。
@@ -264,7 +267,7 @@ pub(super) fn touch(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// 切换云账户时只切换本机规则的运行状态。旧账户的冲突副本仍由原账户持有。
+/// 切换账户时只切换本机规则的运行状态。旧账户的冲突副本仍由原账户持有。
 pub(super) fn switchRules(db: &Connection, previous: &str, next: &str) -> Result<()> {
     let mut stmt = db
         .prepare(
@@ -285,6 +288,35 @@ pub(super) fn switchRules(db: &Connection, previous: &str, next: &str) -> Result
         touch(db)?;
     }
     Ok(())
+}
+
+/// 随第 11 版升级执行一次。停用已移除的渠道并恢复被它暂停的规则，业务数据不变。
+/// 渠道关闭后只剩归属摘要，分不清属于哪个渠道，此时只恢复规则并保留冲突记录，
+/// 重新启用 iCloud 时由 switchRules 按记录再次暂停。
+pub(crate) fn retire(db: &Connection) -> Result<()> {
+    if !installed(db)? {
+        return Ok(());
+    }
+    let row: Option<(String, String)> = db
+        .query_row(
+            "select json_extract(state,'$.settings.provider'),json_extract(state,'$.owner')
+             from lifeCloudState where singleton=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(error)?;
+    let Some((provider, owner)) = row.filter(|(provider, _)| provider != "icloud") else {
+        return Ok(());
+    };
+    switchRules(db, &owner, "")?;
+    if provider == retired {
+        for table in ["lifeCloudConflicts", "lifeCloudVersions"] {
+            db.execute(&format!("delete from {table} where owner=?"), [&owner])
+                .map_err(error)?;
+        }
+    }
+    State::off().rotate(db, 0)
 }
 
 /// 传入业务原始标识，手动选择和同步投影本身不经过此门。

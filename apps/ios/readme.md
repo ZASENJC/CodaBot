@@ -14,7 +14,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 「生活 → [钱包](./app/lifeWallet.swift)」按期间查看主账或多个子钱包的去重汇总。[子钱包编辑器](./app/lifeWalletEditor.swift)支持修改[包含与排除条件组](./app/lifeWalletRules.swift)、启停自动匹配和选择历史范围，由宿主预览后确认保存。单笔快捷录入和编辑原账可通过[同步到子钱包](./app/lifeWalletPicker.swift)核对命中原因、手动加入、排除或恢复跟随规则。钱包归属和设备同步分别管理。
 
-[生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。自动云同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
+[生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。iCloud 自动同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
 
 [备忘录面板](./app/memoIsland.swift)从灵动岛滴落，合并语音、文字和图片录入，[语音输入](./app/speechInput.swift)与对话页共用。[扫描整理](./app/scanEditor.swift)从[相机、照片或文件](./app/scanSource.swift)取页，在本机裁边、增强并识别文字，保存为可搜索的 [PDF](./app/pagedPdf.swift)。行为见 [iOS 页面](../../docs/lifeAssistantDesign.md#ios-页面)。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
@@ -79,6 +79,6 @@ xcodebuild -project apps/ios/codaIos.xcodeproj -scheme codaIos -configuration De
 
 Release 显示为 Coda Bot，使用 `app.codabot.ios`。Debug 显示为 Coda Dev，使用 `app.codabot.ios.dev`。两者各有独立的数据容器和 App Group。商店版本和构建号在 [app.xcconfig](./app.xcconfig) 维护，团队配置与本地导出见[开发与构建](../../docs/development.md#原生-ios-构建)。
 
-[云同步设置和设备直连](./app/readme.md)分别授权。生活 iCloud 默认关闭。主应用按需在本机 `xcuserdata/signing.xcconfig` 或 Xcode 构建设置中指定 `CODA_LIFE_CLOUDKIT = YES`、`CODA_LIFE_CLOUDKIT_CONTAINER` 和 `CODA_LIFE_CLOUDKIT_ENVIRONMENT`（默认 `Development`，可选 `Production`）。容器、环境需与 [macOS](../desktop/shell/readme.md#开发构建与更新) 及签名授权一致。此时主应用选择[含 CloudKit 的授权文件](./lifeCloud.entitlements)，分享和小组件扩展沿用 [App Group](./life.entitlements)。[原生桥](../../crates/codaRuntime/src/life/cloudKit.m)从 arm64 主程序的签名属性列表核对权限，无法核实时返回不可用。私有库结构和宿主接口见 [Runtime](../../crates/codaRuntime/readme.md)。
+[iCloud 同步和设备直连](./app/readme.md)分别授权。生活 iCloud 默认关闭。主应用按需在本机 `xcuserdata/signing.xcconfig` 或 Xcode 构建设置中指定 `CODA_LIFE_CLOUDKIT = YES`、`CODA_LIFE_CLOUDKIT_CONTAINER` 和 `CODA_LIFE_CLOUDKIT_ENVIRONMENT`（默认 `Development`，可选 `Production`）。容器、环境需与 [macOS](../desktop/shell/readme.md#开发构建与更新) 及签名授权一致。此时主应用选择[含 CloudKit 的授权文件](./lifeCloud.entitlements)，分享和小组件扩展沿用 [App Group](./life.entitlements)。[原生桥](../../crates/codaRuntime/src/life/cloudKit.m)从 arm64 主程序的签名属性列表核对权限，无法核实时返回不可用。私有库结构和宿主接口见 [Runtime](../../crates/codaRuntime/readme.md)。
 
 模拟器与真机分别验收。SwiftTerm 使用 MIT 许可证，来源与版本见 [SwiftTerm 1.99.6](https://github.com/migueldeicaza/SwiftTerm/tree/v1.99.6)。

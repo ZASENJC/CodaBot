@@ -15,7 +15,7 @@ use std::{
 };
 
 const snapshot: &str = "life.json";
-const currentVersion: i64 = 10;
+const currentVersion: i64 = 11;
 const schema: &str = "
 create table lifeState (
     singleton integer primary key check(singleton = 1),
@@ -207,6 +207,9 @@ fn upgrade(tx: &Connection, previous: i64, legacy: Option<&mut Book>) -> Result<
         importLegacy(tx, book)?;
     }
     upgradeCloud(tx)?;
+    if previous < 11 {
+        cloud::retire(tx)?;
+    }
     tx.execute(
         "update lifeState set version=? where singleton=1",
         [currentVersion],

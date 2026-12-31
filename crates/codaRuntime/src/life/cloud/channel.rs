@@ -11,7 +11,6 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use coda_core::desktopAccount::{
     DesktopAccountAuthority, DesktopAccountError, DesktopAccountSnapshot,
 };
-use coda_core::oidc::Tenant;
 use futures_util::FutureExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,18 +26,7 @@ struct Page {
 
 fn accountError(err: DesktopAccountError) -> TurnError {
     match err.status() {
-        401 => TurnError::new(
-            StatusCode::UNAUTHORIZED,
-            "请重新登录 Coda 账户并授权生活同步",
-        ),
-        403 => TurnError::forbidden("请重新登录 Coda 账户并授权生活同步"),
-        409 if err.code() == "LIFE_REVISION" => TurnError::busy("云端修订已变化"),
         409 => invalidated(),
-        429 => TurnError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "同步请求过于频繁，请稍后再试",
-        ),
-        400 => TurnError::bad("同步内容不符合要求"),
         _ => serviceError(),
     }
 }
@@ -49,7 +37,6 @@ pub(super) struct Account {
     snapshot: DesktopAccountSnapshot,
     pub activity: Activity,
     pub session: String,
-    pub label: String,
     pub icloudVisible: bool,
     pub appleId: Option<String>,
     pub appleRevoked: bool,
@@ -67,23 +54,17 @@ impl Account {
             current = authority.currentAccount() => current.map_err(accountError)?,
         };
         host.activity.check()?;
-        let (Some(snapshot), Some(user)) = (current.snapshot, current.user) else {
+        let Some(snapshot) = current.snapshot else {
             return Ok(None);
         };
         let session = hash(&json!([snapshot, host.deviceId]))?;
         if expected.is_some_and(|prior| prior != session) {
             return Ok(None);
         }
-        let name = if user.username.is_empty() {
-            user.displayName
-        } else {
-            user.username
-        };
         let mut account = Self {
             authority,
             activity: host.activity.clone(),
             session,
-            label: format!("{} · {}", user.tenant.asStr(), name),
             snapshot,
             icloudVisible: false,
             appleId: None,
@@ -124,8 +105,6 @@ impl Account {
     pub fn owner(&self, provider: &str) -> Result<String> {
         let account = crate::continuity::accountKey(&self.snapshot);
         match provider {
-            "coda" if self.snapshot.tenant == Tenant::Coda => hash(&(provider, account)),
-            "coda" => Err(TurnError::forbidden("请使用 Coda 自建账户同步生活数据")),
             "icloud" if self.appleRevoked => {
                 Err(TurnError::forbidden("iCloud 授权已失效，请重新核对账户"))
             }
@@ -141,14 +120,11 @@ impl Account {
     }
 
     pub fn display(&self, provider: &str) -> Option<String> {
-        if provider == "icloud" {
-            return self
-                .appleId
-                .as_ref()
-                .and_then(|id| hash(id).ok())
-                .map(|id| format!("iCloud · {}", &id[..10]));
-        }
-        (self.snapshot.tenant == Tenant::Coda).then(|| self.label.clone())
+        self.appleId
+            .as_ref()
+            .filter(|_| provider == "icloud")
+            .and_then(|id| hash(id).ok())
+            .map(|id| format!("iCloud · {}", &id[..10]))
     }
 
     pub fn lock(&self) -> Result<impl Drop + '_> {
@@ -412,21 +388,6 @@ impl Channel {
         .await?;
         self.check()?;
         let response = match self.settings.provider.as_str() {
-            "coda" => {
-                // 只通知 core 取消网络交换，令牌轮换仍需走完。
-                let (stop, cancel) = watch::channel(());
-                let exchange = self.account.authority.lifeSync(&self.account.snapshot, &request, cancel);
-                tokio::pin!(exchange);
-                tokio::select! {
-                    biased;
-                    _ = self.interrupted() => {
-                        stop.send_replace(());
-                        let _ = exchange.await;
-                        return Err(invalidated());
-                    }
-                    response = &mut exchange => response.map_err(accountError)?,
-                }
-            }
             "icloud" => {
                 let id = self.account.appleId.as_deref().ok_or_else(invalidated)?;
                 tokio::select! {
@@ -477,34 +438,19 @@ impl Channel {
         }
     }
 
-    // 两个渠道都按固定 64 位十六进制标识升序返回，使用前一标识作排他游标，
-    // 只读一页就能在应用删除或覆盖原件前重新核实当前修订。
+    // CloudKit 查询索引可能滞后。条件写入、应用删除或覆盖原件前按记录标识读当前版本。
     pub(super) async fn ensureRevision(&self, scope: &str, expected: &Item) -> Result<()> {
         let id = &expected.id;
         if !cloudData::accepts(&self.settings, scope, id) {
             return Err(invalidated());
         }
-        if self.settings.provider == "icloud" {
-            // CloudKit 查询索引可能滞后。条件写入或删除前按记录 ID 读当前版本。
-            let response = self.exchange(json!({
+        let response = self
+            .exchange(json!({
                 "action":"metadata", "scope":scope, "id":id, "revision":expected.revision,
-            })).await?;
-            let actual: Item = serde_json::from_value(response).map_err(|_| malformed())?;
-            return if actual.sameVersion(expected) {
-                Ok(())
-            } else {
-                Err(TurnError::busy("云端版本已变化，请重新同步"))
-            };
-        }
-        let mut request = json!({"action":"list", "scope":scope});
-        if let Some(at) = id.rfind(|ch| ch != '0') {
-            let digit = u8::from_str_radix(&id[at..=at], 16).map_err(|_| malformed())?;
-            let cursor = format!("{}{:x}{}", &id[..at], digit - 1, "f".repeat(id.len() - at - 1));
-            request["cursor"] = Value::String(cursor);
-        }
-        let page: Page =
-            serde_json::from_value(self.exchange(request).await?).map_err(|_| malformed())?;
-        if !page.items.first().is_some_and(|item| item.sameVersion(expected)) {
+            }))
+            .await?;
+        let actual: Item = serde_json::from_value(response).map_err(|_| malformed())?;
+        if !actual.sameVersion(expected) {
             return Err(TurnError::busy("云端版本已变化，请重新同步"));
         }
         Ok(())
@@ -551,15 +497,9 @@ impl Channel {
             return Err(invalidated());
         }
         local.validate(scope)?;
-        // 云端拒绝重复使用历史修订。撤销或恢复相同的内容时仍须使用新修订，
-        // 本机的内容摘要和实际被接受的远端版本分别保留在基线。
-        let mut sent = local.clone();
-        if self.settings.provider == "coda" && remote.is_some() {
-            sent.revision = super::newId();
-        }
         let mut request = json!({
             "action":"put", "scope":scope, "id":local.id,
-            "revision":sent.revision, "deleted":local.deleted,
+            "revision":local.revision, "deleted":local.deleted,
         });
         if let Some(item) = remote {
             request["expected"] = Value::String(item.revision.clone());
@@ -568,16 +508,16 @@ impl Channel {
             request["content"] = Value::String(STANDARD.encode(bytes));
         }
         let response = self.exchange(request).await?;
-        if response.get("revision").and_then(Value::as_str) != Some(&sent.revision) {
+        if response.get("revision").and_then(Value::as_str) != Some(&local.revision) {
             return Err(malformed());
         }
         // 两份不同内容若共用修订号，单看回执无法区分已写入和幂等返回。
-        if remote.is_some_and(|old| old.revision == sent.revision)
-            && self.read(scope, &sent).await?.as_deref() != content
+        if remote.is_some_and(|old| old.revision == local.revision)
+            && self.read(scope, local).await?.as_deref() != content
         {
             return Err(TurnError::busy("云端内容已变化，请重新同步"));
         }
-        Ok(sent)
+        Ok(local.clone())
     }
 }
 

@@ -54,7 +54,7 @@ const clientBotRevision = z.strictObject({
 }).meta({ id: "ClientBotRevision" });
 
 const lifeCloudSettings = z.strictObject({
-  provider: z.string().refine(value => ["off", "coda", "icloud"].includes(value)),
+  provider: z.string().refine(value => ["off", "icloud"].includes(value)),
   preferences: z.boolean(), wallets: z.boolean(), entries: z.boolean(), attachments: z.boolean(),
 }).meta({ id: "LifeCloudSettings" });
 

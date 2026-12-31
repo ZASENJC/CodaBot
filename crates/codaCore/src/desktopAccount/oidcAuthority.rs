@@ -319,17 +319,6 @@ pub(super) async fn verifyAccessToken(
         .map_err(|_| DesktopAccountError::unauthorized("访问令牌校验失败"))?;
 
     let now = nowUnixSecs()?;
-    if audience == DesktopAudience::CodaLife
-        && (expected.as_ref().is_none_or(|id| id.tenant != Tenant::Coda)
-            || raw
-                .familyId
-                .as_deref()
-                .is_none_or(|id| uuid::Uuid::parse_str(id).is_err()))
-    {
-        return Err(DesktopAccountError::unauthorized(
-            "生活同步令牌与当前会话不匹配",
-        ));
-    }
     let claims = jwt::verifyAccessClaims(
         raw,
         issuer,
@@ -346,46 +335,7 @@ pub(super) async fn verifyAccessToken(
     if uuid::Uuid::parse_str(&claims.sub).is_err() {
         return Err(DesktopAccountError::unauthorized("访问令牌声明无效"));
     }
-    if audience == DesktopAudience::CodaLife && claims.exp <= now {
-        return Err(DesktopAccountError::unauthorized("访问令牌已过期"));
-    }
     Ok(claims)
-}
-
-/// 发现文档只用于选择可选范围，授权、换码和验签地址始终由受信配置推导。
-pub(super) async fn supportsLifeScope(origin: &str, issuer: &str) -> bool {
-    #[derive(Deserialize)]
-    struct Discovery {
-        issuer: String,
-        #[serde(rename = "scopes_supported")]
-        scopesSupported: Vec<String>,
-    }
-
-    let fetch = async {
-        let url = Url::parse(&format!("{issuer}/.well-known/openid-configuration")).ok()?;
-        let dest = connectOrigin(&url).await.ok()?;
-        let response = dest
-            .client
-            .get(url)
-            .header(ACCEPT, "application/json")
-            .header(ORIGIN, origin)
-            .send()
-            .await
-            .ok()?;
-        if response.status() != StatusCode::OK {
-            return None;
-        }
-        let bytes = readResponseBytesLimited(response, 64 * 1024).await.ok()?;
-        serde_json::from_slice::<Discovery>(&bytes).ok()
-    };
-    let Ok(Some(doc)) = timeout(Duration::from_secs(3), fetch).await else {
-        return false;
-    };
-    doc.issuer == issuer
-        && doc
-            .scopesSupported
-            .iter()
-            .any(|scope| scope == DesktopAudience::CodaLife.requiredScope())
 }
 
 pub(crate) fn buildAuthorizeUrl(
@@ -395,7 +345,6 @@ pub(crate) fn buildAuthorizeUrl(
     nonce: &str,
     codeChallenge: &str,
     tenantHint: Option<Tenant>,
-    includeLife: bool,
 ) -> Result<String, DesktopAccountError> {
     let mut url = Url::parse(&format!("{origin}/oidc/authorize")).map_err(|_| {
         DesktopAccountError::unavailable("INVALID_AUTHORIZE_URL", "服务暂时不可用，请稍后再试")
@@ -405,11 +354,7 @@ pub(crate) fn buildAuthorizeUrl(
         pairs.append_pair("response_type", "code");
         pairs.append_pair("client_id", clientId);
         pairs.append_pair("redirect_uri", redirectUri);
-        let mut scopes = AuthRequest::desktop(tenantHint).scopes;
-        if includeLife {
-            scopes.push(DesktopAudience::CodaLife.requiredScope().to_owned());
-        }
-        pairs.append_pair("scope", &scopes.join(" "));
+        pairs.append_pair("scope", &AuthRequest::desktop(tenantHint).scopes.join(" "));
         pairs.append_pair("state", state);
         pairs.append_pair("nonce", nonce);
         pairs.append_pair("code_challenge", codeChallenge);
@@ -616,16 +561,16 @@ pub(crate) async fn refreshAccessToken(
     refreshToken: &str,
     audience: DesktopAudience,
 ) -> Result<RawTokenResponse, TokenEndpointError> {
-    let mut form = vec![
-        ("grant_type", "refresh_token"),
-        ("client_id", clientId),
-        ("refresh_token", refreshToken),
-        ("audience", audience.asStr()),
-    ];
-    if audience == DesktopAudience::CodaLife {
-        form.push(("scope", audience.requiredScope()));
-    }
-    postTokenForm(origin, &form).await
+    postTokenForm(
+        origin,
+        &[
+            ("grant_type", "refresh_token"),
+            ("client_id", clientId),
+            ("refresh_token", refreshToken),
+            ("audience", audience.asStr()),
+        ],
+    )
+    .await
 }
 
 pub(crate) async fn revokeTokenQuietly(origin: &str, token: &str) -> bool {

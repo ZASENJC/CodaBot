@@ -1,6 +1,6 @@
 # coda-core
 
-[生活云同步](./src/desktopAccount/life.rs)由 `DesktopAccountAuthority::lifeSync` 向当前 SSO 根下的 `/api/desktop/life/sync` 发起 POST。仅 Coda 自建账户可用，原生客户端使用 `codaLife` 受众和 `coda.life` 授权，发送前与读取成功后复核登录快照。宿主在[生活库事务](../codaRuntime/src/life/cloud/readme.md)中通过 `lifeSessionCurrent` 核对回填资格。
+[登录复核](./src/desktopAccount/life.rs) `lifeSessionCurrent` 供[手机清理](../codaRuntime/src/mobile/clear.rs)和 [iCloud 同步](../codaRuntime/src/life/cloud/readme.md)在本机事务提交前核对身份。生活数据不经 SSO 传输。
 
 [账号模块](./src/desktopAccount.rs)通过模型网关提供音乐来源上传与续查，按请求编号核对视频任务及模型归属。网关回执在排队、运行、成功或状态未知时缺少任务编号会返回 `VIDEO_REQ_INVALID`。B 站公开音源处理归属 [Runtime 媒体插件](../codaRuntime/src/builtinTools/mediaGeneration/bilibili.rs)。
 
@@ -26,11 +26,9 @@
 
 ## 原生账号授权
 
-桌面、iOS 与 iPadOS 共用 [DesktopAccountAuthority](./src/desktopAccount.rs)。原生 `codaDesktop` 以授权码和 PKCE S256 登录，首次换码取 `codaGateway` 令牌。选择自建账户或未指定租户时，[登录入口](./src/desktopAccount/oidcAuthority.rs)从固定 SSO 读取 `/oidc/.well-known/openid-configuration`，仅在发行方匹配且 `scopes_supported` 列出 `coda.life` 时追加该范围。读取失败或旧服务缺少该范围时沿用原登录参数。
+桌面、iOS 与 iPadOS 共用 [DesktopAccountAuthority](./src/desktopAccount.rs)。原生 `codaDesktop` 以授权码和 PKCE S256 登录，按 [`AuthRequest::desktop`](./src/oidc.rs) 固定申请 `openid profile email offline_access coda.gateway coda.workbench`，首次换码取 `codaGateway` 令牌。服务端遇到不认识的范围会让整次登录返回 `invalid_scope`，新增范围须等服务端先支持。
 
-[生活云同步](../../docs/lifeAssistantDesign.md#生活云同步)限 `coda` 自建账户。会话元数据按本次请求、换码响应与已验签声明记录生活授权。缺少授权的旧会话或生活受众刷新被拒（`invalid_scope`、`invalid_target`）时，宿主返回 `403 LIFE_REAUTH_REQUIRED`，保留登录和刷新凭据。刷新令牌失效仍按会话失效处理。
-
-受信 Rust 调用方经 `internalAccessToken(DesktopAudience::CodaLife, Some(Tenant::Coda))` 按需取令牌。三个受众共用刷新锁与轮换凭据，访问令牌按受众隔离。生活令牌只缓存在 Rust 内存，首次获取与缓存命中均核验 ES256 签名、发行方、`aud=codaLife`、`azp=codaDesktop`、`coda.life`、当前租户、用户、会话及有效期。
+受信 Rust 调用方经 `internalAccessToken` 按受众取令牌。网关与工作台受众共用刷新锁与轮换凭据，访问令牌按受众隔离，只缓存在 Rust 内存，首次获取与缓存命中均核验 ES256 签名、发行方、受众、`azp=codaDesktop`、授权范围、当前租户、用户、会话及有效期。
 
 ## 桌面外壳接线
 

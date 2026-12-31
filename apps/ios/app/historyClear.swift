@@ -175,7 +175,6 @@ final class HistoryClearPage: ListPage {
     private func cloudSection(_ scope: ClientClearScope) -> Section {
         let settings = scope.cloudSettings
         let channel = switch settings?.provider {
-        case "coda": "Coda 云账户"
         case "icloud": "iCloud"
         case "off": "已关闭"
         default: "未知"
@@ -184,14 +183,14 @@ final class HistoryClearPage: ListPage {
             enabled.map { $0 ? "已授权" : "未授权" } ?? "未知"
         }
         let pending = scope.unsyncedCloudItems.map { "\($0) 项" } ?? "未知"
-        return Section("生活云同步 · 本机记录", [
+        return Section("iCloud 同步 · 本机记录", [
             Item("同步渠道", channel, symbol: "cloud"),
             Item("生活记忆", authorization(settings?.preferences)),
             Item("钱包配置", authorization(settings?.wallets)),
             Item("完整账单", authorization(settings?.entries)),
             Item("原始截图与附件", authorization(settings?.attachments)),
             Item("本机尚未确认上传的变更", pending, symbol: "exclamationmark.triangle")
-        ], footer: "仅按本机回执统计已授权类别，含删除标记。未联网核对当前云账户和云端副本。")
+        ], footer: "仅按本机回执统计已授权类别，含删除标记。未联网核对当前 iCloud 账户和其中的副本。")
     }
 
     private func show(_ scope: ClientClearScope, phone: PhoneHistory, progress: ClientClearResult, stamp: String) {
@@ -233,7 +232,7 @@ final class HistoryClearPage: ListPage {
                 Item("生活通知", "待发送 \(phone.notices.pending.count) 条，已送达 \(phone.notices.delivered.count) 条"),
                 Item("组件汇总", queue.map { "\($0.overview) 份" } ?? "数量未知"),
                 Item("接力绑定、同步游标与列表缓存", "\(scope.bindings) 份绑定，\(scope.cursors) 份对话同步游标")
-            ], footer: "电脑历史、其他设备原件、云端副本和已复制到系统应用的内容保留。重新授权后，对端副本可能再次同步到本机。")
+            ], footer: "电脑历史、其他设备原件、iCloud 副本和已复制到系统应用的内容保留。重新授权后，对端副本可能再次同步到本机。")
         ]
         if !progress.pending.isEmpty {
             groups.insert(Section("上次清理中断", [], footer: progress.summary), at: 0)
