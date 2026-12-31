@@ -1,6 +1,6 @@
 # Harness 本机内核更新与兼容
 
-KM5 已接入，KM6–KM8 规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
+KM5、KM6 已接入，KM7、KM8 规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
 
 ## KM5 发现、更新和反馈
 
@@ -19,6 +19,10 @@ Codex、Antigravity、Claude Code、Grok Build 按已识别的原渠道更新。
 Rust 宿主区分已验证兼容、基本兼容、尚未验证、部分兼容与不兼容。版本和可执行文件探测只说明程序是否可用。建连后按协议声明和实际响应更新能力，版本或连接切换后重新判断。现有控件可表达的模型、命令、选项沿用动态目录。缺失可选能力时仅限制相应操作。权限、身份、路径和历史格式无法确认时保留保护性拒绝。
 
 桌面设置负责升级，Harness、Science 和 Bot 在各自支持的内核上共用实际运行限制。可信接力只消费主机允许的会话能力，不取得管理权限。跨端数据沿用[共享契约](./developerWhitepaper.md#34-重新生成跨端契约类型与校验要求)。
+
+[兼容判断](../crates/codaLocalKernel/src/compatibility.rs)按实际连接记录不支持的功能。CLI 存在时先显示尚未验证，完成握手后只把同版且仍在线的连接计作基本兼容。agy 未声明分叉，或内核明确返回分叉或插话方法不存在时，只在受影响的连接停用该功能。会话快照和 `acp.session.compatibility` 事件同步限制。Codex 返回不支持额度查询时关闭对应入口。遇到未知的客户端请求仍返回不支持，界面提供反馈。断线或换版后不再使用旧连接的判断。模型、命令、技能和普通配置的已有动态目录继续使用，通用 ACP 不放开权限模式。
+
+[桌面设置](../apps/desktop/ui/src/components/settings/panels/kernels.vue)分别显示已安装和候选版本的兼容状态。iOS 与 iPadOS 在可信接力的内核选择中标注不兼容或部分兼容，管理操作仅在电脑上提供。
 
 ## KM7 独立兼容清单
 

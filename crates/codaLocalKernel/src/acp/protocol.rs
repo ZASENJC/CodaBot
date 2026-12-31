@@ -78,6 +78,7 @@ impl Drop for PendingGuard<'_> {
 }
 
 pub struct AcpConnection {
+    pub(crate) support: crate::compatibility::Observed,
     pub(super) modelTicket: Option<String>,
     pub(super) grokCatalog: std::sync::OnceLock<Arc<super::grok::Catalog>>,
     process: Arc<ManagedAcpProcess>,
@@ -93,6 +94,7 @@ impl AcpConnection {
         spec: &LaunchSpec,
         cwd: Option<&Path>,
         vendor: super::AcpVendorId,
+        version: &str,
         models: Option<&super::grok::GrokModels>,
     ) -> std::io::Result<(Arc<Self>, mpsc::UnboundedReceiver<InboundMessage>)> {
         let label = vendor.processLabel();
@@ -111,6 +113,7 @@ impl AcpConnection {
             waiters: HashMap::new(),
         }));
         let conn = Arc::new(Self {
+            support: crate::compatibility::Observed::new(vendor, version),
             modelTicket: spec.ticket.clone(),
             grokCatalog: Default::default(),
             process: process.clone(),

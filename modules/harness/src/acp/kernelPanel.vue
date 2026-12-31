@@ -94,7 +94,7 @@
         <span v-if="row.badge" class="rowBadge" :data-tone="row.tone">{{ row.badge }}</span>
         <time v-if="row.at" class="rowTime" :title="formatHarnessMessageTime(row.at)?.full">{{ formatHarnessMessageTime(row.at)?.short }}</time>
         <actionButton
-          v-for="button in row.buttons"
+          v-for="button in row.buttons?.filter(item => item.action.action !== 'branch' || can('branch'))"
           :key="button.label"
           :iconOnly="Boolean(buttonIcons[button.action.action])"
           :aria-label="button.label"

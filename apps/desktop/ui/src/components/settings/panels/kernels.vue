@@ -55,7 +55,7 @@
 
     <div v-for="item in kernels" :key="item.kernel" class="settingRow" :data-kernel="item.kernel">
       <div class="settingRowText">
-        <span class="settingRowTitle">{{ item.label }}<span v-if="item.version" class="kernelVersion">{{ item.version }}</span></span>
+        <span class="settingRowTitle">{{ item.label }}<span v-if="item.version" class="kernelVersion">{{ item.version }} · {{ compatibilityLabel(item.compatibility) }}</span></span>
         <span class="settingRowDesc" :class="{ kernelError: isFailed(item) }" aria-live="polite">{{ describeKernel(item) }}{{ isRunning(item) || isFailed(item) ? "" : hiddenNote(item.kernel) }}</span>
         <span v-if="offeredVersion(item) && kernelUpdatePrefs.ignored[item.kernel] === offeredVersion(item)" class="settingRowDesc">已忽略此次提醒</span>
         <progressBar
@@ -85,6 +85,7 @@
             <icon-dots :size="16" aria-hidden="true" />
           </actionButton>
           <template #dropdown>
+            <dropdownItem command="details">查看兼容详情</dropdownItem>
             <dropdownItem command="notes">查看官方更新</dropdownItem>
             <dropdownItem command="check" :disabled="checking || isRunning(item)">重新检测</dropdownItem>
             <dropdownItem v-if="offeredVersion(item)" command="ignore">
@@ -198,6 +199,23 @@
 
     <kernelInstallDialog :item="installing" @close="installing = undefined" @install="post('install', $event)" />
 
+    <modalDialog v-model="detailsVisible" :title="`${detailsItem?.label ?? ''} 兼容详情`" width="460px">
+      <div v-if="detailsItem" class="kernelDetails">
+        <div v-if="detailsItem.version">
+          <strong>当前版本 {{ detailsItem.version }} · {{ compatibilityLabel(detailsItem.compatibility) }}</strong>
+          <p>{{ compatibilityDetails(detailsItem.compatibility) || describeKernel(detailsItem) }}</p>
+        </div>
+        <p v-if="detailsItem.release.upstream">官方发布 {{ detailsItem.release.upstream }}</p>
+        <p v-if="detailsItem.release.channel">{{ sourceLabel(detailsItem.source) }} · {{ detailsItem.release.channel }}</p>
+        <div v-if="detailsItem.latest && detailsItem.latest !== detailsItem.version">
+          <strong>{{ detailsItem.kernel === "dsh" ? "推荐版本" : "更新目标" }} {{ detailsItem.latest }} · {{ compatibilityLabel(detailsItem.candidate) }}</strong>
+          <p v-if="compatibilityDetails(detailsItem.candidate)">{{ compatibilityDetails(detailsItem.candidate) }}</p>
+        </div>
+        <p v-if="detailsItem.release.failed">部分版本信息未能取得，请稍后手动检查。</p>
+        <actionButton @click="feedbackFromDetails">反馈兼容问题</actionButton>
+      </div>
+    </modalDialog>
+
     <modalDialog v-model="logVisible" :title="`${logItem?.label ?? ''} 日志`" width="640px">
       <pre class="kernelLog">{{ logItem?.job?.log.join("\n") }}</pre>
     </modalDialog>
@@ -231,7 +249,7 @@ import { clearRegistryUpdate, ignoreUpdate, kernelUpdatePrefs, offeredVersion, r
 import { reportKernelIssue } from "@/lib/kernelFeedback";
 import { kernelRequest } from "@/lib/kernelAcp";
 import { forgetRegisteredKernel, kernelFamilies, kernelPrefs, kernelRegistry, setDefaultKernel, setKernelShown } from "@/lib/kernelPrefs";
-import { describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
+import { compatibilityDetails, compatibilityLabel, sourceLabel, describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
 
 const props = defineProps<{ visible?: boolean }>();
 
@@ -380,6 +398,14 @@ async function loadPlugins() {
 }
 
 const installing = ref<KernelInfo>();
+const detailsVisible = ref(false);
+const detailsKernel = ref("");
+const detailsItem = computed(() => kernels.value.find(item => item.kernel === detailsKernel.value));
+function feedbackFromDetails() {
+  const item = detailsItem.value;
+  detailsVisible.value = false;
+  if (item) void runCommand(item, "feedback");
+}
 const logVisible = ref(false);
 const logKernel = ref("");
 const logItem = computed(() => kernels.value.find(item => item.kernel === logKernel.value));
@@ -390,7 +416,10 @@ function toggleIgnore(id: string, version?: string) {
 
 async function runCommand(item: KernelInfo, command: string) {
   const [action, version] = command.split(":");
-  if (action === "notes") {
+  if (action === "details") {
+    detailsKernel.value = item.kernel;
+    detailsVisible.value = true;
+  } else if (action === "notes") {
     openExternalUrl(item.release.notes);
   } else if (action === "check") {
     await checkUpdates();
@@ -465,6 +494,14 @@ watch(() => props.visible, async visible => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+
+  .kernelDetails {
+    display: grid;
+    gap: var(--uiSpace12);
+    overflow-wrap: anywhere;
+
+    p { margin: 0; }
+  }
 
   .kernelsHead {
     justify-content: space-between;

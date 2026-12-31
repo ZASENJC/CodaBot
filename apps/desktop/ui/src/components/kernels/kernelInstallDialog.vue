@@ -5,6 +5,7 @@
       <dl class="installFacts">
         <div v-for="fact in facts" :key="fact[0]"><dt>{{ fact[0] }}</dt><dd>{{ fact[1] }}</dd></div>
       </dl>
+      <p v-if="shown?.candidate">{{ compatibilityLabel(shown.candidate) }} {{ compatibilityDetails(shown.candidate) }}</p>
       <checkBox v-if="target === 'managed'" v-model="mirror">使用国内镜像下载</checkBox>
     </div>
     <template #footer>
@@ -21,7 +22,7 @@ import actionButton from "@coda/ui/actionButton";
 import checkBox from "@coda/ui/checkBox";
 import modalDialog from "@coda/ui/modalDialog";
 import segmentedRadio from "@coda/ui/segmentedRadio";
-import { sourceLabel, type KernelInstallRequest } from "@/lib/localKernels";
+import { compatibilityDetails, compatibilityLabel, sourceLabel, type KernelInstallRequest } from "@/lib/localKernels";
 
 // 安装或更新一个本机内核前的确认：版本、来源与装到哪里。设置页与内核选择页共用。
 const props = defineProps<{ item?: KernelInfo }>();

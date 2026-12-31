@@ -225,6 +225,14 @@ struct AcpRegistryChange: Codable {
     var previous: String? = nil
 }
 
+struct ClientKernelCompatibility: Codable {
+    var level: String
+    var disabled: [String]
+    var reason: String? = nil
+    var minimumClient: String? = nil
+    var protocolIssue: String? = nil
+}
+
 struct ClientKernelRelease: Codable {
     var upstream: String? = nil
     var upstreamAvailable: Bool

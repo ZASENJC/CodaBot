@@ -484,8 +484,11 @@ impl Manager {
                 previous_version: self.catalog.observe(vendor, version.as_deref()),
                 architecture: std::env::consts::ARCH.to_owned(),
             };
+            let candidate = latest.as_deref().map(|v| coda_local_kernel::compatibility::candidate(vendor, Some(v)));
             let mut item = json!({
                 "kernel": vendor,
+                "compatibility": status.compatibility,
+                "candidate": candidate,
                 "label": vendor.displayName(),
                 "path": status.binaryPath,
                 "configuredPath": status.configuredPath,

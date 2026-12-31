@@ -404,7 +404,14 @@ export function createAcpSessionStore(options: {
   let selection = 0;
 
   // 供应商能力（`steering` 为 false 时回合中发送进入排队）；按状态里的 `vendorFeatures`，缺省当 `agy` 全有。
-  const features = computed(() => resolveVendorFeatures(status.value));
+  const features = computed(() => {
+    const result = resolveVendorFeatures(status.value);
+    const state = openSessions[activeSessionId.value]?.compatibility;
+    if (state?.level === "blocked" || state?.disabled.includes("steering")) result.steering = false;
+    if (state?.level === "blocked" || state?.disabled.includes("fork")) result.fork = false;
+    if (!result.fork) result.actions = result.actions.filter(name => name !== "branch");
+    return result;
+  });
   // 排队：每个会话一条队列，存在本 store 里，回合结束后即使主人已切到别的会话也照常发出。
   const queues = reactive<Record<string, AcpQueuedPrompt[]>>({});
   const queuePauses = reactive<Record<string, AcpQueuePause | undefined>>({});
@@ -687,6 +694,9 @@ export function createAcpSessionStore(options: {
   // 会话内容与待处理卡片的变化：都带编号或整份替换，重放一遍结果也一样。输出增量接不上时返回 false。
   function applyChange(detail: AcpSessionDetail, event: AcpStreamEvent): boolean {
     switch (event.type) {
+      case "acp.session.compatibility":
+        detail.compatibility = event.compatibility;
+        return true;
       case "acp.tools.access":
         detail.codaToolsFull = event.full;
         return true;
@@ -778,6 +788,11 @@ export function createAcpSessionStore(options: {
           authChallenge.value = null;
         }
         return;
+      case "acp.session.compatibility": {
+        const detail = openSessions[event.sessionId];
+        if (detail) applyChange(detail, event);
+        return;
+      }
       case "acp.session.updated": {
         flushPendingDeltas(event.sessionId);
         const detail = openSessions[event.sessionId];
@@ -1389,6 +1404,7 @@ export function createAcpSessionStore(options: {
     const cached = openSessions[sessionId];
     if (cached && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
       cached.codaToolsFull = detail.codaToolsFull;
+      cached.compatibility = detail.compatibility;
       if (detail.configOptions.length) cached.configOptions = detail.configOptions;
       if (detail.commands.length) cached.commands = detail.commands;
       if (detail.tier) cached.tier = detail.tier;

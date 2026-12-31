@@ -68,6 +68,9 @@
     "acpRegistryChange": {
       "$ref": "#/definitions/AcpRegistryChange"
     },
+    "clientKernelCompatibility": {
+      "$ref": "#/definitions/ClientKernelCompatibility"
+    },
     "clientKernelRelease": {
       "$ref": "#/definitions/ClientKernelRelease"
     },
@@ -428,6 +431,7 @@
     "acpRegistry",
     "acpCandidates",
     "acpRegistryChange",
+    "clientKernelCompatibility",
     "clientKernelRelease",
     "clientKernelInstall",
     "clientPermissionRule",
@@ -5076,6 +5080,34 @@
         "action",
         "kernel",
         "revision"
+      ],
+      "additionalProperties": false
+    },
+    "ClientKernelCompatibility": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "minimumClient": {
+          "type": "string"
+        },
+        "protocolIssue": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "disabled"
       ],
       "additionalProperties": false
     },

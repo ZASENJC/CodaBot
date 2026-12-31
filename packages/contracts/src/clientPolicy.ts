@@ -70,6 +70,10 @@ const acpCandidates = z.strictObject({
 const acpRegistryChange = z.strictObject({
   action: z.string(), kernel: z.string(), revision: z.string(), previous: z.string().optional(),
 }).meta({ id: "AcpRegistryChange" });
+const clientKernelCompatibility = z.strictObject({
+  level: z.string(), disabled: z.array(z.string()), reason: z.string().optional(),
+  minimumClient: z.string().optional(), protocolIssue: z.string().optional(),
+}).meta({ id: "ClientKernelCompatibility" });
 const clientKernelRelease = z.strictObject({
   upstream: z.string().optional(), upstreamAvailable: z.boolean(), channel: z.string().optional(), notes: z.string(), failed: z.boolean(),
   revision: z.string(), previousVersion: z.string().optional(), architecture: z.string(),
@@ -153,7 +157,7 @@ const newsCompanion = z.strictObject({
 }).meta({ id: "NewsCompanion" });
 
 export const clientSchemas = {
-  acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange, clientKernelRelease, clientKernelInstall,
+  acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange, clientKernelCompatibility, clientKernelRelease, clientKernelInstall,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
   clientLoginProgress, clientBotRevision, clientBotSync, clientKernelAccess, clientKernelQuery, clientKernelChoice, clientKernelModel, clientKernelCatalog, clientToolPermission,
   providerProbe, providerTestResult, clientReleaseNotes, harnessDevice, harnessPairRequest, harnessHandback, harnessRelayState, harnessPairInput,
@@ -188,6 +192,7 @@ export type AcpRegistryEntry = z.infer<typeof acpRegistryEntry>;
 export type AcpRegistry = z.infer<typeof acpRegistry>;
 export type AcpCandidates = z.infer<typeof acpCandidates>;
 export type AcpRegistryChange = z.infer<typeof acpRegistryChange>;
+export type ClientKernelCompatibility = z.infer<typeof clientKernelCompatibility>;
 export type ClientKernelRelease = z.infer<typeof clientKernelRelease>;
 export type ClientKernelInstall = z.infer<typeof clientKernelInstall>;
 export type ClientKernelAccess = z.infer<typeof clientKernelAccess>;

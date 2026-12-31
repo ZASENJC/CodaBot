@@ -1,6 +1,6 @@
 // 本机内核管理（`/api/harness/kernels*`，Harness 与 Science 共用）前后端契约，与 `crates/codaRuntime/src/routes/harnessKernels` 对应。
 import type { AcpVendor, LocalAcpVendor } from "./harnessAcp";
-import type { ClientKernelRelease } from "./clientPolicy";
+import type { ClientKernelCompatibility, ClientKernelRelease } from "./clientPolicy";
 export type { ClientKernelInstall, ClientKernelRelease, AcpRegistry, AcpRegistryChange, AcpCandidates, AcpRegistryEntry } from "./clientPolicy";
 
 export const harnessKernelsApi = "/api/harness/kernels";
@@ -44,6 +44,8 @@ export type KernelInfo = {
   source: KernelSource | null;
   latest: string | null;
   release: ClientKernelRelease;
+  compatibility: ClientKernelCompatibility;
+  candidate?: ClientKernelCompatibility | null;
   updateAvailable: boolean;
   job: KernelJob | null;
   dsh?: {

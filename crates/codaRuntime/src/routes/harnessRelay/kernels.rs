@@ -28,6 +28,7 @@ pub(super) async fn available(control: &Control) -> Result<Out, Fail> {
     let probe = |vendor: AcpVendorId| async move {
         let status = selected(control, vendor).status(false).await;
         json!({"vendor":vendor.asStr(),"available":status.available,"auth":status.authState,
+            "compatibility":status.compatibility,
             "authMethods":status.authMethods,"fork":status.vendorFeatures.fork,
             "quota":status.vendorFeatures.usage,"grokCodaModels":status.capabilities.grokCodaModels})
     };
@@ -122,8 +123,12 @@ fn safeText(text: &str, limit: usize) -> String {
 
 fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
     let features = hub.features();
+    let enabled = |key: &str| detail.compatibility.as_ref().is_none_or(|state|
+        state.level != "blocked" && !state.disabled.iter().any(|item| item == key));
+    let fork = features.fork && enabled("fork");
     // 改名与子代理记录在接力里另有动作（`rename`、`subagent`）。
     let actions: Vec<_> = features.actions.iter()
+        .filter(|name| fork || **name != "branch")
         .filter(|name| phoneActions.contains(name) || matches!(**name, "rename" | "agentMessages"))
         .collect();
     let mut tasks = detail.tasks.clone();
@@ -154,7 +159,7 @@ fn view(hub: &KernelHub, detail: AcpSessionDetail, limited: bool) -> Value {
         "configOptions":detail.configOptions,"codaToolsFull":detail.codaToolsFull,"commands":detail.commands,
         "questions":detail.pendingElicitations,"plan":detail.plan,"writerBusy":detail.codexWriterBusy,
         "background":detail.background,"usage":detail.usage,"contextUsage":detail.contextUsage,
-        "actions":actions,"steering":features.steering,"tasks":tasks,"goal":detail.goal,"retry":detail.retry,
+        "actions":actions,"fork":fork,"steering":features.steering && enabled("steering"),"tasks":tasks,"goal":detail.goal,"retry":detail.retry,
         "error":hub.turnError(&detail.sessionId)})
 }
 

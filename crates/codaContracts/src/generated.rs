@@ -564,6 +564,8 @@ pub struct ClientContracts {
     pub client_kernel_catalog: ClientKernelCatalog,
     #[serde(rename = "clientKernelChoice")]
     pub client_kernel_choice: ClientKernelChoice,
+    #[serde(rename = "clientKernelCompatibility")]
+    pub client_kernel_compatibility: ClientKernelCompatibility,
     #[serde(rename = "clientKernelInstall")]
     pub client_kernel_install: ClientKernelInstall,
     #[serde(rename = "clientKernelModel")]
@@ -845,6 +847,25 @@ pub struct ClientKernelChoice {
     pub image: ::std::option::Option<bool>,
     pub key: ::std::string::String,
     pub name: ::std::string::String,
+}
+#[doc = "`ClientKernelCompatibility`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKernelCompatibility {
+    pub disabled: ::std::vec::Vec<::std::string::String>,
+    pub level: ::std::string::String,
+    #[serde(
+        rename = "minimumClient",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub minimum_client: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "protocolIssue",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub protocol_issue: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reason: ::std::option::Option<::std::string::String>,
 }
 #[doc = "`ClientKernelInstall`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

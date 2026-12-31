@@ -1,5 +1,6 @@
 // Coda Harness 外部内核（`/api/harness/acp/*`，按供应商接入：官方 `agy acp`、DeepSeek Harness `dsh`、Grok Build `grok agent stdio` 与本机 Codex `codex app-server`）前后端共用契约，
 // 与 `crates/codaLocalKernel/src/acp/api.rs` 逐字段对应。
+import type { ClientKernelCompatibility } from "./clientPolicy";
 import type { TrajectoryLane } from "./agent/toolCalls";
 
 export type { TrajectoryLane };
@@ -169,6 +170,7 @@ export type AcpStatusResponse = {
   /** 本状态所属的供应商（同一供应商的事件流与状态一一对应）。 */
   vendor: LocalAcpVendor;
   vendorFeatures: AcpVendorFeatures;
+  compatibility?: ClientKernelCompatibility;
   available: boolean;
   /** 供应商可执行文件的路径与版本（两种供应商都填；`agy` 同时保留 `agyPath` / `agyVersion`）。 */
   binaryPath?: string;
@@ -463,6 +465,7 @@ export type AcpMessage = {
 };
 
 export type AcpSessionDetail = {
+  compatibility?: ClientKernelCompatibility;
   codaToolsFull?: boolean;
   sessionId: string;
   directory: string;
@@ -539,6 +542,7 @@ export type AcpStreamEvent =
   | { type: "acp.tools.access"; sessionId: string; full: boolean }
   | { type: "hello"; streamId: string }
   | { type: "acp.status"; status: AcpStatusResponse }
+  | { type: "acp.session.compatibility"; sessionId: string; compatibility: ClientKernelCompatibility }
   | {
       type: "acp.session.updated";
       sessionId: string;

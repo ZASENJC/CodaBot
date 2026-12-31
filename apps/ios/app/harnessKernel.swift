@@ -28,6 +28,7 @@ final class KernelDesk {
     private(set) var tasks: [Record] = []
     /// 回合进行中也能直接发消息，不必排队。
     private(set) var steering = false
+    private(set) var fork = true
     /// 任务变化后通知打开着的任务页。
     fileprivate var refreshed: (() -> Void)?
     /// 打开分出的新会话。
@@ -48,7 +49,9 @@ final class KernelDesk {
         let next = given.map { Set($0) }
             ?? (kernel == .codex ? ["review", "compact", "goal", "setGoal", "changeGoal", "clearGoal", "rename"] : [])
         let plan = view.rows("configOptions").contains { $0.text("id") == Self.planOption && $0.text("currentValue") == "plan" }
-        let changed = next != actions || plan != planning
+        let canFork = view["fork"] as? Bool ?? true
+        let changed = next != actions || plan != planning || steering != view.flag("steering") || fork != canFork
+        fork = canFork
         legacy = given == nil
         actions = next
         planning = plan

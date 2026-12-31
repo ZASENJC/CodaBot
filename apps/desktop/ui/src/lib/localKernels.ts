@@ -1,4 +1,5 @@
 import { onUnmounted, ref, watch } from "vue";
+import type { ClientKernelCompatibility } from "@coda/contracts/clientPolicy";
 import {
   harnessKernelsApi,
   type ClientKernelInstall,
@@ -121,6 +122,27 @@ const formatMb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 export const jobPercent = (job: KernelJob | null) => (job?.total ? (job.received / job.total) * 100 : 0);
 
 /** 安装状态一行字：任务进度、失败原因或安装来源。 */
+export function compatibilityLabel(state?: ClientKernelCompatibility | null) {
+  switch (state?.level) {
+    case "verified": return "已验证兼容";
+    case "basic": return "基本兼容";
+    case "partial": return "部分兼容";
+    case "blocked": return "不兼容";
+    default: return "尚未验证";
+  }
+}
+
+export function compatibilityDetails(state?: ClientKernelCompatibility | null) {
+  const labels: Record<string, string> = { steering: "回合中插话", fork: "会话分叉", usage: "额度查询" };
+  const disabled = state?.disabled.map(key => labels[key]).filter(Boolean);
+  return [
+    state?.reason,
+    state?.minimumClient && `需要 Coda ${state.minimumClient} 或更新版本`,
+    disabled?.length && `当前停用 ${disabled.join("、")}`,
+    state?.protocolIssue && "内核发来了暂不支持的交互请求，已拒绝该请求",
+  ].filter(Boolean).join("。");
+}
+
 export function describeKernel(item: KernelInfo): string {
   const job = item.job;
   if (job?.phase === "running") {
@@ -131,6 +153,7 @@ export function describeKernel(item: KernelInfo): string {
   if (!item.path && (item.kernel === "claude" || item.kernel === "grok")) return item.error || `请安装官方 ${item.label} CLI`;
   if (!item.path) return "未安装";
   const source = sourceLabel(item.source);
+  if (item.compatibility.level === "blocked" && item.compatibility.reason) return item.compatibility.reason;
   if (item.errorCode === "DSH_VERSION_UNSUPPORTED") return `${source}，Coda 暂不支持这个版本`;
   if (item.error) return item.error;
   if (item.kernel === "dsh" && !item.available) return `${source}，当前版本尚未验证`;
@@ -145,6 +168,7 @@ export function describeKernel(item: KernelInfo): string {
 }
 
 export function installAction(item: KernelInfo): "安装" | "更新" | "" {
+  if (item.candidate?.level === "blocked") return "";
   if (!item.path) return item.kernel === "grok" || item.kernel === "claude" ? "" : "安装";
   // dsh 总能改用 Coda 新装的一份，来源不明也可以处理。
   if (item.updateAvailable && (item.kernel === "dsh" || item.source?.kind !== "unknown")) return "更新";

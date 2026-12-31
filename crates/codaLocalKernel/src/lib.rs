@@ -5,6 +5,7 @@
 pub mod acp;
 pub mod action;
 pub mod codex;
+pub mod compatibility;
 pub mod kernels;
 mod parts;
 pub mod quota;
