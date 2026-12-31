@@ -16,7 +16,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 [生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。iCloud 自动同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
 
-[备忘录面板](./app/memoIsland.swift)从灵动岛滴落，合并语音、文字和图片录入，[语音输入](./app/speechInput.swift)与对话页共用。[扫描整理](./app/scanEditor.swift)从[相机、照片或文件](./app/scanSource.swift)取页，在本机裁边、增强并识别文字，保存为可搜索的 [PDF](./app/pagedPdf.swift)。行为见 [iOS 页面](../../docs/lifeAssistantDesign.md#ios-页面)。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
+[备忘录面板](./app/memoIsland.swift)从灵动岛漫开，合并语音、文字和图片录入，[轮廓](./app/islandBody.swift)由弹簧算好轨迹后交给系统播放。[语音输入](./app/speechInput.swift)与对话页共用，[说一句记账](./app/billVoice.swift)限定离线听写。[扫描整理](./app/scanEditor.swift)从[相机](./app/scanCamera.swift)、[照片或文件](./app/scanSource.swift)取页，在本机裁边、增强并识别文字，保存为可搜索的 [PDF](./app/pagedPdf.swift)。行为见 [iOS 页面](../../docs/lifeAssistantDesign.md#ios-页面)。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
 「生活同步」只授权已绑定主工作机。双方开启后由[前台同步](./app/botContinuity.swift)展示同步状态。[稍后处理](../../docs/lifeAssistantDesign.md#第三阶段可信同步与稍后处理)可指定电脑上的提示位置。
 
