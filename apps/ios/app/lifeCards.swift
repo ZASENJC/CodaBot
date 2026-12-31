@@ -96,19 +96,14 @@ final class LifeMemoCard: LifeCard {
         count.addAction(touchAction { [weak self] _ in self?.openList?() }, for: .touchUpInside)
         let head = UIStackView(arrangedSubviews: [title, UIView(), count])
         head.alignment = .center
-        let mic = UIImageView(image: icon("mic.fill"))
-        mic.preferredSymbolConfiguration = .init(pointSize: 18, weight: .semibold)
-        mic.tintColor = .systemBackground
-        mic.contentMode = .center
-        mic.backgroundColor = .label
-        mic.layer.cornerRadius = 23
         type.configuration?.image = icon("keyboard")
         type.configuration?.contentInsets = .zero
         type.configuration?.baseForegroundColor = .label
         type.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .medium)
+        // 图标与上面的文字左对齐，点按范围不变。
+        type.contentHorizontalAlignment = .leading
         type.addAction(touchAction { [weak self] _ in self?.typing?() }, for: .touchUpInside)
-        let foot = UIStackView(arrangedSubviews: [type, UIView(), mic])
-        foot.alignment = .center
+        let foot = UIStackView(arrangedSubviews: [type, UIView()])
         let space = UIView()
         space.setContentHuggingPriority(.init(1), for: .vertical)
         for part in [head, snippet, space, foot] { content.addArrangedSubview(part) }
@@ -116,7 +111,6 @@ final class LifeMemoCard: LifeCard {
         NSLayoutConstraint.activate([
             light.leadingAnchor.constraint(equalTo: leadingAnchor), light.trailingAnchor.constraint(equalTo: trailingAnchor),
             light.bottomAnchor.constraint(equalTo: bottomAnchor), light.heightAnchor.constraint(equalToConstant: 104),
-            mic.widthAnchor.constraint(equalToConstant: 46), mic.heightAnchor.constraint(equalToConstant: 46),
             type.widthAnchor.constraint(equalToConstant: 44), type.heightAnchor.constraint(equalToConstant: 44),
             heightAnchor.constraint(greaterThanOrEqualToConstant: 184)
         ])

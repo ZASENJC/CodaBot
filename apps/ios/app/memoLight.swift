@@ -40,7 +40,8 @@ final class MemoWave: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { setRunning(false) }
+        // 表单重排时会先移出再放回，回来后接着动。
+        setRunning(window != nil && (active || energy > 0.01))
     }
 
     private func setRunning(_ running: Bool) {
@@ -146,11 +147,33 @@ final class MemoAura: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        CATransaction.begin()
+        // 首次排版直接就位，否则光会从左上角飘过来。
+        CATransaction.setDisableActions(UIView.inheritedAnimationDuration == 0)
         for glow in glows {
             let size = CGSize(width: bounds.width * glow.size.width, height: bounds.height * glow.size.height)
             glow.layer.bounds = CGRect(origin: .zero, size: size)
             glow.layer.position = CGPoint(x: bounds.width * glow.place.x, y: bounds.height * glow.place.y)
         }
+        CATransaction.commit()
+    }
+
+    /// 光比面板大一圈。面板变形途中由 reach 把它贴到轮廓此刻的范围上。
+    private static func halo(_ area: CGRect) -> CGRect { area.insetBy(dx: -64, dy: -56).offsetBy(dx: 0, dy: 26) }
+
+    func fit(_ area: CGRect) {
+        let place = Self.halo(area)
+        UIView.performWithoutAnimation {
+            bounds.size = place.size
+            center = CGPoint(x: place.midX, y: place.midY)
+            layoutIfNeeded()
+        }
+    }
+
+    func reach(_ area: CGRect) -> CGAffineTransform {
+        let place = Self.halo(area)
+        return CGAffineTransform(translationX: place.midX - center.x, y: place.midY - center.y)
+            .scaledBy(x: place.width / max(1, bounds.width), y: place.height / max(1, bounds.height))
     }
 
     func adjustLevel(_ level: CGFloat) {

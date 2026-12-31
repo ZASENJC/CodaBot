@@ -33,7 +33,7 @@ private struct MemoPicture {
     var text: String?
 }
 
-/// 备忘录输入。从灵动岛滴落成小面板，默认边听边转文字；展开后可打字、加图，或改存原声。
+/// 备忘录输入。从灵动岛里漫开成小面板，默认边听边转文字；展开后可打字、加图，或改存原声。
 final class MemoIsland: UIViewController {
     private enum Phase { case opening, idle, starting, listening, finishing, saving, closing }
     private enum Shape { case island, compact, full, done }
@@ -58,8 +58,6 @@ final class MemoIsland: UIViewController {
     private var clock: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
     private var saveWhenReady = false
-    /// 提示至少停留到这个时刻，不被计时盖掉。
-    private var noticeHold = Date.distantPast
     /// 本面板的临时录音各放一个目录，同时打开的另一个面板互不影响。
     private let drafts = MemoIsland.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
 
@@ -79,11 +77,10 @@ final class MemoIsland: UIViewController {
 
     private let dim = UIView()
     private let aura = MemoAura()
-    private let panel = UIVisualEffectView()
-    /// 刚离开灵动岛时是同样的纯黑，落定后淡去，露出暗色玻璃。
-    private let ink = UIView()
-    /// 面板与岛之间拉细、断开的一段。
-    private let neck = CAShapeLayer()
+    /// 与灵动岛同样的纯黑，只露出 body 的轮廓以内。
+    private let stage = UIView()
+    private let body = IslandBody()
+    private var area = CGRect.zero
     private let content = UIView()
     private let light = ComposerLight()
     private let mode = UISegmentedControl(items: ["转文字", "原声"])
@@ -101,8 +98,16 @@ final class MemoIsland: UIViewController {
     private let talk = UIButton(configuration: .plain())
     private let wave = MemoWave()
     private let done = MemoIsland.round("checkmark", "保存", filled: true)
-    private let result = UILabel()
+    /// 收音的时长，在文字那一行的右侧。
+    private let timer = UILabel()
+    private lazy var timerHeight = timer.heightAnchor.constraint(equalToConstant: 32)
+    /// 存好后岛的两侧是结果。
+    private let sealMark = UIImageView(image: icon("checkmark.circle.fill"))
+    private let sealText = UILabel()
     private let column = UIStackView()
+    private lazy var lead = column.topAnchor.constraint(equalTo: content.topAnchor, constant: 12)
+    private var verdict = ""
+    private var covering = false
 
     private var keepsVoice: Bool { mode.selectedSegmentIndex == 1 }
     private var hearing: Bool { [.starting, .listening, .finishing].contains(phase) }
@@ -115,6 +120,7 @@ final class MemoIsland: UIViewController {
         self.commit = commit
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
+        modalPresentationCapturesStatusBarAppearance = true
     }
     required init?(coder: NSCoder) { nil }
 
@@ -138,32 +144,27 @@ final class MemoIsland: UIViewController {
         overrideUserInterfaceStyle = .dark
         view.accessibilityViewIsModal = true
         dim.backgroundColor = UIColor.black.withAlphaComponent(0.34)
-        for part in [dim, aura, panel] { view.addSubview(part) }
+        for part in [dim, aura, stage] { view.addSubview(part) }
         dim.alpha = 0
         aura.alpha = 0
-        neck.fillColor = UIColor.black.cgColor
-        view.layer.insertSublayer(neck, below: panel.layer)
-        let glass = UIGlassEffect(style: .regular)
-        glass.tintColor = UIColor.black.withAlphaComponent(0.72)
-        panel.effect = glass
-        ink.backgroundColor = .black
-        ink.layer.cornerCurve = .continuous
-        content.clipsToBounds = true
-        content.layer.cornerCurve = .continuous
-        content.alpha = 0
-        panel.contentView.addSubview(ink)
-        panel.contentView.addSubview(content)
-        result.font = .preferredFont(forTextStyle: .headline)
-        result.textColor = .white
-        result.textAlignment = .center
-        result.alpha = 0
-        panel.contentView.addSubview(result)
+        stage.backgroundColor = .black
+        stage.layer.mask = body.mask
+        for part in [content, sealMark, sealText] { stage.addSubview(part) }
+        sealMark.contentMode = .center
+        sealMark.tintColor = .white
+        sealMark.preferredSymbolConfiguration = .init(pointSize: 16, weight: .semibold)
+        sealText.textColor = .white
+        sealText.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        sealText.adjustsFontSizeToFitWidth = true
+        sealText.minimumScaleFactor = 0.7
+        for part in [sealMark, sealText] { part.alpha = 0; part.isAccessibilityElement = false }
         build()
+        attach()
         let outside = UITapGestureRecognizer(target: self, action: #selector(tapped))
         view.addGestureRecognizer(outside)
         let drag = UIPanGestureRecognizer(target: self, action: #selector(dragged))
         drag.delegate = self
-        panel.addGestureRecognizer(drag)
+        stage.addGestureRecognizer(drag)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         center.addObserver(self, selector: #selector(interrupted), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -200,6 +201,9 @@ final class MemoIsland: UIViewController {
         field.textContainer.lineFragmentPadding = 0
         field.keyboardDismissMode = .interactive
         field.showsVerticalScrollIndicator = false
+        // 随面板缩放时系统会误给上下边缘加渐隐，字会发糊。
+        field.topEdgeEffect.isHidden = true
+        field.bottomEdgeEffect.isHidden = true
         field.accessibilityLabel = "备忘内容"
         placeholder.font = field.font
         placeholder.adjustsFontForContentSizeCategory = true
@@ -249,7 +253,16 @@ final class MemoIsland: UIViewController {
 
         column.axis = .vertical
         column.spacing = 8
-        for part in [header, field, strip, clip, hintBar, footer] { column.addArrangedSubview(part) }
+        timer.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
+        timer.textColor = UIColor.white.withAlphaComponent(0.5)
+        timer.isHidden = true
+        timer.isAccessibilityElement = false
+        timer.setContentHuggingPriority(.required, for: .horizontal)
+        timer.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let line = UIStackView(arrangedSubviews: [field, timer])
+        line.alignment = .top
+        line.spacing = 10
+        for part in [header, line, strip, clip, hintBar, footer] { column.addArrangedSubview(part) }
         for part in [light, column] {
             part.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(part)
@@ -261,9 +274,11 @@ final class MemoIsland: UIViewController {
             light.bottomAnchor.constraint(equalTo: content.bottomAnchor), light.heightAnchor.constraint(equalToConstant: 118),
             column.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
             column.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            column.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), bottom,
-            header.heightAnchor.constraint(equalToConstant: 36),
+            lead, bottom,
+            // 其余各行高度固定，面板变高时多出来的都给文字。
+            header.heightAnchor.constraint(equalToConstant: 36), footer.heightAnchor.constraint(equalToConstant: 46),
             grow.widthAnchor.constraint(equalToConstant: 36), grow.heightAnchor.constraint(equalToConstant: 36),
+            field.heightAnchor.constraint(equalTo: line.heightAnchor), timerHeight,
             strip.heightAnchor.constraint(equalToConstant: 64), hintBar.heightAnchor.constraint(equalToConstant: 34),
             placeholder.topAnchor.constraint(equalTo: field.contentLayoutGuide.topAnchor, constant: 4),
             placeholder.leadingAnchor.constraint(equalTo: field.frameLayoutGuide.leadingAnchor),
@@ -273,84 +288,152 @@ final class MemoIsland: UIViewController {
 
     // MARK: 形状
 
-    /// 灵动岛的位置。iOS 27.1 起由系统给出，更早的版本按安全区推算。没有灵动岛时从屏幕上沿外滴落。
-    private var source: CGRect {
+    /// 内容、底光、环境光和背景都跟着轮廓走，不各做各的动画。
+    private func attach() {
+        func ramp(_ value: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
+            let ratio = max(0, min(1, (value - from) / (to - from)))
+            return ratio * ratio * (3 - 2 * ratio)
+        }
+        // 面板之间切换时内容另行排版，只有进出岛时才随轮廓缩放和移动。
+        func resting(_ pose: IslandBody.Pose) -> Bool { abs(pose.content - 1) < 0.002 }
+        // 内容从岛的高度长到面板的高度，上沿贴着轮廓的上沿。收回时下沿会收窄，跟着缩小，两侧的按钮不会被切掉。
+        func scale(_ pose: IslandBody.Pose) -> CGFloat {
+            guard !resting(pose) else { return 1 }
+            let least = min(1, origin.frame.height / max(1, area.height)), waist = pose.frame.width * (1 - pose.taper) / max(1, area.width)
+            return max(0.1, min(least + (1 - least) * pose.content, phase == .closing ? waist : 2))
+        }
+        body.lead(content) { [unowned self] pose in
+            let scale = scale(pose)
+            let away = resting(pose) ? .zero : CGPoint(x: pose.frame.midX - area.midX, y: pose.frame.minY - area.minY)
+            return (CGAffineTransform(translationX: away.x, y: away.y - (1 - scale) * area.height / 2).scaledBy(x: scale, y: scale), ramp(pose.content, 0.15, 0.75))
+        }
+        // 底光贴着轮廓的下沿，坠下去时也铺到最低处。
+        body.lead(light) { [unowned self] pose in
+            let scale = scale(pose), rest = resting(pose) ? 0 : max(0, pose.frame.height - area.height * scale)
+            return (CGAffineTransform(translationX: 0, y: (rest + pose.sag) / scale), 1)
+        }
+        body.lead(aura) { [unowned self] pose in (aura.reach(pose.frame), ramp(pose.glow, 0, 0.9)) }
+        body.lead(dim) { pose in (.identity, ramp(pose.glow, 0, 1)) }
+    }
+
+    /// 灵动岛的位置。iOS 27.1 起由系统给出，更早的版本按安全区推算。没有灵动岛时为空。
+    private var island: CGRect? {
         #if compiler(>=6.4.2)
         if #available(iOS 27.1, *),
            let region = view.reservedRegions(kind: .occlusion).first(where: { $0.frame.minY <= 0 && $0.frame.width < view.bounds.width * 0.6 }) {
-            return region.frame.inset(by: region.margins)
+            let frame = region.frame.inset(by: region.margins)
+            return frame.minY > 0 ? frame : nil
         }
         #endif
         let top = view.safeAreaInsets.top
-        if traitCollection.userInterfaceIdiom == .phone, top >= 59 {
-            return CGRect(x: view.bounds.midX - 62, y: top - 48, width: 124, height: 36)
-        }
-        return CGRect(x: view.bounds.midX - 60, y: -44, width: 120, height: 36)
+        guard traitCollection.userInterfaceIdiom == .phone, top >= 59 else { return nil }
+        return CGRect(x: view.bounds.midX - 62, y: top - 48, width: 124, height: 36)
     }
 
-    private func frame(for shape: Shape) -> CGRect {
-        let bounds = view.bounds, safe = view.safeAreaInsets
-        let top = max(safe.top, 12) + (source.minY > 0 ? -2 : 6)
-        func centered(_ size: CGSize) -> CGRect {
-            CGRect(x: (bounds.midX - size.width / 2).rounded(), y: top, width: size.width, height: size.height)
-        }
+    /// 起点和终点。没有灵动岛时从屏幕上沿外落下。
+    private var origin: IslandForm {
+        let frame = island ?? CGRect(x: view.bounds.midX - 60, y: -46, width: 120, height: 36)
+        return IslandForm(frame: frame, radius: frame.height / 2, content: 0, glow: 0)
+    }
+
+    /// 内容让开岛所在的一条。
+    private var inset: CGFloat { island.map { $0.height + 6 } ?? 12 }
+
+    private func form(_ shape: Shape) -> IslandForm {
+        guard shape != .island else { return origin }
+        let bounds = view.bounds, safe = view.safeAreaInsets, island = island, edge = max(8, min(14, island?.minY ?? 8))
+        // 面板上沿就是岛的上沿，岛始终包在面板里，看上去是岛自己长大了。
+        let top = island?.minY ?? max(safe.top, 12) + 6
         let limit = min(bounds.height - safe.bottom, bounds.height - keyboard) - top - 10
+        func centered(_ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(x: (bounds.midX - width / 2).rounded(), y: top, width: width, height: height)
+        }
         switch shape {
-        case .island: return source
         case .done:
-            let size = result.sizeThatFits(CGSize(width: bounds.width - 80, height: 60))
-            return centered(CGSize(width: ceil(size.width) + 44, height: 46))
-        case .compact:
-            let width = min(bounds.width - 64, 360)
-            return centered(CGSize(width: width, height: min(limit, compactHeight(width))))
+            let text = ceil((verdict as NSString).size(withAttributes: [.font: sealText.font as Any]).width)
+            guard let island else { return IslandForm(frame: centered(min(text + 74, bounds.width - 32), 46), radius: 23, content: 0) }
+            let side = min(max(text + 26, 58), (bounds.width - island.width) / 2 - edge)
+            // 比岛略高一线，岛的边缘不会从中间露出来。
+            let frame = island.insetBy(dx: -side, dy: -0.7)
+            return IslandForm(frame: frame, radius: frame.height / 2, content: 0)
         case .full:
-            let width = min(bounds.width - 16, 560)
-            return centered(CGSize(width: width, height: min(limit, max(430, compactHeight(width)))))
+            let width = min(bounds.width - edge * 2, 560)
+            return IslandForm(frame: centered(width, min(limit, max(440, compactHeight(width)))), radius: 46)
+        default:
+            let width = min(bounds.width - 56, 384)
+            return IslandForm(frame: centered(width, min(limit, compactHeight(width))), radius: 42)
         }
     }
 
     private func compactHeight(_ width: CGFloat) -> CGFloat {
-        let line = field.font?.lineHeight ?? 24
-        let wanted = field.sizeThatFits(CGSize(width: width - 28, height: .greatestFiniteMagnitude)).height
-        var height = 12 + 36 + 8 + min(max(wanted, line + 8), line * 4 + 8) + 8 + 46 + 14
+        let line = field.font?.lineHeight ?? 24, aside = timer.isHidden ? 0 : timer.intrinsicContentSize.width + 10
+        let wanted = field.sizeThatFits(CGSize(width: width - 28 - aside, height: .greatestFiniteMagnitude)).height
+        var height = inset + 36 + 8 + min(max(wanted, line + 8), line * 4 + 8) + 8 + 46 + 14
         if !hintBar.isHidden { height += 42 }
         if !strip.isHidden { height += 72 }
         if !clip.isHidden { height += 52 }
         return ceil(height)
     }
 
-    private func place(_ next: Shape) {
+    /// 内容按目标尺寸排好，轮廓另由 body 变过去。
+    private func arrange(_ next: Shape) {
         shape = next
-        let frame = frame(for: next)
-        let radius: CGFloat = next == .full ? 38 : next == .compact ? 34 : frame.height / 2
-        panel.frame = frame
-        panel.cornerConfiguration = .corners(radius: .fixed(radius))
-        ink.frame = CGRect(origin: .zero, size: frame.size)
-        for part in [ink, content] { part.layer.cornerRadius = radius }
-        if next == .compact || next == .full {
-            // 展开后才有的按钮随形状一起出现。
-            refresh()
-            content.frame = CGRect(origin: .zero, size: frame.size)
-            content.layoutIfNeeded()
-            followText()
-        }
-        result.frame = CGRect(origin: .zero, size: frame.size)
-        aura.frame = frame.insetBy(dx: -64, dy: -56).offsetBy(dx: 0, dy: 26)
+        lead.constant = inset
+        // 与第一行文字对齐。
+        timerHeight.constant = (field.font?.lineHeight ?? 24) + 8
+        // 展开后才有的按钮随形状一起出现。
+        refresh()
+        area = form(next).frame
+        content.frame = area
+        content.layoutIfNeeded()
+        followText()
+        aura.fit(area)
     }
 
-    private func move(to next: Shape, duration: TimeInterval = 0.5, bounce: CGFloat = 0.2, done: (() -> Void)? = nil) {
-        guard !UIAccessibility.isReduceMotionEnabled else {
-            UIView.animate(withDuration: 0.18) { self.place(next) } completion: { _ in done?() }
+    /// 结果分在岛的两侧，没有岛时并排居中。
+    private func placeSeal() {
+        let frame = form(.done).frame
+        guard let island else {
+            let text = min(ceil(sealText.intrinsicContentSize.width), frame.width - 74)
+            sealMark.frame = CGRect(x: frame.midX - (text + 30) / 2, y: frame.midY - 12, width: 22, height: 24)
+            sealText.frame = CGRect(x: sealMark.frame.maxX + 8, y: frame.midY - 12, width: text, height: 24)
             return
         }
-        UIView.animate(springDuration: duration, bounce: bounce, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.place(next)
-        } completion: { _ in done?() }
+        sealMark.frame = CGRect(x: frame.minX + 12, y: island.midY - 12, width: 24, height: 24)
+        sealText.textAlignment = .right
+        sealText.frame = CGRect(x: island.maxX + 8, y: island.midY - 12, width: frame.maxX - 12 - island.maxX - 8, height: 24)
+    }
+
+    private func move(to next: Shape, _ motion: IslandBody.Motion = .settle) {
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            arrange(next)
+            body.set(form(next))
+            return
+        }
+        // 与轮廓用同一条弹簧、同样的初速，按钮始终贴着底边。
+        let gap = form(next).frame.height - content.bounds.height, push = abs(gap) > 1 ? motion.kick.height / gap : 0
+        UIView.animate(springDuration: motion.height.response, bounce: 1 - motion.height.damping, initialSpringVelocity: push,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.arrange(next)
+        }
+        body.move(to: form(next), motion)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         dim.frame = view.bounds
+        stage.frame = view.bounds
+    }
+
+    /// 面板盖住岛两侧的状态栏时，时间和电量先让开。
+    override var prefersStatusBarHidden: Bool { covering }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+    override var preferredStatusBarStyle: UIStatusBarStyle { view.window?.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent }
+
+    private func cover(_ covers: Bool) {
+        guard covering != covers else { return }
+        covering = covers
+        UIView.animate(withDuration: 0.22) { self.setNeedsStatusBarAppearanceUpdate() }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -358,63 +441,49 @@ final class MemoIsland: UIViewController {
         guard !opened else { return }
         opened = true
         prepareDrafts()
-        UIView.performWithoutAnimation { place(UIAccessibility.isReduceMotionEnabled ? (typing ? .full : .compact) : .island) }
-        TouchFeedback.play(.press, from: self)
         phase = .idle
-        if !typing { listen() }
-        // 等黑色小块先出现在岛的位置，再开始下落。
-        DispatchQueue.main.async { [weak self] in self?.fall() }
-    }
-
-    private func fall() {
-        let target: Shape = typing ? .full : .compact
-        UIView.animate(withDuration: 0.36, delay: 0, options: .curveEaseOut) { self.dim.alpha = 1 }
-        UIView.animate(withDuration: 0.6, delay: 0.16, options: .curveEaseOut) { self.aura.alpha = 1 }
-        UIView.animate(withDuration: 0.3, delay: 0.2, options: [.curveEaseOut, .allowUserInteraction]) { self.content.alpha = 1 }
-        UIView.animate(withDuration: 0.44, delay: 0.34, options: [.curveEaseInOut, .allowUserInteraction]) { self.ink.alpha = 0 }
-        move(to: target, duration: 0.62, bounce: 0.28) { [weak self] in
-            guard let self, typing, phase == .idle else { return }
-            field.becomeFirstResponder()
-        }
-        stretch(opening: true)
+        TouchFeedback.play(.press, from: self)
+        cover(island != nil)
+        // 先排成收音时的样子再整块放出来。麦克风等动画交给系统之后才真正打开。
+        if !typing { UIView.performWithoutAnimation { listen() } }
+        emerge(typing ? .full : .compact)
         UIAccessibility.post(notification: .screenChanged, argument: typing ? field : talk)
     }
 
-    /// 颈部由宽到细再断开，收回时倒放。只有灵动岛机型需要。
-    private func stretch(opening: Bool) {
-        let island = source, top = frame(for: .compact).minY
-        guard island.minY > 0, !UIAccessibility.isReduceMotionEnabled else { return }
-        func shape(_ edge: CGFloat, _ waist: CGFloat, reach: CGFloat = 1) -> CGPath {
-            let path = CGMutablePath(), y0 = island.maxY - 6, y1 = y0 + (top + 6 - y0) * reach, middle = (y0 + y1) / 2, x = island.midX
-            path.move(to: CGPoint(x: x - edge, y: y0))
-            path.addQuadCurve(to: CGPoint(x: x - edge, y: y1), control: CGPoint(x: x - waist, y: middle))
-            path.addLine(to: CGPoint(x: x + edge, y: y1))
-            path.addQuadCurve(to: CGPoint(x: x + edge, y: y0), control: CGPoint(x: x + waist, y: middle))
-            path.closeSubpath()
-            return path
+    /// 从岛里漫开。
+    private func emerge(_ next: Shape) {
+        arrange(next)
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            body.set(form(next))
+            for part in [stage, aura, dim] { part.alpha = 0 }
+            UIView.animate(withDuration: 0.2) { for part in [self.stage, self.aura, self.dim] { part.alpha = 1 } }
+            if typing { field.becomeFirstResponder() }
+            return
         }
-        // 面板上沿离开岛之前，颈部藏在岛后面。
-        let wide = island.width / 2 - 8
-        let shapes = [shape(wide, wide, reach: 0), shape(wide, wide, reach: 0), shape(wide * 0.86, wide * 0.5), shape(wide * 0.5, 1),
-                      shape(wide * 0.26, -wide * 0.24), shape(0, 0)]
-        let motion = CAKeyframeAnimation(keyPath: "path")
-        motion.values = opening ? shapes : shapes.reversed()
-        motion.keyTimes = opening ? [0, 0.26, 0.44, 0.7, 0.88, 1] : [0, 0.16, 0.36, 0.62, 0.8, 1]
-        motion.duration = opening ? 0.5 : 0.3
-        motion.beginTime = opening ? 0 : CACurrentMediaTime() + 0.1
-        motion.fillMode = .backwards
-        neck.path = shape(0, 0)
-        neck.add(motion, forKey: "neck")
+        body.set(origin)
+        body.move(to: form(next), .bloom)
+        if typing {
+            // 键盘在面板铺开的途中升起，两段动作连成一气。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, phase == .idle else { return }
+                field.becomeFirstResponder()
+            }
+        }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate { _ in if self.shape != .island { self.place(self.shape) } }
+        coordinator.animate { [self] _ in
+            guard phase != .closing, shape != .island else { return }
+            cover(island != nil)
+            arrange(shape)
+            body.move(to: form(shape), .settle)
+        }
     }
 
     private func resize() {
-        guard shape == .compact || shape == .full else { return }
-        if frame(for: shape) == panel.frame { followText() } else { move(to: shape, duration: 0.36, bounce: 0.08) }
+        guard phase != .closing, shape == .compact || shape == .full else { return }
+        if form(shape).frame == area { followText() } else { move(to: shape) }
     }
 
     /// 收音时始终看到最新一句。
@@ -432,32 +501,37 @@ final class MemoIsland: UIViewController {
     }
 
     /// 还没说话时展开就是想打字，直接给键盘；说到一半展开则继续收音。
-    private func expand() {
+    private func expand(_ motion: IslandBody.Motion = .settle) {
         guard shape == .compact else { return }
-        move(to: .full, duration: 0.52, bounce: 0.18)
+        move(to: .full, motion)
         if text.isEmpty { field.becomeFirstResponder() }
     }
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        if panel.frame.contains(gesture.location(in: view)) {
+        if area.contains(gesture.location(in: view)) {
             if shape == .compact { TouchFeedback.play(.tap); expand() }
         } else { leave() }
     }
 
     @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
-        guard shape == .compact || shape == .full, phase != .saving else { return }
+        guard shape == .compact || shape == .full, phase != .saving, phase != .closing else { return }
         let offset = gesture.translation(in: view).y, speed = gesture.velocity(in: view).y
+        let give: CGFloat = offset < 0 ? 0.3 : shape == .compact ? 0.5 : 0.1
         switch gesture.state {
         case .changed:
-            var frame = frame(for: shape)
-            if offset > 0 { frame.size.height += offset * (shape == .compact ? 0.5 : 0.12) } else { frame.origin.y += offset * 0.4 }
-            panel.frame = frame
+            var next = form(shape)
+            next.frame.size.height = max(inset + 60, next.frame.height + offset * give)
+            content.frame = next.frame
+            // 往下拉时中间先坠下来，松手后弹回。
+            body.set(next, pull: max(0, min(24, offset * 0.12)))
         case .ended, .cancelled:
-            let down = offset + speed * 0.12
-            if gesture.state == .ended, shape == .compact, down > 70 { TouchFeedback.play(.selection); expand() }
-            else if gesture.state == .ended, down < -90 {
-                if shape == .full { toggleSize() } else { move(to: shape, duration: 0.34, bounce: 0.1); leave() }
-            } else { move(to: shape, duration: 0.4, bounce: 0.2) }
+            let reach = offset + speed * 0.12
+            var motion = IslandBody.Motion.settle
+            motion.kick.height = max(-900, min(900, speed * give))
+            if gesture.state == .ended, shape == .compact, reach > 70 { TouchFeedback.play(.selection); expand(motion) }
+            else if gesture.state == .ended, reach < -90 {
+                if shape == .full { toggleSize() } else { move(to: shape); leave() }
+            } else { move(to: shape, motion) }
         default: break
         }
     }
@@ -487,7 +561,6 @@ final class MemoIsland: UIViewController {
 
     private func say(_ message: String?) {
         notice.text = message
-        noticeHold = message == nil ? .distantPast : Date().addingTimeInterval(3)
     }
 
     private func toggleTalk() {
@@ -544,7 +617,7 @@ final class MemoIsland: UIViewController {
             while !Task.isCancelled {
                 guard let self, phase == .listening else { return }
                 let seconds = Int(recorded - started.timeIntervalSinceNow)
-                if keepsVoice, Date() > noticeHold { notice.text = String(format: "%d:%02d", seconds / 60, seconds % 60) }
+                timer.text = String(format: "%d:%02d", seconds / 60, seconds % 60)
                 // 原声按附件上限折算，留出余量。
                 if seconds >= 1800 { pause(); say("已到 30 分钟"); return }
                 try? await Task.sleep(for: .milliseconds(250))
@@ -697,12 +770,17 @@ final class MemoIsland: UIViewController {
         photo.isEnabled = phase != .saving && !saveWhenReady
         grow.configuration?.image = icon(full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
         grow.accessibilityLabel = full ? "收起" : "展开，打字或加图"
-        talk.configuration?.image = listening ? nil : icon("mic.fill")
+        talk.configuration?.image = listening || phase == .saving || phase == .closing ? nil : icon("mic.fill")
         talk.accessibilityLabel = listening ? "停止收音" : text.isEmpty ? "开始说" : "继续说"
         talk.isEnabled = phase != .saving && phase != .finishing
         wave.active = phase == .listening || phase == .starting
         if wave.alpha != (listening ? 1 : 0) { UIView.animate(withDuration: 0.24) { self.wave.alpha = listening ? 1 : 0 } }
         light.set(active: listening, listening: listening)
+        if timer.isHidden == listening {
+            timer.text = "0:00"
+            timer.isHidden = !listening
+            resize()
+        }
         // 图片还在载入时不能切换，否则后到的图片会落在原声里。
         mode.isEnabled = phase != .saving && importing == 0
         cancel.isEnabled = phase != .saving
@@ -1009,42 +1087,54 @@ final class MemoIsland: UIViewController {
     private func close(_ message: String?) {
         guard phase != .closing else { return }
         phase = .closing
-        speech.cancel()
         [clock, deadline, detecting].forEach { $0?.cancel() }
+        reader?.cancel()
+        wave.active = false
         view.endEditing(true)
         view.isUserInteractionEnabled = false
-        reader?.cancel()
-        try? FileManager.default.removeItem(at: drafts)
-        Self.inUse.remove(drafts.lastPathComponent)
-        wave.active = false
-        UIView.animate(withDuration: 0.14) { self.content.alpha = 0 }
-        guard let message else { retract(); return }
-        let text = NSMutableAttributedString(attachment: NSTextAttachment(image: UIImage(systemName: "checkmark.circle.fill",
-            withConfiguration: UIImage.SymbolConfiguration(font: result.font))?.withTintColor(.white) ?? UIImage()))
-        text.append(NSAttributedString(string: "  " + message))
-        result.attributedText = text
-        UIAccessibility.post(notification: .announcement, argument: message)
-        UIView.animate(withDuration: 0.2, delay: 0.1) { self.result.alpha = 1 }
-        move(to: .done, duration: 0.44, bounce: 0.24)
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1150))
-            self?.retract()
+        if let message { report(message) } else { absorb() }
+        // 释放麦克风会占住主线程片刻，放到动画交给系统之后，点下去才立刻有反应。
+        DispatchQueue.main.async { [self] in
+            speech.cancel()
+            try? FileManager.default.removeItem(at: drafts)
+            Self.inUse.remove(drafts.lastPathComponent)
         }
     }
 
-    private func retract() {
-        UIView.animate(withDuration: 0.12) { self.result.alpha = 0 }
-        UIView.animate(withDuration: 0.16) { self.ink.alpha = 1 }
-        UIView.animate(withDuration: 0.34, delay: 0.04, options: .curveEaseIn) {
-            self.dim.alpha = 0
-            self.aura.alpha = 0
+    /// 存好后面板收拢到岛的两侧报一声结果，再回到岛里。
+    private func report(_ message: String) {
+        shape = .done
+        verdict = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+        sealText.text = message
+        placeSeal()
+        // 内容收走后结果接着亮起，与轮廓一起交给系统。
+        UIView.animate(withDuration: 0.24, delay: 0.15, options: .curveEaseOut) {
+            for part in [self.sealMark, self.sealText] { part.alpha = 1 }
         }
+        if UIAccessibility.isReduceMotionEnabled { body.set(form(.done)) } else { body.move(to: form(.done), .gather) }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1450))
+            self?.absorb()
+        }
+    }
+
+    /// 被岛吸回去。
+    private func absorb() {
+        cover(false)
+        UIView.animate(withDuration: 0.1) { for part in [self.sealMark, self.sealText] { part.alpha = 0 } }
         guard !UIAccessibility.isReduceMotionEnabled else {
-            UIView.animate(withDuration: 0.2) { self.panel.alpha = 0 } completion: { _ in self.leaveScreen() }
+            UIView.animate(withDuration: 0.2) { for part in [self.stage, self.aura, self.dim] { part.alpha = 0 } } completion: { _ in self.leaveScreen() }
             return
         }
-        stretch(opening: false)
-        move(to: .island, duration: 0.4, bounce: 0) { [weak self] in self?.leaveScreen() }
+        guard island != nil else {
+            body.move(to: origin, .absorb, after: 0.44) { [self] in leaveScreen() }
+            return
+        }
+        // 快要合拢时接着鼓一下，两段动作的速度是连续的。
+        body.move(to: origin, .absorb, after: 0.29) { [self] in
+            body.move(to: origin, .gulp) { [self] in leaveScreen() }
+        }
     }
 
     /// 由呈现方关闭，连同面板上还没关的弹窗一起撤下。对自己调用只会关掉弹窗，留下一层点不动的面板。
@@ -1064,7 +1154,7 @@ extension MemoIsland: UITextViewDelegate, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         // 展开后正文、图片和提示各自滚动，只有顶部能拖动面板。
-        shape == .compact || touch.location(in: panel).y < 60
+        shape == .compact || touch.location(in: view).y < area.minY + inset + 44
     }
 }
 
