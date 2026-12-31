@@ -341,7 +341,7 @@ bun run dev           # 打开桌面窗口，改前端会即时刷新
 | Rust 模块边界、跨语言接口、插件规范 | [架构白皮书](./docs/developerWhitepaper.md) |
 | 某个功能的源码入口 | [功能地图](./docs/featureMap.md) · [项目地图](./docs/projectMap.md) |
 | 产品归属、模块和独立应用 | [产品系列](./docs/productFamily.md) |
-| 颜色、字号、动效和图标 | [设计规范](./docs/designSystem.md) |
+| 颜色、字号、动效和图标 | [设计规范](./docs/designSystem.md) · [移动端](./docs/mobileDesignSystem.md) |
 | 打包、签名和发布 | [开发与扩展指南](./docs/development.md) |
 
 ## 许可证

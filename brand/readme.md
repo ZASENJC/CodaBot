@@ -10,4 +10,4 @@
 | `logo/icon/`、`logo/mark/` | 通用应用图标与品牌图形标记 |
 | `logo/macos/`、`logo/windows/`、`logo/web/` | 各平台专用尺寸、圆角遮罩与打包格式图标资源 |
 
-视觉与品牌色彩规范以 [`docs/designSystem.md`](../docs/designSystem.md) 为唯一依据。
+视觉与品牌色彩规范以 [`docs/designSystem.md`](../docs/designSystem.md) 为唯一依据，原生移动 App 的取值见[移动端通用设计规范](../docs/mobileDesignSystem.md)。

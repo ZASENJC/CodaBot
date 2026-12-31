@@ -39,7 +39,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 | [本机内核操作](./app/harnessKernel.swift) | `dsh` 与 Codex 共用的操作、目标、计划、子代理与后台任务，显示哪些由电脑随会话给出。运行中从[对话页](./app/harness.swift)的标题或盾牌按钮切换[会话权限](../../docs/harnessRelayDirectDesign.md#界面) |
 | `buildRust.sh`、`src/bin/iosRelease.rs` | Xcode 构建阶段、iOS 本地构建与签名导出 |
 
-[应用图标](./app/appIcon.icon/icon.json)使用 Icon Composer，图层来自[品牌矢量标识](../../brand/logo/mark/logoMark.svg)。外观见[原生界面](../../docs/designSystem.md#133-原生-ios-与-ipados)。
+[应用图标](./app/appIcon.icon/icon.json)使用 Icon Composer，图层来自[品牌矢量标识](../../brand/logo/mark/logoMark.svg)。外观按[移动端通用设计规范](../../docs/mobileDesignSystem.md)，界面行为见[原生界面](../../docs/designSystem.md#133-原生-ios-与-ipados)。
 
 ## 开发
 
