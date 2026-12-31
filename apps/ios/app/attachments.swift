@@ -1,9 +1,6 @@
 import UIKit
 import PhotosUI
 import QuickLook
-import Speech
-import AVFoundation
-import Accelerate
 import PDFKit
 import UniformTypeIdentifiers
 
@@ -99,84 +96,6 @@ final class Preview: QLPreviewController, QLPreviewControllerDataSource {
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { file == nil ? 0 : 1 }
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { file! as NSURL }
     deinit { if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
-}
-
-@MainActor
-final class SpeechInput {
-    private let engine = AVAudioEngine()
-    private var recognition: SFSpeechRecognitionTask?
-    private var input: SFSpeechAudioBufferRecognitionRequest?
-    private var generation = UUID()
-    private var installed = false
-    var recording: Bool { input != nil }
-
-    func begin(level: @escaping @MainActor (CGFloat) -> Void,
-               update: @escaping (String?, Bool, Error?) -> Void) async throws {
-        let id = UUID()
-        generation = id
-        let access = await withCheckedContinuation { resume in
-            SFSpeechRecognizer.requestAuthorization { resume.resume(returning: $0) }
-        }
-        guard generation == id else { throw CancellationError() }
-        guard access == .authorized, await AVAudioApplication.requestRecordPermission() else {
-            throw ServiceError("请在系统设置中允许麦克风和语音识别")
-        }
-        guard generation == id, UIApplication.shared.applicationState == .active else { throw CancellationError() }
-        guard let recognizer = SFSpeechRecognizer(locale: .current), recognizer.isAvailable else {
-            throw ServiceError("系统语音识别暂时不可用")
-        }
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement)
-        try session.setActive(true)
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-        input = request
-        let node = engine.inputNode
-        let format = node.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            cancel()
-            throw ServiceError("没有可用的麦克风")
-        }
-        node.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
-            request.append(buffer)
-            guard let samples = buffer.floatChannelData?.pointee, buffer.frameLength > 0 else { return }
-            var rms: Float = 0
-            vDSP_rmsqv(samples, 1, &rms, vDSP_Length(buffer.frameLength))
-            let value = CGFloat((20 * log10(max(0.00001, rms)) + 55) / 45)
-            Task { @MainActor in level(value) }
-        }
-        installed = true
-        recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let final = result?.isFinal == true || error != nil
-            Task { @MainActor in
-                guard let self, self.generation == id else { return }
-                if final { self.cancel() }
-                update(text, final, error)
-            }
-        }
-        engine.prepare()
-        do { try engine.start() } catch { cancel(); throw error }
-    }
-
-    func finish() {
-        if installed {
-            engine.stop()
-            engine.inputNode.removeTap(onBus: 0)
-            installed = false
-        }
-        input?.endAudio()
-        if input != nil { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
-        input = nil
-    }
-
-    func cancel() {
-        generation = UUID()
-        finish()
-        recognition?.cancel()
-        recognition = nil
-    }
 }
 
 extension BotPage: PHPickerViewControllerDelegate, UIDocumentPickerDelegate {

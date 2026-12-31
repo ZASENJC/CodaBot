@@ -1814,7 +1814,8 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
         updateActions()
         // 等待系统补完最后一个词。回到草稿后，任何手动编辑都优先于迟到的识别结果。
         finishingSpeech = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            // 首次装载听写模型时出字较慢，留足时间。
+            try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled && self?.dictation == id { self?.stopSpeech() }
         }
     }
@@ -1847,7 +1848,8 @@ final class BotPage: ConversationPage, UIGestureRecognizerDelegate {
                     if done { stopSpeech() }
                     if showFailure, let error { showError(error) }
                 }
-                guard let self, dictation == id else { return }
+                // 识别器接好前可能已经松手，此时不再计时。
+                guard let self, dictation == id, surface.listening else { return }
                 surface.startTimer()
             } catch {
                 guard let self, dictation == id else { return }
