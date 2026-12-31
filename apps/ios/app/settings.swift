@@ -32,7 +32,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
         signsInOnOpen = false
         guard !status.flag("signedIn") else { return }
         closesAfterSignIn = true
-        login(status)
+        startLogin()
     }
 
     private func loadSettings() async throws -> [Section] {
@@ -56,7 +56,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 self?.showLogoutOptions(api: api)
             })
         } else {
-            account.append(Item("登录 Coda", symbol: "person.crop.circle") { [weak self] in self?.login(status) })
+            account.append(Item("登录 Coda", symbol: "person.crop.circle") { [weak self] in self?.startLogin() })
         }
         let enabled = settings.object("memory").flag("enabled", true)
         let memory = Item("自动记忆", symbol: "brain",
@@ -169,18 +169,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
         }
     }
 
-    private func login(_ status: Record) {
-        let sites = status.rows("sites").filter { $0.flag("available") }
-        if sites.count < 2 {
-            startLogin(sites.first?.text("id"))
-        } else {
-            choose("登录渠道", rows: sites.map { Item($0.text("label"), id: $0.text("id")) }) { [weak self] ids in
-                self?.startLogin(ids.first)
-            }
-        }
-    }
-
-    private func startLogin(_ site: String?) {
+    private func startLogin() {
         guard polling == nil else { return }
         let api = API()
         polling = Task { [weak self] in
@@ -189,7 +178,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 self?.navigationItem.prompt = nil
             }
             do {
-                let login = try await api.json(.desktopAccountStart, site.map { ["siteId": $0] } ?? [:])
+                let login = try await api.json(.desktopAccountStart, [:])
                 guard let url = URL(string: login.text("verificationUri")), url.scheme == "https" else {
                     throw ServiceError("登录地址不可用")
                 }

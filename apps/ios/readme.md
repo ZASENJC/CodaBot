@@ -16,7 +16,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 [对话页](./app/conversation.swift)支持快速置底和展开[工具调用参数与结果，含 JSON 格式化](../../docs/iosNativeDesign.md#消息正文与复制)，高德地图工具结果显示原生地图、路线叠加、地点标记、横向地点图片卡和天气预报卡。地点图片直接从高德返回的在线 URL 加载，使用进程内图片缓存和仅内存的 URL 缓存，不把图片写入会话目录。按消息标识提供[查找定位](./app/chatFind.swift)、左滑删除和长按菜单。工具、提问、附件和报错共用[消息卡片](./app/messageCard.swift)，正文图片由[在线图片](./app/onlineImage.swift)加载。[手机查询](./app/phoneQuery.swift)在回合中提供[当前位置、附近地点和天气](../../docs/iosLocationDesign.md)。[Markdown 解析](./app/messageMarkdown.swift)和[气泡排版](./app/markdownBody.swift)负责[消息正文与复制](../../docs/iosNativeDesign.md#消息正文与复制)。角色和群聊移除走[双向删除](../../docs/botContinuity.md#双向删除)。
 
-[账号设置](./app/settings.swift)显示浏览器回调后的[登录进度](../../docs/botContinuity.md#登录处理)，退出登录时可选择仅退出或[切换账号并清理本机历史](../../docs/botContinuity.md#切换账号与接力权限)。
+[账号设置](./app/settings.swift)和功能内的登录入口直接打开 SSO，由浏览器展示可用登录方式。浏览器回调后显示[登录进度](../../docs/botContinuity.md#登录处理)，退出登录时可选择仅退出或[切换账号并清理本机历史](../../docs/botContinuity.md#切换账号与接力权限)。
 
 [主工作机](./app/botContinuity.swift)负责[按账号绑定](../../docs/botContinuity.md#切换账号与接力权限)、[离线与手动断开](../../docs/botContinuity.md#离线和手动断开)、前台同步、[缺失附件提示](../../docs/botContinuity.md#存量对话与附件)和切换前对齐，[执行端选择](./app/application.swift)按稳定角色标识接续。已绑定设备使用签名接口操作主工作机的三种单聊内核，Rust 维护授权与合并。见[对话同步](../../docs/botContinuity.md)。
 

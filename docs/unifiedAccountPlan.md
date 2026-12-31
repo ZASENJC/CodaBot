@@ -1,6 +1,6 @@
 # 移动端统一登录与在线模型来源
 
-**规划中**　分支 `plan/unifiedAccount`。身份约束见[在线身份](./rules/identity.md)，iOS 交互见[原生设计](./iosNativeDesign.md)。
+**单入口已接入，模型来源规划中**　分支 `plan/unifiedAccount`。身份约束见[在线身份](./rules/identity.md)，iOS 交互见[原生设计](./iosNativeDesign.md)。
 
 ## 单一入口
 
