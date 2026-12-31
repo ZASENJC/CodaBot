@@ -1,7 +1,7 @@
 //! DeepSeek Harness（`dsh`）供应商：探测本机 npm 全局安装的 `dsh`、核对版本表并生成 `dsh --profile acp` 的启动描述
 //! （设计 `docs/harnessDshDesign.md` §4.2～§4.3）。ACP 协议与会话管理仍由中枢统一处理，历史会话读日志见 `dshLog`。
 //!
-//! - 版本只认 [`supportedDshVersions`]：`dsh` 的内部格式（会话日志、权限预设、模型分组）随版本变化，未验证的版本不启动。
+//! - 版本按[内置基线](supportedDshVersions)与有效签名清单判断：`dsh` 的内部格式（会话日志、权限预设、模型分组）随版本变化，未验证的版本不启动。
 //! - 只追加 `DSH_TELEMETRY_DISABLED=1`、补全 `PATH`，加载插件且主人没有自选时另设联网搜索来源；不传 `DSH_PERMISSION_MODE` / `DSH_USER_AGENT_SUFFIX`，不改 `DSH_HOME`，不读任何凭据文件。
 //! - Windows 只认 npm 生成的标准 `dsh.cmd` 垫片，解析出 `node.exe` 与 `bin.js` 后以参数数组直接启动，不经 `cmd.exe`。
 //! - 工程连接有模型桥宿主时，启动前登记、写覆盖层并以 `--patch` 加载随附的插件（§4.3、§5.2）：Coda 模型路由、
@@ -266,7 +266,7 @@ pub async fn verifyAcp(binary: &Path, home: &Path) -> Result<(), String> {
         while let Some(line) = lines.recv().await {
             let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
             if value["id"] == 1 {
-                return value["result"].is_object();
+                return super::protocol::acceptsInitialize(&value["result"], false);
             }
         }
         false
@@ -557,14 +557,12 @@ impl AcpVendor for DshVendor {
     fn probe(&self, settings: &AcpSettings) -> Result<VendorProbe, AcpError> {
         let binary = resolveDshBinary(&settings.path)?;
         let version = probeVersion(&binary)?;
+        let verified = crate::manifest::dshVersions();
         Ok(VendorProbe {
             binary,
-            supported: supportedDshVersions.contains(&version.as_str()),
+            supported: verified.contains(&version),
             version,
-            verified: supportedDshVersions
-                .iter()
-                .map(|v| (*v).to_owned())
-                .collect(),
+            verified,
             supportsProcessPerSession: false,
         })
     }

@@ -17,6 +17,7 @@ import type {
 } from "@coda/contracts/harnessAcp";
 import { findEffortOption, findModelChoice, findModelOption, isEffortOption, isModelOption } from "@coda/contracts/acpModels";
 import { isGenericAcpVendor, isLocalAcpVendor } from "@coda/contracts/harnessAcp";
+import type { KernelIssue } from "@coda/contracts/harnessKernels";
 import { tryUseHost, useHost, type HarnessAgentHistory } from "../host";
 import { createLiveTpsMeter, estimateJsonTokens, estimateTokens, type LiveTpsMeter } from "../rows/liveTps";
 import { focusFromTool, planEntriesFromTool, toolState } from "../rows/toolMeta";
@@ -287,7 +288,7 @@ export function createAcpSessionStore(options: {
   onReviewRequired?: () => void;
 }) {
   const { vendor, label, revision } = options;
-  const { toast } = useHost();
+  const { toast, reportKernelIssue } = useHost();
   const api = createAcpApi(vendor);
   const kernel = acpKernelOf(vendor);
   const fileKey = (sessionId: string) => acpFileKey(vendor, sessionId);
@@ -300,6 +301,29 @@ export function createAcpSessionStore(options: {
   const activeSessionId = ref("");
   // 内核没连上的原因：只认显式建连（`connect = 1`）的结果与检测请求本身失败；轻量探测本来就不建连，不算失败。
   const startError = ref("");
+  type KernelFailure = { operation?: string; code?: string };
+  const failures = shallowReactive(new Map<string, KernelFailure>());
+  const failedTurn = computed(() => failures.get(activeSessionId.value));
+  const dismissFailure = () => failures.delete(activeSessionId.value);
+  function failTurn(sessionId: string, code?: string) {
+    if (!openSessions[sessionId]) return;
+    const last = lastRuns.get(sessionId);
+    failures.set(sessionId, { operation: last && "action" in last ? last.action.action : undefined, code });
+  }
+  const reportIssue = reportKernelIssue && ((stage: KernelIssue["stage"], operation?: string, code?: string) => {
+    const current = status.value;
+    const capabilities = current?.promptCapabilities;
+    const detail = activeSession.value;
+    reportKernelIssue({
+      vendor, stage, operation, code: code ?? current?.errorCode, version: current?.binaryVersion,
+      bridge: detail && (vendor === "claude" || vendor === "grok") ? Boolean(detail.router) : undefined,
+      capabilities: [
+        ...(capabilities?.image ? ["image"] : []), ...(capabilities?.audio ? ["audio"] : []),
+        ...(capabilities?.embeddedContext ? ["embeddedContext"] : []),
+        ...(current?.capabilities?.fork ? ["fork"] : []), ...(current?.vendorFeatures.plan ? ["plan"] : []),
+      ],
+    });
+  });
 
   const sessionsByDirectory = reactive<Record<string, AcpSessionSummary[]>>({});
   const hasMoreByDirectory = reactive<Record<string, boolean>>({});
@@ -380,7 +404,14 @@ export function createAcpSessionStore(options: {
   let selection = 0;
 
   // 供应商能力（`steering` 为 false 时回合中发送进入排队）；按状态里的 `vendorFeatures`，缺省当 `agy` 全有。
-  const features = computed(() => resolveVendorFeatures(status.value));
+  const features = computed(() => {
+    const result = resolveVendorFeatures(status.value);
+    const state = openSessions[activeSessionId.value]?.compatibility;
+    if (state?.level === "blocked" || state?.disabled.includes("steering")) result.steering = false;
+    if (state?.level === "blocked" || state?.disabled.includes("fork")) result.fork = false;
+    if (!result.fork) result.actions = result.actions.filter(name => name !== "branch");
+    return result;
+  });
   // 排队：每个会话一条队列，存在本 store 里，回合结束后即使主人已切到别的会话也照常发出。
   const queues = reactive<Record<string, AcpQueuedPrompt[]>>({});
   const queuePauses = reactive<Record<string, AcpQueuePause | undefined>>({});
@@ -663,6 +694,9 @@ export function createAcpSessionStore(options: {
   // 会话内容与待处理卡片的变化：都带编号或整份替换，重放一遍结果也一样。输出增量接不上时返回 false。
   function applyChange(detail: AcpSessionDetail, event: AcpStreamEvent): boolean {
     switch (event.type) {
+      case "acp.session.compatibility":
+        detail.compatibility = event.compatibility;
+        return true;
       case "acp.tools.access":
         detail.codaToolsFull = event.full;
         return true;
@@ -754,6 +788,11 @@ export function createAcpSessionStore(options: {
           authChallenge.value = null;
         }
         return;
+      case "acp.session.compatibility": {
+        const detail = openSessions[event.sessionId];
+        if (detail) applyChange(detail, event);
+        return;
+      }
       case "acp.session.updated": {
         flushPendingDeltas(event.sessionId);
         const detail = openSessions[event.sessionId];
@@ -800,6 +839,7 @@ export function createAcpSessionStore(options: {
         return;
       }
       case "acp.turn.start": {
+        failures.delete(event.sessionId);
         const sent = event.promptId ? pendingPrompts.get(event.promptId) : undefined;
         if (sent && sent.sessionId === event.sessionId) {
           pendingPrompts.delete(event.promptId!);
@@ -926,6 +966,7 @@ export function createAcpSessionStore(options: {
         const trace = turnTraces.get(event.sessionId);
         const returns = answering.delete(event.sessionId);
         turnTraces.delete(event.sessionId);
+        if (trace?.failed) failTurn(event.sessionId);
         lastRuns.delete(event.sessionId);
         // 只有压缩、改名这类提示的回合不算回复；本页中途才连上的回合照常算。
         const spoke = trace?.spoke ?? true;
@@ -956,6 +997,7 @@ export function createAcpSessionStore(options: {
         return;
       }
       case "acp.turn.error": {
+        failTurn(event.sessionId, event.code);
         flushPendingDeltas(event.sessionId);
         const detail = openSessions[event.sessionId];
         const trace = turnTraces.get(event.sessionId);
@@ -1362,6 +1404,7 @@ export function createAcpSessionStore(options: {
     const cached = openSessions[sessionId];
     if (cached && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
       cached.codaToolsFull = detail.codaToolsFull;
+      cached.compatibility = detail.compatibility;
       if (detail.configOptions.length) cached.configOptions = detail.configOptions;
       if (detail.commands.length) cached.commands = detail.commands;
       if (detail.tier) cached.tier = detail.tier;
@@ -1536,6 +1579,7 @@ export function createAcpSessionStore(options: {
   }
 
   function forgetSession(sessionId: string) {
+    failures.delete(sessionId);
     lastRuns.delete(sessionId);
     turnTraces.delete(sessionId);
     answering.delete(sessionId);
@@ -1658,13 +1702,19 @@ export function createAcpSessionStore(options: {
   /** 执行一项内核操作，失败时抛给调用方提示。 */
   async function kernelAction(sessionId: string, action: KernelAction, signal?: AbortSignal) {
     // 回合进行中执行的命令属于那一轮，不单独算一轮。
-    if (repeatable.has(action.action) && !runningIds.value.has(sessionId)) lastRuns.set(sessionId, { action });
+    if (failures.get(sessionId)?.operation === action.action) failures.delete(sessionId);
+    const tracked = repeatable.has(action.action) && !runningIds.value.has(sessionId);
+    if (tracked) lastRuns.set(sessionId, { action });
     try {
       return await api.kernelAction(sessionId, action, signal);
     } catch (error) {
-      // 回合都没开始的不留作重试，之后别的回合失败时会重跑它；开始过的，失败提示上的「重试」要用。
+      // 已收到回合事件时由事件结算，迟到的请求超时不能覆盖成功结果或后续回合。
       const last = lastRuns.get(sessionId);
-      if (last && "action" in last && last.action === action && !last.started) lastRuns.delete(sessionId);
+      const pending = last && "action" in last && last.action === action && !last.started;
+      if ((!tracked || pending) && !signal?.aborted && openSessions[sessionId]) {
+        failures.set(sessionId, { operation: action.action, code: (error as { code?: string } | null)?.code });
+      }
+      if (pending) lastRuns.delete(sessionId);
       noteReviewRequired(error);
       throw error;
     }
@@ -1699,6 +1749,7 @@ export function createAcpSessionStore(options: {
         return false;
       }
     }
+    failures.delete(sessionId);
     const promptId = crypto.randomUUID();
     pendingPrompts.set(promptId, { sessionId, prompt: { text, attachments, continueFrom } });
     try {
@@ -1706,6 +1757,7 @@ export function createAcpSessionStore(options: {
     } catch (error) {
       // 开始帧可能先于 HTTP 响应到达。已收到同一请求的开始帧时，超时不再回填或重排。
       if ((error as { code?: string } | null)?.code === "TIMEOUT" && !pendingPrompts.has(promptId)) return true;
+      failures.set(sessionId, { code: (error as { code?: string } | null)?.code });
       toast.error(error instanceof Error ? error.message : "发送消息失败");
       noteReviewRequired(error);
       return false;
@@ -1915,6 +1967,9 @@ export function createAcpSessionStore(options: {
     activeSessionId,
     activeSession,
     startError,
+    failedTurn,
+    dismissFailure,
+    reportIssue,
     sessionsByDirectory,
     hasMoreByDirectory,
     loadingMoreByDirectory,

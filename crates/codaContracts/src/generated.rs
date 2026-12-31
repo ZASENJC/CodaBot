@@ -564,10 +564,16 @@ pub struct ClientContracts {
     pub client_kernel_catalog: ClientKernelCatalog,
     #[serde(rename = "clientKernelChoice")]
     pub client_kernel_choice: ClientKernelChoice,
+    #[serde(rename = "clientKernelCompatibility")]
+    pub client_kernel_compatibility: ClientKernelCompatibility,
+    #[serde(rename = "clientKernelInstall")]
+    pub client_kernel_install: ClientKernelInstall,
     #[serde(rename = "clientKernelModel")]
     pub client_kernel_model: ClientKernelModel,
     #[serde(rename = "clientKernelQuery")]
     pub client_kernel_query: ClientKernelQuery,
+    #[serde(rename = "clientKernelRelease")]
+    pub client_kernel_release: ClientKernelRelease,
     #[serde(rename = "clientLease")]
     pub client_lease: ClientLease,
     #[serde(rename = "clientLoginProgress")]
@@ -774,6 +780,10 @@ pub struct ClientContracts {
     pub host_sqlite_transaction_output: HostSqliteTransactionOutput,
     #[serde(rename = "kernelEvent")]
     pub kernel_event: KernelEvent,
+    #[serde(rename = "kernelManifest")]
+    pub kernel_manifest: KernelManifest,
+    #[serde(rename = "kernelRule")]
+    pub kernel_rule: KernelRule,
     #[serde(rename = "kernelVersion")]
     pub kernel_version: KernelVersion,
     #[serde(rename = "newsCompanion")]
@@ -842,6 +852,34 @@ pub struct ClientKernelChoice {
     pub key: ::std::string::String,
     pub name: ::std::string::String,
 }
+#[doc = "`ClientKernelCompatibility`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKernelCompatibility {
+    pub disabled: ::std::vec::Vec<::std::string::String>,
+    pub level: ::std::string::String,
+    #[serde(
+        rename = "minimumClient",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub minimum_client: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "protocolIssue",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub protocol_issue: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reason: ::std::option::Option<::std::string::String>,
+}
+#[doc = "`ClientKernelInstall`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKernelInstall {
+    pub kernel: ::std::string::String,
+    pub mirror: bool,
+    pub revision: ::std::string::String,
+    pub target: ::std::string::String,
+}
 #[doc = "`ClientKernelModel`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -868,6 +906,26 @@ pub struct ClientKernelQuery {
     pub local_kernel: ::std::string::String,
     #[serde(rename = "sessionFile")]
     pub session_file: ::std::string::String,
+}
+#[doc = "`ClientKernelRelease`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKernelRelease {
+    pub architecture: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub channel: ::std::option::Option<::std::string::String>,
+    pub failed: bool,
+    pub notes: ::std::string::String,
+    #[serde(
+        rename = "previousVersion",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub previous_version: ::std::option::Option<::std::string::String>,
+    pub revision: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub upstream: ::std::option::Option<::std::string::String>,
+    #[serde(rename = "upstreamAvailable")]
+    pub upstream_available: bool,
 }
 #[doc = "`ClientLease`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -4324,6 +4382,17 @@ impl ::std::convert::From<::serde_json::Value> for KernelJson {
         Self(value)
     }
 }
+#[doc = "`KernelManifest`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct KernelManifest {
+    pub entries: ::std::vec::Vec<KernelRule>,
+    pub expires: i64,
+    pub issued: i64,
+    pub kind: ::std::string::String,
+    pub revision: i64,
+    pub schema: i64,
+}
 #[doc = "`KernelModel`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4463,6 +4532,23 @@ impl ::std::convert::From<::std::collections::HashMap<::std::string::String, Ker
     fn from(value: ::std::collections::HashMap<::std::string::String, KernelJson>) -> Self {
         Self(value)
     }
+}
+#[doc = "`KernelRule`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct KernelRule {
+    pub disabled: ::std::vec::Vec<::std::string::String>,
+    pub level: ::std::string::String,
+    #[serde(
+        rename = "minimumClient",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub minimum_client: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reason: ::std::option::Option<::std::string::String>,
+    pub recommended: bool,
+    pub vendor: ::std::string::String,
+    pub version: ::std::string::String,
 }
 #[doc = "`KernelToolResult`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

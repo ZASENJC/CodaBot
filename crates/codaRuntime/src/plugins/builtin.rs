@@ -213,7 +213,7 @@ pub trait BuiltinToolPlugin: Send + Sync + std::any::Any {
     }
 
     fn repository(&self) -> &'static str {
-        "https://github.com/ZASENJC/codabot"
+        "https://github.com/ZASENJC/CodaBot"
     }
 
     fn license(&self) -> &'static str {

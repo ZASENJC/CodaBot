@@ -4,36 +4,22 @@
 // 用法：bun apps/desktop/shell/scripts/releaseNotes.ts retry [标签...]
 // 环境：DEEPSEEK_API_KEY（或 CODA_DEEPSEEK_API_KEY_FILE）、可选 DEEPSEEK_MODEL / DEEPSEEK_URL；gh 已登录或 GH_TOKEN。
 import { readFileSync } from "@coda/file";
-import { join, resolve } from "node:path";
-import { desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
-import { compareVersions, currentRepo, gh, git, listReleases, projectDir, targetNames, targetsForProduct, versionPattern, type ReleaseInfo, type TargetName } from "./releaseShared";
+import { resolve } from "node:path";
+import { desktopIdentifier, desktopProductProfiles, type DesktopAppProduct } from "./desktopConfig";
+import { compareVersions, currentRepo, gh, git, listReleases, targetNames, targetsForProduct, versionPattern, type ReleaseInfo, type TargetName } from "./releaseShared";
 
 const zhMarker = "<!-- lang:zh -->";
 export const pendingMarker = "<!-- notes:pending -->";
 export const manualReinstallMarker = "<!-- notice:manualReinstall -->";
 const manualReinstallEn = [
-  "> **Major Breaking Update · Clean Reinstall Recommended**",
+  "> **Manual installation required for older desktop versions**",
   ">",
-  "> This is a major breaking release: the desktop client has been rebuilt on a pure Rust + Tauri native host (removing the legacy runtime) and cannot be upgraded via in-app auto-update from earlier versions. **We strongly recommend uninstalling the previous version first, then downloading and installing the full installer from this release** (standard uninstall keeps your local data and workspaces; on Windows, leave \"Also delete user data\" unchecked). In-app auto-update will work normally again starting from subsequent `0.1.x` releases.",
-  ">",
-  "> **Agent Kernel Switch & Conversation Migration**",
-  ">",
-  "> The conversation kernel has been switched from legacy `pi` to the native Rust kernel `codacli`, and the session format has been upgraded to **Coda v2**:",
-  "> - After installing this release, your existing Coda and workspace conversations remain listed and viewable; continuing an older conversation automatically performs a lossless conversion to Coda v2 first.",
-  "> - To migrate all legacy conversations on this device at once, open **Settings -> About -> Developer Options -> Convert Legacy Sessions** and click **Convert All**.",
-  "> - Original session files are verified before conversion and backed up automatically. In rare cases where a legacy session contains entries that cannot be losslessly replayed (such as unsupported legacy system prompt segments, tool declarations, or legacy user image attachment records), the original file is left untouched in read-only mode for viewing, and you can start a new conversation to continue.",
+  "> Desktop app identifiers have changed. Uninstall the old version and keep your data, then install the full package for your platform. On Windows, leave the option to delete user data unchecked. You may need to sign in again. Subsequent versions with the same identifier support the usual update process.",
 ].join("\n");
 const manualReinstallZh = [
-  "> **大版本破坏性更新 · 建议卸载重装**",
+  "> **旧版桌面应用需要手动重装**",
   ">",
-  "> 本版本为架构级破坏性更新：桌面端全面重构为纯 Rust + Tauri 原生宿主（不再依赖旧版运行环境），无法从旧版本通过应用内自动更新升级。**强烈建议先卸载旧版客户端，再从本页下载完整安装包重新安装**（常规卸载默认保留本地数据目录与工作区；Windows 卸载时请勿勾选「同时删除用户数据」）。重装完成后，后续 `0.1.x` 版本将恢复应用内自动更新。",
-  ">",
-  "> **内核更换与历史对话迁移说明**",
-  ">",
-  "> 本版本已将对话内核由旧版 `pi` 全面切换为自研原生 Rust 内核 `codacli`，会话存储格式升级为 **Coda v2**：",
-  "> - 安装新版后，原有的 Coda 与工作区历史会话仍可正常列出与浏览；直接打开并续聊旧会话时，系统会自动先将其无损转换为 Coda v2。",
-  "> - 如需一次性迁移本机全部历史会话，请前往 **「设置 → 关于 → 开发者选项 → 转换旧会话」** 点击 **「一键转换」**。",
-  "> - 转换前会完整校验源文件并自动保留原始备份文件；极少数包含旧版不兼容记录（如无法回放的旧系统提示分段、工具声明或旧用户图片附件记录）的会话不会破坏原文件，将保持只读供查阅，新建会话即可继续对话。",
+  "> 桌面应用已更换包名。请先卸载旧版并保留本地数据，再下载对应平台的完整安装包。Windows 卸载时不要勾选删除用户数据。重装后可能需要重新登录。后续同包名版本按原方式更新。",
 ].join("\n");
 const issueTitle = "发布说明未生成中英文版本";
 const stripEmoji = (text: string) => text.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/[ \t]{2,}/g, " ").trim();
@@ -228,9 +214,9 @@ async function translate(sections: Sections, productName = "Coda Bot"): Promise<
 
 // 对话内核 codacli 的版本与提交，取自 Cargo.lock 锁定的 coda 包。独立 Harness 与 Science 的对话用本机装的内核，
 // 链入的 codacli 只负责调用模型，不写这一行。
-function embeddedKernel(product: DesktopAppProduct) {
+function embeddedKernel(product: DesktopAppProduct, releaseCommit: string) {
   if (product === "harness" || product === "science") return undefined;
-  const lock = Bun.TOML.parse(readFileSync(join(projectDir, "Cargo.lock"), "utf8")) as { package?: { name: string; version: string; source?: string }[] };
+  const lock = Bun.TOML.parse(git("show", `${releaseCommit}:Cargo.lock`)) as { package?: { name: string; version: string; source?: string }[] };
   const entry = lock.package?.find(item => item.name === "coda" && item.source?.startsWith("git+"));
   const commit = /#([0-9a-f]{40})$/.exec(entry?.source ?? "")?.[1]?.slice(0, 8);
   if (!entry || !commit) throw new Error("Cargo.lock 里找不到锁定提交的 coda 包。");
@@ -267,9 +253,24 @@ export async function writeNotes(options: {
     console.warn(reason);
   }
   const sections = collectSections(commits);
-  const kernel = embeddedKernel(product);
-  const enNotice = options.manualReinstallNotice ? manualReinstallEn : undefined;
-  const zhNotice = options.manualReinstallNotice ? manualReinstallZh : undefined;
+  let kernel: ReturnType<typeof embeddedKernel>;
+  try {
+    kernel = embeddedKernel(product, options.commit);
+  } catch {
+    reason = [reason, "无法确认本版内核提交，需补写发布说明"].filter(Boolean).join("\n");
+  }
+  const profile = desktopProductProfiles[product];
+  const oldFlatpak = product === "bot" ? "app.codabot.Coda" : `app.codabot.${profile.topDirOther}`;
+  const newFlatpak = desktopIdentifier(product, "linux");
+  const dataFolder = product === "bot" ? "coda-bot" : profile.slug;
+  const from = `\`.var/app/${oldFlatpak}/data/${dataFolder}\``;
+  const to = `\`.var/app/${newFlatpak}/data/${dataFolder}\``;
+  const enNotice = options.manualReinstallNotice
+    ? `${manualReinstallEn}\n>\n> **Flatpak** uses a new sandbox. Keep the old app data. With both versions closed, before first launch, copy ${from} to ${to} under your home directory. If the destination exists, back up both folders and do not overwrite it.`
+    : undefined;
+  const zhNotice = options.manualReinstallNotice
+    ? `${manualReinstallZh}\n>\n> **Flatpak** 更换了沙箱。请保留旧版应用数据，退出两个版本，在首次启动新版前，将用户主目录下的 ${from} 复制到 ${to}。目标目录已存在时，请先备份两份数据，切勿覆盖。`
+    : undefined;
   const result = sections.features.length || sections.fixes.length
     ? await translate(sections, desktopProductProfiles[product].name).catch(() => "无法读取翻译配置或响应")
     : { en: sections, zh: sections };
@@ -281,7 +282,7 @@ export async function writeNotes(options: {
     // 分批发布的旧说明可能已有人手工补全。只补本次必需的重装提示与待补标记。
     let body = options.publishedBody;
     if (options.manualReinstallNotice && !body.includes(manualReinstallMarker)) {
-      body = [manualReinstallEn, manualReinstallZh, body, manualReinstallMarker].join("\n\n");
+      body = [enNotice, zhNotice, body, manualReinstallMarker].join("\n\n");
     }
     if (!body.includes(pendingMarker)) body += `\n\n${pendingMarker}`;
     return { body: `${body}\n`, bodyWithoutNotice: options.publishedBody, complete: false, reason };

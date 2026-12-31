@@ -56,6 +56,12 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "kernelRule": {
+      "$ref": "#/definitions/KernelRule"
+    },
+    "kernelManifest": {
+      "$ref": "#/definitions/KernelManifest"
+    },
     "acpRegistryEntry": {
       "$ref": "#/definitions/AcpRegistryEntry"
     },
@@ -67,6 +73,15 @@
     },
     "acpRegistryChange": {
       "$ref": "#/definitions/AcpRegistryChange"
+    },
+    "clientKernelCompatibility": {
+      "$ref": "#/definitions/ClientKernelCompatibility"
+    },
+    "clientKernelRelease": {
+      "$ref": "#/definitions/ClientKernelRelease"
+    },
+    "clientKernelInstall": {
+      "$ref": "#/definitions/ClientKernelInstall"
     },
     "clientPermissionRule": {
       "$ref": "#/definitions/ClientPermissionRule"
@@ -418,10 +433,15 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "kernelRule",
+    "kernelManifest",
     "acpRegistryEntry",
     "acpRegistry",
     "acpCandidates",
     "acpRegistryChange",
+    "clientKernelCompatibility",
+    "clientKernelRelease",
+    "clientKernelInstall",
     "clientPermissionRule",
     "clientPermissionEvent",
     "clientPermissions",
@@ -4975,6 +4995,86 @@
       ],
       "additionalProperties": false
     },
+    "KernelRule": {
+      "type": "object",
+      "properties": {
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recommended": {
+          "type": "boolean"
+        },
+        "minimumClient": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "version",
+        "level",
+        "disabled",
+        "recommended"
+      ],
+      "additionalProperties": false
+    },
+    "KernelManifest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "issued": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "expires": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KernelRule"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "schema",
+        "revision",
+        "issued",
+        "expires",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
     "AcpRegistryEntry": {
       "type": "object",
       "properties": {
@@ -5067,6 +5167,95 @@
       "required": [
         "action",
         "kernel",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "ClientKernelCompatibility": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "minimumClient": {
+          "type": "string"
+        },
+        "protocolIssue": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "disabled"
+      ],
+      "additionalProperties": false
+    },
+    "ClientKernelRelease": {
+      "type": "object",
+      "properties": {
+        "upstream": {
+          "type": "string"
+        },
+        "upstreamAvailable": {
+          "type": "boolean"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "previousVersion": {
+          "type": "string"
+        },
+        "architecture": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "upstreamAvailable",
+        "notes",
+        "failed",
+        "revision",
+        "architecture"
+      ],
+      "additionalProperties": false
+    },
+    "ClientKernelInstall": {
+      "type": "object",
+      "properties": {
+        "kernel": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "mirror": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kernel",
+        "target",
+        "mirror",
         "revision"
       ],
       "additionalProperties": false

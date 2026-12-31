@@ -108,7 +108,7 @@ Work、Harness 和 Science 在「设置 → 模块」里按需下载，可以关
 
 ## 下载安装
 
-从 **[codabot.app](https://codabot.app/#download)** 或 [GitHub Releases](https://github.com/ZASENJC/codabot/releases) 下载。
+从 **[codabot.app](https://codabot.app/#download)** 或 [GitHub Releases](https://github.com/ZASENJC/CodaBot/releases) 下载。
 
 | 平台 | 要求 | 安装包 | 说明 |
 | --- | --- | --- | --- |
@@ -122,14 +122,14 @@ macOS 和 Windows 版会在后台下载更新，重启应用即可完成安装�
 <details>
 <summary>第一次打开被系统拦下，或从旧版升级</summary>
 
-- **macOS**：把 Coda Bot 拖进「应用程序」后，如果提示已损坏或无法验证，在终端执行 `xattr -dr com.apple.quarantine "/Applications/Coda Bot.app"`。安装包还没有做苹果公证。
+- **macOS**：将 Coda Bot 拖入“应用程序”。如果系统无法验证开发者，请核对下载来源和对应版本的签名说明。
 - **Windows**：出现 SmartScreen 提示时，点「更多信息」→「仍要运行」。
 - **Linux**：`sudo apt install ./coda-*-linux-x64.deb`，或 `sudo dnf install ./coda-*-linux-x64.rpm`，或 `flatpak install --user --reinstall ./coda-*-linux-x64.flatpak`。
-- **从早期的 Electrobun 版升级**：不能自动更新。先卸载旧版并保留用户数据，再安装新版。
+- **从旧包名或 Electrobun 版升级**：请先退出并卸载旧应用，保留用户数据，再安装对应平台的完整包。Windows 卸载时不要勾选删除用户数据。新包名首次启动时可能需要重新登录。
 
 </details>
 
-用法问题可以看[使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf)，或到 QQ 群 `1131025199` 里问。缺陷和建议请提 [Issue](https://github.com/ZASENJC/codabot/issues)。
+用法问题可以看[使用教程](https://qcn7xdsqgc4z.feishu.cn/docx/RXFqdgR2Xo0dXZxGfd0cZCGgnwf)，或到 QQ 群 `1131025199` 里问。缺陷和建议请提 [Issue](https://github.com/ZASENJC/CodaBot/issues)。
 
 ## 写插件
 
@@ -289,8 +289,8 @@ flowchart TB
 先装好 Git、[Rust 稳定版](https://rustup.rs)（1.98 或更新）和 Bun 1.4.4。Windows 还需要 MSVC 与 WebView2，macOS 需要 Xcode，Linux 需要 GTK 与 WebKitGTK 4.1，细节见[贡献指南](./CONTRIBUTING.md#桌面开发)。
 
 ```sh
-git clone https://github.com/ZASENJC/codabot.git
-cd codabot
+git clone https://github.com/ZASENJC/CodaBot.git
+cd CodaBot
 bun install --frozen-lockfile
 bun run dev:plugins   # 第一次运行，或改过画布节点、文件扩展、团队之后
 bun run dev           # 打开桌面窗口，改前端会即时刷新
@@ -341,7 +341,7 @@ bun run dev           # 打开桌面窗口，改前端会即时刷新
 | Rust 模块边界、跨语言接口、插件规范 | [架构白皮书](./docs/developerWhitepaper.md) |
 | 某个功能的源码入口 | [功能地图](./docs/featureMap.md) · [项目地图](./docs/projectMap.md) |
 | 产品归属、模块和独立应用 | [产品系列](./docs/productFamily.md) |
-| 颜色、字号、动效和图标 | [设计规范](./docs/designSystem.md) |
+| 颜色、字号、动效和图标 | [设计规范](./docs/designSystem.md) · [移动端](./docs/mobileDesignSystem.md) |
 | 打包、签名和发布 | [开发与扩展指南](./docs/development.md) |
 
 ## 许可证

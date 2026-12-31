@@ -48,7 +48,7 @@ const canvasReadme: &str = r#"# 工作台操作（`canvas`）
 | `displayName` | `"工作台操作"` |
 | `version` | `"0.0.1"` |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]` |
 | `components` | `addNode`、`moveNodes`、`renameNodes`、`nodeTools`、`connectNodes`、`deleteEdges`、`selectNodes`、`arrangeCanvas`、`fitCanvas` 均映射至 `nodeFocusCard.vue`（`configComponent: false`） |

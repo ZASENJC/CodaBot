@@ -1,5 +1,7 @@
 # 问题反馈收集（`@coda/feedback`）
 
+[内核兼容反馈](../../docs/kernelCompatibility.md)沿用现有错误指纹，版本信息放在各条报告里。桌面用户勾选公开同步才会发送 `publicIssueSync: true`。
+
 [独立服务](../readme.md) · [开发白皮书](../../docs/developerWhitepaper.md)
 
 [反馈收集端](./src/worker.ts)接收用户主动提交的报告。完整报告、原始附图和运行日志保存在私有 D1。仅当提交方明确允许公开同步时，服务端才向配置的 GitHub 仓库发送脱敏后的文字、错误摘要与环境信息。客户端入口见[反馈模块](../../apps/desktop/ui/src/lib/feedback.ts)。

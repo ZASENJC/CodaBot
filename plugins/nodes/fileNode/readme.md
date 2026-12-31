@@ -13,7 +13,7 @@
 | `displayName` | `"文件"` |
 | `version` | `"0.0.1"`（取自 `package.json`） |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]` |
 | 全局导出与构建产物 | `window.codaNodes.fileNode` / `build/nodes/fileNode.umd.js`（开发同步至 `data/nodes/`） |
@@ -52,5 +52,5 @@ bun run --cwd plugins/nodes/fileNode build
 
 ## 仓库与许可
 
-- `repository`：`https://github.com/ZASENJC/codabot`
+- `repository`：`https://github.com/ZASENJC/CodaBot`
 - `license`：`MIT`

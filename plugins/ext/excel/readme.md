@@ -38,5 +38,5 @@ bun run --cwd plugins/ext/excel build
 
 ## 仓库与许可
 
-- 仓库：`https://github.com/ZASENJC/codabot`
+- 仓库：`https://github.com/ZASENJC/CodaBot`
 - 许可：MIT

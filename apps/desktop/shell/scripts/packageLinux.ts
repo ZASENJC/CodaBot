@@ -19,9 +19,8 @@ process.chdir(projectDir);
 
 const profile = desktopConfig.app;
 const isBot = profile.product === "bot";
-const pkgSlug = isBot ? "coda-bot" : profile.slug;
+const pkgSlug = profile.identifier;
 const optDirName = isBot ? "codaBot" : profile.topDirOther;
-const flatpakAppId = isBot ? "app.codabot.Coda" : `app.codabot.${profile.topDirOther}`;
 const version = parseVersion(profile.version);
 const signSnapshot = process.argv.includes("--sign-snapshot");
 const artifactDir = signSnapshot
@@ -481,7 +480,7 @@ async function packageRpm(nativeRoot: string, outputFile: string) {
 }
 
 async function packageFlatpak(sourceAppDir: string, desktopEntry: string, outputFile: string) {
-  const appId = flatpakAppId;
+  const appId = pkgSlug;
   const runtimeVersion = "49";
   const flatpakDir = join(stagingDir, "flatpak");
   const filesDir = join(flatpakDir, "files");
@@ -572,10 +571,7 @@ async function packageFlatpak(sourceAppDir: string, desktopEntry: string, output
   const flatpakDesktopPath = join(filesDir, "share/applications", `${appId}.desktop`);
   writeAtomicSync(
     flatpakDesktopPath,
-    desktopEntry
-      .replace(`Exec=/usr/bin/${pkgSlug} `, `Exec=${pkgSlug} `)
-      .replace(`\nIcon=${pkgSlug}\n`, `\nIcon=${appId}\n`)
-      .replace(`\nStartupWMClass=${pkgSlug}\n`, `\nStartupWMClass=${appId}\n`),
+    desktopEntry.replace(`Exec=/usr/bin/${pkgSlug} `, `Exec=${pkgSlug} `),
     { mode: 0o644 },
   );
   chmodSync(flatpakDesktopPath, 0o644);

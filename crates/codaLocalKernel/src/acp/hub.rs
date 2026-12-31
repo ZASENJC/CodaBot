@@ -98,6 +98,7 @@ pub struct AcpPulseSnapshot {
 }
 
 struct RuntimeMeta {
+    evidence: crate::compatibility::Evidence,
     probe: Option<VendorProbe>,
     agentName: Option<String>,
     agentVersion: Option<String>,
@@ -117,6 +118,7 @@ struct RuntimeMeta {
 impl Default for RuntimeMeta {
     fn default() -> Self {
         Self {
+            evidence: Default::default(),
             probe: None,
             agentName: None,
             agentVersion: None,
@@ -853,7 +855,20 @@ impl AcpHub {
     }
 
     pub(super) fn features(&self) -> VendorFeatures {
-        self.features
+        let meta = self.meta.lock();
+        let report = meta.evidence.report(self.vendor.id(), meta.probe.as_ref().map(|p| p.version.as_str()), true);
+        crate::compatibility::restrict(self.features, &report)
+    }
+
+    fn missing(&self, conn: &Arc<AcpConnection>, feature: &'static str) {
+        if !conn.support.missing(feature) { return; }
+        let ids: Vec<_> = self.sessions.lock().iter()
+            .filter(|(_, item)| item.conn.as_ref().is_some_and(|bound| Arc::ptr_eq(bound, conn)))
+            .map(|(id, _)| id.clone()).collect();
+        self.broadcast(AcpStreamEvent::Status { status: self.buildStatus(true) });
+        for sessionId in ids {
+            self.broadcast(AcpStreamEvent::Compatibility { sessionId, compatibility: conn.support.report() });
+        }
     }
 
     pub(super) fn held(&self, sessionId: &str) -> bool {
@@ -934,26 +949,22 @@ impl AcpHub {
             .map(|p| p.binary.to_string_lossy().into_owned());
         let binaryVersion = meta.probe.as_ref().map(|p| p.version.clone());
         let isAgy = vendorId == AcpVendorId::Agy;
+        let compatibility = meta.evidence.report(vendorId, binaryVersion.as_deref(), connected);
+        let mut features = crate::compatibility::restrict(self.features, &compatibility);
+        features.replay |= meta.supportsLoad;
         AcpStatusResponse {
             vendor: self.vendor.key().to_owned(),
-            vendorFeatures: VendorFeatures {
-                replay: self.features.replay || meta.supportsLoad,
-                ..self.features
-            },
-            available: meta.probe.is_some(),
+            vendorFeatures: features,
+            available: meta.probe.is_some() && compatibility.level != "blocked",
+            compatibility,
             agyPath: binaryPath.clone().filter(|_| isAgy),
             agyVersion: binaryVersion.clone().filter(|_| isAgy),
             binaryPath,
             binaryVersion,
-            versionCheck: meta
-                .probe
-                .as_ref()
-                .filter(|p| !p.verified.is_empty())
-                .map(|p| AcpVersionCheck {
-                    current: p.version.clone(),
-                    supported: p.supported,
-                    verified: p.verified.clone(),
-                }),
+            versionCheck: meta.probe.as_ref().filter(|_| vendorId == AcpVendorId::Dsh).map(|p| {
+                let verified = crate::manifest::dshVersions();
+                AcpVersionCheck { current: p.version.clone(), supported: verified.contains(&p.version), verified }
+            }),
             agentName: meta.agentName.clone(),
             agentVersion: meta.agentVersion.clone(),
             launchArgs: meta.launchArgs.clone(),
@@ -986,7 +997,7 @@ impl AcpHub {
             },
             capabilities: AcpAgentCapabilities {
                 grokCodaModels: self.vendor.grokModels().is_some(),
-                fork: self.features.fork && (vendorId == AcpVendorId::Dsh || meta.capabilities.fork),
+                fork: features.fork && (vendorId == AcpVendorId::Dsh || meta.capabilities.fork || connected),
                 ..meta.capabilities.clone()
             },
         }
@@ -1317,6 +1328,7 @@ impl AcpHub {
             return Err(AcpError::conflict("DSH_VERSION_UNSUPPORTED", message));
         }
 
+        crate::manifest::require(self.vendor.id(), &probe.version)?;
         let label = self.vendor.id().processLabel();
         let mut spec = self.vendor.launch(&probe, &settings, cwd).await?;
         let catalog = if grokCoda {
@@ -1338,7 +1350,8 @@ impl AcpHub {
         if !grokCoda && let Some(ticket) = &spec.ticket {
             self.routers.lock().insert(ticket.clone(), RouterEntry::new());
         }
-        let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id(), self.vendor.grokModels()).map_err(|err| {
+        crate::manifest::require(self.vendor.id(), &probe.version)?;
+        let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id(), &probe.version, self.vendor.grokModels()).map_err(|err| {
             AcpError::unavailable(
                 "ACP_SPAWN_FAILED",
                 format!("启动 {label} 进程失败：{err}"),
@@ -1383,7 +1396,11 @@ impl AcpHub {
             .map_err(|err| self.rpcError("ACP_INIT_FAILED", err))?;
 
         let grok = self.vendor.id() == AcpVendorId::Grok;
-        if (grok || matches!(self.vendor.id(), AcpVendorId::Generic | AcpVendorId::Claude)) && initRes["protocolVersion"].as_u64() != Some(1) {
+        let required = grok || matches!(self.vendor.id(), AcpVendorId::Generic | AcpVendorId::Claude);
+        if !super::protocol::acceptsInitialize(&initRes, required) {
+            let mut meta = self.meta.lock();
+            meta.evidence.rejected(&probe.version);
+            meta.probe = Some(probe);
             return Err(AcpError::badGateway("ACP_INIT_FAILED", "该程序没有协商到 ACP v1"));
         }
         let mut parsed = parseInitializeResult(&initRes);
@@ -1408,6 +1425,10 @@ impl AcpHub {
 
         {
             let mut meta = self.meta.lock();
+            if self.vendor.id() == AcpVendorId::Agy && self.features.fork && !parsed.capabilities.fork {
+                conn.support.missing("fork");
+            }
+            meta.evidence.connected(&conn);
             meta.probe = Some(probe);
             meta.agentName = parsed.agentName;
             meta.agentVersion = parsed.agentVersion;
@@ -2053,6 +2074,7 @@ impl AcpHub {
 
     /// 读取本机官方 `agy` 账号的配额余量（调用公开 `agy usage --json`，不接触凭据；30 秒内默认复用内存缓存）。
     pub async fn usage(&self, force: bool) -> Result<AccountQuota, AcpError> {
+        if !self.features().usage { return Err(self.unsupported("额度查询")); }
         if !self.features.usage {
             return Err(self.unsupported("账号额度"));
         }
@@ -2763,6 +2785,9 @@ impl AcpHub {
                 .then(|| agyLog::TurnTimes::fromMessages(&entry.messages));
             // 回放通知会先于载入回执到达，接收连接必须和回放状态一起设置。
             entry.conn = Some(conn.clone());
+            self.broadcast(AcpStreamEvent::Compatibility {
+                sessionId: entry.sessionId.clone(), compatibility: conn.support.report(),
+            });
             entry.directory = dirStr.to_owned();
             entry.loaded = false;
             // 走到这里说明会话不在当前 agy 进程里，之前的后台命令随旧进程结束了。
@@ -3019,6 +3044,12 @@ impl AcpHub {
     }
 
     pub async fn action(self: &Arc<Self>, sessionId: &str, action: KernelAction) -> Result<KernelActionResult, AcpError> {
+        if let Some(conn) = self.sessions.lock().get(sessionId).and_then(|s| s.conn.clone()) {
+            conn.support.require()?;
+            if matches!(action, KernelAction::Branch { .. }) && !conn.support.allows("fork") {
+                return Err(self.unsupported("分叉会话"));
+            }
+        }
         match (self.vendor.id(), action) {
             (AcpVendorId::Dsh, action) => self.dshAction(sessionId, action).await,
             (AcpVendorId::Grok, KernelAction::Rename { name }) => {
@@ -3043,6 +3074,7 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
         let conn = self.sessionConnection(sessionId).await?;
+        conn.support.require()?;
         if self.vendor.id() == AcpVendorId::Dsh
             && let Some(active) = dshActions::planChoice(&request.configId, &request.value)
         {
@@ -3287,7 +3319,7 @@ impl AcpHub {
         self: &Arc<Self>,
         sessionId: &str,
     ) -> Result<AcpSessionDetail, AcpError> {
-        if !self.features.fork {
+        if !self.features().fork {
             return Err(self.unsupported("分叉会话"));
         }
         if self.vendor.id() == AcpVendorId::Dsh {
@@ -3311,6 +3343,7 @@ impl AcpHub {
             )
         };
         let conn = self.ensureSessionReady(sessionId).await?;
+        if !conn.support.allows("fork") { return Err(self.unsupported("分叉会话")); }
         let createGuard = PendingCreationGuard::new(self.clone(), &conn);
         let tainted = self.sessionTainted(sessionId);
         let (mcpServers, grant) = self.injectFor(&directory, scope, tainted);
@@ -3323,7 +3356,10 @@ impl AcpHub {
         let res = conn
             .request("session/fork", forkParams, Some(rpcTimeout))
             .await
-            .inspect_err(|_| self.revokeGrant(grant.clone()))
+            .inspect_err(|err| {
+                self.revokeGrant(grant.clone());
+                if err.code == -32601 { self.missing(&conn, "fork"); }
+            })
             .map_err(|err| {
                 if self.authError(&err) {
                     self.meta.lock().authState = AcpAuthState::AuthRequired;
@@ -3794,6 +3830,7 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let start = loadLock.lock().await;
         let conn = self.sessionConnection(sessionId).await?;
+        conn.support.require()?;
         let fixed = match self.sessions.lock().get_mut(sessionId) {
             Some(state) => {
                 if let Some(hold) = state.held.as_mut().filter(|hold| hold.arriving) {
@@ -3824,6 +3861,9 @@ impl AcpHub {
                 let sessions = self.sessions.lock();
                 sessions.get(sessionId).map(|state| (state.tracked(), state.running())).unwrap_or_default()
             };
+            if busy && !conn.support.allows("steering") {
+                return Err(AcpError::conflict("ACP_TURN_RUNNING", "当前版本不支持插话，请等本轮结束"));
+            }
             let command = !request.exclusive && request.attachments.is_empty() && self.isDshCommand(sessionId, &userMessage.text);
             let images = promptBlocks.iter().any(|block| block["type"] == "image");
             if command {
@@ -3877,7 +3917,7 @@ impl AcpHub {
             }
             let wasRunning = state.running();
             // `dsh` 的追加走插件，到这里说明插件没有连上。
-            if wasRunning && (request.exclusive || isDsh || !self.features.steering) {
+            if wasRunning && (request.exclusive || isDsh || !self.features.steering || !conn.support.allows("steering")) {
                 return Err(AcpError::conflict(
                     "ACP_TURN_RUNNING",
                     "上一回合仍在进行，请等它结束后再发送",
@@ -4330,6 +4370,7 @@ impl AcpHub {
         let state = sessions.get(sessionId)
             .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "会话已关闭"))?;
         Ok(AcpSessionDetail {
+            compatibility: state.conn.as_ref().filter(|conn| !conn.isClosed()).map(|conn| conn.support.report()),
             sessionId: state.sessionId.clone(),
             directory: state.directory.clone(),
             title: state.title.clone(),
@@ -4573,7 +4614,8 @@ impl AcpHub {
                 self.ask(conn, elicit, ElicitReply::Rpc(id));
             }
             _ => {
-                let _ = conn.respondError(id, -32601, &format!("未实现的客户端方法：{method}"));
+                let _ = conn.respondError(id, -32601, "未实现的客户端方法");
+                self.missing(conn, "clientRequest");
             }
         }
     }

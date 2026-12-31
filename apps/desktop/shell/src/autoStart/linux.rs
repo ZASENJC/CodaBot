@@ -150,7 +150,7 @@ fn resolveAutostartExe(spec: &AutoStartSpec, currentExe: &Path) -> PathBuf {
     if !spec.isDev {
         let optPrefix = PathBuf::from("/opt").join(crate::native::linuxOptDirName());
         if currentExe.starts_with(&optPrefix) {
-            let wrapper = PathBuf::from("/usr/bin").join(crate::native::linuxPkgSlug());
+            let wrapper = PathBuf::from("/usr/bin").join(crate::native::currentAppIdentifier());
             if isExecutableFile(&wrapper) {
                 return wrapper;
             }
@@ -280,8 +280,8 @@ pub(super) fn apply(
         let exePath = resolveAutostartExe(spec, &currentExe);
         let exe = validateExePath(&exePath)?;
         let appName = sanitizeAppName(&spec.appName, safeId);
-        let icon = crate::native::linuxPkgSlug();
-        let content = buildDesktopEntry(&appName, &exe, icon, startHidden);
+        let icon = crate::native::currentAppIdentifier();
+        let content = buildDesktopEntry(&appName, &exe, &icon, startHidden);
         writeFileAtomic(&path, &content)?;
         return Ok(AutoStartState {
             supported: true,

@@ -4,7 +4,7 @@ import type { PrimaryEntryId } from "@coda/contracts/productModules";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import type { AcpVendor, HarnessKernelId } from "@coda/contracts/harnessAcp";
-import type { HarnessKernelFamily, HarnessKernelPrefs } from "@coda/contracts/harnessKernels";
+import type { HarnessKernelFamily, HarnessKernelPrefs, KernelIssue } from "@coda/contracts/harnessKernels";
 
 // Coda Harness 对宿主的全部依赖（接口版本见 `harnessHostVersion`）：宿主（apps/desktop/ui）实现并在加载前安装，
 // 包内只经 useHost() 取用，不导入宿主或工作台源码。
@@ -13,13 +13,25 @@ export type HarnessProject = {
   directory: string;
   name: string;
   lastOpenedAt?: number;
+  /** 仅附加文件夹记录所属项目的主要目录。 */
+  primaryDirectory?: string;
+};
+
+export type HarnessProjectSettings = {
+  name: string;
+  /** 第一项为主要文件夹。 */
+  directories: readonly string[];
 };
 
 export type HarnessWorkspace = {
   project: HarnessProject | null;
   readonly projectList: readonly HarnessProject[];
-  addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory?: string): Promise<{ project: HarnessProject }>;
-  removeProject?(path: string): void;
+  addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory?: string, activate?: boolean): Promise<{ project: HarnessProject }>;
+  prepareProjectUpdate?(original: HarnessProjectSettings, next: HarnessProjectSettings, signal: AbortSignal): Promise<{
+    directories: string[];
+    apply(): void;
+  }>;
+  removeProject?(path: string, wholeProject?: boolean): void;
 };
 
 export type HarnessTextSnapshot = {
@@ -263,6 +275,8 @@ export type HarnessHost = {
     registerQueueCheck(check: (family: HarnessKernelFamily) => boolean): () => void;
   };
   /** 换到某个内核时记下，下次打开沿用。 */
+  kernelUpdateIds?: Readonly<Ref<readonly string[]>>;
+  reportKernelIssue?(issue: KernelIssue): void;
   rememberKernel?(family: HarnessKernelFamily): void;
   hasInsetTitlebar: boolean;
   isStandaloneApp?: boolean;

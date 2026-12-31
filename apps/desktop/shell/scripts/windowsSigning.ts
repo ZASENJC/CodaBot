@@ -24,9 +24,16 @@ export function windowsSigningConfigured() {
 
 // 逐个签名并核对签名者；已有签名的文件保持原样。调用前须在 PowerShell 里备好 $files 与 $cert。
 const signFiles = `$signed = 0
+$timestamp = @{}
+if ($env:CODA_WINDOWS_TIMESTAMP_URL) {
+  $uri = [Uri]$env:CODA_WINDOWS_TIMESTAMP_URL
+  if (!$uri.IsAbsoluteUri -or $uri.Scheme -notin 'http','https' -or $uri.UserInfo) { throw '时间戳服务地址无效' }
+  $timestamp.TimestampServer = $uri.AbsoluteUri
+}
 foreach ($item in $files) {
   if ((Get-AuthenticodeSignature -LiteralPath $item.FullName).SignerCertificate) { continue }
-  $result = Set-AuthenticodeSignature -LiteralPath $item.FullName -Certificate $cert -HashAlgorithm SHA256
+  $result = Set-AuthenticodeSignature -LiteralPath $item.FullName -Certificate $cert -HashAlgorithm SHA256 @timestamp
+  if ($timestamp.Count -and !$result.TimeStamperCertificate) { throw "未取得签名时间戳：$($item.FullName)" }
   if ($result.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw "签名失败：$($item.FullName)（$($result.StatusMessage)）" }
   $signed++
 }

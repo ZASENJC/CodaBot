@@ -699,10 +699,18 @@ function refreshKernelChoices() {
 
 // 别的窗口保存了设置：排在本页保存队列之后重新读取，整份替换且不触发自动保存。
 export function reloadSettings() {
+  const before = settings.value.stores as Record<string, unknown> | undefined;
   const reloading = saveQueue.then(async () => {
     if (!settingsReady) return;
     const { data } = await axios.get(clientApi.settingsGet.path, { headers: { "Cache-Control": "no-cache", "x-coda-workspace": "1" } });
     if (data.code !== 200 || !data.data || typeof data.data !== "object" || Array.isArray(data.data)) return;
+    // setItem 按键替换对象。排队和请求期间本地改过的键保留，其余键接受其他窗口的值。
+    const current = settings.value.stores as Record<string, unknown> | undefined;
+    if (current && current !== before) {
+      for (const [key, value] of Object.entries(current)) {
+        if (value !== before?.[key]) data.data.stores = { ...data.data.stores, [key]: value };
+      }
+    }
     applyingSettings = true;
     try { settings.value = data.data; }
     finally { applyingSettings = false; }

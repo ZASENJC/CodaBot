@@ -217,6 +217,9 @@ impl Updater {
             }
         }
     }
+    pub fn awaiting_confirmation(&self) -> bool {
+        self.unconfirmed.load(Ordering::SeqCst)
+    }
     pub fn has_transaction(&self) -> bool {
         self.transaction.lock().unwrap().is_some()
     }

@@ -149,7 +149,6 @@ export function openDesktopUpdateDialog(options?: { check?: boolean }) {
   desktopUpdateDialogVisible.value = true;
   const shouldCheck = options?.check ?? true;
   const snapshot = desktopUpdateSnapshot.value;
-  if (snapshot?.installFailure) return;
   if (pendingUpdate) {
     if (pendingAction === "download" || pendingAction === "apply" || pendingAction === "check") {
       if (silentRun) {
@@ -191,7 +190,7 @@ export function startDesktopUpdateAutoCheck() {
       return;
     }
     const snapshot = desktopUpdateSnapshot.value;
-    if (snapshot && (snapshot.channel === "dev" || snapshot.updating || snapshot.installFailure)) return;
+    if (snapshot && (snapshot.channel === "dev" || snapshot.updating)) return;
     void checkDesktopUpdate(readFirst, true).then(downloadInBackground, () => {});
   };
   const checkIfDue = () => {
@@ -268,7 +267,6 @@ export function runDesktopUpdate(nextAction: NonNullable<typeof desktopUpdateAct
     if (nextAction === "read" || readFirst) {
       const snapshot = await readUpdate(source, controller.signal, 3, 10000, silentRun);
       if (nextAction === "read" || desktopUpdateKey.value !== source || snapshot.channel === "dev" || snapshot.updating
-        || snapshot.installFailure
         || (silentRun && (snapshot.updateAvailable || snapshot.updateReady)))
         return observeUpdate(snapshot, source, controller.signal);
     }

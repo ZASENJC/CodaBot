@@ -351,6 +351,12 @@ impl AcpVendor for AgyVendor {
             Some(path) if path.is_file() => path,
             _ => resolveAgyBinary(&settings.agyPath)?,
         };
+        let probe = probeAgy(&binary)?;
+        crate::manifest::require(AcpVendorId::Agy, &probe.version)?;
+        let state = crate::compatibility::candidate(AcpVendorId::Agy, Some(&probe.version));
+        if state.disabled.iter().any(|key| key == "usage") {
+            return Err(AcpError::unsupported("当前版本不支持查询额度"));
+        }
         fetchAgyUsage(&binary, tier)
     }
 }

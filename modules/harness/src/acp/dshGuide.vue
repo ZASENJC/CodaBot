@@ -45,6 +45,7 @@
       <actionButton size="small" variant="secondary" :disabled="store.loadingStatus.value" @click="store.refreshStatus(true)">
         重新检测
       </actionButton>
+      <actionButton v-if="store.reportIssue" size="small" @click="store.reportIssue('connect')">反馈兼容问题</actionButton>
       <actionButton size="small" variant="secondary" @click="emit('chooseKernel')">
         换个内核
       </actionButton>

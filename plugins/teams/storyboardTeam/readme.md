@@ -13,7 +13,7 @@
 | `displayName` | `"分镜创作团队"` |
 | `version` | `"0.0.1"`（`team.json` 与 `package.json` 同步） |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]`（团队不在 `team.json` 声明 `environments`，由公共清单固定为桌面后端） |
 | `entry` | `"director"` |
@@ -58,5 +58,5 @@ bun run --cwd plugins/teams/storyboardTeam build
 
 ## 仓库与许可
 
-- `repository`：`https://github.com/ZASENJC/codabot`
+- `repository`：`https://github.com/ZASENJC/CodaBot`
 - `license`：`MIT`

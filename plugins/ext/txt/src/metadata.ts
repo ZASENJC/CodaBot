@@ -5,7 +5,7 @@ export default {
   displayName: "文本编辑器",
   description: "纯文本文件编辑器，支持查找替换、字号与自动换行设置。",
   author: "Coda Bot",
-  repository: "https://github.com/ZASENJC/codabot",
+  repository: "https://github.com/ZASENJC/CodaBot",
   environments: ["desktop", "web"],
   icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#4e9fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/></svg>'),
   configRules: [

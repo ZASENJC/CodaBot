@@ -2,9 +2,26 @@
   <div class="kernelsPanel" :aria-busy="loading">
     <div class="settingSubTitle kernelsHead">
       <span>本机内核</span>
-      <actionButton size="small" compactTouch :loading="checking" :disabled="loading" @click="load('force')">检查更新</actionButton>
+      <actionButton size="small" compactTouch :loading="checking" :disabled="loading || Boolean(registryBusy)" @click="checkUpdates">检查更新</actionButton>
     </div>
     <inlineAlert v-if="error" :title="error" type="error" showIcon />
+
+    <div class="settingRow">
+      <div class="settingRowText">
+        <span class="settingRowTitle">自动检查内核更新</span>
+        <span class="settingRowDesc">启动时和每六小时检查已安装的内核，更新前由你确认</span>
+      </div>
+      <toggleSwitch :modelValue="kernelUpdatePrefs.automatic" aria-label="自动检查内核更新"
+        @change="value => setUpdatePrefs({ automatic: value })" />
+    </div>
+    <div class="settingRow">
+      <div class="settingRowText">
+        <span class="settingRowTitle">发现新版本时提醒</span>
+        <span class="settingRowDesc">每个版本只提醒一次，关闭后仍可在这里查看</span>
+      </div>
+      <toggleSwitch :modelValue="kernelUpdatePrefs.reminders" :disabled="!kernelUpdatePrefs.automatic"
+        aria-label="发现新版本时提醒" @change="value => setUpdatePrefs({ reminders: value })" />
+    </div>
 
     <!-- Harness 顶栏的切换条；Science 单独的 App 没有 -->
     <template v-if="hasHarness">
@@ -38,8 +55,9 @@
 
     <div v-for="item in kernels" :key="item.kernel" class="settingRow" :data-kernel="item.kernel">
       <div class="settingRowText">
-        <span class="settingRowTitle">{{ item.label }}<span v-if="item.version" class="kernelVersion">{{ item.version }}</span></span>
+        <span class="settingRowTitle">{{ item.label }}<span v-if="item.version" class="kernelVersion">{{ item.version }} · {{ compatibilityLabel(item.compatibility) }}</span></span>
         <span class="settingRowDesc" :class="{ kernelError: isFailed(item) }" aria-live="polite">{{ describeKernel(item) }}{{ isRunning(item) || isFailed(item) ? "" : hiddenNote(item.kernel) }}</span>
+        <span v-if="offeredVersion(item) && kernelUpdatePrefs.ignored[item.kernel] === offeredVersion(item)" class="settingRowDesc">已忽略此次提醒</span>
         <progressBar
           v-if="isRunning(item)"
           class="kernelProgress"
@@ -67,16 +85,23 @@
             <icon-dots :size="16" aria-hidden="true" />
           </actionButton>
           <template #dropdown>
+            <dropdownItem command="details">查看兼容详情</dropdownItem>
+            <dropdownItem command="notes">查看官方更新</dropdownItem>
+            <dropdownItem command="check" :disabled="checking || isRunning(item)">重新检测</dropdownItem>
+            <dropdownItem v-if="offeredVersion(item)" command="ignore">
+              {{ kernelUpdatePrefs.ignored[item.kernel] === offeredVersion(item) ? "恢复此版本提醒" : "忽略此版本" }}
+            </dropdownItem>
             <dropdownItem command="restart" :disabled="isRunning(item) || !item.path">重启内核</dropdownItem>
+            <dropdownItem command="feedback">反馈兼容问题</dropdownItem>
             <dropdownItem command="log" :disabled="!item.job?.log.length">查看日志</dropdownItem>
             <template v-if="item.dsh">
               <dropdownItem
-                v-if="item.dsh.active && item.dsh.existing"
+                v-if="item.dsh.active && item.dsh.existing?.supported"
                 command="useExisting"
                 divided
                 :disabled="isRunning(item)">改用原有的 {{ item.dsh.existing.version }}</dropdownItem>
               <dropdownItem
-                v-for="version in item.dsh.managed.filter(entry => entry !== item.dsh?.active)"
+                v-for="version in item.dsh.managed.filter(entry => entry !== item.dsh?.active && item.dsh?.supported.includes(entry))"
                 :key="`use-${version}`"
                 :command="`use:${version}`"
                 :disabled="isRunning(item)">改用 Coda 安装的 {{ version }}</dropdownItem>
@@ -116,6 +141,7 @@
         <div class="settingRowText">
           <span class="settingRowTitle">{{ item.label }}<span class="kernelVersion">{{ item.version }}</span></span>
           <span class="settingRowDesc registryProgram">{{ describeEntry(item) }}{{ hiddenNote(item.kernel) }}</span>
+          <span v-if="updates.has(item.kernel)" class="settingRowDesc">可更新到 {{ updates.get(item.kernel)?.version || "新的本机登记" }}</span>
         </div>
         <div class="settingRowControl">
           <actionButton
@@ -124,6 +150,10 @@
             variant="secondary"
             :disabled="Boolean(registryBusy)"
             @click="updateEntry(item)">更新</actionButton>
+          <actionButton v-if="updates.has(item.kernel)" size="small" @click="toggleIgnore(item.kernel, updates.get(item.kernel)?.revision)">
+            {{ kernelUpdatePrefs.ignored[item.kernel] === updates.get(item.kernel)?.revision ? "恢复提醒" : "忽略" }}
+          </actionButton>
+          <actionButton size="small" @click="reportKernelIssue({ vendor: item.kernel, version: item.version, stage: 'settings' })">反馈</actionButton>
           <actionButton size="small" iconOnly :disabled="Boolean(registryBusy)" :aria-label="`移除 ${item.label}`" @click="changeEntry(item, 'remove')">
             <icon-trash :size="16" aria-hidden="true" />
           </actionButton>
@@ -169,6 +199,24 @@
 
     <kernelInstallDialog :item="installing" @close="installing = undefined" @install="post('install', $event)" />
 
+    <modalDialog v-model="detailsVisible" :title="`${detailsItem?.label ?? ''} 兼容详情`" width="460px">
+      <div v-if="detailsItem" class="kernelDetails">
+        <div v-if="detailsItem.version">
+          <strong>当前版本 {{ detailsItem.version }} · {{ compatibilityLabel(detailsItem.compatibility) }}</strong>
+          <p>{{ compatibilityDetails(detailsItem.compatibility) || describeKernel(detailsItem) }}</p>
+        </div>
+        <p v-if="detailsItem.recommended && detailsItem.kernel !== 'dsh'">推荐版本 {{ detailsItem.recommended }}</p>
+        <p v-if="detailsItem.release.upstream">官方发布 {{ detailsItem.release.upstream }}</p>
+        <p v-if="detailsItem.release.channel">{{ sourceLabel(detailsItem.source) }} · {{ detailsItem.release.channel }}</p>
+        <div v-if="detailsItem.latest && detailsItem.latest !== detailsItem.version">
+          <strong>{{ detailsItem.kernel === "dsh" ? "推荐版本" : "更新目标" }} {{ detailsItem.latest }} · {{ compatibilityLabel(detailsItem.candidate) }}</strong>
+          <p v-if="compatibilityDetails(detailsItem.candidate)">{{ compatibilityDetails(detailsItem.candidate) }}</p>
+        </div>
+        <p v-if="detailsItem.release.failed">部分版本信息未能取得，请稍后手动检查。</p>
+        <actionButton @click="feedbackFromDetails">反馈兼容问题</actionButton>
+      </div>
+    </modalDialog>
+
     <modalDialog v-model="logVisible" :title="`${logItem?.label ?? ''} 日志`" width="640px">
       <pre class="kernelLog">{{ logItem?.job?.log.join("\n") }}</pre>
     </modalDialog>
@@ -197,9 +245,12 @@ import { toast } from "@/components/ui/toast";
 import toggleSwitch from "@coda/ui/toggleSwitch";
 import { appProduct } from "@/lib/appProduct";
 import { harnessAvailable } from "@/lib/appMode";
+import { openExternalUrl } from "@/lib/externalLinks";
+import { clearRegistryUpdate, ignoreUpdate, kernelUpdatePrefs, offeredVersion, registryUpdates, setUpdatePrefs } from "@/lib/kernelUpdates";
+import { reportKernelIssue } from "@/lib/kernelFeedback";
 import { kernelRequest } from "@/lib/kernelAcp";
 import { forgetRegisteredKernel, kernelFamilies, kernelPrefs, kernelRegistry, setDefaultKernel, setKernelShown } from "@/lib/kernelPrefs";
-import { describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
+import { compatibilityDetails, compatibilityLabel, sourceLabel, describeKernel, installAction, isFailed, isRunning, jobPercent, useLocalKernels } from "@/lib/localKernels";
 
 const props = defineProps<{ visible?: boolean }>();
 
@@ -216,7 +267,7 @@ const registryBusy = ref("");
 const registryError = ref("");
 const manifest = ref("");
 let readSequence = 0;
-const updates = computed(() => new Map(candidates.value.filter(item =>
+const updates = computed(() => new Map([...candidates.value, ...registryUpdates.value.filter(generic)].filter(item =>
   registered.value.some(current => current.kernel === item.kernel && current.revision !== item.revision),
 ).map(item => [item.kernel, item])));
 const additions = computed(() => candidates.value.filter(item => !registered.value.some(current => current.kernel === item.kernel)));
@@ -237,7 +288,7 @@ async function readRegistry() {
 }
 
 async function discover(source: "official" | "local") {
-  if (registryBusy.value) return;
+  if (registryBusy.value || checking.value) return;
   registryBusy.value = source === "local" ? "正在读取清单…" : "正在读取 ACP 官方目录…";
   registryError.value = "";
   manifest.value = "";
@@ -247,12 +298,22 @@ async function discover(source: "official" | "local") {
     const result = await request<AcpCandidates>(source === "local" ? "/registry" : "/registry?source=official");
     if (source === "local") manifest.value = result.manifest;
     candidates.value = result.candidates.filter(generic);
+    if (source === "official") {
+      registryUpdates.value = candidates.value.filter(item =>
+        registered.value.some(entry => entry.kernel === item.kernel && item.revision !== entry.revision));
+    }
     if (!updates.value.size && !additions.value.length && source === "official") toast.info("目录中暂无可安装的其他版本");
   } catch (cause) {
     registryError.value = (cause as Error).message;
   } finally {
     registryBusy.value = "";
   }
+}
+
+async function checkUpdates() {
+  if (registryBusy.value || checking.value) return;
+  candidates.value = candidates.value.filter(item => item.source !== "npm");
+  await load("force");
 }
 
 function updateEntry(item: Registered) {
@@ -281,6 +342,8 @@ async function changeEntry(item: Registered, action: "register" | "remove") {
       kernel: item.kernel, revision: item.revision, previous: current?.revision, action,
     } satisfies AcpRegistryChange);
     if (removing) forgetRegisteredKernel(item.kernel, !shownFamilies.value.some(family => family.id !== item.kernel));
+    clearRegistryUpdate(item.kernel);
+    candidates.value = candidates.value.filter(option => option.kernel !== item.kernel);
     kernelRegistry.revision.value++;
     if (disposed()) return;
     await readRegistry();
@@ -336,13 +399,39 @@ async function loadPlugins() {
 }
 
 const installing = ref<KernelInfo>();
+const detailsVisible = ref(false);
+const detailsKernel = ref("");
+const detailsItem = computed(() => kernels.value.find(item => item.kernel === detailsKernel.value));
+function feedbackFromDetails() {
+  const item = detailsItem.value;
+  detailsVisible.value = false;
+  if (item) void runCommand(item, "feedback");
+}
 const logVisible = ref(false);
 const logKernel = ref("");
 const logItem = computed(() => kernels.value.find(item => item.kernel === logKernel.value));
 
+function toggleIgnore(id: string, version?: string) {
+  ignoreUpdate(id, kernelUpdatePrefs.value.ignored[id] === version ? undefined : version);
+}
+
 async function runCommand(item: KernelInfo, command: string) {
   const [action, version] = command.split(":");
-  if (action === "log") {
+  if (action === "details") {
+    detailsKernel.value = item.kernel;
+    detailsVisible.value = true;
+  } else if (action === "notes") {
+    openExternalUrl(item.release.notes);
+  } else if (action === "check") {
+    await checkUpdates();
+  } else if (action === "ignore") {
+    toggleIgnore(item.kernel, offeredVersion(item));
+  } else if (action === "feedback") {
+    reportKernelIssue({
+      vendor: item.kernel, version: item.version, stage: isFailed(item) ? "update" : "settings",
+      code: isFailed(item) ? item.job?.code : item.errorCode,
+    }, item);
+  } else if (action === "log") {
     logKernel.value = item.kernel;
     logVisible.value = true;
   } else if (action === "restart") {
@@ -406,6 +495,14 @@ watch(() => props.visible, async visible => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+
+  .kernelDetails {
+    display: grid;
+    gap: var(--uiSpace12);
+    overflow-wrap: anywhere;
+
+    p { margin: 0; }
+  }
 
   .kernelsHead {
     justify-content: space-between;

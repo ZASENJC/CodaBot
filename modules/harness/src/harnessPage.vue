@@ -61,7 +61,7 @@
             <harnessLeftRail
               :isGuidePreview="isGuidePreview && !currentDirectory"
               :currentDirectory="displayDirectory"
-              :projects="displayProjects"
+              :projects="projectGroups"
               :expandedProjects="expandedProjects"
               :pinnedProjects="pinnedProjects"
               :pinnedSessions="pinnedSessions"
@@ -71,6 +71,7 @@
               :hasMoreDirectories="hasMoreSessionsByDirectory"
               :loadingMoreDirectories="loadingMoreSessionsByDirectory"
               :canRemoveProject="Boolean(workspaceStore.removeProject)"
+              :canEditProject="Boolean(workspaceStore.prepareProjectUpdate)"
               :worktreeProjects="worktreeRail"
               :switchingDirectory="switchingDirectory"
               :pickingDirectory="pickingDirectory"
@@ -88,6 +89,7 @@
               @openSettings="settingsVisible = true"
               @pickDirectory="pickProjectDirectory"
               @selectProject="selectProjectDirectory"
+              @editProject="editProject"
               @removeProject="onRemoveProject"
               @archiveProject="onArchiveProject"
               @reorderProject="onReorderProject"
@@ -139,7 +141,7 @@
               <harnessLeftRail
                 :isGuidePreview="isGuidePreview && !currentDirectory"
                 :currentDirectory="displayDirectory"
-                :projects="displayProjects"
+                :projects="projectGroups"
                 :expandedProjects="expandedProjects"
                 :pinnedProjects="pinnedProjects"
                 :pinnedSessions="pinnedSessions"
@@ -149,6 +151,7 @@
                 :hasMoreDirectories="hasMoreSessionsByDirectory"
                 :loadingMoreDirectories="loadingMoreSessionsByDirectory"
                 :canRemoveProject="Boolean(workspaceStore.removeProject)"
+                :canEditProject="Boolean(workspaceStore.prepareProjectUpdate)"
                 :worktreeProjects="worktreeRail"
                 :switchingDirectory="switchingDirectory"
                 :pickingDirectory="pickingDirectory"
@@ -167,6 +170,7 @@
                 @openSettings="() => { leftDrawerOpen = false; settingsVisible = true; }"
                 @pickDirectory="pickProjectDirectory"
                 @selectProject="onSelectProjectFromDrawer"
+                @editProject="editProject"
                 @removeProject="onRemoveProject"
                 @archiveProject="onArchiveProject"
                 @reorderProject="onReorderProject"
@@ -365,13 +369,14 @@
                   class="kernelSwitchBtn"
                   :class="{ active: kernel.active }"
                   :aria-pressed="kernel.active"
-                  :aria-label="kernel.label"
+                  :aria-label="updatePending(kernel.target) ? kernel.label + '，有更新' : kernel.label"
                   :title="kernelSwitchTitle(kernel.target)"
                   @click="selectKernel(kernel.target)">
                   <span class="kernelMark" aria-hidden="true">
                     <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
                     <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                     <span v-if="kernel.warning" class="kernelWarnDot" :title="kernel.warning" />
+                    <span v-else-if="updatePending(kernel.target)" class="kernelWarnDot kernelUpdateDot" title="本机内核有更新" />
                   </span>
                 </button>
                 <button
@@ -396,6 +401,7 @@
                       <icon-plug-connected v-if="isGenericAcpVendor(currentKernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
                       <launchIcon v-else :launch="currentKernel.family" class="kernelLogo" />
                       <span v-if="currentKernel.warning" class="kernelWarnDot" :title="currentKernel.warning" />
+                    <span v-else-if="updatePending(currentKernel.target)" class="kernelWarnDot kernelUpdateDot" title="本机内核有更新" />
                     </span>
                     <template v-else>选择内核</template>
                     <icon-chevron-down class="kernelFoldCaret" :size="12" aria-hidden="true" />
@@ -411,6 +417,7 @@
                         <icon-plug-connected v-if="isGenericAcpVendor(kernel.family)" class="kernelLogo" :size="17" aria-hidden="true" />
                         <launchIcon v-else :launch="kernel.family" class="kernelLogo" />
                         <span v-if="kernel.warning" class="kernelWarnDot" />
+                    <span v-else-if="updatePending(kernel.target)" class="kernelWarnDot kernelUpdateDot" title="本机内核有更新" />
                       </span>
                       {{ kernel.label }}
                     </dropdownItem>
@@ -756,29 +763,39 @@
             <section v-if="projectList.length" class="recentSection" aria-label="最近工程">
               <span class="recentLabel">最近工程</span>
               <div class="recentList" @pointerleave="activeRecentDirectory = null">
-                <button
-                  v-for="item in projectList"
+                <dropdownMenu
+                  v-for="{ primary: item } in projectGroups"
                   :key="item.directory"
-                  type="button"
-                  class="recentItem"
-                  :class="{ isActive: activeRecentDirectory === item.directory }"
-                  :disabled="switchingDirectory"
-                  :title="item.directory"
-                  @pointerenter="activeRecentDirectory = item.directory"
-                  @focus="activeRecentDirectory = item.directory"
-                  @blur="clearActiveRecent(item.directory)"
-                  @click="activateDirectory(item.directory)">
-                  <span class="recentName">{{ item.name }}</span>
-                  <span
-                    v-if="mirrorOf(item.directory)"
-                    class="mirrorTag"
-                    :title="`镜像自 ${mirrorOf(item.directory)?.hostAlias}：${mirrorOf(item.directory)?.binding.remotePath}`">
-                    <icon-cloud :size="12" aria-hidden="true" />
-                    <span class="mirrorHost">{{ mirrorOf(item.directory)?.hostAlias }}</span>
-                    <span class="mirrorDot" :data-tone="toneOf(item.directory)" :title="toneText(item.directory)" aria-hidden="true" />
-                  </span>
-                  <span class="recentPath" dir="ltr">{{ formatShortPath(item.directory) }}</span>
-                </button>
+                  trigger="contextmenu"
+                  placement="bottom-start"
+                  menuLabel="项目操作"
+                  :disabled="!workspaceStore.prepareProjectUpdate || switchingDirectory"
+                  @command="editProject(item.directory)">
+                  <button
+                    type="button"
+                    class="recentItem"
+                    :class="{ isActive: activeRecentDirectory === item.directory }"
+                    :disabled="switchingDirectory"
+                    :title="item.directory"
+                    @pointerenter="activeRecentDirectory = item.directory"
+                    @focus="activeRecentDirectory = item.directory"
+                    @blur="clearActiveRecent(item.directory)"
+                    @click="activateDirectory(item.directory)">
+                    <span class="recentName">{{ item.name }}</span>
+                    <span
+                      v-if="mirrorOf(item.directory)"
+                      class="mirrorTag"
+                      :title="`镜像自 ${mirrorOf(item.directory)?.hostAlias}：${mirrorOf(item.directory)?.binding.remotePath}`">
+                      <icon-cloud :size="12" aria-hidden="true" />
+                      <span class="mirrorHost">{{ mirrorOf(item.directory)?.hostAlias }}</span>
+                      <span class="mirrorDot" :data-tone="toneOf(item.directory)" :title="toneText(item.directory)" aria-hidden="true" />
+                    </span>
+                    <span class="recentPath" dir="ltr">{{ formatShortPath(item.directory) }}</span>
+                  </button>
+                  <template #dropdown>
+                    <dropdownItem command="editProject" :icon="IconSettings">本地项目设置</dropdownItem>
+                  </template>
+                </dropdownMenu>
               </div>
             </section>
           </div>
@@ -809,6 +826,12 @@
     </component>
 
     <workspacePicker ref="directoryPickerRef" hideTrigger />
+    <localProjectSettings
+      v-if="editingProject && pageVisible"
+      :original="editingProject"
+      :saving="switchingDirectory"
+      @close="editingProject = undefined"
+      @save="saveProjectSettings" />
     <archiveDialog @archived="onWorktreeArchived" />
     <approvalStack v-if="!isGuidePreview" />
     <harnessSearchModal
@@ -869,6 +892,7 @@ import {
   useHost,
   type AgentHandle,
   type HarnessProject,
+  type HarnessProjectSettings,
   type HarnessNewsDraft,
   type HarnessPulseTarget,
   type HarnessQuoteItem,
@@ -892,6 +916,7 @@ import launchIcon from "./remote/launchIcon.vue";
 import ccConversation from "./cc/ccConversation.vue";
 import { ccDraftKey, parseTuiFileKey, sessionAdapter, tuiFileKey } from "./cc/ccSession";
 import harnessLeftRail from "./leftRail/harnessLeftRail.vue";
+import localProjectSettings from "./localProjectSettings.vue";
 import harnessSearchModal from "./harnessSearchModal.vue";
 import { availableSlashActions, type HarnessCommandId } from "./slashActions";
 import { installScrollReveal } from "./scrollReveal";
@@ -904,7 +929,7 @@ import approvalStack from "./remote/toolkit/approvalStack.vue";
 import { normalizePath, pathWithin, samePath } from "./remote/sync/syncFormat";
 import { dirsOf } from "./remote/terminalTree";
 import { forgetNewAcpDrafts, keepAcpDraft, takeAcpDraft, type AcpDraftTarget } from "./acp/acpDrafts";
-import { useProjectNavigation, waitForHistory, type ProjectAction, type NavigationResult } from "./useProjectNavigation";
+import { useProjectNavigation, waitForHistory, type ProjectAction, type ProjectGroup, type NavigationResult } from "./useProjectNavigation";
 import { useWorktreeGroups } from "./remote/sync/worktreeGroups";
 import linkButton from "./remote/link/linkButton.vue";
 import { linkTerminalKey, useLinkStore } from "./remote/link/linkStore";
@@ -927,6 +952,7 @@ const {
   hostCapabilities,
   kernelPrefs,
   kernelRegistry,
+  kernelUpdateIds,
   rememberKernel,
   isStandaloneApp = false,
   pane,
@@ -998,7 +1024,10 @@ function recentProjectDirectory() {
 // 没有记录时留在工程选择页，避免启动校验把列表首项写成最近使用的工程。
 const initialDirectory = consumePendingDirectory() || recentProjectDirectory() || "";
 const currentDirectory = ref(initialDirectory);
-const expandedProjects = reactive(new Set(initialDirectory ? [initialDirectory] : []));
+function primaryOf(directory: string) {
+  return projectList.value.find(item => item.directory === directory)?.primaryDirectory ?? directory;
+}
+const expandedProjects = reactive(new Set(initialDirectory ? [primaryOf(initialDirectory)] : []));
 
 function toggleProjectFold(directory: string) {
   if (!expandedProjects.delete(directory)) expandedProjects.add(directory);
@@ -1078,6 +1107,22 @@ const displayProjects = computed<readonly HarnessProject[]>(() => {
     ? [...ordered.filter(item => pinnedSet.has(item.directory)), ...ordered.filter(item => !pinnedSet.has(item.directory))]
     : ordered;
   return worktreeGroups.group(sorted);
+});
+
+// 左栏按项目展示，搜索、会话索引和远端绑定继续使用逐目录的 displayProjects。
+const projectGroups = computed(() => {
+  const groups = new Map<string, ProjectGroup>();
+  for (const primary of displayProjects.value) {
+    if (!primary.primaryDirectory) groups.set(primary.directory, { primary, folders: [primary], selected: primary });
+  }
+  for (const item of projectList.value) {
+    if (!item.primaryDirectory) continue;
+    const group = groups.get(item.primaryDirectory);
+    if (!group) continue;
+    group.folders.push(item);
+    if (item.directory === currentDirectory.value) group.selected = item;
+  }
+  return [...groups.values()];
 });
 
 // 工作树工程（设计 §3.4）：左栏把工作树工程缩进排在主工程之后，并标出分支。
@@ -1507,6 +1552,7 @@ const agentVisible = ref(true);
 const searchModalVisible = ref(false);
 const searchModalRef = ref<InstanceType<typeof harnessSearchModal>>();
 const settingsVisible = ref(false);
+const editingProject = ref<HarnessProjectSettings>();
 // 从会话里的入口（如 DeepSeek Harness 的「登录 Coda 账号」「去设置添加供应商」）打开设置时要切到的分类；关闭后清掉，免得下次手动打开也跳栏。
 const settingsPanel = ref<string>();
 function openSettingsPanel(panel: string) {
@@ -1682,7 +1728,7 @@ function openFileInInspector(path: string, line?: number) {
 
 // 中栏选区与链接层只在会话露着时响应。
 const stageActive = computed(() => pageVisible.value && !centerDockHidden.value && !leftDrawerOpen.value && !rightDrawerOpen.value
-  && !searchModalVisible.value && !settingsVisible.value && Boolean(currentDirectory.value));
+  && !searchModalVisible.value && !settingsVisible.value && !editingProject.value && Boolean(currentDirectory.value));
 
 /** 会话里的路径按哪里解析：远程会话在它的主机上，依次试终端用过的目录与会话目录。 */
 const linkPlace = computed(() => {
@@ -2025,11 +2071,8 @@ watch(() => syncStore.toolArchived.value, async event => {
 watch(() => syncStore.toolProject.value, async event => {
   if (!event) return;
   syncStore.toolProject.value = null;
-  const keep = currentDirectory.value;
   try {
-    await workspaceStore.addProject(event.localDirectory);
-    // addProject 会把仓库里记的「当前工程」改成新工程：再登记一次当前工程，重启后仍恢复到原来的工程
-    if (keep) await workspaceStore.addProject(keep);
+    await workspaceStore.addProject(event.localDirectory, undefined, undefined, event.localDirectory, false);
   } catch {
     // 目录校验失败时只给提示，不加入列表
   }
@@ -2119,6 +2162,7 @@ const linkMirror = computed(() => {
   return connected || linkOf(mirror) ? mirror : undefined;
 });
 
+const pendingAcpDrafts = new WeakMap<AcpSessionStore, { directory: string; promise: Promise<void> }>();
 watch(currentDirectory, directory => {
   syncStore.workspaceDirectory.value = directory;
   focusMirrorTerminal(directory);
@@ -2199,8 +2243,6 @@ function forkSourceTitle(item: AgentSubAgent): string {
     : `来源文件 ${item.forkedFrom.file}`;
 }
 
-const pendingAcpDrafts = new WeakMap<AcpSessionStore, { directory: string; promise: Promise<void> }>();
-
 function reusableAcpDraft(store: AcpSessionStore, directory: string) {
   const candidates = Object.values(store.openSessions);
   const selected = store.activeSession.value;
@@ -2208,7 +2250,7 @@ function reusableAcpDraft(store: AcpSessionStore, directory: string) {
   // 登录卡完成原生登录时没有选中会话，不能把未发送的 Coda 草稿接到原生入口。
   const nativeOnly = (store.vendor === "grok" || store.vendor === "claude") && !store.activeSessionId.value && store.status.value?.authState === "authenticated";
   return candidates.find(item =>
-    (!nativeOnly || !item.router) && samePath(item.directory, directory) && store.isDraft(item.sessionId)
+    (!nativeOnly || !item.router) && item.directory === directory && store.isDraft(item.sessionId)
     && !item.messages.length && !item.running,
   );
 }
@@ -2216,7 +2258,7 @@ function reusableAcpDraft(store: AcpSessionStore, directory: string) {
 async function prepareAcpDraft(directory: string, store: AcpSessionStore | null = activeAcpStore.value) {
   if (!directory || !store || store.disposed.value) return;
   const inflight = pendingAcpDrafts.get(store);
-  if (inflight && samePath(inflight.directory, directory)) {
+  if (inflight && inflight.directory === directory) {
     await inflight.promise;
     return;
   }
@@ -2225,7 +2267,7 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
     if (reusable) {
       if (isGenericAcpVendor(store.vendor)) {
         await store.openSession(directory, reusable.sessionId, { draft: true });
-        if (store.openSessions[reusable.sessionId] || activeAcpStore.value !== store || !samePath(currentDirectory.value, directory)) return;
+        if (store.openSessions[reusable.sessionId] || activeAcpStore.value !== store || currentDirectory.value !== directory) return;
       } else {
         if (store.vendor === "codex") await store.openSession(directory, reusable.sessionId, { draft: true });
         else store.selectSession(reusable.sessionId);
@@ -2238,7 +2280,7 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
     const status = (!store.status.value?.connected || store.status.value.authState === "unknown")
       ? await store.refreshStatus(true)
       : store.status.value;
-    if (!samePath(currentDirectory.value, directory) || activeAcpStore.value !== store) return;
+    if (currentDirectory.value !== directory || activeAcpStore.value !== store || store.activeSessionId.value) return;
     if (status?.available && status.authState === "authenticated" && !store.versionBlocked.value) {
       await store.createSession(directory);
     }
@@ -2252,7 +2294,16 @@ async function prepareAcpDraft(directory: string, store: AcpSessionStore | null 
   }
 }
 
+function updatePending(target: ExternalKernel) {
+  return target.startsWith("acp:") && kernelUpdateIds?.value.includes(target.slice(4));
+}
+
 function kernelSwitchTitle(target: ExternalKernel): string {
+  const title = kernelStatusTitle(target);
+  return updatePending(target) ? `${title} · 本机内核有更新` : title;
+}
+
+function kernelStatusTitle(target: ExternalKernel): string {
   if (target === "acp:agy" && acpAuthRequired.value) {
     return "本机已检测到 agy，尚未登录官方 Antigravity 账号（点击查看登录引导）";
   }
@@ -2349,7 +2400,7 @@ function onNewChatFromDrawer() {
 }
 
 function onNewChatInProject(directory: string) {
-  if (directory === currentDirectory.value) expandedProjects.add(directory);
+  if (directory === currentDirectory.value) expandedProjects.add(primaryOf(directory));
   void navigate({ kind: "newChat", directory });
 }
 
@@ -2393,6 +2444,8 @@ async function selectSession(file: string, signal: AbortSignal): Promise<Navigat
     remoteSession.start();
   } else if (acp) {
     activeKernel.value = acp.kernel;
+    // 打开历史会话会替换内核当前的选择。切回草稿目录时不能复用先前失效的选择请求。
+    pendingAcpDrafts.delete(acp.store);
     if (!await acp.store.openSession(currentDirectory.value, acp.sessionId)) return "failed";
   } else {
     // 以前的 Coda 会话先读出来再换过去，读不到就留在原处。
@@ -2482,7 +2535,6 @@ function activateDirectory(directory: string, silent = false) {
 
 function enterFreshKernel() {
   const kernel = freshKernel();
-  if (activeKernel.value === kernel) return;
   activeKernel.value = kernel;
   if (isRemoteTuiKernel(kernel)) {
     ccStore.clearActive();
@@ -2491,23 +2543,35 @@ function enterFreshKernel() {
 }
 
 async function openDirectory(directory: string, silent: boolean, signal: AbortSignal, fresh: boolean): Promise<NavigationResult> {
+  // 校验期间右栏仍可编辑。新增修改会撤销这一次切换，避免沿用之前的放弃确认。
+  const edited = new AbortController();
+  const stop = watch(() => rightInspectorRef.value?.dirtyRevision(), revision => {
+    if (revision) edited.abort();
+  }, { flush: "sync" });
   try {
-    const opened = await workspaceStore.addProject(directory, undefined, signal);
-    if (signal.aborted) return "cancelled";
-    expandedProjects.add(opened.project.directory);
+    const opened = await workspaceStore.addProject(directory, undefined, AbortSignal.any([signal, edited.signal]));
+    if (signal.aborted || edited.signal.aborted) return "cancelled";
+    expandedProjects.add(opened.project.primaryDirectory ?? opened.project.directory);
     // 先换内核再换工程：外部内核的草稿由工程变化时统一准备。
     if (fresh && opened.project.directory !== currentDirectory.value) enterFreshKernel();
     currentDirectory.value = opened.project.directory;
     return "done";
   } catch (error) {
     if (signal.aborted) return "cancelled";
+    if (edited.signal.aborted) {
+      toast.info("右侧文件有新的修改，已取消切换");
+      return "cancelled";
+    }
     if (!silent) throw error;
     currentDirectory.value = "";
     return "failed";
+  } finally {
+    stop();
   }
 }
 
 async function runProjectAction(action: ProjectAction, signal: AbortSignal): Promise<NavigationResult> {
+  if (action.kind === "edit") return updateProject(action, signal);
   if (action.kind === "remove") return removeProject(action.directory, signal);
   // 使用宿主目录原值，避免把 Unix 文件名中的反斜杠当成路径分隔符。
   const switching = action.directory !== currentDirectory.value;
@@ -2616,16 +2680,63 @@ function onSelectProjectFromDrawer(value: string) {
   selectProjectDirectory(value);
 }
 
-function removeProjectRecord(directory: string) {
-  workspaceStore.removeProject?.(directory);
-  expandedProjects.delete(directory);
-  forgetSessions(directory);
-  // 输入框切走时才存下草稿，等它存完再清。
-  void nextTick(() => forgetNewAcpDrafts(directory));
-  clearActiveRecent(directory);
+function editProject(directory: string) {
+  const group = projectGroups.value.find(item => item.primary.directory === directory);
+  if (!group || switchingDirectory.value) return;
+  editingProject.value = { name: group.primary.name, directories: group.folders.map(item => item.directory) };
+}
+
+async function saveProjectSettings(next: HarnessProjectSettings) {
+  const original = editingProject.value;
+  if (!original) return;
+  const result = await navigate({ kind: "edit", directory: original.directories[0], original, next });
+  if (result === "done") editingProject.value = undefined;
+}
+
+function changePrimary(directory: string, primary: string) {
+  if (directory === primary) return;
+  if (expandedProjects.delete(directory)) expandedProjects.add(primary);
+  stableProjectOrder.value = stableProjectOrder.value.filter(item => item !== primary)
+    .map(item => item === directory ? primary : item);
+  saveStringArray(projectOrderStorageKey, stableProjectOrder.value);
   if (pinnedProjects.value.includes(directory)) {
-    pinnedProjects.value = pinnedProjects.value.filter(item => item !== directory);
+    pinnedProjects.value = pinnedProjects.value.map(item => item === directory ? primary : item);
     saveStringArray(pinnedProjectsStorageKey, pinnedProjects.value);
+  }
+}
+
+async function updateProject(action: Extract<ProjectAction, { kind: "edit" }>, signal: AbortSignal): Promise<NavigationResult> {
+  if (!workspaceStore.prepareProjectUpdate) return "cancelled";
+  const { original, next, directory } = action;
+  const update = await workspaceStore.prepareProjectUpdate(original, next, signal);
+  const current = currentDirectory.value;
+  const switchFolder = original.directories.includes(current) && !update.directories.includes(current);
+  if (switchFolder && !(await confirmProjectSwitch())) return "cancelled";
+  if (signal.aborted || current !== currentDirectory.value) return "cancelled";
+  update.apply();
+  const primary = update.directories[0];
+  changePrimary(directory, primary);
+  if (switchFolder) {
+    enterFreshKernel();
+    currentDirectory.value = primary;
+  }
+  if (update.directories.includes(currentDirectory.value) || update.directories.length > original.directories.length) {
+    expandedProjects.add(primary);
+  }
+  return "done";
+}
+
+function removeProjectRecord(directory: string, wholeProject = false) {
+  const group = projectGroups.value.find(item => item.primary.directory === directory);
+  const removed = wholeProject && group ? group.folders.map(item => item.directory) : [directory];
+  workspaceStore.removeProject?.(directory, wholeProject);
+  if (!wholeProject && group?.folders[1]) changePrimary(directory, group.folders[1].directory);
+  for (const dir of removed) {
+    expandedProjects.delete(dir);
+    forgetSessions(dir);
+    // 输入框切走时才存下草稿，等它存完再清。
+    void nextTick(() => forgetNewAcpDrafts(dir));
+    clearActiveRecent(dir);
   }
 }
 
@@ -2635,11 +2746,13 @@ function onRemoveProject(directory: string) {
 
 // 仅移除工程列表记录。切到后继目录仍在本次移除操作内，不再次申请切换。
 async function removeProject(directory: string, signal: AbortSignal): Promise<NavigationResult> {
-  const name = displayProjects.value.find(item => item.directory === directory)?.name || projectBaseName(directory);
-  const isCurrent = directory === currentDirectory.value;
+  const group = projectGroups.value.find(item => item.primary.directory === directory);
+  if (!group) return "cancelled";
+  const name = group.primary.name;
+  const isCurrent = directory === primaryOf(currentDirectory.value);
   const dirty = isCurrent && Boolean(rightInspectorRef.value?.isDirty());
   const message = [
-    `确定将项目「${name}」从 Coda 移除吗？仅移除其在 Coda 中的项目记录，不会删除电脑上的本地文件。`,
+    `确定将项目「${name}」从 Coda 移除吗？移除会清除该项目各文件夹中未发送的本机内核新对话草稿和附件，保留远程终端草稿和电脑上的本地文件。`,
     dirty && "当前工程的右侧文件编辑器有未保存修改，移除将放弃这些修改。",
   ].filter(Boolean).join("\n\n");
   const confirmed = await confirmDialog
@@ -2651,19 +2764,17 @@ async function removeProject(directory: string, signal: AbortSignal): Promise<Na
     .catch(() => null);
   if (!confirmed || signal.aborted) return "cancelled";
 
-  if (directory !== currentDirectory.value) {
-    removeProjectRecord(directory);
+  if (directory !== primaryOf(currentDirectory.value)) {
+    removeProjectRecord(directory, true);
     return "done";
   }
 
-  const nextProject = displayProjects.value.find(item => item.directory !== directory);
+  const nextProject = projectGroups.value.find(item => item.primary.directory !== directory)?.primary;
   if (nextProject) {
-    if (activeAcpStore.value) activeAcpStore.value.clearActiveDraft();
-    else if (isRemoteTuiKernel(activeKernel.value)) ccStore.clearActive();
-    await openDirectory(nextProject.directory, true, signal, true);
-    if (signal.aborted) return "cancelled";
-    if (currentDirectory.value === directory) currentDirectory.value = "";
-    removeProjectRecord(directory);
+    const result = await openDirectory(nextProject.directory, true, signal, true);
+    if (signal.aborted || result === "cancelled") return "cancelled";
+    if (primaryOf(currentDirectory.value) === directory) currentDirectory.value = "";
+    removeProjectRecord(directory, true);
     return "done";
   }
 
@@ -2671,7 +2782,7 @@ async function removeProject(directory: string, signal: AbortSignal): Promise<Na
   ccStore.clearActive();
   currentDirectory.value = "";
   leftDrawerOpen.value = false;
-  removeProjectRecord(directory);
+  removeProjectRecord(directory, true);
   return "done";
 }
 
@@ -2681,6 +2792,7 @@ async function pickProjectDirectory() {
 }
 
 function isPageActive(): boolean {
+  if (editingProject.value) return false;
   const el = pageRef.value;
   if (!el || el.closest("[inert]") || el.getClientRects().length === 0) return false;
   return appMode.value === "harness";
@@ -4477,6 +4589,8 @@ onBeforeUnmount(() => {
     height: 6px;
     border-radius: var(--uiRadiusFull);
     background: var(--uiWarningIcon);
+
+    &.kernelUpdateDot { background: var(--uiBrand); }
   }
 }
 

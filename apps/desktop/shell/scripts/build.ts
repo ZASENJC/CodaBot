@@ -73,18 +73,16 @@ if (isMac) {
 }
 if (profile.copyWorkAssets) {
   const scripts = ["build:nodes", "build:ext", "build:teams"];
+  const buildGroup = (script: string) => {
+    const args = script === "build:teams" ? ["--clean"] : [];
+    return $`${process.execPath} run ${script} ${args}`.cwd(projectDir);
+  };
   if (isLinux) {
-    // Linux 按组串行构建，沿用桌面打包前清理团队产物的约定。
     tasks.push((async () => {
-      for (const script of scripts) {
-        const args = script === "build:teams" ? ["--clean"] : [];
-        await $`${process.execPath} run ${script} ${args}`.cwd(projectDir);
-      }
+      for (const script of scripts) await buildGroup(script);
     })());
   } else {
-    for (const script of scripts) {
-      tasks.push($`${process.execPath} run ${script}`.cwd(projectDir));
-    }
+    tasks.push(...scripts.map(buildGroup));
   }
 }
 const webEnv: NodeJS.ProcessEnv = {

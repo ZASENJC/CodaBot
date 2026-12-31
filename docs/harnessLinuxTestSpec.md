@@ -2,7 +2,7 @@
 
 CH-LNX-109　版本 1.0　2026 年 12 月 12 日　适用平台 Linux x86_64
 
-本规范用于验收 [PR #109](https://github.com/ZASENJC/codabot/pull/109) 合入 `dev` 后的桌面应用。依据同一提交、同一组输入和可复查的证据，分别判断 Linux 功能是否可交付、安装包能否发布，以及 [HC4 跨平台验收](./harnessCodexDesign.md) 还有哪些缺口。
+本规范用于验收 [PR #109](https://github.com/ZASENJC/CodaBot/pull/109) 合入 `dev` 后的桌面应用。依据同一提交、同一组输入和可复查的证据，分别判断 Linux 功能是否可交付、安装包能否发布，以及 [HC4 跨平台验收](./harnessCodexDesign.md) 还有哪些缺口。
 
 执行前将[空白执行记录表](./harnessLinuxTestRecord.md)复制到仓库外。41 个用例按内核、运行方式和模型展开为 57 行。实际记录、截图、日志和测试数据均留在仓库外。
 
@@ -40,7 +40,7 @@ set -euo pipefail
 umask 077
 ROOT=$(mktemp -d)
 EVIDENCE=$(mktemp -d)
-git clone --branch dev https://github.com/ZASENJC/codabot.git "$ROOT/repo"
+git clone --branch dev https://github.com/ZASENJC/CodaBot.git "$ROOT/repo"
 cd "$ROOT/repo"
 git fetch origin dev
 git pull --ff-only origin dev
@@ -245,7 +245,7 @@ R01–R08 对两种内核分别执行，记录后缀 CC 与 AGY。R09 验证二�
 
 ### 9.3 依据与追溯
 
-- [合并提交 16e2ed5b](https://github.com/ZASENJC/codabot/commit/16e2ed5b99619d637a7d2b54dd43d322ac06b041)
+- [合并提交 16e2ed5b](https://github.com/ZASENJC/CodaBot/commit/16e2ed5b99619d637a7d2b54dd43d322ac06b041)
 - [HC4 立项清单](./harnessCodexDesign.md)
 - [本机 ACP 设计](./harnessAcpDesign.md)
 - [远程终端设计](./harnessTermViewDesign.md)

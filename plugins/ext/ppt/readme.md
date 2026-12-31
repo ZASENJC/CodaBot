@@ -38,5 +38,5 @@ bun run --cwd plugins/ext/ppt build
 
 ## 仓库与许可
 
-- 仓库：`https://github.com/ZASENJC/codabot`
+- 仓库：`https://github.com/ZASENJC/CodaBot`
 - 许可：MIT

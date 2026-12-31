@@ -11,7 +11,8 @@ import { isRemoteConnection, isTauriShell } from "./platform";
 // 收集端 services/feedback/src/report.ts 的 parseReport() 按 buildFeedbackReport() 的结构校验，两边同时改。
 
 export type FeedbackError = { source: "error" | "rejection" | "vue" | "http"; name: string; message: string; stack: string };
-export type FeedbackRequest = { id: number; error?: FeedbackError };
+export type FeedbackDraft = { description: string; steps: string };
+export type FeedbackRequest = { id: number; error?: FeedbackError; draft?: FeedbackDraft };
 export type FeedbackImageMime = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
 export type FeedbackImage = {
   mimeType: FeedbackImageMime;
@@ -204,15 +205,15 @@ export function markFeedbackDialogVisible(id: number, visible: boolean) {
   if (visibleFeedbackId === id) visibleFeedbackId = null;
 }
 
-export function openFeedback(error?: FeedbackError) {
+export function openFeedback(error?: FeedbackError, draft?: FeedbackDraft) {
   feedbackNotice.value = undefined;
   const current = activeFeedback.value;
   if (current && visibleFeedbackId === current.id) {
-    if (error && !current.error) activeFeedback.value = { ...current, error };
+    if (error && !draft && !current.error) activeFeedback.value = { ...current, error };
     return;
   }
   visibleFeedbackId = null;
-  activeFeedback.value = { id: ++feedbackSeq, error };
+  activeFeedback.value = { id: ++feedbackSeq, error, draft };
 }
 
 export function dismissFeedbackNotice() {
@@ -335,6 +336,7 @@ export function buildFeedbackReport(input: {
   description: string;
   steps: string;
   includeLogs: boolean;
+  publicIssueSync: boolean;
   error?: FeedbackError;
   images?: FeedbackImage[];
   backendLogs?: readonly FeedbackLog[];
@@ -354,7 +356,7 @@ export function buildFeedbackReport(input: {
     logs: FeedbackLog[];
   } = {
     schemaVersion: 1,
-    publicIssueSync: true,
+    publicIssueSync: input.publicIssueSync,
     description: input.description.trim(),
     steps: input.steps.trim(),
     app: { version: /^[\w.+-]{1,40}$/.test(version) ? version : "unknown", client: clientKind },

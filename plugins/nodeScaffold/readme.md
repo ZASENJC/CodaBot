@@ -247,7 +247,7 @@ export default createNodeConfig({
   displayName: "示例节点",
   description: "示例节点功能说明",
   author: "Coda Bot",
-  repository: "https://github.com/ZASENJC/codabot", // 可选，不含凭据的 https:// 地址
+  repository: "https://github.com/ZASENJC/CodaBot", // 可选，不含凭据的 https:// 地址
   environments: ["desktop"], // 可选，缺省 ["desktop"]；"web" 仅为清单兼容保留，节点只在桌面加载
   configRules: [],           // 可选，见“节点插件配置”
 }, import.meta.url);

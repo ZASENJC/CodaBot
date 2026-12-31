@@ -5,7 +5,7 @@ metadata:
   version: "0.0.1"
   displayName: 记忆文件导入
   author: Coda Bot
-  repository: https://github.com/ZASENJC/codabot
+  repository: https://github.com/ZASENJC/CodaBot
   license: MIT
 ---
 

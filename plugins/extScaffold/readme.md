@@ -60,7 +60,7 @@ export default {
   displayName: "我的编辑器",
   description: "我的编辑器文件扩展。",
   author: "Coda Bot",
-  repository: "https://github.com/ZASENJC/codabot",
+  repository: "https://github.com/ZASENJC/CodaBot",
   license: "MIT",
   environments: ["desktop", "web"],
   icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>'),
@@ -74,7 +74,7 @@ export default {
 构建后写入 `build/ext/ext-myEditor.umd.js` 首行的元数据格式：
 
 ```js
-/*! codaExt:{"schemaVersion":1,"type":"ext","apiVersion":1,"displayName":"我的编辑器","description":"我的编辑器文件扩展。","version":"0.1.0","author":"Coda Bot","repository":"https:\u002f\u002fgithub.com\u002fZASENJC\u002fcodabot","license":"MIT","readme":"# myEditor\n...","environments":["desktop","web"],"id":"ext-myEditor","extensions":["txt"],"resourceKind":"file","text":true,"icon":"data:image\u002fsvg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3C%2Fsvg%3E","configRules":[{"type":"inputNumber","field":"fontSize","title":"字号","value":14,"props":{"min":10,"max":32,"step":1}}]} */
+/*! codaExt:{"schemaVersion":1,"type":"ext","apiVersion":1,"displayName":"我的编辑器","description":"我的编辑器文件扩展。","version":"0.1.0","author":"Coda Bot","repository":"https:\u002f\u002fgithub.com\u002fZASENJC\u002fCodaBot","license":"MIT","readme":"# myEditor\n...","environments":["desktop","web"],"id":"ext-myEditor","extensions":["txt"],"resourceKind":"file","text":true,"icon":"data:image\u002fsvg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3C%2Fsvg%3E","configRules":[{"type":"inputNumber","field":"fontSize","title":"字号","value":14,"props":{"min":10,"max":32,"step":1}}]} */
 ```
 
 入口 `src/index.ts` 将声明与组件加载函数组合：

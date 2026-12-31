@@ -1,5 +1,7 @@
 # Coda Bot Desktop Shell (`@coda/desktop`)
 
+[内核兼容清单](../../../docs/kernelCompatibility.md)由 `scripts/packKernelCompatibility.ts` 单独构建，复用现有更新签名。
+
 原生 iOS 工程位于 [apps/ios](../../ios/readme.md)，本外壳只构建桌面端。`scripts/selfBuild.ts` 中的 `--ios` 仅在 Coda Bot 的 Mac 构建中调用本机归档工具，参数见[原生 iOS 构建](../../../docs/development.md#原生-ios-构建)。
 
 桌面装配时向 `BackgroundPlugins::start` 注入 `BotScheduler::routineResumer`。批准后的例行补跑沿用原任务标识与账户核对，遇忙每 10 秒重试，最多 30 次，停服时中止等待。
@@ -44,19 +46,25 @@ Windows 的 Tauri 主窗不显示系统标题栏。页内按钮可最小化、�
 
 ## 开发、构建与更新
 
+自构建的 Mac 目标要求 Developer ID Application 签名和 Apple 公证。钥匙串配置、独立应用和 DMG 附票见[平台签名配置](../../../docs/development.md#平台签名配置)。
+
+[发布入口](./scripts/shipRelease.ts)在公开后复用[发布核对](./scripts/releaseShared.ts)检查选定平台，包括版本化 DMG、模块宿主版本和远端助手协议。草稿和已公开的同名安装包均按摘要复用。归档、差分选路、签名和安装范围见[开发指南](../../../docs/development.md#更新源与签名)。
+
 [工作区命令](../../../scripts/workspace/readme.md)负责版本和插件构建调度。[打包脚本](./scripts/build.ts)按产品构建档选择资源，[装配脚本](./scripts/stage.ts)收集产物。[本地更新服务](../../../scripts/updateServer/readme.md)独立运行。
 
 `bun run dev`、`bun run dev:server` 和 `bun run dev:desktop` 共用 `apps/desktop/shell/scripts/dev.ts`：Rust 宿主以 `cargo run --locked -p coda-desktop` 从源码启动（单 Rust 宿主，不起 Bun），Vite 提供前端热更新。`bun run build` 与 `bun run build:desktop` 组装当前平台的 Tauri 应用（macOS 同时生成 DMG）。`bun run package` 与 `bun run package:desktop` 经桌面包的 `scripts/release.ts --packageOnly` 生成本机安装包。
 
 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`）；`apps/desktop/shell/tauri.conf.json` 定义应用名与 bundle ID，`apps/desktop/shell/scripts/desktopConfig.ts` 汇总桌面构建配置。
 
-沿用既有 Tauri 的 bundle ID：Coda Bot 維持 `local.coda.desktop` 与 `stable-<平台>-<架构>-tauri-*`；独立 App 使用 `local.coda.<product>`（`local.coda.work`、`local.coda.harness`、`local.coda.science`）与 `stable-<product>-<平台>-<架构>-tauri-*`。全部桌面 App 统一沿用 SSO 公开原生客户端 `codaDesktop`（`http://127.0.0.1:{port}/oidc/callback`），本机凭据按各自安装目录与 bundle ID 隔离存储。应用数据、账号凭据与工作台/Harness 签名包继续按原 Tauri 规则管理。
+构建档按目标平台确定[系统包名](../../../docs/rules/release.md#构建与版本)，旧包名需要手动重装。Coda Bot 使用 `stable-<平台>-<架构>-tauri-*`，独立 App 使用 `stable-<product>-<平台>-<架构>-tauri-*`。全部桌面 App 统一沿用 SSO 公开原生客户端 `codaDesktop`（`http://127.0.0.1:{port}/oidc/callback`），本机凭据按各自安装目录与 bundle ID 隔离存储。应用数据、账号凭据与工作台/Harness 签名包继续按原 Tauri 规则管理。
 
 `scripts/packModule.ts`、`scripts/packWorkbench.ts`、`scripts/packHarness.ts` 与 `scripts/packScience.ts` 负责生成并签名平台无关的前端模块包（`workbench-<版本>.*`、`harness-<版本>.*` 与 `science-<版本>.*`）；`scripts/packHarnessAgent.ts` 负责 Harness 可选远端助手（`crates/codaHarness/agent`）：用 `[profile.agent]`（体积优先，未显式设置 `CARGO_TARGET_DIR` 时默认写入 `target/harnessAgent`，避免与 `selfBuild.ts` 并行的桌面构建争抢 Cargo 目录锁）为 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 各构建一个静态二进制（以 `rust-lld` 链接，不需要交叉 gcc），生成 `harnessAgent-<版本>-<架构>` 与 `kind: "harnessAgent"` 的签名声明 `harnessAgent-<版本>.sig.json`（覆盖版本、协议号与各架构的大小和 SHA-256，与应用更新共用同一把 Ed25519 密钥），由 `publishRelease.ts` 调用并与模块包一同上传；发布构建机须经 rustup 安装 Rust，脚本构建前会自动补装这两个 musl 目标（`rustup target add`，已装时为空操作）。
 
 [发布说明入口](./scripts/releaseNotes.ts)按产品和平台确定版本区间，通过 GitHub 获取[贡献者署名](../../../docs/rules/release.md#发布说明与贡献者)。[发布脚本](./scripts/publishRelease.ts)复用同版本已公开的完整说明。补写入口见[开发指南](../../../docs/development.md)。
 
 ## 安装约定
+
+- Windows 覆盖安装在切换前核对原程序和安装标识，首次安装遇到后来出现的应用目录会停止。Flatpak 更换包名时按[迁移说明](../../../docs/development.md#系统包名切换)手动复制数据。
 
 - Linux 可写安装根缺少当前产品目录时，旧版便携包在程序目录的上一级查找 `data`，自更新布局在安装根查找。识别到本用户所有的 Coda 数据且没有其他产品共用迹象时原位沿用。旧目录只读时沿用 XDG 回退。共享归属不清时可通过 `CODA_DATA_DIR` 指定经核对的数据目录。
 

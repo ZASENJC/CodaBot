@@ -3,7 +3,7 @@
     <!-- 主内容区域：引导卡 / 消息流 -->
     <div ref="scrollRef" class="acpScroll" @scroll.passive="onScroll">
       <sessionStart
-        v-if="!session?.messages.length || needsSetup"
+        v-if="!session || (!session.messages.length && !turnActive) || needsSetup"
         :kernel="store.vendor"
         :name="isClaude ? 'Claude Code' : vendorLabel"
         :switchable="switchable"
@@ -39,6 +39,7 @@
             <actionButton size="small" :disabled="store.loadingStatus.value" @click="retryStart">
               {{ store.loadingStatus.value ? "正在检测…" : "重新检测" }}
             </actionButton>
+            <actionButton v-if="store.reportIssue" size="small" @click="store.reportIssue('connect')">反馈兼容问题</actionButton>
             <actionButton size="small" @click="emit('chooseKernel')">换个内核</actionButton>
           </div>
         </div>
@@ -207,9 +208,26 @@
       :seed="openPage.seed"
       @useSkill="onUseSkill"
       @close="openPage = undefined" />
-    <div v-if="store.startError.value && !needsSetup" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+    <div v-if="session && turnActive && !isReady" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText">{{ setupReason || setupTitle }}</span>
+      <actionButton @click="store.cancelTurn(session!.sessionId)">{{ stopLabel }}</actionButton>
+    </div>
+    <div v-else-if="store.startError.value && !needsSetup" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
       <span class="barText" :title="store.startError.value">无法连接 {{ vendorLabel }}：{{ store.startError.value }}</span>
       <actionButton :loading="store.loadingStatus.value" @click="retryStart">重新检测</actionButton>
+      <actionButton v-if="store.reportIssue" @click="store.reportIssue('connect')">反馈兼容问题</actionButton>
+    </div>
+    <div v-else-if="store.reportIssue && session && !busy && !openPage && store.failedTurn.value"
+      class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText">{{ store.failedTurn.value.operation ? "内核操作未完成" : "本轮未完成" }}</span>
+      <actionButton @click="reportFailure">反馈兼容问题</actionButton>
+      <actionButton @click="store.dismissFailure()">关闭</actionButton>
+    </div>
+    <div v-else-if="store.reportIssue && session?.compatibility?.protocolIssue && !issueDismissed && !openPage"
+      class="acpBar" :class="{ isWide: composerExpanded }" role="status">
+      <span class="barText">已拒绝当前版本尚不支持的内核请求</span>
+      <actionButton @click="store.reportIssue('protocol', 'clientRequest')">反馈兼容问题</actionButton>
+      <actionButton @click="issueDismissed = true">关闭</actionButton>
     </div>
     <div v-else-if="session?.codexWriterBusy" class="acpBar" :class="{ isWide: composerExpanded }" role="status">
       <span class="barText">其他 Codex 进程正在使用这个会话，现在只能看历史</span>
@@ -949,7 +967,6 @@ import {
 } from "@tabler/icons-vue";
 import { useHost, type HarnessFileDropEvent, type HarnessQuoteItem } from "../host";
 import type { AcpSessionStore } from "./acpSession";
-import { samePath } from "../remote/sync/syncFormat";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
 import acpPermissionCard from "./acpPermissionCard.vue";
 import kernelPanel from "./kernelPanel.vue";
@@ -1066,6 +1083,11 @@ async function saveEditedDraftImage(payload: { blob: Blob; mimeType: string }) {
 }
 
 const status = computed(() => props.store.status.value);
+const issueDismissed = ref(false);
+watch(() => [props.store.vendor, status.value?.binaryVersion, props.store.activeSession.value?.sessionId, props.store.activeSession.value?.compatibility?.protocolIssue] as const,
+  (current, previous) => {
+    if (current.some((value, index) => value !== previous[index])) issueDismissed.value = false;
+  });
 const browserToolkitEnabled = computed(() => status.value?.browserToolkit ?? true);
 const session = computed(() => props.store.activeSession.value);
 const stepAsks = useStepAsks();
@@ -1090,7 +1112,9 @@ const needsLogin = computed(() => !isBridgeSession.value && features.value.auth
   && (status.value?.authState === "authRequired" || awaitingClaudeAuth.value));
 // 会话里已有内容时失败原因只在输入框上方提示，不把可读的对话换成整页卡片；再发消息会重新启动内核。
 const startBlocked = computed(() => Boolean(props.store.startError.value && !session.value?.messages.length));
+const turnActive = computed(() => Boolean(busy.value || session.value?.pendingPermissions.length || session.value?.pendingElicitations.length));
 const needsSetup = computed(() => {
+  if (turnActive.value) return false;
   if (startBlocked.value) return true;
   if (!status.value) return props.store.loadingStatus.value;
   return !status.value.available || (isDsh.value && props.store.versionBlocked.value) || needsLogin.value;
@@ -1098,7 +1122,8 @@ const needsSetup = computed(() => {
 const setupTitle = computed(() => status.value && !status.value.available
   ? `无法运行 ${binaryName.value}，请检查安装路径`
   : `无法连接 ${vendorLabel.value}`);
-const setupReason = computed(() => (status.value && !status.value.available ? status.value.error : props.store.startError.value) ?? "");
+const setupReason = computed(() => (status.value && !status.value.available
+  ? status.value.compatibility?.reason ?? status.value.error : props.store.startError.value) ?? "");
 
 async function newSourceSession(codaModels: boolean) {
   modelPopOpen.value = false;
@@ -1108,7 +1133,7 @@ async function newSourceSession(codaModels: boolean) {
     return;
   }
   const draft = Object.values(props.store.openSessions).find(item =>
-    samePath(item.directory, props.directory) && Boolean(item.router) === codaModels
+    item.directory === props.directory && Boolean(item.router) === codaModels
     && props.store.isDraft(item.sessionId) && !item.messages.length && !item.running,
   );
   if (draft) props.store.selectSession(draft.sessionId);
@@ -1120,6 +1145,11 @@ async function newSourceSession(codaModels: boolean) {
 async function retryLogin() {
   if (!props.directory || props.store.loadingSession.value) return;
   await props.store.createSession(props.directory);
+}
+
+function reportFailure() {
+  const failure = props.store.failedTurn.value;
+  if (failure) props.store.reportIssue?.(failure.operation ? "action" : "prompt", failure.operation ?? "prompt", failure.code);
 }
 
 async function retryStart() {
@@ -1816,7 +1846,7 @@ watch(draftTarget, (next, previous) => {
   if (sameDraftSession(next, previous)) return;
   // 登录页尚无会话。首次选用模型桥时只移交接续记录，文字和附件留在各自来源。
   const continuation = !previous.sessionId && next.fresh && next.grokCoda
-    && next.vendor === previous.vendor && samePath(next.directory, previous.directory)
+    && next.vendor === previous.vendor && next.directory === previous.directory
     ? continueFrom.value : undefined;
   if (continuation) continueFrom.value = undefined;
   keepInputDraft(previous);

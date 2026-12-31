@@ -9,9 +9,9 @@ import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import { createZstdDecompress } from "node:zlib";
 import type { desktopReleasePayload } from "@coda/contracts/desktop";
-import desktopConfig from "./desktopConfig";
-import { layoutFiles, nativeLayout, parseLayoutVersion, parseManifestName, releaseArchive, targetsForProduct, versionPattern, type LayoutVersion } from "./releaseShared";
-import { loadSigningKey, signPayload } from "./updateSigning";
+import desktopConfig, { desktopIdentifier } from "./desktopConfig";
+import { layoutFiles, nativeLayout, parseLayoutVersion, parseManifestName, matchesArchive, targetsForProduct, versionPattern, type LayoutVersion } from "./releaseShared";
+import { loadSigningKey, signPayload, verifySignedPayload } from "./updateSigning";
 
 const profile = desktopConfig.app;
 const productTargets = targetsForProduct(profile.product);
@@ -73,10 +73,10 @@ for (const name of manifests) {
   const parsedName = parseManifestName(name, profile.product);
   const layoutVersion = parseLayoutVersion(manifest.layoutVersion);
   if (!parsedName || manifest.schemaVersion !== 1 || manifest.platform !== parsedName.platform || manifest.arch !== parsedName.arch || manifest.channel !== "stable" ||
-      manifest.identifier !== profile.identifier || typeof manifest.version !== "string" || !versionPattern.test(manifest.version) ||
+      manifest.identifier !== desktopIdentifier(profile.product, parsedName.platform) || typeof manifest.version !== "string" || !versionPattern.test(manifest.version) ||
       typeof manifest.hash !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(manifest.hash)) throw new Error(`Tauri 更新清单无效：${name}`);
-  const archiveName = releaseArchive(name, profile.product);
-  if (manifest.artifact?.file !== archiveName || !names.includes(archiveName)) throw new Error(`更新清单的归档无效：${name}`);
+  const archiveName = manifest.artifact?.file;
+  if (!matchesArchive(name, profile.product, manifest) || !names.includes(archiveName)) throw new Error(`更新清单的归档无效：${name}`);
   const release = { identifier: manifest.identifier, channel: manifest.channel, platform: manifest.platform, arch: manifest.arch, version: manifest.version, hash: manifest.hash };
   const digest = await tarSha256(join(directory, archiveName), release, layoutVersion);
   // 布局 2 将 layoutVersion 写入已签名载荷，确保旧版客户端在检查阶段即因未知字段或布局不符拦截，不下载归档。
@@ -84,6 +84,28 @@ for (const name of manifests) {
     ? { ...release, layoutVersion, tarSha256: digest }
     : { ...release, tarSha256: digest };
   const signature = name.replace(/\.json$/, ".sig.json");
-  writeAtomicSync(join(directory, signature), JSON.stringify(signPayload(payload, privateKey)), { mode: 0o644 });
+  const signedRelease = JSON.stringify(signPayload(payload, privateKey));
+  const patches: { from: string; size: number }[] = [];
+  const from = manifest.patchFrom;
+  if (typeof from === "string" && /^[a-zA-Z0-9]{1,64}$/.test(from)) {
+    const patch = name.replace(/update\.json$/, `${from}.patch`);
+    if (!names.includes(patch)) throw new Error(`差分包缺失：${patch}`);
+    patches.push({ from, size: file(join(directory, patch)).size });
+    const prior = typeof manifest.previousTransfer === "string" ? verifySignedPayload(manifest.previousTransfer, privateKey) : undefined;
+    if (prior?.kind === "desktopTransfer" && prior.hash === from && Array.isArray(prior.patches)) {
+      for (const entry of prior.patches.slice(0, 7)) {
+        if (typeof entry?.from !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(entry.from)
+            || !Number.isSafeInteger(entry.size) || entry.size < 1) break;
+        patches.push({ from: entry.from, size: entry.size });
+      }
+    }
+  }
+  // 独立签名的传输成本只供选路。旧客户端使用旁路签名，新客户端单次读取清单即可锁定目标。
+  const transfer = JSON.stringify(signPayload({
+    kind: "desktopTransfer", hash: release.hash, tarSha256: digest,
+    fullSize: file(join(directory, archiveName)).size, patches,
+  }, privateKey));
+  writeAtomicSync(join(directory, signature), signedRelease, { mode: 0o644 });
+  writeAtomicSync(join(directory, name), JSON.stringify({ ...manifest, signedRelease, transfer }), { mode: 0o644 });
   console.log(`已签名 ${signature}：${payload.version}，layout=${layoutVersion}，hash=${payload.hash}，tar sha256=${payload.tarSha256}`);
 }

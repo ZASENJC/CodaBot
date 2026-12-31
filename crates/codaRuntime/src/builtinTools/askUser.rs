@@ -36,7 +36,7 @@ const askUserReadme: &str = r#"# 提问器（`askUser`）
 | `displayName` | `"提问器"` |
 | `version` | `"0.0.1"` |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop"]` |
 | `components` | `["askUser"]`（`configComponent: false`） |

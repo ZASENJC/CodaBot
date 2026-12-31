@@ -27,7 +27,8 @@ import { startDesktopUpdateAutoCheck } from "@/stores/desktopUpdate";
 import { registerLanguage } from "@/lib/i18n";
 import { registerElementPlusApp } from "@/lib/elementPlus";
 import { locale, translate } from "@coda/i18n/vue";
-import { appProductName } from "@/lib/appProduct";
+import { appProduct, appProductName } from "@/lib/appProduct";
+import { startKernelUpdates } from "@/lib/kernelUpdates";
 import { refreshHarnessState } from "@/lib/harnessState";
 import { refreshNewsState } from "@/lib/newsState";
 import { refreshScienceState } from "@/lib/scienceState";
@@ -164,7 +165,10 @@ async function disconnectRemote() {
   if (isMacSplashHolding()) armLaunchMosaic();
   await notifyDesktopReady();
   // ACT: 桌面启动后静默检查并开启运行期定时与聚焦复查；失败留待后续自动或手动重试，不阻塞启动或自动下载。
-  if (!isRemoteConnection && !isModuleWindow) app.onUnmount(startDesktopUpdateAutoCheck());
+  if (!isRemoteConnection && !isModuleWindow) {
+    app.onUnmount(startDesktopUpdateAutoCheck());
+    if (appProduct !== "work") app.onUnmount(startKernelUpdates());
+  }
 }).catch(async (error) => {
   cancelLaunchMosaic();
   console.error("页面初始化失败：", error);

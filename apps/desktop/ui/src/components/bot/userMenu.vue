@@ -148,7 +148,7 @@ const { coda = false, externalSettings = false, rail = false } = defineProps<{ c
 const emit = defineEmits<{ openSettings: [panel?: string] }>();
 const mobileConnect = defineAsyncComponent(() => import("@/components/mobileConnect.vue"));
 // ACT: 还没有独立的文档站，先指向仓库里的文档目录；有了公开地址后换掉。
-const docsUrl = "https://github.com/ZASENJC/codabot/tree/HEAD/docs";
+const docsUrl = "https://github.com/ZASENJC/CodaBot/tree/HEAD/docs";
 
 const userTriggerRef = ref<HTMLElement>();
 const open = ref(false);

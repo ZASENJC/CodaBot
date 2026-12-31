@@ -1,6 +1,6 @@
 # Coda 宿主与 Harness 解耦
 
-> 状态：2026-12-13 经 [PR #110](https://github.com/ZASENJC/codabot/pull/110) 合入 `dev`，代码全部落地，待实机验收，范围见[第 8 节](#8-待验收)。
+> 状态：2026-12-13 经 [PR #110](https://github.com/ZASENJC/CodaBot/pull/110) 合入 `dev`，代码全部落地，待实机验收，范围见[第 8 节](#8-待验收)。
 >
 > 本文只写后来改代码仍要遵守的边界、最终性能对照和待验收项。分批过程、提交对照、改造前的分析和逐批数字已删去，完整原文用 `git show 3e442628:docs/codaDecouplingPlan.md` 查看。
 >

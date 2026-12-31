@@ -226,12 +226,12 @@ fn getUpdateSource(data: &Path, local: &LocalUpdateInfo) -> UpdateSource {
 /// 工作台包只发布到主源与自定义源；GitHub 备源只同步安装包，不含工作台。
 #[cfg_attr(not(any(feature = "work", feature = "harness")), allow(dead_code))]
 pub(super) fn workbenchSourceUrls(data: &Path, local: &LocalUpdateInfo) -> Vec<String> {
-    let github = configuredUrl(&local.githubUrl);
-    getUpdateSource(data, local)
-        .urls
-        .into_iter()
-        .filter(|url| url != &github)
-        .collect()
+    let source = getUpdateSource(data, local);
+    if source.key.starts_with("custom:") {
+        return source.urls;
+    }
+    let official = configuredUrl(&local.officialUrl);
+    if official.is_empty() { Vec::new() } else { vec![official] }
 }
 
 fn downloadPageUrl(local: &LocalUpdateInfo) -> String {
@@ -361,6 +361,7 @@ fn parseAttempt(raw: &Value) -> Option<UpdateAttempt> {
 fn deleteAttemptSync(
     store: &super::SettingsStore,
     targetId: Option<&str>,
+    cancelled: bool,
 ) -> Result<(), super::StoreError> {
     store.updateIf(|map| {
         let matches = match targetId {
@@ -372,7 +373,14 @@ fn deleteAttemptSync(
                 == Some(id),
         };
         if matches {
-            map.remove("desktopUpdateAttempt");
+            let removed = map.remove("desktopUpdateAttempt");
+            if cancelled
+                && let Some(previous) = removed.as_ref().and_then(|v| v.get("previousFailure"))
+                && let Some(failed) = parseAttempt(previous)
+                && failed.failure.is_some()
+            {
+                map.insert("desktopUpdateAttempt".into(), json!(failed));
+            }
             Ok(((), true))
         } else {
             Ok(((), false))
@@ -396,12 +404,19 @@ async fn writeAttempt(
                 let Some(validated) = parseAttempt(attemptRaw) else {
                     return Err(super::StoreError::bad("更新记录参数无效"));
                 };
-                let value = serde_json::to_value(validated)
+                let mut value = serde_json::to_value(&validated)
                     .map_err(|_| super::StoreError::bad("更新记录参数无效"))?;
+                // 新交接尚可能取消，只保留上一条经过解析的失败记录，不递归嵌套。
+                if validated.failure.is_none()
+                    && let Some(previous) = map.get("desktopUpdateAttempt").and_then(parseAttempt)
+                    && previous.failure.is_some() && previous.targetHash != validated.targetHash
+                {
+                    value["previousFailure"] = json!(previous);
+                }
                 map.insert("desktopUpdateAttempt".into(), value);
                 Ok(((), true))
             }),
-            "delete" => deleteAttemptSync(&store, payload.get("attemptId").and_then(Value::as_str)),
+            "delete" | "cancel" => deleteAttemptSync(&store, payload.get("attemptId").and_then(Value::as_str), action == "cancel"),
             _ => Ok(()),
         }
         .map_err(|err| super::BackendError {
@@ -443,7 +458,7 @@ async fn resolveInstallFailure(
         let _ = writeAttempt(
             control,
             language,
-            json!({ "action": "delete", "attemptId": attempt.attemptId }),
+            json!({ "action": "cancel", "attemptId": attempt.attemptId }),
         )
         .await;
         return None;
@@ -462,6 +477,10 @@ async fn resolveInstallFailure(
         && ((local.version == attempt.targetVersion && local.hash == attempt.targetHash)
             || installedNewer)
     {
+        // 主窗可以先于助手确认发起静默查询。确认失败回滚时，旧版仍要能识别这次交接。
+        if control.shell.awaitingUpdateConfirmation() {
+            return None;
+        }
         let _ = writeAttempt(
             control,
             language,
@@ -498,6 +517,29 @@ async fn resolveInstallFailure(
     }))
 }
 
+async fn currentFailure(control: &Control, local: &LocalUpdateInfo, language: &str) -> Option<Value> {
+    let (runtimeId, cancelled) = {
+        let st = control.update.state.lock();
+        (st.runtimeId.clone(), st.cancelledUpdateAttempt.clone())
+    };
+
+    resolveInstallFailure(
+        control,
+        local,
+        &runtimeId,
+        cancelled.as_deref(),
+        language,
+    )
+    .await
+}
+
+fn rejectFailed(failed: &Option<Value>, hash: &str) -> Result<(), Fail> {
+    if failed.as_ref().is_some_and(|failure| failure["targetHash"].as_str() == Some(hash)) {
+        return Err(TurnError::new(StatusCode::CONFLICT, "该构建安装失败，请检查其他更新或下载完整安装包。").into());
+    }
+    Ok(())
+}
+
 async fn snapshot(control: &Control, language: &str) -> Value {
     let local = control.shell.updateInfo();
     let source = getUpdateSource(&control.data, &local);
@@ -514,23 +556,19 @@ async fn snapshot(control: &Control, language: &str) -> Value {
         None
     };
 
-    let (runtimeId, cancelled) = {
-        let st = control.update.state.lock();
-        (st.runtimeId.clone(), st.cancelledUpdateAttempt.clone())
-    };
-
-    let installFailure = resolveInstallFailure(
-        control,
-        &local,
-        &runtimeId,
-        cancelled.as_deref(),
-        language,
-    )
-    .await;
+    let mut installFailure = currentFailure(control, &local, language).await;
 
     let st = control.update.state.lock();
     let validUpdate = st.checkedSource.as_deref() == Some(source.key.as_str());
     let target = st.target.as_ref();
+    // 只隔离失败过的构建。保留原记录，切回旧源时也不自动重装它。
+    if validUpdate
+        && let Some(target) = target.filter(|t| t.updateAvailable)
+        && let Some(failed) = &installFailure
+        && failed["targetHash"].as_str().is_some_and(|hash| hash != target.hash)
+    {
+        installFailure = None;
+    }
     let fallbackError = if st.lastSource.as_deref() == Some(source.key.as_str()) {
         if !st.updateError.is_empty() {
             st.updateError.clone()
@@ -542,6 +580,9 @@ async fn snapshot(control: &Control, language: &str) -> Value {
     } else {
         String::new()
     };
+    if !fallbackError.is_empty() && !validUpdate {
+        installFailure = None;
+    }
     let error = installFailure
         .as_ref()
         .and_then(|f| f.get("message").and_then(Value::as_str))
@@ -885,6 +926,7 @@ async fn handleDownload(control: &Control, language: &str) -> Result<Out, Fail> 
     if !canUpdate {
         return Err(TurnError::bad("当前客户端不支持应用内更新，请下载安装包。").into());
     }
+    let failed = currentFailure(control, &local, language).await;
     let source = getUpdateSource(&control.data, &local);
     let targetRelease = {
         let mut st = control.update.state.lock();
@@ -902,6 +944,7 @@ async fn handleDownload(control: &Control, language: &str) -> Result<Out, Fail> 
         if !st.target.as_ref().is_some_and(|t| t.updateAvailable) {
             return Err(TurnError::bad("请先检查并确认有可用更新。").into());
         }
+        rejectFailed(&failed, &release.hash)?;
         st.downloadingUpdate = true;
         st.updateError.clear();
         st.applyError.clear();
@@ -1078,6 +1121,7 @@ async fn handleApply(control: &Control, language: &str) -> Result<Out, Fail> {
     if !canUpdate {
         return Err(TurnError::bad("当前客户端不支持应用内更新，请下载安装包。").into());
     }
+    let failed = currentFailure(control, &local, language).await;
     let source = getUpdateSource(&control.data, &local);
     let (release, runtimeId) = {
         let mut st = control.update.state.lock();
@@ -1095,6 +1139,7 @@ async fn handleApply(control: &Control, language: &str) -> Result<Out, Fail> {
         if !st.target.as_ref().is_some_and(|t| t.updateReady) {
             return Err(TurnError::bad("请先下载更新。").into());
         }
+        rejectFailed(&failed, &release.hash)?;
         st.applyingUpdate = true;
         st.updateError.clear();
         st.applyError.clear();
@@ -1158,7 +1203,7 @@ async fn handleApply(control: &Control, language: &str) -> Result<Out, Fail> {
             }
             // 释放 state 锁后再写盘：退出前已取消交接，必须清掉待重启核验记录，否则会永久阻塞后续更新。
             for retry in 0..2 {
-                if deleteAttemptSync(&settingsStore, Some(&attemptForCancel)).is_ok() {
+                if deleteAttemptSync(&settingsStore, Some(&attemptForCancel), true).is_ok() {
                     break;
                 }
                 if retry == 0 {
@@ -1221,7 +1266,7 @@ async fn handleApply(control: &Control, language: &str) -> Result<Out, Fail> {
                     if writeAttempt(
                         control,
                         language,
-                        json!({ "action": "delete", "attemptId": attemptId }),
+                        json!({ "action": "cancel", "attemptId": attemptId }),
                     )
                     .await
                     .is_ok()

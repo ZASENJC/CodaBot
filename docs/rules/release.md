@@ -9,8 +9,8 @@
 - 开发态由 Vite 提供前端热更新、Rust 宿主从源码 `cargo run` 启动。完整构建组装当前平台的 Tauri 应用，macOS 同时生成 DMG。
 - 根 `appVersion.ts` 解析版本（`appVersion` 环境变量优先，默认取根 `package.json` 的 `version`），全仓唯一且递增。进入 Beta 即冻结功能。
 - `apps/desktop/shell/tauri.conf.json` 定义基础配置，按 `CODA_APP_PRODUCT`（缺省 `"bot"`）汇总产品构建档：
-  - Coda Bot 沿用 `Coda Bot`、bundle ID `local.coda.desktop`、Cargo feature `product-bot`。
-  - 独立 App 用 `local.coda.<product>`，以 `product-<product>` 特性裁剪（见[产品系列 §7.6](../productFamily.md#76-m6独立-app)）。
+  - Coda Bot 的系统包名为 `app.codabot.macos`、`app.codabot.windows`、`app.codabot.linux`，与原生 `app.codabot.ios` 同一命名方式。桌面使用 Cargo feature `product-bot`。
+  - 独立桌面 App 在对应系统包名后追加 `.<product>`，以 `product-<product>` 特性裁剪（见[产品系列 §7.6](../productFamily.md#76-m6独立-app)）。
 - 各 App 统一使用 SSO 公开原生客户端 `codaDesktop`，凭据按安装目录、bundle ID 与 vault profile 隔离。
 
 ## 分支与立项

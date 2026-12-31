@@ -308,7 +308,7 @@ pub(super) fn httpClient(allowSameOriginRedirect: bool) -> Result<reqwest::Clien
         .map_err(|e| e.to_string())
 }
 
-async fn fetchSignature(url: Url) -> Result<Vec<u8>, String> {
+pub(super) async fn fetchSignature(url: Url) -> Result<Vec<u8>, String> {
     let client = httpClient(true).map_err(|_| "初始化下载客户端失败".to_owned())?;
     let response = client
         .get(url)
@@ -571,6 +571,16 @@ async fn installFrom(
     appVersion: &str,
     baseUrl: &str,
 ) -> Result<(), String> {
+    installBundle(data, kind, appVersion, baseUrl, false).await
+}
+
+async fn installBundle(
+    data: PathBuf,
+    kind: BundleKind,
+    appVersion: &str,
+    baseUrl: &str,
+    retainPrevious: bool,
+) -> Result<(), String> {
     let label = kind.label();
     let signature = fetchVerifiedSignature(kind, appVersion, baseUrl, false).await?;
     let local = localFiles(&data, kind, &signature.verified).await;
@@ -582,7 +592,9 @@ async fn installFrom(
             let _ = fs::remove_dir_all(rootDir(&data, kind).join(&dirName));
             return Err(err);
         }
-        removeOtherVersions(&data, kind, &[&dirName], Some(&version));
+        if !retainPrevious {
+            removeOtherVersions(&data, kind, &[&dirName], Some(&version));
+        }
         Ok(())
     })
     .await
@@ -678,8 +690,8 @@ async fn prefetchBundles(
 }
 
 /// 启用应用更新前预取好的模块包：当前安装已是本版本的目录、模块已删除或没有可用的预取目录时不动；
-/// 否则取按本版本完整验签（含宿主接口版本）并核对文件通过的预取目录，切换 `current.json` 并清理旧版本。返回是否启用了预取包。
-fn activateStaged(data: &Path, kind: BundleKind, appVersion: &str) -> bool {
+/// 否则取按本版本完整验签（含宿主接口版本）并核对文件通过的预取目录，切换 `current.json`。返回是否启用了预取包。
+fn switchStaged(data: &Path, kind: BundleKind, appVersion: &str) -> bool {
     if removedPath(data, kind).exists()
         || readPointerDir(data, kind).as_deref().and_then(bundleDirVersion) == Some(appVersion)
     {
@@ -692,10 +704,16 @@ fn activateStaged(data: &Path, kind: BundleKind, appVersion: &str) -> bool {
     else {
         return false;
     };
-    if publishPointer(data, kind, &dirName).is_err() {
+    publishPointer(data, kind, &dirName).is_ok()
+}
+
+fn activateStaged(data: &Path, kind: BundleKind, appVersion: &str) -> bool {
+    if !switchStaged(data, kind, appVersion) {
         return false;
     }
-    removeOtherVersions(data, kind, &[&dirName], Some(appVersion));
+    if let Some(dirName) = readPointerDir(data, kind) {
+        removeOtherVersions(data, kind, &[&dirName], Some(appVersion));
+    }
     true
 }
 
@@ -707,7 +725,8 @@ pub(super) fn activateStagedBundles(data: &Path, shell: &dyn Shell) {
     }
     for &kind in allKinds {
         if kind.source(shell) == WorkbenchSource::Installed {
-            activateStaged(data, kind, &version);
+            // 主窗口尚未确认，旧程序回滚时按自己的版本离线切回。下一次预取再清理旧目录。
+            switchStaged(data, kind, &version);
         }
     }
 }
@@ -751,7 +770,12 @@ fn startDownload(control: &Arc<Control>, kind: BundleKind) -> Result<(), Fail> {
             }
             let mut errors = Vec::new();
             for url in urls {
-                match installFrom(control.data.clone(), kind, &local.version, &url).await {
+                let result = if control.shell.awaitingUpdateConfirmation() {
+                    installBundle(control.data.clone(), kind, &local.version, &url, true).await
+                } else {
+                    installFrom(control.data.clone(), kind, &local.version, &url).await
+                };
+                match result {
                     Ok(()) => return Ok(()),
                     Err(err) => {
                         let host = Url::parse(&url)
@@ -799,9 +823,14 @@ async fn maintain(control: &Arc<Control>, kind: BundleKind) {
             let data = control.data.clone();
             let version = local.version.clone();
             let manager = manager.clone();
+            let retainPrevious = control.shell.awaitingUpdateConfirmation();
             let shouldStart = tokio::task::spawn_blocking(move || {
                 if readInstalled(&manager, &data, kind, &version).is_some()
-                    || activateStaged(&data, kind, &version)
+                    || if retainPrevious {
+                        switchStaged(&data, kind, &version)
+                    } else {
+                        activateStaged(&data, kind, &version)
+                    }
                 {
                     return false;
                 }

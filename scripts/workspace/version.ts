@@ -1,4 +1,3 @@
-import { $ } from "bun";
 import { readFileSync, writeAtomicSync } from "@coda/file";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -43,6 +42,7 @@ const { values, positionals } = parseArgs({
   },
 });
 
+if (values.tag) throw new Error("版本命令不再创建标签。请先提交升版，再通过 dev 到 main 的发布流程创建标签。");
 const packagePath = resolve(projectDir, "package.json");
 const packageData = JSON.parse(readFileSync(packagePath, "utf8")) as { version: string; [key: string]: unknown };
 const currentVersion = packageData.version;
@@ -54,14 +54,14 @@ if (!current) {
 if (positionals.length === 0) {
   console.log(`当前版本：v${currentVersion}`);
   console.log(`当前阶段：${stageLabels[current.stage]}`);
-  console.log("用法：bun run version <dev|alpha|beta|rc|stable|patch|minor|major|版本号> [阶段] [--tag]");
+  console.log("用法：bun run version <dev|alpha|beta|rc|stable|patch|minor|major|版本号> [阶段]");
   process.exit(0);
 }
 
 const action = positionals[0]!;
 const explicitStage = positionals[1] as stageName | undefined;
 if (positionals.length > 2 || (explicitStage !== undefined && !(explicitStage in stageOrder))) {
-  throw new Error("用法：bun run version <dev|alpha|beta|rc|stable|patch|minor|major|版本号> [dev|alpha|beta|rc|stable] [--tag]");
+  throw new Error("用法：bun run version <dev|alpha|beta|rc|stable|patch|minor|major|版本号> [dev|alpha|beta|rc|stable]");
 }
 
 let nextVersion = "";
@@ -116,10 +116,3 @@ if (!values.force && nextVersion !== currentVersion && Bun.semver.order(normaliz
 packageData.version = nextVersion;
 writeAtomicSync(packagePath, JSON.stringify(packageData, null, 2) + "\n");
 console.log(`版本已更新：v${currentVersion} → v${nextVersion}（${stageLabels[nextParsed.stage]}）`);
-
-if (values.tag) {
-  const tagName = `v${nextVersion}`;
-  await $`git tag -a ${tagName} -m ${`Release ${tagName}`}`.cwd(projectDir);
-  console.log(`已创建 Git 标签：${tagName}`);
-  console.log(`推送标签触发构建发布：git push --no-follow-tags origin refs/tags/${tagName}:refs/tags/${tagName}`);
-}

@@ -53,6 +53,10 @@ pub(crate) fn user_home_dir() -> io::Result<PathBuf> {
 
 impl Layout {
     pub fn resolve_data_roots(&self) -> io::Result<(DataRoots, bool, bool)> {
+        let target = coda_core::update::AppTarget::current().map_err(io::Error::other)?;
+        if target.product() != crate::native::currentAppProduct() {
+            return Err(io::Error::other("宿主与存储产品身份不一致"));
+        }
         let home = user_home_dir()?;
         let data_override = env_absolute_path("CODA_DATA_DIR")?;
         let bot_override = env_absolute_path("CODA_BOT_HOME")?;

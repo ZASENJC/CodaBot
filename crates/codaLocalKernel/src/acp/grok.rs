@@ -49,6 +49,11 @@ pub fn resolveBinary(configured: &str) -> Result<PathBuf, AcpError> {
                 "请指定 grok 可执行文件的绝对路径",
             ));
         }
+        if cfg!(windows) && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) {
+            return path.parent().and_then(|dir| crate::kernels::npmEntry(AcpVendorId::Grok, dir))
+                .filter(|_| path.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("grok")))
+                .ok_or_else(|| AcpError::bad("GROK_PATH_INVALID", "请指定官方 npm 安装的入口或原生可执行程序"));
+        }
         return Ok(path);
     }
     let name = format!("grok{}", std::env::consts::EXE_SUFFIX);
@@ -56,14 +61,55 @@ pub fn resolveBinary(configured: &str) -> Result<PathBuf, AcpError> {
     std::env::split_paths(&augmentedPathEnv())
         .chain(extra)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(&name))
-        .find(|path| isExecutableFile(path))
+        .find_map(|dir| {
+            let path = dir.join(&name);
+            isExecutableFile(&path).then_some(path)
+                .or_else(|| crate::kernels::npmEntry(AcpVendorId::Grok, &dir))
+        })
         .ok_or_else(|| {
             AcpError::notFound(
                 "GROK_NOT_FOUND",
                 "请安装官方 Grok Build CLI，或指定 grok 的绝对路径",
             )
         })
+}
+
+/// 老版 CLI 可能没有 agent stdio。管理页仍需知道当前版本。
+pub fn probeVersion(binary: &Path) -> Result<String, AcpError> {
+    let (program, lead) = crate::kernels::vendorCommand(AcpVendorId::Grok, binary)?;
+    let mut args: Vec<_> = lead.iter().map(String::as_str).collect();
+    args.push("--version");
+    let version = runQuickCommand(&program, &args, Duration::from_secs(5))
+        .map_err(|_| AcpError::unavailable("GROK_PROBE_FAILED", "无法运行 Grok Build CLI"))?;
+    version.stdout.trim().strip_prefix("grok ")
+        .filter(|_| version.success)
+        .and_then(|text| text.split_whitespace().next())
+        .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+        .map(str::to_owned)
+        .ok_or_else(|| AcpError::unavailable("GROK_PROBE_FAILED", "未识别到官方 Grok Build CLI"))
+}
+
+pub fn probeBinary(binary: PathBuf) -> Result<VendorProbe, AcpError> {
+    let version = probeVersion(&binary)?;
+    let (program, lead) = crate::kernels::vendorCommand(AcpVendorId::Grok, &binary)?;
+    let mut flags: Vec<_> = lead.iter().map(String::as_str).collect();
+    flags.extend(launchArgs);
+    flags.push("--help");
+    let help = runQuickCommand(&program, &flags, Duration::from_secs(5))
+        .map_err(|_| AcpError::unavailable("GROK_PROBE_FAILED", "无法检查 Grok Build 命令"))?;
+    if !help.success || !help.stdout.contains("grok agent stdio") {
+        return Err(AcpError::unavailable(
+            "GROK_PROBE_FAILED",
+            "请更新到支持 grok agent stdio 的 Grok Build CLI",
+        ));
+    }
+    Ok(VendorProbe {
+        binary,
+        version,
+        supported: true,
+        verified: Vec::new(),
+        supportsProcessPerSession: false,
+    })
 }
 
 impl AcpVendor for GrokVendor {
@@ -97,38 +143,7 @@ impl AcpVendor for GrokVendor {
     }
 
     fn probe(&self, settings: &AcpSettings) -> Result<VendorProbe, AcpError> {
-        let binary = resolveBinary(&settings.path)?;
-        let run = |flags: &[&str]| {
-            runQuickCommand(&binary, flags, Duration::from_secs(5))
-                .map_err(|_| AcpError::unavailable("GROK_PROBE_FAILED", "无法运行 Grok Build CLI"))
-        };
-        let version = run(&["--version"])?;
-        let version = version
-            .stdout
-            .trim()
-            .strip_prefix("grok ")
-            .filter(|_| version.success)
-            .and_then(|text| text.split_whitespace().next())
-            .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
-            .ok_or_else(|| {
-                AcpError::unavailable("GROK_PROBE_FAILED", "未识别到官方 Grok Build CLI")
-            })?;
-        let mut flags = launchArgs.to_vec();
-        flags.push("--help");
-        let help = run(&flags)?;
-        if !help.success || !help.stdout.contains("grok agent stdio") {
-            return Err(AcpError::unavailable(
-                "GROK_PROBE_FAILED",
-                "请更新到支持 grok agent stdio 的 Grok Build CLI",
-            ));
-        }
-        Ok(VendorProbe {
-            binary,
-            version: version.to_owned(),
-            supported: true,
-            verified: Vec::new(),
-            supportsProcessPerSession: false,
-        })
+        probeBinary(resolveBinary(&settings.path)?)
     }
 
     fn launch<'a>(
@@ -144,9 +159,11 @@ impl AcpVendor for GrokVendor {
                     .map_err(|err| AcpError::unavailable("ACP_SPAWN_FAILED", err.to_string()))?;
             }
             let launch = self.previewArgs(settings);
+            let (program, mut args) = crate::kernels::vendorCommand(AcpVendorId::Grok, &probe.binary)?;
+            args.extend(launch.iter().cloned());
             Ok(LaunchSpec {
-                program: probe.binary.clone(),
-                args: launch.clone(),
+                program,
+                args,
                 displayArgs: launch,
                 env: Vec::new(),
                 cleanEnv: false,

@@ -142,7 +142,7 @@ enum HarnessKernel: String, CaseIterable {
 /// 电脑上的内核状态与默认选择，Harness 新建窗口与 Science 单聊共用。
 struct KernelList {
     enum Problem: String {
-        case missing = "未安装", signedOut = "需登录"
+        case missing = "未安装", signedOut = "需登录", incompatible = "版本不兼容"
     }
     private let rows: [String: Record]
     /// 电脑上 Harness 与 Science 的默认内核，没设过或电脑版本较旧时为空。
@@ -164,9 +164,17 @@ struct KernelList {
         science = HarnessKernel(rawValue: reply.text("science"))
     }
 
+    func compatibility(_ kernel: HarnessKernel) -> ClientKernelCompatibility? {
+        guard !kernel.isRemote, let row = rows[kernel.rawValue],
+              let raw = row["compatibility"], JSONSerialization.isValidJSONObject(raw),
+              let data = try? JSONSerialization.data(withJSONObject: raw) else { return nil }
+        return try? JSONDecoder().decode(ClientKernelCompatibility.self, from: data)
+    }
+
     /// 本机内核不可用时说明原因；远程 TUI 始终可选（远端 CLI 是否装好在开始时才知道）。
     func problem(_ kernel: HarnessKernel) -> Problem? {
         if kernel.isRemote { return nil }
+        if compatibility(kernel)?.level == "blocked" { return .incompatible }
         guard kernel != .coda, let info = rows[kernel.rawValue], info.flag("available") else { return .missing }
         return info.text("auth") == "authRequired" ? .signedOut : nil
     }
@@ -1596,8 +1604,11 @@ private final class NewSessionPage: UIViewController, UITextFieldDelegate {
         guard isViewLoaded else { return }
         for tile in tiles {
             let issue = problem(tile.kernel)
-            tile.show(selected: tile.kernel == kernel, problem: issue?.rawValue,
-                      enabled: issue != .missing && !launched && !closed)
+            let report = kernels?.compatibility(tile.kernel)
+            let warning = report?.level == "partial" ? "部分兼容" : nil
+            tile.show(selected: tile.kernel == kernel, problem: issue?.rawValue ?? warning,
+                      enabled: issue != .missing && issue != .incompatible && !launched && !closed)
+            tile.accessibilityHint = report?.reason ?? warning
         }
         let busy = loading > 0
         if busy || (listing && kernel == nil) { spinner.startAnimating() } else { spinner.stopAnimating() }
@@ -2090,7 +2101,7 @@ private final class CodingPage: ConversationPage {
             items.append(touchAction(title: "重命名", image: icon("pencil")) { [weak self] _ in self?.rename() })
         }
         let kernels = try? await KernelList.load(relay)
-        if kernels?.supports(kernel, "fork") == true {
+        if kernels?.supports(kernel, "fork") == true && desk.fork {
             let whole = touchAction(title: "分叉会话", image: icon("arrow.triangle.branch")) { [weak self] _ in self?.fork() }
             if desk.can("turns"), desk.can("branch") {
                 whole.title = "从最新处"
@@ -2188,7 +2199,7 @@ private final class CodingPage: ConversationPage {
     }
 
     private func drain() {
-        guard !desk.steering, !busy, !waiting, canWrite, !queuePaused, !queue.isEmpty else { return }
+        guard !busy, !waiting, canWrite, !queuePaused, !queue.isEmpty else { return }
         deliver(queue.removeFirst())
     }
 
@@ -2264,7 +2275,7 @@ private final class CodingPage: ConversationPage {
             return
         }
         let item = Queued(text: field.text ?? "", files: input.files)
-        if !desk.steering && (busy || !queue.isEmpty) {
+        if (!desk.steering && busy) || !queue.isEmpty {
             queue.append(item)
             field.text = ""
             textViewDidChange(field)

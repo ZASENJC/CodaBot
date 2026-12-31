@@ -80,45 +80,45 @@
 
         <ul v-else ref="projectListRef" class="projectList">
           <li
-            v-for="project in projects"
-            :key="project.directory"
-            :data-project-dir="project.directory"
+            v-for="{ primary, folders, selected: project } in projects"
+            :key="primary.directory"
+            :data-project-dir="primary.directory"
             class="projectGroup"
             :class="{
               current: project.directory === currentDirectory,
-              worktreeChild: worktreeProjects?.[project.directory]?.nested,
-              pinnedBoundary: project.directory === lastPinnedDirectory,
-              isDragging: draggingDirectory === project.directory,
-              dropBefore: dropIndicator?.directory === project.directory && dropIndicator.position === 'before',
-              dropAfter: dropIndicator?.directory === project.directory && dropIndicator.position === 'after',
+              worktreeChild: worktreeProjects?.[primary.directory]?.nested,
+              pinnedBoundary: primary.directory === lastPinnedDirectory,
+              isDragging: draggingDirectory === primary.directory,
+              dropBefore: dropIndicator?.directory === primary.directory && dropIndicator.position === 'before',
+              dropAfter: dropIndicator?.directory === primary.directory && dropIndicator.position === 'after',
             }">
             <div
               class="projectRow"
               :class="{
                 current: project.directory === currentDirectory,
                 draftOpen: project.directory === currentDirectory && isDraftOpen,
-                pinned: isProjectPinned(project.directory),
-                menuOpen: openMenuKey === projectMenuKey(project.directory),
+                pinned: isProjectPinned(primary.directory),
+                menuOpen: openMenuKey === projectMenuKey(primary.directory),
               }"
-              @contextmenu="openProjectContextMenu(project, $event)">
+              @contextmenu="openProjectContextMenu(primary, project.directory, $event)">
               <button
                 type="button"
                 class="projectMainBtn"
                 :disabled="switchingDirectory"
                 :aria-current="project.directory === currentDirectory && isDraftOpen ? 'true' : undefined"
-                :aria-expanded="isProjectExpanded(project.directory)"
-                :title="projectTitle(project)"
-                @pointerdown="onProjectPointerDown(project.directory, $event)"
-                @click="onClickProject(project.directory)">
+                :aria-expanded="isProjectExpanded(primary.directory)"
+                :title="projectTitle(primary)"
+                @pointerdown="onProjectPointerDown(primary.directory, $event)"
+                @click="onClickProject(primary.directory)">
                 <icon-git-branch
-                  v-if="worktreeProjects?.[project.directory]"
+                  v-if="worktreeProjects?.[primary.directory]"
                   :size="16"
                   stroke="1.7"
                   class="projectIcon"
                   :class="{ current: project.directory === currentDirectory }"
                   aria-label="工作树工程" />
                 <icon-folder-open
-                  v-else-if="isProjectExpanded(project.directory)"
+                  v-else-if="isProjectExpanded(primary.directory)"
                   :size="16"
                   stroke="1.7"
                   class="projectIcon"
@@ -131,16 +131,16 @@
                   class="projectIcon"
                   :class="{ current: project.directory === currentDirectory }"
                   aria-hidden="true" />
-                <span class="projectName">{{ project.name }}</span>
+                <span class="projectName">{{ primary.name }}</span>
               </button>
               <div class="projectTrailing" @click.stop>
                 <span
-                  v-if="isProjectCollapsedUnread(project.directory)"
+                  v-if="hasHiddenUnread(folders, project.directory)"
                   class="projectUnreadDot"
                   role="img"
                   aria-label="有已完成尚未查看的对话"
                   title="有已完成尚未查看的对话" />
-                <span v-if="isProjectPinned(project.directory)" class="projectPinWrap" title="已置顶">
+                <span v-if="isProjectPinned(primary.directory)" class="projectPinWrap" title="已置顶">
                   <icon-pinned :size="12" class="projectPinMark" aria-label="已置顶" />
                 </span>
                 <button
@@ -148,19 +148,19 @@
                   type="button"
                   class="projectMenuBtn"
                   aria-haspopup="menu"
-                  :aria-expanded="openMenuKey === projectMenuKey(project.directory) ? 'true' : 'false'"
-                  :aria-label="`更多操作 ${project.name}`"
+                  :aria-expanded="openMenuKey === projectMenuKey(primary.directory) ? 'true' : 'false'"
+                  :aria-label="`更多操作 ${primary.name}`"
                   title="更多操作"
-                  @click="openProjectButtonMenu(project, $event)">
+                  @click="openProjectButtonMenu(primary, project.directory, $event)">
                   <icon-dots-vertical :size="15" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   class="projectNewChatBtn"
                   :disabled="switchingDirectory"
-                  :aria-label="`在 ${project.name} 新建对话`"
-                  title="新建对话"
-                  @click="emit('newChatInProject', project.directory)">
+                  :aria-label="`在 ${primary.name} 新建对话`"
+                  :title="folders.length > 1 ? '在主要文件夹新建对话' : '新建对话'"
+                  @click="emit('newChatInProject', primary.directory)">
                   <icon-plus :size="14" stroke="1.9" aria-hidden="true" />
                 </button>
               </div>
@@ -168,11 +168,40 @@
 
             <!-- 每个工程下均可独立折叠展开会话；若当前激活会话在此工程中，折叠时固定保留当前会话 -->
             <div class="projectSessions">
+              <dropdownMenu
+                v-if="folders.length > 1 && isProjectExpanded(primary.directory)"
+                class="folderPicker"
+                placement="bottom-start"
+                menuLabel="切换项目文件夹"
+                :disabled="switchingDirectory"
+                @command="emit('selectProject', $event)">
+                <button
+                  type="button"
+                  :title="project.directory"
+                  :aria-label="`切换项目文件夹，当前为 ${project.directory}`"
+                  :disabled="switchingDirectory">
+                  <icon-folder :size="14" aria-hidden="true" />
+                  <span dir="ltr">{{ projectBaseName(project.directory) }}</span>
+                  <small v-if="project === primary">主要</small>
+                  <icon-chevron-down :size="13" aria-hidden="true" />
+                </button>
+                <template #dropdown>
+                  <dropdownItem
+                    v-for="folder in folders"
+                    :key="folder.directory"
+                    :command="folder.directory"
+                    :title="folder.directory"
+                    :selected="folder.directory === project.directory">
+                    <span class="folderPath" dir="ltr">{{ formatShortPath(folder.directory) }}</span>
+                    <span v-if="folder === primary">主要</span>
+                  </dropdownItem>
+                </template>
+              </dropdownMenu>
               <div
                 v-if="failedDirectories?.[project.directory]"
                 class="sessionFold"
-                :class="{ collapsed: !isProjectExpanded(project.directory) }"
-                :aria-hidden="!isProjectExpanded(project.directory) || undefined">
+                :class="{ collapsed: !isProjectExpanded(primary.directory) }"
+                :aria-hidden="!isProjectExpanded(primary.directory) || undefined">
                 <div class="sessionFoldInner">
                   <div class="sessionsFailed" role="status">
                     <span>{{ isProjectLoading(project.directory) ? "正在重新读取会话…" : "会话列表读取失败" }}</span>
@@ -190,8 +219,8 @@
                   v-for="sess in visibleSessionsForProject(project.directory)"
                   :key="sessionMenuKey(project.directory, sess.file)"
                   class="sessionFold"
-                  :class="{ collapsed: !isProjectExpanded(project.directory) && !isCollapsedSessionKept(project.directory, sess.file) }"
-                  :aria-hidden="(!isProjectExpanded(project.directory) && !isCollapsedSessionKept(project.directory, sess.file)) || undefined">
+                  :class="{ collapsed: !isProjectExpanded(primary.directory) && !isCollapsedSessionKept(project.directory, sess.file) }"
+                  :aria-hidden="(!isProjectExpanded(primary.directory) && !isCollapsedSessionKept(project.directory, sess.file)) || undefined">
                   <div class="sessionFoldInner">
                     <div class="sessionBlock">
                       <div
@@ -339,8 +368,8 @@
                 <li
                   v-if="hasFoldedMore(project.directory) || loadingMoreDirectories?.[project.directory] || canCollapseMore(project.directory)"
                   class="sessionFold sessionMoreRow"
-                  :class="{ collapsed: !isProjectExpanded(project.directory) }"
-                  :aria-hidden="!isProjectExpanded(project.directory) || undefined">
+                  :class="{ collapsed: !isProjectExpanded(primary.directory) }"
+                  :aria-hidden="!isProjectExpanded(primary.directory) || undefined">
                   <div class="sessionFoldInner">
                     <button
                       v-if="loadingMoreDirectories?.[project.directory]"
@@ -372,8 +401,8 @@
               <div
                 v-else-if="!failedDirectories?.[project.directory] && (isProjectLoading(project.directory) || !archivedSessionsForProject(project.directory).length)"
                 class="sessionFold"
-                :class="{ collapsed: !isProjectExpanded(project.directory) }"
-                :aria-hidden="!isProjectExpanded(project.directory) || undefined">
+                :class="{ collapsed: !isProjectExpanded(primary.directory) }"
+                :aria-hidden="!isProjectExpanded(primary.directory) || undefined">
                 <div class="sessionFoldInner">
                   <p v-if="isProjectLoading(project.directory)" class="sessionEmpty">
                     正在加载会话…
@@ -393,8 +422,8 @@
               <ul v-if="archivedSessionsForProject(project.directory).length" class="sessionList archivedSessionList">
                 <li
                   class="sessionFold sessionMoreRow"
-                  :class="{ collapsed: !isProjectExpanded(project.directory) }"
-                  :aria-hidden="!isProjectExpanded(project.directory) || undefined">
+                  :class="{ collapsed: !isProjectExpanded(primary.directory) }"
+                  :aria-hidden="!isProjectExpanded(primary.directory) || undefined">
                   <div class="sessionFoldInner">
                     <button
                       type="button"
@@ -412,8 +441,8 @@
                   v-for="sess in archivedSessionsForProject(project.directory)"
                   :key="'archived:' + sessionMenuKey(project.directory, sess.file)"
                   class="sessionFold"
-                  :class="{ collapsed: !(isProjectExpanded(project.directory) && isArchivedExpanded(project.directory)) && !isCollapsedSessionKept(project.directory, sess.file) }"
-                  :aria-hidden="(!(isProjectExpanded(project.directory) && isArchivedExpanded(project.directory)) && !isCollapsedSessionKept(project.directory, sess.file)) || undefined">
+                  :class="{ collapsed: !(isProjectExpanded(primary.directory) && isArchivedExpanded(project.directory)) && !isCollapsedSessionKept(project.directory, sess.file) }"
+                  :aria-hidden="(!(isProjectExpanded(primary.directory) && isArchivedExpanded(project.directory)) && !isCollapsedSessionKept(project.directory, sess.file)) || undefined">
                   <div class="sessionFoldInner">
                     <div class="sessionBlock">
                       <div
@@ -561,6 +590,9 @@
       <template #dropdown>
         <template v-if="menuTarget?.kind === 'project'">
           <dropdownItem command="newChat" :icon="IconMessagePlus">新建对话</dropdownItem>
+          <dropdownItem v-if="canEditProject" command="editProject" :icon="IconSettings" :disabled="switchingDirectory">
+            本地项目设置
+          </dropdownItem>
           <dropdownItem
             command="togglePin"
             :icon="isProjectPinned(menuTarget.project.directory) ? IconPinnedOff : IconPinned">
@@ -572,7 +604,7 @@
             {{ isProjectExpanded(menuTarget.project.directory) ? "折叠会话" : "展开会话" }}
           </dropdownItem>
           <dropdownItem
-            v-if="worktreeProjects?.[menuTarget.project.directory]"
+            v-if="worktreeProjects?.[menuTarget.directory]"
             command="archiveWorktree"
             :icon="IconArchive"
             divided>
@@ -673,7 +705,8 @@ import {
 } from "@tabler/icons-vue";
 import type { AgentSubAgent } from "@coda/contracts/agent/types";
 import type { AppShortcutId } from "@coda/contracts/appShortcuts";
-import { formatShortTime } from "../format";
+import { formatShortPath, formatShortTime, projectBaseName } from "../format";
+import type { ProjectGroup } from "../useProjectNavigation";
 import { useHost, type HarnessAgentHistory, type HarnessProject } from "../host";
 import antigravityLogo from "../acp/antigravityLogo.svg";
 import codexLogo from "../acp/codexLogo.svg";
@@ -695,7 +728,7 @@ function withShortcut(text: string, command: AppShortcutId) {
 const props = defineProps<{
   isGuidePreview?: boolean;
   currentDirectory: string;
-  projects: readonly HarnessProject[];
+  projects: readonly ProjectGroup[];
   expandedProjects: ReadonlySet<string>;
   pinnedProjects?: readonly string[];
   pinnedSessions?: Readonly<Record<string, readonly string[]>>;
@@ -706,6 +739,7 @@ const props = defineProps<{
   hasMoreDirectories?: Readonly<Record<string, boolean>>;
   loadingMoreDirectories?: Readonly<Record<string, boolean>>;
   canRemoveProject?: boolean;
+  canEditProject?: boolean;
   /** 工作树工程（设计 §3.4）：分支名、主工程名，`nested` 时缩进在主工程之下。 */
   worktreeProjects?: Readonly<Record<string, { label: string; parentName: string; nested: boolean }>>;
   switchingDirectory?: boolean;
@@ -729,6 +763,7 @@ const emit = defineEmits<{
   openSettings: [];
   pickDirectory: [];
   selectProject: [directory: string];
+  editProject: [directory: string];
   removeProject: [directory: string];
   archiveProject: [directory: string];
   reorderProject: [dragDirectory: string, targetDirectory: string, position: "before" | "after"];
@@ -757,7 +792,7 @@ type DropdownMenuHandle = {
 };
 type MenuAnchor = HTMLElement | { getBoundingClientRect: () => DOMRect };
 type ItemMenuTarget =
-  | { kind: "project"; project: HarnessProject; key: string }
+  | { kind: "project"; project: HarnessProject; directory: string; key: string }
   | { kind: "session"; directory: string; session: HarnessAgentHistory; key: string };
 type ProjectDropIndicator = {
   directory: string;
@@ -861,7 +896,7 @@ const lastPinnedDirectory = computed(() => {
   if (!props.projects.length || !pinnedProjectSet.value.size) return "";
   let last = "";
   let hasUnpinned = false;
-  for (const project of props.projects) {
+  for (const { primary: project } of props.projects) {
     if (pinnedProjectSet.value.has(project.directory)) last = project.directory;
     else hasUnpinned = true;
   }
@@ -1009,11 +1044,12 @@ function isProjectSessionUnread(directory: string, file: string): boolean {
   return props.sessionUnread(directory, file);
 }
 
-function isProjectCollapsedUnread(directory: string): boolean {
-  if (isProjectExpanded(directory)) return false;
-  return activeSessionsForProject(directory).some(
-    sess => !isCollapsedSessionKept(directory, sess.file) && isProjectSessionUnread(directory, sess.file),
-  );
+function hasHiddenUnread(folders: HarnessProject[], selected: string): boolean {
+  const expanded = isProjectExpanded(folders[0].directory);
+  return folders.some(({ directory }) => (!expanded || directory !== selected)
+    && activeSessionsForProject(directory).some(
+      sess => !isCollapsedSessionKept(directory, sess.file) && isProjectSessionUnread(directory, sess.file),
+    ));
 }
 
 function isProjectSessionActive(directory: string, file: string): boolean {
@@ -1051,7 +1087,7 @@ watch(
 );
 
 watch(
-  () => props.projects.map(project => `${project.directory}:${archivedSessionsForProject(project.directory).length}`).join("\n"),
+  () => props.projects.flatMap(group => group.folders.map(({ directory }) => `${directory}:${archivedSessionsForProject(directory).length}`)).join("\n"),
   () => {
     if (!expandedArchivedProjects.value.size) return;
     let changed = false;
@@ -1136,12 +1172,12 @@ function openMenuFromContext(target: ItemMenuTarget, event: MouseEvent) {
   openVirtualMenu(target, createPointAnchor(event.clientX, event.clientY), "bottom-start", 2);
 }
 
-function openProjectButtonMenu(project: HarnessProject, event: MouseEvent) {
-  openMenuFromButton({ kind: "project", project, key: projectMenuKey(project.directory) }, event);
+function openProjectButtonMenu(project: HarnessProject, directory: string, event: MouseEvent) {
+  openMenuFromButton({ kind: "project", project, directory, key: projectMenuKey(project.directory) }, event);
 }
 
-function openProjectContextMenu(project: HarnessProject, event: MouseEvent) {
-  openMenuFromContext({ kind: "project", project, key: projectMenuKey(project.directory) }, event);
+function openProjectContextMenu(project: HarnessProject, directory: string, event: MouseEvent) {
+  openMenuFromContext({ kind: "project", project, directory, key: projectMenuKey(project.directory) }, event);
 }
 
 function openSessionButtonMenu(directory: string, session: HarnessAgentHistory, event: MouseEvent) {
@@ -1191,6 +1227,8 @@ function onItemMenuCommand(command: unknown) {
     const dir = target.project.directory;
     if (command === "newChat") {
       emit("newChatInProject", dir);
+    } else if (command === "editProject") {
+      emit("editProject", dir);
     } else if (command === "togglePin") {
       emit("togglePinProject", dir);
     } else if (command === "toggleFold") {
@@ -1198,7 +1236,7 @@ function onItemMenuCommand(command: unknown) {
     } else if (command === "removeProject") {
       emit("removeProject", dir);
     } else if (command === "archiveWorktree") {
-      emit("archiveProject", dir);
+      emit("archiveProject", target.directory);
     }
     return;
   }
@@ -1223,7 +1261,7 @@ function onProjectPointerDown(directory: string, event: PointerEvent) {
   if (props.isGuidePreview || props.switchingDirectory) return;
   if (event.button !== 0 || event.ctrlKey || event.pointerType === "touch") return;
   const pinned = isProjectPinned(directory);
-  const samePartitionCount = props.projects.filter(item => isProjectPinned(item.directory) === pinned).length;
+  const samePartitionCount = props.projects.filter(item => isProjectPinned(item.primary.directory) === pinned).length;
   if (samePartitionCount <= 1) return;
   cleanupProjectDrag();
   pendingDrag = {
@@ -1388,6 +1426,13 @@ async function confirmRemoveSession(item: HarnessAgentHistory, directory: string
 </script>
 
 <style scoped lang="scss">
+.folderPath {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .leftRail {
   display: flex;
   flex-direction: column;
@@ -1840,6 +1885,37 @@ async function confirmRemoveSession(item: HarnessAgentHistory, directory: string
 
       .projectSessions {
         min-height: 0;
+
+        :deep(.folderPicker) {
+          display: flex;
+          margin-inline-start: var(--uiSpace24);
+
+          button {
+            display: flex;
+            align-items: center;
+            gap: var(--uiSpace6);
+            width: 100%;
+            min-width: 0;
+            height: 28px;
+            padding: 0 var(--uiSpace6);
+            border: 0;
+            border-radius: var(--uiRadiusSm);
+            background: var(--uiFillSubtle);
+            color: var(--uiTextSecondary);
+            font-size: var(--uiFontBodySm);
+            cursor: pointer;
+
+            &:hover, &:focus-visible { background: var(--uiFillDefault); }
+            span {
+              flex: 1;
+              overflow: hidden;
+              white-space: nowrap;
+              text-overflow: ellipsis;
+              text-align: start;
+            }
+            small { font-size: var(--uiFontCaption); }
+          }
+        }
 
         > .sessionList {
           padding-top: var(--uiSpace4);

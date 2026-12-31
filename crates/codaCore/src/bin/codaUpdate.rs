@@ -341,6 +341,45 @@ impl Layout {
             sha: sha.into(),
         })
     }
+
+    // 换装助手仍持有安装锁且新版已确认。只整理本应用、同轨道、比回退基线还旧的已签记录。
+    fn pruneConfirmed(&self) {
+        let Ok(entries) = fs::read_dir(&self.cache) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(OsStr::to_str)
+                .and_then(|s| s.strip_prefix("tauri-")) else { continue };
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_file() && let Some(hash) = name.strip_suffix(".json")
+                && validHash(hash) && hash != self.local.hash
+                && let Ok(proof) = readJson::<Proof>(&path)
+                && self.olderProof(&proof, hash)
+            {
+                let tar = self.cache.join(format!("{hash}.tar"));
+                if fs::symlink_metadata(&tar).is_ok_and(|m| m.is_file()) && fs::remove_file(tar).is_ok() {
+                    let _ = fs::remove_file(&path);
+                    let _ = fs::remove_file(self.cache.join(format!("tauri-{hash}.launch")));
+                }
+            } else if kind.is_dir() && txId(name)
+                && matches!(readJson::<bool>(&path.join("started.json")), Ok(true))
+                && let Ok(plan) = readJson::<Plan>(&path.join("plan.json"))
+                && plan.resources == self.resources && self.olderProof(&plan.proof, &plan.hash)
+            {
+                for file in [helperName(), "exchange.json", "started.json", "plan.json"] {
+                    let _ = fs::remove_file(path.join(file));
+                }
+                let _ = fs::remove_dir(path);
+            }
+        }
+    }
+
+    fn olderProof(&self, proof: &Proof, hash: &str) -> bool {
+        verifyReleaseForApp(
+            proof.manifest.as_bytes(), proof.signature.as_bytes(), &self.local.channel,
+            "0.0.0", Some(self.layout), &self.appTarget,
+        ).is_ok_and(|release| release.hash() == hash
+            && compareVersions(release.version(), &self.local.version) == Some(std::cmp::Ordering::Less))
+    }
 }
 
 fn arm(layout: &Layout, plan: Plan) -> Result<()> {
@@ -677,6 +716,7 @@ fn worker(ownerPid: &str) -> Result<()> {
     }
     fs::remove_dir_all(&newApp)?;
     fs::remove_dir(&stage)?;
+    layout.pruneConfirmed();
     Ok(())
 }
 

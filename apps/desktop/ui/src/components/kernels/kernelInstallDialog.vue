@@ -5,6 +5,7 @@
       <dl class="installFacts">
         <div v-for="fact in facts" :key="fact[0]"><dt>{{ fact[0] }}</dt><dd>{{ fact[1] }}</dd></div>
       </dl>
+      <p v-if="shown?.candidate">{{ compatibilityLabel(shown.candidate) }} {{ compatibilityDetails(shown.candidate) }}</p>
       <checkBox v-if="target === 'managed'" v-model="mirror">使用国内镜像下载</checkBox>
     </div>
     <template #footer>
@@ -21,7 +22,7 @@ import actionButton from "@coda/ui/actionButton";
 import checkBox from "@coda/ui/checkBox";
 import modalDialog from "@coda/ui/modalDialog";
 import segmentedRadio from "@coda/ui/segmentedRadio";
-import { sourceLabel, type KernelInstallRequest } from "@/lib/localKernels";
+import { compatibilityDetails, compatibilityLabel, sourceLabel, type KernelInstallRequest } from "@/lib/localKernels";
 
 // 安装或更新一个本机内核前的确认：版本、来源与装到哪里。设置页与内核选择页共用。
 const props = defineProps<{ item?: KernelInfo }>();
@@ -41,7 +42,8 @@ const choices = computed(() => {
   if (existing?.source.kind === "npm" && existing.version !== item.latest) list.push({ value: "existing", label: "更新原有的" });
   return list;
 });
-const title = computed(() => (shown.value?.path ? `更新 ${shown.value.label}` : `安装 ${shown.value?.label ?? ""}`));
+const title = computed(() => shown.value?.kernel === "dsh" && shown.value.path && !shown.value.available
+  ? "选择兼容的 DeepSeek Harness 版本" : (shown.value?.path ? `更新 ${shown.value.label}` : `安装 ${shown.value?.label ?? ""}`));
 
 const facts = computed<[string, string][]>(() => {
   const item = shown.value;
@@ -58,7 +60,12 @@ const facts = computed<[string, string][]>(() => {
     case "existing":
       return [["版本", `${item.dsh?.existing?.version ?? "未知"} → ${version}`], ["方式", "npm，替换原来的程序"], ["位置", item.dsh?.existing?.path ?? ""]];
     case "update":
-      return [["版本", `${item.version ?? "未知"} → ${version}`], ["方式", `按原来的方式（${sourceLabel(item.source)}）`], ["位置", item.path ?? ""]];
+      return [
+        ["版本", `${item.version ?? "未知"} → ${version}`], ["方式", `按原来的方式（${sourceLabel(item.source)}）`],
+        ["位置", item.path ?? ""],
+        ["说明", item.source?.kind === "official" || item.source?.kind === "brew"
+          ? "由原安装渠道决定实际版本，更新后会重新检测" : "更新后会重新检测版本"],
+      ];
     default:
       return [
         ["版本", version],
@@ -78,8 +85,10 @@ watch(() => props.item, item => {
 function confirm() {
   const item = shown.value;
   if (!item) return;
+  const revision = target.value === "existing" ? item.dsh?.existing?.revision : item.release.revision;
+  if (!revision) return;
   emit("close");
-  emit("install", { kernel: item.kernel, target: target.value, mirror: target.value === "managed" && mirror.value });
+  emit("install", { kernel: item.kernel, target: target.value, revision, mirror: target.value === "managed" && mirror.value });
 }
 </script>
 

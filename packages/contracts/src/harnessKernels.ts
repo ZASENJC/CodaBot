@@ -1,13 +1,15 @@
 // 本机内核管理（`/api/harness/kernels*`，Harness 与 Science 共用）前后端契约，与 `crates/codaRuntime/src/routes/harnessKernels` 对应。
 import type { AcpVendor, LocalAcpVendor } from "./harnessAcp";
-export type { AcpRegistry, AcpRegistryChange, AcpCandidates, AcpRegistryEntry } from "./clientPolicy";
+import type { ClientKernelCompatibility, ClientKernelRelease } from "./clientPolicy";
+export type { ClientKernelInstall, ClientKernelRelease, AcpRegistry, AcpRegistryChange, AcpCandidates, AcpRegistryEntry } from "./clientPolicy";
 
 export const harnessKernelsApi = "/api/harness/kernels";
 
 export type KernelSource =
   | { kind: "official" }
   | { kind: "npm"; prefix: string }
-  | { kind: "brew"; cask: boolean }
+  | { kind: "brew"; cask: boolean; name: string }
+  | { kind: "winget" }
   | { kind: "managed" }
   | { kind: "unknown" };
 
@@ -41,11 +43,15 @@ export type KernelInfo = {
   errorCode: string | null;
   source: KernelSource | null;
   latest: string | null;
+  release: ClientKernelRelease;
+  compatibility: ClientKernelCompatibility;
+  candidate?: ClientKernelCompatibility | null;
+  recommended?: string | null;
   updateAvailable: boolean;
   job: KernelJob | null;
   dsh?: {
     supported: string[];
-    existing: { path: string; version: string | null; supported: boolean; source: KernelSource } | null;
+    existing: { revision: string; path: string; version: string | null; supported: boolean; source: KernelSource } | null;
     /** Coda 已装好的版本，新的在前。 */
     managed: string[];
     /** 正在使用的 Coda 自装版本；使用原有的时为空。 */
@@ -70,6 +76,17 @@ export type KernelPluginRequest = {
   name: string;
   profile?: string;
   allowBuilds?: string[];
+};
+
+/** 传给宿主反馈表单的最小摘要。操作来自本地目录，不能传请求正文或原始错误。 */
+export type KernelIssue = {
+  vendor: LocalAcpVendor;
+  stage: "settings" | "update" | "connect" | "prompt" | "action" | "protocol";
+  version?: string | null;
+  operation?: string;
+  code?: string | null;
+  bridge?: boolean;
+  capabilities?: string[];
 };
 
 /** 切换条上的一个内核；同一内核的本机与远程共用一个图标。 */

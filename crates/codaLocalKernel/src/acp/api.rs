@@ -344,6 +344,7 @@ pub struct AcpRouterStatus {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpStatusResponse {
+    pub compatibility: coda_contracts::ClientKernelCompatibility,
     /// 本中枢对应的供应商。
     pub vendor: String,
     /// 供应商能力声明，前端据此裁剪界面。
@@ -944,6 +945,8 @@ pub struct AcpMessage {
 #[serde(rename_all = "camelCase")]
 pub struct AcpSessionDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub compatibility: Option<coda_contracts::ClientKernelCompatibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub codaToolsFull: Option<bool>,
     pub sessionId: String,
     pub directory: String,
@@ -1038,6 +1041,8 @@ pub enum AcpStreamEvent {
     Hello { streamId: String },
     #[serde(rename = "acp.status", rename_all = "camelCase")]
     Status { status: AcpStatusResponse },
+    #[serde(rename = "acp.session.compatibility", rename_all = "camelCase")]
+    Compatibility { sessionId: String, compatibility: coda_contracts::ClientKernelCompatibility },
     #[serde(rename = "acp.session.updated", rename_all = "camelCase")]
     SessionUpdated {
         sessionId: String,
@@ -1158,7 +1163,8 @@ impl AcpStreamEvent {
     pub fn sessionId(&self) -> Option<&str> {
         match self {
             Self::Hello { .. } | Self::Status { .. } => None,
-            Self::Goal { sessionId, .. }
+            Self::Compatibility { sessionId, .. }
+            | Self::Goal { sessionId, .. }
             | Self::Task { sessionId, .. }
             | Self::Retry { sessionId, .. }
             | Self::ToolAccess { sessionId, .. }

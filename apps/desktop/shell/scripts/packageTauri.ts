@@ -1,4 +1,5 @@
 import { $ } from "bun";
+import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, rename, rm } from "@coda/file";
 import { join, resolve } from "node:path";
 import { assertWindowsSigned, signWindowsFiles, windowsSigningConfigured } from "./windowsSigning";
@@ -36,30 +37,41 @@ const env: NodeJS.ProcessEnv = {
   CODA_WEB_HARNESS: moduleMode(profile.harnessMode),
   CODA_WEB_SCIENCE: moduleMode(profile.scienceMode),
 };
-async function detectLocalMacIdentity(): Promise<{ hash: string; name: string } | undefined> {
-  const output = await $`security find-identity -v -p codesigning`.nothrow().text();
-  const identities = output
+function macIdentities() {
+  return execFileSync("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" })
     .split(/\r?\n/)
-    .map(line => /^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"([^"]+)"/.exec(line))
-    .filter((match): match is RegExpExecArray => Boolean(match))
-    .map(match => ({ hash: match[1]!, name: match[2]! }));
-  return (
-    identities.find(item => item.name.startsWith("Developer ID Application:")) ??
-    identities.find(item => item.name.startsWith("Apple Development:"))
-  );
+    .flatMap(line => {
+      const match = /^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"([^"]+)"/.exec(line);
+      return match ? [{ hash: match[1]!, name: match[2]! }] : [];
+    });
 }
 
+function distributionIdentity() {
+  const team = env.CODA_MAC_SIGNING_TEAM?.trim();
+  const explicit = env.APPLE_SIGNING_IDENTITY?.trim();
+  if (!team && !explicit) throw new Error("正式签名需要指定开发团队或 Developer ID Application 身份");
+  if (team && !/^[A-Z0-9]{10}$/.test(team)) throw new Error("Developer ID 团队格式无效");
+  const matches = macIdentities().filter(({ name, hash }) => name.startsWith("Developer ID Application:")
+    && (!team || name.endsWith(`(${team})`))
+    && (!explicit || name === explicit || hash.toUpperCase() === explicit.toUpperCase()));
+  if (matches.length !== 1) throw new Error("请在本机钥匙串安装该团队的 Developer ID Application 证书和私钥。多份证书请配置 APPLE_SIGNING_IDENTITY 指定唯一身份。");
+  return matches[0]!.hash;
+}
+
+const notaryProfile = env.CODA_MAC_NOTARY_PROFILE?.trim();
+const notaryArguments = notaryProfile ? ["--keychain-profile", notaryProfile] : [
+  "--key", env.APPLE_API_KEY_PATH ?? "", "--key-id", env.APPLE_API_KEY ?? "", "--issuer", env.APPLE_API_ISSUER ?? "",
+];
 let identity = "-";
 if (mac) {
   if (env.macCodesign === "1") {
-    identity = (env.APPLE_SIGNING_IDENTITY || "").trim();
-    // 正式發佈走 API Key 公證，移除殘留 Apple ID 變數避免 tauri-bundler 優先誤走 Apple ID 路徑。
-    for (const key of ["APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID"]) {
-      delete env[key];
+    identity = distributionIdentity();
+    if (!notaryProfile && (!env.APPLE_API_KEY || !env.APPLE_API_ISSUER || !env.APPLE_API_KEY_PATH)) {
+      throw new Error("正式 macOS 发布需要公证钥匙串配置或完整的团队 API 密钥配置");
     }
-    if (!identity || identity === "-" || !env.APPLE_API_KEY || !env.APPLE_API_ISSUER || !env.APPLE_API_KEY_PATH) {
-      throw new Error("正式 macOS 簽名及公證設定不完整");
-    }
+    // 由发布脚本统一公证最终 DMG，避免 Tauri 继承其他账号、重复提交或在日志中输出授权信息。
+    for (const key of ["APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID", "APPLE_API_KEY",
+      "APPLE_API_ISSUER", "APPLE_API_KEY_PATH", "APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD"]) delete env[key];
   } else {
     // 非正式發佈一律清掉公證與臨時憑證環境變數（含 macCodesign=0 與顯式 ad-hoc），避免 tauri-bundler 誤啟公證或讀入外部 P12。
     for (const key of [
@@ -83,7 +95,9 @@ if (mac) {
         identity = explicit;
         console.log(`本機 macOS 固定簽名：${identity}`);
       } else {
-        const detected = await detectLocalMacIdentity();
+        const identities = macIdentities();
+        const detected = identities.find(item => item.name.startsWith("Developer ID Application:"))
+          ?? identities.find(item => item.name.startsWith("Apple Development:"));
         if (detected) {
           identity = detected.hash;
           console.log(`本機 macOS 固定簽名：${detected.name} (${detected.hash})`);
@@ -94,6 +108,25 @@ if (mac) {
     }
   }
   env.APPLE_SIGNING_IDENTITY = identity;
+}
+
+function notarize(dmg: string, app: string) {
+  const run = (command: string, params: string[]) => execFileSync(command, params, {
+    encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let result: { status: string; id: string };
+  try {
+    result = JSON.parse(run("/usr/bin/xcrun", ["notarytool", "submit", dmg, ...notaryArguments, "--wait", "--output-format", "json"]));
+  } catch {
+    throw new Error("无法完成 Apple 公证提交，请检查本机钥匙串授权、开发团队和网络");
+  }
+  if (result.status !== "Accepted") throw new Error(`Apple 公证未通过：${result.status}（${result.id}）`);
+  // Apple 的外层票据涵盖内含代码。自动更新另发 .app，故也给同一签名的应用副本附票。
+  for (const path of [app, dmg]) {
+    run("/usr/bin/xcrun", ["stapler", "staple", path]);
+    run("/usr/bin/xcrun", ["stapler", "validate", path]);
+    run("/usr/bin/codesign", ["--verify", "--strict", path]);
+  }
 }
 if (!env.CODA_DESKTOP_UPDATE_HELPER) {
   await $`cargo build --locked --release -p coda-core --bin codaUpdate`.cwd(repo).env(env);
@@ -107,7 +140,10 @@ const compileShell = mac ? Promise.resolve() : (async () => {
     ? profile.product === "bot" ? ["--features", "forwarder"] : ["--no-default-features", "--features", `${profile.cargoFeature},forwarder`]
     : cargoFeatureArgs;
   const bins = win ? ["--bin", "coda-desktop", "--bin", "coda-forward"] : ["--bin", "coda-desktop"];
-  await $`cargo build --release --locked -p coda-desktop ${bins} ${features}`.cwd(repo)
+  // Windows 的运行时改动实测受益。其他平台保留 rustc 默认分区，关闭增量时也恢复默认值。
+  const units = win && env.CARGO_INCREMENTAL !== "0"
+    ? ["--config", "profile.release.package.coda-runtime.codegen-units=64"] : [];
+  await $`cargo build --release --locked -p coda-desktop ${bins} ${features} ${units}`.cwd(repo)
     .env({ ...env, TAURI_CONFIG: JSON.stringify({ productName: profile.name, identifier: profile.identifier, version }) });
 })();
 // 任一边失败都等另一边结束再抛出，不留下仍在写 target 或 build 的子进程。
@@ -138,7 +174,8 @@ try {
         },
       },
     };
-    await $`${process.execPath} run tauri build --ci --bundles app,dmg --config ${JSON.stringify(settings)} -- --locked ${cargoFeatureArgs}`.cwd(shell).env(env);
+    execFileSync(process.execPath, ["run", "tauri", "build", "--ci", "--bundles", "app,dmg",
+      "--config", JSON.stringify(settings), "--", "--locked", ...cargoFeatureArgs], { cwd: shell, env, stdio: "inherit" });
     const bundle = join(target, "release/bundle");
     const appDirName = profile.topDirMac;
     await cp(join(bundle, "macos", appDirName), join(work, appDirName), { recursive: true, verbatimSymlinks: true });
@@ -151,11 +188,8 @@ try {
     const dmg = join(work, profile.dmgName);
     await cp(join(bundle, "dmg", names[0]!), dmg);
     if (env.macCodesign === "1") {
-      // Tauri 给 .app 提交公证，作为下载入口的最终 DMG 需单独取得票据。
-      const ticket = await $`xcrun notarytool submit ${dmg} --key ${env.APPLE_API_KEY_PATH!} --key-id ${env.APPLE_API_KEY!} --issuer ${env.APPLE_API_ISSUER!} --wait --output-format json`.quiet().json();
-      if (ticket.status !== "Accepted") throw new Error(`DMG 公证未通过：${ticket.status}（${ticket.id}）`);
-      await $`xcrun stapler staple ${dmg}`;
-      await $`xcrun stapler validate ${dmg}`;
+      execFileSync("/usr/bin/codesign", ["--verify", "--strict", dmg], { env, stdio: "inherit" });
+      notarize(dmg, join(work, appDirName));
     }
   } else {
     const app = join(work, profile.topDirOther);

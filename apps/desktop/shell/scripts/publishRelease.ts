@@ -7,18 +7,21 @@
 //   可选 CODA_UPDATE_GITHUB_REPOSITORY + CODA_UPDATE_GITHUB_TOKEN（GitHub 备源）；可选 DEEPSEEK_API_KEY（发布说明）；
 //   gh 已登录或 GH_TOKEN；rclone。
 import { $ } from "bun";
-import { execFileSync } from "node:child_process";
-import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeAtomicSync } from "@coda/file";
+import { execFile, execFileSync } from "node:child_process";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
+import { constants, lstatSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeAtomicSync } from "@coda/file";
 import { basename, dirname, join, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 import officialKeys from "../updateKeys.json";
 import { desktopProductProfiles, productEnv, resolveDesktopProduct } from "./desktopConfig";
 import { manualReinstallMarker, pendingMarker, reportMissingNotes, writeNotes, type ReleaseNotes } from "./releaseNotes";
-import { verifySignedPayload } from "./updateSigning";
+import { signPayload, verifySignedPayload } from "./updateSigning";
 import {
-  assertRemoteNotNewer, buildEnvironment, gh, git, isStable, keepLatestOnNewest, nativeLayout, parseLayoutVersion, parseTargets, parseVersion, prebuiltCommitFile, productReleaseDir, projectDir, publishConfig, publishStagingDir, releaseArchive,
-  linuxPackageStamp, linuxSigningRecord, remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
+  parseWorkbenchReleasePayload, parseHarnessReleasePayload, parseScienceReleasePayload, parseHarnessAgentReleasePayload,
+} from "@coda/contracts/desktop";
+import {
+  assertRemoteNotNewer, buildEnvironment, gh, git, isStable, keepLatestOnNewest, nativeLayout, parseLayoutVersion, parseTargets, parseVersion, prebuiltCommitFile, productReleaseDir, projectDir, publishConfig, publishStagingDir, matchesArchive,
+  linuxPackageStamp, linuxSigningRecord, moduleHosts, verifyOnlineModules, verifyPublished, remoteFileExists, sha256File, shouldBeLatest, targetNames, targetsForProduct, type LayoutVersion, type TargetName,
 } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
@@ -63,8 +66,8 @@ const signingEnv = (() => {
 let tagCommit = "";
 if (repo) try {
   tagCommit = gh(["api", `repos/${repo}/commits/${tag}`, "-q", ".sha"]);
-} catch {
-  // 远端还没有标签，建 Release 时按提交创建。
+} catch (error) {
+  if (!/HTTP (404|422)\b/.test(String((error as { stderr?: unknown }).stderr ?? ""))) throw error;
 }
 if (tagCommit && tagCommit !== commit) throw new Error(`${tag} 指向 ${tagCommit.slice(0, 8)}，不是本次构建的 ${commit.slice(0, 8)}；请使用新版本号。`);
 
@@ -82,7 +85,7 @@ const platforms = selected.map(target => {
   if (built.version !== version) throw new Error(`${manifest} 的版本是 ${built.version}，不是 ${version}`);
   const layoutVersion = parseLayoutVersion(built.layoutVersion);
   const prefix = manifest.slice(0, -"update.json".length);
-  if (built.artifact?.file !== releaseArchive(manifest, product) || !allFiles.includes(built.artifact.file)) throw new Error(`${manifest} 的完整包無效`);
+  if (!matchesArchive(manifest, product, built) || !allFiles.includes(built.artifact.file)) throw new Error(`${manifest} 的完整包無效`);
   const files = [...installers, manifest, built.artifact.file, ...allFiles.filter(name =>
     name.startsWith(prefix) && /^[a-zA-Z0-9]{1,64}\.patch$/.test(name.slice(prefix.length)))];
   if (preview) {
@@ -94,7 +97,7 @@ const platforms = selected.map(target => {
     }
     dir = copy;
   }
-  return { target, dir, files, installers, manifest, layoutVersion };
+  return { target, dir, files, installers, manifest, layoutVersion, hash: built.hash as string };
 });
 // 复用快照时，要求启用包签名的构建已完成，且签名步骤之后安装包未被替换。
 for (const platform of platforms) {
@@ -110,7 +113,8 @@ for (const platform of platforms) {
   }
 }
 const manifests = platforms.map(p => p.manifest);
-const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests);
+const builds = new Map(platforms.map(p => [p.manifest, p.hash]));
+const remoteLayouts = preview ? new Map<string, LayoutVersion | undefined>() : await assertRemoteNotNewer(version, manifests, builds, undefined, undefined, product);
 console.log(`发布 ${tag}（${profile.name}）：${selected.join(", ")}${complete ? "" : "（部分平台）"}`);
 
 for (const p of platforms) {
@@ -120,33 +124,64 @@ for (const p of platforms) {
 }
 
 // 仅 Coda Bot 发布独立按需下载的 Workbench / Harness / Science 模块包；独立桌面 App 已内嵌对应前端且不含他模块。
-const staging = preview ? join(preview, "release") : publishStagingDir(version, product);
-// selfBuild.ts 会在各平台构建的同时提前打好模块包与远端助手：是本次提交打的、签名对得上本次私钥、版本与每个文件的大小和哈希都一致才复用，
-// 否则照旧现场构建（签名载荷不含提交，同版本在别的提交上重跑时只靠提交标记区分）。
+const stagingRoot = preview ? join(preview, "release") : publishStagingDir(version, product);
+mkdirSync(stagingRoot, { recursive: true });
+// 预构建输入可以复用。校验和、说明和签名输出只属于一次发布。
+const staging = preview ? stagingRoot : mkdtempSync(join(stagingRoot, "publish"));
+if (!preview) process.on("exit", () => rmSync(staging, { recursive: true, force: true }));
+// 候选构建不接触发布密钥。只复用同一提交的私有暂存件，按当前契约复核并从实际字节重建签名载荷。
 const signingPrivateKey = createPrivateKey(signingEnv.CODA_UPDATE_SIGNING_KEY);
-async function prebuiltReady(kind: string, sigPath: string, files: Record<string, string>) {
-  if (preview || !existsSync(sigPath) || Object.values(files).some(path => !existsSync(path))) return false;
-  const marker = join(dirname(sigPath), prebuiltCommitFile);
-  if (!existsSync(marker) || readFileSync(marker, "utf8").trim() !== commit) return false;
-  const payload = verifySignedPayload(readFileSync(sigPath, "utf8"), signingPrivateKey);
-  const signed = payload?.files as Record<string, { sha256?: unknown; size?: unknown } | undefined> | undefined;
-  if (payload?.kind !== kind || payload.version !== version || !signed || typeof signed !== "object") return false;
-  if (Object.keys(signed).length !== Object.keys(files).length) return false;
-  for (const [key, path] of Object.entries(files)) {
-    const entry = signed[key];
-    if (!entry || entry.size !== statSync(path).size || entry.sha256 !== await sha256File(path)) return false;
+const digests = new Map<string, string>();
+for (const p of platforms) {
+  const signature = readFileSync(join(p.dir, p.manifest.replace(/\.json$/, ".sig.json")), "utf8");
+  const payload = verifySignedPayload(signature, signingPrivateKey);
+  if (typeof payload?.tarSha256 !== "string" || payload.hash !== p.hash) throw new Error("更新归档签名与构建标识不一致");
+  digests.set(p.manifest, payload.tarSha256);
+}
+const parsers = {
+  workbench: parseWorkbenchReleasePayload, harness: parseHarnessReleasePayload,
+  science: parseScienceReleasePayload, harnessAgent: parseHarnessAgentReleasePayload,
+};
+function signPrepared(kind: keyof typeof parsers, sigPath: string, files: Record<string, string>) {
+  if (preview) return false;
+  const dir = join(stagingRoot, "unsigned", kind);
+  const marker = join(dir, prebuiltCommitFile);
+  if (!existsSync(marker)) return false;
+  try {
+    if (readFileSync(marker, "utf8").trim() !== commit) return false;
+    const payload = parsers[kind](readFileSync(join(dir, "unsigned.json"), "utf8"));
+    if (payload.version !== version || payload.kind !== kind) return false;
+    if (payload.kind !== "harnessAgent" && payload.hostVersion !== moduleHosts[payload.kind]) return false;
+    const checked: Record<string, { size: number; sha256: string }> = {};
+    mkdirSync(dirname(sigPath), { recursive: true });
+    for (const [key, path] of Object.entries(files)) {
+      const entry = (payload.files as typeof checked)[key];
+      const source = join(dir, basename(path));
+      const meta = lstatSync(source);
+      if (!entry || !meta.isFile() || entry.size !== meta.size) return false;
+      const content = readFileSync(source);
+      const sha256 = createHash("sha256").update(content).digest("hex");
+      if (content.length !== entry.size || sha256 !== entry.sha256) return false;
+      checked[key] = { sha256, size: content.length };
+      writeAtomicSync(path, content, { mode: 0o644 });
+    }
+    const api = payload.kind === "harnessAgent" ? { protocol: payload.protocol } : { hostVersion: payload.hostVersion };
+    writeAtomicSync(sigPath, JSON.stringify(signPayload({ kind, version, ...api, files: checked }, signingPrivateKey)), { mode: 0o644 });
+    return true;
+  } catch {
+    console.warn(`${kind} 预构建包不可用，将现场构建。`);
+    return false;
   }
-  return true;
 }
 async function prepareModuleBundle(kind: "workbench" | "harness" | "science", label: string, scriptName: string) {
   const name = `${kind}-${version}`;
   const dir = join(preview ?? staging, kind);
   const files = !preview && await remoteFileExists(`${name}.sig.json`) ? [] : [".js", ".css", ".sig.json"].map(suffix => join(dir, `${name}${suffix}`));
-  if (files.length && await prebuiltReady(kind, join(dir, `${name}.sig.json`), { [`${kind}.js`]: files[0]!, [`${kind}.css`]: files[1]! })) {
+  if (files.length && signPrepared(kind, join(dir, `${name}.sig.json`), { [`${kind}.js`]: files[0]!, [`${kind}.css`]: files[1]! })) {
     console.log(`复用提前构建的${label} ${name}。`);
   } else if (files.length) {
     await $`bun run ${join(projectDir, "apps/desktop/shell/scripts", scriptName)} ${dir}`
-      .env({ ...buildEnvironment(), ...signingEnv, appVersion: version });
+      .env({ ...buildEnvironment(), ...signingEnv, CODA_PREBUILD_ONLY: "", appVersion: version });
   } else {
     console.log(`线上已有 ${name}，本次不重新上传${label}。`);
   }
@@ -160,11 +195,11 @@ async function prepareHarnessAgent() {
   const name = `harnessAgent-${version}`;
   const dir = join(preview ?? staging, "harnessAgent");
   const files = !preview && await remoteFileExists(`${name}.sig.json`) ? [] : [`${name}-linuxX64`, `${name}-linuxArm64`, `${name}.sig.json`].map(file => join(dir, file));
-  if (files.length && await prebuiltReady("harnessAgent", files[2]!, { linuxX64: files[0]!, linuxArm64: files[1]! })) {
+  if (files.length && signPrepared("harnessAgent", files[2]!, { linuxX64: files[0]!, linuxArm64: files[1]! })) {
     console.log(`复用提前构建的远端助手 ${name}。`);
   } else if (files.length) {
     await $`bun run ${join(projectDir, "apps/desktop/shell/scripts/packHarnessAgent.ts")} ${dir}`
-      .env({ ...buildEnvironment(), ...signingEnv, appVersion: version });
+      .env({ ...buildEnvironment(), ...signingEnv, CODA_PREBUILD_ONLY: "", appVersion: version });
   } else {
     console.log(`线上已有 ${name}，本次不重新上传远端助手。`);
   }
@@ -173,14 +208,14 @@ async function prepareHarnessAgent() {
 const harnessAgentFiles = isStandalone ? [] : await prepareHarnessAgent();
 
 // SHA256SUMS 覆盖 Release 里的全部安装包，格式与 sha256sum -c 兼容；补发平台时保留已有条目。
-mkdirSync(staging, { recursive: true });
 const sumsPath = join(staging, "SHA256SUMS");
 const installers = platforms.flatMap(platform => platform.installers.map(installer => join(platform.dir, installer)));
 // 先查询是否已有同版本 Release，补发平台时保留已写入的校验和与桌面手动重装说明。
+type ReleaseAsset = { name: string; apiUrl: string; state: string; digest?: string };
 const existing = (() => {
   if (!repo) return undefined;
   try {
-    return JSON.parse(gh(["release", "view", tag, "--json", "isDraft,body,assets"], { repo })) as { isDraft: boolean; body?: string; assets: { name: string }[] };
+    return JSON.parse(gh(["release", "view", tag, "--json", "isDraft,body,assets"], { repo })) as { isDraft: boolean; body?: string; assets: ReleaseAsset[] };
   } catch (error) {
     if (/release not found/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) return undefined;
     throw error;
@@ -188,18 +223,34 @@ const existing = (() => {
 })();
 const publishedSums = new Map<string, string>();
 // 已有校验和却读不到时停止，不能用只含本次平台的文件盖掉其余平台的条目。
-if (repo && existing?.assets.some(asset => asset.name === "SHA256SUMS")) {
+const previousSums = existing?.assets.find(asset => asset.name === "SHA256SUMS");
+if (repo && previousSums) {
   for (const line of gh(["release", "download", tag, "--pattern", "SHA256SUMS", "--output", "-"], { repo }).split("\n")) {
     const match = /^([0-9a-f]{64}) {2}(\S+)$/.exec(line);
-    if (match) publishedSums.set(match[2]!, match[1]!);
+    if (!match || publishedSums.has(match[2]!)) throw new Error(`${tag} 已有校验和格式无效或重复`);
+    publishedSums.set(match[2]!, match[1]!);
   }
 }
 const sums = new Map(publishedSums);
 for (const path of installers) sums.set(basename(path), await sha256File(path));
-// 同一批产物公开后又重跑（例如收尾步骤中断）可以继续；换过产物的全平台重发必须用新版本号。
-if (existing && !existing.isDraft && complete && installers.some(path => publishedSums.get(basename(path)) !== sums.get(basename(path)))) {
-  throw new Error(`${tag} 已公开发布；全平台重发请使用新版本号。`);
+// 草稿随时可能公开。已有安装包按摘要复用，同名不同内容一律停止。
+const present = new Set<string>();
+if (existing) {
+  for (const asset of existing.assets) {
+    if (asset.name === "SHA256SUMS") continue;
+    if (!asset.digest?.match(/^sha256:[a-f0-9]{64}$/) || asset.state !== "uploaded") {
+      throw new Error(`${tag} 已有附件 ${asset.name} 的摘要或状态无效`);
+    }
+    const digest = asset.digest.slice(7);
+    if (sums.has(asset.name) && sums.get(asset.name) !== digest) {
+      throw new Error(`${tag} 同名安装包 ${asset.name} 内容不同，请使用新版本号。`);
+    }
+    sums.set(asset.name, digest);
+    present.add(asset.name);
+  }
 }
+const missingInstallers = installers.filter(path => !present.has(basename(path)));
+const sumsChanged = !previousSums || sums.size !== publishedSums.size || [...sums].some(([name, sha]) => publishedSums.get(name) !== sha);
 writeAtomicSync(sumsPath, [...sums].map(([name, hash]) => `${hash}  ${name}`).join("\n") + "\n");
 
 const all = platforms.flatMap(p => p.files.map(name => join(p.dir, name)));
@@ -224,7 +275,7 @@ if (!config || !repo) throw new Error("缺少發布設定");
 const { accessKeyId, secretAccessKey, s3Endpoint, bucket, prefix, mirrorRepo } = config;
 const existingHasManualReinstall = existing?.body?.includes(manualReinstallMarker) ?? false;
 const manualReinstallNotice = existingHasManualReinstall
-  || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.get(p.manifest) !== nativeLayout);
+  || platforms.some(p => p.layoutVersion === nativeLayout && remoteLayouts.has(p.manifest) && remoteLayouts.get(p.manifest) !== nativeLayout);
 // 向已公开的版本追加平台时沿用现有说明：各平台分批发布不反复改写，人工更正过的内容也不被覆盖。
 const publishedBody = existing && !existing.isDraft ? existing.body?.trim() : undefined;
 const reuseNotes = publishedBody && !manualReinstallNotice && !publishedBody.includes(pendingMarker);
@@ -238,9 +289,22 @@ const publishDesktopNotes = !publishedBody || notes.complete;
 const desktopNotesPath = join(staging, isStandalone ? `coda-${product}-${version}-notes.md` : `coda-${version}-notes.md`);
 writeAtomicSync(desktopNotesPath, `${notes.bodyWithoutNotice.replace(/<!--(?! lang:zh -->)[\s\S]*?-->/g, "").trim()}\n`);
 
+await assertRemoteNotNewer(version, manifests, builds, digests, undefined, product);
+
 // 先建草稿：R2 上传失败时不会出现缺文件的公开发布。
 if (existing) {
-  gh(["release", "upload", tag, ...installers, sumsPath, "--clobber"], { repo });
+  if (missingInstallers.length) {
+    gh(["release", "upload", tag, ...missingInstallers], { repo });
+  }
+  if (sumsChanged) {
+    // 只替换本次读到的校验和。并发发布换过附件后，原 ID 失效即停止。
+    if (previousSums) {
+      const id = previousSums.apiUrl.match(/\/releases\/assets\/(\d+)$/)?.[1];
+      if (!id) throw new Error("无法确认原校验和附件");
+      gh(["api", "--method", "DELETE", `repos/${repo}/releases/assets/${id}`]);
+    }
+    gh(["release", "upload", tag, sumsPath], { repo });
+  }
   if (notes.body.trim() !== publishedBody) gh(["release", "edit", tag, "--notes-file", notesPath], { repo });
 } else {
   gh(["release", "create", tag, ...installers, sumsPath, "--draft", "--target", commit, "--title", releaseTitle,
@@ -249,24 +313,55 @@ if (existing) {
 
 // 主更新源：先安装包、完整包、补丁与模块包（工作台、Harness 与 Science），再签名，最后切换清单；旧补丁保留供多跳升级。
 // 模块包签名先于平台清单就位，升级到这个版本的客户端总能下载到对应的模块包；GitHub 备源不含模块包。
-function upload(path: string, cacheControl: string) {
-  execFileSync("rclone", ["copyto", path, `:s3:${bucket}/${prefix}${basename(path)}`,
-    "--s3-provider", "Cloudflare", "--s3-access-key-id", accessKeyId, "--s3-secret-access-key", secretAccessKey,
-    "--s3-endpoint", s3Endpoint, "--s3-no-check-bucket", "--header-upload", `Cache-Control: ${cacheControl}`,
-    "--retries", "3", "--low-level-retries", "10", "--quiet"], { stdio: "inherit" });
-  console.log(`已上传 ${basename(path)}`);
+const runUpload = promisify(execFile);
+async function upload(path: string, cacheControl: string, name = basename(path), condition?: string) {
+  const env = { ...buildEnvironment(), RCLONE_S3_ACCESS_KEY_ID: accessKeyId, RCLONE_S3_SECRET_ACCESS_KEY: secretAccessKey };
+  await runUpload("rclone", ["copyto", path, `:s3:${bucket}/${prefix}${name}`,
+    "--s3-provider", "Cloudflare", "--s3-endpoint", s3Endpoint,
+    "--s3-no-check-bucket", "--header-upload", `Cache-Control: ${cacheControl}`,
+    ...(condition ? ["--header-upload", condition, "--ignore-times"] : []),
+    ...(/-tauri-\d+\.\d+\.\d+.*-[a-f0-9]{32}\.tar\.zst$/.test(name) ? ["--immutable", "--checksum"] : []),
+    "--retries", "3", "--low-level-retries", "10", "--quiet"], { env });
+  console.log(`已上传 ${name}`);
 }
-// 桌面说明先于清单就位，检查到新版的客户端总能读到。
-// 追加平台时生成失败，保留已发布的桌面说明，避免覆盖既有变更和致谢。
-if (publishDesktopNotes) upload(desktopNotesPath, "no-cache");
-for (const path of beforeManifest) upload(path, path.endsWith(".sig.json") ? "no-store" : "no-cache");
-// 上传前最后核对一次，防止另一路发布在构建期间已推上更高版本。
-await assertRemoteNotNewer(version, manifests);
-for (const path of all.filter(isManifest)) upload(path, "no-store");
+
+// 每组最多三路。某个文件失败时等待同批结束，避免上次写入越过下一次发布。
+async function uploadGroup(paths: string[], policy: string) {
+  for (let index = 0; index < paths.length; index += 3) {
+    const results = await Promise.allSettled(paths.slice(index, index + 3).map(path => upload(path, policy)));
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  }
+}
+
+if (publishDesktopNotes) await upload(desktopNotesPath, "no-cache");
+const macInstaller = installers.find(path => path.endsWith(".dmg"));
+if (macInstaller) await upload(macInstaller, "no-cache", `${profile.slug}-${version}-macos-arm64.dmg`);
+await uploadGroup(beforeManifest.filter(path => !path.endsWith(".sig.json") && path !== macInstaller), "no-cache");
+await uploadGroup(moduleFiles.filter(path => path.endsWith(".sig.json")), "no-store");
+if (!isStandalone) await verifyOnlineModules(version);
+await assertRemoteNotNewer(version, manifests, builds, digests, undefined, product);
+// 兼容旧版下载地址和分离签名。新版清单引用不可变归档并自带同一份签名。
+if (macInstaller) await upload(macInstaller, "no-cache");
+for (const path of all.filter(isManifest)) {
+  const name = basename(path);
+  const signature = path.replace(/\.json$/, ".sig.json");
+  const signatureName = basename(signature);
+  const base = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
+  const current = await fetch(`${base}/${signatureName}?t=${Date.now()}`, {
+    method: "HEAD", headers: { "Accept-Encoding": "identity" }, redirect: "error", signal: AbortSignal.timeout(30_000),
+  });
+  const etag = current.headers.get("etag");
+  if (current.status !== 404 && (current.status !== 200 || !etag)) throw new Error(`无法确认 ${signatureName} 的当前状态`);
+  const conditions = new Map<string, string>();
+  await assertRemoteNotNewer(version, [name], builds, digests, conditions, product);
+  await upload(signature, "no-store", signatureName, current.status === 404 ? "If-None-Match: *" : `If-Match: ${etag}`);
+  await upload(path, "no-store", name, conditions.get(name));
+}
 
 // 独立 App 不覆盖 Coda Bot 主线的 GitHub latest。
 const makeLatest = isStandalone ? false : shouldBeLatest(repo, version, complete, { stableOnly: true });
 gh(["release", "edit", tag, "--draft=false", `--latest=${makeLatest}`], { repo });
+await verifyPublished(repo, tag, product, version, selected, builds);
 if (!isStandalone) keepLatestOnNewest(repo);
 console.log(`GitHub Release ${tag} 已公开${makeLatest ? "并设为 latest" : ""}`);
 
@@ -278,14 +373,31 @@ if (!mirrorRepo) {
 } else {
   const mirrorEnv = { ...process.env, GH_TOKEN: process.env.CODA_UPDATE_GITHUB_TOKEN! };
   const mirrorGh = (args: string[]) => execFileSync("gh", [...args, "--repo", mirrorRepo], { env: mirrorEnv, stdio: "inherit" });
-  mirrorGh(["release", "create", tag, ...all, "--title", releaseTitle, "--notes-file", notesPath, "--draft"]);
+  let mirror: { isDraft: boolean; assets: ReleaseAsset[] } | undefined;
+  try {
+    mirror = JSON.parse(withToken(mirrorEnv.GH_TOKEN, () => gh(["release", "view", tag, "--json", "isDraft,assets"], { repo: mirrorRepo })));
+  } catch (error) {
+    if (!/release not found/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) throw error;
+  }
+  if (!mirror) mirrorGh(["release", "create", tag, ...all, "--title", releaseTitle, "--notes-file", notesPath, "--draft"]);
+  else {
+    const missing: string[] = [];
+    for (const path of all) {
+      const asset = mirror.assets.find(asset => asset.name === basename(path));
+      if (!asset && mirror.isDraft) missing.push(path);
+      else if (asset?.state !== "uploaded" || asset.digest !== `sha256:${await sha256File(path)}`) {
+        throw new Error(`备源的 ${basename(path)} 与当前产物不一致`);
+      }
+    }
+    if (missing.length) mirrorGh(["release", "upload", tag, ...missing]);
+  }
   const mirrorLatest = isStandalone ? false : withToken(mirrorEnv.GH_TOKEN, () => shouldBeLatest(mirrorRepo, version, true, { stableOnly: false }));
   mirrorGh(["release", "edit", tag, "--draft=false", `--latest=${mirrorLatest}`]);
-  if (!isStandalone) withToken(mirrorEnv.GH_TOKEN, () => keepLatestOnNewest(mirrorRepo));
+  if (!isStandalone) withToken(mirrorEnv.GH_TOKEN, () => keepLatestOnNewest(mirrorRepo, true));
 }
 
 if (!notes.complete) reportMissingNotes(repo, tag, notes.reason ?? "未知原因");
-const uploadedCount = beforeManifest.length + all.filter(isManifest).length + Number(publishDesktopNotes);
+const uploadedCount = beforeManifest.length + all.filter(isManifest).length + Number(publishDesktopNotes) + Number(!!macInstaller);
 console.log(`完成：${tag}，${uploadedCount} 个文件已上传 s3://${bucket}/${prefix}`);
 
 function withToken<T>(token: string, run: () => T) {

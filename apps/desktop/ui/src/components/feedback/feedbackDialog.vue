@@ -11,8 +11,8 @@
     @closed="handleDialogClosed">
     <template #header="{ titleId, titleClass }">
       <span class="dialogBadge" data-tone="brand"><icon-message-report aria-hidden="true" /></span>
-      <span :id="titleId" :class="titleClass">{{ error ? "报告给开发者" : "反馈" }}</span>
-      <span class="dialogSubtitle">{{ error ? "说说刚才发生了什么，开发者会照着去修" : "遇到问题或有想法，都可以告诉开发者" }}</span>
+      <span :id="titleId" :class="titleClass">{{ draft ? "反馈内核兼容问题" : error ? "报告给开发者" : "反馈" }}</span>
+      <span class="dialogSubtitle">{{ draft ? "可补充缺少的功能或遇到的问题" : error ? "说说刚才发生了什么，开发者会照着去修" : "遇到问题或有想法，都可以告诉开发者" }}</span>
     </template>
     <form
       ref="formRef"
@@ -24,7 +24,7 @@
       @drop.prevent="onDropImages">
       <p v-if="error" class="attachedError" :title="`${error.name}: ${error.message}`">
         <icon-bug :size="14" aria-hidden="true" />
-        <span>已附上刚才的错误：{{ error.name }}: {{ error.message }}</span>
+        <span>{{ draft ? "问题分类" : "已附上刚才的错误" }} · {{ error.name }} · {{ error.message }}</span>
       </p>
       <formField label="发生了什么" required>
         <textInput
@@ -95,11 +95,12 @@
         </div>
       </formField>
       <checkBox v-model="includeLogs" :disabled="sending">附带运行日志</checkBox>
+      <checkBox v-model="publicIssueSync" :disabled="sending">允许将脱敏摘要公开同步到 GitHub Issue</checkBox>
       <details class="preview" @toggle="togglePreview">
         <summary>查看将发送的内容</summary>
         <pre v-if="preview">{{ formatFeedbackPreview(preview) }}</pre>
       </details>
-      <p class="privacyNote">描述、步骤与报错摘要脱敏后将公开同步至 GitHub Issue；截图与运行日志仅留存后台排查，不含账号信息。</p>
+      <p class="privacyNote">{{ publicIssueSync ? "描述、步骤、报错摘要与环境信息脱敏后可能公开。截图和日志仅供维护者排查。" : "反馈仅供维护者排查，不会同步到公开 Issue。" }}</p>
       <inlineAlert v-if="failure" :title="failure" type="error" showIcon />
     </form>
     <!-- 提交时弹窗缩成卡片后显出的卡面；整个弹窗缩小一半，所以卡面用大一档的尺寸。 -->
@@ -154,13 +155,14 @@ import {
 import { foldIntoCard } from "./sendMotion";
 
 // 反馈弹窗：从报错通知进入时附带那次错误，从用户菜单进入时不带。提交时弹窗缩成卡片，发送成功后滑出屏幕底部再关闭。
-const props = defineProps<{ sessionId: number; error?: FeedbackError }>();
+const props = defineProps<{ sessionId: number; error?: FeedbackError; draft?: { description: string; steps: string } }>();
 const maxLength = 4000;
 
 const visible = ref(true);
-const description = ref("");
-const steps = ref("");
-const includeLogs = ref(true);
+const description = ref(props.draft?.description ?? "");
+const steps = ref(props.draft?.steps ?? "");
+const includeLogs = ref(!props.draft);
+const publicIssueSync = ref(false);
 const images = ref<PreparedFeedbackImage[]>([]);
 const processingImages = ref(false);
 const draggingImages = ref(false);
@@ -194,6 +196,7 @@ const build = () => buildFeedbackReport({
   description: description.value,
   steps: steps.value,
   includeLogs: includeLogs.value,
+  publicIssueSync: publicIssueSync.value,
   error: props.error,
   images: images.value,
   backendLogs: backendFeedbackLogs.value,
@@ -207,9 +210,9 @@ function togglePreview(event: Event) {
   preview.value = (event.target as HTMLDetailsElement).open ? build() : undefined;
 }
 
-watch([description, steps, includeLogs, images, backendFeedbackLogs, () => props.error], () => {
+watch([description, steps, includeLogs, publicIssueSync, images, backendFeedbackLogs, () => props.error], () => {
   if (preview.value) preview.value = build();
-}, { deep: true });
+}, { deep: true, flush: "sync" });
 
 watch(visible, next => {
   if (!mounted || unmounted) return;

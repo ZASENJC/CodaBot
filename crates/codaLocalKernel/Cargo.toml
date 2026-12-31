@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 base64 = "0.22"
 bytes = "1"
+coda-contracts = { path = "../codaContracts" }
 coda-core = { path = "../codaCore", features = ["storage"] }
 dunce = "1"
 flate2 = "1"

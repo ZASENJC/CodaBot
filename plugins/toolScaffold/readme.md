@@ -139,7 +139,7 @@ await createToolConfig({
   description: "在沙箱内执行示例操作并返回结构化结果。",
   prompt: "使用 exampleTool 执行示例任务。",
   author: "Coda Bot",
-  repository: "https://github.com/ZASENJC/codabot",
+  repository: "https://github.com/ZASENJC/CodaBot",
   components: { exampleTool: "src/exampleCard.vue" },
   configComponent: "src/configPanel.vue",
   configRules: [{

@@ -1,10 +1,17 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, watch } from "vue";
 import type { HarnessKernelId } from "@coda/contracts/harnessAcp";
-import type { HarnessAgentState, HarnessToast } from "./host";
+import type { HarnessAgentState, HarnessProject, HarnessProjectSettings, HarnessToast } from "./host";
+
+export type ProjectGroup = {
+  primary: HarnessProject;
+  folders: HarnessProject[];
+  selected: HarnessProject;
+};
 
 export type ProjectAction =
   | { kind: "select"; directory: string; file: string }
   | { kind: "newChat"; directory: string; kernel?: Exclude<HarnessKernelId, "codacli"> }
+  | { kind: "edit"; directory: string; original: HarnessProjectSettings; next: HarnessProjectSettings }
   | { kind: "remove"; directory: string }
   | { kind: "open"; directory: string; silent: boolean };
 
@@ -24,7 +31,7 @@ export function useProjectNavigation(
     if (lifetime.signal.aborted || !action.directory) return Promise.resolve("cancelled");
     const active = pending.value;
     if (active) {
-      if (active.kind === action.kind && active.directory === action.directory
+      if (active.kind !== "edit" && active.kind === action.kind && active.directory === action.directory
         && (active.kind !== "open" || (action.kind === "open" && active.silent === action.silent))
         && (active.kind !== "select" || (action.kind === "select" && active.file === action.file))) return result;
       toast.info("正在打开工程或会话，请稍后重试");

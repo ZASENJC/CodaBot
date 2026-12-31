@@ -49,15 +49,9 @@ pub(crate) fn currentAppProduct() -> &'static str {
 }
 
 pub(crate) fn currentAppIdentifier() -> String {
-    if let Some(id) = option_env!("CODA_APP_IDENTIFIER")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        return id.to_owned();
-    }
     coda_core::update::AppTarget::forProduct(currentAppProduct())
-        .map(|app| app.identifier().to_owned())
-        .unwrap_or_else(|_| "local.coda.desktop".to_owned())
+        .expect("桌面产品未登记")
+        .identifier().to_owned()
 }
 
 pub(crate) fn currentAppName() -> &'static str {
@@ -66,16 +60,6 @@ pub(crate) fn currentAppName() -> &'static str {
         "harness" => "Coda Harness",
         "science" => "Coda for Science",
         _ => "Coda Bot",
-    }
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn linuxPkgSlug() -> &'static str {
-    match currentAppProduct() {
-        "work" => "coda-work",
-        "harness" => "coda-harness",
-        "science" => "coda-science",
-        _ => "coda-bot",
     }
 }
 
@@ -303,7 +287,7 @@ fn detectLinuxPackageFormat() -> String {
     if let Ok(exe) = std::env::current_exe() {
         let optPrefix = PathBuf::from("/opt").join(linuxOptDirName());
         if exe.starts_with(&optPrefix) {
-            let wrapper = PathBuf::from("/usr/bin").join(linuxPkgSlug());
+            let wrapper = PathBuf::from("/usr/bin").join(currentAppIdentifier());
             if let Ok(mut file) = std::fs::File::open(wrapper) {
                 use std::io::Read;
                 let mut buf = [0u8; 512];
@@ -349,7 +333,7 @@ fn linuxInstallerUrl() -> String {
             format!("https://codabot.app/download/linuxX64?{}", params.join("&"))
         }
     } else {
-        "https://github.com/ZASENJC/codabot/releases".to_owned()
+        "https://github.com/ZASENJC/CodaBot/releases".to_owned()
     }
 }
 
@@ -599,6 +583,9 @@ impl Shell for NativeShell {
     }
     fn updateInfo(&self) -> LocalUpdateInfo {
         self.updateInfo.clone()
+    }
+    fn awaitingUpdateConfirmation(&self) -> bool {
+        self.app.state::<crate::update::Updater>().awaiting_confirmation()
     }
     async fn updateCheck(&self, baseUrl: String) -> Result<UpdateTarget, UpdateFault> {
         let app = self.app.clone();

@@ -35,7 +35,7 @@
       <div v-if="snapshot?.installFailure" class="installFailureNotice" role="alert">
         <strong>上次更新未成功</strong>
         <p>{{ snapshot.installFailure.message }}</p>
-        <p>请从 GitHub 最新发布页下载完整安装包重新安装。</p>
+        <p>可以重新检查更新，或前往下载页获取完整安装包。</p>
         <actionButton v-if="snapshot.installFailure.downloadUrl" variant="secondary" size="medium" :href="snapshot.installFailure.downloadUrl" target="_blank" rel="noopener noreferrer">前往下载页</actionButton>
       </div>
     </div>

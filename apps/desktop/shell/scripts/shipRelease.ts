@@ -8,7 +8,7 @@ import { readFileSync } from "@coda/file";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { gh, git, parseVersion, projectDir, targetNames, targets } from "./releaseShared";
+import { gh, git, parseVersion, projectDir, targetNames, verifyPublished } from "./releaseShared";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -61,7 +61,7 @@ async function prepare() {
   assertReady();
   if (packageVersion() !== version) {
     run("bun", ["run", "version", version]);
-    run("git", ["commit", "-q", "-m", `chore(release): 推进版本至 ${version}`, "--", "package.json"]);
+    run("git", ["commit", "-q", "-m", `chore(release): 推进版本至 ${version}`, "-m", "更新根清单版本，已核对开发分支、工作树和远端标签。各平台构建与启动检查由候选流程完成。", "--", "package.json"]);
   }
   run("git", ["push", "origin", "dev"]);
   const commit = git("rev-parse", "HEAD");
@@ -125,22 +125,8 @@ async function mergeAndWatch() {
   const mainVersion = (JSON.parse(git("show", `${main}:package.json`)) as { version: string }).version;
   if (mainVersion !== version) throw new Error(`main 的版本是 ${mainVersion}，不是 ${version}。`);
   const ok = await waitStatus(main, "coda-ci/release");
-  await verify();
   if (!ok) throw new Error("有平台没有发布，见上面的状态。");
-}
-
-/** 核对公开结果：Release 附件与各平台更新清单。 */
-async function verify() {
-  const release = JSON.parse(gh(["release", "view", tag, "--json", "isDraft,assets,url"], { repo })) as { isDraft: boolean; url: string; assets: { name: string }[] };
-  const names = release.assets.map(asset => asset.name);
-  const base = (process.env.CODA_DESKTOP_UPDATE_URL ?? "https://dl.codabot.app/desktop").replace(/\/+$/, "");
-  for (const target of targetNames) {
-    const missing = targets[target].installers(version).filter(name => !names.includes(name));
-    const response = await fetch(`${base}/${targets[target].manifest}?t=${Date.now()}`, { signal: AbortSignal.timeout(30_000) });
-    const online = response.ok ? (await response.json() as { version?: string }).version : `HTTP ${response.status}`;
-    log(`${targets[target].label}：安装包${missing.length ? `缺 ${missing.join("、")}` : "齐全"}，更新清单 ${online}`);
-  }
-  log(`${release.isDraft ? "仍是草稿" : "已公开"}：${release.url}（${names.length} 个附件）`);
+  await verifyPublished(repo, tag, "bot", version, targetNames);
 }
 
 if (values.retry) {

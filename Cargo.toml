@@ -16,5 +16,9 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# 仅为频繁变更的运行时保存跨构建的编译结果，保留发布优化等级。
+[profile.release.package.coda-runtime]
+incremental = true
+
 [profile.dev.package.coda-remote-desktop]
 opt-level = 2

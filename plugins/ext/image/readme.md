@@ -13,7 +13,7 @@
 | `displayName` | `"图片"` |
 | `version` | `"0.0.1"`（取自 `package.json`） |
 | `author` | `"Coda Bot"` |
-| `repository` | `"https://github.com/ZASENJC/codabot"` |
+| `repository` | `"https://github.com/ZASENJC/CodaBot"` |
 | `license` | `"MIT"` |
 | `environments` | `["desktop", "web"]` |
 | `resourceKind` / `extensions` | `"file"` / `["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "avif", "ico"]` |
@@ -52,5 +52,5 @@ bun run --cwd plugins/ext/image build
 
 ## 仓库与许可
 
-- `repository`：`https://github.com/ZASENJC/codabot`
+- `repository`：`https://github.com/ZASENJC/CodaBot`
 - `license`：`MIT`

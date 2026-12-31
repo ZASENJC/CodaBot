@@ -32,7 +32,9 @@ pub fn npmPackage(vendor: AcpVendorId) -> Option<&'static str> {
     match vendor {
         AcpVendorId::Codex => Some("@openai/codex"),
         AcpVendorId::Dsh => Some("@deepseek-ai/dsh"),
-        AcpVendorId::Agy | AcpVendorId::Claude | AcpVendorId::Grok | AcpVendorId::Generic => None,
+        AcpVendorId::Claude => Some("@anthropic-ai/claude-code"),
+        AcpVendorId::Grok => Some("@xai-official/grok"),
+        AcpVendorId::Agy | AcpVendorId::Generic => None,
     }
 }
 
@@ -45,7 +47,9 @@ pub enum InstallSource {
     /// npm 全局安装，`prefix` 为它所在的全局目录。
     Npm { prefix: PathBuf },
     /// Homebrew；`cask` 区分 cask 与 formula。
-    Brew { cask: bool },
+    Brew { cask: bool, name: &'static str },
+    #[serde(rename = "winget")]
+    Winget,
     /// Coda 自装（只有 `dsh`）。
     Managed,
     /// 判断不出来，不代为更新。
@@ -54,22 +58,40 @@ pub enum InstallSource {
 
 /// 按可执行文件的真实路径判断来源。
 pub fn detectSource(vendor: AcpVendorId, binary: &Path, managedRoot: &Path) -> InstallSource {
-    if binary.starts_with(managedRoot) {
+    if vendor == AcpVendorId::Dsh && binary.starts_with(managedRoot.join("dsh")) {
         return InstallSource::Managed;
     }
     let real = dunce::canonicalize(binary).unwrap_or_else(|_| binary.to_path_buf());
-    let parts: Vec<String> = real
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    if parts.iter().any(|part| part == "Caskroom") {
-        return InstallSource::Brew { cask: true };
-    }
     if let Some(prefix) = npmPackage(vendor).and_then(|package| npmPrefix(package, binary, &real)) {
         return InstallSource::Npm { prefix };
     }
-    if parts.iter().any(|part| part == "Cellar") {
-        return InstallSource::Brew { cask: false };
+    let parts: Vec<_> = real.components()
+        .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    for pair in parts.windows(2) {
+        let cask = pair[0] == "caskroom";
+        if cask || pair[0] == "cellar" {
+            let name = match (vendor, pair[1].as_str()) {
+                (AcpVendorId::Codex, "codex") => "codex",
+                (AcpVendorId::Agy, "antigravity-cli") if cask => "antigravity-cli",
+                (AcpVendorId::Claude, "claude-code") if cask => "claude-code",
+                (AcpVendorId::Claude, "claude-code@latest") if cask => "claude-code@latest",
+                _ => return InstallSource::Unknown,
+            };
+            return InstallSource::Brew { cask, name };
+        }
+    }
+    let home = std::env::home_dir();
+    if cfg!(windows) && vendor == AcpVendorId::Grok
+        && std::env::var_os("LOCALAPPDATA").is_some_and(|base| {
+            let root = PathBuf::from(base).join("Microsoft").join("WinGet");
+            let package = root.join("Packages").join("xAI.GrokBuild_Microsoft.Winget.Source_8wekyb3d8bbwe");
+            let link = root.join("Links").join("grok.exe");
+            root.is_absolute() && real.starts_with(package)
+                && dunce::canonicalize(link).is_ok_and(|target| target == real)
+        })
+    {
+        return InstallSource::Winget;
     }
     let official = match vendor {
         AcpVendorId::Codex => {
@@ -80,7 +102,16 @@ pub fn detectSource(vendor: AcpVendorId, binary: &Path, managedRoot: &Path) -> I
         AcpVendorId::Agy => !real.extension().is_some_and(|ext| {
             ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("js")
         }),
-        AcpVendorId::Dsh | AcpVendorId::Claude | AcpVendorId::Grok | AcpVendorId::Generic => false,
+        AcpVendorId::Claude => home.is_some_and(|dir| {
+            real.starts_with(dir.join(".local").join("share").join("claude").join("versions"))
+                || (cfg!(windows) && real == dir.join(".local").join("bin").join("claude.exe"))
+        }),
+        AcpVendorId::Grok => home.is_some_and(|dir| {
+            let root = dir.join(".grok");
+            real.starts_with(root.join("downloads"))
+                || real == root.join("bin").join(format!("grok{}", std::env::consts::EXE_SUFFIX))
+        }),
+        AcpVendorId::Dsh | AcpVendorId::Generic => false,
     };
     if official { InstallSource::Official } else { InstallSource::Unknown }
 }
@@ -89,6 +120,12 @@ pub fn detectSource(vendor: AcpVendorId, binary: &Path, managedRoot: &Path) -> I
 fn npmPrefix(package: &str, binary: &Path, real: &Path) -> Option<PathBuf> {
     // Windows：`<前缀>\codex.cmd` 旁边就是 `node_modules`。
     if cfg!(windows) {
+        for vendor in [AcpVendorId::Grok, AcpVendorId::Claude] {
+            if Some(package) == npmPackage(vendor) {
+                let dir = real.ancestors().find(|dir| dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("node_modules")))?.parent()?;
+                return npmEntry(vendor, dir).filter(|entry| entry == binary || entry == real).map(|_| dir.to_path_buf());
+            }
+        }
         let dir = binary.parent()?;
         return dir.join("node_modules").join(package).join("package.json").is_file().then(|| dir.to_path_buf());
     }
@@ -160,27 +197,50 @@ impl Npm {
     }
 }
 
-/// Homebrew 主程序。
-pub fn brewProgram() -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut candidates = vec![
-            PathBuf::from("/opt/homebrew/bin/brew"),
-            PathBuf::from("/usr/local/bin/brew"),
-            PathBuf::from("/home/linuxbrew/.linuxbrew/bin/brew"),
-        ];
-        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-            candidates.push(PathBuf::from(home).join(".linuxbrew/bin/brew"));
-        }
-        candidates.into_iter().find(|path| isExecutableFile(path))
+/// 只从当前副本所属的 Homebrew 前缀选取 brew。
+pub fn brewProgram(binary: &Path) -> Option<PathBuf> {
+    let real = dunce::canonicalize(binary).ok()?;
+    let roots = ["/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"].map(PathBuf::from);
+    roots.into_iter().chain(std::env::home_dir().map(|home| home.join(".linuxbrew")))
+        .filter(|base| real.starts_with(base.join("Caskroom")) || real.starts_with(base.join("Cellar")))
+        .map(|base| base.join("bin").join("brew"))
+        .find(|path| isExecutableFile(path))
+}
+
+/// Windows 只认官方包的已知入口。不读入或运行批处理中的任何命令。
+pub fn npmEntry(vendor: AcpVendorId, dir: &Path) -> Option<PathBuf> {
+    if !cfg!(windows) || !dir.is_absolute() || !dir.join(format!("{}.cmd", vendor.asStr())).is_file() {
+        return None;
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        ["/opt/homebrew/bin/brew", "/usr/local/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew"]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|path| isExecutableFile(path))
+    let package = npmPackage(vendor)?;
+    let root = dir.join("node_modules").join(package);
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("package.json")).ok()?).ok()?;
+    if value["name"] != package { return None; }
+    let entry = value["bin"].as_str().or_else(|| value["bin"][vendor.asStr()].as_str())?;
+    let entry = entry.strip_prefix("./").unwrap_or(entry);
+    let (subdir, name) = match (vendor, entry) {
+        (AcpVendorId::Claude, "bin/claude.exe") => ("bin", "claude.exe"),
+        (AcpVendorId::Claude, "cli.js") => ("", "cli.js"),
+        (AcpVendorId::Grok, "bin/grok") if root.join("bin").join("grok-native.exe").is_file() => ("bin", "grok-native.exe"),
+        (AcpVendorId::Grok, "bin/grok" | "bin/grok.js") => ("bin", entry.split_once('/')?.1),
+        _ => return None,
+    };
+    let path = root.join(subdir).join(name);
+    let expected = dunce::canonicalize(dir).ok()?.join("node_modules").join(package).join(subdir).join(name);
+    (isExecutableFile(&path) && dunce::canonicalize(&path).ok()? == expected).then_some(path)
+}
+
+/// 旧版 npm 只有 JS 入口。使用参数数组启动 Node.js，避免把用户指定的任意文件当成脚本。
+pub(crate) fn vendorCommand(vendor: AcpVendorId, binary: &Path) -> Result<(PathBuf, Vec<String>), crate::acp::AcpError> {
+    if !cfg!(windows) || binary.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        return Ok((binary.to_path_buf(), Vec::new()));
     }
+    let invalid = || crate::acp::AcpError::bad("ACP_VENDOR_INVALID", "请指定官方 CLI 程序，或检查 npm 安装和 Node.js");
+    let prefix = npmPrefix(npmPackage(vendor).ok_or_else(invalid)?, binary, binary).ok_or_else(invalid)?;
+    let node = std::iter::once(prefix).chain(std::env::split_paths(&augmentedPathEnv()))
+        .filter(|dir| dir.is_absolute()).map(|dir| dir.join("node.exe"))
+        .find(|file| isExecutableFile(file)).ok_or_else(invalid)?;
+    Ok((node, vec![binary.to_string_lossy().into_owned()]))
 }
 
 /// Coda 自装内核的目录：`<data>/harness/kernels`。
@@ -208,13 +268,15 @@ impl ManagedRoot {
         dshBinaryIn(&self.dshDir(version))
     }
 
-    /// 已装好的版本，按支持版本表的顺序（新在前）；半成品目录以 `.` 开头，不会列出。
+    /// 只列受管目录实际装好的版本，过期版本可删除，选择时另查有效支持表。
     pub fn dshVersions(&self) -> Vec<String> {
-        crate::acp::dsh::supportedDshVersions
-            .iter()
-            .filter(|version| isExecutableFile(&self.dshBinary(version)))
-            .map(|version| (*version).to_owned())
-            .collect()
+        let mut versions: Vec<_> = std::fs::read_dir(self.dshRoot()).into_iter().flatten().flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|v| coda_core::update::validVersion(v) && isExecutableFile(&self.dshBinary(v)))
+            .collect();
+        versions.sort_by(|a, b| coda_core::update::compareVersions(b, a).unwrap_or(std::cmp::Ordering::Equal));
+        versions
     }
 
     /// 某个可执行文件对应的 Coda 自装版本号。
@@ -241,15 +303,6 @@ pub fn pathWith(dirs: &[PathBuf]) -> String {
         .unwrap_or(base)
         .to_string_lossy()
         .into_owned()
-}
-
-/// 数字版本号比较：`latest` 是否比 `current` 新。只比 `x.y.z`，带预发布后缀时不提示更新。
-pub fn newerVersion(latest: &str, current: &str) -> bool {
-    let parse = |text: &str| -> Option<Vec<u64>> {
-        let parts: Option<Vec<u64>> = text.trim().split('.').map(|part| part.parse().ok()).collect();
-        parts.filter(|list| list.len() == 3)
-    };
-    matches!((parse(latest), parse(current)), (Some(a), Some(b)) if a > b)
 }
 
 /// 解开 `.tar.gz`（条目越界由 `tar` 拒绝）。

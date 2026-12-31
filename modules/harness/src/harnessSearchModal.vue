@@ -56,7 +56,7 @@
             <icon-x :size="14" aria-hidden="true" />
           </button>
           <button
-            v-if="category === 'conversations' && projects.length > 1"
+            v-if="category === 'conversations' && projects.filter(item => !item.primaryDirectory).length > 1"
             type="button"
             class="headerActionBtn"
             :class="{ active: onlyCurrentProject }"
@@ -326,9 +326,10 @@ const commandItems = computed<PaletteResultItem[]>(() => {
 
 const conversationItems = computed<PaletteResultItem[]>(() => {
   const q = normalizedQuery.value;
+  const primary = props.projects.find(item => item.directory === props.currentDirectory)?.primaryDirectory ?? props.currentDirectory;
   const rows: { dir: string; projectName: string; sess: HarnessAgentHistory; pinned: boolean; ts: number }[] = [];
   for (const project of props.projects) {
-    if (onlyCurrentProject.value && project.directory !== props.currentDirectory) continue;
+    if (onlyCurrentProject.value && (project.primaryDirectory ?? project.directory) !== primary) continue;
     const list = props.sessionsByDirectory[project.directory] ?? [];
     const pinnedSet = new Set(props.pinnedSessions?.[project.directory] ?? []);
     const projectName = project.name || projectBaseName(project.directory);

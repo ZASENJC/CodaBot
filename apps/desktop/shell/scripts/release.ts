@@ -4,8 +4,8 @@ import { file } from "@coda/file/bun";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import desktopConfig, { productEnv, updatePublicKeys } from "./desktopConfig";
-import { buildEnvironment, bunLayout, compareVersions, desktopTarget, layoutFiles, nativeLayout, parseLayoutVersion, parseVersion, linuxPackageFormats, requestedLinuxFormats, productReleaseDir, linuxSigningRecord, projectDir, releaseArchive, targetsForProduct, tauriStage, versionPattern } from "./releaseShared";
+import desktopConfig, { previousIdentifier, productEnv, updatePublicKeys } from "./desktopConfig";
+import { buildEnvironment, bunLayout, compareVersions, desktopTarget, layoutFiles, nativeLayout, parseLayoutVersion, parseVersion, linuxPackageFormats, requestedLinuxFormats, productReleaseDir, linuxSigningRecord, projectDir, matchesArchive, releaseArchive, targetsForProduct, tauriStage, versionPattern } from "./releaseShared";
 
 const profile = desktopConfig.app;
 const productTargets = targetsForProduct(profile.product);
@@ -34,7 +34,7 @@ const releaseDir = productReleaseDir(target, version, profile.product);
 const releasesDir = join(releaseDir, "..");
 if (!values.packageOnly && existsSync(releaseDir)) throw new Error(`版本已保留，请使用新版本号：${releaseDir}`);
 const manifestName = productTargets[target].manifest;
-const archiveName = releaseArchive(manifestName, profile.product);
+
 const baseUrl = desktopConfig.release.baseUrl.replace(/\/+$/, "");
 
 if (process.env.CODA_LOCAL_MODULES === "1") throw new Error("CODA_LOCAL_MODULES 只用于本机自用构建，不能用于发布");
@@ -46,19 +46,25 @@ async function previousRelease() {
   if (values.auto && response.status === 404) return;
   if (!response.ok) throw new Error(`读取 Tauri 更新基线失败（HTTP ${response.status}）：${manifestName}`);
   const previous = await response.json();
-  if (previous?.schemaVersion !== 1 || previous.platform !== platform || previous.arch !== process.arch || previous.identifier !== profile.identifier ||
+  const oldIdentity = previous?.identifier === previousIdentifier(profile.product);
+  if (previous?.schemaVersion !== 1 || previous.platform !== platform || previous.arch !== process.arch || (!oldIdentity && previous.identifier !== profile.identifier) ||
       previous.channel !== "stable" || typeof previous.version !== "string" || !versionPattern.test(previous.version) ||
-      typeof previous.hash !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(previous.hash) || previous.artifact?.file !== archiveName) {
+      typeof previous.hash !== "string" || !/^[a-zA-Z0-9]{1,64}$/.test(previous.hash) || !matchesArchive(manifestName, profile.product, previous)) {
     throw new Error(`Tauri 基线清单的平台、标识、版本、Hash 或归档名无效：${manifestName}`);
   }
   const previousLayout = parseLayoutVersion(previous.layoutVersion);
   if (compareVersions(version, previous.version) <= 0) throw new Error(`新版本 ${version} 必须高于服务器版本 ${previous.version}`);
-  return { version: previous.version as string, hash: previous.hash as string, layoutVersion: previousLayout };
+  if (oldIdentity) {
+    console.log("平台包名首次切换，保留版本闸门，只打完整包。");
+    return;
+  }
+  return { version: previous.version as string, hash: previous.hash as string, transfer: typeof previous.transfer === "string" && previous.transfer.length <= 16384 ? previous.transfer : undefined, layoutVersion: previousLayout };
 }
 
 const previous = await previousRelease();
 console.log(previous ? `读取到服务器基线：${previous.version}（布局 ${previous.layoutVersion}）→ ${version}` : `构建 Tauri 完整包（${profile.name}）：${version}`);
 const hash = randomUUID().replaceAll("-", "");
+const archiveName = releaseArchive(manifestName, profile.product, { version, hash });
 const env = { ...buildEnvironment(), ...productEnv(profile), appVersion: version, CODA_DESKTOP_BUILD_HASH: hash };
 await $`${process.execPath} run --cwd apps/desktop/shell package:tauri`.cwd(projectDir).env(env);
 const name = isMac ? profile.topDirMac : profile.topDirOther;
@@ -88,6 +94,7 @@ try {
 }
 const manifest = {
   schemaVersion: 1, identifier: built.identifier, channel: "stable", version, hash, platform, arch: process.arch, layoutVersion, artifact: { file: archiveName },
+  ...(canPatch && previous ? { patchFrom: previous.hash, previousTransfer: previous.transfer } : {}),
 };
 writeAtomicSync(join(artifactDir, manifestName), JSON.stringify(manifest));
 if (isMac) copyFileSync(join(stage, installers[0]!), join(artifactDir, installers[0]!));
