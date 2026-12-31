@@ -32,7 +32,7 @@
 - **地址选择**。SSO 的 `GET /api/meta` 返回 `relay.mode`。在 `worker` 模式下，客户端校验并使用 `relay.workerOrigin`。在 `server` 模式下，[桌面与 iOS 共用的地址解析](../../crates/codaCore/src/desktopAccount.rs)使用各自配置的 `workbenchOrigin`，见[移动宿主装配](../../crates/codaRuntime/src/mobile/mod.rs)。[浏览器登录服务](../relayBrowser/src/relay.ts)在该模式下使用自身配置的入口地址。
 - **出站**：只访问配置的 `SSO_ORIGIN`（公钥与实时核验）和 `WORKBENCH_ORIGIN`（浏览器票据续签 `POST /api/relay/renew`），都是固定 HTTPS 根地址，不跟随重定向。
 - **依赖**：Worker 只用 Cloudflare Workers 运行时与 Web Crypto。同级 [relayBrowser](../relayBrowser/readme.md) 是独立的 Bun 工作区。与仓库内其他应用源码互不导入，只经 HTTP / WebSocket 交互。
-- **不做的事**：不保存任何工程内容，请求与响应只在内存中按帧转发；不签发令牌或浏览器票据。
+- **不做的事**：不保存任何工程内容，请求与响应只在内存中按帧转发；不签发令牌或浏览器票据。生活数据由两端设备[另行加密](../../docs/botContinuity.md#生活数据的端到端加密)，这里只经过密文，不排队也不暂存。
 
 ## 开发与配置
 

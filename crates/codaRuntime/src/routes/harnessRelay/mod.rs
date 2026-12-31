@@ -6,6 +6,8 @@ mod bot;
 mod coda;
 mod kernels;
 mod message;
+#[cfg(feature = "bot")]
+mod secure;
 mod terminal;
 mod tui;
 pub(super) use kernels::key as kernelKey;
@@ -21,7 +23,10 @@ use axum::{
     http::{Method, StatusCode, request::Parts},
 };
 use coda_core::{
-    credentials::harnessDevice::{Grants, Proof},
+    credentials::{
+        devicePairing::{Place, Step},
+        harnessDevice::{Grants, Proof},
+    },
     desktopAccount::DesktopAccountSnapshot,
 };
 use coda_local_kernel::acp::AcpVendorId;
@@ -253,7 +258,8 @@ pub(super) async fn handle(
                     let _ = crate::life::sync::revoke(&control.data, &peer).await;
                 }
                 Some(Decision::Approve { id }) => {
-                    if let Some(key) = manager.pendingKey(*id) {
+                    // 已批准的设备重新核对时，保留它的生活直连授权。
+                    if let Some(key) = manager.newcomer(*id) {
                         let peer = crate::continuity::home::peer(&snapshot, &key);
                         if crate::life::sync::allowed(&control.data, &peer) {
                             crate::life::sync::revoke(&control.data, &peer).await?;
@@ -285,12 +291,22 @@ pub(super) async fn handle(
     if matches!(op, Op::Pair | Op::BotPair) {
         let mut proof = proof;
         let mut explicit = true;
+        let mut step: Option<Step> = None;
         #[cfg(feature = "bot")]
         let mut phone = None;
         if op == Op::BotPair {
             let mut request: Value = serde_json::from_str(&proof.body).map_err(|_| bad())?;
             let body = request.as_object_mut().ok_or_else(bad)?;
             explicit = body.remove("bind") == Some(Value::Bool(true));
+            if let Some(name) = body.get_mut("name") {
+                let plain = name.as_str().map(|text| json!(access::plainName(text)));
+                *name = plain.unwrap_or_default();
+            }
+            step = body
+                .remove("check")
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| bad())?;
             #[cfg(feature = "bot")]
             if let Some(value) = body.remove("lifePhone") {
                 let id = value.as_str().filter(|id| crate::life::validId(id)).ok_or_else(bad)?;
@@ -301,7 +317,8 @@ pub(super) async fn handle(
             }
             proof.body = request.to_string();
         }
-        let result = manager.pair(&vault, &snapshot, proof, explicit).await?;
+        let place = Place { account: &snapshot, host };
+        let result = manager.pair(&vault, place, proof, explicit, step).await?;
         #[cfg(feature = "bot")]
         if let Some((key, id)) = phone
             && matches!(&result, Out::Data(data) if data["status"] == "ready")

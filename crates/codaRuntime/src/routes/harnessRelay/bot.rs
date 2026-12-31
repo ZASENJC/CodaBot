@@ -200,17 +200,46 @@ pub(super) async fn dispatch(
         }
         Op::BotSync => {
             let cancel = client.cancel.clone();
+            #[cfg(feature = "bot")]
+            let input = {
+                use crate::life::{frame::{Envelope, Incoming}, sync::outdated};
+                match Envelope::sort(input)? {
+                    Incoming::Sealed(envelope) => {
+                        let work = super::secure::serve(control, snapshot, client, peer, envelope);
+                        return tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => Err(denied()),
+                            result = work => result,
+                        };
+                    }
+                    Incoming::Legacy => {
+                        // 未加密的生活请求不再处理，在设备列表提示升级手机。
+                        outdated(&peer, true);
+                        return Err(bad());
+                    }
+                    Incoming::Other(input) => input,
+                }
+            };
             tokio::select! {biased;
                 _=cancel.cancelled()=>Err(denied()),
                 result=crate::continuity::exchange(control.desktopHost.clone(),peer,cancel.clone(),input)=>{
                     let bytes=result?;
                     if !control.botRelay.valid(snapshot,client){return Err(denied());}
-                    Ok(Out::Raw(axum::response::Response::builder().header("Content-Type","application/octet-stream").header("Cache-Control","no-store").body(Body::from(bytes)).map_err(|_|unavailable())?))
+                    binary(bytes)
                 }
             }
         }
         _ => Err(bad()),
     }
+}
+
+pub(super) fn binary(bytes: Vec<u8>) -> Result<Out, Fail> {
+    let response = axum::response::Response::builder()
+        .header("Content-Type", "application/octet-stream")
+        .header("Cache-Control", "no-store")
+        .body(Body::from(bytes))
+        .map_err(|_| unavailable())?;
+    Ok(Out::Raw(response))
 }
 
 /// 与电脑本机相同的角色列表，单聊另带内核。修订只用于跳过未变化的列表，不参与授权或合并。

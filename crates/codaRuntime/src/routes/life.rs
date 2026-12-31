@@ -9,9 +9,32 @@ use std::{
 };
 use tokio::sync::watch;
 
+/// 生活页面在手机上发起的直连操作。
+pub(crate) enum DirectAction {
+    View,
+    Sync,
+    /// 推进与电脑的公钥核对。
+    Check { restart: bool },
+    /// 本人比较后选了一致，带上屏幕上那组数字。
+    Accept { code: String },
+    /// 放弃这次核对，或两边数字不同。
+    Abandon,
+}
+
+/// 手机与主工作机互相核对的进度。
+pub(crate) struct DirectView {
+    pub verified: bool,
+    /// 等本人比较的校验码。
+    pub code: Option<String>,
+    /// 手机已确认，还在等电脑。
+    pub waiting: bool,
+}
+
 /// 手机宿主登记的直连入口。电脑没有登记，只能提醒已连接的手机来取。
 pub(crate) type DirectRunner = Box<
-    dyn Fn() -> futures_util::future::BoxFuture<'static, Result<(), TurnError>> + Send + Sync,
+    dyn Fn(DirectAction) -> futures_util::future::BoxFuture<'static, Result<DirectView, TurnError>>
+        + Send
+        + Sync,
 >;
 
 pub struct LifeNotice {
@@ -243,14 +266,25 @@ pub(super) async fn handle(
         };
         return peers(control, change).await;
     }
-    if command.action == "directSync" {
+    if matches!(command.action.as_str(), "directSync" | "directCheck" | "directTrust") {
         let peer = command
             .peer
             .filter(|peer| life::sync::allowed(&control.data, peer))
             .ok_or_else(|| TurnError::bad("请先开启设备直连"))?;
-        match control.directRunner.get() {
-            Some(run) => run().await?,
-            None => life::cloud::direct::nudge(&peer).await?,
+        let action = match command.action.as_str() {
+            "directSync" => DirectAction::Sync,
+            "directCheck" => DirectAction::Check { restart: command.confirmed == Some(true) },
+            _ if command.enabled == Some(true) => DirectAction::Accept {
+                code: command.text.unwrap_or_default(),
+            },
+            _ => DirectAction::Abandon,
+        };
+        match (control.directRunner.get(), action) {
+            (Some(run), action) => {
+                run(action).await?;
+            }
+            (None, DirectAction::Sync) => life::cloud::direct::nudge(&peer).await?,
+            _ => return Err(TurnError::bad("请在手机上开始核对").into()),
         }
         return peers(control, None).await;
     }
@@ -372,36 +406,41 @@ async fn peers(control: &Control, change: Option<(String, bool)>) -> Reply {
         .map_err(|_| unavailable())?
         .snapshot
         .ok_or_else(|| TurnError::forbidden("请先登录并绑定主工作机"))?;
+    let device = |id: String, name: String, verified: bool| LifePeer {
+        id: peer(&snapshot, &id),
+        name,
+        enabled: false,
+        verified: Some(verified),
+        code: None,
+        waiting: None,
+        pending: None,
+        last_sync: None,
+        conflicts: None,
+        note: None,
+    };
     let devices = if control.desktopHost.isMobile() {
         let id = Binding::open(&control.data, &snapshot)?
             .device()?
             .ok_or_else(|| TurnError::bad("请先绑定主工作机"))?;
-        vec![LifePeer {
-            id: peer(&snapshot, &id),
-            name: "主工作机".into(),
-            enabled: false,
-            pending: None,
-            last_sync: None,
-            conflicts: None,
-            note: None,
-        }]
+        let run = control.directRunner.get().ok_or_else(unavailable)?;
+        let view = run(DirectAction::View).await?;
+        let mut computer = device(id, "主工作机".into(), view.verified);
+        computer.code = view.code;
+        computer.waiting = view.waiting.then_some(true);
+        vec![computer]
     } else {
         let link = control.mobileLink.as_ref().ok_or_else(unavailable)?;
         let vault = Grants::forBot(control.vaultProfile(), &snapshot, link.localDeviceId())
             .map_err(|_| unavailable())?;
+        let verified = vault.verified().await.map_err(|_| unavailable())?;
         vault
             .list()
             .await
             .map_err(|_| unavailable())?
             .into_iter()
-            .map(|grant| LifePeer {
-                id: peer(&snapshot, &grant.key),
-                name: grant.name,
-                enabled: false,
-                pending: None,
-                last_sync: None,
-                conflicts: None,
-                note: None,
+            .map(|grant| {
+                let known = verified.contains(&grant.key);
+                device(grant.key, grant.name, known)
             })
             .collect()
     };

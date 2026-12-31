@@ -24,6 +24,8 @@ const clientCapabilities = z.strictObject({
 }).meta({ id: "ClientCapabilities" });
 const relayPair = z.strictObject({
   status: z.string(), code: z.string().optional(), ticket: z.string().optional(),
+  // 手机本机宿主返回：校验码由本机推导，还要本人在手机上确认一致。没有此项的校验码来自旧版电脑。
+  compare: z.boolean().optional(),
 }).meta({ id: "RelayPair" });
 const workspaceTodoChange = z.strictObject({
   workspaceId: z.string(), id: z.string().optional(), expectedRevision: z.int().optional(),
@@ -138,9 +140,15 @@ const clientReleaseNotes = z.strictObject({
 
 const harnessDevice = z.strictObject({
   name: z.string(), key: z.string(),
+  // 两端互相核对过公钥，可以加密同步生活数据。只用于 Bot 设备。
+  verified: z.boolean().optional(),
 }).meta({ id: "HarnessDevice" });
 const harnessPairRequest = z.strictObject({
   name: z.string(), id: z.string(), code: z.string(),
+  // 已批准的设备重新核对公钥，不是新设备。
+  known: z.boolean().optional(),
+  // 校验码由双方公钥推导，手机上也要比较并确认。
+  compare: z.boolean().optional(),
 }).meta({ id: "HarnessPairRequest" });
 const harnessHandback = z.strictObject({
   title: z.string(), key: z.string(), epoch: z.string(),
@@ -175,6 +183,8 @@ const lifeAsset = z.strictObject({
 }).meta({ id: "LifeAsset" });
 const lifePeer = z.strictObject({
   id: z.string(), name: z.string(), enabled: z.boolean(),
+  // 互相核对过公钥后 verified 为真，此前不同步。code 是手机上等本人比较的校验码，waiting 表示手机已确认、还在等电脑。
+  verified: z.boolean().optional(), code: z.string().optional(), waiting: z.boolean().optional(),
   // 本机有对端还不知道的变化时 pending 为真。conflicts 是待本人选择的规则冲突数，note 是需要处理的情况。
   pending: z.boolean().optional(), lastSync: z.int().optional(),
   conflicts: z.int().optional(), note: z.string().optional(),

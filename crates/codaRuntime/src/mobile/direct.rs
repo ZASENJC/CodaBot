@@ -1,6 +1,16 @@
 //! 手机协调生活直连。本机或电脑有变化、重新连上、本人点了立即同步时才运行，不做定时全量核对。
-use super::{MobileHost, companion::Remote};
-use crate::{continuity, life::cloud::direct, turn::TurnError};
+use super::{
+    MobileHost,
+    companion::{Connection, Remote},
+    pairing::Checking,
+    secure::Secure,
+};
+use crate::{
+    continuity,
+    life::{cloud::direct, frame, sync},
+    routes::{DirectAction, DirectView},
+    turn::TurnError,
+};
 use axum::{body::Body, response::Response};
 use futures_util::StreamExt;
 use std::{
@@ -17,6 +27,8 @@ pub(super) struct Direct {
     /// 本人在电脑上点了立即同步，没有变化也要答复。
     asked: AtomicBool,
     running: tokio::sync::Mutex<()>,
+    /// 电脑不认本机的公钥，或拿不出核对过的私钥。重新核对前不再当作已核对。
+    refused: AtomicBool,
     changed: extern "C" fn(),
 }
 
@@ -26,6 +38,7 @@ impl Direct {
             wake: Arc::default(),
             asked: AtomicBool::new(false),
             running: tokio::sync::Mutex::new(()),
+            refused: AtomicBool::new(false),
             changed,
         }
     }
@@ -33,6 +46,12 @@ impl Direct {
     /// 电脑连上后核对一次进度。
     pub fn wake(&self) {
         self.wake.notify_one();
+    }
+
+    /// 本人刚在手机上确认了电脑的公钥。
+    pub fn trusted(&self) {
+        self.refused.store(false, Ordering::Release);
+        self.wake();
     }
 }
 
@@ -51,20 +70,14 @@ impl MobileHost {
             .admitLifeSync()
             .ok_or_else(|| TurnError::busy("正在清理本机历史，请稍后再试"))?;
         let _running = self.direct.running.lock().await;
-        let Remote::Ready { connection, .. } = self.companionState().await else {
+        let Remote::Ready { connection, peer } = self.companionState().await else {
             return Err(TurnError::busy("电脑没有连接，连上后会自动同步"));
         };
         let control = self.controlRoutes.control();
         let written = direct::subscribe();
         let mut active = control.lifeActive.subscribe();
-        let work = continuity::synchronizeLife(
-            control.botHost(),
-            &connection.account,
-            connection.device(),
-            &connection,
-            control.cloudHost(control.lifeActive.subscribe())?,
-            confirm,
-        );
+        let rules = control.cloudHost(control.lifeActive.subscribe())?;
+        let work = self.exchangeLife(&connection, &peer, rules, confirm);
         let result = tokio::select! {
             biased;
             // 退到后台、退出登录或打开本机清理时马上停下，下次从已确认的位置继续。
@@ -76,6 +89,93 @@ impl MobileHost {
             (self.direct.changed)();
         }
         result
+    }
+
+    /// 没有互相核对过公钥时不发送任何生活数据，也不退回未加密的请求。
+    async fn exchangeLife(
+        &self,
+        connection: &Connection<'_>,
+        peer: &str,
+        rules: crate::life::cloud::Host,
+        confirm: bool,
+    ) -> Result<(), TurnError> {
+        if self.checkingWith(connection) {
+            // 手机点过一致就离开了核对页面，电脑随后才确认的，在这里接上。
+            let _pairing = self.companion.pairing.lock().await;
+            let pairing = self.unticketed(connection.account.clone(), connection.device());
+            let name = super::platform::companionName;
+            self.advanceCheck(&pairing, name, false, false).await?;
+        }
+        let key = self
+            .signer
+            .key(&self.remoteClient, &connection.account, connection.device())
+            .await?;
+        let host = key
+            .trusted()
+            .await
+            .map_err(|_| TurnError::busy("无法读取核对记录，请解锁后重试"))?
+            .ok_or_else(|| TurnError::busy("请先核对这台电脑，再同步生活数据"))?;
+        let result = match Secure::open(connection, &key, &host).await {
+            Ok(link) => {
+                self.direct.refused.store(false, Ordering::Release);
+                sync::outdated(peer, false);
+                continuity::synchronizeLife(peer, &link, rules, confirm).await
+            }
+            Err(error) => Err(error),
+        };
+        match result.as_ref().err().and_then(|error| error.code.as_deref()) {
+            Some(sync::unverified) => self.direct.refused.store(true, Ordering::Release),
+            Some(frame::incompatible) => {
+                sync::outdated(peer, true);
+                return Err(TurnError::busy("请升级电脑上的 Coda 后继续同步"));
+            }
+            _ => {}
+        }
+        result
+    }
+
+    /// 生活页面的直连操作。
+    pub(super) async fn runDirect(
+        self: &Arc<Self>,
+        action: DirectAction,
+    ) -> Result<DirectView, TurnError> {
+        let (account, device) = self
+            .primary()
+            .await
+            .ok_or_else(|| TurnError::bad("请先绑定主工作机"))?;
+        let peer = continuity::home::peer(&account, &device);
+        let connection = self.unticketed(account, &device);
+        let name = super::platform::companionName;
+        match action {
+            DirectAction::View => {}
+            DirectAction::Sync => self.syncLife(true).await?,
+            DirectAction::Check { restart } => {
+                let _pairing = self.companion.pairing.lock().await;
+                // 只是询问进度时，过期的核对不自动重来。
+                if restart || self.checkingWith(&connection) {
+                    let outcome = self.advanceCheck(&connection, name, false, restart).await?;
+                    sync::outdated(&peer, outcome.is_none());
+                }
+            }
+            DirectAction::Accept { code } => {
+                let _pairing = self.companion.pairing.lock().await;
+                self.acceptCheck(&connection, &code).await?;
+            }
+            DirectAction::Abandon => {
+                let _pairing = self.companion.pairing.lock().await;
+                self.abandonCheck(&connection, name).await;
+            }
+        }
+        let key = self.signer.key(&self.remoteClient, &connection.account, &device).await?;
+        let verified = !self.direct.refused.load(Ordering::Acquire)
+            && key.trusted().await.is_ok_and(|host| host.is_some());
+        let checking = self.companion.checking.lock();
+        let checking = checking.as_ref().filter(|checking| checking.belongs(&connection));
+        Ok(DirectView {
+            verified,
+            code: checking.and_then(Checking::code).map(str::to_owned),
+            waiting: checking.is_some_and(Checking::waiting),
+        })
     }
 
     pub(super) async fn watchDirect(weak: Weak<Self>) {

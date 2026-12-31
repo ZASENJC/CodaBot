@@ -95,6 +95,8 @@ impl Binding {
 
 mod document;
 pub(crate) mod home;
+#[cfg(feature = "bot")]
+mod lifeMerge;
 mod made;
 mod merge;
 mod store;
@@ -104,7 +106,7 @@ pub(crate) use document::uploadPath;
 pub(crate) use made::Files;
 pub(crate) use merge::{Link, sendFiles, synchronize};
 #[cfg(feature = "bot")]
-pub(crate) use merge::synchronizeLife;
+pub(crate) use lifeMerge::{LifeLink, synchronizeLife};
 pub(crate) use transfer::exchange;
 #[cfg(feature = "bot")]
 pub(crate) use transfer::writes as transferWrites;

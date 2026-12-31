@@ -6025,6 +6025,15 @@
         "enabled": {
           "type": "boolean"
         },
+        "verified": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "waiting": {
+          "type": "boolean"
+        },
         "pending": {
           "type": "boolean"
         },
@@ -7258,6 +7267,9 @@
         },
         "key": {
           "type": "string"
+        },
+        "verified": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -7277,6 +7289,12 @@
         },
         "code": {
           "type": "string"
+        },
+        "known": {
+          "type": "boolean"
+        },
+        "compare": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -7536,6 +7554,9 @@
         },
         "ticket": {
           "type": "string"
+        },
+        "compare": {
+          "type": "boolean"
         }
       },
       "required": [

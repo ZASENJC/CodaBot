@@ -59,7 +59,7 @@
 | `POST /api/bot/relay/snapshot` | 签名（trusted） | 现有快照增加 `tail`（1–5000）与 `before`。手机先取最后 40 条显示，再用一次 `before` 请求补齐更早的历史。带 `tail` 时只返回 `before` 之前的最后若干条消息，附 `offset`、`total`、当前 `kernel` 和该内核最近回复的 `kernelModel` |
 | `POST /api/bot/relay/kernel` | 签名（trusted） | 写回某个单聊的内核选择，与电脑本机共用占用检查 |
 | `POST /api/bot/kernel` | 电脑本机（desktop） | 桌面内核选择改为按会话写入。整份设置保存不再携带内核表，避免旧快照覆盖手机写回的选择 |
-| `POST /api/bot/relay/events` | 签名（trusted，长连接） | 电脑在本机按间隔读取，经接力只推送变化。带 `sessionFile` 时推送该单聊：首帧 `session` 只带最后 40 条并附 `offset`，之后 `sessionDelta` 按完整历史的绝对位置 `preserve` 只发变化的尾部；历史被改写时发带 `reset` 的 `session`。带 `revision` 时在角色列表修订变化后推送 `list` 通知，手机再取列表并尽快合并本机副本。会话文件未变且没有运行中的回合时不读取。设备撤销、账号变化或关闭接力时流随之结束 |
+| `POST /api/bot/relay/events` | 签名（trusted，长连接） | 电脑在本机按间隔读取，经接力只推送变化。带 `sessionFile` 时推送该单聊：首帧 `session` 只带最后 40 条并附 `offset`，之后 `sessionDelta` 按完整历史的绝对位置 `preserve` 只发变化的尾部；历史被改写时发带 `reset` 的 `session`。带 `revision` 时在角色列表修订变化后推送 `list` 通知，手机再取列表并尽快合并本机副本，电脑的生活数据有新变化时另推送不带内容的 `life` 或 `lifeAsked`，见[生活直连](./botContinuity.md#生活数据的端到端加密)。会话文件未变且没有运行中的回合时不读取。设备撤销、账号变化或关闭接力时流随之结束 |
 | `GET /api/bot/sessions` | 本机（local） | 手机合并后的会话一览，参数 `scope=all\|local\|remote` 与 `refresh=1`。不带 `refresh` 时立即用缓存返回，带上时向电脑校验列表修订（30 秒内校验过则不再请求；附上观看流通知的新 `revision` 且与缓存不同时立即重取）。每项带 `key`、`side`、`localFile`、`remoteFile`、`kernel`、`offline`，整份附 `remote.state`（`unbound`、`connecting`、`cached`、`online`、`offline`） |
 | `POST /api/bot/sessions/cached` | 本机（local） | 某个远端会话的缓存尾部，点开时先显示，再经签名快照校验 |
 | `POST /api/bot/sessions/file` | 本机（local） | 远端会话里由这部手机生成的文件，返回[手机上的原件位置](./botContinuity.md#存量对话与附件)。不是手机生成或无法分辨时返回 404 |

@@ -6,13 +6,15 @@ use coda_contracts::{
 use coda_core::{
     credentials::{
         VaultError,
-        harnessDevice::{Grant, Grants, Proof},
+        devicePairing::{Answer, HostCheck, Place, Step},
+        harnessDevice::{Grant, Grants, HostKey, Proof},
     },
     desktopAccount::DesktopAccountSnapshot,
 };
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio_util::sync::CancellationToken;
@@ -32,6 +34,9 @@ pub(in crate::routes) struct Manager {
 struct State {
     account: Option<DesktopAccountSnapshot>,
     grants: Option<Vec<Grant>>,
+    /// 已互相核对过公钥的设备。
+    verified: Vec<String>,
+    host: Option<Arc<HostKey>>,
     pending: Vec<Pending>,
     denied: HashMap<String, Instant>,
     clients: HashMap<String, Client>,
@@ -48,6 +53,32 @@ struct Pending {
     grant: Grant,
     id: Uuid,
     until: Instant,
+    /// 新版 Bot 手机附带的公钥核对。旧版手机和 Harness 没有，校验码仍取自申请编号。
+    check: Option<HostCheck>,
+}
+
+/// 设备名和校验码显示在一起。名字由对方填写，不能让它带上另一组数字来冒充。
+pub(super) fn plainName(name: &str) -> &str {
+    let allowed = |c: char| c.is_ascii_alphabetic() || matches!(c, ' ' | '·');
+    if name.chars().count() <= 32 && name.chars().all(allowed) {
+        name
+    } else {
+        "手机"
+    }
+}
+
+impl Pending {
+    /// 核对刚开始、还没收到手机随机数时没有校验码，也不向本人显示。
+    fn code(&self) -> Option<String> {
+        match &self.check {
+            Some(check) => check.code().map(str::to_owned),
+            None => Some(code(self.id)),
+        }
+    }
+
+    fn matches(&self, key: &str, commit: &str) -> bool {
+        self.grant.key == key && self.check.as_ref().is_some_and(|check| check.matches(commit))
+    }
 }
 
 #[derive(Clone)]
@@ -56,6 +87,9 @@ pub(super) struct Client {
     pub ticket: String,
     pub cancel: CancellationToken,
     pub watching: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// 生活直连的加密会话，随票据一起作废。
+    #[cfg(feature = "bot")]
+    pub life: Arc<tokio::sync::Mutex<Option<super::secure::Session>>>,
     until: Instant,
 }
 
@@ -135,16 +169,82 @@ impl State {
         self.purge();
     }
 
+    fn granted(&self, key: &str) -> Option<&Grant> {
+        self.grants.iter().flatten().find(|grant| grant.key == key)
+    }
+
+    /// 限制待处理的数量和申请频率。
+    fn admit(&mut self) -> Result<(), Fail> {
+        if self.pending.len() >= 8 {
+            return Err(TurnError::busy("请先在电脑上处理已有的请求").into());
+        }
+        if self.applications.len() >= 12 {
+            return Err(TurnError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "设备申请过于频繁，请稍后再试",
+            )
+            .into());
+        }
+        self.applications.push(Instant::now() + approvalWindow);
+        Ok(())
+    }
+
+    /// 推进一台设备的公钥核对。
+    fn check(
+        &mut self,
+        place: Place<'_>,
+        grant: Grant,
+        step: Step,
+    ) -> Result<Answer, Fail> {
+        match step {
+            Step::Start => {
+                self.pending.retain(|p| p.grant.key != grant.key);
+                self.admit()?;
+                let host = self.host.as_ref().ok_or_else(unavailable)?;
+                let check =
+                    HostCheck::start(host.publicKey(), &grant.key).map_err(|_| bad())?;
+                let opening = Some(check.opening());
+                self.pending.push(Pending {
+                    grant,
+                    id: Uuid::new_v4(),
+                    until: Instant::now() + approvalWindow,
+                    check: Some(check),
+                });
+                Ok(Answer { opening, ..Answer::default() })
+            }
+            Step::Reveal { commit, nonce } => {
+                let current = self.pending.iter_mut().find(|p| p.matches(&grant.key, &commit));
+                if let Some(check) = current.and_then(|p| p.check.as_mut()) {
+                    let own = check.reveal(place, &nonce).map_err(|_| bad())?;
+                    return Ok(Answer { nonce: Some(own), ..Answer::default() });
+                }
+                if self.verified.contains(&grant.key) {
+                    return Ok(Answer { approved: true, ..Answer::default() });
+                }
+                Err(TurnError::busy("核对已过期，请重新开始").into())
+            }
+            Step::Cancel { commit } => {
+                self.pending.retain(|p| !p.matches(&grant.key, &commit));
+                Ok(Answer::default())
+            }
+        }
+    }
+
     fn view(&mut self) -> Value {
         self.purge();
         json!(HarnessRelayState {
             pending: self
                 .pending
                 .iter()
-                .map(|p| HarnessPairRequest {
-                    id: p.id.to_string(),
-                    code: code(p.id),
-                    name: p.grant.name.clone(),
+                .filter_map(|p| {
+                    let known = self.granted(&p.grant.key);
+                    Some(HarnessPairRequest {
+                        id: p.id.to_string(),
+                        code: p.code()?,
+                        name: known.unwrap_or(&p.grant).name.clone(),
+                        known: known.map(|_| true),
+                        compare: p.check.as_ref().map(|_| true),
+                    })
                 })
                 .collect(),
             controls: self
@@ -163,6 +263,7 @@ impl State {
                 .map(|g| HarnessDevice {
                     key: g.key.clone(),
                     name: g.name.clone(),
+                    verified: self.verified.contains(&g.key).then_some(true),
                 })
                 .collect(),
         })
@@ -179,9 +280,24 @@ pub(super) enum Decision {
 }
 
 impl Manager {
+    /// 待批准的新设备。已批准的设备重新核对时返回空。
     #[cfg(feature = "bot")]
-    pub(super) fn pendingKey(&self, id: Uuid) -> Option<String> {
-        self.state.lock().pending.iter().find(|p| p.id == id).map(|p| p.grant.key.clone())
+    pub(super) fn newcomer(&self, id: Uuid) -> Option<String> {
+        let state = self.state.lock();
+        let key = &state.pending.iter().find(|p| p.id == id)?.grant.key;
+        state.granted(key).is_none().then(|| key.clone())
+    }
+
+    /// 互相核对过公钥的设备才能建立加密会话。
+    #[cfg(feature = "bot")]
+    pub(super) fn channelKey(
+        &self,
+        snapshot: &DesktopAccountSnapshot,
+        key: &str,
+    ) -> Option<Arc<HostKey>> {
+        let state = self.state.lock();
+        (state.account.as_ref() == Some(snapshot) && state.verified.iter().any(|known| known == key))
+            .then(|| state.host.clone())?
     }
 
     pub(in crate::routes) fn reset(&self) {
@@ -268,14 +384,25 @@ impl Manager {
         self.align(snapshot);
         if self.state.lock().grants.is_none() {
             let records = vault.list().await.map_err(vaultError)?;
+            let verified = vault.verified().await.map_err(vaultError)?;
+            let host = if verified.is_empty() {
+                None
+            } else {
+                Some(Arc::new(vault.hostKey().await.map_err(vaultError)?))
+            };
             let mut state = self.state.lock();
             if state.account.as_ref() != Some(snapshot) {
                 return Err(denied());
             }
             state.grants = Some(records);
+            state.verified = verified;
+            state.host = host;
         }
         if let Some(op) = op {
-            let mut grants = self.state.lock().grants.clone().ok_or_else(denied)?;
+            let (mut grants, mut verified) = {
+                let state = self.state.lock();
+                (state.grants.clone().ok_or_else(denied)?, state.verified.clone())
+            };
             match op {
                 Decision::Approve { id } | Decision::Reject { id } => {
                     let approve = matches!(op, Decision::Approve { .. });
@@ -283,17 +410,23 @@ impl Manager {
                     let index = state
                         .pending
                         .iter()
-                        .position(|p| p.id == id)
+                        .position(|p| p.id == id && p.code().is_some())
                         .ok_or_else(expired)?;
                     let item = state.pending.remove(index);
                     if approve {
-                        if grants.len() >= 12 {
-                            return Err(TurnError::busy(
-                                "可信设备已达上限，请先撤销不再使用的设备",
-                            )
-                            .into());
+                        let key = item.grant.key.clone();
+                        if !grants.iter().any(|g| g.key == key) {
+                            if grants.len() >= 12 {
+                                return Err(TurnError::busy(
+                                    "可信设备已达上限，请先撤销不再使用的设备",
+                                )
+                                .into());
+                            }
+                            grants.push(item.grant);
                         }
-                        grants.push(item.grant);
+                        if item.check.is_some() && !verified.contains(&key) {
+                            verified.push(key);
+                        }
                     } else {
                         state
                             .denied
@@ -306,6 +439,7 @@ impl Manager {
                         return Err(expired());
                     }
                     grants.retain(|g| g.key != key);
+                    verified.retain(|known| known != &key);
                     self.state.lock().remove(&key);
                 }
                 Decision::Reclaim { epoch } => {
@@ -320,11 +454,15 @@ impl Manager {
                 }
             }
             vault.save(&grants).await.map_err(vaultError)?;
+            if self.state.lock().verified != verified {
+                vault.saveVerified(&verified).await.map_err(vaultError)?;
+            }
             let mut state = self.state.lock();
             if state.account.as_ref() != Some(snapshot) {
                 return Err(denied());
             }
             state.grants = Some(grants);
+            state.verified = verified;
         }
         Ok(Out::Data(self.state.lock().view()))
     }
@@ -332,10 +470,12 @@ impl Manager {
     pub(super) async fn pair(
         &self,
         vault: &Grants,
-        snapshot: &DesktopAccountSnapshot,
+        place: Place<'_>,
         proof: Proof,
         allowRequest: bool,
+        step: Option<Step>,
     ) -> Result<Out, Fail> {
+        let snapshot = place.account;
         let data: HarnessPairInput = serde_json::from_str(&proof.body).map_err(|_| bad())?;
         let name = data.name.trim();
         if name.is_empty()
@@ -347,54 +487,80 @@ impl Manager {
         }
         self.manage(vault, snapshot, None).await?;
         let _guard = self.change.lock().await;
+        let host = if matches!(step, Some(Step::Start)) && self.state.lock().host.is_none() {
+            Some(Arc::new(vault.hostKey().await.map_err(vaultError)?))
+        } else {
+            None
+        };
         let mut state = self.state.lock();
         state.purge();
         if state.account.as_ref() != Some(snapshot) {
             return Err(denied());
         }
         state.remember(proof.nonce)?;
-        if state.denied.contains_key(&proof.key) {
-            return Err(denied());
+        if host.is_some() {
+            state.host = host;
         }
-        if state.grants.iter().flatten().any(|g| g.key == proof.key) {
+        let granted = state.granted(&proof.key).is_some();
+        if state.denied.contains_key(&proof.key) {
+            if !granted {
+                return Err(denied());
+            }
+            if step.is_some() {
+                return Err(TurnError::busy("电脑上选择了不一致，请稍后重新核对").into());
+            }
+        }
+        // 新设备在绑定时核对，已批准的设备只在本人要求时重新核对。放弃随时有效。
+        let answer = match step {
+            Some(step) if granted != allowRequest || matches!(step, Step::Cancel { .. }) => {
+                let grant = Grant {
+                    key: proof.key.clone(),
+                    name: name.to_owned(),
+                };
+                Some(state.check(place, grant, step)?)
+            }
+            _ => None,
+        };
+        let reply = |status: &str, ticket: Option<String>, code: Option<String>| {
+            let mut value = json!(RelayPair {
+                status: status.into(),
+                ticket,
+                code,
+                compare: None,
+            });
+            if let Some(answer) = &answer {
+                value["check"] = json!(answer);
+            }
+            Ok(Out::Data(value))
+        };
+        if granted {
             let client = state
                 .clients
                 .entry(proof.key.clone())
                 .or_insert_with(|| Client {
                     watching: Default::default(),
+                    #[cfg(feature = "bot")]
+                    life: Arc::default(),
                     key: proof.key.clone(),
                     ticket: Uuid::new_v4().to_string(),
                     cancel: CancellationToken::new(),
                     until: Instant::now() + idleWindow,
                 });
             client.until = Instant::now() + idleWindow;
-            return Ok(Out::Data(json!(RelayPair {
-                status: "ready".into(),
-                ticket: Some(client.ticket.clone()),
-                code: None
-            })));
+            return reply("ready", Some(client.ticket.clone()), None);
         }
         if !allowRequest {
             return Ok(Out::Data(json!({"status":"unbound"})));
         }
-        if let Some(pending) = state.pending.iter().find(|p| p.grant.key == proof.key) {
-            return Ok(Out::Data(json!(RelayPair {
-                status: "pending".into(),
-                ticket: None,
-                code: Some(code(pending.id))
-            })));
+        if answer.is_some() {
+            return reply("pending", None, None);
         }
-        if state.pending.len() >= 8 {
-            return Err(TurnError::busy("请先在电脑上处理已有的请求").into());
+        if let Some(pending) =
+            state.pending.iter().find(|p| p.grant.key == proof.key && p.check.is_none())
+        {
+            return reply("pending", None, pending.code());
         }
-        if state.applications.len() >= 12 {
-            return Err(TurnError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "设备申请过于频繁，请稍后再试",
-            )
-            .into());
-        }
-        state.applications.push(Instant::now() + approvalWindow);
+        state.admit()?;
         let id = Uuid::new_v4();
         state.pending.push(Pending {
             grant: Grant {
@@ -403,12 +569,9 @@ impl Manager {
             },
             id,
             until: Instant::now() + approvalWindow,
+            check: None,
         });
-        Ok(Out::Data(json!(RelayPair {
-            status: "pending".into(),
-            ticket: None,
-            code: Some(code(id))
-        })))
+        reply("pending", None, Some(code(id)))
     }
 
     pub(super) fn authorize(

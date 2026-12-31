@@ -18,8 +18,10 @@ export type HarnessRelayEvent =
  * Bot 接力观看流。`session` 只带最后若干条消息，`offset` 是它们在完整历史里的起点；
  * `reset` 表示历史被改写，手机需重新补齐更早的部分。`sessionDelta` 的 `preserve` 是完整历史里的绝对位置。
  * `list` 只通知角色列表修订变化，列表本身另行请求。
+ * `life` 与 `lifeAsked` 只提醒手机来同步生活数据，后者由本人在电脑上点立即同步引出。都不带内容。
  */
 export type BotRelayEvent =
   | { type: "session"; seq: number; offset: number; total: number; reset: boolean; session: Record<string, unknown> }
   | { type: "sessionDelta"; seq: number; preserve: number; session: Record<string, unknown> }
-  | { type: "list"; revision: string };
+  | { type: "list"; revision: string }
+  | { type: "life" | "lifeAsked" };

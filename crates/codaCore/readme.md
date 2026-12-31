@@ -22,7 +22,7 @@
 
 本 crate 另带两个二进制：`codaUpdate`（已安装外壳的私有更新助手，由 `apps/desktop/shell/scripts/packageTauri.ts` 构建并随包发布；Linux 换包在文件系统不支持 `renameat2(RENAME_EXCHANGE)` 时回退同卷三步替换并支持失败回滚）与 `pack`（发布工具，由 `apps/desktop/shell/scripts/release.ts` 调用，并行执行完整包 zstd 压缩与上一版基线拉取验签以生成完整包与增量补丁，不上传数据）。
 
-[设备证明](./src/credentials/harnessDevice.rs)提供主工作机与 Harness 的签名能力，批准记录分别保存。见[对话同步](../../docs/botContinuity.md)。
+[设备证明](./src/credentials/harnessDevice.rs)提供主工作机与 Harness 的签名能力，批准记录分别保存。[公钥核对](./src/credentials/devicePairing.rs)推导供两端比较的校验码，[加密通道](./src/credentials/deviceChannel.rs)在核对过的两台设备之间建立 TLS 1.3 会话，只处理内存里的字节。见[对话同步](../../docs/botContinuity.md)。
 
 ## 原生账号授权
 

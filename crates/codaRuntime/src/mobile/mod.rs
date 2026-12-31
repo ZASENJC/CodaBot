@@ -7,7 +7,10 @@ mod companion;
 #[cfg(feature = "bot")]
 mod direct;
 mod native;
+mod pairing;
 mod platform;
+#[cfg(feature = "bot")]
+mod secure;
 mod sessions;
 mod signing;
 mod transport;
@@ -442,9 +445,11 @@ impl MobileHost {
             let lifeChanged = config.lifeChanged;
             tokio::spawn(Self::watchDirect(weak.clone()));
             let runner = weak.clone();
-            host.controlRoutes.control().setDirectRunner(Box::new(move || {
+            host.controlRoutes.control().setDirectRunner(Box::new(move |action| {
                 let host = runner.upgrade();
-                Box::pin(async move { host.ok_or_else(TurnError::stopping)?.syncLife(true).await })
+                Box::pin(async move {
+                    host.ok_or_else(TurnError::stopping)?.runDirect(action).await
+                })
             }));
             tokio::spawn(Control::watchLifeCloud(
                 Arc::downgrade(host.controlRoutes.control()),

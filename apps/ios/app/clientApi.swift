@@ -425,6 +425,9 @@ struct LifePeer: Codable {
     var id: String
     var name: String
     var enabled: Bool
+    var verified: Bool? = nil
+    var code: String? = nil
+    var waiting: Bool? = nil
     var pending: Bool? = nil
     var lastSync: Int? = nil
     var conflicts: Int? = nil
@@ -736,12 +739,15 @@ struct ClientReleaseNotes: Codable {
 struct HarnessDevice: Codable {
     var name: String
     var key: String
+    var verified: Bool? = nil
 }
 
 struct HarnessPairRequest: Codable {
     var name: String
     var id: String
     var code: String
+    var known: Bool? = nil
+    var compare: Bool? = nil
 }
 
 struct HarnessHandback: Codable {
@@ -814,6 +820,7 @@ struct RelayPair: Codable {
     var status: String
     var code: String? = nil
     var ticket: String? = nil
+    var compare: Bool? = nil
 }
 
 struct WorkspaceTodoChange: Codable {

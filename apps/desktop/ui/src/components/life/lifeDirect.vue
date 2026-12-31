@@ -7,15 +7,16 @@
         <div class="text">
           <strong>{{ peer.name }}</strong>
           <span>{{ state(peer) }}</span>
+          <span v-if="peer.enabled && !peer.verified">在手机的「生活 → 设备直连」点「核对这台电脑」，再到这台电脑的「设置 → 设备互联」核对两边的数字。逐位相同并且都确认后开始同步。</span>
           <span v-if="peer.conflicts">有 {{ peer.conflicts }} 项规则冲突，请在手机上选择保留哪一份。选择前这些规则暂停自动套用。手机已停止直连时，在这里也停止即可恢复。</span>
           <span v-if="peer.note">{{ peer.note }}</span>
         </div>
-        <actionButton v-if="peer.enabled" size="medium" variant="secondary" :disabled="busy" @click="synchronize(peer)">立即同步</actionButton>
+        <actionButton v-if="peer.enabled && peer.verified" size="medium" variant="secondary" :disabled="busy" @click="synchronize(peer)">立即同步</actionButton>
         <actionButton size="medium" variant="secondary" :disabled="busy" @click="toggle(peer)">
           {{ peer.enabled ? "停止直连" : "开启直连" }}
         </actionButton>
       </div>
-      <p>数据只在自己的设备上，服务器没有备份。两端都开启后，双向交换全部生活记录、原件、固定偏好、分类、账户和子钱包，包括换号前留在本机的内容。后续删除也会同步。</p>
+      <p>数据只在自己的设备上，服务器没有备份。传送时在两台设备上加密，接力只能看到密文。两端都开启后，双向交换全部生活记录、原件、固定偏好、分类、账户和子钱包，包括换号前留在本机的内容。后续删除也会同步。</p>
       <p>有变化且手机连着这台电脑时自动同步。手机不在线时只在本机标记待同步。</p>
     </div>
     <template #footer>
@@ -56,6 +57,7 @@ async function run(send: () => ReturnType<typeof lifeRequest>) {
 }
 function state(peer: LifePeer) {
   if (!peer.enabled) return "未开启";
+  if (!peer.verified) return "等待核对";
   const last = peer.lastSync ? "上次同步 " + momentLabel(peer.lastSync) : "尚未同步";
   return peer.pending ? "待同步 · " + last : last;
 }

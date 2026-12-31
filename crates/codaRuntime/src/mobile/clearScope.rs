@@ -79,8 +79,8 @@ fn unsynced(data: &Path, peer: &str, records: i64) -> Option<i64> {
         data,
         peer,
         life::sync::Request::Index,
+        &[],
         &CancellationToken::new(),
-        |_| Err(stale()),
     )
     .ok()?;
     let snapshot: life::sync::Snapshot = serde_json::from_slice(&bytes).ok()?;

@@ -29,6 +29,7 @@ static progress: LazyLock<broadcast::Sender<(String, bool)>> =
 
 #[derive(Default)]
 struct Phone {
+    #[cfg(feature = "harness")]
     streams: usize,
     asked: u64,
 }
@@ -43,13 +44,16 @@ pub(crate) fn subscribe() -> watch::Receiver<u64> {
 }
 
 /// 手机的观看流存续期间持有。断开后电脑只在本机标记待同步。
+#[cfg(feature = "harness")]
 pub(crate) struct Listening(String);
 
+#[cfg(feature = "harness")]
 pub(crate) fn listen(peer: &str) -> Listening {
     connected.lock().entry(peer.to_owned()).or_default().streams += 1;
     Listening(peer.to_owned())
 }
 
+#[cfg(feature = "harness")]
 impl Drop for Listening {
     fn drop(&mut self) {
         let mut phones = connected.lock();
@@ -62,6 +66,7 @@ impl Drop for Listening {
     }
 }
 
+#[cfg(feature = "harness")]
 impl Listening {
     /// 本人在电脑上点过几次立即同步。
     pub fn asked(&self) -> u64 {
@@ -94,7 +99,7 @@ pub(crate) async fn nudge(peer: &str) -> Result<()> {
         });
         if step
             .await
-            .map_err(|_| TurnError::busy("手机暂时没有响应，稍后会自动同步"))?
+            .map_err(|_| TurnError::busy("手机没有完成同步，请看手机「生活 → 设备直连」里的提示"))?
         {
             break;
         }
@@ -269,13 +274,15 @@ pub(in crate::life) fn describe(data: &Path, devices: &mut [LifePeer]) -> Result
         } else {
             None
         };
-        let notes: Vec<_> = stopped.into_iter().chain(state.warning).collect();
+        let notes: Vec<_> =
+            stopped.into_iter().chain(state.warning).collect();
         device.note = (!notes.is_empty()).then(|| notes.join("。"));
     }
     Ok(())
 }
 
 /// 电脑据此判断要不要提醒这台手机。
+#[cfg(feature = "harness")]
 pub(crate) fn pending(data: &Path, peer: &str) -> bool {
     crate::life::sync::allowed(data, peer)
         && crate::memory::personalConnection(data).is_ok_and(|(db, _access)| {

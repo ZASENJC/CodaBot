@@ -2,6 +2,10 @@
 #![allow(non_snake_case, non_upper_case_globals)]
 use crate::origin;
 #[cfg(feature = "desktopAccount")]
+pub mod deviceChannel;
+#[cfg(feature = "desktopAccount")]
+pub mod devicePairing;
+#[cfg(feature = "desktopAccount")]
 pub mod harnessDevice;
 #[cfg(target_os = "ios")]
 use apple_native_keyring_store::protected::{AccessPolicy, Cred};

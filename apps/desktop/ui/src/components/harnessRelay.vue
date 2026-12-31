@@ -21,18 +21,18 @@
     </div>
     <div v-for="item in state.pending" :key="item.id" class="settingRow">
       <div class="settingRowText">
-        <div class="settingRowTitle">{{ item.name }}</div>
+        <div class="settingRowTitle">{{ item.known ? item.name + " · 重新核对" : item.name }}</div>
         <div class="settingRowDesc">{{ bot ? "Bot 校验码" : "校验码" }} <code class="grantCode" dir="ltr">{{ item.code }}</code></div>
       </div>
       <div class="settingRowControl">
-        <actionButton variant="secondary" size="medium" :disabled="busy" @click="decide({ action: 'reject', id: item.id })">拒绝</actionButton>
-        <actionButton variant="ink" size="medium" :disabled="busy" @click="approve(item)">核对并批准</actionButton>
+        <actionButton variant="secondary" size="medium" :disabled="busy" @click="reject(item)">{{ item.known ? "不一致" : "拒绝" }}</actionButton>
+        <actionButton variant="ink" size="medium" :disabled="busy" @click="approve(item)">{{ item.known ? "核对" : "核对并批准" }}</actionButton>
       </div>
     </div>
     <div v-for="device in state.devices" :key="device.key" class="settingRow">
       <div class="settingRowText">
         <div class="settingRowTitle">{{ device.name }}</div>
-        <div class="settingRowDesc">{{ bot ? "Bot 已批准" : "已批准" }} · <code dir="ltr">{{ device.key.slice(0, 10) }}</code></div>
+        <div class="settingRowDesc">{{ bot ? "Bot 已批准" : "已批准" }}{{ device.verified ? " · 校验码已核对" : "" }} · <code dir="ltr">{{ device.key.slice(0, 10) }}</code></div>
       </div>
       <div class="settingRowControl">
         <actionButton variant="danger" size="medium" :disabled="busy" @click="revoke(device)">
@@ -129,11 +129,41 @@ async function decide(decision: HarnessRelayDecision) {
   }
 }
 
+// 恶意中继能在手机的其他文字里写上同样的数字，只有本机弹出的提示框可信
+function comparison(item: HarnessPairRequest) {
+  return item.compare
+    ? '手机上要弹出带「一致」和「不一致」的提示框，里面的数字也是 ' + item.code + '，逐位相同才能批准。没有弹出，或写着「旧版校验码」，请拒绝。'
+    : '请核对手机上的旧版校验码 ' + item.code + '。手机版本较旧，批准后不能同步生活数据。';
+}
+
+async function reject(item: HarnessPairRequest) {
+  await decide({ action: "reject", id: item.id });
+  if (!props.bot) return;
+  // 手机可能已经点过一致，这里管不到它记下的内容，只能请本人处理。
+  await confirmDialog.alert(
+    "如果两边的数字不同，可能有人在中间冒充。手机上已经点了「一致」的，请在手机上解除绑定，再重新绑定。",
+    "已拒绝 " + item.name,
+    { confirmButtonText: "知道了", type: "warning" },
+  ).catch(() => undefined);
+}
+
+async function recheck(item: HarnessPairRequest) {
+  try {
+    await confirmDialog.confirm(
+      '手机「生活 → 设备直连」里也要列出 ' + item.code + '，逐位相同才能确认。没有列出，或数字出现在别的地方，请选不一致。两边都确认后，生活数据在两台设备上加密传送，接力只能看到密文。除记录和原件外，还会同步固定偏好、用途别名、自定义分类、账户名称、子钱包及规则，以及单笔加入或排除。',
+      '重新核对 ' + item.name + '？',
+      { confirmButtonText: "校验码一致", cancelButtonText: "取消", type: "warning" },
+    );
+  } catch { return; }
+  await decide({ action: "approve", id: item.id });
+}
+
 async function approve(item: HarnessPairRequest) {
+  if (item.known) return recheck(item);
   try {
     await confirmDialog.confirm(
       props.bot
-        ? '请核对手机上的校验码 ' + item.code + '。' + item.name + ' 将同步这台电脑的全部 Bot 对话和附件，包括切换账号前的历史。删除会传播到另一端。获准后还能在单聊里调用电脑内核和模块工具，继承电脑的完全访问设置。'
+        ? comparison(item) + item.name + ' 将同步这台电脑的全部 Bot 对话和附件，包括切换账号前的历史。删除会传播到另一端。获准后还能在单聊里调用电脑内核和模块工具，继承电脑的完全访问设置。'
         : '确认两端都显示 ' + item.code + '。批准后，' + item.name + ' 可以查看本机编程会话、发起和接管任务、处理单次授权，以远程账号的实际权限使用终端，并在 Science 单聊里使用电脑上的内核。',
       props.bot ? "将这台电脑设为主工作机？" : "批准此设备使用 Harness 与 Science？",
       { confirmButtonText: "校验码一致，批准", cancelButtonText: "取消", type: "warning" },

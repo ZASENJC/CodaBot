@@ -1,14 +1,20 @@
 //! 设备签名与电脑批准记录使用互不通用的 Keychain 槽。页面只能得到签名后的请求。
-use super::{Vault, VaultError, scopeId};
+//! 双方核对过公钥后，各自的长期密钥还用来建立[加密通道](super::deviceChannel)。
+use super::{Vault, VaultError, deviceChannel::{self, DeviceChannel}, scopeId};
 use crate::desktopAccount::DesktopAccountSnapshot;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{
     rand::SystemRandom,
     signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey},
 };
+use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -101,7 +107,26 @@ fn scoped(
     })
 }
 
-pub struct DeviceKey(Ed25519KeyPair);
+/// 读取长期密钥，首次使用时生成。
+async fn longTerm(vault: &Vault, slot: &str) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    match vault.loadSlotAsync(slot, "ed25519.v1").await {
+        Err(VaultError::Missing) => {
+            let bytes = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+                .map_err(|_| VaultError::Unavailable)?;
+            vault
+                .storeSlotAsync(slot, "ed25519.v1", bytes.as_ref().to_vec())
+                .await?;
+            Ok(Zeroizing::new(bytes.as_ref().to_vec()))
+        }
+        result => result,
+    }
+}
+
+pub struct DeviceKey {
+    pair: Ed25519KeyPair,
+    identity: Arc<CertifiedKey>,
+    vault: Vault,
+}
 
 impl DeviceKey {
     pub async fn open(
@@ -110,21 +135,46 @@ impl DeviceKey {
         host: &str,
     ) -> Result<Self, VaultError> {
         let vault = scoped(installation, account, host, "sign")?;
-        let key = match vault.loadSlotAsync("sign", "ed25519.v1").await {
-            Ok(bytes) => Ed25519KeyPair::from_pkcs8(&bytes).map_err(|_| VaultError::Unavailable)?,
-            Err(VaultError::Missing) => {
-                let bytes = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
-                    .map_err(|_| VaultError::Unavailable)?;
-                let key = Ed25519KeyPair::from_pkcs8(bytes.as_ref())
-                    .map_err(|_| VaultError::Unavailable)?;
-                vault
-                    .storeSlotAsync("sign", "ed25519.v1", bytes.as_ref().to_vec())
-                    .await?;
-                key
-            }
-            Err(e) => return Err(e),
-        };
-        Ok(Self(key))
+        let bytes = longTerm(&vault, "sign").await?;
+        Ok(Self {
+            pair: Ed25519KeyPair::from_pkcs8(&bytes).map_err(|_| VaultError::Unavailable)?,
+            identity: deviceChannel::identity(&bytes)?,
+            vault,
+        })
+    }
+
+    pub fn publicKey(&self) -> String {
+        URL_SAFE_NO_PAD.encode(self.pair.public_key())
+    }
+
+    /// 本人在手机上核对过的电脑公钥。
+    pub async fn trusted(&self) -> Result<Option<String>, VaultError> {
+        match self.vault.loadSlotAsync("host", "ed25519.peer.v1").await {
+            Ok(bytes) => String::from_utf8(bytes.to_vec())
+                .map(Some)
+                .map_err(|_| VaultError::Unavailable),
+            Err(VaultError::Missing) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub async fn trust(&self, host: &str) -> Result<(), VaultError> {
+        self.vault
+            .storeSlotAsync("host", "ed25519.peer.v1", host.as_bytes().to_vec())
+            .await
+    }
+
+    /// 解除绑定时一并忘掉电脑的公钥。
+    pub async fn distrust(&self) -> Result<(), VaultError> {
+        match self.vault.removeSlotAsync("host").await {
+            Err(VaultError::Missing) => Ok(()),
+            result => result,
+        }
+    }
+
+    /// 向核对过的电脑发起加密会话。
+    pub fn channel(&self, host: &str) -> Result<DeviceChannel, VaultError> {
+        DeviceChannel::client(&self.identity, host)
     }
 
     pub fn sign(
@@ -136,7 +186,7 @@ impl DeviceKey {
         body: String,
     ) -> Result<Proof, VaultError> {
         let mut proof = Proof {
-            key: URL_SAFE_NO_PAD.encode(self.0.public_key()),
+            key: self.publicKey(),
             nonce: Uuid::new_v4(),
             at: now(),
             ticket,
@@ -144,8 +194,25 @@ impl DeviceKey {
             signature: String::new(),
         };
         proof.signature =
-            URL_SAFE_NO_PAD.encode(self.0.sign(&proof.message(account, host, operation)?));
+            URL_SAFE_NO_PAD.encode(self.pair.sign(&proof.message(account, host, operation)?));
         Ok(proof)
+    }
+}
+
+/// 电脑的长期密钥，手机据此认定对面确实是这台电脑。
+pub struct HostKey {
+    public: String,
+    identity: Arc<CertifiedKey>,
+}
+
+impl HostKey {
+    pub fn publicKey(&self) -> &str {
+        &self.public
+    }
+
+    /// 应答核对过的手机发起的加密会话。
+    pub fn channel(&self, device: &str) -> Result<DeviceChannel, VaultError> {
+        DeviceChannel::server(&self.identity, device)
     }
 }
 
@@ -163,6 +230,29 @@ impl Grants {
     /// 使用同一台设备的公钥，批准记录和签名动作与 Harness 隔离。
     pub fn forBot(profile: &str, account: &DesktopAccountSnapshot, host: &str) -> Result<Self, VaultError> {
         scoped(profile, account, host, "botTrust").map(Self)
+    }
+
+    pub async fn hostKey(&self) -> Result<HostKey, VaultError> {
+        let bytes = longTerm(&self.0, "host").await?;
+        let pair = Ed25519KeyPair::from_pkcs8(&bytes).map_err(|_| VaultError::Unavailable)?;
+        Ok(HostKey {
+            public: URL_SAFE_NO_PAD.encode(pair.public_key()),
+            identity: deviceChannel::identity(&bytes)?,
+        })
+    }
+
+    /// 已互相核对过公钥的设备。与批准名单分开保存，旧版读取批准名单不受影响。
+    pub async fn verified(&self) -> Result<Vec<String>, VaultError> {
+        match self.0.loadSlotAsync("verified", "devices.v1").await {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable),
+            Err(VaultError::Missing) => Ok(vec![]),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub async fn saveVerified(&self, devices: &[String]) -> Result<(), VaultError> {
+        let data = serde_json::to_vec(devices).map_err(|_| VaultError::Invalid)?;
+        self.0.storeSlotAsync("verified", "devices.v1", data).await
     }
 
     pub async fn list(&self) -> Result<Vec<Grant>, VaultError> {

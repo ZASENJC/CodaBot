@@ -11,6 +11,7 @@ mod collect;
 mod daily;
 mod database;
 mod exchange;
+pub(crate) mod frame;
 mod query;
 mod receipt;
 mod review;

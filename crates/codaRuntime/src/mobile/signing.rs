@@ -19,6 +19,36 @@ impl Signer {
         self.key.lock().take();
     }
 
+    /// 这台手机在该账号和电脑下的长期密钥。
+    pub(super) async fn key(
+        &self,
+        client: &RemoteClient,
+        snapshot: &DesktopAccountSnapshot,
+        device: &str,
+    ) -> Result<Arc<DeviceKey>, TurnError> {
+        let _guard = self.opening.lock().await;
+        let existing = self
+            .key
+            .lock()
+            .as_ref()
+            .filter(|(stored, host, _)| stored == snapshot && host == device)
+            .map(|x| x.2.clone());
+        if let Some(key) = existing {
+            return Ok(key);
+        }
+        let key = DeviceKey::open(&client.localDeviceId, snapshot, device)
+            .await
+            .map_err(|_| {
+                TurnError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "设备密钥不可用，请解锁后重试",
+                )
+            })?;
+        let key = Arc::new(key);
+        *self.key.lock() = Some((snapshot.clone(), device.to_owned(), key.clone()));
+        Ok(key)
+    }
+
     pub(super) async fn prepare(
         &self,
         client: &RemoteClient,
@@ -68,31 +98,7 @@ impl Signer {
             .ok()
             .and_then(|view| view.snapshot)
             .ok_or_else(|| TurnError::forbidden("请先登录"))?;
-        let unavailable = || {
-            TurnError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "设备密钥不可用，请解锁后重试",
-            )
-        };
-        let guard = self.opening.lock().await;
-        let existing = self
-            .key
-            .lock()
-            .as_ref()
-            .filter(|(stored, host, _)| stored == &snapshot && host == device)
-            .map(|x| x.2.clone());
-        let key = if let Some(key) = existing {
-            key
-        } else {
-            let key = Arc::new(
-                DeviceKey::open(&client.localDeviceId, &snapshot, device)
-                    .await
-                    .map_err(|_| unavailable())?,
-            );
-            *self.key.lock() = Some((snapshot.clone(), device.to_owned(), key.clone()));
-            key
-        };
-        drop(guard);
+        let key = self.key(client, &snapshot, device).await?;
         let proof = key
             .sign(&snapshot, device, action, ticket, params.to_string())
             .map_err(|_| invalid())?;

@@ -1,5 +1,8 @@
 //! iOS 主工作机。Swift 只选择设备与发起业务请求；绑定、签名、短期票据和合并均留在 Rust。
-use super::MobileHost;
+use super::{
+    MobileHost,
+    pairing::{self, Checking, Status},
+};
 use crate::{
     continuity::{self, Files, Link},
     turn::TurnError,
@@ -25,8 +28,10 @@ use std::{
 #[derive(Default)]
 pub(super) struct Companion {
     session: Mutex<Option<(DesktopAccountSnapshot, String, String)>>,
-    pairing: tokio::sync::Mutex<()>,
+    pub(super) pairing: tokio::sync::Mutex<()>,
     pub(super) syncing: tokio::sync::Mutex<()>,
+    /// 进行中的公钥核对，只在内存里。
+    pub(super) checking: Mutex<Option<Checking>>,
     pub(super) cache: super::sessions::Cache,
     uploads: Mutex<Uploads>,
 }
@@ -116,13 +121,27 @@ impl Connection<'_> {
         if matches!(status.as_u16(), 401 | 403) {
             self.host.companion.clear();
         }
-        let message = to_bytes(response.into_body(), 128 * 1024)
+        let detail = to_bytes(response.into_body(), 128 * 1024)
             .await
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|e| e["message"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| "主工作机暂时无法连接".into());
-        Err(TurnError::new(status, message))
+            .unwrap_or_default();
+        // 这两类出错会显示在绑定状态旁边，说明可能出自中继，只用本机文案。
+        let message = match path {
+            pairing::path => pairing::explain(status),
+            "/api/bot/relay/sync" => match status.as_u16() {
+                400 => "电脑没有接受同步内容，两端原内容都保留",
+                401 | 403 => "电脑没有批准这台手机，或授权已失效",
+                409 => "两端内容正在变化，稍后继续同步",
+                _ => "主工作机暂时无法连接",
+            },
+            _ => detail["message"].as_str().unwrap_or("主工作机暂时无法连接"),
+        };
+        Err(TurnError {
+            status,
+            message: message.to_owned(),
+            code: detail["data"]["code"].as_str().map(str::to_owned),
+        })
     }
 }
 
@@ -175,26 +194,35 @@ pub(super) enum Remote<'a> {
 }
 
 impl MobileHost {
-    pub(super) async fn companionState(&self) -> Remote<'_> {
+    /// 核对公钥用的连接。配对请求不带票据。
+    pub(super) fn unticketed(&self, account: DesktopAccountSnapshot, target: &str) -> Connection<'_> {
+        Connection {
+            host: self,
+            target: target.to_owned(),
+            account,
+            ticket: String::new(),
+            trips: AtomicU32::new(0),
+            received: AtomicU64::new(0),
+        }
+    }
+
+    /// 当前账号绑定的主工作机，不要求已经连上。
+    pub(super) async fn primary(&self) -> Option<(DesktopAccountSnapshot, String)> {
         #[cfg(feature = "bot")]
         if self.historyClear.paused() {
-            return Remote::Unbound;
+            return None;
         }
-        let Some(authority) = self.remoteClient.account.as_ref() else {
-            return Remote::Unbound;
-        };
-        let Some(account) = authority
-            .currentAccount()
-            .await
-            .ok()
-            .and_then(|a| a.snapshot)
-        else {
-            return Remote::Unbound;
-        };
+        let authority = self.remoteClient.account.as_ref()?;
+        let account = authority.currentAccount().await.ok()?.snapshot?;
         let control = self.controlRoutes.control();
-        let Ok(Some(device)) = continuity::Binding::open(control.dataDir(), &account)
+        let device = continuity::Binding::open(control.dataDir(), &account)
             .and_then(|binding| binding.device())
-        else {
+            .ok()??;
+        Some((account, device))
+    }
+
+    pub(super) async fn companionState(&self) -> Remote<'_> {
+        let Some((account, device)) = self.primary().await else {
             return Remote::Unbound;
         };
         let peer = continuity::home::peer(&account, &device);
@@ -306,14 +334,7 @@ impl MobileHost {
             .ok_or_else(|| TurnError::new(StatusCode::UNAUTHORIZED, "请先登录 Coda"))?;
         let control = self.controlRoutes.control();
         let binding = continuity::Binding::open(control.dataDir(), &account)?;
-        let mut connection = Connection {
-            host: self,
-            target: target.to_owned(),
-            account,
-            ticket: String::new(),
-            trips: AtomicU32::new(0),
-            received: AtomicU64::new(0),
-        };
+        let mut connection = self.unticketed(account, target);
         let _pairGuard = if path == "/api/bot/relay/pair" {
             Some(self.companion.pairing.lock().await)
         } else {
@@ -339,6 +360,14 @@ impl MobileHost {
                 }
                 #[cfg(feature = "bot")]
                 let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target)).await;
+                self.companion.checking.lock().take();
+                if let Ok(key) = self
+                    .signer
+                    .key(&self.remoteClient, &connection.account, target)
+                    .await
+                {
+                    let _ = key.distrust().await;
+                }
                 binding.forget()?;
                 self.companion.clear();
                 self.companion.cache.clear();
@@ -352,23 +381,29 @@ impl MobileHost {
                 )?;
                 return Ok(reply(json!({"status":"unbound"})));
             }
+            let name = value["name"].as_str().unwrap_or(super::platform::companionName);
+            // 本人比较校验码后的选择，绑定完成前就可以给出。确认时带上屏幕上那组数字。
+            if let Some(accepted) = value["confirm"].as_bool() {
+                if accepted {
+                    let seen = value["code"].as_str().unwrap_or_default();
+                    self.acceptCheck(&connection, seen).await?;
+                } else {
+                    self.abandonCheck(&connection, name).await;
+                }
+                return Ok(reply(json!({"status": if bound { "ready" } else { "pending" }})));
+            }
             if !bound && value["bind"] != true {
                 return Ok(reply(json!({"status":"unbound"})));
             }
-            let name = value["name"].as_str().unwrap_or(super::platform::companionName);
-            let response = connection
-                .send(path, json!({"name":name,"bind":value["bind"]==true}))
-                .await?;
-            let data = to_bytes(response.into_body(), 32768)
-                .await
-                .map_err(|_| changed())?;
-            let mut result =
-                serde_json::from_slice::<Value>(&data).map_err(|_| changed())?["data"].take();
-            if result["status"] == "ready" {
-                let ticket = result
-                    .as_object_mut()
-                    .and_then(|o| o.remove("ticket"))
-                    .and_then(|t| t.as_str().map(str::to_owned))
+            let mut outcome = if value["bind"] == true {
+                self.bindPair(&connection, name, value["restart"] == true).await?
+            } else {
+                self.plainPair(&connection, name, false).await?
+            };
+            if outcome.status == Status::Ready {
+                let ticket = outcome
+                    .ticket
+                    .take()
                     .filter(|s| !s.is_empty())
                     .ok_or_else(unbound)?;
                 connection.check().await?;
@@ -390,7 +425,7 @@ impl MobileHost {
             } else {
                 self.companion.clear();
             }
-            return Ok(reply(result));
+            return Ok(reply(outcome.view()));
         }
         if !bound {
             return Err(unbound());

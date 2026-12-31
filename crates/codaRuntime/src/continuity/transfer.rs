@@ -39,8 +39,6 @@ impl Confirmation {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum Command {
-    #[cfg(feature = "bot")]
-    Life { request: crate::life::sync::Request },
     Index,
     Read {
         key: String,
@@ -50,8 +48,6 @@ pub(super) enum Command {
         prefix: Option<Prefix>,
     },
     Block {
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        life: bool,
         offset: usize,
         data: String,
         /// 补传文件与对话同步可以同时进行，暂存区分开。
@@ -95,8 +91,6 @@ pub(super) enum Command {
 impl Command {
     pub(super) fn name(&self) -> &'static str {
         match self {
-            #[cfg(feature = "bot")]
-            Self::Life { .. } => "Life",
             Self::Index => "Index",
             Self::Read { .. } => "Read",
             Self::Block { .. } => "Block",
@@ -167,7 +161,6 @@ fn run(
             .is_some_and(|proof| proof.matches(prefix)))
     };
     let stage = format!("part{}", digest(peer.as_bytes()));
-    let lifeStage = format!("lifePart{}", digest(peer.as_bytes()));
     let fileStage = format!("file{}", digest(peer.as_bytes()));
     let load = |stage: &str, sha: &str, limit: usize| -> Result<Vec<u8>, TurnError> {
         let bytes = data.read(stage, limit).map_err(turnError)?;
@@ -177,14 +170,6 @@ fn run(
         Ok(bytes)
     };
     match request {
-        #[cfg(feature = "bot")]
-        Command::Life { request } => {
-            return crate::life::sync::exchange(host.dataDir(), peer, request, cancel, |sha| {
-                let bytes = load(&lifeStage, sha, 24 * 1024 * 1024)?;
-                let _ = data.remove(&lifeStage, false);
-                Ok(bytes)
-            });
-        }
         Command::Index => return serde_json::to_vec(&store::index(host)?).map_err(turnError),
         Command::Read {
             key,
@@ -235,18 +220,11 @@ fn run(
             return serde_json::to_vec(&doc).map_err(turnError);
         }
         Command::Block {
-            life,
             offset,
             data: encoded,
             file,
         } => {
-            if life {
-                #[cfg(not(feature = "bot"))]
-                return Err(invalid());
-                #[cfg(feature = "bot")]
-                if file || !crate::life::sync::allowed(host.dataDir(), peer) { return Err(invalid()); }
-            }
-            let stage = if life { &lifeStage } else if file { &fileStage } else { &stage };
+            let stage = if file { &fileStage } else { &stage };
             let bytes = STANDARD.decode(encoded).map_err(|_| invalid())?;
             if bytes.is_empty()
                 || bytes.len() > chunk

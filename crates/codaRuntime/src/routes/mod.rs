@@ -27,6 +27,8 @@ mod lease;
 mod life;
 #[cfg(feature = "bot")]
 pub use life::{LifeNotice, grantLifeDrop};
+#[cfg(feature = "bot")]
+pub(crate) use life::{DirectAction, DirectView};
 #[cfg(feature = "localKernel")]
 pub(crate) use lease::desktopLabel;
 pub mod mobileLink;

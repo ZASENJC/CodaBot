@@ -9,6 +9,11 @@ final class BotContinuity {
     private var transfer = UUID()
     private var needsRefresh = false
     private weak var approval: UIAlertController?
+    /// 请本人比较校验码，或等电脑批准。旧版电脑的校验码不经本机推导。
+    private enum Prompt: Equatable { case compare(String), wait(String?), legacy(String) }
+    private var prompt: Prompt?
+    /// 本人已点过一致的那组数字。
+    private var answered: String?
     private var api: API?
     private var version = UUID()
     private var binding = false
@@ -62,9 +67,68 @@ final class BotContinuity {
         pending = nil
         approval?.dismiss(animated: true)
         approval = nil
+        prompt = nil
+        answered = nil
         binding = false
         ready = false
         if !bound { bindingState = .checking }
+    }
+
+    /// 新版电脑的校验码由本机推导，手机也要确认。确认时带上屏幕上这组数字，换了数字就重新弹出。
+    private func show(_ next: Prompt, _ connection: API, from presenter: UIViewController) {
+        guard prompt != next || approval == nil else { return }
+        let alert: UIAlertController
+        switch next {
+        case .compare(let code):
+            guard answered != code else { return }
+            alert = UIAlertController(title: "校验码  \(code)",
+                message: "先和电脑「设置 → 设备互联」显示的数字逐位比较，完全相同再点一致。\n两边都确认后，生活数据可以加密同步。", preferredStyle: .alert)
+            alert.addAction(dialogAction(title: "不一致", style: .destructive) { [weak self, weak presenter] _ in
+                self?.reject(connection, from: presenter)
+            })
+            alert.addAction(dialogAction(title: "一致", style: .default) { [weak self, weak presenter] _ in
+                self?.answered = code
+                self?.approval = nil
+                presenter?.performTask { [weak self] in
+                    do { _ = try await connection.json(.botRelayPair, ["confirm": true, "code": code]) }
+                    catch { self?.answered = nil; throw error }
+                }
+            })
+        case .wait(let code):
+            alert = UIAlertController(title: code.map { "校验码  \($0)" } ?? "等待电脑批准",
+                message: "手机已确认。请在电脑「设置 → 设备互联」核对并批准", preferredStyle: .alert)
+        case .legacy(let code):
+            alert = UIAlertController(title: "旧版校验码  \(code)",
+                message: "电脑上的 Coda 版本较旧，绑定后只能同步对话。\n请在电脑「设置 → 设备互联」核对并批准。如果电脑上是分成两组的纯数字，请拒绝。", preferredStyle: .alert)
+        }
+        if alert.actions.isEmpty {
+            alert.addAction(dialogAction(title: "取消", style: .cancel) { [weak self] _ in
+                self?.stop()
+                self?.update("绑定已取消", ready: false)
+                Task { _ = try? await connection.json(.botRelayPair, ["confirm": false]) }
+            })
+        }
+        let previous = approval
+        prompt = next
+        approval = alert
+        let present = { [weak presenter] in _ = presenter?.present(alert, animated: true) }
+        if let previous { previous.dismiss(animated: false, completion: present) } else { present() }
+    }
+
+    /// 两边校验码不同时，电脑可能已经批准了另一台设备，对话接力也一并停下。
+    private func reject(_ connection: API, from presenter: UIViewController?) {
+        stop()
+        let token = version
+        update("校验码不一致，绑定已取消", ready: false)
+        Task { [weak self] in
+            _ = try? await connection.json(.botRelayPair, ["confirm": false])
+            _ = try? await connection.json(.botRelayPair, ["forget": true])
+            guard let self, version == token else { return }
+            primaryDevice = nil
+            bindingState = .unbound
+            update("未绑定主工作机", ready: false)
+        }
+        presenter?.showError(ServiceError("校验码不一致，可能有人在中间冒充，绑定已取消。如果电脑上已经批准，请在那里撤销这台手机。"))
     }
 
     func request(_ connection: API, from presenter: UIViewController, host: String) {
@@ -172,16 +236,25 @@ final class BotContinuity {
         let name = UIDevice.current.userInterfaceIdiom == .pad ? "iPad · Coda Bot" : "iPhone · Coda Bot"
         task = Task { [weak self, weak presenter] in
             var explicit = bind
+            // 本人发起的绑定从头核对，不接着用上次没完成的。
+            var restart = bind
             while !Task.isCancelled {
                 guard let self, token == version else { return }
                 var interval = 45
                 do {
-                    let pair = try await connection.json(.botRelayPair, ["name": name, "bind": explicit])
+                    let pair = try await connection.json(.botRelayPair, ["name": name, "bind": explicit, "restart": restart])
+                    restart = false
                     guard token == version else { return }
                     switch pair.text("status") {
                     case "ready":
-                        approval?.dismiss(animated: true)
-                        approval = nil
+                        if pair.flag("compare"), let presenter {
+                            show(.compare(pair.text("code")), connection, from: presenter)
+                        } else if case .compare = prompt, approval != nil {
+                            // 电脑先批准了，提示留到本人比较完。
+                        } else {
+                            approval?.dismiss(animated: true)
+                            approval = nil
+                        }
                         if explicit, let presenter { TouchFeedback.play(.success, from: presenter) }
                         binding = false
                         explicit = false
@@ -196,17 +269,15 @@ final class BotContinuity {
                         guard explicit, let presenter, Date().timeIntervalSince(started) < 175 else {
                             throw ServiceError("请重新绑定主工作机")
                         }
-                        let code = pair.text("code")
-                        update("等待电脑批准 · \(code)", ready: false)
-                        if approval == nil {
-                            let alert = UIAlertController(title: "校验码  \(code)", message: "在电脑「设置 → 设备互联」核对并批准", preferredStyle: .alert)
-                            alert.addAction(dialogAction(title: "取消", style: .cancel) { [weak self] _ in
-                                self?.stop()
-                                self?.update("绑定已取消", ready: false)
-                            })
-                            approval = alert
-                            presenter.present(alert, animated: true)
+                        let next: Prompt
+                        if let code = pair.text("code").nilIfEmpty {
+                            next = pair.flag("compare") ? .compare(code) : .legacy(code)
+                            update("等待电脑批准 · \(code)", ready: false)
+                        } else {
+                            next = .wait(answered)
+                            update("等待电脑批准", ready: false)
                         }
+                        show(next, connection, from: presenter)
                         interval = 3
                     case "unbound":
                         bindingState = .unbound

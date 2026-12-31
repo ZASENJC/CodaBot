@@ -1,7 +1,6 @@
-//! 只有两端分别允许的已绑定设备可交换记录。使用原有签名通道和分片暂存区。
+//! 只有两端分别允许、并互相核对过公钥的设备可交换记录。请求只从加密通道进来。
 use super::*;
-use base64::{Engine, engine::general_purpose::STANDARD};
-use coda_contracts::{LifePeer, LifeUpload};
+use coda_contracts::LifePeer;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 use std::{
@@ -12,10 +11,20 @@ use std::{
 // 修改同步授权与签发、撤销设备共用这个互斥区。每次传输仍逐次检查本机授权。
 pub(crate) static changes: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-// 旧手机只能显示原有同步状态。电脑在本机设备列表提示本人，按已授权的账号和设备隔离。
-static upgradePeers: parking_lot::Mutex<BTreeSet<String>> =
-    parking_lot::Mutex::new(BTreeSet::new());
-const upgradeRevision: &str = "upgrade";
+/// 双方还没有互相核对，或对方拿不出核对过的私钥。
+pub(crate) const unverified: &str = "LIFE_UNVERIFIED";
+
+// 不支持加密的旧版设备。只在本机设备列表提示本人升级，按账号和设备隔离。
+static older: parking_lot::Mutex<BTreeSet<String>> = parking_lot::Mutex::new(BTreeSet::new());
+
+pub(crate) fn outdated(peer: &str, old: bool) {
+    let mut peers = older.lock();
+    if old {
+        peers.insert(peer.to_owned());
+    } else {
+        peers.remove(peer);
+    }
+}
 
 fn permit(peer: &str) -> String {
     format!("lifePermit{peer}")
@@ -45,23 +54,6 @@ pub(crate) struct Head {
 }
 
 impl Head {
-    // 旧协调端遇到缺项会反向上传。保留标识并声明整包不可用，非 UUID 修订使同名记录
-    // 也无法通过读写、冲突分叉或确认校验。该标记只在旧索引中传递。
-    fn deferred() -> Self {
-        Self {
-            missing: true,
-            revision: upgradeRevision.to_owned(),
-            deleted: false,
-            confirmed: None,
-            ledger: None,
-            retained: None,
-        }
-    }
-
-    pub(crate) fn needsUpgrade(&self) -> bool {
-        self.missing && self.revision == upgradeRevision
-    }
-
     pub(crate) fn completes(&self, other: &Self) -> bool {
         if self.deleted || other.deleted || self.retained.is_some() {
             return false;
@@ -132,27 +124,6 @@ pub(crate) enum Request {
     },
     #[serde(rename = "indexV6")]
     Index,
-    #[serde(rename = "indexV5")]
-    SourceIndex,
-    #[serde(rename = "indexV4")]
-    TransferIndex,
-    #[serde(rename = "indexV3")]
-    ReceiptIndex,
-    #[serde(rename = "indexV2")]
-    WalletIndex,
-    #[serde(rename = "index")]
-    LegacyIndex,
-    Read {
-        id: String,
-        revision: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        sources: Option<bool>,
-    },
-    Apply {
-        id: String,
-        expected: Option<String>,
-        digest: String,
-    },
     Remove {
         id: String,
         expected: String,
@@ -178,10 +149,10 @@ pub(crate) enum Request {
     Staged {
         digest: String,
     },
+    /// 正文是这一块原件。
     Stage {
         digest: String,
         offset: u64,
-        data: String,
     },
     Store {
         id: String,
@@ -197,26 +168,14 @@ pub(crate) enum Request {
 impl Request {
     /// 对端没有开启时以空结果答复的动作。
     fn indexing(&self) -> bool {
-        matches!(
-            self,
-            Self::Probe
-                | Self::Index
-                | Self::SourceIndex
-                | Self::TransferIndex
-                | Self::ReceiptIndex
-                | Self::WalletIndex
-                | Self::LegacyIndex
-        )
+        matches!(self, Self::Probe | Self::Index)
     }
 
     fn reading(&self) -> bool {
         self.indexing()
             || matches!(
                 self,
-                Self::Read { .. }
-                    | Self::Record { .. }
-                    | Self::Original { .. }
-                    | Self::Staged { .. }
+                Self::Record { .. } | Self::Original { .. } | Self::Staged { .. }
             )
             || matches!(self, Self::Config { request } if cloud::direct::reading(request))
     }
@@ -289,15 +248,6 @@ impl Staging {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Packet {
-    entry: LifeEntry,
-    upload: Option<LifeUpload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source: Option<cloudData::BillSource>,
-}
-
 struct Received {
     entry: LifeEntry,
     attachment: Option<assets::Attachment>,
@@ -352,8 +302,8 @@ pub(crate) fn settings(
     }
     cloud::direct::describe(data, &mut devices)?;
     for device in &mut devices {
-        if device.enabled && upgradePeers.lock().contains(&device.id) {
-            device.note = Some("请升级对端 Coda 以同步剩余生活记录".into());
+        if device.enabled && older.lock().contains(&device.id) {
+            device.note = Some("请升级对端 Coda，升级后核对一次即可继续同步".into());
         }
     }
     let mut result = query::result(&Book::default(), Access::Page, Vec::new());
@@ -371,7 +321,7 @@ pub(crate) async fn revoke(data: &Path, peer: &str) -> Result<()> {
 }
 
 fn withdraw(data: &Path, peer: &str) -> Result<()> {
-    upgradePeers.lock().remove(peer);
+    outdated(peer, false);
     let files = crate::continuity::storage(data)?;
     let known = allowed(data, peer) || cloud::direct::registered(data)?.iter().any(|id| id == peer);
     match files.remove(&permit(peer), false) {
@@ -400,131 +350,34 @@ fn checkId(id: &str) -> Result<()> {
     if validId(id) { Ok(()) } else { Err(stale()) }
 }
 
-fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> Result<Vec<u8>> {
-    let records = heads(db, files, peer, version)?;
-    serde_json::to_vec(&records).map_err(|_| serviceError())
-}
-
-fn heads(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> Result<Index> {
-    let mut index = Index::new();
-    let mut upgrade = false;
-    // 第二版可还原关联退款，第三版支持主账截图，第四版支持转入侧截图。
+fn heads(db: &Connection, files: &ScopedFiles, peer: &str) -> Result<Index> {
     let mut stmt = db
         .prepare(
             "select items.id,items.revision,items.deleted,items.assetDigest,confirmed.revision,
-                    items.needsUpgrade OR (?2<5 AND bill.ledgerRevision IS NOT NULL),
-                    items.peerId,bill.ledgerRevision,bill.retainedFrom
-             from (select id,revision,0 as deleted,assetDigest,
-                      case when ?2<4 then
-                        (pending=1 and cents is null and kind in ('expense','income','refund','transfer'))
-                        or json_type(entry,'$.transferPeer.imageDigest') is not null
-                        or json_type(entry,'$.transferPeer.receiptPage') is not null
-                        or json_type(entry,'$.transferPeer.receiptIssue') is not null
-                        or (?2<3 and (json_type(entry,'$.imageDigest') is not null
-                          or json_type(entry,'$.receiptPage') is not null
-                          or json_type(entry,'$.receiptIssue') is not null))
-                        or (?2<2 and json_type(entry,'$.refundOf') is not null)
-                      else 0 end as needsUpgrade,
-                      case when ?2<4 then json_extract(entry,'$.transferPeer.id') end as peerId
-                   from lifeEntries
-                   union all select id,revision,1,null,0,null from lifeDeleted) items
+                    bill.ledgerRevision,bill.retainedFrom
+             from (select id,revision,0 as deleted,assetDigest from lifeEntries
+                   union all select id,revision,1,null from lifeDeleted) items
              left join lifeConfirmed confirmed on confirmed.id=items.id and confirmed.peer=?1
              left join lifeCloudBillRevisions bill on bill.entryId=items.id and bill.revision=items.revision",
         )
         .map_err(database::error)?;
-    let rows = stmt
-        .query_map(rusqlite::params![peer, version], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, bool>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, bool>(5)?,
-                r.get::<_, Option<String>>(6)?,
-                r.get::<_, Option<String>>(7)?,
-                r.get::<_, Option<String>>(8)?,
-            ))
-        })
-        .map_err(database::error)?;
-    for row in rows {
-        let (id, revision, deleted, digest, confirmed, deferred, incoming, ledger, retained) =
-            row.map_err(database::error)?;
-        if deferred {
-            upgrade = true;
-            index.insert(id, Head::deferred());
-            // 互转主账暂缓时，转入原账或它的删除标记也须暂缓，与索引顺序无关。
-            if let Some(incoming) = incoming {
-                index.insert(incoming, Head::deferred());
-            }
-            continue;
-        }
-        index.entry(id).or_insert_with(|| Head {
-            missing: digest.is_some_and(|d| !assets::validFile(files, &d)),
-            revision,
-            deleted,
-            confirmed,
-            ledger,
-            retained,
-        });
-    }
-    // 旧版对端收不到偏好、分类和子钱包，留在本机并提示升级。
-    if upgrade || version < 6 {
-        upgradePeers.lock().insert(peer.to_owned());
-    } else {
-        upgradePeers.lock().remove(peer);
-    }
-    Ok(index)
-}
-
-fn packet(
-    db: &Connection,
-    files: &ScopedFiles,
-    id: &str,
-    revision: &str,
-    sources: bool,
-) -> Result<Vec<u8>> {
-    let row = database::get(db, id)?
-        .filter(|row| row.revision.as_deref() == Some(revision))
-        .ok_or_else(stale)?;
-    let upload = if let Some(asset) = &row.asset {
-        let bytes = files
-            .read(&assets::path(&asset.digest)?, 16 * 1024 * 1024)
-            .map_err(storageError)?;
-        if format!("{:x}", Sha256::digest(&bytes)) != asset.digest {
-            return Err(stale());
-        }
-        Some(LifeUpload {
-            name: asset.name.clone(),
-            content: STANDARD.encode(bytes),
-        })
-    } else {
-        None
-    };
-    let source = if sources {
-        cloudData::billSource(db, &row)?
-    } else {
-        None
-    };
-    serde_json::to_vec(&Packet {
-        entry: row,
-        upload,
-        source,
+    stmt.query_map([peer], |r| {
+        let digest: Option<String> = r.get(3)?;
+        Ok((
+            r.get(0)?,
+            Head {
+                revision: r.get(1)?,
+                deleted: r.get(2)?,
+                missing: digest.is_some_and(|d| !assets::validFile(files, &d)),
+                confirmed: r.get(4)?,
+                ledger: r.get(5)?,
+                retained: r.get(6)?,
+            },
+        ))
     })
-    .map_err(|_| serviceError())
-}
-
-fn receive(bytes: &[u8], id: &str) -> Result<Received> {
-    let Packet {
-        entry,
-        upload,
-        source,
-    } = serde_json::from_slice(bytes).map_err(|_| stale())?;
-    let attachment = upload
-        .as_ref()
-        .map(assets::Attachment::decode)
-        .transpose()?;
-    accept(Record { entry, source }, attachment, id)
+    .map_err(database::error)?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(database::error)
 }
 
 fn accept(record: Record, attachment: Option<assets::Attachment>, id: &str) -> Result<Received> {
@@ -592,14 +445,15 @@ fn fork(db: &Connection, id: &str, revision: &str, other: &str) -> Result<()> {
     database::put(db, &row)
 }
 
+/// `body` 是随请求送来的原件分块，其他动作没有正文。
 pub(crate) fn exchange(
     data: &Path,
     peer: &str,
     request: Request,
+    body: &[u8],
     cancel: &CancellationToken,
-    load: impl FnOnce(&str) -> Result<Vec<u8>>,
 ) -> Result<Vec<u8>> {
-    // exchange 在传输层的阻塞任务内运行，持有授权锁直至记录和附件均提交。
+    // 在阻塞任务内运行，持有授权锁直至记录和附件均提交。
     let _permission = changes.blocking_lock();
     let indexing = request.indexing();
     let reading = request.reading();
@@ -614,22 +468,16 @@ pub(crate) fn exchange(
     let staging = Staging::open(data, peer)?;
     let mut request = request;
     // 原件暂存不涉及生活库。
-    if let Request::Stage {
-        digest,
-        offset,
-        data,
-    } = &request
-    {
-        let bytes = STANDARD.decode(data).map_err(|_| stale())?;
-        staging.append(digest, *offset, &bytes)?;
+    if let Request::Stage { digest, offset } = &request {
+        staging.append(digest, *offset, body)?;
         return Ok(Vec::new());
     }
+    if !body.is_empty() {
+        return Err(stale());
+    }
     let mut store = database::open(data, reading)?;
-    // 分片读取和原件解码置于 SQLite 写事务之外，提交前按修订重新核对。
+    // 原件读取和解码置于 SQLite 写事务之外，提交前按修订重新核对。
     let packetData = match &mut request {
-        // 旧手机已有同一标识时仍可能请求补件，直接拒绝不可用的修订。
-        Request::Read { revision, .. } if revision == upgradeRevision => return Err(stale()),
-        Request::Apply { id, digest, .. } => Some(receive(&load(digest)?, id)?),
         Request::Store { id, record, .. } => {
             let attachment = record
                 .entry
@@ -696,7 +544,7 @@ pub(crate) fn exchange(
         Request::Index => {
             let snapshot = Snapshot {
                 stamp: cloud::direct::standing(&tx, peer)?.stamp,
-                records: heads(&tx, files, peer, 6)?,
+                records: heads(&tx, files, peer)?,
                 offer: cloud::direct::offer(&tx, peer)?,
             };
             return serde_json::to_vec(&snapshot).map_err(|_| serviceError());
@@ -730,19 +578,7 @@ pub(crate) fn exchange(
             }
             return serde_json::to_vec(&reply).map_err(|_| serviceError());
         }
-        Request::SourceIndex => return inventory(&tx, files, peer, 5),
-        Request::TransferIndex => return inventory(&tx, files, peer, 4),
-        Request::ReceiptIndex => return inventory(&tx, files, peer, 3),
-        Request::WalletIndex => return inventory(&tx, files, peer, 2),
-        Request::LegacyIndex => return inventory(&tx, files, peer, 1),
-        Request::Read {
-            id,
-            revision,
-            sources,
-        } => {
-            return packet(&tx, files, &id, &revision, sources == Some(true));
-        }
-        Request::Apply { id, expected, .. } | Request::Store { id, expected, .. } => {
+        Request::Store { id, expected, .. } => {
             if version(&tx, &id)? != expected {
                 return Err(stale());
             }

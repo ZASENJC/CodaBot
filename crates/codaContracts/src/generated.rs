@@ -1603,6 +1603,8 @@ impl ::std::convert::TryFrom<::std::string::String> for FileRoot {
 pub struct HarnessDevice {
     pub key: ::std::string::String,
     pub name: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verified: ::std::option::Option<bool>,
 }
 #[doc = "`HarnessHandback`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -1623,7 +1625,11 @@ pub struct HarnessPairInput {
 #[serde(deny_unknown_fields)]
 pub struct HarnessPairRequest {
     pub code: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub compare: ::std::option::Option<bool>,
     pub id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub known: ::std::option::Option<bool>,
     pub name: ::std::string::String,
 }
 #[doc = "`HarnessRelayState`"]
@@ -5055,6 +5061,8 @@ pub struct LifeOverview {
 #[serde(deny_unknown_fields)]
 pub struct LifePeer {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub code: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub conflicts: ::std::option::Option<i64>,
     pub enabled: bool,
     pub id: ::std::string::String,
@@ -5068,6 +5076,10 @@ pub struct LifePeer {
     pub note: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub pending: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verified: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub waiting: ::std::option::Option<bool>,
 }
 #[doc = "`LifePreference`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
@@ -6070,6 +6082,8 @@ pub struct ProviderTestResult {
 pub struct RelayPair {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub code: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub compare: ::std::option::Option<bool>,
     pub status: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub ticket: ::std::option::Option<::std::string::String>,
