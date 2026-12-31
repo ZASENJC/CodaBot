@@ -7,7 +7,7 @@ use coda_contracts::{LifeAsset, LifeUpload};
 use coda_core::storage::{ScopedFiles, WriteMode};
 use sha2::{Digest, Sha256};
 
-const limit: usize = 16 * 1024 * 1024;
+pub(super) const limit: usize = 16 * 1024 * 1024;
 pub(super) const folder: &str = "lifeAssets";
 
 pub(super) struct Attachment {
@@ -21,18 +21,23 @@ fn invalid() -> TurnError {
 
 impl Attachment {
     pub fn decode(upload: &LifeUpload) -> Result<Self> {
-        let name = upload.name.trim();
+        if upload.content.len() > limit.div_ceil(3) * 4 {
+            return Err(invalid());
+        }
+        let bytes = STANDARD.decode(&upload.content).map_err(|_| invalid())?;
+        Self::check(&upload.name, bytes)
+    }
+
+    pub fn check(name: &str, bytes: Vec<u8>) -> Result<Self> {
+        let name = name.trim();
         if name.is_empty()
             || name.len() > 255
             || name.contains(['/', '\\', ':'])
             || name.chars().any(char::is_control)
             || matches!(name, "." | "..")
-            || upload.content.len() > limit.div_ceil(3) * 4
+            || bytes.is_empty()
+            || bytes.len() > limit
         {
-            return Err(invalid());
-        }
-        let bytes = STANDARD.decode(&upload.content).map_err(|_| invalid())?;
-        if bytes.is_empty() || bytes.len() > limit {
             return Err(invalid());
         }
         let mime = match name

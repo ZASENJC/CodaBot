@@ -1,4 +1,4 @@
-//! 账户、对端平台和单条传输边界由宿主核对。预览只列索引。
+//! 账户、对端平台和单条传输边界由宿主核对。预览只列索引。iCloud 与设备直连共用同一组动作。
 use super::super::apple;
 use super::{
     Activity, Host, Item, Result, TurnError, cloudData, enabled, hash, invalidated, revoked,
@@ -15,7 +15,8 @@ use futures_util::FutureExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
-use tokio::sync::watch;
+use rusqlite::Connection;
+use tokio::sync::{mpsc, oneshot, watch};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -307,13 +308,25 @@ async fn applePeer(
     }
 }
 
+/// 直连的每次动作交给持有设备通道的一方执行，合并器不接触连接本身。
+pub(crate) type Call = (Value, oneshot::Sender<Result<Value>>);
+
+#[derive(Clone)]
+enum Remote {
+    Apple,
+    Device(mpsc::Sender<Call>),
+}
+
 #[derive(Clone)]
 pub(super) struct Channel {
     pub data: PathBuf,
     pub account: Account,
+    /// 授权状态所在的行。
+    pub slot: String,
     pub generation: String,
     pub owner: String,
     pub settings: super::LifeCloudSettings,
+    remote: Remote,
     cancel: watch::Receiver<()>,
 }
 
@@ -330,9 +343,41 @@ impl Channel {
             owner: account.owner(&settings.provider)?,
             account,
             settings,
+            slot: state.channel.clone(),
             generation: state.generation.clone(),
+            remote: Remote::Apple,
             cancel: revoked.subscribe(),
         })
+    }
+
+    /// 归属由直连授权行给出，已绑定账号和设备。
+    pub fn device(
+        host: &Host,
+        state: &State,
+        account: Account,
+        settings: super::LifeCloudSettings,
+        calls: mpsc::Sender<Call>,
+    ) -> Result<Self> {
+        account.check()?;
+        Ok(Self {
+            data: host.data.clone(),
+            owner: state.owner.clone(),
+            account,
+            settings,
+            slot: state.channel.clone(),
+            generation: state.generation.clone(),
+            remote: Remote::Device(calls),
+            cancel: revoked.subscribe(),
+        })
+    }
+
+    pub fn expect(&self, db: &Connection) -> Result<State> {
+        State::expect(db, &self.slot, &self.generation)
+    }
+
+    /// 直连对端经设备签名核验，十六进制修订就是正文摘要，相同时不必再取正文。
+    pub fn trusted(&self) -> bool {
+        matches!(self.remote, Remote::Device(_))
     }
 
     pub fn check(&self) -> Result<()> {
@@ -379,16 +424,13 @@ impl Channel {
         }
     }
 
-    async fn exchange(&self, request: Value) -> Result<Value> {
+    pub(super) async fn exchange(&self, request: Value) -> Result<Value> {
         self.check()?;
-        let generation = self.generation.clone();
-        transaction(self, move |db, _| {
-            State::expect(db, &generation).map(|_| ())
-        })
-        .await?;
+        let current = self.clone();
+        transaction(self, move |db, _| current.expect(db).map(|_| ())).await?;
         self.check()?;
-        let response = match self.settings.provider.as_str() {
-            "icloud" => {
+        let response = match &self.remote {
+            Remote::Apple => {
                 let id = self.account.appleId.as_deref().ok_or_else(invalidated)?;
                 tokio::select! {
                     biased;
@@ -396,7 +438,15 @@ impl Channel {
                     response = apple::exchange(id, request, || self.check()) => response?,
                 }
             }
-            _ => return Err(invalidated()),
+            Remote::Device(calls) => {
+                let (reply, response) = oneshot::channel();
+                calls.send((request, reply)).await.map_err(|_| invalidated())?;
+                tokio::select! {
+                    biased;
+                    _ = self.interrupted() => return Err(invalidated()),
+                    response = response => response.map_err(|_| invalidated())??,
+                }
+            }
         };
         self.check()?;
         Ok(response)
@@ -438,7 +488,7 @@ impl Channel {
         }
     }
 
-    // CloudKit 查询索引可能滞后。条件写入、应用删除或覆盖原件前按记录标识读当前版本。
+    // 索引可能滞后。条件写入、应用删除或覆盖原件前按记录标识读当前版本。
     pub(super) async fn ensureRevision(&self, scope: &str, expected: &Item) -> Result<()> {
         let id = &expected.id;
         if !cloudData::accepts(&self.settings, scope, id) {

@@ -3,7 +3,11 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coda_contracts::{LifePeer, LifeUpload};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
+};
 
 // 修改同步授权与签发、撤销设备共用这个互斥区。每次传输仍逐次检查本机授权。
 pub(crate) static changes: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -75,11 +79,40 @@ impl Head {
 
 pub(crate) type Index = BTreeMap<String, Head>;
 
-#[derive(Clone, Serialize, Deserialize)]
+/// 第六版索引另附配置类数据的同步范围。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Snapshot {
+    pub records: Index,
+    pub offer: cloud::direct::Offer,
+}
+
+/// 第六版的记录不夹带原件，原件按内容摘要另行分块传送。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Record {
+    pub entry: LifeEntry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<cloudData::BillSource>,
+}
+
+/// 接收端已有的原件，或上次中断前收到的位置。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Progress {
+    pub ready: bool,
+    pub offset: u64,
+}
+
+pub(crate) const block: usize = 512 * 1024;
+
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Request {
-    #[serde(rename = "indexV5")]
+    #[serde(rename = "indexV6")]
     Index,
+    #[serde(rename = "indexV5")]
+    SourceIndex,
     #[serde(rename = "indexV4")]
     TransferIndex,
     #[serde(rename = "indexV3")]
@@ -113,6 +146,124 @@ pub(crate) enum Request {
         revision: String,
         other: String,
     },
+    Record {
+        id: String,
+        revision: String,
+    },
+    Original {
+        digest: String,
+        offset: u64,
+    },
+    Staged {
+        digest: String,
+    },
+    Stage {
+        digest: String,
+        offset: u64,
+        data: String,
+    },
+    Store {
+        id: String,
+        expected: Option<String>,
+        record: Box<Record>,
+    },
+    /// 配置类数据，动作与云同步相同。
+    Config {
+        request: Value,
+    },
+}
+
+impl Request {
+    fn indexing(&self) -> bool {
+        matches!(
+            self,
+            Self::Index
+                | Self::SourceIndex
+                | Self::TransferIndex
+                | Self::ReceiptIndex
+                | Self::WalletIndex
+                | Self::LegacyIndex
+        )
+    }
+
+    fn reading(&self) -> bool {
+        self.indexing()
+            || matches!(
+                self,
+                Self::Read { .. }
+                    | Self::Record { .. }
+                    | Self::Original { .. }
+                    | Self::Staged { .. }
+            )
+            || matches!(self, Self::Config { request } if cloud::direct::reading(request))
+    }
+}
+
+/// 每台设备只留一份没收完的原件，按内容摘要续传。换成另一份原件时从头接收。
+struct Staging {
+    files: ScopedFiles,
+    body: String,
+    label: String,
+}
+
+impl Staging {
+    fn open(data: &Path, peer: &str) -> Result<Self> {
+        Ok(Self {
+            files: crate::continuity::storage(data)?,
+            body: format!("lifeFile{peer}"),
+            label: format!("lifeFileOf{peer}"),
+        })
+    }
+
+    fn offset(&self, digest: &str) -> u64 {
+        if self.files.read(&self.label, 64).is_ok_and(|saved| saved == digest.as_bytes()) {
+            self.files.stat(&self.body).map_or(0, |file| file.size)
+        } else {
+            0
+        }
+    }
+
+    fn append(&self, digest: &str, offset: u64, bytes: &[u8]) -> Result<()> {
+        assets::path(digest)?;
+        if bytes.is_empty() || bytes.len() > block || offset + bytes.len() as u64 > assets::limit as u64 {
+            return Err(stale());
+        }
+        if offset != 0 {
+            if self.offset(digest) != offset {
+                return Err(stale());
+            }
+            return self
+                .files
+                .write(&self.body, bytes, WriteMode::Append, None)
+                .map_err(storageError);
+        }
+        // 先撤下旧标记再换内容，中断后不会把两份原件拼在一起。
+        self.clear();
+        self.files
+            .write(&self.body, bytes, WriteMode::Atomic, None)
+            .and_then(|()| {
+                self.files
+                    .write(&self.label, digest.as_bytes(), WriteMode::Atomic, None)
+            })
+            .map_err(storageError)
+    }
+
+    fn take(&self, digest: &str) -> Result<Vec<u8>> {
+        if self.offset(digest) == 0 {
+            return Err(stale());
+        }
+        let bytes = self.files.read(&self.body, assets::limit).map_err(storageError)?;
+        if cloudData::digest(&bytes) != digest {
+            self.clear();
+            return Err(stale());
+        }
+        Ok(bytes)
+    }
+
+    fn clear(&self) {
+        let _ = self.files.remove(&self.label, false);
+        let _ = self.files.remove(&self.body, false);
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -155,22 +306,23 @@ pub(crate) fn settings(
                     .map_err(database::error)?;
                 tx.execute("delete from lifeConfirmed where peer=?", [&id])
                     .map_err(database::error)?;
+                cloud::direct::enable(&tx, &id)?;
                 tx.commit().map_err(database::error)?;
                 permits
                     .write(&permit(&id), &[1], WriteMode::Atomic, None)
                     .map_err(storageError)?;
             }
         } else {
-            revoke(data, &id)?;
+            withdraw(data, &id)?;
         }
     }
+    let waiting = cloud::direct::waiting(data, &devices)?;
     for device in &mut devices {
         device.enabled = allowed(data, &device.id);
+        device.conflicts = waiting.get(&device.id).copied().filter(|_| device.enabled);
         device.name = format!("{} · {}", device.name, &device.id[..8]);
         if device.enabled && upgradePeers.lock().contains(&device.id) {
-            device
-                .name
-                .push_str(" · 请升级对端 Coda 以同步剩余生活记录");
+            device.note = Some("请升级对端 Coda 以同步剩余生活记录".into());
         }
     }
     let mut result = query::result(&Book::default(), Access::Page, Vec::new());
@@ -178,16 +330,34 @@ pub(crate) fn settings(
     Ok(result)
 }
 
-pub(crate) fn revoke(data: &Path, peer: &str) -> Result<()> {
+/// 停用与一台设备的直连。许可先撤下，之后的清理失败也不会恢复传输。
+pub(crate) async fn revoke(data: &Path, peer: &str) -> Result<()> {
+    let data = data.to_owned();
+    let peer = peer.to_owned();
+    tokio::task::spawn_blocking(move || withdraw(&data, &peer))
+        .await
+        .map_err(|_| serviceError())?
+}
+
+fn withdraw(data: &Path, peer: &str) -> Result<()> {
     upgradePeers.lock().remove(peer);
     let files = crate::continuity::storage(data)?;
+    let granted = allowed(data, peer);
     match files.remove(&permit(peer), false) {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == "ENOENT" => Ok(()),
+        Ok(()) => {}
+        Err(error) if error.code() == "ENOENT" => {}
         Err(_) => files
             .write(&permit(peer), &[0], WriteMode::Atomic, None)
-            .map_err(storageError),
+            .map_err(storageError)?,
     }
+    Staging::open(data, peer)?.clear();
+    if granted {
+        let mut store = database::open(data, false)?;
+        let (tx, _) = store.begin(false, None)?;
+        cloud::direct::withdraw(&tx, peer)?;
+        tx.commit().map_err(database::error)?;
+    }
+    Ok(())
 }
 
 fn version(db: &Connection, id: &str) -> Result<Option<String>> {
@@ -200,6 +370,11 @@ fn checkId(id: &str) -> Result<()> {
 }
 
 fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> Result<Vec<u8>> {
+    let records = heads(db, files, peer, version)?;
+    serde_json::to_vec(&records).map_err(|_| serviceError())
+}
+
+fn heads(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> Result<Index> {
     let mut index = Index::new();
     let mut upgrade = false;
     // 第二版可还原关联退款，第三版支持主账截图，第四版支持转入侧截图。
@@ -262,13 +437,13 @@ fn inventory(db: &Connection, files: &ScopedFiles, peer: &str, version: i64) -> 
             retained,
         });
     }
-    let bytes = serde_json::to_vec(&index).map_err(|_| serviceError())?;
-    if upgrade {
+    // 旧版对端收不到偏好、分类和子钱包，留在本机并提示升级。
+    if upgrade || version < 6 {
         upgradePeers.lock().insert(peer.to_owned());
     } else {
         upgradePeers.lock().remove(peer);
     }
-    Ok(bytes)
+    Ok(index)
 }
 
 fn packet(
@@ -310,10 +485,19 @@ fn packet(
 
 fn receive(bytes: &[u8], id: &str) -> Result<Received> {
     let Packet {
-        mut entry,
+        entry,
         upload,
         source,
     } = serde_json::from_slice(bytes).map_err(|_| stale())?;
+    let attachment = upload
+        .as_ref()
+        .map(assets::Attachment::decode)
+        .transpose()?;
+    accept(Record { entry, source }, attachment, id)
+}
+
+fn accept(record: Record, attachment: Option<assets::Attachment>, id: &str) -> Result<Received> {
+    let Record { mut entry, source } = record;
     if entry.id.as_deref() != Some(id) {
         return Err(stale());
     }
@@ -331,10 +515,6 @@ fn receive(bytes: &[u8], id: &str) -> Result<Received> {
     {
         return Err(stale());
     }
-    let attachment = upload
-        .as_ref()
-        .map(assets::Attachment::decode)
-        .transpose()?;
     fn metadata(asset: &coda_contracts::LifeAsset) -> (&str, &str, i64, &str) {
         (&asset.digest, &asset.mime, asset.size, &asset.name)
     }
@@ -390,15 +570,8 @@ pub(crate) fn exchange(
 ) -> Result<Vec<u8>> {
     // exchange 在传输层的阻塞任务内运行，持有授权锁直至记录和附件均提交。
     let _permission = changes.blocking_lock();
-    let indexing = matches!(
-        request,
-        Request::Index
-            | Request::TransferIndex
-            | Request::ReceiptIndex
-            | Request::WalletIndex
-            | Request::LegacyIndex
-    );
-    let reading = indexing || matches!(request, Request::Read { .. });
+    let indexing = request.indexing();
+    let reading = request.reading();
     if !allowed(data, peer) {
         return if indexing {
             Ok(b"null".to_vec())
@@ -406,14 +579,50 @@ pub(crate) fn exchange(
             Err(stale())
         };
     }
+    let staging = Staging::open(data, peer)?;
+    let mut request = request;
+    // 原件暂存不涉及生活库。
+    if let Request::Stage {
+        digest,
+        offset,
+        data,
+    } = &request
+    {
+        let bytes = STANDARD.decode(data).map_err(|_| stale())?;
+        staging.append(digest, *offset, &bytes)?;
+        return Ok(Vec::new());
+    }
+    let mut store = database::open(data, reading)?;
     // 分片读取和原件解码置于 SQLite 写事务之外，提交前按修订重新核对。
-    let packetData = match &request {
+    let packetData = match &mut request {
         // 旧手机已有同一标识时仍可能请求补件，直接拒绝不可用的修订。
         Request::Read { revision, .. } if revision == upgradeRevision => return Err(stale()),
         Request::Apply { id, digest, .. } => Some(receive(&load(digest)?, id)?),
+        Request::Store { id, record, .. } => {
+            let attachment = record
+                .entry
+                .asset
+                .as_ref()
+                .map(|asset| {
+                    let bytes = if assets::validFile(&store.files, &asset.digest) {
+                        store
+                            .files
+                            .read(&assets::path(&asset.digest)?, assets::limit)
+                            .map_err(storageError)?
+                    } else {
+                        staging.take(&asset.digest)?
+                    };
+                    assets::Attachment::check(&asset.name, bytes)
+                })
+                .transpose()?;
+            let record = Record {
+                entry: record.entry.clone(),
+                source: record.source.take(),
+            };
+            Some(accept(record, attachment, id)?)
+        }
         _ => None,
     };
-    let mut store = database::open(data, reading)?;
     let attachment = packetData
         .as_ref()
         .and_then(|packet| packet.attachment.as_ref());
@@ -433,8 +642,45 @@ pub(crate) fn exchange(
             Err(stale())
         };
     }
+    let slot = cloud::direct::channel(peer);
     let changed = match request {
-        Request::Index => return inventory(&tx, files, peer, 5),
+        Request::Index => {
+            let snapshot = Snapshot {
+                records: heads(&tx, files, peer, 6)?,
+                offer: cloud::direct::offer(&tx, peer)?,
+            };
+            return serde_json::to_vec(&snapshot).map_err(|_| serviceError());
+        }
+        Request::Record { id, revision } => {
+            let entry = database::get(&tx, &id)?
+                .filter(|row| row.revision.as_ref() == Some(&revision))
+                .ok_or_else(stale)?;
+            let source = cloudData::billSource(&tx, &entry)?;
+            return serde_json::to_vec(&Record { entry, source }).map_err(|_| serviceError());
+        }
+        Request::Original { digest, offset } => return original(&tx, files, &digest, offset),
+        Request::Staged { digest } => {
+            let progress = Progress {
+                ready: assets::validFile(files, &digest),
+                offset: staging.offset(&digest),
+            };
+            return serde_json::to_vec(&progress).map_err(|_| serviceError());
+        }
+        Request::Stage { .. } => return Err(stale()),
+        Request::Config { request } => {
+            let (reply, effect) = cloud::direct::serve(&tx, files, peer, &request)?;
+            if !allowed(data, peer) {
+                return Err(stale());
+            }
+            if effect != cloud::direct::Effect::None {
+                let source = (effect == cloud::direct::Effect::Applied).then_some(slot.as_str());
+                database::commit(tx, files, &newId(), None, source, Some(cancel))?;
+            } else if !reading {
+                tx.commit().map_err(database::error)?;
+            }
+            return serde_json::to_vec(&reply).map_err(|_| serviceError());
+        }
+        Request::SourceIndex => return inventory(&tx, files, peer, 5),
         Request::TransferIndex => return inventory(&tx, files, peer, 4),
         Request::ReceiptIndex => return inventory(&tx, files, peer, 3),
         Request::WalletIndex => return inventory(&tx, files, peer, 2),
@@ -446,7 +692,7 @@ pub(crate) fn exchange(
         } => {
             return packet(&tx, files, &id, &revision, sources == Some(true));
         }
-        Request::Apply { id, expected, .. } => {
+        Request::Apply { id, expected, .. } | Request::Store { id, expected, .. } => {
             if version(&tx, &id)? != expected {
                 return Err(stale());
             }
@@ -460,9 +706,10 @@ pub(crate) fn exchange(
                     return Err(stale());
                 }
                 restored.save(files, Some(cancel))?;
-                super::cloud::changed(&tx)?;
+                super::cloud::changed(&tx, Some(&slot))?;
                 checkCancel(Some(cancel))?;
                 tx.commit().map_err(database::error)?;
+                staging.clear();
                 return Ok(Vec::new());
             }
             let old = database::get(&tx, &id)?;
@@ -540,6 +787,31 @@ pub(crate) fn exchange(
     if !allowed(data, peer) {
         return Err(stale());
     }
-    database::commit(tx, files, &newId(), attachment, Some(cancel))?;
+    database::commit(tx, files, &newId(), attachment, Some(&slot), Some(cancel))?;
+    if attachment.is_some() {
+        staging.clear();
+    }
     Ok(Vec::new())
+}
+
+/// 只交出仍被记录引用的原件，每次一块。接收端收齐后按摘要核对。
+fn original(db: &Connection, files: &ScopedFiles, digest: &str, offset: u64) -> Result<Vec<u8>> {
+    let used: bool = db
+        .query_row(
+            "select exists(select 1 from lifeEntries where assetDigest=?)",
+            [digest],
+            |row| row.get(0),
+        )
+        .map_err(database::error)?;
+    if !used {
+        return Err(stale());
+    }
+    files
+        .readStreaming(&assets::path(digest)?, |file| {
+            std::io::copy(&mut file.take(offset), &mut std::io::sink())?;
+            let mut bytes = Vec::with_capacity(block);
+            file.take(block as u64).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        })
+        .map_err(storageError)
 }

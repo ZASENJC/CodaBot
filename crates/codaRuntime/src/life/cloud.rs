@@ -1,6 +1,7 @@
 //! 本机真人在生活页管理 iCloud 同步。设备直连与 iCloud 分别授权，共用业务事务。
 mod channel;
 mod conflicts;
+pub(crate) mod direct;
 mod merge;
 mod storage;
 
@@ -22,10 +23,10 @@ use std::{
     sync::{LazyLock, Weak},
     time::Duration,
 };
-use storage::{Preview, Request, State, transaction};
+use storage::{Preview, Request, State, icloud, transaction};
 use tokio::sync::{Mutex, Notify, watch};
 
-pub(crate) use storage::{changed, clear, pausePreferences, retire, rulePaused};
+pub(crate) use storage::{changed, clear, pausePreferences, retire, rulePaused, split};
 
 static wake: Notify = Notify::const_new();
 static running: Mutex<()> = Mutex::const_new(());
@@ -54,7 +55,7 @@ pub(super) fn clearScope(
     account: &DesktopAccountSnapshot,
     deviceId: &str,
 ) -> Result<ClearScope> {
-    let state = State::load(db)?;
+    let state = State::load(db, icloud)?;
     let mut scope = ClearScope::default();
     if state.settings.provider == "off" {
         scope.settings = Some(disabled());
@@ -163,7 +164,7 @@ fn disabled() -> LifeCloudSettings {
 }
 
 pub(super) fn enabled(settings: &LifeCloudSettings) -> impl Iterator<Item = &'static str> + use<> {
-    let active = settings.provider == "icloud";
+    let active = matches!(settings.provider.as_str(), icloud | direct::provider);
     [
         ("preferences", settings.preferences),
         ("wallets", settings.wallets),
@@ -233,14 +234,14 @@ impl Host {
     async fn state(&self, request: Option<Request>) -> Result<(State, bool)> {
         storage::inspect(self, move |db| {
             let replay = request.map(|r| r.replay(db)).transpose()?.unwrap_or(false);
-            Ok((State::load(db)?, replay))
+            Ok((State::load(db, icloud)?, replay))
         })
         .await
     }
 
     async fn expire(&self, generation: String) -> Result<()> {
         storage::update(self, None, move |db, _| {
-            let current = State::expect(db, &generation)?;
+            let current = State::expect(db, icloud, &generation)?;
             expired(current.owner).rotate(db, 0)
         })
         .await
@@ -250,7 +251,7 @@ impl Host {
         let cancel = revoked.subscribe();
         let account = Account::open(self, true, None).await?;
         let (result, stale) = storage::inspect(self, move |db| {
-            let mut state = State::load(db)?;
+            let mut state = State::load(db, icloud)?;
             let mut authorized = false;
             let mut stale = None;
             if state.settings.provider != "off" {
@@ -321,7 +322,7 @@ impl Host {
         let session = account.session.clone();
         // 先暂停旧任务再查询目标渠道。换号后旧授权不能随预览超时恢复。
         let state = storage::update(self, Some(account.clone()), move |db, _| {
-            let mut state = State::load(db)?;
+            let mut state = State::load(db, icloud)?;
             if state.settings.provider != "off" && state.session != session {
                 state = expired(state.owner);
             }
@@ -334,11 +335,11 @@ impl Host {
         }
         let (channel, review) = self.review(&state, account, &target, None).await?;
         storage::write(&channel, move |db, files, channel| {
-            let mut current = State::expect(db, &channel.generation)?;
+            let mut current = channel.expect(db)?;
             if current.pausedUntil <= now() || storage::serial(db)? != review.serial {
                 return Err(invalidated());
             }
-            let mut view = State::off();
+            let mut view = State::off(icloud);
             if current.session == channel.account.session
                 && current.settings.provider != "off"
                 && current.settings.provider != target.provider
@@ -394,7 +395,7 @@ impl Host {
         if result.as_ref().is_err_and(unauthorized) && (sameProvider || expectedOwner.is_some()) {
             let generation = state.generation.clone();
             storage::update(self, None, move |db, _| {
-                let mut current = State::expect(db, &generation)?;
+                let mut current = State::expect(db, icloud, &generation)?;
                 if sameProvider {
                     return expired(current.owner).rotate(db, 0);
                 }
@@ -422,7 +423,7 @@ impl Host {
                 Some(current.ok_or_else(invalidated)?)
             };
             storage::update(self, account, move |db, _| {
-                let mut current = State::expect(db, &state.generation)?;
+                let mut current = State::expect(db, icloud, &state.generation)?;
                 if target.provider == "off" {
                     current = current.stop();
                 } else {
@@ -452,7 +453,7 @@ impl Host {
                 return Err(invalidated());
             }
             storage::write(&channel, move |db, _, channel| {
-                let current = State::expect(db, &channel.generation)?;
+                let current = channel.expect(db)?;
                 let preview = current.preview.ok_or_else(invalidated)?;
                 if preview.expires <= now()
                     || preview.digest != review.digest
@@ -461,7 +462,7 @@ impl Host {
                     return Err(invalidated());
                 }
                 channel.check()?;
-                let mut next = State::off();
+                let mut next = State::off(icloud);
                 next.owner = channel.owner.clone();
                 next.session = channel.account.session.clone();
                 if current.owner != next.owner {
@@ -499,7 +500,7 @@ impl Host {
             let channel = self.activeChannel(&state).await?;
             let scopes = merge::synchronize(&channel).await?;
             storage::write(&channel, move |db, _, channel| {
-                let mut current = State::expect(db, &channel.generation)?;
+                let mut current = channel.expect(db)?;
                 current.scopes = scopes;
                 current.warning = None;
                 current.lastSync = Some(now());
@@ -520,7 +521,7 @@ impl Host {
         }
         let status = failure.status;
         storage::update(self, None, move |db, _| {
-            let mut current = State::expect(db, &state.generation)?;
+            let mut current = State::expect(db, icloud, &state.generation)?;
             current.warning = Some(
                 match status {
                     StatusCode::CONFLICT => "同步期间版本有变化，稍后重新核对",
@@ -546,16 +547,8 @@ impl Host {
     }
 
     async fn resolve(&self, command: &LifeCommand) -> Result<LifeResult> {
-        let keepLocal = match command.cloud_choice.as_deref() {
-            Some("local") => true,
-            Some("remote") => false,
-            _ => return Err(TurnError::bad("请选择保留本机或采用云端")),
-        };
-        let token = command
-            .cloud_token
-            .as_ref()
-            .filter(|token| cloudData::hex(token))
-            .ok_or_else(|| TurnError::bad("缺少冲突确认凭据"))?;
+        let keepLocal = choice(command)?;
+        let token = ticket(command)?;
         let offset = command
             .offset
             .ok_or_else(|| TurnError::bad("请选择待处理的冲突"))?;
@@ -568,7 +561,7 @@ impl Host {
         request.digest = hash(&(&state.generation, &request.digest))?;
         let result = match self.activeChannel(&state).await {
             Ok(channel) => {
-                conflicts::resolve(&channel, request, offset, token.clone(), keepLocal).await
+                conflicts::resolve(&channel, request, offset, token, keepLocal).await
             }
             Err(err) => Err(err),
         };
@@ -581,8 +574,25 @@ impl Host {
     }
 }
 
+/// 是否保留本机版本。
+fn choice(command: &LifeCommand) -> Result<bool> {
+    match command.cloud_choice.as_deref() {
+        Some("local") => Ok(true),
+        Some("remote") => Ok(false),
+        _ => Err(TurnError::bad("请选择保留本机或采用对端版本")),
+    }
+}
+
+fn ticket(command: &LifeCommand) -> Result<String> {
+    command
+        .cloud_token
+        .clone()
+        .filter(|token| cloudData::hex(token))
+        .ok_or_else(|| TurnError::bad("缺少冲突确认凭据"))
+}
+
 fn expired(owner: String) -> State {
-    let mut state = State::off();
+    let mut state = State::off(icloud);
     state.owner = owner;
     state.warning = Some("登录或 iCloud 授权已变化，请重新授权并预览同步范围".into());
     state
@@ -594,6 +604,9 @@ pub(crate) async fn run(host: Host, command: LifeCommand) -> Result<LifeResult> 
     host.activity.check()?;
     if command.offset.is_some_and(|offset| offset < 0) {
         return Err(TurnError::bad("冲突分页位置无效"));
+    }
+    if let Some(peer) = &command.peer {
+        return direct::run(&host, peer, &command).await;
     }
     match command.action.as_str() {
         "cloudStatus" => return host.status(command.offset, None).await,

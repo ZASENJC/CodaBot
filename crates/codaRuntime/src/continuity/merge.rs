@@ -33,6 +33,9 @@ struct Pair<'a> {
     cancel: CancellationToken,
     /// 当前会话最近一次失败的请求，只用于日志。
     failed: Mutex<Option<String>>,
+    /// 合并生活规则时核对本机账号与授权。
+    #[cfg(feature = "bot")]
+    rules: Option<crate::life::cloud::Host>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -461,6 +464,8 @@ pub(crate) async fn sendFiles(
         link,
         cancel,
         failed: Mutex::new(None),
+        #[cfg(feature = "bot")]
+        rules: None,
     };
     if batch.peer != pair.peer {
         return Ok(());
@@ -692,6 +697,7 @@ pub(crate) async fn synchronize(
     device: &str,
     link: &dyn Link,
     only: Option<&str>,
+    #[cfg(feature = "bot")] rules: Option<crate::life::cloud::Host>,
 ) -> Result<(Value, Option<Files>), TurnError> {
     let _syncGuard = crate::continuity::syncLock().lock().await;
     let data = storage(host.dataDir())?;
@@ -704,6 +710,8 @@ pub(crate) async fn synchronize(
         link,
         cancel,
         failed: Mutex::new(None),
+        #[cfg(feature = "bot")]
+        rules,
     };
     let local: Inventory = serde_json::from_slice(&pair.send(Side::Phone, Command::Index).await?)
         .map_err(|_| invalid())?;

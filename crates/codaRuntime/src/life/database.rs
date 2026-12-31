@@ -15,7 +15,7 @@ use std::{
 };
 
 const snapshot: &str = "life.json";
-const currentVersion: i64 = 11;
+const currentVersion: i64 = 12;
 const schema: &str = "
 create table lifeState (
     singleton integer primary key check(singleton = 1),
@@ -207,6 +207,9 @@ fn upgrade(tx: &Connection, previous: i64, legacy: Option<&mut Book>) -> Result<
         importLegacy(tx, book)?;
     }
     upgradeCloud(tx)?;
+    if previous < 12 {
+        cloud::split(tx)?;
+    }
     if previous < 11 {
         cloud::retire(tx)?;
     }
@@ -942,12 +945,13 @@ pub(super) fn commit(
     files: &ScopedFiles,
     stamp: &str,
     attachment: Option<&assets::Attachment>,
+    source: Option<&str>,
     cancel: Option<&coda_kernel::embedded::CancellationToken>,
 ) -> Result<()> {
     tx.execute("update lifeState set stamp=? where singleton=1", [stamp])
         .map_err(error)?;
     super::checkCancel(cancel)?;
-    cloud::changed(&tx)?;
+    cloud::changed(&tx, source)?;
     if let Some(attachment) = attachment {
         attachment.save(files, cancel)?;
     }

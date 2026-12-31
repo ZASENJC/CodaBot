@@ -250,13 +250,13 @@ pub(super) async fn handle(
             match &decision {
                 Some(Decision::Revoke { key }) => {
                     let peer = crate::continuity::home::peer(&snapshot, key);
-                    let _ = crate::life::sync::revoke(&control.data, &peer);
+                    let _ = crate::life::sync::revoke(&control.data, &peer).await;
                 }
                 Some(Decision::Approve { id }) => {
                     if let Some(key) = manager.pendingKey(*id) {
                         let peer = crate::continuity::home::peer(&snapshot, &key);
                         if crate::life::sync::allowed(&control.data, &peer) {
-                            crate::life::sync::revoke(&control.data, &peer)?;
+                            crate::life::sync::revoke(&control.data, &peer).await?;
                         }
                     }
                 }

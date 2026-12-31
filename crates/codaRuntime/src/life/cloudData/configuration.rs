@@ -5,31 +5,31 @@ use serde::Deserialize;
 
 mod rules;
 
-pub(super) use rules::{conflict, rememberVersion, suspend};
+pub(super) use rules::{attached, conflict, describe, rememberVersion, suspend};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Account {
-    name: String,
+pub(super) struct Account {
+    pub name: String,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Category {
+pub(super) struct Category {
     id: String,
-    parentId: String,
-    name: String,
-    hidden: bool,
+    pub parentId: String,
+    pub name: String,
+    pub hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     sort: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Preference {
-    rule: LifePreference,
+pub(super) struct Preference {
+    pub rule: LifePreference,
     #[serde(skip_serializing_if = "Option::is_none")]
-    category: Option<Category>,
+    pub category: Option<Category>,
 }
 
 // 与 lifePreferenceKey 的固定项一致。分类和值只影响修订，本机 UUID 不参与跨端比较。
@@ -46,9 +46,9 @@ fn preferenceId(rule: &LifePreference) -> Result<String> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Aliases {
-    category: Category,
-    names: Vec<String>,
+pub(super) struct Aliases {
+    pub category: Category,
+    pub names: Vec<String>,
 }
 
 fn child(db: &Connection, id: &str, minimal: bool) -> Result<Option<Category>> {

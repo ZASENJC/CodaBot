@@ -37,7 +37,8 @@ CREATE TABLE lifeCloudChoices(
 CREATE INDEX lifeCloudWaitingWallet ON lifeCloudChoices(walletId);
 CREATE TABLE lifeCloudImplicit(id TEXT PRIMARY KEY);
 CREATE TABLE lifeCloudPaused(
-    kind TEXT NOT NULL, localKey TEXT NOT NULL, PRIMARY KEY(kind,localKey)
+    kind TEXT NOT NULL, localKey TEXT NOT NULL, owner TEXT NOT NULL,
+    PRIMARY KEY(kind,localKey,owner)
 ) WITHOUT ROWID;
 CREATE TABLE lifeCloudRuleVersions(
     walletId TEXT NOT NULL, at INTEGER NOT NULL, revision TEXT NOT NULL, originalName TEXT,
@@ -166,7 +167,7 @@ pub(in crate::life) fn initialize(db: &Connection) -> Result<()> {
         ))
         .map_err(error)?;
     }
-    refresh(db)
+    refresh(db).map(|_| ())
 }
 
 pub(in crate::life) fn clear(db: &Connection) -> Result<()> {
@@ -211,7 +212,9 @@ pub(in crate::life) fn clearPreferences(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn record(db: &Connection, kind: Kind, key: &str, value: Option<(String, i64)>) -> Result<()> {
+/// 返回投影是否有变化。
+fn record(db: &Connection, kind: Kind, key: &str, value: Option<(String, i64)>) -> Result<bool> {
+    let mut changed = 0;
     let id = if kind == Kind::Preference {
         let current = value
             .as_ref()
@@ -224,15 +227,20 @@ fn record(db: &Connection, kind: Kind, key: &str, value: Option<(String, i64)>) 
             params![newId(), key, current],
         ).map_err(error)?;
         if retired != 0 {
-            configuration::conflict(db, kind, key, false)?;
+            db.execute(
+                "DELETE FROM lifeCloudPaused WHERE kind='preference' AND localKey=?",
+                [key],
+            )
+            .map_err(error)?;
         }
-        let Some(id) = current else { return Ok(()) };
+        changed += retired;
+        let Some(id) = current else { return Ok(changed != 0) };
         id
     } else {
         kind.id(key)
     };
     if let Some((hash, size)) = value {
-        db.prepare_cached(
+        changed += db.prepare_cached(
             "INSERT INTO lifeCloudObjects VALUES(?1,?2,?3,?4,?5,?5,?6)
              ON CONFLICT(id) DO UPDATE SET localKey=excluded.localKey,hash=excluded.hash,
              revision=excluded.revision,size=excluded.size
@@ -255,7 +263,7 @@ fn record(db: &Connection, kind: Kind, key: &str, value: Option<(String, i64)>) 
             newId()
         };
         // 缺失文件不等同于删除。只有已登记对象的业务数据消失时才产生墓碑。
-        db.prepare_cached(
+        changed += db.prepare_cached(
             "UPDATE lifeCloudObjects SET hash=NULL,size=0,revision=?2,
              localKey=CASE WHEN kind IN ('entry','category','reference','file','wallet','alias') THEN localKey END
              WHERE id=?1 AND hash IS NOT NULL",
@@ -264,10 +272,10 @@ fn record(db: &Connection, kind: Kind, key: &str, value: Option<(String, i64)>) 
         .execute(params![id, revision])
         .map_err(error)?;
     }
-    Ok(())
+    Ok(changed != 0)
 }
 
-fn refreshOne(db: &Connection, kind: Kind, key: &str) -> Result<()> {
+fn refreshOne(db: &Connection, kind: Kind, key: &str) -> Result<bool> {
     match kind {
         Kind::Entry => {
             attachment::attach(db, key)?;
@@ -302,7 +310,7 @@ fn refreshOne(db: &Connection, kind: Kind, key: &str) -> Result<()> {
     record(db, kind, key, bytes.map(|b| (digest(&b), b.len() as i64)))
 }
 
-fn recordReference(db: &Connection, key: &str, link: Option<attachment::Reference>) -> Result<()> {
+fn recordReference(db: &Connection, key: &str, link: Option<attachment::Reference>) -> Result<bool> {
     if link.is_none() {
         let existed = db
             .prepare_cached(
@@ -313,7 +321,7 @@ fn recordReference(db: &Connection, key: &str, link: Option<attachment::Referenc
             .query_row([key], |row| row.get::<_, bool>(0))
             .map_err(error)?;
         if !existed {
-            return Ok(());
+            return Ok(false);
         }
     }
     let original = link.as_ref().and_then(|link| link.asset.as_ref());
@@ -323,10 +331,12 @@ fn recordReference(db: &Connection, key: &str, link: Option<attachment::Referenc
     record(db, Kind::Reference, key, bytes.map(|b| (digest(&b), b.len() as i64)))
 }
 
-pub(in crate::life) fn refresh(db: &Connection) -> Result<()> {
+/// 返回变化过的配置对象。对端送来的写入可能另外引出规则历史、账户等变化，须让对端再来取。
+pub(in crate::life) fn refresh(db: &Connection) -> Result<BTreeSet<(Kind, String)>> {
     if db.is_autocommit() {
         return Err(serviceError());
     }
+    let mut changed = BTreeSet::new();
     loop {
         let mut stmt = db
             .prepare_cached("SELECT kind,localKey FROM lifeCloudDirty LIMIT 256")
@@ -339,14 +349,19 @@ pub(in crate::life) fn refresh(db: &Connection) -> Result<()> {
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(error)?;
         if rows.is_empty() {
-            return Ok(());
+            return Ok(changed);
         }
         for (name, key) in rows {
             db.prepare_cached("DELETE FROM lifeCloudDirty WHERE kind=? AND localKey=?")
                 .map_err(error)?
                 .execute(params![name, key])
                 .map_err(error)?;
-            refreshOne(db, Kind::fromName(&name)?, &key)?;
+            let kind = Kind::fromName(&name)?;
+            if refreshOne(db, kind, &key)?
+                && !matches!(kind, Kind::Entry | Kind::Reference | Kind::File)
+            {
+                changed.insert((kind, key));
+            }
         }
     }
 }
@@ -369,10 +384,13 @@ pub(super) fn list(
              LEFT JOIN lifeCloudPending p ON o.kind='file' AND p.entryId=o.localKey
              LEFT JOIN lifeEntries e ON o.kind='file' AND e.id=o.localKey
                 AND e.kind IN ('expense','income','refund','transfer')
-             WHERE o.scope=?1 AND (?2 OR o.kind<>'choice') ORDER BY o.id",
+             WHERE o.scope=?1 AND (?2 OR o.kind<>'choice') AND (?3 OR o.kind<>'entry')
+             ORDER BY o.id",
         )
         .map_err(error)?;
-    let mut rows = stmt.query(params![scope, settings.wallets]).map_err(error)?;
+    let mut rows = stmt
+        .query(params![scope, settings.wallets, !direct(settings)])
+        .map_err(error)?;
     let mut items = BTreeMap::new();
     let mut firstEntry = true;
     let mut originals = None;

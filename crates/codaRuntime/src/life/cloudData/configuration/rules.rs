@@ -1,4 +1,5 @@
 use super::*;
+use coda_contracts::LifeWalletCondition;
 
 fn historyKey(key: &str) -> Result<(&str, i64)> {
     let (id, at) = key.split_once(':').ok_or_else(invalid)?;
@@ -88,33 +89,33 @@ pub(super) fn details(db: &Connection, kind: Kind, key: &str) -> Result<Vec<Stri
         .chain(&rule.exclude)
         .flat_map(|g| &g.conditions)
     {
-        let field = match condition.field.as_str() {
-            "kind" => "交易类型",
-            "direction" => "收付方向",
-            "account" => "账户",
-            "counterparty" => "交易对方",
-            "merchant" => "商户",
-            "purpose" => "用途",
-            "channel" => "渠道",
-            "tag" => "标签",
-            "category" | "subcategory" | "categoryId" => "分类",
-            "cents" => "金额（分）",
-            "at" => "时间（毫秒）",
-            _ => continue,
-        };
-        if let Some(value) = &condition.value {
-            lines.push(format!("{} · {suffix} · {field}：{value}", rule.name));
-        } else {
-            let bound = |n: Option<i64>| n.map_or_else(|| "不限".to_owned(), |n| n.to_string());
-            lines.push(format!(
-                "{} · {suffix} · {field}：{} 至 {}",
-                rule.name,
-                bound(condition.min),
-                bound(condition.max)
-            ));
+        if let Some(text) = describe(condition) {
+            lines.push(format!("{} · {suffix} · {text}", rule.name));
         }
     }
     Ok(lines)
+}
+
+pub(in crate::life::cloudData) fn describe(condition: &LifeWalletCondition) -> Option<String> {
+    let field = match condition.field.as_str() {
+        "kind" => "交易类型",
+        "direction" => "收付方向",
+        "account" => "账户",
+        "counterparty" => "交易对方",
+        "merchant" => "商户",
+        "purpose" => "用途",
+        "channel" => "渠道",
+        "tag" => "标签",
+        "category" | "subcategory" | "categoryId" => "分类",
+        "cents" => "金额（分）",
+        "at" => "时间（毫秒）",
+        _ => return None,
+    };
+    if let Some(value) = &condition.value {
+        return Some(format!("{field}：{value}"));
+    }
+    let bound = |n: Option<i64>| n.map_or_else(|| "不限".to_owned(), |n| n.to_string());
+    Some(format!("{field}：{} 至 {}", bound(condition.min), bound(condition.max)))
 }
 
 fn check(rule: &mut LifeWallet, kind: Kind, item: &Item) -> Result<()> {
@@ -151,6 +152,12 @@ fn check(rule: &mut LifeWallet, kind: Kind, item: &Item) -> Result<()> {
     // 使用已保存边界分支复用字段、组数、运算符和金额限制，跨时区不重算原设备的零点。
     let saved = rule.clone();
     wallet::rules::normalize(rule, Some(&saved), at)
+}
+
+/// 历史规则所属的子钱包是否还在本机。
+pub(in crate::life::cloudData) fn attached(db: &Connection, bytes: &[u8]) -> Result<bool> {
+    let rule: LifeWallet = decode(bytes)?;
+    Ok(load(db, Kind::Wallet, required(&rule.id)?)?.is_some())
 }
 
 fn storeHistory(db: &Connection, key: &str, rule: &LifeWallet) -> Result<()> {
@@ -287,23 +294,35 @@ pub(in crate::life::cloudData) fn suspend(db: &Connection, key: &str) -> Result<
     Ok(())
 }
 
+fn held(db: &Connection, kind: Kind, key: &str) -> Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM lifeCloudPaused WHERE kind=? AND localKey=?)",
+        [kind.name(), key],
+        |row| row.get(0),
+    )
+    .map_err(error)
+}
+
 pub(in crate::life::cloudData) fn conflict(
     db: &Connection,
+    owner: &str,
     kind: Kind,
     key: &str,
     paused: bool,
 ) -> Result<()> {
+    let before = held(db, kind, key)?;
     let sql = if paused {
-        "INSERT INTO lifeCloudPaused(kind,localKey) VALUES(?,?) ON CONFLICT DO NOTHING"
+        "INSERT INTO lifeCloudPaused(kind,localKey,owner) VALUES(?,?,?) ON CONFLICT DO NOTHING"
     } else {
-        "DELETE FROM lifeCloudPaused WHERE kind=? AND localKey=?"
+        "DELETE FROM lifeCloudPaused WHERE kind=? AND localKey=? AND owner=?"
     };
-    let changed = db.execute(sql, [kind.name(), key]).map_err(error)?;
-    if kind != Kind::Wallet || changed == 0 {
+    db.execute(sql, [kind.name(), key, owner]).map_err(error)?;
+    let after = held(db, kind, key)?;
+    if kind != Kind::Wallet || before == after {
         return Ok(());
     }
     // 暂停的是自动匹配。本人保存的 enabled、规则修订和手动归属仍按原值投影。
-    if paused {
+    if after {
         suspend(db, key)?;
     } else if let Some(rule) = load(db, kind, key)? {
         let ids = wallet::views::automatic(db, &rule, None)?;

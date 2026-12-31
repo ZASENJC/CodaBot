@@ -338,7 +338,7 @@ impl MobileHost {
                     return Err(changed());
                 }
                 #[cfg(feature = "bot")]
-                let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target));
+                let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target)).await;
                 binding.forget()?;
                 self.companion.clear();
                 self.companion.cache.clear();
@@ -377,10 +377,10 @@ impl MobileHost {
                     let _change = crate::life::sync::changes.lock().await;
                     #[cfg(feature = "bot")]
                     if let Some(previous) = binding.device()? {
-                        let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, &previous));
+                        let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, &previous)).await;
                     }
                     #[cfg(feature = "bot")]
-                    let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target));
+                    let _ = crate::life::sync::revoke(control.dataDir(), &continuity::home::peer(&connection.account, target)).await;
                     binding.save(target)?;
                 }
                 *self.companion.session.lock() =
@@ -417,6 +417,8 @@ impl MobileHost {
                     target,
                     &connection,
                     None,
+                    #[cfg(feature = "bot")]
+                    control.cloudHost(control.lifeActive.subscribe()).ok(),
                 )
                 .await;
                 // 一次同步内部的往返次数与下行字节，和接力请求耗时一起作为切换延迟的基线。

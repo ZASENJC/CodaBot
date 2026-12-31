@@ -483,7 +483,9 @@ final class LifePage: UIViewController {
         let cloud = touchAction(title: "iCloud 同步", image: icon("cloud")) { [weak self] _ in
             self?.go(LifeCloudPage { [weak self] in self?.reload() })
         }
-        let direct = touchAction(title: "设备直连", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in self?.configureSync() }
+        let direct = touchAction(title: "设备直连", image: icon("arrow.triangle.2.circlepath")) { [weak self] _ in
+            self?.go(LifeDirectPage { [weak self] in self?.reload() })
+        }
         rows += [
             UIMenu(title: "新建", image: icon("plus"), children: kinds),
             touchAction(title: "收纳文件", image: icon("paperclip")) { [weak self] _ in self?.pick(bills: false) },
@@ -507,22 +509,6 @@ final class LifePage: UIViewController {
             guard shown != cloudShown else { return }
             cloudShown = shown
             more.menu = menu()
-        }
-    }
-
-    private func configureSync() {
-        performTask { [weak self] in
-            let result = try await Life.run(LifeCommand(action: "peers"))
-            guard let peer = result.peers?.first else { throw ServiceError("请先绑定主工作机") }
-            let action = peer.enabled ? "停止" : "开启"
-            let message = peer.enabled ? "两端保留已有记录和原件。" : "主工作机也开启后，前台直连会双向交换全部生活记录和原件，包括换号前留在本机的内容。后续删除也会同步。直连与 iCloud 同步分别授权。"
-            self?.confirm(action + "设备直连？", message, button: action) { [weak self] in
-                self?.performTask { [weak self] in
-                    guard let self else { return }
-                    _ = try await writer.run(LifeCommand(action: "peers", peer: peer.id, enabled: !peer.enabled))
-                    LifeToast.show("手机端已" + action + "设备直连", in: view)
-                }
-            }
         }
     }
 

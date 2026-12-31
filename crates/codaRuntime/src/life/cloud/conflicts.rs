@@ -1,4 +1,5 @@
 //! 冲突页只给出当前授权下的摘要。选择凭据绑定本次登录、授权代次和两侧快照。
+//! iCloud 只列类别和字节数，直连在两台自己的设备之间，列出规则名称和要点供本人比较。
 use super::{
     Channel, Item, Request, Result, State, TurnError, cloudData, database::error, enabled, hash,
     invalidated, merge, now, storage, transaction,
@@ -27,6 +28,16 @@ pub(super) fn count(db: &Connection, state: &State) -> Result<i64> {
         |row| row.get(0),
     )
     .map_err(error)
+}
+
+/// 直连据此让对端暂停同一批规则。
+pub(super) fn identifiers(db: &Connection, owner: &str) -> Result<Vec<String>> {
+    db.prepare("select id from lifeCloudConflicts where owner=? order by id")
+        .map_err(error)?
+        .query_map([owner], |row| row.get(0))
+        .map_err(error)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(error)
 }
 
 fn stale() -> TurnError {
@@ -135,13 +146,36 @@ fn load(db: &Connection, state: &State, offset: i64) -> Result<Vec<Conflict>> {
             &local,
             &remote,
         ))?;
-        let reference = hash(&(&state.generation, &scope, &id))?;
-        let view = LifeCloudConflict {
-            scope,
-            reference: reference[..8].to_owned(),
-            token,
-            local: describe(state, &local, row.get_ref(6).map_err(error)?.as_blob().ok())?,
-            remote: describe(state, &remote, row.get_ref(7).map_err(error)?.as_blob().ok())?,
+        let localBytes = row.get_ref(6).map_err(error)?.as_blob().ok();
+        let remoteBytes = row.get_ref(7).map_err(error)?.as_blob().ok();
+        let view = if settings.provider == super::direct::provider {
+            let outline = |item: &Item, content: Option<&[u8]>| -> Result<LifeCloudVersion> {
+                let text = content.map(|bytes| cloudData::outline(db, &id, bytes)).transpose()?;
+                Ok(LifeCloudVersion {
+                    summary: text.map_or_else(|| "已删除".to_owned(), |(_, summary)| summary),
+                    deleted: item.deleted,
+                })
+            };
+            let title = localBytes
+                .or(remoteBytes)
+                .map(|bytes| cloudData::outline(db, &id, bytes))
+                .transpose()?;
+            LifeCloudConflict {
+                scope,
+                reference: title.map_or_else(String::new, |(title, _)| title),
+                token,
+                local: outline(&local, localBytes)?,
+                remote: outline(&remote, remoteBytes)?,
+            }
+        } else {
+            let reference = hash(&(&state.generation, &scope, &id))?;
+            LifeCloudConflict {
+                scope,
+                reference: reference[..8].to_owned(),
+                token,
+                local: describe(state, &local, localBytes)?,
+                remote: describe(state, &remote, remoteBytes)?,
+            }
         };
         conflicts.push(Conflict {
             view,
@@ -169,6 +203,42 @@ pub(super) fn page(
         page_size: pageSize,
         items,
     })
+}
+
+/// 直连两侧副本都在本机，选择当场生效。保留本机时以对端版本作基线，下次同步把本机版本写过去。
+pub(super) fn settle(
+    db: &Connection,
+    files: &ScopedFiles,
+    state: &State,
+    offset: i64,
+    token: &str,
+    keepLocal: bool,
+) -> Result<()> {
+    let conflict = load(db, state, offset)?
+        .into_iter()
+        .find(|row| row.view.token == token)
+        .ok_or_else(stale)?;
+    let scope = &conflict.view.scope;
+    let settings = &state.settings;
+    let (localBytes, remoteBytes): (Option<Vec<u8>>, Option<Vec<u8>>) = db
+        .query_row(
+            "select localContent,remoteContent from lifeCloudConflicts where owner=? and scope=? and id=?",
+            params![state.owner, scope, conflict.local.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(error)?;
+    if cloudData::read(db, files, settings, scope, &conflict.local)? != localBytes {
+        return Err(stale());
+    }
+    merge::confirm(db, &state.channel, &state.owner, scope, &conflict.remote, &conflict.remote)?;
+    if keepLocal {
+        return Ok(());
+    }
+    cloudData::apply(db, files, settings, scope, &conflict.remote, remoteBytes.as_deref())?;
+    if cloudData::read(db, files, settings, scope, &conflict.remote)? != remoteBytes {
+        return Err(stale());
+    }
+    Ok(())
 }
 
 impl Conflict {
@@ -228,7 +298,7 @@ pub(super) async fn resolve(
     let current = channel.clone();
     let pending = request.clone();
     let selected = transaction(channel, move |db, _| {
-        let state = State::expect(db, &current.generation)?;
+        let state = current.expect(db)?;
         current.check()?;
         if pending.replay(db)? {
             return Ok(None);
@@ -277,7 +347,7 @@ pub(super) async fn resolve(
             &conflict.remote
         };
         // 同一写事务内解除暂停，保证应用新版规则时业务层可按已选择的规则重算。
-        merge::confirm(db, &current.owner, scope, chosen, &remote)?;
+        merge::confirm(db, &current.slot, &current.owner, scope, chosen, &remote)?;
         if !keepLocal {
             cloudData::apply(
                 db,

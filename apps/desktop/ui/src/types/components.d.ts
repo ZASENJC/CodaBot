@@ -107,6 +107,7 @@ declare module 'vue' {
     KeyInput: typeof import('./../components/settings/panels/general/keyInput.vue')['default']
     LanguageSelect: typeof import('./../components/languageSelect.vue')['default']
     LifeCloud: typeof import('./../components/life/lifeCloud.vue')['default']
+    LifeDirect: typeof import('./../components/life/lifeDirect.vue')['default']
     LifePage: typeof import('./../components/life/lifePage.vue')['default']
     LifeReport: typeof import('./../components/life/lifeReport.vue')['default']
     LoginPanel: typeof import('./../components/builtinTools/biliEyes/loginPanel.vue')['default']

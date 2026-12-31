@@ -425,6 +425,8 @@ struct LifePeer: Codable {
     var id: String
     var name: String
     var enabled: Bool
+    var conflicts: Int? = nil
+    var note: String? = nil
 }
 
 struct LifeAsset: Codable {

@@ -1,8 +1,9 @@
-//! 云端业务投影。权限、版本基线和提交边界由 cloud 持有，所有访问共用调用者的事务。
+//! 同步用的业务投影，iCloud 与设备直连共用。权限、版本基线和提交边界由 cloud 持有，所有访问共用调用者的事务。
 mod attachment;
 mod configuration;
 mod index;
 mod ledger;
+mod outline;
 
 use super::{
     LifeEntry, Result, TurnError, assets, category, cloud::Item, database, database::error, newId,
@@ -13,21 +14,22 @@ use coda_core::storage::ScopedFiles;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub(super) use attachment::{
     BillSource, billSource, receiveSource, rememberEdit, restore, revise, snapshot,
 };
 pub(super) use index::{clear, clearPreferences, initialize, refresh};
+pub(super) use outline::outline;
 
 pub(super) const jsonLimit: usize = 512 * 1024;
 pub(super) const fileLimit: usize = 16 * 1024 * 1024;
 
 // 首个半字节区分同一授权下的业务对象，余下 252 位绑定类型和稳定本机键。
 // 顺序使规则先于历史、原账先于单笔选择、引用先于原件。
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Kind {
     Preference = 0,
     Account = 1,
     Category = 2,
@@ -152,8 +154,16 @@ fn authorized(settings: &LifeCloudSettings, scope: &str) -> bool {
 pub(super) fn accepts(settings: &LifeCloudSettings, scope: &str, id: &str) -> bool {
     authorized(settings, scope)
         && hex(id)
-        && Kind::fromId(id)
-            .is_some_and(|kind| kind.scope() == scope && (kind != Kind::Choice || settings.wallets))
+        && Kind::fromId(id).is_some_and(|kind| {
+            kind.scope() == scope
+                && (kind != Kind::Choice || settings.wallets)
+                && (kind != Kind::Entry || !direct(settings))
+        })
+}
+
+/// 直连的账单、备忘与原件由记录交换传送，这里只收发单笔归属。
+fn direct(settings: &LifeCloudSettings) -> bool {
+    settings.provider == super::cloud::direct::provider
 }
 
 fn check(db: &Connection, settings: &LifeCloudSettings, scope: &str) -> Result<()> {
@@ -312,6 +322,17 @@ fn remove(db: &Connection, kind: Kind, key: &str, revision: &str) -> Result<()> 
     }
 }
 
+/// 历史规则依附于子钱包。钱包在本机已删除、正等待选择时，历史先不接收。
+pub(super) fn ready(db: &Connection, item: &Item, content: Option<&[u8]>) -> Result<bool> {
+    match content {
+        Some(bytes) if Kind::fromId(&item.id) == Some(Kind::History) => {
+            configuration::attached(db, bytes)
+        }
+        _ => Ok(true),
+    }
+}
+
+/// 返回除本项外是否还引出了其他配置变化。
 pub(super) fn apply(
     db: &Connection,
     files: &ScopedFiles,
@@ -319,7 +340,7 @@ pub(super) fn apply(
     scope: &str,
     item: &Item,
     content: Option<&[u8]>,
-) -> Result<()> {
+) -> Result<bool> {
     check(db, settings, scope)?;
     let kind = checkedKind(settings, scope, item)?;
     if item.deleted != content.is_none() || content.is_some_and(|b| b.len() != item.size as usize) {
@@ -333,12 +354,13 @@ pub(super) fn apply(
         return Err(invalid());
     }
     if index::replay(db, files, item, hash.as_deref())? {
-        return Ok(());
+        return Ok(false);
     }
+    let previous = index::activeKey(db, &item.id)?;
     match content {
         None => {
             // 无正文的墓碑只能命中本机曾登记的同类对象。未知墓碑仍保留版本。
-            if let Some(key) = index::activeKey(db, &item.id)? {
+            if let Some(key) = previous.clone() {
                 if configuration::objectId(db, kind, &key)? != item.id {
                     return Err(stale());
                 }
@@ -353,11 +375,73 @@ pub(super) fn apply(
             _ => configuration::apply(db, kind, item, bytes)?,
         },
     }
-    refresh(db)?;
-    index::accepted(db, kind, item, hash.as_deref())
+    let mut changed = refresh(db)?;
+    index::accepted(db, kind, item, hash.as_deref())?;
+    for key in previous.into_iter().chain(index::activeKey(db, &item.id)?) {
+        changed.remove(&(kind, key));
+    }
+    Ok(!changed.is_empty())
 }
 
-pub(super) fn conflict(db: &Connection, scope: &str, id: &str, paused: bool) -> Result<()> {
+/// 对端按当前修订条件写入前核对。墓碑也返回，未登记过的标识返回空。
+pub(super) fn current(db: &Connection, id: &str) -> Result<Option<Item>> {
+    db.query_row(
+        "SELECT revision,size,hash IS NULL FROM lifeCloudObjects WHERE id=?",
+        [id],
+        |row| {
+            Ok(Item {
+                id: id.to_owned(),
+                revision: row.get(0)?,
+                size: row.get(1)?,
+                deleted: row.get(2)?,
+                details: Vec::new(),
+            })
+        },
+    )
+    .optional()
+    .map_err(error)
+}
+
+/// 按对端给出的冲突清单调整本归属暂停的规则，返回是否有变化。清单为空即全部恢复。
+pub(super) fn hold(db: &Connection, owner: &str, ids: &[String]) -> Result<bool> {
+    let mut wanted = BTreeMap::new();
+    for id in ids {
+        let Some(kind @ (Kind::Wallet | Kind::Preference | Kind::Alias)) = Kind::fromId(id) else {
+            continue;
+        };
+        if let Some(key) = index::activeKey(db, id)? {
+            wanted.insert((kind.name().to_owned(), key), kind);
+        }
+    }
+    let held = db
+        .prepare("SELECT kind,localKey FROM lifeCloudPaused WHERE owner=?")
+        .map_err(error)?
+        .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(error)?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()
+        .map_err(error)?;
+    let mut changed = false;
+    for entry in held {
+        if wanted.remove(&entry).is_none() {
+            configuration::conflict(db, owner, Kind::fromName(&entry.0)?, &entry.1, false)?;
+            changed = true;
+        }
+    }
+    for ((_, key), kind) in wanted {
+        configuration::conflict(db, owner, kind, &key, true)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
+/// 规则按归属暂停。同一条规则在另一个渠道仍有冲突时，解除本归属不会恢复它。
+pub(super) fn conflict(
+    db: &Connection,
+    owner: &str,
+    scope: &str,
+    id: &str,
+    paused: bool,
+) -> Result<()> {
     if db.is_autocommit() {
         return Err(serviceError());
     }
@@ -376,7 +460,7 @@ pub(super) fn conflict(db: &Connection, scope: &str, id: &str, paused: bool) -> 
         .optional()
         .map_err(error)?;
     if let Some(key) = key {
-        configuration::conflict(db, kind, &key, paused)?;
+        configuration::conflict(db, owner, kind, &key, paused)?;
     }
     Ok(())
 }

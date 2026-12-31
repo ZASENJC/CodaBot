@@ -14,21 +14,28 @@ use database::error;
 // 已移除的渠道。只用于识别旧库里的授权行。
 const retired: &str = "coda";
 
+pub(super) const icloud: &str = "icloud";
+
+// 每个渠道一行。直连按设备各占一行，changed 是该设备尚不知道的最近一次本机变更序号，synced 是已对齐到的序号。
 const schema: &str = "
-create table lifeCloudState (
-    singleton integer primary key check(singleton=1), serial integer not null, state text not null
+create table if not exists lifeSyncSerial (
+    singleton integer primary key check(singleton=1), value integer not null
 );
-create table lifeCloudVersions (
+insert or ignore into lifeSyncSerial values(1,0);
+create table if not exists lifeSyncState (
+    channel text primary key, state text not null, changed integer not null default 0, synced integer
+) without rowid;
+create table if not exists lifeCloudVersions (
     owner text not null, scope text not null, id text not null,
     localRevision text not null, remoteRevision text not null,
     primary key(owner,scope,id)
 ) without rowid;
-create table lifeCloudConflicts (
+create table if not exists lifeCloudConflicts (
     owner text not null, scope text not null, id text not null,
     localRevision text not null, remoteRevision text not null, localContent blob, remoteContent blob,
     primary key(owner,scope,id)
 ) without rowid;
-create table lifeCloudRequests (id text primary key, digest text not null);
+create table if not exists lifeCloudRequests (id text primary key, digest text not null);
 ";
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -42,6 +49,8 @@ pub(super) struct Preview {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct State {
+    #[serde(skip)]
+    pub channel: String,
     pub generation: String,
     pub owner: String,
     pub session: String,
@@ -51,20 +60,31 @@ pub(super) struct State {
     pub lastSync: Option<i64>,
     pub warning: Option<String>,
     pub scopes: Vec<LifeCloudScope>,
+    /// 电脑一侧记下手机上待选择的冲突数，只用于提示。
+    #[serde(default)]
+    pub held: i64,
+    /// 手机一侧记下已送达电脑的冲突清单摘要，没有变化就不再发送。
+    #[serde(default)]
+    pub hold: String,
 }
 
 fn installed(db: &Connection) -> Result<bool> {
+    present(db, "lifeSyncState")
+}
+
+fn present(db: &Connection, name: &str) -> Result<bool> {
     db.query_row(
-        "select exists(select 1 from sqlite_master where type='table' and name='lifeCloudState')",
-        [],
+        "select exists(select 1 from sqlite_master where type='table' and name=?)",
+        [name],
         |row| row.get(0),
     )
     .map_err(error)
 }
 
 impl State {
-    pub fn off() -> Self {
+    pub fn off(channel: &str) -> Self {
         Self {
+            channel: channel.to_owned(),
             generation: String::new(),
             owner: String::new(),
             session: String::new(),
@@ -74,30 +94,31 @@ impl State {
             lastSync: None,
             warning: None,
             scopes: Vec::new(),
+            held: 0,
+            hold: String::new(),
         }
     }
 
-    pub fn load(db: &Connection) -> Result<Self> {
+    /// 只读查询可能早于生活库升级，此时尚无本表，按关闭处理。升级完成后会唤醒自动同步。
+    pub fn load(db: &Connection, channel: &str) -> Result<Self> {
         if !installed(db)? {
-            return Ok(Self::off());
+            return Ok(Self::off(channel));
         }
         let raw: Option<String> = db
             .query_row(
-                "select state from lifeCloudState where singleton=1",
-                [],
+                "select state from lifeSyncState where channel=?",
+                [channel],
                 |row| row.get(0),
             )
             .optional()
             .map_err(error)?;
         let Some(value) = raw else {
-            return Ok(Self::off());
+            return Ok(Self::off(channel));
         };
         let state: Self = serde_json::from_str(&value).map_err(|_| serviceError())?;
-        // 只读查询可能早于生活库升级，此时也把已移除的渠道视作关闭。
-        Ok(if state.settings.provider == retired {
-            state.stop()
-        } else {
-            state
+        Ok(Self {
+            channel: channel.to_owned(),
+            ..state
         })
     }
 
@@ -116,12 +137,12 @@ impl State {
     pub fn stop(self) -> Self {
         Self {
             owner: self.owner,
-            ..Self::off()
+            ..Self::off(&self.channel)
         }
     }
 
-    pub fn expect(db: &Connection, generation: &str) -> Result<Self> {
-        let state = Self::load(db)?;
+    pub fn expect(db: &Connection, channel: &str, generation: &str) -> Result<Self> {
+        let state = Self::load(db, channel)?;
         if state.generation != generation {
             return Err(invalidated());
         }
@@ -129,14 +150,13 @@ impl State {
     }
 
     pub fn store(&self, db: &Connection) -> Result<()> {
-        if !installed(db)? {
-            db.execute_batch(schema).map_err(error)?;
-        }
         let value = serde_json::to_string(self).map_err(|_| serviceError())?;
         db.execute(
-            "insert into lifeCloudState values(1,0,?) on conflict(singleton) do update set state=excluded.state",
-            [value],
-        ).map_err(error)?;
+            "insert into lifeSyncState(channel,state) values(?,?)
+             on conflict(channel) do update set state=excluded.state",
+            [&self.channel, &value],
+        )
+        .map_err(error)?;
         Ok(())
     }
 
@@ -245,23 +265,30 @@ async fn transact<T: Send + 'static>(
 
 pub(super) fn serial(db: &Connection) -> Result<i64> {
     db.query_row(
-        "select serial from lifeCloudState where singleton=1",
+        "select value from lifeSyncSerial where singleton=1",
         [],
         |r| r.get(0),
     )
     .map_err(error)
 }
 
-pub(super) fn bump(db: &Connection) -> Result<()> {
-    db.execute("update lifeCloudState set serial=serial+1", [])
+/// `source` 是这次变更的来源渠道。来源设备已经知道内容，只给其他直连设备记下新变更。
+fn bump(db: &Connection, source: Option<&str>) -> Result<()> {
+    db.execute("update lifeSyncSerial set value=value+1", [])
         .map_err(error)?;
+    db.execute(
+        "update lifeSyncState set changed=(select value from lifeSyncSerial)
+         where channel<>?1 and channel is not ?2",
+        params![icloud, source],
+    )
+    .map_err(error)?;
     Ok(())
 }
 
-pub(super) fn touch(db: &Connection) -> Result<()> {
+pub(super) fn touch(db: &Connection, source: Option<&str>) -> Result<()> {
     db.execute("update lifeState set stamp=? where singleton=1", [newId()])
         .map_err(error)?;
-    bump(db)?;
+    bump(db, source)?;
     // 只传递失效信号。若当前事务回滚，订阅方也只会读到最后提交的记录。
     let _ = super::localChanges.send(());
     Ok(())
@@ -281,12 +308,61 @@ pub(super) fn switchRules(db: &Connection, previous: &str, next: &str) -> Result
     while let Some(row) = rows.next().map_err(error)? {
         let scope: String = row.get(0).map_err(error)?;
         let id: String = row.get(1).map_err(error)?;
-        cloudData::conflict(db, &scope, &id, row.get(2).map_err(error)?)?;
+        let active: bool = row.get(2).map_err(error)?;
+        let owner = if active { next } else { previous };
+        cloudData::conflict(db, owner, &scope, &id, active)?;
         changed = true;
     }
     if changed {
-        touch(db)?;
+        touch(db, Some(icloud))?;
     }
+    Ok(())
+}
+
+/// 第 12 版起每个渠道各占一行，变更序号由各渠道共用。规则暂停按归属登记，其他渠道仍有冲突时不提前恢复。
+pub(crate) fn split(db: &Connection) -> Result<()> {
+    db.execute_batch(schema).map_err(error)?;
+    if present(db, "lifeCloudState")? {
+        db.execute_batch(
+            "insert or replace into lifeSyncState(channel,state)
+                 select 'icloud',state from lifeCloudState where singleton=1;
+             update lifeSyncSerial set value=coalesce((select serial from lifeCloudState),0);
+             drop table lifeCloudState;",
+        )
+        .map_err(error)?;
+    }
+    let owned: bool = db
+        .query_row(
+            "select exists(select 1 from pragma_table_info('lifeCloudPaused') where name='owner')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(error)?;
+    if !owned {
+        db.execute_batch(
+            "alter table lifeCloudPaused rename to lifeCloudPausedLegacy;
+             create table lifeCloudPaused(
+                 kind text not null, localKey text not null, owner text not null,
+                 primary key(kind,localKey,owner)
+             ) without rowid;
+             insert into lifeCloudPaused select kind,localKey,
+                 coalesce((select json_extract(state,'$.owner') from lifeSyncState where channel='icloud'),'')
+                 from lifeCloudPausedLegacy;
+             drop table lifeCloudPausedLegacy;",
+        )
+        .map_err(error)?;
+    }
+    let peers = db
+        .prepare("select peer from lifePeers")
+        .map_err(error)?
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(error)?;
+    for peer in peers {
+        super::direct::enable(db, &peer)?;
+    }
+    wake.notify_one();
     Ok(())
 }
 
@@ -294,29 +370,24 @@ pub(super) fn switchRules(db: &Connection, previous: &str, next: &str) -> Result
 /// 渠道关闭后只剩归属摘要，分不清属于哪个渠道，此时只恢复规则并保留冲突记录，
 /// 重新启用 iCloud 时由 switchRules 按记录再次暂停。
 pub(crate) fn retire(db: &Connection) -> Result<()> {
-    if !installed(db)? {
+    let state = State::load(db, icloud)?;
+    if state.generation.is_empty() || state.settings.provider == icloud {
         return Ok(());
     }
-    let row: Option<(String, String)> = db
-        .query_row(
-            "select json_extract(state,'$.settings.provider'),json_extract(state,'$.owner')
-             from lifeCloudState where singleton=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(error)?;
-    let Some((provider, owner)) = row.filter(|(provider, _)| provider != "icloud") else {
-        return Ok(());
-    };
-    switchRules(db, &owner, "")?;
-    if provider == retired {
-        for table in ["lifeCloudConflicts", "lifeCloudVersions"] {
-            db.execute(&format!("delete from {table} where owner=?"), [&owner])
-                .map_err(error)?;
-        }
+    switchRules(db, &state.owner, "")?;
+    if state.settings.provider == retired {
+        forget(db, &state.owner)?;
     }
-    State::off().rotate(db, 0)
+    State::off(icloud).rotate(db, 0)
+}
+
+/// 丢弃一个归属的基线与冲突副本。本机业务数据不变，调用前先恢复它暂停的规则。
+pub(super) fn forget(db: &Connection, owner: &str) -> Result<()> {
+    for table in ["lifeCloudConflicts", "lifeCloudVersions"] {
+        db.execute(&format!("delete from {table} where owner=?"), [owner])
+            .map_err(error)?;
+    }
+    Ok(())
 }
 
 /// 传入业务原始标识，手动选择和同步投影本身不经过此门。
@@ -335,22 +406,29 @@ pub(crate) fn rulePaused(db: &Connection, scope: &str, key: &str) -> Result<bool
 }
 
 /// 由本机编辑、导入、撤销和设备直连写入的同一事务调用。回滚后通知只会引发一次重新读取。
-pub(crate) fn changed(db: &Connection) -> Result<()> {
-    cloudData::refresh(db)?;
-    let state = State::load(db)?;
-    if !state.generation.is_empty() {
-        bump(db)?;
-        if enabled(&state.settings).next().is_some() {
-            wake.notify_one();
-        }
+pub(crate) fn changed(db: &Connection, source: Option<&str>) -> Result<()> {
+    let derived = !cloudData::refresh(db)?.is_empty();
+    bump(db, source.filter(|_| !derived))?;
+    if enabled(&State::load(db, icloud)?.settings).next().is_some() {
+        wake.notify_one();
     }
     Ok(())
 }
 
 pub(crate) fn pausePreferences(db: &Connection) -> Result<()> {
     cloudData::clearPreferences(db)?;
-    let mut state = State::load(db)?;
-    if !state.generation.is_empty() {
+    let channels = db
+        .prepare("select channel from lifeSyncState")
+        .map_err(error)?
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(error)?;
+    for channel in channels {
+        let mut state = State::load(db, &channel)?;
+        if state.generation.is_empty() {
+            continue;
+        }
         state.settings.preferences = false;
         state.scopes.retain(|s| s.scope != "preferences");
         db.execute(
@@ -378,7 +456,7 @@ pub(crate) fn clear(db: &Connection) -> Result<()> {
     cloudData::clear(db)?;
     if installed(db)? {
         db.execute_batch(
-            "delete from lifeCloudState; delete from lifeCloudVersions;
+            "delete from lifeSyncState; delete from lifeCloudVersions;
              delete from lifeCloudConflicts; delete from lifeCloudRequests;",
         )
         .map_err(error)?;

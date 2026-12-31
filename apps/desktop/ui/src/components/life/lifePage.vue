@@ -46,18 +46,12 @@
             aria-keyshortcuts="Meta+Enter Control+Enter" @click="receipts = true">智能记账</actionButton>
           <actionButton variant="secondary" :disabled="busy" @click="create">新建</actionButton>
           <actionButton v-if="cloudShown" :disabled="busy" @click="cloudOpen = true">iCloud 同步</actionButton>
-          <actionButton :disabled="busy" :aria-expanded="!!peers" @click="togglePeers">设备直连</actionButton>
+          <actionButton :disabled="busy" @click="directOpen = true">设备直连</actionButton>
         </form>
         <div v-if="voice" class="toolbar">
           <textInput v-model="voice" :disabled="recording || busy" type="textarea" :rows="3" aria-label="语音识别结果" />
           <actionButton :disabled="busy || recording" @click="change({ action: 'capture', kind: 'voice', text: voice, origin: 'voice' })">存入语音收集箱</actionButton>
           <actionButton :disabled="busy || recording" @click="previewQuick(voice, 'voice')">整理为记录</actionButton>
-        </div>
-        <div v-if="peers" class="toolbar">
-          <span>设备直连由双方单独授权，交换全部生活记录与关联原件，含历史记录和后续删除。</span>
-          <actionButton v-for="peer in peers" :key="peer.id" variant="secondary" :disabled="busy" @click="share(peer)">
-            {{ peer.name }} · {{ peer.enabled ? "停止同步" : "开启同步" }}
-          </actionButton>
         </div>
         <div class="toolbar">
           <actionButton variant="secondary" :disabled="busy || recording" @click="openCategories">
@@ -151,6 +145,7 @@
     </div>
   </modalDialog>
   <lifeCloud v-if="cloudOpen" @close="closeCloud" @changed="refreshPending = true" />
+  <lifeDirect v-if="directOpen" @close="directOpen = false" />
 </template>
 
 <script setup lang="ts">
@@ -181,9 +176,9 @@ import walletEditor from "./walletEditor.vue";
 import dailyCapture from "./dailyCapture.vue";
 import lifeReport from "./lifeReport.vue";
 import lifeCloud from "./lifeCloud.vue";
+import lifeDirect from "./lifeDirect.vue";
 import entryEditor from "./entryEditor.vue";
 import handoff from "./handoff.vue";
-import type { LifePeer } from "@coda/contracts/clientPolicy";
 
 const emit = defineEmits<{ close: [] }>();
 const periods = [{ label: "今日", value: "day" }, { label: "本月", value: "month" }, { label: "全部", value: "all" }];
@@ -299,7 +294,7 @@ async function checkCloud() {
   } catch { cloudShown.value ??= true; }
 }
 void checkCloud();
-const peers = ref<LifePeer[]>();
+const directOpen = ref(false);
 const continuing = ref<LifeEntry>();
 const collectionInput = ref<HTMLInputElement>();
 const incoming = ref<{
@@ -315,7 +310,7 @@ async function collectAttachment(file: File) {
   finally { busy.value = false; }
 }
 const collect = useCollection(() => {
-  if (cloudOpen.value || busy.value || editor.value || incoming.value || continuing.value || classifying.value || editingWallet.value) return;
+  if (cloudOpen.value || directOpen.value || busy.value || editor.value || incoming.value || continuing.value || classifying.value || editingWallet.value) return;
   return receipts.value ? receiptForm.value?.receive : collectAttachment;
 });
 function pick() {
@@ -413,23 +408,6 @@ async function addToSystem(item: LifeEntry) {
   try {
     await write({ action: "copyAgenda", items: [item] });
     toast.success("已添加到系统" + target);
-  } catch (e) { lifeError(e); }
-  finally { busy.value = false; }
-}
-async function togglePeers() {
-  if (peers.value) { peers.value = undefined; return; }
-  try {
-    const result = await lifeRequest({ action: "peers" });
-    if (!result.peers?.length) { toast.info("请先在设备互联中批准手机绑定"); return; }
-    peers.value = result.peers;
-  } catch (e) { lifeError(e); }
-}
-async function share(peer: LifePeer) {
-  const message = peer.enabled ? "停止直连后，两端保留已有记录和原件。" : "手机端也开启后，双向交换全部生活记录和原件，包括换号前留在本机的内容。后续删除也会同步。";
-  if (!await confirmLife(peer.name + " · " + message, peer.enabled ? "停止" : "开启")) return;
-  busy.value = true;
-  try {
-    peers.value = (await write({ action: "peers", peer: peer.id, enabled: !peer.enabled })).peers;
   } catch (e) { lifeError(e); }
   finally { busy.value = false; }
 }

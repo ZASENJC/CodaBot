@@ -1,4 +1,4 @@
-//! 每轮重扫云端有序索引。只交换修订变化的记录，缺项不推导为删除。
+//! 每轮重扫远端有序索引。只交换修订变化的记录，缺项不推导为删除。
 use super::{
     Item, LifeCloudScope, Result, TurnError,
     channel::Channel,
@@ -40,7 +40,7 @@ impl Inventory {
         let remote = channel.list(scope).await?;
         let current = channel.clone();
         transaction(channel, move |db, files| {
-            State::expect(db, &current.generation)?;
+            current.expect(db)?;
             current.check()?;
             let local = cloudData::list(db, files, &current.settings, scope, preview)?;
             let mut versions = BTreeMap::new();
@@ -202,7 +202,7 @@ pub(super) fn pending(db: &Connection, files: &ScopedFiles, state: &State) -> Re
 }
 
 pub(super) fn verify(db: &Connection, channel: &Channel, serial: i64) -> Result<()> {
-    State::expect(db, &channel.generation)?;
+    channel.expect(db)?;
     if storage::serial(db)? != serial {
         return Err(TurnError::busy("本机生活记录已变化，请重新同步"));
     }
@@ -226,6 +226,7 @@ async fn readLocal(
 
 pub(super) fn confirm(
     db: &Connection,
+    channel: &str,
     owner: &str,
     scope: &str,
     local: &Item,
@@ -243,8 +244,8 @@ pub(super) fn confirm(
         )
         .map_err(error)?;
     if resolved != 0 {
-        cloudData::conflict(db, scope, &local.id, false)?;
-        storage::touch(db)?;
+        cloudData::conflict(db, owner, scope, &local.id, false)?;
+        storage::touch(db, Some(channel))?;
     }
     Ok(())
 }
@@ -262,32 +263,39 @@ async fn upload(
     let sent = local.clone();
     storage::write(channel, move |db, _, current| {
         // 网络等待期间的新编辑保留为下一轮差量，只确认实际送达的旧修订。
-        State::expect(db, &current.generation)?;
+        current.expect(db)?;
         current.check()?;
-        confirm(db, &current.owner, scope, &sent, &accepted)
+        confirm(db, &current.slot, &current.owner, scope, &sent, &accepted)
     })
     .await
 }
 
+/// 返回空表示这项依赖的内容还没到位，不登记基线，留待以后再取。
 async fn download(
     channel: &Channel,
     scope: &'static str,
     remote: &Item,
     serial: i64,
-) -> Result<i64> {
+) -> Result<Option<i64>> {
     let bytes = channel.read(scope, remote).await?;
     channel.confirm().await?;
     let item = remote.clone();
     let serial = storage::write(channel, move |db, files, current| {
         verify(db, current, serial)?;
-        cloudData::apply(db, files, &current.settings, scope, &item, bytes.as_deref())?;
-        storage::touch(db)?;
-        confirm(db, &current.owner, scope, &item, &item)?;
+        if !cloudData::ready(db, &item, bytes.as_deref())? {
+            return Ok(None);
+        }
+        let derived =
+            cloudData::apply(db, files, &current.settings, scope, &item, bytes.as_deref())?;
+        storage::touch(db, (!derived).then_some(current.slot.as_str()))?;
+        confirm(db, &current.slot, &current.owner, scope, &item, &item)?;
         current.check()?;
-        storage::serial(db)
+        storage::serial(db).map(Some)
     })
     .await?;
-    super::super::remindersChanged.notify_one();
+    if serial.is_some() {
+        super::super::remindersChanged.notify_one();
+    }
     Ok(serial)
 }
 
@@ -307,7 +315,7 @@ async fn compare(
     storage::write(channel, move |db, _, current| {
         verify(db, current, serial)?;
         if localBytes == remoteBytes {
-            confirm(db, &current.owner, scope, &local, &remote)?;
+            confirm(db, &current.slot, &current.owner, scope, &local, &remote)?;
             current.check()?;
             return storage::serial(db);
         }
@@ -329,12 +337,50 @@ async fn compare(
             ],
         )
         .map_err(error)?;
-        cloudData::conflict(db, scope, &local.id, true)?;
-        storage::touch(db)?;
+        cloudData::conflict(db, &current.owner, scope, &local.id, true)?;
+        storage::touch(db, Some(&current.slot))?;
         current.check()?;
         storage::serial(db)
     })
     .await
+}
+
+/// 首次直连时两端多数内容相同。修订即正文摘要的直接登记基线，不逐项取回正文。
+async fn settle(channel: &Channel, scope: &'static str, index: &mut Inventory) -> Result<()> {
+    let same: Vec<_> = index
+        .local
+        .values()
+        .filter_map(|local| {
+            let remote = index.remote.get(&local.id)?;
+            (index.action(&local.id) == Action::Compare
+                && (local.deleted && remote.deleted
+                    || local.sameVersion(remote) && cloudData::hex(&local.revision)))
+            .then(|| (local.clone(), remote.clone()))
+        })
+        .collect();
+    if same.is_empty() {
+        return Ok(());
+    }
+    for (local, remote) in &same {
+        index.versions.insert(
+            local.id.clone(),
+            Baseline {
+                local: local.revision.clone(),
+                remote: remote.revision.clone(),
+                conflict: false,
+            },
+        );
+    }
+    let serial = index.serial;
+    index.serial = storage::write(channel, move |db, _, current| {
+        verify(db, current, serial)?;
+        for (local, remote) in &same {
+            confirm(db, &current.slot, &current.owner, scope, local, remote)?;
+        }
+        storage::serial(db)
+    })
+    .await?;
+    Ok(())
 }
 
 async fn merge(
@@ -342,7 +388,10 @@ async fn merge(
     scope: &'static str,
     afterConflict: bool,
 ) -> Result<LifeCloudScope> {
-    let index = Inventory::load(channel, scope, false).await?;
+    let mut index = Inventory::load(channel, scope, false).await?;
+    if channel.trusted() {
+        settle(channel, scope, &mut index).await?;
+    }
     let mut serial = index.serial;
     let mut summary = index.summary(scope);
     summary.details.clear();
@@ -384,7 +433,10 @@ async fn merge(
     }
     for (id, remote) in &index.remote {
         if !cloudData::isFile(id) && index.action(id) == Action::Apply {
-            serial = download(channel, scope, remote, serial).await?;
+            let Some(next) = download(channel, scope, remote, serial).await? else {
+                continue;
+            };
+            serial = next;
             if let Some(old) = index.local.get(id) {
                 summary.local_count -= i64::from(!old.deleted);
             }
@@ -444,7 +496,7 @@ async fn mergeFiles(
                     let remote = remote.clone();
                     storage::write(channel, move |db, _, current| {
                         verify(db, current, serial)?;
-                        confirm(db, &current.owner, scope, &item, &remote)
+                        confirm(db, &current.slot, &current.owner, scope, &item, &remote)
                     }).await?;
                     continue;
                 }
@@ -459,7 +511,7 @@ async fn mergeFiles(
                 !cloudData::hex(&remote.revision) || *hash == remote.revision
             })
         {
-            serial = download(channel, scope, remote, serial).await?;
+            serial = download(channel, scope, remote, serial).await?.ok_or_else(invalidated)?;
             summary.local_count += 1;
         } else {
             waiting = true;

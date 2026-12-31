@@ -83,8 +83,8 @@ fn unsynced(data: &Path, peer: &str, records: i64) -> Option<i64> {
         |_| Err(stale()),
     )
     .ok()?;
-    let index: life::sync::Index = serde_json::from_slice(&bytes).ok()?;
-    let active = index.values().filter(|row| !row.deleted);
+    let snapshot: life::sync::Snapshot = serde_json::from_slice(&bytes).ok()?;
+    let active = snapshot.records.values().filter(|row| !row.deleted);
     if i64::try_from(active.clone().count()).ok()? != records {
         return None;
     }

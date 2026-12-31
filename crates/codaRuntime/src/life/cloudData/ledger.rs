@@ -296,10 +296,10 @@ pub(super) fn remove(db: &Connection, id: &str, revision: &str) -> Result<()> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Choice {
-    entryId: String,
-    walletId: String,
-    choice: String,
+pub(super) struct Choice {
+    pub entryId: String,
+    pub walletId: String,
+    pub choice: String,
 }
 
 pub(super) fn choice(db: &Connection, key: &str) -> Result<Option<Vec<u8>>> {

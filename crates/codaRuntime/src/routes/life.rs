@@ -71,7 +71,7 @@ impl Control {
         self.planLife().await;
     }
 
-    fn cloudHost(&self, active: watch::Receiver<bool>) -> Result<life::cloud::Host, TurnError> {
+    pub(crate) fn cloudHost(&self, active: watch::Receiver<bool>) -> Result<life::cloud::Host, TurnError> {
         let dispatch = self.desktopHost.dispatch().ok_or_else(TurnError::stopping)?;
         let deviceId = self
             .mobileLink
@@ -355,6 +355,8 @@ async fn peers(control: &Control, command: coda_contracts::LifeCommand) -> Reply
             id: peer(&snapshot, &id),
             name: "主工作机".into(),
             enabled: false,
+            conflicts: None,
+            note: None,
         }]
     } else {
         let link = control.mobileLink.as_ref().ok_or_else(unavailable)?;
@@ -369,6 +371,8 @@ async fn peers(control: &Control, command: coda_contracts::LifeCommand) -> Reply
                 id: peer(&snapshot, &grant.key),
                 name: grant.name,
                 enabled: false,
+                conflicts: None,
+                note: None,
             })
             .collect()
     };

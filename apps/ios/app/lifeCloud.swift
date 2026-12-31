@@ -1,6 +1,6 @@
 import UIKit
 
-final class LifeCloudPage: ListPage {
+final class LifeCloudPage: LifeSyncPage {
     private typealias Category = (key: String, name: String, detail: String, field: WritableKeyPath<LifeCloudSettings, Bool>)
     private let categories: [Category] = [
         ("preferences", "生活记忆", "固定偏好、商户别名、分类习惯和转账用途规则。学习计数和临时推断留在本机。", \.preferences),
@@ -10,128 +10,29 @@ final class LifeCloudPage: ListPage {
     ]
     private static let off = LifeCloudSettings(provider: "off", preferences: false, wallets: false, entries: false, attachments: false)
     private var draft = LifeCloudPage.off
-    private var status: LifeCloudStatus?
-    private var generation = Native.generation
-    private let changed: () -> Void
     private var previewHint: String {
         status?.settings.provider == "off"
             ? "预览有效期为 5 分钟，过期后请重新预览。"
             : "每次预览最多暂停同步 5 分钟。到期未确认且原授权仍有效时会自动恢复。过期后请重新预览。"
     }
 
-    init(changed: @escaping () -> Void) {
-        self.changed = changed
-        super.init("iCloud 同步")
-    }
+    init(changed: @escaping () -> Void) { super.init("iCloud 同步", changed: changed) }
     required init?(coder: NSCoder) { nil }
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        navigationItem.rightBarButtonItem = buttonItem("arrow.clockwise", "刷新同步状态") { [weak self] in self?.refresh() }
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        refresh()
-    }
-
-    override func didMove(toParent parent: UIViewController?) {
-        super.didMove(toParent: parent)
-        if parent == nil && generation == Native.generation {
-            changed()
-            Task { await LifeSnapshot.refresh() }
-        }
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = super.tableView(tableView, cellForRowAt: indexPath)
-        if var content = cell.contentConfiguration as? UIListContentConfiguration {
-            content.textProperties.numberOfLines = 0
-            content.secondaryTextProperties.numberOfLines = 0
-            cell.contentConfiguration = content
-        }
-        let row = sections[indexPath.section].items[indexPath.row]
-        cell.accessibilityTraits = row.action == nil ? .staticText : .button
-        if row.accessory == .checkmark { cell.accessibilityTraits.insert(.selected) }
-        return cell
-    }
-
-    private func refresh() {
-        if generation != Native.generation {
-            request?.cancel()
-            status = nil
-            sections = []
-        }
-        guard request == nil else { return }
-        generation = Native.generation
-        status = nil
-        sections = []
-        run(LifeCommand(action: "cloudStatus"), progress: "正在读取同步状态")
-    }
-
-    private func run(_ command: LifeCommand, progress: String) {
-        guard request == nil else { return }
-        guard generation == Native.generation else { refresh(); return }
-        navigationItem.prompt = progress
-        navigationItem.rightBarButtonItem?.isEnabled = false
-        tableView.allowsSelection = false
-        request = Task { [self] in
-            defer {
-                request = nil
-                navigationItem.rightBarButtonItem?.isEnabled = true
-                tableView.allowsSelection = true
-            }
-            do {
-                guard generation == Native.generation else { throw CancellationError() }
-                let result = try await Life.run(command)
-                guard generation == Native.generation, !Task.isCancelled else { throw CancellationError() }
-                try apply(result, for: command)
-            } catch {
-                navigationItem.prompt = nil
-                if command.action != "cloudPreview" || generation != Native.generation { status = nil }
-                showSettings()
-                let message = error is CancellationError ? "同步状态已变化，请刷新后核对。" : error.localizedDescription
-                sections.insert(Section("", [Item("iCloud 同步操作失败", message, symbol: "exclamationmark.triangle")]), at: 0)
-                if viewIfLoaded?.window != nil {
-                    tableView.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: false)
-                    TouchFeedback.play(.error, from: self)
-                    UIAccessibility.post(notification: .announcement, argument: message)
-                }
-            }
-            if ["cloudSave", "cloudSync", "cloudResolve"].contains(command.action) && generation == Native.generation {
-                changed()
-                LifeNotifications.refresh()
-            }
-        }
-    }
-
-    private func apply(_ result: LifeResult, for command: LifeCommand) throws {
-        guard let current = result.cloudStatus else { throw ServiceError("未取得 iCloud 同步状态，请刷新后核对。") }
-        navigationItem.prompt = nil
-        if command.action == "cloudPreview", let settings = command.cloudSettings, let status {
-            try showPreview(current, token: result.cloudToken, settings: settings, previous: status)
-        } else {
-            status = current
+    override func apply(_ current: LifeCloudStatus, _ result: LifeResult, for command: LifeCommand) throws {
+        guard command.action == "cloudPreview", let settings = command.cloudSettings, let status else {
             draft = current.settings
-            if let page = current.conflictPage {
-                showConflicts(current, page)
-            } else {
-                showSettings()
-            }
-            if command.action == "cloudResolve" { navigationItem.prompt = "已处理这项冲突" }
+            try super.apply(current, result, for: command)
             if command.action == "cloudSave" && current.warning == nil { navigationItem.prompt = "同步设置已保存" }
             if command.action == "cloudSync" && current.warning == nil && current.conflicts == 0 { navigationItem.prompt = "同步完成" }
+            return
         }
-        guard viewIfLoaded?.window != nil else { return }
-        tableView.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: false)
-        if command.action != "cloudStatus" {
-            TouchFeedback.play(current.warning == nil && current.conflicts == 0 ? .success : .warning, from: self)
-        }
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
-        if let prompt = navigationItem.prompt { UIAccessibility.post(notification: .announcement, argument: prompt) }
+        try showPreview(current, token: result.cloudToken, settings: settings, previous: status)
     }
 
     private func providerName(_ provider: String) -> String { provider == "off" ? "关闭" : "iCloud" }
+
+    override func summary(_ current: LifeCloudStatus) -> Section { summary(current, preview: false) }
 
     private func summary(_ current: LifeCloudStatus, preview: Bool) -> Section {
         var rows = [Item(providerName(current.settings.provider), current.account ?? "", symbol: "cloud")]
@@ -156,69 +57,7 @@ final class LifeCloudPage: ListPage {
         return Section(preview ? "目标渠道与账户" : "当前渠道与账户", rows)
     }
 
-    private func loadConflicts(_ offset: Int) {
-        run(LifeCommand(action: "cloudStatus", offset: offset), progress: "正在读取同步冲突")
-    }
-
-    private func showConflicts(_ current: LifeCloudStatus, _ page: LifeCloudConflictPage) {
-        guard generation == Native.generation else { refresh(); return }
-        title = "同步冲突"
-        let rows = page.items.map { row in
-            let category = categories.first { $0.key == row.scope }?.name ?? row.scope
-            let label = category + " · " + row.reference
-            let detail = "本机 · \(row.local.summary)\n云端 · \(row.remote.summary)"
-            return Item(label, detail, id: row.token) { [weak self] in
-                self?.showChoices(row, label: label, detail: detail, current: current, page: page)
-            }
-        }
-        var actions = [Item("返回设置") { [weak self] in self?.refresh() }]
-        if page.offset > 0 {
-            actions.append(Item("上一页") { [weak self] in self?.loadConflicts(page.offset - page.pageSize) })
-        }
-        let end = page.offset + rows.count
-        if end < current.conflicts {
-            actions.append(Item("下一页") { [weak self] in self?.loadConflicts(end) })
-        }
-        sections = [
-            summary(current, preview: false),
-            Section("第 \(page.offset + 1) 至 \(end) 项，共 \(current.conflicts) 项", rows,
-                    footer: "冲突中的规则已暂停自动套用。"),
-            Section("", actions)
-        ]
-    }
-
-    private func showChoices(_ row: LifeCloudConflict, label: String, detail: String,
-                             current: LifeCloudStatus, page: LifeCloudConflictPage) {
-        guard generation == Native.generation else { refresh(); return }
-        navigationItem.prompt = nil
-        let actions = [
-            Item("保留本机") { [weak self] in self?.resolve(row, keepLocal: true, offset: page.offset) },
-            Item("采用云端") { [weak self] in self?.resolve(row, keepLocal: false, offset: page.offset) },
-            Item("返回冲突列表") { [weak self] in self?.showConflicts(current, page) }
-        ]
-        sections = [summary(current, preview: false), Section("", [Item(label, detail)]), Section("", actions)]
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
-    }
-
-    private func resolve(_ row: LifeCloudConflict, keepLocal: Bool, offset: Int) {
-        guard generation == Native.generation else { refresh(); return }
-        let action = keepLocal ? "保留本机" : "采用云端"
-        let target = keepLocal ? "云端" : "本机"
-        let chosen = keepLocal ? row.local : row.remote
-        let effect: String
-        if !keepLocal && row.scope == "wallets" && row.remote.deleted && !row.local.deleted {
-            effect = "将删除本机的这项钱包配置。若该项是子钱包，还会清除其历史规则、自动匹配结果、手动关联（加入或排除）及相关撤销记录。主账原始账单会保留。"
-        } else {
-            effect = chosen.deleted ? "将删除\(target)的这一项。" : "将覆盖\(target)的版本。"
-        }
-        confirm(action + "？", effect, button: "确认" + action, destructive: true) { [weak self] in
-            let command = LifeCommand(action: "cloudResolve", requestId: UUID().uuidString.lowercased(),
-                                      offset: offset, cloudToken: row.token, cloudChoice: keepLocal ? "local" : "remote")
-            self?.run(command, progress: "正在核对两端版本")
-        }
-    }
-
-    private func showSettings() {
+    override func showSettings() {
         title = "iCloud 同步"
         navigationItem.prompt = nil
         guard let status else { sections = []; return }

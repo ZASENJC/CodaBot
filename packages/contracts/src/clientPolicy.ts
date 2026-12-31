@@ -54,7 +54,7 @@ const clientBotRevision = z.strictObject({
 }).meta({ id: "ClientBotRevision" });
 
 const lifeCloudSettings = z.strictObject({
-  provider: z.string().refine(value => ["off", "icloud"].includes(value)),
+  provider: z.string().refine(value => ["off", "icloud", "direct"].includes(value)),
   preferences: z.boolean(), wallets: z.boolean(), entries: z.boolean(), attachments: z.boolean(),
 }).meta({ id: "LifeCloudSettings" });
 
@@ -176,6 +176,8 @@ const lifeAsset = z.strictObject({
 }).meta({ id: "LifeAsset" });
 const lifePeer = z.strictObject({
   id: z.string(), name: z.string(), enabled: z.boolean(),
+  // 待本人选择的规则冲突数，以及需要处理的情况。
+  conflicts: z.int().optional(), note: z.string().optional(),
 }).meta({ id: "LifePeer" });
 const cloudCategory = z.string().refine(value => ["preferences", "wallets", "entries", "attachments"].includes(value));
 const lifeCloudScope = z.strictObject({
@@ -310,7 +312,7 @@ const lifeCommand = z.strictObject({
   walletChoices: z.array(lifeWalletChoice).optional(), walletToken: z.string().optional(),
   walletRemoved: z.boolean().optional(),
   receipt: lifeReceipt.optional(), receiptSettings: lifeReceiptSettings.optional(),
-  // cloudStatus 带 offset 时才取冲突页。cloudResolve 回传该页位置、单项凭据和本人选择。
+  // cloudStatus 带 offset 时才取冲突页，带 peer 时查设备直连。cloudResolve 回传该页位置、单项凭据和本人选择。
   cloudSettings: lifeCloudSettings.optional(), cloudToken: z.string().optional(),
   cloudChoice: z.string().refine(value => value === "local" || value === "remote").optional(),
 }).meta({ id: "LifeCommand" });

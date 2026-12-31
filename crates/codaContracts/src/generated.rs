@@ -5059,9 +5059,13 @@ pub struct LifeOverview {
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct LifePeer {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub conflicts: ::std::option::Option<i64>,
     pub enabled: bool,
     pub id: ::std::string::String,
     pub name: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub note: ::std::option::Option<::std::string::String>,
 }
 #[doc = "`LifePreference`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

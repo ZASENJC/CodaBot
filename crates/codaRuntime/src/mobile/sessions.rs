@@ -597,6 +597,8 @@ impl MobileHost {
                     connection.device(),
                     &connection,
                     Some(key),
+                    #[cfg(feature = "bot")]
+                    None,
                 )
                 .await;
                 drop(guard);

@@ -642,7 +642,7 @@ fn transact(
         response.receipt_settings = Some(update.clone());
         response.stamp = newId();
         database::recordRequest(&tx, request, &digest)?;
-        database::commit(tx, files, &response.stamp, None, cancel)?;
+        database::commit(tx, files, &response.stamp, None, None, cancel)?;
         return Ok(response);
     }
     if screenshot || shortcut {
@@ -663,7 +663,7 @@ fn transact(
         if action != "backfillCategory" {
             result.stamp = newId();
             database::recordRequest(&tx, request, &digest)?;
-            database::commit(tx, files, &result.stamp, None, cancel)?;
+            database::commit(tx, files, &result.stamp, None, None, cancel)?;
             return Ok(result);
         }
         command.items = result.items;
@@ -978,7 +978,7 @@ fn transact(
         book.stamp = newId();
         database::replaceUndo(&tx, book.undo.as_ref())?;
         database::recordRequest(&tx, request, &digest)?;
-        database::commit(tx, files, &book.stamp, attachment.as_ref(), cancel)?;
+        database::commit(tx, files, &book.stamp, attachment.as_ref(), None, cancel)?;
     }
     let mut response = query::result(&book, access, changed);
     response.conflicts = conflicts;

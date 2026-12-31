@@ -14,7 +14,7 @@
 
 [日常管理](./src/life/daily.rs)为五类[工具插件](./src/builtinTools/life.rs)提供订阅到期、清单快递、地点停车、物品和收集箱操作。入口及设备支持见[生活助手](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 
-[生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。
+[生活同步](./src/life/sync.rs)复用已批准的 Bot 接力与[分批合并](./src/continuity/lifeMerge.rs)，偏好、分类和子钱包经[直连合并](./src/life/cloud/readme.md#设备直连)交换。`lifeInbox` 插件负责本机稍后处理，授权入口归本机主人。
 
 生活助手的[附件](./src/life/assets.rs)随[收纳候选](./src/life/collect.rs)确认后写入本机，按内容摘要共用原件，经本机记录标识读取。本机保存和设备同步在写入原件前先登记回收候选，主事务提交时撤销登记。回滚或中断后，[回收逻辑](./src/life/database.rs)在写锁内核对当前记录和撤销记录，只删除两者都未引用的原件，删除失败的留待后续写入时处理。
 
