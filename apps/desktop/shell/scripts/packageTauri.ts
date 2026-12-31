@@ -107,7 +107,10 @@ const compileShell = mac ? Promise.resolve() : (async () => {
     ? profile.product === "bot" ? ["--features", "forwarder"] : ["--no-default-features", "--features", `${profile.cargoFeature},forwarder`]
     : cargoFeatureArgs;
   const bins = win ? ["--bin", "coda-desktop", "--bin", "coda-forward"] : ["--bin", "coda-desktop"];
-  await $`cargo build --release --locked -p coda-desktop ${bins} ${features}`.cwd(repo)
+  // Windows 的运行时改动实测受益。其他平台保留 rustc 默认分区，关闭增量时也恢复默认值。
+  const units = win && env.CARGO_INCREMENTAL !== "0"
+    ? ["--config", "profile.release.package.coda-runtime.codegen-units=64"] : [];
+  await $`cargo build --release --locked -p coda-desktop ${bins} ${features} ${units}`.cwd(repo)
     .env({ ...env, TAURI_CONFIG: JSON.stringify({ productName: profile.name, identifier: profile.identifier, version }) });
 })();
 // 任一边失败都等另一边结束再抛出，不留下仍在写 target 或 build 的子进程。

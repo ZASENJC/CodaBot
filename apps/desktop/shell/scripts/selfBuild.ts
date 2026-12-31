@@ -43,6 +43,7 @@ const bunVersion = /^bun@(\d+\.\d+\.\d+)$/.exec(JSON.parse(readFileSync(join(pro
 if (!bunVersion) throw new Error("根 package.json 的 packageManager 须写成 bun@X.Y.Z。");
 if (Bun.version !== bunVersion) throw new Error(`本机 bun 为 ${Bun.version}，与 packageManager 指定的 ${bunVersion} 不一致。`);
 const origins = {
+  ...(process.env.CARGO_INCREMENTAL === "0" ? { CARGO_INCREMENTAL: "0" } : {}),
   ...productEnv(profile),
   CODA_DESKTOP_ACCOUNT_ORIGIN: "https://auth.codabot.app",
   CODA_DESKTOP_GATEWAY_ORIGIN: "https://gateway.codabot.app",
