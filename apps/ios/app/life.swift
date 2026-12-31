@@ -249,6 +249,7 @@ final class LifePage: UIViewController {
         shared.tap { [weak self] in self?.openShared() }
         shared.isHidden = true
         ledger.write = { [weak self] in self?.edit(nil) }
+        ledger.speak = { [weak self] in self?.edit(nil, speaking: true) }
         ledger.tap { [weak self] in self?.go(LifeReportPage { [weak self] item in self?.edit(item) }) }
         receipt.tap { [weak self] in self?.go(ReceiptPage { [weak self] item in self?.edit(item) }) }
         recentHead.isHidden = true
@@ -465,7 +466,8 @@ final class LifePage: UIViewController {
         else { edit(item) }
     }
 
-    func edit(_ item: LifeEntry?) {
+    /// speaking 只用于新记一笔，打开后直接开始听。
+    func edit(_ item: LifeEntry?, speaking: Bool = false) {
         var entry = item ?? LifeEntry(kind: "expense", title: "", at: Life.millis(Date()))
         if entry.direction == "in" { entry.direction = "income" }
         if entry.direction == "out" { entry.direction = "expense" }
@@ -481,11 +483,11 @@ final class LifePage: UIViewController {
             return
         }
         if entry.kind == "subscription" && entry.cycle == nil { entry.cycle = "monthly" }
-        presentEditor(entry)
+        presentEditor(entry, speaking: speaking)
     }
 
-    private func presentEditor(_ entry: LifeEntry) {
-        let page = LifeEditor(entry, direct: true) { [weak self] command in
+    private func presentEditor(_ entry: LifeEntry, speaking: Bool = false) {
+        let page = LifeEditor(entry, direct: true, speaking: speaking) { [weak self] command in
             guard let self else { throw CancellationError() }
             try await commit(command)
         }

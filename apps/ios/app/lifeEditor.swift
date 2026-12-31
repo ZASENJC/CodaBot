@@ -35,14 +35,21 @@ final class LifeEditor: UIViewController {
     private var hasExpiry: Bool { ["belonging", "parking", "parcel"].contains(entry.kind) }
     private var due: Bool { agenda || ["subscription", "deadline"].contains(entry.kind) }
     private var saving = false
+    /// 只有新记一笔才能说。
+    private lazy var voice = direct && entry.id == nil ? BillVoice() : nil
+    private let speaking: Bool
+    /// 最近一次由语音填入的内容。再说一次时只换掉这些，手填的留着。
+    private var spoken: LifeEntry?
+    private var kindChosen = false
     /// 低频项默认收起。编辑已有记录时直接展开，避免漏看已填的内容。
     private var showsMore: Bool
     private var ledger: Bool { ["expense", "income", "transfer", "refund", "budget", "subscription"].contains(entry.kind) }
     private var agenda: Bool { ["event", "reminder"].contains(entry.kind) }
 
-    init(_ entry: LifeEntry, direct: Bool = false, write: @escaping (LifeCommand) async throws -> Void) {
+    init(_ entry: LifeEntry, direct: Bool = false, speaking: Bool = false, write: @escaping (LifeCommand) async throws -> Void) {
         self.entry = entry
         self.direct = direct
+        self.speaking = speaking
         self.write = write
         showsMore = entry.id != nil
         super.init(nibName: nil, bundle: nil)
@@ -72,9 +79,14 @@ final class LifeEditor: UIViewController {
         super.viewDidAppear(animated)
         guard entry.id == nil, !focused else { return }
         focused = true
-        (ledger ? amount : name).becomeFirstResponder()
+        if speaking { voice?.start() } else { (ledger ? amount : name).becomeFirstResponder() }
     }
     private var focused = false
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        voice?.cancel()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -102,7 +114,8 @@ final class LifeEditor: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
             body.heightAnchor.constraint(greaterThanOrEqualToConstant: 110)
         ])
-        name.text = entry.title
+        // 标题只是照抄用途时留空，保存时跟着改过的用途走。
+        name.text = entry.id == nil && [entry.purpose, Life.label(entry.kind)].contains(entry.title) ? nil : entry.title
         category.text = entry.category
         account.text = entry.account
         tags.text = entry.tags?.joined(separator: "，")
@@ -134,12 +147,20 @@ final class LifeEditor: UIViewController {
         pin.isOn = entry.pinned ?? false
         for picker in [at, until] { picker.datePickerMode = .dateAndTime }
         at.date = Life.date(entry.at)
-        at.addAction(UIAction { [weak self] _ in self?.timeEdited = true }, for: .valueChanged)
+        at.addAction(UIAction { [weak self] _ in
+            self?.timeEdited = true
+            self?.touched()
+        }, for: .valueChanged)
         until.date = Life.date(entry.until ?? entry.at + 3600000)
         type.showsMenuAsPrimaryAction = true
         type.isEnabled = entry.id == nil
         cycle.showsMenuAsPrimaryAction = true
         walletButton.addAction(touchAction { [weak self] _ in self?.pickWallets() }, for: .touchUpInside)
+        voice?.starting = { [weak self] in self?.view.endEditing(true) }
+        voice?.heard = { [weak self] in self?.fill($0, fresh: $1, ended: $2) }
+        for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(typed), name: name, object: nil)
+        }
         if entry.transferPeer != nil {
             for control in [name, amount, tags, at, cycle, pin] as [UIControl] { control.isEnabled = false }
             body.isEditable = false
@@ -168,12 +189,52 @@ final class LifeEditor: UIViewController {
         stack.lifeField(title, control)
     }
 
+    /// 动手改任何一项就不再听，后到的结果不能盖掉手填的内容。
+    func touched() { voice?.cancel() }
+
+    @objc private func typed(_ note: Notification) {
+        if let field = note.object as? UIView, field.isDescendant(of: view) { touched() }
+    }
+
+    private func fill(_ items: [LifeEntry], fresh: Bool, ended: Bool) {
+        guard entry.id == nil, let item = items.first else { return }
+        if items.count > 1 {
+            if ended { navigationController?.pushViewController(SpokenBills(items, write: write), animated: true) }
+            return
+        }
+        if fresh { take(item) }
+        if ended { TouchFeedback.play(.success, from: self) }
+    }
+
+    /// 把听到的账填进表单。说到的用新内容，没说到的保留手填的。
+    private func take(_ item: LifeEntry) {
+        let last = spoken
+        spoken = item
+        if !kindChosen {
+            entry.kind = item.kind
+            (entry.pending, entry.direction) = (item.pending, item.direction)
+        }
+        amount.text = item.cents.map { String(format: "%.2f", Double($0) / 100) }
+        // 没说时间时宿主给的就是现在，手选过的日期不动。
+        if !timeEdited || abs(item.at - Life.millis(Date())) > 120_000 {
+            entry.at = item.at
+            at.date = Life.date(item.at)
+            timeEdited = false
+        }
+        if body.text.trimmed.isEmpty || body.text == last?.body { body.text = item.body }
+        UIView.transition(with: stack, duration: 0.24, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            self.billFields?.fill(item, base: self.entry, last: last)
+            self.rebuild()
+        }
+    }
+
     private func rebuild() {
         defer { stack.groupRows() }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         type.configuration?.title = Life.label(entry.kind)
         type.menu = kindMenu()
         if ledger { stack.addArrangedSubview(LifeAmountHead(amount)) }
+        if let voice, Life.isBill(entry.kind) { stack.addArrangedSubview(voice) }
         // 新建时类型就在标题下面，编辑已有记录不能改类型。
         if entry.id == nil { field("类型", type) }
         if Life.isBill(entry.kind) {
@@ -226,6 +287,10 @@ final class LifeEditor: UIViewController {
         UIMenu(children: Life.kinds.map { key, title in
             touchAction(.selection, title: title, image: icon(Life.symbol(key)), state: key == entry.kind ? .on : .off) { [weak self] _ in
                 guard let self, key != entry.kind else { return }
+                touched()
+                kindChosen = true
+                // 听错方向时常要改类型，已填的用途、商户和账户带过去。
+                billFields?.keep(in: &entry)
                 if Life.isBill(entry.kind) {
                     entry.category = nil
                     entry.subcategory = nil
@@ -256,6 +321,7 @@ final class LifeEditor: UIViewController {
                     showError(ServiceError("关联退款仅支持单笔。请先解除原支出关联，再设置重复。"))
                     return
                 }
+                touched()
                 entry.cycle = key.nilIfEmpty
                 rebuild()
             }
@@ -449,6 +515,8 @@ final class LifeEditor: UIViewController {
     }
 
     private func save(_ action: String = "save") {
+        // 还在说的时候点保存，先当作说完，看清结果再存。
+        if let voice, voice.busy { voice.stop(); return }
         do {
             view.endEditing(true)
             let item = try draft()
@@ -547,7 +615,7 @@ final class LifeEditor: UIViewController {
                 saving = false
                 navigationController?.view.isUserInteractionEnabled = true
             }
-            var command = LifeCommand(action: action, items: [item])
+            var command = LifeCommand(action: action, items: [item], origin: spoken == nil ? nil : "voice")
             billFields?.configure(&command)
             if action == "save" || action == "walletChoose",
                item.pending != true, item.refundOf == nil, !walletChoices.isEmpty {

@@ -246,7 +246,7 @@ final class LifeTile: LifeCard {
     }
 }
 
-/// 本月收支一览：大字净支出，右侧是近六个月的柱形，有预算时加一条进度。底部直接记一笔。
+/// 本月收支一览：大字净支出，右侧是近六个月的柱形，有预算时加一条进度。底部直接记一笔，也可以说一句。
 final class LifeLedgerCard: LifeCard {
     private let caption = lifeLabel(.footnote, .secondaryLabel, weight: .medium)
     private let amount = UILabel()
@@ -254,6 +254,7 @@ final class LifeLedgerCard: LifeCard {
     private let bars = LifeBars()
     private let budget = UIProgressView(progressViewStyle: .bar)
     var write: (() -> Void)?
+    var speak: (() -> Void)?
 
     init() {
         super.init(insets: .init(top: 16, leading: 18, bottom: 14, trailing: 18))
@@ -285,12 +286,22 @@ final class LifeLedgerCard: LifeCard {
             next.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
             return next
         }
-        for part in [row, budget, pen] { content.addArrangedSubview(part) }
+        let mic = UIButton(configuration: .filled(), primaryAction: touchAction(.press, image: icon("mic.fill")) { [weak self] _ in self?.speak?() })
+        mic.configuration?.cornerStyle = .capsule
+        mic.configuration?.baseBackgroundColor = .label
+        mic.configuration?.baseForegroundColor = .systemBackground
+        mic.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 16, weight: .semibold)
+        mic.accessibilityLabel = "说一句记账"
+        let foot = UIStackView(arrangedSubviews: [pen, mic])
+        foot.spacing = 10
+        for part in [row, budget, foot] { content.addArrangedSubview(part) }
         content.setCustomSpacing(12, after: row)
         content.setCustomSpacing(14, after: budget)
         pen.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        mic.widthAnchor.constraint(equalToConstant: 44).isActive = true
         accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: "记一笔") { [weak self] _ in self?.write?(); return true }
+            UIAccessibilityCustomAction(name: "记一笔") { [weak self] _ in self?.write?(); return true },
+            UIAccessibilityCustomAction(name: "说一句记账") { [weak self] _ in self?.speak?(); return true }
         ]
         bars.widthAnchor.constraint(equalToConstant: 96).isActive = true
         bars.heightAnchor.constraint(equalToConstant: 62).isActive = true

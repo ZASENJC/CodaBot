@@ -92,6 +92,9 @@ final class SpeechInput {
     /// 来电或切换耳机后系统会停掉引擎，需要收尾后由本人重新开始。
     var stalled: Bool { recording && !engine.isRunning }
     private var saving = false
+    /// 只用本机识别，不把声音发给联网服务。
+    private var local = false
+    private var hints: [String] = []
     private var attached = false
     private var heard = ""
     private var words = SpeechText()
@@ -106,7 +109,8 @@ final class SpeechInput {
     private(set) var clipIntact = true
 
     /// 传入 url 时同时保存原声。此时识别不可用也继续录音，原因经 update 给出。
-    func begin(saving url: URL? = nil, level: @escaping @MainActor (CGFloat) -> Void,
+    /// local 为真时只用本机识别，hints 是容易听错的词。
+    func begin(saving url: URL? = nil, local: Bool = false, hints: [String] = [], level: @escaping @MainActor (CGFloat) -> Void,
                update: @escaping (String?, Bool, Error?) -> Void) async throws {
         cancel()
         let id = UUID()
@@ -134,6 +138,8 @@ final class SpeechInput {
         do { tap = try AudioTap(format, saving: url) } catch { deactivate(); throw error }
         self.tap = tap
         self.update = update
+        self.local = local
+        self.hints = hints
         saving = url != nil
         node.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
             let value = tap.take(buffer)
@@ -235,6 +241,11 @@ final class SpeechInput {
               let converter = AVAudioConverter(from: natural, to: format) else { return false }
         converter.primeMethod = .none
         let analyzer = SpeechAnalyzer(modules: [module])
+        if !hints.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = hints
+            try? await analyzer.setContext(context)
+        }
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         do { try await analyzer.start(inputSequence: stream) } catch { return false }
         guard generation == id else {
@@ -281,7 +292,11 @@ final class SpeechInput {
         guard let recognizer = SFSpeechRecognizer(locale: .current), recognizer.isAvailable else {
             throw ServiceError("系统语音识别暂时不可用")
         }
+        guard !local || recognizer.supportsOnDeviceRecognition else {
+            throw ServiceError("这台设备还没有离线听写，请先在系统设置的键盘里打开听写")
+        }
         let request = SFSpeechAudioBufferRecognitionRequest()
+        request.contextualStrings = hints
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.requiresOnDeviceRecognition = offline && recognizer.supportsOnDeviceRecognition
@@ -298,7 +313,7 @@ final class SpeechInput {
                 self.heard = self.words.value
                 guard done else { self.update?(self.heard.nilIfEmpty, false, nil); return }
                 // 麦克风还开着就接着识别。联网识别每段约一分钟，离线识别久未说话也会自行结束。
-                let retry = request.requiresOnDeviceRecognition && error != nil && self.heard.isEmpty
+                let retry = !self.local && request.requiresOnDeviceRecognition && error != nil && self.heard.isEmpty
                 if self.recording, retry || began.timeIntervalSinceNow < -5 {
                     do {
                         try self.recognize(id, tap, offline: offline && !retry)

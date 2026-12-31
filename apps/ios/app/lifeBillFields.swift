@@ -8,8 +8,11 @@ final class LifeBillFields {
     var brief: Bool { !transfer && original.transferPeer == nil && original.pending != true && original.conflict != true }
     private weak var editor: LifeEditor?
     private let direct: Bool
-    private let original: LifeEntry
+    private var original: LifeEntry
     private var selected: LifeEntry
+    /// 本人点过分类、入账状态或方向后，语音不再改动它们。
+    private var chosen = false
+    private var steered = false
     private let status = UISegmentedControl(items: ["待确认", "确认入账"])
     private let direction = UISegmentedControl(items: ["转入", "转出", "本人互转"])
     /// 普通收支由编辑器与时间排在同一组。
@@ -66,36 +69,25 @@ final class LifeBillFields {
         }
         categoryPanel.axis = .vertical
         categoryPanel.spacing = 8
-        purpose.text = entry.purpose
-        merchant.text = entry.merchant
-        counterparty.text = entry.counterparty
-        channel.text = entry.channel
-        channel.isEnabled = entry.transactionId == nil || (pendingBill && entry.channel == nil)
-        transactionId.text = entry.transactionId
+        load()
         transactionId.autocapitalizationType = .none
         transactionId.autocorrectionType = .no
-        account.text = entry.account
-        destination.text = entry.destination
         for field in [purpose, merchant, counterparty, channel, transactionId, account, destination] {
             field.adjustsFontForContentSizeCategory = true
         }
         purpose.placeholder = "如 午饭、打车"
         counterparty.placeholder = "转账时填写"
-        status.selectedSegmentIndex = entry.pending == true || entry.category == "待确认" ? 0 : 1
-        direction.setEnabled(!needsPeer || (direct && entry.conflict != true), forSegmentAt: 2)
-        if manualTransfer {
-            direction.selectedSegmentIndex = 2
-        } else if transfer {
-            let value = entry.direction ?? entry.kind
-            direction.selectedSegmentIndex = value == "income" ? 0 : value == "expense" ? 1 : UISegmentedControl.noSegment
-        }
         status.addAction(UIAction { [weak self] _ in
+            self?.steered = true
+            self?.editor?.touched()
             self?.remember.isOn = false
             self?.ownsBoth.isOn = false
             self?.rebuild()
         }, for: .valueChanged)
         direction.addAction(UIAction { [weak self] _ in
             guard let self else { return }
+            steered = true
+            self.editor?.touched()
             if needsPeer && ownAccounts { status.selectedSegmentIndex = 1 }
             peer = nil
             ownsBoth.isOn = false
@@ -109,6 +101,57 @@ final class LifeBillFields {
         }
         rebuild()
         if entry.transferPeer == nil { loadCategories() }
+    }
+
+    private func load() {
+        purpose.text = original.purpose
+        merchant.text = original.merchant
+        counterparty.text = original.counterparty
+        channel.text = original.channel
+        channel.isEnabled = original.transactionId == nil || (pendingBill && original.channel == nil)
+        transactionId.text = original.transactionId
+        account.text = original.account
+        destination.text = original.destination
+        steer()
+    }
+
+    private func steer() {
+        status.selectedSegmentIndex = original.pending == true || original.category == "待确认" ? 0 : 1
+        direction.setEnabled(!needsPeer || (direct && original.conflict != true), forSegmentAt: 2)
+        if manualTransfer {
+            direction.selectedSegmentIndex = 2
+        } else if transfer {
+            let value = original.direction ?? original.kind
+            direction.selectedSegmentIndex = value == "income" ? 0 : value == "expense" ? 1 : UISegmentedControl.noSegment
+        }
+    }
+
+    /// 语音说到的用新内容，没说到的保留手填的。base 是编辑器里已经合并好的类型和方向。
+    func fill(_ item: LifeEntry, base: LifeEntry, last: LifeEntry?) {
+        original = base
+        for (field, key) in [(purpose, \LifeEntry.purpose), (merchant, \.merchant), (counterparty, \.counterparty), (account, \.account)] {
+            let now = field.text?.trimmed.nilIfEmpty
+            if item[keyPath: key] != nil || now == last?[keyPath: key] { field.text = item[keyPath: key] }
+        }
+        original.counterparty = counterparty.text?.trimmed.nilIfEmpty
+        if !chosen { (selected.categoryId, selected.category, selected.subcategory) = (item.categoryId, item.category, item.subcategory) }
+        peer = nil
+        if !steered { steer() }
+        rebuild()
+    }
+
+    /// 换类型会重建这组字段，先把手头的内容写回去。
+    func keep(in entry: inout LifeEntry) {
+        for (field, key) in [(purpose, \LifeEntry.purpose), (merchant, \.merchant), (counterparty, \.counterparty), (account, \.account), (channel, \.channel)] {
+            entry[keyPath: key] = field.text?.trimmed.nilIfEmpty
+        }
+    }
+
+    /// 本人动手选了分类。
+    private func choose(_ category: LifeCategory?) {
+        chosen = true
+        editor?.touched()
+        select(category)
     }
 
     private func rebuild() {
@@ -259,7 +302,7 @@ final class LifeBillFields {
             let action = touchAction(.selection, title: title) { [weak self] _ in
                 guard let self, let root = categories.first(where: { $0.id == id }) else { return }
                 purpose.text = title
-                select(root)
+                choose(root)
                 renderCategories()
             }
             let button = UIButton(configuration: .bordered(), primaryAction: action)
@@ -345,7 +388,7 @@ final class LifeBillFields {
             style.attributedTitle = name
             let button = UIButton(configuration: style, primaryAction: touchAction(.selection) { [weak self] _ in
                 // 再点一次取消选择，回到自动归类。
-                self?.select(active ? nil : category)
+                self?.choose(active ? nil : category)
                 self?.renderCategories()
             })
             button.accessibilityLabel = category.name
@@ -367,7 +410,7 @@ final class LifeBillFields {
         options.enableTouchMenu()
         options.menu = UIMenu(children: [("", "自动归类"), ("待分类", "待分类")].map { value, title in
             touchAction(.selection, title: title, state: selected.category == value.nilIfEmpty ? .on : .off) { [weak self] _ in
-                self?.select(nil)
+                self?.choose(nil)
                 self?.selected.category = value.nilIfEmpty
                 self?.renderCategories()
             }
@@ -397,7 +440,7 @@ final class LifeBillFields {
         var choices = ([root] + children).map { child in
             let title = child.id == root.id ? "不细分" : child.name
             return touchAction(.selection, title: title, state: child.id == current?.id ? .on : .off) { [weak self] _ in
-                self?.select(child)
+                self?.choose(child)
                 self?.renderCategories()
             }
         }
@@ -409,7 +452,7 @@ final class LifeBillFields {
                     let result = try await writer.run(LifeCommand(action: "saveCategory", categoryChange: change))
                     guard let child = result.categories?.first else { loadCategories(); return }
                     categories.append(child)
-                    if selected.category == root.name { select(child) }
+                    if selected.category == root.name { choose(child) }
                     renderCategories()
                 }
             }
