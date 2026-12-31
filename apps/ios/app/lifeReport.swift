@@ -87,21 +87,23 @@ enum LifeSnapshot {
     }
 }
 
-/// 收支分析与个人日报。柱形是近六个月净支出，点一根看那个月；分类按占比排列，最后是当天的记录。
+/// 账本。柱形是近六个月净支出，点一根看那个月。下面是这个月的支出分类、子钱包用量和账单，不列备忘和待办。
 final class LifeReportPage: UIViewController {
     private let select: (LifeEntry) -> Void
-    private let date = UIDatePicker()
+    private var month = Date()
+    private let picker = UIButton(configuration: .plain())
     private let scroll = UIScrollView()
     private let stack = UIStackView()
     private let caption = lifeLabel(.footnote, .secondaryLabel, weight: .medium)
     private let amount = UILabel()
     private let detail = lifeLabel(.footnote, .secondaryLabel, lines: 0)
-    private let months = UIStackView()
-    private let shares = LifeCard()
+    private let bars = UIStackView()
     private let shareHead = LifeReportPage.header("支出分类")
-    private let dayHead = LifeReportPage.header("")
-    private let day = LifeCard()
-    private let records = LifeGroup()
+    private let shares = LifeCard()
+    private let walletHead = LifeReportPage.header("钱包")
+    private let wallets = LifeCard()
+    private let billHead = LifeReportPage.header("账单")
+    private let bills = UIStackView()
     private var limit = 50
     private let more = UIButton(configuration: .plain())
     private var request: Task<Void, Never>?
@@ -109,13 +111,15 @@ final class LifeReportPage: UIViewController {
     init(select: @escaping (LifeEntry) -> Void) {
         self.select = select
         super.init(nibName: nil, bundle: nil)
-        date.datePickerMode = .date
-        date.preferredDatePickerStyle = .compact
-        date.minimumDate = Life.date(86400000)
-        date.maximumDate = Life.date(4102244800000 - 86400000)
-        date.accessibilityLabel = "回顾日期"
-        date.addAction(UIAction { [weak self] _ in self?.limit = 50; self?.reload() }, for: .valueChanged)
-        navigationItem.titleView = date
+        picker.configuration?.image = icon("chevron.down")
+        picker.configuration?.imagePlacement = .trailing
+        picker.configuration?.imagePadding = 5
+        picker.configuration?.baseForegroundColor = .label
+        picker.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 11, weight: .bold)
+        picker.accessibilityHint = "换一个月份"
+        picker.enableTouchMenu()
+        navigationItem.titleView = picker
+        turn(to: month)
     }
     required init?(coder: NSCoder) { nil }
     deinit { request?.cancel() }
@@ -125,6 +129,32 @@ final class LifeReportPage: UIViewController {
         label.text = title
         label.accessibilityTraits = .header
         return label
+    }
+
+    private func turn(to next: Date) {
+        month = next
+        limit = 50
+        var title = AttributedString(next.formatted(.dateTime.year().month()))
+        title.font = UIFont.systemFont(ofSize: 17, weight: .semibold)
+        picker.configuration?.attributedTitle = title
+        picker.menu = calendar()
+        reload()
+    }
+
+    /// 今年逐月列出，更早的按年收起。
+    private func calendar() -> UIMenu {
+        let calendar = Calendar.current, now = Date(), year = calendar.component(.year, from: now)
+        func rows(_ year: Int, _ last: Int) -> [UIAction] {
+            (1...last).reversed().compactMap { number in
+                guard let start = calendar.date(from: DateComponents(year: year, month: number)) else { return nil }
+                return touchAction(.selection, title: "\(number)月", state: calendar.isDate(start, equalTo: month, toGranularity: .month) ? .on : .off) { [weak self] _ in
+                    self?.turn(to: start)
+                }
+            }
+        }
+        let past = (1...9).map { UIMenu(title: "\(year - $0)年", children: rows(year - $0, 12)) }
+        return UIMenu(children: [UIMenu(options: .displayInline, children: rows(year, calendar.component(.month, from: now))),
+                                 UIMenu(options: .displayInline, children: past)])
     }
 
     override func viewDidLoad() {
@@ -151,23 +181,25 @@ final class LifeReportPage: UIViewController {
         amount.adjustsFontForContentSizeCategory = true
         amount.adjustsFontSizeToFitWidth = true
         amount.minimumScaleFactor = 0.5
-        months.distribution = .fillEqually
-        months.alignment = .bottom
-        months.spacing = 6
-        let month = LifeCard(insets: .init(top: 18, leading: 18, bottom: 14, trailing: 18))
-        for part in [caption, amount, detail, months] { month.content.addArrangedSubview(part) }
-        month.content.setCustomSpacing(16, after: detail)
-        for card in [month, shares, day] {
+        bars.distribution = .fillEqually
+        bars.alignment = .bottom
+        bars.spacing = 6
+        caption.text = "净支出"
+        let summary = LifeCard(insets: .init(top: 18, leading: 18, bottom: 14, trailing: 18))
+        for part in [caption, amount, detail, bars] { summary.content.addArrangedSubview(part) }
+        summary.content.setCustomSpacing(16, after: detail)
+        for card in [summary, shares, wallets] {
             card.isEnabled = false
             card.isAccessibilityElement = false
         }
-        shares.content.spacing = 14
+        for card in [shares, wallets] { card.content.spacing = 14 }
+        bills.axis = .vertical
+        bills.spacing = 8
         more.configuration?.title = "显示更多"
         more.configuration?.baseForegroundColor = .secondaryLabel
         more.addAction(touchAction { [weak self] _ in self?.limit += 100; self?.reload() }, for: .touchUpInside)
-        records.open = { [weak self] in self?.select($0) }
-        for part in [month, shareHead, shares, dayHead, day, records, more] { stack.addArrangedSubview(part) }
-        for part in [month, shares] { stack.setCustomSpacing(20, after: part) }
+        for part in [summary, shareHead, shares, walletHead, wallets, billHead, bills, more] { stack.addArrangedSubview(part) }
+        for part in [summary, shares, wallets] { stack.setCustomSpacing(20, after: part) }
         let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
         scroll.refreshControl = refresh
@@ -176,72 +208,87 @@ final class LifeReportPage: UIViewController {
     }
 
     func reload() {
-        guard isViewLoaded else { return }
+        guard isViewLoaded, let span = Calendar.current.dateInterval(of: .month, for: month) else { return }
         request?.cancel()
-        let command = LifeCommand(action: "report", start: Life.millis(date.date), limit: min(1000, limit))
+        let (start, end, size) = (Life.millis(span.start), Life.millis(span.end), min(1000, limit))
         request = Task { [weak self] in
             defer { self?.scroll.refreshControl?.endRefreshing() }
             do {
-                let response = try await Life.run(command)
+                async let summary = Life.run(LifeCommand(action: "report", start: start, limit: 1))
+                async let list = Life.run(LifeCommand(action: "list", kind: Life.billKinds.joined(separator: ","), start: start, end: end, limit: size, pending: false))
+                async let usage = Self.usage(start, end)
+                let (report, items, used) = try await (summary.report, list, usage)
                 try Task.checkCancellation()
-                guard let report = response.report else { throw ServiceError("无法生成生活回顾") }
-                self?.show(report, response)
+                guard let report else { throw ServiceError("无法读取账本") }
+                self?.show(report, items, used)
             } catch { self?.showError(error, feedback: false) }
         }
     }
 
-    private func show(_ report: LifeReport, _ response: LifeResult) {
+    /// 这个月用到的子钱包，花得多的在前。同一笔账可以归进几个子钱包，各自按全额计。
+    private static func usage(_ start: Int, _ end: Int) async throws -> [(name: String, month: LifeResult)] {
+        var used: [(name: String, month: LifeResult)] = []
+        for wallet in try await Life.wallets() {
+            guard let id = wallet.id else { continue }
+            let month = try await Life.run(LifeCommand(action: "walletView", start: start, end: end, limit: 1, walletIds: [id]))
+            if month.total > 0 { used.append((wallet.name, month)) }
+        }
+        return used.sorted { $0.month.expense > $1.month.expense }
+    }
+
+    private func show(_ report: LifeReport, _ list: LifeResult, _ used: [(name: String, month: LifeResult)]) {
         for part in stack.arrangedSubviews { part.isHidden = false }
-        let start = report.months.last?.start ?? Life.millis(date.date)
-        caption.text = Life.date(start).formatted(.dateTime.year().month()) + "净支出"
         amount.text = Life.money(report.monthlyExpense)
         let left = report.budget - report.monthlyExpense
         detail.text = ["收入 " + Life.money(report.monthlyIncome), report.recurring > 0 ? "计划续费 " + Life.money(report.recurring) : nil,
                        report.budget > 0 ? (left >= 0 ? "预算剩 " : "超预算 ") + Life.money(abs(left)) : nil].compactMap { $0 }.joined(separator: " · ")
-        months.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        bars.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let peak = max(1, report.months.map(\.cents).max() ?? 1)
         for (index, bucket) in report.months.enumerated() {
             let bar = LifeMonthBar(bucket, peak: peak, current: index == report.months.count - 1)
             bar.addAction(touchAction(.selection) { [weak self] _ in
-                guard let self, let start = bucket.start, index < report.months.count - 1 else { return }
-                date.date = Life.date(start)
-                limit = 50
-                reload()
+                if let start = bucket.start, index < report.months.count - 1 { self?.turn(to: Life.date(start)) }
             }, for: .touchUpInside)
-            months.addArrangedSubview(bar)
+            bars.addArrangedSubview(bar)
         }
-        shares.content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let spent = report.categories.filter { $0.cents > 0 }, sum = max(1, spent.map(\.cents).reduce(0, +))
-        for bucket in spent { shares.content.addArrangedSubview(LifeShareRow(bucket, ratio: CGFloat(bucket.cents) / CGFloat(sum))) }
-        shares.isHidden = spent.isEmpty
-        shareHead.isHidden = spent.isEmpty
-        dayHead.text = Life.day(date.date)
-        day.content.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let overview = report.overview
-        let row = UIStackView(arrangedSubviews: [metric("支出", Life.money(overview.expense)), metric("收入", Life.money(overview.income)),
-                                                 metric("待办", String(overview.pending)), metric("记录", String(overview.count))])
-        row.distribution = .fillProportionally
-        row.spacing = 10
-        day.content.addArrangedSubview(row)
-        records.show(response.items)
-        records.isHidden = response.items.isEmpty
-        more.isHidden = response.items.count >= response.total
+        fill(shareHead, shares, spent.map { bucket in
+            let ratio = CGFloat(bucket.cents) / CGFloat(sum), share = "\(Int((ratio * 100).rounded()))%"
+            return LifeShareRow(bucket.label, note: share, cents: bucket.cents, ratio: ratio, spoken: "\(bucket.count) 笔，占 " + share)
+        })
+        fill(walletHead, wallets, used.map { name, month in
+            let note = "\(month.total) 笔" + (month.income > 0 ? " · 收入 " + Life.money(month.income) : "")
+            return LifeShareRow(name, note: note, cents: month.expense, ratio: CGFloat(max(0, month.expense)) / CGFloat(max(1, report.monthlyExpense)), spoken: note)
+        })
+        display(list.items)
+        billHead.isHidden = list.items.isEmpty
+        bills.isHidden = list.items.isEmpty
+        more.isHidden = list.items.count >= list.total
     }
 
-    private func metric(_ name: String, _ value: String) -> UIView {
-        let title = lifeLabel(.caption1, .secondaryLabel), number = UILabel()
-        title.text = name
-        number.text = value
-        number.font = .amount(17, .headline)
-        number.adjustsFontForContentSizeCategory = true
-        number.adjustsFontSizeToFitWidth = true
-        number.minimumScaleFactor = 0.6
-        let column = UIStackView(arrangedSubviews: [title, number])
-        column.axis = .vertical
-        column.spacing = 3
-        column.isAccessibilityElement = true
-        column.accessibilityLabel = name + "，" + value
-        return column
+    private func fill(_ head: UILabel, _ card: LifeCard, _ rows: [UIView]) {
+        card.content.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        rows.forEach(card.content.addArrangedSubview)
+        for part in [head, card] { part.isHidden = rows.isEmpty }
+    }
+
+    /// 按天分组。周期账单只占一行，记的是第一次的日期，单独放一组。
+    private func display(_ entries: [LifeEntry]) {
+        bills.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        func group(_ entry: LifeEntry) -> String {
+            entry.pinned == true ? "置顶" : entry.cycle?.nilIfEmpty != nil ? "周期账单" : Life.day(Life.date(entry.at))
+        }
+        var rest = entries[...]
+        while let first = rest.first {
+            let name = group(first), rows = rest.prefix { group($0) == name }
+            rest = rest.dropFirst(rows.count)
+            let head = lifeLabel(.footnote, .secondaryLabel, weight: .medium)
+            head.text = name
+            bills.addArrangedSubview(head)
+            let card = LifeGroup(Array(rows), dated: first.pinned == true || first.cycle?.nilIfEmpty != nil) { [weak self] in self?.select($0) }
+            bills.addArrangedSubview(card)
+            bills.setCustomSpacing(16, after: card)
+        }
     }
 }
 
@@ -276,23 +323,25 @@ private final class LifeMonthBar: UIControl {
     override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.5 : 1 } }
 }
 
-/// 一个分类的金额与占比。
+/// 一项的金额与占比，分类和子钱包共用。
 private final class LifeShareRow: UIView {
-    init(_ bucket: LifeBucket, ratio: CGFloat) {
+    init(_ title: String, note: String, cents: Int, ratio: CGFloat, spoken: String) {
         super.init(frame: .zero)
-        let name = lifeLabel(.subheadline), value = UILabel()
-        name.text = bucket.label
-        value.text = Life.money(bucket.cents)
+        let name = lifeLabel(.subheadline), value = UILabel(), aside = lifeLabel(.caption1, .secondaryLabel)
+        name.text = title
+        aside.text = note
+        value.text = Life.money(cents)
         value.font = .amount(15, .subheadline, weight: .medium)
         value.adjustsFontForContentSizeCategory = true
-        value.setContentHuggingPriority(.required, for: .horizontal)
-        let share = lifeLabel(.caption1, .secondaryLabel)
-        share.text = "\(Int((ratio * 100).rounded()))%"
-        share.setContentHuggingPriority(.required, for: .horizontal)
-        let head = UIStackView(arrangedSubviews: [name, share, value])
+        // 放不下时先截名称，再截说明，金额始终完整。
+        for (label, rank) in [(aside, UILayoutPriority(751)), (value, .required)] {
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            label.setContentCompressionResistancePriority(rank, for: .horizontal)
+        }
+        let head = UIStackView(arrangedSubviews: [name, aside, value])
         head.spacing = 8
         let bar = UIProgressView(progressViewStyle: .bar)
-        bar.progress = Float(ratio)
+        bar.progress = Float(min(1, ratio))
         bar.progressTintColor = .codaBlue
         bar.trackTintColor = .tertiarySystemFill
         bar.layer.cornerRadius = 3
@@ -308,22 +357,20 @@ private final class LifeShareRow: UIView {
             column.topAnchor.constraint(equalTo: topAnchor), column.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
         isAccessibilityElement = true
-        accessibilityLabel = "\(bucket.label)，\(bucket.count) 笔，\(Life.money(bucket.cents))，占 \(share.text ?? "")"
+        accessibilityLabel = [title, Life.money(cents), spoken].joined(separator: "，")
     }
     required init?(coder: NSCoder) { nil }
 }
 
-/// 一天的记录，点一行打开。
+/// 一组账单，点一行打开。
 private final class LifeGroup: UIView {
-    private let stack = UIStackView()
-    var open: ((LifeEntry) -> Void)?
-
-    init() {
+    init(_ entries: [LifeEntry], dated: Bool, open: @escaping (LifeEntry) -> Void) {
         super.init(frame: .zero)
         backgroundColor = .secondarySystemGroupedBackground
         layer.cornerRadius = LifeCard.radius
         layer.cornerCurve = .continuous
         clipsToBounds = true
+        let stack = UIStackView()
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -331,24 +378,20 @@ private final class LifeGroup: UIView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 4), stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
         ])
-    }
-    required init?(coder: NSCoder) { nil }
-
-    func show(_ entries: [LifeEntry]) {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, entry) in entries.enumerated() {
-            let row = LifeGroupRow(entry, separated: index > 0)
-            row.addAction(touchAction(.selection) { [weak self] _ in self?.open?(entry) }, for: .touchUpInside)
+            let row = LifeGroupRow(entry, dated: dated, separated: index > 0)
+            row.addAction(touchAction(.selection) { _ in open(entry) }, for: .touchUpInside)
             stack.addArrangedSubview(row)
         }
     }
+    required init?(coder: NSCoder) { nil }
 }
 
 private final class LifeGroupRow: UIControl {
-    init(_ entry: LifeEntry, separated: Bool) {
+    init(_ entry: LifeEntry, dated: Bool, separated: Bool) {
         super.init(frame: .zero)
         let row = LifeRow()
-        row.show(entry)
+        row.show(entry, dated: dated)
         row.isUserInteractionEnabled = false
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
@@ -368,8 +411,7 @@ private final class LifeGroupRow: UIControl {
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = [Life.label(entry.kind), entry.title].joined(separator: "，")
-        accessibilityValue = Life.ago(entry.at)
+        accessibilityLabel = row.spoken
     }
     required init?(coder: NSCoder) { nil }
 

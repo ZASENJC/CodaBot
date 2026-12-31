@@ -14,7 +14,7 @@ Harness 可信接力使用电脑上的 `claude` 内核，可选原生或 Coda �
 
 「生活 → [钱包](./app/lifeWallet.swift)」按期间查看主账或多个子钱包的去重汇总。[子钱包编辑器](./app/lifeWalletEditor.swift)支持修改[包含与排除条件组](./app/lifeWalletRules.swift)、启停自动匹配和选择历史范围，由宿主预览后确认保存。单笔快捷录入和编辑原账可通过[同步到子钱包](./app/lifeWalletPicker.swift)核对命中原因、手动加入、排除或恢复跟随规则。钱包归属和设备同步分别管理。
 
-[生活回顾](./app/lifeReport.swift)负责本机统计呈现和写入当天汇总。iCloud 自动同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
+[账本](./app/lifeReport.swift)按月呈现收支、分类、子钱包用量和账单，同一文件负责写入当天汇总。iCloud 自动同步更新本机记录后，[进程内桥](./src/lib.rs)按轮次通知前台刷新。[小组件及控件](./widget/lifeWidget.swift)使用 WidgetKit 和 SwiftUI，主界面在 UIKit 处理[打开动作](./lifeWidgetSupport/lifeAction.swift)。签名时主应用和两个扩展均需同一 App Group。
 
 [备忘录面板](./app/memoIsland.swift)从灵动岛漫开，合并语音、文字和图片录入，[轮廓](./app/islandBody.swift)由弹簧算好轨迹后交给系统播放。[语音输入](./app/speechInput.swift)与对话页共用，[说一句记账](./app/billVoice.swift)限定离线听写。[扫描整理](./app/scanEditor.swift)从[相机](./app/scanCamera.swift)、[照片或文件](./app/scanSource.swift)取页，在本机裁边、增强并识别文字，保存为可搜索的 [PDF](./app/pagedPdf.swift)。行为见 [iOS 页面](../../docs/lifeAssistantDesign.md#ios-页面)。[生活编辑器](./app/lifeEditor.swift)按需使用[单次定位](./app/phoneQuery.swift)。入口和限制见[日常管理](../../docs/lifeAssistantDesign.md#第四阶段日常管理)。
 

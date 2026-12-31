@@ -405,9 +405,9 @@ final class LifeRow: UIView {
         let state = entry.conflict == true ? "冲突副本" : entry.pending == true ? "待确认" : entry.done == true && !task ? "已归档" : nil
         let clock = Life.date(entry.at).formatted(date: .omitted, time: .shortened)
         let time = !dated ? clock : task || Life.isBill(entry.kind) ? Life.moment(entry.at) : Life.ago(entry.at)
-        // 标题已写明的取件码、分类不再重复。
+        // 标题已写明的取件码、分类不再重复。只写时刻的地方宽裕，二级分类后面还放得下账户。
         let extra = (Life.isBill(entry.kind) ? [entry.category, entry.subcategory, entry.account] : [entry.code, entry.address, entry.category])
-            .compactMap { $0?.nilIfEmpty }.filter { !entry.title.contains($0) }.prefix(2)
+            .compactMap { $0?.nilIfEmpty }.filter { !entry.title.contains($0) }.prefix(dated ? 2 : 3)
         let kind = Life.isBill(entry.kind) && !extra.isEmpty ? nil : Life.label(entry.kind)
         let parts = [entry.pinned == true ? "置顶" : nil, state, kind].compactMap { $0 } + extra + [time]
         detail.text = parts.joined(separator: " · ")
