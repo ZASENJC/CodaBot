@@ -1,6 +1,6 @@
 # Harness 本机内核更新与兼容
 
-KM5–KM8 已在立项分支实现。真实渠道的安装升级、签名清单上线与多端验收尚未完成。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
+KM5–KM8 已合入 `dev`。已验证 Codex 更新提醒、独立 npm 目录中的升级与回退、本地签名清单刷新和反馈入库。桌面确认更新、反馈表单完整提交、登录后会话和真机可信接力仍待验收，签名清单尚未上线。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
 
 ## KM5 发现、更新和反馈
 

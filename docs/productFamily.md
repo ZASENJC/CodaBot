@@ -212,7 +212,7 @@ Harness 前端在 [modules/harness](../modules/harness/readme.md)，由[桌面�
 | [Work 协作空间](./workWorkspaceDesign.md) | W1、W2 部分能力和[协作工具包](./workWorkspaceToolkitDesign.md) | 真实账号自建、工具授权与离线恢复。巡检提醒待实现 |
 | [原生文档](./codaDocsDesign.md) | D0a–D5 覆盖 Word、Excel、PDF、PPT 和画布文件节点 | 三端图形界面、真实样本、保存冲突和进程交接 |
 | [Harness 远程](./harnessRemoteDesign.md) | 远程工作树、[工具](./harnessRemoteToolkitDesign.md)、[联调](./harnessRemoteLinkDesign.md)和[终端会话](./harnessTermViewDesign.md) | 真实主机、断线恢复、远端 Codex 与跨平台复验 |
-| [内核更新与兼容](./kernelCompatibility.md) | 立项分支已接入更新提醒、反馈、分连接能力判断和签名兼容清单 | 分渠道更新与多端兼容 |
+| [内核更新与兼容](./kernelCompatibility.md) | KM5–KM8 已合入 `dev`，包括更新提醒、反馈、按连接判断能力和签名兼容清单 | 桌面确认更新、反馈提交、登录后会话与真机可信接力 |
 | [外部内核](./externalKernelDesign.md) | Harness、Science 单聊使用外部内核。具体支持范围见 [ACP](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md) 和 [Codex](./harnessCodexDesign.md) | 真实账号、三端运行和[内核管理](./harnessKernelManagerDesign.md) |
 | [Science](./scienceDesign.md) | S1 科研工作区及 macOS 独立应用构建档 | 付费多模态生成与 Windows、Linux 独立安装包 |
 | [News](./newsDesign.md) | 桌面内置资讯页、伴随抽屉、资讯工具和[信源同步](./newsOfficialFeedDesign.md) | 真实信源和多平台界面待验，签名包下载与定时推送待实现 |
