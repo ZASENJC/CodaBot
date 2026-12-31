@@ -6416,6 +6416,9 @@
         "pending": {
           "type": "boolean"
         },
+        "done": {
+          "type": "boolean"
+        },
         "categoryChange": {
           "allOf": [
             {

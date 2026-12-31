@@ -104,7 +104,7 @@
           <actionButton :disabled="busy || recording" @click="receipts = true">查看全部待确认</actionButton>
         </div>
         <div class="records" :aria-busy="busy">
-          <div v-for="item in result?.items" :key="item.id" class="record" :class="{ completed: item.done }">
+          <div v-for="item in result?.items" :key="item.id" class="record" :class="{ completed: item.done && canComplete(item) }">
             <actionButton v-if="canComplete(item)" iconOnly :aria-label="item.done ? '恢复' : '完成'" :disabled="busy" @click="complete(item)">
               <icon-circle-check v-if="item.done" :size="19" />
               <icon-circle v-else :size="19" />
@@ -121,6 +121,10 @@
             <actionButton v-if="item.kind === 'subscription'" variant="secondary" :disabled="busy" @click="complete(item)">续费记账</actionButton>
             <actionButton v-if="item.kind === 'later'" variant="secondary" :disabled="busy" @click="continueWith(item)">继续处理</actionButton>
             <actionButton v-if="item.asset" iconOnly :aria-label="'下载' + item.asset.name" @click="downloadAsset(item)"><icon-paperclip :size="16" /></actionButton>
+            <actionButton v-if="canArchive(item)" iconOnly :aria-label="(item.done ? '取消归档' : '归档') + item.title" :disabled="busy" @click="complete(item)">
+              <icon-archive-off v-if="item.done" :size="16" />
+              <icon-archive v-else :size="16" />
+            </actionButton>
             <actionButton v-if="selectedWallet && !item.refundOf" :disabled="busy" @click="exclude(item)">移出子钱包</actionButton>
             <actionButton v-if="!walletMode || !walletIds.length" iconOnly :aria-label="'删除' + item.title"
               :disabled="busy" @click="remove(item)"><icon-trash :size="16" /></actionButton>
@@ -150,7 +154,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch, onBeforeUnmount } from "vue";
-import { IconArrowBackUp, IconCircle, IconCircleCheck, IconPaperclip, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
+import { IconArchive, IconArchiveOff, IconArrowBackUp, IconCircle, IconCircleCheck, IconPaperclip, IconPin, IconRefresh, IconTrash } from "@tabler/icons-vue";
 import type {
   LifeCategory, LifeCategorySuggestion, LifeCommand, LifeEntry, LifeResult, LifeUpload, LifeWallet, LifeWalletChoice,
 } from "@coda/contracts/clientPolicy";
@@ -397,6 +401,8 @@ async function openReceipt(notice: ReceiptNotice, undo = false) {
 }
 
 const canComplete = (item: LifeEntry) => ["reminder", "event", "later", "deadline", "parking", "shopping", "parcel"].includes(item.kind);
+// 没有「完成」一说的分类，完成标记表示归档。
+const canArchive = (item: LifeEntry) => !item.conflict && ["note", "voice", "scan", "place", "belonging"].includes(item.kind);
 async function complete(item: LifeEntry) {
   if (item.kind === "subscription" && !await confirmLife("记录本期支出 " + money(item.cents ?? 0) + " 并推进到下次续费？", "记账")) return;
   await change({ action: "complete", items: [item] });
@@ -412,7 +418,7 @@ async function addToSystem(item: LifeEntry) {
   finally { busy.value = false; }
 }
 function info(item: LifeEntry) {
-  return [item.pending && item.receiptIssue, billLabel(item, categories.value, result.value?.items), item.address, item.account, item.destination, momentLabel(item.at),
+  return [item.done && canArchive(item) && "已归档", item.pending && item.receiptIssue, billLabel(item, categories.value, result.value?.items), item.address, item.account, item.destination, momentLabel(item.at),
     item.until && "至 " + momentLabel(item.until),
     item.cycle && cycles[item.cycle], item.source, ...(item.tags ?? [])].filter(Boolean).join(" · ");
 }

@@ -314,6 +314,8 @@ const lifeCommand = z.strictObject({
   peer: z.string().optional(), enabled: z.boolean().optional(),
   pages: z.array(lifeUpload).optional(),
   pending: z.boolean().optional(),
+  // 列表按完成状态筛选。备忘、扫描件等没有「完成」一说的分类以此表示归档。
+  done: z.boolean().optional(),
   categoryChange: lifeCategoryChange.optional(), preference: lifePreference.optional(),
   transferFor: z.string().optional(),
   domain: z.string().optional(), confirmed: z.boolean().optional(), remember: z.boolean().optional(),

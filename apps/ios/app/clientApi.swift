@@ -531,6 +531,7 @@ struct LifeCommand: Codable {
     var enabled: Bool? = nil
     var pages: [LifeUpload]? = nil
     var pending: Bool? = nil
+    var done: Bool? = nil
     var categoryChange: LifeCategoryChange? = nil
     var preference: LifePreference? = nil
     var transferFor: String? = nil

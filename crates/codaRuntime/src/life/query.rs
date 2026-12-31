@@ -454,6 +454,9 @@ pub(super) fn list(
             filter.and("conflict = 0", []);
         }
     }
+    if let Some(done) = command.done {
+        filter.and("done = ?", [i64::from(done).into()]);
+    }
     if !terms.is_empty() || command.action == "related" {
         let mut candidates = filter.clone();
         if command.action == "related" {
