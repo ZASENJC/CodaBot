@@ -477,6 +477,10 @@ async fn resolveInstallFailure(
         && ((local.version == attempt.targetVersion && local.hash == attempt.targetHash)
             || installedNewer)
     {
+        // 主窗可以先于助手确认发起静默查询。确认失败回滚时，旧版仍要能识别这次交接。
+        if control.shell.awaitingUpdateConfirmation() {
+            return None;
+        }
         let _ = writeAttempt(
             control,
             language,
