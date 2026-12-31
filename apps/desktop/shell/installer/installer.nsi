@@ -134,6 +134,7 @@ Section "Install"
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\.codaInstall.lock", i 0x40010000, i 0, p 0, i 1, i 0x04000000, p 0) p.r0'
   StrCpy $installStep "锁定安装目录"
   StrCmp $0 -1 installFailed
+  StrCpy $hasPrevious 0
   IfFileExists "$INSTDIR\app\*.*" 0 installApp
   ReadINIStr $0 "$INSTDIR\coda.ini" "application" "identifier"
   ${If} $0 != "${appIdentifier}"
@@ -141,6 +142,7 @@ Section "Install"
     SetErrorLevel 2
     Abort
   ${EndIf}
+  StrCpy $hasPrevious 1
 
 installApp:
   ; NSIS 是 x86，Sysnative 指向系统 x64 tar，避免重定向到 SysWOW64。
@@ -152,12 +154,6 @@ tarReady:
   Call ensureWebView2
   !insertmacro ensureAppStopped "安装"
   ClearErrors
-  StrCpy $installStep "写入安装标识"
-  WriteINIStr "$INSTDIR\coda.ini" "application" "identifier" "${appIdentifier}"
-  IfErrors installFailed
-  StrCpy $installStep "保存安装目录"
-  WriteINIStr "$INSTDIR\coda.ini" "application" "installDirectory" "$INSTDIR"
-  IfErrors installFailed
   StrCpy $installStep "创建更新文件目录"
   SetOutPath "$INSTDIR\self-extraction"
   IfErrors installFailed
@@ -188,21 +184,27 @@ tarReady:
   IfFileExists "$installStage\new\Resources\app\web\index.html" 0 stageFailed
   IfFileExists "$installStage\new\Resources\version.json" 0 stageFailed
   StrCpy $installStep "保存原应用"
-  StrCpy $hasPrevious 0
-  IfFileExists "$INSTDIR\app\*.*" 0 moveNew
+  ; 首次安装只允许移入空缺位置。覆盖安装在改写标识前复查旧程序。
+  StrCmp $hasPrevious 0 moveNew
   System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\app") i.r0'
   IntOp $0 $0 & 0x400
   IntCmp $0 0 0 stageFailed stageFailed
   ReadINIStr $0 "$INSTDIR\coda.ini" "application" "identifier"
   StrCmp $0 "${appIdentifier}" 0 stageFailed
+  IfFileExists "$INSTDIR\app\bin\launcher.exe" 0 stageFailed
+  IfFileExists "$INSTDIR\app\Resources\version.json" 0 stageFailed
   Rename "$INSTDIR\app" "$installStage\previous"
   IfErrors stageFailed
-  StrCpy $hasPrevious 1
 moveNew:
   StrCpy $installStep "切换应用"
+  IfFileExists "$INSTDIR\app\*.*" restorePrevious
   Rename "$installStage\new" "$INSTDIR\app"
   IfErrors restorePrevious
   Goto appReady
+undoSwitch:
+  ClearErrors
+  Rename "$INSTDIR\app" "$installStage\new"
+  IfErrors installFailed
 restorePrevious:
   StrCmp $hasPrevious 1 0 stageFailed
   ClearErrors
@@ -217,6 +219,12 @@ restoreFailed:
   Goto installFailed
 appReady:
   ClearErrors
+  StrCpy $installStep "写入安装标识"
+  WriteINIStr "$INSTDIR\coda.ini" "application" "identifier" "${appIdentifier}"
+  IfErrors undoSwitch
+  StrCpy $installStep "保存安装目录"
+  WriteINIStr "$INSTDIR\coda.ini" "application" "installDirectory" "$INSTDIR"
+  IfErrors undoSwitch
   StrCpy $installStep "设置应用启动目录"
   SetOutPath "$INSTDIR\app\bin"
   IfErrors installFailed
@@ -265,6 +273,7 @@ appReady:
   Goto installDone
 
 installFailed:
+  StrCmp $installStage "" reportFailure
   StrCmp $hasPrevious 1 0 reportFailure
   IfFileExists "$installStage\previous\*.*" 0 reportFailure
   StrCpy $installStep "$installStep，原程序保留在 $installStage\previous"
