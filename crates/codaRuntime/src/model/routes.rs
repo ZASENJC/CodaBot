@@ -60,12 +60,20 @@ impl ModelAuthority {
         );
         let tenant = if project.cloud { project.siteId } else { None };
         let current = if fresh {
-            self.account.listGatewayModels(tenant, true).await?
+            self.account
+                .listTextModels(tenant, true, Some(&pick.modelId))
+                .await?
         } else {
             // 辅助绑定有等待上限。取表前可能正在轮换刷新令牌，停止等待不能中断钥匙串写回。
             // 任务只持有账号权威和租户，不携带单聊记录、工作区或回合许可。
             let account = self.account.clone();
-            tokio::spawn(async move { account.listGatewayModels(tenant, false).await }).await??
+            let requested = pick.modelId.clone();
+            tokio::spawn(async move {
+                account
+                    .listTextModels(tenant, false, Some(&requested))
+                    .await
+            })
+            .await??
         };
         ensure!(
             current.stale != Some(true),
@@ -346,7 +354,11 @@ struct TextSpec {
     reasoningLevels: Vec<RunOptionsThinkingLevel>,
 }
 pub(crate) fn isEmbedding(id: &str) -> bool {
-    let id = id.trim().to_ascii_lowercase();
+    let raw = id
+        .strip_prefix("linked:")
+        .and_then(|rest| rest.splitn(3, ':').nth(2))
+        .unwrap_or(id);
+    let id = raw.trim().to_ascii_lowercase();
     !id.contains("rerank")
         && (id.contains("embed")
             || id.starts_with("voyage-")

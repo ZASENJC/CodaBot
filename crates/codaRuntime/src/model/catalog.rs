@@ -335,7 +335,7 @@ impl ModelAuthority {
         }
 
         let account = self.account();
-        let (mut models, stale) = match account.listGatewayModels(site, fresh).await {
+        let (mut models, stale) = match account.listTextModels(site, fresh, None).await {
             Ok(r) => {
                 if r.snapshot.issuer != account.issuer()
                     || r.user.id != r.snapshot.userId

@@ -52,6 +52,14 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 sites.first { $0.text("id") == id }?.text("label", id) ?? id
             }
             account.append(Item(user.text("displayName", user.text("username", "Coda")), channel(status.text("tenant")), symbol: "person.circle.fill"))
+            if status.text("tenant") == "coda",
+               let origin = URL(string: status.text("origin")),
+               origin.scheme == "https", origin.host != nil, origin.user == nil, origin.password == nil,
+               origin.query == nil, origin.fragment == nil, origin.path.isEmpty || origin.path == "/" {
+                account.append(Item("账户中心", symbol: "person.crop.circle.badge.checkmark") { [weak self] in
+                    self?.present(SFSafariViewController(url: origin.appendingPathComponent("account")), animated: true)
+                })
+            }
             account.append(Item("退出登录", symbol: "rectangle.portrait.and.arrow.right") { [weak self] in
                 self?.showLogoutOptions(api: api)
             })

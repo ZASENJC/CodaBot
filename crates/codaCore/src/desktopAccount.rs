@@ -7,6 +7,7 @@ pub mod migration;
 mod oidcAuthority;
 pub mod proxy;
 pub mod relayAgent;
+pub(crate) mod sources;
 
 use crate::{
     credentials::{CredentialHandle, Vault, VaultError},
@@ -204,6 +205,8 @@ pub enum DesktopAudience {
     CodaGateway,
     #[serde(rename = "codaWorkbench")]
     CodaWorkbench,
+    #[serde(rename = "codaSources")]
+    CodaSources,
 }
 
 impl DesktopAudience {
@@ -211,6 +214,7 @@ impl DesktopAudience {
         match self {
             Self::CodaGateway => "codaGateway",
             Self::CodaWorkbench => "codaWorkbench",
+            Self::CodaSources => "codaSources",
         }
     }
 
@@ -218,6 +222,7 @@ impl DesktopAudience {
         match self {
             Self::CodaGateway => "coda.gateway",
             Self::CodaWorkbench => "coda.workbench",
+            Self::CodaSources => "coda.sources",
         }
     }
 }
@@ -760,6 +765,7 @@ struct RefreshCooldown {
 }
 
 struct CachedSsoSites {
+    modelSources: bool,
     sites: Vec<DesktopSiteEntry>,
     expiresAt: u64,
 }
@@ -806,6 +812,7 @@ struct InnerState {
     uncertainExchangeIssuers: HashSet<String>,
     refreshCooldowns: HashMap<String, RefreshCooldown>,
     accessTokenCache: HashMap<DesktopAudience, CachedMemoryAccessToken>,
+    sourceCache: HashMap<String, CachedMemoryAccessToken>,
     activePending: Option<PendingLoginSession>,
     nextPendingId: u64,
     gatewayModelsCache: Option<CachedGatewayModels>,
@@ -831,6 +838,7 @@ pub struct DesktopAccountAuthority {
     jwks: Arc<JwksCache>,
     stateLock: Mutex<InnerState>,
     sitesLock: Mutex<SsoSitesState>,
+    sourceLock: Mutex<()>,
     authEpoch: AtomicU64,
     signingOutCount: AtomicUsize,
     inflightExchanges: AtomicUsize,
@@ -870,6 +878,7 @@ impl DesktopAccountAuthority {
                 uncertainExchangeIssuers: HashSet::new(),
                 refreshCooldowns: HashMap::new(),
                 accessTokenCache: HashMap::new(),
+                sourceCache: HashMap::new(),
                 activePending: None,
                 nextPendingId: 1,
                 gatewayModelsCache: None,
@@ -877,6 +886,7 @@ impl DesktopAccountAuthority {
                 sameAccountCache: None,
                 clientPublishThrottle: None,
             }),
+            sourceLock: Mutex::new(()),
             sitesLock: Mutex::new(SsoSitesState {
                 cache: None,
                 cooldownUntil: 0,
@@ -1214,6 +1224,7 @@ impl DesktopAccountAuthority {
         inner.sameAccountCache = None;
         inner.refreshCooldowns.clear();
         inner.accessTokenCache.clear();
+        inner.sourceCache.clear();
         let removedAccount = {
             let state = inner.loaded.as_mut().expect("loaded");
             state.account.take()
@@ -1276,9 +1287,10 @@ impl DesktopAccountAuthority {
         let fetched = self.fetchSsoSitesOnce().await;
         let mut guard = self.sitesLock.lock().await;
         match fetched {
-            Ok(sites) => {
+            Ok((sites, modelSources)) => {
                 guard.cooldownUntil = 0;
                 guard.cache = Some(CachedSsoSites {
+                    modelSources,
                     sites: sites.clone(),
                     expiresAt: nowMillis() + ssoSitesTtlMs,
                 });
@@ -1333,7 +1345,9 @@ impl DesktopAccountAuthority {
         Ok(parsed)
     }
 
-    async fn fetchSsoSitesOnce(&self) -> Result<Vec<DesktopSiteEntry>, DesktopAccountError> {
+    async fn fetchSsoSitesOnce(
+        &self,
+    ) -> Result<(Vec<DesktopSiteEntry>, bool), DesktopAccountError> {
         let meta = self.fetchSsoMeta().await?;
         let mut out = vec![DesktopSiteEntry {
             id: Tenant::Coda,
@@ -1364,7 +1378,7 @@ impl DesktopAccountAuthority {
                 options: None,
             });
         }
-        Ok(out)
+        Ok((out, meta.modelSources))
     }
 
     pub async fn status(&self) -> Result<DesktopAccountStatus, DesktopAccountError> {
@@ -1477,6 +1491,17 @@ impl DesktopAccountAuthority {
         }
         self.waitInflightExchanges().await;
 
+        let modelSources = if tenantHint.is_none_or(|hint| hint == Tenant::Coda) {
+            self.resolveSsoSites().await;
+            self.sitesLock
+                .lock()
+                .await
+                .cache
+                .as_ref()
+                .is_some_and(|c| c.expiresAt > nowMillis() && c.modelSources)
+        } else {
+            false
+        };
         if let Some(hint) = tenantHint
             && hint != Tenant::Coda
         {
@@ -1539,6 +1564,7 @@ impl DesktopAccountAuthority {
             &nonce,
             &challenge,
             tenantHint,
+            modelSources,
         )?;
         let expiresAt = nowMillis() + pendingTtlMs;
         let epoch = self.authEpoch.load(Ordering::SeqCst);
@@ -1866,6 +1892,7 @@ impl DesktopAccountAuthority {
         inner.refreshBlockedIssuers.remove(&self.issuer);
         inner.refreshCooldowns.clear();
         inner.accessTokenCache.clear();
+        inner.sourceCache.clear();
         inner.gatewayModelsCache = None;
         inner.sameAccountCache = None;
 
@@ -2024,6 +2051,7 @@ impl DesktopAccountAuthority {
             let mut inner = self.stateLock.lock().await;
             inner.refreshCooldowns.clear();
             inner.accessTokenCache.clear();
+            inner.sourceCache.clear();
             inner.gatewayModelsCache = None;
             inner.sameAccountCache = None;
             if let Some(p) = inner.activePending.take() {
@@ -2042,6 +2070,7 @@ impl DesktopAccountAuthority {
             inner.refreshBlockedIssuers.remove(&self.issuer);
             inner.refreshCooldowns.clear();
             inner.accessTokenCache.clear();
+            inner.sourceCache.clear();
 
             let removedAccount = inner.loaded.as_mut().expect("loaded").account.take();
             if let Some(acc) = &removedAccount {
@@ -2087,6 +2116,7 @@ impl DesktopAccountAuthority {
             return Ok(());
         };
         let handleToCheck = match audience {
+            DesktopAudience::CodaSources => None,
             DesktopAudience::CodaGateway => acc
                 .accessTokens
                 .codaGateway
@@ -2114,6 +2144,7 @@ impl DesktopAccountAuthority {
             match audience {
                 DesktopAudience::CodaGateway => acc.accessTokens.codaGateway = None,
                 DesktopAudience::CodaWorkbench => acc.accessTokens.codaWorkbench = None,
+                DesktopAudience::CodaSources => {}
             }
         }
         self.removeHandleQuietly(&handle).await;
@@ -2283,6 +2314,7 @@ impl DesktopAccountAuthority {
             tenant: account.tenant,
         };
         match audience {
+            DesktopAudience::CodaSources => self.verifySources(token, &expected).await.map(Some),
             DesktopAudience::CodaGateway => {
                 match verifyGatewayAccessToken(
                     &self.jwks,
@@ -2348,6 +2380,7 @@ impl DesktopAccountAuthority {
         // Backward-compatible fallback for legacy Keychain-persisted access tokens.
         let binding = bindingForAccess(&self.issuer, audience.asStr());
         let (handle, expiresAt) = match audience {
+            DesktopAudience::CodaSources => return Ok(None),
             DesktopAudience::CodaGateway => {
                 let Some(entry) = &account.accessTokens.codaGateway else {
                     return Ok(None);
@@ -2459,6 +2492,14 @@ impl DesktopAccountAuthority {
                         None,
                     ));
                 }
+                if audience == DesktopAudience::CodaSources
+                    && !matches!(err.oauthError.as_deref(), Some("invalid_grant" | "invalid_client"))
+                {
+                    return Err((
+                        DesktopAccountError::forbidden("当前登录未授权模型来源"),
+                        None,
+                    ));
+                }
                 if audience == DesktopAudience::CodaWorkbench
                     && err.httpStatus == Some(403)
                     && err.oauthError.as_deref() != Some("invalid_grant")
@@ -2510,6 +2551,7 @@ impl DesktopAccountAuthority {
         let oldRefreshHandle = account.refreshTokenHandle.clone();
         let oldRevocationHandle = account.revocationTokenHandle.clone();
         let oldAudienceHandle = match audience {
+            DesktopAudience::CodaSources => None,
             DesktopAudience::CodaGateway => account
                 .accessTokens
                 .codaGateway
@@ -2552,6 +2594,7 @@ impl DesktopAccountAuthority {
             match audience {
                 DesktopAudience::CodaGateway => acc.accessTokens.codaGateway = None,
                 DesktopAudience::CodaWorkbench => acc.accessTokens.codaWorkbench = None,
+                DesktopAudience::CodaSources => {}
             }
         }
         if needsStep1Save {
@@ -2588,6 +2631,12 @@ impl DesktopAccountAuthority {
 
         let verifiedResult: Result<u64, DesktopAccountError> = async {
             let verifiedExpiresAt = match audience {
+                DesktopAudience::CodaSources => {
+                    let exp = self
+                        .verifySources(&tokenResponse.access_token, &expected)
+                        .await?;
+                    (exp * 1000).min(now.saturating_add(tokenResponse.expires_in * 1000))
+                }
                 DesktopAudience::CodaGateway => {
                     let claims = verifyGatewayAccessToken(
                         &self.jwks,
@@ -4238,6 +4287,8 @@ struct RawSsoMetaRelay {
 #[derive(Deserialize)]
 struct RawSsoMeta {
     #[serde(default)]
+    modelSources: bool,
+    #[serde(default)]
     issuer: Option<String>,
     #[serde(default)]
     sites: Vec<RawSsoMetaSite>,
@@ -4673,6 +4724,12 @@ pub fn resolveOnlineModelEntryId<'a>(
     modelIds: &'a [String],
     modelMetadata: &HashMap<String, serde_json::Value>,
 ) -> Option<&'a str> {
+    if sources::isLinked(requested) {
+        return modelIds
+            .iter()
+            .find(|id| id.as_str() == requested)
+            .map(String::as_str);
+    }
     resolveModelEntry(requested, modelIds, |id| match modelMetadata.get(id) {
         Some(meta) => ModelEntry::of(id, meta),
         None => ModelEntry { id, ..ModelEntry::default() },
@@ -4696,6 +4753,10 @@ pub fn dedupAndSortGatewayModels(
     modelIds: &[String],
     modelMetadata: &HashMap<String, serde_json::Value>,
 ) -> Vec<String> {
+    let keyFor = |id: &str, base: &str| match sources::Choice::parse(id) {
+        Ok(Some(link)) => format!("linked:{}:{}:{base}", link.link, link.version),
+        _ => base.to_owned(),
+    };
     let mut primaryGroupKeys: HashSet<(String, String)> = HashSet::new();
     let mut seenIds: HashSet<&str> = HashSet::new();
     let mut uniqueIds: Vec<&String> = Vec::with_capacity(modelIds.len());
@@ -4724,7 +4785,7 @@ pub fn dedupAndSortGatewayModels(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                primaryGroupKeys.insert((base.to_owned(), group.to_owned()));
+                primaryGroupKeys.insert((keyFor(id, base), group.to_owned()));
             }
         }
     }
@@ -4751,6 +4812,7 @@ pub fn dedupAndSortGatewayModels(
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
+        let base = keyFor(id, &base);
         if !isBare
             && !isPrimary
             && let Some(g) = group

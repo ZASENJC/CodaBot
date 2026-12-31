@@ -69,12 +69,13 @@ pub fn resolveModelEntry<'a, 'm, T>(
         return Some(exact);
     }
     let (base, group) = splitModelId(requested);
-    if base == requested || requested.starts_with("custom:") {
+    if base == requested || requested.starts_with("custom:") || requested.starts_with("linked:") {
         return None;
     }
     let primary = entries.iter().find(|item| {
         let entry = entryOf(item);
-        entry.isPrimary
+        !entry.id.starts_with("linked:")
+            && entry.isPrimary
             && (entry.id == base || entry.upstream == Some(base))
             && (group.is_none() || entry.group == group.as_deref())
     });
