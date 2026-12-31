@@ -963,7 +963,6 @@ import {
 } from "@tabler/icons-vue";
 import { useHost, type HarnessFileDropEvent, type HarnessQuoteItem } from "../host";
 import type { AcpSessionStore } from "./acpSession";
-import { samePath } from "../remote/sync/syncFormat";
 import { keepAcpDraft, keepAcpDraftIfEmpty, sameDraftSession, takeAcpDraft, type AcpDraft, type AcpDraftTarget } from "./acpDrafts";
 import acpPermissionCard from "./acpPermissionCard.vue";
 import kernelPanel from "./kernelPanel.vue";
@@ -1128,7 +1127,7 @@ async function newSourceSession(codaModels: boolean) {
     return;
   }
   const draft = Object.values(props.store.openSessions).find(item =>
-    samePath(item.directory, props.directory) && Boolean(item.router) === codaModels
+    item.directory === props.directory && Boolean(item.router) === codaModels
     && props.store.isDraft(item.sessionId) && !item.messages.length && !item.running,
   );
   if (draft) props.store.selectSession(draft.sessionId);
@@ -1841,7 +1840,7 @@ watch(draftTarget, (next, previous) => {
   if (sameDraftSession(next, previous)) return;
   // 登录页尚无会话。首次选用模型桥时只移交接续记录，文字和附件留在各自来源。
   const continuation = !previous.sessionId && next.fresh && next.grokCoda
-    && next.vendor === previous.vendor && samePath(next.directory, previous.directory)
+    && next.vendor === previous.vendor && next.directory === previous.directory
     ? continueFrom.value : undefined;
   if (continuation) continueFrom.value = undefined;
   keepInputDraft(previous);

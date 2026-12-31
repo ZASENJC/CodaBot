@@ -13,13 +13,25 @@ export type HarnessProject = {
   directory: string;
   name: string;
   lastOpenedAt?: number;
+  /** 仅附加文件夹记录所属项目的主要目录。 */
+  primaryDirectory?: string;
+};
+
+export type HarnessProjectSettings = {
+  name: string;
+  /** 第一项为主要文件夹。 */
+  directories: readonly string[];
 };
 
 export type HarnessWorkspace = {
   project: HarnessProject | null;
   readonly projectList: readonly HarnessProject[];
   addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory?: string): Promise<{ project: HarnessProject }>;
-  removeProject?(path: string): void;
+  prepareProjectUpdate?(original: HarnessProjectSettings, next: HarnessProjectSettings, signal: AbortSignal): Promise<{
+    directories: string[];
+    apply(): void;
+  }>;
+  removeProject?(path: string, wholeProject?: boolean): void;
 };
 
 export type HarnessTextSnapshot = {

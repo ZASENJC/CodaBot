@@ -7,6 +7,7 @@ export type {
   HarnessWorkspaceEntry,
   HarnessTextSnapshot,
   HarnessProject,
+  HarnessProjectSettings,
   HarnessPulseTarget,
   HarnessNewsDraft,
   HarnessQuoteItem,

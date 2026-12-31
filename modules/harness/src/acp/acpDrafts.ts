@@ -1,7 +1,6 @@
 import { shallowReactive } from "vue";
 import type { AcpPromptAttachment, LocalAcpVendor } from "@coda/contracts/harnessAcp";
 import type { HarnessQuoteItem } from "../host";
-import { normalizePath, samePath } from "../remote/sync/syncFormat";
 
 export type AcpDraft = {
   text: string;
@@ -19,7 +18,7 @@ const drafts = shallowReactive(new Map<string, AcpDraft>());
 
 function keyOf(target: AcpDraftTarget) {
   if (!target.fresh) return `session\n${target.vendor}\n${target.sessionId}`;
-  return `new\n${target.vendor}\n${normalizePath(target.directory)}${target.grokCoda ? "\ncoda" : ""}`;
+  return `new\n${target.vendor}\n${JSON.stringify(target.directory)}${target.grokCoda ? "\ncoda" : ""}`;
 }
 
 const hasContent = (draft: AcpDraft) => Boolean(draft.text.trim() || draft.attachments.length || draft.quotes?.length);
@@ -46,9 +45,10 @@ export function takeAcpDraft(target: AcpDraftTarget): AcpDraft | undefined {
 
 /** 工程移出列表时丢弃它没发出的新对话草稿。 */
 export function forgetNewAcpDrafts(directory: string) {
+  const encoded = JSON.stringify(directory);
   for (const key of drafts.keys()) {
     const [kind, , dir] = key.split("\n");
-    if (kind === "new" && samePath(dir ?? "", directory)) drafts.delete(key);
+    if (kind === "new" && dir === encoded) drafts.delete(key);
   }
 }
 
