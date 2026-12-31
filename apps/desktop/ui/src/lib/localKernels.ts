@@ -167,9 +167,10 @@ export function describeKernel(item: KernelInfo): string {
     : `${source}，可更新到 ${item.latest}`;
 }
 
-export function installAction(item: KernelInfo): "安装" | "更新" | "" {
-  if (item.candidate?.level === "blocked") return "";
+export function installAction(item: KernelInfo): "安装" | "更新" | "选择兼容版本" | "" {
+  if (item.candidate?.level === "blocked" || (item.kernel === "dsh" && !item.latest)) return "";
   if (!item.path) return item.kernel === "grok" || item.kernel === "claude" ? "" : "安装";
+  if (item.kernel === "dsh" && !item.available) return "选择兼容版本";
   // dsh 总能改用 Coda 新装的一份，来源不明也可以处理。
   if (item.updateAvailable && (item.kernel === "dsh" || item.source?.kind !== "unknown")) return "更新";
   return "";

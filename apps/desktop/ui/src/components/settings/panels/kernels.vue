@@ -96,12 +96,12 @@
             <dropdownItem command="log" :disabled="!item.job?.log.length">查看日志</dropdownItem>
             <template v-if="item.dsh">
               <dropdownItem
-                v-if="item.dsh.active && item.dsh.existing"
+                v-if="item.dsh.active && item.dsh.existing?.supported"
                 command="useExisting"
                 divided
                 :disabled="isRunning(item)">改用原有的 {{ item.dsh.existing.version }}</dropdownItem>
               <dropdownItem
-                v-for="version in item.dsh.managed.filter(entry => entry !== item.dsh?.active)"
+                v-for="version in item.dsh.managed.filter(entry => entry !== item.dsh?.active && item.dsh?.supported.includes(entry))"
                 :key="`use-${version}`"
                 :command="`use:${version}`"
                 :disabled="isRunning(item)">改用 Coda 安装的 {{ version }}</dropdownItem>
@@ -205,6 +205,7 @@
           <strong>当前版本 {{ detailsItem.version }} · {{ compatibilityLabel(detailsItem.compatibility) }}</strong>
           <p>{{ compatibilityDetails(detailsItem.compatibility) || describeKernel(detailsItem) }}</p>
         </div>
+        <p v-if="detailsItem.recommended && detailsItem.kernel !== 'dsh'">推荐版本 {{ detailsItem.recommended }}</p>
         <p v-if="detailsItem.release.upstream">官方发布 {{ detailsItem.release.upstream }}</p>
         <p v-if="detailsItem.release.channel">{{ sourceLabel(detailsItem.source) }} · {{ detailsItem.release.channel }}</p>
         <div v-if="detailsItem.latest && detailsItem.latest !== detailsItem.version">

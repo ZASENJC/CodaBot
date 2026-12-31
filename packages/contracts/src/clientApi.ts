@@ -58,6 +58,7 @@ export const clientApi = {
   harnessAcpRegistry: {"method":"GET","path":"/api/harness/acp/registry","channel":"desktop"},
   harnessKernelList: {"method":"GET","path":"/api/harness/kernels","channel":"desktop"},
   harnessKernelInstall: {"method":"POST","path":"/api/harness/kernels/install","channel":"desktop"},
+  harnessKernelSelect: {"method":"POST","path":"/api/harness/kernels/select","channel":"desktop"},
   harnessKernelCandidates: {"method":"GET","path":"/api/harness/kernels/registry","channel":"desktop"},
   harnessKernelChange: {"method":"POST","path":"/api/harness/kernels/registry","channel":"desktop"},
   harnessRelayManageRead: {"method":"GET","path":"/api/harness/relay/manage","channel":"desktop"},

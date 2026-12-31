@@ -308,7 +308,7 @@ pub(super) fn httpClient(allowSameOriginRedirect: bool) -> Result<reqwest::Clien
         .map_err(|e| e.to_string())
 }
 
-async fn fetchSignature(url: Url) -> Result<Vec<u8>, String> {
+pub(super) async fn fetchSignature(url: Url) -> Result<Vec<u8>, String> {
     let client = httpClient(true).map_err(|_| "初始化下载客户端失败".to_owned())?;
     let response = client
         .get(url)

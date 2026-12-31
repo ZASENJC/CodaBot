@@ -1,5 +1,7 @@
 # Coda Bot Desktop Shell (`@coda/desktop`)
 
+[内核兼容清单](../../../docs/kernelCompatibility.md)由 `scripts/packKernelCompatibility.ts` 单独构建，复用现有更新签名。
+
 原生 iOS 工程位于 [apps/ios](../../ios/readme.md)，本外壳只构建桌面端。`scripts/selfBuild.ts` 中的 `--ios` 仅在 Coda Bot 的 Mac 构建中调用本机归档工具，参数见[原生 iOS 构建](../../../docs/development.md#原生-ios-构建)。
 
 桌面装配时向 `BackgroundPlugins::start` 注入 `BotScheduler::routineResumer`。批准后的例行补跑沿用原任务标识与账户核对，遇忙每 10 秒重试，最多 30 次，停服时中止等待。

@@ -46,6 +46,7 @@ export type KernelInfo = {
   release: ClientKernelRelease;
   compatibility: ClientKernelCompatibility;
   candidate?: ClientKernelCompatibility | null;
+  recommended?: string | null;
   updateAvailable: boolean;
   job: KernelJob | null;
   dsh?: {

@@ -42,7 +42,8 @@ const choices = computed(() => {
   if (existing?.source.kind === "npm" && existing.version !== item.latest) list.push({ value: "existing", label: "更新原有的" });
   return list;
 });
-const title = computed(() => (shown.value?.path ? `更新 ${shown.value.label}` : `安装 ${shown.value?.label ?? ""}`));
+const title = computed(() => shown.value?.kernel === "dsh" && shown.value.path && !shown.value.available
+  ? "选择兼容的 DeepSeek Harness 版本" : (shown.value?.path ? `更新 ${shown.value.label}` : `安装 ${shown.value?.label ?? ""}`));
 
 const facts = computed<[string, string][]>(() => {
   const item = shown.value;

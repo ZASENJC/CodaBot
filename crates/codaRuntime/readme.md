@@ -1,5 +1,7 @@
 # `coda-runtime`（`crates/codaRuntime`）
 
+`routes/harnessKernels/policy.rs` 管理签名清单缓存和读取，更新源与桌面模块相同。
+
 [内核更新与兼容](../../docs/kernelCompatibility.md)的本机查询与安装任务位于 `routes/harnessKernels`，渠道查询见 `releases.rs`。
 
 Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages 流和排队失败事件，注册独立的 `claude` 中枢，桌面与可信接力共用工程审阅和会话控制。见[本机 Claude Code](../../docs/harnessAcpDesign.md#本机-claude-code)。

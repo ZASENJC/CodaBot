@@ -7,6 +7,7 @@
 mod jobs;
 mod registry;
 mod releases;
+pub(super) mod policy;
 pub(in crate::routes) use registry::{Registry, requireHarness, validKey};
 pub(super) use jobs::{Manager, critical};
 
@@ -144,7 +145,7 @@ pub(super) async fn handle(
                 .filter(|id| !matches!(*id, AcpVendorId::Claude | AcpVendorId::Grok) || requireHarness(control).is_ok())
                 .map(|vendor| hub(control, vendor))
                 .collect::<Vec<_>>();
-            Ok(Out::Data(manager.list(&hubs, &root, check).await))
+            Ok(Out::Data(manager.list(control, &hubs, &root, check).await))
         }
         Op::Candidates => {
             let official = parts.uri.query() == Some("source=official");

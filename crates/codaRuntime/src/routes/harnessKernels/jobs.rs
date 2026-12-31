@@ -7,7 +7,7 @@ use coda_local_kernel::{
         AcpError, AcpVendorId, KernelHub,
         agy::resolveAgyBinary,
         api::AcpSettingsUpdateRequest,
-        dsh::{dshCommand, probeVersion, resolveDshBinary, supportedDshVersions, verifyAcp},
+        dsh::{dshCommand, probeVersion, resolveDshBinary, verifyAcp},
         process::{holdKernel, runStreamedCommand},
     },
     codex::binary::{resolveCodexBinary, verifyCodex},
@@ -18,6 +18,7 @@ use coda_local_kernel::{
         writable,
     },
 };
+use coda_local_kernel::manifest;
 use parking_lot::Mutex;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -353,7 +354,7 @@ fn revision(
     vendor: AcpVendorId, binary: Option<&Path>, source: Option<&InstallSource>,
     version: Option<&str>, target: Option<&str>,
 ) -> String {
-    let input = json!([vendor, binary, source, version, target]);
+    let input = json!([vendor, binary, source, version, target, manifest::revision()]);
     format!("{:x}", Sha256::digest(input.to_string().as_bytes()))
 }
 
@@ -361,7 +362,7 @@ fn revision(
 pub(in crate::routes) struct Manager {
     jobs: Mutex<HashMap<&'static str, Arc<Job>>>,
     catalog: releases::Catalog,
-    checking: tokio::sync::Mutex<()>,
+    checking: tokio::sync::Mutex<Option<Instant>>,
     /// 用户原有 `dsh` 的版本；查一次要启动 Node.js，轮询时用缓存。
     existing: Arc<Mutex<ExistingProbe>>,
 }
@@ -450,11 +451,20 @@ impl Manager {
         }
     }
 
-    pub(super) async fn list(&self, hubs: &[KernelHub], root: &ManagedRoot, check: Option<&str>) -> Value {
-        let _guard = match check {
+    pub(super) async fn list(&self, control: &super::Control, hubs: &[KernelHub], root: &ManagedRoot, check: Option<&str>) -> Value {
+        let mut guard = match check {
             Some(_) => Some(self.checking.lock().await),
             None => None,
         };
+        if let Some(last) = guard.as_mut()
+            && check != Some("local")
+            && (check != Some("1") || last.is_none_or(|at| at.elapsed() >= Duration::from_secs(6 * 3600))) {
+            let started = Instant::now();
+            if !super::policy::refresh(control).await {
+                tracing::debug!("未取得新的内核兼容清单，沿用有效缓存或内置版本");
+            }
+            **last = Some(started);
+        }
         let list = futures_util::future::join_all(hubs.iter().map(|hub| async move {
             let vendor = hub.vendorId();
             let running = self.jobs.lock().get(vendor.asStr()).is_some_and(|job| job.running());
@@ -465,12 +475,12 @@ impl Manager {
             let lookup = check.filter(|mode| *mode != "local" && (*mode != "auto" || binary.is_some()));
             let found = self.catalog.lookup(vendor, source.as_ref(), lookup).await;
             let latest = if vendor == AcpVendorId::Dsh {
-                Some(supportedDshVersions[0].to_owned())
+                manifest::dshVersions().into_iter().next()
             } else {
                 found.channel.clone()
             };
             let updateAvailable = match (vendor, &latest, &version) {
-                (AcpVendorId::Dsh, _, Some(current)) => current != supportedDshVersions[0],
+                (AcpVendorId::Dsh, Some(to), Some(current)) => to != current,
                 (_, Some(latest), Some(current)) => releases::newer(latest, current),
                 _ => false,
             };
@@ -489,6 +499,7 @@ impl Manager {
                 "kernel": vendor,
                 "compatibility": status.compatibility,
                 "candidate": candidate,
+                "recommended": manifest::recommended(vendor),
                 "label": vendor.displayName(),
                 "path": status.binaryPath,
                 "configuredPath": status.configuredPath,
@@ -507,21 +518,22 @@ impl Manager {
                 let configured = status.configuredPath.clone();
                 let (cache, refresh) = (self.existing.clone(), check.is_some());
                 let extra = tokio::task::spawn_blocking(move || {
+                    let supported = manifest::dshVersions();
                     let existing = existingDsh(&root, &configured).ok().map(|(_, path)| {
                         let known = cache.lock().clone().filter(|(at, _)| !refresh && *at == path);
                         let version = known.map_or_else(|| probeVersion(&path).ok(), |(_, version)| version);
                         *cache.lock() = Some((path.clone(), version.clone()));
                         let source = detectSource(AcpVendorId::Dsh, &path, &root.0);
                         json!({
-                            "revision": revision(vendor, Some(&path), Some(&source), version.as_deref(), Some(supportedDshVersions[0])),
+                            "revision": revision(vendor, Some(&path), Some(&source), version.as_deref(), supported.first().map(String::as_str)),
                             "path": path,
-                            "supported": version.as_deref().is_some_and(|v| supportedDshVersions.contains(&v)),
+                            "supported": version.as_ref().is_some_and(|v| supported.contains(v)),
                             "version": version,
                             "source": source,
                         })
                     });
                     json!({
-                        "supported": supportedDshVersions,
+                        "supported": supported,
                         "existing": existing,
                         "managed": root.dshVersions(),
                         "active": root.versionOf(Path::new(&configured)),
@@ -587,12 +599,17 @@ impl Manager {
             _ => (None, None, None),
         };
         let latest = if isDsh {
-            Some(supportedDshVersions[0].to_owned())
+            manifest::dshVersions().into_iter().next()
         } else {
             self.catalog.lookup(vendor, origin, None).await.channel
         };
         if revision(vendor, binary, origin, before, latest.as_deref()) != expected {
             return Err(changed());
+        }
+        if let Some(version) = &latest {
+            manifest::require(vendor, version)?;
+        } else if isDsh {
+            return Err(AcpError::conflict("KERNEL_INCOMPATIBLE", "当前没有可安装的已验证版本"));
         }
         if target == Target::Update && !latest.as_deref().zip(before).is_some_and(|(to, from)| releases::newer(to, from)) {
             return Err(changed());
@@ -613,7 +630,7 @@ impl Manager {
             let _lock = lock;
             let result = async {
                 if managed {
-                    return manager.installManaged(&job, &hub, &root, mirror).await;
+                    return manager.installManaged(&job, &hub, &root, mirror, latest.as_deref().ok_or("没有已验证版本")?).await;
                 }
                 let Some((binary, source, previous)) = inPlace else {
                     if staleSetting {
@@ -654,8 +671,8 @@ impl Manager {
     }
 
     /// 下载 Node.js 并安装受支持的最新 `dsh`；全部检查通过后才移到正式目录。
-    async fn installManaged(&self, job: &Arc<Job>, hub: &KernelHub, root: &ManagedRoot, mirror: bool) -> JobResult {
-        let version = supportedDshVersions[0];
+    async fn installManaged(&self, job: &Arc<Job>, hub: &KernelHub, root: &ManagedRoot, mirror: bool, version: &str) -> JobResult {
+        manifest::require(AcpVendorId::Dsh, version)?;
         clearLeftovers(root, AcpVendorId::Dsh);
         if !root.dshVersions().iter().any(|item| item == version) {
             let npm = ensureNode(job, root, mirror).await?;
@@ -685,10 +702,12 @@ impl Manager {
                 if actual != version {
                     return Err(format!("装到的版本是 {actual}，应为 {version}"));
                 }
+                manifest::require(AcpVendorId::Dsh, version).map_err(|error| error.message)?;
                 verifyAcp(&binary, &home).await
             }
             .await;
             let outcome = outcome.map_err(JobError::from).and_then(|()| job.commit()).and_then(|()| {
+                manifest::require(AcpVendorId::Dsh, version)?;
                 let target = root.dshDir(version);
                 // 目标目录存在但不完整（上次被中断）时先清掉。
                 if target.exists() {
@@ -715,12 +734,26 @@ impl Manager {
         let configured = hub.status(false).await.configuredPath;
         let path = match version {
             Some(version) => {
+                manifest::require(AcpVendorId::Dsh, version)?;
                 if !root.dshVersions().iter().any(|item| item == version) {
                     return Err(AcpError::notFound("KERNEL_VERSION_MISSING", "这个版本还没有安装"));
                 }
-                root.dshBinary(version).to_string_lossy().into_owned()
+                let binary = root.dshBinary(version);
+                let path = binary.to_string_lossy().into_owned();
+                let actual = tokio::task::spawn_blocking(move || probeVersion(&binary)).await
+                    .map_err(|_| AcpError::unavailable("KERNEL_PROBE_FAILED", "无法检查已安装版本"))??;
+                if actual != version {
+                    return Err(AcpError::conflict("KERNEL_VERSION_CHANGED", "受管目录内的版本已经改变"));
+                }
+                path
             }
-            None => existingDsh(root, &configured)?.0,
+            None => {
+                let (configured, program) = existingDsh(root, &configured)?;
+                let current = tokio::task::spawn_blocking(move || probeVersion(&program)).await
+                    .map_err(|_| AcpError::unavailable("KERNEL_PROBE_FAILED", "无法检查原有版本"))??;
+                manifest::require(AcpVendorId::Dsh, &current)?;
+                configured
+            }
         };
         if path == configured {
             return Ok(());
@@ -734,7 +767,7 @@ impl Manager {
     }
 
     pub(super) async fn remove(&self, hub: &KernelHub, root: &ManagedRoot, version: &str) -> Result<(), AcpError> {
-        // 只认支持表里的确切版本号，路径不由页面拼出来。
+        // 只认受管目录内已装好的版本，路径不由页面拼出来。
         if !root.dshVersions().iter().any(|item| item == version) {
             return Err(AcpError::notFound("KERNEL_VERSION_MISSING", "这个版本还没有安装"));
         }
@@ -1009,6 +1042,7 @@ async fn updateInPlace(
     }
     // 占住程序直到替换完成，期间 Harness 与 Bot 都不会从这里启动；之后不能取消。
     let hold = async || {
+        manifest::require(vendor, version)?;
         let old = binary.to_path_buf();
         let actual = tokio::task::spawn_blocking(move || installedVersion(vendor, old))
             .await.map_err(|_| "原版本检查被中断")??;
@@ -1022,6 +1056,7 @@ async fn updateInPlace(
             code: Some("KERNEL_BUSY"),
             message: "Coda Bot 正在使用这个内核，请等它结束再更新".to_owned(),
         })?;
+        manifest::require(vendor, version)?;
         job.commit()?;
         job.step("更新中");
         Ok::<_, JobError>(hold)

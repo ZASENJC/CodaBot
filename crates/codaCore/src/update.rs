@@ -662,6 +662,15 @@ impl VerifiedAgent {
     }
 }
 
+/// 内核兼容数据与应用、模块、远端助手用途隔离。业务字段由本机内核层继续严格校验。
+pub fn verifyKernelCompatibility(document: &[u8]) -> Result<serde_json::Value> {
+    let payload: serde_json::Value = signed(document)?;
+    if payload["kind"] != "kernelCompatibility" || payload["schema"] != 1 {
+        return Err(Error::InvalidDocument("内核兼容清单用途或格式不符"));
+    }
+    Ok(payload)
+}
+
 /// 验证远端助手（`harnessAgent`）签名；签名 `kind` 与 `workbench` 等现有类型严格隔离。
 pub fn verifyHarnessAgent(signature: &[u8], expectedProtocol: u32) -> Result<VerifiedAgent> {
     let bundle: RawAgent = signed(signature)?;

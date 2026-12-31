@@ -343,6 +343,8 @@ impl Control {
         let ffmpeg = ffmpeg::FfmpegManager::new(data.clone(), settings.clone());
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let audio = audio::AudioManager::new(data.clone(), settings.clone(), ffmpeg.clone(), None);
+        #[cfg(feature = "localKernel")]
+        harnessKernels::policy::restore(&data, &shell.updateInfo().version);
         let botRegistry = desktopHost.botRegistry().clone();
         // 内核握手时如实申报产品：独立 Science 不带 Harness。
         #[cfg(all(feature = "science", not(feature = "harness")))]

@@ -56,6 +56,12 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "kernelRule": {
+      "$ref": "#/definitions/KernelRule"
+    },
+    "kernelManifest": {
+      "$ref": "#/definitions/KernelManifest"
+    },
     "acpRegistryEntry": {
       "$ref": "#/definitions/AcpRegistryEntry"
     },
@@ -427,6 +433,8 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "kernelRule",
+    "kernelManifest",
     "acpRegistryEntry",
     "acpRegistry",
     "acpCandidates",
@@ -4984,6 +4992,86 @@
       },
       "required": [
         "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "KernelRule": {
+      "type": "object",
+      "properties": {
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recommended": {
+          "type": "boolean"
+        },
+        "minimumClient": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "version",
+        "level",
+        "disabled",
+        "recommended"
+      ],
+      "additionalProperties": false
+    },
+    "KernelManifest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "issued": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "expires": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KernelRule"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "schema",
+        "revision",
+        "issued",
+        "expires",
+        "entries"
       ],
       "additionalProperties": false
     },

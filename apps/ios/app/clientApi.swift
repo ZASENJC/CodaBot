@@ -132,6 +132,7 @@ struct Endpoint {
     static let harnessAcpRegistry = Endpoint(method: "GET", path: "/api/harness/acp/registry")
     static let harnessKernelList = Endpoint(method: "GET", path: "/api/harness/kernels")
     static let harnessKernelInstall = Endpoint(method: "POST", path: "/api/harness/kernels/install")
+    static let harnessKernelSelect = Endpoint(method: "POST", path: "/api/harness/kernels/select")
     static let harnessKernelCandidates = Endpoint(method: "GET", path: "/api/harness/kernels/registry")
     static let harnessKernelChange = Endpoint(method: "POST", path: "/api/harness/kernels/registry")
     static let harnessRelayManageRead = Endpoint(method: "GET", path: "/api/harness/relay/manage")
@@ -197,6 +198,25 @@ struct Endpoint {
     static let workspacesLeaseClaim = Endpoint(method: "POST", path: "/api/workspaces/lease/claim")
     static let workspacesLeaseHeartbeat = Endpoint(method: "POST", path: "/api/workspaces/lease/heartbeat")
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
+}
+
+struct KernelRule: Codable {
+    var vendor: String
+    var version: String
+    var level: String
+    var disabled: [String]
+    var recommended: Bool
+    var minimumClient: String? = nil
+    var reason: String? = nil
+}
+
+struct KernelManifest: Codable {
+    var kind: String
+    var schema: Int
+    var revision: Int
+    var issued: Int
+    var expires: Int
+    var entries: [KernelRule]
 }
 
 struct AcpRegistryEntry: Codable {

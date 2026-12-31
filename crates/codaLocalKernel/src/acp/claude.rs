@@ -459,6 +459,15 @@ impl Session {
                 _ => Err("Claude Code 不支持该附件"),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // Claude 每轮启动进程。外部安装器可能已替换上一轮的程序。
+        let binary = if cfg!(windows) && spec.program.file_name().is_some_and(|f| f.eq_ignore_ascii_case("node.exe")) {
+            PathBuf::from(spec.args.first().ok_or("缺少 Claude Code 入口")?)
+        } else {
+            spec.program.clone()
+        };
+        let installed = probeBinary(binary).map_err(|_| "无法确认当前 Claude Code 版本")?;
+        crate::manifest::require(AcpVendorId::Claude, &installed.version)
+            .map_err(|_| "当前 Claude Code 版本不兼容，请在本机内核中查看详情")?;
         let mut env = spec.env.clone();
         let lease = if let Some(ticket) = spec.ticket.as_deref() {
             let host = host.ok_or("Coda 模型桥不可用")?.clone();

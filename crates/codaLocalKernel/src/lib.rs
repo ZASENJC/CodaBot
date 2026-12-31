@@ -7,6 +7,7 @@ pub mod action;
 pub mod codex;
 pub mod compatibility;
 pub mod kernels;
+pub mod manifest;
 mod parts;
 pub mod quota;
 pub mod scope;

@@ -780,6 +780,10 @@ pub struct ClientContracts {
     pub host_sqlite_transaction_output: HostSqliteTransactionOutput,
     #[serde(rename = "kernelEvent")]
     pub kernel_event: KernelEvent,
+    #[serde(rename = "kernelManifest")]
+    pub kernel_manifest: KernelManifest,
+    #[serde(rename = "kernelRule")]
+    pub kernel_rule: KernelRule,
     #[serde(rename = "kernelVersion")]
     pub kernel_version: KernelVersion,
     #[serde(rename = "newsCompanion")]
@@ -4378,6 +4382,17 @@ impl ::std::convert::From<::serde_json::Value> for KernelJson {
         Self(value)
     }
 }
+#[doc = "`KernelManifest`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct KernelManifest {
+    pub entries: ::std::vec::Vec<KernelRule>,
+    pub expires: i64,
+    pub issued: i64,
+    pub kind: ::std::string::String,
+    pub revision: i64,
+    pub schema: i64,
+}
 #[doc = "`KernelModel`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4517,6 +4532,23 @@ impl ::std::convert::From<::std::collections::HashMap<::std::string::String, Ker
     fn from(value: ::std::collections::HashMap<::std::string::String, KernelJson>) -> Self {
         Self(value)
     }
+}
+#[doc = "`KernelRule`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct KernelRule {
+    pub disabled: ::std::vec::Vec<::std::string::String>,
+    pub level: ::std::string::String,
+    #[serde(
+        rename = "minimumClient",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub minimum_client: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reason: ::std::option::Option<::std::string::String>,
+    pub recommended: bool,
+    pub vendor: ::std::string::String,
+    pub version: ::std::string::String,
 }
 #[doc = "`KernelToolResult`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

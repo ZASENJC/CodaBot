@@ -78,6 +78,7 @@ pub fn channel(method: &str, path: &str) -> Option<Channel> {
         ("GET", "/api/harness/acp/registry") => Some(Channel::Desktop),
         ("GET", "/api/harness/kernels") => Some(Channel::Desktop),
         ("POST", "/api/harness/kernels/install") => Some(Channel::Desktop),
+        ("POST", "/api/harness/kernels/select") => Some(Channel::Desktop),
         ("GET", "/api/harness/kernels/registry") => Some(Channel::Desktop),
         ("POST", "/api/harness/kernels/registry") => Some(Channel::Desktop),
         ("GET", "/api/harness/relay/manage") => Some(Channel::Desktop),

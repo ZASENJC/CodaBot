@@ -268,13 +268,15 @@ impl ManagedRoot {
         dshBinaryIn(&self.dshDir(version))
     }
 
-    /// 已装好的版本，按支持版本表的顺序（新在前）；半成品目录以 `.` 开头，不会列出。
+    /// 只列受管目录实际装好的版本，过期版本可删除，选择时另查有效支持表。
     pub fn dshVersions(&self) -> Vec<String> {
-        crate::acp::dsh::supportedDshVersions
-            .iter()
-            .filter(|version| isExecutableFile(&self.dshBinary(version)))
-            .map(|version| (*version).to_owned())
-            .collect()
+        let mut versions: Vec<_> = std::fs::read_dir(self.dshRoot()).into_iter().flatten().flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|v| coda_core::update::validVersion(v) && isExecutableFile(&self.dshBinary(v)))
+            .collect();
+        versions.sort_by(|a, b| coda_core::update::compareVersions(b, a).unwrap_or(std::cmp::Ordering::Equal));
+        versions
     }
 
     /// 某个可执行文件对应的 Coda 自装版本号。

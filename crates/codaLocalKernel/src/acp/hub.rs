@@ -961,15 +961,10 @@ impl AcpHub {
             agyVersion: binaryVersion.clone().filter(|_| isAgy),
             binaryPath,
             binaryVersion,
-            versionCheck: meta
-                .probe
-                .as_ref()
-                .filter(|p| !p.verified.is_empty())
-                .map(|p| AcpVersionCheck {
-                    current: p.version.clone(),
-                    supported: p.supported,
-                    verified: p.verified.clone(),
-                }),
+            versionCheck: meta.probe.as_ref().filter(|_| vendorId == AcpVendorId::Dsh).map(|p| {
+                let verified = crate::manifest::dshVersions();
+                AcpVersionCheck { current: p.version.clone(), supported: verified.contains(&p.version), verified }
+            }),
             agentName: meta.agentName.clone(),
             agentVersion: meta.agentVersion.clone(),
             launchArgs: meta.launchArgs.clone(),
@@ -1333,6 +1328,7 @@ impl AcpHub {
             return Err(AcpError::conflict("DSH_VERSION_UNSUPPORTED", message));
         }
 
+        crate::manifest::require(self.vendor.id(), &probe.version)?;
         let label = self.vendor.id().processLabel();
         let mut spec = self.vendor.launch(&probe, &settings, cwd).await?;
         let catalog = if grokCoda {
@@ -1354,6 +1350,7 @@ impl AcpHub {
         if !grokCoda && let Some(ticket) = &spec.ticket {
             self.routers.lock().insert(ticket.clone(), RouterEntry::new());
         }
+        crate::manifest::require(self.vendor.id(), &probe.version)?;
         let (conn, inboundRx) = AcpConnection::spawn(&spec, cwd.map(Path::new), self.vendor.id(), &probe.version, self.vendor.grokModels()).map_err(|err| {
             AcpError::unavailable(
                 "ACP_SPAWN_FAILED",
@@ -2077,6 +2074,7 @@ impl AcpHub {
 
     /// 读取本机官方 `agy` 账号的配额余量（调用公开 `agy usage --json`，不接触凭据；30 秒内默认复用内存缓存）。
     pub async fn usage(&self, force: bool) -> Result<AccountQuota, AcpError> {
+        if !self.features().usage { return Err(self.unsupported("额度查询")); }
         if !self.features.usage {
             return Err(self.unsupported("账号额度"));
         }
@@ -3046,6 +3044,12 @@ impl AcpHub {
     }
 
     pub async fn action(self: &Arc<Self>, sessionId: &str, action: KernelAction) -> Result<KernelActionResult, AcpError> {
+        if let Some(conn) = self.sessions.lock().get(sessionId).and_then(|s| s.conn.clone()) {
+            conn.support.require()?;
+            if matches!(action, KernelAction::Branch { .. }) && !conn.support.allows("fork") {
+                return Err(self.unsupported("分叉会话"));
+            }
+        }
         match (self.vendor.id(), action) {
             (AcpVendorId::Dsh, action) => self.dshAction(sessionId, action).await,
             (AcpVendorId::Grok, KernelAction::Rename { name }) => {
@@ -3070,6 +3074,7 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let _loadGuard = loadLock.lock().await;
         let conn = self.sessionConnection(sessionId).await?;
+        conn.support.require()?;
         if self.vendor.id() == AcpVendorId::Dsh
             && let Some(active) = dshActions::planChoice(&request.configId, &request.value)
         {
@@ -3825,6 +3830,7 @@ impl AcpHub {
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let start = loadLock.lock().await;
         let conn = self.sessionConnection(sessionId).await?;
+        conn.support.require()?;
         let fixed = match self.sessions.lock().get_mut(sessionId) {
             Some(state) => {
                 if let Some(hold) = state.held.as_mut().filter(|hold| hold.arriving) {
@@ -3855,6 +3861,9 @@ impl AcpHub {
                 let sessions = self.sessions.lock();
                 sessions.get(sessionId).map(|state| (state.tracked(), state.running())).unwrap_or_default()
             };
+            if busy && !conn.support.allows("steering") {
+                return Err(AcpError::conflict("ACP_TURN_RUNNING", "当前版本不支持插话，请等本轮结束"));
+            }
             let command = !request.exclusive && request.attachments.is_empty() && self.isDshCommand(sessionId, &userMessage.text);
             let images = promptBlocks.iter().any(|block| block["type"] == "image");
             if command {
@@ -3908,7 +3917,7 @@ impl AcpHub {
             }
             let wasRunning = state.running();
             // `dsh` 的追加走插件，到这里说明插件没有连上。
-            if wasRunning && (request.exclusive || isDsh || !self.features.steering) {
+            if wasRunning && (request.exclusive || isDsh || !self.features.steering || !conn.support.allows("steering")) {
                 return Err(AcpError::conflict(
                     "ACP_TURN_RUNNING",
                     "上一回合仍在进行，请等它结束后再发送",

@@ -1,6 +1,6 @@
 # Harness 本机内核更新与兼容
 
-KM5、KM6 已接入，KM7、KM8 规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
+KM5–KM7 已接入，KM8 规划中。KM5–KM8 在 `plan/kernelCompatibility` 分阶段交付。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
 
 ## KM5 发现、更新和反馈
 
@@ -27,6 +27,12 @@ Rust 宿主区分已验证兼容、基本兼容、尚未验证、部分兼容与
 ## KM7 独立兼容清单
 
 沿用桌面更新源与现有签名信任根。清单按内核和精确版本表达验证结果、推荐版本、已知限制、最低客户端版本和已实现的兼容处理。只接受有限数据，不能提供脚本、安装命令、地址或权限。客户端检查签名、用途、格式、有效期和修订顺序后原子保存。离线复用有效缓存，无可用清单时保留内置基线。新增的 dsh 放行范围限已验证条目。区分已安装版本和候选版本，在更新和会话执行处分别判断。
+
+清单文件为 `kernelCompatibility.sig.json`，复用桌面模块更新源、签名信封和 16 KiB 上限。签名内 `kind` 为 `kernelCompatibility`，`schema` 为 1。`revision` 是单调递增的正整数，`issued`、`expires` 是 Unix 秒，有效期最多 31 天。客户端在启动时从数据目录 `harness/kernels` 恢复，联网检查时刷新。已过期的缓存仍用于记住修订下限。无有效缓存时使用内置版本表。
+
+[共享结构](../packages/contracts/src/clientPolicy.ts)的 `entries` 按专用内核和精确版本去重。`verified`、`partial`、`blocked` 分别表示已验证、部分兼容、不兼容。`disabled` 只识别 `fork`、`steering`、`usage`。`minimumClient` 按 Coda 发布版本比较。推荐版本由 `recommended` 指定，dsh 优先使用受支持的推荐版本，其他内核展示建议，升级依旧由原渠道决定。
+
+[构建入口](../apps/desktop/shell/scripts/packKernelCompatibility.ts)读取环境变量 `CODA_KERNEL_MANIFEST` 指定的 JSON，在 `CODA_KERNEL_OUTPUT` 目录生成签名文件，使用现有桌面签名配置。规则见[内核兼容清单](./rules/harness.md#内核兼容清单)。
 
 ## KM8 上游跟踪与维护
 

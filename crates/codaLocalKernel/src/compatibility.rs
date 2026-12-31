@@ -38,6 +38,10 @@ impl Observed {
         result
     }
 
+    pub fn require(&self) -> Result<(), crate::acp::AcpError> {
+        crate::manifest::require(self.vendor, &self.version)
+    }
+
     pub fn allows(&self, name: &str) -> bool {
         let report = self.report();
         report.level != "blocked" && !report.disabled.iter().any(|v| v == name)
@@ -95,9 +99,13 @@ pub fn candidate(vendor: AcpVendorId, version: Option<&str>) -> ClientKernelComp
         (AcpVendorId::Dsh, Some(_)) => ("blocked", Some("请换用已验证的 DeepSeek Harness 版本".to_owned())),
         _ => ("unknown", None),
     };
-    ClientKernelCompatibility {
+    let mut report = ClientKernelCompatibility {
         level: level.into(), disabled: vec![], reason, minimum_client: None, protocol_issue: None,
+    };
+    if let Some(version) = version {
+        crate::manifest::apply(vendor, version, &mut report);
     }
+    report
 }
 
 pub(crate) fn restrict(mut features: VendorFeatures, report: &ClientKernelCompatibility) -> VendorFeatures {

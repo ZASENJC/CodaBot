@@ -915,6 +915,7 @@ impl CodexHub {
 
         let epoch = self.connEpoch.load(Ordering::Acquire);
         let probe = self.probeBinary().await?;
+        crate::manifest::require(AcpVendorId::Codex, &probe.version)?;
         let mut models = Arc::default();
         let spec = match lane {
             Lane::Native => buildNativeLaunchSpec(&probe.binary)?,
@@ -948,20 +949,18 @@ impl CodexHub {
         };
 
         let cwdPath = directory.map(Path::new);
-        let (conn, inboundRx) = match AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex, &probe.version, None) {
-            Ok(pair) => pair,
-            Err(err) => {
+        let (conn, inboundRx) = crate::manifest::require(AcpVendorId::Codex, &probe.version)
+            .and_then(|()| {
+                AcpConnection::spawn(&spec, cwdPath, AcpVendorId::Codex, &probe.version, None)
+                    .map_err(|err| AcpError::unavailable("CODEX_SPAWN_FAILED", format!("启动 codex app-server 失败：{err}")))
+            })
+            .inspect_err(|_| {
                 if let Some(ticket) = &spec.ticket
                     && let Some(host) = self.modelHost.lock().clone()
                 {
                     host.revoke(ticket);
                 }
-                return Err(AcpError::unavailable(
-                    "CODEX_SPAWN_FAILED",
-                    format!("启动 codex app-server 失败：{err}"),
-                ));
-            }
-        };
+            })?;
 
         let mut connecting = Connecting {
             hub: self,
@@ -1314,6 +1313,9 @@ impl CodexHub {
             return Ok(cached);
         }
         let conn = self.ensureConnection(Lane::Native, None).await?;
+        if !conn.support.allows("usage") {
+            return Err(AcpError::unsupported("当前 Codex 版本不支持额度查询"));
+        }
         let (authed, tier, authMethod) = {
             let meta = self.meta.lock();
             (
