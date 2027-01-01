@@ -306,18 +306,28 @@ export function mountSession(ctx, { signal, service, report, rootOf, request, ra
       const end = ends.find((event) => event.seq === cut)
       if (!end) throw new Error('只能从已经结束的一轮分叉')
       const sessionId = globalThis.crypto.randomUUID()
-      const seed = [
-        ...events.filter((event) => event.seq <= cut),
-        { type: 'session/end-seed', seq: cut + 1, time: end.time, data: { inherited: true } },
-      ]
       const route = parent.model?.current?.() ?? parent.options
-      const handle = await need('agents', '会话').create({
-        sessionId,
-        seed,
-        inheritedEventCount: cut + 1,
-        meta: { cwd: parent.session.header.cwd, isSeeded: true },
-        agentOptions: { provider: route.provider, model: route.model },
-      })
+      const agentOptions = { provider: route.provider, model: route.model }
+      const agents = need('agents', '会话')
+      const source = parent.session.readonlyView?.()
+      let handle
+      if (source?.fork && agents.createFromData) {
+        // 由内核校验落盘边界、继承目录并写入分叉标记。0.3 要求 mode，0.4 只接受新建语义。
+        const child = await source.fork(sessionId, { at: cut, signal })
+        handle = await agents.createFromData(child, { mode: 'create', agentOptions, signal })
+      } else {
+        // 0.2 没有会话数据接口，仍由创建入口接收历史。
+        handle = await agents.create({
+          sessionId,
+          seed: [
+            ...events.filter((event) => event.seq <= cut),
+            { type: 'session/end-seed', seq: cut + 1, time: end.time, data: { inherited: true } },
+          ],
+          inheritedEventCount: cut + 1,
+          meta: { cwd: parent.session.header.cwd, isSeeded: true },
+          agentOptions,
+        })
+      }
       // 只为写下日志：随后由 Coda 按普通会话续接。
       await handle.dispose()
       return { sessionId }

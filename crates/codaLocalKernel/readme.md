@@ -52,7 +52,7 @@
   - `dshHost.rs`：`dsh` 模型路由插件的宿主接口（`DshModelHost`：登记 `register`、吊销 `revoke`、让插件执行会话操作与切换权限预设 `call`、要求重算目录 `refreshCatalog`、把会话记着的旧编号对回现在的条目 `currentModel`；`DshTicket` 与插件事件 `DshPluginEvent`，其中 `Live` 是插件转述的实时生成分片 `DshLiveEvent`，`Session` 是会话里发生的事，`Retry` 是模型桥正在重试），实现在 `crates/codaRuntime` 的本机模型桥，本 crate 不反向依赖、也不接触模型凭据。
   - `dshRouter.rs`：模型路由插件在一个 `dsh` 进程上的状态（模型桥登记号 -> 进程）：连接状态（`pending` / `connected` / `notLoaded` / `disabled`）、两条路由的注册结果（撞名即 `collision`）与目录摘要、权限预设表与各会话当前预设，以及把预设表合成为会话「权限」模式项；纯数据转换，锁与广播在 `hub.rs`。
   - `dshView.rs`：把 `dsh` 的内容换成页面看的样子，实时会话与日志共用：按工具名与参数补上标题、类型、文件和改动，命令结果、自己开始新一轮的缘由与失败原因换成提示文字。
-  - `hub/dshSession.rs`、`hub/dshActions.rs`：前者把插件上报的事（自己接着跑的回合、子代理与后台任务、提问与计划、目标、压缩、斜线命令）投影进会话，后者经插件执行内核操作。能力与规则见 [dsh 设计 §12.7](../../docs/harnessDshDesign.md)。
+  - `hub/dshSession.rs`、`hub/dshActions.rs`：前者把插件上报的事（自己接着跑的回合、子代理与后台任务、提问与计划、目标、压缩、斜线命令）投影进会话，后者经插件执行内核操作。[会话插件](./assets/dsh/codaSession.mjs)按内核提供的接口分叉，详见 [dsh 设计 §12.7](../../docs/harnessDshDesign.md)。
   - `live.rs`：`dsh` 实时预览对账（设计 `docs/harnessDshDesign.md` §12.6）：每个会话一条「还没定稿的尾巴」，接收插件经模型桥转述的生成分片（尝试号过滤迟到分片），ACP 定稿到达时按消息 ID 或首块吻合认领：一致则原地转正（`acp.live.commit`，不再重复下发正文与思考）、实时只到一部分则转正后补后缀、对不上或生成作废 / 回合结束 / 定稿工具调用到达则撤回（`acp.live.drop`）；会话快照带 `live`。纯状态与转换，锁与广播在 `hub.rs`。
   - `stream.rs`：事件流。整个中枢一条给 Harness 页面，单个会话一条给 Science 与宿主代发的回合；流排满即摘掉，让页面重连对齐。
   - `agyLog.rs`：只读本机 Antigravity 转录。快速探测和时间补齐共用一个有界扫描器，未确认存在对话时保留原 RPC 探测。时间按角色和文本对齐，只补缺失时间，最后用回放前的已有时间补缺。
