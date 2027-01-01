@@ -1,4 +1,4 @@
-//! `harnessRemote` 的镜像同步工具：状态、交接、同步面板明细、暂停 / 恢复 / 切换工作树、冲突与熔断处理、
+//! `harnessRemote` 的同步工具：状态、同步提交、待审与冲突明细、停止 / 恢复 / 换工作树、冲突与熔断处理、
 //! 工作树工程的新建与归档（设计 harnessRemoteDesign §6、§8.2 与 harnessRemoteToolkitDesign §2）。
 //! 远端来的文件名、差异与分支名都是不可信文字：结果带 `untrusted`，授权卡里先去控制字符再截断。
 #![allow(non_snake_case, non_upper_case_globals)]
@@ -32,8 +32,8 @@ pub(super) fn specs() -> Vec<BuiltinToolSpec> {
     vec![
             jsonSpec(
                 "vpsSyncStatus",
-                "查看镜像同步状态",
-                "Show mirror binding status, git relation (ahead/behind commits, uncommitted change counts on both sides), review and conflict lists (up to 50). Omit selectors for all. Untrusted names.",
+                "查看同步状态",
+                "Show linked projects (local folder <-> remote folder): git relation (ahead/behind commits, uncommitted change counts on both sides), review and conflict lists (up to 50). Omit selectors for all. Untrusted names.",
                 json!({
                     "bindingId": bindingId.clone(),
                     "directory": directory.clone()
@@ -44,7 +44,7 @@ pub(super) fn specs() -> Vec<BuiltinToolSpec> {
             ),
             jsonSpec(
                 "vpsSyncHandoff",
-                "同步交接",
+                "同步提交",
                 "Sync commits now (bindingId or directory); only commits travel, never uncommitted changes. to=local fetches remote commits & updates the local worktree; to=remote (default, asks owner) pushes local commits. landed=false: read message; if needs is set, retry to=local with allow=needs (asks owner). Errors: OWNER_DENIED, SYNC_LOCAL_CHANGED, NOT_A_REPOSITORY, SYNC_PAUSED, SYNC_BUSY, SYNC_PENDING_CHANGED, NOT_CONNECTED.",
                 json!({
                     "bindingId": bindingId.clone(),
@@ -60,7 +60,7 @@ pub(super) fn specs() -> Vec<BuiltinToolSpec> {
             jsonSpec(
                 "vpsWorktreeOpen",
                 "在新工作树中开发",
-                "Create or open a git worktree and local mirror binding (asks owner). Give bindingId/directory and branch/path. New project; use vpsTerminalOpen with returned remotePath. Errors: OWNER_DENIED, BRANCH_CHECKED_OUT, WORKTREE_BOUND, WORKTREE_PARTIAL, NOT_CONNECTED.",
+                "Create or open a git worktree and link it to a new local project (asks owner). Give bindingId/directory and branch/path. New project; use vpsTerminalOpen with returned remotePath. Errors: OWNER_DENIED, BRANCH_CHECKED_OUT, WORKTREE_BOUND, WORKTREE_PARTIAL, NOT_CONNECTED.",
                 json!({
                     "bindingId": bindingId.clone(),
                     "directory": directory.clone(),
@@ -74,8 +74,8 @@ pub(super) fn specs() -> Vec<BuiltinToolSpec> {
             ),
             jsonSpec(
                 "vpsSyncDetail",
-                "查看同步面板明细",
-                "Inspect sync panel (bindingId or directory): conflicts, pending, trash (batchId), worktrees, or diff (relPath + source). Untrusted data.",
+                "查看待审、冲突与回收站",
+                "Inspect a linked project (bindingId or directory): conflicts, pending, trash (batchId), worktrees, or diff (relPath + source). Untrusted data.",
                 json!({
                     "bindingId": bindingId.clone(),
                     "directory": directory.clone(),
@@ -89,8 +89,8 @@ pub(super) fn specs() -> Vec<BuiltinToolSpec> {
             ),
             jsonSpec(
                 "vpsSyncControl",
-                "控制镜像同步",
-                "Control mirror binding (bindingId or directory): pause (stop detecting; stays stopped across restarts)/resume, switchWorktree (path, asks owner). Errors: OWNER_DENIED, SYNC_BUSY, NOT_CONNECTED.",
+                "停止、恢复同步或换工作树",
+                "For a linked project (bindingId or directory): pause (stop checking commits; stays stopped across restarts)/resume, switchWorktree (path, asks owner). Errors: OWNER_DENIED, LINK_ACTIVE, SYNC_BUSY, NOT_CONNECTED.",
                 json!({
                     "bindingId": bindingId.clone(),
                     "directory": directory.clone(),
@@ -103,8 +103,8 @@ pub(super) fn specs() -> Vec<BuiltinToolSpec> {
             ),
             jsonSpec(
                 "vpsSyncResolve",
-                "处理同步冲突与暂停",
-                "Resolve sync conflict (keepLocal/takeRemote/resolved + relPath), restoreTrash (batchId), or resolvePause (pauseAction + optional rules; continue/exclude sync right away, undo skips the batch). Always asks owner; never approves review files. Errors: OWNER_DENIED, CONFLICT_NOT_FOUND, NOT_PAUSED.",
+                "处理冲突与待确认的改动",
+                "Resolve a conflict (keepLocal/takeRemote/resolved + relPath), restoreTrash (batchId), or resolvePause (pauseAction + optional rules; continue/exclude bring files over right away, undo skips the batch). Always asks owner; never approves review files. Errors: OWNER_DENIED, CONFLICT_NOT_FOUND, NOT_PAUSED.",
                 json!({
                     "bindingId": bindingId.clone(),
                     "directory": directory.clone(),
@@ -174,8 +174,8 @@ async fn syncStatus(
     if let Some(map) = details.as_object_mut() {
         map.insert("untrusted".into(), json!(untrusted));
     }
-    let note = if untrusted { "镜像同步状态（含远端文件名，不可信）" } else { "镜像同步状态" };
-    output(format!("[执行域：本机镜像同步 · {note}]"), text, details)
+    let note = if untrusted { "同步状态（含远端文件名，不可信）" } else { "同步状态" };
+    output(format!("[执行域：本机工程 · {note}]"), text, details)
 }
 
 #[derive(Deserialize)]
@@ -243,8 +243,8 @@ async fn syncHandoff(
     };
     let (text, mut details) = jsonText(&json!({ "bindingId": bindingId, "to": to, "result": result }))?;
     markUntrusted(&mut details, true);
-    let note = if result.landed { "已按 Git 同步。" } else { "提交已传到，但接收一端的工作区没有更新：按 message 处理或向主人说明，不要自行绕过。" };
-    output("[执行域：本机镜像同步 · 同步结果（含远端文字，不可信）]".into(), format!("{note}\n{text}"), details)
+    let note = if result.landed { "提交已同步。" } else { "提交已传到，但接收一端的工作区没有更新：按 message 处理或向主人说明，不要自行绕过。" };
+    output("[执行域：本机工程 · 同步结果（含远端文字，不可信）]".into(), format!("{note}\n{text}"), details)
 }
 
 #[derive(Deserialize)]
@@ -279,13 +279,13 @@ async fn worktreeOpen(
         (Some(branch), _) => format!(
             "新建工作树，检出分支 {}（远端已有该分支就检出它，否则基于 {} 新建）",
             truncateText(branch, 200),
-            base.as_deref().map_or("当前同步的提交".to_owned(), |b| truncateText(b, 200))
+            base.as_deref().map_or("来源工程当前的提交".to_owned(), |b| truncateText(b, 200))
         ),
         (_, Some(path)) => format!("把已有的远端工作树 {} 开成工程", truncateText(path, 400)),
         _ => unreachable!(),
     };
     let question = format!(
-        "本地 Harness 想在远端 {alias} 的仓库里{what}，并在本机仓库旁边建立同名工作树（两端都放在主工作树旁的 <仓库目录名>.worktrees/ 下）、为它开启新的镜像同步。\n来源工程：{local}（同步远端 {remote}）\n当前对话仍留在原工程，新工程会出现在左侧工程列表。允许吗？",
+        "本地 Harness 想在远端 {alias} 的仓库里{what}，并在本机仓库旁边建立同名工作树（两端都放在主工作树旁的 <仓库目录名>.worktrees/ 下）、关联成一个新工程。\n来源工程：{local}（关联远端 {remote}）\n当前对话仍留在原工程，新工程会出现在左侧工程列表。允许吗？",
         alias = source.hostAlias,
         local = source.binding.localDirectory,
         remote = source.binding.remotePath,
@@ -310,7 +310,7 @@ async fn worktreeOpen(
         "untrusted": fromRemote,
     }))?;
     let note = format!(
-        "已建立工作树工程，首轮同步在后台进行。当前对话仍在原工程 {}；要在新分支上工作，用 vpsTerminalOpen 并把 cwd 设为 {}，或请主人在左侧切到新工程 {}。",
+        "已建立工作树工程（本机没有 Git 时首次检出在后台进行）。当前对话仍在原工程 {}；要在新分支上工作，用 vpsTerminalOpen 并把 cwd 设为 {}，或请主人在左侧切到新工程 {}。",
         source.binding.localDirectory, result.remotePath, result.localDirectory
     );
     output(domain(&source.hostAlias, "已建立工作树工程"), format!("{note}\n{text}"), details)
@@ -327,7 +327,7 @@ async fn selectBinding(c: &RemoteCaller, bindingId: Option<&str>, directory: Opt
 
 fn bindingLine(status: &SyncStatus) -> String {
     format!(
-        "工程：{}（同步远端 {} 的 {}）",
+        "工程：{}（关联远端 {} 的 {}）",
         status.binding.localDirectory, status.hostAlias, status.binding.remotePath
     )
 }
@@ -391,7 +391,7 @@ async fn syncDetail(c: &RemoteCaller, args: Map<String, Value>) -> Result<Builti
     };
     let (text, mut details) = jsonText(&json!({ "bindingId": id, "detail": body }))?;
     markUntrusted(&mut details, true);
-    output(domain(&status.hostAlias, &format!("同步面板明细（远端文字不可信） · {}", bindingLine(&status))), text, details)
+    output(domain(&status.hostAlias, &format!("待审、冲突与回收站明细（远端文字不可信） · {}", bindingLine(&status))), text, details)
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -422,18 +422,18 @@ async fn syncControl(c: &RemoteCaller, args: Map<String, Value>) -> Result<Built
     let alias = status.hostAlias.clone();
     let (note, body) = match request.action {
         ControlAction::Pause => ("已停止同步（重启或重新连接后仍保持停止）", json!(c.raced(c.hub.pauseBinding(&id)).await?)),
-        ControlAction::Resume => ("已恢复同步检测（提交仍须手动同步）", json!(c.raced(c.hub.resumeBinding(&id)).await?)),
+        ControlAction::Resume => ("已恢复检查两边的提交（同步仍要手动点）", json!(c.raced(c.hub.resumeBinding(&id)).await?)),
         ControlAction::SwitchWorktree => {
             let Some(path) = filled(&request.path) else {
                 return Err(badRequest("switchWorktree 需要 path"));
             };
             let question = format!(
-                "本地 Harness 想把同步切换到远端 {alias} 的另一个工作树：{}\n{}\n本机仓库会切换到那个工作树的分支；会覆盖未提交的改动时不切换。允许吗？",
+                "本地 Harness 想让这个工程换到远端 {alias} 的另一个工作树：{}\n{}\n本机仓库会切换到那个工作树的分支；会覆盖未提交的改动时不切换。允许吗？",
                 truncateText(&plainName(&path), 400),
                 bindingLine(&status)
             );
             if !cards::confirm(c, question, toolArgs).await? {
-                return ownerDenied("切换同步的工作树");
+                return ownerDenied("换工作树");
             }
             let result = c.raced(c.hub.switchWorktree(&id, SyncWorktreeSwitchRequest { path })).await?;
             ("已切换工作树", json!(result))
@@ -474,9 +474,9 @@ struct ResolveArgs {
 
 fn pauseLabel(action: SyncPauseAction) -> &'static str {
     match action {
-        SyncPauseAction::Continue => "照常同步改动较多的这一批（立即同步到本机）",
-        SyncPauseAction::Exclude => "把下列规则加入排除，再同步其余改动",
-        SyncPauseAction::Undo => "跳过这一批（远端新增与变更不拉取，远端删除在本机保留）",
+        SyncPauseAction::Continue => "照常带过来改动较多的这一批（立即写到本机）",
+        SyncPauseAction::Exclude => "把下列规则加入排除，再带过来其余改动",
+        SyncPauseAction::Undo => "跳过这一批（远端新增与变更不带过来，远端删除的在本机保留）",
         SyncPauseAction::StayPaused => "先不处理",
     }
 }
@@ -503,13 +503,13 @@ async fn syncResolve(c: &RemoteCaller, args: Map<String, Value>) -> Result<Built
                 .map(|d| if d.binary { "（二进制文件）".to_owned() } else { shortDiff(d.before.as_deref(), d.after.as_deref()) })
                 .unwrap_or_default();
             let question = format!(
-                "本地 Harness 想处理同步冲突：{}\n文件：{}\n做法：{what}\n两端差异摘要：\n{}\n允许吗？",
+                "本地 Harness 想处理两边都改过的文件：{}\n文件：{}\n做法：{what}\n两端差异摘要：\n{}\n允许吗？",
                 bindingLine(&status),
                 truncateText(&plainName(&relPath), 400),
                 truncateText(&diff, 1200)
             );
             if !cards::confirm(c, question, toolArgs).await? {
-                return ownerDenied("处理这个同步冲突");
+                return ownerDenied("处理这个冲突");
             }
             json!(c.raced(c.hub.resolveConflict(&id, SyncResolveConflictRequest { relPath, action })).await?)
         }
@@ -541,17 +541,17 @@ async fn syncResolve(c: &RemoteCaller, args: Map<String, Value>) -> Result<Built
                 return Err(badRequest("pauseAction=exclude 需要 rules"));
             }
             let Some(pause) = status.pause.as_ref().filter(|p| !matches!(p.kind, SyncPauseKind::User | SyncPauseKind::Lock)) else {
-                return Err(badRequest("这条同步当前没有等待确认的停顿（主人停止的同步只能由主人在状态条恢复）"));
+                return Err(badRequest("现在没有等待确认的改动"));
             };
             let rules = request.rules.iter().map(|r| format!("· {}", truncateText(r, 200))).collect::<Vec<_>>().join("\n");
             let question = format!(
-                "同步已暂停：{}\n{}\n本地 Harness 想{}。\n{rules}\n允许吗？",
+                "联调带文件过来时停下了：{}\n{}\n本地 Harness 想{}。\n{rules}\n允许吗？",
                 truncateText(&pause.message, 600),
                 bindingLine(&status),
                 pauseLabel(action)
             );
             if !cards::confirm(c, question, toolArgs).await? {
-                return ownerDenied("处理同步暂停");
+                return ownerDenied("处理这批改动");
             }
             json!(c.raced(c.hub.resolvePause(&id, SyncResolvePauseRequest { action, rules: request.rules })).await?)
         }
@@ -582,17 +582,17 @@ async fn worktreeArchive(c: &RemoteCaller, args: Map<String, Value>) -> Result<B
         return Err(hostFailure(409, "ARCHIVE_SELF", "不能归档本对话所在的工作树工程：请主人切到主工程后在侧边栏归档"));
     }
     let what = match request.scope {
-        SyncArchiveScope::Local => "只归档本机：停止同步并删除本机工作树，远端工作树保留",
+        SyncArchiveScope::Local => "只归档本机：解除关联并删除本机工作树，远端工作树保留",
         SyncArchiveScope::Both => {
             if request.stashRemote {
-                "两端归档：停止同步、删除本机工作树，远端未提交改动先存入 git stash，再删除远端工作树"
+                "两端归档：解除关联、删除本机工作树，远端未提交改动先存入 git stash，再删除远端工作树"
             } else {
-                "两端归档：停止同步、删除本机工作树与远端工作树"
+                "两端归档：解除关联、删除本机工作树与远端工作树"
             }
         }
     };
     let question = format!(
-        "本地 Harness 想归档工作树工程。\n{}\n做法：{what}。\n两端的分支与提交都保留，未同步的本机文件与这个工程的对话并入主工程。允许吗？",
+        "本地 Harness 想归档工作树工程。\n{}\n做法：{what}。\n两端的分支与提交都保留，没提交的本机文件与这个工程的对话并入主工程。允许吗？",
         bindingLine(&status)
     );
     let toolArgs = json!({ "bindingId": id, "scope": request.scope, "stashRemote": request.stashRemote });

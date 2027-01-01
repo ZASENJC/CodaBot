@@ -150,7 +150,6 @@
       </div>
 
       <div v-else v-show="view !== 'files'" class="terminalBody">
-        <helperCard v-if="hostId" :key="hostId" :hostId="hostId" />
         <!-- 会话横条：本侧边栏已打开的终端在前（可左右拖动排序），远端后台的受管会话在后（点一下即接入），最右侧新建 -->
         <div class="sessionStrip">
           <div ref="tabListRef" class="tabList" role="tablist" aria-label="终端会话" @scroll="dismissCloseMenu" @wheel="onTabWheel">
@@ -255,7 +254,7 @@
             <actionButton variant="ink" size="small" :loading="opening" @click="startNew('shell')">新建 Shell 终端</actionButton>
           </div>
         </div>
-        <!-- 同步状态放在终端下方，作状态栏（参照 IDE 底部状态栏）：上方只留会话标签，标签紧贴所属终端 -->
+        <!-- 工程的同步与联调放在终端下方，作状态栏（参照 IDE 底部状态栏）：上方只留会话标签，标签紧贴所属终端 -->
         <syncStatusBar :hostId="hostId" />
       </div>
       <fileBrowser
@@ -313,7 +312,6 @@ import type { HarnessRemoteConnectionStatus, HarnessRemoteForward, HarnessRemote
 import { useHost } from "../host";
 import connectDialog from "./connectDialog.vue";
 import { useConnectFlow } from "./connectFlow";
-import helperCard from "./helperCard.vue";
 import hostDialog from "./hostDialog.vue";
 import { jumpPathText } from "./jumpPath";
 import importDialog from "./importDialog.vue";
@@ -696,7 +694,7 @@ function followText(target: TerminalFollow | null) {
   const base = baseStatus.value;
   if (!target) {
     if (!synced) return "";
-    const outside = `不在工程 ${projectNameOf(synced.binding.localDirectory)} 同步的目录里`;
+    const outside = `不在工程 ${projectNameOf(synced.binding.localDirectory)} 关联的目录里`;
     return synced.binding.bindingId === base?.binding.bindingId || !syncStore.workspaceDirectory.value ? outside : `${outside}，点击后状态条回到当前工程 ${baseName(syncStore.workspaceDirectory.value)}`;
   }
   const status = target.status;
@@ -710,8 +708,8 @@ function followText(target: TerminalFollow | null) {
   if (!target.worktree) return lead;
   const who = current ? `当前工程 ${name}` : `工程 ${name}`;
   const blocked = switchBlocked(status);
-  if (blocked) return `${lead ? `${lead}；` : ""}${who} 暂不能改为同步该工作树：${blocked}`;
-  return `${lead ? `${lead}，并让它` : `点击让${who} `}改为同步该工作树（本机仓库切到它的分支，未提交的改动会保留）`;
+  if (blocked) return `${lead ? `${lead}；` : ""}${who} 暂不能换到该工作树：${blocked}`;
+  return `${lead ? `${lead}，并让它` : `点击让${who} `}换到该工作树（本机仓库切到它的分支，未提交的改动会保留）`;
 }
 
 // 点标签：切到该终端。左侧工程与会话默认不动，只有终端所在的绑定开着联调、有联调会话时才跳到那个会话。

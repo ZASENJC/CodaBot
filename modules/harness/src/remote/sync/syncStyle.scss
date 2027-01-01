@@ -59,6 +59,23 @@
   }
 }
 
+// 状态栏上并排的「同步」「联调」：没事时与旁边的图标同样安静，有状态才上色。
+@mixin barButton {
+  @include chipButton;
+  flex-shrink: 1;
+  min-width: 0;
+  height: 26px;
+  background: transparent;
+
+  &:hover:not(:disabled) { background: var(--uiFillDefault); color: var(--uiTextPrimary); }
+  &:focus-visible { outline: none; background: var(--uiFocusPlate); color: var(--uiTextPrimary); }
+  &:disabled { color: var(--uiTextDisabled); cursor: default; }
+  &.on { background: var(--uiFillSubtle); color: var(--uiInfoText, var(--uiTextPrimary)); }
+  &.on:hover { background: var(--uiFillDefault); }
+  &.attention { background: var(--uiWarningTint); color: var(--uiWarningText); }
+  > svg { flex-shrink: 0; }
+}
+
 @mixin noticeBox($tone: "Warning") {
   padding: var(--uiSpace8) var(--uiSpace10);
   border-radius: var(--uiRadiusSm);

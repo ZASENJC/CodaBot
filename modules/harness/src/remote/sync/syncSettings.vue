@@ -1,7 +1,7 @@
 <template>
   <modalDialog
     :modelValue="Boolean(status)"
-    title="同步设置"
+    title="关联设置"
     width="560px"
     :closeOnClickModal="false"
     @update:modelValue="(value: boolean) => { if (!value) store.settingsId.value = ''; }">
@@ -9,20 +9,15 @@
       <p class="pathLine" dir="ltr" :title="status.binding.localDirectory">{{ status.binding.localDirectory }} ↔ {{ status.hostAlias }}:{{ status.binding.remotePath }}</p>
 
       <div class="block">
-        <span class="blockTitle">同步方式</span>
-        <p class="modeText">只按 Git 同步：两端只交换提交，点「同步到本机」或「推到远端」才进行，未提交的改动不会传输。</p>
-        <p class="hint">在状态条停止同步后，重启 Coda 或重新连接主机仍保持停止，点「恢复同步」才重新检测。</p>
+        <span class="blockTitle"><icon-git-commit :size="15" aria-hidden="true" />同步</span>
+        <p class="hint">两边交换 Git 提交，点了才传；没提交的改动不会传。</p>
       </div>
 
       <div class="block">
-        <span class="blockTitle">联调直接同步的范围</span>
-        <p class="hint">联调期间，选中的终端跑本机命令前会把远端未提交的文件也直接同步过来；以下两项只用于这种情况。</p>
-        <filterEditor v-model="filter" :platformMismatch="''" />
-      </div>
-
-      <div class="block">
-        <span class="blockTitle">联调直接同步的上限</span>
-        <checkBox v-model="limits.enabled" class="checkRow">一次同步改动过多时先停下，等你确认</checkBox>
+        <span class="blockTitle"><icon-plug-connected :size="15" aria-hidden="true" />联调</span>
+        <p class="hint">远端在这台电脑上跑命令前，自动带上它刚改的文件（没提交的也带）。带哪些：</p>
+        <filterEditor v-model="filter" />
+        <checkBox v-model="limits.enabled" class="checkRow">一次要带的太多时先停下问我</checkBox>
         <div v-if="limits.enabled" class="limitGrid">
           <label class="limitItem">新增或变更文件数<input v-model.number="limits.addFiles" class="fieldInput" type="number" min="1" aria-label="新增文件数上限" /></label>
           <label class="limitItem">新增体积（MiB）<input v-model.number="addMib" class="fieldInput" type="number" min="1" aria-label="新增体积上限" /></label>
@@ -32,16 +27,16 @@
       </div>
 
       <div class="block">
-        <span class="blockTitle">构建预设</span>
+        <span class="blockTitle"><icon-hammer :size="15" aria-hidden="true" />同步并在本地构建</span>
         <presetEditor v-model="presets" />
       </div>
 
       <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
 
       <div class="block dangerBlock">
-        <span class="blockTitle">删除同步绑定</span>
-        <p class="hint">只解除本机目录与远端目录的同步关系并停止监听，不会删除本机或远端的任何文件，回收目录会按保留期清理。之后可重新开启同步。</p>
-        <button type="button" class="chip danger" :disabled="deleting" @click="removeBinding">{{ confirmingDelete ? "确认删除绑定（不删除文件）" : "删除同步绑定" }}</button>
+        <span class="blockTitle">解除关联</span>
+        <p class="hint">两边不再同步、也不能联调，本机和远端的文件都不动；回收站会一并清空。之后可以重新关联。</p>
+        <button type="button" class="chip danger" :disabled="deleting" @click="removeBinding">{{ confirmingDelete ? "确认解除（不删文件）" : "解除关联" }}</button>
       </div>
     </div>
     <template #footer>
@@ -53,6 +48,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { IconGitCommit, IconHammer, IconPlugConnected } from "@tabler/icons-vue";
 import type { HarnessSyncBuildPreset, HarnessSyncFilter, HarnessSyncLimits } from "@coda/contracts/harnessRemote";
 import { useHost } from "../../host";
 import filterEditor from "./filterEditor.vue";
@@ -114,10 +110,10 @@ async function save() {
   try {
     const result = await updateBinding(status.value.binding.bindingId, { filter: cleanFilter(), limits: { ...limits }, buildPresets: cleanPresets.value });
     store.apply(result);
-    toast.success("同步设置已保存");
+    toast.success("关联设置已保存");
     store.settingsId.value = "";
   } catch (failure) {
-    error.value = syncErrorText(failure, "保存同步设置失败");
+    error.value = syncErrorText(failure, "保存失败");
   } finally {
     saving.value = false;
   }
@@ -131,9 +127,9 @@ async function removeBinding() {
     const id = status.value.binding.bindingId;
     await deleteBinding(id);
     store.remove(id);
-    toast.success("已删除同步绑定，文件均未改动");
+    toast.success("已解除关联，文件都没有动");
   } catch (failure) {
-    error.value = syncErrorText(failure, "删除同步绑定失败");
+    error.value = syncErrorText(failure, "解除关联失败");
   } finally {
     deleting.value = false;
     confirmingDelete.value = false;
@@ -163,9 +159,8 @@ async function removeBinding() {
 }
 
 .block { display: flex; flex-direction: column; gap: var(--uiSpace6); }
-.blockTitle { color: var(--uiTextSecondary); font-size: var(--uiFontLabel); }
+.blockTitle { display: flex; align-items: center; gap: var(--uiSpace6); color: var(--uiTextPrimary); font-size: var(--uiFontBodySm); font-weight: 600; }
 .hint { margin: 0; color: var(--uiTextTertiary); font-size: var(--uiFontCaption); }
-.modeText { margin: 0; color: var(--uiTextSecondary); font-size: var(--uiFontBodySm); }
 .settings .checkRow { color: var(--uiTextSecondary); font-size: var(--uiFontBodySm); }
 .limitGrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--uiSpace8); }
 .limitItem { display: flex; flex-direction: column; gap: var(--uiSpace4); color: var(--uiTextTertiary); font-size: var(--uiFontCaption); }

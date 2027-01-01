@@ -8,7 +8,7 @@
       </button>
     </div>
     <button type="button" class="addButton" @click="add"><icon-plus :size="13" aria-hidden="true" />添加构建预设</button>
-    <p class="fieldHint">预设只保存在本机同步配置里，不会写进项目目录；执行时仍经本机命令审批。</p>
+    <p class="fieldHint">只存在本机，不会写进项目目录；执行时仍按会话的权限请你确认。</p>
   </div>
 </template>
 

@@ -1,6 +1,6 @@
 //! 原生 Rust 远程 VPS 内置工具插件（`id = "harnessRemote"`，受 `#[cfg(feature = "harness")]` 门控，
 //! 设计 harnessRemoteDesign §5、§8 与 harnessRemoteToolkitDesign §2、§3）：
-//! - 24 个 `vps*` 工具经 `RemoteHub` 操作侧边栏同一套主机、终端、文件栏、端口转发、Git 审阅与镜像同步；
+//! - 24 个 `vps*` 工具经 `RemoteHub` 操作侧边栏同一套主机、终端、文件栏、端口转发、Git 审阅与工程同步；
 //!   按功能分在 `harnessRemoteTerminal`、`harnessRemoteFiles`、`harnessRemoteSync`；
 //! - 执行器只认调用方 [`RemoteCaller`]：本模块从 Coda 回合构造它（仅本机桌面主人的页面回合，可见性见 `tools.rs`）；
 //! - 借用、对话框代批、外传闸门、上传下载、删除、推送与工作树工程等主人授权卡在执行器内弹出（见 `harnessRemoteCards`），所有权限模式一律生效；
@@ -36,7 +36,7 @@ impl BuiltinToolPlugin for HarnessRemotePlugin {
     }
 
     fn description(&self) -> &'static str {
-        "在本机主人的页面对话中操作 Coda Harness 已连接的远程 VPS：连接主机、查看会话、读屏、向远端 Claude Code / Codex / Antigravity / shell 的原生终端发送内容、等待状态与非交互执行命令；浏览与读取远端文件、上传下载、端口转发与远端 Git 审阅；查看与控制镜像同步、处理冲突、新建与归档工作树工程。交接控制权、代批远端授权、传文件、删除、推送与处理冲突必须经主人授权卡；录入凭据、信任主机指纹与批准待审改动只由主人在侧边栏完成。"
+        "在本机主人的页面对话中操作 Coda Harness 已连接的远程 VPS：连接主机、查看会话、读屏、向远端 Claude Code / Codex / Antigravity / shell 的原生终端发送内容、等待状态与非交互执行命令；浏览与读取远端文件、上传下载、端口转发与远端 Git 审阅；查看与控制工程同步、处理冲突、新建与归档工作树工程。交接控制权、代批远端授权、传文件、删除、推送与处理冲突必须经主人授权卡；录入凭据、信任主机指纹与批准待审改动只由主人在侧边栏完成。"
     }
 
     fn prompt(&self) -> &'static str {
@@ -53,12 +53,12 @@ impl BuiltinToolPlugin for HarnessRemotePlugin {
             "vpsTerminalSend" => Duration::from_secs(900),
             "vpsTerminalWait" => Duration::from_secs(330),
             "vpsExec" => Duration::from_secs(600),
-            // 含主人授权卡等待与同步屏障。
+            // 含主人授权卡等待与提交传输。
             "vpsSyncHandoff" => Duration::from_secs(900),
             "vpsTerminalOpen" => Duration::from_secs(150),
             // 含主人授权卡、远端检出、本机取入提交与检出。
             "vpsWorktreeOpen" => Duration::from_secs(900),
-            // 含主人授权卡与同步屏障、本机文件搬移或远端删除。
+            // 含主人授权卡、本机文件搬移或远端删除。
             "vpsWorktreeArchive" | "vpsSyncControl" | "vpsSyncResolve" => Duration::from_secs(900),
             // 含主人授权卡与大文件传输。
             "vpsFilesTransfer" => Duration::from_secs(3600),

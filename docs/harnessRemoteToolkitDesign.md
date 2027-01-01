@@ -57,8 +57,8 @@
 | `vpsPortsList` | 端口转发弹层：发现监听端口 | `hostId` | 只读；返回远端监听端口与本机当前转发；进程名与目录为污点源 |
 | `vpsPortForward` | 端口转发：开 / 关 | `hostId`、`action: "open" \| "close"`；开 `remotePort` + `remoteHost?` + `localPort?`，关 `forwardId` | **每次弹卡**；只做本机 `127.0.0.1` 正向转发，不替主人打开浏览器（`H-D17`） |
 | `vpsGitReview` | 远端 Git 审阅视图 | `hostId`、`path`；带 `file` 时取该文件差异（`origPath?`、`staged?`、`untracked?`），否则取状态 | 只读；污点源 |
-| `vpsSyncDetail` | 同步面板：冲突 / 待推送的提交与待审 / 回收目录 / 工作树列表 / 差异 | `bindingId` 或 `directory`；`view: "conflicts" \| "pending" \| "trash" \| "worktrees" \| "diff"`；`diff` 另带 `relPath` 与 `source: "review" \| "conflict"` | 只读；污点源 |
-| `vpsSyncControl` | 同步状态条：停止 / 恢复同步检测 / 切换工作树 | `bindingId` 或 `directory`；`action: "pause" \| "resume" \| "switchWorktree"`；`switchWorktree` 带 `path` | 停止与恢复自动放行；其余**每次弹卡**（会改本机仓库检出的分支与文件） |
+| `vpsSyncDetail` | 待处理弹窗与工作树菜单：冲突 / 待审 / 回收目录 / 工作树列表 / 差异 | `bindingId` 或 `directory`；`view: "conflicts" \| "pending" \| "trash" \| "worktrees" \| "diff"`；`diff` 另带 `relPath` 与 `source: "review" \| "conflict"` | 只读；污点源 |
+| `vpsSyncControl` | 状态栏：停止 / 恢复同步（联调中不能停止）/ 换工作树 | `bindingId` 或 `directory`；`action: "pause" \| "resume" \| "switchWorktree"`；`switchWorktree` 带 `path` | 停止与恢复自动放行；其余**每次弹卡**（会改本机仓库检出的分支与文件） |
 | `vpsSyncResolve` | 冲突页、熔断页、回收目录恢复 | `bindingId` 或 `directory`；`action`：`keepLocal` / `takeRemote` / `resolved`（带 `relPath`）、`restoreTrash`（带 `batchId`）、`resolvePause`（带 `pauseAction`，`exclude` 时带 `rules`） | **每次弹卡**（卡片附差异摘要） |
 | `vpsWorktreeArchive` | 工作树工程归档 | `bindingId` 或 `directory`；`scope: "local" \| "both"`；`stashRemote?` | **每次弹卡**；调用方所在的工程不能归档（`ARCHIVE_SELF`）；完成后广播 `sync.worktreeArchived`（`source: "tool"`），界面据此把工程移出左侧列表 |
 
@@ -73,7 +73,7 @@
 | 批准信任门待审（远端改动的可执行配置与 Agent 指令文件） | 待审本身就是防模型被远端诱导执行；让模型批准等于自己批准自己 |
 | 同意 tmux 持久化配置、远端助手安装 | `H-D4`、`H-D16` 要求真人确认参数与上传 |
 | kill 远端会话 | `H-D18`：Harness 不能结束远端会话 |
-| 删除同步绑定 | 会丢弃同步设置与待审状态 |
+| 解除关联 | 会丢弃关联设置、待审状态与回收站 |
 | OSC 52、清理远端痕迹 | 剪贴板边界与远端清理由主人决定 |
 
 ---

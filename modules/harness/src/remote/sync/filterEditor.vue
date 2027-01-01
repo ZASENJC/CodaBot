@@ -19,25 +19,23 @@
       class="checkRow"
       :modelValue="filter.syncEnv === true"
       @update:modelValue="(on: boolean) => patch({ syncEnv: on })">
-      同步 <code>.env*</code> 环境文件（默认不同步）
+      也带上 <code>.env*</code> 环境文件
     </checkBox>
-    <p v-if="filter.mode === 'all' && platformMismatch" class="warnNote" role="note">
-      两端系统或 CPU 架构不同（{{ platformMismatch }}）：全量同步会让 <code>node_modules</code>、<code>target</code> 等产物跨系统互相覆盖，建议改用「跟随 .gitignore」或在自定义规则中排除。
-    </p>
+    <p v-if="filter.mode === 'all'" class="warnNote" role="note">连 <code>node_modules</code>、<code>target</code> 这类产物也会带过来，两边系统不同时别选。</p>
     <template v-if="filter.mode === 'custom'">
       <textarea
         :value="rulesText"
         class="rulesArea"
         spellcheck="false"
         placeholder="每行一条规则，.gitignore 语法；! 开头表示强制包含"
-        aria-label="自定义同步规则"
+        aria-label="自定义规则"
         @input="onRules(($event.target as HTMLTextAreaElement).value)" />
       <ul v-if="problems.length" class="problemList" role="alert">
         <li v-for="item in problems" :key="item.line">第 {{ item.line }} 行：{{ item.message }}</li>
       </ul>
       <p v-else class="fieldHint">规则语法正常。</p>
     </template>
-    <p class="fieldHint">始终排除 <code>.git/</code>、<code>.coda/</code>、<code>.coda.json</code>、<code>.agent/</code>（会话与附件）、<code>.memory/</code>、越界符号链接、硬链接与设备文件。</p>
+    <p class="fieldHint" title="还有 .coda.json、指到目录外的符号链接、硬链接与设备文件">始终不带 <code>.git/</code>、<code>.coda/</code>、<code>.agent/</code>、<code>.memory/</code>。</p>
   </div>
 </template>
 
@@ -47,14 +45,14 @@ import type { HarnessSyncFilter, HarnessSyncFilterMode } from "@coda/contracts/h
 import { useHost } from "../../host";
 import { ruleProblems } from "./syncFormat";
 
-const props = defineProps<{ modelValue: HarnessSyncFilter; platformMismatch?: string }>();
+const props = defineProps<{ modelValue: HarnessSyncFilter }>();
 const emit = defineEmits<{ "update:modelValue": [filter: HarnessSyncFilter] }>();
 
 const { components: { checkBox } } = useHost();
 
 const modes: { value: HarnessSyncFilterMode; title: string; hint: string }[] = [
-  { value: "gitignore", title: "跟随 .gitignore", hint: "推荐，跨系统开发" },
-  { value: "all", title: "全量", hint: "同系统同架构" },
+  { value: "gitignore", title: "跟随 .gitignore", hint: "推荐" },
+  { value: "all", title: "全部文件", hint: "两边系统相同时" },
   { value: "custom", title: "自定义规则", hint: "精细控制" },
 ];
 

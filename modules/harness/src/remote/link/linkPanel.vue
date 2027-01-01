@@ -1,7 +1,7 @@
 <template>
   <modalDialog
     :modelValue="Boolean(store.panelId.value)"
-    title="远程联调"
+    title="联调"
     width="640px"
     @update:modelValue="(value: boolean) => { if (!value) store.panelId.value = ''; }">
     <div v-if="binding" class="linkPanel">
@@ -60,14 +60,14 @@
       <p v-else class="summary"><icon-plug-connected-x :size="15" aria-hidden="true" />{{ link?.reason ? `联调已停止：${link.reason}` : "联调未开启" }}</p>
 
       <section class="block">
-        <span class="blockTitle" title="只在内存，最多 200 条">审计<span v-if="audit.length" class="count">{{ audit.length }}</span></span>
+        <span class="blockTitle" title="远端这次联调做过什么；只留在内存里，最多 200 条">记录<span v-if="audit.length" class="count">{{ audit.length }}</span></span>
         <div v-if="!audit.length" class="hint">还没有远端请求。</div>
         <div v-else class="auditList">
           <div v-for="(entry, index) in audit" :key="`${entry.at}-${index}`" class="auditRow" :title="`${entry.source} · ${entry.op} ${entry.target}\n${entry.outcome}`">
             <span class="meta time">{{ clock(entry.at) }}</span>
             <span class="op">{{ entry.op }}</span>
             <span class="mono grow">{{ entry.target || "—" }}</span>
-            <span class="meta outcome" :class="{ failed: entry.outcome !== '完成' && !entry.outcome.startsWith('退出码 0') }">{{ entry.outcome }}</span>
+            <span class="meta outcome" :class="{ failed: entry.outcome !== '完成' && !/(^| · )退出码 0$/.test(entry.outcome) }">{{ entry.outcome }}</span>
             <span class="meta bytes">{{ entry.bytes ? formatBytes(entry.bytes) : "" }}</span>
           </div>
         </div>
@@ -94,7 +94,7 @@ import linkFlow from "./linkFlow.vue";
 import { commandModeIcons, commandModeText } from "./linkMode";
 import { useLinkStore } from "./linkStore";
 
-// 联调面板（设计 harnessRemoteLinkDesign §3）：运行中的本机命令（可逐条停止）、排队来信（可逐条删除）、审计与一键停止。
+// 联调面板（设计 harnessRemoteLinkDesign §3）：运行中的本机命令（可逐条停止）、排队来信（可逐条删除）、记录与一键停止。
 const { toast, components: { modalDialog, actionButton } } = useHost();
 const store = useLinkStore();
 const syncStore = useSyncStore();
@@ -142,7 +142,7 @@ const resume = () => act("resume", () => resumeLink(id.value), "继续联调失�
 
 async function stop() {
   if (!(await act("stop", () => disableLink(id.value), "停止联调失败"))) return;
-  toast.success("远程联调已停止");
+  toast.success("联调已停止");
   // 联调若早已停止，宿主不会再推送：以宿主的列表为准
   void store.load();
 }

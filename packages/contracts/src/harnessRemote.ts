@@ -686,12 +686,14 @@ export interface HarnessRemoteFileProgress {
   error?: string;
 }
 
-// ---- H2a：工作树镜像同步（设计 §3、§6，`/sync/*`） ----
+// ---- 工程关联与同步（设计 §3、§6，`/sync/*`） ----
+//
+// 界面上分三件事：「关联」把远端目录与本机工程连起来（一条绑定）；「同步」只传 Git 提交，点了才传；
+// 「联调」让选中的远端终端在本机跑命令，跑之前把远端刚改的文件（含未提交的）带到本机。
 
 export type HarnessSyncLanding = "dedicated" | "current";
 export type HarnessSyncFilterMode = "gitignore" | "all" | "custom";
 export type HarnessSyncSide = "local" | "remote";
-export type HarnessSyncDirection = "pull" | "push";
 
 export interface HarnessSyncFilter {
   mode: HarnessSyncFilterMode;
@@ -705,7 +707,7 @@ export interface HarnessSyncFilter {
   exclude?: string[];
 }
 
-/** 联调直接同步的熔断阈值；`enabled: false` 关闭熔断。 */
+/** 联调一次带过来的改动超过这些值时先停下等主人确认；`enabled: false` 不停。 */
 export interface HarnessSyncLimits {
   enabled: boolean;
   addFiles: number;
@@ -765,12 +767,12 @@ export interface HarnessSyncBindingPatch {
   buildPresets?: HarnessSyncBuildPreset[];
 }
 
-/** 平时只传提交、只由主人或工具发起：`idle` 表示正在检测两端差几个提交；`syncing` 只在同步或联调执行命令前出现。 */
+/** `idle` 正在检查两边差几个提交（只看，不传）；`syncing` 正在同步提交，或联调执行命令前正在带文件过来。 */
 export type HarnessSyncState = "initializing" | "syncing" | "idle" | "paused" | "offline" | "error";
-/** `user`：主人手动停止（重启 Coda、重新连接主机后保持停止）；`burst` / `attention`：联调的直接同步改动过多或文件名冲突，等主人确认。 */
+/** `user`：主人手动停止（重启 Coda、重新连接主机后保持停止）；`burst` / `attention`：联调要带过来的改动过多或文件名冲突，等主人确认。 */
 export type HarnessSyncPauseKind = "burst" | "user" | "lock" | "attention";
 
-/** 联调的一次直接同步要拉取的新增 / 变更或删除超出阈值，先停下等主人确认。 */
+/** 联调一次要带过来的新增 / 变更或删除超出阈值，先停下等主人确认。 */
 export interface HarnessSyncBurst {
   kind: "add" | "delete";
   files: number;
@@ -796,7 +798,7 @@ export interface HarnessSyncPause {
  */
 export type HarnessSyncGitRelation = "unknown" | "same" | "behind" | "ahead" | "diverged" | "rewritten" | "otherBranch";
 
-/** 两端的 Git 差异；平时的同步只传提交，未提交的改动只计数。 */
+/** 两端的 Git 差异；同步只传提交，未提交的改动只计数。 */
 export interface HarnessSyncGit {
   relation: HarnessSyncGitRelation;
   /** 本机多出的提交数。 */
@@ -808,7 +810,7 @@ export interface HarnessSyncGit {
   remoteChanges: number;
   /** 本机做到一半的合并、变基等。 */
   localOperation?: string;
-  /** 不能按 Git 同步的原因；此时仍可开启联调直接同步文件。 */
+  /** 不能同步的原因（有一端没有 Git）；此时仍可联调。 */
   problem?: string;
 }
 
@@ -833,9 +835,10 @@ export interface HarnessSyncStatus {
   hostAlias: string;
   state: HarnessSyncState;
   pause?: HarnessSyncPause;
-  /** `conflicts`：联调直接同步留下的未决冲突。 */
+  /** `conflicts`：联调带文件过来时两边都改过、等主人选的文件。 */
   counts: { pendingReview: number; conflicts: number };
-  transfer?: { direction: HarnessSyncDirection; files: number; bytes: number; doneBytes: number; rateBps: number; etaMs?: number };
+  /** 联调正在把远端的改动带到本机。 */
+  transfer?: { files: number; bytes: number; doneBytes: number; rateBps: number; etaMs?: number };
   lastSyncAt?: number;
   localHead?: HarnessGitHead;
   remoteHead?: HarnessGitHead;
@@ -903,7 +906,7 @@ export interface HarnessSyncWorktreeProjectRequest {
 }
 
 export interface HarnessSyncWorktreeProjectResult {
-  /** 新工程的同步绑定（首轮同步在后台进行）。 */
+  /** 新工程的绑定（本机没有 Git 时，首次检出在后台进行）。 */
   status: HarnessSyncStatus;
   localDirectory: string;
   remotePath: string;
@@ -957,7 +960,7 @@ export interface HarnessSyncSidePreflight {
   arch?: string;
 }
 
-/** `clone` 本机空目录，建仓库并检出远端提交；`adopt` 本机已是同一仓库，不动文件；`files` 有一端没有 Git，只能在联调时直接同步文件；`blocked` 不能开启。 */
+/** `clone` 本机空目录，建仓库并检出远端提交；`adopt` 本机已是同一仓库，不动文件；`files` 有一端没有 Git，不能同步、只能联调；`blocked` 不能开启。 */
 export type HarnessSyncPlan = "clone" | "adopt" | "files" | "blocked";
 
 export interface HarnessSyncPreflight {
@@ -970,8 +973,6 @@ export interface HarnessSyncPreflight {
   lockedBy?: string;
   existingBindingId?: string;
   warnings: string[];
-  /** 方式 A 的建议目录。 */
-  suggestedLocalDirectory?: string;
 }
 
 export type HarnessSyncChangeKind = "added" | "modified" | "deleted";
@@ -1197,7 +1198,7 @@ export type HarnessLinkConfig = {
   reviewModelId: string | null;
 };
 
-/** `POST /api/harness/remote/sync/bindings/:bindingId/link`；两端没有按 Git 对齐时返回 `409 LINK_NOT_ALIGNED`，`message` 逐行说明差异，主人确认后带 `allowUnaligned` 重来。 */
+/** `POST /api/harness/remote/sync/bindings/:bindingId/link`；本机有自己的改动会和远端搅在一起时返回 `409 LINK_NOT_ALIGNED`，`message` 逐行说明差异，主人确认后带 `allowUnaligned` 重来。 */
 export type HarnessLinkEnable = { settings: HarnessLinkSettings; riskAccepted: boolean; allowUnaligned?: boolean };
 
 /** `POST /api/harness/remote/sync/bindings/:bindingId/linkDeliver`：把队首来信投到联调会话。`confirmed` 表示主人亲自点的投递，Antigravity 会话必须带。 */

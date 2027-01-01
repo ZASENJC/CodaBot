@@ -8,13 +8,13 @@ const sendRetries = 8;
 const sendRetryMs = 350;
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
-/** 发给左侧 Harness 对话的构建请求（命令能否执行由该会话内核的权限决定）；镜像落在工程子目录时注明在该子目录执行。 */
+/** 发给左侧 Harness 对话的构建请求（命令能否执行由该会话内核的权限决定）；关联的是工程子目录时注明在该子目录执行。 */
 export function buildRequestText(preset: HarnessSyncBuildPreset, subdirectory = "") {
   const where = subdirectory ? `本机工作区的 \`${subdirectory}\` 目录下` : "本机工作区";
   return `在${where}执行构建预设「${preset.name}」：${preset.command}，并汇报输出（失败时整理关键错误）。`;
 }
 
-// 镜像目录不在左侧当前工程之内时先切到镜像目录；切换后对话视图会重建，发送失败时短暂重试。主人不同意就不再试。
+// 本机目录不在左侧当前工程之内时先切过去；切换后对话视图会重建，发送失败时短暂重试。主人不同意就不再试。
 async function deliver(status: HarnessSyncStatus, preset: HarnessSyncBuildPreset): Promise<"sent" | "filled" | "declined" | ""> {
   const store = useSyncStore();
   const { hooks } = store;
@@ -22,7 +22,7 @@ async function deliver(status: HarnessSyncStatus, preset: HarnessSyncBuildPreset
   const workspace = store.workspaceDirectory.value;
   const inside = pathWithin(status.binding.localDirectory, workspace);
   if (!inside && (!hooks.openWorkspace || !(await hooks.openWorkspace(status.binding.localDirectory)))) return "";
-  // 切到镜像目录后它就是工作区根目录；本来就在当前工程内时注明相对工程根的子目录
+  // 切过去后它就是工作区根目录；本来就在当前工程内时注明相对工程根的子目录
   const subdirectory = inside ? normalizePath(status.binding.localDirectory).slice(normalizePath(workspace).length).replace(/^\//, "") : "";
   const text = buildRequestText(preset, subdirectory);
   for (let attempt = 0; attempt < sendRetries; attempt += 1) {

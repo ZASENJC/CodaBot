@@ -68,7 +68,7 @@
         </label>
         <ul class="riskList">
           <li>外部 Agent 自己的本机工具（读写文件、执行命令）不经 Coda 审查；读过远端内容后，它可能被其中夹带的文字诱导。</li>
-          <li>镜像同步的信任门只拦 Coda 自己的回合，外部 Agent 直接读写本机文件时不受拦截。</li>
+          <li>从远端带来的配置与指令文件要先审阅，这道检查只拦 Coda 自己的回合，外部 Agent 直接读写本机文件时不受拦截。</li>
           <li>需要主人授权的远程操作仍在 Coda 弹卡确认；没有打开中的 Harness 页面时，这类调用会被拒绝。</li>
           <li>令牌就等于以上权限，只交给你信任的客户端，可随时在这里吊销。</li>
         </ul>
@@ -138,7 +138,7 @@ const subsetOptions: { value: HarnessToolkitSubset; label: string; hint: string 
   { value: "files", label: "远端文件", hint: "浏览、读取、上传下载、新建与删除" },
   { value: "ports", label: "端口转发", hint: "列出远端监听端口并转发到本机" },
   { value: "git", label: "Git 审阅", hint: "只读查看远端 Git 改动" },
-  { value: "sync", label: "镜像同步", hint: "同步状态、交接、暂停继续、冲突处理与工作树工程" },
+  { value: "sync", label: "工程同步", hint: "同步状态、取入与推送提交、处理冲突、新建与归档工作树工程" },
 ];
 const subsetLabels = Object.fromEntries(subsetOptions.map(item => [item.value, item.label])) as Record<HarnessToolkitSubset, string>;
 

@@ -225,7 +225,7 @@
                 <icon-folder :size="13" aria-hidden="true" />
                 <span>{{ displayProjectName }}</span>
               </span>
-              <!-- 镜像标签只留云图标与状态点，主机、远端路径、写入方与同步状态在悬停提示里 -->
+              <!-- 关联了远端的工程：只留云图标与状态点，主机、远端路径与同步状态在悬停提示里 -->
               <span
                 v-if="currentMirror"
                 class="mirrorTag compact"
@@ -340,10 +340,10 @@
                 type="button"
                 class="reconnectCapsule"
                 :aria-label="`连接 ${reconnectTarget.hostAlias}`"
-                :title="`${reconnectTarget.hostAlias} 未连接，连上后才能检测和同步两端改动；点击连接（停止过的同步保持停止）`"
+                :title="`${reconnectTarget.hostAlias} 未连接，连上后才能同步和联调；点击连接`"
                 @click="reconnectMirror(reconnectTarget.binding.hostId)">
                 <icon-plug-connected :size="13" aria-hidden="true" />
-                <!-- 主机名已在左侧镜像标签里，这里不再重复，免得顶栏变窄时挤到左侧上面 -->
+                <!-- 主机名已在左侧的云图标提示里，这里不再重复，免得顶栏变窄时挤到左侧上面 -->
                 <span class="reconnectLabel">连接主机</span>
               </button>
               <!-- 与「连接主机」同一处：主机连上后才出现，文字变长只占标题的位置，不推动右边的按钮 -->
@@ -785,7 +785,7 @@
                     <span
                       v-if="mirrorOf(item.directory)"
                       class="mirrorTag"
-                      :title="`镜像自 ${mirrorOf(item.directory)?.hostAlias}：${mirrorOf(item.directory)?.binding.remotePath}`">
+                      :title="`关联远端 ${mirrorOf(item.directory)?.hostAlias}：${mirrorOf(item.directory)?.binding.remotePath}`">
                       <icon-cloud :size="12" aria-hidden="true" />
                       <span class="mirrorHost">{{ mirrorOf(item.directory)?.hostAlias }}</span>
                       <span class="mirrorDot" :data-tone="toneOf(item.directory)" :title="toneText(item.directory)" aria-hidden="true" />

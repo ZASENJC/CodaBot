@@ -64,7 +64,7 @@
         @open="(path, kind) => hostId && requestFileReveal({ hostId, path, kind })" />
 
       <transferList :items="transfers.items.value" @retry="transfers.retry" @cancel="transfers.cancel" @dismiss="transfers.dismiss" />
-      <p class="hintLine">从本机拖入文件即可上传；右键可下载到本机或同步目录。</p>
+      <p class="hintLine">从本机拖入文件即可上传；右键可下载，或把目录关联到本机工程。</p>
     </template>
 
     <!-- 挂到 body：侧栏外框的 transform 与 contain 会让 fixed 改按外框定位，菜单被推出侧栏并裁掉 -->
@@ -73,7 +73,7 @@
         <template v-if="menu.entry">
           <button v-if="menuSingle?.kind === 'dir' || menuSingle?.kind === 'symlink'" type="button" role="menuitem" class="menuItem" @click="runMenu(() => openEntry(menuSingle!))">打开</button>
           <button type="button" role="menuitem" class="menuItem" @click="runMenu(downloadSelected)">下载到…</button>
-          <button v-if="menuSingle?.kind === 'dir'" type="button" role="menuitem" class="menuItem" @click="runMenu(() => syncDir(joinRemote(path, menuSingle!.name)))">同步此目录到本地工作区</button>
+          <button v-if="menuSingle?.kind === 'dir'" type="button" role="menuitem" class="menuItem" @click="runMenu(() => syncDir(joinRemote(path, menuSingle!.name)))">关联到本机工程…</button>
           <button v-if="menuSingle?.kind === 'dir'" type="button" role="menuitem" class="menuItem" @click="runMenu(() => reviewGit(joinRemote(path, menuSingle!.name)))">审阅 Git 改动</button>
           <button v-if="menuSingle" type="button" role="menuitem" class="menuItem" @click="runMenu(copyPath)">复制路径</button>
           <button type="button" role="menuitem" class="menuItem danger" @click="runMenu(askDelete)">删除{{ selection.length > 1 ? `（${selection.length} 项）` : "" }}</button>
@@ -81,7 +81,7 @@
         <template v-else>
           <button type="button" role="menuitem" class="menuItem" @click="runMenu(startCreate)">新建文件夹</button>
           <button type="button" role="menuitem" class="menuItem" @click="runMenu(() => load(path))">刷新</button>
-          <button type="button" role="menuitem" class="menuItem" @click="runMenu(() => syncDir(path))">同步当前目录到本地工作区</button>
+          <button type="button" role="menuitem" class="menuItem" @click="runMenu(() => syncDir(path))">把当前目录关联到本机工程…</button>
           <button type="button" role="menuitem" class="menuItem" @click="runMenu(() => reviewGit(path))">审阅 Git 改动</button>
         </template>
       </div>
@@ -405,7 +405,7 @@ onMounted(() => document.addEventListener("pointerdown", closeMenuOutside));
 onBeforeUnmount(() => document.removeEventListener("pointerdown", closeMenuOutside));
 
 function syncDir(remotePath: string) {
-  if (!requestSyncDialog({ hostId: hostId.value, remotePath })) toast.info("同步到本地工作区的功能暂未开放");
+  if (!requestSyncDialog({ hostId: hostId.value, remotePath })) toast.info("关联界面尚未就绪");
 }
 
 function reviewGit(remotePath: string) {
