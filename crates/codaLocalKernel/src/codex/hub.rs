@@ -20,7 +20,7 @@ use super::mapper::{
     isValidPreset, mapItemToToolCall, normalizeEffortForCodex, parseAccountInfo, serverLabel, standing,
     parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills, presetLevel, stepPreset,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
-    attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, presetToCodexPolicy, readableError, lastStop, replayAgents, replayTurns,
+    applyApprovalPolicy, attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, readableError, lastStop, replayAgents, replayTurns,
     ThreadUsage, historyTitle, messageTitle, skillInputs, threadName, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
 };
 use crate::acp::{
@@ -2090,9 +2090,8 @@ impl CodexHub {
         let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted, lane);
         let mut params = json!({ "threadId": threadId, "cwd": dirStr });
         if forkPreset != nativePreset {
-            let (sandbox, approval, _) = presetToCodexPolicy(&forkPreset);
+            let (sandbox, _) = applyApprovalPolicy(&mut params, &forkPreset);
             params["sandbox"] = json!(sandbox);
-            params["approvalPolicy"] = json!(approval);
         }
         if let Some(mcpVal) = buildMcpServersConfig(&mcpServers) {
             params["config"] = json!({ "mcp_servers": mcpVal });
@@ -2182,11 +2181,8 @@ impl CodexHub {
         preset: &str,
         toolkits: &[Value],
     ) -> Result<Value, AcpError> {
-        let (sandbox, approvalPolicy, _) = presetToCodexPolicy(preset);
         let mut params = json!({ "cwd": directory });
-        if preset != nativePreset {
-            params["approvalPolicy"] = json!(approvalPolicy);
-        }
+        let (sandbox, _) = applyApprovalPolicy(&mut params, preset);
         if !scope.readOnly() {
             if preset != nativePreset {
                 params["sandbox"] = json!(sandbox);

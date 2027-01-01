@@ -490,6 +490,18 @@ pub fn presetToCodexPolicy(preset: &str) -> (&'static str, &'static str, Value) 
     }
 }
 
+/// Codex 可以把审批交给自动审查。显式选择需要询问的档位时，审批必须回到用户。
+pub(super) fn applyApprovalPolicy(params: &mut Value, preset: &str) -> (&'static str, Value) {
+    let (sandbox, approval, policy) = presetToCodexPolicy(preset);
+    if preset != nativePreset {
+        params["approvalPolicy"] = json!(approval);
+        if approval != "never" {
+            params["approvalsReviewer"] = json!("user");
+        }
+    }
+    (sandbox, policy)
+}
+
 pub fn buildConfigOptions(
     nativeModels: &[NativeModelEntry],
     nativeAuthenticated: bool,

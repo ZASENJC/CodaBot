@@ -44,7 +44,7 @@ Rust 宿主区分已验证兼容、基本兼容、尚未验证、部分兼容与
 
 | 上游 | 对照内容 | Coda 入口 |
 | --- | --- | --- |
-| Codex | app-server 协议定义、线程、审批、回合、插话、子代理 | [会话中枢](../crates/codaLocalKernel/src/codex/hub.rs)与[模型目录](../crates/codaLocalKernel/src/codex/catalog.rs) |
+| Codex | app-server 协议定义、线程、审批人、回合、插话、子代理 | [会话中枢](../crates/codaLocalKernel/src/codex/hub.rs)、[审批映射](./harnessCodexDesign.md#22-会话恢复与性能)与[模型目录](../crates/codaLocalKernel/src/codex/catalog.rs) |
 | Antigravity | ACP 命令、握手扩展、会话分叉和后台任务 | [供应商](../crates/codaLocalKernel/src/acp/agy.rs)与[协议映射](../crates/codaLocalKernel/src/acp/mapper.rs) |
 | DeepSeek Harness | 版本、模型路由、插件、会话日志与权限预设 | [dsh 设计](./harnessDshDesign.md) |
 | Claude Code | 双向 stream-json、授权回执、身份和续接 | [专用适配器](../crates/codaLocalKernel/src/acp/claude.rs) |
