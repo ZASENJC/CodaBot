@@ -27,7 +27,15 @@ impl RemoteHub {
 
     /// 连接相关字段（地址、端口、用户、认证方式、凭据）变化时断开现有连接，下次连接按新档案进行。
     pub async fn updateHost(&self, hostId: &str, patch: HostPatch) -> Result<HostView, RemoteError> {
-        let (view, changed) = self.hosts.update(hostId, patch).await?;
+        // 档案锁内只改别名，释放后再取快照并广播。
+        let mut renamed = Vec::new();
+        let (view, changed) = self.hosts.update(hostId, patch, |alias| {
+            renamed = self.sync.forHost(hostId);
+            renamed.retain(|rt| rt.setHostAlias(alias));
+        }).await?;
+        for rt in renamed {
+            rt.emit();
+        }
         if changed {
             self.connections.disconnect(hostId).await;
         }

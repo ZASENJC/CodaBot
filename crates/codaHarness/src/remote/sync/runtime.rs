@@ -85,7 +85,7 @@ pub(crate) struct RtState {
 pub(crate) struct Runtime {
     pub id: String,
     pub binding: Mutex<SyncBinding>,
-    pub alias: Mutex<String>,
+    alias: Mutex<String>,
     pub db: Arc<Db>,
     pub dir: PathBuf,
     pub st: Mutex<RtState>,
@@ -157,6 +157,15 @@ impl Runtime {
 
     pub(crate) fn root(&self) -> PathBuf {
         PathBuf::from(self.binding.lock().localDirectory.clone())
+    }
+
+    pub(crate) fn setHostAlias(&self, alias: &str) -> bool {
+        let mut current = self.alias.lock();
+        if *current == alias {
+            return false;
+        }
+        alias.clone_into(&mut current);
+        true
     }
 
     pub(crate) fn setState(self: &Arc<Self>, state: SyncState) {

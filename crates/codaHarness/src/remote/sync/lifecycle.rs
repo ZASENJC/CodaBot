@@ -39,7 +39,7 @@ impl RemoteHub {
     pub(crate) fn startSync(self: &Arc<Self>) {
         let _ = self.sync.weak.set(Arc::downgrade(self));
         for binding in self.sync.store.all() {
-            if let Some(rt) = self.buildRuntime(binding) {
+            if let Some(rt) = self.buildRuntime(binding, String::new()) {
                 self.sync.runtimes.write().insert(rt.id.clone(), rt);
             }
         }
@@ -70,12 +70,12 @@ impl RemoteHub {
         tokio::spawn(trashSweeper(weak));
     }
 
-    fn buildRuntime(&self, binding: SyncBinding) -> Option<Arc<Runtime>> {
+    fn buildRuntime(&self, binding: SyncBinding, alias: String) -> Option<Arc<Runtime>> {
         let dir = self.sync.store.bindingDir(&binding.bindingId);
         std::fs::create_dir_all(&dir).ok()?;
         let db = Arc::new(Db::open(&dir.join("state.db")).ok()?);
         let userPaused = db.metaGet("userPaused").is_some();
-        let rt = Runtime::new(binding, String::new(), db, dir, self.streams.clone());
+        let rt = Runtime::new(binding, alias, db, dir, self.streams.clone());
         // 上次退出时联调没来得及收尾的逐文件记录
         let _ = super::handoff::clearDirect(&rt);
         super::worktree::restoreKnown(&rt);
@@ -87,11 +87,16 @@ impl RemoteHub {
         Some(rt)
     }
 
+    async fn refreshBindingAlias(&self, rt: &Arc<Runtime>) {
+        let changed = self.hosts.withRecord(&rt.binding().hostId, |host| rt.setHostAlias(&host.alias)).await;
+        if let Ok(true) = changed {
+            rt.emit();
+        }
+    }
+
     /// 启动时恢复：主人停止过的绑定保持停止（记在状态库），其余照常检测改动（检测只登记，不落盘）。
     async fn resumeOnStart(self: &Arc<Self>, rt: &Arc<Runtime>) {
-        if let Ok(host) = self.hosts.get(&rt.binding().hostId).await {
-            *rt.alias.lock() = host.alias;
-        }
+        self.refreshBindingAlias(rt).await;
         if rt.st.lock().userPaused {
             return;
         }
@@ -242,17 +247,18 @@ impl RemoteHub {
             worktreeOf: origin,
         };
         self.sync.store.put(binding.clone())?;
-        let Some(rt) = self.buildRuntime(binding) else {
+        let Some(rt) = self.buildRuntime(binding, host.alias) else {
             rollback(Some(lock));
             return Err(RemoteError::new(500, None, "无法创建同步状态库"));
         };
-        *rt.alias.lock() = host.alias;
         *rt.lock.lock() = Some(lock);
         self.sync.runtimes.write().insert(rt.id.clone(), rt.clone());
         rt.setState(SyncState::Initializing);
         let hub = self.clone();
         let runner = rt.clone();
         tokio::spawn(async move { hub.runInitial(&runner, plan).await });
+        // 检查两端仓库期间主机可能改名，当时绑定还没登记，收不到改名通知。
+        self.refreshBindingAlias(&rt).await;
         Ok(rt.snapshot())
     }
 

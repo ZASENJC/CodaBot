@@ -197,6 +197,8 @@ flowchart TB
 
 ### 3.3 工作区切换与状态联动（`H-D9`）
 
+同步绑定按 `hostId` 关联主机。保存新别名后，该主机所有绑定的同步状态条、悬停提示和同步详情随之更新，包括已停止同步或离线的绑定。只改别名会保留 SSH 连接和两端目录。
+
 1. **统一收口在现有顶栏工程下拉框**：镜像目录本质仍是本地文件夹，纳入 [`modules/harness/src/harnessPage.vue`](../modules/harness/src/harnessPage.vue) 现有 `projectSelect`，不另建第二套切换器。下拉项区分：
    - 普通本地工程：`coda` · `~/Code/coda`
    - 镜像工程：`myApp` · `☁ vm-dev`，附状态点（绿=已同步、蓝=有提交未同步或传输中、黄=冲突或待审、灰=已停止 / 暂停或 VPS 未连接）。
