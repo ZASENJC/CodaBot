@@ -273,6 +273,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from "vue";
+import { autoModels } from "@coda/contracts/modelCatalog";
 import { loadDocViewer, type DocSource } from "@coda/doc-editors";
 import {
   IconAlertCircle,
@@ -395,7 +396,8 @@ watch(
   visionModels,
   list => {
     if (visionModelId.value) return;
-    const preferred = list.find(item => item.supportsVision) ?? list.find(item => item.id === defaultModelId.value) ?? list[0];
+    const own = autoModels(list);
+    const preferred = own.find(item => item.supportsVision) ?? list.find(item => item.id === defaultModelId.value) ?? own[0];
     visionModelId.value = preferred?.id ?? "";
   },
   { immediate: true },

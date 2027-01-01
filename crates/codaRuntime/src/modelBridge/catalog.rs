@@ -3,7 +3,7 @@
 
 use super::{failure::Failure, inputs::cloudSite};
 use crate::model::{ModelAuthority, isEmbedding};
-use coda_core::modelId::{ModelEntry, resolveModelEntry};
+use coda_core::modelId::{ModelEntry, isLinked, resolveModelEntry};
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -32,6 +32,8 @@ impl Computed {
         let imageModel = [(codaRoute, &coda), (customRoute, &custom)].into_iter().find_map(|(route, models)| {
             models
                 .iter()
+                // 代为看图时没有人选过模型，不用关联账号的。
+                .filter(|model| !model["id"].as_str().is_some_and(isLinked))
                 .find(|model| model["inputModalities"].as_array().is_some_and(|m| m.iter().any(|v| v == "image")))
                 .and_then(|model| Some((route.to_owned(), model["id"].as_str()?.to_owned())))
         });

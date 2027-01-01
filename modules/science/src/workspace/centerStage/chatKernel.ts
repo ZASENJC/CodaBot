@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from "vue";
-import { findEffortOption, findModelChoice, findModelOption, groupModelChoices, hasUsableModel } from "@coda/contracts/acpModels";
+import { findEffortOption, findModelChoice, findModelOption, groupModelChoices, hasUsableModel, lostLinkedChoice, lostLinkedQuestion } from "@coda/contracts/acpModels";
 import type { AcpConfigOption, AcpVendor } from "@coda/contracts/harnessAcp";
 import { scienceApi, scienceErrorCode, scienceErrorMessage, type ScienceChatKernel } from "../../api";
 import { useScienceHost } from "../../host";
@@ -37,11 +37,12 @@ function readChoice(directory: string, vendor: AcpVendor): Choice {
   }
 }
 
-function saveChoice(directory: string, vendor: AcpVendor, options: readonly AcpConfigOption[]) {
+function saveChoice(directory: string, vendor: AcpVendor, options: readonly AcpConfigOption[], picked: boolean) {
   const option = findModelOption(options);
   // 记住的旧编号对回来就是现在这个时保留它：换算后的不带分组，默认分组再变会变成别的分组。
   const known = readChoice(directory, vendor).model;
-  const kept = option && known && findModelChoice(option, known)?.value === option.currentValue;
+  // 只调了强度或模式、没选模型的，记住的关联账号模型这会儿用不了也留着，别当成主人换了付费账号。
+  const kept = option && known && (findModelChoice(option, known)?.value === option.currentValue || (!picked && lostLinkedChoice(option, known)));
   const choice: Choice = { model: kept ? known : option?.currentValue, effort: findEffortOption(options)?.currentValue };
   try {
     localStorage.setItem(memoryKey(directory, vendor), JSON.stringify(choice));
@@ -83,6 +84,8 @@ export function useChatKernel(source: {
   type Queue = { tail: Promise<void>; size: number };
   let queues = new Map<AcpVendor | undefined, Queue>();
   const settling = ref(false);
+  // 新线程没能套上记住的关联账号模型，还没问过主人能不能改用别的。
+  let lost = false;
 
   const families = computed(() => {
     const shown = vendors.filter(id => !kernelPrefs.value.hidden.includes(id));
@@ -165,7 +168,7 @@ export function useChatKernel(source: {
     else state.value = missingCodes.has(code) ? "choosing" : "failed";
   }
 
-  // 新线程用上次选的模型与强度；目录里已经没有的跳过。
+  // 新线程用上次选的模型与强度；目录里已经没有的跳过，其中关联账号的模型发送前再问主人。
   async function applyRemembered(current: ScienceChatKernel, turn: number) {
     if (!current.fresh) return current;
     const remembered = readChoice(source.directory(), current.kernel);
@@ -195,6 +198,7 @@ export function useChatKernel(source: {
           const current = await applyRemembered(await scienceApi.openChatKernel(target(id)), turn);
           if (turn !== seq) return;
           view.value = current;
+          lost = Boolean(current.fresh) && lostLinkedChoice(findModelOption(current.options), readChoice(source.directory(), current.kernel).model);
           if (usable(current)) {
             state.value = "ready";
             return;
@@ -235,7 +239,8 @@ export function useChatKernel(source: {
         const next = await scienceApi.setChatOption({ ...target(id), optionId: option.id, value });
         if (turn !== seq) return;
         view.value = next;
-        saveChoice(source.directory(), id, next.options);
+        if (find === findModelOption) lost = false;
+        saveChoice(source.directory(), id, next.options, find === findModelOption);
       } catch (error) {
         toast.error(scienceErrorMessage(error, "没有切换成功"));
         // 滑块已经停在新位置，换个对象让它回到实际的值。
@@ -280,6 +285,21 @@ export function useChatKernel(source: {
   /** 发送前调用：等线程打开、选项改完，返回要用的内核；还不能用时返回空，对话区已显示原因。 */
   async function ready() {
     await open();
+    const turn = seq;
+    if (state.value === "ready" && lost && view.value) {
+      // 打开之后关联站点才读到的，这时补套上；仍然没有的先问主人。
+      const current = await applyRemembered(view.value, turn);
+      if (turn !== seq) return undefined;
+      view.value = current;
+      const option = findModelOption(current.options);
+      if (option && lostLinkedChoice(option, readChoice(source.directory(), current.kernel).model)) {
+        const agreed = await confirmDialog
+          .confirm(lostLinkedQuestion(option), "换用别的模型", { type: "warning", confirmButtonText: "改用并发送", cancelButtonText: "取消" })
+          .then(() => true, () => false);
+        if (!agreed || turn !== seq) return undefined;
+      }
+      lost = false;
+    }
     return state.value === "ready" ? vendor.value : undefined;
   }
 

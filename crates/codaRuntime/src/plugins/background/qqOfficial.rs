@@ -3868,8 +3868,9 @@ impl QqOfficialBackground {
         let eligible = Arc::new(eligible);
         let candidates = eligible.clone();
         let settings = self.settings.clone();
+        let standIn = !configured.is_empty();
         let recorded = tokio::task::spawn_blocking(move || {
-            model::recordedModels(models, &candidates, || {
+            model::recordedModels(models, &candidates, standIn, || {
                 settings
                     .read()
                     .map(|root| model::botLastModel(&root))

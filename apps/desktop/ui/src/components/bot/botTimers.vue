@@ -83,24 +83,15 @@ import numberInput from "@coda/ui/numberInput";
 import segmentedRadio, { type SegmentedRadioOption } from "@coda/ui/segmentedRadio";
 import toggleSwitch from "@coda/ui/toggleSwitch";
 import type { AgentConversation } from "@/components/agent/types";
-import { parseCustomModelKey } from "@coda/contracts/customModel";
 import modelSelect from "@/components/modelSelect.vue";
-import { isChoiceOffline, magpieDefaultModel, modelChoices, usableModelId } from "@/stores/settings";
-import { botLastModel, botRequest, describeTimer, errorMessage, loadBots, type BotSchedule, type BotSummary, type BotTimer } from "./botState";
+import { isChoiceOffline } from "@/stores/settings";
+import { botRequest, describeTimer, errorMessage, loadBots, sessionModelId, sessionOrLastModelId, type BotSchedule, type BotSummary, type BotTimer } from "./botState";
 
 const { bot } = defineProps<{ bot: BotSummary }>();
 const emit = defineEmits<{ close: [] }>();
 const scope = useAgentScope();
 const sessionModel = ref<string>();
-const activeSessionModelId = computed(() => {
-  const id = sessionModel.value;
-  if (!id) return undefined;
-  if (modelChoices.value.length > 0) return usableModelId(id);
-  return parseCustomModelKey(id)?.providerId === "magpie" && !magpieDefaultModel.value ? undefined : id;
-});
-const modelId = computed(() => activeSessionModelId.value
-  || usableModelId(botLastModel.value?.modelId)
-  || (sessionModel.value || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
+const modelId = computed(() => sessionOrLastModelId(sessionModel.value));
 type Draft = { id?: string; title: string; prompt: string; modelId: string; enabled: boolean; kind: BotSchedule["kind"]; time: string; at: Date; minutes: number };
 const scheduleKindOptions: readonly SegmentedRadioOption<BotSchedule["kind"]>[] = [
   { value: "daily", label: "每天定时" },
@@ -122,7 +113,7 @@ watch(() => [bot.file, bot.modified] as const, async ([file]) => {
     const session = await botRequest<AgentConversation>("get", clientApi.agentGet.path, { directory: scope.directory(), sessionFile: file });
     if (bot.file === file) {
       sessionModel.value = session.modelId;
-      if (draft.value && !draft.value.modelId) draft.value.modelId = activeSessionModelId.value ?? "";
+      if (draft.value && !draft.value.modelId) draft.value.modelId = sessionModelId(sessionModel.value) ?? "";
     }
   } catch { /* 读取失败时退回最近选择的模型 */ }
 }, { immediate: true });

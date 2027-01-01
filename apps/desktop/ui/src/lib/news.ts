@@ -1,6 +1,7 @@
 import { computed, defineComponent, h } from "vue";
 import { isNavigationFailure, NavigationFailureType } from "vue-router";
 import type { NewsHost, NewsModelOption } from "@coda/news";
+import { autoModels, isLinkedModel } from "@coda/contracts/modelCatalog";
 import type { NewsPulseItem, NewsPulseTarget } from "@coda/contracts/news";
 import { locale } from "@coda/i18n/vue";
 import router from "@/router";
@@ -219,8 +220,10 @@ function createNewsHost(): NewsHost {
       if (!modelChoices.value.length) return last;
       const usable = usableModelId(last);
       if (usable) return usable;
+      // 关联账号的模型用不了时原样留着，由主人重选：换成别的就改由另一个账号付费。
+      if (isLinkedModel(last)) return last;
     }
-    return modelChoices.value[0]?.modelId ?? "";
+    return autoModels(modelChoices.value)[0]?.modelId ?? "";
   });
   const harnessProjects = computed(() => {
     const activeDir = harnessWorkspace.project?.directory;

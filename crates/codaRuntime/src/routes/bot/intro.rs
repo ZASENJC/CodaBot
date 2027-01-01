@@ -17,7 +17,7 @@ use axum::{
 };
 use bytes::Bytes;
 use coda_contracts::RunOptionsThinkingLevel;
-use coda_core::model::DeviceAccess;
+use coda_core::{model::DeviceAccess, modelId::isLinked};
 use coda_kernel::embedded::{
     Block, BoxFuture, Content, Message, ModelDelta, ModelRequest, ModelSettings, ModelTransport,
     RequestPurpose,
@@ -97,6 +97,7 @@ fn isCustomModel(modelId: &str) -> bool {
 }
 
 /// 对应 `resolveRunnableBotModelConfig`：Magpie 模型断开或云接力时回退 `botLastModel` 或目录首个流式模型。
+/// 关联账号的模型由那个账号付费，不拿来顶替。
 async fn resolveRunnableIntroModel(
     authority: &crate::model::ModelAuthority,
     settings: &crate::routes::SettingsStore,
@@ -126,7 +127,7 @@ async fn resolveRunnableIntroModel(
             .and_then(|m| m.get("modelId"))
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != requested)
+            .filter(|s| !s.is_empty() && *s != requested && !isLinked(s))
         && isValid(lastId)
     {
         return Ok(lastId.to_owned());
@@ -135,7 +136,7 @@ async fn resolveRunnableIntroModel(
         m["streaming"].as_bool() == Some(true)
             && m["modelId"]
                 .as_str()
-                .is_some_and(|id| localOwner || !isCustomModel(id))
+                .is_some_and(|id| !isLinked(id) && (localOwner || !isCustomModel(id)))
     }) && let Some(id) = first["modelId"].as_str()
     {
         return Ok(id.to_owned());

@@ -15,7 +15,7 @@ import type {
   HarnessKernelId,
   KernelAction,
 } from "@coda/contracts/harnessAcp";
-import { findEffortOption, findModelChoice, findModelOption, isEffortOption, isModelOption } from "@coda/contracts/acpModels";
+import { findEffortOption, findModelChoice, findModelOption, isEffortOption, isModelOption, lostLinkedChoice, lostLinkedQuestion } from "@coda/contracts/acpModels";
 import { isGenericAcpVendor, isLocalAcpVendor } from "@coda/contracts/harnessAcp";
 import type { KernelIssue } from "@coda/contracts/harnessKernels";
 import { tryUseHost, useHost, type HarnessAgentHistory } from "../host";
@@ -290,7 +290,7 @@ export function createAcpSessionStore(options: {
   onCarried?: (directory: string, from: string, to: string) => void;
 }) {
   const { vendor, label, revision } = options;
-  const { toast, reportKernelIssue } = useHost();
+  const { toast, confirmDialog, reportKernelIssue } = useHost();
   const api = createAcpApi(vendor);
   const kernel = acpKernelOf(vendor);
   const fileKey = (sessionId: string) => acpFileKey(vendor, sessionId);
@@ -426,6 +426,8 @@ export function createAcpSessionStore(options: {
   const refreshingCatalog = ref(false);
   const memoryApplied = new Set<string>();
   const memoryApplying = new Set<string>();
+  // 记住的关联账号模型用不了时，主人已同意改用别的模型的会话。
+  const modelAgreed = new Set<string>();
 
   // 探测到本机有这个供应商（可用，或已找到可执行文件，或主人手填了路径）：顶栏据此决定是否显示它的内核段。
   const detected = computed(() => Boolean(
@@ -1624,6 +1626,7 @@ export function createAcpSessionStore(options: {
     delete queuePauses[sessionId];
     autoSent.delete(sessionId);
     memoryApplied.delete(sessionId);
+    modelAgreed.delete(sessionId);
     memoryApplying.delete(sessionId);
     // 左栏条目来自会话列表，没在本页打开过的会话也要移掉。
     for (const [directory, list] of Object.entries(sessionsByDirectory)) {
@@ -1658,7 +1661,7 @@ export function createAcpSessionStore(options: {
         current.configOptions = res.configOptions;
         if (configId === "codaToolAccess") current.codaToolsFull = value === "full";
       }
-      if (remember && opt && current && (isModelOption(opt) || isEffortOption(opt))) rememberChoice(sessionId);
+      if (remember && opt && current && (isModelOption(opt) || isEffortOption(opt))) rememberChoice(sessionId, isModelOption(opt));
       return true;
     } catch (error) {
       if (opt && prevValue !== undefined) opt.currentValue = prevValue;
@@ -1667,14 +1670,16 @@ export function createAcpSessionStore(options: {
     }
   }
 
-  function rememberChoice(sessionId: string) {
+  function rememberChoice(sessionId: string, picked: boolean) {
     const detail = openSessions[sessionId];
     const model = detail && findModelOption(detail.configOptions);
     if (!detail || !model) return;
     // 记住的旧编号对回来就是现在这个时保留它：换算后的不带分组，默认分组再变会变成别的分组。
     const known = readRememberedChoice(detail.directory, vendor)?.model;
+    // 只调了强度、没选模型的，记住的关联账号模型这会儿用不了也留着，别当成主人换了付费账号。
+    const keeps = known && (findModelChoice(model, known)?.value === model.currentValue || (!picked && lostLinkedChoice(model, known)));
     writeRememberedChoice(detail.directory, {
-      model: known && findModelChoice(model, known)?.value === model.currentValue ? known : model.currentValue,
+      model: keeps ? known : model.currentValue,
       effort: findEffortOption(detail.configOptions)?.currentValue || undefined,
     }, vendor);
   }
@@ -1727,6 +1732,8 @@ export function createAcpSessionStore(options: {
     // 回合进行中执行的命令属于那一轮，不单独算一轮。
     if (failures.get(sessionId)?.operation === action.action) failures.delete(sessionId);
     const tracked = repeatable.has(action.action) && !runningIds.value.has(sessionId);
+    // 这些操作和目标同样会让模型开工。
+    if ((tracked || action.action === "setGoal") && !await agreesToModel(sessionId)) throw new Error("没有开始，请先选好模型");
     if (tracked) lastRuns.set(sessionId, { action });
     try {
       return await api.kernelAction(sessionId, action, signal);
@@ -1757,8 +1764,22 @@ export function createAcpSessionStore(options: {
     }
   }
 
+  /** 新会话没套上记住的关联账号模型时，先问主人要不要改用现在选中的。亲手选过模型的，记住的已经是新选的，不会再问。 */
+  async function agreesToModel(sessionId: string) {
+    const detail = openSessions[sessionId];
+    const option = detail && findModelOption(detail.configOptions);
+    // 没有 `router` 的是内核自己账号的会话，和 Coda 模型的会话共用一份记忆，但本来就用不了 Coda 模型。
+    if (!option || !detail.router || !isDraft(sessionId) || modelAgreed.has(sessionId)
+      || !lostLinkedChoice(option, readRememberedChoice(detail.directory, vendor)?.model)) return true;
+    const agreed = await confirmDialog
+      .confirm(lostLinkedQuestion(option), "换用别的模型", { type: "warning", confirmButtonText: "改用并发送", cancelButtonText: "取消" })
+      .then(() => true, () => false);
+    if (agreed) modelAgreed.add(sessionId);
+    return agreed;
+  }
+
   async function dispatchPrompt(sessionId: string, text: string, attachments: AcpPromptAttachment[], continueFrom?: string) {
-    if (disposed.value) return false;
+    if (disposed.value || !await agreesToModel(sessionId)) return false;
     const before = openSessions[sessionId];
     if (before?.codaToolsFull !== undefined && (!streamOnline.value || syncedEpoch.get(sessionId) !== streamEpoch)) {
       const full = before.codaToolsFull;

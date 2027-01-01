@@ -290,6 +290,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import { autoModels } from "@coda/contracts/modelCatalog";
 import { IconBooks, IconBookUpload, IconCheck, IconFileTypePdf, IconFileUpload, IconSearch, IconWorld } from "@tabler/icons-vue";
 import {
   scienceApi,
@@ -369,9 +370,10 @@ onBeforeUnmount(() => lifetime.abort());
 
 function onOpen() {
   if (!selectedVisionModel.value) {
-    const firstVision = visionModelCandidates.value.find(item => item.supportsVision)
+    const own = autoModels(visionModelCandidates.value);
+    const firstVision = own.find(item => item.supportsVision)
       ?? visionModelCandidates.value.find(item => item.id === defaultModelId.value)
-      ?? visionModelCandidates.value[0];
+      ?? own[0];
     selectedVisionModel.value = firstVision?.id ?? "";
   }
   if (!zoteroStatus.value) {

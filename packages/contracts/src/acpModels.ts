@@ -1,7 +1,7 @@
 import { splitModelId } from "./customModel";
 import { isGenericAcpVendor } from "./harnessAcp";
 import type { AcpConfigChoice, AcpConfigOption, AcpRouterRoute, AcpRouterStatus, AcpVendor, LocalAcpVendor } from "./harnessAcp";
-import { createModelNamer, offlineModelHint, type CatalogEntry, type ModelName } from "./modelCatalog";
+import { createModelNamer, isLinkedModel, offlineModelHint, type CatalogEntry, type ModelName } from "./modelCatalog";
 
 // 外部内核模型列表的纯逻辑，Harness 与 Science 共用：把后端展平的模型选项按来源和分组分区、判断 Coda 分区能不能用，
 // 取真实模型 ID 给图标，以及选中后怎么写。分组与命名的规则在 `modelCatalog.ts`。
@@ -209,6 +209,14 @@ export function findModelChoice({ options }: Pick<AcpConfigOption, "options">, v
   const primary = options.find(choice => choice.group === "coda" && parseModelValue(choice.value)?.model === modelId);
   return primary && (!group || choiceGroup(primary) === group) ? primary : undefined;
 }
+
+/** 记住的是关联账号的模型，列表里却没有它。这时改用别的，费用就换成另一个账号付，要先问过主人。 */
+export function lostLinkedChoice(option: AcpConfigOption | undefined, saved: string | undefined): boolean {
+  return Boolean(option && saved && isLinkedModel(parseModelValue(saved)?.model ?? "") && !findModelChoice(option, saved));
+}
+/** 问主人的话：改用现在选中的模型可以吗。 */
+export const lostLinkedQuestion = (option: AcpConfigOption) =>
+  `上次选的关联账号模型现在用不了。改用「${choiceName(option, option.currentValue).text}」发送吗？费用由它所在的账号支付。`;
 
 /** 有没有能选的模型：自带分区的模型，或可用 Coda 分区里不算「已不在目录」的模型（只因当前所选被塞进来的不算）。 */
 export function hasUsableModel(sections: readonly ModelSection[]): boolean {

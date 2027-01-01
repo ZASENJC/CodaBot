@@ -559,7 +559,7 @@ import {
 import { modelIcon } from "@coda/model-icons";
 import type { AcpVendor } from "@coda/contracts/harnessAcp";
 import { kernelLabels } from "@coda/contracts/harnessKernels";
-import { createModelNamer } from "@coda/contracts/modelCatalog";
+import { autoModels, createModelNamer } from "@coda/contracts/modelCatalog";
 import {
   answerScienceChatApproval,
   isAbortError,
@@ -1215,7 +1215,7 @@ async function ensureRoundtableSession(): Promise<string> {
 // 论文工具识别扫描件要用能看图的 Coda 模型，优先默认模型。
 function visionModelId(): string | undefined {
   const usable = availableModels.value.filter(model => model.supportsVision);
-  return (usable.find(model => model.id === defaultModelId.value) ?? usable[0])?.id;
+  return (usable.find(model => model.id === defaultModelId.value) ?? autoModels(usable)[0])?.id;
 }
 
 function explainRejection(error: unknown) {

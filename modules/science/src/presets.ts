@@ -1,5 +1,5 @@
 import { splitModelId } from "@coda/contracts/customModel";
-import { resolveModelChoice } from "@coda/contracts/modelCatalog";
+import { autoModels, isLinkedModel, resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { modelThinkingLevels, thinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import type { RoundtableOpeningMode, RoundtableWorkflowConfig } from "./api";
 import { tryUseScienceHost, useScienceHost, type ScienceModelOption } from "./host";
@@ -178,16 +178,17 @@ export function hasRepeatedModels(modelIds: readonly string[], models: readonly 
 
 /**
  * 席位还能选谁：先给没用过的模型；不同的模型不够时，给没用过的条目（同一模型的别的分组或供应商）；都用完才重复。
- * 宿主不收编号完全相同的席位。
+ * 宿主不收编号完全相同的席位。关联账号的模型由那个账号付费，不自动配给席位，所以可能一个都没有。
  */
 export function unusedModels(used: readonly string[], models: readonly ScienceModelOption[]): readonly ScienceModelOption[] {
   const chosen = used.filter(Boolean);
+  const candidates = autoModels(models);
   const identities = new Set(chosen.map(id => modelIdentity(id, models)));
-  const fresh = models.filter(model => !identities.has(modelIdentity(model.id, models)));
+  const fresh = candidates.filter(model => !identities.has(modelIdentity(model.id, models)));
   if (fresh.length) return fresh;
   const entries = new Set(chosen.map(id => resolveModelChoice(id, models)?.id ?? id));
-  const others = models.filter(model => !entries.has(model.id));
-  return others.length ? others : models;
+  const others = candidates.filter(model => !entries.has(model.id));
+  return others.length ? others : candidates;
 }
 
 export function pickDistinctModelsForPreset(
@@ -198,11 +199,13 @@ export function pickDistinctModelsForPreset(
 ) {
   const used: string[] = [];
   const usedVendors = new Set<string>();
+  // 模型还没读到时先写默认的；读到了却没有能自动配的，留空由主人选。
+  const blank = models.length ? "" : defaultModelId ?? "";
 
   const pickModel = (tier: "flagship" | "critique" | "fast", preferDefault = false): ScienceModelOption | undefined => {
     if (!models.length) return undefined;
     if (preferDefault && defaultModelId) {
-      const found = unusedModels(used, models).find(item => item.id === defaultModelId);
+      const found = models.find(item => item.id === defaultModelId);
       if (found) {
         used.push(found.id);
         if (found.vendor) usedVendors.add(found.vendor);
@@ -227,7 +230,7 @@ export function pickDistinctModelsForPreset(
     return {
       seatId: `seat-${index + 1}`,
       roleName: template.roleName,
-      modelId: model?.id ?? defaultModelId ?? "",
+      modelId: model?.id ?? blank,
       thinkingLevel: resolveActiveThinkingLevel(model, template.thinkingLevel, defaultThinking),
     };
   });
@@ -239,7 +242,7 @@ export function pickDistinctModelsForPreset(
   return {
     seats,
     moderator: {
-      modelId: moderatorModel?.id ?? seats[0]?.modelId ?? defaultModelId ?? "",
+      modelId: moderatorModel?.id ?? seats[0]?.modelId ?? blank,
       thinkingLevel: resolveActiveThinkingLevel(moderatorModel, preset.moderator.thinkingLevel, defaultThinking),
     },
     openingMode: defaultRoundtableWorkflow.openingMode,
@@ -704,27 +707,31 @@ export function resolveCustomRoundtablePreset(
 
   const seats = preset.seats.map((saved, idx) => {
     const exact = exacts[idx];
-    const chosen = exact ?? unusedModels(used, models)[0];
-    if (!exact && models.length) hasFallbackModels = true;
-    if (!exact && chosen) used.push(chosen.id);
+    // 还能用就保留原来的编号：列表里换算后的不带分组，存回去会丢掉选过的分组。
+    // 关联账号的模型用不了时也留着，由主人重选：换成别的就改由另一个账号付费。
+    const keeps = Boolean(exact) || isLinkedModel(saved.modelId);
+    const chosen = keeps ? exact : unusedModels(used, models)[0];
+    if (!keeps && models.length) hasFallbackModels = true;
+    if (!keeps && chosen) used.push(chosen.id);
     return {
       seatId: `seat-${idx + 1}`,
       roleName: saved.roleName.trim() || `席位${idx + 1}`,
-      // 还能用就保留原来的编号：列表里换算后的不带分组，存回去会丢掉选过的分组。
-      modelId: exact ? saved.modelId : chosen?.id ?? defaultModelId ?? "",
+      modelId: keeps ? saved.modelId : chosen?.id ?? (models.length ? "" : defaultModelId ?? ""),
       thinkingLevel: resolveActiveThinkingLevel(chosen, saved.thinkingLevel, defaultThinking),
     };
   });
 
   const workflow = normalizeRoundtableWorkflow(preset);
   const exactMod = resolveModelChoice(preset.moderator.modelId, models);
-  const modChosen = exactMod ?? models.find(m => m.id === defaultModelId) ?? models[0];
-  if (workflow.enableSynthesis && !exactMod && models.length) hasFallbackModels = true;
+  const keepsMod = Boolean(exactMod) || isLinkedModel(preset.moderator.modelId);
+  const standIns = keepsMod ? [] : autoModels(models);
+  const modChosen = exactMod ?? standIns.find(m => m.id === defaultModelId) ?? standIns[0];
+  if (workflow.enableSynthesis && !keepsMod && models.length) hasFallbackModels = true;
 
   return {
     seats,
     moderator: {
-      modelId: exactMod ? preset.moderator.modelId : modChosen?.id ?? seats[0]?.modelId ?? defaultModelId ?? "",
+      modelId: keepsMod ? preset.moderator.modelId : modChosen?.id ?? (models.length ? "" : seats[0]?.modelId ?? ""),
       thinkingLevel: resolveActiveThinkingLevel(modChosen, preset.moderator.thinkingLevel, defaultThinking),
     },
     openingMode: workflow.openingMode,

@@ -1,5 +1,6 @@
 //! QQ 入站模型选择。可直接使用配置时不读取任何会话，回退按需消费接收者、设置和其他会话。
 use crate::model::findTextModel;
+use coda_core::modelId::isLinked;
 use serde_json::{Map, Value};
 
 pub(super) struct ResolvedInboundModel {
@@ -25,20 +26,22 @@ pub(super) fn selectConfigured(
     requireToolCalls: bool,
 ) -> ModelSelection {
     catalog.retain(|item| item["streaming"].as_bool() != Some(false));
+    let supportsTools = |item: &Value| item["toolCalls"].as_bool() != Some(false);
     if !configured.is_empty() {
-        if catalog.is_empty() {
-            return ModelSelection::Configured(ResolvedInboundModel {
-                modelId: configured.to_owned(),
-                thinkingLevel: None,
-                autoNegotiatedThinking: false,
-            });
-        }
-        if let Some(entry) = findTextModel(&catalog, configured)
-            && (!requireToolCalls || entry["toolCalls"].as_bool() != Some(false))
+        let entry = findTextModel(&catalog, configured);
+        // 关联账号的模型由那个账号付费：用不了就让回合报错，不换成别的模型。
+        if catalog.is_empty()
+            || isLinked(configured)
+            || entry.is_some_and(|entry| !requireToolCalls || supportsTools(entry))
         {
-            let (thinkingLevel, autoNegotiatedThinking) = resolvePreferredQqThinking(entry, None);
+            let (thinkingLevel, autoNegotiatedThinking) = entry
+                .map(|entry| resolvePreferredQqThinking(entry, None))
+                .unwrap_or_default();
             return ModelSelection::Configured(ResolvedInboundModel {
-                modelId: entry["modelId"].as_str().unwrap_or(configured).to_owned(),
+                modelId: entry
+                    .and_then(|entry| entry["modelId"].as_str())
+                    .unwrap_or(configured)
+                    .to_owned(),
                 thinkingLevel,
                 autoNegotiatedThinking,
             });
@@ -46,7 +49,6 @@ pub(super) fn selectConfigured(
     }
 
     // 跟随会话时优先支持工具的模型。若目录里没有这类模型，仍保留所有流式候选。
-    let supportsTools = |item: &Value| item["toolCalls"].as_bool() != Some(false);
     if requireToolCalls && catalog.iter().any(supportsTools) {
         catalog.retain(supportsTools);
     }
@@ -74,9 +76,11 @@ pub(super) fn botLastModel(root: &Map<String, Value>) -> (Option<String>, Option
     (id, thinking)
 }
 
+/// `standIn` 表示 QQ 指定的模型用不了，这些记录都是拿来顶替的。
 pub(super) fn recordedModels(
     mut models: impl Iterator<Item = (Option<String>, Option<String>)>,
     eligible: &[Value],
+    standIn: bool,
     readBotLastModel: impl FnOnce() -> (Option<String>, Option<String>),
 ) -> RecordedModels {
     // 依次跟随接收 Coda、设置里的最近模型、其他单聊会话。命中时不调用后续读取。
@@ -90,6 +94,12 @@ pub(super) fn recordedModels(
         let Some(id) = modelId else {
             continue;
         };
+        // 原本就跟随会话时，第一条是要跟随的，后面的都是顶替。关联账号的模型由那个账号付费，
+        // 不拿来顶替；原本跟随的用不了时也不换别的。
+        let linked = isLinked(&id);
+        if linked && (standIn || recorded.first.is_some()) {
+            continue;
+        }
         if recorded.first.is_none() {
             recorded.first = Some((id.clone(), thinking.clone()));
         }
@@ -100,6 +110,9 @@ pub(super) fn recordedModels(
         };
         if let Some(id) = current {
             recorded.matched = Some((id, thinking));
+            break;
+        }
+        if linked {
             break;
         }
     }
@@ -114,7 +127,9 @@ pub(super) fn resolveRecorded(
         matched: matchedCandidate,
         first: firstRecorded,
     } = recorded;
-    if !eligible.is_empty() {
+    let stays = matchedCandidate.is_none()
+        && firstRecorded.as_ref().is_some_and(|(id, _)| isLinked(id));
+    if !eligible.is_empty() && !stays {
         if let Some((recId, recThinking)) = &matchedCandidate
             && let Some(entry) = eligible
                 .iter()
@@ -128,11 +143,13 @@ pub(super) fn resolveRecorded(
                 autoNegotiatedThinking,
             });
         }
-        if let Some(fallback) = eligible.first()
-            && let Some(id) = fallback["modelId"]
+        let own = |item: &&Value| {
+            item["modelId"]
                 .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+                .is_some_and(|id| !id.trim().is_empty() && !isLinked(id))
+        };
+        if let Some(fallback) = eligible.iter().find(own)
+            && let Some(id) = fallback["modelId"].as_str().map(str::trim)
         {
             let (thinkingLevel, autoNegotiatedThinking) =
                 resolvePreferredQqThinking(fallback, None);

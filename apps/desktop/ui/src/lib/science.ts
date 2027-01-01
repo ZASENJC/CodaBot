@@ -1,4 +1,5 @@
 import axios from "axios";
+import { autoModels, isLinkedModel } from "@coda/contracts/modelCatalog";
 import { computed, defineAsyncComponent } from "vue";
 import { isNavigationFailure } from "vue-router";
 import type { ScienceHost, ScienceModelOption } from "@coda/science";
@@ -110,8 +111,10 @@ function createScienceHost(): ScienceHost {
       if (!modelChoices.value.length) return last;
       const resolved = resolveModelChoice(last, modelChoices.value);
       if (resolved) return resolved.modelId;
+      // 关联账号的模型用不了时原样留着，由主人重选：换成别的就改由另一个账号付费。
+      if (isLinkedModel(last)) return last;
     }
-    return modelChoices.value[0]?.modelId ?? "";
+    return autoModels(modelChoices.value)[0]?.modelId ?? "";
   });
   const defaultThinkingLevel = computed(() => botLastModel.value?.thinkingLevel || undefined);
 

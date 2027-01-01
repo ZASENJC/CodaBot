@@ -603,7 +603,7 @@ import {
   IconTable,
   IconTrash,
 } from "@tabler/icons-vue";
-import { offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
+import { autoModels, offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { useHost } from "../host";
 import collabModal from "./collabModal.vue";
 import {
@@ -801,9 +801,7 @@ let reportAbort: AbortController | undefined;
 watch(
   () => modelChoices.value,
   choices => {
-    if (!selectedModelId.value && choices.length) {
-      selectedModelId.value = choices[0]!.modelId;
-    }
+    if (!selectedModelId.value) selectedModelId.value = autoModels(choices)[0]?.modelId ?? "";
   },
   { immediate: true },
 );

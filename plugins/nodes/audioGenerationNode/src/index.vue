@@ -121,7 +121,7 @@ import { ElButton, ElLoading } from "element-plus";
 import { IconArrowUp, IconMusicBolt, IconPlayerStop, IconTransfer, IconTextRecognition, IconWaveSine } from "@tabler/icons-vue";
 import { getTargetValues, isTypeCompatible, nodeSkeleton, nodeTools, useNode, z, type NodeAiHost, type NodeAiModel, type NodeAudioRequest, type NodeHandle, type NodeInputValue, type NodeMediaModel, type NodeMediaValue, type NodeMusicAction, type NodeMusicUpload, type NodeOutput } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
-import { invalidateNodeModels, modelGroupTitle, offlineModelHint, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
+import { autoModels, invalidateNodeModels, modelGroupTitle, offlineModelHint, resolveModelChoice } from "@coda/nodes-scaffold/nodeAi";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { showNodeError } from "@coda/node-shared/showNodeError";
 import { useNodeGeneration } from "@coda/node-shared/useNodeGeneration";
@@ -645,7 +645,7 @@ async function loadVisionModels() {
     if (disposed || revision !== visionModelsRevision || site !== nodeAiHost?.siteId()) return;
     visionModels.value = items.filter(item => isGeminiFamilyModel(item.modelId));
     // 只给空配置选默认模型，选过的暂时不在目录里也不动。
-    if (!readNodeModelId(data.value.visionModel)) data.value.visionModel = selectVisionModelId(items);
+    if (!readNodeModelId(data.value.visionModel)) data.value.visionModel = selectVisionModelId(autoModels(items));
   } catch (error) {
     if (!disposed && revision === visionModelsRevision) showNodeError(error, "视觉模型读取失败");
   } finally {

@@ -425,6 +425,8 @@ fn toCodexCatalog(computed: &Computed) -> CodexCodaCatalog {
             });
         }
     }
+    // 新会话默认用第一个：关联账号的由那个账号付费，排到最后，没有别的模型时才轮到。
+    models.sort_by_key(|model: &CodexCodaModel| isLinked(&model.id));
     CodexCodaCatalog {
         models,
         routes: computed.summary.clone(),

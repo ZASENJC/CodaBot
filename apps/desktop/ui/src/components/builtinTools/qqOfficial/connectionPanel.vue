@@ -183,6 +183,7 @@
 
 <script setup lang="ts">
 import { clientApi } from "@coda/contracts/clientApi";
+import { isLinkedModel } from "@coda/contracts/modelCatalog";
 import axios from "axios";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { IconX } from "@tabler/icons-vue";
@@ -197,7 +198,7 @@ import selectOption from "@coda/ui/selectOption";
 import textInput from "@coda/ui/textInput";
 import toggleSwitch from "@coda/ui/toggleSwitch";
 import { botRequest, type BotSummary } from "@/components/bot/botState";
-import { aiModelsReady, modelChoices, refreshAiModels, resolveModelChoice } from "@/stores/settings";
+import { aiModelsReady, modelChoices, modelUnread, refreshAiModels, resolveModelChoice } from "@/stores/settings";
 import chatMemorySection from "./chatMemorySection.vue";
 import { normalizeChatMemory, type QqOfficialConfig, type QqOfficialConnectionStatus, type StickerReplyRule } from "./officialTypes";
 
@@ -309,6 +310,10 @@ const selectedModel = computed(() => resolveModelChoice(draft.value.modelId, cha
 
 const modelsHint = computed(() => {
   if (modelsError.value) return modelsError.value;
+  if (isLinkedModel(draft.value.modelId)) {
+    const unusable = !selectedModel.value && aiModelsReady.value && !modelUnread(draft.value.modelId);
+    return unusable ? "所选的关联账号模型现在用不了，QQ 不会回复。请重选，或等它恢复。" : "费用由关联账号支付。它用不了时不会换成别的模型。";
+  }
   if (selectedModel.value?.toolCalls === false && draft.value.ownerOpenid.trim()) {
     return "该模型不支持工具调用：非主人聊天正常使用，主人触发对话时将自动回退跟随接收 Coda 的会话模型。";
   }
