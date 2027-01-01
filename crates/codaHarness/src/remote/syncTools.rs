@@ -96,7 +96,7 @@ fn briefOf(status: &SyncStatus) -> BindingBrief {
 }
 
 impl RemoteHub {
-    /// 全部镜像绑定的概览（`vpsListSessions` 用）。
+    /// 全部关联的概览（`vpsListSessions` 用）。
     pub async fn bindingBriefs(&self) -> Vec<BindingBrief> {
         self.listBindings().await.map(|all| all.iter().map(briefOf).collect()).unwrap_or_default()
     }
@@ -109,7 +109,7 @@ impl RemoteHub {
             (Some(id), None) => Ok(self.bindingStatus(id).await?.binding.bindingId),
             (None, Some(dir)) => self
                 .bindingIdFor(dir)
-                .ok_or_else(|| RemoteError::notFound("BINDING_NOT_FOUND", "该目录不在任何同步绑定内")),
+                .ok_or_else(|| RemoteError::notFound("BINDING_NOT_FOUND", "该目录没有关联远端")),
         }
     }
 
@@ -368,7 +368,7 @@ impl RemoteHub {
         let more = total.saturating_sub(shown);
         let more = if more > 0 { format!("\n…另有 {more} 项待确认，未展开") } else { String::new() };
         let text = format!(
-            "远端同步到本机{scope}的改动里有可执行配置或 Agent 指令文件，尚未经你确认。本地 Harness 即将在本机执行命令（构建、安装或运行脚本），这些命令可能执行远端写入的内容。\n待确认的改动（{total} 项）：\n{}{more}\n确认后这些改动将标为已审，继续执行命令。允许吗？",
+            "从远端带到本机{scope}的改动里有可执行配置或 Agent 指令文件，尚未经你确认。本地 Harness 即将在本机执行命令（构建、安装或运行脚本），这些命令可能执行远端写入的内容。\n待确认的改动（{total} 项）：\n{}{more}\n确认后这些改动将标为已审，继续执行命令。允许吗？",
             blocks.join("\n")
         );
         Some(GateCard { directory: directory.to_owned(), bindings, text })

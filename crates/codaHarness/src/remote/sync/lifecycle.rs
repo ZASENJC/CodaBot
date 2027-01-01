@@ -22,12 +22,12 @@ use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 
 fn bindingNotFound() -> RemoteError {
-    RemoteError::notFound("BINDING_NOT_FOUND", "同步绑定不存在")
+    RemoteError::notFound("BINDING_NOT_FOUND", "这条关联不存在")
 }
 
 fn locked(holder: Option<String>) -> RemoteError {
     let who = holder.filter(|h| !h.is_empty()).unwrap_or_else(|| "另一个 Coda App".to_owned());
-    RemoteError::conflict("BINDING_LOCKED", format!("该本机目录正被「{who}」的同步绑定占用"))
+    RemoteError::conflict("BINDING_LOCKED", format!("这个本机目录已经在「{who}」里关联了远端"))
 }
 
 impl RemoteHub {
@@ -155,18 +155,18 @@ impl RemoteHub {
                 Ok(())
             }
             Err(SyncBindingLockError::Held { holder }) => {
-                rt.setPause(lockPause("本机目录正被另一个 Coda App 的同步绑定占用".to_owned()));
+                rt.setPause(lockPause("这个本机目录已经在另一个 Coda App 里关联了远端".to_owned()));
                 Err(locked(holder))
             }
             // 目录不见了或暂时访问不到（重启后外接盘未挂载、目录被移走、系统未授权）属于环境问题：
-            // 停在可见的暂停卡上说明原因，用户处理后点「恢复同步」重试，不当作内部错误。
+            // 停在可见的暂停卡上说明原因，用户处理后点「恢复」重试，不当作内部错误。
             Err(SyncBindingLockError::DirectoryMissing) => {
-                let message = format!("本机目录不存在：{}。恢复该目录后点「恢复同步」，或删除这条同步绑定", rt.root().display());
+                let message = format!("本机目录不存在：{}。恢复该目录后点「恢复」，或在关联设置里解除关联", rt.root().display());
                 rt.setPause(lockPause(message.clone()));
                 Err(RemoteError::conflict("LOCAL_MISSING", message))
             }
             Err(SyncBindingLockError::Unavailable { detail }) => {
-                let message = format!("无法取得同步绑定锁（{detail}），处理后点「恢复同步」重试");
+                let message = format!("无法占用本机目录（{detail}），处理后点「恢复」重试");
                 rt.setPause(lockPause(message.clone()));
                 Err(RemoteError::conflict("BINDING_LOCK_UNAVAILABLE", message))
             }
@@ -198,11 +198,11 @@ impl RemoteHub {
         validateInput(&input)?;
         let local = Path::new(&input.localDirectory);
         if self.sync.store.all().iter().any(|b| sameDirectory(&b.localDirectory, &input.localDirectory)) {
-            return Err(RemoteError::conflict("BINDING_EXISTS", "该本机目录已有同步绑定"));
+            return Err(RemoteError::conflict("BINDING_EXISTS", "这个本机目录已经关联了远端"));
         }
-        // 同步可落在工程子目录后，上下级目录各自绑定会让两条同步写同一批文件：一律拒绝嵌套。
+        // 上下级目录各自关联会让两条关联写同一批文件：一律拒绝嵌套。
         if let Some(other) = self.sync.store.all().into_iter().find(|b| containsDirectory(&b.localDirectory, &input.localDirectory) || containsDirectory(&input.localDirectory, &b.localDirectory)) {
-            return Err(RemoteError::conflict("BINDING_EXISTS", format!("本机目录与已有同步目录「{}」互相包含，不能嵌套同步", other.localDirectory)));
+            return Err(RemoteError::conflict("BINDING_EXISTS", format!("本机目录与已经关联的「{}」互相包含，不能嵌套", other.localDirectory)));
         }
         let createdDir = prepareLocal(&input, local)?;
         let rollback = |lock: Option<coda_core::lease::SyncBindingLock>| {
@@ -223,7 +223,7 @@ impl RemoteHub {
             }
             Err(SyncBindingLockError::Unavailable { detail }) => {
                 rollback(None);
-                return Err(RemoteError::conflict("BINDING_LOCK_UNAVAILABLE", format!("无法取得同步绑定锁：{detail}")));
+                return Err(RemoteError::conflict("BINDING_LOCK_UNAVAILABLE", format!("无法占用本机目录：{detail}")));
             }
         };
         let plan = match gitSync::localPlan(self, &input.hostId, input.remotePath.trim_end_matches('/'), local, RuleSet::new(&input.filter, Vec::new(), None)).await.and_then(|p| p.map_err(|m| RemoteError::conflict("SYNC_BLOCKED", m))) {
@@ -262,7 +262,7 @@ impl RemoteHub {
         Ok(rt.snapshot())
     }
 
-    /// 开启同步后的第一步（见 [`gitSync::initial`]），随后只检测。
+    /// 关联后的第一步（见 [`gitSync::initial`]），随后只检测。
     async fn runInitial(self: &Arc<Self>, rt: &Arc<Runtime>, plan: LocalPlan) {
         let result = {
             let _op = rt.op.lock().await;
@@ -336,7 +336,15 @@ impl RemoteHub {
 
     pub(crate) async fn pauseBindingImpl(&self, bindingId: &str) -> Result<SyncStatus, RemoteError> {
         let rt = self.runtimeFor(bindingId)?;
+        let linked = || RemoteError::conflict("LINK_ACTIVE", "联调进行中，请先停止联调");
+        if self.link.holds(bindingId) {
+            return Err(linked());
+        }
         let guard = rt.op.lock().await;
+        // 等锁期间主人可能点了开启联调
+        if self.link.holds(bindingId) {
+            return Err(linked());
+        }
         rt.abortTasks();
         *rt.lock.lock() = None;
         rt.db.metaSet("userPaused", "1");

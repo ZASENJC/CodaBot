@@ -15,23 +15,24 @@ pub const exitUsage: i32 = 64;
 pub const exitUnavailable: i32 = 69;
 const payloadMax: u64 = 32 << 20;
 
-const help: &str = "coda-local：在远程联调中访问本机（由主人在 Coda 里按同步绑定开启）
+const help: &str = "coda-local：远程联调，在主人的电脑（本机）上跑命令、读文件（由主人在 Coda 里开启）
 
 用法：coda-local [--socket <路径>] <命令> [参数]
 
-  status                              联调状态、本机工作区映射与限额
+  status                              联调状态、命令要不要批准、目录对应关系与限额
   ls [路径]                            列本机工作区目录
   read <路径> [--offset N] [--limit N]  读本机文件（按字节分段）
   tail <路径> [-n 行数] [-f]            读末尾，-f 持续跟随
-  write <路径> [--base <摘要>]          把标准输入写到同步范围外的本机文件
-  run [--timeout 秒] [--] <命令>        在本机执行命令（每条需主人在 Coda 里批准）
+  write <路径> [--base <摘要>]          把标准输入写到只在本机的文件
+  run [--timeout 秒] [--] <命令>        在本机执行命令，执行前自动把这里的改动（含未提交的）带过去
   ask \"<消息>\" [--wait 秒]             向本机联调会话提问并等待回复
   tell \"<消息>\"                        通知本机联调会话，不等回复
   wait <编号> [--wait 秒]               继续等待 ask 的回复
   inbox                               读取本机主会话未能直接送达的消息
   mcp                                 以 stdio MCP 服务运行（工具与上面一一对应）
 
-路径：远端绑定目录下的绝对路径会换成本机对应路径；相对路径相对当前目录在本机的对应位置。
+文件：只在 run 执行前把这里的改动带到本机，平时不会自动同步；本机的改动不会传过来。
+路径：这里工程目录下的绝对路径会换成本机对应路径；相对路径相对当前目录在本机的对应位置。
 建议：看日志、读文件、跑测试这类明确的动作直接用 read / tail / run；需要本机主会话判断时才用 ask。
 
 退出码：0 成功；run 原样返回命令的退出码；64 用法错误；65 路径越界、被排除或写冲突；
@@ -66,7 +67,7 @@ pub fn findSocket(explicit: Option<&str>) -> Result<PathBuf, (i32, &'static str)
         })
         .unwrap_or_default();
     match found.len() {
-        0 => Err((exitUnavailable, "联调未开启：请主人在 Coda 的同步状态条里开启「联调」")),
+        0 => Err((exitUnavailable, "联调未开启：请主人在 Coda 远程终端下方点「联调」")),
         1 => Ok(found.into_iter().next().unwrap_or_default()),
         _ => Err((exitUsage, "有多个 Coda 实例开启了联调，请用 --socket 指定")),
     }

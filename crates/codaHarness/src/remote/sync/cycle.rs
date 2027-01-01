@@ -32,7 +32,6 @@ pub(crate) struct Held {
 
 #[derive(Default)]
 pub(crate) struct CycleReport {
-    pub paused: bool,
     /// 因失败或被搁置而留待下一轮的路径数。
     pub retry: u32,
     /// 第一个失败的原因。
@@ -122,8 +121,8 @@ fn pauseForBurst(rt: &Arc<Runtime>, burst: SyncBurst, plan: &Plan) {
         plan.deletes.iter().map(|r| Held { rel: r.relPath.clone(), kind: SyncBurstKind::Delete, remote: None }).collect()
     };
     let message = match burst.kind {
-        SyncBurstKind::Add => format!("这次同步要拉取新增或变更的 {} 个文件（{} MiB），先停下等你确认", burst.files, burst.bytes >> 20),
-        SyncBurstKind::Delete => format!("这次同步会删除本机 {} 个文件（远端已删除），先停下等你确认", burst.files),
+        SyncBurstKind::Add => format!("远端这次新增或改了 {} 个文件（{} MiB），先停下等你确认", burst.files, burst.bytes >> 20),
+        SyncBurstKind::Delete => format!("远端删掉了 {} 个文件，本机也要跟着删，先停下等你确认", burst.files),
     };
     rt.st.lock().heldBatch = held;
     rt.setPause(SyncPause { kind: SyncPauseKind::Burst, message, burst: Some(burst) });
@@ -384,7 +383,7 @@ async fn applyPulls(hub: &RemoteHub, rt: &Arc<Runtime>, hostId: &str, root: &str
     let ctx = Arc::new(LandCtx { root: rt.root(), conflictsDir: rt.dir.join("conflicts"), trash: LocalTrash::new(&rt.dir, reason), base: BaseStore::new(&rt.dir), caseInsensitive, windows: cfg!(windows) });
     let progress = Arc::new(Progress::default());
     let bytes: u64 = pulls.iter().map(|p| p.entry.size).sum();
-    let _transfer = TransferGuard::start(rt, TransferInfo { direction: SyncDirection::Pull, files: pulls.len() as u32, bytes, progress: progress.clone(), started: Instant::now() });
+    let _transfer = TransferGuard::start(rt, TransferInfo { files: pulls.len() as u32, bytes, progress: progress.clone(), started: Instant::now() });
     let env = PullEnv { hub, hostId, root, ctx: ctx.clone(), tools: localTools, progress: &progress, stop: rt.directStop.lock().clone() };
     // 先删后拉：远端把文件换成同名目录（或反过来）时，旧的要先让位
     let mut applied = Applied::default();
@@ -410,7 +409,7 @@ async fn applyDeletes(rt: &Arc<Runtime>, ctx: &Arc<LandCtx>, deletes: &[FileRow]
         }
         let (c, r) = (ctx.clone(), row.clone());
         let rel = row.relPath.clone();
-        let outcome = tokio::task::spawn_blocking(move || c.deleteFile(&r.relPath, &r)).await.unwrap_or_else(|_| Outcome::Failed("删除任务异常".to_owned()));
+        let outcome = tokio::task::spawn_blocking(move || c.deleteFile(&r.relPath, &r, false)).await.unwrap_or_else(|_| Outcome::Failed("删除任务异常".to_owned()));
         match outcome {
             Outcome::Landed(_) | Outcome::Same(_) => {
                 applied.deleted += 1;
@@ -515,7 +514,7 @@ async fn cycle(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, ignoreBurst: bool) -> Re
     };
     if !ignoreBurst && let Some(burst) = burstOf(rt, &plan, tracked) {
         pauseForBurst(rt, burst, &plan);
-        return Ok(CycleReport { paused: true, ..Default::default() });
+        return Ok(CycleReport::default());
     }
     let mut report = CycleReport::default();
     let mut rowsOut: Vec<FileRow> = plan.touches.clone();

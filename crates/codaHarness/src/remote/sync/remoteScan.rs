@@ -8,7 +8,7 @@ use super::super::{RemoteError, RemoteHub};
 use super::model::{Entry, EntryKind};
 use super::rules::RuleSet;
 use bytes::Bytes;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 /// `find -printf` 的记录格式：类型、大小、修改时间、权限、硬链接数、链接目标、路径，均以 NUL 结尾。
@@ -40,62 +40,42 @@ fn text(field: &[u8]) -> Option<String> {
     std::str::from_utf8(field).ok().map(str::to_owned)
 }
 
-fn entryFrom(kind: &[u8], size: &[u8], mtime: &[u8], mode: &[u8], nlink: &[u8], link: &[u8]) -> Result<Entry, &'static str> {
+/// 硬链接、特殊文件与目标含非法字符的符号链接不同步，返回 `None`。
+fn entryFrom(kind: &[u8], size: &[u8], mtime: &[u8], mode: &[u8], nlink: &[u8], link: &[u8]) -> Option<Entry> {
     let num = |f: &[u8]| text(f).and_then(|s| s.parse::<u64>().ok());
     let mtimeMs = text(mtime).and_then(|s| s.parse::<f64>().ok()).map(|s| (s * 1000.0) as i64).unwrap_or(0);
     let modeBits = text(mode).and_then(|s| u32::from_str_radix(&s, 8).ok()).unwrap_or(0o644);
     match kind {
         b"f" => {
-            if num(nlink).unwrap_or(1) > 1 {
-                return Err("硬链接");
-            }
-            Ok(Entry { kind: EntryKind::File, size: num(size).unwrap_or(0), mtimeMs, mode: modeBits, linkTarget: None })
+            (num(nlink).unwrap_or(1) <= 1).then(|| Entry { kind: EntryKind::File, size: num(size).unwrap_or(0), mtimeMs, mode: modeBits, linkTarget: None })
         }
         b"l" => {
-            let target = text(link).ok_or("符号链接目标含非法字符")?;
-            Ok(Entry { kind: EntryKind::Link, size: target.len() as u64, mtimeMs, mode: modeBits, linkTarget: Some(target) })
+            let target = text(link)?;
+            Some(Entry { kind: EntryKind::Link, size: target.len() as u64, mtimeMs, mode: modeBits, linkTarget: Some(target) })
         }
-        _ => Err("设备、管道等特殊文件"),
+        _ => None,
     }
 }
 
-/// 解析结果：条目、被跳过的条目及原因、已不存在的路径。
-type Listing = (HashMap<String, Entry>, Vec<(String, &'static str)>, Vec<String>);
-
-/// 解析 `find -printf` 的 NUL 分隔输出（`%p` 以 `./` 开头）；`X\0<path>\0` 记录表示该路径已不存在。
-pub(crate) fn parseListing(data: &[u8]) -> Listing {
+/// 解析 `find -printf` 的 NUL 分隔输出（`%p` 以 `./` 开头）；文件名含非法字符的跳过。
+fn parseListing(data: &[u8]) -> HashMap<String, Entry> {
     let mut entries = HashMap::new();
-    let mut skipped = Vec::new();
-    let mut gone = Vec::new();
     let mut it = fields(data);
     while let Some(first) = it.next() {
         if first.is_empty() {
             continue;
         }
-        if first == b"X" {
-            if let Some(path) = it.next().and_then(text) {
-                gone.push(path.trim_start_matches("./").to_owned());
-            }
-            continue;
-        }
         let rest: Vec<&[u8]> = it.by_ref().take(6).collect();
         let [size, mtime, mode, nlink, link, path] = rest[..] else { break };
-        let Some(path) = text(path) else {
-            skipped.push(("?".to_owned(), "文件名含非法字符"));
-            continue;
-        };
-        let rel = path.trim_start_matches("./").to_owned();
-        if rel.is_empty() {
-            continue;
-        }
-        match entryFrom(first, size, mtime, mode, nlink, link) {
-            Ok(entry) => {
-                entries.insert(rel, entry);
-            }
-            Err(reason) => skipped.push((rel, reason)),
+        let Some(path) = text(path) else { continue };
+        let rel = path.trim_start_matches("./");
+        if !rel.is_empty()
+            && let Some(entry) = entryFrom(first, size, mtime, mode, nlink, link)
+        {
+            entries.insert(rel.to_owned(), entry);
         }
     }
-    (entries, skipped, gone)
+    entries
 }
 
 /// 远端目录是否存在、是否为 git 仓库根。
@@ -140,7 +120,7 @@ pub(crate) async fn scanRemote(hub: &RemoteHub, hostId: &str, root: &str, filter
     let isGit = probe.split_whitespace().nth(2) == Some("1");
     let gitMode = filter.mode == SyncFilterMode::Gitignore;
     let raw = runSh(hub, hostId, &listScript(root, gitMode && isGit), None, listTimeout).await?;
-    let (all, _, _) = parseListing(&raw);
+    let all = parseListing(&raw);
     let (gitignores, info) = if gitMode { fetchRules(hub, hostId, root, &all).await? } else { (Vec::new(), None) };
     let mut rules = RuleSet::new(filter, gitignores, None);
     if let Some(info) = info {
@@ -201,6 +181,36 @@ fn parseRules(data: &[u8]) -> RuleFiles {
         }
     }
     (gitignores, info)
+}
+
+/// 这些已跟踪的路径里远端确实删掉了的：原处已经没有（自己换成了目录、上级换成了符号链接都算；断开的符号链接算还在），
+/// 也不是稀疏检出有意没取下来的。上级换成的链接不在 `listed` 里（如指向工程外，带不过来）时不算：删掉就没有东西顶替了。
+pub(crate) async fn deletedPaths(hub: &RemoteHub, hostId: &str, root: &str, paths: &[String], listed: &HashMap<String, Entry>) -> Result<Vec<String>, RemoteError> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let script = format!(
+        r#"cd -- {} || exit 3
+xargs -0 -r sh -c 'for f; do
+  p=$f; l=
+  while p=${{p%/*}}; [ "$p" != . ]; do [ -L "$p" ] && l=$p; done
+  if [ -n "$l" ]; then printf "L%s\0" "$l"
+  elif [ -L "$f" ] || {{ [ -e "$f" ] && [ ! -d "$f" ]; }}; then continue; fi
+  printf "D%s\0" "$f"
+done' sh
+git ls-files -v -z 2>/dev/null | sed -z -n 's|^[Ss] |S./|p'
+exit 0
+"#,
+        shellQuote(root)
+    );
+    let raw = runSh(hub, hostId, &script, Some(nulList(paths)), Duration::from_secs(60)).await?;
+    let marked = |mark: u8| fields(&raw).filter(move |f| f.first() == Some(&mark)).filter_map(|f| text(&f[1..])).map(|p| p.trim_start_matches("./").to_owned());
+    let (sparse, links): (HashSet<String>, HashSet<String>) = (marked(b'S').collect(), marked(b'L').collect());
+    let gone = |p: &String| {
+        let link = p.match_indices('/').map(|(i, _)| &p[..i]).find(|dir| links.contains(*dir));
+        !sparse.contains(p) && link.is_none_or(|dir| listed.contains_key(dir))
+    };
+    Ok(marked(b'D').filter(gone).collect())
 }
 
 /// 批量取远端文件摘要；符号链接按目标文本在本地推算，不在此处理。

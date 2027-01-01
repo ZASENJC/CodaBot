@@ -2,7 +2,7 @@
 //! 只有 [`checkout`] 会改动分支、`HEAD`、暂存区与工作区，且从不覆盖未提交的改动。
 
 use super::super::syncApi::{GitHead, SyncGitFollow, SyncGitFollowOutcome};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[cfg(windows)]
@@ -321,6 +321,59 @@ fn stageEntries(root: &Path, index: Option<&Path>, items: &[&TreeChange]) -> boo
     child.wait().is_ok_and(|s| s.success()) && written
 }
 
+/// 工作区里这个位置上的东西；穿过符号链接才看得到的不算（git 把链接当成文件，不往里看）。
+pub(crate) fn itemAt(root: &Path, rel: &str) -> Option<std::fs::FileType> {
+    let mut cur = root.to_path_buf();
+    let mut found: Option<std::fs::FileType> = None;
+    for part in rel.split('/') {
+        if found.is_some_and(|t| !t.is_dir()) {
+            return None;
+        }
+        cur.push(part);
+        found = Some(std::fs::symlink_metadata(&cur).ok()?.file_type());
+    }
+    found
+}
+
+/// 目录里有没有 `gone` 以外的文件（空目录不算，读不出来的当作有）。
+fn holdsOther(root: &Path, dir: &str, gone: &dyn Fn(&str) -> bool) -> bool {
+    let Ok(mut list) = std::fs::read_dir(root.join(dir)) else { return true };
+    list.any(|item| {
+        let Ok(item) = item else { return true };
+        let (Some(name), Ok(kind)) = (item.file_name().to_str().map(str::to_owned), item.file_type()) else { return true };
+        let rel = format!("{dir}/{name}");
+        if kind.is_dir() { holdsOther(root, &rel, gone) } else { !gone(&rel) }
+    })
+}
+
+/// 检出期间暂时挪开的文件：离开作用域时原样放回，盖住 git 写出的那一份。
+struct Aside(Vec<(PathBuf, PathBuf)>);
+
+impl Aside {
+    /// 本来就没有的不用挪；是目录就不动，里面可能有主人的东西。
+    fn take(&mut self, path: PathBuf) -> bool {
+        match std::fs::symlink_metadata(&path) {
+            Err(_) => return true,
+            Ok(meta) if meta.is_dir() => return false,
+            Ok(_) => {}
+        }
+        let temp = path.with_file_name(format!("{}{}", super::rules::tempPrefix, uuid::Uuid::new_v4().simple()));
+        let moved = std::fs::rename(&path, &temp).is_ok();
+        if moved {
+            self.0.push((temp, path));
+        }
+        moved
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for (temp, path) in self.0.drain(..) {
+            let _ = std::fs::rename(temp, path);
+        }
+    }
+}
+
 /// 是否为还有内容的目录。
 fn occupied(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(path).map_or(true, |mut d| d.next().is_some())
@@ -378,12 +431,18 @@ pub(crate) fn checkout(root: &Path, old: Option<&str>, new: &str, to: &CheckoutT
         Some(c) => (changedSince(root, c).ok_or_else(|| failed("读不到本机未提交的改动"))?, diffNames(root, None, &["--cached", c, "--"]).ok_or_else(|| failed("读不到本机暂存区"))?),
         None => Default::default(),
     };
-    let exists = |p: &str| std::fs::symlink_metadata(root.join(p)).is_ok();
     // 只改大小写或 Unicode 形式的改名：不区分的文件系统上新名字已经“存在”，其实就是要删的旧文件，交给 git 处理
     let removed: std::collections::HashMap<String, &str> = changes.iter().filter(|c| c.entry.is_none()).map(|c| (super::names::caseKey(&c.path, true), c.path.as_str())).collect();
     let renamed = |p: &str| removed.get(&super::names::caseKey(p, true)).is_some_and(|old| sameFile(&root.join(old), &root.join(p)));
+    let gone: std::collections::HashSet<&str> = changes.iter().filter(|c| c.entry.is_none()).map(|c| c.path.as_str()).collect();
+    // 要放新文件的位置上已有主人的东西；是目录时，里面的文件都随这次检出删掉才算让得出来
+    let inWay = |p: &str| match itemAt(root, p) {
+        Some(kind) if kind.is_dir() => holdsOther(root, p, &|rel| gone.contains(rel)),
+        Some(_) => !renamed(p),
+        None => false,
+    };
     let touched: Vec<&TreeChange> =
-        changes.iter().filter(|c| c.gitlink == (false, false) && (dirty.contains(&c.path) || staged.contains(&c.path) || (c.added && exists(&c.path) && !renamed(&c.path)))).collect();
+        changes.iter().filter(|c| c.gitlink == (false, false) && (dirty.contains(&c.path) || staged.contains(&c.path) || (c.added && inWay(&c.path)))).collect();
     let mut ready: Vec<&TreeChange> = Vec::new();
     // 子模块换成同名文件或链接时 git 会连目录一起删掉，里面可能有主人的内容
     let mut blocked: Vec<String> = changes.iter().filter(|c| c.gitlink == (true, false) && c.entry.is_some() && occupied(&root.join(&c.path))).map(|c| c.path.clone()).collect();
@@ -401,7 +460,8 @@ pub(crate) fn checkout(root: &Path, old: Option<&str>, new: &str, to: &CheckoutT
         // 主人另外暂存过、又与新提交不同的内容只存在于暂存区，不能替他换掉
         let stagedOther = if staged.is_empty() { Default::default() } else { diffNames(root, None, &["--cached", new, "--"]).ok_or_else(|| failed("读不到本机暂存区"))? };
         for c in touched {
-            let same = if c.entry.is_some() { !differing.contains(&c.path) } else { !exists(&c.path) };
+            // 要删的文件换成了同名目录也算已经删掉
+            let same = if c.entry.is_some() { !differing.contains(&c.path) } else { itemAt(root, &c.path).is_none_or(|kind| kind.is_dir()) };
             if (same || carry(&c.path)) && !(staged.contains(&c.path) && stagedOther.contains(&c.path)) {
                 ready.push(c);
             } else {
@@ -411,6 +471,15 @@ pub(crate) fn checkout(root: &Path, old: Option<&str>, new: &str, to: &CheckoutT
     }
     if !blocked.is_empty() {
         return Err(CheckoutError::Blocked(blocked));
+    }
+    let kept: std::collections::HashSet<String> = ready.iter().map(|c| c.path.clone()).collect();
+    // 目录已经换成同名的文件或链接（联调直接带过来的）：这种状态下 git 不肯删目录里的旧文件，先挪开，检出后再放回
+    let goneDirs: std::collections::HashSet<&str> = gone.iter().flat_map(|p| p.match_indices('/').map(|(i, _)| &p[..i])).collect();
+    let swapped: std::collections::HashSet<&str> = ready.iter().filter(|c| c.entry.is_some() && goneDirs.contains(c.path.as_str())).map(|c| c.path.as_str()).collect();
+    ready.retain(|c| !swapped.contains(c.path.as_str()) && !c.path.match_indices('/').any(|(i, _)| swapped.contains(&c.path[..i])));
+    let mut aside = Aside(Vec::new());
+    if !swapped.iter().all(|p| aside.take(root.join(p))) {
+        return Err(failed("本机文件正在变动或被占用，请稍后重试"));
     }
     let index = output(root, &["rev-parse", "--git-path", "index"]).map(|p| root.join(p));
     let backup = if ready.is_empty() { None } else { index.as_ref().map(|p| (p.clone(), std::fs::read(p).ok())) };
@@ -423,10 +492,10 @@ pub(crate) fn checkout(root: &Path, old: Option<&str>, new: &str, to: &CheckoutT
         CheckoutTo::Detached => args.extend(["--detach", new, "--"]),
     }
     let result = git(root).env("LC_ALL", "C").args(&args).stdout(Stdio::null()).stderr(Stdio::piped()).output();
+    drop(aside);
     let error = match result {
         Ok(out) if out.status.success() => {
             let _ = run(root, &["update-index", "-q", "--refresh"]);
-            let kept: std::collections::HashSet<String> = ready.iter().map(|c| c.path.clone()).collect();
             return Ok(Checkout { written: changes.into_iter().filter(|c| !kept.contains(&c.path)).collect() });
         }
         Ok(out) => String::from_utf8_lossy(&out.stderr).lines().take(4).map(str::trim).collect::<Vec<_>>().join(" "),

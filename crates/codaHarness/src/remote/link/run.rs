@@ -1,15 +1,20 @@
 //! `run`：远端请求执行本机命令（设计 §7，`L-D6`；授权模式 §16，`L-D13`）。
 //!
 //! 按绑定的命令授权模式判定：逐条确认每条弹主人卡（只在 Coda 桌面）；智能允许规则先判、其余交给判断模型；
-//! 完全访问直接执行。硬性禁止任何模式都拒绝；删除不确定、待审项与隐藏字符在逐条确认与智能允许下必须弹卡，完全访问不弹。放行后做同步屏障（同一绑定合并），
-//! 按每台主机 4 条的上限排队，经宿主 [`LinkHost::run`](super::LinkHost::run) 执行，输出逐段过外传闸门后流式回传。
+//! 完全访问直接执行。硬性禁止任何模式都拒绝；删除不确定、待审项与隐藏字符在逐条确认与智能允许下必须弹卡，完全访问不弹。
+//! 放行后先把远端的最新改动带到本机（同步屏障，同一绑定合并），按每台主机 4 条的上限排队，执行前再核对目录与待审项，
+//! 经宿主 [`LinkHost::run`](super::LinkHost::run) 执行，输出逐段过外传闸门后流式回传。
 
+use super::files::relOf;
 use super::paths::{self, display};
 use super::{Ctx, LinkCommandReview, LinkFail, LinkReviewRequest, LinkRunOutcome, LinkRunRequest, exitData, exitTemp, nowMs};
 use crate::remote::linkApi::{LinkCommandMode, LinkRunState, LinkRunView};
+use crate::remote::sync::classify::covered;
 use crate::remote::sync::handoff::direct;
+use crate::remote::sync::worktree::nestedDirs;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -133,13 +138,14 @@ impl Drop for RunEntry<'_> {
 }
 
 /// 规则与模式判定（§16.3 第 3、4 步）：`Ok(Some(来源))` 直接执行，`Ok(None)` 出卡（`why` 写卡上的原因）。
-async fn decide(ctx: &Ctx, command: &str, key: &(String, String), local: &std::path::Path, hidden: bool, why: &mut Option<String>) -> Result<Option<&'static str>, LinkFail> {
+async fn decide(ctx: &Ctx, key: &(String, PathBuf), hidden: bool, why: &mut Option<String>) -> Result<Option<&'static str>, LinkFail> {
     let mode = ctx.hub.linkCommandMode(&ctx.link.bindingId).await;
     if hidden && mode != LinkCommandMode::Full {
         *why = Some("命令里有不可见或控制字符，需要你确认".to_owned());
         return Ok(None);
     }
-    let request = LinkReviewRequest { command: command.to_owned(), cwd: local.to_path_buf(), cwdRel: key.1.clone(), workspace: ctx.root.clone(), mode };
+    let (command, local) = key;
+    let request = LinkReviewRequest { command: command.clone(), cwd: local.clone(), cwdRel: relOf(&ctx.root, local), workspace: ctx.root.clone(), mode };
     let host = ctx.linkHost()?;
     let review = tokio::select! {
         r = host.review(request) => r,
@@ -200,9 +206,10 @@ async fn judge(ctx: &Ctx, systemPrompt: String, prompt: String) -> Result<Result
 }
 
 /// 判定是否放行，返回放行来源。待审项存在时先让主人处理，处理完再判（「本次联调都允许」与智能允许都不免，完全访问不弹，§7.1、§16.2）；需要主人时出卡。
-async fn approve(ctx: &Ctx, command: &str, cwdRel: &str, local: &std::path::Path, timeout: Option<u64>) -> Result<&'static str, LinkFail> {
-    let key = (command.to_owned(), cwdRel.to_owned());
-    let rt = ctx.hub.sync.runtime(&ctx.binding.bindingId).ok_or_else(|| LinkFail::unavailable("同步绑定不可用"))?;
+/// 放行过的命令按真实执行目录记：同一个远端目录后来换成了指向别处的链接，要重新问。
+async fn approve(ctx: &Ctx, command: &str, local: &Path, timeout: Option<u64>) -> Result<&'static str, LinkFail> {
+    let key = (command.to_owned(), local.to_path_buf());
+    let rt = ctx.hub.sync.runtime(&ctx.binding.bindingId).ok_or_else(|| LinkFail::unavailable("这个工程的关联已失效"))?;
     let (shown, warnings) = describe(command);
     let hidden = warnings.iter().any(|w| *w != multiLineWarning);
     let limit = match timeout {
@@ -218,10 +225,10 @@ async fn approve(ctx: &Ctx, command: &str, cwdRel: &str, local: &std::path::Path
                 list.push_str(&format!(" 等 {} 项", reviews.len()));
             }
             let question = format!(
-                "{source} 请求在本机执行：\n\n{shown}\n\n工作区里还有远端改动的可执行配置或 Agent 指令文件待审：{list}。\n这些文件可能改变命令的实际行为，请先在同步面板处理待审项，处理完后会重新出卡。",
+                "{source} 请求在本机执行：\n\n{shown}\n\n工作区里还有远端改动的可执行配置或 Agent 指令文件待审：{list}。\n这些文件可能改变命令的实际行为，请先点终端下方的「待审」处理，处理完后会重新出卡。",
                 source = ctx.source
             );
-            ctx.reply.note("等待主人先处理同步待审项").await;
+            ctx.reply.note("等待主人先审阅改过的配置或指令文件").await;
             let choice = ctx.askOwner("远端联调：先处理待审项", &question, &[optionReview, optionDeny], json!({"command": command, "pendingReviews": reviews})).await?;
             if choice != optionReview {
                 return Err(LinkFail::denied("主人拒绝执行（工作区有待审项）"));
@@ -246,7 +253,7 @@ async fn approve(ctx: &Ctx, command: &str, cwdRel: &str, local: &std::path::Path
             return Ok(grantSession);
         }
         let mut why = None;
-        if let Some(grant) = decide(ctx, command, &key, local, hidden, &mut why).await? {
+        if let Some(grant) = decide(ctx, &key, hidden, &mut why).await? {
             if grant != grantFull && rt.reviews.lock().iter().next().is_some() {
                 // 判定期间又落地了待审项：先处理待审项
                 continue;
@@ -285,7 +292,7 @@ fn clipLine(command: &str) -> String {
     if command.chars().count() > 80 { format!("{line}…") } else { line }
 }
 
-/// 同步屏障：把远端工作区的改动（含未提交的）直接同步到本机并核对，保证本机跑的是远端刚写的代码。
+/// 同步屏障：把远端工作区的改动（含未提交的）直接带到本机并核对，保证本机跑的是远端刚写的代码。
 async fn barrier(ctx: &Ctx, arrived: Instant) -> Result<(), LinkFail> {
     let mut last = ctx.link.barrier.last.lock().await;
     if let Some((started, result)) = last.as_ref()
@@ -301,9 +308,9 @@ async fn barrier(ctx: &Ctx, arrived: Instant) -> Result<(), LinkFail> {
     let result = match done.await {
         Ok(r) if !r.conflicts.is_empty() => {
             let names: Vec<String> = r.conflicts.iter().take(5).map(|c| c.relPath.clone()).collect();
-            Err(LinkFail::new(exitData, format!("同步有未决冲突（{}），未执行；请主人先在同步面板处理", names.join("、"))))
+            Err(LinkFail::new(exitData, format!("有文件两边都改过（{}），命令没有执行；请主人先点终端下方的「冲突」处理", names.join("、"))))
         }
-        Ok(r) if !r.verified => Err(LinkFail::new(exitData, format!("同步后两端核对不一致，未执行：{}", r.error.as_deref().unwrap_or("请稍后重试")))),
+        Ok(r) if !r.verified => Err(LinkFail::new(exitData, format!("带过来的文件与这里对不上，命令没有执行：{}", r.error.as_deref().unwrap_or("请稍后重试")))),
         Ok(r) => {
             // 文件已一致；本机 git 跟不上远端提交只提示，不拦命令
             if let Some(note) = r.note {
@@ -311,7 +318,7 @@ async fn barrier(ctx: &Ctx, arrived: Instant) -> Result<(), LinkFail> {
             }
             Ok(())
         }
-        Err(e) => Err(LinkFail::new(exitTemp, format!("同步屏障未完成：{}（未执行）", e.message))),
+        Err(e) => Err(LinkFail::new(exitTemp, format!("没能把这里的改动带到本机，命令没有执行：{}", e.message))),
     };
     *last = Some((started, result.clone()));
     result
@@ -346,6 +353,18 @@ async fn gate(ctx: &Ctx, data: Vec<u8>, policy: &mut SecretPolicy) -> Vec<u8> {
     format!("[这一段输出含疑似密钥（{}），主人未允许发往远端]\n", hits.join("、")).into_bytes()
 }
 
+/// 执行目录在本机的真实位置。远端刚建的目录本机还没有：给出它将来的位置用来出卡，改动带过来后再核对一次。
+fn runDirectory(ctx: &Ctx, cwdRel: &str) -> Result<PathBuf, LinkFail> {
+    match paths::existing(&ctx.root, cwdRel) {
+        Err(_) if std::fs::symlink_metadata(paths::localPath(&ctx.root, cwdRel)).is_err() => paths::realRel(&ctx.root, cwdRel).map(|real| paths::localPath(&ctx.root, &real)),
+        found => found,
+    }
+}
+
+fn noDirectory(cwdRel: &str) -> LinkFail {
+    LinkFail::outside(format!("本机没有目录 {}：空目录、被忽略的目录和里面另外的仓库或工作树不会带过来，请换到有文件的目录再执行", display(cwdRel)))
+}
+
 pub(super) async fn run(ctx: &Ctx, args: &Value) -> Result<i32, LinkFail> {
     let arrived = Instant::now();
     let command = args.get("command").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -363,9 +382,16 @@ pub(super) async fn run(ctx: &Ctx, args: &Value) -> Result<i32, LinkFail> {
     if let Some(reason) = ctx.exclusions().reason(&cwdRel) {
         return Err(LinkFail::outside(format!("执行目录 {}：{reason}", display(&cwdRel))));
     }
-    let local = paths::existing(&ctx.root, &cwdRel).map_err(|_| LinkFail::outside(format!("本机没有对应的执行目录 {}（远端新建的目录可能还没同步过来）", display(&cwdRel))))?;
-    if !local.is_dir() {
-        return Err(LinkFail::outside(format!("{} 不是目录", display(&cwdRel))));
+    let mut local = runDirectory(ctx, &cwdRel)?;
+    // 不参与同步的目录带不过来，不必先请主人批准
+    let skipped = || {
+        ctx.hub.sync.runtime(&ctx.binding.bindingId).is_some_and(|rt| {
+            let nested = nestedDirs(&rt.st.lock(), &ctx.binding.remotePath);
+            covered(&nested, &cwdRel) || rt.rules.lock().as_ref().is_some_and(|rules| !rules.allowed(&cwdRel, true))
+        })
+    };
+    if !local.is_dir() && skipped() {
+        return Err(noDirectory(&cwdRel));
     }
     let host = ctx.linkHost()?;
     ctx.link.runs.lock().insert(
@@ -375,10 +401,10 @@ pub(super) async fn run(ctx: &Ctx, args: &Value) -> Result<i32, LinkFail> {
     let _entry = RunEntry(ctx);
     let _permit = loop {
         updateRun(ctx, Some(LinkRunState::Approval));
-        let grant = approve(ctx, &command, &cwdRel, &local, timeout).await?;
+        let grant = approve(ctx, &command, &local, timeout).await?;
         *ctx.grant.lock() = Some(grant);
         updateRun(ctx, Some(LinkRunState::Queued));
-        ctx.reply.note("已放行，正在同步屏障（拉齐远端刚写的代码）").await;
+        ctx.reply.note("已放行，正在把这里的最新改动带到本机").await;
         tokio::select! {
             r = barrier(ctx, arrived) => r?,
             () = ctx.cancel.cancelled() => return Err(LinkFail::denied("请求已取消")),
@@ -386,21 +412,29 @@ pub(super) async fn run(ctx: &Ctx, args: &Value) -> Result<i32, LinkFail> {
         let permit = match ctx.hostLink.runs.clone().try_acquire_owned() {
             Ok(permit) => permit,
             Err(_) => {
-                ctx.reply.note("这台主机已有 4 条联调命令在运行，排队中").await;
+                ctx.reply.note("已有 4 条联调命令在运行，排队中").await;
                 tokio::select! {
                     p = ctx.hostLink.runs.clone().acquire_owned() => p.map_err(|_| LinkFail::unavailable("联调已停止"))?,
                     () = ctx.cancel.cancelled() => return Err(LinkFail::denied("请求已取消")),
                 }
             }
         };
+        // 马上要执行了再核对目录：要真在工作区里，且就是主人看到的那个；它（或上级）换成了指向别处的链接时按新位置重新审批
+        let real = runDirectory(ctx, &cwdRel)?;
+        if !real.is_dir() {
+            return Err(noDirectory(&cwdRel));
+        }
+        let moved = real != local;
+        local = real;
         // 屏障拉回的远端改动、排队等名额期间后台同步落地的改动，都可能成为待审项（改过的 `package.json` 脚本、Agent 指令文件等）：
-        // 拿到名额、马上要执行时再查一次，有就让出名额回到审批，主人处理完再判（§7.1）。智能允许与「本次联调都允许」的记录照旧。
-        // 完全访问不停下来等主人，只在进度里注明；待审项仍留在同步面板，本机 Harness 的信任门照旧拦
+        // 同样在这时再查一次，有就让出名额回到审批，主人处理完再判（§7.1）。智能允许与「本次联调都允许」的记录照旧。
+        // 完全访问不停下来等主人，只在进度里注明；待审项仍留在「待审」里，本机 Harness 的信任门照旧拦
         let pending = ctx.hub.sync.runtime(&ctx.binding.bindingId).map(|rt| rt.reviews.lock().len());
         let full = ctx.hub.linkCommandMode(&ctx.link.bindingId).await == LinkCommandMode::Full;
         // 凭完全访问放行的命令，屏障或排队期间到期或改了模式：回到审批，按现在的模式重判
         let lapsed = grant == grantFull && !full;
         match pending {
+            _ if moved => {}
             Some(0) if !lapsed => break permit,
             Some(count) if full => {
                 ctx.reply.note(&format!("工作区还有 {count} 个待审改动；完全访问：照常执行")).await;
@@ -410,7 +444,14 @@ pub(super) async fn run(ctx: &Ctx, args: &Value) -> Result<i32, LinkFail> {
         }
         drop(permit);
         *ctx.grant.lock() = None;
-        ctx.reply.note(if lapsed { "完全访问已结束，重新审批" } else { "执行前又有待审项，重新审批" }).await;
+        let why = if moved {
+            "执行目录的位置变了，重新审批"
+        } else if lapsed {
+            "完全访问已结束，重新审批"
+        } else {
+            "执行前又有待审项，重新审批"
+        };
+        ctx.reply.note(why).await;
     };
     updateRun(ctx, Some(LinkRunState::Running));
     let cancelled = Arc::new(AtomicBool::new(false));

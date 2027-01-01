@@ -368,8 +368,8 @@ impl LandCtx {
         Outcome::Landed(landed(super::model::nowMs()))
     }
 
-    /// 远端已删除：本机文件入回收目录后删除（本机已改动则返回冲突）。
-    pub(crate) fn deleteFile(&self, rel: &str, row: &FileRow) -> Outcome {
+    /// 远端已删除：本机文件入回收目录后删除；本机已改动则返回冲突，`force`（主人选了采用远端）时照删。
+    pub(crate) fn deleteFile(&self, rel: &str, row: &FileRow, force: bool) -> Outcome {
         let abs = self.root.join(rel);
         let _guard = match self.lockTarget(&abs) {
             Ok(guard) => guard,
@@ -380,7 +380,7 @@ impl LandCtx {
         };
         let Ok(entry) = entryOf(&meta, &abs, rel) else { return Outcome::Skipped };
         let sha = super::localScan::hashEntry(&self.root, rel, &entry);
-        let unchanged = (row.localSize == Some(entry.size as i64) && row.localMtime == Some(entry.mtimeMs)) || (sha.is_some() && sha == row.baseSha);
+        let unchanged = force || (row.localSize == Some(entry.size as i64) && row.localMtime == Some(entry.mtimeMs)) || (sha.is_some() && sha == row.baseSha);
         if !unchanged {
             return Outcome::Conflict(SyncConflictReason::ModifiedDeleted);
         }

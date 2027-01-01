@@ -54,7 +54,7 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
     - 入口 `handoff.rs`：`handoff` 只传提交（界面与 `vpsSyncHandoff`），`direct` 只供联调选中的终端执行本机命令前调用；在独立任务里执行，超时只是不再等。用户停止记在状态库 `meta.userPaused`，重启与重连后保持停止。`model.rs` 是内部共用类型。
   - `syncTools.rs`（H2a / H2b）：`vpsSyncStatus` / `vpsSyncHandoff`（`pushPreview` 列出要推送的提交与文件）与同步工作区信任门在 `RemoteHub` 一侧的取数、拼卡与批准（工作目录不在任何绑定内时，取其内有待审项的子目录绑定，卡片注明子目录；绑定的本机目录不能与已有绑定互相包含）；弹卡、拒绝措辞与工具注册在 `coda-runtime`。远端文件名展示前去控制字符并截断。
   - `gitReview.rs` / `gitApi.rs`（H3）：远端 Git 改动只读审阅（`git/status`、`git/diff`），所有 git 调用清除定位类环境变量、禁用 fsmonitor / 外部 diff / textconv、路径按字面匹配并加引号。
-  - `helper/`（H2b，可选会话级远端助手）：`artifact.rs`（本机助手包定位与验签，包目录 `<data>/harnessAgent/`）、`deploy.rs`（启动前校验远端 SHA-256、缺失或不符时经 SFTP 上传到 `<缓存根>/agent/<版本>/`）、`session.rs`（JSON 行协议会话）、`engine.rs`（把助手的列举、哈希转为引擎数据结构，失败即回退无代理方案并暂停重试 10 分钟）、`delta.rs`（大文件按块差分拉取）。主机级同意按主机保存，缺省不使用。
+  - `helper/`（H2b，可选会话级远端助手）：`artifact.rs`（本机助手包定位与验签，包目录 `<data>/harnessAgent/`）、`deploy.rs`（启动前校验远端 SHA-256、缺失或不符时经 SFTP 上传到 `<缓存根>/agent/<版本>/`）、`session.rs`（JSON 行协议会话）、`engine.rs`（把助手的列举、哈希转为引擎数据结构，失败即回退无代理方案并暂停重试 10 分钟）、`delta.rs`（大文件按块差分拉取）。只有联调用得到它，界面上叫「联调程序」；同意在开启联调时按主机给，缺省不使用。`mod.rs` 的 `helperRefresh` 在开启联调前换掉远端还在跑的旧版本。
   - 多跳 `ProxyJump`（H3）落在 `hosts.rs` / `connection.rs` / `sshConfig.rs`：`jumpHostId` 指向直接前驱，沿链上溯最多 4 跳，成环、缺失或超限以 `JUMP_HOST_INVALID` 拒绝，逐跳校验主机公钥与逐跳重连检查；用户连接目标时自动连上整条链，某一跳要确认指纹或作答时连接结果带回该跳的 `hostId`，指纹变化时 `HOST_KEY_CHANGED` 的 `RemoteError.hostId` 指向该跳（自动重连则停下点名）；导入时 `ProxyJump` 的 `user@host:port` 等非别名跳板一并建档。
 - [远端助手](./agent/readme.md)是独立 Cargo 成员。桌面端经 `remote/helper/` 管理助手产物、授权与会话连接。协议、文件操作和联调客户端入口见助手目录。
 

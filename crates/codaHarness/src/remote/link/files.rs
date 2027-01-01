@@ -1,10 +1,11 @@
 //! `status` / `ls` / `read` / `tail` / `write`（设计 §5、§6）。
 //!
-//! 读：工作区内、排除清单之外的任何文件（含被同步过滤的日志与构建产物）；回传前过密钥特征扫描。
-//! 写：只写同步范围外、且不在信任门清单上的文件；同步范围内的文件请远端直接改副本，由同步带回本机。
+//! 读：工作区内、排除清单之外的任何文件（含不参与同步的日志与构建产物）；回传前过密钥特征扫描。
+//! 写：只写不参与同步、且不在信任门清单上的文件；参与同步的文件由远端直接改自己那份，执行命令前自动带到本机。
 
 use super::paths::{self, display};
-use super::{Ctx, LinkFail};
+use super::{Ctx, LinkFail, nowMs};
+use crate::remote::linkApi::LinkCommandMode;
 use crate::remote::sync::localScan::sha256Bytes;
 use crate::remote::sync::trash::LocalTrash;
 use crate::remote::syncApi::SyncTrashReason;
@@ -52,7 +53,7 @@ fn resolveExisting(ctx: &Ctx, raw: &str) -> Result<(String, PathBuf), LinkFail> 
 }
 
 /// 真实路径相对工作区根（`/` 分隔）。
-fn relOf(root: &Path, real: &Path) -> String {
+pub(super) fn relOf(root: &Path, real: &Path) -> String {
     real.strip_prefix(root).map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")).unwrap_or_default()
 }
 
@@ -68,8 +69,22 @@ fn localName(root: &Path) -> String {
     root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// 当前授权模式下命令怎么放行，写给远端 Agent 看。
+fn commandRule(mode: LinkCommandMode, until: Option<u64>) -> String {
+    match mode {
+        LinkCommandMode::Ask => "每条都要主人在 Coda 里批准".to_owned(),
+        LinkCommandMode::Smart => "常规开发命令自动放行，其余要主人在 Coda 里批准".to_owned(),
+        LinkCommandMode::Full => {
+            let left = until.map_or("到联调结束".to_owned(), |t| format!("还剩 {} 分钟", t.saturating_sub(nowMs()).div_ceil(60_000)));
+            format!("直接执行，不用批准（{left}）")
+        }
+    }
+}
+
 /// `status`：联调状态、映射与限额（不回传本机绝对路径，只给工作区目录名）。
 pub(super) async fn status(ctx: &Ctx) -> Result<i32, LinkFail> {
+    let mode = ctx.hub.linkCommandMode(&ctx.link.bindingId).await;
+    let until = *ctx.link.fullUntil.lock();
     let settings = ctx.link.settings.lock().clone();
     let here = paths::remoteRel(&ctx.binding.remotePath, &ctx.cwd);
     let session = match (&settings.sessionFile, &settings.sessionTitle) {
@@ -79,20 +94,22 @@ pub(super) async fn status(ctx: &Ctx) -> Result<i32, LinkFail> {
     };
     let extra = if settings.excludes.is_empty() { "无".to_owned() } else { settings.excludes.join("、") };
     let text = format!(
-        "联调：开启中（来源 {source}）\n本机工作区：{local}（本机目录名）\n远端绑定目录：{remote}\n当前目录：{here}\n联调会话：{session}\n\
-         可读：工作区内的文件（含被同步过滤的日志与构建产物），单次最多 8 MiB\n\
+        "联调：开启中（来源 {source}）\n本机工作区：{local}（本机目录名）\n对应的远端目录：{remote}\n当前目录：{here}\n联调会话：{session}\n\
+         命令：{commands}；同时最多 4 条运行，默认时限 600 秒（--timeout 最长 3600）\n\
+         文件：每次 run 执行前，这里的改动（含未提交的）会自动带到本机，平时不会；本机的改动不会自动传过来\n\
+         可读：本机工作区内的文件（含日志、构建产物等只在本机的），单次最多 8 MiB\n\
+         可写：只在本机的文件；两边都有的文件请直接改这里的，不能写可执行配置与 Agent 指令文件\n\
          不可读写：.git/、.coda/、.coda.json、.agent/、.memory/、密钥类文件（.env*、*.pem、*.key、id_rsa* 等）\n\
          主人追加的排除：{extra}\n\
-         可写：同步范围外、且不是可执行配置 / Agent 指令文件的路径；同步范围内请直接改远端副本\n\
-         命令：每条需主人在 Coda 里批准；同时最多 4 条运行，默认时限 600 秒（--timeout 最长 3600）\n\
          限额（每台主机）：读取 8 个同时、待批卡 5 张、来信排队 5 条\n",
+        commands = commandRule(mode, until),
         source = ctx.source,
         local = localName(&ctx.root),
         remote = ctx.binding.remotePath,
         here = match here {
-            Some(rel) if rel.is_empty() => "绑定目录根".to_owned(),
+            Some(rel) if rel.is_empty() => "工作区根目录".to_owned(),
             Some(rel) => rel,
-            None => "不在绑定目录内（相对路径按绑定目录根解析）".to_owned(),
+            None => "不在对应的远端目录内（相对路径按工作区根目录解析）".to_owned(),
         },
     );
     ctx.reply.text(&text).await;
@@ -295,15 +312,15 @@ pub(super) async fn write(ctx: &Ctx, args: &Value, payload: Vec<u8>) -> Result<i
         Some(text) => Some(hexDecode(text).ok_or_else(|| LinkFail::usage("--base 需要 read 给出的 sha256 摘要"))?),
         None => None,
     };
-    let rt = ctx.hub.sync.runtime(&ctx.binding.bindingId).ok_or_else(|| LinkFail::unavailable("同步绑定不可用"))?;
-    let rules = rt.rules.lock().clone().ok_or_else(|| LinkFail::temp("同步规则尚未就绪，请稍后再试"))?;
+    let rt = ctx.hub.sync.runtime(&ctx.binding.bindingId).ok_or_else(|| LinkFail::unavailable("这个工程的关联已失效"))?;
+    let rules = rt.rules.lock().clone().ok_or_else(|| LinkFail::temp("文件规则还没就绪，请稍后再试"))?;
     let exclusions = ctx.exclusions();
     let refuse = |target: &str| -> Result<(), LinkFail> {
         if let Some(reason) = exclusions.reason(target) {
             return Err(LinkFail::outside(format!("{}：{reason}", display(target))));
         }
         if rules.allowed(target, false) {
-            return Err(LinkFail::outside(format!("{} 在同步范围内：请直接修改远端副本，本机执行命令前会先同步到本机", display(target))));
+            return Err(LinkFail::outside(format!("{} 两边都有：请直接改这里的，下次 run 执行前会自动带到本机", display(target))));
         }
         if let Some(category) = rt.trust.classify(target) {
             let what = match category {
@@ -334,7 +351,7 @@ pub(super) async fn write(ctx: &Ctx, args: &Value, payload: Vec<u8>) -> Result<i
             if !meta.is_file() {
                 return Err(LinkFail::outside(format!("{} 不是普通文件", display(&relWrite))));
             }
-            // 旧内容先进同步的本机回收目录（与同步覆盖同一位置，可在同步面板里找回）
+            // 旧内容先进本机回收目录（与联调覆盖同一位置，可在回收站里找回）
             let trash = LocalTrash::new(&bindingDir, SyncTrashReason::Overwrite);
             trash.keep(&relWrite, &target).map_err(|e| LinkFail::io(format!("无法把旧内容留进回收目录：{e}")))?;
             trash.finish();

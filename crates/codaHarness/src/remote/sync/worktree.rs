@@ -200,7 +200,7 @@ pub(crate) async fn refresh(hub: &RemoteHub, rt: &Arc<Runtime>) -> Result<bool, 
         note(rt, None, p.worktrees);
         return Ok(false);
     }
-    Err(RemoteError::conflict("NOT_A_REPOSITORY", "远端同步目录不是 git 工作树"))
+    Err(RemoteError::conflict("NOT_A_REPOSITORY", "远端目录不是 git 工作树"))
 }
 
 /// `GET /sync/bindings/:bindingId/worktrees`：现场列一次。
@@ -228,11 +228,11 @@ pub(crate) fn dismiss(rt: &Arc<Runtime>, paths: &[String]) {
 /// 或本机同名分支另有提交时拒绝，仍同步原来的工作树。
 pub(crate) async fn switch(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, request: SyncWorktreeSwitchRequest) -> Result<SyncWorktreeSwitchResult, RemoteError> {
     let target = cleanPath(request.path.trim()).ok_or_else(|| RemoteError::bad("工作树路径必须是远端绝对路径"))?;
-    if hub.link.find(&rt.id).is_some() {
+    if hub.link.holds(&rt.id) {
         return Err(RemoteError::conflict("LINK_ACTIVE", "联调进行中，请先停止联调再切换工作树"));
     }
-    if rt.isPaused() {
-        return Err(super::handoff::syncPaused());
+    if let Some(pause) = &rt.st.lock().pause {
+        return Err(super::handoff::syncPaused(pause));
     }
     if rt.st.lock().handoffBusy {
         return Err(super::handoff::syncBusy());
@@ -243,7 +243,7 @@ pub(crate) async fn switch(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, request: Syn
     let (entry, main) = {
         let st = rt.st.lock();
         if isCurrent(&st, &remotePath, &target) {
-            return Err(RemoteError::bad("已经在同步这个工作树"));
+            return Err(RemoteError::bad("这个工程现在就在这个工作树上"));
         }
         let entry = st.worktrees.iter().find(|w| w.path == target && !w.bare).cloned();
         (entry, st.worktrees.iter().find(|w| w.main && !w.bare).map(|w| w.path.clone()))

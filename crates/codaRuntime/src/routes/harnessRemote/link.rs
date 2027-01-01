@@ -1,7 +1,7 @@
 //! 远程联调路由（设计 harnessRemoteLinkDesign §3、§9、§16）：`/link`、`/link/config` 与 `/sync/bindings/:bindingId/link*`，
 //! 以及宿主为联调提供的能力（[`RuntimeLinkHost`]：本机命令执行、密钥特征扫描、命令规则判定与判断模型）。
 
-use super::{Fail, Op, Out, data, ok, remoteFail, required};
+use super::{Control, Fail, Op, Out, data, helperFetch, ok, remoteFail, required};
 use crate::model::{CatalogDefaults, ModelAuthority, ModelInputs, ModelSelection, ProjectBinding, ProviderCatalog};
 use crate::policy::{BotPolicy, LinkCommandMode as PolicyMode, LinkReview, LinkReviewInput, PolicyInput, PolicyOutput};
 use anyhow::{Context, bail};
@@ -9,6 +9,7 @@ use axum::{body::Body, http::request::Parts};
 use coda_core::model::{DeviceAccess, ModelError};
 use coda_harness::remote::{
     LinkCommandReview, LinkFuture, LinkHost, LinkJudgement, LinkReviewRequest, LinkRunOutcome, LinkRunRequest, RemoteHub,
+    api::HelperConsent,
     linkApi::{LinkCommandMode, LinkEnableRequest, LinkSettings},
 };
 use coda_kernel::embedded::{Block, BoxFuture, Content, Message, ModelRequest, ModelTransport, RequestPurpose};
@@ -36,15 +37,26 @@ pub(super) fn list(hub: &RemoteHub) -> Result<Out, Fail> {
     data(&json!({ "links": hub.linkList(), "messages": hub.linkMessages() }))
 }
 
-/// `/sync/bindings/:bindingId/link*`。
+/// `POST /sync/bindings/:bindingId/link`：开启联调。主人同意过在这台主机上放联调程序的，先把本机的程序包换成当前应用版本的。
+pub(super) async fn enable(control: &Control, hub: &RemoteHub, id: &str, parts: &Parts, body: Body) -> Result<Out, Fail> {
+    let request: LinkEnableRequest = required(Op::LinkEnable, parts, body).await?;
+    let hostId = hub.bindingStatus(id).await.map_err(remoteFail)?.binding.hostId;
+    let allowed = hub.helperStatus(&hostId).await.map_err(remoteFail)?.consent == HelperConsent::Allowed;
+    let fetched = if allowed { helperFetch::ensure(control, &hub.harnessDir()).await } else { Ok(()) };
+    hub.linkEnable(id, request).await.map(|status| data(&status)).unwrap_or_else(|mut error| {
+        // 联调程序没起来，又正好没下载到：把下载的原因一并告诉主人
+        if let (Some("LINK_HELPER_UNAVAILABLE"), Err(reason)) = (error.code, fetched) {
+            error.message = format!("{}（{reason}）", error.message);
+        }
+        Err(remoteFail(error))
+    })
+}
+
+/// `/sync/bindings/:bindingId/link*`（开启见 [`enable`]）。
 pub(super) async fn handle(op: Op, hub: &RemoteHub, id: &str, parts: &Parts, body: Body) -> Result<Out, Fail> {
     match op {
         Op::LinkStatus => data(&hub.linkStatus(id)),
         Op::LinkAudit => data(&hub.linkAudit(id)),
-        Op::LinkEnable => {
-            let request: LinkEnableRequest = required(op, parts, body).await?;
-            data(&hub.linkEnable(id, request).await.map_err(remoteFail)?)
-        }
         Op::LinkUpdate => {
             let settings: LinkSettings = required(op, parts, body).await?;
             data(&hub.linkUpdate(id, settings).await.map_err(remoteFail)?)

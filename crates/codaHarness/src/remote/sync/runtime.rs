@@ -20,7 +20,6 @@ use tokio::task::JoinHandle;
 const emitGap: Duration = Duration::from_millis(250);
 
 pub(crate) struct TransferInfo {
-    pub direction: SyncDirection,
     pub files: u32,
     pub bytes: u64,
     pub progress: Arc<Progress>,
@@ -94,12 +93,12 @@ pub(crate) struct Runtime {
     pub wake: Notify,
     /// 下一次检测连同未提交的改动数一起查。
     pub recheck: Mutex<bool>,
-    /// 当前联调的停止标记，直接同步在落盘批次之间查看。
+    /// 当前联调的停止标记，带文件过来时在落盘批次之间查看。
     pub directStop: Mutex<Option<Cancel>>,
     pub lock: Mutex<Option<SyncBindingLock>>,
     pub tasks: Mutex<Vec<JoinHandle<()>>>,
     pub reviews: Mutex<Vec<SyncReviewItem>>,
-    /// 本机规则（联调期间由直接同步的扫描刷新），供联调判断文件是否参与同步。
+    /// 本机规则（联调期间随扫描刷新），供联调判断文件会不会自动带过来。
     pub rules: Mutex<Option<Arc<RuleSet>>>,
     pub trust: TrustGate,
     pub streams: Arc<StreamRegistry>,
@@ -260,7 +259,7 @@ impl Runtime {
             let secs = t.started.elapsed().as_secs_f64().max(0.001);
             let rate = (done as f64 / secs) as u64;
             let etaMs = (rate > 0 && t.bytes > done).then(|| ((t.bytes - done) as f64 / rate as f64 * 1000.0) as u64);
-            SyncTransfer { direction: t.direction, files: t.files, bytes: t.bytes, doneBytes: done, rateBps: rate, etaMs }
+            SyncTransfer { files: t.files, bytes: t.bytes, doneBytes: done, rateBps: rate, etaMs }
         });
         let worktrees = super::worktree::views(&st, &binding.remotePath);
         SyncStatus {

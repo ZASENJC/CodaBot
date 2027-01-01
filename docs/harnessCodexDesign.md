@@ -112,7 +112,7 @@ Codex 的联网搜索是官方模型服务代办的工具，随请求以 `web_se
 - [x] 初始接入提交记录了 macOS arm64 隔离 CLI 验证、前端类型检查、Harness 模块构建和契约清单检查。该记录对应初始接入版本。
 - [x] Windows 隔离 CLI 验证了握手、延迟草稿、历史列表、三路并发打开、跨工程拒绝、分叉和中断。单独核对了模型桥启动配置、同名工具映射与 SSE 帧，未调用线上模型。
 - [x] Windows 运行 `cargo test --offline --locked -p coda-harness --lib`，48 项通过，1 项依赖已登录的官方 agy 环境，默认忽略。
-- [x] `cargo clippy --offline --locked --no-deps -p coda-harness -- -D warnings` 与 `cargo check --offline --locked --workspace --exclude coda-harness-agent` 通过。远端助手依赖 Linux inotify，Windows 不覆盖该包。
+- [x] `cargo clippy --offline --locked --no-deps -p coda-harness -- -D warnings` 与 `cargo check --offline --locked --workspace --exclude coda-harness-agent` 通过。远端助手只支持 Linux，Windows 不覆盖该包。
 - [x] PR #109 在 Windows 复验运行时禁用默认特性的编译、契约清单（525 条路由）、契约包、Harness、News 与桌面前端的类型检查，以及 Harness 模块生产构建。前端使用与锁文件一致的已有依赖，Vite 通过 `--configLoader runner` 加载配置。
 - [x] macOS arm64 隔离运行 Harness Rust 中枢与 `codex-cli 0.177.3`，本机模拟 Responses 端点验证了计划与默认模式切换、重复技能只注入一次、回合中插话、目录外自定义模型与配置思考强度、无效模式及运行中切换被拒。新增技能后收到菜单更新，菜单未携带技能路径。未发送新回合的分叉在内存继承计划模式，重启续接时 CLI 返回默认模式。子代理与审查等条目用构造数据验证回放。另用模拟宿主在浏览器检查了行内审查表单。本次未调用付费模型，未覆盖完整桌面 GUI。
 - [x] macOS arm64 隔离运行本机 CLI 0.177.3 和模拟 Responses 端点，会话操作覆盖重命名、按工程查询、回合列表过期时拒绝回退、两回合回退至一回合、原生审查和压缩请求、目标设置与暂停清除、归档和恢复。目标执行中及启动时切换权限、事件流断开后均观察到目标暂停。跨工程恢复归档被拒，隐藏记录未出现在搜索结果中。此项不代表真实模型输出质量、插件安装或跨平台桌面 GUI 已验收。

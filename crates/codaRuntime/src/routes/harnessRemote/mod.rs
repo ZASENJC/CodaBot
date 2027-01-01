@@ -1,4 +1,4 @@
-//! Harness 远程 VPS 原生路由（`/api/harness/remote/*`：主机档案、连接、终端、单条多路复用事件流、远端文件栏与工作树镜像同步）。
+//! Harness 远程 VPS 原生路由（`/api/harness/remote/*`：主机档案、连接、终端、单条多路复用事件流、远端文件栏、同步与联调）。
 //!
 //! 仅在 `harness` feature 下编译；路由只做守卫、正文解析与错误映射，业务全在 `coda_harness::remote::RemoteHub`。
 //! 每个路由（含 GET 与事件流）都先过 `devicePolicy`，再过严格本机守卫 `guard::strictLocal`。
@@ -24,7 +24,7 @@ use axum::{
 use coda_harness::remote::{
     RemoteError, RemoteHub,
     api::{
-        Adapter, CloseMode, ConnectRequest, ForwardRequest, HelperConsent, HelperConsentRequest,
+        Adapter, CloseMode, ConnectRequest, ForwardRequest, HelperConsentRequest,
         HostInput, HostPatch, ImportRequest, OpenTerminal, Resize, Subscribe, TerminalInput,
         UploadRequest,
     },
@@ -707,13 +707,7 @@ pub(super) async fn handle(
         Op::Helper => data(&hub.helperStatus(&idAt(parts, 1)?).await.map_err(remoteFail)?),
         Op::HelperSet => {
             let request: HelperConsentRequest = required(op, parts, body).await?;
-            let hostId = idAt(parts, 1)?;
-            let allowed = request.consent == HelperConsent::Allowed;
-            let status = hub.setHelperConsent(&hostId, request).await.map_err(remoteFail)?;
-            if allowed && status.artifact.is_none() {
-                helperFetch::fetchInBackground(control, &hub.harnessDir());
-            }
-            data(&status)
+            data(&hub.setHelperConsent(&idAt(parts, 1)?, request).await.map_err(remoteFail)?)
         }
         Op::Links => link::list(&hub),
         Op::LinkConfig => data(&hub.linkConfig().await.map_err(remoteFail)?),
@@ -725,6 +719,7 @@ pub(super) async fn handle(
             let request: linkTurn::DeliverRequest = required(op, parts, body).await?;
             linkTurn::deliver(control, &hub, &idAt(parts, 2)?, request).await
         }
+        Op::LinkEnable => link::enable(control, &hub, &idAt(parts, 2)?, parts, body).await,
         Op::ToolkitApprovals => data(&hub.toolkitApprovals().list()),
         Op::ToolkitApprove => {
             let reply: toolkit::ApprovalReply = required(op, parts, body).await?;
@@ -846,7 +841,7 @@ async fn handleGit(op: Op, hub: &RemoteHub, parts: &Parts, body: Body) -> Result
     }
 }
 
-/// 工作树镜像同步：`/sync/*`。
+/// 同步与联调：`/sync/*`。
 async fn handleSync(op: Op, hub: &RemoteHub, parts: &Parts, body: Body) -> Result<Out, Fail> {
     let fail = remoteFail;
     match op {
@@ -935,7 +930,6 @@ async fn handleBinding(
         }
         Op::LinkStatus
         | Op::LinkAudit
-        | Op::LinkEnable
         | Op::LinkUpdate
         | Op::LinkDisable
         | Op::LinkResume

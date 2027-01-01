@@ -53,7 +53,7 @@ fn launchScript(artifact: &Artifact) -> String {
 }
 
 async fn launch(hub: &RemoteHub, hostId: &str, artifact: &Artifact) -> Launch {
-    let stream = match hub.connections.openStream(hostId, &launchScript(artifact), StreamClass::Watch, Duration::from_secs(3)).await {
+    let stream = match hub.connections.openStream(hostId, &launchScript(artifact), StreamClass::Helper, Duration::from_secs(3)).await {
         Ok(stream) => stream,
         Err(e) => return Launch::Failed(e.message),
     };
@@ -62,26 +62,26 @@ async fn launch(hub: &RemoteHub, hostId: &str, artifact: &Artifact) -> Launch {
         Ok(reply) => {
             let f = &reply.fields;
             let ok = f.get("protocol").and_then(|v| v.as_u64()) == Some(u64::from(protocolVersion)) && f.get("os").and_then(|v| v.as_str()) == Some("linux");
-            if ok { Launch::Ready(session) } else { Launch::Failed("助手协议版本与本机不一致".to_owned()) }
+            if ok { Launch::Ready(session) } else { Launch::Failed("联调程序协议版本与本机不一致".to_owned()) }
         }
         Err(_) => match session.exitCode() {
             Some(Some(exitMissing | exitMismatch)) => Launch::NeedsDeploy,
-            Some(Some(exitNoHashTool)) => Launch::Failed("远端缺少 sha256sum，无法校验助手".to_owned()),
-            _ => Launch::Failed("助手启动失败".to_owned()),
+            Some(Some(exitNoHashTool)) => Launch::Failed("远端缺少 sha256sum，无法校验联调程序".to_owned()),
+            _ => Launch::Failed("联调程序启动失败".to_owned()),
         },
     }
 }
 
 fn uploadFailed(e: RemoteError) -> String {
-    format!("上传助手失败：{}", e.message)
+    format!("上传联调程序失败：{}", e.message)
 }
 
 /// 把本机助手包上传到 `<缓存根>/agent/<版本>/`：临时名 → 改名 → `chmod 755`。
 async fn upload(hub: &RemoteHub, hostId: &str, artifact: &Artifact) -> Result<(), String> {
     let path = artifact.path.clone();
-    let data = tokio::task::spawn_blocking(move || std::fs::read(path)).await.map_err(|_| "读取任务异常".to_owned())?.map_err(|_| "无法读取本机助手包".to_owned())?;
+    let data = tokio::task::spawn_blocking(move || std::fs::read(path)).await.map_err(|_| "读取任务异常".to_owned())?.map_err(|_| "无法读取本机联调程序包".to_owned())?;
     if hex(&Sha256::digest(&data)) != artifact.sha256 {
-        return Err("本机助手包在上传前发生变化".to_owned());
+        return Err("本机联调程序包在上传前发生变化".to_owned());
     }
     let root = resolveRoot(hub, hostId).await.map_err(uploadFailed)?;
     let dir = format!("{root}/agent/{}", artifact.version);
@@ -113,7 +113,7 @@ pub(crate) async fn start(hub: &RemoteHub, hostId: &str, artifact: &Artifact) ->
     upload(hub, hostId, artifact).await?;
     match launch(hub, hostId, artifact).await {
         Launch::Ready(session) => Ok(session),
-        Launch::NeedsDeploy => Err("上传后助手校验仍不一致".to_owned()),
+        Launch::NeedsDeploy => Err("上传后联调程序校验仍不一致".to_owned()),
         Launch::Failed(reason) => Err(reason),
     }
 }

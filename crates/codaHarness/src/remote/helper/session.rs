@@ -28,7 +28,7 @@ impl HelperError {
     pub(crate) fn text(&self) -> String {
         match self {
             Self::Broken(reason) => reason.clone(),
-            Self::Remote { code, message } => format!("助手拒绝请求（{code}）：{message}"),
+            Self::Remote { code, message } => format!("联调程序拒绝请求（{code}）：{message}"),
         }
     }
 }
@@ -92,10 +92,10 @@ impl Parser {
         loop {
             if self.header.is_none() {
                 let Some(pos) = self.buffer.iter().position(|b| *b == b'\n') else {
-                    return if self.buffer.len() > lineMax { Err("助手响应行过长".to_owned()) } else { Ok(out) };
+                    return if self.buffer.len() > lineMax { Err("联调程序响应行过长".to_owned()) } else { Ok(out) };
                 };
                 let line: Vec<u8> = self.buffer.drain(..=pos).collect();
-                let value: Value = serde_json::from_slice(&line[..line.len() - 1]).map_err(|_| "助手响应不是有效的 JSON".to_owned())?;
+                let value: Value = serde_json::from_slice(&line[..line.len() - 1]).map_err(|_| "联调程序响应不是有效的 JSON".to_owned())?;
                 let payload = value.get("payload").and_then(Value::as_u64).unwrap_or(0) as usize;
                 self.header = Some((value, payload));
             }
@@ -117,7 +117,7 @@ fn classify(value: Value, payload: Vec<u8>) -> Result<Parsed, String> {
         }
         return Ok(Parsed::Ignored);
     }
-    let id = value.get("id").and_then(Value::as_u64).ok_or_else(|| "助手响应缺少编号".to_owned())?;
+    let id = value.get("id").and_then(Value::as_u64).ok_or_else(|| "联调程序响应缺少编号".to_owned())?;
     if value.get("ok").and_then(Value::as_bool) == Some(true) {
         return Ok(Parsed::Reply(id, Ok(Reply { fields: value, payload })));
     }
@@ -153,7 +153,7 @@ async fn readerLoop(mut stream: ExecStream, shared: Arc<Shared>) {
             }
         }
     }
-    shared.failAll("助手通道已关闭");
+    shared.failAll("联调程序通道已关闭");
 }
 
 fn dispatch(shared: &Shared, parsed: Vec<Parsed>) {
@@ -204,7 +204,7 @@ impl HelperSession {
     /// 发送一个请求并等待响应；超时视为通道故障（会话作废）。
     pub(crate) async fn call(&self, mut request: Value, payload: Vec<u8>, timeout: Duration) -> Result<Reply, HelperError> {
         if !self.alive() {
-            return Err(HelperError::Broken("助手会话已结束".to_owned()));
+            return Err(HelperError::Broken("联调程序会话已结束".to_owned()));
         }
         let id = self.shared.next.fetch_add(1, Ordering::Relaxed);
         if let Some(map) = request.as_object_mut() {
@@ -213,7 +213,7 @@ impl HelperSession {
                 map.insert("payload".into(), payload.len().into());
             }
         }
-        let mut wire = serde_json::to_vec(&request).map_err(|_| HelperError::Broken("无法编码助手请求".to_owned()))?;
+        let mut wire = serde_json::to_vec(&request).map_err(|_| HelperError::Broken("无法编码联调程序请求".to_owned()))?;
         wire.push(b'\n');
         wire.extend_from_slice(&payload);
         let (tx, rx) = oneshot::channel();
@@ -225,16 +225,16 @@ impl HelperSession {
         };
         if sent.is_err() {
             self.shared.pending.lock().remove(&id);
-            self.shared.failAll("写入助手通道失败");
-            return Err(HelperError::Broken("写入助手通道失败".to_owned()));
+            self.shared.failAll("写入联调程序通道失败");
+            return Err(HelperError::Broken("写入联调程序通道失败".to_owned()));
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(HelperError::Broken("助手会话已结束".to_owned())),
+            Ok(Err(_)) => Err(HelperError::Broken("联调程序会话已结束".to_owned())),
             Err(_) => {
                 self.shared.pending.lock().remove(&id);
-                self.shared.failAll("助手响应超时");
-                Err(HelperError::Broken("助手响应超时".to_owned()))
+                self.shared.failAll("联调程序响应超时");
+                Err(HelperError::Broken("联调程序响应超时".to_owned()))
             }
         }
     }

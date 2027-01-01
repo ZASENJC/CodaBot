@@ -1,4 +1,4 @@
-//! 开启同步前的预检（设计 §3.2）：两端的 Git 状态与本机目录的处理方式。
+//! 关联前的预检（设计 §3.2）：两端的 Git 状态与本机目录的处理方式。
 
 use super::super::syncApi::*;
 use super::super::{RemoteError, RemoteHub};
@@ -20,14 +20,6 @@ pub(crate) fn defaultFilter() -> SyncFilter {
 
 pub(crate) fn pathInvalid(message: &str) -> RemoteError {
     RemoteError::new(400, Some("PATH_INVALID"), message)
-}
-
-/// 方式 A 的建议目录：`~/CodaRemote/<hostAlias>/<远端目录名>`。
-pub(crate) fn suggestedDirectory(alias: &str, remotePath: &str) -> Option<String> {
-    let home = std::env::home_dir()?;
-    let name = remotePath.trim_end_matches('/').rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("root");
-    let clean = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect::<String>();
-    Some(home.join("CodaRemote").join(clean(alias)).join(clean(name)).to_string_lossy().into_owned())
 }
 
 struct RemoteProbe {
@@ -65,20 +57,14 @@ fn localOs() -> (String, String) {
     (os.to_owned(), std::env::consts::ARCH.replace("aarch64", "arm64"))
 }
 
-/// 预检；`dedicated` 且本机目录为空串时按新目录处理。
 pub(crate) async fn preflight(hub: &RemoteHub, request: SyncPreflightRequest) -> Result<SyncPreflight, RemoteError> {
-    let host = hub.hosts.get(&request.hostId).await?;
     if hub.connections.epoch(&request.hostId).is_none() {
         return Err(RemoteError::conflict("NOT_CONNECTED", "主机尚未连接"));
     }
     if !request.remotePath.starts_with('/') {
         return Err(pathInvalid("远端路径必须是绝对路径"));
     }
-    let emptyLocal = request.localDirectory.trim().is_empty();
-    if emptyLocal && request.landing == SyncLanding::Current {
-        return Err(pathInvalid("本机目录不能为空"));
-    }
-    if !emptyLocal && !Path::new(&request.localDirectory).is_absolute() {
+    if !Path::new(&request.localDirectory).is_absolute() {
         return Err(pathInvalid("本机目录必须是绝对路径"));
     }
     let filter = request.filter.clone().unwrap_or_else(defaultFilter);
@@ -89,8 +75,7 @@ pub(crate) async fn preflight(hub: &RemoteHub, request: SyncPreflightRequest) ->
     }
     let remoteHead = super::worktree::probe(hub, &request.hostId, &request.remotePath).await?.and_then(|p| p.head);
     let remote = SidePreflight { exists: true, empty: probe.empty, isGit: probe.isGit, head: remoteHead, dirtyFiles: probe.dirty, os: probe.os.clone(), arch: probe.arch.clone() };
-    let suggested = (request.landing == SyncLanding::Dedicated).then(|| suggestedDirectory(&host.alias, &request.remotePath)).flatten();
-    let localDir = PathBuf::from(if emptyLocal { suggested.clone().unwrap_or_default() } else { request.localDirectory.clone() });
+    let localDir = PathBuf::from(&request.localDirectory);
     let plan = localPlan(hub, &request.hostId, &request.remotePath, &localDir, rules()).await?;
     let (plan, problem) = match plan {
         Ok(LocalPlan::Clone) => (SyncPlan::Clone, None),
@@ -111,7 +96,7 @@ pub(crate) async fn preflight(hub: &RemoteHub, request: SyncPreflightRequest) ->
     let lockedBy = if existing.is_none() && localDir.is_dir() { coda_core::lease::probeSyncBindingLock(&localDir).map(|a| if a.is_empty() { "另一个 Coda App".to_owned() } else { a }) } else { None };
     let entries = scanRemote(hub, &request.hostId, &request.remotePath, &filter).await?.entries;
     let warnings = warningsFor(&entries, &localDir);
-    Ok(SyncPreflight { local, remote, plan, problem, lockedBy, existingBindingId: existing, warnings, suggestedLocalDirectory: suggested })
+    Ok(SyncPreflight { local, remote, plan, problem, lockedBy, existingBindingId: existing, warnings })
 }
 
 fn warningsFor(entries: &std::collections::HashMap<String, super::model::Entry>, localDir: &Path) -> Vec<String> {
