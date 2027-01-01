@@ -186,6 +186,19 @@ fn parseLine(line: &[u8]) -> Option<Value> {
     serde_json::from_slice(line).ok()
 }
 
+pub(super) fn firstEventTime(id: &str) -> Option<u64> {
+    let log = locate(id)?;
+    let mut time = None;
+    readLines(&log.path, |line| {
+        if let Some(value) = parseLine(line) {
+            time = ["createdAt", "time", "timestamp"].iter()
+                .find_map(|key| super::timestamp::parseTimestampValue(&value[*key]));
+        }
+        time.is_none()
+    });
+    time.or_else(|| u64::try_from(log.mtimeMs).ok())
+}
+
 /// 消息 `content`（块数组或纯字符串）里的文本块，按行拼接。
 fn contentText(content: Option<&Value>) -> String {
     match content {

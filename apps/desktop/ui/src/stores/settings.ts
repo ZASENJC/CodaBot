@@ -641,9 +641,15 @@ export function patchLocalSettings(patch: Record<string, unknown>) {
   }
 }
 
+export function queueSettingsChange<T>(change: () => Promise<T>) {
+  const saving = saveQueue.then(change);
+  saveQueue = saving.then(() => {}, () => {});
+  return saving;
+}
+
 export function saveSettings(update?: (current: Record<string, unknown>) => Record<string, unknown> | undefined) {
   // ACT: 队列内读取最新配置再计算变更，确认成功后发布；仅协调当前页面的保存。
-  const saving = saveQueue.then(async () => {
+  return queueSettingsChange(async () => {
     const patch = update?.(settings.value);
     if (update && !patch) return false;
     const requestedNodeMenu = JSON.stringify(((patch?.general ?? settings.value.general) as { nodeMenu?: unknown } | undefined)?.nodeMenu);
@@ -676,8 +682,6 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     window.dispatchEvent(new Event("coda:settings-saved"));
     return true;
   });
-  saveQueue = saving.then(() => {}, () => {});
-  return saving;
 }
 
 // 已批准的手机可写回会话内核与权限模式。回到前台时只刷新这两项，不打断正在编辑的其他设置。

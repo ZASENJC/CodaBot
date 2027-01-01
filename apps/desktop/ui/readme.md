@@ -45,7 +45,7 @@
 
 [聊天工具标签](./src/components/bot/botToolLabels.ts)区分 [Harness 工程查询](../../../docs/botLocalKernelsDesign.md#harness-本机工程)与 Work 工程操作。
 
-[Harness 工作区](./src/stores/harnessWorkspace.ts)向本机桌面提供[本地项目设置](../../../modules/harness/readme.md#本地项目设置)。每个文件夹独立登记，附加文件夹用 `primaryDirectory` 指向主要文件夹。跨窗口重新拉取设置期间，本地刚写入的 Store 键保留到保存完成。可信接力仍按已登记目录选择会话。
+[Harness 工作区](./src/stores/harnessWorkspace.ts)向本机桌面提供[本地项目设置](../../../modules/harness/readme.md#本地项目设置)。每个文件夹独立登记，附加文件夹用 `primaryDirectory` 指向主要文件夹。跨窗口重新拉取设置期间，本地刚写入的 Store 键保留到保存完成。可信接力仍按已登记目录选择会话。更换位置与普通设置保存排在同一队列，项目列表和归档以宿主提交结果为准。
 
 [账号面板](./src/components/settings/panels/account.vue)区分浏览器授权和[本机凭据处理](../../../docs/botContinuity.md#登录处理)。面板关闭时收到的登录回调由[桌面协议](./src/lib/desktopProtocol.ts)继续轮询。
 

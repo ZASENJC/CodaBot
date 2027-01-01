@@ -284,6 +284,18 @@ impl Registry {
         Ok(json!(AcpRegistry { kernels }))
     }
 
+    #[cfg(feature = "harness")]
+    pub(in crate::routes) fn projectKernels(&self, control: &Control, directory: &str) -> Result<Vec<String>, AcpError> {
+        let keys = entries(&requireHarness(control)?)?.into_keys().filter(|key| validKey(key)).collect();
+        for slot in self.hubs.lock().values() {
+            let hub = slot.try_read().map_err(|_| invalid("正在更新内核，请稍后再试"))?;
+            if let Some(KernelHub::Acp(acp)) = hub.as_ref() && acp.projectBusy(directory) {
+                return Err(AcpError::conflict("KERNEL_BUSY", "原文件夹有正在运行的会话"));
+            }
+        }
+        Ok(keys)
+    }
+
     pub(in crate::routes) async fn resolve(
         &self,
         control: &Control,
@@ -311,11 +323,13 @@ impl Registry {
                     .ok_or_else(|| invalid("该内核已被移除"))?;
                 let vendor = entry.adapter(&root)?;
                 let dir = root.0.join("sessions").join(key);
-                *write = Some(KernelHub::Acp(AcpHub::new(
+                let hub = AcpHub::new(
                     dir,
                     env!("CARGO_PKG_VERSION"),
                     Arc::new(vendor),
-                )));
+                );
+                hub.setProjectHistory(control.kernels.history.clone());
+                *write = Some(KernelHub::Acp(hub));
             }
             hub = tokio::sync::OwnedRwLockWriteGuard::downgrade(write);
         }

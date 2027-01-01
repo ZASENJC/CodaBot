@@ -171,7 +171,19 @@ export function useSessionPreferences() {
     }
   }
 
-  return { pinnedSessions, archivedExternalSessions, prunePinnedSession, setArchivedExternalSession, onTogglePinSession, forgetPreferences };
+  function moveHistory(moves: Map<string, string>, archived: Record<string, string[]>) {
+    const pinned = { ...pinnedSessions.value };
+    for (const [from, to] of moves) {
+      if (!pinned[from]) continue;
+      pinned[to] = [...new Set([...(pinned[to] ?? []), ...pinned[from]])];
+      delete pinned[from];
+    }
+    pinnedSessions.value = pinned;
+    saveStringMap(pinnedSessionsStorageKey, pinned);
+    showShared(archived);
+  }
+
+  return { pinnedSessions, archivedExternalSessions, prunePinnedSession, setArchivedExternalSession, onTogglePinSession, forgetPreferences, moveHistory };
 }
 
 interface SessionActions {

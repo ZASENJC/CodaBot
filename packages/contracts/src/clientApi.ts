@@ -66,6 +66,7 @@ export const clientApi = {
   harnessRelayPair: {"method":"POST","path":"/api/harness/relay/pair","channel":"trusted"},
   harnessRelayCommand: {"method":"POST","path":"/api/harness/relay/command","channel":"trusted"},
   harnessRelayEvents: {"method":"POST","path":"/api/harness/relay/events","channel":"trusted"},
+  harnessProjectEdit: {"method":"POST","path":"/api/harness/sessions/project","channel":"desktop"},
   botSessions: {"method":"GET","path":"/api/bot/sessions","channel":"local"},
   botSessionCached: {"method":"POST","path":"/api/bot/sessions/cached","channel":"local"},
   botSessionFile: {"method":"POST","path":"/api/bot/sessions/file","channel":"local"},

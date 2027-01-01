@@ -83,7 +83,55 @@ impl ManagementHost for DesktopHost {
         } else {
             self.history(&workspace, subdir, context)?
         };
+        #[cfg(feature = "harness")]
+        let mut copies = Vec::new();
+        #[cfg(feature = "harness")]
+        let mut originals = HashSet::new();
+        #[cfg(feature = "harness")]
+        if context.localOwner && !isHome && !paired && matches!(action, WorkAction::List | WorkAction::Get | WorkAction::Rename | WorkAction::Archive) {
+            let settings = self.settings().map_err(turnError)?;
+            let path = workspace.to_string_lossy();
+            let batches = &settings["harnessHistoryCopies"];
+            // 只遮蔽已迁走的同一实例。原位置复用时同名的新会话仍属于新项目。
+            for (owner, group) in batches.as_object().into_iter().flatten() {
+                if owner == path.as_ref() { continue; }
+                for batch in group.as_array().into_iter().flatten().filter(|b| b["origin"] == path.as_ref()) {
+                    for (name, id) in batch["files"].as_object().into_iter().flatten() {
+                        if file.is_some_and(|f| f != name) { continue; }
+                        if dir.syncIdentity(name).is_ok_and(|actual| *id == actual) {
+                            originals.insert(name.clone());
+                        }
+                    }
+                }
+            }
+            if let Some(keys) = batches[path.as_ref()].as_array() {
+                for batch in keys {
+                    let Some(id) = batch["id"].as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()) else { continue };
+                    let home = self.data.join("harness").join("history").join(id.to_string());
+                    if coda_core::path::canonicalizePath(&home).ok().as_ref() != Some(&home) { continue; }
+                    let copy = HistoryDirectory::open(&home.to_string_lossy(), subdir, &self.sessionClient).map_err(turnError)?;
+                    if let Some(name) = file {
+                        if batch["files"].get(name).is_some() && copy.read(name).is_ok() {
+                            let directory = if matches!(action, WorkAction::Get) { copy } else { self.history(&home, subdir, context)? };
+                            return Ok(HistoryTarget {
+                                workspace: home, directory, file: Some(name.to_owned()), botHome: false,
+                                projectCopies: vec![], originals: HashSet::new(),
+                            });
+                        }
+                    } else {
+                        copies.push(copy);
+                    }
+                }
+            }
+            if file.is_some_and(|name| originals.contains(name)) {
+                return Err(TurnError::bad("项目位置已更换，请从新位置打开会话"));
+            }
+        }
         Ok(HistoryTarget {
+            #[cfg(feature = "harness")]
+            originals,
+            #[cfg(feature = "harness")]
+            projectCopies: copies,
             botHome:isHome,
             workspace,
             directory: dir,

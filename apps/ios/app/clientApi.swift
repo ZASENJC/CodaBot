@@ -140,6 +140,7 @@ struct Endpoint {
     static let harnessRelayPair = Endpoint(method: "POST", path: "/api/harness/relay/pair")
     static let harnessRelayCommand = Endpoint(method: "POST", path: "/api/harness/relay/command")
     static let harnessRelayEvents = Endpoint(method: "POST", path: "/api/harness/relay/events")
+    static let harnessProjectEdit = Endpoint(method: "POST", path: "/api/harness/sessions/project")
     static let botSessions = Endpoint(method: "GET", path: "/api/bot/sessions")
     static let botSessionCached = Endpoint(method: "POST", path: "/api/bot/sessions/cached")
     static let botSessionFile = Endpoint(method: "POST", path: "/api/bot/sessions/file")
@@ -198,6 +199,18 @@ struct Endpoint {
     static let workspacesLeaseClaim = Endpoint(method: "POST", path: "/api/workspaces/lease/claim")
     static let workspacesLeaseHeartbeat = Endpoint(method: "POST", path: "/api/workspaces/lease/heartbeat")
     static let workspacesLeaseRelease = Endpoint(method: "POST", path: "/api/workspaces/lease/release")
+}
+
+struct HarnessFolderEdit: Codable {
+    var directory: String
+    var origin: String? = nil
+}
+
+struct HarnessProjectEdit: Codable {
+    var oldName: String
+    var original: [String]
+    var name: String
+    var folders: [HarnessFolderEdit]
 }
 
 struct KernelRule: Codable {

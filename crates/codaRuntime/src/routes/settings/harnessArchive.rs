@@ -80,6 +80,21 @@ pub(crate) async fn set(
     {
         return Err(TurnError::bad("参数错误").into());
     }
+    #[cfg(feature = "harness")]
+    let files = {
+        let mut keys = files;
+        if let Some(hub) = control.kernels.known(coda_local_kernel::acp::AcpVendorId::Codex) {
+            for index in 0..keys.len() {
+                if let Some(id) = keys[index].strip_prefix("acp:codex:")
+                    && let Some(real) = hub.lastingId(id)
+                {
+                    let key = format!("acp:codex:{real}");
+                    if !keys.contains(&key) { keys.push(key); }
+                }
+            }
+        }
+        keys
+    };
     let store = control.settings.clone();
     let directory = directory.to_owned();
     tokio::task::spawn_blocking(move || {

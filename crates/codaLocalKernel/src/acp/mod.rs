@@ -91,6 +91,13 @@ impl KernelHub {
         }
     }
 
+    pub fn movedDirectory(&self, sessionId: &str, directory: &str) -> Option<String> {
+        match self {
+            Self::Acp(h) => h.movedDirectory(sessionId, directory),
+            Self::Codex(h) => h.movedDirectory(self.lastingId(sessionId).as_deref().unwrap_or(sessionId), directory),
+        }
+    }
+
     /// 这个内核做得到什么；不探测、不启动内核。
     pub fn features(&self) -> VendorFeatures {
         match self {

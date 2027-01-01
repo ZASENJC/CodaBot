@@ -13,6 +13,9 @@ use std::{
 
 #[derive(Default)]
 pub(in crate::routes) struct Kernels {
+    pub(in crate::routes) history: Arc<coda_local_kernel::history::ProjectHistory>,
+    #[cfg(feature = "harness")]
+    pub(in crate::routes) editingProject: parking_lot::Mutex<()>,
     builtins: OnceLock<HashMap<AcpVendorId, OnceLock<KernelHub>>>,
     pub(in crate::routes) registry: super::super::harnessKernels::Registry,
     modelBridge: OnceLock<Arc<ModelBridge>>,
@@ -54,6 +57,7 @@ impl Kernels {
                 AcpVendorId::Generic => unreachable!("登记程序由 registry 解析"),
                 AcpVendorId::Codex => {
                     let hub = CodexHub::new(root, version);
+                    let _ = hub.projectHistory.set(self.history.clone());
                     hub.setModelHost(bridge());
                     let weak = Arc::downgrade(&hub);
                     let permissions = weak.clone();
@@ -66,6 +70,7 @@ impl Kernels {
             let vendorId = vendor.id();
             let bridge = self.modelBridge.get().map(Arc::downgrade);
             let hub = AcpHub::new(root, version, vendor);
+            hub.setProjectHistory(self.history.clone());
             let weak = Arc::downgrade(&hub);
             let permissions = weak.clone();
             hub.setMcpInjector(toolkits.injector(move |grant| {

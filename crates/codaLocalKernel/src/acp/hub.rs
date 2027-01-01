@@ -458,6 +458,7 @@ impl SessionLoadLocks {
 }
 
 pub struct AcpHub {
+    projectHistory: std::sync::OnceLock<Arc<crate::history::ProjectHistory>>,
     vendor: Arc<dyn AcpVendor>,
     bot: bool,
     previewExit: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -562,6 +563,7 @@ impl AcpHub {
             ..Default::default()
         };
         let hub = Arc::new(Self {
+            projectHistory: Default::default(),
             features: vendor.features(),
             vendor,
             bot,
@@ -2126,6 +2128,26 @@ impl AcpHub {
         }
     }
 
+    pub fn setProjectHistory(&self, history: Arc<crate::history::ProjectHistory>) {
+        if let Some(models) = self.vendor.grokModels() {
+            let _ = models.projectHistory.set((self.vendor.key().to_owned(), history.clone()));
+        }
+        let _ = self.projectHistory.set(history);
+    }
+
+    pub(super) fn movedDirectory(&self, id: &str, directory: &str) -> Option<String> {
+        self.projectHistory.get()?.moved(self.vendor.key(), id, directory)
+    }
+
+    fn historyLocations(&self, directory: &str) -> Vec<String> {
+        self.projectHistory.get().map_or_else(|| vec![directory.to_owned()], |h| h.previous(directory))
+    }
+
+    pub fn projectBusy(&self, directory: &str) -> bool {
+        self.sessions.lock().values().any(|s| s.directory == directory && !s.scope.isScience()
+            && (s.running() || s.background || s.replaying))
+    }
+
     pub async fn listSessions(
         self: &Arc<Self>,
         request: AcpListSessionsRequest,
@@ -2165,8 +2187,55 @@ impl AcpHub {
             })?;
 
         self.meta.lock().authState = AcpAuthState::Authenticated;
-        let candidates = self.historyCandidates(parseSessionList(&res), &dirStr);
+        let mut candidates = self.historyCandidates(self.historyRows(&res, None).await, &dirStr);
+        if self.vendor.id() == AcpVendorId::Agy {
+            let hidden = self.unlisted();
+            let seen: HashSet<_> = candidates.iter().map(|s| s.sessionId.clone()).collect();
+            let extra: Vec<_> = self.sessionDirs.lock().iter()
+                .filter(|(id, dir)| self.movedDirectory(id, dir).as_deref().unwrap_or(dir) == dirStr
+                    && !hidden.contains(*id) && !seen.contains(*id))
+                .map(|(id, _)| id.clone()).collect();
+            for id in extra {
+                if agyLog::hasReadableTranscript(&id).await {
+                    self.recordHistoryProbe(&id, "", true);
+                    candidates.push(AcpSessionSummary {
+                        sessionId: id, cwd: dirStr.clone(), title: String::new(), updatedAt: String::new(),
+                        running: false, background: false,
+                    });
+                }
+            }
+        }
         Ok(self.selectHistory(&dirStr, candidates, request.limit).await)
+    }
+
+    // 未登记的会话可能在迁移后才被 CLI 再次写入，优先取创建时间，不能单凭最近写入时间排除。
+    async fn historyRows(&self, response: &Value, source: Option<&str>) -> Vec<AcpSessionSummary> {
+        let mut sessions = parseSessionList(response);
+        let Some(history) = self.projectHistory.get() else { return sessions };
+        let vendor = self.vendor.key();
+        let rows = response["sessions"].as_array().into_iter().flatten().filter(|row| row["sessionId"].is_string());
+        for (item, row) in sessions.iter_mut().zip(rows) {
+            let id = &item.sessionId;
+            if item.cwd.is_empty() && self.features.historyLog { item.cwd = source.unwrap_or_default().to_owned(); }
+            let dir = &item.cwd;
+            if dir.is_empty() || !super::generic::validSessionId(id) || self.sessionDirs.lock().contains_key(id) { continue; }
+            let updated = super::timestamp::parseTimestampValue(&row["updatedAt"]);
+            let mut created = super::timestamp::parseTimestampValue(&row["createdAt"]);
+            if created.is_none() && history.needsCreatedAt(vendor, id, dir, updated)
+                && matches!(self.vendor.id(), AcpVendorId::Agy | AcpVendorId::Dsh)
+            {
+                let key = id.clone();
+                let kind = self.vendor.id();
+                created = tokio::task::spawn_blocking(move || match kind {
+                    AcpVendorId::Agy => agyLog::firstMessageTime(&key),
+                    AcpVendorId::Dsh => dshLog::firstEventTime(&key),
+                    _ => None,
+                }).await.ok().flatten();
+            }
+            let owner = history.native(vendor, id, dir, created.or(updated));
+            history.observe(vendor, id, &owner);
+        }
+        sessions
     }
 
     async fn historyPage(
@@ -2188,12 +2257,15 @@ impl AcpHub {
             })?;
         *cursor = response.get("nextCursor").and_then(Value::as_str)
             .filter(|next| !next.is_empty()).map(str::to_owned);
-        Ok(parseSessionList(&response))
+        Ok(self.historyRows(&response, Some(directory)).await)
     }
 
     async fn requireGrokSession(self: &Arc<Self>, directory: &str, id: &str) -> Result<(), AcpError> {
         let (conn, _borrow) = self.ensureAnyConnected(Some(directory)).await?;
         self.requireGrokLogin()?;
+        let source = self.projectHistory.get().and_then(|h| h.sources(self.vendor.key(), directory).remove(id))
+            .and_then(|dirs| dirs.into_iter().next());
+        let directory = source.as_deref().unwrap_or(directory);
         let mut cursor = None;
         for _ in 0..maxListPages {
             let page = self.historyPage(&conn, directory, &mut cursor).await?;
@@ -2236,10 +2308,16 @@ impl AcpHub {
         };
         sessions.retain(|item| !hidden.contains(&item.sessionId));
         let mut seen: HashSet<_> = sessions.iter().map(|item| item.sessionId.clone()).collect();
-        let mut cursor = None;
+        let mut more = false;
         if list && load && let Some(conn) = conn {
-            for _ in 0..maxListPages {
-                let page = self.historyPage(conn, directory, &mut cursor).await?;
+            for source in self.historyLocations(directory) {
+              let mut cursor = None;
+              for _ in 0..maxListPages {
+                let page = match self.historyPage(conn, &source, &mut cursor).await {
+                    Ok(page) => page,
+                    Err(_) if source != directory => break,
+                    Err(error) => return Err(error),
+                };
                 for mut item in self.historyCandidates(page, directory) {
                     if !super::generic::validSessionId(&item.sessionId) || !seen.insert(item.sessionId.clone()) {
                         continue;
@@ -2251,9 +2329,16 @@ impl AcpHub {
                 if cursor.is_none() || sessions.len() >= cap {
                     break;
                 }
+              }
+              more |= cursor.is_some();
             }
         }
-        let dirs = self.sessionDirs.lock().clone();
+        let mut dirs = self.sessionDirs.lock().clone();
+        if let Some(history) = self.projectHistory.get() {
+            for id in history.sources(self.vendor.key(), directory).into_keys() {
+                dirs.entry(id).or_insert_with(|| directory.to_owned());
+            }
+        }
         let states = self.sessions.lock();
         for item in &mut sessions {
             if let Some(live) = states.get(&item.sessionId) && live.grokCatalog.is_some() {
@@ -2263,13 +2348,14 @@ impl AcpHub {
             }
         }
         for (id, dir) in dirs {
+            let dir = self.movedDirectory(&id, &dir).unwrap_or(dir);
             if (self.vendor.id() == AcpVendorId::Grok && conn.is_none())
                 || dir != directory || hidden.contains(&id) || !seen.insert(id.clone()) {
                 continue;
             }
             if let Some(live) = states.get(&id) {
                 if load || (live.loaded && live.conn.as_ref().is_some_and(|c| !c.isClosed())) {
-                    sessions.push(live.summary());
+                    sessions.push(AcpSessionSummary { cwd: dir, ..live.summary() });
                 }
             } else if load {
                 sessions.push(AcpSessionSummary {
@@ -2281,7 +2367,7 @@ impl AcpHub {
         drop(states);
         sessions.sort_by(|a, b| (b.running || b.background).cmp(&(a.running || a.background))
             .then_with(|| b.updatedAt.cmp(&a.updatedAt)));
-        let hasMore = cursor.is_some() || sessions.len() > cap;
+        let hasMore = more || sessions.len() > cap;
         sessions.truncate(cap);
         Ok(AcpListSessionsResponse { sessions, hasMore })
     }
@@ -2290,11 +2376,20 @@ impl AcpHub {
         let hidden = self.unlisted();
         candidates.retain(|item| !hidden.contains(&item.sessionId));
         let mut belongs = directoryMatcher(directory);
-        candidates.retain(|item| {
+        candidates.retain_mut(|item| {
             // 已登记的工程优先于 CLI 上报的 cwd。文件系统查询放在锁外。
             let saved = self.sessionDirs.lock().get(&item.sessionId).cloned();
             let cwd = saved.as_deref().unwrap_or(&item.cwd);
-            !cwd.is_empty() && belongs(cwd)
+            let moved = self.projectHistory.get().map(|history| history.native(
+                self.vendor.key(), &item.sessionId, cwd, super::timestamp::parseRfc3339Ms(&item.updatedAt),
+            ));
+            let owner = moved.as_deref().unwrap_or(cwd);
+            if owner.is_empty() || !belongs(owner) { return false; }
+            if let Some(history) = self.projectHistory.get() {
+                history.observe(self.vendor.key(), &item.sessionId, directory);
+            }
+            item.cwd = directory.to_owned();
+            true
         });
         candidates.sort_by(|a, b| b.updatedAt.cmp(&a.updatedAt));
         candidates
@@ -2365,30 +2460,39 @@ impl AcpHub {
     ) -> Result<AcpListSessionsResponse, AcpError> {
         let (conn, ctrlGuard) = self.ensureAnyConnected(Some(&dirStr)).await?;
         let mut listed: Vec<String> = Vec::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..maxListPages {
-            let params = match &cursor {
-                Some(next) => json!({ "cwd": dirStr, "cursor": next }),
-                None => json!({ "cwd": dirStr }),
-            };
-            let res = conn
-                .request("session/list", params, Some(rpcTimeout))
-                .await
-                .map_err(|err| self.rpcError("ACP_LIST_FAILED", err))?;
-            listed.extend(parseSessionList(&res).into_iter().map(|item| item.sessionId));
-            cursor = res
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .filter(|next| !next.is_empty())
-                .map(str::to_owned);
-            if cursor.is_none() {
-                break;
+        let mut morePages = false;
+        for source in self.historyLocations(&dirStr) {
+            let mut cursor = None;
+            for _ in 0..maxListPages {
+                let page = match self.historyPage(&conn, &source, &mut cursor).await {
+                    Ok(page) => page,
+                    Err(_) if source != dirStr => break,
+                    Err(error) => return Err(error),
+                };
+                for item in page {
+                    let id = item.sessionId;
+                    let saved = self.sessionDirs.lock().get(&id).cloned();
+                    let dir = saved.as_deref().unwrap_or(if item.cwd.is_empty() { &source } else { &item.cwd });
+                    if self.movedDirectory(&id, dir).as_deref().unwrap_or(dir) == dirStr { listed.push(id); }
+                }
+                if cursor.is_none() { break; }
             }
+            morePages |= cursor.is_some();
         }
         drop(ctrlGuard);
 
         let hidden = self.unlisted();
+        // dsh 的原生列表按创建时的 cwd 过滤。只补本机登记过的会话，日志仍由 dshLog 按 ID 只读定位。
+        for (id, dir) in self.sessionDirs.lock().iter() {
+            if self.movedDirectory(id, dir).as_deref().unwrap_or(dir) == dirStr {
+                listed.push(id.clone());
+            }
+        }
         listed.retain(|id| !hidden.contains(id));
+        if let Some(history) = self.projectHistory.get() {
+            listed.extend(history.sources(self.vendor.key(), &dirStr).into_keys().filter(|id| !hidden.contains(id)));
+            for id in &listed { history.observe(self.vendor.key(), id, &dirStr); }
+        }
         // 仅锁内快照会话摘要，不复制消息，不在持锁时读取日志或规范化路径。
         let mut active: Vec<_> = self
             .sessions
@@ -2400,6 +2504,7 @@ impl AcpHub {
         {
             let mut belongs = directoryMatcher(&dirStr);
             active.retain_mut(|item| {
+                if let Some(dir) = self.movedDirectory(&item.sessionId, &item.cwd) { item.cwd = dir; }
                 if !belongs(&item.cwd) {
                     return false;
                 }
@@ -2409,7 +2514,7 @@ impl AcpHub {
                 true
             });
         }
-        dshLog::listSessions(dirStr, listed, active, limit, cursor.is_some()).await
+        dshLog::listSessions(dirStr, listed, active, limit, morePages).await
     }
 
     pub async fn createSession(
@@ -2582,8 +2687,11 @@ impl AcpHub {
         let grokCoda = live.as_ref().map_or(saved.is_some(), |(_, coda)| *coda);
         let knownDir = live.map(|(dir, _)| dir).or_else(|| saved.map(|item| item.summary.cwd))
             .or_else(|| self.sessionDirs.lock().get(&sessionId).cloned());
+        let moved = knownDir.as_deref().filter(|_| !request.scope.isScience())
+            .and_then(|dir| self.movedDirectory(&sessionId, dir));
         let sameDirectory = knownDir.as_ref().is_some_and(|dir| pathsEqual(dir, &dirStr));
-        if self.vendor.id() != AcpVendorId::Dsh && knownDir.is_some() && !sameDirectory {
+        if moved.as_ref().is_some_and(|dir| dir != &dirStr)
+            || (self.vendor.id() != AcpVendorId::Dsh && knownDir.is_some() && !sameDirectory && moved.is_none()) {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "该会话不属于当前工程"));
         }
         if self.vendor.id() == AcpVendorId::Grok && !super::generic::validSessionId(&sessionId) {
@@ -2835,6 +2943,12 @@ impl AcpHub {
                     loadParams["previous"][&option.id] = json!(option.currentValue);
                 }
             }
+        }
+        if self.vendor.id() == AcpVendorId::Claude && !scope.isScience()
+            && let Some(history) = self.projectHistory.get()
+            && let Some(origins) = history.sources(self.vendor.key(), dirStr).remove(sessionId)
+        {
+            loadParams["historyDirectories"] = json!(origins);
         }
         self.attachSessionMeta(&mut loadParams, &mcpServers, conn);
         let res = conn
@@ -3829,6 +3943,13 @@ impl AcpHub {
         // 沿用载入锁，把开始与结算的短操作和同名会话的关闭、重开排成同一顺序。
         let loadLock = self.sessionLoadLocks.get(sessionId);
         let start = loadLock.lock().await;
+        let _moving = self.projectHistory.get().filter(|_| !science)
+            .map(|history| history.gate(&directory).try_read_owned()).transpose()
+            .map_err(|_| AcpError::conflict("KERNEL_BUSY", "正在更换项目位置"))?;
+        if !science && (self.movedDirectory(sessionId, &directory).is_some_and(|dir| dir != directory)
+            || self.sessions.lock().get(sessionId).is_none_or(|s| s.directory != directory)) {
+            return Err(AcpError::conflict("ACP_SESSION_INVALID", "项目位置已更换，请从新位置重新打开会话"));
+        }
         let conn = self.sessionConnection(sessionId).await?;
         conn.support.require()?;
         let fixed = match self.sessions.lock().get_mut(sessionId) {

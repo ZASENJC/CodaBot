@@ -173,6 +173,7 @@ pub(crate) struct SavedSession {
 type History = HashMap<String, SavedSession>;
 
 pub struct GrokModels {
+    pub(crate) projectHistory: std::sync::OnceLock<(String, Arc<crate::history::ProjectHistory>)>,
     pub(crate) host: Arc<dyn GrokModelHost>,
     root: PathBuf,
     writing: Mutex<()>,
@@ -185,6 +186,7 @@ fn indexError() -> AcpError {
 impl GrokModels {
     pub(crate) fn new(root: &Path, host: Arc<dyn GrokModelHost>) -> Self {
         Self {
+            projectHistory: Default::default(),
             host,
             root: root.to_owned(),
             writing: Mutex::new(()),
@@ -217,6 +219,14 @@ impl GrokModels {
             .0
             .into_values()
             .map(|row| row.summary)
+            .map(|mut item| {
+                if let Some((key, history)) = self.projectHistory.get() {
+                    item.cwd = history.native(key, &item.sessionId, &item.cwd,
+                        crate::acp::timestamp::parseRfc3339Ms(&item.updatedAt));
+                    history.observe(key, &item.sessionId, &item.cwd);
+                }
+                item
+            })
             .filter(|item| item.cwd == directory)
             .collect())
     }
@@ -239,7 +249,9 @@ impl GrokModels {
             .or_else(|| previous.map(|row| row.model.clone()))
             .ok_or_else(indexError)?;
         if let Some(old) = previous {
-            if old.summary.cwd != item.cwd {
+            if old.summary.cwd != item.cwd && !self.projectHistory.get().is_some_and(|(key, history)| {
+                history.moved(key, &item.sessionId, &old.summary.cwd).as_ref() == Some(&item.cwd)
+            }) {
                 return Err(indexError());
             }
             if item.title.is_empty() {

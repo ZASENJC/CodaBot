@@ -1402,7 +1402,7 @@ export function createAcpSessionStore(options: {
     }
     const intact = streamOnline.value && epoch === streamEpoch;
     const cached = openSessions[sessionId];
-    if (cached && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
+    if (cached?.directory === detail.directory && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
       cached.codaToolsFull = detail.codaToolsFull;
       cached.compatibility = detail.compatibility;
       if (detail.configOptions.length) cached.configOptions = detail.configOptions;
@@ -1905,6 +1905,20 @@ export function createAcpSessionStore(options: {
     }
   }
 
+  function moveHistory(from: string, to: string) {
+    directoryLoads.get(from)?.controller.abort();
+    directoryLoads.delete(from);
+    for (const item of sessionsByDirectory[from] ?? []) {
+      loads.delete(item.sessionId);
+      syncedEpoch.delete(item.sessionId);
+    }
+    delete sessionsByDirectory[from];
+    delete hasMoreByDirectory[from];
+    delete loadingMoreByDirectory[from];
+    delete loadedLimitByDirectory[from];
+    void loadDirectorySessions(to, { force: true, allowUnknown: true });
+  }
+
   function historyItemsForDirectory(directory: string): HarnessAgentHistory[] {
     // 本页新建、还没发过消息的草稿会话，以及已载入但无可读历史且未运行的空会话，不进左栏；工作流代开的子会话收在主会话下面，不单独占行。
     const list = (sessionsByDirectory[directory] ?? []).filter(item => {
@@ -2013,6 +2027,7 @@ export function createAcpSessionStore(options: {
     replyElicit,
     liveTps,
     historyItemsForDirectory,
+    moveHistory,
     isDraft,
     clearActiveDraft,
     rebindAfterRestart,

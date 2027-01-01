@@ -56,6 +56,12 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "harnessFolderEdit": {
+      "$ref": "#/definitions/HarnessFolderEdit"
+    },
+    "harnessProjectEdit": {
+      "$ref": "#/definitions/HarnessProjectEdit"
+    },
     "kernelRule": {
       "$ref": "#/definitions/KernelRule"
     },
@@ -433,6 +439,8 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "harnessFolderEdit",
+    "harnessProjectEdit",
     "kernelRule",
     "kernelManifest",
     "acpRegistryEntry",
@@ -4992,6 +5000,51 @@
       },
       "required": [
         "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "HarnessFolderEdit": {
+      "type": "object",
+      "properties": {
+        "directory": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory"
+      ],
+      "additionalProperties": false
+    },
+    "HarnessProjectEdit": {
+      "type": "object",
+      "properties": {
+        "oldName": {
+          "type": "string"
+        },
+        "original": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HarnessFolderEdit"
+          }
+        }
+      },
+      "required": [
+        "oldName",
+        "original",
+        "name",
+        "folders"
       ],
       "additionalProperties": false
     },
