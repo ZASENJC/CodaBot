@@ -16,12 +16,24 @@ export type AcpDraftTarget = { vendor: LocalAcpVendor; directory: string; sessio
 // 还没发过消息的新对话按工程记一份（重新进入页面后草稿会话会换新 id）。只在本次运行内保留，不写盘。
 const drafts = shallowReactive(new Map<string, AcpDraft>());
 
+// 工程换文件夹后会话可能换了编号：按旧编号存取的都归到新编号名下。
+const renamed = new Map<string, string>();
+
 function keyOf(target: AcpDraftTarget) {
-  if (!target.fresh) return `session\n${target.vendor}\n${target.sessionId}`;
+  if (!target.fresh) return `session\n${target.vendor}\n${renamed.get(`${target.vendor}\n${target.sessionId}`) ?? target.sessionId}`;
   return `new\n${target.vendor}\n${JSON.stringify(target.directory)}${target.grokCoda ? "\ncoda" : ""}`;
 }
 
 const hasContent = (draft: AcpDraft) => Boolean(draft.text.trim() || draft.attachments.length || draft.quotes?.length);
+
+/** 会话换了编号：已经存下的草稿搬过去，输入框随后按旧编号存的也归新编号。 */
+export function renameAcpDraft(vendor: LocalAcpVendor, from: string, to: string) {
+  const key = `session\n${vendor}\n${from}`;
+  const draft = drafts.get(key);
+  drafts.delete(key);
+  renamed.set(`${vendor}\n${from}`, to);
+  if (draft) drafts.set(`session\n${vendor}\n${to}`, draft);
+}
 
 export function keepAcpDraft(target: AcpDraftTarget, draft: AcpDraft) {
   if (hasContent(draft) || draft.continueFrom) drafts.set(keyOf(target), draft);

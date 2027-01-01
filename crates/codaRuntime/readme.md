@@ -123,9 +123,9 @@ Bot 专属目录的生成与校验共用 `botIdentity.rs`，保留旧文件名�
 
 ### 外部内核回合
 
-[本地项目编辑](./src/routes/harnessSessions/project.rs)通过 `POST /api/harness/sessions/project` 接收已登记的原项目和逐项位置。只有本机桌面主人可以编辑。更换时校验旧项目快照并排除正在运行的回合，把项目列表、归档表、会话归属和迁移时间 `harnessSessionOrigins`、旧 Coda 转录副本索引 `harnessHistoryCopies` 一次写回。远端会话保留原主机和远端目录。
+[本地项目编辑](./src/routes/harnessSessions/project.rs)通过 `POST /api/harness/sessions/project` 接收已登记的原项目和逐项位置。只有本机桌面主人可以编辑。更换时校验旧项目快照并排除正在运行的回合，把项目列表、归档表、会话归属和迁移时间 `harnessSessionOrigins`、旧 Coda 转录副本索引 `harnessHistoryCopies` 一次写回。远端会话保留原主机和远端目录。保存设置时若原文件夹重新成为项目、搬去的位置已经不是项目，同一次写入把会话、归档和副本索引收回来。
 
-[旧 Coda 会话](./src/history/storage.rs)从新旧目录读取，按会话头确认原工作区，保留原件。副本在应用数据目录的 `harness/history` 中，随项目继续迁移。[桌面历史入口](./src/desktop/history.rs)按文件名和会话实例识别迁出的原件，迁回时优先使用副本的归档和名称。
+[旧 Coda 会话](./src/history/storage.rs)从新旧目录读取，按会话头确认原工作区，保留原件。副本在应用数据目录的 `harness/history` 中，随项目继续迁移。[桌面历史入口](./src/desktop/history.rs)按文件名和会话实例识别迁出的原件，迁回时优先使用副本的归档和名称。目录里有 `.coda.json` 的是 Work 工程，原件照常列出并优先。读不出内容的旧会话留在原处。
 
 [kernelTurn](./src/kernelTurn/mod.rs) 执行外部内核的一个回合：只订阅该会话的事件，投递提示后收到结束为止。Bot 单聊、Science 单聊与联调来信共用，正文、工具、授权和提问怎么处理由调用方决定。[历史交接](./src/kernelTurn/history.rs)按预算从最近往前取原文，[提问](./src/kernelTurn/questions.rs)逐题转成普通提问卡，提问不能创建授权。
 

@@ -87,13 +87,16 @@ impl ManagementHost for DesktopHost {
         let mut copies = Vec::new();
         #[cfg(feature = "harness")]
         let mut originals = HashSet::new();
+        // 同一个文件夹也是 Work 工程时，它的对话还在原处接着用：Harness 换了文件夹不能把它们藏起来，也不能用搬走那刻的副本顶替。
+        #[cfg(feature = "harness")]
+        let inUse = workspace.join(".coda.json").is_file();
         #[cfg(feature = "harness")]
         if context.localOwner && !isHome && !paired && matches!(action, WorkAction::List | WorkAction::Get | WorkAction::Rename | WorkAction::Archive) {
             let settings = self.settings().map_err(turnError)?;
             let path = workspace.to_string_lossy();
             let batches = &settings["harnessHistoryCopies"];
             // 只遮蔽已迁走的同一实例。原位置复用时同名的新会话仍属于新项目。
-            for (owner, group) in batches.as_object().into_iter().flatten() {
+            for (owner, group) in batches.as_object().into_iter().flatten().filter(|_| !inUse) {
                 if owner == path.as_ref() { continue; }
                 for batch in group.as_array().into_iter().flatten().filter(|b| b["origin"] == path.as_ref()) {
                     for (name, id) in batch["files"].as_object().into_iter().flatten() {
@@ -107,15 +110,19 @@ impl ManagementHost for DesktopHost {
             if let Some(keys) = batches[path.as_ref()].as_array() {
                 for batch in keys {
                     let Some(id) = batch["id"].as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()) else { continue };
-                    let home = self.data.join("harness").join("history").join(id.to_string());
-                    if coda_core::path::canonicalizePath(&home).ok().as_ref() != Some(&home) { continue; }
+                    let relative = Path::new("harness").join("history").join(id.to_string());
+                    let home = self.data.join(&relative);
+                    // 数据目录本身可以经过符号链接，它里面的这一段不行。
+                    let real = |path: &Path| coda_core::path::canonicalizePath(path).ok();
+                    if real(&home).is_none_or(|home| real(&self.data).map(|data| data.join(&relative)) != Some(home)) { continue; }
                     let copy = HistoryDirectory::open(&home.to_string_lossy(), subdir, &self.sessionClient).map_err(turnError)?;
                     if let Some(name) = file {
-                        if batch["files"].get(name).is_some() && copy.read(name).is_ok() {
+                        let kept = inUse && dir.syncIdentity(name).is_ok_and(|actual| batch["files"][name] == actual);
+                        if !kept && batch["files"].get(name).is_some() && copy.read(name).is_ok() {
                             let directory = if matches!(action, WorkAction::Get) { copy } else { self.history(&home, subdir, context)? };
                             return Ok(HistoryTarget {
                                 workspace: home, directory, file: Some(name.to_owned()), botHome: false,
-                                projectCopies: vec![], originals: HashSet::new(),
+                                projectCopies: vec![], originals: HashSet::new(), inUse: false,
                             });
                         }
                     } else {
@@ -132,6 +139,8 @@ impl ManagementHost for DesktopHost {
             originals,
             #[cfg(feature = "harness")]
             projectCopies: copies,
+            #[cfg(feature = "harness")]
+            inUse,
             botHome:isHome,
             workspace,
             directory: dir,

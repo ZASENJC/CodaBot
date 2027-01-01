@@ -408,21 +408,21 @@ impl HistoryDirectory {
         for entry in files.list("")? {
             let name = entry.name;
             if !validFile(&name) { continue; }
-            let bytes = reader.readSource(&name)?;
+            // 读不出来的（太大、损坏）留在原处，不挡着其他会话搬家。
+            let Ok(bytes) = reader.readSource(&name) else { continue };
             let Some(end) = bytes.iter().position(|b| *b == b'\n') else { continue };
             let Ok(mut header) = serde_json::from_slice::<Value>(&bytes[..end]) else { continue };
             let key = if header["format"] == "codaSession" { "workspace" } else { "cwd" };
             if header[key] != origin { continue; }
-            let view = reader.view(&bytes)?;
-            let id = view.work.rows().first().and_then(|row| row["id"].as_str())
-                .filter(|id| !id.is_empty()).ok_or(super::invalid)?;
+            let Ok(view) = reader.view(&bytes) else { continue };
+            let Some(id) = view.work.rows().first().and_then(|row| row["id"].as_str()).filter(|id| !id.is_empty()) else { continue };
             if existing.contains(&(name.clone(), id.to_owned())) || copied.get(&name).is_some_and(|old| old == id) {
                 continue;
             }
             header[key] = json!(destination);
             let mut snapshot = serde_json::to_vec(&header).map_err(|_| super::invalid)?;
             snapshot.extend_from_slice(&bytes[end..]);
-            legacy::inspect(&snapshot, destination)?;
+            if legacy::inspect(&snapshot, destination).is_err() { continue; }
             output.write(&name, &snapshot, WriteMode::Exclusive, None)?;
             copied.insert(name, json!(id));
         }

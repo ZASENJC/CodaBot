@@ -234,7 +234,8 @@ fn project(dir: &Path, spec: &LaunchSpec) -> Option<PathBuf> {
     let root = home.join("projects").join(slug);
     (!root.is_symlink()).then_some(root)
 }
-/// 桥接模式的配置按工程隔离。首次续接只在新配置目录写入已核对过 ID 和来源的单条会话。
+/// 桥接模式的配置按工程隔离。换文件夹后首次续接，只在新配置目录写入已核对过 ID 和来源的单条会话；
+/// 那里有搬走之前留下的旧内容时换成新的。
 fn copyTranscript(home: &str, old: &Path, dir: &Path, sid: &str) -> Result<(), &'static str> {
     use coda_core::storage::{ScopedFiles, WriteMode};
     let error = "无法将 Claude Code 会话转录导入当前工程";
@@ -243,7 +244,7 @@ fn copyTranscript(home: &str, old: &Path, dir: &Path, sid: &str) -> Result<(), &
     let folder = format!("projects/{}", projectSlug(dir).ok_or(error)?);
     let from = format!("projects/{}/{sid}.jsonl", projectSlug(old).ok_or(error)?);
     target.mkdir(&folder, true).map_err(|_| error)?;
-    target.writeStreamingAtomic(&format!("{folder}/{sid}.jsonl"), WriteMode::Exclusive, None, |output| {
+    target.writeStreamingAtomic(&format!("{folder}/{sid}.jsonl"), WriteMode::Atomic, None, |output| {
         source.readStreaming(&from, |input| {
             let mut matched = false;
             let mut reader = BufReader::new(input);
@@ -266,6 +267,22 @@ fn copyTranscript(home: &str, old: &Path, dir: &Path, sid: &str) -> Result<(), &
         }).map_err(std::io::Error::other)
     }).map_err(|_| error)?;
     Ok(())
+}
+
+/// 会话的转录在哪个目录名下。Coda 模型通道每个工程各存一份，工程换过文件夹的以最后写过的那份为准；一样新时用现在的目录。
+fn latestPlace(dir: &Path, earlier: &[Value], sid: &str, spec: &LaunchSpec) -> Option<PathBuf> {
+    earlier
+        .iter()
+        .filter_map(Value::as_str)
+        .map(Path::new)
+        .filter(|old| *old != dir)
+        .chain(std::iter::once(dir))
+        .filter(|place| records(place, sid, spec).is_some())
+        .max_by_key(|place| {
+            let file = project(place, spec)?.join(format!("{sid}.jsonl"));
+            file.metadata().and_then(|meta| meta.modified()).ok()
+        })
+        .map(Path::to_path_buf)
 }
 
 fn records(dir: &Path, sid: &str, spec: &LaunchSpec) -> Option<impl Iterator<Item = Value>> {
@@ -484,9 +501,11 @@ impl Session {
             _ => {}
         }
         let mut exists = records(dir, sid, spec).is_some();
-        if !exists && let Some(old) = &self.historyDirectory && records(old, sid, spec).is_some() {
+        if let Some(old) = self.historyDirectory.clone() && records(&old, sid, spec).is_some() {
             if let Some((_, home)) = spec.env.iter().find(|(key, _)| key == "CLAUDE_CONFIG_DIR") {
-                copyTranscript(home, old, dir, sid)?;
+                copyTranscript(home, &old, dir, sid)?;
+                // 之后都写在这里，不能再拿旧的盖回来。
+                self.historyDirectory = None;
                 exists = records(dir, sid, spec).is_some();
             } else {
                 exists = true;
@@ -759,13 +778,10 @@ impl Bridge {
                 if existing.is_some_and(|s| s.turn.is_some()) {
                     return Err("会话正在运行");
                 }
-                let rows = records(dir, sid, &self.spec).or_else(|| {
-                    p["historyDirectories"].as_array()?.iter().rev().filter_map(Value::as_str).find_map(|old| {
-                        let rows = records(Path::new(old), sid, &self.spec)?;
-                        historyDirectory = Some(PathBuf::from(old));
-                        Some(rows)
-                    })
-                });
+                let earlier = p["historyDirectories"].as_array().map(Vec::as_slice).unwrap_or_default();
+                let place = latestPlace(dir, earlier, sid, &self.spec);
+                historyDirectory = place.clone().filter(|place| place != dir);
+                let rows = place.as_deref().and_then(|place| records(place, sid, &self.spec));
                 if let Some(rows) = rows {
                     resume = true;
                     for row in rows {

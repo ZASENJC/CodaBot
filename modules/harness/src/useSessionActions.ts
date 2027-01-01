@@ -183,7 +183,23 @@ export function useSessionPreferences() {
     showShared(archived);
   }
 
-  return { pinnedSessions, archivedExternalSessions, prunePinnedSession, setArchivedExternalSession, onTogglePinSession, forgetPreferences, moveHistory };
+  /** 会话换了编号，置顶和归档跟着换。 */
+  function renameSession(directory: string, from: string, to: string) {
+    const pinned = pinnedSessions.value[directory];
+    if (pinned?.includes(from)) {
+      pinnedSessions.value = { ...pinnedSessions.value, [directory]: pinned.map(file => file === from ? to : file) };
+      saveStringMap(pinnedSessionsStorageKey, pinnedSessions.value);
+    }
+    if (archivedExternalSessions.value[directory]?.includes(from)) {
+      setArchivedExternalSession(directory, to, true);
+      setArchivedExternalSession(directory, from, false);
+    }
+  }
+
+  return {
+    pinnedSessions, archivedExternalSessions, prunePinnedSession, setArchivedExternalSession, onTogglePinSession, forgetPreferences,
+    moveHistory, renameSession,
+  };
 }
 
 interface SessionActions {

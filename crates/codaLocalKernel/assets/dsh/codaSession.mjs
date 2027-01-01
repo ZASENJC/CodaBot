@@ -332,6 +332,37 @@ export function mountSession(ctx, { signal, service, report, rootOf, request, ra
       await handle.dispose()
       return { sessionId }
     },
+    /** 工程换了文件夹：dsh 不肯换目录续接，从没打开的原会话在新目录派生一份，内容、标题都在，原会话不动。 */
+    async carry(id, { cwd }) {
+      const sessionId = globalThis.crypto.randomUUID()
+      const data = service('sessionData')
+      if (data?.open) {
+        const source = await data.open(id, { mode: 'read', signal })
+        if (source.isEmpty) throw new Error('这个会话还没有内容')
+        // 新会话的日志在创建时已整份写下。
+        const child = await source.fork(sessionId, { at: source.seq - 1, meta: { cwd } })
+        await child.flush().finally(() => child.close())
+        return { sessionId }
+      }
+      // 0.2 没有会话数据接口：读出日志，停在最后一个结束的回合，从创建入口写下。
+      const handle = await need('sessionPersistence', '会话存储').open(id, 'read', { signal })
+      const events = await handle.read(undefined, undefined, { signal }).then((read) => read.events).finally(() => handle.close())
+      const end = events.findLast((event) => event.type === 'turn/end')
+      if (!end) throw new Error('这个会话还没有完整的一轮')
+      const { provider, model } = need('agentDefaultModel', '默认模型').currentSelection()
+      const made = await need('agents', '会话').create({
+        sessionId,
+        seed: [
+          ...events.filter((event) => event.seq <= end.seq),
+          { type: 'session/end-seed', seq: end.seq + 1, time: end.time, data: { inherited: true } },
+        ],
+        inheritedEventCount: end.seq + 1,
+        meta: { cwd, isSeeded: true },
+        agentOptions: { provider, model },
+      })
+      await made.dispose()
+      return { sessionId }
+    },
     answer(_id, { askId, answers }) {
       const settle = asks.get(askId)
       if (!settle) throw new Error('这个问题已经结束')

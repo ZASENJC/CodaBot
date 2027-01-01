@@ -1406,7 +1406,7 @@ impl CodexHub {
                         break;
                     };
                     for row in page["data"].as_array().into_iter().flatten() {
-                        if row["cwd"] == from && !row["parentThreadId"].is_string() && !row["agentRole"].is_string()
+                        if row["cwd"].as_str().is_some_and(|cwd| pathsEqual(cwd, &from)) && !row["parentThreadId"].is_string() && !row["agentRole"].is_string()
                             && let Some(id) = row["id"].as_str()
                             && self.nativeOwner(row, id, &from) == dirStr
                             && let Some(data) = listRes["data"].as_array_mut()
@@ -2917,6 +2917,25 @@ impl CodexHub {
             let _ = exit.await;
         }
         Ok(())
+    }
+
+    /// 工程换了文件夹：原目录的进程还握着已打开线程的写锁，不退出的话新目录只能读到快照。
+    /// 还有会话在上面跑的（Science 可能用着同一个目录）先留着。
+    pub async fn releaseProject(&self, directory: &str) {
+        let key = workspaceKey(directory);
+        let found: Vec<_> = self.conns.lock().iter().filter(|((_, dir), _)| *dir == key).map(|(key, entry)| (key.clone(), entry.conn.clone())).collect();
+        for (key, conn) in found {
+            let busy = self.sessions.lock().values().any(|s| s.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn))
+                && (s.running || s.starting || s.goalActive() || s.inBackground()));
+            let idle = (!busy).then(|| {
+                let mut conns = self.conns.lock();
+                conns.get(&key).is_some_and(|entry| Arc::ptr_eq(&entry.conn, &conn)).then(|| conns.remove(&key)).flatten()
+            }).flatten();
+            // 会话状态、模型桥登记和工具授权由进程退出时的收尾统一处理。
+            if let Some(exit) = idle.and_then(|entry| self.stopConnection(entry.conn)) {
+                let _ = exit.await;
+            }
+        }
     }
 
     /// 程序被安装或更新后重新探测，并把新状态推给界面。

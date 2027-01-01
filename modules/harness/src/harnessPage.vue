@@ -1225,6 +1225,7 @@ const onReviewRequired = async () => {
 function createStore(vendor: LocalAcpVendor, label: string, revision = "") {
   const store: AcpSessionStore = createAcpSessionStore({
     vendor, label, revision, onTurnSettled: id => onAcpTurnSettled(store, id), onReviewRequired,
+    onCarried: (directory, from, to) => preferences.renameSession(directory, from, to),
   });
   return store;
 }
@@ -2720,7 +2721,7 @@ async function updateProject(action: Extract<ProjectAction, { kind: "edit" }>, s
   const order = stableProjectOrder.value;
   const pinned = pinnedProjects.value;
   const archived = await update.apply();
-  if (signal.aborted) return "cancelled";
+  // 宿主已经搬好，等待期间页面切走了也要跟上，不然置顶会留在旧目录名下。
   const primary = update.directories[0];
   changePrimary(directory, primary, order, pinned);
   if (moves.size) {
@@ -2730,6 +2731,7 @@ async function updateProject(action: Extract<ProjectAction, { kind: "edit" }>, s
     }
     void ccStore.load();
   }
+  if (signal.aborted) return "cancelled";
   if (switchFolder) {
     enterFreshKernel();
     currentDirectory.value = moves.get(current) ?? primary;

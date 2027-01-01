@@ -11,7 +11,7 @@ use crate::{
         mapper::{buildRouterStatus, decodeModelValue, encodeModelValue, unixSecToRfc3339},
     },
 };
-use coda_core::storage::{ScopedFiles, WriteMode};
+use coda_core::storage::{FileKind, ScopedFiles, StorageError, WriteMode};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -179,6 +179,19 @@ pub struct GrokModels {
     writing: Mutex<()>,
 }
 
+fn copyTree(files: &ScopedFiles, from: &str, to: &str) -> Result<(), StorageError> {
+    files.mkdir(to, true)?;
+    for item in files.list(from)? {
+        let (from, to) = (format!("{from}/{}", item.name), format!("{to}/{}", item.name));
+        match item.kind {
+            FileKind::Directory => copyTree(files, &from, &to)?,
+            FileKind::File if !item.name.ends_with(".lock") => files.copy(&from, &to, false)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn indexError() -> AcpError {
     AcpError::unavailable("INDEX_WRITE_FAILED", "无法读写本机内核的 Coda 会话索引")
 }
@@ -271,7 +284,11 @@ impl GrokModels {
                 model,
             },
         );
-        let bytes = serde_json::to_vec(&rows).map_err(|_| indexError())?;
+        Self::store(&files, &rows, revision)
+    }
+
+    fn store(files: &ScopedFiles, rows: &History, revision: Option<[u8; 32]>) -> Result<(), AcpError> {
+        let bytes = serde_json::to_vec(rows).map_err(|_| indexError())?;
         if bytes.len() > indexLimit {
             return Err(indexError());
         }
@@ -283,6 +300,29 @@ impl GrokModels {
         files
             .write(index, &bytes, mode, revision.as_ref())
             .map_err(|_| indexError())
+    }
+
+    /// Coda 模型通道按工程各有一份 `GROK_HOME`。工程换了文件夹时，先把原会话照原样拷进新工程那份，Grok 才能从它派生。
+    pub(crate) fn bringSession(&self, id: &str, from: &str, to: &str) -> Result<(), AcpError> {
+        let failed = || AcpError::unavailable("ACP_CARRY_FAILED", "没能把 Grok Build 会话带到新文件夹，原来的历史还在");
+        let files = self.files()?;
+        let home = |dir: &str| format!("grok/{:x}/sessions", Sha256::digest(dir.as_bytes()));
+        let (source, target) = (home(from), home(to));
+        // 目录名由 Grok 按工作目录编码，只按会话编号找，不自己拼。
+        let folders = files.list(&source).map_err(|_| failed())?;
+        let folder = folders.iter().find(|item| files.stat(&format!("{source}/{}/{id}", item.name)).is_ok()).ok_or_else(failed)?;
+        copyTree(&files, &format!("{source}/{}/{id}", folder.name), &format!("{target}/{}/{id}", folder.name)).map_err(|_| failed())
+    }
+
+    /// 派生出的会话沿用原来的标题、模型和时间。
+    pub(crate) fn renameSession(&self, old: &str, new: &str, directory: &str) -> Result<(), AcpError> {
+        let _guard = self.writing.lock();
+        let files = self.files()?;
+        let (mut rows, revision) = Self::history(&files)?;
+        let Some(mut row) = rows.remove(old) else { return Ok(()) };
+        (row.summary.sessionId, row.summary.cwd) = (new.to_owned(), directory.to_owned());
+        rows.insert(new.to_owned(), row);
+        Self::store(&files, &rows, revision)
     }
 
     pub(crate) async fn prepareClaude(

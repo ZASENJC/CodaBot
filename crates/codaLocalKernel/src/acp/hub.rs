@@ -1,6 +1,7 @@
 //! 应用级 `AcpHub`：每个供应商（`AcpVendor`）一个中枢，按工程目录隔离托管该供应商的 ACP 连接（官方 `agy acp`、`dsh acp`、`grok agent stdio`，
 //! 子进程 `cwd` 绑定为各自工程目录），管理会话状态、历史回放、权限/提问挂起回执与单条多路复用事件流。
 
+mod carry;
 mod dshActions;
 mod dshSession;
 mod session;
@@ -2678,8 +2679,11 @@ impl AcpHub {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "sessionId 不能为空"));
         }
 
-        let loadLock = self.sessionLoadLocks.get(&sessionId);
-        let _loadGuard = loadLock.lock().await;
+        let loadGuard = self.sessionLoadLocks.get(&sessionId).lock_owned().await;
+        // 工程换过文件夹、会话已在新目录派生过的，直接打开新编号。
+        if !request.scope.isScience() && let Some(next) = self.carriedTo(&sessionId) {
+            return Box::pin(self.openSession(AcpOpenSessionRequest { sessionId: next, ..request })).await;
+        }
         // 在启动工程进程之前核对已知归属，目录规范化不占用会话锁。
         // 索引不通时，未知 ID 仍须通过原生 session/list 归属校验。
         let saved = self.vendor.grokModels().and_then(|models| models.session(&sessionId).ok().flatten());
@@ -2696,6 +2700,16 @@ impl AcpHub {
         }
         if self.vendor.id() == AcpVendorId::Grok && !super::generic::validSessionId(&sessionId) {
             return Err(AcpError::bad("ACP_SESSION_INVALID", "Grok Build 会话编号无效"));
+        }
+        if !request.scope.isScience() && let Some(home) = self.strandedIn(&sessionId, &dirStr) {
+            // 页面中途放弃请求也要做完：派生出来却没记下编号，下次会再派生一份。
+            let (hub, directory) = (self.clone(), dirStr.clone());
+            let task = tokio::spawn(async move {
+                let _held = loadGuard;
+                hub.carrySession(&sessionId, &home, &directory, grokCoda).await
+            });
+            let next = task.await.map_err(|_| self.connectionReset())??;
+            return Box::pin(self.openSession(AcpOpenSessionRequest { sessionId: next, ..request })).await;
         }
         // 注入本工程授权前，外部历史先用 Grok 的目录列表核实归属。
         if self.vendor.id() == AcpVendorId::Grok && knownDir.is_none() {
@@ -4543,10 +4557,13 @@ impl AcpHub {
         let _ = saveSessionDirs(&self.harnessDir, self.vendor.id().filePrefix(), &snapshot);
     }
 
-    /// 不列进左栏的会话：主人移除的，和工作流代开的。
+    /// 不列进左栏的会话：主人移除的，工作流代开的，和换文件夹后已有新编号的。
     fn unlisted(&self) -> HashSet<String> {
         let mut ids = self.hiddenSessions.lock().clone();
         ids.extend(self.steps.ids());
+        if let Some(history) = self.projectHistory.get() {
+            ids.extend(history.replaced(self.vendor.key()));
+        }
         ids
     }
 

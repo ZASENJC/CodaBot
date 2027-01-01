@@ -6,6 +6,9 @@ use super::api::AcpRetry;
 use serde_json::Value;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
+/// 随附插件还没连上（或已经断开）时 [`DshModelHost::call`] 给的原因：这时还没有下发，可以稍后再试。
+pub const pluginAbsent: &str = "dsh 里的 Coda 插件没有连上";
+
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// 一次登记的结果：写进覆盖层的全部材料。

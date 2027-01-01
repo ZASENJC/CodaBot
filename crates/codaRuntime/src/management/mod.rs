@@ -70,6 +70,9 @@ pub struct HistoryTarget {
     pub(crate) originals: HashSet<String>,
     #[cfg(feature = "harness")]
     pub(crate) projectCopies: Vec<HistoryDirectory>,
+    /// 原处的会话还在用（Work 工程）：同名时以原处的为准，否则以搬家时的副本为准。
+    #[cfg(feature = "harness")]
+    pub(crate) inUse: bool,
     pub(crate) botHome:bool,
     pub workspace: PathBuf,
     pub directory: HistoryDirectory,
@@ -193,10 +196,10 @@ fn execute(
                     copies.extend(copy.list(|_| None).map_err(historyError)?);
                 }
                 let mut seen = HashSet::new();
-                copies.append(&mut items);
-                copies.retain(|row| row["file"].as_str().is_some_and(|name| seen.insert(name.to_owned())));
-                copies.sort_by(|a, b| b["modified"].as_str().cmp(&a["modified"].as_str()));
-                items = copies;
+                if !target.inUse { std::mem::swap(&mut items, &mut copies); }
+                items.append(&mut copies);
+                items.retain(|row| row["file"].as_str().is_some_and(|name| seen.insert(name.to_owned())));
+                items.sort_by(|a, b| b["modified"].as_str().cmp(&a["modified"].as_str()));
             }
             items
         };
