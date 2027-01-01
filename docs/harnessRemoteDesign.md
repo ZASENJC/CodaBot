@@ -533,6 +533,8 @@ Magpie（`yetone/magpie`，Go 实现）的 `internal/tuidrive` 与 `internal/cla
 - `.coda/`、`.coda.json`（工程身份不随同步跨机复制）、`.agent/`（左侧 Harness 的会话与附件，本机专属）、`.memory/`；
 - 指向同步根之外的符号链接（绝对路径或 `..` 逃逸）、硬链接、设备文件与 FIFO，跳过并记录提示。
 
+名字按本机会打开同一个文件的写法比较：不分大小写，忽略段尾的点和空格，`GIT~1` 视同 `.git`。写入或删除本机文件前再按真实路径复核一次。文件名在本机不合法的冲突只改记录，不读写磁盘上的对应路径。
+
 **信任门**：同步过来的内容可能在本机被执行（`postinstall`、`build.rs`、`.cargo/config*` 中的 `rustc-wrapper` / `runner`、`Makefile`、`.vscode/tasks.json` 的 `folderOpen` 任务等），也可能被本地 Agent 当作项目指令读取。因此：
 
 - **可执行配置清单**：`package.json`、各语言锁文件（`bun.lock`、`package-lock.json`、`pnpm-lock.yaml`、`yarn.lock`、`Cargo.lock`）、`Cargo.toml`、`build.rs`、`.cargo/config*`、`rust-toolchain*`、`Makefile`、`CMakeLists.txt`、`.npmrc`、`.yarnrc*`、`bunfig.toml`、`.envrc`、`.tool-versions`、`pyproject.toml`、`setup.py`、`requirements*.txt`、`.pre-commit-config.yaml`、Git 钩子目录与配置（`.husky/**`、`.githooks/**`、`lefthook.yml`）、`.vscode/**`、`.idea/**`、`.devcontainer/**`（可在设置中扩展）。

@@ -4,7 +4,7 @@
 
 use super::super::RemoteHub;
 use super::super::sync::model::{Entry, EntryKind};
-use super::super::sync::names::validRelPath;
+use super::super::sync::names::{staysInside, validRelPath};
 use super::super::sync::remoteScan::RemoteScan;
 use super::super::sync::rules::RuleSet;
 use super::super::syncApi::SyncFilter;
@@ -72,7 +72,7 @@ pub(crate) async fn scanViaHelper(hub: &RemoteHub, hostId: &str, root: &str, fil
     if let Some(info) = info {
         rules.setInfo(&info);
     }
-    let entries = all.into_iter().filter(|(rel, _)| rules.allowed(rel, false)).collect();
+    let entries = all.into_iter().filter(|(rel, _)| staysInside(rel) && rules.allowed(rel, false)).collect();
     Some(RemoteScan { entries, rules })
 }
 

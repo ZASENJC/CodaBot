@@ -13,12 +13,17 @@ const windowsReserved: [&str; 22] = [
     "LPT9",
 ];
 
-/// 同步相对路径的结构校验：非空、不绝对、无 `..` / `.` / 空段 / NUL / 控制字符，与平台无关。
+/// 相对路径没有跑出根目录：非空、不绝对、无 `..` / `.` / 空段。正常的远端列目录不会给出别的，收到就丢掉。
+pub(crate) fn staysInside(rel: &str) -> bool {
+    !rel.starts_with('/') && rel.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+/// 同步相对路径的结构校验：没有跑出根目录，不过长，无 NUL / 控制字符，与平台无关。
 pub(crate) fn validRelPath(rel: &str) -> bool {
-    if rel.is_empty() || rel.len() > pathMax || rel.starts_with('/') || rel.contains('\\') && cfg!(windows) {
+    if !staysInside(rel) || rel.len() > pathMax || rel.contains('\\') && cfg!(windows) {
         return false;
     }
-    rel.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && part.len() <= componentMax && !part.chars().any(|c| c.is_control()))
+    rel.split('/').all(|part| part.len() <= componentMax && !part.chars().any(|c| c.is_control()))
 }
 
 /// Windows 不允许的文件名：保留设备名（含扩展名形式）、非法字符、末尾的点或空格。

@@ -69,7 +69,7 @@ fn parseListing(data: &[u8]) -> HashMap<String, Entry> {
         let [size, mtime, mode, nlink, link, path] = rest[..] else { break };
         let Some(path) = text(path) else { continue };
         let rel = path.trim_start_matches("./");
-        if !rel.is_empty()
+        if super::names::staysInside(rel)
             && let Some(entry) = entryFrom(first, size, mtime, mode, nlink, link)
         {
             entries.insert(rel.to_owned(), entry);

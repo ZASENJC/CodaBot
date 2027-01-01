@@ -8,7 +8,7 @@ use super::merge3::{Merge, merge3};
 use super::localScan::entryOf;
 use super::model::hex;
 use super::names::{collidesWith, localInvalid};
-use super::rules::tempPrefix;
+use super::rules::{guarded, tempPrefix};
 use super::trash::LocalTrash;
 use coda_core::storage::{LockKind, PathKey, WriteGuard, WriteQueue};
 use sha2::{Digest, Sha256};
@@ -129,6 +129,22 @@ fn siblingNames(abs: &Path) -> Vec<String> {
 }
 
 impl LandCtx {
+    /// 规则按远端给的名字判断，动本机文件前再按真实路径复核：同一个文件在本机可能有别的写法（大小写、Windows 短名）。
+    /// 真实位置在工程外、或换个写法指到受保护目录的返回假，不写也不删；解析不了算失败，留待重试。上级目录须已存在。
+    fn reachable(&self, rel: &str, abs: &Path) -> Result<bool, Outcome> {
+        let real = |path: &Path| coda_core::path::canonicalizePath(path).map_err(|_| failed("无法解析本机文件路径"));
+        // 已有的文件连名字一起解析；链接本身不跟随
+        let target = match (std::fs::symlink_metadata(abs), abs.parent().zip(abs.file_name())) {
+            (Ok(meta), _) if !coda_core::path::isSymlinkMeta(&meta) => real(abs)?,
+            (_, Some((parent, name))) => real(parent)?.join(name),
+            _ => return Ok(false),
+        };
+        let Some(inside) = coda_core::path::stripLogicalPrefix(&real(&self.root)?, &target) else { return Ok(false) };
+        let inside = inside.to_string_lossy().replace('\\', "/");
+        // `.memory` 开了同步才会以本名走到这里，别的写法一律不认
+        Ok(!guarded(&inside, true) && (guarded(rel, false) || !guarded(&inside, false)))
+    }
+
     /// 只对单个目标文件加 `WriteQueue(Write)` 独占写锁；仅在磁盘提交临界区持有（绝不跨网络读取持有）。
     /// 先解析真实父目录再拼接末段文件名，既与 `ScopedFiles` / `fsPath` 的锁键完全一致，也不跟随目标自身符号链接。
     fn lockTarget(&self, abs: &Path) -> Result<WriteGuard, Outcome> {
@@ -200,6 +216,9 @@ impl LandCtx {
         }
         ensureParents(&self.root, rel)?;
         let abs = self.root.join(rel);
+        if !self.reachable(rel, &abs)? {
+            return Err(Outcome::Skipped);
+        }
         let temp = abs.with_file_name(format!("{tempPrefix}{}", uuid::Uuid::new_v4().simple()));
         let (sha, size) = match writeTemp(&temp, reader, mode) {
             Ok(v) => v,
@@ -337,6 +356,11 @@ impl LandCtx {
             return outcome;
         }
         let abs = self.root.join(rel);
+        match self.reachable(rel, &abs) {
+            Ok(true) => {}
+            Ok(false) => return Outcome::Skipped,
+            Err(outcome) => return outcome,
+        }
         let _guard = match self.lockTarget(&abs) {
             Ok(guard) => guard,
             Err(outcome) => return outcome,
@@ -370,14 +394,24 @@ impl LandCtx {
 
     /// 远端已删除：本机文件入回收目录后删除；本机已改动则返回冲突，`force`（主人选了采用远端）时照删。
     pub(crate) fn deleteFile(&self, rel: &str, row: &FileRow, force: bool) -> Outcome {
+        let gone = Landed { sha: String::new(), size: 0, mtimeMs: 0 };
+        // 名字在本机不合法的文件从没落过盘，拼出来的路径可能在工程外（Windows 的 `C:/…`）
+        if localInvalid(rel, self.windows) {
+            return Outcome::Same(gone);
+        }
         let abs = self.root.join(rel);
         let _guard = match self.lockTarget(&abs) {
             Ok(guard) => guard,
             Err(outcome) => return outcome,
         };
         let Ok(meta) = std::fs::symlink_metadata(&abs) else {
-            return Outcome::Same(Landed { sha: String::new(), size: 0, mtimeMs: 0 });
+            return Outcome::Same(gone);
         };
+        match self.reachable(rel, &abs) {
+            Ok(true) => {}
+            Ok(false) => return Outcome::Same(gone),
+            Err(outcome) => return outcome,
+        }
         let Ok(entry) = entryOf(&meta, &abs, rel) else { return Outcome::Skipped };
         let sha = super::localScan::hashEntry(&self.root, rel, &entry);
         let unchanged = force || (row.localSize == Some(entry.size as i64) && row.localMtime == Some(entry.mtimeMs)) || (sha.is_some() && sha == row.baseSha);
@@ -385,7 +419,7 @@ impl LandCtx {
             return Outcome::Conflict(SyncConflictReason::ModifiedDeleted);
         }
         match self.trash.remove(rel, &abs) {
-            Ok(()) => Outcome::Landed(Landed { sha: String::new(), size: 0, mtimeMs: 0 }),
+            Ok(()) => Outcome::Landed(gone),
             Err(e) => failed(e),
         }
     }

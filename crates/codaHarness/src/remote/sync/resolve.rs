@@ -7,6 +7,7 @@ use super::db::FileRow;
 use super::landing::{LandCtx, Outcome};
 use super::localScan::{hashEntry, statLocal};
 use super::model::nowMs;
+use super::names::localInvalid;
 use super::push::{listRemoteTrash, restoreRemoteBatch};
 use super::runtime::Runtime;
 use super::trash::{LocalTrash, findBatch, latestVersion, listLocal};
@@ -103,14 +104,19 @@ pub(crate) async fn resolveConflict(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, req
     let _op = rt.op.lock().await;
     let mut row = rt.db.get(&request.relPath)?.filter(FileRow::hasConflict).ok_or_else(|| notFound("该冲突"))?;
     let conflictFile = rt.dir.join("conflicts").join(&request.relPath);
+    // 名字在本机不合法的文件没有落过盘，拼出来的路径可能在工程外（Windows 的 `C:/…`）：只改记录，不碰磁盘
+    let invalid = localInvalid(&request.relPath, cfg!(windows));
     match request.action {
         SyncConflictAction::KeepLocal | SyncConflictAction::Resolved => {
-            keepLocal(&mut row, rt);
+            keepLocal(&mut row, rt, invalid);
             rt.db.put(&row)?;
         }
+        SyncConflictAction::TakeRemote if invalid && row.remoteMtime.is_some() => return Err(badName()),
         SyncConflictAction::TakeRemote => takeRemote(hub, rt, row, &conflictFile).await?,
     }
-    let _ = std::fs::remove_file(&conflictFile);
+    if !invalid {
+        let _ = std::fs::remove_file(&conflictFile);
+    }
     // 文件名冲突都选完了：放开它留下的停顿，下一条命令重新带文件过来
     let naming = |r: &FileRow| matches!(conflictOf(&r.conflictState), SyncConflictReason::CaseCollision | SyncConflictReason::UnicodeCollision);
     let waiting = rt.st.lock().pause.as_ref().is_some_and(|p| p.kind == SyncPauseKind::Attention);
@@ -122,8 +128,12 @@ pub(crate) async fn resolveConflict(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, req
     Ok(())
 }
 
-fn keepLocal(row: &mut FileRow, rt: &Runtime) {
-    let present = statLocal(&rt.root(), &row.relPath).ok().flatten().is_some();
+fn badName() -> RemoteError {
+    RemoteError::conflict("INVALID_NAME", "该文件名在本机无法落盘，请改用「保留本机」")
+}
+
+fn keepLocal(row: &mut FileRow, rt: &Runtime, invalid: bool) {
+    let present = !invalid && statLocal(&rt.root(), &row.relPath).ok().flatten().is_some();
     row.conflictState = "none".to_owned();
     row.conflictAt = None;
     if matches!(row.pushState.as_str(), "none") || !present {
@@ -168,7 +178,7 @@ async fn takeRemote(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, row: FileRow, confl
             (n.conflictState, n.conflictAt, n.pushState, n.pushAt, n.hold) = ("none".to_owned(), None, "none".to_owned(), None, false);
             rt.db.put(&n)
         }
-        Outcome::Conflict(_) => Err(RemoteError::conflict("INVALID_NAME", "该文件名在本机无法落盘，请改用「保留本机」")),
+        Outcome::Conflict(_) => Err(badName()),
         _ => Err(RemoteError::new(500, None, "采纳远端版本失败")),
     }
 }
@@ -368,13 +378,14 @@ fn textOf(bytes: &[u8]) -> (Option<String>, bool, bool) {
 }
 
 pub(crate) fn diff(rt: &Arc<Runtime>, request: SyncDiffRequest) -> Result<SyncDiff, RemoteError> {
-    if !super::names::validRelPath(&request.relPath) {
-        return Err(RemoteError::bad("路径无效"));
-    }
     let rel = &request.relPath;
-    let local = std::fs::read(rt.root().join(rel)).ok();
+    // 名字在本机不合法的没有本机文件，拼出来的路径可能在工程外：不读磁盘，给空对比，界面上才点得到处理按钮
+    let invalid = localInvalid(rel, cfg!(windows));
+    let read = |path: std::path::PathBuf| if invalid { None } else { std::fs::read(path).ok() };
+    let local = read(rt.root().join(rel));
     let (beforeLabel, afterLabel, before, after) = match request.source {
-        SyncDiffSource::Conflict => ("本机版本", "远端版本", local, std::fs::read(rt.dir.join("conflicts").join(rel)).ok()),
+        _ if invalid => ("本机版本", "远端版本", None, None),
+        SyncDiffSource::Conflict => ("本机版本", "远端版本", local, read(rt.dir.join("conflicts").join(rel))),
         SyncDiffSource::Review => ("改动前的本机版本", "现在的版本", super::gitSync::reviewBefore(rt, rel, diffMax as u64 + 1).or_else(|| latestVersion(&rt.dir, rel).and_then(|p| std::fs::read(p).ok())), local),
     };
     let (beforeText, binB, trB) = before.as_deref().map_or((None, false, false), textOf);
