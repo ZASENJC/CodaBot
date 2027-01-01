@@ -1,6 +1,6 @@
 # `coda-local-kernel`（`crates/codaLocalKernel`）
 
-`manifest.rs` 校验精确版本规则，向安装、连接和会话执行提供同一份判断。受管 dsh 安装和实际连接共用 ACP 握手版本检查。
+`manifest.rs` 将[内置 dsh 版本表](./src/acp/dsh.rs)与有效签名规则合并，向安装、连接和会话执行提供同一份判断。受管 dsh 安装和实际连接共用 ACP 握手版本检查。
 
 [内核更新与兼容](../../docs/kernelCompatibility.md)在 `compatibility.rs` 汇总本版本的实际连接状态，在 `kernels` 判断原安装来源，Claude Code 与 Grok Build 的版本探测也供暂存安装检查使用。
 
