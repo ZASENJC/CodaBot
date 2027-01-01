@@ -23,7 +23,7 @@ import { createLiveTpsMeter, estimateJsonTokens, estimateTokens, type LiveTpsMet
 import { focusFromTool, planEntriesFromTool, toolState } from "../rows/toolMeta";
 import { splitUserText } from "../rows/userText";
 import { createAcpApi } from "./acpApi";
-import { acpDraftSessions, type AcpDraft } from "./acpDrafts";
+import { acpDraftSessions, renameAcpDraft, type AcpDraft } from "./acpDrafts";
 import { applyLiveDelta, assistantTail, attachLiveTail, commitLive, dropLive, endThinkingBefore, forgetLive, liveRunStart } from "./acpLive";
 import { readRememberedChoice, writeRememberedChoice } from "./acpModelMemory";
 
@@ -286,6 +286,8 @@ export function createAcpSessionStore(options: {
   onTurnSettled?: (sessionId: string) => void;
   /** 镜像里有远端改过、还没审阅的可执行配置或 Agent 指令文件，消息没有发出：页面据此打开审阅。 */
   onReviewRequired?: () => void;
+  /** 工程换文件夹后，会话在新目录用了另一个编号：页面据此把置顶和归档挪过去。 */
+  onCarried?: (directory: string, from: string, to: string) => void;
 }) {
   const { vendor, label, revision } = options;
   const { toast, reportKernelIssue } = useHost();
@@ -1402,7 +1404,7 @@ export function createAcpSessionStore(options: {
     }
     const intact = streamOnline.value && epoch === streamEpoch;
     const cached = openSessions[sessionId];
-    if (cached && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
+    if (cached?.directory === detail.directory && !cached.codexWriterBusy && !detail.codexWriterBusy && !force && intact && syncedEpoch.get(sessionId) === streamEpoch) {
       cached.codaToolsFull = detail.codaToolsFull;
       cached.compatibility = detail.compatibility;
       if (detail.configOptions.length) cached.configOptions = detail.configOptions;
@@ -1476,6 +1478,7 @@ export function createAcpSessionStore(options: {
         if (!current()) return null;
         startError.value = "";
         const applied = applySnapshot(detail, epoch, Boolean(opts.force), watch);
+        if (detail.sessionId !== sessionId) replaceSession(sessionId, applied.detail);
         // 沿用本页已有会话时，途中的消息已经实时写入，只重放刚被快照换掉的配置、目标与任务。
         const live = openSessions[sessionId];
         for (const event of live ? watch.events : []) {
@@ -1512,6 +1515,26 @@ export function createAcpSessionStore(options: {
       else finishPendingStop();
     });
     return task;
+  }
+
+  /** `dsh` 与 Grok 只能在原目录续接会话，工程换了文件夹的，宿主在新目录派生出一份并返回新编号：左栏、选中项、没发出的内容和页面偏好都跟过去。 */
+  function replaceSession(from: string, detail: AcpSessionDetail) {
+    const { sessionId, directory } = detail;
+    const list = sessionsByDirectory[directory];
+    // 从来往记录或旧通知点进来时，列表里可能已经是新编号。
+    if (list?.some(item => item.sessionId === from)) {
+      sessionsByDirectory[directory] = list
+        .filter(item => item.sessionId !== sessionId)
+        .map(item => item.sessionId === from ? { ...item, sessionId } : item);
+    }
+    renameAcpDraft(vendor, from, sessionId);
+    if (queues[from]?.length && !queues[sessionId]?.length) {
+      queues[sessionId] = queues[from];
+      queuePauses[sessionId] = queuePauses[from] ?? "stopped";
+    }
+    if (activeSessionId.value === from) activeSessionId.value = sessionId;
+    options.onCarried?.(directory, fileKey(from), fileKey(sessionId));
+    forgetSession(from);
   }
 
   /** 先在后台向后端载入，不切换显示（如点了别的工程里的会话，工程还在切换）；之后 openSession 合并到同一请求。`quiet`：不是主人点开的，打不开时不提示。 */
@@ -1905,6 +1928,20 @@ export function createAcpSessionStore(options: {
     }
   }
 
+  function moveHistory(from: string, to: string) {
+    directoryLoads.get(from)?.controller.abort();
+    directoryLoads.delete(from);
+    for (const item of sessionsByDirectory[from] ?? []) {
+      loads.delete(item.sessionId);
+      syncedEpoch.delete(item.sessionId);
+    }
+    delete sessionsByDirectory[from];
+    delete hasMoreByDirectory[from];
+    delete loadingMoreByDirectory[from];
+    delete loadedLimitByDirectory[from];
+    void loadDirectorySessions(to, { force: true, allowUnknown: true });
+  }
+
   function historyItemsForDirectory(directory: string): HarnessAgentHistory[] {
     // 本页新建、还没发过消息的草稿会话，以及已载入但无可读历史且未运行的空会话，不进左栏；工作流代开的子会话收在主会话下面，不单独占行。
     const list = (sessionsByDirectory[directory] ?? []).filter(item => {
@@ -2013,6 +2050,7 @@ export function createAcpSessionStore(options: {
     replyElicit,
     liveTps,
     historyItemsForDirectory,
+    moveHistory,
     isDraft,
     clearActiveDraft,
     rebindAfterRestart,

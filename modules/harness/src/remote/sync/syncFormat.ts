@@ -1,7 +1,7 @@
 import type { HarnessGitHead, HarnessSyncStatus, HarnessSyncWorktree } from "@coda/contracts/harnessRemote";
 
-// 同步状态的展示辅助：状态点颜色、速率、体积与路径。
-// 同步不会自动进行：`pending` 表示两端提交不同，等主人手动同步。
+// 同步状态的展示辅助：状态点颜色、按钮文字、体积与路径。
+// 界面上的说法：「关联」把远端目录与本机工程连起来；「同步」只传 Git 提交，点了才传；「联调」跑命令前自动带上远端刚改的文件。
 export type SyncTone = "synced" | "pending" | "transferring" | "attention" | "paused" | "offline" | "error";
 
 export const toneTexts: Record<SyncTone, string> = {
@@ -9,9 +9,9 @@ export const toneTexts: Record<SyncTone, string> = {
   pending: "有提交未同步",
   transferring: "传输中",
   attention: "待处理",
-  paused: "已暂停",
+  paused: "等你确认",
   offline: "未连接",
-  error: "同步出错",
+  error: "出错",
 };
 
 export function syncTone(status: HarnessSyncStatus): SyncTone {
@@ -24,15 +24,32 @@ export function syncTone(status: HarnessSyncStatus): SyncTone {
   return "synced";
 }
 
-/** 状态条上的状态文字：主人手动停止写「已停止」，联调的熔断等停顿写「已暂停」。 */
+/** 主人停止了同步：不再检查两边的提交，也不提醒。 */
+export const userStopped = (status: HarnessSyncStatus) => status.state === "paused" && status.pause?.kind === "user";
+
+/** 状态栏上的状态文字。 */
 export function stateLabel(status: HarnessSyncStatus, tone: SyncTone) {
-  return tone === "paused" && status.pause?.kind === "user" ? "已停止" : toneTexts[tone];
+  if (tone !== "paused" || !status.pause) return toneTexts[tone];
+  return { user: "同步已停止", lock: "本机目录不可用", burst: toneTexts.paused, attention: toneTexts.paused }[status.pause.kind];
 }
 
-/** 「两端提交不同」提示的指纹：任一端提交变化时，收起的提示重新出现。 */
+/** 两边的提交对不上、有同步可做（没在检查时不算）。 */
+export const syncDiffers = (status: HarnessSyncStatus) => !["paused", "offline", "initializing"].includes(status.state) && !["same", "unknown"].includes(status.git.relation);
+
+/** 「同步」按钮上的字：差几个提交，或为什么不能直接同步。 */
+export function syncLabel(status: HarnessSyncStatus) {
+  const { git } = status;
+  if (userStopped(status)) return "同步已停止";
+  if (git.problem) return "同步 · 无 Git";
+  if (!syncDiffers(status)) return git.relation === "same" && status.state !== "error" ? "已同步" : "同步";
+  if (git.relation === "otherBranch") return "同步 · 分支不同";
+  return ["同步", git.behind ? `↓${git.behind}` : "", git.ahead ? `↑${git.ahead}` : ""].filter(Boolean).join(" ");
+}
+
 /** 两端提交的指纹，不含关系（取入后关系会重算，提交没变）。 */
 export const headsKey = (status: HarnessSyncStatus) => [status.localHead?.commit, status.localHead?.branch, status.remoteHead?.commit, status.remoteHead?.branch].join("|");
 
+/** 「两边提交不同」提醒的指纹：任一端提交变化时，收起的提醒重新出现。 */
 export const commitKey = (status: HarnessSyncStatus) => [status.git.relation, status.localHead?.commit, status.remoteHead?.commit, status.remoteHead?.branch].join("|");
 
 export function headText(head?: HarnessGitHead) {
@@ -55,13 +72,13 @@ export function formatDuration(ms: number) {
   return minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
 }
 
+/** 联调正在把远端的改动带到本机。 */
 export function transferText(status: HarnessSyncStatus) {
   const transfer = status.transfer;
   if (!transfer) return "";
-  const arrow = transfer.direction === "pull" ? "拉取" : "推送";
   const percent = transfer.bytes > 0 ? Math.min(100, Math.round((transfer.doneBytes / transfer.bytes) * 100)) : 0;
   const eta = transfer.etaMs !== undefined ? ` · 约 ${formatDuration(transfer.etaMs)}` : "";
-  return `${arrow} ${transfer.files} 个文件 · ${percent}% · ${formatBytes(transfer.rateBps)}/s${eta}`;
+  return `传来 ${transfer.files} 个文件 · ${percent}% · ${formatBytes(transfer.rateBps)}/s${eta}`;
 }
 
 export function formatTime(timestamp: number) {

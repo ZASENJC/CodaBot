@@ -40,7 +40,7 @@ pub(crate) fn headName(head: &GitHead) -> String {
 }
 
 fn notGit(side: &str) -> RemoteError {
-    RemoteError::conflict("NOT_A_REPOSITORY", format!("{side}目录不是 Git 仓库的根目录，或还没有任何提交；同步只按 Git 进行，请先 git init 并提交，或克隆仓库"))
+    RemoteError::conflict("NOT_A_REPOSITORY", format!("{side}目录不是 Git 仓库的根目录，或还没有任何提交；同步只传 Git 提交，请先 git init 并提交，或克隆仓库"))
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, RemoteError> {
@@ -259,7 +259,7 @@ fn carried(rt: &Runtime, direct: bool) -> impl Fn(&str) -> bool + Send + 'static
         direct
             && match rows.get(rel) {
                 Some(r) => r.baseSha.is_some() && r.remoteMtime.is_some() && r.pushState == "none" && !r.hasConflict() && !r.hold,
-                None => std::fs::symlink_metadata(root.join(rel)).is_err(),
+                None => gitLocal::itemAt(&root, rel).is_none(),
             }
     }
 }
@@ -268,6 +268,18 @@ fn carried(rt: &Runtime, direct: bool) -> impl Fn(&str) -> bool + Send + 'static
 fn skippedPaths(rt: &Runtime) -> HashMap<String, bool> {
     let rows = rt.db.all().unwrap_or_default();
     rows.into_iter().filter_map(|(rel, r)| if r.hold { Some((rel, false)) } else { (r.pushState == "added" && r.remoteMtime.is_none() && r.baseSha.is_none()).then_some((rel, true)) }).collect()
+}
+
+/// 本机还没有远端这个提交时取入（只写 `coda-remote/*` 引用，不动工作区与分支）；返回这次是否取过。调用方须持有 `rt.op`。
+pub(crate) async fn fetchCommit(hub: &RemoteHub, rt: &Runtime, remotePath: &str, remote: &GitHead) -> Result<bool, RemoteError> {
+    let root = rt.root();
+    let (r, c) = (root.clone(), remote.commit.clone());
+    if blocking(move || gitLocal::hasCommit(&r, &c)).await? {
+        return Ok(false);
+    }
+    let refName = remote.branch.as_ref().map_or("HEAD".to_owned(), |br| format!("refs/heads/{br}"));
+    fetchRemoteRef(hub, &rt.binding().hostId, remotePath, &root, &refName, remote.branch.as_deref(), &rt.dir.join("history.bundle")).await?;
+    Ok(true)
 }
 
 /// 取入远端 `remotePath` 当前提交，并在不丢任何本机内容的前提下让本机检出跟过去。调用方须持有 `rt.op`。
@@ -280,10 +292,7 @@ pub(crate) async fn land(hub: &RemoteHub, rt: &Arc<Runtime>, remotePath: &str, a
         return Err(notGit("本机"));
     }
     let tracking = trackingRef(&remote);
-    let (r, c) = (root.clone(), remote.commit.clone());
-    if !blocking(move || gitLocal::hasCommit(&r, &c)).await? {
-        let refName = remote.branch.as_ref().map_or("HEAD".to_owned(), |br| format!("refs/heads/{br}"));
-        fetchRemoteRef(hub, &b.hostId, remotePath, &root, &refName, remote.branch.as_deref(), &rt.dir.join("history.bundle")).await?;
+    if fetchCommit(hub, rt, remotePath, &remote).await? {
         // 取入期间远端可能又前进了：以实际取到的为准
         let (r, t) = (root.clone(), format!("{tracking}^{{commit}}"));
         remote.commit = blocking(move || gitLocal::output(&r, &["rev-parse", "-q", "--verify", &t])).await?.ok_or_else(|| RemoteError::new(502, None, "本机取入提交失败"))?;
@@ -309,7 +318,7 @@ pub(crate) async fn land(hub: &RemoteHub, rt: &Arc<Runtime>, remotePath: &str, a
             if !skipped.is_empty() {
                 let changes = gitLocal::treeChanges(&root, local.as_ref().map(|l| l.commit.as_str()), &remote.commit).unwrap_or_default();
                 if let Some(c) = changes.iter().find(|c| skipped.get(&c.path).is_some_and(|deleted| !deleted || c.entry.is_none())) {
-                    return Ok((Landing::stay(fetched, format!("远端的提交含有联调中没有落到本机的改动（{} 等），没有更新；停止联调后可手动同步", c.path), None), Vec::new()));
+                    return Ok((Landing::stay(fetched, format!("远端的提交里有这次联调没带过来的改动（{} 等）；停止联调后点「同步」即可跟上", c.path), None), Vec::new()));
                 }
             }
             let to = remote.branch.as_deref().map_or(CheckoutTo::Detached, CheckoutTo::Branch);
@@ -526,15 +535,15 @@ async fn mergeRemote(hub: &RemoteHub, b: &SyncBinding, branch: &str, commit: &st
     })
 }
 
-// ---- 开启同步 ----
+// ---- 关联 ----
 
-/// 本机目录在开启同步时的处理方式。
+/// 本机目录在关联时的处理方式。
 pub(crate) enum LocalPlan {
     /// 空目录：建仓库并检出远端提交。
     Clone,
     /// 已是同一仓库的工作树：不动文件。
     Adopt,
-    /// 至少一端没有 Git：不动文件，只能在联调时直接同步。
+    /// 至少一端没有 Git：不动文件，不能同步，只能联调。
     Files,
 }
 
@@ -587,7 +596,7 @@ async fn related(hub: &RemoteHub, hostId: &str, remotePath: &str, local: &Path, 
     blocking(move || commits.iter().any(|c| gitLocal::hasCommit(&root, c))).await
 }
 
-/// 开启同步后的第一步：空目录建仓库并检出远端；已有仓库只记下当前提交作为可信版本。调用方须持有 `rt.op`。
+/// 关联后的第一步：空目录建仓库并检出远端；已有仓库只记下当前提交作为可信版本。调用方须持有 `rt.op`。
 pub(crate) async fn initial(hub: &RemoteHub, rt: &Arc<Runtime>, plan: LocalPlan) -> Result<(), RemoteError> {
     let root = rt.root();
     match plan {

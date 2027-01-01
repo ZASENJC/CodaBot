@@ -11,7 +11,7 @@ export function switchBlocked(status: HarnessSyncStatus) {
   return status.counts.conflicts ? `还有 ${status.counts.conflicts} 个冲突未解决，请先处理再切换。` : "";
 }
 
-// 工作树菜单、新工作树提示与终端标签共用：切换同步的远端工作树、忽略新工作树提示。
+// 工作树菜单、新工作树提示与终端标签共用：让工程换到另一个远端工作树、忽略新工作树提示。
 export function useWorktreeSwitch() {
   const { toast } = useHost();
   const store = useSyncStore();
@@ -22,7 +22,7 @@ export function useWorktreeSwitch() {
     const result = await run("switch", () => switchWorktree(bindingId, { path: worktree.path }), "切换工作树失败");
     if (!result) return false;
     store.apply(result.status);
-    toast.success(`已切换到工作树 ${worktreeName(worktree)} · 更新 ${result.files} 个文件`);
+    toast.success(`已换到工作树 ${worktreeName(worktree)} · 更新 ${result.files} 个文件`);
     return true;
   }
 

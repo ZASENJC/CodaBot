@@ -204,7 +204,13 @@ fn reply(out: &Output, id: &Value, result: Result<Value, &str>) {
     );
 }
 
-fn project(dir: &Path, spec: &LaunchSpec) -> Option<PathBuf> {
+fn bridgeHome(root: &str, dir: &Path) -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let path = Path::new(root).parent()?.join(format!("{:x}", Sha256::digest(dir.to_str()?.as_bytes())));
+    (!path.is_symlink()).then_some(path)
+}
+
+fn projectSlug(dir: &Path) -> Option<String> {
     let slug: String = dir
         .to_str()?
         .encode_utf16()
@@ -216,13 +222,69 @@ fn project(dir: &Path, spec: &LaunchSpec) -> Option<PathBuf> {
             }
         })
         .collect();
+    (!slug.is_empty()).then_some(slug)
+}
+
+fn project(dir: &Path, spec: &LaunchSpec) -> Option<PathBuf> {
+    let slug = projectSlug(dir)?;
     let home = match spec.env.iter().find(|(k, _)| k == "CLAUDE_CONFIG_DIR") {
-        Some((_, dir)) => PathBuf::from(dir),
+        Some((_, home)) => bridgeHome(home, dir)?,
         None => std::env::home_dir()?.join(".claude"),
     };
     let root = home.join("projects").join(slug);
     (!root.is_symlink()).then_some(root)
 }
+/// 桥接模式的配置按工程隔离。换文件夹后首次续接，只在新配置目录写入已核对过 ID 和来源的单条会话；
+/// 那里有搬走之前留下的旧内容时换成新的。
+fn copyTranscript(home: &str, old: &Path, dir: &Path, sid: &str) -> Result<(), &'static str> {
+    use coda_core::storage::{ScopedFiles, WriteMode};
+    let error = "无法将 Claude Code 会话转录导入当前工程";
+    let source = ScopedFiles::openUnleased(&bridgeHome(home, old).ok_or(error)?).map_err(|_| error)?;
+    let target = ScopedFiles::openUnleased(Path::new(home)).map_err(|_| error)?;
+    let folder = format!("projects/{}", projectSlug(dir).ok_or(error)?);
+    let from = format!("projects/{}/{sid}.jsonl", projectSlug(old).ok_or(error)?);
+    target.mkdir(&folder, true).map_err(|_| error)?;
+    target.writeStreamingAtomic(&format!("{folder}/{sid}.jsonl"), WriteMode::Atomic, None, |output| {
+        source.readStreaming(&from, |input| {
+            let mut matched = false;
+            let mut reader = BufReader::new(input);
+            let mut line = Vec::new();
+            while reader.read_until(b'\n', &mut line)? != 0 {
+                if let Ok(mut row) = serde_json::from_slice::<Value>(&line)
+                    && row["sessionId"] == sid && row["cwd"].as_str().map(Path::new) == Some(old)
+                {
+                    matched |= matches!(row["type"].as_str(), Some("user" | "assistant")) && row["isSidechain"] != true;
+                    row["cwd"] = json!(dir);
+                    serde_json::to_writer(&mut *output, &row)?;
+                    output.write_all(b"\n")?;
+                } else {
+                    output.write_all(&line)?;
+                }
+                line.clear();
+            }
+            if !matched { return Err(std::io::ErrorKind::InvalidData.into()); }
+            Ok(())
+        }).map_err(std::io::Error::other)
+    }).map_err(|_| error)?;
+    Ok(())
+}
+
+/// 会话的转录在哪个目录名下。Coda 模型通道每个工程各存一份，工程换过文件夹的以最后写过的那份为准；一样新时用现在的目录。
+fn latestPlace(dir: &Path, earlier: &[Value], sid: &str, spec: &LaunchSpec) -> Option<PathBuf> {
+    earlier
+        .iter()
+        .filter_map(Value::as_str)
+        .map(Path::new)
+        .filter(|old| *old != dir)
+        .chain(std::iter::once(dir))
+        .filter(|place| records(place, sid, spec).is_some())
+        .max_by_key(|place| {
+            let file = project(place, spec)?.join(format!("{sid}.jsonl"));
+            file.metadata().and_then(|meta| meta.modified()).ok()
+        })
+        .map(Path::to_path_buf)
+}
+
 fn records(dir: &Path, sid: &str, spec: &LaunchSpec) -> Option<impl Iterator<Item = Value>> {
     if Uuid::parse_str(sid).ok()?.to_string() != sid {
         return None;
@@ -280,7 +342,8 @@ fn history(dir: &Path, spec: &LaunchSpec) -> Value {
                 .unwrap_or_default();
             rows.push((
                 time,
-                json!({"sessionId":sid,"cwd":dir,"title":title,"updatedAt":super::dshLog::isoFromMs(time as i64)}),
+                json!({"sessionId":sid,"cwd":dir,"title":title,"createdAt":first["timestamp"],
+                    "updatedAt":super::dshLog::isoFromMs(time as i64)}),
             ));
         }
     }
@@ -352,6 +415,7 @@ fn message(out: &Output, sid: &str, row: &Value, streamed: bool, replay: bool) {
 
 #[derive(Default)]
 struct Session {
+    historyDirectory: Option<PathBuf>,
     model: String,
     keys: Vec<String>,
     servers: Value,
@@ -436,7 +500,17 @@ impl Session {
             "off" => args.push("--no-chrome".into()),
             _ => {}
         }
-        let exists = records(dir, sid, spec).is_some();
+        let mut exists = records(dir, sid, spec).is_some();
+        if let Some(old) = self.historyDirectory.clone() && records(&old, sid, spec).is_some() {
+            if let Some((_, home)) = spec.env.iter().find(|(key, _)| key == "CLAUDE_CONFIG_DIR") {
+                copyTranscript(home, &old, dir, sid)?;
+                // 之后都写在这里，不能再拿旧的盖回来。
+                self.historyDirectory = None;
+                exists = records(dir, sid, spec).is_some();
+            } else {
+                exists = true;
+            }
+        }
         if self.resume && !exists {
             return Err("未找到属于当前工程的 Claude Code 历史");
         }
@@ -698,12 +772,17 @@ impl Bridge {
             }
             let loading = method == "session/load";
             let mut resume = false;
+            let mut historyDirectory = None;
             let key = if loading {
                 let existing = self.sessions.get(sid);
                 if existing.is_some_and(|s| s.turn.is_some()) {
                     return Err("会话正在运行");
                 }
-                if let Some(rows) = records(dir, sid, &self.spec) {
+                let earlier = p["historyDirectories"].as_array().map(Vec::as_slice).unwrap_or_default();
+                let place = latestPlace(dir, earlier, sid, &self.spec);
+                historyDirectory = place.clone().filter(|place| place != dir);
+                let rows = place.as_deref().and_then(|place| records(place, sid, &self.spec));
+                if let Some(rows) = rows {
                     resume = true;
                     for row in rows {
                         message(&self.out, sid, &row, false, true)
@@ -717,6 +796,7 @@ impl Bridge {
                 Uuid::new_v4().to_string()
             };
             let session = self.sessions.entry(key.clone()).or_default();
+            session.historyDirectory = historyDirectory;
             session.resume = resume;
             // 工程连接重建时从中枢恢复同一会话的选项，不采信日志里的启动参数。
             if loading {

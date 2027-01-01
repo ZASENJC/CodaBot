@@ -145,10 +145,10 @@ pub(crate) struct LinkState {
     pub startedAt: u64,
     pub settings: Mutex<LinkSettings>,
     pub(crate) exclusions: Mutex<Arc<paths::Exclusions>>,
-    /// 「本次联调都允许」的命令：（命令原文，相对执行目录）。
-    pub(crate) allowed: Mutex<HashSet<(String, String)>>,
+    /// 「本次联调都允许」的命令：（命令原文，本机执行目录的真实路径）。
+    pub(crate) allowed: Mutex<HashSet<(String, PathBuf)>>,
     /// 智能允许下判断模型放行过的命令（同上的键）；改模式或联调结束时清空（§16.3）。
-    pub(crate) judged: Mutex<HashSet<(String, String)>>,
+    pub(crate) judged: Mutex<HashSet<(String, PathBuf)>>,
     /// 有时限的完全访问到期时间（Unix 毫秒）。
     pub(crate) fullUntil: Mutex<Option<u64>>,
     /// 完全访问到期的定时任务（改模式或联调结束时撤销）。
@@ -158,7 +158,7 @@ pub(crate) struct LinkState {
     pub(crate) cancel: Cancel,
     pub(crate) talk: talk::TalkState,
     pub(crate) barrier: run::BarrierSlot,
-    /// 主人在两端没有按 Git 对齐时仍然开启：直接同步不要求两端在同一分支。
+    /// 主人看过本机自己的改动后仍然开启：带文件过来时不再要求两端在同一分支。
     pub(crate) unaligned: bool,
 }
 
@@ -176,6 +176,8 @@ pub(crate) struct LinkHub {
     stopped: Mutex<HashMap<String, Stopped>>,
     host: RwLock<Option<Arc<dyn LinkHost>>>,
     gate: tokio::sync::Mutex<()>,
+    /// 正在开启联调的绑定（持有 `gate` 时才写，同一时刻只有一个）。
+    opening: Mutex<Option<String>>,
     /// 属于联调会话的运行中回合（`runId` → 联调）。
     pub(crate) turnRuns: Mutex<HashMap<String, talk::LinkTurnRun>>,
 }
@@ -292,9 +294,30 @@ impl LinkState {
     }
 }
 
+/// 开启期间的占用标记，成功、失败或请求中断都随之撤下。
+struct Opening<'a>(&'a LinkHub);
+
+impl<'a> Opening<'a> {
+    fn mark(link: &'a LinkHub, bindingId: &str) -> Self {
+        *link.opening.lock() = Some(bindingId.to_owned());
+        Self(link)
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        *self.0.opening.lock() = None;
+    }
+}
+
 impl LinkHub {
     pub(crate) fn find(&self, bindingId: &str) -> Option<Arc<LinkState>> {
         self.links.lock().get(bindingId).cloned()
+    }
+
+    /// 这个绑定开着联调，或正在开启：这时不能停止同步、换工作树或归档。
+    pub(crate) fn holds(&self, bindingId: &str) -> bool {
+        self.opening.lock().as_deref() == Some(bindingId) || self.links.lock().contains_key(bindingId)
     }
 
     fn statusOf(&self, link: &LinkState, active: bool, reason: Option<String>) -> LinkStatus {
@@ -432,11 +455,19 @@ impl RemoteHub {
         if self.connections.epoch(&hostId).is_none() {
             return Err(RemoteError::unavailable("HOST_NOT_CONNECTED", "主机未连接"));
         }
-        let problems = align::problems(self, &binding).await?;
-        if !problems.is_empty() && !request.allowUnaligned {
-            return Err(RemoteError::conflict("LINK_NOT_ALIGNED", format!("两边没有按 Git 对齐：\n· {}", problems.join("\n· "))));
-        }
         let rt = self.runtimeFor(bindingId)?;
+        let _opening = Opening::mark(&self.link, bindingId);
+        let problems = {
+            let _op = rt.op.lock().await;
+            align::problems(self, &rt).await?
+        };
+        if !problems.is_empty() && !request.allowUnaligned {
+            return Err(RemoteError::conflict("LINK_NOT_ALIGNED", format!("· {}", problems.join("\n· "))));
+        }
+        // 主人停止过同步的：联调要占用本机目录、随时看两边的分支，开启时一并恢复
+        if rt.st.lock().userPaused {
+            hub.resumeBinding(bindingId).await?;
+        }
         crate::remote::sync::handoff::startDirect(&hub, &rt).await?;
         let existing = self.link.hosts.lock().get(&hostId).cloned().filter(|h| h.session.alive());
         if existing.is_none() {
@@ -668,7 +699,7 @@ impl RemoteHub {
 
     /// 同步绑定被删除时停止它的联调。
     pub(crate) async fn linkBindingRemoved(&self, bindingId: &str) {
-        self.linkStop(bindingId, "同步绑定已删除").await;
+        self.linkStop(bindingId, "已解除关联").await;
         self.link.stopped.lock().remove(bindingId);
     }
 
@@ -694,20 +725,20 @@ impl RemoteHub {
 
     /// 为主机打开联调通道：启动（或复用）助手、打开远端监听、写 `coda-local` 包装脚本、开始分发。
     async fn openHostLink(&self, hub: &Arc<RemoteHub>, hostId: &str) -> Result<Arc<HostLink>, RemoteError> {
-        self.helper.retryNow(hostId);
+        self.helperRefresh(hostId);
         let Some(session) = self.helperSession(hostId).await else {
             let status = self.helperStatus(hostId).await?;
-            let reason = status.reason.unwrap_or_else(|| "远端助手未启用，请先在这台主机的「远端助手」卡片里同意使用".to_owned());
-            return Err(RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", format!("联调需要远端助手：{reason}")));
+            let reason = status.reason.unwrap_or_else(|| "还没有同意在这台主机上放它".to_owned());
+            return Err(RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", format!("联调程序没能在远端启动：{reason}")));
         };
-        let version = self.helperDeployed(hostId).ok_or_else(|| RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", "远端助手版本未知"))?;
+        let version = self.helperDeployed(hostId).ok_or_else(|| RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", "联调程序的版本未知"))?;
         if !super::helper::validVersion(&version) {
-            return Err(RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", "远端助手版本号无效"));
+            return Err(RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", "联调程序的版本号无效"));
         }
         let socket = self.linkSocketName().await?;
         session.call(json!({"op": "linkOpen", "socket": socket}), Vec::new(), frameTimeout).await.map_err(|e| {
             self.helperNoteError(hostId, &e);
-            RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", format!("远端助手未能打开联调监听：{}", e.text()))
+            RemoteError::unavailable("LINK_HELPER_UNAVAILABLE", format!("联调程序没能在远端打开入口：{}", e.text()))
         })?;
         let script = wrapperScript(&version);
         let install = format!(
@@ -756,11 +787,11 @@ impl RemoteHub {
     fn linkFor(&self, hostId: &str, cwd: &str, terminal: &str) -> Result<(Arc<LinkState>, SyncBinding), LinkFail> {
         let links: Vec<Arc<LinkState>> = self.link.links.lock().values().filter(|l| l.hostId == hostId).cloned().collect();
         if links.is_empty() {
-            return Err(LinkFail::unavailable("联调未开启：请主人在 Coda 的同步状态条里开启「联调」"));
+            return Err(LinkFail::unavailable("联调未开启：请主人在 Coda 远程终端下方点「联调」"));
         }
         let links: Vec<Arc<LinkState>> = links.into_iter().filter(|l| l.allows(terminal)).collect();
         if links.is_empty() {
-            return Err(LinkFail::unavailable("这个终端没有开启联调：请主人在 Coda 的「远程联调设置」里勾选它"));
+            return Err(LinkFail::unavailable("这个终端没有加入联调：请主人在 Coda 的「联调」设置里勾选它"));
         }
         let mut best: Option<(usize, Arc<LinkState>, SyncBinding)> = None;
         let mut only = None;
@@ -780,8 +811,8 @@ impl RemoteHub {
         }
         match (links.len(), only) {
             (1, Some((link, binding))) => Ok((link, binding)),
-            (1, None) => Err(LinkFail::unavailable("同步绑定不可用")),
-            _ => Err(LinkFail::unavailable("当前目录不在开启联调的同步绑定里，且这台主机上有多个联调：请进入要访问的绑定目录再调用")),
+            (1, None) => Err(LinkFail::unavailable("这个工程的关联已失效")),
+            _ => Err(LinkFail::unavailable("当前目录不在任何一个联调的工程里，而这台主机上有多个联调：请进入要用的工程目录再调用")),
         }
     }
 
@@ -805,7 +836,7 @@ fn clip(text: &str, max: usize) -> String {
     out
 }
 
-const hostLostReason: &str = "远端助手通道已断开（连接断开或助手退出）";
+const hostLostReason: &str = "与远端的联调通道断开了（连接中断或联调程序退出）";
 
 /// 一台主机的请求分发：每个请求单独一个任务；通道断开时停止这台主机上的全部联调。
 async fn dispatchLoop(hub: Arc<RemoteHub>, hostId: String, hostLink: Arc<HostLink>, mut rx: mpsc::UnboundedReceiver<LinkInbound>) {

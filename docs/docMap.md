@@ -43,6 +43,7 @@
 | Harness | [前端](../modules/harness/readme.md)、[后端](../crates/codaHarness/readme.md)、[本机内核](../crates/codaLocalKernel/readme.md)、[会话指令](./harnessSlashCommandsDesign.md)、[ACP 与 Grok Build](./harnessAcpDesign.md)、[dsh](./harnessDshDesign.md)、[本机内核管理与通用 ACP 登记](./harnessKernelManagerDesign.md)、[内核更新与兼容](./kernelCompatibility.md)、[改用外部内核](./externalKernelDesign.md)、[会话工具包](./harnessSessionToolkitDesign.md)、[Codex 会话、目标与计划模式](./harnessCodexDesign.md) |
 | Harness 远程 | [VPS](./harnessRemoteDesign.md)、[工具包](./harnessRemoteToolkitDesign.md)、[远端助手](../crates/codaHarness/agent/readme.md)、[联调](./harnessRemoteLinkDesign.md)、[终端会话](./harnessTermViewDesign.md)（含远程 Codex，涉及内核补读 ACP） |
 | Web 媒体画布 | [共享画布](../packages/canvas/readme.md)、[设计与验收](./webCanvasDesign.md)、[独立应用](../apps/web/readme.md) |
+| 移动端统一登录与模型来源 | [立项设计](./unifiedAccountPlan.md) |
 | 浏览器接力、账号与登录 | [模块边界](./moduleBoundaries.md)、[跨端交接](./crossDeviceHandoff.md)、[浏览器接力](./cloudRuntime.md)、[登录与票据服务](../services/relayBrowser/readme.md)、[中继 Worker](../services/relay/readme.md)、[OIDC](../packages/identity/readme.md) |
 | 远控 | 跨端交接、[远控进程](../crates/codaRemoteDesktop/readme.md)、[自建中转](../deploy/selfHostedTurn/readme.md)、[桌面控制](./remoteDesktopDesign.md)、[媒体与多屏](./remoteDesktopMediaDesign.md)、[设备屏幕](./deviceScreenDesign.md)（UU 远程适配） |
 | 生成、自定义供应商、Magpie | [媒体兼容](./mediaCompatibilityLayer.md)（自定义见第 1、4 节）、[供应商](../packages/providers/readme.md)、[音乐](../packages/music/readme.md) |

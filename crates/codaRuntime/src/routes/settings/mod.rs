@@ -314,6 +314,12 @@ pub(crate) async fn saveBotKernel(control: &Control, file: &str, kernel: &str) -
     .map_err(storeFail)
 }
 
+/// 项目列表变化后收回的会话，见 [`super::harnessSessions::project::reclaim`]。
+#[cfg(feature = "harness")]
+type Reclaimed = Option<super::harnessSessions::project::Reclaim>;
+#[cfg(not(feature = "harness"))]
+type Reclaimed = ();
+
 async fn saveSettings(
     control: &Control,
     caller: &Caller,
@@ -335,16 +341,18 @@ async fn saveSettings(
     let localOwner = caller.allowLocalCustom() && !caller.agentOperation;
     let store = control.settings.clone();
     let memory = control.memory.clone();
+    #[cfg(feature = "harness")]
+    let history = control.kernels.history.clone();
 
     let nodeMenu =
-        tokio::task::spawn_blocking(move || -> Result<(Value, crate::memory::MemoryConfig), StoreError> {
+        tokio::task::spawn_blocking(move || -> Result<(Value, crate::memory::MemoryConfig, Reclaimed), StoreError> {
         // 先读登记再进设置写队列，避免与角色管理的锁次序相反。启动回合时仍按当前登记复核。
         let registry = if canPickKernel && incoming.contains_key("botLocalKernels") {
             Some(host.botRegistry().read().map_err(|_| StoreError::bad("读取角色列表失败"))?)
         } else {
             None
         };
-        let (memoryConfig, nodeMenu) = store.update(|map| {
+        let (memoryConfig, nodeMenu, reclaimed) = store.update(|map| {
             let currentStored = map
                 .get("settings")
                 .and_then(Value::as_object)
@@ -436,6 +444,13 @@ async fn saveSettings(
                 .cloned()
                 .unwrap_or(Value::Null);
 
+            // 独立窗口刚迁过会话时，其他窗口排队中的旧设置不能把目录改回去。
+            let savedProjects = currentStored.get("stores").and_then(|s| s.get(harnessProjectKey));
+            if localOwner && let Some(saved) = savedProjects
+                && saved.get("revision") != next.get("stores").and_then(|s| s.get(harnessProjectKey)).and_then(|p| p.get("revision"))
+            {
+                return Err(StoreError { status: 409, code: None, message: "项目位置已变化，请刷新后再保存".into() });
+            }
             if !localOwner {
                 for key in [harnessProjectKey, harnessKernelKey] {
                     if let Some(stores) = next.get_mut("stores").and_then(Value::as_object_mut) {
@@ -466,8 +481,15 @@ async fn saveSettings(
             }
 
             map.insert("settings".into(), Value::Object(next));
+            // 归属记录读不出来时照常保存设置，只是不收回会话。
+            #[cfg(feature = "harness")]
+            let reclaimed: Reclaimed = localOwner
+                .then(|| super::harnessSessions::project::reclaim(map, &history).ok().flatten())
+                .flatten();
+            #[cfg(not(feature = "harness"))]
+            let reclaimed: Reclaimed = ();
             let memoryConfig = crate::memory::parseSettingsConfig(&Value::Object(map.clone()));
-            Ok((memoryConfig, nodeMenu))
+            Ok((memoryConfig, nodeMenu, reclaimed))
         })?;
             store::removeLegacyProvidersDir(store.dataDir())?;
             memory
@@ -477,12 +499,19 @@ async fn saveSettings(
                     code: None,
                     message: err.message,
                 })?;
-            Ok((nodeMenu, memoryConfig))
+            Ok((nodeMenu, memoryConfig, reclaimed))
         })
         .await
         .map_err(|_| super::unavailable())?
         .map_err(storeFail)?;
-    let (nodeMenu, savedMemoryConfig) = nodeMenu;
+    #[cfg(feature = "harness")]
+    let (nodeMenu, savedMemoryConfig, reclaimed) = nodeMenu;
+    #[cfg(not(feature = "harness"))]
+    let (nodeMenu, savedMemoryConfig, ()) = nodeMenu;
+    #[cfg(feature = "harness")]
+    if let Some(reclaimed) = reclaimed {
+        reclaimed.finish(control).await;
+    }
     #[cfg(feature = "harness")]
     if !crate::productState::isHarnessEnabled(&control.data) {
         control.kernels.shutdownHarness().await;

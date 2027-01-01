@@ -38,8 +38,10 @@ impl AgentThread {
 
 /// 改一个线程之后各回合的权限；正在跑的那一轮不受影响。
 pub(super) async fn updatePolicy(conn: &AcpConnection, threadId: &str, preset: &str) -> Result<Value, JsonRpcError> {
-    let (_, approval, sandbox) = presetToCodexPolicy(preset);
-    let params = json!({ "threadId": threadId, "approvalPolicy": approval, "sandboxPolicy": sandbox });
+    let mut params = json!({ "threadId": threadId });
+    // 从内核默认切换失败时，已改过的子线程仍须撤回 never，保守恢复为按需询问。
+    let (_, sandbox) = applyApprovalPolicy(&mut params, if preset == nativePreset { defaultPreset } else { preset });
+    params["sandboxPolicy"] = sandbox;
     conn.request("thread/settings/update", params, Some(rpcTimeout)).await
 }
 

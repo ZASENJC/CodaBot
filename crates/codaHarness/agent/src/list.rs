@@ -1,7 +1,7 @@
-//! 目录列举：按规则集剪枝遍历整棵树（`list`），或按路径取状态并展开目录（`stat`）。
+//! 目录列举（`list`）：按规则集剪枝遍历整棵树。
 //! 条目以数组紧凑编码：`[相对路径, 类型, 大小, 修改时间毫秒, 权限位, 链接目标]`，类型 `f` 为普通文件、`l` 为符号链接。
 
-use crate::paths::{linkInside, openRoot, resolve, validRel};
+use crate::paths::{linkInside, openRoot, validRel};
 use crate::rules::{Rules, Verdict};
 use crate::{Fail, Reply, Request};
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ fn mtimeMs(meta: &Metadata) -> i64 {
 }
 
 /// 把一个目录项编码为条目；特殊文件、硬链接与逃逸符号链接返回 `None`。
-pub fn entryOf(abs: &Path, rel: &str, meta: &Metadata) -> Option<Value> {
+fn entryOf(abs: &Path, rel: &str, meta: &Metadata) -> Option<Value> {
     let kind = meta.file_type();
     let mode = meta.mode() & 0o7777;
     if kind.is_file() {
@@ -110,56 +110,4 @@ pub fn list(request: &Request) -> Result<Reply, Fail> {
     let walked = walk(&root, &mut rules)?;
     let isGit = root.join(".git").exists();
     Ok(Reply::json(json!({"entries": walked.entries, "ruleFiles": walked.ruleFiles, "ignoredDirs": walked.ignoredDirs, "isGit": isGit})))
-}
-
-/// 目录展开：只做硬排除（gitignore 由本地二次过滤），带数量上限。
-fn expand(root: &Path, rel: &str, rules: &Rules, entries: &mut Vec<Value>) {
-    let mut stack = vec![rel.to_owned()];
-    while let Some(dir) = stack.pop() {
-        let Ok(reader) = std::fs::read_dir(root.join(&dir)) else { continue };
-        for item in reader.flatten() {
-            let Some(name) = item.file_name().to_str().map(str::to_owned) else { continue };
-            let child = childRel(&dir, &name);
-            if !validRel(&child) || rules.hard(&child) || entries.len() > entryMax {
-                continue;
-            }
-            let Ok(meta) = std::fs::symlink_metadata(item.path()) else { continue };
-            if meta.is_dir() {
-                stack.push(child);
-            } else if let Some(entry) = entryOf(&item.path(), &child, &meta) {
-                entries.push(entry);
-            }
-        }
-    }
-}
-
-/// `stat {root, paths}`：按路径取状态；目录递归展开；不存在的路径放入 `gone`。
-pub fn stat(request: &Request) -> Result<Reply, Fail> {
-    let root = openRoot(&request.root)?;
-    let rules = Rules::new(&request.rules);
-    let (mut entries, mut gone) = (Vec::new(), Vec::new());
-    for rel in &request.paths {
-        let abs = match resolve(&root, rel) {
-            Ok(abs) => abs,
-            Err(fail) => {
-                // 上级不存在才算「已不存在」；非法路径或穿过符号链接的路径既不列出也不算删除
-                if fail.code == "notFound" {
-                    gone.push(rel.clone());
-                }
-                continue;
-            }
-        };
-        match std::fs::symlink_metadata(&abs) {
-            Err(_) => gone.push(rel.clone()),
-            Ok(meta) if meta.is_dir() => expand(&root, rel, &rules, &mut entries),
-            Ok(meta) => {
-                if !rules.hard(rel)
-                    && let Some(entry) = entryOf(&abs, rel, &meta)
-                {
-                    entries.push(entry);
-                }
-            }
-        }
-    }
-    Ok(Reply::json(json!({"entries": entries, "gone": gone})))
 }

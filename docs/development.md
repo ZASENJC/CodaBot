@@ -233,7 +233,7 @@ Tauri 安装后更新自己时，Rust 安装助手由安装位置识别平台，
 
 Tauri 沿用已有信任公钥与平面目录，只读写 `stable-<平台>-<架构>-tauri-update.json`、同前缀的签名、完整包与补丁。Rust 下载器逐项验 Ed25519 声明与本机身份，核对未压缩 tar 摘要、内部 `version.json` 及对应布局的必需文件。Tauri 完整包的压缩、未压缩大小均不得超过 1 GiB；差分只用同平台原始 tar，最多八跳，旧文件超过 384 MiB 或差分无法还原时改取同一已签目标的完整包。一般来源的重定向不得跨 origin，唯一例外是构建时明确列出的 GitHub `releases/latest/download` 备源交给 `https://release-assets.githubusercontent.com`。工作台不走 GitHub。这些原语不代表旧安装换装或正式发布已验收。
 
-归档内 `version.json`、清单与布局 2 签名载荷共用 `layoutVersion`（缺省或 1 是旧版带 Bun 的 sidecar 布局，2 是单 Rust 宿主布局，显式 `null` 与其余值拒绝）决定必需文件。1 验非空的 `app/sidecar.js` 与更新助手；2 验真实宿主（macOS 为 `Contents/MacOS/coda-desktop`，其他平台为 `bin/launcher[.exe]`）、更新助手、`app/web/index.html`（macOS 另验 `Contents/Info.plist`），宿主与助手在 Unix 还须带可执行位，不能以空 JS 占位。内置策略编译进宿主可执行文件，不是独立文件，由 tar 摘要与平台签名覆盖。下载后的归档扫描（含差分重建后的完整 tar，并拒绝越界或非 Normal 路径与 Windows 大小写重复）与安装助手解包后的目录检查共用 `crates/codaCore/src/updateLayout.rs` 的同一份表，`signUpdate.ts`、`release.ts`、`smokeLaunch.ts` 经 `releaseShared.ts` 的 `layoutFiles` 对应（只验存在）。布局 2 签名载荷显式写入 `layoutVersion: 2`，跨布局在检查与安装期一律拦截且跳过跨布局差分补丁；发布切换到布局 2 时发布说明自动附上大版本破坏性更新、建议先卸载旧版再重装，以及 `pi` 切换至 `codacli` 内核与历史对话迁移（自动无损转换与「设置 → 关于 → 开发者选项 → 转换旧会话」一键批量转换）说明。现行打包脚本只产出布局 2（单 Rust 宿主，不含 Bun）。
+归档内 `version.json`、清单与布局 2 签名载荷共用 `layoutVersion`（缺省或 1 是旧版带 Bun 的 sidecar 布局，2 是单 Rust 宿主布局，显式 `null` 与其余值拒绝）决定必需文件。1 验非空的 `app/sidecar.js` 与更新助手；2 验真实宿主（macOS 为 `Contents/MacOS/coda-desktop`，其他平台为 `bin/launcher[.exe]`）、更新助手、`app/web/index.html`（macOS 另验 `Contents/Info.plist`），宿主与助手在 Unix 还须带可执行位，不能以空 JS 占位。内置策略编译进宿主可执行文件，不是独立文件，由 tar 摘要与平台签名覆盖。下载后的归档扫描（含差分重建后的完整 tar，并拒绝越界或非 Normal 路径与 Windows 大小写重复）与安装助手解包后的目录检查共用 `crates/codaCore/src/updateLayout.rs` 的同一份表，`signUpdate.ts`、`release.ts`、`smokeLaunch.ts` 经 `releaseShared.ts` 的 `layoutFiles` 对应（只验存在）。布局 2 签名载荷显式写入 `layoutVersion: 2`，跨布局更新在检查与安装时都会被拦截。现行打包脚本只产出布局 2（单 Rust 宿主，不含 Bun）。从旧布局或旧包名切换时，GitHub 发布说明会提示[保留数据后手动重装](#系统包名切换)。
 
 使用已保留的快照做离线签名预演，执行 `bun apps/desktop/shell/scripts/publishRelease.ts <版本> <平台> --dryRun <尚不存在的本机目录>`。预演用一次性 Ed25519 密钥，或用 `--previewKey <隔离测试私钥文件>` 指定非官方测试密钥；不需要发布凭据，不连 GitHub、R2、工作台更新源或说明服务。`desktop/` 可供本机 `scripts/updateServer` 的 `createApp()` 读取，`release/` 包含选定安装包及 `SHA256SUMS`，`publicKey.txt` 是隔离用的公钥。来源快照与其正式签名不变。预演不验证远端版本闸门、签名凭据或公开 Release，也不取代原生启动检查。旧快照搭配的工作台重新从目前工作树构建，不重现历史工作台字节。指定的预演私钥不能对应内置公钥或目前设置的发布公钥（含轮换中的公钥）。
 
@@ -268,7 +268,7 @@ Tauri 沿用已有信任公钥与平面目录，只读写 `stable-<平台>-<架�
 
 [官网下载页](../apps/site/readme.md)按平台清单列出可下载的安装包。
 
-各平台包含按版本和构建标识命名的完整更新包 `<平台前缀>-<版本>-<hash>.tar.zst`、更新清单 `*-update.json`、更新签名 `*-update.sig.json`，以及**主更新源上一版 → 当前版本**的 `<平台前缀>-<旧 hash>.patch`。首次发布找不到该平台清单（HTTP 404）时只生成安装包和完整更新包；其他网络错误、无效清单或缺失 patch 会中止构建。版本号必须高于更新源中的上一版。
+各平台包含按版本和构建标识命名的完整更新包 `<平台前缀>-<版本>-<hash>.tar.zst`、更新清单 `*-update.json` 和更新签名 `*-update.sig.json`。主更新源有同产品、同平台、同包名、同布局的上一版时，还会生成 `<平台前缀>-<旧 hash>.patch`。首次自动构建找不到该平台清单（HTTP 404）、切换包名或切换布局时跳过差分。其他网络错误、无效清单或应生成的补丁缺失会中止构建。版本号必须高于更新源中的上一版。
 
 ### 更新源与签名
 
@@ -278,7 +278,7 @@ Rust 核心 `crates/codaCore/src/update.rs` 提供 `verifyRelease` 与通用 `Mo
 
 独立签名的 `transfer` 与目标构建及 tar 摘要绑定，仅用于选择传输方式。最多累计八跳，差分总大小超过完整包的 80% 或找不到本机基线时直接下载完整包。没有有效大小信息时沿用原有的最多八跳策略。新版确认成功后按同一产品、渠道及布局整理比回退基线更早的已签缓存，保留待安装归档与未确认事务。
 
-发布前可将模块和远端助手预构建到独立暂存目录，签名阶段按同一提交、版本、协议和内容摘要复核。公开完成条件包括所选平台的安装包、GitHub 摘要与校验和、主源清单与签名、归档大小以及适用模块的签名和文件大小。相同版本已公开的同名安装包不能用不同内容覆盖。
+发布前可将模块和远端助手预构建到独立暂存目录，签名阶段按同一提交、版本、协议和内容摘要复核。发布时核对安装包、GitHub 摘要与校验和、主源清单与签名、归档大小以及模块签名、接口版本、助手协议和文件大小。macOS 同时核对固定名和版本化 DMG。草稿和已公开版本的同名安装包均按摘要复用，内容不同则停止。
 
 构建时通过以下环境变量写入客户端，未设置的源在客户端不可用：
 

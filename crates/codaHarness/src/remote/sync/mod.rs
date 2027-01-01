@@ -1,5 +1,5 @@
-//! 工作树镜像同步（设计 §3.1～§3.3、§6）：绑定存储与状态库、两端 Git 状态检测与只传提交的手动同步（`gitSync`）、
-//! 只供联调使用的逐文件直接同步（`handoff::direct` 与 `cycle`）、待审与回收目录。对外只经 [`RemoteHub`](super::RemoteHub) 的同步方法暴露。
+//! 工程关联、同步与联调带文件（设计 §3.1～§3.3、§6）：绑定（界面上叫「关联」）的存储与状态库、两端 Git 状态检测与只传提交的
+//! 手动同步（`gitSync`）、只供联调使用的逐文件直接同步（`handoff::direct` 与 `cycle`）、待审与回收目录。对外只经 [`RemoteHub`](super::RemoteHub) 的同步方法暴露。
 
 pub(crate) mod base;
 pub(crate) mod classify;

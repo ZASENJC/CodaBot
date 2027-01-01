@@ -1,46 +1,47 @@
-//! 开启联调前的 Git 对齐检查（设计 §3.1，`L-D14`）：两端同一分支、同一提交，且都没有未提交的改动、没有做到一半的合并或变基时，
-//! 联调期间直接传文件不会与任何一端自己的改动混在一起。没有对齐（含某一端没有 Git）时交给主人决定是否仍要开启。
+//! 开启联调前的检查（设计 §3.1，`L-D14`）：联调以远端的文件为准，只有本机有自己的东西会和它搅在一起时才请主人决定。
+//! 本机没有自己的改动、与远端相同或只是落后时直接开启，远端有没有未提交的改动都不问：那正是联调要带过来的。
 
 use super::clip;
-use crate::remote::syncApi::{GitHead, SyncBinding};
-use crate::remote::sync::gitSides::{Side, localSide, remoteSide};
+use crate::remote::sync::gitSides::localSide;
+use crate::remote::sync::gitSync::headName;
 use crate::remote::sync::rules::RuleSet;
+use crate::remote::sync::runtime::Runtime;
+use crate::remote::syncApi::SyncGitRelation;
 use crate::remote::{RemoteError, RemoteHub};
 
 /// 提示里列出的样本路径数。
 const sampleMax: usize = 5;
 
-fn name(head: &GitHead) -> String {
-    format!("{}@{}", head.branch.as_deref().map_or("（未在分支上）".to_owned(), |b| clip(b, 60)), clip(&head.commit, 7).trim_end_matches('…'))
-}
-
-fn sideProblems(who: &str, side: &Side, out: &mut Vec<String>) {
+/// 本机有哪些东西会和远端搅在一起，逐条说明；空表示可以直接开启。调用方须持有 `rt.op`。
+pub(super) async fn problems(hub: &RemoteHub, rt: &std::sync::Arc<Runtime>) -> Result<Vec<String>, RemoteError> {
+    crate::remote::sync::gitSync::detect(hub, rt, false).await?;
+    let (git, local, remote) = {
+        let st = rt.st.lock();
+        (st.git.clone(), st.localHead.clone(), st.remoteHead.clone())
+    };
+    if let Some(problem) = git.problem {
+        return Ok(vec![problem]);
+    }
+    let (root, rules) = (rt.root(), RuleSet::new(&rt.binding().filter, Vec::new(), None));
+    let side = match tokio::task::spawn_blocking(move || localSide(&root, &rules)).await.map_err(|_| RemoteError::new(500, None, "本机 Git 查询异常"))? {
+        Ok(side) => side,
+        Err(problem) => return Ok(vec![problem]),
+    };
+    let name = |h: &Option<crate::remote::syncApi::GitHead>| h.as_ref().map_or("（没有提交）".to_owned(), |h| clip(&headName(h), 80));
+    let mut out = Vec::new();
+    match git.relation {
+        SyncGitRelation::Same | SyncGitRelation::Behind => {}
+        SyncGitRelation::OtherBranch => out.push(format!("两边不在同一分支：本机在 {}，远端在 {}", name(&local), name(&remote))),
+        SyncGitRelation::Rewritten => out.push(format!("远端改写过提交历史，本机还停在改写前的 {}", name(&local))),
+        _ => out.push(format!("本机有 {} 个远端没有的提交（本机在 {}，远端在 {}）", git.ahead.max(1), name(&local), name(&remote))),
+    }
     if let Some(operation) = &side.operation {
-        out.push(format!("{who}有做到一半的{operation}：先完成或中止"));
+        out.push(format!("本机有做到一半的{operation}"));
     }
     if !side.changed.is_empty() {
         let samples: Vec<String> = side.changed.iter().take(sampleMax).map(|p| clip(p, 80)).collect();
         let more = if side.changed.len() > sampleMax { " 等" } else { "" };
-        out.push(format!("{who}有 {} 处未提交的改动（{}{more}）：先提交、暂存到 stash 或还原", side.changed.len(), samples.join("、")));
+        out.push(format!("本机有 {} 处没提交的改动（{}{more}）", side.changed.len(), samples.join("、")));
     }
-}
-
-/// 两端差在哪里，逐条说明；空表示已对齐。
-pub(super) async fn problems(hub: &RemoteHub, binding: &SyncBinding) -> Result<Vec<String>, RemoteError> {
-    let rules = RuleSet::new(&binding.filter, Vec::new(), None);
-    let remote = remoteSide(hub, binding, &rules).await?;
-    let root = std::path::PathBuf::from(&binding.localDirectory);
-    let local = tokio::task::spawn_blocking(move || localSide(&root, &rules)).await.map_err(|_| RemoteError::new(500, None, "本机 Git 查询异常"))?;
-    let mut problems = Vec::new();
-    match (&local, &remote) {
-        (Ok(l), Ok(r)) => {
-            if l.head != r.head {
-                problems.push(format!("本机在 {}，远端在 {}：先让两边停在同一分支的同一个提交", name(&l.head), name(&r.head)));
-            }
-            sideProblems("本机", l, &mut problems);
-            sideProblems("远端", r, &mut problems);
-        }
-        _ => problems.extend([local.err(), remote.err()].into_iter().flatten()),
-    }
-    Ok(problems)
+    Ok(out)
 }

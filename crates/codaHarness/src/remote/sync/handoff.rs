@@ -1,5 +1,5 @@
-//! 手动同步的入口与联调的直接同步。`handoff` 只传提交（「同步到本机」「推到远端」与 `vpsSyncHandoff`）；
-//! `direct` 只供联调选中的终端执行本机命令前调用（`L-D14`）：把远端未提交的改动也直接传过来，再让本机 git 跟上远端提交。
+//! 两条路的入口。「同步」走 `handoff`：只传 Git 提交，由主人点按钮或 `vpsSyncHandoff` 发起；
+//! 「联调」走 `direct`：只在选中的终端执行本机命令前调用（`L-D14`），把远端未提交的改动也直接带过来，再让本机 git 跟上远端提交。
 
 use super::super::syncApi::*;
 use super::super::link::Cancel;
@@ -26,8 +26,8 @@ impl BusyGuard {
     fn acquire(rt: &Arc<Runtime>) -> Result<Self, RemoteError> {
         {
             let mut st = rt.st.lock();
-            if st.userPaused || st.pause.is_some() {
-                return Err(syncPaused());
+            if let Some(pause) = &st.pause {
+                return Err(syncPaused(pause));
             }
             if st.handoffBusy || st.state == SyncState::Initializing {
                 return Err(syncBusy());
@@ -54,8 +54,14 @@ impl Drop for BusyGuard {
     }
 }
 
-pub(crate) fn syncPaused() -> RemoteError {
-    RemoteError::conflict("SYNC_PAUSED", "同步已停止，或联调中有一批改动在等主人确认，请先在同步提示里处理")
+/// 停顿中不能同步：联调留下的写明在等什么，目录不可用的带着自己的说明。
+pub(crate) fn syncPaused(pause: &SyncPause) -> RemoteError {
+    let message = match pause.kind {
+        SyncPauseKind::User => "同步已停止，请先在终端下方的「⋯」里恢复".to_owned(),
+        SyncPauseKind::Burst => "远端这批改动较多，正等主人在终端下方的提示里确认".to_owned(),
+        SyncPauseKind::Attention | SyncPauseKind::Lock => pause.message.clone(),
+    };
+    RemoteError::conflict("SYNC_PAUSED", message)
 }
 
 pub(crate) fn syncBusy() -> RemoteError {
@@ -127,11 +133,11 @@ pub(crate) async fn direct(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, unaligned: b
         let sameBranch = matches!((&local, &remote), (Some(l), Some(r)) if l.branch == r.branch);
         if !sameBranch && !unaligned {
             let name = |h: &Option<GitHead>| h.as_ref().map_or("没有提交".to_owned(), gitSync::headName);
-            return Err(RemoteError::conflict("SYNC_OTHER_BRANCH", format!("远端在 {}，本机在 {}：请让两边回到同一分支，或停止联调后重新开启", name(&remote), name(&local))));
+            return Err(RemoteError::conflict("SYNC_OTHER_BRANCH", format!("联调开始后有一边换了分支（远端在 {}，本机在 {}）：换回同一分支，或停止联调再重新开启", name(&remote), name(&local))));
         }
         let report = runCycle(&hub, rt, false).await?;
-        if report.paused || rt.isPaused() {
-            return Err(syncPaused());
+        if let Some(pause) = &rt.st.lock().pause {
+            return Err(syncPaused(pause));
         }
         let conflicts = listConflicts(rt);
         let mut note = None;

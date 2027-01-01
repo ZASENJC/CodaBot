@@ -4,7 +4,7 @@
     class="linkButton"
     :class="{ stage, on: joined, attention: alertText }"
     :disabled="!link && status.state === 'offline'"
-    :aria-label="joined ? `远程${detailText}` : link ? '让这个会话加入远程联调' : '开启远程联调'"
+    :aria-label="joined ? detailText : link ? '让这个会话加入联调' : '开启联调'"
     :title="title"
     @click="open">
     <icon-plug-connected :size="14" aria-hidden="true" />
@@ -70,13 +70,13 @@ const commandModeHint = {
 } as const;
 const title = computed(() => {
   const current = link.value;
-  if (!current) return "开启远程联调：让选中的终端读本机工作区、在本机跑命令";
+  if (!current) return "联调：让远端 Agent 在这台电脑上跑命令，跑之前自动带上它刚改的文件，不用提交";
   if (!joined.value) return "这个工程正在联调，但还没包括这个会话：点开后保存即可加入";
   const hint = current.paused
     ? "连续 10 轮远端来信之间没有你的消息，已暂停自动来回：点开后选择「继续联调」"
     : stuck.value
       ? `有远端来信没投进联调会话：${stuck.value.reason}。点开处理`
-      : waitingOwner.value ? "有远端来信等你投给 Antigravity：点开处理" : `远程联调中：选中的终端可以读本机同步工作区、请求在本机跑命令（${commandModeHint[mode.value]}）。点开看命令、来信与审计`;
+      : waitingOwner.value ? "有远端来信等你投给 Antigravity：点开处理" : `联调中：选中的终端可以在这台电脑上跑命令（${commandModeHint[mode.value]}），跑之前自动带上远端刚改的文件。点开看命令、来信与记录`;
   return props.stage ? `${detailText.value}\n${hint}` : hint;
 });
 
@@ -89,21 +89,9 @@ function open() {
 <style lang="scss" scoped>
 @use "../sync/syncStyle" as *;
 
-// 未开启时与旁边的按钮同样安静，联调中才有颜色
 .linkButton {
-  @include chipButton;
-  flex-shrink: 1;
-  min-width: 0;
-  height: 26px;
-  background: transparent;
-
-  &:hover:not(:disabled) { background: var(--uiFillDefault); color: var(--uiTextPrimary); }
-  &:focus-visible { outline: none; background: var(--uiFocusPlate); color: var(--uiTextPrimary); }
-  &:disabled { color: var(--uiTextDisabled); cursor: default; }
-  &.on { background: var(--uiFillSubtle); color: var(--uiInfoText, var(--uiTextPrimary)); }
-  &.on:hover { background: var(--uiFillDefault); }
+  @include barButton;
   &.on.attention { background: var(--uiWarningTint); color: var(--uiWarningText); }
-  > svg { flex-shrink: 0; }
 
   // 中栏顶栏里与分支、额度胶囊同一形制
   &.stage {
@@ -128,11 +116,6 @@ function open() {
   padding: 0;
   .linkLabel,
   .modeIcon { display: none; }
-}
-
-// 窄侧栏里未开启时只留图标，尽量不换行
-@container (max-width: 440px) {
-  .linkButton:not(.on, .stage) { @include iconOnly; }
 }
 
 // 顶栏不够宽时只留图标，颜色仍表示状态

@@ -66,6 +66,13 @@ impl WorkAction {
 }
 
 pub struct HistoryTarget {
+    #[cfg(feature = "harness")]
+    pub(crate) originals: HashSet<String>,
+    #[cfg(feature = "harness")]
+    pub(crate) projectCopies: Vec<HistoryDirectory>,
+    /// 原处的会话还在用（Work 工程）：同名时以原处的为准，否则以搬家时的副本为准。
+    #[cfg(feature = "harness")]
+    pub(crate) inUse: bool,
     pub(crate) botHome:bool,
     pub workspace: PathBuf,
     pub directory: HistoryDirectory,
@@ -174,11 +181,29 @@ fn execute(
         if let Some(error) = failure {
             return Err(error);
         }
-        return match items {
-            Ok(items) => Ok(Value::Array(items)),
-            Err(KernelError("ENOENT")) => Ok(json!([])),
-            Err(e) => Err(historyError(e)),
+        let items = match items {
+            Ok(items) => items,
+            Err(KernelError("ENOENT")) => vec![],
+            Err(e) => return Err(historyError(e)),
         };
+        #[cfg(feature = "harness")]
+        let items = {
+            let mut items = items;
+            items.retain(|row| row["file"].as_str().is_none_or(|name| !target.originals.contains(name)));
+            if !target.projectCopies.is_empty() {
+                let mut copies = Vec::new();
+                for copy in &target.projectCopies {
+                    copies.extend(copy.list(|_| None).map_err(historyError)?);
+                }
+                let mut seen = HashSet::new();
+                if !target.inUse { std::mem::swap(&mut items, &mut copies); }
+                items.append(&mut copies);
+                items.retain(|row| row["file"].as_str().is_some_and(|name| seen.insert(name.to_owned())));
+                items.sort_by(|a, b| b["modified"].as_str().cmp(&a["modified"].as_str()));
+            }
+            items
+        };
+        return Ok(Value::Array(items));
     }
     let children = host.activeChildren(target);
     if action == WorkAction::Create {

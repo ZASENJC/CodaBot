@@ -143,6 +143,23 @@ fn baseName(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
 
+/// 本机会不会把 `part` 当成 `name` 打开：macOS、Windows 默认不分大小写，Windows 还会去掉段尾的点和空格。
+fn opensAs(part: &str, name: &str) -> bool {
+    part.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(name)
+}
+
+/// 安全硬排除（§6.8）：任意层级的 `.git`（含 Windows 短名 `GIT~1`）与同步临时文件，根下的 `.coda`、`.coda.json`、
+/// `.agent`（Coda 的会话与附件，本机专属）、`.memory`（可单独开启）。远端助手 `agent/src/rules.rs` 有同一份。
+pub(crate) fn guarded(rel: &str, syncMemory: bool) -> bool {
+    let first = rel.split('/').next().unwrap_or("");
+    if [".coda", ".coda.json", ".agent"].iter().any(|name| opensAs(first, name)) || (!syncMemory && opensAs(first, ".memory")) {
+        return true;
+    }
+    rel.split('/').any(|part| {
+        opensAs(part, ".git") || opensAs(part, "git~1") || part.get(..tempPrefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(tempPrefix))
+    })
+}
+
 impl RuleSet {
     /// `gitignores` 为（目录相对路径，文件内容）；根目录用空串。
     pub(crate) fn new(filter: &SyncFilter, gitignores: Vec<(String, String)>, infoExclude: Option<String>) -> Self {
@@ -168,15 +185,8 @@ impl RuleSet {
         self.info = Some(levelOf("", text));
     }
 
-    /// 安全硬排除（§6.8）：任意层级的 `.git`，根下的 `.coda`、`.coda.json`、`.agent`（Coda 的会话与附件，本机专属）、
-    /// `.memory`（可单独开启）。
     fn hard(&self, rel: &str) -> bool {
-        let mut parts = rel.split('/');
-        let first = parts.next().unwrap_or("");
-        if matches!(first, ".coda" | ".coda.json" | ".agent") || (first == ".memory" && !self.syncMemory) {
-            return true;
-        }
-        rel.split('/').any(|part| part == ".git" || part.starts_with(tempPrefix))
+        guarded(rel, self.syncMemory)
     }
 
     /// 任何模式都不同步的路径：安全硬排除与系统杂项文件。

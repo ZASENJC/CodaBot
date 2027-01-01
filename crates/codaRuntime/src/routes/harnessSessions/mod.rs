@@ -9,6 +9,7 @@ mod flows;
 mod peers;
 mod plan;
 mod post;
+pub(super) mod project;
 mod rounds;
 mod tools;
 
@@ -35,6 +36,7 @@ const maxBodyBytes: usize = 16 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
+    Project,
     Links,
     Resume,
     Stop,
@@ -55,6 +57,7 @@ impl Op {
     pub(super) fn lookup(method: &Method, path: &str) -> Option<Self> {
         let rest = path.strip_prefix("/api/harness/sessions/")?;
         Some(match (method.as_str(), rest) {
+            ("POST", "project") => Self::Project,
             ("GET", "links") => Self::Links,
             ("POST", "resume") => Self::Resume,
             ("POST", "stop") => Self::Stop,
@@ -177,6 +180,14 @@ fn ok() -> Result<Out, Fail> {
 
 pub(super) async fn handle(op: Op, control: &Arc<Control>, caller: &Caller, parts: &Parts, body: Body) -> Result<Out, Fail> {
     guard::strictLocal(caller)?;
+    if op == Op::Project {
+        if caller.agentOperation {
+            return Err(TurnError::forbidden("仅本机桌面主人可以更换项目位置").into());
+        }
+        super::harnessKernels::requireHarness(control).map_err(super::harnessAcp::acpFail)?;
+        let edit = jsonBody(parts, body, 1024 * 1024).await?;
+        return project::edit(control, caller, edit).await;
+    }
     let book = &control.sessions().book;
     let itemId = |kind: &str| itemPath(parts.uri.path().trim_end_matches('/'), kind).map(|(id, _)| id).unwrap_or_default();
     let (letterId, flowId) = (|| itemId("letters"), || itemId("flows"));
@@ -185,6 +196,7 @@ pub(super) async fn handle(op: Op, control: &Arc<Control>, caller: &Caller, part
         if done { Ok(()) } else { Err(TurnError::new(StatusCode::CONFLICT, "工作流的状态已经变了").into()) }
     };
     match op {
+        Op::Project => unreachable!(),
         Op::Links => {
             let key = queryMap(parts).get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
             return links(control, checked(key)?).await;

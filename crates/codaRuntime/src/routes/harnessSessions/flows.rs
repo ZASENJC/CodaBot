@@ -400,6 +400,12 @@ impl Flows {
         self.inner.lock().flows.iter().find(|flow| flow.id == id).cloned()
     }
 
+    /// 这个目录里还没结束的工作流，包括暂停的。
+    pub fn openIn(&self, directory: &str) -> Vec<String> {
+        let inner = self.inner.lock();
+        inner.flows.iter().filter(|flow| !flow.status.ended() && flow.main.directory == directory).map(|flow| flow.id.clone()).collect()
+    }
+
     fn find(&self, matches: impl Fn(&Flow) -> bool) -> Option<Flow> {
         self.inner.lock().flows.iter().rev().find(|flow| matches(flow)).cloned()
     }

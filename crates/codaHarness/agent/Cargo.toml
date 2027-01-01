@@ -14,7 +14,6 @@ path = "src/main.rs"
 [dependencies]
 # 与同步引擎同一套 `.gitignore` 规则语义（只用其 gitignore 匹配器，不读全局忽略文件）。
 ignore = "0.4"
-inotify = { version = "0.11", default-features = false }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -604,12 +604,16 @@ pub struct ClientContracts {
     pub create_session: CreateSession,
     #[serde(rename = "harnessDevice")]
     pub harness_device: HarnessDevice,
+    #[serde(rename = "harnessFolderEdit")]
+    pub harness_folder_edit: HarnessFolderEdit,
     #[serde(rename = "harnessHandback")]
     pub harness_handback: HarnessHandback,
     #[serde(rename = "harnessPairInput")]
     pub harness_pair_input: HarnessPairInput,
     #[serde(rename = "harnessPairRequest")]
     pub harness_pair_request: HarnessPairRequest,
+    #[serde(rename = "harnessProjectEdit")]
+    pub harness_project_edit: HarnessProjectEdit,
     #[serde(rename = "harnessRelayState")]
     pub harness_relay_state: HarnessRelayState,
     #[serde(rename = "harnessSessionAddress")]
@@ -974,6 +978,31 @@ pub struct ClientModel {
         skip_serializing_if = "::std::vec::Vec::is_empty"
     )]
     pub reasoning_levels: ::std::vec::Vec<::std::string::String>,
+    #[serde(
+        rename = "sourceAccount",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_account: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceLabel",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_label: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceModelLabel",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_model_label: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceTenant",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_tenant: ::std::option::Option<::std::string::String>,
     #[serde(
         rename = "toolCalls",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -1498,6 +1527,14 @@ pub struct HarnessDevice {
     pub key: ::std::string::String,
     pub name: ::std::string::String,
 }
+#[doc = "`HarnessFolderEdit`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct HarnessFolderEdit {
+    pub directory: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub origin: ::std::option::Option<::std::string::String>,
+}
 #[doc = "`HarnessHandback`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -1519,6 +1556,16 @@ pub struct HarnessPairRequest {
     pub code: ::std::string::String,
     pub id: ::std::string::String,
     pub name: ::std::string::String,
+}
+#[doc = "`HarnessProjectEdit`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct HarnessProjectEdit {
+    pub folders: ::std::vec::Vec<HarnessFolderEdit>,
+    pub name: ::std::string::String,
+    #[serde(rename = "oldName")]
+    pub old_name: ::std::string::String,
+    pub original: ::std::vec::Vec<::std::string::String>,
 }
 #[doc = "`HarnessRelayState`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]

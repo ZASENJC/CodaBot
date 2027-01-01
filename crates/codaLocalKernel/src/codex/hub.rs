@@ -20,7 +20,7 @@ use super::mapper::{
     isValidPreset, mapItemToToolCall, normalizeEffortForCodex, parseAccountInfo, serverLabel, standing,
     parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills, presetLevel, stepPreset,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
-    attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, presetToCodexPolicy, readableError, lastStop, replayAgents, replayTurns,
+    applyApprovalPolicy, attachedFile, attachedMaterial, goalNotice, guardEvent, guardNotice, hookNotice, isMcpApproval, readableError, lastStop, replayAgents, replayTurns,
     ThreadUsage, historyTitle, messageTitle, skillInputs, threadName, threadTitle, threadUsage, turnFailure, unixSecToRfc3339, utf16Len,
 };
 use crate::acp::{
@@ -491,6 +491,7 @@ impl SessionState {
 }
 
 pub struct CodexHub {
+    pub projectHistory: std::sync::OnceLock<Arc<crate::history::ProjectHistory>>,
     harnessDir: PathBuf,
     clientVersion: String,
     botLane: Option<Lane>,
@@ -548,6 +549,7 @@ impl CodexHub {
         };
         let steps = StepSessions::load(&harnessDir, AcpVendorId::Codex.filePrefix());
         Arc::new(Self {
+            projectHistory: Default::default(),
             harnessDir,
             clientVersion,
             botLane,
@@ -1344,6 +1346,22 @@ impl CodexHub {
         Ok(quota)
     }
 
+    pub(crate) fn movedDirectory(&self, threadId: &str, directory: &str) -> Option<String> {
+        self.projectHistory.get()?.moved("codex", threadId, directory)
+    }
+
+    pub fn projectBusy(&self, directory: &str) -> bool {
+        self.sessions.lock().values().any(|s| s.directory == directory && !s.scope.isScience()
+            && (s.starting || s.running || s.inBackground() || s.goalActive()))
+    }
+
+    fn nativeOwner(&self, item: &Value, id: &str, directory: &str) -> String {
+        let Some(history) = self.projectHistory.get() else { return directory.to_owned() };
+        let time = crate::acp::timestamp::parseTimestampValue(&item["createdAt"])
+            .or_else(|| crate::acp::timestamp::parseTimestampValue(&item["updatedAt"]));
+        history.native("codex", id, directory, time)
+    }
+
     pub async fn listSessions(
         self: &Arc<Self>,
         req: AcpListSessionsRequest,
@@ -1362,18 +1380,50 @@ impl CodexHub {
             "limit": limit.saturating_add(20),
             "sortKey": "updated_at",
         });
-        let listRes = match conn.request("thread/list", params.clone(), Some(rpcTimeout)).await {
+        let mut listRes = match conn.request("thread/list", params.clone(), Some(rpcTimeout)).await {
             Ok(v) => v,
             // 复用的控制连接可能在工程连接就绪时被退休、请求途中断开：换到当前存活的原生连接再列一次
             Err(_) if conn.isClosed() => self
                 .ensureConnection(Lane::Native, None)
                 .await?
-                .request("thread/list", params, Some(rpcTimeout))
+                .request("thread/list", params.clone(), Some(rpcTimeout))
                 .await
                 .map_err(|err| mapRpcError("ACP_LIST_FAILED", err))?,
             Err(err) => return Err(mapRpcError("ACP_LIST_FAILED", err)),
         };
 
+        // 只合并旧目录在搬家前的线程。旧目录复用后可能有多页更新的无关线程。
+        let mut more = listRes["nextCursor"].is_string();
+        if let Some(history) = self.projectHistory.get() {
+            for from in history.previous(&dirStr).into_iter().skip(1) {
+                let mut query = params.clone();
+                query["cwd"] = json!(from);
+                let mut cursors = HashSet::new();
+                let mut count = 0;
+                loop {
+                    let Ok(page) = conn.request("thread/list", query.clone(), Some(rpcTimeout)).await else {
+                        tracing::warn!("Codex 原目录暂时无法列出会话，保留已读取的历史");
+                        break;
+                    };
+                    for row in page["data"].as_array().into_iter().flatten() {
+                        if row["cwd"].as_str().is_some_and(|cwd| pathsEqual(cwd, &from)) && !row["parentThreadId"].is_string() && !row["agentRole"].is_string()
+                            && let Some(id) = row["id"].as_str()
+                            && self.nativeOwner(row, id, &from) == dirStr
+                            && let Some(data) = listRes["data"].as_array_mut()
+                        {
+                            data.push(row.clone());
+                            count += 1;
+                        }
+                    }
+                    let Some(cursor) = page["nextCursor"].as_str().filter(|s| !s.is_empty()) else { break };
+                    if count > limit || !cursors.insert(cursor.to_owned()) || cursors.len() > 100 {
+                        more = true;
+                        break;
+                    }
+                    query["cursor"] = json!(cursor);
+                }
+            }
+        }
         let hidden = self.unlisted();
         let aliases = self.threadToSession.lock().clone();
         // 列表只快照当前工程的可读摘要，避免复制其他工程、完整回放、工具输出与图片。
@@ -1385,6 +1435,7 @@ impl CodexHub {
                 (s.running || !s.messages.is_empty())
                     && !s.scope.isScience()
                     && pathsEqual(&s.directory, &dirStr)
+                    && s.threadId.as_ref().is_none_or(|id| self.movedDirectory(id, &s.directory).is_none_or(|dir| dir == dirStr))
                     && !hidden.contains(&s.sessionId)
                     && !s.threadId.as_ref().is_some_and(|id| hidden.contains(id))
             })
@@ -1415,6 +1466,11 @@ impl CodexHub {
             if hidden.contains(&sessionId) || hidden.contains(threadId) {
                 continue;
             }
+            let cwd = item["cwd"].as_str().unwrap_or(&dirStr);
+            if !pathsEqual(&self.nativeOwner(item, threadId, cwd), &dirStr) { continue; }
+            if let Some(history) = self.projectHistory.get() {
+                history.observe("codex", threadId, &dirStr);
+            }
             let active = byId.get(&sessionId);
             let title = threadTitle(item, active.map(|s| s.title.as_str()));
             // 过滤无可读内容的空线程（仍在运行或内存已有消息的除外）。
@@ -1431,7 +1487,7 @@ impl CodexHub {
                 sessionId.clone(),
                 AcpSessionSummary {
                     sessionId,
-                    cwd: item["cwd"].as_str().unwrap_or(&dirStr).to_owned(),
+                    cwd: dirStr.clone(),
                     title: title.unwrap_or_default(),
                     updatedAt,
                     running,
@@ -1449,7 +1505,7 @@ impl CodexHub {
         sessions.sort_unstable_by(|a, b| {
             b.updatedAt.cmp(&a.updatedAt).then_with(|| a.sessionId.cmp(&b.sessionId))
         });
-        let hasMore = sessions.len() > limit || listRes["nextCursor"].is_string();
+        let hasMore = sessions.len() > limit || more;
         sessions.truncate(limit);
 
         Ok(AcpListSessionsResponse { sessions, hasMore })
@@ -1564,13 +1620,18 @@ impl CodexHub {
         let threadId = {
             let mut sessions = self.sessions.lock();
             if let Some(existing) = sessions.get_mut(sessionId) {
-                if !pathsEqual(&existing.directory, &dirStr) {
+                let moved = existing.threadId.as_deref().filter(|_| !scope.isScience())
+                    .and_then(|id| self.movedDirectory(id, &existing.directory));
+                if !pathsEqual(moved.as_deref().unwrap_or(&existing.directory), &dirStr) {
                     return Err(AcpError::bad("ACP_SESSION_INVALID", "该 Codex 会话不属于当前工程"));
                 }
+                if moved.is_some() && (existing.running || existing.starting || existing.inBackground() || existing.goalActive()) {
+                    return Err(AcpError::conflict("ACP_TURN_RUNNING", "请先等待原目录的会话结束"));
+                }
                 existing.touched = Instant::now();
-                if existing.threadId.is_none()
+                if moved.is_none() && (existing.threadId.is_none()
                     || existing.parked
-                    || existing.conn.as_ref().is_some_and(|c| !c.isClosed())
+                    || existing.conn.as_ref().is_some_and(|c| !c.isClosed()))
                 {
                     let meta = self.meta.lock().clone();
                     let (perms, elicits) = self.pendingForSession(sessionId);
@@ -1595,6 +1656,10 @@ impl CodexHub {
 
         let thread = &readRes["thread"];
         let matchesWorkspace = |item: &Value| item["id"] == threadId && item["cwd"].as_str().is_some_and(|cwd| {
+            if !scope.isScience() {
+                let target = self.nativeOwner(item, &threadId, cwd);
+                if target != cwd { return target == dirStr; }
+            }
             pathsEqual(cwd, &dirStr)
                 || validateCodingDirectory(cwd).is_ok_and(|dir| dir == canonical)
         });
@@ -2090,9 +2155,8 @@ impl CodexHub {
         let (grantId, mcpServers) = self.issueToolkits(&dirStr, scope, tainted, lane);
         let mut params = json!({ "threadId": threadId, "cwd": dirStr });
         if forkPreset != nativePreset {
-            let (sandbox, approval, _) = presetToCodexPolicy(&forkPreset);
+            let (sandbox, _) = applyApprovalPolicy(&mut params, &forkPreset);
             params["sandbox"] = json!(sandbox);
-            params["approvalPolicy"] = json!(approval);
         }
         if let Some(mcpVal) = buildMcpServersConfig(&mcpServers) {
             params["config"] = json!({ "mcp_servers": mcpVal });
@@ -2182,11 +2246,8 @@ impl CodexHub {
         preset: &str,
         toolkits: &[Value],
     ) -> Result<Value, AcpError> {
-        let (sandbox, approvalPolicy, _) = presetToCodexPolicy(preset);
         let mut params = json!({ "cwd": directory });
-        if preset != nativePreset {
-            params["approvalPolicy"] = json!(approvalPolicy);
-        }
+        let (sandbox, _) = applyApprovalPolicy(&mut params, preset);
         if !scope.readOnly() {
             if preset != nativePreset {
                 params["sandbox"] = json!(sandbox);
@@ -2328,6 +2389,8 @@ impl CodexHub {
             self.threadToSession.lock().insert(threadId.clone(), sessionId.to_owned());
             if scope.isScience() {
                 self.listInHarness(&[&threadId], false);
+            } else if scope.step.is_none() && let Some(history) = self.projectHistory.get() {
+                history.observe("codex", &threadId, &directory);
             }
         }
         self.parkIdle(sessionId);
@@ -2391,6 +2454,10 @@ impl CodexHub {
             }
             Err(_) => loadLock.lock().await,
         };
+        let _moving = self.projectHistory.get().and_then(|history| {
+            self.sessions.lock().get(sessionId).filter(|s| !s.scope.isScience())
+                .map(|s| history.gate(&s.directory).try_read_owned())
+        }).transpose().map_err(|_| AcpError::conflict("KERNEL_BUSY", "正在更换项目位置"))?;
         struct StartingGuard {
             hub: Arc<CodexHub>,
             sessionId: String,
@@ -2417,6 +2484,9 @@ impl CodexHub {
             let sess = sessions
                 .get_mut(sessionId)
                 .ok_or_else(|| AcpError::notFound("ACP_SESSION_NOT_FOUND", "未找到该 Codex 会话"))?;
+            if !sess.scope.isScience() && sess.threadId.as_ref().is_some_and(|id| self.movedDirectory(id, &sess.directory).is_some_and(|dir| dir != sess.directory)) {
+                return Err(AcpError::conflict("ACP_SESSION_INVALID", "项目位置已更换，请从新位置重新打开会话"));
+            }
             if sess.writerBusy {
                 return Err(AcpError::conflict("ACP_OPEN_FAILED", "请先重新连接被占用的 Codex 会话"));
             }
@@ -2847,6 +2917,25 @@ impl CodexHub {
             let _ = exit.await;
         }
         Ok(())
+    }
+
+    /// 工程换了文件夹：原目录的进程还握着已打开线程的写锁，不退出的话新目录只能读到快照。
+    /// 还有会话在上面跑的（Science 可能用着同一个目录）先留着。
+    pub async fn releaseProject(&self, directory: &str) {
+        let key = workspaceKey(directory);
+        let found: Vec<_> = self.conns.lock().iter().filter(|((_, dir), _)| *dir == key).map(|(key, entry)| (key.clone(), entry.conn.clone())).collect();
+        for (key, conn) in found {
+            let busy = self.sessions.lock().values().any(|s| s.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn))
+                && (s.running || s.starting || s.goalActive() || s.inBackground()));
+            let idle = (!busy).then(|| {
+                let mut conns = self.conns.lock();
+                conns.get(&key).is_some_and(|entry| Arc::ptr_eq(&entry.conn, &conn)).then(|| conns.remove(&key)).flatten()
+            }).flatten();
+            // 会话状态、模型桥登记和工具授权由进程退出时的收尾统一处理。
+            if let Some(exit) = idle.and_then(|entry| self.stopConnection(entry.conn)) {
+                let _ = exit.await;
+            }
+        }
     }
 
     /// 程序被安装或更新后重新探测，并把新状态推给界面。

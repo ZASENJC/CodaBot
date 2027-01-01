@@ -164,9 +164,14 @@ impl HostStore {
     }
 
     pub(crate) async fn get(&self, hostId: &str) -> Result<HostRecord, RemoteError> {
+        self.withRecord(hostId, std::convert::identity).await
+    }
+
+    /// 在档案锁内更新依赖该记录的内存状态，防止较早的读取覆盖后续改名。
+    pub(crate) async fn withRecord<T>(&self, hostId: &str, apply: impl FnOnce(HostRecord) -> T) -> Result<T, RemoteError> {
         let _gate = self.inner.gate.lock().await;
         let hosts: HostsFile = self.read(hostsFile).await?;
-        hosts.hosts.into_iter().find(|r| r.hostId == hostId).ok_or_else(notFound)
+        hosts.hosts.into_iter().find(|r| r.hostId == hostId).map(apply).ok_or_else(notFound)
     }
 
     /// 记录主人对可选远端助手的选择。
@@ -204,7 +209,7 @@ impl HostStore {
     }
 
     /// 返回更新后的视图，以及连接相关字段（地址、端口、用户、认证方式）是否发生变化。
-    pub(crate) async fn update(&self, hostId: &str, patch: HostPatch) -> Result<(HostView, bool), RemoteError> {
+    pub(crate) async fn update(&self, hostId: &str, patch: HostPatch, onRename: impl FnOnce(&str)) -> Result<(HostView, bool), RemoteError> {
         let _gate = self.inner.gate.lock().await;
         let mut file: HostsFile = self.read(hostsFile).await?;
         let index = file.hosts.iter().position(|r| r.hostId == hostId).ok_or_else(notFound)?;
@@ -244,6 +249,9 @@ impl HostStore {
         }
         let known: KnownFile = self.read(knownFile).await?;
         let changed = connectionChanged(&old, &next);
+        if next.alias != old.alias {
+            onRename(&next.alias);
+        }
         Ok((viewOf(&next, known.hosts.get(&knownKey(&next.host, next.port))), changed))
     }
 

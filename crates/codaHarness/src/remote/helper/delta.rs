@@ -216,7 +216,7 @@ pub(crate) async fn tryPulls(env: &PullEnv<'_>, files: Vec<PullItem>) -> (Vec<Pu
             }
             None => {
                 if !session.alive() {
-                    env.hub.helperFail(env.hostId, "助手会话中断");
+                    env.hub.helperFail(env.hostId, "联调程序会话中断");
                 }
                 rest.push(item);
             }

@@ -64,7 +64,7 @@ pub struct LinkEnableRequest {
     pub settings: LinkSettings,
     /// 主人已勾选风险说明（批准的命令以主人身份在本机运行、远端写的代码会在本机执行）。
     pub riskAccepted: bool,
-    /// 主人看过没有按 Git 对齐的说明，仍要开启（`LINK_NOT_ALIGNED` 之后带上重来）。
+    /// 主人看过本机自己有哪些改动，仍要开启（`LINK_NOT_ALIGNED` 之后带上重来）。
     #[serde(default)]
     pub allowUnaligned: bool,
 }
@@ -87,7 +87,7 @@ pub struct LinkRunView {
 pub enum LinkRunState {
     /// 等主人批准。
     Approval,
-    /// 等同步屏障或排队（每台主机最多 4 条同时运行）。
+    /// 正在把远端的改动带到本机，或排队（每台主机最多 4 条同时运行）。
     Queued,
     Running,
 }

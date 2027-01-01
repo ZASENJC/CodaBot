@@ -13,25 +13,25 @@ use std::sync::{Arc, Mutex};
 /// 单次工具结果里回传的文字上限（字节）。
 const resultMax: usize = 1 << 20;
 
-const instructions: &str = "coda-local 让你在远程联调中访问主人本机的同步工作区（由主人在 Coda 里按同步绑定开启）。\
-明确的动作直接调用：localRead / localTail 看本机日志与文件，localRun 在本机执行命令（每条需主人在 Coda 里批准，同一条命令批准后本次联调都放行），\
-localWrite 只能写同步范围外的文件（同步范围内的文件直接改远端副本，同步会带到本机）。\
+const instructions: &str = "coda-local 让你在远程联调中使用主人的电脑（本机）：跑命令、读文件、向本机会话提问（由主人在 Coda 里开启）。\
+localRun 在本机执行命令，执行前会自动把你这边的改动（含未提交的）带到本机，不用先提交或推送；要不要主人批准看 linkStatus。\
+localRead / localTail 看只在本机的日志与构建产物；localWrite 只能写只在本机的文件，两边都有的文件直接改你这边的。\
 只有需要本机主会话的判断或它掌握的本机上下文时才用 askMain；回复超时会给编号，用 waitReply 续等。\
-路径：远端绑定目录下的绝对路径会换成本机对应路径，相对路径相对当前目录。";
+路径：你这边工程目录下的绝对路径会换成本机对应路径，相对路径相对当前目录。";
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({"name": name, "description": description, "inputSchema": {"type": "object", "properties": properties, "required": required}})
 }
 
 fn tools() -> Value {
-    let path = json!({"type": "string", "description": "本机工作区内的路径（相对当前目录，或远端绑定目录下的绝对路径）"});
+    let path = json!({"type": "string", "description": "本机工作区内的路径（相对当前目录，或你这边工程目录下的绝对路径）"});
     json!([
-        tool("linkStatus", "联调状态、本机工作区与远端目录的映射、限额与排除规则。", json!({}), &[]),
+        tool("linkStatus", "联调状态、命令要不要批准、两边目录的对应关系、限额与排除规则。", json!({}), &[]),
         tool("localList", "列本机工作区目录。", json!({"path": path}), &[]),
         tool("localRead", "读本机文件（按字节分段）。", json!({"path": path, "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1}}), &["path"]),
         tool("localTail", "读本机文件末尾若干行。", json!({"path": path, "lines": {"type": "integer", "minimum": 1}}), &["path"]),
-        tool("localWrite", "写同步范围外的本机文件（带 base 时本机文件已变化则返回冲突）。", json!({"path": path, "content": {"type": "string"}, "base": {"type": "string", "description": "读取时的 SHA-256 摘要"}}), &["path", "content"]),
-        tool("localRun", "在本机执行命令，返回输出与退出码；每条需主人在 Coda 里批准。", json!({"command": {"type": "string"}, "timeout": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "秒，默认 600"}}), &["command"]),
+        tool("localWrite", "写只在本机的文件（带 base 时本机文件已变化则返回冲突）。", json!({"path": path, "content": {"type": "string"}, "base": {"type": "string", "description": "读取时的 SHA-256 摘要"}}), &["path", "content"]),
+        tool("localRun", "在本机执行命令，返回输出与退出码；执行前自动把你这边的改动带过去。", json!({"command": {"type": "string"}, "timeout": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "秒，默认 600"}}), &["command"]),
         tool("askMain", "向本机联调会话提问并等待回复；超时返回编号。", json!({"message": {"type": "string"}, "wait": {"type": "integer", "minimum": 1, "maximum": 600, "description": "秒，默认 50"}}), &["message"]),
         tool("tellMain", "通知本机联调会话，不等回复。", json!({"message": {"type": "string"}}), &["message"]),
         tool("waitReply", "继续等待 askMain 的回复。", json!({"id": {"type": "string"}, "wait": {"type": "integer", "minimum": 1, "maximum": 600}}), &["id"]),

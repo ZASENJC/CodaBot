@@ -61,6 +61,11 @@ fn baseName(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
 
+/// 电脑端会不会把 `part` 当成 `name` 打开：macOS、Windows 默认不分大小写，Windows 还会去掉段尾的点和空格。
+fn opensAs(part: &str, name: &str) -> bool {
+    part.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(name)
+}
+
 impl Rules {
     pub fn new(spec: &RuleSpec) -> Self {
         Self { custom: compile(&spec.rules), force: compile(&spec.forceInclude), exclude: compile(&spec.exclude), spec: spec.clone(), levels: BTreeMap::new(), info: None }
@@ -78,14 +83,16 @@ impl Rules {
         self.info = Some(fromText(text));
     }
 
-    /// 安全硬排除（设计 §6.8）：任意层级的 `.git`，根下的 `.coda`、`.coda.json`、`.agent`（Coda 的会话与附件，本机专属）、
-    /// `.memory`（可单独开启）。
+    /// 安全硬排除（设计 §6.8）：任意层级的 `.git`（含 Windows 短名 `GIT~1`）与同步临时文件，根下的 `.coda`、`.coda.json`、
+    /// `.agent`（Coda 的会话与附件，本机专属）、`.memory`（可单独开启）。与电脑端 `sync/rules.rs` 的 `guarded` 同一份。
     pub fn hard(&self, rel: &str) -> bool {
         let first = rel.split('/').next().unwrap_or("");
-        if matches!(first, ".coda" | ".coda.json" | ".agent") || (first == ".memory" && !self.spec.syncMemory) {
+        if [".coda", ".coda.json", ".agent"].iter().any(|name| opensAs(first, name)) || (!self.spec.syncMemory && opensAs(first, ".memory")) {
             return true;
         }
-        rel.split('/').any(|part| part == ".git" || part.starts_with(tempPrefix))
+        rel.split('/').any(|part| {
+            opensAs(part, ".git") || opensAs(part, "git~1") || part.get(..tempPrefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(tempPrefix))
+        })
     }
 
     fn gitIgnored(&self, rel: &str, isDir: bool) -> bool {

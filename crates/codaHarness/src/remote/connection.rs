@@ -39,10 +39,10 @@ const verifyTimeout: Duration = Duration::from_secs(3);
 const channelOpenTimeout: Duration = Duration::from_secs(20);
 /// 同一主机同时在途的短命令数（设计 §4.1：短命令排队复用，并发上限 4，通道紧张时退让重试）。
 const shortCommandsMax: usize = 4;
-/// 长驻辅助通道（常驻 SFTP 与改动监听各 1 个）的上限。
+/// 长驻辅助通道（常驻 SFTP 等）的上限。
 const auxMax: u32 = 2;
-/// 同步引擎的流式通道：改动监听最多 2 条（多绑定时多余的退回轮询）、批量传输最多 2 条（设计 §6.12）。
-const watchStreamsMax: usize = 2;
+/// 远端助手每台主机同时只用一个，留 2 条给更换版本时新旧交替；批量传输最多 2 条（设计 §6.12）。
+const helperStreamsMax: usize = 2;
 const bulkStreamsMax: usize = 2;
 /// 中栏会话记录跟读的流式通道配额（每主机）。
 const tailStreamsMax: usize = 4;
@@ -103,8 +103,8 @@ struct HostConn {
     data: Mutex<ConnData>,
     /// 短命令并发配额（跨连接代次共用）。
     shortCommands: Arc<Semaphore>,
-    /// 同步引擎的流式通道配额：常驻改动监听与批量传输各自独立。
-    watchSlots: Arc<Semaphore>,
+    /// 流式通道配额：远端助手与批量传输各自独立。
+    helperSlots: Arc<Semaphore>,
     bulkSlots: Arc<Semaphore>,
     tailSlots: Arc<Semaphore>,
     checkSlots: Arc<Semaphore>,
@@ -217,11 +217,11 @@ fn channelExhausted() -> RemoteError {
 
 fn activeNonPtyCount(conn: &HostConn, d: &ConnData) -> u32 {
     let shortInFlight = shortCommandsMax.saturating_sub(conn.shortCommands.available_permits());
-    let watchInFlight = watchStreamsMax.saturating_sub(conn.watchSlots.available_permits());
+    let helperInFlight = helperStreamsMax.saturating_sub(conn.helperSlots.available_permits());
     let bulkInFlight = bulkStreamsMax.saturating_sub(conn.bulkSlots.available_permits());
     let tailInFlight = tailStreamsMax.saturating_sub(conn.tailSlots.available_permits());
     let checkInFlight = checkStreamsMax.saturating_sub(conn.checkSlots.available_permits());
-    let streams = (shortInFlight + watchInFlight + bulkInFlight + tailInFlight + checkInFlight).min(u32::MAX as usize) as u32;
+    let streams = (shortInFlight + helperInFlight + bulkInFlight + tailInFlight + checkInFlight).min(u32::MAX as usize) as u32;
     d.aux.saturating_add(streams)
 }
 
@@ -235,7 +235,7 @@ impl ConnectionPool {
 
     fn conn(&self, hostId: &str) -> Arc<HostConn> {
         let mut conns = self.inner.conns.lock();
-        conns.entry(hostId.to_owned()).or_insert_with(|| Arc::new(HostConn { hostId: hostId.to_owned(), data: Mutex::new(ConnData::new()), shortCommands: Arc::new(Semaphore::new(shortCommandsMax)), watchSlots: Arc::new(Semaphore::new(watchStreamsMax)), bulkSlots: Arc::new(Semaphore::new(bulkStreamsMax)), tailSlots: Arc::new(Semaphore::new(tailStreamsMax)), checkSlots: Arc::new(Semaphore::new(checkStreamsMax)), retryNow: Notify::new(), changes: watch::channel(()).0 })).clone()
+        conns.entry(hostId.to_owned()).or_insert_with(|| Arc::new(HostConn { hostId: hostId.to_owned(), data: Mutex::new(ConnData::new()), shortCommands: Arc::new(Semaphore::new(shortCommandsMax)), helperSlots: Arc::new(Semaphore::new(helperStreamsMax)), bulkSlots: Arc::new(Semaphore::new(bulkStreamsMax)), tailSlots: Arc::new(Semaphore::new(tailStreamsMax)), checkSlots: Arc::new(Semaphore::new(checkStreamsMax)), retryNow: Notify::new(), changes: watch::channel(()).0 })).clone()
     }
 
     fn existing(&self, hostId: &str) -> Option<Arc<HostConn>> {
@@ -1063,7 +1063,7 @@ impl ConnectionPool {
     pub(crate) async fn openStream(&self, hostId: &str, script: &str, class: StreamClass, wait: Duration) -> Result<ExecStream, RemoteError> {
         let conn = self.existing(hostId).ok_or_else(notConnected)?;
         let slots = match class {
-            StreamClass::Watch => conn.watchSlots.clone(),
+            StreamClass::Helper => conn.helperSlots.clone(),
             StreamClass::Bulk => conn.bulkSlots.clone(),
             StreamClass::Tail => conn.tailSlots.clone(),
             StreamClass::Check => conn.checkSlots.clone(),

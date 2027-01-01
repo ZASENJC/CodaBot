@@ -66,7 +66,9 @@ fn readOnly(detail: &AcpSessionDetail) -> bool {
 
 /// 已打开的会话是否属于这个工程。Science 的会话与 Harness 共用中枢，不在工程会话里，一律当作别人的。
 fn mine(hub: &KernelHub, directory: &str, id: &str) -> Option<bool> {
-    hub.locate(id).map(|(home, scope)| !scope.isScience() && home == directory)
+    hub.locate(id).map(|(home, scope)| {
+        !scope.isScience() && hub.movedDirectory(id, &home).unwrap_or(home) == directory
+    })
 }
 
 fn snapshot(hub: &KernelHub, directory: &str, id: &str) -> Result<(AcpSessionDetail, bool), Fail> {
@@ -74,7 +76,7 @@ fn snapshot(hub: &KernelHub, directory: &str, id: &str) -> Result<(AcpSessionDet
         return Err(denied());
     }
     let (detail, _) = hub.relayView(id).map_err(acpFail)?;
-    if detail.sessionId != id {
+    if detail.sessionId != id || detail.directory != directory {
         return Err(denied());
     }
     let limited = readOnly(&detail);
@@ -277,18 +279,21 @@ async fn owned(hub: &KernelHub, directory: &str, id: &str) -> Result<(), Fail> {
     if list.sessions.iter().any(|s| s.sessionId == id) { Ok(()) } else { Err(denied()) }
 }
 
+/// 工程换过文件夹的 `dsh` 与 Grok 会话，第一次打开时会在新目录换成另一个编号。手机按原来的编号连着，要从列表重新进。
+async fn openHere(hub: &KernelHub, directory: &str, id: &str) -> Result<(), Fail> {
+    let request = AcpOpenSessionRequest { directory: directory.to_owned(), sessionId: id.to_owned(), mode: None, scope: Default::default() };
+    let detail = hub.openSession(request).await.map_err(acpFail)?;
+    if detail.sessionId != id {
+        return Err(TurnError::new(axum::http::StatusCode::CONFLICT, "会话已带到项目的新文件夹，请返回列表重新打开").into());
+    }
+    Ok(())
+}
+
 /// 列表里的会话可能还没在电脑上打开：先按工程打开，再做需要会话连接的操作。
 async fn ensureOpen(hub: &KernelHub, directory: &str, id: &str) -> Result<(), Fail> {
     owned(hub, directory, id).await?;
-    if hub.relayView(id).is_err() {
-        hub.openSession(AcpOpenSessionRequest {
-            directory: directory.to_owned(),
-            sessionId: id.to_owned(),
-            mode: None,
-            scope: Default::default(),
-        })
-        .await
-        .map_err(acpFail)?;
+    if !hub.relayView(id).is_ok_and(|(detail, _)| detail.directory == directory) {
+        openHere(hub, directory, id).await?;
     }
     snapshot(hub, directory, id).map(|_| ())
 }
@@ -391,15 +396,8 @@ pub(super) async fn handle(
             if mine(hub, &directory, id) == Some(false) {
                 return Err(denied());
             }
-            if hub.relayView(id).is_err() {
-                hub.openSession(AcpOpenSessionRequest {
-                    directory: directory.clone(),
-                    sessionId: id.clone(),
-                    mode: None,
-                    scope: Default::default(),
-                })
-                .await
-                .map_err(acpFail)?;
+            if !hub.relayView(id).is_ok_and(|(detail, _)| detail.directory == directory) {
+                openHere(hub, &directory, id).await?;
             }
         }
         _ => {}
@@ -587,15 +585,8 @@ async fn configure(
     })
     .await
     .map_err(acpFail)?;
-    if hub.relayView(id).is_err() {
-        hub.openSession(AcpOpenSessionRequest {
-            directory: directory.to_owned(),
-            sessionId: id.to_owned(),
-            mode: None,
-            scope: Default::default(),
-        })
-        .await
-        .map_err(acpFail)?;
+    if !hub.relayView(id).is_ok_and(|(detail, _)| detail.directory == directory) {
+        openHere(hub, directory, id).await?;
     }
     let (detail, limited) = snapshot(hub, directory, id)?;
     let mut data = view(hub, detail, limited);

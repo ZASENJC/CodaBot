@@ -18,14 +18,15 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { IconDeviceLaptop, IconFileText, IconMessage, IconServer, IconTerminal2 } from "@tabler/icons-vue";
+import { IconDeviceLaptop, IconFileArrowRight, IconFileText, IconMessage, IconServer, IconTerminal2 } from "@tabler/icons-vue";
 import { baseName } from "../sync/syncFormat";
 
-// 联调的方向与能力：远端 → 本机，中间三个图标是远端能做的事；没有联调会话时「提问」变淡。
+// 联调的方向与能力：远端 → 本机，中间的图标依次是带上刚改的文件、跑命令、看结果、提问；没有联调会话时「提问」变淡。
 const props = defineProps<{ hostAlias: string; remotePath: string; localPath: string; session: boolean; live?: boolean }>();
 const abilities = computed(() => [
-  { icon: IconFileText, text: "读写文件", title: "读写本机工作区里的文件", on: true },
-  { icon: IconTerminal2, text: "跑命令", title: "在本机跑命令；远端改动会先直接同步过来，不用提交", on: true },
+  { icon: IconFileArrowRight, text: "带上刚改的文件", title: "每次跑命令前，自动带上远端刚改的文件，不用提交", on: true },
+  { icon: IconTerminal2, text: "在这台电脑上跑命令", title: "在这台电脑上跑命令", on: true },
+  { icon: IconFileText, text: "看日志和文件", title: "看本机工程里的日志、构建产物等文件", on: true },
   { icon: IconMessage, text: "提问", title: props.session ? "向联调会话提问" : "没有联调会话，不能提问", on: props.session },
 ]);
 </script>

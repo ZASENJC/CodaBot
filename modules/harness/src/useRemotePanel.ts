@@ -79,8 +79,8 @@ export function useRemotePanel(options: PanelOptions) {
     { immediate: true },
   );
 
-  // ---- 镜像工程与远程 VPS 侧边栏状态联动 ----
-  // 工程的镜像状态：工程目录本身的同步优先，其次落在工程子目录里的
+  // ---- 关联了远端的工程与远程侧边栏联动 ----
+  // 工程的关联：工程目录本身的优先，其次落在工程子目录里的
   const mirrorOf = (directory: string) => syncStore.forProject(directory)[0];
   const currentMirror = computed(() => (currentDirectory.value ? mirrorOf(currentDirectory.value) : undefined));
   const pendingReviewMirrors = computed(() => (
@@ -119,7 +119,7 @@ export function useRemotePanel(options: PanelOptions) {
   const currentMirrorTitle = computed(() => {
     const mirror = currentMirror.value;
     if (!mirror) return "";
-    return `镜像自 ${mirror.hostAlias}：${mirror.binding.remotePath}\n${toneText(currentDirectory.value)}`;
+    return `关联远端 ${mirror.hostAlias}：${mirror.binding.remotePath}\n${toneText(currentDirectory.value)}`;
   });
   const overallTone = computed<SyncTone | "">(() => {
     const tones = syncStore.list.value.map(item => syncTone(item));
@@ -149,7 +149,7 @@ export function useRemotePanel(options: PanelOptions) {
     syncStore.pendingConnectHostId.value = hostId;
   }
 
-  // 左 → 右对齐：切到镜像工程且主机在线时选中该主机的终端标签页。
+  // 左 → 右对齐：切到关联了远端的工程且主机在线时选中该主机的终端标签页。
   function focusMirrorTerminal(directory: string) {
     const mirror = mirrorOf(directory);
     if (!mirror || remoteSession.hostStates.value[mirror.binding.hostId]?.status !== "connected") return;

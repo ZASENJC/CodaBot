@@ -67,11 +67,11 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 }
 
 fn sha256Of(path: &Path) -> Result<(String, u64), String> {
-    let meta = std::fs::metadata(path).map_err(|_| "助手包文件不存在".to_owned())?;
+    let meta = std::fs::metadata(path).map_err(|_| "联调程序包文件不存在".to_owned())?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > artifactMax {
-        return Err("助手包文件大小异常".to_owned());
+        return Err("联调程序包文件大小异常".to_owned());
     }
-    let data = std::fs::read(path).map_err(|_| "无法读取助手包".to_owned())?;
+    let data = std::fs::read(path).map_err(|_| "无法读取联调程序包".to_owned())?;
     Ok((hex(&Sha256::digest(&data)), data.len() as u64))
 }
 
@@ -88,20 +88,20 @@ pub fn storeDir(harnessDir: &Path) -> PathBuf {
 fn signedArtifact(dataDir: &Path, arch: Arch) -> Result<Artifact, String> {
     let dir = storeDir(dataDir);
     let sigPath = dir.join("harnessAgent.sig.json");
-    let meta = std::fs::metadata(&sigPath).map_err(|_| "本机尚无已签名的远端助手包".to_owned())?;
+    let meta = std::fs::metadata(&sigPath).map_err(|_| "本机尚无已签名的联调程序包".to_owned())?;
     if meta.len() > signatureMax {
-        return Err("助手签名文件过大".to_owned());
+        return Err("联调程序签名文件过大".to_owned());
     }
-    let signature = std::fs::read(&sigPath).map_err(|_| "无法读取助手签名".to_owned())?;
-    let verified = coda_core::update::verifyHarnessAgent(&signature, protocolVersion).map_err(|e| format!("助手签名验证失败：{e}"))?;
-    let (size, sha) = verified.file(arch.key()).ok_or_else(|| format!("助手包不含 {} 架构", arch.label()))?;
+    let signature = std::fs::read(&sigPath).map_err(|_| "无法读取联调程序签名".to_owned())?;
+    let verified = coda_core::update::verifyHarnessAgent(&signature, protocolVersion).map_err(|e| format!("联调程序签名验证失败：{e}"))?;
+    let (size, sha) = verified.file(arch.key()).ok_or_else(|| format!("联调程序包不含 {} 架构", arch.label()))?;
     let path = dir.join(format!("harnessAgent-{}", arch.key()));
     let (actualSha, actualSize) = sha256Of(&path)?;
     if actualSha != sha || actualSize != size {
-        return Err("助手包与签名声明不一致".to_owned());
+        return Err("联调程序包与签名声明不一致".to_owned());
     }
     if !validVersion(verified.version()) {
-        return Err("助手版本号无效".to_owned());
+        return Err("联调程序版本号无效".to_owned());
     }
     Ok(Artifact { version: verified.version().to_owned(), sha256: actualSha, size: actualSize, path, signed: true })
 }

@@ -40,7 +40,7 @@ Codex 使用 Coda 模型时，绑定、请求转换、预检和生成失败的�
 - **会话中切换权限**。桌面和持有控制权的手机可在回合中切换。普通回合继续用原权限，新权限从下一轮生效。切换时会暂停活动目标。退出完全访问或切离权限未知的内核默认时会停止当前任务并清理主线程和子代理的后台命令。
 - **子代理权限**。宿主按 `subAgentActivity` 和 `thread/read` 的 `canAcceptDirectInput` 识别由 Codex 管理的子代理。只对可直接配置的子代理和主线程发 `thread/settings/update`。能力尚未返回时，仅在子线程上兼容 Codex 明确拒绝直接输入的 v2 错误。其他更新失败时尝试恢复已改的线程，界面保留原选择。处理联调来信、处理其他会话的消息，或 Science 要求逐项确认时，无法收紧已有子代理的权限就拒绝启动。
 - **收紧权限后复用子代理**。后台子代理再分派任务时，按父线程记录继承的权限。旧的 v2 子代理重新唤醒时，若原权限比本轮允许的更宽，宿主请求中断它。中断失败且原回合仍在运行时，宿主提示并关闭对应的 Codex 进程，共用该进程的其他会话也会中断。
-- **新会话权限**。常规新线程由 Codex 读取原生默认配置。选择权限预设时由用户对当前会话明确指定。Coda 工具授权独立选择，见[权限中心](./permissionCenterDesign.md)。
+- **审批人**。常规新线程沿用 Codex 原生配置。选择「工作区可写」「只读」或使用「逐项确认」时，宿主显式传入 `approvalsReviewer: "user"`，让内核发起的审批交给用户。新建、续接、分叉、普通回合、目标和可配置子线程共用这一映射。原生免审规则与沙箱继续由 Codex 执行。Coda 工具授权独立选择，见[权限中心](./permissionCenterDesign.md)。
 - **Codex**：每次重新定位可执行文件，同一路径的成功探测复用 15 秒。账号、配置、模型目录和协作模式并行读取。列表只合并当前工程的可读摘要。打开时先核对已知目录或 `thread/read` 返回的目录，按供应商选择通道。首次恢复由 `thread/resume` 返回历史。若 CLI 明确报告同一线程已有写入者，撤销本次工具授权，用 `thread/read(includeTurns: true)` 读取并复核线程和工程，仅展示历史快照。重新连接时重新申请恢复并替换快照，不抢占写锁。已有内存历史的发送重连使用 `excludeTurns`，分叉优先使用 `thread/fork` 返回的历史。
 - **并发**：同一会话的打开和关闭串行处理。重连准备期间的重复发送返回冲突。已完成的回合不能因迟到的启动回执恢复到运行态。连接重置后重签工具包授权，避免继续使用旧进程的授权。
 - **已有内核**：本机 Antigravity 复用探测结果，后台恢复无需构造界面详情。远程 Claude Code 和 Antigravity 在热缓存内按偏移取增量，分页保留同一 JSONL 行的全部条目。索引查询不写盘，更新写盘成功后才替换内存版本。具体规则分别见[ACP 设计](./harnessAcpDesign.md)与[终端会话视图](./harnessTermViewDesign.md)。
@@ -112,7 +112,7 @@ Codex 的联网搜索是官方模型服务代办的工具，随请求以 `web_se
 - [x] 初始接入提交记录了 macOS arm64 隔离 CLI 验证、前端类型检查、Harness 模块构建和契约清单检查。该记录对应初始接入版本。
 - [x] Windows 隔离 CLI 验证了握手、延迟草稿、历史列表、三路并发打开、跨工程拒绝、分叉和中断。单独核对了模型桥启动配置、同名工具映射与 SSE 帧，未调用线上模型。
 - [x] Windows 运行 `cargo test --offline --locked -p coda-harness --lib`，48 项通过，1 项依赖已登录的官方 agy 环境，默认忽略。
-- [x] `cargo clippy --offline --locked --no-deps -p coda-harness -- -D warnings` 与 `cargo check --offline --locked --workspace --exclude coda-harness-agent` 通过。远端助手依赖 Linux inotify，Windows 不覆盖该包。
+- [x] `cargo clippy --offline --locked --no-deps -p coda-harness -- -D warnings` 与 `cargo check --offline --locked --workspace --exclude coda-harness-agent` 通过。远端助手只支持 Linux，Windows 不覆盖该包。
 - [x] PR #109 在 Windows 复验运行时禁用默认特性的编译、契约清单（525 条路由）、契约包、Harness、News 与桌面前端的类型检查，以及 Harness 模块生产构建。前端使用与锁文件一致的已有依赖，Vite 通过 `--configLoader runner` 加载配置。
 - [x] macOS arm64 隔离运行 Harness Rust 中枢与 `codex-cli 0.177.3`，本机模拟 Responses 端点验证了计划与默认模式切换、重复技能只注入一次、回合中插话、目录外自定义模型与配置思考强度、无效模式及运行中切换被拒。新增技能后收到菜单更新，菜单未携带技能路径。未发送新回合的分叉在内存继承计划模式，重启续接时 CLI 返回默认模式。子代理与审查等条目用构造数据验证回放。另用模拟宿主在浏览器检查了行内审查表单。本次未调用付费模型，未覆盖完整桌面 GUI。
 - [x] macOS arm64 隔离运行本机 CLI 0.177.3 和模拟 Responses 端点，会话操作覆盖重命名、按工程查询、回合列表过期时拒绝回退、两回合回退至一回合、原生审查和压缩请求、目标设置与暂停清除、归档和恢复。目标执行中及启动时切换权限、事件流断开后均观察到目标暂停。跨工程恢复归档被拒，隐藏记录未出现在搜索结果中。此项不代表真实模型输出质量、插件安装或跨平台桌面 GUI 已验收。

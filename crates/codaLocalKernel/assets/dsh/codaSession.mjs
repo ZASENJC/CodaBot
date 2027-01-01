@@ -306,20 +306,61 @@ export function mountSession(ctx, { signal, service, report, rootOf, request, ra
       const end = ends.find((event) => event.seq === cut)
       if (!end) throw new Error('只能从已经结束的一轮分叉')
       const sessionId = globalThis.crypto.randomUUID()
-      const seed = [
-        ...events.filter((event) => event.seq <= cut),
-        { type: 'session/end-seed', seq: cut + 1, time: end.time, data: { inherited: true } },
-      ]
       const route = parent.model?.current?.() ?? parent.options
-      const handle = await need('agents', '会话').create({
-        sessionId,
-        seed,
-        inheritedEventCount: cut + 1,
-        meta: { cwd: parent.session.header.cwd, isSeeded: true },
-        agentOptions: { provider: route.provider, model: route.model },
-      })
+      const agentOptions = { provider: route.provider, model: route.model }
+      const agents = need('agents', '会话')
+      const source = parent.session.readonlyView?.()
+      let handle
+      if (source?.fork && agents.createFromData) {
+        // 由内核校验落盘边界、继承目录并写入分叉标记。0.3 要求 mode，0.4 只接受新建语义。
+        const child = await source.fork(sessionId, { at: cut, signal })
+        handle = await agents.createFromData(child, { mode: 'create', agentOptions, signal })
+      } else {
+        // 0.2 没有会话数据接口，仍由创建入口接收历史。
+        handle = await agents.create({
+          sessionId,
+          seed: [
+            ...events.filter((event) => event.seq <= cut),
+            { type: 'session/end-seed', seq: cut + 1, time: end.time, data: { inherited: true } },
+          ],
+          inheritedEventCount: cut + 1,
+          meta: { cwd: parent.session.header.cwd, isSeeded: true },
+          agentOptions,
+        })
+      }
       // 只为写下日志：随后由 Coda 按普通会话续接。
       await handle.dispose()
+      return { sessionId }
+    },
+    /** 工程换了文件夹：dsh 不肯换目录续接，从没打开的原会话在新目录派生一份，内容、标题都在，原会话不动。 */
+    async carry(id, { cwd }) {
+      const sessionId = globalThis.crypto.randomUUID()
+      const data = service('sessionData')
+      if (data?.open) {
+        const source = await data.open(id, { mode: 'read', signal })
+        if (source.isEmpty) throw new Error('这个会话还没有内容')
+        // 新会话的日志在创建时已整份写下。
+        const child = await source.fork(sessionId, { at: source.seq - 1, meta: { cwd } })
+        await child.flush().finally(() => child.close())
+        return { sessionId }
+      }
+      // 0.2 没有会话数据接口：读出日志，停在最后一个结束的回合，从创建入口写下。
+      const handle = await need('sessionPersistence', '会话存储').open(id, 'read', { signal })
+      const events = await handle.read(undefined, undefined, { signal }).then((read) => read.events).finally(() => handle.close())
+      const end = events.findLast((event) => event.type === 'turn/end')
+      if (!end) throw new Error('这个会话还没有完整的一轮')
+      const { provider, model } = need('agentDefaultModel', '默认模型').currentSelection()
+      const made = await need('agents', '会话').create({
+        sessionId,
+        seed: [
+          ...events.filter((event) => event.seq <= end.seq),
+          { type: 'session/end-seed', seq: end.seq + 1, time: end.time, data: { inherited: true } },
+        ],
+        inheritedEventCount: end.seq + 1,
+        meta: { cwd, isSeeded: true },
+        agentOptions: { provider, model },
+      })
+      await made.dispose()
       return { sessionId }
     },
     answer(_id, { askId, answers }) {

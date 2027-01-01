@@ -2,11 +2,12 @@
 
 use super::super::syncApi::*;
 use super::super::{RemoteError, RemoteHub};
-use super::cycle::{Held, runCycle};
+use super::cycle::{Held, conflictOf, runCycle};
 use super::db::FileRow;
 use super::landing::{LandCtx, Outcome};
 use super::localScan::{hashEntry, statLocal};
 use super::model::nowMs;
+use super::names::localInvalid;
 use super::push::{listRemoteTrash, restoreRemoteBatch};
 use super::runtime::Runtime;
 use super::trash::{LocalTrash, findBatch, latestVersion, listLocal};
@@ -25,11 +26,11 @@ fn notFound(what: &str) -> RemoteError {
 /// 处理联调直接同步留下的停顿：「继续同步」「排除后继续」立即同步一次，「跳过这批」只记下不拉取的路径。
 pub(crate) async fn resolvePause(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, request: SyncResolvePauseRequest) -> Result<(), RemoteError> {
     let _op = rt.op.lock().await;
-    // 只答复等主人确认的停顿；主人停止与目录占用要在状态条「恢复同步」，不能借这里绕过去同步
+    // 只答复等主人确认的停顿；主人停止与目录占用要在状态栏恢复，不能借这里绕过去
     let kind = match rt.st.lock().pause.as_ref().map(|p| p.kind) {
         Some(kind @ (SyncPauseKind::Burst | SyncPauseKind::Attention)) => kind,
-        Some(SyncPauseKind::User | SyncPauseKind::Lock) => return Err(RemoteError::conflict("NOT_PAUSED", "同步已停止或目录不可用，请先恢复同步")),
-        None => return Err(RemoteError::conflict("NOT_PAUSED", "这条同步当前没有等待确认的停顿")),
+        Some(SyncPauseKind::User | SyncPauseKind::Lock) => return Err(RemoteError::conflict("NOT_PAUSED", "同步已停止或本机目录不可用，请先恢复")),
+        None => return Err(RemoteError::conflict("NOT_PAUSED", "现在没有等待确认的改动")),
     };
     if request.action == SyncPauseAction::StayPaused {
         return Ok(());
@@ -44,7 +45,7 @@ pub(crate) async fn resolvePause(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, reques
     }
     // 其余动作都要立即同步一次：直接传文件只在联调期间允许
     if hub.link.find(&rt.id).is_none() {
-        return Err(RemoteError::conflict("LINK_NOT_ACTIVE", "联调已停止，不再直接同步文件"));
+        return Err(RemoteError::conflict("LINK_NOT_ACTIVE", "联调已停止，不再带文件过来"));
     }
     if request.action == SyncPauseAction::Exclude {
         addExcludes(hub, rt, &request.rules)?;
@@ -77,7 +78,7 @@ fn addExcludes(hub: &RemoteHub, rt: &Arc<Runtime>, rules: &[String]) -> Result<(
 fn undoHeld(rt: &Arc<Runtime>) -> Result<(), RemoteError> {
     let held: Vec<Held> = std::mem::take(&mut rt.st.lock().heldBatch);
     if held.is_empty() {
-        return Err(RemoteError::bad("这批改动已不在待确认队列中（可能已跳过），请重新同步"));
+        return Err(RemoteError::bad("这批改动已不在待确认队列中（可能已跳过）"));
     }
     let mut rows = Vec::new();
     for h in held {
@@ -103,20 +104,36 @@ pub(crate) async fn resolveConflict(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, req
     let _op = rt.op.lock().await;
     let mut row = rt.db.get(&request.relPath)?.filter(FileRow::hasConflict).ok_or_else(|| notFound("该冲突"))?;
     let conflictFile = rt.dir.join("conflicts").join(&request.relPath);
+    // 名字在本机不合法的文件没有落过盘，拼出来的路径可能在工程外（Windows 的 `C:/…`）：只改记录，不碰磁盘
+    let invalid = localInvalid(&request.relPath, cfg!(windows));
     match request.action {
         SyncConflictAction::KeepLocal | SyncConflictAction::Resolved => {
-            keepLocal(&mut row, rt);
+            keepLocal(&mut row, rt, invalid);
             rt.db.put(&row)?;
         }
+        SyncConflictAction::TakeRemote if invalid && row.remoteMtime.is_some() => return Err(badName()),
         SyncConflictAction::TakeRemote => takeRemote(hub, rt, row, &conflictFile).await?,
     }
-    let _ = std::fs::remove_file(&conflictFile);
+    if !invalid {
+        let _ = std::fs::remove_file(&conflictFile);
+    }
+    // 文件名冲突都选完了：放开它留下的停顿，下一条命令重新带文件过来
+    let naming = |r: &FileRow| matches!(conflictOf(&r.conflictState), SyncConflictReason::CaseCollision | SyncConflictReason::UnicodeCollision);
+    let waiting = rt.st.lock().pause.as_ref().is_some_and(|p| p.kind == SyncPauseKind::Attention);
+    if waiting && !rt.db.conflicts()?.iter().any(naming) {
+        rt.clearPause();
+        super::handoff::settleState(hub, rt);
+    }
     rt.emit();
     Ok(())
 }
 
-fn keepLocal(row: &mut FileRow, rt: &Runtime) {
-    let present = statLocal(&rt.root(), &row.relPath).ok().flatten().is_some();
+fn badName() -> RemoteError {
+    RemoteError::conflict("INVALID_NAME", "该文件名在本机无法落盘，请改用「保留本机」")
+}
+
+fn keepLocal(row: &mut FileRow, rt: &Runtime, invalid: bool) {
+    let present = !invalid && statLocal(&rt.root(), &row.relPath).ok().flatten().is_some();
     row.conflictState = "none".to_owned();
     row.conflictAt = None;
     if matches!(row.pushState.as_str(), "none") || !present {
@@ -134,14 +151,7 @@ async fn takeRemote(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, row: FileRow, confl
     if row.remoteMtime.is_none() {
         // 远端已删除：采纳远端 = 删除本机文件（先入回收目录）
         let (c, r) = (ctx.clone(), row.clone());
-        let outcome = tokio::task::spawn_blocking(move || {
-            let mut forced = r.clone();
-            forced.pushState = "none".to_owned();
-            forced.localMtime = None;
-            c.deleteFile(&r.relPath, &forced)
-        })
-        .await
-        .map_err(|_| RemoteError::new(500, None, "删除任务异常"))?;
+        let outcome = tokio::task::spawn_blocking(move || c.deleteFile(&r.relPath, &r, true)).await.map_err(|_| RemoteError::new(500, None, "删除任务异常"))?;
         ctx.trash.finish();
         if matches!(outcome, Outcome::Failed(_) | Outcome::Skipped) {
             return Err(RemoteError::new(500, None, "无法删除本机文件"));
@@ -168,7 +178,7 @@ async fn takeRemote(hub: &Arc<RemoteHub>, rt: &Arc<Runtime>, row: FileRow, confl
             (n.conflictState, n.conflictAt, n.pushState, n.pushAt, n.hold) = ("none".to_owned(), None, "none".to_owned(), None, false);
             rt.db.put(&n)
         }
-        Outcome::Conflict(_) => Err(RemoteError::conflict("INVALID_NAME", "该文件名在本机无法落盘，请改用「保留本机」")),
+        Outcome::Conflict(_) => Err(badName()),
         _ => Err(RemoteError::new(500, None, "采纳远端版本失败")),
     }
 }
@@ -368,14 +378,15 @@ fn textOf(bytes: &[u8]) -> (Option<String>, bool, bool) {
 }
 
 pub(crate) fn diff(rt: &Arc<Runtime>, request: SyncDiffRequest) -> Result<SyncDiff, RemoteError> {
-    if !super::names::validRelPath(&request.relPath) {
-        return Err(RemoteError::bad("路径无效"));
-    }
     let rel = &request.relPath;
-    let local = std::fs::read(rt.root().join(rel)).ok();
+    // 名字在本机不合法的没有本机文件，拼出来的路径可能在工程外：不读磁盘，给空对比，界面上才点得到处理按钮
+    let invalid = localInvalid(rel, cfg!(windows));
+    let read = |path: std::path::PathBuf| if invalid { None } else { std::fs::read(path).ok() };
+    let local = read(rt.root().join(rel));
     let (beforeLabel, afterLabel, before, after) = match request.source {
-        SyncDiffSource::Conflict => ("本机版本", "远端版本", local, std::fs::read(rt.dir.join("conflicts").join(rel)).ok()),
-        SyncDiffSource::Review => ("同步前的本机版本", "同步后的当前版本", super::gitSync::reviewBefore(rt, rel, diffMax as u64 + 1).or_else(|| latestVersion(&rt.dir, rel).and_then(|p| std::fs::read(p).ok())), local),
+        _ if invalid => ("本机版本", "远端版本", None, None),
+        SyncDiffSource::Conflict => ("本机版本", "远端版本", local, read(rt.dir.join("conflicts").join(rel))),
+        SyncDiffSource::Review => ("改动前的本机版本", "现在的版本", super::gitSync::reviewBefore(rt, rel, diffMax as u64 + 1).or_else(|| latestVersion(&rt.dir, rel).and_then(|p| std::fs::read(p).ok())), local),
     };
     let (beforeText, binB, trB) = before.as_deref().map_or((None, false, false), textOf);
     let (afterText, binA, trA) = after.as_deref().map_or((None, false, false), textOf);

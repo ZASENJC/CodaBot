@@ -31,7 +31,7 @@ import type {
 } from "@coda/contracts/harnessRemote";
 import { useHost, type HarnessRemoteRequestError } from "../../host";
 
-// 镜像同步路由的类型化封装：路径相对 `/api/harness/remote`。
+// 工程关联与同步路由的类型化封装：路径相对 `/api/harness/remote`。
 const bridge = () => useHost().remote;
 const base = (bindingId: string) => `/sync/bindings/${bindingId}`;
 
@@ -67,6 +67,6 @@ export function isNotReady(error: unknown) {
 
 /** 失败文案：未就绪时统一提示，其余沿用后端消息。 */
 export function syncErrorText(error: unknown, fallback: string) {
-  if (isNotReady(error)) return "同步功能尚未就绪";
+  if (isNotReady(error)) return "功能尚未就绪";
   return error instanceof Error && error.message ? error.message : fallback;
 }

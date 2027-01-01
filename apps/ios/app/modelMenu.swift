@@ -86,10 +86,87 @@ enum ModelMenu {
         }
     }
 
+    /// 同名账号的关联短码固定在副标题。展示文字不参与选择和计费。
+    private static func accountCaption(_ value: String?) -> (name: String, code: String?) {
+        guard let text = value?.nilIfEmpty else { return ("站点账号", nil) }
+        guard let divider = text.range(of: " · ", options: .backwards) else { return (text, nil) }
+        let code = text[divider.upperBound...]
+        guard (6...32).contains(code.count), code.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return (text, nil) }
+        return (String(text[..<divider.lowerBound]), String(code))
+    }
+
     static func choices(_ models: [ClientModel], selected: String = "",
                         choose: @escaping (String) -> Void) -> [UIMenuElement] {
-        let current = ModelCatalog.resolve(selected, in: models)?.modelId
-        return grouped(ModelCatalog.groups(models.map(ModelEntry.init)).map { group in
+        let current = ModelCatalog.resolve(selected, in: models)
+        guard models.contains(where: { $0.sourceId != nil }) else {
+            return modelGroups(models, current: current?.modelId, choose: choose)
+        }
+        // 同款模型的快捷入口只列出明确匹配的条目。点击时直接保存目标账号的完整编号。
+        var menu: [UIMenuElement] = []
+        if let current, current.customProviderId == nil, let upstream = current.upstreamModelId?.nilIfEmpty {
+            var seen = Set<String>()
+            let alternatives = models.compactMap { item -> UIAction? in
+                guard item.customProviderId == nil, item.sourceId != current.sourceId,
+                      item.upstreamModelId == upstream, item.isPrimary == true,
+                      seen.insert(item.sourceId ?? "coda").inserted else { return nil }
+                let account = accountCaption(item.sourceAccount)
+                let title = item.sourceId == nil ? "Coda 官方" : [item.sourceLabel ?? "合作站点", account.name].joined(separator: " · ")
+                let group = item.sourceId == nil ? item.providerLabel : item.group?.nilIfEmpty
+                let action = touchAction(.selection, title: title, image: icon(item.sourceId == nil ? "person.crop.circle" : "person")) { _ in
+                    choose(item.modelId)
+                }
+                action.subtitle = [account.code, group].compactMap { $0?.nilIfEmpty }.joined(separator: " · ").nilIfEmpty
+                return action
+            }
+            if !alternatives.isEmpty {
+                menu.append(UIMenu(title: "切换同款模型的账号", subtitle: current.sourceModelLabel ?? current.label,
+                                   image: icon("arrow.left.arrow.right"), children: alternatives))
+            }
+        }
+        let online = models.filter { $0.sourceId == nil && $0.customProviderId == nil }
+        if !online.isEmpty {
+            menu.append(sourceMenu("Coda 官方", online, current: current, choose: choose))
+        }
+        let linked = models.filter { $0.sourceId != nil }
+        let sites = Dictionary(grouping: linked) { $0.sourceTenant ?? $0.sourceLabel ?? "合作站点" }
+        var shown = Set<String>()
+        for model in linked {
+            let key = model.sourceTenant ?? model.sourceLabel ?? "合作站点"
+            guard shown.insert(key).inserted, let entries = sites[key] else { continue }
+            let byAccount = Dictionary(grouping: entries) { $0.sourceId ?? "" }
+            var added = Set<String>()
+            let accounts = entries.compactMap { first -> UIMenuElement? in
+                guard let id = first.sourceId, added.insert(id).inserted, let rows = byAccount[id] else { return nil }
+                let account = accountCaption(first.sourceAccount)
+                return sourceMenu(account.name, rows, subtitle: account.code, current: current, choose: choose)
+            }
+            let title = model.sourceLabel ?? "合作站点"
+            let selectedHere = current?.sourceId.flatMap { byAccount[$0] } != nil
+            menu.append(UIMenu(title: title, subtitle: selectedHere ? current?.sourceAccount : "\(accounts.count) 个账号",
+                               image: icon(selectedHere ? "checkmark" : "globe"), children: accounts))
+        }
+        let custom = models.filter { $0.customProviderId != nil }
+        if !custom.isEmpty {
+            menu.append(sourceMenu("自定义供应商", custom, current: current, choose: choose))
+        }
+        return menu
+    }
+
+    private static func sourceMenu(_ title: String, _ models: [ClientModel], subtitle: String? = nil, current: ClientModel?,
+                                   choose: @escaping (String) -> Void) -> UIMenu {
+        let selected = models.contains { $0.modelId == current?.modelId }
+        var rows = models
+        for i in rows.indices where rows[i].sourceId != nil {
+            rows[i].label = rows[i].sourceModelLabel ?? rows[i].label
+            rows[i].providerLabel = rows[i].group?.nilIfEmpty ?? rows[i].providerLabel
+        }
+        return UIMenu(title: title, subtitle: subtitle, image: selected ? icon("checkmark") : nil,
+                      children: modelGroups(rows, current: current?.modelId, choose: choose))
+    }
+
+    private static func modelGroups(_ models: [ClientModel], current: String?,
+                                    choose: @escaping (String) -> Void) -> [UIMenuElement] {
+        grouped(ModelCatalog.groups(models.map(ModelEntry.init)).map { group in
             Group(title: group.title, selected: group.entries.contains { $0.id == current }, rows: group.entries.map { entry in
                 let item = touchAction(.selection, title: entry.label,
                                        image: ModelIcon.image(for: entry.upstream) ?? ModelIcon.image(for: entry.label),

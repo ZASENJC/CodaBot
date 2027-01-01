@@ -728,6 +728,12 @@ impl ModelGateway {
     pub fn preflightCall(plan: &ModelCallPlan<'_>) -> Result<(), ModelError> {
         match plan.target {
             ModelCallTarget::Online { tenant, epoch } => {
+                // 文件接口可省略模型。显式选择了关联来源时不可用主账号上传或删除。
+                if !plan.protocol.requiresJsonModel()
+                    && plan.expectedModelId.is_some_and(|id| id.starts_with("linked:"))
+                {
+                    return Err(ModelError::Denied);
+                }
                 if !matches!(tenant, "coda" | "siteA" | "siteB") || epoch.trim().is_empty() {
                     return Err(ModelError::Denied);
                 }

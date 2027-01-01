@@ -1,16 +1,17 @@
 <template>
   <modalDialog
     :modelValue="Boolean(binding)"
-    :title="active ? '远程联调设置' : '开启远程联调'"
+    :title="active ? '联调设置' : '开启联调'"
     width="560px"
     :closeOnClickModal="false"
     @update:modelValue="(value: boolean) => { if (!value) close(); }">
     <div v-if="binding" class="linkForm">
       <div class="linkScroll">
         <linkFlow :hostAlias="binding.hostAlias" :remotePath="binding.binding.remotePath" :localPath="binding.binding.localDirectory" :session="sessionChoice !== 'none'" :live="active" />
+        <p class="lead" title="只从远端带过来；本机的改动不会传过去">远端 Agent 在这台电脑上跑命令，跑之前自动带上它刚改的文件，不用提交。</p>
 
         <div class="block" role="group" aria-label="可以联调的终端">
-          <span class="blockTitle" title="其他终端和进程不能使用联调">终端</span>
+          <span class="blockTitle" title="没选的终端和其他进程不能用">哪些终端可以用</span>
           <div v-if="terminalOptions.length" class="chipRow">
             <label v-for="item in terminalOptions" :key="item.key" class="choice" :title="item.hint">
               <input type="checkbox" :checked="picked.includes(item.key)" @change="pick(item.key, ($event.target as HTMLInputElement).checked)" />
@@ -83,11 +84,13 @@
         <icon-alert-triangle class="riskIcon" :size="18" aria-hidden="true" />
         <div class="riskList">
           <checkBox v-if="!active" v-model="riskAccepted" class="checkRow">批准的命令以我的身份运行、可访问整台电脑；远端写的代码会在本机执行</checkBox>
+          <checkBox v-if="needsHelper" v-model="helperAccepted" class="checkRow" :title="`放在 ${helper?.location ?? '远端的缓存目录'}，只用来接收联调请求；不常驻、不改服务器的其他设置，可在主机设置里清理`">在 {{ binding.hostAlias }} 上放一个联调程序（{{ helperSize }}，断开连接就退出）</checkBox>
           <checkBox v-if="commandMode === 'full' && !wasFull" v-model="fullRiskAccepted" class="checkRow" title="硬性禁止的命令仍会拒绝；输出含疑似密钥时仍会问你">时长内远端可以不经我确认，以我的身份在本机执行任何命令</checkBox>
         </div>
       </div>
 
       <p v-if="error" class="notice" role="alert">{{ error }}</p>
+      <p v-else-if="saving && !active" class="emptyLine" role="status">正在检查两边的文件，并准备联调程序…</p>
     </div>
     <template #footer>
       <actionButton variant="ghost" size="small" @click="close">取消</actionButton>
@@ -99,20 +102,21 @@
 <script setup lang="ts">
 import { computed, h, nextTick, ref, watch } from "vue";
 import { IconAlertTriangle, IconCheck, IconChevronRight, IconClock, IconEyeOff, IconHandGrab, IconLock, IconMessage, IconMessageOff, IconTerminal2 } from "@tabler/icons-vue";
-import type { HarnessLinkCommandMode, HarnessLinkSettings } from "@coda/contracts/harnessRemote";
+import type { HarnessLinkCommandMode, HarnessLinkSettings, HarnessRemoteHelperStatus } from "@coda/contracts/harnessRemote";
 import { useHost } from "../../host";
 import { isAcpFileKey } from "../../acp/acpSession";
 import launchIcon from "../launchIcon.vue";
-import { errorCode, errorMessage } from "../remoteApi";
+import { errorCode, errorMessage, getHelper, setHelperConsent } from "../remoteApi";
 import { useRemoteSession } from "../remoteSession";
-import { pathWithin } from "../sync/syncFormat";
+import { formatBytes, pathWithin } from "../sync/syncFormat";
 import { useSyncStore } from "../sync/syncStore";
 import { enableLink, linkConfig, updateLink } from "./linkApi";
 import linkFlow from "./linkFlow.vue";
 import { commandModeIcons, rememberMode, rememberedMode } from "./linkMode";
 import { linkTerminalKey, useLinkStore } from "./linkStore";
 
-// 开启远程联调与联调设置（设计 harnessRemoteLinkDesign §3、§16）：开启联调的终端、联调会话、本机命令授权模式、持续接管、追加排除与风险确认。
+// 开启联调与联调设置（设计 harnessRemoteLinkDesign §3、§16）：能用联调的终端、联调会话、本机命令授权模式、持续接管、追加排除与风险确认。
+// 联调程序（远端助手）也在这里征得同意：只有联调用得到它，同意前不下载也不上传。
 // 用图示与图标表达选项，完整说明放悬停提示；两条风险确认始终写全。
 const { toast, confirmDialog, components: { modalDialog, actionButton, checkBox } } = useHost();
 const store = useLinkStore();
@@ -129,6 +133,13 @@ const takeover = ref(false);
 const picked = ref<string[]>([]);
 const excludeText = ref("");
 const riskAccepted = ref(false);
+const helper = ref<HarnessRemoteHelperStatus>();
+const helperAccepted = ref(false);
+// 查不到以前的选择时按没同意过处理，照样给出勾选；查清之前不能开启
+const helperUnknown = ref(false);
+const needsHelper = computed(() => !active.value && (helperUnknown.value || (Boolean(helper.value) && helper.value?.consent !== "allowed")));
+const helperReady = computed(() => active.value || helperUnknown.value || Boolean(helper.value));
+const helperSize = computed(() => `约 ${formatBytes(helper.value?.artifact?.sizeBytes ?? 1.4 * 1024 * 1024)}`);
 const moreOpen = ref(false);
 const moreBody = ref<HTMLElement>();
 const fixedExcludes = [".env", "私钥", "证书", ".git/", ".coda/"];
@@ -213,6 +224,7 @@ watch(() => store.dialogId.value, id => {
   picked.value = [...new Set([...(settings?.terminals ?? []), ...(first ? [first] : [])])];
   excludeText.value = (settings?.excludes ?? []).join("\n");
   riskAccepted.value = false;
+  helperAccepted.value = false;
   moreOpen.value = false;
   fullRiskAccepted.value = false;
   error.value = "";
@@ -227,6 +239,17 @@ watch(() => store.dialogId.value, id => {
   sessionChoice.value = existing.value ? (existing.value.sessionFile === current.value?.file ? "current" : "keep") : currentUsable.value ? "current" : "none";
 }, { immediate: true });
 
+// 没在联调时才要查（弹窗开着、联调中途停了也算）：开启前得知道这台主机上同意过没有
+watch([() => store.dialogId.value, active], ([id, live]) => {
+  helper.value = undefined;
+  helperUnknown.value = false;
+  const hostId = binding.value?.binding.hostId;
+  if (!id || live || !hostId) return;
+  void getHelper(hostId)
+    .then(status => { if (store.dialogId.value === id) helper.value = status; })
+    .catch(() => { if (store.dialogId.value === id) helperUnknown.value = true; });
+}, { immediate: true });
+
 const excludes = computed(() => excludeText.value.split("\n").map(line => line.trim()).filter(Boolean));
 const excludeProblem = computed(() => {
   const bad = excludes.value.find(line => line.startsWith("!") || line.length > 512);
@@ -237,7 +260,7 @@ const modeProblem = computed(() => {
   if (commandMode.value === "full" && !wasFull.value && !fullRiskAccepted.value) return "选完全访问需要先勾选它的风险确认";
   return "";
 });
-const canSave = computed(() => Boolean(binding.value) && !saving.value && !excludeProblem.value && !modeProblem.value && pickedLive.value.length > 0 && (active.value || riskAccepted.value));
+const canSave = computed(() => Boolean(binding.value) && !saving.value && !excludeProblem.value && !modeProblem.value && pickedLive.value.length > 0 && (active.value || riskAccepted.value) && helperReady.value && (!needsHelper.value || helperAccepted.value));
 
 function settings(): HarnessLinkSettings {
   const base: HarnessLinkSettings = { terminals: pickedLive.value, takeover: takeover.value, excludes: excludes.value, commandMode: commandMode.value };
@@ -255,16 +278,21 @@ function close() {
   store.dialogId.value = "";
 }
 
-/** 开启联调；两边没有按 Git 对齐时列出差异，由主人选择先不开还是仍然开启（选了先不开返回 null）。 */
+/** 开启联调；本机有自己的改动会和远端搅在一起时列出来，由主人选择先不开还是直接开启（选了先不开返回 null）。 */
 async function enableOrAsk(id: string) {
+  const hostId = binding.value?.binding.hostId;
+  if (needsHelper.value && hostId) {
+    helper.value = await setHelperConsent(hostId, "allowed");
+    helperUnknown.value = false;
+  }
   const request = { settings: settings(), riskAccepted: riskAccepted.value };
   try {
     return await enableLink(id, request);
   } catch (failure) {
     if (errorCode(failure) !== "LINK_NOT_ALIGNED") throw failure;
-    const text = `${errorMessage(failure, "两边没有按 Git 对齐")}\n\n仍然开启的话，跑命令前会用远端的文件更新本机：\n· 本机已提交、但与远端不同的文件会换成远端的内容（可从 Git 找回，旧版本也在回收站）\n· 本机未提交、远端也不同的文件算冲突，处理前命令不会执行\n· 只在本机的文件不受影响`;
+    const text = `${errorMessage(failure, "· 本机有自己的改动")}\n\n直接开启的话，跑命令前以远端的文件为准：\n· 已提交的换成远端的，Git 和回收站里能找回\n· 没提交又和远端冲突的，停下来让你选\n· 只在本机的不动`;
     const confirmed = await confirmDialog
-      .confirm(h("div", { style: "white-space: pre-wrap; overflow-wrap: anywhere" }, text), "两边没有按 Git 对齐", { type: "warning", confirmButtonText: "仍然开启", cancelButtonText: "先不开启", closeOnClickModal: false })
+      .confirm(h("div", { style: "text-align: left; white-space: pre-wrap; overflow-wrap: anywhere" }, text), "两边有对不上的地方", { type: "warning", confirmButtonText: "直接开启", cancelButtonText: "先不开启", closeOnClickModal: false })
       .catch(() => null);
     return confirmed ? await enableLink(id, { ...request, allowUnaligned: true }) : null;
   }
@@ -283,7 +311,7 @@ async function save() {
     if (!status) return;
     store.links.value = { ...store.links.value, [id]: status };
     rememberMode(id, commandMode.value);
-    toast.success(wasActive ? "联调设置已保存" : "远程联调已开启");
+    toast.success(wasActive ? "联调设置已保存" : "联调已开启");
     close();
   } catch (failure) {
     if (wasActive && errorCode(failure) === "LINK_NOT_ACTIVE") {
@@ -303,12 +331,13 @@ async function save() {
 
 .linkForm,
 .linkScroll { display: flex; flex-direction: column; gap: var(--uiSpace12); }
-.linkScroll { max-height: 52vh; overflow-y: auto; }
+.linkScroll { max-height: 46vh; overflow-y: auto; }
 
 .block { display: flex; flex-direction: column; gap: var(--uiSpace6); }
 .blockTitle { align-self: flex-start; color: var(--uiTextSecondary); font-size: var(--uiFontLabel); }
 .chipRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uiSpace6); }
 .rowIcon { flex-shrink: 0; color: var(--uiTextTertiary); }
+.lead { margin: 0; color: var(--uiTextSecondary); font-size: var(--uiFontBodySm); }
 .emptyLine { display: flex; align-items: center; gap: var(--uiSpace6); margin: 0; color: var(--uiTextTertiary); font-size: var(--uiFontBodySm); }
 
 // 原生单选 / 复选框只在视觉上隐藏，键盘与读屏照常可用

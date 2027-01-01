@@ -140,6 +140,15 @@ fn scan(sessionId: &str, mut visit: impl FnMut(AgyTranscriptLine) -> bool) -> Op
     }
 }
 
+pub(super) fn firstMessageTime(id: &str) -> Option<u64> {
+    let mut time = None;
+    scan(id, |row| {
+        time = parseRfc3339Ms(&row.created_at);
+        time.is_some()
+    });
+    time
+}
+
 /// 只有确切命中时才能跳过 RPC 探测，空文件、不完整或读取失败都允许继续探测。
 pub(super) async fn hasReadableTranscript(sessionId: &str) -> bool {
     let id = sessionId.to_owned();

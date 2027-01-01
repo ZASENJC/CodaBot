@@ -18,7 +18,7 @@ export function useWorktreeProject() {
     return switched;
   }
 
-  /** 新建（`branch`）或打开已有（`path`）工作树工程并切换过去，首轮同步在后台进行。 */
+  /** 新建（`branch`）或打开已有（`path`）工作树工程并切换过去。 */
   async function open(bindingId: string, request: HarnessSyncWorktreeProjectRequest, terminal: boolean, launch: HarnessRemoteLaunch = "shell") {
     const result = await run("project", () => openWorktreeProject(bindingId, request), "建立工作树工程失败");
     if (!result) return undefined;

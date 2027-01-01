@@ -33,7 +33,7 @@
 ## 常用检查命令
 
 ```sh
-# 下列全仓命令适用于 Linux。其他平台加 --exclude coda-harness-agent，远端助手依赖 Linux inotify。
+# 下列全仓命令适用于 Linux。其他平台加 --exclude coda-harness-agent，远端助手只支持 Linux。
 cargo check --workspace --locked
 cargo clippy --workspace --locked
 ```

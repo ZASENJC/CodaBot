@@ -18,7 +18,7 @@ import syncDialog from "./syncDialog.vue";
 import syncSettings from "./syncSettings.vue";
 import { useSyncStore } from "./syncStore";
 
-// 同步界面的弹窗层：挂在远程面板里，统一接收「开启同步到本地」请求。
+// 关联、同步与联调的弹窗层：挂在远程面板里，统一接收「关联本机工程」请求。
 const store = useSyncStore();
 const request = ref<SyncDialogRequest | null>(null);
 let unregister: (() => void) | undefined;

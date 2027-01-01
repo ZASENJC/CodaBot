@@ -348,7 +348,7 @@ impl AcpHub {
         timeout: Duration,
     ) -> Result<Value, String> {
         let (Some(ticket), Some(host)) = (self.ticketForConn(conn), self.vendor.modelHost()) else {
-            return Err("dsh 里的 Coda 插件没有连上".to_owned());
+            return Err(crate::acp::dshHost::pluginAbsent.to_owned());
         };
         host.call(&ticket, sessionId, method, params, timeout).await
     }

@@ -12,8 +12,8 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc};
 /// 流式通道的类别：各有独立的并发配额，不挤占终端、SFTP 与短命令。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StreamClass {
-    /// 常驻的改动监听。
-    Watch,
+    /// 联调用的远端助手（常驻到连接断开）。
+    Helper,
     /// 批量传输（打包流、历史回流）。
     Bulk,
     /// 中栏会话记录跟读（`tail -F`，设计 harnessTermViewDesign §4.3）。

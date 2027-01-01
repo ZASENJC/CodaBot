@@ -11,7 +11,7 @@ use crate::{
         mapper::{buildRouterStatus, decodeModelValue, encodeModelValue, unixSecToRfc3339},
     },
 };
-use coda_core::storage::{ScopedFiles, WriteMode};
+use coda_core::storage::{FileKind, ScopedFiles, StorageError, WriteMode};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -173,9 +173,23 @@ pub(crate) struct SavedSession {
 type History = HashMap<String, SavedSession>;
 
 pub struct GrokModels {
+    pub(crate) projectHistory: std::sync::OnceLock<(String, Arc<crate::history::ProjectHistory>)>,
     pub(crate) host: Arc<dyn GrokModelHost>,
     root: PathBuf,
     writing: Mutex<()>,
+}
+
+fn copyTree(files: &ScopedFiles, from: &str, to: &str) -> Result<(), StorageError> {
+    files.mkdir(to, true)?;
+    for item in files.list(from)? {
+        let (from, to) = (format!("{from}/{}", item.name), format!("{to}/{}", item.name));
+        match item.kind {
+            FileKind::Directory => copyTree(files, &from, &to)?,
+            FileKind::File if !item.name.ends_with(".lock") => files.copy(&from, &to, false)?,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn indexError() -> AcpError {
@@ -185,6 +199,7 @@ fn indexError() -> AcpError {
 impl GrokModels {
     pub(crate) fn new(root: &Path, host: Arc<dyn GrokModelHost>) -> Self {
         Self {
+            projectHistory: Default::default(),
             host,
             root: root.to_owned(),
             writing: Mutex::new(()),
@@ -217,6 +232,14 @@ impl GrokModels {
             .0
             .into_values()
             .map(|row| row.summary)
+            .map(|mut item| {
+                if let Some((key, history)) = self.projectHistory.get() {
+                    item.cwd = history.native(key, &item.sessionId, &item.cwd,
+                        crate::acp::timestamp::parseRfc3339Ms(&item.updatedAt));
+                    history.observe(key, &item.sessionId, &item.cwd);
+                }
+                item
+            })
             .filter(|item| item.cwd == directory)
             .collect())
     }
@@ -239,7 +262,9 @@ impl GrokModels {
             .or_else(|| previous.map(|row| row.model.clone()))
             .ok_or_else(indexError)?;
         if let Some(old) = previous {
-            if old.summary.cwd != item.cwd {
+            if old.summary.cwd != item.cwd && !self.projectHistory.get().is_some_and(|(key, history)| {
+                history.moved(key, &item.sessionId, &old.summary.cwd).as_ref() == Some(&item.cwd)
+            }) {
                 return Err(indexError());
             }
             if item.title.is_empty() {
@@ -259,7 +284,11 @@ impl GrokModels {
                 model,
             },
         );
-        let bytes = serde_json::to_vec(&rows).map_err(|_| indexError())?;
+        Self::store(&files, &rows, revision)
+    }
+
+    fn store(files: &ScopedFiles, rows: &History, revision: Option<[u8; 32]>) -> Result<(), AcpError> {
+        let bytes = serde_json::to_vec(rows).map_err(|_| indexError())?;
         if bytes.len() > indexLimit {
             return Err(indexError());
         }
@@ -271,6 +300,29 @@ impl GrokModels {
         files
             .write(index, &bytes, mode, revision.as_ref())
             .map_err(|_| indexError())
+    }
+
+    /// Coda 模型通道按工程各有一份 `GROK_HOME`。工程换了文件夹时，先把原会话照原样拷进新工程那份，Grok 才能从它派生。
+    pub(crate) fn bringSession(&self, id: &str, from: &str, to: &str) -> Result<(), AcpError> {
+        let failed = || AcpError::unavailable("ACP_CARRY_FAILED", "没能把 Grok Build 会话带到新文件夹，原来的历史还在");
+        let files = self.files()?;
+        let home = |dir: &str| format!("grok/{:x}/sessions", Sha256::digest(dir.as_bytes()));
+        let (source, target) = (home(from), home(to));
+        // 目录名由 Grok 按工作目录编码，只按会话编号找，不自己拼。
+        let folders = files.list(&source).map_err(|_| failed())?;
+        let folder = folders.iter().find(|item| files.stat(&format!("{source}/{}/{id}", item.name)).is_ok()).ok_or_else(failed)?;
+        copyTree(&files, &format!("{source}/{}/{id}", folder.name), &format!("{target}/{}/{id}", folder.name)).map_err(|_| failed())
+    }
+
+    /// 派生出的会话沿用原来的标题、模型和时间。
+    pub(crate) fn renameSession(&self, old: &str, new: &str, directory: &str) -> Result<(), AcpError> {
+        let _guard = self.writing.lock();
+        let files = self.files()?;
+        let (mut rows, revision) = Self::history(&files)?;
+        let Some(mut row) = rows.remove(old) else { return Ok(()) };
+        (row.summary.sessionId, row.summary.cwd) = (new.to_owned(), directory.to_owned());
+        rows.insert(new.to_owned(), row);
+        Self::store(&files, &rows, revision)
     }
 
     pub(crate) async fn prepareClaude(

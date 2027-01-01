@@ -6,7 +6,7 @@ use super::super::remoteShell::shellQuote;
 use super::super::syncApi::{SyncClosestVersion, SyncCommitRef, SyncConflictOrigin, SyncConflictOriginsRequest};
 use super::super::{RemoteError, RemoteHub};
 use super::gitLocal::parseCatBatch;
-use super::names::validRelPath;
+use super::names::localInvalid;
 use super::remoteScan::runSh;
 use super::runtime::Runtime;
 use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
@@ -137,7 +137,7 @@ fn closest(local: &str, versions: &[(String, u64, SyncCommitRef)], blobs: &HashM
 pub(crate) async fn origins(hub: &RemoteHub, rt: &Arc<Runtime>, request: SyncConflictOriginsRequest) -> Result<Vec<SyncConflictOrigin>, RemoteError> {
     let conflicts: HashSet<String> = rt.db.conflicts()?.into_iter().map(|r| r.relPath).collect();
     let mut seen = HashSet::new();
-    let paths: Vec<String> = request.relPaths.into_iter().filter(|p| validRelPath(p) && !p.contains('\n') && conflicts.contains(p) && seen.insert(p.clone())).take(pathMax).collect();
+    let paths: Vec<String> = request.relPaths.into_iter().filter(|p| !localInvalid(p, cfg!(windows)) && !p.contains('\n') && conflicts.contains(p) && seen.insert(p.clone())).take(pathMax).collect();
     if paths.is_empty() {
         return Ok(Vec::new());
     }

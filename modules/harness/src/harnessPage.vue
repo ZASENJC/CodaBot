@@ -225,7 +225,7 @@
                 <icon-folder :size="13" aria-hidden="true" />
                 <span>{{ displayProjectName }}</span>
               </span>
-              <!-- 镜像标签只留云图标与状态点，主机、远端路径、写入方与同步状态在悬停提示里 -->
+              <!-- 关联了远端的工程：只留云图标与状态点，主机、远端路径与同步状态在悬停提示里 -->
               <span
                 v-if="currentMirror"
                 class="mirrorTag compact"
@@ -340,10 +340,10 @@
                 type="button"
                 class="reconnectCapsule"
                 :aria-label="`连接 ${reconnectTarget.hostAlias}`"
-                :title="`${reconnectTarget.hostAlias} 未连接，连上后才能检测和同步两端改动；点击连接（停止过的同步保持停止）`"
+                :title="`${reconnectTarget.hostAlias} 未连接，连上后才能同步和联调；点击连接`"
                 @click="reconnectMirror(reconnectTarget.binding.hostId)">
                 <icon-plug-connected :size="13" aria-hidden="true" />
-                <!-- 主机名已在左侧镜像标签里，这里不再重复，免得顶栏变窄时挤到左侧上面 -->
+                <!-- 主机名已在左侧的云图标提示里，这里不再重复，免得顶栏变窄时挤到左侧上面 -->
                 <span class="reconnectLabel">连接主机</span>
               </button>
               <!-- 与「连接主机」同一处：主机连上后才出现，文字变长只占标题的位置，不推动右边的按钮 -->
@@ -785,7 +785,7 @@
                     <span
                       v-if="mirrorOf(item.directory)"
                       class="mirrorTag"
-                      :title="`镜像自 ${mirrorOf(item.directory)?.hostAlias}：${mirrorOf(item.directory)?.binding.remotePath}`">
+                      :title="`关联远端 ${mirrorOf(item.directory)?.hostAlias}：${mirrorOf(item.directory)?.binding.remotePath}`">
                       <icon-cloud :size="12" aria-hidden="true" />
                       <span class="mirrorHost">{{ mirrorOf(item.directory)?.hostAlias }}</span>
                       <span class="mirrorDot" :data-tone="toneOf(item.directory)" :title="toneText(item.directory)" aria-hidden="true" />
@@ -1225,6 +1225,7 @@ const onReviewRequired = async () => {
 function createStore(vendor: LocalAcpVendor, label: string, revision = "") {
   const store: AcpSessionStore = createAcpSessionStore({
     vendor, label, revision, onTurnSettled: id => onAcpTurnSettled(store, id), onReviewRequired,
+    onCarried: (directory, from, to) => preferences.renameSession(directory, from, to),
   });
   return store;
 }
@@ -2693,14 +2694,14 @@ async function saveProjectSettings(next: HarnessProjectSettings) {
   if (result === "done") editingProject.value = undefined;
 }
 
-function changePrimary(directory: string, primary: string) {
+function changePrimary(directory: string, primary: string, order = stableProjectOrder.value, pinned = pinnedProjects.value) {
   if (directory === primary) return;
   if (expandedProjects.delete(directory)) expandedProjects.add(primary);
-  stableProjectOrder.value = stableProjectOrder.value.filter(item => item !== primary)
+  stableProjectOrder.value = order.filter(item => item !== primary)
     .map(item => item === directory ? primary : item);
   saveStringArray(projectOrderStorageKey, stableProjectOrder.value);
-  if (pinnedProjects.value.includes(directory)) {
-    pinnedProjects.value = pinnedProjects.value.map(item => item === directory ? primary : item);
+  if (pinned.includes(directory)) {
+    pinnedProjects.value = pinned.map(item => item === directory ? primary : item);
     saveStringArray(pinnedProjectsStorageKey, pinnedProjects.value);
   }
 }
@@ -2713,12 +2714,27 @@ async function updateProject(action: Extract<ProjectAction, { kind: "edit" }>, s
   const switchFolder = original.directories.includes(current) && !update.directories.includes(current);
   if (switchFolder && !(await confirmProjectSwitch())) return "cancelled";
   if (signal.aborted || current !== currentDirectory.value) return "cancelled";
-  update.apply();
+  const moves = new Map<string, string>();
+  next.origins?.forEach((origin, index) => {
+    if (origin && origin !== update.directories[index]) moves.set(origin, update.directories[index]);
+  });
+  const order = stableProjectOrder.value;
+  const pinned = pinnedProjects.value;
+  const archived = await update.apply();
+  // 宿主已经搬好，等待期间页面切走了也要跟上，不然置顶会留在旧目录名下。
   const primary = update.directories[0];
-  changePrimary(directory, primary);
+  changePrimary(directory, primary, order, pinned);
+  if (moves.size) {
+    preferences.moveHistory(moves, archived);
+    for (const [from, to] of moves) {
+      for (const store of allAcpStores) store.moveHistory(from, to);
+    }
+    void ccStore.load();
+  }
+  if (signal.aborted) return "cancelled";
   if (switchFolder) {
     enterFreshKernel();
-    currentDirectory.value = primary;
+    currentDirectory.value = moves.get(current) ?? primary;
   }
   if (update.directories.includes(currentDirectory.value) || update.directories.length > original.directories.length) {
     expandedProjects.add(primary);

@@ -20,6 +20,8 @@ Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages �
 
 `bun run map --deps` 列出当前源码中的双向引用，加模块名看它的上下游。排查对话合并时同时查看 [continuity](./src/continuity/) 与 [desktop](./src/desktop/)，排查工具绑定时对照 [operationBinding](./src/operationBinding.rs) 与 [registry](./src/registry/)。
 
+[在线文本目录](./src/model/catalog.rs)同时展示当前登录可用的关联站点来源。[模型解析](./src/model/routes.rs)将选择固定到原关联和版本，失效要求重新选择。详见[统一登录方案](../../docs/unifiedAccountPlan.md)。
+
 ## 装配与生命周期
 
 ### 宿主生命周期
@@ -120,6 +122,10 @@ Bot 专属目录的生成与校验共用 `botIdentity.rs`，保留旧文件名�
 科研工具直接使用页面控制和当前请求提供的目录解析器。`registry::tools::ResolveDirectory` 保留兼容导出。
 
 ### 外部内核回合
+
+[本地项目编辑](./src/routes/harnessSessions/project.rs)通过 `POST /api/harness/sessions/project` 接收已登记的原项目和逐项位置。只有本机桌面主人可以编辑。更换时校验旧项目快照并排除正在运行的回合，把项目列表、归档表、会话归属和迁移时间 `harnessSessionOrigins`、旧 Coda 转录副本索引 `harnessHistoryCopies` 一次写回。远端会话保留原主机和远端目录。保存设置时若原文件夹重新成为项目、搬去的位置已经不是项目，同一次写入把会话、归档和副本索引收回来。
+
+[旧 Coda 会话](./src/history/storage.rs)从新旧目录读取，按会话头确认原工作区，保留原件。副本在应用数据目录的 `harness/history` 中，随项目继续迁移。[桌面历史入口](./src/desktop/history.rs)按文件名和会话实例识别迁出的原件，迁回时优先使用副本的归档和名称。目录里有 `.coda.json` 的是 Work 工程，原件照常列出并优先。读不出内容的旧会话留在原处。
 
 [kernelTurn](./src/kernelTurn/mod.rs) 执行外部内核的一个回合：只订阅该会话的事件，投递提示后收到结束为止。Bot 单聊、Science 单聊与联调来信共用，正文、工具、授权和提问怎么处理由调用方决定。[历史交接](./src/kernelTurn/history.rs)按预算从最近往前取原文，[提问](./src/kernelTurn/questions.rs)逐题转成普通提问卡，提问不能创建授权。
 
@@ -223,7 +229,7 @@ Work 工具包只保存查询协作空间的回调。装配层弱持有当前宿
 
 `memory/embedding.rs` 负责向量检索降级、后台索引调度和租约核对。`model/embedding.rs` 只提供已绑定的自定义向量请求，凭据、供应商和目标地址保留在模型层。
 
-`model/catalog.rs` 提供统一文本模型目录和无凭据的快照。页面只在 `desktop/reads/models.rs` 转换响应和缓存标志，插件调用继续按原来源与刷新要求读取。
+[model/catalog.rs](./src/model/catalog.rs) 提供统一文本模型目录和无凭据的快照。关联条目保留站点、账号显示名、关联编号及模型原名，选择和发送使用包含来源与版本的完整模型编号。页面只在 `desktop/reads/models.rs` 转换响应和缓存标志，插件调用继续按原来源与刷新要求读取。
 
 ### 记忆整理
 

@@ -1,6 +1,6 @@
-//! 可选会话级远端助手（设计 §6.10，`H-D16`，H2b）：经主人逐主机确认后上传已签名的助手二进制，
+//! 可选会话级远端助手（设计 §6.10，`H-D16`；界面上叫「联调程序」）：经主人逐主机确认后上传已签名的助手二进制，
 //! 只在 SSH `exec` 通道存活期间运行，通道关闭即退出，不装服务、不留常驻进程。
-//! 提供 inotify 实时监听、远端目录列举与哈希、分块差分传输；任何环节失败都回退设计 §6.5 的无代理方案。
+//! 只为联调服务：提供联调通道，并给执行命令前的直接同步列目录、算摘要、分块取大文件；后几样失败时改用无代理方案（设计 §6.5）。
 //!
 //! 对同步引擎的接口刻意很窄：每台主机至多一个 [`HelperSession`]，由 [`RemoteHub::helperSession`] 给出（`Option`）。
 
@@ -75,19 +75,20 @@ impl HelperHub {
             return Some(session);
         }
         let reason = match session.exitCode() {
-            Some(Some(code)) => format!("助手已退出（退出码 {code}）"),
-            _ => "助手会话已结束".to_owned(),
+            Some(Some(code)) => format!("联调程序已退出（退出码 {code}）"),
+            _ => "联调程序已退出".to_owned(),
         };
         slot.session = None;
         slot.failure = Some((Instant::now(), reason));
         None
     }
 
-    /// 主人主动要用助手时调用：清掉失败记录与已结束的会话，不等重试间隔。
-    pub(crate) fn retryNow(&self, hostId: &str) {
+    /// 主人主动要用助手时调用：清掉失败记录、已结束的会话与不是 `current` 版本的会话，不等重试间隔。
+    fn retryNow(&self, hostId: &str, current: Option<&str>) {
         if let Some(slot) = self.slots.lock().get_mut(hostId) {
             slot.failure = None;
-            if slot.session.as_ref().is_some_and(|s| !s.alive()) {
+            let outdated = current.is_some() && slot.deployed.as_deref() != current;
+            if outdated || slot.session.as_ref().is_some_and(|s| !s.alive()) {
                 slot.session = None;
             }
         }
@@ -144,6 +145,12 @@ impl RemoteHub {
                 None
             }
         }
+    }
+
+    /// 开启联调前调用：本机助手包更新后，远端还在跑的旧版本要换掉，下一次取会话时按新版本部署。
+    pub(crate) fn helperRefresh(&self, hostId: &str) {
+        let current = artifact::peek(self.hosts.dataDir()).map(|a| a.version);
+        self.helper.retryNow(hostId, current.as_deref());
     }
 
     async fn startHelper(&self, hostId: &str, epoch: u64) -> Result<Arc<HelperSession>, String> {
@@ -204,8 +211,8 @@ impl RemoteHub {
         })
     }
 
-    /// `POST /hosts/:hostId/helper`：记录主人的选择。允许后在下一次用到时（扫描、列举、监听）按需上传并启动；
-    /// 选择「不使用」立即结束现有助手会话（通道关闭，助手随之退出）。
+    /// `POST /hosts/:hostId/helper`：记录主人的选择。允许后在开启联调时才上传并启动；
+    /// 选择不使用时立即结束现有助手会话（通道关闭，助手随之退出）。
     pub async fn setHelperConsent(&self, hostId: &str, request: HelperConsentRequest) -> Result<HelperStatus, RemoteError> {
         if request.consent == HelperConsent::Unset {
             return Err(RemoteError::bad("授权只能是 allowed 或 declined"));
@@ -213,9 +220,6 @@ impl RemoteHub {
         self.hosts.setHelperConsent(hostId, request.consent).await?;
         self.helper.consent.lock().insert(hostId.to_owned(), request.consent);
         self.helper.forget(hostId);
-        if request.consent == HelperConsent::Allowed {
-            self.nudgeSync(hostId);
-        }
         self.helperStatus(hostId).await
     }
 }

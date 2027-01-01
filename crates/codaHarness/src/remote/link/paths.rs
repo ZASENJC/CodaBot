@@ -71,7 +71,7 @@ impl Exclusions {
         }
         let temp = crate::remote::sync::rules::tempPrefix.to_lowercase();
         if parts.iter().any(|p| p == ".git" || p.starts_with(&temp)) {
-            return Some("属于 .git/ 或同步临时文件，不对远端开放");
+            return Some("属于 .git/ 或 Coda 的临时文件，不对远端开放");
         }
         let name = parts[parts.len() - 1].as_str();
         if secretNames.contains(&name) || matches!(self.secrets.matched(name, false), Match::Ignore(_)) {
@@ -136,7 +136,7 @@ pub(crate) fn remoteRel(remoteRoot: &str, dir: &str) -> Option<String> {
 /// 把远端给出的路径换成相对本机工作区的路径（设计 §5）。
 pub(crate) fn mapPath(remoteRoot: &str, cwd: &str, raw: &str) -> Result<String, LinkFail> {
     if raw.starts_with('/') {
-        return remoteRel(remoteRoot, raw).ok_or_else(|| LinkFail::outside(format!("{raw} 不在同步工作区（远端 {remoteRoot}）内")));
+        return remoteRel(remoteRoot, raw).ok_or_else(|| LinkFail::outside(format!("{raw} 不在联调的工程目录（{remoteRoot}）内")));
     }
     let base = remoteRel(remoteRoot, cwd).unwrap_or_default();
     normalize(&base, raw)

@@ -9,6 +9,7 @@ struct ModelEntry {
     /// 不带供应商前缀和分组后缀的模型 ID。
     let upstream: String
     var provider: String? = nil
+    var sourceId: String? = nil
 }
 
 /// 与桌面的 `customModel.ts`、`modelCatalog.ts` 同一套规则，改动时两边一起改。
@@ -32,6 +33,10 @@ enum ModelCatalog {
 
     /// 目录里查不到名称时的写法：只写模型 ID，带分组的写成「模型 · 分组」。
     static func display(_ id: String) -> String {
+        if id.hasPrefix("linked:") {
+            let parts = id.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false)
+            return parts.count == 4 ? String(parts[3]) + " · 关联账号" : "关联模型"
+        }
         let parts = split(id)
         return [parts.model, parts.group].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -41,7 +46,7 @@ enum ModelCatalog {
         var found: [String: Int] = [:]
         var list: [[ModelEntry]] = []
         for entry in entries {
-            let key = (entry.provider.map { "custom:\($0):" } ?? "") + entry.group
+            let key = (entry.provider.map { "custom:\($0):" } ?? entry.sourceId.map { "linked:\($0):" } ?? "") + entry.group
             if let index = found[key] {
                 list[index].append(entry)
             } else {
@@ -77,8 +82,8 @@ enum ModelCatalog {
         guard !wanted.isEmpty else { return nil }
         if let exact = models.first(where: { $0.modelId == wanted }) { return exact }
         let (model, group) = split(wanted)
-        guard model != wanted, !wanted.hasPrefix("custom:") else { return nil }
-        let same = models.filter { $0.customProviderId == nil && ($0.upstreamModelId == model || $0.modelId == model) }
+        guard model != wanted, !wanted.hasPrefix("custom:"), !wanted.hasPrefix("linked:") else { return nil }
+        let same = models.filter { $0.customProviderId == nil && !$0.modelId.hasPrefix("linked:") && ($0.upstreamModelId == model || $0.modelId == model) }
         if !group.isEmpty { return same.first { $0.isPrimary == true && $0.group?.trimmed == group } }
         return same.first { $0.isPrimary == true } ?? same.first { $0.modelId == model }
     }
@@ -89,7 +94,8 @@ enum ModelCatalog {
         let wanted = id.trimmed
         let (model, group) = split(wanted)
         guard !wanted.hasPrefix("custom:") else { return model }
-        let online = models.filter { $0.customProviderId == nil }
+        if wanted.hasPrefix("linked:") { return "关联账号或模型不可用" }
+        let online = models.filter { $0.customProviderId == nil && !$0.modelId.hasPrefix("linked:") }
         let sibling = online.first { ModelEntry($0).upstream == model }
         let peer = group.isEmpty ? nil : online.first { $0.group?.trimmed == group }
         return [sibling?.label ?? model, peer.map { ModelEntry($0).group } ?? group].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -101,6 +107,6 @@ extension ModelEntry {
         self.init(id: model.modelId, label: model.label.nilIfEmpty ?? ModelCatalog.split(model.modelId).model,
                   group: model.providerLabel.trimmed.nilIfEmpty ?? ModelCatalog.unnamedGroup,
                   upstream: model.upstreamModelId?.nilIfEmpty ?? ModelCatalog.split(model.modelId).model,
-                  provider: model.customProviderId?.nilIfEmpty)
+                  provider: model.customProviderId?.nilIfEmpty, sourceId: model.sourceId)
     }
 }

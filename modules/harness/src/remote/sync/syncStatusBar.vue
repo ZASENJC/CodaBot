@@ -1,5 +1,5 @@
 <template>
-  <section class="syncBar" aria-label="同步状态">
+  <section class="syncBar" aria-label="工程同步与联调">
     <template v-if="status">
       <!-- 状态条在终端下方：提醒卡排在它上面，紧贴终端底边 -->
       <syncAlerts :status="status" />
@@ -10,22 +10,16 @@
         <span class="barText" :title="barTitle">
           <span v-if="stateText" class="stateText">{{ stateText }}</span>{{ barText }}
         </span>
-        <button v-if="commitText" type="button" class="count" :title="commitTitle" @click="store.setRecord(store.hiddenCommits, id, undefined)">{{ commitText }}</button>
-        <span v-if="changesText" class="barMeta" title="未提交的改动不会同步，提交后才会">{{ changesText }}</span>
-        <button v-if="status.counts.conflicts" type="button" class="count attention" title="两端都改过、需要你选择保留哪一版" @click="store.openDetail(id, 'conflict')">冲突 {{ status.counts.conflicts }}</button>
+        <button v-if="status.counts.conflicts" type="button" class="count attention" title="联调带文件过来时两边都改过，需要你选保留哪一版；选完前联调的命令不会执行" @click="store.openDetail(id, 'conflict')">冲突 {{ status.counts.conflicts }}</button>
         <button v-if="status.counts.pendingReview" type="button" class="count attention" :title="reviewTitle" @click="store.openDetail(id, 'review')">待审 {{ status.counts.pendingReview }}</button>
         <span v-if="transfer" class="barMeta" :title="transfer">{{ transferShort }}</span>
 
         <div class="barActions">
+          <!-- 两件事各一个按钮：同步只传提交，联调跑命令时自动带上远端刚改的文件 -->
+          <syncButton :status="status" />
           <linkButton :status="status" />
-          <button v-if="paused" type="button" class="barIcon" aria-label="恢复同步" title="恢复同步：重新检测两端提交（同步仍要你手动点）" :disabled="Boolean(busy)" @click="resume">
-            <icon-player-play :size="15" aria-hidden="true" />
-          </button>
-          <button v-else type="button" class="barIcon" aria-label="停止同步" title="停止同步：不再检测两端提交，重启 Coda 或重新连接主机后仍保持停止" :disabled="Boolean(busy) || status.state === 'offline'" @click="pause">
-            <icon-player-pause :size="15" aria-hidden="true" />
-          </button>
-          <dropdownMenu placement="top-end" menuLabel="更多同步操作" @command="onMore">
-            <button type="button" class="barIcon" aria-label="更多同步操作" title="更多">
+          <dropdownMenu placement="top-end" menuLabel="更多操作" @command="onMore">
+            <button type="button" class="barIcon" aria-label="更多操作" title="更多">
               <icon-dots :size="15" aria-hidden="true" />
             </button>
             <template #dropdown>
@@ -35,7 +29,8 @@
               <dropdownItem command="gitReview" :icon="IconGitCompare">查看远端 Git 改动</dropdownItem>
               <dropdownItem command="reveal" :icon="IconFolderOpen">{{ revealLabel }}</dropdownItem>
               <dropdownItem command="trash" :icon="IconTrash">回收站</dropdownItem>
-              <dropdownItem command="settings" :icon="IconSettings" divided>同步设置</dropdownItem>
+              <dropdownItem v-if="stopped || !linking" :command="stopped ? 'resume' : 'pause'" :icon="stopped ? IconPlayerPlay : IconPlayerPause" :disabled="Boolean(busy) || status.state === 'offline'" divided :title="stopped ? '重新检查两边的提交，有差异时提醒' : '不再检查两边的提交，也不提醒；重启 Coda 后仍保持'">{{ stopped ? "恢复同步" : "停止同步" }}</dropdownItem>
+              <dropdownItem command="settings" :icon="IconSettings" :divided="linking && !stopped">关联设置</dropdownItem>
             </template>
           </dropdownMenu>
         </div>
@@ -44,9 +39,9 @@
     <template v-else>
       <div class="barMain">
         <span class="toneDot" aria-hidden="true" />
-        <span class="barText">独立远端会话 · 未与当前本地工作区同步</span>
+        <span class="barText">还没有关联本机工程</span>
         <div class="barActions">
-          <button type="button" class="chip primary" @click="openDialog">开启同步到本地</button>
+          <button type="button" class="chip primary" title="关联后可以同步 Git 提交，也可以让远端 Agent 在这台电脑上联调" @click="openDialog">关联本机工程…</button>
         </div>
       </div>
     </template>
@@ -60,12 +55,14 @@ import { useHost } from "../../host";
 import { useRemoteSession } from "../remoteSession";
 import { requestGitReview } from "../git/gitEntry";
 import linkButton from "../link/linkButton.vue";
+import { useLinkStore } from "../link/linkStore";
 import { requestSyncDialog } from "../syncEntry";
 import { pauseBinding, resumeBinding } from "./syncApi";
 import { useSyncAction } from "./syncActions";
 import syncAlerts from "./syncAlerts.vue";
+import syncButton from "./syncButton.vue";
 import { syncAndBuild } from "./syncBuild";
-import { baseName, headText, normalizePath, pathWithin, stateLabel, syncTone, transferText } from "./syncFormat";
+import { baseName, normalizePath, pathWithin, stateLabel, syncTone, transferText, userStopped } from "./syncFormat";
 import { useSyncStore } from "./syncStore";
 import worktreeMenu from "./worktreeMenu.vue";
 
@@ -73,6 +70,7 @@ const props = defineProps<{ hostId: string }>();
 const { toast, useWorkspaceFiles, components: { dropdownMenu, dropdownItem } } = useHost();
 const session = useRemoteSession();
 const store = useSyncStore();
+const linkStore = useLinkStore();
 const { busy, run } = useSyncAction();
 
 const host = computed(() => session.hosts.value.find(item => item.hostId === props.hostId));
@@ -85,18 +83,19 @@ const pinnedAway = computed(() => {
 });
 const id = computed(() => status.value?.binding.bindingId ?? "");
 const tone = computed(() => (status.value ? syncTone(status.value) : "offline"));
-const paused = computed(() => status.value?.state === "paused");
+const stopped = computed(() => Boolean(status.value && userStopped(status.value)));
+const linking = computed(() => Boolean(linkStore.links.value[id.value]?.active));
 const transfer = computed(() => (status.value ? transferText(status.value) : ""));
 const isBuilding = computed(() => ["syncing", "sending"].includes(store.buildProgress.value[id.value]?.phase ?? ""));
-// 镜像目录是当前工程本身或其中的子目录时视为已在左侧打开
+// 本机目录是当前工程本身或其中的子目录时视为已在左侧打开
 const workspaceOpen = computed(() => Boolean(status.value && pathWithin(status.value.binding.localDirectory, store.workspaceDirectory.value)));
 const reviewTitle = computed(() => `${status.value?.counts.pendingReview ?? 0} 个远端改动命中可执行配置或 Agent 指令文件，确认前本机会话不能发消息；点击审阅`);
 
 const revealLabel = /Mac/i.test(navigator.platform) ? "在访达中打开" : /Win/i.test(navigator.platform) ? "在资源管理器中打开" : "打开文件夹";
 
-// 只在需要注意的状态下用文字点明（其余由状态点与计数表达）
+// 只在需要注意的状态下用文字点明（其余由状态点与「同步」按钮表达）
 const stateLabelText = computed(() => (status.value ? stateLabel(status.value, tone.value) : ""));
-const stateText = computed(() => (["paused", "offline", "error"].includes(tone.value) ? `${stateLabelText.value} · ` : ""));
+const stateText = computed(() => (["paused", "offline", "error"].includes(tone.value) && !stopped.value ? `${stateLabelText.value} · ` : ""));
 // 简短标签：本机一侧写当前工程的名字（落在工程子目录时写「工程名/子目录」）；远端只写主机与目录名，完整路径放在悬停提示
 const barText = computed(() => {
   const current = status.value;
@@ -106,31 +105,12 @@ const barText = computed(() => {
   return `${local} ⇄ ${current.hostAlias}:${baseName(current.binding.remotePath)}`;
 });
 const barTitle = computed(() => (status.value ? `${stateLabelText.value}\n本机 ${status.value.binding.localDirectory}${workspaceOpen.value ? "（当前工程）" : ""}\n远端 ${status.value.hostAlias}:${status.value.binding.remotePath}` : ""));
-// 两端提交不同时的计数；没有 Git 的目录写明只能靠联调传文件
-const commitText = computed(() => {
-  const git = status.value?.git;
-  if (!git) return "";
-  if (git.problem) return "无 Git";
-  if (git.relation === "otherBranch") return "分支不同";
-  return [git.behind ? `↓${git.behind}` : "", git.ahead ? `↑${git.ahead}` : ""].filter(Boolean).join(" ");
-});
-const commitTitle = computed(() => {
-  const current = status.value;
-  if (!current) return "";
-  if (current.git.problem) return `${current.git.problem}。开启联调后，选中的终端跑本机命令前仍会直接同步文件`;
-  return `本机 ${headText(current.localHead)}，远端 ${headText(current.remoteHead)}\n远端多 ${current.git.behind} 个提交，本机多 ${current.git.ahead} 个提交`;
-});
-const changesText = computed(() => {
-  const git = status.value?.git;
-  if (!git) return "";
-  return [git.localChanges ? `本机未提交 ${git.localChanges}` : "", git.remoteChanges ? `远端未提交 ${git.remoteChanges}` : ""].filter(Boolean).join(" · ");
-});
 const transferShort = computed(() => transfer.value.split(" · ").slice(0, 2).join(" · "));
 // 「同步并在本地构建」收在「⋯」里：每个预设一项，没有预设时带去设置
 const buildPrefix = "build:";
 const buildItems = computed(() => {
   const presets = status.value?.binding.buildPresets ?? [];
-  if (!presets.length) return [{ command: "settings", label: "设置本地构建…", title: "还没有构建预设：填好命令后可以同步并在本机构建" }];
+  if (!presets.length) return [{ command: "settings", label: "设置本地构建…", title: "还没有构建命令：填好后可以一键同步提交并在本机构建" }];
   return presets.map(item => ({
     command: `${buildPrefix}${item.presetId}`,
     label: presets.length === 1 ? "同步并在本地构建" : `同步并构建「${item.name}」`,
@@ -140,7 +120,7 @@ const buildItems = computed(() => {
 
 function openDialog() {
   const remotePath = host.value?.defaultRemoteDir ?? "";
-  if (!requestSyncDialog({ hostId: props.hostId, remotePath })) toast.warning("同步界面尚未就绪");
+  if (!requestSyncDialog({ hostId: props.hostId, remotePath })) toast.warning("关联界面尚未就绪");
 }
 
 function onMore(command: unknown) {
@@ -150,6 +130,8 @@ function onMore(command: unknown) {
   else if (command === "reveal") reveal();
   else if (command === "trash") store.openDetail(id.value, "trash");
   else if (command === "settings") store.openSettings(id.value);
+  else if (command === "pause") void pause();
+  else if (command === "resume") void resume();
   else if (typeof command === "string" && command.startsWith(buildPrefix)) startBuild(command.slice(buildPrefix.length));
 }
 

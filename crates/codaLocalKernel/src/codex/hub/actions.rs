@@ -93,8 +93,7 @@ fn badge(row: &mut KernelItem, label: impl Into<String>, tone: Option<KernelTone
 pub(super) fn turnSettings(id: &str, model: &str, preset: &str, effort: &str, mode: Option<&str>) -> Value {
     let mut settings = json!({ "threadId": id, "model": model });
     if preset != nativePreset {
-        let (_, approval, sandbox) = presetToCodexPolicy(preset);
-        settings["approvalPolicy"] = json!(approval);
+        let (_, sandbox) = applyApprovalPolicy(&mut settings, preset);
         settings["sandboxPolicy"] = sandbox;
     }
     let effort = (!effort.is_empty()).then(|| normalizeEffortForCodex(effort));
@@ -729,15 +728,14 @@ impl CodexHub {
         let rows = match action {
             A::Threads { list, query, cursor } => {
                 let archived = list == ThreadList::Archived;
-                let mut filter = json!({ "cwd": dir, "archived": archived, "modelProviders": [], "sortKey": "updated_at", "limit": 50 });
+                let mut filter = json!({ "archived": archived, "modelProviders": [], "sortKey": "updated_at", "limit": 50 });
                 if let Some(cursor) = cursorOf(cursor.as_ref())? {
                     filter["cursor"] = json!(cursor);
                 }
                 if let Some(query) = query {
                     filter["searchTerm"] = json!(text(&query, nameLimit)?);
                 }
-                let result = request(conn, "thread/list", filter).await?;
-                let mut rows = workspaceThreads(&result, dir);
+                let (mut rows, nextCursor) = self.projectThreads(conn, dir, filter).await?;
                 rows.retain(|row| row.id.as_ref().is_none_or(|id| self.steps.get(id).is_none()));
                 if archived {
                     for row in &mut rows {
@@ -758,7 +756,7 @@ impl CodexHub {
                         row.open = row.id.as_ref().map(|id| aliases.get(id).unwrap_or(id).clone());
                     }
                 }
-                return Ok(KernelActionResult { items: Some(rows), nextCursor: cursorFrom(&result), ..Default::default() });
+                return Ok(KernelActionResult { items: Some(rows), nextCursor, ..Default::default() });
             }
             A::Restore { threadId } => {
                 self.requireArchived(conn, dir, &threadId).await?;
@@ -911,10 +909,30 @@ impl CodexHub {
         sess.conn.clone().filter(|conn| !conn.isClosed())
     }
 
+    /// 归这个工程的线程和下一页。工程换过文件夹的，线程仍登记在原目录，第一页一并补上。
+    async fn projectThreads(&self, conn: &AcpConnection, dir: &str, mut filter: Value) -> Result<(Vec<KernelItem>, Option<String>), AcpError> {
+        let owned = |page: &Value, from: &str| {
+            let mine = |row: &&Value| word(&row["id"]).is_some_and(|id| self.nativeOwner(row, id, from) == dir);
+            workspaceThreads(&json!({ "data": items(&page["data"]).filter(mine).collect::<Vec<_>>() }), from)
+        };
+        filter["cwd"] = json!(dir);
+        let page = request(conn, "thread/list", filter.clone()).await?;
+        let mut rows = owned(&page, dir);
+        let earlier = self.projectHistory.get().filter(|_| filter["cursor"].is_null()).map(|history| history.previous(dir));
+        for from in earlier.into_iter().flatten().skip(1) {
+            filter["cwd"] = json!(from);
+            // 原目录一时列不出，不影响现在这个目录的。
+            if let Ok(page) = request(conn, "thread/list", filter.clone()).await {
+                rows.extend(owned(&page, &from));
+                rows.sort_by_key(|row| std::cmp::Reverse(row.at));
+            }
+        }
+        Ok((rows, cursorFrom(&page)))
+    }
+
     async fn requireArchived(&self, conn: &AcpConnection, dir: &str, threadId: &str) -> Result<(), AcpError> {
-        let filter = json!({ "cwd": dir, "archived": true, "modelProviders": [], "includedThreadIds": [threadId], "limit": 100 });
-        let archived = request(conn, "thread/list", filter).await?;
-        if workspaceThreads(&archived, dir).iter().any(|row| row.id.as_deref() == Some(threadId)) {
+        let filter = json!({ "archived": true, "modelProviders": [], "includedThreadIds": [threadId], "limit": 100 });
+        if self.projectThreads(conn, dir, filter).await?.0.iter().any(|row| row.id.as_deref() == Some(threadId)) {
             return Ok(());
         }
         Err(invalid("未找到当前工程内的已归档对话"))

@@ -392,6 +392,43 @@ impl HistoryDirectory {
             .ok_or(super::invalid)
     }
 
+    /// 旧工程会话随位置变更时只读出通过归属校验的完整视图，含 pending 与 resend。
+    #[cfg(feature = "harness")]
+    pub(crate) fn projectCopies(
+        &self, origin: &str, destination: &str, output: &ScopedFiles,
+        existing: &std::collections::HashSet<(String, String)>, copied: &mut serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        let mut reader = self.clone();
+        reader.workspace = origin.to_owned();
+        let files = match reader.lease.scope(&reader.directory) {
+            Ok(files) => files,
+            Err(error) if error.code() == "ENOENT" => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        for entry in files.list("")? {
+            let name = entry.name;
+            if !validFile(&name) { continue; }
+            // 读不出来的（太大、损坏）留在原处，不挡着其他会话搬家。
+            let Ok(bytes) = reader.readSource(&name) else { continue };
+            let Some(end) = bytes.iter().position(|b| *b == b'\n') else { continue };
+            let Ok(mut header) = serde_json::from_slice::<Value>(&bytes[..end]) else { continue };
+            let key = if header["format"] == "codaSession" { "workspace" } else { "cwd" };
+            if header[key] != origin { continue; }
+            let Ok(view) = reader.view(&bytes) else { continue };
+            let Some(id) = view.work.rows().first().and_then(|row| row["id"].as_str()).filter(|id| !id.is_empty()) else { continue };
+            if existing.contains(&(name.clone(), id.to_owned())) || copied.get(&name).is_some_and(|old| old == id) {
+                continue;
+            }
+            header[key] = json!(destination);
+            let mut snapshot = serde_json::to_vec(&header).map_err(|_| super::invalid)?;
+            snapshot.extend_from_slice(&bytes[end..]);
+            if legacy::inspect(&snapshot, destination).is_err() { continue; }
+            output.write(&name, &snapshot, WriteMode::Exclusive, None)?;
+            copied.insert(name, json!(id));
+        }
+        Ok(())
+    }
+
     /// 展示合并后的 pending 视图但不产生磁盘副作用。空 rows 表示损坏且无法投影。
     pub fn read(&self, file: &str) -> Result<HistoryView> {
         self.view(&self.readSource(file)?)

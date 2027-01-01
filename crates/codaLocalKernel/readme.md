@@ -1,6 +1,6 @@
 # `coda-local-kernel`（`crates/codaLocalKernel`）
 
-`manifest.rs` 校验精确版本规则，向安装、连接和会话执行提供同一份判断。受管 dsh 安装和实际连接共用 ACP 握手版本检查。
+`manifest.rs` 将[内置 dsh 版本表](./src/acp/dsh.rs)与有效签名规则合并，向安装、连接和会话执行提供同一份判断。受管 dsh 安装和实际连接共用 ACP 握手版本检查。
 
 [内核更新与兼容](../../docs/kernelCompatibility.md)在 `compatibility.rs` 汇总本版本的实际连接状态，在 `kernels` 判断原安装来源，Claude Code 与 Grok Build 的版本探测也供暂存安装检查使用。
 
@@ -20,6 +20,8 @@
 - 远程主机上的原版 TUI 不在这里，见 [codaHarness](../codaHarness/readme.md)。
 
 ## 对外接口
+
+[会话归属](./src/history.rs)按内核和会话编号记录 Harness 更换位置前后的目录。原生列表中未登记的会话需由内核提供原目录和迁移前的时间依据。优先使用创建时间，必要时按已有转录、日志或更新时间核对。无法确认归属时保留在原目录。重新打开的会话使用新工程目录。Claude 模型桥续接时只导入对应会话的转录，以最后写过的那份为准，工程配置仍按目录隔离。Codex 原目录的进程在更换位置后退出，放开线程的写锁。[换目录续接](./src/acp/hub/carry.rs)处理只认原目录的 `dsh` 与 Grok Build：用内核的分叉在新目录派生会话，记下新旧编号。
 
 | 入口 | 用途 |
 | --- | --- |
@@ -52,7 +54,7 @@
   - `dshHost.rs`：`dsh` 模型路由插件的宿主接口（`DshModelHost`：登记 `register`、吊销 `revoke`、让插件执行会话操作与切换权限预设 `call`、要求重算目录 `refreshCatalog`、把会话记着的旧编号对回现在的条目 `currentModel`；`DshTicket` 与插件事件 `DshPluginEvent`，其中 `Live` 是插件转述的实时生成分片 `DshLiveEvent`，`Session` 是会话里发生的事，`Retry` 是模型桥正在重试），实现在 `crates/codaRuntime` 的本机模型桥，本 crate 不反向依赖、也不接触模型凭据。
   - `dshRouter.rs`：模型路由插件在一个 `dsh` 进程上的状态（模型桥登记号 -> 进程）：连接状态（`pending` / `connected` / `notLoaded` / `disabled`）、两条路由的注册结果（撞名即 `collision`）与目录摘要、权限预设表与各会话当前预设，以及把预设表合成为会话「权限」模式项；纯数据转换，锁与广播在 `hub.rs`。
   - `dshView.rs`：把 `dsh` 的内容换成页面看的样子，实时会话与日志共用：按工具名与参数补上标题、类型、文件和改动，命令结果、自己开始新一轮的缘由与失败原因换成提示文字。
-  - `hub/dshSession.rs`、`hub/dshActions.rs`：前者把插件上报的事（自己接着跑的回合、子代理与后台任务、提问与计划、目标、压缩、斜线命令）投影进会话，后者经插件执行内核操作。能力与规则见 [dsh 设计 §12.7](../../docs/harnessDshDesign.md)。
+  - `hub/dshSession.rs`、`hub/dshActions.rs`：前者把插件上报的事（自己接着跑的回合、子代理与后台任务、提问与计划、目标、压缩、斜线命令）投影进会话，后者经插件执行内核操作。[会话插件](./assets/dsh/codaSession.mjs)按内核提供的接口分叉，详见 [dsh 设计 §12.7](../../docs/harnessDshDesign.md)。
   - `live.rs`：`dsh` 实时预览对账（设计 `docs/harnessDshDesign.md` §12.6）：每个会话一条「还没定稿的尾巴」，接收插件经模型桥转述的生成分片（尝试号过滤迟到分片），ACP 定稿到达时按消息 ID 或首块吻合认领：一致则原地转正（`acp.live.commit`，不再重复下发正文与思考）、实时只到一部分则转正后补后缀、对不上或生成作废 / 回合结束 / 定稿工具调用到达则撤回（`acp.live.drop`）；会话快照带 `live`。纯状态与转换，锁与广播在 `hub.rs`。
   - `stream.rs`：事件流。整个中枢一条给 Harness 页面，单个会话一条给 Science 与宿主代发的回合；流排满即摘掉，让页面重连对齐。
   - `agyLog.rs`：只读本机 Antigravity 转录。快速探测和时间补齐共用一个有界扫描器，未确认存在对话时保留原 RPC 探测。时间按角色和文本对齐，只补缺失时间，最后用回放前的已有时间补缺。
@@ -69,7 +71,7 @@
     - 会话列表：只在用户真实发出首条消息后写入索引；`listSessions` 聚合本中枢登记过的与同工程 `cwd` 下外部 `agy` 建的会话（排除隐藏名单），支持 `limit`（左栏首屏 10 条）与 `hasMore`；探测可读历史先用本地 `transcript.jsonl` 快检（避免为列表拉起 worker），未命中再回退按 `updatedAt` 缓存的只读 `session/load`（`mcpServers: []`）+ `session/close`，只返回有可读历史或仍在运行 / 后台运行的会话。
     - `dsh` 专属：按进程记模型路由插件状态，随会话详情与 `acp.session.updated` 带 `router`；把插件上报的权限预设表合成为「权限」模式项（切换由插件执行，失败 `502 ACP_CONFIG_FAILED` 带插件原因；只传递用户显式选择的预设）；新建 / 续接后等插件就绪再对齐一次（使用内核报告的原生选项）；发提示词前通知模型桥重算目录；回合中追加、带图片的消息与斜线命令经插件送达，插件没连上时回合中再发返回 `409 ACP_TURN_RUNNING`；插件转述的实时分片（只认该会话所在进程的登记号）经 `live.rs` 对账后以 `acp.live.delta` / `acp.live.commit` / `acp.live.drop` 推给页面，定稿的思考与正文先与实时尾巴核对再决定是否下发。
 - `src/codex/`（本机官方 Codex CLI 内核中枢，`codex app-server --stdio`，经 `KernelHub::Codex` 接入同一组 `/api/harness/acp/*?vendor=codex` 严格本机路由，零接触 `~/.codex/` 凭据，不直接改写用户 `config.toml`）：
-  - 会话标题由 `mapper.rs` 提取，`hub.rs` 和 `hub/actions.rs` 同步给订阅端。`hub.rs` 处理会话中的权限切换和新草稿的权限选择，`hub/agents.rs` 区分可单独配置与由 Codex 管理的子代理，详见[会话恢复与性能](../../docs/harnessCodexDesign.md#22-会话恢复与性能)。
+  - 会话标题由 `mapper.rs` 提取，`hub.rs` 和 `hub/actions.rs` 同步给订阅端。`hub.rs` 处理会话中的权限切换和新草稿的权限选择，`hub/agents.rs` 区分可单独配置与由 Codex 管理的子代理。线程和回合通过 `mapper.rs` 的 `applyApprovalPolicy` 指定审批策略和审批人，详见[会话恢复与性能](../../docs/harnessCodexDesign.md#22-会话恢复与性能)。
   - `hub/actions.rs` 分派内核操作；插件、插件市场、钩子、技能开关与 MCP 登录由主人逐项点按钮，由 CLI 写自己的配置。`hub/items.rs` 投影回合里的正文、思考、计划、工具、提示与失败原因。`hub/agents.rs` 把子代理与后台命令归到启动它的会话，整理成任务清单。原生配置、计划模式与技能输入、子代理和审查等条目的映射范围见[本机 Codex 功能覆盖](../../docs/harnessCodexDesign.md#23-本机-codex-功能覆盖)。
   - `host.rs`：面向 `coda-runtime` 本机模型桥的宿主接口 `CodexModelHost`（登记 `register` → `CodexBridgeTicket`、吊销 `revoke`、查询实时 Coda 账号与自定义模型目录 `catalog`、接收模型桥的重试通知 `onRetry`），另有代搜结果随搜索条目保存的格式 `SearchNote`；本 crate 不反向依赖 `coda-runtime`。
   - `catalog.rs`：给 Coda 通道生成 Codex 模型目录（`model_catalog_json`），以 CLI 自带目录为模板填入窗口、思考强度与能否看图；先让 CLI 自己读一遍，不接受时不带它启动。

@@ -16,13 +16,13 @@ pub const historyLinesMax: u32 = 200;
 pub const waitDefaultMs: u64 = 60_000;
 pub const waitMaxMs: u64 = 300_000;
 
-/// `vpsListSessions`：已连接主机、终端 Tab 与镜像绑定（不含凭据与主机地址）。
+/// `vpsListSessions`：已连接主机、终端 Tab 与工程关联（不含凭据与主机地址）。
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsOverview {
     pub hosts: Vec<HostSummary>,
     pub terminals: Vec<TerminalSummary>,
-    /// 镜像绑定（H2a 起提供）。
+    /// 工程关联。
     pub bindings: Vec<serde_json::Value>,
 }
 

@@ -524,11 +524,23 @@ export function useSessionProjection(options: ProjectionOptions) {
     sessionsByDirectory[directory] = next;
   }
 
+  // 原文件夹重新加进列表时，宿主在保存设置那一刻才把搬走的会话收回来：刚加进来的等设置存好再读一次。
+  const rejoined = new Set<string>();
+  const onSettingsSaved = () => {
+    for (const dir of rejoined) void loadProjectSessions(dir);
+  };
+  window.addEventListener("coda:settings-saved", onSettingsSaved);
+  onBeforeUnmount(() => window.removeEventListener("coda:settings-saved", onSettingsSaved));
+
   watch(
     () => displayProjects.value.map(item => item.directory),
-    directories => {
+    (directories, previous) => {
       if (isGuidePreview.value && !currentDirectory.value) return;
       const activeDirs = new Set(directories);
+      for (const dir of previous ? directories.filter(item => !previous.includes(item)) : []) {
+        rejoined.add(dir);
+        setTimeout(() => rejoined.delete(dir), 10_000);
+      }
       for (const dir of projects.keys()) {
         if (!activeDirs.has(dir)) forgetDirectory(dir);
       }

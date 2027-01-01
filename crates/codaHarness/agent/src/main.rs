@@ -4,15 +4,15 @@
 //!
 //! 标准输入与标准输出传输 JSON 行（UTF-8，一行一个对象，以 `\n` 结尾），二进制载荷紧跟在对应 JSON 行之后：
 //!
-//! - 请求：`{"id":<u64>,"op":"<操作>",...}`；写入类请求带 `"payload":<N>`，表示该行之后紧跟 N 字节原始数据。
+//! - 请求：`{"id":<u64>,"op":"<操作>",...}`；带载荷的请求（`linkSend`）有 `"payload":<N>`，表示该行之后紧跟 N 字节原始数据。
 //! - 响应：`{"id":<u64>,"ok":true,...}` 或 `{"id":..,"ok":false,"code":"<码>","error":"<说明>"}`；
 //!   读取类响应带 `"payload":<N>`，该行之后紧跟 N 字节原始数据（头行与载荷在同一把输出锁内连续写出，不会被事件打断）。
-//! - 事件（无 `id`）：`{"event":"watch","watchId":<N>,"paths":[...],"rescan":false}`、`{"event":"degraded","watchId":<N>,"reason":"..."}`。
-//! - 请求按序处理；监听事件由独立线程在输出锁保护下穿插写出。
-//! - 协议 2 起：`linkOpen` / `linkClose` / `linkSend` 与事件 `link`（带载荷）、`linkCancel`，见 [`link`]（远程联调，harnessRemoteLinkDesign §4）。
+//! - 文件（只读，联调执行命令前用）：`list` 列目录、`hash` 与 `blocks` 算摘要、`read` 按范围读取。
+//! - 联调（协议 2 起）：`linkOpen` / `linkClose` / `linkSend` 与事件（无 `id`）`link`（带载荷）、`linkCancel`，见 [`link`]（harnessRemoteLinkDesign §4）。
+//! - 请求按序处理；事件由独立线程在输出锁保护下穿插写出。
 //!
 //! 生命周期：标准输入 EOF 或任何协议错误立即退出；不 fork、不后台化、不打开任何网络套接字（联调只在 `<缓存根>/run/` 下监听一个 Unix 套接字）。
-//! 写入范围：只写绑定根目录（且仅在 `write` 请求时）与 `${XDG_CACHE_HOME:-~/.cache}/coda-harness/`。
+//! 写入范围：只有 `${XDG_CACHE_HOME:-~/.cache}/coda-harness/run/` 下的联调套接字，不写工程目录。
 //!
 //! 以 `link` 子命令运行时是远端的 `coda-local` 客户端（[`client`]、[`mcp`]），不读标准输入协议。
 //! 所有路径都经 [`paths`] 校验：相对、无 `..`、无绝对路径、无 NUL，且不穿过符号链接。
@@ -27,9 +27,7 @@ mod list;
 mod mcp;
 mod paths;
 mod rules;
-mod watch;
 mod wire;
-mod write;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -54,17 +52,7 @@ pub struct Request {
     pub path: String,
     pub blockSize: u64,
     pub ranges: Vec<(u64, u64)>,
-    pub ops: Vec<write::Step>,
     pub payload: u64,
-    /// 监听编号（由本地分配，同一会话内每个监听根一个）。
-    pub watchId: u64,
-    #[serde(rename = "final")]
-    pub finish: bool,
-    pub mode: u32,
-    pub baseSize: Option<u64>,
-    pub baseMtimeNs: Option<i128>,
-    pub expectSha: Option<String>,
-    pub trash: Option<write::TrashSpec>,
     /// 联调：套接字文件名（`linkOpen`）。
     pub socket: String,
     /// 联调：客户端请求编号与转给它的帧（`linkSend`）。
@@ -134,21 +122,15 @@ fn main() {
     session.shutdown();
 }
 
-/// 一次连接内的可变状态：进行中的写入与监听。
+/// 一次连接内的可变状态。
 #[derive(Default)]
 pub struct Session {
-    pub write: Option<write::Pending>,
-    /// 已启动的监听：编号 → 监听的目录数。
-    pub watches: std::collections::HashMap<u64, u64>,
     /// 远程联调的套接字监听。
     pub link: Option<link::LinkServer>,
 }
 
 impl Session {
     fn shutdown(&mut self) {
-        if let Some(pending) = self.write.take() {
-            pending.abort();
-        }
         link::shutdown(self);
     }
 }
@@ -163,12 +145,9 @@ fn dispatch(session: &mut Session, request: Request, payload: Vec<u8>) -> Outcom
             "pid": std::process::id(),
         }))),
         "list" => list::list(&request),
-        "stat" => list::stat(&request),
         "hash" => digest::hash(&request),
         "blocks" => digest::blocks(&request),
         "read" => digest::read(&request),
-        "write" => write::write(session, &request, &payload),
-        "watch" => watch::start(session, &request),
         "linkOpen" => link::open(session, &request),
         "linkClose" => link::close(session),
         "linkSend" => link::send(session, &request, payload),

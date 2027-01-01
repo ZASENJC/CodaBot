@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import type { HarnessRemoteEvent, HarnessRemoteLaunch, HarnessSyncHandoffResult, HarnessSyncStatus } from "@coda/contracts/harnessRemote";
 import * as api from "./syncApi";
-import { normalizePath, pathWithin, samePath } from "./syncFormat";
+import { commitKey, headsKey, normalizePath, pathWithin, samePath, syncDiffers } from "./syncFormat";
 
 export type DetailTab = "review" | "conflict" | "trash";
 
@@ -27,7 +27,7 @@ const detail = ref<{ bindingId: string; tab: DetailTab } | null>(null);
 const settingsId = ref("");
 // 项目切换器请求「连接该主机」：远程面板挂载后消费。
 const pendingConnectHostId = ref("");
-// 新工作树提示请求打开工作树菜单（`path` 非空时直接进入该工作树的「改为同步它」或「开成新工程」确认；`create` 进入新建表单）：状态条上的菜单消费。
+// 新工作树提示请求打开工作树菜单（`path` 非空时直接进入该工作树的「换到它」或「开成新工程」确认；`create` 进入新建表单）：状态条上的菜单消费。
 export type WorktreePickAction = "switch" | "project" | "create";
 const worktreePick = ref<{ bindingId: string; path: string; action: WorktreePickAction } | null>(null);
 // 新建工作树工程后请求在该主机新开终端（程序与起始目录由请求给出）：远程面板消费。
@@ -45,8 +45,9 @@ const lastHandoff = ref<Record<string, HarnessSyncHandoffResult & { key: string 
 /** `filled`：构建请求只放进了输入框，还没发送。 */
 export type BuildPhase = "syncing" | "sending" | "failed" | "filled" | "done";
 const buildProgress = ref<Record<string, { phase: BuildPhase; message: string }>>({});
-// 主人收起的「两端提交不同」提示：记下收起时的指纹（见 syncFormat 的 commitKey），提交有变化时重新提示。
+// 「同步」的提醒卡：两边提交不同时自动出现。收起时记下指纹（见 syncFormat 的 commitKey），提交有变化再出现；点「同步」按钮随时开合。
 const hiddenCommits = ref<Record<string, string>>({});
+const openedSync = ref<Record<string, boolean>>({});
 
 // 页面注入的能力：切换左侧工作区、在左侧打开某个工程的会话、向左侧对话发送消息。
 const hooks = reactive({
@@ -73,6 +74,7 @@ function remove(bindingId: string) {
   setRecord(lastHandoff, bindingId, undefined);
   setRecord(buildProgress, bindingId, undefined);
   setRecord(hiddenCommits, bindingId, undefined);
+  setRecord(openedSync, bindingId, undefined);
   setRecord(linkSessions, bindingId, undefined);
   pinned.value = Object.fromEntries(Object.entries(pinned.value).filter(([, id]) => id !== bindingId));
   if (detail.value?.bindingId === bindingId) detail.value = null;
@@ -87,7 +89,7 @@ async function load() {
     loadError.value = "";
   } catch (error) {
     notReady.value = api.isNotReady(error);
-    loadError.value = notReady.value ? "" : api.syncErrorText(error, "读取同步绑定失败");
+    loadError.value = notReady.value ? "" : api.syncErrorText(error, "读取工程关联失败");
   } finally {
     loaded.value = true;
   }
@@ -103,6 +105,26 @@ function handleEvent(event: HarnessRemoteEvent) {
     if (event.source === "tool") toolArchived.value = event;
   } else return false;
   return true;
+}
+
+/** 上次同步没能更新接收一端的说明，两边提交变了就不再显示。 */
+function handoffNote(status: HarnessSyncStatus) {
+  const last = lastHandoff.value[status.binding.bindingId];
+  return last?.key === headsKey(status) ? last : undefined;
+}
+
+/** 「同步」的提醒卡现在是否展开。 */
+function syncOpen(status: HarnessSyncStatus) {
+  const id = status.binding.bindingId;
+  return Boolean(openedSync.value[id] || handoffNote(status) || (syncDiffers(status) && hiddenCommits.value[id] !== commitKey(status)));
+}
+
+function toggleSync(status: HarnessSyncStatus) {
+  const id = status.binding.bindingId;
+  const open = !syncOpen(status);
+  setRecord(lastHandoff, id, undefined);
+  setRecord(openedSync, id, open || undefined);
+  setRecord(hiddenCommits, id, open ? undefined : commitKey(status));
 }
 
 const forHost = (hostId: string) => list.value.filter(item => item.binding.hostId === hostId);
@@ -133,7 +155,7 @@ function projectFor(directory: string) {
   return outer ?? directory;
 }
 
-// 终端状态条的绑定选择：同步按工程配置，打开了工程时只认当前工程（含其子目录）在该主机上的绑定（没有则由状态条引导为当前工程开启同步）；
+// 终端状态条的绑定选择：打开了工程时只认当前工程（含其子目录）在该主机上的绑定（没有则由状态条引导关联当前工程）；
 // 尚未打开工程时才回退到与默认目录一致的、再到该主机的任一绑定。
 function pickForHost(hostId: string, remotePath?: string) {
   if (workspaceDirectory.value) return forProject(workspaceDirectory.value).find(item => item.binding.hostId === hostId);
@@ -164,9 +186,9 @@ function openDetail(bindingId: string, tab: DetailTab) {
 
 export function useSyncStore() {
   return {
-    bindings, list, loaded, notReady, loadError, workspaceDirectory, projectDirectories, detail, settingsId, pendingConnectHostId, hooks, lastHandoff, buildProgress, hiddenCommits, worktreePick,
+    bindings, list, loaded, notReady, loadError, workspaceDirectory, projectDirectories, detail, settingsId, pendingConnectHostId, hooks, lastHandoff, buildProgress, worktreePick,
     terminalRequest, toolProject, toolArchived, archiveRequest, worktreeProjects, linkSessions,
-    setRecord, apply, remove, load, handleEvent, forHost, forProject, projectFor, pickForHost, pinnedFor, shownForHost, pin, openDetail, boundAt,
+    setRecord, apply, remove, load, handleEvent, handoffNote, syncOpen, toggleSync, forHost, forProject, projectFor, pickForHost, pinnedFor, shownForHost, pin, openDetail, boundAt,
     openSettings: (bindingId: string) => { settingsId.value = bindingId; },
     pickWorktree: (bindingId: string, path = "", action: WorktreePickAction = "switch") => { worktreePick.value = { bindingId, path, action }; },
   };

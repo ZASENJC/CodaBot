@@ -1,12 +1,12 @@
 # Harness 本机内核更新与兼容
 
-KM5–KM8 已合入 `dev`。已验证 Codex 更新提醒、独立 npm 目录中的升级与回退、本地签名清单刷新和反馈入库。桌面确认更新、反馈表单完整提交、登录后会话和真机可信接力仍待验收，签名清单尚未上线。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
+KM5–KM8 已合入 `dev`。已验证 Codex 更新提醒、独立 npm 目录中的升级与回退及反馈入库。已确认客户端能下载内核兼容清单、验证签名并写入缓存。桌面确认更新、反馈表单完整提交、登录后会话和真机可信接力仍待验收。安装与切换基础见[内核管理](./harnessKernelManagerDesign.md)，适用范围见[外部内核](./rules/harness.md#本机内核管理)。
 
 ## KM5 发现、更新和反馈
 
 电脑启动后异步发现已安装的内核，运行期间每六小时检查官方版本。自动检查与提醒分别可关，手动检查绕过缓存。区分已装版本、官方发布、渠道可达版本和 Coda 推荐版本。设置入口与内核选择处标记更新，同一版本只主动提醒一次，用户可以忽略。外部更新后重新探测，手动更新沿用本机确认、安装渠道、占用检查与完成后复核。界面显示更新日志、当前限制和可用操作。
 
-Codex、Antigravity、Claude Code、Grok Build 按已识别的原渠道更新。dsh 能看到上游发布，安装目标取已验证版本。官方 ACP 目录按登记内容指纹确认变更。自定义程序没有可核实的分发来源时仍走清单。远程主机上的 CLI 继续由用户管理。
+Codex、Antigravity、Claude Code、Grok Build 按已识别的原渠道更新。dsh 能看到上游发布，安装和更新优先使用有效签名清单中受支持的推荐版，否则取[支持版本表](./harnessDshDesign.md#42-探测与版本q7)首项。依赖新版分叉接口的 dsh 随客户端适配，旧客户端仍按自己的基线和有效清单判断。官方 ACP 目录按登记内容指纹确认变更。自定义程序没有可核实的分发来源时仍走清单。远程主机上的 CLI 继续由用户管理。
 
 设置、连接或操作失败处可发起兼容反馈。预填版本、平台、渠道、功能和故障阶段，用户可以补充新增功能的需求、预览并明确提交。公开同步与附加日志各自选择。聚合问题时保留受影响版本，排除工程、对话、凭据和原始协议载荷。
 
@@ -44,9 +44,9 @@ Rust 宿主区分已验证兼容、基本兼容、尚未验证、部分兼容与
 
 | 上游 | 对照内容 | Coda 入口 |
 | --- | --- | --- |
-| Codex | app-server 协议定义、线程、审批、回合、插话、子代理 | [会话中枢](../crates/codaLocalKernel/src/codex/hub.rs)与[模型目录](../crates/codaLocalKernel/src/codex/catalog.rs) |
+| Codex | app-server 协议定义、线程、审批人、回合、插话、子代理 | [会话中枢](../crates/codaLocalKernel/src/codex/hub.rs)、[审批映射](./harnessCodexDesign.md#22-会话恢复与性能)与[模型目录](../crates/codaLocalKernel/src/codex/catalog.rs) |
 | Antigravity | ACP 命令、握手扩展、会话分叉和后台任务 | [供应商](../crates/codaLocalKernel/src/acp/agy.rs)与[协议映射](../crates/codaLocalKernel/src/acp/mapper.rs) |
-| DeepSeek Harness | 版本、模型路由、插件、会话日志与权限预设 | [dsh 设计](./harnessDshDesign.md) |
+| DeepSeek Harness | 版本、模型路由、插件、会话日志、分叉和权限预设 | [dsh 设计](./harnessDshDesign.md)与[会话插件](../crates/codaLocalKernel/assets/dsh/codaSession.mjs) |
 | Claude Code | 双向 stream-json、授权回执、身份和续接 | [专用适配器](../crates/codaLocalKernel/src/acp/claude.rs) |
 | Grok Build | agent stdio、模型选择、认证与提问 | [专用适配器](../crates/codaLocalKernel/src/acp/grok.rs) |
 | 通用 ACP | 官方目录登记指纹、握手和历史能力 | [登记](../crates/codaRuntime/src/routes/harnessKernels/registry.rs)与[适配器](../crates/codaLocalKernel/src/acp/generic.rs) |

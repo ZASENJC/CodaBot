@@ -262,7 +262,7 @@ impl Dsh {
     async fn call(&self, id: &str, sessionId: &str, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let reg = self.lookup(id).ok_or("dsh 已经退出")?;
         if reg.state.lock().sinks.is_empty() {
-            return Err("dsh 里的 Coda 插件没有连上".to_owned());
+            return Err(coda_local_kernel::acp::dshHost::pluginAbsent.to_owned());
         }
         let callId = Uuid::new_v4().simple().to_string();
         let (tx, rx) = oneshot::channel();

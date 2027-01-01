@@ -1,12 +1,12 @@
 <template>
   <modalDialog
     :modelValue="Boolean(status)"
-    :title="`同步详情 · ${status?.hostAlias ?? ''}:${status?.binding.remotePath ?? ''}`"
+    :title="`待处理 · ${status?.hostAlias ?? ''}:${status?.binding.remotePath ?? ''}`"
     width="640px"
     :closeOnClickModal="false"
     @update:modelValue="(value: boolean) => { if (!value) store.detail.value = null; }">
     <div v-if="status && tab" class="detail">
-      <div class="tabs" role="tablist" aria-label="同步详情">
+      <div class="tabs" role="tablist" aria-label="待处理">
         <button v-for="item in tabs" :key="item.key" type="button" role="tab" class="tabItem" :class="{ active: tab === item.key }" :aria-selected="tab === item.key" @click="switchTab(item.key)">
           {{ item.label }}<span v-if="item.count" class="tabCount">{{ item.count }}</span>
         </button>
@@ -15,7 +15,7 @@
 
       <section v-else-if="tab === 'review'" class="pane">
         <div class="paneHead">
-          <p class="paneHint">远端改动了可执行配置或 Agent 指令文件，确认后才能给本机内核发消息。</p>
+          <p class="paneHint">远端改过可执行配置或 Agent 指令文件，看过并确认后，才能给本机内核发消息、执行联调命令。</p>
           <button type="button" class="chip primary" :disabled="Boolean(busy) || !pending?.reviews.length" @click="approveItems(pending?.reviews ?? [], true)">全部确认</button>
         </div>
         <template v-if="pending?.reviews.length">
@@ -45,7 +45,7 @@
 
       <section v-else-if="tab === 'conflict'" class="pane">
         <div class="paneHead">
-          <p class="paneHint">联调直接同步时两端都改过的文件。远端版本另存在同步目录之外，本机工作区保留本机版本；处理结果只改本机。</p>
+          <p class="paneHint">联调带文件过来时两边都改过的文件，现在留着本机的版本。选好后只改本机，选完前联调的命令不会执行。</p>
           <button v-if="remoteNewer.length > 1" type="button" class="chip primary" :disabled="Boolean(busy)" @click="takeRemoteNewer">采纳远端较新的 {{ remoteNewer.length }} 项</button>
         </div>
         <ul v-if="conflicts.length" class="rows">
@@ -129,7 +129,7 @@ const reasonTexts: Record<HarnessSyncConflictReason, string> = {
   unicodeCollision: "Unicode 冲突",
   invalidName: "文件名非法",
 };
-const trashReasons = { overwrite: "被覆盖", delete: "被删除", initial: "初始化覆盖" } as const;
+const trashReasons = { overwrite: "被覆盖", delete: "被删除", initial: "首次对齐时覆盖" } as const;
 
 const bindingId = computed(() => store.detail.value?.bindingId ?? "");
 const tab = computed<DetailTab | undefined>(() => store.detail.value?.tab);
@@ -178,7 +178,7 @@ async function load() {
     loadError.value = "";
   } catch (error) {
     if (seq !== loadSeq || bindingId.value !== id || tab.value !== current) return;
-    loadError.value = isNotReady(error) ? "同步功能尚未就绪" : syncErrorText(error, "读取失败");
+    loadError.value = isNotReady(error) ? "功能尚未就绪" : syncErrorText(error, "读取失败");
   }
 }
 

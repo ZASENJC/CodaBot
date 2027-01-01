@@ -67,7 +67,7 @@
             <code dir="ltr">{{ siblingText }}</code>
           </li>
           <li>远端已有该分支就检出它，没有就从起点新建；本机检出同一分支与提交</li>
-          <li>新工作树成为工程列表里单独的工程，有自己的同步与会话；当前工程 {{ localName }} 不受影响</li>
+          <li>新工作树成为工程列表里单独的工程，有自己的会话；当前工程 {{ localName }} 不受影响</li>
         </ul>
         <label class="checkRow">
           <input v-model="draftTerminal" type="checkbox" />
@@ -91,7 +91,7 @@
             <code dir="ltr">{{ openSiblingText }}</code>
             建立{{ pendingOpen.branch ? "同一分支" : "同一提交" }}的工作树，远端目录不变
           </li>
-          <li>远端未提交的改动会同步到本机；新工程出现在工程列表里，有自己的同步与会话</li>
+          <li>远端没提交的改动不会带过来；新工程出现在工程列表里，有自己的会话</li>
           <li>当前工程 {{ localName }} 不受影响</li>
         </ul>
         <div class="confirmActions">
@@ -102,8 +102,8 @@
         </div>
       </div>
 
-      <div v-else-if="pending" class="confirmBox" role="group" aria-label="确认改为同步该工作树">
-        <p class="confirmTitle">让 {{ localName }} 改为同步 {{ worktreeName(pending) }}？</p>
+      <div v-else-if="pending" class="confirmBox" role="group" aria-label="确认换到该工作树">
+        <p class="confirmTitle">让 {{ localName }} 换到 {{ worktreeName(pending) }}？</p>
         <p class="confirmPath" dir="ltr">{{ pending.path }}</p>
         <ul class="confirmList">
           <li>本机仓库 {{ localName }} 切换到该工作树的分支，由 Git 更新文件；远端未提交的改动不会带过来</li>
@@ -114,7 +114,7 @@
         <div class="confirmActions">
           <button type="button" class="rowButton" :disabled="Boolean(busy)" @click="pending = null">取消</button>
           <button type="button" class="rowButton primary strong" :disabled="Boolean(busy) || Boolean(blockedText)" @click="confirm">
-            {{ busy === "switch" ? "切换中…" : "改为同步它" }}
+            {{ busy === "switch" ? "切换中…" : "换到它" }}
           </button>
         </div>
       </div>
@@ -154,7 +154,7 @@
             type="button"
             class="rowButton projectButton"
             :data-new-project="item.path"
-            :title="`在本机另建同一分支的文件夹，作为工程列表里的新工程；与 ${localName} 各自同步与会话，互不影响`"
+            :title="`在本机另建同一分支的文件夹，作为工程列表里的新工程；与 ${localName} 互不影响`"
             :disabled="Boolean(projectBusy)"
             @click="pendingOpen = item">
             开成新工程
@@ -163,7 +163,7 @@
         <p v-if="!worktrees.length" class="emptyText">没有列出工作树</p>
       </div>
 
-      <p class="footNote">点一行：让当前工程 {{ localName }} 改为同步那个工作树（同一个本机文件夹，由 Git 更新文件）。「开成新工程」：本机另建文件夹，与 {{ localName }} 互不影响。</p>
+      <p class="footNote">点一行：让当前工程 {{ localName }} 换到那个工作树（同一个本机文件夹，由 Git 更新文件）。「开成新工程」：本机另建文件夹，与 {{ localName }} 互不影响。</p>
     </div>
   </popoverPanel>
 </template>
@@ -210,7 +210,7 @@ const visible = computed(() => worktrees.value.length > 0 || Boolean(props.statu
 const newCount = computed(() => worktrees.value.filter(item => item.isNew && !item.prunable && !projectOf(item)).length);
 const mainPath = computed(() => worktrees.value.find(item => item.main)?.path ?? props.status.binding.repoRoot);
 const currentName = computed(() => (current.value ? worktreeName(current.value) : props.status.remoteHead?.branch ?? baseName(props.status.binding.remotePath)));
-const chipTitle = computed(() => `${currentName.value}\n当前工程 ${localName.value} 正在同步远端工作树 ${props.status.binding.remotePath}${newCount.value ? `；有 ${newCount.value} 个新工作树` : ""}`);
+const chipTitle = computed(() => `${currentName.value}\n当前工程 ${localName.value} 对应远端工作树 ${props.status.binding.remotePath}${newCount.value ? `；有 ${newCount.value} 个新工作树` : ""}`);
 const localName = computed(() => baseName(props.status.binding.localDirectory));
 const repoName = computed(() => baseName(mainPath.value ?? props.status.binding.remotePath));
 const siblingText = computed(() => `${repoName.value}.worktrees/${worktreeDirName(draftBranch.value) || "<分支名>"}/`);
@@ -227,8 +227,8 @@ const blockedText = computed(() => switchBlocked(props.status));
 
 function rowTitle(item: HarnessSyncWorktree) {
   if (item.prunable) return "该工作树的目录已不存在";
-  if (item.current) return `当前工程 ${localName.value} 正在同步它\n${item.path}`;
-  return `点击：让当前工程 ${localName.value} 改为同步它（由 Git 更新本机文件，先确认）\n${item.path}`;
+  if (item.current) return `当前工程 ${localName.value} 就在这里\n${item.path}`;
+  return `点击：让当前工程 ${localName.value} 换到它（由 Git 更新本机文件，先确认）\n${item.path}`;
 }
 
 // 本机打开的终端各在哪个工作树（按 Agent 报的目录、会话目录或起始目录判断）
@@ -310,7 +310,7 @@ watch(open, value => {
   }
 });
 
-// 提示里的「改为同步它」「开成新工程」「新建工作树」：打开菜单并直接进入对应的确认
+// 提示里的「换到它」「开成新工程」「新建工作树」：打开菜单并直接进入对应的确认
 watch(store.worktreePick, request => {
   if (!request || request.bindingId !== id.value) return;
   store.worktreePick.value = null;

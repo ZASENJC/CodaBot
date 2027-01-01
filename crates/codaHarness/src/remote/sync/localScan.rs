@@ -13,10 +13,6 @@ use std::time::UNIX_EPOCH;
 /// 扫描结果。
 pub(crate) struct LocalScan {
     pub entries: HashMap<String, Entry>,
-    /// 纳入同步的目录（供监听逐目录注册）。
-    pub dirs: Vec<String>,
-    /// 被跳过的条目及原因（硬链接、设备、越界符号链接等）。
-    pub skipped: Vec<(String, &'static str)>,
     pub rules: RuleSet,
     /// gitignore 模式下遇到的嵌套仓库或工作树（含 `.git` 的子目录）：与 git 一样整体视为不透明，不进入。
     pub nested: Vec<String>,
@@ -88,12 +84,8 @@ impl Walker<'_> {
                 self.out.rules.addLevel(dirRel, &text);
             }
         }
-        self.out.dirs.push(dirRel.to_owned());
         for item in names {
-            let Some(name) = item.file_name().to_str().map(str::to_owned) else {
-                self.out.skipped.push((format!("{dirRel}/?"), "文件名含非法字符"));
-                continue;
-            };
+            let Some(name) = item.file_name().to_str().map(str::to_owned) else { continue };
             let rel = if dirRel.is_empty() { name } else { format!("{dirRel}/{name}") };
             self.visit(&rel, &item.path());
         }
@@ -111,15 +103,11 @@ impl Walker<'_> {
             }
             return;
         }
-        match self.out.rules.decide(rel, false) {
-            Verdict::Include => {}
-            _ => return,
-        }
-        match entryOf(&meta, path, rel) {
-            Ok(entry) => {
-                self.out.entries.insert(rel.to_owned(), entry);
-            }
-            Err(reason) => self.out.skipped.push((rel.to_owned(), reason)),
+        // 硬链接、特殊文件与指到同步目录外的符号链接不参与
+        if self.out.rules.decide(rel, false) == Verdict::Include
+            && let Ok(entry) = entryOf(&meta, path, rel)
+        {
+            self.out.entries.insert(rel.to_owned(), entry);
         }
     }
 }
@@ -131,7 +119,7 @@ pub(crate) fn scanLocal(root: &Path, filter: &SyncFilter) -> LocalScan {
     if gitignoreMode && let Some(text) = readText(&root.join(".git").join("info").join("exclude")) {
         rules.setInfo(&text);
     }
-    let out = LocalScan { entries: HashMap::new(), dirs: Vec::new(), skipped: Vec::new(), rules, nested: Vec::new() };
+    let out = LocalScan { entries: HashMap::new(), rules, nested: Vec::new() };
     let mut walker = Walker { root, gitignoreMode, out };
     walker.walk("");
     walker.out

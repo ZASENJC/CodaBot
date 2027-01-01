@@ -9,7 +9,8 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
 ## 公开模块与职责
 
 - `src/lib.rs`：
-  - `harnessSpec`：Harness 前端签名模块包规格（`ModuleSpec { kind: "harness", expectedHostVersion: 8 }`），供 `crates/codaRuntime/src/routes/workbench.rs` 下载与验签使用。
+  - `harnessSpec`：Harness 前端签名模块包规格（`ModuleSpec { kind: "harness", expectedHostVersion: 10 }`），供 `crates/codaRuntime/src/routes/workbench.rs` 下载与验签使用。
+- [远程会话索引](./src/remote/ccSessions.rs)按主机和会话编号应用宿主记录的项目位置变更，保留远端目录和缓存键。
   - `isHarnessRoutePath(path)`：判定请求路径是否属于 Harness 专属路由前缀（`/api/harness/`），由 `crates/codaRuntime` 的 `harnessRemote` 路由匹配调用。
 
 - `src/remote/`（远程 VPS 中枢，设计见 [`docs/harnessRemoteDesign.md`](../../docs/harnessRemoteDesign.md)，已实现阶段见文末「阶段与待验收」）：`RemoteHub` 为应用级常驻入口，供 `crates/codaRuntime` 的 `/api/harness/remote/*` 路由（95 条，均经严格本机守卫）与 `harnessRemote` 原生工具调用。依赖 `russh`（仅 `ring`，不含 `aws-lc`）、`russh-sftp`、`vt100`、`sha2`、`regex`、`zeroize`；同步引擎新增 `ignore`、`rusqlite`（bundled）、`tar`、`flate2`、`zstd`、`unicode-normalization` 与 `similar`（三方合并）。
@@ -27,7 +28,7 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
   - `terminal.rs`：`PtyHub`（唯一终端应答者、now / plain / seen 视图、2000 行回滚、按 `inputSeq` 去重排序写入、`pasteText` 写入前收回控制权、`subscribe` 配合 `resync` / `seq` 重同步）；控制权持有方（我控制 / Harness 接管中，绑定对话回合）、`ControlLease` 与接管期间真人按键收回；tmux 终端断线后的 `reconnecting` 与接回；`setSessionTitle` / `setSessionTitleWith` 按来源优先级（默认占位 < 窄屏截断顶分隔线 < 完整顶分隔线或首条消息兜底 < 会话记录权威标题）刷新未手工命名的 CLI 终端标签标题。
   - `stream.rs`：单条多路复用 NDJSON 事件流，约 16 ms 合批，单终端积压超 1 MiB 时改发快照；`applySubscribe` 在单锁内原子更新终端与中栏订阅、按 `seq` 丢弃乱序过期请求并按 `resync` 为已订阅终端重发快照。
   - `toolkit.rs`：远程工具包的外部授权收件箱 `ToolkitApprovals`（[`docs/harnessRemoteToolkitDesign.md`](../../docs/harnessRemoteToolkitDesign.md) §4）：本机内核会话与对外 MCP 授权需要主人授权时登记待批，经事件流推 `toolkit.approval` / `toolkit.approvalResolved`，新事件流补发全部待批；没有打开中的事件流时直接拒绝（`OWNER_UNAVAILABLE`），同时待批超 20 张拒绝；询问的 future 被丢弃即撤卡。
-  - `hubHosts.rs` / `hubTerminals.rs`：`RemoteHub` 的主机与连接方法、终端与事件流方法；`selfHost.rs` 是本机主机警告（`GET /hosts/:id/selfCheck`：地址是回环或本机网卡地址，或主机指纹与本机 sshd 相同）。
+  - `hubHosts.rs` / `hubTerminals.rs` 管理主机、连接、终端与事件流。主机改名后，`updateHost` 按 `hostId` 更新各绑定的别名并通过 `sync.status` 通知界面。`selfHost.rs` 在地址是回环或本机网卡地址，或主机指纹与本机 sshd 相同时给出警告（`GET /hosts/:id/selfCheck`）。
   - `link/` 与 `linkApi.rs`：远程联调（[`docs/harnessRemoteLinkDesign.md`](../../docs/harnessRemoteLinkDesign.md)）。`mod.rs` 按同步绑定登记联调、经助手协议 2 收发 `link` 事件与 `linkSend` 帧、限额与审计；`paths.rs` 路径映射与排除清单；`files.rs` 的 `status` / `ls` / `read` / `tail` / `write`；`run.rs` 本机命令（主人卡、待审项、同步屏障合并、流式输出与外传闸门）；`talk.rs` 的 `ask` / `tell` / `wait` / `inbox`、来信认领与回复回传、连续轮数暂停与联调接管，来信由运行时投给选定的本机内核会话（[来信回合](../../docs/externalKernelDesign.md#42-发送到对话与远程联调)）。`RemoteHub::isLinkTurn` 供宿主按运行 ID 识别联调来信的回合。`host.rs` 是宿主注入接口 `LinkHost`（密钥扫描与本机执行，由 `coda-runtime` 实现）。Coda 打开的终端在环境前导里写 `bin/coda-local` 与 `bin/coda-launch`，导出 `CODA_LOCAL`、`CODA_LINK_SOCKET`、`CODA_LINK_TERMINAL`；联调开启时 `claudeCode` / `codex` / `agy` 经 `coda-launch` 补齐 `PATH`（其中 `claudeCode` / `codex` 自动挂上 `coda-local mcp`，`agy` 1.5 无会话级 MCP 参数，经命令行使用 `coda-local`）。
   - `remoteExec.rs`：结构化短命令通道（`ExecOptions` / `ExecOutput`），供探针、tmux 管理与痕迹统计使用，不干扰 TUI 画面。
   - `remoteShell.rs`：远端 shell 约定（`shellQuote`、受管 `tmux -L coda-harness -f /dev/null`、唯一可写缓存目录 `${XDG_CACHE_HOME:-~/.cache}/coda-harness/` 与上传目录表达式）。
@@ -53,7 +54,7 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
     - 入口 `handoff.rs`：`handoff` 只传提交（界面与 `vpsSyncHandoff`），`direct` 只供联调选中的终端执行本机命令前调用；在独立任务里执行，超时只是不再等。用户停止记在状态库 `meta.userPaused`，重启与重连后保持停止。`model.rs` 是内部共用类型。
   - `syncTools.rs`（H2a / H2b）：`vpsSyncStatus` / `vpsSyncHandoff`（`pushPreview` 列出要推送的提交与文件）与同步工作区信任门在 `RemoteHub` 一侧的取数、拼卡与批准（工作目录不在任何绑定内时，取其内有待审项的子目录绑定，卡片注明子目录；绑定的本机目录不能与已有绑定互相包含）；弹卡、拒绝措辞与工具注册在 `coda-runtime`。远端文件名展示前去控制字符并截断。
   - `gitReview.rs` / `gitApi.rs`（H3）：远端 Git 改动只读审阅（`git/status`、`git/diff`），所有 git 调用清除定位类环境变量、禁用 fsmonitor / 外部 diff / textconv、路径按字面匹配并加引号。
-  - `helper/`（H2b，可选会话级远端助手）：`artifact.rs`（本机助手包定位与验签，包目录 `<data>/harnessAgent/`）、`deploy.rs`（启动前校验远端 SHA-256、缺失或不符时经 SFTP 上传到 `<缓存根>/agent/<版本>/`）、`session.rs`（JSON 行协议会话）、`engine.rs`（把助手的列举、哈希转为引擎数据结构，失败即回退无代理方案并暂停重试 10 分钟）、`delta.rs`（大文件按块差分拉取）。主机级同意按主机保存，缺省不使用。
+  - `helper/`（H2b，可选会话级远端助手）：`artifact.rs`（本机助手包定位与验签，包目录 `<data>/harnessAgent/`）、`deploy.rs`（启动前校验远端 SHA-256、缺失或不符时经 SFTP 上传到 `<缓存根>/agent/<版本>/`）、`session.rs`（JSON 行协议会话）、`engine.rs`（把助手的列举、哈希转为引擎数据结构，失败即回退无代理方案并暂停重试 10 分钟）、`delta.rs`（大文件按块差分拉取）。只有联调用得到它，界面上叫「联调程序」；同意在开启联调时按主机给，缺省不使用。`mod.rs` 的 `helperRefresh` 在开启联调前换掉远端还在跑的旧版本。
   - 多跳 `ProxyJump`（H3）落在 `hosts.rs` / `connection.rs` / `sshConfig.rs`：`jumpHostId` 指向直接前驱，沿链上溯最多 4 跳，成环、缺失或超限以 `JUMP_HOST_INVALID` 拒绝，逐跳校验主机公钥与逐跳重连检查；用户连接目标时自动连上整条链，某一跳要确认指纹或作答时连接结果带回该跳的 `hostId`，指纹变化时 `HOST_KEY_CHANGED` 的 `RemoteError.hostId` 指向该跳（自动重连则停下点名）；导入时 `ProxyJump` 的 `user@host:port` 等非别名跳板一并建档。
 - [远端助手](./agent/readme.md)是独立 Cargo 成员。桌面端经 `remote/helper/` 管理助手产物、授权与会话连接。协议、文件操作和联调客户端入口见助手目录。
 

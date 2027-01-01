@@ -290,7 +290,7 @@ bun run typecheck
 
 1. **契约与路由同步**：改了 `packages/contracts` 则执行 3.4 节重生成 `coda-contracts` 并校验 `frontendApi.json`（`bun run --cwd packages/contracts validate:inventory`，R4 后改为 `cargo xtask contracts`）；改了 `services/relayBrowser/src/routes` 则执行 `bun run --cwd services/relayBrowser routes`。
 2. **类型与静态检查**：
-   - Rust 宿主与模块：`cargo check --workspace --locked`，受影响 crate 执行 `cargo clippy --locked`。非 Linux 环境按 [crate 目录](../crates/readme.md#常用检查命令)排除依赖 inotify 的远端助手。Rust 检查须在无 `bun` 环境下可独立通过
+   - Rust 宿主与模块：`cargo check --workspace --locked`，受影响 crate 执行 `cargo clippy --locked`。非 Linux 环境按 [crate 目录](../crates/readme.md#常用检查命令)排除只支持 Linux 的远端助手。Rust 检查须在无 `bun` 环境下可独立通过
    - TS 前端与共享包：执行前端与受影响包 `typecheck`
 3. **前端与扩展资源构建验证**：
    - 构建受影响的前端包、画布节点、文档扩展与团队包

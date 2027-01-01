@@ -1,4 +1,4 @@
-//! 工作树镜像同步（设计 §3.1～§3.3、§6）的 [`RemoteHub`] 门面：绑定管理、预检、状态、停止与恢复、手动同步、
+//! 工程关联与同步（设计 §3.1～§3.3、§6）的 [`RemoteHub`] 门面：绑定管理、预检、状态、停止与恢复、手动同步、
 //! 联调停顿与冲突处理、待审与回收目录。引擎在 `sync/` 下，此处只做参数校验与转发。
 
 use super::sync::{conflictOrigin, gitSync, handoff, preflight, resolve, worktree, worktreeProject};

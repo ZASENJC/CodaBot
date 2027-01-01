@@ -56,6 +56,12 @@
     "compactionResult": {
       "$ref": "#/definitions/CompactionResult"
     },
+    "harnessFolderEdit": {
+      "$ref": "#/definitions/HarnessFolderEdit"
+    },
+    "harnessProjectEdit": {
+      "$ref": "#/definitions/HarnessProjectEdit"
+    },
     "kernelRule": {
       "$ref": "#/definitions/KernelRule"
     },
@@ -433,6 +439,8 @@
     "abortRun",
     "compactSession",
     "compactionResult",
+    "harnessFolderEdit",
+    "harnessProjectEdit",
     "kernelRule",
     "kernelManifest",
     "acpRegistryEntry",
@@ -4995,6 +5003,51 @@
       ],
       "additionalProperties": false
     },
+    "HarnessFolderEdit": {
+      "type": "object",
+      "properties": {
+        "directory": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory"
+      ],
+      "additionalProperties": false
+    },
+    "HarnessProjectEdit": {
+      "type": "object",
+      "properties": {
+        "oldName": {
+          "type": "string"
+        },
+        "original": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HarnessFolderEdit"
+          }
+        }
+      },
+      "required": [
+        "oldName",
+        "original",
+        "name",
+        "folders"
+      ],
+      "additionalProperties": false
+    },
     "KernelRule": {
       "type": "object",
       "properties": {
@@ -6040,6 +6093,21 @@
           "type": "string"
         },
         "customProviderId": {
+          "type": "string"
+        },
+        "sourceId": {
+          "type": "string"
+        },
+        "sourceTenant": {
+          "type": "string"
+        },
+        "sourceLabel": {
+          "type": "string"
+        },
+        "sourceAccount": {
+          "type": "string"
+        },
+        "sourceModelLabel": {
           "type": "string"
         },
         "group": {

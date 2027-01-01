@@ -171,7 +171,35 @@ export function useSessionPreferences() {
     }
   }
 
-  return { pinnedSessions, archivedExternalSessions, prunePinnedSession, setArchivedExternalSession, onTogglePinSession, forgetPreferences };
+  function moveHistory(moves: Map<string, string>, archived: Record<string, string[]>) {
+    const pinned = { ...pinnedSessions.value };
+    for (const [from, to] of moves) {
+      if (!pinned[from]) continue;
+      pinned[to] = [...new Set([...(pinned[to] ?? []), ...pinned[from]])];
+      delete pinned[from];
+    }
+    pinnedSessions.value = pinned;
+    saveStringMap(pinnedSessionsStorageKey, pinned);
+    showShared(archived);
+  }
+
+  /** 会话换了编号，置顶和归档跟着换。 */
+  function renameSession(directory: string, from: string, to: string) {
+    const pinned = pinnedSessions.value[directory];
+    if (pinned?.includes(from)) {
+      pinnedSessions.value = { ...pinnedSessions.value, [directory]: pinned.map(file => file === from ? to : file) };
+      saveStringMap(pinnedSessionsStorageKey, pinnedSessions.value);
+    }
+    if (archivedExternalSessions.value[directory]?.includes(from)) {
+      setArchivedExternalSession(directory, to, true);
+      setArchivedExternalSession(directory, from, false);
+    }
+  }
+
+  return {
+    pinnedSessions, archivedExternalSessions, prunePinnedSession, setArchivedExternalSession, onTogglePinSession, forgetPreferences,
+    moveHistory, renameSession,
+  };
 }
 
 interface SessionActions {

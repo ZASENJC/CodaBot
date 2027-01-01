@@ -76,10 +76,11 @@ impl KernelHub {
         }
     }
 
-    /// 应用重启后要用哪个编号找回这个会话，和现在一样时为空。Codex 新建的会话在本次启动里用草稿编号，之后只认线程 ID。
+    /// 以后要用哪个编号找回这个会话，和现在一样时为空。Codex 新建的会话在本次启动里用草稿编号，之后只认线程 ID；
+    /// `dsh` 与 Grok 的会话在工程换文件夹后会换成新编号。
     pub fn lastingId(&self, sessionId: &str) -> Option<String> {
         match self {
-            Self::Acp(_) => None,
+            Self::Acp(h) => h.carriedTo(sessionId),
             Self::Codex(h) => h.lastingId(sessionId),
         }
     }
@@ -88,6 +89,20 @@ impl KernelHub {
         match self {
             Self::Acp(h) => h.vendorId(),
             Self::Codex(_) => AcpVendorId::Codex,
+        }
+    }
+
+    pub fn movedDirectory(&self, sessionId: &str, directory: &str) -> Option<String> {
+        match self {
+            Self::Acp(h) => h.movedDirectory(sessionId, directory),
+            Self::Codex(h) => h.movedDirectory(self.lastingId(sessionId).as_deref().unwrap_or(sessionId), directory),
+        }
+    }
+
+    /// 工程换了文件夹后，让原目录里闲着的进程放开会话。其他内核在新目录打开时自会从旧进程卸下。
+    pub async fn releaseProject(&self, directory: &str) {
+        if let Self::Codex(hub) = self {
+            hub.releaseProject(directory).await;
         }
     }
 

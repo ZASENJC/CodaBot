@@ -1,4 +1,4 @@
-//! H2a 远端文件栏与工作树镜像同步的路由类型，与 `packages/contracts/src/harnessRemote.ts` 逐字段对应。
+//! 远端文件栏、工程关联与同步的路由类型，与 `packages/contracts/src/harnessRemote.ts` 逐字段对应。
 
 use super::api::UploadStatus;
 use serde::{Deserialize, Serialize};
@@ -213,14 +213,14 @@ pub struct FileDeleteResult {
     pub deleted: Vec<String>,
 }
 
-// ---- 工作树镜像同步（设计 §3.1～§3.3、§6） ----
+// ---- 工程关联与同步（设计 §3.1～§3.3、§6） ----
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SyncLanding {
-    /// 方式 A：新建或指定独立本地目录。
+    /// 本机目录还不存在（或是空的）：关联时新建。
     Dedicated,
-    /// 方式 B：绑定到当前已打开的工作区。
+    /// 工程内已有的目录。
     Current,
 }
 
@@ -253,7 +253,7 @@ pub struct SyncFilter {
     pub exclude: Vec<String>,
 }
 
-/// 熔断阈值（设计 §6.4）；`enabled: false` 关闭熔断（分支切换暂停不受影响）。
+/// 熔断阈值（设计 §6.4）：联调一次要带过来的改动超过它就先停下等主人确认；`enabled: false` 不停。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SyncLimits {
@@ -287,13 +287,6 @@ pub struct BuildPreset {
 pub enum SyncSide {
     Local,
     Remote,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SyncDirection {
-    Pull,
-    Push,
 }
 
 /// `syncBindings/index.json` 中的一条绑定。
@@ -366,7 +359,7 @@ pub struct SyncBindingPatch {
 pub enum SyncState {
     /// 首次对齐进行中。
     Initializing,
-    /// 正在同步（主人点同步、推送、工具交接，或联调执行命令前）。
+    /// 正在同步提交，或联调执行命令前正在把远端的改动带到本机。
     Syncing,
     /// 正在检测两端差几个提交（见 [`SyncStatus::git`]），等主人手动同步。
     Idle,
@@ -379,7 +372,7 @@ pub enum SyncState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SyncPauseKind {
-    /// 熔断：联调的一次直接同步要拉取的新增 / 变更或删除过多，先停下等主人确认。
+    /// 熔断：联调一次要带过来的新增 / 变更或删除过多，先停下等主人确认。
     Burst,
     /// 主人手动停止：不再检测改动，重启 Coda 或重新连接主机后仍保持停止。
     User,
@@ -430,7 +423,7 @@ pub struct SyncPause {
 #[serde(rename_all = "camelCase")]
 pub struct SyncCounts {
     pub pendingReview: u32,
-    /// 联调直接同步留下的未决冲突。
+    /// 联调带文件过来时两边都改过、等主人选的文件。
     pub conflicts: u32,
 }
 
@@ -469,7 +462,7 @@ pub struct SyncGit {
     /// 本机做到一半的合并、变基等。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub localOperation: Option<String>,
-    /// 不能按 Git 同步的原因；此时仍可开启联调直接同步文件。
+    /// 不能同步的原因（有一端没有 Git）；此时仍可联调。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }
@@ -477,7 +470,6 @@ pub struct SyncGit {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncTransfer {
-    pub direction: SyncDirection,
     pub files: u32,
     pub bytes: u64,
     pub doneBytes: u64,
@@ -632,7 +624,7 @@ pub enum SyncWorktreeProjectSource {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncWorktreeProjectResult {
-    /// 新工程的同步绑定（首轮同步在后台进行）。
+    /// 新工程的绑定（本机没有 Git 时，首次检出在后台进行）。
     pub status: SyncStatus,
     pub localDirectory: String,
     pub remotePath: String,
@@ -724,7 +716,7 @@ pub enum SyncPlan {
     Clone,
     /// 本机已是同一仓库：不动文件。
     Adopt,
-    /// 至少一端没有 Git：不能按提交同步，只能在联调时直接同步文件。
+    /// 至少一端没有 Git：不能同步，只能联调。
     Files,
     /// 不能开启，原因见 `problem`。
     Blocked,
@@ -746,9 +738,6 @@ pub struct SyncPreflight {
     pub existingBindingId: Option<String>,
     /// 风险提示（如全量直同步时两端系统或架构不同、大小写不敏感文件系统上的同名文件）。
     pub warnings: Vec<String>,
-    /// 方式 A 的建议目录（`~/CodaRemote/<hostAlias>/<远端目录名>`）。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub suggestedLocalDirectory: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

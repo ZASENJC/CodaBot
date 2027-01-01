@@ -22,12 +22,12 @@ use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 
 fn bindingNotFound() -> RemoteError {
-    RemoteError::notFound("BINDING_NOT_FOUND", "同步绑定不存在")
+    RemoteError::notFound("BINDING_NOT_FOUND", "这条关联不存在")
 }
 
 fn locked(holder: Option<String>) -> RemoteError {
     let who = holder.filter(|h| !h.is_empty()).unwrap_or_else(|| "另一个 Coda App".to_owned());
-    RemoteError::conflict("BINDING_LOCKED", format!("该本机目录正被「{who}」的同步绑定占用"))
+    RemoteError::conflict("BINDING_LOCKED", format!("这个本机目录已经在「{who}」里关联了远端"))
 }
 
 impl RemoteHub {
@@ -39,7 +39,7 @@ impl RemoteHub {
     pub(crate) fn startSync(self: &Arc<Self>) {
         let _ = self.sync.weak.set(Arc::downgrade(self));
         for binding in self.sync.store.all() {
-            if let Some(rt) = self.buildRuntime(binding) {
+            if let Some(rt) = self.buildRuntime(binding, String::new()) {
                 self.sync.runtimes.write().insert(rt.id.clone(), rt);
             }
         }
@@ -70,12 +70,12 @@ impl RemoteHub {
         tokio::spawn(trashSweeper(weak));
     }
 
-    fn buildRuntime(&self, binding: SyncBinding) -> Option<Arc<Runtime>> {
+    fn buildRuntime(&self, binding: SyncBinding, alias: String) -> Option<Arc<Runtime>> {
         let dir = self.sync.store.bindingDir(&binding.bindingId);
         std::fs::create_dir_all(&dir).ok()?;
         let db = Arc::new(Db::open(&dir.join("state.db")).ok()?);
         let userPaused = db.metaGet("userPaused").is_some();
-        let rt = Runtime::new(binding, String::new(), db, dir, self.streams.clone());
+        let rt = Runtime::new(binding, alias, db, dir, self.streams.clone());
         // 上次退出时联调没来得及收尾的逐文件记录
         let _ = super::handoff::clearDirect(&rt);
         super::worktree::restoreKnown(&rt);
@@ -87,11 +87,16 @@ impl RemoteHub {
         Some(rt)
     }
 
+    async fn refreshBindingAlias(&self, rt: &Arc<Runtime>) {
+        let changed = self.hosts.withRecord(&rt.binding().hostId, |host| rt.setHostAlias(&host.alias)).await;
+        if let Ok(true) = changed {
+            rt.emit();
+        }
+    }
+
     /// 启动时恢复：主人停止过的绑定保持停止（记在状态库），其余照常检测改动（检测只登记，不落盘）。
     async fn resumeOnStart(self: &Arc<Self>, rt: &Arc<Runtime>) {
-        if let Ok(host) = self.hosts.get(&rt.binding().hostId).await {
-            *rt.alias.lock() = host.alias;
-        }
+        self.refreshBindingAlias(rt).await;
         if rt.st.lock().userPaused {
             return;
         }
@@ -150,18 +155,18 @@ impl RemoteHub {
                 Ok(())
             }
             Err(SyncBindingLockError::Held { holder }) => {
-                rt.setPause(lockPause("本机目录正被另一个 Coda App 的同步绑定占用".to_owned()));
+                rt.setPause(lockPause("这个本机目录已经在另一个 Coda App 里关联了远端".to_owned()));
                 Err(locked(holder))
             }
             // 目录不见了或暂时访问不到（重启后外接盘未挂载、目录被移走、系统未授权）属于环境问题：
-            // 停在可见的暂停卡上说明原因，用户处理后点「恢复同步」重试，不当作内部错误。
+            // 停在可见的暂停卡上说明原因，用户处理后点「恢复」重试，不当作内部错误。
             Err(SyncBindingLockError::DirectoryMissing) => {
-                let message = format!("本机目录不存在：{}。恢复该目录后点「恢复同步」，或删除这条同步绑定", rt.root().display());
+                let message = format!("本机目录不存在：{}。恢复该目录后点「恢复」，或在关联设置里解除关联", rt.root().display());
                 rt.setPause(lockPause(message.clone()));
                 Err(RemoteError::conflict("LOCAL_MISSING", message))
             }
             Err(SyncBindingLockError::Unavailable { detail }) => {
-                let message = format!("无法取得同步绑定锁（{detail}），处理后点「恢复同步」重试");
+                let message = format!("无法占用本机目录（{detail}），处理后点「恢复」重试");
                 rt.setPause(lockPause(message.clone()));
                 Err(RemoteError::conflict("BINDING_LOCK_UNAVAILABLE", message))
             }
@@ -193,11 +198,11 @@ impl RemoteHub {
         validateInput(&input)?;
         let local = Path::new(&input.localDirectory);
         if self.sync.store.all().iter().any(|b| sameDirectory(&b.localDirectory, &input.localDirectory)) {
-            return Err(RemoteError::conflict("BINDING_EXISTS", "该本机目录已有同步绑定"));
+            return Err(RemoteError::conflict("BINDING_EXISTS", "这个本机目录已经关联了远端"));
         }
-        // 同步可落在工程子目录后，上下级目录各自绑定会让两条同步写同一批文件：一律拒绝嵌套。
+        // 上下级目录各自关联会让两条关联写同一批文件：一律拒绝嵌套。
         if let Some(other) = self.sync.store.all().into_iter().find(|b| containsDirectory(&b.localDirectory, &input.localDirectory) || containsDirectory(&input.localDirectory, &b.localDirectory)) {
-            return Err(RemoteError::conflict("BINDING_EXISTS", format!("本机目录与已有同步目录「{}」互相包含，不能嵌套同步", other.localDirectory)));
+            return Err(RemoteError::conflict("BINDING_EXISTS", format!("本机目录与已经关联的「{}」互相包含，不能嵌套", other.localDirectory)));
         }
         let createdDir = prepareLocal(&input, local)?;
         let rollback = |lock: Option<coda_core::lease::SyncBindingLock>| {
@@ -218,7 +223,7 @@ impl RemoteHub {
             }
             Err(SyncBindingLockError::Unavailable { detail }) => {
                 rollback(None);
-                return Err(RemoteError::conflict("BINDING_LOCK_UNAVAILABLE", format!("无法取得同步绑定锁：{detail}")));
+                return Err(RemoteError::conflict("BINDING_LOCK_UNAVAILABLE", format!("无法占用本机目录：{detail}")));
             }
         };
         let plan = match gitSync::localPlan(self, &input.hostId, input.remotePath.trim_end_matches('/'), local, RuleSet::new(&input.filter, Vec::new(), None)).await.and_then(|p| p.map_err(|m| RemoteError::conflict("SYNC_BLOCKED", m))) {
@@ -242,21 +247,22 @@ impl RemoteHub {
             worktreeOf: origin,
         };
         self.sync.store.put(binding.clone())?;
-        let Some(rt) = self.buildRuntime(binding) else {
+        let Some(rt) = self.buildRuntime(binding, host.alias) else {
             rollback(Some(lock));
             return Err(RemoteError::new(500, None, "无法创建同步状态库"));
         };
-        *rt.alias.lock() = host.alias;
         *rt.lock.lock() = Some(lock);
         self.sync.runtimes.write().insert(rt.id.clone(), rt.clone());
         rt.setState(SyncState::Initializing);
         let hub = self.clone();
         let runner = rt.clone();
         tokio::spawn(async move { hub.runInitial(&runner, plan).await });
+        // 检查两端仓库期间主机可能改名，当时绑定还没登记，收不到改名通知。
+        self.refreshBindingAlias(&rt).await;
         Ok(rt.snapshot())
     }
 
-    /// 开启同步后的第一步（见 [`gitSync::initial`]），随后只检测。
+    /// 关联后的第一步（见 [`gitSync::initial`]），随后只检测。
     async fn runInitial(self: &Arc<Self>, rt: &Arc<Runtime>, plan: LocalPlan) {
         let result = {
             let _op = rt.op.lock().await;
@@ -330,7 +336,15 @@ impl RemoteHub {
 
     pub(crate) async fn pauseBindingImpl(&self, bindingId: &str) -> Result<SyncStatus, RemoteError> {
         let rt = self.runtimeFor(bindingId)?;
+        let linked = || RemoteError::conflict("LINK_ACTIVE", "联调进行中，请先停止联调");
+        if self.link.holds(bindingId) {
+            return Err(linked());
+        }
         let guard = rt.op.lock().await;
+        // 等锁期间主人可能点了开启联调
+        if self.link.holds(bindingId) {
+            return Err(linked());
+        }
         rt.abortTasks();
         *rt.lock.lock() = None;
         rt.db.metaSet("userPaused", "1");
