@@ -8,10 +8,11 @@ mod oidcAuthority;
 pub mod proxy;
 pub mod relayAgent;
 pub(crate) mod sources;
+pub use sources::TextModels;
 
 use crate::{
     credentials::{CredentialHandle, Vault, VaultError},
-    modelId::{ModelEntry, resolveModelEntry},
+    modelId::{ModelEntry, isLinked, linkedPrefix, resolveModelEntry},
     oidc::{Tenant, jwt},
 };
 use migration::{
@@ -813,7 +814,7 @@ struct InnerState {
     uncertainExchangeIssuers: HashSet<String>,
     refreshCooldowns: HashMap<String, RefreshCooldown>,
     accessTokenCache: HashMap<DesktopAudience, CachedMemoryAccessToken>,
-    sourceCache: HashMap<String, CachedMemoryAccessToken>,
+    sourceCache: sources::SourceCache,
     activePending: Option<PendingLoginSession>,
     nextPendingId: u64,
     gatewayModelsCache: Option<CachedGatewayModels>,
@@ -879,7 +880,7 @@ impl DesktopAccountAuthority {
                 uncertainExchangeIssuers: HashSet::new(),
                 refreshCooldowns: HashMap::new(),
                 accessTokenCache: HashMap::new(),
-                sourceCache: HashMap::new(),
+                sourceCache: Default::default(),
                 activePending: None,
                 nextPendingId: 1,
                 gatewayModelsCache: None,
@@ -4727,7 +4728,7 @@ pub fn resolveOnlineModelEntryId<'a>(
     modelIds: &'a [String],
     modelMetadata: &HashMap<String, serde_json::Value>,
 ) -> Option<&'a str> {
-    if sources::isLinked(requested) {
+    if isLinked(requested) {
         return modelIds
             .iter()
             .find(|id| id.as_str() == requested)
@@ -4757,7 +4758,7 @@ pub fn dedupAndSortGatewayModels(
     modelMetadata: &HashMap<String, serde_json::Value>,
 ) -> Vec<String> {
     let keyFor = |id: &str, base: &str| match sources::Choice::parse(id) {
-        Ok(Some(link)) => format!("linked:{}:{}:{base}", link.link, link.version),
+        Ok(Some(link)) => format!("{linkedPrefix}{}:{}:{base}", link.link, link.version),
         _ => base.to_owned(),
     };
     let mut primaryGroupKeys: HashSet<(String, String)> = HashSet::new();

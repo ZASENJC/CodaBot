@@ -3,6 +3,14 @@
 
 use serde_json::Value;
 
+/// 关联站点账号的条目写成 `linked:<关联编号>:<版本>:<原条目>`。
+pub const linkedPrefix: &str = "linked:";
+
+/// 是不是关联站点账号的模型。它由那个账号付费：只在主人亲自选过时用，默认值和替补都不挑它；用不了时也不换成别的模型。
+pub fn isLinked(id: &str) -> bool {
+    id.trim_start().starts_with(linkedPrefix)
+}
+
 fn isUuid(text: &str) -> bool {
     text.len() == 36
         && text.bytes().enumerate().all(|(at, byte)| {
@@ -69,12 +77,12 @@ pub fn resolveModelEntry<'a, 'm, T>(
         return Some(exact);
     }
     let (base, group) = splitModelId(requested);
-    if base == requested || requested.starts_with("custom:") || requested.starts_with("linked:") {
+    if base == requested || requested.starts_with("custom:") || isLinked(requested) {
         return None;
     }
     let primary = entries.iter().find(|item| {
         let entry = entryOf(item);
-        !entry.id.starts_with("linked:")
+        !isLinked(entry.id)
             && entry.isPrimary
             && (entry.id == base || entry.upstream == Some(base))
             && (group.is_none() || entry.group == group.as_deref())

@@ -15,7 +15,7 @@ use axum::{
 };
 use bytes::Bytes;
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
-use coda_core::{desktopAccount::DesktopAccountSnapshot, model::ModelProtocol};
+use coda_core::{desktopAccount::DesktopAccountSnapshot, model::ModelProtocol, modelId::isLinked};
 use coda_local_kernel::codex::host::{CodexBridgeTicket, CodexCodaCatalog, CodexCodaModel, RetrySink, SearchGate};
 use coda_kernel::{
     KernelError,
@@ -244,7 +244,7 @@ impl Codex {
     async fn inCatalog(&self, reg: &Arc<CodexReg>, modelId: &str) -> bool {
         let has = || {
             let computed = reg.computed.lock();
-            [codaRoute, customRoute].into_iter().any(|route| computed.currentId(route, modelId).is_some())
+            isLinked(modelId) || [codaRoute, customRoute].into_iter().any(|route| computed.currentId(route, modelId).is_some())
         };
         if has() {
             return true;

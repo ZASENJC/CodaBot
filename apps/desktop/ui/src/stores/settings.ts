@@ -5,7 +5,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { invalidateNodeModels, type NodeModelPricing } from "@coda/nodes-scaffold/nodeAi";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@coda/contracts/canvasShortcuts";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { createModelNamer, groupModels, isModelOffline, resolveModelChoice } from "@coda/contracts/modelCatalog";
+import { createModelNamer, groupModels, isLinkedModel, isModelOffline, resolveModelChoice } from "@coda/contracts/modelCatalog";
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@coda/contracts/nodeMenu";
 import type { ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { toast } from "@/components/ui/toast";
@@ -295,6 +295,10 @@ export const supportsVision = (model: ResolvedAiModel) => model.supportsVision ?
 const availableModels = ref<ResolvedAiModel[]>([]);
 /** 账号模型目录读到了没有。没读到时列表不全，不能据此说哪个模型已下线。 */
 export const aiModelsReady = ref(false);
+/** 还有关联站点没读到，列表里暂时没有它们的模型，过一会儿再取。 */
+const linkedModelsPending = ref(false);
+const linkedModelsRetryMs = 4000;
+let linkedModelsRetry: ReturnType<typeof setTimeout> | undefined;
 export const magpieDefaultModel = ref("");
 let lastMagpieGeneration = "";
 export const modelChoices = computed(() => availableModels.value.map(model => ({
@@ -319,9 +323,11 @@ export function modelSourceAway(modelId: string): boolean {
 export function usableModelId(modelId?: string): string | undefined {
   return modelId && resolveModelChoice(modelId, modelChoices.value) ? modelId : undefined;
 }
+/** 关联账号的模型所在站点还没读到，这时找不到它不算下线。 */
+export const modelUnread = (modelId: string) => linkedModelsPending.value && isLinkedModel(modelId);
 /** 所选模型是不是下线了：目录读完整了、来源也在，还是找不到它。 */
 export function isChoiceOffline(modelId: string): boolean {
-  return aiModelsReady.value && !modelSourceAway(modelId) && isModelOffline(modelId, modelChoices.value);
+  return aiModelsReady.value && !modelUnread(modelId) && !modelSourceAway(modelId) && isModelOffline(modelId, modelChoices.value);
 }
 
 function applyAiModels(models: ResolvedAiModel[]) {
@@ -471,7 +477,7 @@ export async function refreshAiModels() {
   const task = (async () => {
     try {
       const response = await axios.get<{ code: number; data: ResolvedAiModel[] }>(clientApi.aiModels.path, {
-        params: requestSiteId ? { siteId: requestSiteId } : undefined,
+        params: { siteId: requestSiteId, partial: "1" },
         headers: { "Cache-Control": "no-cache", "x-coda-desktop": "1", "x-coda-workspace": "1" },
       });
       const { data } = response;
@@ -484,6 +490,10 @@ export async function refreshAiModels() {
       }
       const unavailable = response.headers["x-coda-gateway-models"] === "unavailable";
       aiModelsReady.value = !unavailable;
+      // 宿主单个站点最多读十几秒，读完或确认读不到后就不再带这个标记。
+      linkedModelsPending.value = response.headers["x-coda-linked-models"] === "pending";
+      clearTimeout(linkedModelsRetry);
+      if (linkedModelsPending.value) linkedModelsRetry = setTimeout(() => void refreshAiModels().catch(() => {}), linkedModelsRetryMs);
       if (unavailable) {
         const incomingGateway = data.data.filter(model => !isCustomCatalogModel(model));
         const incomingCustom = canRetainCustomModels() ? data.data.filter(isCustomCatalogModel) : [];

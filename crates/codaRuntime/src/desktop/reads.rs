@@ -78,7 +78,7 @@ impl ReadRoute {
     ) -> Result<Response, TurnError> {
         let local = matches!(context.source, RequestSource::Local);
         if self == Self::Models {
-            let (site, probe) = modelQuery(uri)?;
+            let (site, probe, partial) = modelQuery(uri)?;
             let authority = host.model.as_ref().ok_or_else(|| {
                 TurnError::new(StatusCode::SERVICE_UNAVAILABLE, "模型目录暂时不可用")
             })?;
@@ -87,6 +87,7 @@ impl ReadRoute {
                     local && context.localOwner,
                     if local { site } else { None },
                     probe,
+                    partial,
                     context,
                 )
                 .await;
@@ -170,9 +171,9 @@ impl ReadRoute {
         )
     }
 }
-fn modelQuery(uri: &Uri) -> Result<(Option<Tenant>, bool), TurnError> {
+fn modelQuery(uri: &Uri) -> Result<(Option<Tenant>, bool, bool), TurnError> {
     let mut site = None;
-    let mut probe = false;
+    let (mut probe, mut partial) = (false, false);
     for (key, value) in url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes()) {
         match key.as_ref() {
             "siteId" if site.is_none() => {
@@ -181,10 +182,11 @@ fn modelQuery(uri: &Uri) -> Result<(Option<Tenant>, bool), TurnError> {
                 )
             }
             "magpieOnly" if !probe && value == "1" => probe = true,
+            "partial" if !partial && value == "1" => partial = true,
             _ => return Err(TurnError::bad("参数错误")),
         }
     }
-    Ok((site, probe))
+    Ok((site, probe, partial))
 }
 impl DesktopHost {
     pub(crate) fn ensureBotHome(&self) -> Result<PathBuf, TurnError> {

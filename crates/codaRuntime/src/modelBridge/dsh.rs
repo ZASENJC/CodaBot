@@ -20,6 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
+use coda_core::modelId::isLinked;
 use coda_local_kernel::{
     acp::dshHost::{BoxFuture as HostFuture, DshLiveEvent, DshLiveKind, DshModelHost, DshPluginEvent, DshTicket},
     codex::host::{BoxFuture as CodexHostFuture, CodexBridgeTicket, CodexCodaCatalog, CodexModelHost, RetrySink, SearchGate},
@@ -393,8 +394,9 @@ impl Dsh {
 
     /// 模型必须在当前目录里；不在时先重算一次再判（刚加的供应商或刚登录的账号）。
     /// 只判断在不在：这份目录可能旧，换算后的编号不能拿去打开模型，否则会落到别的分组。
+    /// 关联账号的模型打开时按它自己的来源核对，不看这份目录：站点慢时里面可能还没有它。
     async fn inCatalog(&self, reg: &Arc<Registration>, wire: &Wire) -> bool {
-        let has = || reg.state.lock().computed.currentId(&wire.provider, &wire.model).is_some();
+        let has = || isLinked(&wire.model) || reg.state.lock().computed.currentId(&wire.provider, &wire.model).is_some();
         if has() {
             return true;
         }

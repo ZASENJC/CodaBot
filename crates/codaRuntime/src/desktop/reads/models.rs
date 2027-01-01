@@ -24,14 +24,15 @@ impl ModelAuthority {
         local: bool,
         site: Option<Tenant>,
         probe: bool,
+        partial: bool,
         ctx: &RequestContext,
     ) -> Result<Response, TurnError> {
-        let (data, stale, bridge) = if probe {
+        let (data, stale, pending, bridge) = if probe {
             let bridge = self.magpieCatalog(local)?;
-            (bridge.clone(), false, bridge)
+            (bridge.clone(), false, false, bridge)
         } else {
-            let snapshot = self.textCatalog(local, site, true).await?;
-            (Value::Array(snapshot.models), snapshot.stale, snapshot.bridge)
+            let snapshot = self.textCatalog(local, site, true, partial).await?;
+            (Value::Array(snapshot.models), snapshot.stale, snapshot.pending, snapshot.bridge)
         };
         let mut response =
             Json(json!({"code":200,"data":data,"message":ctx.translate("成功")})).into_response();
@@ -41,6 +42,9 @@ impl ModelAuthority {
                 "x-coda-gateway-models",
                 HeaderValue::from_static("unavailable"),
             );
+        }
+        if pending {
+            headers.insert("x-coda-linked-models", HeaderValue::from_static("pending"));
         }
         for (key, field) in [
             ("x-coda-magpie-generation", "generation"),
