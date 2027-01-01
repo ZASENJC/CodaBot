@@ -975,6 +975,31 @@ pub struct ClientModel {
     )]
     pub reasoning_levels: ::std::vec::Vec<::std::string::String>,
     #[serde(
+        rename = "sourceAccount",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_account: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceId",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_id: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceLabel",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_label: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceModelLabel",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_model_label: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "sourceTenant",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub source_tenant: ::std::option::Option<::std::string::String>,
+    #[serde(
         rename = "toolCalls",
         skip_serializing_if = "::std::option::Option::is_none"
     )]

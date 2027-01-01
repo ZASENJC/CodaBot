@@ -4,6 +4,8 @@
 
 客户端 C1–C4 跨语言契约的 Rust 生成类型库，位于客户端 crate 依赖图的最底层（只依赖 `serde`、`serde_json` 及生成代码所需的 `chrono`、`regress`）。完整契约规则与重新生成流程唯一以 [`docs/developerWhitepaper.md` 第 3 章](../../docs/developerWhitepaper.md#3-跨语言契约体系c1c4与原生内置工具规范) 为准。
 
+C4 的 `ClientModel` 通过可选来源字段区分同一站点的不同账号。目录只传显示信息和关联标识，执行凭据由 Rust 账号层保管。见[统一登录](../../docs/unifiedAccountPlan.md)。
+
 ## 文件与导出
 
 | 文件 | 说明 |

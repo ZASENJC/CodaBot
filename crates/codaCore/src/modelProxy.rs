@@ -790,6 +790,37 @@ async fn handleOnlineProxy(State(state): State<OnlineModelState>, req: Request) 
         return modelErrorResponse(err.clone(), modelErrorDefaultMessage(&err));
     }
 
+    // 先校验本机选定的完整条目，再还原单个来源的网关编号。解析失败绝不换成官方令牌。
+    let selection =
+        match crate::desktopAccount::sources::Choice::parse(bodyModelId.as_deref().unwrap_or("")) {
+            Ok(value) => value,
+            Err(error) => return accountErrorResponse(error),
+        };
+    let reqBody = if let Some(choice) = &selection {
+        if tenant != "coda" || !protocol.requiresJsonModel() {
+            return modelErrorResponse(ModelError::Denied, "该来源仅支持主账号的文本调用");
+        }
+        let Ok(mut body) = serde_json::from_slice::<serde_json::Value>(&reqBody) else {
+            return modelErrorResponse(ModelError::Invalid, "模型请求格式无效");
+        };
+        body["model"] = serde_json::Value::String(choice.entry.clone());
+        let Ok(raw) = serde_json::to_vec(&body) else {
+            return modelErrorResponse(ModelError::Invalid, "模型请求格式无效");
+        };
+        Bytes::from(raw)
+    } else {
+        reqBody
+    };
+    let mut outHeadersBase = outHeadersBase;
+    if !outHeadersBase.contains_key("idempotency-key")
+        && !outHeadersBase.contains_key("x-request-id")
+    {
+        let requestId = uuid::Uuid::new_v4().to_string();
+        if let Ok(id) = reqwest::header::HeaderValue::from_str(&requestId) {
+            outHeadersBase.insert("idempotency-key", id);
+        }
+    }
+
     // Pure local session/epoch check before touching keychain or network.
     if let Some(resp) = verifyOnlineSessionLocal(&state.authority, &tenant, &epoch).await {
         return resp;
@@ -838,12 +869,20 @@ async fn handleOnlineProxy(State(state): State<OnlineModelState>, req: Request) 
 
     let cancelToken = cancelGuard.token();
     for attempt in 0..2 {
+        // 取消只结束当前请求的等待，不能中断已经开始的刷新令牌轮换和钥匙串写回。
+        let authority = state.authority.clone();
+        let choice = selection.clone();
         let tokenResult = tokio::select! {
             biased;
             _ = cancelToken.cancelled() => {
                 return modelErrorResponse(ModelError::Cancelled, "请求已取消");
             }
-            res = state.authority.internalAccessToken(DesktopAudience::CodaGateway, Some(parsedTenant)) => res,
+            res = tokio::spawn(async move { authority.textAccess(parsedTenant, choice.as_ref()).await }) => {
+                match res {
+                    Ok(result) => result,
+                    Err(_) => return modelErrorResponse(ModelError::Denied, "登录状态不可用"),
+                }
+            }
         };
         let (token, snapshot, _) = match tokenResult {
             Ok(v) => v,
@@ -941,6 +980,29 @@ async fn handleOnlineProxy(State(state): State<OnlineModelState>, req: Request) 
                 &rawErrBody,
                 &secretRefs,
             );
+            if let Some(choice) = &selection {
+                if matches!(statusCode, 401 | 403 | 404) {
+                    state.authority.forgetSource(choice, &token).await;
+                }
+                // 站点会话失败不影响主账号。仅网关明确未受理的过期令牌可以原请求号重试。
+                if attempt == 0
+                    && statusCode == 401
+                    && sanitized.code.as_deref() == Some("source_token_expired")
+                    && upstream
+                        .headers()
+                        .get("x-coda-no-charge")
+                        .is_some_and(|v| v == "true")
+                {
+                    continue;
+                }
+                return gatewayErrorResponse(
+                    statusCode,
+                    upstream.headers(),
+                    &rawErrBody,
+                    &sanitized,
+                    &secretRefs,
+                );
+            }
             if statusCode == 401 {
                 match sanitized.code.as_deref() {
                     Some("session_revoked") => {

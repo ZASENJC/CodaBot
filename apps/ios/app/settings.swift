@@ -32,7 +32,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
         signsInOnOpen = false
         guard !status.flag("signedIn") else { return }
         closesAfterSignIn = true
-        login(status)
+        startLogin()
     }
 
     private func loadSettings() async throws -> [Section] {
@@ -52,11 +52,19 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 sites.first { $0.text("id") == id }?.text("label", id) ?? id
             }
             account.append(Item(user.text("displayName", user.text("username", "Coda")), channel(status.text("tenant")), symbol: "person.circle.fill"))
+            if status.text("tenant") == "coda",
+               let origin = URL(string: status.text("origin")),
+               origin.scheme == "https", origin.host != nil, origin.user == nil, origin.password == nil,
+               origin.query == nil, origin.fragment == nil, origin.path.isEmpty || origin.path == "/" {
+                account.append(Item("账户中心", "管理邮箱与关联的站点账号", symbol: "person.crop.circle.badge.checkmark") { [weak self] in
+                    self?.present(SFSafariViewController(url: origin.appendingPathComponent("account")), animated: true)
+                })
+            }
             account.append(Item("退出登录", symbol: "rectangle.portrait.and.arrow.right") { [weak self] in
                 self?.showLogoutOptions(api: api)
             })
         } else {
-            account.append(Item("登录 Coda", symbol: "person.crop.circle") { [weak self] in self?.login(status) })
+            account.append(Item("登录 Coda", "在浏览器中选择登录方式", symbol: "person.crop.circle") { [weak self] in self?.startLogin() })
         }
         let enabled = settings.object("memory").flag("enabled", true)
         let memory = Item("自动记忆", symbol: "brain",
@@ -169,18 +177,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
         }
     }
 
-    private func login(_ status: Record) {
-        let sites = status.rows("sites").filter { $0.flag("available") }
-        if sites.count < 2 {
-            startLogin(sites.first?.text("id"))
-        } else {
-            choose("登录渠道", rows: sites.map { Item($0.text("label"), id: $0.text("id")) }) { [weak self] ids in
-                self?.startLogin(ids.first)
-            }
-        }
-    }
-
-    private func startLogin(_ site: String?) {
+    private func startLogin() {
         guard polling == nil else { return }
         let api = API()
         polling = Task { [weak self] in
@@ -189,7 +186,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 self?.navigationItem.prompt = nil
             }
             do {
-                let login = try await api.json(.desktopAccountStart, site.map { ["siteId": $0] } ?? [:])
+                let login = try await api.json(.desktopAccountStart, [:])
                 guard let url = URL(string: login.text("verificationUri")), url.scheme == "https" else {
                     throw ServiceError("登录地址不可用")
                 }

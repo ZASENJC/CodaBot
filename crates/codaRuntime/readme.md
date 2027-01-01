@@ -20,6 +20,8 @@ Harness 通过 `modelBridge/codex/messages.rs` 转换 Claude Code 的 Messages �
 
 `bun run map --deps` 列出当前源码中的双向引用，加模块名看它的上下游。排查对话合并时同时查看 [continuity](./src/continuity/) 与 [desktop](./src/desktop/)，排查工具绑定时对照 [operationBinding](./src/operationBinding.rs) 与 [registry](./src/registry/)。
 
+[在线文本目录](./src/model/catalog.rs)同时展示当前登录可用的关联站点来源。[模型解析](./src/model/routes.rs)将选择固定到原关联和版本，失效要求重新选择。详见[统一登录方案](../../docs/unifiedAccountPlan.md)。
+
 ## 装配与生命周期
 
 ### 宿主生命周期
@@ -223,7 +225,7 @@ Work 工具包只保存查询协作空间的回调。装配层弱持有当前宿
 
 `memory/embedding.rs` 负责向量检索降级、后台索引调度和租约核对。`model/embedding.rs` 只提供已绑定的自定义向量请求，凭据、供应商和目标地址保留在模型层。
 
-`model/catalog.rs` 提供统一文本模型目录和无凭据的快照。页面只在 `desktop/reads/models.rs` 转换响应和缓存标志，插件调用继续按原来源与刷新要求读取。
+[model/catalog.rs](./src/model/catalog.rs) 提供统一文本模型目录和无凭据的快照。关联条目保留站点、账号显示名、关联编号及模型原名，选择和发送使用包含来源与版本的完整模型编号。页面只在 `desktop/reads/models.rs` 转换响应和缓存标志，插件调用继续按原来源与刷新要求读取。
 
 ### 记忆整理
 

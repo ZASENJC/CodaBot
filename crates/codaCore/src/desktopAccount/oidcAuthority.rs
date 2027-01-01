@@ -402,6 +402,7 @@ pub(crate) fn buildAuthorizeUrl(
     nonce: &str,
     codeChallenge: &str,
     tenantHint: Option<Tenant>,
+    modelSources: bool,
 ) -> Result<String, DesktopAccountError> {
     let mut url = Url::parse(&format!("{origin}/oidc/authorize")).map_err(|_| {
         DesktopAccountError::unavailable("INVALID_AUTHORIZE_URL", "服务暂时不可用，请稍后再试")
@@ -413,7 +414,11 @@ pub(crate) fn buildAuthorizeUrl(
         pairs.append_pair("redirect_uri", redirectUri);
         pairs.append_pair(
             "scope",
-            "openid profile email offline_access coda.gateway coda.workbench",
+            if modelSources {
+                "openid profile email offline_access coda.gateway coda.workbench coda.sources"
+            } else {
+                "openid profile email offline_access coda.gateway coda.workbench"
+            },
         );
         pairs.append_pair("state", state);
         pairs.append_pair("nonce", nonce);

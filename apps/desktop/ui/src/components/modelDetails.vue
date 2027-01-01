@@ -32,7 +32,7 @@
         </button>
       </div>
     </div>
-    <div v-if="detail.sliders.length" class="modelDetailSection">
+    <div v-if="detail.sliders.length || detail.specs.length" class="modelDetailSection">
       <!-- 有滑动条时上下文与最大输出只在这里显示一次：当前设置 / 模型上限。 -->
       <div v-for="slider in detail.sliders" :key="slider.key" class="limitSlider">
         <div class="modelDetailRow">

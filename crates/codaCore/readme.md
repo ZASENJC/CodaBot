@@ -8,6 +8,8 @@
 
 [接力响应过滤](./src/lanTls/client.rs)检查响应头和跨数据块的凭据回显。请求头凭据不含换行时，完整的 NDJSON 授权卡立即发出，未结束的行仍保留固定长度的检查窗口。
 
+[关联来源](./src/desktopAccount/sources.rs)在主账号获准时读取已连接的文本目录，按关联编号和版本缓存独立短期凭据。完整目录最多同时读取四个账号的模型，已选条目只访问指定账号。支持关联的回调等待 10 分钟，兼容首次授权的邮箱验证。令牌只留在 Rust，主身份仍负责接力与账号状态。详见[统一登录](../../docs/unifiedAccountPlan.md)。
+
 [账号轮询](./src/desktopAccount.rs)只投影[登录处理进度](../../docs/botContinuity.md#登录处理)，等待本机凭据时不再次交换授权码。
 
 `credentials/harnessDevice.rs` 使用系统凭据库保存设备签名私钥与电脑端批准清单。应用层仅获得签名后的请求。协议见[原生 iOS 与可信接力](../../docs/iosNativeDesign.md#7-harness-设备授权与控制权)。

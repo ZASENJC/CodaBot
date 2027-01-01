@@ -6042,6 +6042,21 @@
         "customProviderId": {
           "type": "string"
         },
+        "sourceId": {
+          "type": "string"
+        },
+        "sourceTenant": {
+          "type": "string"
+        },
+        "sourceLabel": {
+          "type": "string"
+        },
+        "sourceAccount": {
+          "type": "string"
+        },
+        "sourceModelLabel": {
+          "type": "string"
+        },
         "group": {
           "type": "string"
         },

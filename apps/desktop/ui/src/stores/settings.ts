@@ -277,6 +277,7 @@ export type ModelPricing = NodeModelPricing;
 
 export type ResolvedAiModel = {
   providerLabel: string; customProviderId?: string; modelId: string; label: string;
+  sourceId?: string; sourceTenant?: string; sourceLabel?: string; sourceAccount?: string; sourceModelLabel?: string;
   protocol?: "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
   streaming?: boolean; toolCalls?: boolean;
   contextWindow?: number; maxOutputTokens?: number; reasoningLevels: ThinkingLevel[];
