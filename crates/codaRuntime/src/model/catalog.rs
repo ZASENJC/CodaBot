@@ -260,6 +260,11 @@ fn online(result: GatewayModelsResult) -> Result<Vec<Value>, CatalogError> {
         for k in [
             "category",
             "categoryOrder",
+            "sourceId",
+            "sourceTenant",
+            "sourceLabel",
+            "sourceAccount",
+            "sourceModelLabel",
             "group",
             "groups",
             "vendor",

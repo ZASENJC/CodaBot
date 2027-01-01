@@ -53,6 +53,7 @@ pub const clientId: &str = "codaDesktop";
 pub const serviceUnavailableMessage: &str = "服务暂时不可用，请稍后再试";
 pub(crate) const vaultStateVersion: u32 = 1;
 const pendingTtlMs: u64 = 5 * 60 * 1000;
+const unifiedLoginTtlMs: u64 = 10 * 60 * 1000;
 const accessRefreshWindowMs: u64 = 60 * 1000;
 const refreshTransientCooldownMs: u64 = 5_000;
 const refreshRateLimitDefaultCooldownMs: u64 = 10_000;
@@ -838,7 +839,7 @@ pub struct DesktopAccountAuthority {
     jwks: Arc<JwksCache>,
     stateLock: Mutex<InnerState>,
     sitesLock: Mutex<SsoSitesState>,
-    sourceLock: Mutex<()>,
+    sourceLocks: Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>,
     authEpoch: AtomicU64,
     signingOutCount: AtomicUsize,
     inflightExchanges: AtomicUsize,
@@ -886,7 +887,7 @@ impl DesktopAccountAuthority {
                 sameAccountCache: None,
                 clientPublishThrottle: None,
             }),
-            sourceLock: Mutex::new(()),
+            sourceLocks: Mutex::new(HashMap::new()),
             sitesLock: Mutex::new(SsoSitesState {
                 cache: None,
                 cooldownUntil: 0,
@@ -1551,10 +1552,12 @@ impl DesktopAccountAuthority {
         })?;
         let challenge = jwt::pkceChallenge(&verifier);
 
+        // 首次授权可能要切到邮箱确认。统一登录的等待窗口与 SSO 的授权流程一致。
+        let waitMs = if modelSources { unifiedLoginTtlMs } else { pendingTtlMs };
         let callback: LoopbackCallbackHandle = startLoopbackCallback(
             stateParam.to_string(),
             self.issuer.clone(),
-            Duration::from_millis(pendingTtlMs),
+            Duration::from_millis(waitMs),
         )
         .await?;
         let verificationUri = buildAuthorizeUrl(
@@ -1566,7 +1569,7 @@ impl DesktopAccountAuthority {
             tenantHint,
             modelSources,
         )?;
-        let expiresAt = nowMillis() + pendingTtlMs;
+        let expiresAt = nowMillis() + waitMs;
         let epoch = self.authEpoch.load(Ordering::SeqCst);
         let pendingId = inner.nextPendingId;
         inner.nextPendingId += 1;
@@ -1597,7 +1600,7 @@ impl DesktopAccountAuthority {
                     cbClose.notify_waiters();
                     return;
                 }
-                res = timeout(Duration::from_millis(pendingTtlMs), rx) => match res {
+                res = timeout(Duration::from_millis(waitMs), rx) => match res {
                     Ok(Ok(cb)) => cb,
                     _ => {
                         cbClose.notify_waiters();

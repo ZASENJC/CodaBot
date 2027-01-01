@@ -17,9 +17,12 @@
     popperClass="modelSelectPopper"
     @update:modelValue="modelId = String($event)"
     @visibleChange="onVisibleChange">
+    <template v-if="sites.length" #toolbar>
+      <modelSourceFilter v-model:site="site" v-model:account="account" :sites="sites" :accounts="accounts" />
+    </template>
     <template v-if="open || modelId" #prefix>
       <icon-search v-if="open" :size="15" aria-hidden="true" />
-      <modelIcon v-else :model="chosen?.modelId ?? modelId" :size="15" />
+      <modelIcon v-else :model="chosen?.upstreamModelId ?? chosen?.modelId ?? modelId" :size="15" />
     </template>
     <template #label>
       <span class="modelSelectText" :class="{ offline: offline && !open }" :title="open ? undefined : name.text">{{ labelText }}</span>
@@ -55,6 +58,8 @@ import type { FloatingPlacement } from "@coda/ui/floating";
 import { filterAndRankModels, type SearchableModel } from "@/lib/modelSearch";
 import { aiModelsReady, ensureAiModelsLoaded, modelChoices, modelSourceAway, supportsVision, type ResolvedAiModel } from "@/stores/settings";
 import modelRow from "./modelRow.vue";
+import modelSourceFilter from "./modelSourceFilter.vue";
+import { useModelSources } from "@/lib/modelSources";
 
 type ModelItem = CatalogEntry & SearchableModel & Pick<ResolvedAiModel, "pricing">;
 
@@ -98,9 +103,10 @@ const searching = computed(() => Boolean(query.value.trim()));
 const search = (value: string) => { query.value = value; };
 
 const list = computed<readonly ModelItem[]>(() => props.models ?? modelChoices.value);
+const { site, account, sites, accounts, filtered } = useModelSources(list, open);
 const seesImages = (model: ModelItem) => props.vision && supportsVision(model as ResolvedAiModel);
 const groups = computed(() => {
-  const all = groupModels(list.value);
+  const all = groupModels(filtered.value);
   if (!props.vision) return all;
   return all.map(group => ({ ...group, models: [...group.models].sort((left, right) => Number(seesImages(right)) - Number(seesImages(left))) }));
 });
@@ -130,6 +136,9 @@ function onVisibleChange(visible: boolean) {
 <style lang="scss">
 // 弹层挂在 body 上。名称长时在行内截断，不把弹层撑宽；选择框自己写了行内宽度，要盖过它。
 .modelSelectPopper {
+  &:has(.modelSourceFilter) {
+    min-width: min(336px, calc(100vw - 24px)) !important;
+  }
   max-width: min(360px, calc(100vw - 24px)) !important;
 }
 </style>

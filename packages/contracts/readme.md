@@ -1,5 +1,7 @@
 # 共享契约
 
+C4 的 `ClientModel` 由 [clientPolicy.ts](./src/clientPolicy.ts) 声明。`sourceId` 和 `sourceTenant` 分别定位关联与站点，`sourceLabel, sourceAccount, sourceModelLabel` 提供展示文字。[目录匹配](./src/modelCatalog.ts)以关联号区分同名分组，关联条目只接受完整编号匹配，不参与普通模型的旧编号解析。
+
 `KernelManifest` 与 `KernelRule` 是[签名兼容清单](../../docs/kernelCompatibility.md)的载荷和条目类型。
 
 `ClientKernelCompatibility` 由执行宿主给出，桌面和可信接力共享内核兼容级别与受限能力。`ClientKernelRelease` 与 `ClientKernelInstall` 对应[本机内核更新](../../docs/kernelCompatibility.md)的版本查询和本机安装确认。两条入口都是 desktop 通道。

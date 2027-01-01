@@ -19,8 +19,11 @@
         :isInsidePopper="isInsideDetail"
         @update:modelValue="handleModelChange"
         @visibleChange="handleVisibleChange">
+        <template v-if="sites.length" #toolbar>
+          <modelSourceFilter v-model:site="site" v-model:account="account" :sites="sites" :accounts="accounts" />
+        </template>
         <template #prefix>
-          <modelIcon v-if="isSearching && topRankedModel" :model="topRankedModel.model.id" :size="compact ? 16 : 15" />
+          <modelIcon v-if="isSearching && topRankedModel" :model="topRankedModel.model.upstreamModelId || topRankedModel.model.id" :size="compact ? 16 : 15" />
           <icon-search v-else-if="modelOpen" :size="compact ? 16 : 15" aria-hidden="true" />
           <modelIcon v-else-if="displayModelId" :model="displayModelId" :size="compact ? 16 : 15" />
           <icon-alert-triangle v-else-if="isOfflineModel" class="offlineModelIcon" :size="compact ? 16 : 15" aria-hidden="true" />
@@ -105,7 +108,7 @@ import { IconAlertTriangle, IconSearch, IconSparkles } from "@tabler/icons-vue";
 import { modelIcon } from "@coda/model-icons";
 import { modelThinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { buildModelPricingRows, readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
-import { modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
+import { groupModels, modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
 import { aiModelGroups, ensureAiModelsLoaded, isChoiceOffline, modelChoices, modelNamer, modelSourceAway, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
 import { filterAndRankModels, suggestModelCompletion } from "@/lib/modelSearch";
 import { reasoningLabels, resolveThinkingBadge, supportsThinkingAdjustment } from "@/lib/thinkingLevel";
@@ -115,6 +118,8 @@ import selectGroup from "@coda/ui/selectGroup";
 import selectOption from "@coda/ui/selectOption";
 import modelDetails from "./modelDetails.vue";
 import modelRow from "./modelRow.vue";
+import modelSourceFilter from "./modelSourceFilter.vue";
+import { useModelSources } from "@/lib/modelSources";
 
 const selectedModel = defineModel<string>({ default: "" });
 const reasoningEffort = defineModel<string>("reasoningEffort", { default: "" });
@@ -136,7 +141,9 @@ const selectRef = ref<InstanceType<typeof selectBox>>();
 const selectedTextRef = ref<HTMLElement>();
 const detailPanelRef = ref<HTMLElement>();
 const reasoningHint = "思考越深，回答前想得越久，速度更慢、用量更多；默认按模型自身设置。";
-const modelGroups = aiModelGroups;
+const { site, account, sites, accounts, filtered } = useModelSources(modelChoices, modelOpen);
+const modelGroups = computed(() => !site.value ? aiModelGroups.value :
+  groupModels(filtered.value.map(model => ({ ...model, id: model.modelId }))));
 const searchQuery = ref("");
 const isSearching = computed(() => Boolean(searchQuery.value.trim()));
 const rankedModels = computed(() => filterAndRankModels(modelGroups.value, searchQuery.value));
@@ -152,7 +159,8 @@ const selectedText = computed(() => {
 });
 // 行尾的灰字：搜索结果写所在分组，同组重名的写模型 ID。
 const hintOf = (model: ResolvedAiModel, group = "") => [group, modelNamer.value(model.modelId).id].filter(Boolean).join(" · ");
-const displayModelId = computed(() => selectedModelChoice.value?.modelId || (isOfflineModel.value ? "" : readNodeModelId(selectedModel.value)));
+const displayModelId = computed(() => selectedModelChoice.value?.upstreamModelId || selectedModelChoice.value?.modelId ||
+  (isOfflineModel.value ? "" : readNodeModelId(selectedModel.value)));
 // 目录里给出档位（手动声明、上游或官方目录）用它，都没有时用通用档位。
 const reasoningLevels = computed(() => selectedModelChoice.value ? modelThinkingLevels(selectedModelChoice.value.reasoningLevels) : []);
 const activeThinkingBadge = computed(() =>
@@ -457,6 +465,15 @@ function handleVisibleChange(visible: boolean) {
   }
 }
 
+watch([site, account], () => {
+  clearDetailPin();
+  cancelHideDetail();
+  detailVisible.value = false;
+  hoveredModel.value = undefined;
+  activeRowEl.value = undefined;
+  void nextTick(() => selectRef.value?.updatePosition());
+});
+
 watch([modelChoices, selectedModel], ([items]) => {
   normalizeSelectedModel(items);
   void nextTick(refreshOverflowAnimations);
@@ -708,6 +725,10 @@ onBeforeUnmount(() => {
 }
 
 .codaModelSelectPopper {
+  &:has(.modelSourceFilter) {
+    min-width: min(336px, calc(100vw - 24px)) !important;
+  }
+
   .selectList {
     max-width: 100%;
   }

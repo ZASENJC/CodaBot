@@ -79,15 +79,19 @@
       <Transition name="selectPopperFade">
         <div
           v-show="isOpen"
-          :id="listboxId"
+          :id="$slots.toolbar ? undefined : listboxId"
           ref="popperRef"
           class="selectPopper"
           :class="popperClass"
-          role="listbox"
+          :role="$slots.toolbar ? 'group' : 'listbox'"
           :aria-label="ariaLabel || undefined"
           :style="floatingStyle"
           @mouseleave="onPopperMouseLeave">
-          <div class="selectList">
+          <div v-if="$slots.toolbar" ref="toolbarRef" class="selectToolbar" @keydown.tab="onToolbarTab">
+            <slot name="toolbar" />
+          </div>
+          <div class="selectList" :id="$slots.toolbar ? listboxId : undefined"
+               :role="$slots.toolbar ? 'listbox' : undefined" :aria-label="$slots.toolbar ? ariaLabel : undefined">
             <slot />
           </div>
           <div v-if="emptyText" class="selectEmpty" role="status" aria-live="polite">
@@ -200,6 +204,7 @@ const triggerRef = ref<HTMLElement | null>(null);
 const suffixRef = ref<HTMLElement | null>(null);
 const controlRef = ref<HTMLInputElement | HTMLButtonElement | null>(null);
 const popperRef = ref<HTMLElement | null>(null);
+const toolbarRef = ref<HTMLElement | null>(null);
 
 const isOpen = ref(false);
 const focused = ref(false);
@@ -530,6 +535,17 @@ function moveHighlight(direction: "next" | "prev" | "first" | "last") {
   scrollOptionIntoView(target);
 }
 
+function toolbarControls() {
+  return toolbarRef.value?.querySelectorAll<HTMLElement>("select:enabled,button:enabled,input:enabled");
+}
+
+function onToolbarTab(event: KeyboardEvent) {
+  const controls = toolbarControls();
+  if (!controls?.length || event.target !== controls[event.shiftKey ? 0 : controls.length - 1]) return;
+  event.preventDefault();
+  focus();
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (props.disabled || event.isComposing) return;
   if (!isOpen.value) {
@@ -545,6 +561,12 @@ function onKeydown(event: KeyboardEvent) {
     return;
   }
   if (event.key === "Tab") {
+    const first = !event.shiftKey && toolbarControls()?.[0];
+    if (first) {
+      event.preventDefault();
+      first.focus();
+      return;
+    }
     closeInternal(false);
     return;
   }
@@ -895,6 +917,18 @@ defineExpose({
   color: var(--uiTextPrimary);
   font-family: var(--uiFontSans);
   outline: none;
+}
+
+.selectToolbar {
+  position: sticky;
+  top: calc(-1 * var(--uiSpace6));
+  z-index: 1;
+  background: var(--uiBgElevated);
+  border-radius: var(--uiRadiusMd);
+
+  & + .selectList :deep([role="option"]) {
+    scroll-margin-block-start: 48px;
+  }
 }
 
 .selectList {

@@ -1,5 +1,6 @@
 //! 关联来源只参与显式文本模型选择。每条来源凭据仅在当前主会话的可信 Rust 内存中使用。
 use super::*;
+use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 
 const prefix: &str = "linked:";
@@ -65,10 +66,51 @@ struct Source {
     sourceId: String,
     status: String,
     label: String,
+    tenant: Option<Tenant>,
+    account: Option<String>,
     version: Option<i64>,
     #[serde(default)]
     capabilities: Vec<String>,
 }
+/// 同一显示名使用能区分该组所有 UUID 的最短后缀。所有成员一起延长，结果不依赖到达顺序。
+fn distinguishAccounts(entries: &mut [(Source, i64)]) {
+    let mut groups = HashMap::<String, Vec<usize>>::new();
+    for (index, (source, _)) in entries.iter().enumerate() {
+        let name = source
+            .account
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        groups.entry(name).or_default().push(index);
+    }
+    for (key, group) in groups {
+        if !key.is_empty() && group.len() == 1 {
+            continue;
+        }
+        // 上游编号进入列表前已经校验为规范的 36 位 ASCII UUID。
+        let start = (0..=30)
+            .rev()
+            .find(|start| {
+                let mut taken = HashSet::new();
+                group
+                    .iter()
+                    .all(|&index| taken.insert(&entries[index].0.sourceId[*start..]))
+            })
+            .unwrap_or(0);
+        for index in group {
+            let src = &mut entries[index].0;
+            let name = src
+                .account
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .unwrap_or("站点账号");
+            src.account = Some(format!("{} · {name}", &src.sourceId[start..]));
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct SourceToken {
     accessToken: String,
@@ -212,6 +254,8 @@ impl DesktopAccountAuthority {
             response,
             if directory {
                 gatewayModelsMaxBytes
+            } else if path == "/api/modelSources" {
+                1024 * 1024
             } else {
                 32 * 1024
             },
@@ -225,9 +269,20 @@ impl DesktopAccountAuthority {
         selection: &Choice,
         snapshot: &DesktopAccountSnapshot,
     ) -> Result<Zeroizing<String>, DesktopAccountError> {
-        let _single = self.sourceLock.lock().await;
-        self.assertAccountSnapshot(snapshot).await?;
         let key = selection.key();
+        // 同一关联串行换票，不让一个站点的等待占用其他账号的签发锁。
+        let flight = {
+            let mut locks = self.sourceLocks.lock().await;
+            locks.retain(|_, guard| guard.strong_count() != 0);
+            let guard = locks.entry(key.clone()).or_default();
+            guard.upgrade().unwrap_or_else(|| {
+                let flight = Arc::new(Mutex::new(()));
+                *guard = Arc::downgrade(&flight);
+                flight
+            })
+        };
+        let _single = flight.lock().await;
+        self.assertAccountSnapshot(snapshot).await?;
         {
             let mut inner = self.stateLock.lock().await;
             inner.sourceCache.retain(|_, entry| {
@@ -280,6 +335,13 @@ impl DesktopAccountAuthority {
             return Err(invalid());
         }
         self.assertAccountSnapshot(snapshot).await?;
+        let locks = self.sourceLocks.lock().await;
+        if !locks
+            .get(&key)
+            .is_some_and(|guard| guard.ptr_eq(&Arc::downgrade(&flight)))
+        {
+            return Err(invalid());
+        }
         let mut inner = self.stateLock.lock().await;
         if self.authEpoch.load(Ordering::SeqCst) != snapshot.epoch {
             return Err(invalid());
@@ -421,47 +483,75 @@ impl DesktopAccountAuthority {
         let listing: SourceList = self
             .sourceRequest("/api/modelSources", &manager, None)
             .await?;
-        {
-            // 与签发共用锁，避免刷新列表后旧的签发响应重新填充缓存。
-            let _single = self.sourceLock.lock().await;
-            self.assertAccountSnapshot(&main.snapshot).await?;
-            let mut inner = self.stateLock.lock().await;
-            inner.sourceCache.retain(|key, entry| {
-                entry.epoch != main.snapshot.epoch
-                    || entry.sid != main.snapshot.sid
-                    || listing.sources.iter().any(|src| {
-                        src.status == "active"
-                            && src.capabilities.iter().any(|cap| cap == "text")
-                            && src.version.is_some_and(|version| {
-                                *key == format!("{}:{version}", src.sourceId)
-                            })
-                    })
-            });
-        }
-        for src in listing
+        let mut unique = HashSet::new();
+        let mut active = listing
             .sources
             .into_iter()
-            .filter(|v| v.status == "active" && v.capabilities.iter().any(|s| s == "text"))
-            .take(2)
+            .filter_map(|src| {
+                let version = src.version?;
+                let usable = src.status == "active"
+                    && src.capabilities.iter().any(|cap| cap == "text")
+                    && version > 0
+                    && uuid::Uuid::parse_str(&src.sourceId)
+                        .is_ok_and(|id| id.to_string() == src.sourceId)
+                    && src.tenant != Some(Tenant::Coda)
+                    && !src.label.trim().is_empty()
+                    && src.label.len() <= 256
+                    && !src.label.chars().any(char::is_control)
+                    && src
+                        .account
+                        .as_deref()
+                        .is_none_or(|s| s.len() <= 512 && !s.chars().any(char::is_control));
+                (usable && unique.insert(src.sourceId.clone())).then_some((src, version))
+            })
+            .collect::<Vec<_>>();
+        distinguishAccounts(&mut active);
         {
-            let Some(version) = src.version else { continue };
-            let label = src.label.trim();
-            if label.is_empty() || label.len() > 256 || label.chars().any(char::is_control) {
-                continue;
+            let allowed: HashSet<String> = active
+                .iter()
+                .map(|(s, v)| format!("{}:{v}", s.sourceId))
+                .collect();
+            self.assertAccountSnapshot(&main.snapshot).await?;
+            let mut locks = self.sourceLocks.lock().await;
+            let mut inner = self.stateLock.lock().await;
+            if self.authEpoch.load(Ordering::SeqCst) != main.snapshot.epoch {
+                return Err(invalid());
             }
-            if let Some(c) = choice
-                && (src.sourceId != c.link || version != c.version)
-            {
-                continue;
-            }
-            let data = match self
-                .linkedDirectory(&src.sourceId, version, &main.snapshot)
-                .await
-            {
+            // 撤销已解绑账号的缓存及还未写回的签发，其他账号的执行令牌继续可用。
+            locks.retain(|key, _| allowed.contains(key));
+            inner.sourceCache.retain(|key, entry| {
+                entry.epoch == main.snapshot.epoch
+                    && entry.sid == main.snapshot.sid
+                    && allowed.contains(key)
+            });
+        }
+        let selected = active
+            .into_iter()
+            .filter(|(s, v)| choice.is_none_or(|c| c.link == s.sourceId && c.version == *v));
+        let snapshot = &main.snapshot;
+        // 完成一个即补位。只暂存编号以恢复服务端顺序，慢站点不会阻止下个目录开始。
+        let mut idsBySource = std::collections::BTreeMap::new();
+        let mut directories = stream::iter(selected.enumerate())
+            .map(|(index, (src, version))| async move {
+                let data = self.linkedDirectory(&src.sourceId, version, snapshot).await;
+                (index, src, version, data)
+            })
+            .buffer_unordered(4);
+        while let Some((index, src, version, result)) = directories.next().await {
+            let data = match result {
                 Ok(data) => data,
                 Err(_) if choice.is_none() => continue,
                 Err(e) => return Err(e),
             };
+            let site = src.label.trim();
+            let account = src
+                .account
+                .as_deref()
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .unwrap_or(&src.sourceId[..6]);
+            let label = format!("{site} · {account}");
+            let mut ids = Vec::new();
             let namespace = format!("{prefix}{}:{version}:", src.sourceId);
             for item in data.data {
                 let Some(coda) = item.coda else { continue };
@@ -487,13 +577,22 @@ impl DesktopAccountAuthority {
                     .as_str()
                     .filter(|s| !s.starts_with(prefix))
                     .unwrap_or(&item.id);
-                meta["modelSpec"]["label"] = json!(format!("{label} · {name}"));
+                let title = format!("{name} · {label}");
+                meta["sourceModelLabel"] = json!(name);
+                meta["modelSpec"]["label"] = json!(title);
+                meta["sourceLabel"] = json!(site);
+                meta["sourceAccount"] = json!(account);
+                if let Some(tenant) = src.tenant {
+                    meta["sourceTenant"] = json!(tenant);
+                }
                 meta["category"] = json!(format!("{} · {}", label, gatewayGroupTitle(Some(&meta))));
                 meta["sourceId"] = json!(src.sourceId);
-                main.modelIds.push(id.clone());
+                ids.push(id.clone());
                 main.modelMetadata.insert(id, meta);
             }
+            idsBySource.insert(index, ids);
         }
+        main.modelIds.extend(idsBySource.into_values().flatten());
         Ok(())
     }
 }

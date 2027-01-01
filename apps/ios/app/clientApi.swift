@@ -494,6 +494,11 @@ struct ClientModel: Codable {
     var label: String
     var providerLabel: String
     var customProviderId: String? = nil
+    var sourceId: String? = nil
+    var sourceTenant: String? = nil
+    var sourceLabel: String? = nil
+    var sourceAccount: String? = nil
+    var sourceModelLabel: String? = nil
     var group: String? = nil
     var isPrimary: Bool? = nil
     var upstreamModelId: String? = nil
