@@ -86,6 +86,15 @@ enum ModelMenu {
         }
     }
 
+    /// 同名账号的关联短码固定在副标题。展示文字不参与选择和计费。
+    private static func accountCaption(_ value: String?) -> (name: String, code: String?) {
+        guard let text = value?.nilIfEmpty else { return ("站点账号", nil) }
+        guard let divider = text.range(of: " · ", options: .backwards) else { return (text, nil) }
+        let code = text[divider.upperBound...]
+        guard (6...32).contains(code.count), code.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return (text, nil) }
+        return (String(text[..<divider.lowerBound]), String(code))
+    }
+
     static func choices(_ models: [ClientModel], selected: String = "",
                         choose: @escaping (String) -> Void) -> [UIMenuElement] {
         let current = ModelCatalog.resolve(selected, in: models)
@@ -100,9 +109,13 @@ enum ModelMenu {
                 guard item.customProviderId == nil, item.sourceId != current.sourceId,
                       item.upstreamModelId == upstream, item.isPrimary == true,
                       seen.insert(item.sourceId ?? "coda").inserted else { return nil }
-                let title = [item.sourceLabel ?? "Coda 官方", item.sourceAccount].compactMap { $0 }.joined(separator: " · ")
-                let action = touchAction(.selection, title: title) { _ in choose(item.modelId) }
-                action.subtitle = item.sourceId == nil ? item.providerLabel : item.group?.nilIfEmpty ?? item.providerLabel
+                let account = accountCaption(item.sourceAccount)
+                let title = item.sourceId == nil ? "Coda 官方" : [item.sourceLabel ?? "合作站点", account.name].joined(separator: " · ")
+                let group = item.sourceId == nil ? item.providerLabel : item.group?.nilIfEmpty
+                let action = touchAction(.selection, title: title, image: icon(item.sourceId == nil ? "person.crop.circle" : "person")) { _ in
+                    choose(item.modelId)
+                }
+                action.subtitle = [account.code, group].compactMap { $0?.nilIfEmpty }.joined(separator: " · ").nilIfEmpty
                 return action
             }
             if !alternatives.isEmpty {
@@ -124,12 +137,13 @@ enum ModelMenu {
             var added = Set<String>()
             let accounts = entries.compactMap { first -> UIMenuElement? in
                 guard let id = first.sourceId, added.insert(id).inserted, let rows = byAccount[id] else { return nil }
-                return sourceMenu(first.sourceAccount ?? "站点账号", rows, current: current, choose: choose)
+                let account = accountCaption(first.sourceAccount)
+                return sourceMenu(account.name, rows, subtitle: account.code, current: current, choose: choose)
             }
             let title = model.sourceLabel ?? "合作站点"
             let selectedHere = current?.sourceId.flatMap { byAccount[$0] } != nil
             menu.append(UIMenu(title: title, subtitle: selectedHere ? current?.sourceAccount : "\(accounts.count) 个账号",
-                               image: selectedHere ? icon("checkmark") : nil, children: accounts))
+                               image: icon(selectedHere ? "checkmark" : "globe"), children: accounts))
         }
         let custom = models.filter { $0.customProviderId != nil }
         if !custom.isEmpty {
@@ -138,7 +152,7 @@ enum ModelMenu {
         return menu
     }
 
-    private static func sourceMenu(_ title: String, _ models: [ClientModel], current: ClientModel?,
+    private static func sourceMenu(_ title: String, _ models: [ClientModel], subtitle: String? = nil, current: ClientModel?,
                                    choose: @escaping (String) -> Void) -> UIMenu {
         let selected = models.contains { $0.modelId == current?.modelId }
         var rows = models
@@ -146,7 +160,7 @@ enum ModelMenu {
             rows[i].label = rows[i].sourceModelLabel ?? rows[i].label
             rows[i].providerLabel = rows[i].group?.nilIfEmpty ?? rows[i].providerLabel
         }
-        return UIMenu(title: title, image: selected ? icon("checkmark") : nil,
+        return UIMenu(title: title, subtitle: subtitle, image: selected ? icon("checkmark") : nil,
                       children: modelGroups(rows, current: current?.modelId, choose: choose))
     }
 

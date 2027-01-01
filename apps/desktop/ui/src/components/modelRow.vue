@@ -1,11 +1,14 @@
 <template>
   <span class="modelRow">
-    <modelIcon :model="icon ?? model.upstreamModelId ?? model.modelId" :size="16" />
+    <modelIcon :model="icon ?? model.upstreamModelId ?? model.modelId" :size="16" aria-hidden="true" />
     <span class="modelRowText">
       <span class="modelRowName" :title="model.label">
         <span class="modelScrollText"><span v-for="(part, index) in highlightModelText(model.sourceModelLabel || model.label, query)" :key="index" :class="{ modelRowMatch: part.matched }">{{ part.text }}</span></span>
       </span>
-      <span v-if="rowHint" class="modelRowHint" :title="rowHint">{{ rowHint }}</span>
+      <span v-if="rowHint" class="modelRowHint" :title="fullHint">
+        <bdi>{{ rowHint }}</bdi>
+        <code v-if="account.code" dir="ltr">{{ compactCode(account.code) }}</code>
+      </span>
     </span>
     <slot />
     <span v-if="note" class="modelRowNote">{{ note }}</span>
@@ -19,6 +22,7 @@ import { computed } from "vue";
 import { modelIcon } from "@coda/model-icons";
 import type { ResolvedAiModel } from "@/stores/settings";
 import { highlightModelText } from "@/lib/modelSearch";
+import { accountParts, compactCode } from "@/lib/modelSources";
 import modelRatio from "./modelRatio.vue";
 
 // 模型列表里的一行：图标、名称、倍率。所有模型选择共用，分组由列表的小标题说明，不写进行里。
@@ -35,10 +39,9 @@ const { query = "", model, hint } = defineProps<{
   /** 警示标签，如「已下线」。 */
   tag?: string;
 }>();
-const rowHint = computed(() => {
-  const source = [model.sourceLabel, model.sourceAccount].filter(Boolean).join(" · ");
-  return source && !hint?.includes(source) ? [source, hint].filter(Boolean).join(" · ") : hint;
-});
+const account = computed(() => accountParts(model.sourceAccount || ""));
+const rowHint = computed(() => [model.sourceLabel, account.value.name, hint].filter(Boolean).join(" · "));
+const fullHint = computed(() => [model.sourceLabel, model.sourceAccount, hint].filter(Boolean).join(" · "));
 </script>
 
 <style scoped lang="scss">
@@ -74,9 +77,32 @@ const rowHint = computed(() => {
 .modelRowNote,
 .modelRowTag {
   color: var(--uiTextTertiary);
-  font-size: var(--uiFontCaption);
+  font-size: var(--uiFontLabel);
   font-weight: 400;
-  line-height: var(--uiLineCaption);
+  line-height: var(--uiLineLabel);
+}
+
+.modelRowHint {
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace6);
+  min-width: 0;
+
+  bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  code {
+    flex: none;
+    font-family: var(--uiFontMono);
+    font-size: inherit;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
+  :global(.selectOption.isHighlighted) & { color: var(--uiTextSecondary); }
 }
 
 .modelRowNote,

@@ -87,7 +87,7 @@
           :aria-label="ariaLabel || undefined"
           :style="floatingStyle"
           @mouseleave="onPopperMouseLeave">
-          <div v-if="$slots.toolbar" ref="toolbarRef" class="selectToolbar" @keydown.tab="onToolbarTab">
+          <div v-if="isOpen && $slots.toolbar" ref="toolbarRef" class="selectToolbar" @keydown.tab="onToolbarTab">
             <slot name="toolbar" />
           </div>
           <div class="selectList" :id="$slots.toolbar ? listboxId : undefined"
@@ -124,6 +124,7 @@ export type SelectContext = {
   hasExternalFilter: Ref<boolean>;
   highlightedId: Ref<string | null>;
   isOpen: Ref<boolean>;
+  childPopups: Set<(target: Node) => boolean>;
   registerOption: (record: SelectOptionRecord) => void;
   updateOption: (id: string, patch: Partial<Omit<SelectOptionRecord, "id">>) => void;
   unregisterOption: (id: string) => void;
@@ -138,7 +139,7 @@ let selectIdSeq = 0;
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, provide, ref, toRef, watch, type CSSProperties } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, provide, ref, toRef, watch, type CSSProperties } from "vue";
 import { IconChevronDown } from "@tabler/icons-vue";
 import spinnerIcon from "./spinnerIcon.vue";
 import {
@@ -207,6 +208,8 @@ const popperRef = ref<HTMLElement | null>(null);
 const toolbarRef = ref<HTMLElement | null>(null);
 
 const isOpen = ref(false);
+const outerSelect = inject(selectContextKey, null);
+const childPopups = new Set<(target: Node) => boolean>();
 const focused = ref(false);
 const query = ref("");
 const highlightedId = ref<string | null>(null);
@@ -335,6 +338,7 @@ function getAnchor(): HTMLElement | null {
 }
 
 function cleanupOverlay() {
+  outerSelect?.childPopups.delete(containsPopup);
   stopObserving?.();
   stopObserving = undefined;
   unregisterEsc?.();
@@ -342,8 +346,8 @@ function cleanupOverlay() {
   releaseZIndex?.();
   releaseZIndex = undefined;
   if (outsideBound && typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
-    document.removeEventListener("contextmenu", handleOutsideContextMenu, true);
+    document.removeEventListener("pointerdown", handleOutside, true);
+    document.removeEventListener("contextmenu", handleOutside, true);
     outsideBound = false;
   }
 }
@@ -393,22 +397,22 @@ function bindObserver() {
   stopObserving = observeFloating(anchor, popperRef.value, updatePosition);
 }
 
-function handleOutsidePointerDown(event: PointerEvent) {
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (popperRef.value?.contains(target)) return;
-  if (props.isInsidePopper?.(target)) return;
-  if (rootRef.value?.contains(target)) return;
-  closeInternal(false);
+// 工具栏内的子选择器也挂在 body。点击子选项不能把外层模型列表当作外部区域关闭。
+function containsPopup(target: Node): boolean {
+  if (!isOpen.value) return false;
+  if (popperRef.value?.contains(target) || rootRef.value?.contains(target) || props.isInsidePopper?.(target)) return true;
+  for (const child of childPopups) if (child(target)) return true;
+  return false;
 }
 
-function handleOutsideContextMenu(event: MouseEvent) {
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (popperRef.value?.contains(target)) return;
-  if (props.isInsidePopper?.(target)) return;
-  if (rootRef.value?.contains(target)) return;
-  closeInternal(false);
+function handleOutside(event: MouseEvent) {
+  if (event.target instanceof Node && !containsPopup(event.target)) closeInternal(false);
+}
+
+if (outerSelect) {
+  watch(outerSelect.isOpen, visible => {
+    if (!visible) closeInternal(false);
+  });
 }
 
 async function open() {
@@ -416,6 +420,7 @@ async function open() {
   const token = ++openToken;
   if (!isOpen.value) {
     isOpen.value = true;
+    outerSelect?.childPopups.add(containsPopup);
     const layer = acquireOverlayZIndex();
     zIndex.value = layer.zIndex;
     releaseZIndex = layer.release;
@@ -423,8 +428,8 @@ async function open() {
       closeInternal(true);
     });
     if (typeof document !== "undefined" && !outsideBound) {
-      document.addEventListener("pointerdown", handleOutsidePointerDown, true);
-      document.addEventListener("contextmenu", handleOutsideContextMenu, true);
+      document.addEventListener("pointerdown", handleOutside, true);
+      document.addEventListener("contextmenu", handleOutside, true);
       outsideBound = true;
     }
     emit("visibleChange", true);
@@ -667,6 +672,7 @@ provide(selectContextKey, {
   hasExternalFilter,
   highlightedId,
   isOpen,
+  childPopups,
   registerOption,
   updateOption,
   unregisterOption,
@@ -919,15 +925,21 @@ defineExpose({
   outline: none;
 }
 
-.selectToolbar {
-  position: sticky;
-  top: calc(-1 * var(--uiSpace6));
-  z-index: 1;
-  background: var(--uiBgElevated);
-  border-radius: var(--uiRadiusMd);
+.selectPopper:has(> .selectToolbar) {
+  overflow: hidden;
+  gap: var(--uiSpace2);
 
-  & + .selectList :deep([role="option"]) {
-    scroll-margin-block-start: 48px;
+  .selectToolbar {
+    flex: none;
+    min-width: 0;
+  }
+
+  .selectList {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 

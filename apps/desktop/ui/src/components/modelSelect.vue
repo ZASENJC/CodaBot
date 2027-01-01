@@ -11,7 +11,7 @@
     :disabled="disabled"
     :placeholder="open ? '搜索模型…' : placeholder"
     :placement="placement"
-    :ariaLabel="ariaLabel"
+    :ariaLabel="!open && chosen?.sourceId ? [ariaLabel, name.text].filter(Boolean).join('，') : ariaLabel"
     :noDataText="searching ? '没有匹配的模型' : '没有可用模型'"
     noMatchText="没有匹配的模型"
     popperClass="modelSelectPopper"
@@ -25,7 +25,10 @@
       <modelIcon v-else :model="chosen?.upstreamModelId ?? chosen?.modelId ?? modelId" :size="15" />
     </template>
     <template #label>
-      <span class="modelSelectText" :class="{ offline: offline && !open }" :title="open ? undefined : name.text">{{ labelText }}</span>
+      <span class="modelSelectText" :class="{ offline: offline && !open }" :title="open ? undefined : name.text">
+        <span>{{ caption.text }}</span>
+        <code v-if="caption.code" dir="ltr">{{ caption.code }}</code>
+      </span>
     </template>
     <template v-if="searching">
       <selectOption v-for="entry in ranked" :key="entry.model.modelId" :value="entry.model.modelId" :label="entry.model.label">
@@ -37,7 +40,7 @@
       <selectOption v-if="offline" :value="modelId" :label="name.text" disabled>
         <modelRow :model="{ modelId, label: name.text }" :tag="offlineModelTag" />
       </selectOption>
-      <selectGroup v-for="group in groups" :key="group.id" :label="group.label">
+      <selectGroup v-for="group in groups" :key="group.id" :label="groupCaption(group.label, group.models[0])">
         <selectOption v-for="model in group.models" :key="model.modelId" :value="model.modelId" :label="model.label">
           <modelRow :model="model" :hint="hintOf(model)" :note="noteFor(model)" />
         </selectOption>
@@ -59,7 +62,7 @@ import { filterAndRankModels, type SearchableModel } from "@/lib/modelSearch";
 import { aiModelsReady, ensureAiModelsLoaded, modelChoices, modelSourceAway, supportsVision, type ResolvedAiModel } from "@/stores/settings";
 import modelRow from "./modelRow.vue";
 import modelSourceFilter from "./modelSourceFilter.vue";
-import { useModelSources } from "@/lib/modelSources";
+import { groupCaption, selectedCaption, useModelSources } from "@/lib/modelSources";
 
 type ModelItem = CatalogEntry & SearchableModel & Pick<ResolvedAiModel, "pricing">;
 
@@ -122,7 +125,8 @@ const labelText = computed(() => {
   if (!modelId.value) return props.emptyLabel ?? props.placeholder;
   return offline.value ? offlineModelHint : name.value.text;
 });
-const hintOf = (model: ModelItem, group = "") => [group, nameOf.value(model.modelId).id].filter(Boolean).join(" · ");
+const caption = computed(() => selectedCaption(labelText.value, open.value || offline.value ? undefined : chosen.value));
+const hintOf = (model: ModelItem, group = "") => [groupCaption(group, model), nameOf.value(model.modelId).id].filter(Boolean).join(" · ");
 const noteFor = (model: ModelItem) => [seesImages(model) && "视觉", props.noteOf?.(model)].filter(Boolean).join(" · ");
 
 function onVisibleChange(visible: boolean) {
@@ -137,7 +141,8 @@ function onVisibleChange(visible: boolean) {
 // 弹层挂在 body 上。名称长时在行内截断，不把弹层撑宽；选择框自己写了行内宽度，要盖过它。
 .modelSelectPopper {
   &:has(.modelSourceFilter) {
-    min-width: min(336px, calc(100vw - 24px)) !important;
+    min-width: min(320px, calc(100vw - 24px)) !important;
+    max-width: min(320px, calc(100vw - 24px)) !important;
   }
   max-width: min(360px, calc(100vw - 24px)) !important;
 }
@@ -145,10 +150,26 @@ function onVisibleChange(visible: boolean) {
 
 <style scoped lang="scss">
 .modelSelectText {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  gap: var(--uiSpace6);
+  align-items: center;
+  min-width: 0;
   white-space: nowrap;
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  code {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: var(--uiFontLabel)/var(--uiLineLabel) var(--uiFontMono);
+    color: var(--uiTextSecondary);
+  }
 
   &.offline {
     color: var(--uiWarningText);

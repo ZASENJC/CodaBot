@@ -56,7 +56,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                let origin = URL(string: status.text("origin")),
                origin.scheme == "https", origin.host != nil, origin.user == nil, origin.password == nil,
                origin.query == nil, origin.fragment == nil, origin.path.isEmpty || origin.path == "/" {
-                account.append(Item("账户中心", symbol: "person.crop.circle.badge.checkmark") { [weak self] in
+                account.append(Item("账户中心", "管理邮箱与关联的站点账号", symbol: "person.crop.circle.badge.checkmark") { [weak self] in
                     self?.present(SFSafariViewController(url: origin.appendingPathComponent("account")), animated: true)
                 })
             }
@@ -64,7 +64,7 @@ final class SettingsPage: ListPage, SFSafariViewControllerDelegate {
                 self?.showLogoutOptions(api: api)
             })
         } else {
-            account.append(Item("登录 Coda", symbol: "person.crop.circle") { [weak self] in self?.startLogin() })
+            account.append(Item("登录 Coda", "在浏览器中选择登录方式", symbol: "person.crop.circle") { [weak self] in self?.startLogin() })
         }
         let enabled = settings.object("memory").flag("enabled", true)
         let memory = Item("自动记忆", symbol: "brain",

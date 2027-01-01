@@ -1,44 +1,113 @@
 <template>
-  <div class="modelSourceFilter">
-    <select v-model="site" aria-label="模型站点" @change="account = ''">
-      <option value="">全部来源</option>
-      <option v-for="item in sites" :key="item.id" :value="item.id" :disabled="item.unavailable">{{ item.name }}</option>
-    </select>
-    <select v-if="accounts.length" v-model="account" aria-label="站点账号" :title="accounts.find(item => item.id === account)?.name">
-      <option value="">全部账号</option>
-      <option v-for="item in accounts" :key="item.id" :value="item.id" :disabled="item.unavailable">{{ item.name }}</option>
-    </select>
+  <div class="modelSourceFilter" role="group" aria-label="按来源筛选">
+    <selectBox
+      :modelValue="site"
+      :ariaLabel="'模型站点，' + siteName"
+      :title="siteName"
+      popperClass="modelFilterPopper"
+      @change="chooseSite">
+      <template #prefix><icon-world :size="16" aria-hidden="true" /></template>
+      <selectOption value="" label="全部来源" />
+      <selectOption v-for="item in sites" :key="item.id" :value="item.id" :label="item.name" :disabled="item.unavailable" />
+    </selectBox>
+    <selectBox
+      v-if="accounts.length"
+      class="accountSelect"
+      :modelValue="account"
+      :ariaLabel="'站点账号，' + accountName"
+      :title="accountName"
+      popperClass="modelFilterPopper"
+      @change="account = String($event)">
+      <template #prefix><icon-user :size="16" aria-hidden="true" /></template>
+      <template #label>
+        <span class="accountCaption" :class="{ unavailable: currentAccount?.unavailable }">
+          <bdi>{{ selected.name }}</bdi><code v-if="selected.code">{{ compactCode(selected.code) }}</code>
+        </span>
+      </template>
+      <selectOption value="" label="全部账号" />
+      <selectOption v-for="{ item, label } in choices" :key="item.id" :value="item.id" :label="item.name" :disabled="item.unavailable">
+        <span class="accountCaption" :class="{ longCode: label.code.length > 8 }" :title="item.name">
+          <bdi>{{ label.name }}</bdi><code v-if="label.code">{{ label.code }}</code>
+        </span>
+      </selectOption>
+    </selectBox>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { SourceOption } from "@/lib/modelSources";
+import { computed } from "vue";
+import { IconUser, IconWorld } from "@tabler/icons-vue";
+import selectBox from "@coda/ui/selectBox";
+import selectOption from "@coda/ui/selectOption";
+import { accountParts, compactCode, type SourceOption } from "@/lib/modelSources";
 
-defineProps<{ sites: SourceOption[]; accounts: SourceOption[] }>();
+const props = defineProps<{ sites: SourceOption[]; accounts: SourceOption[] }>();
 const site = defineModel<string>("site", { required: true });
 const account = defineModel<string>("account", { required: true });
+const siteName = computed(() => props.sites.find(item => item.id === site.value)?.name || "全部来源");
+const currentAccount = computed(() => props.accounts.find(item => item.id === account.value));
+const accountName = computed(() => currentAccount.value?.name || "全部账号");
+const selected = computed(() => accountParts(accountName.value));
+const choices = computed(() => props.accounts.map(item => ({ item, label: accountParts(item.name) })));
+
+function chooseSite(value: string | boolean | number) {
+  site.value = String(value);
+  account.value = "";
+}
 </script>
 
 <style scoped lang="scss">
 .modelSourceFilter {
   display: flex;
+  align-items: center;
   gap: var(--uiSpace6);
+  min-width: 0;
   padding: var(--uiSpace6);
-  select {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: var(--uiSpace6) var(--uiSpace8);
-    color: var(--uiTextPrimary);
-    background-color: var(--uiFillDefault);
-    font-family: inherit;
-    font-size: var(--uiFontBodySm);
-    border-radius: var(--uiRadiusSm);
-    text-overflow: ellipsis;
-    border: none;
-    cursor: pointer;
 
-    &:last-child { flex-grow: 1.45; }
-    &:focus-visible { outline: 2px solid var(--uiBrand); }
+  > * { flex: 1 1 0; }
+  .accountSelect { flex-grow: 1.38; }
+
+  &:has(.accountSelect) :deep(.selectTrigger) {
+    padding-inline: var(--uiSpace10) var(--uiSpace8);
+    gap: var(--uiSpace4);
+    font-size: var(--uiFontBodySm);
+    @media (max-width: 340px) { .selectPrefix { display: none; } }
   }
+}
+
+.accountCaption {
+  display: flex;
+  align-items: center;
+  gap: var(--uiSpace6);
+  min-width: 0;
+  width: 100%;
+  &.unavailable { color: var(--uiWarningText); }
+  &.longCode {
+    align-items: start;
+    flex-direction: column;
+    gap: var(--uiSpace2);
+    padding-block: var(--uiSpace4);
+    bdi { max-width: 100%; }
+    code { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+  }
+  bdi {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  code {
+    flex: none;
+    color: var(--uiTextSecondary);
+    font: var(--uiFontLabel)/var(--uiLineLabel) var(--uiFontMono);
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
+}
+</style>
+
+<style lang="scss">
+.modelFilterPopper {
+  min-width: min(224px, calc(100vw - 24px)) !important;
+  max-width: min(320px, calc(100vw - 24px)) !important;
 }
 </style>

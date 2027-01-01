@@ -11,7 +11,7 @@
         fitInputWidth
         :disabled="disabled"
         :placeholder="modelOpen ? '搜索模型…' : '选择模型'"
-        ariaLabel="选择模型"
+        :ariaLabel="!modelOpen && selectedModelChoice?.sourceId ? '选择模型，' + selectedText : '选择模型'"
         :noDataText="isSearching ? '没有匹配的模型' : '当前站点没有可用模型'"
         noMatchText="没有匹配的模型"
         placement="top-start"
@@ -19,8 +19,14 @@
         :isInsidePopper="isInsideDetail"
         @update:modelValue="handleModelChange"
         @visibleChange="handleVisibleChange">
-        <template v-if="sites.length" #toolbar>
-          <modelSourceFilter v-model:site="site" v-model:account="account" :sites="sites" :accounts="accounts" />
+        <template v-if="sites.length || (compactDetails && selectedModelChoice)" #toolbar>
+          <modelSourceFilter v-if="sites.length" v-model:site="site" v-model:account="account" :sites="sites" :accounts="accounts" />
+          <actionButton v-if="selectedModelChoice && compactDetails" class="openCurrentDetail" size="medium"
+            aria-haspopup="dialog" :aria-label="'当前模型详情，' + selectedText" @click="showCurrentDetail">
+            <icon-adjustments-horizontal :size="16" aria-hidden="true" />
+            当前模型详情
+            <span>{{ selectedModelChoice.sourceModelLabel || selectedModelChoice.label }}</span>
+          </actionButton>
         </template>
         <template #prefix>
           <modelIcon v-if="isSearching && topRankedModel" :model="topRankedModel.model.upstreamModelId || topRankedModel.model.id" :size="compact ? 16 : 15" />
@@ -32,8 +38,9 @@
         <template #label>
           <span class="modelSelectLabel">
             <span v-if="modelOpen">{{ "搜索模型…" }}</span>
-            <span v-else class="modelLabelMain">
-              <span class="modelLabelViewport"><span ref="selectedTextRef" class="modelScrollText">{{ selectedText }}</span></span>
+            <span v-else class="modelLabelMain" :title="selectedModelChoice?.sourceId ? selectedText : undefined">
+              <span class="modelLabelViewport"><span ref="selectedTextRef" class="modelScrollText">{{ caption.text }}</span></span>
+              <code v-if="caption.code" dir="ltr">{{ caption.code }}</code>
               <span
                 v-if="activeThinkingBadge && !hideEffortBadge"
                 class="modelEffortBadge"
@@ -59,7 +66,7 @@
           </selectOption>
         </template>
         <template v-else>
-          <selectGroup v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
+          <selectGroup v-for="provider in modelGroups" :key="provider.id" :label="groupCaption(provider.label, provider.models[0])">
             <selectOption
               v-for="model in provider.models"
               :key="model.id"
@@ -77,6 +84,10 @@
     </div>
     <!-- 侧边详情卡保留按模型预览与调节思考强度；对话栏右侧另有共享思考滑块，可传 hideEffortBadge 避免重复展示标签。 -->
     <!-- 侧边详情直接挂载到 body（避免被带 backdrop-filter 与 overflow-y 的 selectPopper 形成 fixed 包含块并裁切），通过 isInsidePopper 通知 selectBox 保持下拉展开。 -->
+    <modalDialog v-model="detailDialog" title="当前模型详情" dialogClass="workDialog" destroyOnClose>
+      <modelDetails v-if="detailDialog && hoveredDetail" :detail="hoveredDetail" :limits="limits"
+        @reasoning="pickReasoning" @limit="pickLimit" />
+    </modalDialog>
     <popoverPanel
       v-if="modelOpen && hoveredDetail && activeRowEl"
       v-model:visible="detailVisible"
@@ -104,7 +115,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from "vue";
-import { IconAlertTriangle, IconSearch, IconSparkles } from "@tabler/icons-vue";
+import { IconAdjustmentsHorizontal, IconAlertTriangle, IconSearch, IconSparkles } from "@tabler/icons-vue";
 import { modelIcon } from "@coda/model-icons";
 import { modelThinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { buildModelPricingRows, readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
@@ -112,6 +123,8 @@ import { groupModels, modelGroupTitle, offlineModelHint } from "@coda/contracts/
 import { aiModelGroups, ensureAiModelsLoaded, isChoiceOffline, modelChoices, modelNamer, modelSourceAway, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
 import { filterAndRankModels, suggestModelCompletion } from "@/lib/modelSearch";
 import { reasoningLabels, resolveThinkingBadge, supportsThinkingAdjustment } from "@/lib/thinkingLevel";
+import actionButton from "@coda/ui/actionButton";
+import modalDialog from "@coda/ui/modalDialog";
 import popoverPanel from "@coda/ui/popoverPanel";
 import selectBox, { type SelectValue } from "@coda/ui/selectBox";
 import selectGroup from "@coda/ui/selectGroup";
@@ -119,7 +132,7 @@ import selectOption from "@coda/ui/selectOption";
 import modelDetails from "./modelDetails.vue";
 import modelRow from "./modelRow.vue";
 import modelSourceFilter from "./modelSourceFilter.vue";
-import { useModelSources } from "@/lib/modelSources";
+import { groupCaption, selectedCaption, useModelSources } from "@/lib/modelSources";
 
 const selectedModel = defineModel<string>({ default: "" });
 const reasoningEffort = defineModel<string>("reasoningEffort", { default: "" });
@@ -157,8 +170,9 @@ const selectedText = computed(() => {
   const current = readNodeModelId(selectedModel.value);
   return current ? modelNamer.value(current).text : "选择模型";
 });
+const caption = computed(() => selectedCaption(selectedText.value, selectedModelChoice.value));
 // 行尾的灰字：搜索结果写所在分组，同组重名的写模型 ID。
-const hintOf = (model: ResolvedAiModel, group = "") => [group, modelNamer.value(model.modelId).id].filter(Boolean).join(" · ");
+const hintOf = (model: ResolvedAiModel, group = "") => [groupCaption(group, model), modelNamer.value(model.modelId).id].filter(Boolean).join(" · ");
 const displayModelId = computed(() => selectedModelChoice.value?.upstreamModelId || selectedModelChoice.value?.modelId ||
   (isOfflineModel.value ? "" : readNodeModelId(selectedModel.value)));
 // 目录里给出档位（手动声明、上游或官方目录）用它，都没有时用通用档位。
@@ -173,6 +187,9 @@ function levelOptions(levels: readonly ThinkingLevel[]) {
 }
 
 const hoveredModel = ref<ResolvedAiModel>();
+const compactDetails = ref(false);
+const detailDialog = ref(false);
+const detailModel = computed(() => detailDialog.value ? selectedModelChoice.value : hoveredModel.value);
 const detailVisible = ref(false);
 const activeRowEl = shallowRef<HTMLElement>();
 let detailPinned = false;
@@ -181,7 +198,7 @@ let overflowFrame = 0;
 let resizeObserver: ResizeObserver | undefined;
 
 const hoveredDetail = computed(() => {
-  const model = hoveredModel.value;
+  const model = detailModel.value;
   if (!model) return undefined;
   const badges: string[] = [];
   if (model.streaming !== false) badges.push("流式输出");
@@ -189,7 +206,11 @@ const hoveredDetail = computed(() => {
   if (model.reasoningLevels?.some(level => level !== "off")) badges.push("深度思考");
 
   // 上下文与最大输出由下方的上限行显示，倍率在列表行里，不再单独列一遍。
-  const specs = [{ label: model.customProviderId ? "供应商" : "分组", value: modelGroupTitle(model) }];
+  const specs = [
+    ...(model.sourceLabel ? [{ label: "站点", value: model.sourceLabel }] : []),
+    ...(model.sourceAccount ? [{ label: "账号", value: model.sourceAccount }] : []),
+    { label: model.customProviderId ? "供应商" : "分组", value: groupCaption(modelGroupTitle(model), model) },
+  ];
 
   const current = effectiveSelectedId.value === model.modelId;
   const sliders = [
@@ -207,7 +228,7 @@ const hoveredDetail = computed(() => {
           : "";
 
   return {
-    label: model.label,
+    label: model.sourceModelLabel || model.label,
     subtitle: [protocol, model.vendor].filter(Boolean).join(" · "),
     reasoningOptions: levelOptions(modelThinkingLevels(model.reasoningLevels)),
     // 指向的不是当前模型时，选它会回到默认档位，所以圆点落在“默认”。
@@ -256,13 +277,13 @@ function flushPendingPick() {
 }
 
 function pickReasoning(value: string) {
-  const model = hoveredModel.value;
+  const model = detailModel.value;
   if (model) pickModel(model.modelId, { thinkingLevel: value });
 }
 
 // 拖到上限即恢复为未设置，以后模型上限变化时跟着变。
 function pickLimit(key: "context" | "output", value: number | number[], commit: boolean) {
-  const model = hoveredModel.value;
+  const model = detailModel.value;
   if (typeof value !== "number" || !model) return;
   const max = key === "context" ? model.contextWindow : model.maxOutputTokens;
   const next = max && value < max ? value : undefined;
@@ -433,10 +454,28 @@ async function releaseCompactFocus() {
 
 let initialDetailFrame = 0;
 
+// 收起列表后仍用原有详情组件和已选模型编号。按钮可以用 Tab 和触屏直接访问。
+function showCurrentDetail() {
+  if (!selectedModelChoice.value) return;
+  selectRef.value?.close();
+  selectRef.value?.focus();
+  detailDialog.value = true;
+}
+
+function measureDetailSpace() {
+  if (!modelOpen.value) return;
+  const menu = document.querySelector<HTMLElement>(`.codaModelSelectPopper.${popperId}`)?.getBoundingClientRect();
+  if (!menu) return;
+  compactDetails.value = Math.max(menu.left, window.innerWidth - menu.right) < 256 + 14 + 12
+    || window.matchMedia("(hover: none), (pointer: coarse)").matches;
+  if (compactDetails.value) detailVisible.value = false;
+}
+
 function showSelectedDetailOnOpen() {
   cancelAnimationFrame(initialDetailFrame);
   initialDetailFrame = requestAnimationFrame(() => {
-    if (!modelOpen.value || hoveredModel.value || !selectedModelChoice.value) return;
+    measureDetailSpace();
+    if (!modelOpen.value || compactDetails.value || hoveredModel.value || !selectedModelChoice.value) return;
     const selectedRow = document.querySelector<HTMLElement>(`.codaModelSelectPopper.${popperId} .selectOption.isSelected`);
     if (!selectedRow) return;
     activeRowEl.value = selectedRow;
@@ -447,6 +486,8 @@ function showSelectedDetailOnOpen() {
 
 function handleVisibleChange(visible: boolean) {
   modelOpen.value = visible;
+  if (visible) window.addEventListener("resize", measureDetailSpace);
+  else window.removeEventListener("resize", measureDetailSpace);
   if (!visible) {
     cancelAnimationFrame(initialDetailFrame);
     clearDetailPin();
@@ -489,6 +530,7 @@ watch([selectedModelChoice, contextLimit, outputLimit], ([model, context, output
 }, { immediate: true, flush: "post" });
 watch(() => !props.active || props.disabled, close => {
   if (close) {
+    detailDialog.value = false;
     handleVisibleChange(false);
     selectRef.value?.blur();
   }
@@ -502,11 +544,17 @@ onMounted(() => {
   }
 });
 
+watch(() => selectedModelChoice.value?.modelId, () => { detailDialog.value = false; });
+watch(detailDialog, visible => {
+  if (!visible) flushPendingPick();
+});
+
 watch(detailVisible, visible => {
   if (!visible) flushPendingPick();
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("resize", measureDetailSpace);
   flushPendingPick();
   cancelHideDetail();
   cancelAnimationFrame(initialDetailFrame);
@@ -610,6 +658,15 @@ onBeforeUnmount(() => {
           gap: var(--uiSpace4);
           width: 100%;
           min-width: 0;
+        }
+
+        .modelLabelMain code {
+          flex: none;
+          max-width: 42%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          font: var(--uiFontLabel)/var(--uiLineLabel) var(--uiFontMono);
+          color: var(--uiTextSecondary);
         }
 
         .modelLabelViewport {
@@ -725,8 +782,26 @@ onBeforeUnmount(() => {
 }
 
 .codaModelSelectPopper {
-  &:has(.modelSourceFilter) {
-    min-width: min(336px, calc(100vw - 24px)) !important;
+  &:has(.modelSourceFilter, .openCurrentDetail) {
+    min-width: min(320px, calc(100vw - 24px)) !important;
+    max-width: min(320px, calc(100vw - 24px)) !important;
+  }
+
+  .openCurrentDetail {
+    width: 100%;
+    justify-content: flex-start;
+    gap: var(--uiSpace8);
+    padding-inline: var(--uiMenuItemPaddingX);
+    span {
+      margin-inline-start: auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--uiFontLabel);
+      color: var(--uiTextSecondary);
+    }
+    @media (max-width: 640px), (pointer: coarse) { min-height: var(--uiControlLg); }
   }
 
   .selectList {

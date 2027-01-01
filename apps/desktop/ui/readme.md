@@ -2,7 +2,7 @@
 
 [内核更新与兼容](../../../docs/kernelCompatibility.md)由 `src/lib/kernelUpdates.ts` 管理后台查询和提醒，`kernelFeedback.ts` 生成可预览的反馈草稿。
 
-[会话模型](./src/components/modelPopover.vue)和[表单模型](./src/components/modelSelect.vue)复用[来源筛选](./src/components/modelSourceFilter.vue)及[筛选状态](./src/lib/modelSources.ts)。选择站点和账号只过滤列表，选中条目才更新完整模型编号。每行显示实际账号，目录刷新不能自动放宽筛选。见[统一登录](../../../docs/unifiedAccountPlan.md)。
+[会话模型](./src/components/modelPopover.vue)和[表单模型](./src/components/modelSelect.vue)复用[来源筛选](./src/components/modelSourceFilter.vue)及[筛选状态](./src/lib/modelSources.ts)。选择站点和账号只过滤列表，选中条目才更新完整模型编号。每行显示实际账号，目录刷新不能自动放宽筛选。筛选使用共享选择器，菜单收起后保留短码。侧边空间不足或使用触屏时，从「当前模型详情」打开同一套详情与上限控件。见[统一登录](../../../docs/unifiedAccountPlan.md)。
 
 [模型供应商设置](./src/components/settings/panels/providers.vue)按完整模型 ID 分别保存视频能力草稿。时长、比例、参考图和音频的可用范围见[媒体兼容层](../../../docs/mediaCompatibilityLayer.md#4-离线自定义-provider-接入约定)。
 

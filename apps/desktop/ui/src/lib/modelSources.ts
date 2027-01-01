@@ -3,6 +3,32 @@ import type { CatalogEntry } from "@coda/contracts/modelCatalog";
 
 export type SourceOption = { id: string; name: string; unavailable?: boolean };
 
+// 来源展示只拆分服务器附加的关联短码，不用展示名或短码查找账号。
+export function accountParts(value: string) {
+  const suffix = / · ([a-f0-9]{6,32})$/.exec(value);
+  return suffix ? { name: value.slice(0, suffix.index), code: suffix[1] } : { name: value, code: "" };
+}
+
+/** 只有紧凑位置缩写超长短码，账号菜单和辅助功能名称保留原文。 */
+export function compactCode(value: string) {
+  return value.length <= 8 ? value : value.slice(0, 2) + "…" + value.slice(-5);
+}
+
+/** 收起菜单时把短码留在可见的末端，名称与分组可在它之前省略。 */
+export function selectedCaption(text: string, model?: CatalogEntry) {
+  if (!model?.sourceAccount) return { text, code: "" };
+  const { name, code } = accountParts(model.sourceAccount);
+  const at = text.lastIndexOf(model.sourceAccount);
+  if (!code || at < 0) return { text, code: "" };
+  return { text: text.slice(0, at) + name + text.slice(at + model.sourceAccount.length), code: compactCode(code) };
+}
+
+export function groupCaption(group: string, model?: CatalogEntry) {
+  if (!model?.sourceId) return group;
+  const prefix = [model.sourceLabel, model.sourceAccount, ""].join(" · ");
+  return group.startsWith(prefix) ? group.slice(prefix.length) : group;
+}
+
 function siteOf(item: CatalogEntry) {
   if (item.customProviderId) return "custom";
   return item.sourceId ? "site:" + (item.sourceTenant || item.sourceLabel || item.sourceId) : "coda";
