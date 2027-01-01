@@ -15,7 +15,7 @@ use axum::{
 };
 use bytes::Bytes;
 use coda_contracts::RunOptionsThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Ultra, Xhigh};
-use coda_core::{desktopAccount::DesktopAccountSnapshot, model::ModelProtocol};
+use coda_core::{desktopAccount::DesktopAccountSnapshot, model::ModelProtocol, modelId::isLinked};
 use coda_local_kernel::codex::host::{CodexBridgeTicket, CodexCodaCatalog, CodexCodaModel, RetrySink, SearchGate};
 use coda_kernel::{
     KernelError,
@@ -244,7 +244,7 @@ impl Codex {
     async fn inCatalog(&self, reg: &Arc<CodexReg>, modelId: &str) -> bool {
         let has = || {
             let computed = reg.computed.lock();
-            [codaRoute, customRoute].into_iter().any(|route| computed.currentId(route, modelId).is_some())
+            isLinked(modelId) || [codaRoute, customRoute].into_iter().any(|route| computed.currentId(route, modelId).is_some())
         };
         if has() {
             return true;
@@ -425,6 +425,8 @@ fn toCodexCatalog(computed: &Computed) -> CodexCodaCatalog {
             });
         }
     }
+    // 新会话默认用第一个：关联账号的由那个账号付费，排到最后，没有别的模型时才轮到。
+    models.sort_by_key(|model: &CodexCodaModel| isLinked(&model.id));
     CodexCodaCatalog {
         models,
         routes: computed.summary.clone(),

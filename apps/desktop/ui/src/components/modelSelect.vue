@@ -59,7 +59,7 @@ import selectGroup from "@coda/ui/selectGroup";
 import selectOption from "@coda/ui/selectOption";
 import type { FloatingPlacement } from "@coda/ui/floating";
 import { filterAndRankModels, type SearchableModel } from "@/lib/modelSearch";
-import { aiModelsReady, ensureAiModelsLoaded, modelChoices, modelSourceAway, supportsVision, type ResolvedAiModel } from "@/stores/settings";
+import { aiModelsReady, ensureAiModelsLoaded, modelChoices, modelSourceAway, modelUnread, supportsVision, type ResolvedAiModel } from "@/stores/settings";
 import modelRow from "./modelRow.vue";
 import modelSourceFilter from "./modelSourceFilter.vue";
 import { groupCaption, selectedCaption, useModelSources } from "@/lib/modelSources";
@@ -119,7 +119,7 @@ const nameOf = computed(() => createModelNamer(list.value));
 const name = computed(() => nameOf.value(modelId.value));
 const chosen = computed(() => name.value.model);
 const offline = computed(() => (props.models ? props.ready ?? props.models.length > 0 : aiModelsReady.value)
-  && !modelSourceAway(modelId.value) && isModelOffline(modelId.value, list.value));
+  && !modelUnread(modelId.value) && !modelSourceAway(modelId.value) && isModelOffline(modelId.value, list.value));
 const labelText = computed(() => {
   if (open.value) return "搜索模型…";
   if (!modelId.value) return props.emptyLabel ?? props.placeholder;

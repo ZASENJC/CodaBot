@@ -59,22 +59,12 @@ impl ModelAuthority {
             ModelError::Denied
         );
         let tenant = if project.cloud { project.siteId } else { None };
-        let current = if fresh {
-            self.account
-                .listTextModels(tenant, true, Some(&pick.modelId))
-                .await?
-        } else {
-            // 辅助绑定有等待上限。取表前可能正在轮换刷新令牌，停止等待不能中断钥匙串写回。
-            // 任务只持有账号权威和租户，不携带单聊记录、工作区或回合许可。
-            let account = self.account.clone();
-            let requested = pick.modelId.clone();
-            tokio::spawn(async move {
-                account
-                    .listTextModels(tenant, false, Some(&requested))
-                    .await
-            })
-            .await??
-        };
+        // 取表前可能正在轮换刷新令牌，调用方取消或等到时限时只是不再等，不能中断钥匙串写回。
+        // 任务只持有账号权威、租户和模型编号，不携带单聊记录、工作区或回合许可。
+        let account = self.account.clone();
+        let requested = pick.modelId.clone();
+        let current =
+            tokio::spawn(async move { account.textModel(tenant, fresh, &requested).await }).await??;
         ensure!(
             current.stale != Some(true),
             KernelError("MODEL_GATEWAY_UNAVAILABLE")
@@ -355,7 +345,7 @@ struct TextSpec {
 }
 pub(crate) fn isEmbedding(id: &str) -> bool {
     let raw = id
-        .strip_prefix("linked:")
+        .strip_prefix(coda_core::modelId::linkedPrefix)
         .and_then(|rest| rest.splitn(3, ':').nth(2))
         .unwrap_or(id);
     let id = raw.trim().to_ascii_lowercase();

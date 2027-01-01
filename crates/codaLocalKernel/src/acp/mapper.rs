@@ -9,7 +9,7 @@ use super::api::{
 };
 use super::protocol::JsonRpcError;
 use crate::titleText;
-use coda_core::modelId::displayModelId;
+use coda_core::modelId::{displayModelId, isLinked};
 use serde_json::{Value, json};
 
 /// 单条媒体块（图片/音频 base64）最大保留长度，避免极端大载荷撑爆内存与事件流。
@@ -248,6 +248,7 @@ pub fn isModelOption(option: &AcpConfigOption) -> bool {
 
 /// `dsh` 没配 DeepSeek 密钥时，官方分组是空的，默认模型只因「当前所选」被塞进列表（名字就是模型 ID），用它发消息必然失败。
 /// 这时返回模型项的 id 与要换上的模型：先取主人在 `dsh` 里配好的其他供应商，再取 Coda 模型；默认能用或没有别的模型时为空。
+/// 关联账号的由那个账号付费，没有别的模型时才轮到。
 /// 判断规则与页面的 `acpModels.ts`（`unverified`）一致。
 pub fn usableModel(options: &[AcpConfigOption]) -> Option<(String, String)> {
     const official: &str = "deepseek-official";
@@ -261,7 +262,7 @@ pub fn usableModel(options: &[AcpConfigOption]) -> Option<(String, String)> {
     let others = || option.options.iter().filter(|c| c.group.as_deref() != Some(official));
     others()
         .find(|c| !matches!(c.group.as_deref(), Some("coda" | "coda-custom")))
-        .or_else(|| others().next())
+        .or_else(|| others().min_by_key(|c| matches!(serde_json::from_str::<(String, String)>(&c.value), Ok((_, id)) if isLinked(&id))))
         .map(|choice| (option.id.clone(), choice.value.clone()))
 }
 

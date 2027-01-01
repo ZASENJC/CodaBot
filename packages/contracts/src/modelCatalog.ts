@@ -29,6 +29,12 @@ const customProviderOf = (entry: EntryKey) => entry.customProviderId || parseCus
 /** 不带供应商前缀和分组后缀的模型 ID。 */
 const upstreamOf = (entry: EntryKey) => entry.upstreamModelId || splitModelId(entryId(entry)).modelId;
 
+const linkedPrefix = "linked:";
+/** 关联站点账号的模型，由那个账号付费。 */
+export const isLinkedModel = (modelId: string) => modelId.trim().startsWith(linkedPrefix);
+/** 没有人指定时能自动选用的模型。关联账号的只在主人亲自选过时用，默认值、预设和替补都不挑它们。 */
+export const autoModels = <T extends EntryKey>(models: readonly T[]) => models.filter(item => !isLinkedModel(entryId(item)));
+
 export const offlineModelHint = "模型已下线，请重选";
 export const offlineModelTag = "已下线";
 
@@ -45,7 +51,7 @@ export function groupModels<T extends CatalogEntry>(models: readonly T[]): Model
   for (const model of models) {
     const label = modelGroupTitle(model);
     const provider = customProviderOf(model);
-    const id = provider ? `custom:${provider}:${label}` : model.sourceId ? `linked:${model.sourceId}:${label}` : label;
+    const id = provider ? `custom:${provider}:${label}` : model.sourceId ? `${linkedPrefix}${model.sourceId}:${label}` : label;
     const order = Number.isFinite(model.categoryOrder) ? model.categoryOrder! : Infinity;
     const group = groups.get(id);
     if (group) {
@@ -91,18 +97,18 @@ export function createModelNamer<T extends CatalogEntry>(models: readonly T[]) {
   return (requested: string): ModelName & { model?: T } => {
     const model = resolveModelChoice(requested, models);
     if (model) return { ...names.get(entryId(model))!, model };
-    if (requested.trim().startsWith("linked:")) return nameOf("关联账号或模型不可用");
+    if (isLinkedModel(requested)) return nameOf("关联账号或模型不可用");
     const { modelId, group } = splitModelId(requested.trim());
     if (parseCustomModelKey(requested.trim())) return nameOf(modelId);
     // 这个分组不再提供它，但别的分组还在：名称照目录写。
-    const sibling = models.find(item => !customProviderOf(item) && !entryId(item).startsWith("linked:") && upstreamOf(item) === modelId);
+    const sibling = models.find(item => !customProviderOf(item) && !isLinkedModel(entryId(item)) && upstreamOf(item) === modelId);
     return nameOf(sibling?.label ?? modelId, group && groupTitleOf(group, models));
   };
 }
 
 /** 编号里的分组键怎么写：Coda 账号的键是内部编号，目录里有这个分组就用它的标题，没有才写键。 */
 export function groupTitleOf(group: string, models: readonly Omit<CatalogEntry, "label">[]): string {
-  const peer = models.find(item => !customProviderOf(item) && !entryId(item).startsWith("linked:") && item.group?.trim() === group);
+  const peer = models.find(item => !customProviderOf(item) && !isLinkedModel(entryId(item)) && item.group?.trim() === group);
   return peer ? modelGroupTitle(peer) : group;
 }
 
@@ -117,10 +123,10 @@ export function resolveModelChoice<T extends EntryKey>(requested: string, list: 
   const wanted = requested.trim();
   if (!wanted) return undefined;
   const exact = list.find(item => entryId(item) === wanted);
-  if (exact || wanted.startsWith("linked:") || parseCustomModelKey(wanted)) return exact;
+  if (exact || isLinkedModel(wanted) || parseCustomModelKey(wanted)) return exact;
   const { modelId, group } = splitModelId(wanted);
   if (modelId === wanted) return undefined;
-  const same = list.filter(item => !customProviderOf(item) && !entryId(item).startsWith("linked:") && (item.upstreamModelId === modelId || entryId(item) === modelId));
+  const same = list.filter(item => !customProviderOf(item) && !isLinkedModel(entryId(item)) && (item.upstreamModelId === modelId || entryId(item) === modelId));
   if (group) return same.find(item => item.isPrimary && item.group?.trim() === group);
   return same.find(item => item.isPrimary) ?? same.find(item => entryId(item) === modelId);
 }
@@ -132,7 +138,7 @@ export function resolveModelChoice<T extends EntryKey>(requested: string, list: 
 export function isModelOffline(requested: string, models: readonly EntryKey[]): boolean {
   const wanted = requested.trim();
   if (!wanted || resolveModelChoice(wanted, models)) return false;
-  if (wanted.startsWith("linked:") || parseCustomModelKey(wanted)) return true;
+  if (isLinkedModel(wanted) || parseCustomModelKey(wanted)) return true;
   const online = models.filter(item => !customProviderOf(item));
   return splitModelId(wanted).group ? online.some(item => item.group?.trim()) : online.length > 0;
 }

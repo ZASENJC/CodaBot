@@ -764,7 +764,7 @@ function addSeat() {
     {
       seatId: `seat-${Date.now().toString(36)}`,
       roleName: `补充视角${seats.value.length + 1}`,
-      modelId: nextModel?.id ?? defaultModelId.value ?? "",
+      modelId: nextModel?.id ?? "",
       thinkingLevel: resolveActiveThinkingLevel(nextModel, "medium", defaultThinkingLevel.value),
     },
   ];

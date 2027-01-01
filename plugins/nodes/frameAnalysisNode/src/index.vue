@@ -87,7 +87,7 @@ import { computed, inject, nextTick, onScopeDispose, reactive, ref, shallowRef, 
 import { IconMovie, IconPhoto, IconUpload, IconWaveSine, IconScissors, IconAdjustmentsHorizontal, IconSparkles, IconTransfer, IconMaximize, IconFileText, IconArrowUp, IconPlayerStop } from "@tabler/icons-vue";
 import { ElMessage, ElSelect, ElOption, ElButton, ElCard, ElCheckbox, ElPopover, ElInputNumber, ElSwitch, ElProgress } from "element-plus";
 import {
-  getTargetValues, isNodeOutput, nodeSkeleton, resolveModelChoice, useNode, useNodeInputs, uploadNodeFile,
+  autoModels, getTargetValues, isNodeOutput, nodeSkeleton, resolveModelChoice, useNode, useNodeInputs, uploadNodeFile,
   type NodeHandle, type NodeMediaValue, type WorkspaceFiles, type NodeAiModel, type BrowserFfmpegFactory,
 } from "@coda/nodes-scaffold/runtime";
 import { analyzeVideo, type AnalysisResult } from "./videoAnalysis";
@@ -239,7 +239,7 @@ async function loadModels() {
     const available = await ai.getModels();
     if (!disposed) {
       models.value = available;
-      if (!settings.aiModel && available[0]) settings.aiModel = available[0].modelId;
+      if (!settings.aiModel) settings.aiModel = autoModels(available)[0]?.modelId ?? "";
     }
   } catch (error) {
     if (!disposed) modelError.value = readError(error, "模型列表加载失败");

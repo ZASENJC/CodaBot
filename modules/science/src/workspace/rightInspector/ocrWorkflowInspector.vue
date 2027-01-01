@@ -674,7 +674,8 @@ function seedDefaultSeatsIfEmpty() {
   if (!models.length) return;
   threePassSeats.value.forEach(seat => {
     if (!seat.modelId) {
-      const pick = unusedModels(threePassSeats.value.map(item => item.modelId), models)[0]!;
+      const [pick] = unusedModels(threePassSeats.value.map(item => item.modelId), models);
+      if (!pick) return;
       seat.modelId = pick.id;
       seat.customProviderId = pick.customProviderId;
     }

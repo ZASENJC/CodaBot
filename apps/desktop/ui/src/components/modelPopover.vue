@@ -119,7 +119,7 @@ import { IconAdjustmentsHorizontal, IconAlertTriangle, IconSearch, IconSparkles 
 import { modelIcon } from "@coda/model-icons";
 import { modelThinkingLevels, type ThinkingLevel } from "@coda/contracts/modelReasoning";
 import { buildModelPricingRows, readNodeModelId } from "@coda/nodes-scaffold/nodeAi";
-import { groupModels, modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
+import { autoModels, groupModels, isLinkedModel, modelGroupTitle, offlineModelHint } from "@coda/contracts/modelCatalog";
 import { aiModelGroups, ensureAiModelsLoaded, isChoiceOffline, modelChoices, modelNamer, modelSourceAway, resolveModelChoice, type ResolvedAiModel } from "@/stores/settings";
 import { filterAndRankModels, suggestModelCompletion } from "@/lib/modelSearch";
 import { reasoningLabels, resolveThinkingBadge, supportsThinkingAdjustment } from "@/lib/thinkingLevel";
@@ -330,8 +330,10 @@ function normalizeSelectedModel(items: readonly ResolvedAiModel[]) {
     if (current && current !== selectedModel.value) selectedModel.value = current;
     return;
   }
-  const usual = props.fallback && !away(props.fallback.modelId) ? props.fallback : undefined;
-  const next = usual ? usual.modelId : items[0]!.modelId;
+  // 关联账号的模型由那个账号付费：让位时不拿来顶替，也不自动选中。
+  const usual = props.fallback && !away(props.fallback.modelId) && !(yields && isLinkedModel(props.fallback.modelId)) ? props.fallback : undefined;
+  const next = usual?.modelId ?? autoModels(items)[0]?.modelId;
+  if (!next) return;
   displaced = yields ? { wanted: current, effort: reasoningEffort.value, shown: next } : undefined;
   selectedModel.value = next;
   reasoningEffort.value = usual?.thinkingLevel ?? "";

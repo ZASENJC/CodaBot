@@ -730,7 +730,7 @@ impl ModelGateway {
             ModelCallTarget::Online { tenant, epoch } => {
                 // 文件接口可省略模型。显式选择了关联来源时不可用主账号上传或删除。
                 if !plan.protocol.requiresJsonModel()
-                    && plan.expectedModelId.is_some_and(|id| id.starts_with("linked:"))
+                    && plan.expectedModelId.is_some_and(crate::modelId::isLinked)
                 {
                     return Err(ModelError::Denied);
                 }

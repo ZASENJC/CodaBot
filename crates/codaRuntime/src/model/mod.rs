@@ -408,6 +408,31 @@ impl BoundModel {
         }
         result
     }
+    /// 回复已经计费，确认失效才作废：等待首字或流结束期间可能退出账号、撤销权益或断开桥接，这些结果不能交内核写摘要。
+    /// 断网、限频或站点没响应只是这会儿核对不了，不算失效，但账号和选择仍要对得上。
+    async fn settle(&self, cancel: &CancellationToken) -> Result<()> {
+        let Err(error) = self.revalidate(cancel).await else {
+            return Ok(());
+        };
+        let unreachable = error
+            .downcast_ref::<DesktopAccountError>()
+            .is_some_and(|e| e.status() == 429 || e.status() >= 500)
+            || error
+                .downcast_ref::<KernelError>()
+                .is_some_and(|e| e.0 == "MODEL_GATEWAY_UNAVAILABLE");
+        let Identity::Account { snapshot, .. } = &self.identity else {
+            return Err(error);
+        };
+        if !unreachable {
+            return Err(error);
+        }
+        self.authority.account.assertAccountSnapshot(snapshot).await?;
+        ensure!(
+            self.inputs.current().await? == self.selection && !self.revoked.load(Ordering::Acquire),
+            KernelError("MODEL_GRANT_CHANGED")
+        );
+        Ok(())
+    }
     async fn check(&self) -> Result<()> {
         let changed = KernelError("MODEL_GRANT_CHANGED");
         ensure!(!self.revoked.load(Ordering::Acquire), changed);
@@ -450,8 +475,7 @@ impl ModelTransport for BoundModel {
                 .transport
                 .complete(request, emit, cancel.clone())
                 .await?;
-            // 等待首字或流结束期间可能退出账号、撤销权益或断开桥接。失效结果不能交内核写摘要。
-            self.revalidate(&cancel).await?;
+            self.settle(&cancel).await?;
             if let (Some(dataDir), Some(usage)) = (&self.authority.usageDataDir, &reply.usage) {
                 crate::usage::recordModelUsage(
                     dataDir.clone(),

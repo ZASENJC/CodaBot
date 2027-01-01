@@ -48,6 +48,7 @@ use async_trait::async_trait;
 use axum::http::StatusCode;
 use coda_core::{
     lease::Leases,
+    modelId::isLinked,
     storage::{ScopedFiles, StorageError},
 };
 use coda_kernel::KernelError;
@@ -243,16 +244,8 @@ impl DesktopHost {
         {
             return Ok(m.to_owned());
         }
-        if let Some(authority) = self.model.as_ref()
-            && let Ok(catalog) = authority.listTextCatalog(true, None, false).await
-            && let Some(id) = catalog
-                .iter()
-                .find(|m| m["streaming"].as_bool() == Some(true))
-                .and_then(|m| m["modelId"].as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-        {
-            return Ok(id.to_owned());
+        if let Some(id) = self.firstModelId(true).await {
+            return Ok(id);
         }
         self.defaultOnlineAccountModelId().await
     }
@@ -267,21 +260,33 @@ impl DesktopHost {
         {
             return Ok(m.to_owned());
         }
-        if let Some(authority) = self.model.as_ref()
-            && let Ok(catalog) = authority.listTextCatalog(false, None, false).await
-            && let Some(id) = catalog
-                .iter()
-                .find(|m| {
-                    m["streaming"].as_bool() == Some(true)
-                        && m["modelId"]
-                            .as_str()
-                            .is_some_and(|s| !s.is_empty() && !s.starts_with("custom:"))
-                })
-                .and_then(|m| m["modelId"].as_str())
-        {
-            return Ok(id.to_owned());
+        self.firstModelId(false)
+            .await
+            .context("当前没有可用的在线账号流式模型，请先登录账号或为该成员配置可用模型")
+    }
+
+    /// 原来的模型用不了时临时顶替的那个。主人上次选的是关联账号的模型时也不拿来顶替，免得改由另一个账号付费。
+    pub(crate) async fn standInModelId(&self, custom: bool) -> Result<String> {
+        let usual = if custom {
+            self.defaultBotModelId().await?
+        } else {
+            self.defaultOnlineAccountModelId().await?
+        };
+        if !isLinked(&usual) {
+            return Ok(usual);
         }
-        anyhow::bail!("当前没有可用的在线账号流式模型，请先登录账号或为该成员配置可用模型")
+        self.firstModelId(custom).await.context("当前没有可以临时顶替的模型")
+    }
+
+    /// 目录里第一个能流式输出的模型。关联账号的由那个账号付费，只在主人亲自选过时用，这里不挑。
+    async fn firstModelId(&self, custom: bool) -> Option<String> {
+        let catalog = self.model.as_ref()?.listTextCatalog(custom, None, false).await.ok()?;
+        catalog
+            .iter()
+            .filter(|m| m["streaming"].as_bool() == Some(true))
+            .filter_map(|m| m["modelId"].as_str().map(str::trim))
+            .find(|id| !id.is_empty() && !isLinked(id) && (custom || !id.starts_with("custom:")))
+            .map(str::to_owned)
     }
 
     pub(crate) fn weakDispatch(&self) -> Weak<NativeDispatch> {

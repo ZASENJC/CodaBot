@@ -1,12 +1,98 @@
 //! 关联来源只参与显式文本模型选择。每条来源凭据仅在当前主会话的可信 Rust 内存中使用。
 use super::*;
+use crate::modelId::{isLinked, linkedPrefix as prefix};
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 
-const prefix: &str = "linked:";
+/// 列目录时最多为关联站点多等多久，没读完的在后台继续。页面稍后会自己再取，先给手上有的；
+/// 内核、手机和后台只取这一次，多等一会儿。
+const pagePatience: Duration = Duration::from_secs(3);
+const fullPatience: Duration = Duration::from_secs(15);
+/// 排队用的名字：取来源列表，以及读某个关联的目录。换票直接用关联编号。
+const listing: &str = "listing";
+const reading: &str = "models ";
 
-pub(crate) fn isLinked(id: &str) -> bool {
-    id.starts_with(prefix)
+/// 当前主会话从关联来源读到的内容，退出或换账号时整个清掉。
+#[derive(Default)]
+pub(super) struct SourceCache {
+    tokens: HashMap<String, CachedMemoryAccessToken>,
+    owner: Option<DesktopAccountSnapshot>,
+    rows: Reading<(Source, i64)>,
+    models: HashMap<String, Reading<(String, Value)>>,
+}
+
+/// 读来的一份列表。没读成时留着上次的，只用来列出；发起调用前仍要求刚读过。
+struct Reading<T> {
+    items: Arc<Vec<T>>,
+    /// 这份内容是什么时候开始读的，0 表示要重读。
+    readAt: u64,
+    /// 最近一次读完的时刻，没读成也算。
+    doneAt: u64,
+    failed: bool,
+    /// 最近一次读成用了多少毫秒，从没读成过时为空。
+    took: Option<u64>,
+}
+
+impl<T> Default for Reading<T> {
+    fn default() -> Self {
+        Self { items: Arc::default(), readAt: 0, doneAt: 0, failed: false, took: None }
+    }
+}
+
+impl<T> Clone for Reading<T> {
+    fn clone(&self) -> Self {
+        Self { items: self.items.clone(), ..*self }
+    }
+}
+
+impl<T> Reading<T> {
+    /// 能不能不再读：`since` 之后读过的直接用；从 `waiting` 起排队期间别人读完的，成败都共用，不挨个再试一遍。
+    fn settled(&self, since: u64, waiting: u64) -> Option<Result<Arc<Vec<T>>, DesktopAccountError>> {
+        if self.readAt != 0 && self.readAt >= since || self.doneAt >= waiting && !self.failed {
+            return Some(Ok(self.items.clone()));
+        }
+        (self.doneAt >= waiting).then(|| Err(invalid()))
+    }
+
+    /// 列目录时要不要先不等它。读成过的，上次没读成或读得太慢就先用手上的；从没读成过的没有可用的，只在刚失败过时不等。
+    fn lagging(&self) -> bool {
+        match self.took {
+            Some(took) => self.failed || took > pagePatience.as_millis() as u64,
+            None => self.failed && self.doneAt + gatewayModelsTtlMs > nowMillis(),
+        }
+    }
+
+    fn settle(&mut self, startedAt: u64, found: Result<Vec<T>, DesktopAccountError>) -> Result<Arc<Vec<T>>, DesktopAccountError> {
+        self.doneAt = nowMillis();
+        self.failed = found.is_err();
+        self.items = Arc::new(found?);
+        self.readAt = startedAt;
+        self.took = Some(self.doneAt.saturating_sub(startedAt));
+        Ok(self.items.clone())
+    }
+}
+
+impl SourceCache {
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// 换了主会话就从头读，不把上一个账号的来源带过来。
+    fn of(&mut self, snapshot: &DesktopAccountSnapshot) -> &mut Self {
+        if self.owner.as_ref() != Some(snapshot) {
+            self.owner = Some(snapshot.clone());
+            self.rows = Reading::default();
+            self.models.clear();
+        }
+        self
+    }
+}
+
+/// 官方目录加上关联账号的文本模型。
+pub struct TextModels {
+    pub catalog: GatewayModelsResult,
+    /// 还有关联站点一次都没读到，过一会儿再取就有。
+    pub pending: bool,
 }
 
 #[derive(Clone)]
@@ -61,7 +147,7 @@ impl Choice {
 struct SourceList {
     sources: Vec<Source>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Source {
     sourceId: String,
     status: String,
@@ -140,6 +226,62 @@ struct Item {
 
 fn invalid() -> DesktopAccountError {
     DesktopAccountError::unavailable("SOURCE_UNAVAILABLE", "该模型来源暂不可用，请刷新模型列表")
+}
+
+/// 站点目录里能用来对话的条目，编号已带上关联。
+fn textEntries(link: &str, version: i64, directory: Directory) -> Vec<(String, Value)> {
+    let namespace = format!("{prefix}{link}:{version}:");
+    let mut entries = Vec::new();
+    for item in directory.data {
+        let Some(coda) = item.coda else { continue };
+        let id = format!("{namespace}{}", item.id);
+        if id.len() > 256
+            || item.id.trim().is_empty()
+            || isLinked(&item.id)
+            || isEmbeddingModelId(&item.id)
+            || coda
+                .upstreamModelId
+                .as_deref()
+                .is_some_and(isEmbeddingModelId)
+            || item.id.starts_with("custom:")
+            || item.id.chars().any(char::is_control)
+        {
+            continue;
+        }
+        let mut meta = Value::Object(projectCodaGatewayMetadata(&id, coda));
+        if meta["mediaType"] != "text" || meta["modelSpec"]["type"] != "text" {
+            continue;
+        }
+        let name = meta["modelSpec"]["label"]
+            .as_str()
+            .filter(|s| !s.starts_with(prefix))
+            .unwrap_or(&item.id)
+            .to_owned();
+        meta["sourceModelLabel"] = json!(name);
+        entries.push((id, meta));
+    }
+    entries
+}
+
+/// 写上站点与账号名。同名账号用来区分的短码取决于整份来源列表，所以列出时才写。
+fn labelled(src: &Source, mut meta: Value) -> Value {
+    let site = src.label.trim();
+    let account = src
+        .account
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .unwrap_or(&src.sourceId[..6]);
+    let name = meta["sourceModelLabel"].as_str().unwrap_or_default();
+    meta["modelSpec"]["label"] = json!(format!("{name} · {site} · {account}"));
+    meta["category"] = json!(format!("{site} · {account} · {}", gatewayGroupTitle(Some(&meta))));
+    meta["sourceLabel"] = json!(site);
+    meta["sourceAccount"] = json!(account);
+    if let Some(tenant) = src.tenant {
+        meta["sourceTenant"] = json!(tenant);
+    }
+    meta["sourceId"] = json!(src.sourceId);
+    meta
 }
 
 impl DesktopAccountAuthority {
@@ -264,6 +406,18 @@ impl DesktopAccountAuthority {
         serde_json::from_slice(&bytes).map_err(|_| invalid())
     }
 
+    /// 同一件事同时只做一次，后到的等前一次做完再看结果。不同关联互不等待。
+    async fn sourceFlight(&self, key: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.sourceLocks.lock().await;
+        locks.retain(|_, guard| guard.strong_count() != 0);
+        let guard = locks.entry(key.to_owned()).or_default();
+        guard.upgrade().unwrap_or_else(|| {
+            let flight = Arc::new(Mutex::new(()));
+            *guard = Arc::downgrade(&flight);
+            flight
+        })
+    }
+
     async fn linkedToken(
         &self,
         selection: &Choice,
@@ -271,21 +425,12 @@ impl DesktopAccountAuthority {
     ) -> Result<Zeroizing<String>, DesktopAccountError> {
         let key = selection.key();
         // 同一关联串行换票，不让一个站点的等待占用其他账号的签发锁。
-        let flight = {
-            let mut locks = self.sourceLocks.lock().await;
-            locks.retain(|_, guard| guard.strong_count() != 0);
-            let guard = locks.entry(key.clone()).or_default();
-            guard.upgrade().unwrap_or_else(|| {
-                let flight = Arc::new(Mutex::new(()));
-                *guard = Arc::downgrade(&flight);
-                flight
-            })
-        };
+        let flight = self.sourceFlight(&key).await;
         let _single = flight.lock().await;
         self.assertAccountSnapshot(snapshot).await?;
         {
             let mut inner = self.stateLock.lock().await;
-            inner.sourceCache.retain(|_, entry| {
+            inner.sourceCache.tokens.retain(|_, entry| {
                 entry.sid == snapshot.sid
                     && entry.issuer == snapshot.issuer
                     && entry.tenant == snapshot.tenant
@@ -293,7 +438,7 @@ impl DesktopAccountAuthority {
                     && entry.epoch == snapshot.epoch
                     && entry.expiresAt > nowMillis() + accessRefreshWindowMs
             });
-            if let Some(entry) = inner.sourceCache.get(&key) {
+            if let Some(entry) = inner.sourceCache.tokens.get(&key) {
                 return Ok(entry.token.clone());
             }
         }
@@ -346,7 +491,7 @@ impl DesktopAccountAuthority {
         if self.authEpoch.load(Ordering::SeqCst) != snapshot.epoch {
             return Err(invalid());
         }
-        inner.sourceCache.insert(
+        inner.sourceCache.tokens.insert(
             key,
             CachedMemoryAccessToken {
                 token: token.clone(),
@@ -386,15 +531,21 @@ impl DesktopAccountAuthority {
         Ok((source, snap, user))
     }
 
+    /// 网关或站点不认这次调用：换掉凭据，来源和目录下次核对时重读。
     pub(crate) async fn forgetSource(&self, selection: &Choice, token: &str) {
-        let mut inner = self.stateLock.lock().await;
         let key = selection.key();
-        if inner
-            .sourceCache
-            .get(&key)
-            .is_some_and(|v| v.token.as_str() == token)
-        {
-            inner.sourceCache.remove(&key);
+        self.dropSourceToken(&key, token).await;
+        let cache = &mut self.stateLock.lock().await.sourceCache;
+        cache.rows.readAt = 0;
+        if let Some(site) = cache.models.get_mut(&key) {
+            site.readAt = 0;
+        }
+    }
+
+    async fn dropSourceToken(&self, key: &str, token: &str) {
+        let tokens = &mut self.stateLock.lock().await.sourceCache.tokens;
+        if tokens.get(key).is_some_and(|v| v.token.as_str() == token) {
+            tokens.remove(key);
         }
     }
 
@@ -421,7 +572,7 @@ impl DesktopAccountAuthority {
         let data: Directory = match self.sourceRequest("/v1/models", &token, None).await {
             Ok(data) => data,
             Err(error) => {
-                self.forgetSource(&selection, &token).await;
+                self.dropSourceToken(&selection.key(), &token).await;
                 return Err(error);
             }
         };
@@ -431,60 +582,54 @@ impl DesktopAccountAuthority {
         Ok(data)
     }
 
-    /// 只给文本选择器追加来源。媒体、搜索、钱包及自动推荐保留主账号自己的目录。
-    pub async fn listTextModels(
+    /// 已关联的来源。`since` 之后读过的直接用：取来源与换票共用每用户限频，不能每次调用都重读。
+    async fn sourceRows(
         &self,
-        tenant: Option<Tenant>,
-        fresh: bool,
-        requested: Option<&str>,
-    ) -> Result<GatewayModelsResult, DesktopAccountError> {
-        let choice = requested.map(Choice::parse).transpose()?.flatten();
-        let mut main = if choice.is_some() {
-            if tenant.is_some_and(|t| t != Tenant::Coda) {
-                return Err(invalid());
-            }
-            // 已固定来源的请求无需读取官方模型目录。
-            let (_, snapshot, user) = self
-                .internalAccessToken(DesktopAudience::CodaGateway, Some(Tenant::Coda))
-                .await?;
-            GatewayModelsResult {
-                snapshot,
-                user,
-                modelIds: Vec::new(),
-                modelMetadata: HashMap::new(),
-                stale: None,
-            }
-        } else {
-            self.listGatewayModels(tenant, fresh).await?
-        };
-        if main.stale == Some(true) || main.snapshot.tenant != Tenant::Coda {
-            self.assertAccountSnapshot(&main.snapshot).await?;
-            return Ok(main);
+        snapshot: &DesktopAccountSnapshot,
+        since: u64,
+    ) -> Result<Arc<Vec<(Source, i64)>>, DesktopAccountError> {
+        let waiting = nowMillis();
+        let flight = self.sourceFlight(listing).await;
+        let _single = flight.lock().await;
+        self.assertAccountSnapshot(snapshot).await?;
+        let known = self.stateLock.lock().await.sourceCache.of(snapshot).rows.settled(since, waiting);
+        if let Some(known) = known {
+            return known;
         }
-        main.modelIds.retain(|id| !isLinked(id));
-        if requested.is_none() || choice.is_some() {
-            let result = self.includeSources(&mut main, choice.as_ref()).await;
-            self.assertAccountSnapshot(&main.snapshot).await?;
-            if choice.is_some() {
-                result?;
-            }
-        } else {
-            self.assertAccountSnapshot(&main.snapshot).await?;
+        let startedAt = nowMillis();
+        let found = self.fetchSources(snapshot).await;
+        self.assertAccountSnapshot(snapshot).await?;
+        let mut locks = self.sourceLocks.lock().await;
+        let mut inner = self.stateLock.lock().await;
+        if self.authEpoch.load(Ordering::SeqCst) != snapshot.epoch {
+            return Err(invalid());
         }
-        Ok(main)
+        let cache = inner.sourceCache.of(snapshot);
+        if let Ok(rows) = &found {
+            let allowed: HashSet<String> = rows
+                .iter()
+                .map(|(s, v)| format!("{}:{v}", s.sourceId))
+                .collect();
+            // 撤销已解绑账号的缓存及还未写回的签发，其他账号的执行令牌继续可用。
+            locks.retain(|key, _| key == listing || allowed.contains(key.trim_start_matches(reading)));
+            cache.tokens.retain(|key, entry| {
+                entry.epoch == snapshot.epoch && entry.sid == snapshot.sid && allowed.contains(key)
+            });
+            cache.models.retain(|key, _| allowed.contains(key));
+        }
+        cache.rows.settle(startedAt, found)
     }
 
-    async fn includeSources(
+    async fn fetchSources(
         &self,
-        main: &mut GatewayModelsResult,
-        choice: Option<&Choice>,
-    ) -> Result<(), DesktopAccountError> {
-        let manager = self.sourceManager(&main.snapshot).await?;
-        let listing: SourceList = self
+        snapshot: &DesktopAccountSnapshot,
+    ) -> Result<Vec<(Source, i64)>, DesktopAccountError> {
+        let manager = self.sourceManager(snapshot).await?;
+        let found: SourceList = self
             .sourceRequest("/api/modelSources", &manager, None)
             .await?;
         let mut unique = HashSet::new();
-        let mut active = listing
+        let mut active = found
             .sources
             .into_iter()
             .filter_map(|src| {
@@ -506,93 +651,154 @@ impl DesktopAccountAuthority {
             })
             .collect::<Vec<_>>();
         distinguishAccounts(&mut active);
-        {
-            let allowed: HashSet<String> = active
-                .iter()
-                .map(|(s, v)| format!("{}:{v}", s.sourceId))
-                .collect();
-            self.assertAccountSnapshot(&main.snapshot).await?;
-            let mut locks = self.sourceLocks.lock().await;
+        Ok(active)
+    }
+
+    /// 一个关联账号的文本模型，`since` 之后读过的直接用。
+    async fn siteModels(
+        &self,
+        link: &str,
+        version: i64,
+        snapshot: &DesktopAccountSnapshot,
+        since: u64,
+    ) -> Result<Arc<Vec<(String, Value)>>, DesktopAccountError> {
+        let waiting = nowMillis();
+        let key = format!("{link}:{version}");
+        let flight = self.sourceFlight(&format!("{reading}{key}")).await;
+        let _single = flight.lock().await;
+        let known = self.stateLock.lock().await.sourceCache.of(snapshot).models.get(&key)
+            .and_then(|site| site.settled(since, waiting));
+        if let Some(known) = known {
+            return known;
+        }
+        let startedAt = nowMillis();
+        let found = self.linkedDirectory(link, version, snapshot).await;
+        let mut inner = self.stateLock.lock().await;
+        // 期间退出或换了账号，读到的不留给下一个会话。
+        if self.authEpoch.load(Ordering::SeqCst) != snapshot.epoch {
+            return Err(invalid());
+        }
+        let site = inner.sourceCache.of(snapshot).models.entry(key).or_default();
+        site.settle(startedAt, found.map(|directory| textEntries(link, version, directory)))
+    }
+
+    /// 读一遍来源与各站目录。不必等的站点另起任务。
+    async fn readSources(self: Arc<Self>, snapshot: DesktopAccountSnapshot, since: u64) {
+        let Ok(rows) = self.sourceRows(&snapshot, since).await else {
+            return;
+        };
+        let (lagging, steady): (Vec<_>, Vec<_>) = {
             let mut inner = self.stateLock.lock().await;
-            if self.authEpoch.load(Ordering::SeqCst) != main.snapshot.epoch {
-                return Err(invalid());
-            }
-            // 撤销已解绑账号的缓存及还未写回的签发，其他账号的执行令牌继续可用。
-            locks.retain(|key, _| allowed.contains(key));
-            inner.sourceCache.retain(|key, entry| {
-                entry.epoch == main.snapshot.epoch
-                    && entry.sid == main.snapshot.sid
-                    && allowed.contains(key)
-            });
+            let models = &inner.sourceCache.of(&snapshot).models;
+            rows.iter()
+                .map(|(src, version)| (src.sourceId.clone(), *version))
+                .partition(|(link, version)| {
+                    models
+                        .get(&format!("{link}:{version}"))
+                        .is_some_and(Reading::lagging)
+                })
+        };
+        // 完成一个即补位，慢站点不会阻止下个目录开始。
+        let read = |account: Arc<Self>, snapshot: DesktopAccountSnapshot, sites: Vec<(String, i64)>| async move {
+            let (account, snapshot) = (&account, &snapshot);
+            stream::iter(sites)
+                .for_each_concurrent(4, |(link, version)| async move {
+                    let _ = account.siteModels(&link, version, snapshot, since).await;
+                })
+                .await;
+        };
+        if !lagging.is_empty() {
+            tokio::spawn(read(self.clone(), snapshot.clone(), lagging));
         }
-        let selected = active
-            .into_iter()
-            .filter(|(s, v)| choice.is_none_or(|c| c.link == s.sourceId && c.version == *v));
-        let snapshot = &main.snapshot;
-        // 完成一个即补位。只暂存编号以恢复服务端顺序，慢站点不会阻止下个目录开始。
-        let mut idsBySource = std::collections::BTreeMap::new();
-        let mut directories = stream::iter(selected.enumerate())
-            .map(|(index, (src, version))| async move {
-                let data = self.linkedDirectory(&src.sourceId, version, snapshot).await;
-                (index, src, version, data)
-            })
-            .buffer_unordered(4);
-        while let Some((index, src, version, result)) = directories.next().await {
-            let data = match result {
-                Ok(data) => data,
-                Err(_) if choice.is_none() => continue,
-                Err(e) => return Err(e),
+        read(self, snapshot, steady).await;
+    }
+
+    /// 列出可选的文本模型：官方目录加上关联账号的。媒体、搜索、钱包及自动推荐保留主账号自己的目录。
+    /// 关联站点没响应时不让整份目录等它，先给上次读到的。`partial` 表示调用方会看 `pending` 稍后再取。
+    pub async fn listTextModels(
+        self: &Arc<Self>,
+        tenant: Option<Tenant>,
+        fresh: bool,
+        partial: bool,
+    ) -> Result<TextModels, DesktopAccountError> {
+        let mut catalog = self.listGatewayModels(tenant, fresh).await?;
+        let mut pending = false;
+        if catalog.stale != Some(true) && catalog.snapshot.tenant == Tenant::Coda {
+            catalog.modelIds.retain(|id| !isLinked(id));
+            let now = nowMillis();
+            let since = if fresh { now } else { now.saturating_sub(gatewayModelsTtlMs) };
+            let task = tokio::spawn(self.clone().readSources(catalog.snapshot.clone(), since));
+            // 到时限只是不再等，任务照常读完：令牌轮换和缓存写回不能半途中断。
+            let patience = if partial { pagePatience } else { fullPatience };
+            let late = timeout(patience, task).await.is_err();
+            let (rows, models) = {
+                let mut inner = self.stateLock.lock().await;
+                let cache = inner.sourceCache.of(&catalog.snapshot);
+                (cache.rows.clone(), cache.models.clone())
             };
-            let site = src.label.trim();
-            let account = src
-                .account
-                .as_deref()
-                .map(str::trim)
-                .filter(|a| !a.is_empty())
-                .unwrap_or(&src.sourceId[..6]);
-            let label = format!("{site} · {account}");
-            let mut ids = Vec::new();
-            let namespace = format!("{prefix}{}:{version}:", src.sourceId);
-            for item in data.data {
-                let Some(coda) = item.coda else { continue };
-                let id = format!("{namespace}{}", item.id);
-                if id.len() > 256
-                    || item.id.trim().is_empty()
-                    || isLinked(&item.id)
-                    || isEmbeddingModelId(&item.id)
-                    || coda
-                        .upstreamModelId
-                        .as_deref()
-                        .is_some_and(isEmbeddingModelId)
-                    || item.id.starts_with("custom:")
-                    || item.id.chars().any(char::is_control)
-                {
+            let mut unread = rows.doneAt == 0;
+            for (src, version) in rows.items.iter() {
+                let Some(site) = models.get(&format!("{}:{version}", src.sourceId)) else {
+                    unread = true;
                     continue;
+                };
+                for (id, meta) in site.items.iter() {
+                    catalog.modelIds.push(id.clone());
+                    catalog
+                        .modelMetadata
+                        .insert(id.clone(), labelled(src, meta.clone()));
                 }
-                let mut meta = Value::Object(projectCodaGatewayMetadata(&id, coda));
-                if meta["mediaType"] != "text" || meta["modelSpec"]["type"] != "text" {
-                    continue;
-                }
-                let name = meta["modelSpec"]["label"]
-                    .as_str()
-                    .filter(|s| !s.starts_with(prefix))
-                    .unwrap_or(&item.id);
-                let title = format!("{name} · {label}");
-                meta["sourceModelLabel"] = json!(name);
-                meta["modelSpec"]["label"] = json!(title);
-                meta["sourceLabel"] = json!(site);
-                meta["sourceAccount"] = json!(account);
-                if let Some(tenant) = src.tenant {
-                    meta["sourceTenant"] = json!(tenant);
-                }
-                meta["category"] = json!(format!("{} · {}", label, gatewayGroupTitle(Some(&meta))));
-                meta["sourceId"] = json!(src.sourceId);
-                ids.push(id.clone());
-                main.modelMetadata.insert(id, meta);
             }
-            idsBySource.insert(index, ids);
+            pending = late && unread;
         }
-        main.modelIds.extend(idsBySource.into_values().flatten());
-        Ok(())
+        self.assertAccountSnapshot(&catalog.snapshot).await?;
+        Ok(TextModels { catalog, pending })
+    }
+
+    /// 发起调用前核对一个模型。关联模型只看它自己的来源，不读官方目录；来源与站点目录刚读过就不重读，
+    /// 关联是否仍有效由网关在每次调用时核对。
+    pub async fn textModel(
+        &self,
+        tenant: Option<Tenant>,
+        fresh: bool,
+        requested: &str,
+    ) -> Result<GatewayModelsResult, DesktopAccountError> {
+        let Some(choice) = Choice::parse(requested)? else {
+            let mut main = self.listGatewayModels(tenant, fresh).await?;
+            main.modelIds.retain(|id| !isLinked(id));
+            self.assertAccountSnapshot(&main.snapshot).await?;
+            return Ok(main);
+        };
+        if tenant.is_some_and(|t| t != Tenant::Coda) {
+            return Err(invalid());
+        }
+        let (_, snapshot, user) = self
+            .internalAccessToken(DesktopAudience::CodaGateway, Some(Tenant::Coda))
+            .await?;
+        let mut found = GatewayModelsResult {
+            snapshot,
+            user,
+            modelIds: Vec::new(),
+            modelMetadata: HashMap::new(),
+            stale: None,
+        };
+        let since = nowMillis().saturating_sub(gatewayModelsTtlMs);
+        let rows = self.sourceRows(&found.snapshot, since).await?;
+        let row = rows
+            .iter()
+            .find(|(src, version)| src.sourceId == choice.link && *version == choice.version);
+        if let Some((src, version)) = row {
+            let entries = self
+                .siteModels(&src.sourceId, *version, &found.snapshot, since)
+                .await?;
+            if let Some((id, meta)) = entries.iter().find(|(id, _)| id == requested) {
+                found.modelIds.push(id.clone());
+                found
+                    .modelMetadata
+                    .insert(id.clone(), labelled(src, meta.clone()));
+            }
+        }
+        self.assertAccountSnapshot(&found.snapshot).await?;
+        Ok(found)
     }
 }

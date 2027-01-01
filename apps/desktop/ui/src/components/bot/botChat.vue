@@ -107,8 +107,6 @@ import { toast } from "@/components/ui/toast";
 import { parseBotIntro } from "@coda/bot";
 import { locale } from "@coda/i18n/vue";
 import { readAgentEvents } from "@/components/agent/replyStream";
-import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { magpieDefaultModel, modelChoices, usableModelId } from "@/stores/settings";
 import { hostCapabilities } from "@/lib/host";
 import { isRemoteConnection } from "@/lib/platform";
 import { isBrowserAsrSupported } from "@coda/asr";
@@ -124,7 +122,7 @@ import { useMenuCommand } from "@/lib/menuCommand";
 import { agentScopeKey, useAgentScope } from "@/components/agent/scope";
 import type { AgentConversation, AgentIntro } from "@/components/agent/types";
 import { libraryOf } from "./botLibrary";
-import { botLastModel, botRequest, errorMessage, findBot, isBotRunning, loadBots, type BotIntro, type BotSummary } from "./botState";
+import { botRequest, errorMessage, findBot, isBotRunning, loadBots, sessionOrLastModelId, type BotIntro, type BotSummary } from "./botState";
 
 // 对话区只有消息与输入框；重命名在卡牌上就地进行。
 const { bot, active } = defineProps<{ bot: BotSummary; active: boolean }>();
@@ -201,16 +199,8 @@ const intro = computed<AgentIntro | undefined>(() => {
     ? introState.value
     : introDirty.value ? undefined : bot.intro;
 });
-// ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的；从没选过才取第一个可用模型，选过的用不了时不替主人换。以后可改为跟随输入框的选择。
-const activeSessionModelId = computed(() => {
-  const id = session.value?.modelId;
-  if (!id) return undefined;
-  if (modelChoices.value.length > 0) return usableModelId(id);
-  return parseCustomModelKey(id)?.providerId === "magpie" && !magpieDefaultModel.value ? undefined : id;
-});
-const modelId = computed(() => activeSessionModelId.value
-  || usableModelId(botLastModel.value?.modelId)
-  || (session.value?.modelId || botLastModel.value?.modelId ? undefined : modelChoices.value[0]?.modelId));
+// ACT: 启动推荐与页面新建的例行任务用会话最近一次选的模型（每轮结束后随会话刷新），新会话沿用主人上次选的。以后可改为跟随输入框的选择。
+const modelId = computed(() => sessionOrLastModelId(session.value?.modelId));
 let seenModified = bot.modified;
 let refreshing = false;
 

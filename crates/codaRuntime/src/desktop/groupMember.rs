@@ -20,7 +20,7 @@ use crate::{
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use coda_contracts::RunOptions;
-use coda_core::{lease::Leases, storage::ScopedFiles};
+use coda_core::{lease::Leases, modelId::isLinked, storage::ScopedFiles};
 use coda_kernel::embedded::CancellationToken;
 use coda_plugin_host::Cancellation;
 use serde_json::{Value, json};
@@ -500,7 +500,7 @@ async fn bindMemberModelWithRelayFallback(
     cancel: &CancellationToken,
 ) -> Result<(Arc<BoundModel>, Option<RoomModelFallback>)> {
     if matches!(ctx.source, RequestSource::Relay(_)) && configuredModelId.starts_with("custom:") {
-        let onlineFallback = host.defaultOnlineAccountModelId().await?;
+        let onlineFallback = host.standInModelId(false).await?;
         let bound = host
             .bindModelWithAccess(ctx, host.botsDir(), &onlineFallback, None, false, cancel)
             .await?;
@@ -517,8 +517,9 @@ async fn bindMemberModelWithRelayFallback(
     {
         Ok(bound) => Ok((bound, None)),
         Err(firstErr) => {
-            // 若成员记录的模型已下线，尝试回退默认可用模型并在角标说明。
-            if let Ok(defaultModel) = host.defaultBotModelId().await
+            // 若成员记录的模型已下线，尝试回退默认可用模型并在角标说明。关联账号的模型不换：换了就改由另一个账号付费。
+            if !isLinked(configuredModelId)
+                && let Ok(defaultModel) = host.standInModelId(true).await
                 && defaultModel != configuredModelId
                 && let Ok(bound) = host
                     .bindModelWithAccess(ctx, host.botsDir(), &defaultModel, None, false, cancel)

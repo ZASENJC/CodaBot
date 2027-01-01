@@ -10,7 +10,7 @@ import type { WorkspaceFiles } from "./workspaceFiles";
 export type NodeModelPricing = MediaModelPricing;
 export { buildModelPricingRows };
 // 模型怎么分组、怎么命名、旧编号怎么对回条目，与宿主各处同一份；节点只经这里取用。
-export { createModelNamer, groupModels, isModelOffline, modelGroupTitle, modelRatio, offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
+export { autoModels, createModelNamer, groupModels, isModelOffline, modelGroupTitle, modelRatio, offlineModelHint, resolveModelChoice } from "@coda/contracts/modelCatalog";
 export type NodeAiModel = {
   providerLabel: string;
   modelId: string;

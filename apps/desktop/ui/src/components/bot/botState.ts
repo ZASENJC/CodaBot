@@ -5,7 +5,8 @@ import { toast } from "@/components/ui/toast";
 import { confirmDialog } from "@/components/ui/confirmDialog";
 import type { BotPresetId } from "@coda/bot";
 import { parseCustomModelKey } from "@coda/contracts/customModel";
-import { magpieDefaultModel, saveSettings, settings } from "@/stores/settings";
+import { autoModels, isLinkedModel } from "@coda/contracts/modelCatalog";
+import { magpieDefaultModel, modelChoices, saveSettings, settings, usableModelId } from "@/stores/settings";
 import { notifyAttention } from "@/lib/notifications";
 import { avatarFaces } from "./avatarFaces";
 
@@ -282,6 +283,22 @@ export const botLastModel = computed<BotModelPick | undefined>(() => {
     ? { modelId: saved.modelId, thinkingLevel: saved.thinkingLevel ?? "" }
     : undefined;
 });
+/** 会话最近一次选的模型，这会儿用不了时为空。 */
+export function sessionModelId(picked?: string): string | undefined {
+  if (!picked) return undefined;
+  if (modelChoices.value.length > 0) return usableModelId(picked);
+  return isMagpiePick(picked) && !magpieDefaultModel.value ? undefined : picked;
+}
+/**
+ * 会话没有能用的模型时，沿用主人上次选的；从没选过才取第一个能自动选用的，选过的用不了时不替主人换。
+ * 两个模型有一个是关联账号的就不互相顶替，免得改由另一个账号付费。
+ */
+export function sessionOrLastModelId(picked?: string): string | undefined {
+  const own = sessionModelId(picked);
+  const last = botLastModel.value?.modelId;
+  if (own || (picked && last && picked !== last && (isLinkedModel(picked) || isLinkedModel(last)))) return own;
+  return usableModelId(last) || (picked || last ? undefined : autoModels(modelChoices.value)[0]?.modelId);
+}
 export function rememberBotModel(pick: BotModelPick) {
   if (isMagpiePick(pick.modelId)) return;
   saveSettings(() => ({ botLastModel: pick })).catch(() => { toast.warning("模型选择没能保存，下次打开时可能不会沿用"); });

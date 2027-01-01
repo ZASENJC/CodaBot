@@ -23,6 +23,7 @@ pub const codaCustomRouteId: &str = "coda-custom";
 pub const codexOwnRouteId: &str = "codex";
 
 pub const nativePreset: &str = "native";
+pub const readOnlyPreset: &str = "read-only";
 pub const defaultPreset: &str = "workspace-write";
 pub const fullAccessPreset: &str = "danger-full-access";
 /// 工作区内直接执行、不逐次询问。
@@ -410,7 +411,7 @@ pub fn buildRouterStatus(codaCatalog: &CodexCodaCatalog, hasModelHost: bool) -> 
 pub fn presetChoices() -> Vec<AcpConfigChoice> {
     vec![
         AcpConfigChoice {
-            value: "read-only".to_owned(),
+            value: readOnlyPreset.to_owned(),
             name: "只读".to_owned(),
             description: Some("只能读文件，写文件会被沙箱拦下".to_owned()),
             group: None,
@@ -443,7 +444,7 @@ pub fn presetChoices() -> Vec<AcpConfigChoice> {
 pub fn isValidPreset(preset: &str) -> bool {
     matches!(
         preset,
-        askPreset | "read-only" | "workspace-write" | autoPreset | "danger-full-access"
+        askPreset | readOnlyPreset | "workspace-write" | autoPreset | "danger-full-access"
     )
 }
 
@@ -469,7 +470,7 @@ pub(super) fn heldPreset(confirm: Confirm) -> &'static str {
 /// 映射权限预设到 Codex 的 `(thread.sandbox, approvalPolicy, turn.sandboxPolicy)`。
 pub fn presetToCodexPolicy(preset: &str) -> (&'static str, &'static str, Value) {
     match preset {
-        "read-only" => ("read-only", "on-request", json!({ "type": "readOnly" })),
+        readOnlyPreset => ("read-only", "on-request", json!({ "type": "readOnly" })),
         askPreset => ("read-only", "untrusted", json!({ "type": "readOnly" })),
         stepPreset => ("read-only", "never", json!({ "type": "readOnly" })),
         autoPreset => (

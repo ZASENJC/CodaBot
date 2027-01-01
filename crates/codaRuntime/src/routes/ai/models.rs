@@ -29,13 +29,16 @@ pub(super) async fn handle(
     input: &Map<String, Value>,
 ) -> Result<Out, Fail> {
     guard::localClient(caller)?;
-    strictObject(input, &["siteId", "magpieOnly"])?;
+    strictObject(input, &["siteId", "magpieOnly", "partial"])?;
     let siteId = parseTenantOpt(input)?;
-    let magpieOnly = match input.get("magpieOnly") {
-        None => false,
-        Some(Value::String(s)) if s == "1" => true,
-        Some(_) => return Err(invalidField("magpieOnly")),
+    let flag = |name| match input.get(name) {
+        None => Ok(false),
+        Some(Value::String(s)) if s == "1" => Ok(true),
+        Some(_) => Err(invalidField(name)),
     };
+    let magpieOnly = flag("magpieOnly")?;
+    // 页面看得懂响应头里的「还有站点没读到」，会稍后再取。
+    let partial = flag("partial")?;
     let authority = control.model.as_ref().ok_or_else(|| {
         TurnError::new(StatusCode::SERVICE_UNAVAILABLE, "模型目录暂时不可用")
     })?;
@@ -46,7 +49,7 @@ pub(super) async fn handle(
     ctx.localOwner = caller.localOwner;
     ctx.language = Some(caller.language.clone());
     let response = authority
-        .listForPage(isLocal && caller.localOwner, effectiveSite, magpieOnly, &ctx)
+        .listForPage(isLocal && caller.localOwner, effectiveSite, magpieOnly, partial, &ctx)
         .await?;
     Ok(Out::Raw(response))
 }

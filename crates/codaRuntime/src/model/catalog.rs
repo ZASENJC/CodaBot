@@ -3,7 +3,7 @@ use super::{CatalogDefaults, MagpieBridge, ModelAuthority, ModelProtocol, Tenant
 use axum::http::StatusCode;
 use coda_contracts::RunOptionsThinkingLevel;
 use coda_core::{
-    desktopAccount::GatewayModelsResult,
+    desktopAccount::{GatewayModelsResult, TextModels},
     modelId::{ModelEntry, resolveModelEntry},
     offlineProviders::{OfflineModelType, OfflineProviderProtocol},
     storage::ScopedFiles,
@@ -72,6 +72,8 @@ pub(crate) fn findTextModel<'a>(catalog: &'a [Value], requested: &str) -> Option
 pub(crate) struct TextCatalog {
     pub models: Vec<Value>,
     pub stale: bool,
+    /// 还有关联站点没读到，过一会儿再取就有。
+    pub pending: bool,
     pub bridge: Value,
 }
 
@@ -299,14 +301,16 @@ impl ModelAuthority {
         site: Option<Tenant>,
         fresh: bool,
     ) -> Result<Vec<Value>, CatalogError> {
-        Ok(self.textCatalog(local, site, fresh).await?.models)
+        Ok(self.textCatalog(local, site, fresh, false).await?.models)
     }
 
+    /// `partial` 表示调用方会看 `pending` 稍后再取，不必等慢的关联站点。
     pub(crate) async fn textCatalog(
         &self,
         local: bool,
         site: Option<Tenant>,
         fresh: bool,
+        partial: bool,
     ) -> Result<TextCatalog, CatalogError> {
         let mut bridge = self.magpieCatalog(local)?;
         let mut custom = Vec::new();
@@ -340,8 +344,8 @@ impl ModelAuthority {
         }
 
         let account = self.account();
-        let (mut models, stale) = match account.listTextModels(site, fresh, None).await {
-            Ok(r) => {
+        let (mut models, stale, pending) = match account.listTextModels(site, fresh, partial).await {
+            Ok(TextModels { catalog: r, pending }) => {
                 if r.snapshot.issuer != account.issuer()
                     || r.user.id != r.snapshot.userId
                     || r.user.tenant != r.snapshot.tenant
@@ -352,10 +356,10 @@ impl ModelAuthority {
                     });
                 }
                 let stale = r.stale == Some(true);
-                (online(r)?, stale)
+                (online(r)?, stale, pending)
             }
-            Err(e) if e.status() == 401 => (Vec::new(), false),
-            Err(e) if !custom.is_empty() => (Vec::new(), e.status() != 403),
+            Err(e) if e.status() == 401 => (Vec::new(), false, false),
+            Err(e) if !custom.is_empty() => (Vec::new(), e.status() != 403, false),
             Err(e) => {
                 return Err(CatalogError {
                     status: StatusCode::from_u16(e.status()).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
@@ -368,6 +372,6 @@ impl ModelAuthority {
             }
         };
         models.extend(custom);
-        Ok(TextCatalog { models, stale, bridge })
+        Ok(TextCatalog { models, stale, pending, bridge })
     }
 }

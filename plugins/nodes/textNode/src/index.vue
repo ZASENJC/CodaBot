@@ -54,7 +54,7 @@ import { computed, inject, onMounted, ref, watch } from "vue";
 import { ElAlert, ElButton, ElCard, ElDialog, ElMessage, ElMessageBox } from "element-plus";
 import textContent from "@coda/canvas/textContent";
 import { IconFileText, IconSparkles, IconArrowUp } from "@tabler/icons-vue";
-import { nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeAiModel, type NodeHandle } from "@coda/nodes-scaffold/runtime";
+import { autoModels, nodeSkeleton, nodeTools, resolveModelChoice, useNode, z, type NodeAiModel, type NodeHandle } from "@coda/nodes-scaffold/runtime";
 import { readNodeModelId } from "@coda/node-shared/groupNodeModels";
 import modelSelect from "@coda/node-shared/modelSelect";
 import { useNodeReferences } from "@coda/node-shared/useNodeReferences";
@@ -210,8 +210,7 @@ async function loadModels() {
   try {
     models.value = await ai.getModels();
     if (!model.value) {
-      const first = models.value[0];
-      model.value = first ? first.modelId : "";
+      model.value = autoModels(models.value)[0]?.modelId ?? "";
     }
   } catch (error) {
     if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);

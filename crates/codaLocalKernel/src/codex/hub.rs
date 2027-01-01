@@ -16,7 +16,7 @@ use super::mapper::{
     Asking, CodexApprovalKind, CodexSkill, NativeModelEntry, allowSearchOption, askPreset, assistantText,
     buildApprovalReply, buildConfigOptions, buildMcpServersConfig, buildRouterStatus,
     buildUserInputReply, capToolOutput, codexAuthMethods, codexFeatures, decodeModelValue,
-    defaultEffortForModel, nativePreset, effortChoicesForModel, fullAccessPreset, heldPreset, isCodaRoute,
+    defaultEffortForModel, nativePreset, effortChoicesForModel, fullAccessPreset, heldPreset, isCodaRoute, readOnlyPreset,
     isValidPreset, mapItemToToolCall, normalizeEffortForCodex, parseAccountInfo, serverLabel, standing,
     parseApprovalRequest, parseModelList, parsePlanUpdate, parseRateLimitsQuota, parseSkills, presetLevel, stepPreset,
     parseUserInputRequest, pickDefaultModel, pickDefaultModelForLane,
@@ -1683,7 +1683,7 @@ impl CodexHub {
             let own = sessions.get(sessionId).filter(|_| scope.fixed(None).is_none());
             (own.and_then(SessionState::keptPreset), own.and_then(|sess| sess.held.clone()))
         };
-        let preset = kept.unwrap_or_else(|| self.initialPreset(scope));
+        let mut preset = kept.unwrap_or_else(|| self.initialPreset(scope));
         // 权限已经为其他会话的消息降下来、消息还没交进来：接着锁住，不能让它按原来的权限跑。
         let held = held.filter(|hold| hold.arriving && hold.confirm != Confirm::Letter);
         let held = held.map(|hold| AskHold { previous: preset.clone(), ..hold });
@@ -1701,11 +1701,11 @@ impl CodexHub {
         }
 
         let opening = Opening::start(self, &threadId);
-        let (resumeRes, conn, grantId) = match targetConn
-            .request("thread/resume", resumeParams, Some(rpcTimeout))
-            .await
-        {
-            Ok(v) => (v, Some(targetConn), grantId),
+        let (resumeRes, conn, grantId) = match resumeThread(&targetConn, &dirStr, &preset, resumeParams).await {
+            Ok((found, actual)) => {
+                preset = actual;
+                (found, Some(targetConn), grantId)
+            }
             Err(err) => {
                 self.revokeGrant(grantId.as_deref());
                 if err.code != -32600
@@ -2141,7 +2141,7 @@ impl CodexHub {
         // 从子会话分出来的是主人自己的会话，权限按主人记住的来。
         let scope = SessionScope { step: None, ..origin };
         // 分叉会话不继承「完全访问」，退回记住的非完全访问预设。
-        let forkPreset = if preset == fullAccessPreset || origin.step.is_some() {
+        let mut forkPreset = if preset == fullAccessPreset || origin.step.is_some() {
             self.initialPreset(scope)
         } else {
             preset
@@ -2181,6 +2181,9 @@ impl CodexHub {
                 AcpError::badGateway("ACP_BAD_RESPONSE", "Codex thread/fork 未返回新会话 ID")
             })?
             .to_owned();
+        if forkPreset == nativePreset {
+            forkPreset = settleThread(&conn, &newThreadId, &dirStr, &forkRes, None).await.to_owned();
+        }
 
         // thread/fork 已包含历史，旧版未返回 turns 时才回读。
         let messages = if let Some(turns) = forkRes["thread"]["turns"].as_array() {
@@ -2282,7 +2285,7 @@ impl CodexHub {
         modelId: &str,
     ) -> Result<String, AcpError> {
         let closed = || AcpError::notFound("ACP_SESSION_NOT_FOUND", "该 Codex 会话已关闭");
-        let (directory, scope, preset, existing, live, kept) = {
+        let (directory, scope, mut preset, existing, live, kept) = {
             let mut sessions = self.sessions.lock();
             let sess = sessions.get_mut(sessionId).ok_or_else(closed)?;
             sess.touched = Instant::now();
@@ -2309,9 +2312,12 @@ impl CodexHub {
             params["threadId"] = json!(threadId);
             params["excludeTurns"] = json!(true);
             opening = Some(Opening::start(self, threadId));
-            if let Err(err) = conn.request("thread/resume", params, Some(rpcTimeout)).await {
-                discard();
-                return Err(mapRpcError("ACP_OPEN_FAILED", err));
+            match resumeThread(conn, &directory, &preset, params).await {
+                Ok((_, actual)) => preset = actual,
+                Err(err) => {
+                    discard();
+                    return Err(mapRpcError("ACP_OPEN_FAILED", err));
+                }
             }
             threadId.clone()
         } else {
@@ -2341,12 +2347,14 @@ impl CodexHub {
             threadId.to_owned()
         };
         let mut rename = None;
+        let mut retuned = false;
         let bound = {
             let mut sessions = self.sessions.lock();
             match sessions.get_mut(sessionId).filter(|sess| sess.threadId == existing) {
                 Some(sess) => {
                     rename = std::mem::take(&mut sess.named).then(|| sess.title.clone());
                     sess.threadId = Some(threadId.clone());
+                    retuned = std::mem::replace(&mut sess.preset, preset) != sess.preset;
                     if fresh {
                         sess.turnBrowserModel = None;
                         sess.browserMixedSources = false;
@@ -2394,6 +2402,9 @@ impl CodexHub {
             }
         }
         self.parkIdle(sessionId);
+        if retuned {
+            self.announceConfig(sessionId);
+        }
         Ok(threadId)
     }
 
@@ -2567,6 +2578,7 @@ impl CodexHub {
             ));
         }
         let threadId = self.bindThread(sessionId, &conn, targetLane, &modelId).await?;
+        let preset = self.sessions.lock().get(sessionId).map_or(preset, |sess| sess.preset.clone());
         let userMsg = AcpMessage {
             id: format!("u-{}", Uuid::new_v4().simple()),
             role: "user".to_owned(),
@@ -3954,6 +3966,98 @@ async fn stepConfig(conn: &AcpConnection, directory: &str) -> Result<Value, AcpE
     let servers: serde_json::Map<_, _> = names.map(|name| (name.clone(), json!({ "enabled": false }))).collect();
     // 功能开关逐个写：给整张 `features` 表会冲掉启动参数里的开关，模型就不能向主人提问了。
     Ok(json!({ "mcp_servers": servers, "features.plugins": false, "features.apps": false }))
+}
+
+/// 接回线程，返回回执和会话实际用的预设。线程自己记着上次的审批方式和完全访问，没写明权限时 Codex 照旧沿用，
+/// 不看当前配置；会话是「内核默认」的，改回新会话在这个工程里会用的那一套。
+async fn resumeThread(conn: &AcpConnection, directory: &str, preset: &str, mut params: Value) -> Result<(Value, String), JsonRpcError> {
+    let threadId = params["threadId"].as_str().unwrap_or_default().to_owned();
+    let mut preset = preset.to_owned();
+    let mut wanted = None;
+    // 进行中的目标一接回就自己接着跑，来不及事后核对，权限随请求带上。
+    if preset == nativePreset && goalRunning(conn, &threadId).await {
+        wanted = defaultPolicy(conn, directory).await;
+        if let Some(policy) = &wanted {
+            writePolicy(&mut params, policy, true);
+        } else {
+            preset = readOnlyPreset.to_owned();
+            let (sandbox, _) = applyApprovalPolicy(&mut params, &preset);
+            params["sandbox"] = json!(sandbox);
+        }
+    }
+    let found = conn.request("thread/resume", params, Some(rpcTimeout)).await?;
+    if preset == nativePreset {
+        preset = settleThread(conn, &threadId, directory, &found, wanted).await.to_owned();
+    }
+    Ok((found, preset))
+}
+
+/// 「内核默认」的会话接回或分叉后按回执核对，和新会话的权限不一样就改回来。`wanted` 是已经问到的默认权限；
+/// 没问过的，只在线程带着完全访问或「从不询问」时才去问。
+async fn settleThread(conn: &AcpConnection, threadId: &str, directory: &str, response: &Value, wanted: Option<Value>) -> &'static str {
+    let loose = response["approvalPolicy"] == "never" || response["sandbox"]["type"] == "dangerFullAccess";
+    let wanted = match wanted {
+        None if !loose => return nativePreset,
+        None => defaultPolicy(conn, directory).await,
+        known => known,
+    };
+    if let Some(policy) = wanted {
+        if ["approvalPolicy", "sandbox"].iter().all(|key| policy[key] == response[key]) {
+            return nativePreset;
+        }
+        let mut params = json!({ "threadId": threadId });
+        writePolicy(&mut params, &policy, false);
+        if conn.request("thread/settings/update", params, Some(rpcTimeout)).await.is_ok() {
+            return nativePreset;
+        }
+    }
+    // 问不出来或改不了时写明只读。这一步没成也不要紧：写明之后每个回合都自带权限。
+    let _ = updatePolicy(conn, threadId, readOnlyPreset).await;
+    readOnlyPreset
+}
+
+/// 有没有进行中的目标。查询被拒绝是这个版本没有目标，别的失败查不准，当作有。
+async fn goalRunning(conn: &AcpConnection, threadId: &str) -> bool {
+    match conn.request("thread/goal/get", json!({ "threadId": threadId }), Some(rpcTimeout)).await {
+        Ok(found) => found["goal"]["status"] == "active",
+        Err(err) => !matches!(err.code, -32600 | -32601),
+    }
+}
+
+/// 新会话在这个工程里会用的权限。信任记录、权限档案、审批人和系统差异都由 Codex 自己算，宿主不另推一套：
+/// 起一个不落盘的空线程，读到回执就退订。主人接的 MCP、插件、应用和钩子都不启动。
+async fn defaultPolicy(conn: &AcpConnection, directory: &str) -> Option<Value> {
+    let mut config = stepConfig(conn, directory).await.ok()?;
+    config["features.hooks"] = json!(false);
+    // 进程就在工程目录里启动，不另写 `cwd`：写了 Codex 会顺手在主人的配置里把工程记成信任。
+    let params = json!({ "ephemeral": true, "config": config });
+    let found = conn.request("thread/start", params, Some(rpcTimeout)).await.ok()?;
+    let _ = conn
+        .request("thread/unsubscribe", json!({ "threadId": found["thread"]["id"] }), Some(Duration::from_secs(5)))
+        .await;
+    (!found["approvalPolicy"].is_null() && found["sandbox"]["type"].is_string()).then_some(found)
+}
+
+/// 把回执里的权限写进请求。权限档案按名字给，不能再带沙箱。没有档案时，接回只收沙箱的名字，改设置要整份；
+/// 改设置时内置档案也给整份沙箱，旧版不认得按名字给的。
+fn writePolicy(params: &mut Value, policy: &Value, resuming: bool) {
+    for key in ["approvalPolicy", "approvalsReviewer"] {
+        if !policy[key].is_null() {
+            params[key] = policy[key].clone();
+        }
+    }
+    let profile = policy["activePermissionProfile"]["id"].as_str().filter(|id| resuming || !id.starts_with(':'));
+    if let Some(profile) = profile {
+        params["permissions"] = json!(profile);
+    } else if resuming {
+        params["sandbox"] = json!(match policy["sandbox"]["type"].as_str() {
+            Some("dangerFullAccess") => "danger-full-access",
+            Some("workspaceWrite") => "workspace-write",
+            _ => "read-only",
+        });
+    } else {
+        params["sandboxPolicy"] = policy["sandbox"].clone();
+    }
 }
 
 fn mapRpcError(code: &'static str, err: JsonRpcError) -> AcpError {

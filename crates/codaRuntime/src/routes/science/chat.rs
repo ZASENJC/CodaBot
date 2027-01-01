@@ -829,13 +829,15 @@ impl ChatHost {
         })
     }
 
-    /// 手机不带识别扫描件用的模型，由电脑选：优先主人的默认模型，它看不了图就取第一个能看图的。
+    /// 手机不带识别扫描件用的模型，由电脑选：优先主人的默认模型，它看不了图就取第一个能看图的，不自动选关联账号的。
     async fn visionModel(&self) -> Option<String> {
         let site = self.relay.as_ref().map(|(site, _)| *site);
-        let models = tokio::time::timeout(catalogWait, self.authority.listTextCatalog(self.local, site, false))
+        // 时限只有几秒，官方模型够用，不等慢的关联站点。
+        let models = tokio::time::timeout(catalogWait, self.authority.textCatalog(self.local, site, false, true))
             .await
             .ok()?
-            .ok()?;
+            .ok()?
+            .models;
         let usable = || {
             models
                 .iter()
@@ -847,7 +849,7 @@ impl ChatHost {
         let preferred = saved.and_then(|id| crate::model::findTextModel(&models, &id)?["modelId"].as_str());
         usable()
             .find(|id| Some(*id) == preferred)
-            .or_else(|| usable().next())
+            .or_else(|| usable().find(|id| !coda_core::modelId::isLinked(id)))
             .map(str::to_owned)
     }
 
