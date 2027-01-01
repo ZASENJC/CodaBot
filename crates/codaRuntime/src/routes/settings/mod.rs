@@ -436,6 +436,13 @@ async fn saveSettings(
                 .cloned()
                 .unwrap_or(Value::Null);
 
+            // 独立窗口刚迁过会话时，其他窗口排队中的旧设置不能把目录改回去。
+            let savedProjects = currentStored.get("stores").and_then(|s| s.get(harnessProjectKey));
+            if localOwner && let Some(saved) = savedProjects
+                && saved.get("revision") != next.get("stores").and_then(|s| s.get(harnessProjectKey)).and_then(|p| p.get("revision"))
+            {
+                return Err(StoreError { status: 409, code: None, message: "项目位置已变化，请刷新后再保存".into() });
+            }
             if !localOwner {
                 for key in [harnessProjectKey, harnessKernelKey] {
                     if let Some(stores) = next.get_mut("stores").and_then(Value::as_object_mut) {

@@ -2693,14 +2693,14 @@ async function saveProjectSettings(next: HarnessProjectSettings) {
   if (result === "done") editingProject.value = undefined;
 }
 
-function changePrimary(directory: string, primary: string) {
+function changePrimary(directory: string, primary: string, order = stableProjectOrder.value, pinned = pinnedProjects.value) {
   if (directory === primary) return;
   if (expandedProjects.delete(directory)) expandedProjects.add(primary);
-  stableProjectOrder.value = stableProjectOrder.value.filter(item => item !== primary)
+  stableProjectOrder.value = order.filter(item => item !== primary)
     .map(item => item === directory ? primary : item);
   saveStringArray(projectOrderStorageKey, stableProjectOrder.value);
-  if (pinnedProjects.value.includes(directory)) {
-    pinnedProjects.value = pinnedProjects.value.map(item => item === directory ? primary : item);
+  if (pinned.includes(directory)) {
+    pinnedProjects.value = pinned.map(item => item === directory ? primary : item);
     saveStringArray(pinnedProjectsStorageKey, pinnedProjects.value);
   }
 }
@@ -2713,12 +2713,26 @@ async function updateProject(action: Extract<ProjectAction, { kind: "edit" }>, s
   const switchFolder = original.directories.includes(current) && !update.directories.includes(current);
   if (switchFolder && !(await confirmProjectSwitch())) return "cancelled";
   if (signal.aborted || current !== currentDirectory.value) return "cancelled";
-  update.apply();
+  const moves = new Map<string, string>();
+  next.origins?.forEach((origin, index) => {
+    if (origin && origin !== update.directories[index]) moves.set(origin, update.directories[index]);
+  });
+  const order = stableProjectOrder.value;
+  const pinned = pinnedProjects.value;
+  const archived = await update.apply();
+  if (signal.aborted) return "cancelled";
   const primary = update.directories[0];
-  changePrimary(directory, primary);
+  changePrimary(directory, primary, order, pinned);
+  if (moves.size) {
+    preferences.moveHistory(moves, archived);
+    for (const [from, to] of moves) {
+      for (const store of allAcpStores) store.moveHistory(from, to);
+    }
+    void ccStore.load();
+  }
   if (switchFolder) {
     enterFreshKernel();
-    currentDirectory.value = primary;
+    currentDirectory.value = moves.get(current) ?? primary;
   }
   if (update.directories.includes(currentDirectory.value) || update.directories.length > original.directories.length) {
     expandedProjects.add(primary);

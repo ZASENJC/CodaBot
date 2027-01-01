@@ -21,6 +21,8 @@ export type HarnessProjectSettings = {
   name: string;
   /** 第一项为主要文件夹。 */
   directories: readonly string[];
+  /** 与位置逐项对应，新增文件夹没有原目录。 */
+  origins?: readonly (string | undefined)[];
 };
 
 export type HarnessWorkspace = {
@@ -29,7 +31,7 @@ export type HarnessWorkspace = {
   addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory?: string, activate?: boolean): Promise<{ project: HarnessProject }>;
   prepareProjectUpdate?(original: HarnessProjectSettings, next: HarnessProjectSettings, signal: AbortSignal): Promise<{
     directories: string[];
-    apply(): void;
+    apply(): Promise<Record<string, string[]>>;
   }>;
   removeProject?(path: string, wholeProject?: boolean): void;
 };

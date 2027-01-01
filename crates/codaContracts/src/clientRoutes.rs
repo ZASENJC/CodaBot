@@ -86,6 +86,7 @@ pub fn channel(method: &str, path: &str) -> Option<Channel> {
         ("POST", "/api/harness/relay/pair") => Some(Channel::Trusted),
         ("POST", "/api/harness/relay/command") => Some(Channel::Trusted),
         ("POST", "/api/harness/relay/events") => Some(Channel::Trusted),
+        ("POST", "/api/harness/sessions/project") => Some(Channel::Desktop),
         ("GET", "/api/bot/sessions") => Some(Channel::Local),
         ("POST", "/api/bot/sessions/cached") => Some(Channel::Local),
         ("POST", "/api/bot/sessions/file") => Some(Channel::Local),

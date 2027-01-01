@@ -879,6 +879,15 @@ impl CcIndex {
 impl RemoteHub {
     /// 索引里的会话，各自认领当前接入的终端：已记的终端还在就沿用，否则按 tmux 会话名在本机已打开的终端里找。
     fn claimTerminals(&self, list: &mut [CcSession]) {
+        if let Some(history) = self.projectHistory.get() {
+            for item in &mut *list {
+                if let Some(dir) = &item.project
+                    && let Some(target) = history.moved(&format!("tui:{}", item.hostId), &item.sessionId, dir)
+                {
+                    item.project = Some(target);
+                }
+            }
+        }
         let mut byHost = HashMap::new();
         for item in list.iter_mut() {
             let existing = item.terminalId.as_deref().and_then(|id| self.terminals.find(id)).filter(|t| t.status() != TerminalStatus::Ended);

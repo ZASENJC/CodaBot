@@ -2,15 +2,17 @@ import { defineStore } from "pinia";
 import { computed } from "vue";
 import axios from "axios";
 import type { HarnessProject, HarnessProjectSettings } from "@coda/harness";
+import { clientApi } from "@coda/contracts/clientApi";
+import type { HarnessProjectEdit } from "@coda/contracts/clientPolicy";
 import { isDesktop, isRemoteConnection } from "@/lib/platform";
-import { settings, settingsStorage } from "@/stores/settings";
+import { patchLocalSettings, queueSettingsChange, settings, settingsStorage } from "@/stores/settings";
 
 export type HarnessWorkspaceProject = HarnessProject & {
   lastOpenedAt: number;
 };
 
 const projectKey = "coda.harness.projectList";
-type ProjectState = { project: HarnessWorkspaceProject | null; projectList: HarnessWorkspaceProject[] };
+type ProjectState = { project: HarnessWorkspaceProject | null; projectList: HarnessWorkspaceProject[]; revision?: string };
 
 function folderDisplayName(directory: string): string {
   return directory.split(/[\\/]/).filter(Boolean).at(-1) || directory;
@@ -37,7 +39,7 @@ export const useHarnessWorkspaceStore = defineStore("harnessWorkspace", () => {
   const projectList = computed(() => state.value?.projectList ?? []);
 
   function save(projectList: HarnessWorkspaceProject[], project: HarnessWorkspaceProject | null) {
-    settingsStorage.setItem(projectKey, JSON.stringify({ projectList, project }));
+    settingsStorage.setItem(projectKey, JSON.stringify({ projectList, project, revision: state.value?.revision }));
   }
 
   async function checkDirectory(path: string, signal?: AbortSignal): Promise<string> {
@@ -123,7 +125,7 @@ export const useHarnessWorkspaceStore = defineStore("harnessWorkspace", () => {
     }
 
     // 页面确认放弃未保存编辑后再提交，期间工程可能已被归档或被其他入口打开。
-    function apply() {
+    async function apply() {
       signal.throwIfAborted();
       const previous = projectList.value.filter(item => (item.primaryDirectory ?? item.directory) === primary);
       if (previous[0]?.name !== original.name || previous.length !== original.directories.length
@@ -132,7 +134,23 @@ export const useHarnessWorkspaceStore = defineStore("harnessWorkspace", () => {
       }
       const conflict = projectList.value.find(item => directories.includes(item.directory) && !previous.includes(item));
       if (conflict) throw new Error(`文件夹已属于项目「${conflict.name}」`);
-      replaceProject(primary, projectFolders(name, directories, previous));
+      const edit: HarnessProjectEdit = {
+        original: [...original.directories], oldName: original.name, name,
+        folders: directories.map((directory, index) => ({ directory, origin: next.origins?.[index] })),
+      };
+      return queueSettingsChange(async () => {
+        signal.throwIfAborted();
+        type Saved = { workspace: ProjectState; archived?: Record<string, string[]> };
+        const { data } = await axios.post<{ code: number; data: Saved; message?: string }>(
+          clientApi.harnessProjectEdit.path, edit, { headers: { "x-coda-desktop": "1", "x-coda-workspace": "1" } },
+        ).catch(error => {
+          throw new Error(axios.isAxiosError(error) && error.response?.data?.message || "保存本地项目设置失败");
+        });
+        if (data.code !== 200) throw new Error(data.message || "保存本地项目设置失败");
+        patchLocalSettings({ stores: { ...settings.value.stores as Record<string, unknown>, [projectKey]: data.data.workspace } });
+        window.dispatchEvent(new Event("coda:settings-saved"));
+        return data.data.archived ?? {};
+      });
     }
     return { directories, apply };
   }

@@ -158,6 +158,9 @@ impl SettingsStore {
         let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, formatter);
         map.serialize(&mut serializer)
             .map_err(|_| StoreError::invalid())?;
+        if bytes.len() > readLimit {
+            return Err(StoreError::bad("设置超出读取上限，未写入"));
+        }
         files.write(fileName, &bytes, WriteMode::Atomic, None)?;
         Ok(())
     }

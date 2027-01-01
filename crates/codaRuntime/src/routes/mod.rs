@@ -351,6 +351,10 @@ impl Control {
         coda_local_kernel::acp::setClientName("Coda for Science");
         #[cfg(any(feature = "localKernel", feature = "work"))]
         let toolkits = toolkits::Toolkits::new(data.clone(), &desktopHost);
+        #[cfg(feature = "localKernel")]
+        let kernels = Arc::new(harnessAcp::Kernels::default());
+        #[cfg(feature = "harness")]
+        harnessSessions::project::restore(&settings, &kernels.history);
         Arc::new(Self {
             data,
             bots,
@@ -381,7 +385,7 @@ impl Control {
             #[cfg(feature = "harness")]
             harnessRemote: std::sync::OnceLock::new(),
             #[cfg(feature = "localKernel")]
-            kernels: Arc::default(),
+            kernels,
             #[cfg(feature = "localKernel")]
             kernelManager: Arc::default(),
             #[cfg(feature = "harness")]
@@ -557,6 +561,7 @@ impl Control {
                     self.data.join("harness"),
                     Arc::new(harnessRemote::VaultSecrets::new(self.vaultProfile())),
                 );
+                let _ = hub.projectHistory.set(self.kernels.history.clone());
                 hub.useMachineId(&mobileLink::identity::getUniqueDeviceId(&self.data));
                 hub.setLinkHost(Arc::new(harnessRemote::RuntimeLinkHost::new(
                     self.reviewRoots(),

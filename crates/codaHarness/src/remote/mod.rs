@@ -132,6 +132,7 @@ impl std::error::Error for RemoteError {}
 
 /// 应用级常驻的远程 VPS 中枢：连接与终端不随工作区切换或侧边栏卸载而断开。
 pub struct RemoteHub {
+    pub projectHistory: std::sync::OnceLock<Arc<coda_local_kernel::history::ProjectHistory>>,
     pub(crate) hosts: hosts::HostStore,
     pub(crate) connections: connection::ConnectionPool,
     pub(crate) terminals: terminal::TerminalRegistry,
@@ -177,6 +178,7 @@ impl RemoteHub {
         let ccIndex = ccSessions::CcIndex::new(harnessDir.clone());
         let convCache = convCache::ConvCache::new(&harnessDir);
         let hub = Arc::new(Self {
+            projectHistory: Default::default(),
             hosts: hosts::HostStore::new(harnessDir, secrets.clone()),
             connections: connection::ConnectionPool::new(secrets, streams.clone()),
             terminals: terminal::TerminalRegistry::new(streams.clone()),

@@ -318,6 +318,7 @@
     {"method":"DELETE","path":"/api/harness/remote/toolkit/grants/:grantId","source":"crates/codaRuntime/src/routes/harnessRemote/mod.rs","scope":"app","status":[200,403,404,409],"errorCodes":["NOT_FOUND","CONFLICT"],"dynamicStatus":[]},
     {"method":"POST","path":"/api/harness/remove","source":"crates/codaRuntime/src/routes/workbench.rs","scope":"app","status":[200,400,403,409,502,503],"errorCodes":["EBUSY","FILE_QUEUE_UNAVAILABLE"],"dynamicStatus":[]},
     {"method":"GET","path":"/api/harness/sessions/links","source":"crates/codaRuntime/src/routes/harnessSessions/mod.rs","scope":"app","status":[200,400,403],"errorCodes":[],"dynamicStatus":[]},
+    {"method":"POST","path":"/api/harness/sessions/project","source":"crates/codaRuntime/src/routes/harnessSessions/mod.rs","scope":"app","status":[200,400,403,404,409,413,500,503],"errorCodes":["EBUSY","ELOOP","EINVAL","FILE_QUEUE_UNAVAILABLE"],"dynamicStatus":[],"client":{"id":"harnessProjectEdit","channel":"desktop"}},
     {"method":"POST","path":"/api/harness/sessions/resume","source":"crates/codaRuntime/src/routes/harnessSessions/mod.rs","scope":"app","status":[200,400,403],"errorCodes":[],"dynamicStatus":[]},
     {"method":"POST","path":"/api/harness/sessions/stop","source":"crates/codaRuntime/src/routes/harnessSessions/mod.rs","scope":"app","status":[200,400,403],"errorCodes":[],"dynamicStatus":[]},
     {"method":"POST","path":"/api/harness/sessions/revoke","source":"crates/codaRuntime/src/routes/harnessSessions/mod.rs","scope":"app","status":[200,400,403],"errorCodes":[],"dynamicStatus":[]},

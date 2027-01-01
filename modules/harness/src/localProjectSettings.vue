@@ -21,7 +21,7 @@
         </actionButton>
       </div>
       <ul class="folders">
-        <li v-for="(directory, index) in directories" :key="directory">
+        <li v-for="({ directory }, index) in folders" :key="directory">
           <div class="folderInfo">
             <span class="folderName" dir="ltr">{{ projectBaseName(directory) }}</span>
             <span v-if="index === 0" class="primaryLabel">主要文件夹</span>
@@ -31,15 +31,15 @@
             <actionButton v-if="index" size="small" :disabled="busy" @click="makePrimary(index)">设为主要文件夹</actionButton>
             <actionButton size="small" :disabled="busy" :aria-label="`更换文件夹 ${directory}`" @click="choose(index)">更换</actionButton>
             <actionButton
-              v-if="directories.length > 1"
+              v-if="folders.length > 1"
               size="small"
               :disabled="busy"
               :aria-label="`从项目移除 ${directory}`"
-              @click="directories.splice(index, 1)">移除</actionButton>
+              @click="folders.splice(index, 1)">移除</actionButton>
           </div>
         </li>
       </ul>
-      <p class="hint">从项目新建对话时使用主要文件夹。更换或移除文件夹不会移动或删除本地文件。</p>
+      <p class="hint">项目新对话默认使用主要文件夹。更换位置时，原文件夹的会话历史会跟随项目。添加文件夹会单独列出它的会话。本地文件不会移动或删除。</p>
     </div>
     <template #footer>
       <actionButton size="small" :disabled="busy" @click="emit('close')">取消</actionButton>
@@ -59,28 +59,34 @@ const props = defineProps<{ original: HarnessProjectSettings; saving: boolean }>
 const emit = defineEmits<{ close: []; save: [settings: HarnessProjectSettings] }>();
 const { toast, components: { actionButton, modalDialog, textInput, workspacePicker } } = useHost();
 const name = ref(props.original.name);
-const directories = ref([...props.original.directories]);
+const folders = ref<{ directory: string; origin?: string }[]>(
+  props.original.directories.map(directory => ({ directory, origin: directory })),
+);
 const picker = ref<WorkspacePickerHandle>();
 const busy = computed(() => props.saving || picker.value?.selecting);
 
-async function choose(index = directories.value.length) {
+async function choose(index = folders.value.length) {
   const path = await picker.value?.chooseDirectory();
-  if (!path || path === directories.value[index]) return;
-  if (directories.value.includes(path)) {
+  if (!path || path === folders.value[index]?.directory) return;
+  if (folders.value.some(folder => folder.directory === path)) {
     toast.info("这个文件夹已在项目中");
     return;
   }
-  directories.value[index] = path;
+  folders.value[index] = { directory: path, origin: folders.value[index]?.origin };
 }
 
 function makePrimary(index: number) {
-  const [folder] = directories.value.splice(index, 1);
-  directories.value.unshift(folder);
+  const [folder] = folders.value.splice(index, 1);
+  folders.value.unshift(folder);
 }
 
 function save(event: Event) {
   if (busy.value || !name.value.trim() || (event instanceof KeyboardEvent && event.isComposing)) return;
-  emit("save", { name: name.value.trim(), directories: [...directories.value] });
+  emit("save", {
+    name: name.value.trim(),
+    directories: folders.value.map(item => item.directory),
+    origins: folders.value.map(item => item.origin),
+  });
 }
 </script>
 

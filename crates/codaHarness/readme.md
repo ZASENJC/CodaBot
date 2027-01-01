@@ -9,7 +9,8 @@ Coda Harness 专属 Rust 后端模块 crate，隶属于客户端 workspace 成�
 ## 公开模块与职责
 
 - `src/lib.rs`：
-  - `harnessSpec`：Harness 前端签名模块包规格（`ModuleSpec { kind: "harness", expectedHostVersion: 8 }`），供 `crates/codaRuntime/src/routes/workbench.rs` 下载与验签使用。
+  - `harnessSpec`：Harness 前端签名模块包规格（`ModuleSpec { kind: "harness", expectedHostVersion: 10 }`），供 `crates/codaRuntime/src/routes/workbench.rs` 下载与验签使用。
+- [远程会话索引](./src/remote/ccSessions.rs)按主机和会话编号应用宿主记录的项目位置变更，保留远端目录和缓存键。
   - `isHarnessRoutePath(path)`：判定请求路径是否属于 Harness 专属路由前缀（`/api/harness/`），由 `crates/codaRuntime` 的 `harnessRemote` 路由匹配调用。
 
 - `src/remote/`（远程 VPS 中枢，设计见 [`docs/harnessRemoteDesign.md`](../../docs/harnessRemoteDesign.md)，已实现阶段见文末「阶段与待验收」）：`RemoteHub` 为应用级常驻入口，供 `crates/codaRuntime` 的 `/api/harness/remote/*` 路由（95 条，均经严格本机守卫）与 `harnessRemote` 原生工具调用。依赖 `russh`（仅 `ring`，不含 `aws-lc`）、`russh-sftp`、`vt100`、`sha2`、`regex`、`zeroize`；同步引擎新增 `ignore`、`rusqlite`（bundled）、`tar`、`flate2`、`zstd`、`unicode-normalization` 与 `similar`（三方合并）。

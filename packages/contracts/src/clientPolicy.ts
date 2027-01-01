@@ -154,6 +154,12 @@ const harnessTerminalInput = z.strictObject({
 const harnessTerminalSize = z.strictObject({
   cols: z.int(), rows: z.int(),
 }).meta({ id: "HarnessTerminalSize" });
+const harnessFolderEdit = z.strictObject({
+  directory: z.string(), origin: z.string().optional(),
+}).meta({ id: "HarnessFolderEdit" });
+const harnessProjectEdit = z.strictObject({
+  oldName: z.string(), original: z.array(z.string()), name: z.string(), folders: z.array(harnessFolderEdit),
+}).meta({ id: "HarnessProjectEdit" });
 const harnessSessionAddress = z.strictObject({
   vendor: z.string(), directory: z.string(), sessionId: z.string(),
 }).meta({ id: "HarnessSessionAddress" });
@@ -168,6 +174,7 @@ const newsCompanion = z.strictObject({
 }).meta({ id: "NewsCompanion" });
 
 export const clientSchemas = {
+  harnessFolderEdit, harnessProjectEdit,
   kernelRule, kernelManifest,
   acpRegistryEntry, acpRegistry, acpCandidates, acpRegistryChange, clientKernelCompatibility, clientKernelRelease, clientKernelInstall,
   clientPermissionRule, clientPermissionEvent, clientPermissions,
@@ -187,6 +194,7 @@ export type HarnessPairInput = z.infer<typeof harnessPairInput>;
 export type HarnessTerminalInput = z.infer<typeof harnessTerminalInput>;
 export type HarnessTerminalSize = z.infer<typeof harnessTerminalSize>;
 export type HarnessSessionAddress = z.infer<typeof harnessSessionAddress>;
+export type HarnessProjectEdit = z.infer<typeof harnessProjectEdit>;
 export type WorkspaceDocumentSave = z.infer<typeof workspaceDocumentSave>;
 export type ScienceSeat = z.infer<typeof scienceSeat>;
 export type NewsCompanion = z.infer<typeof newsCompanion>;
